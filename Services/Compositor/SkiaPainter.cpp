@@ -697,41 +697,85 @@ Optional<SkPaint> SkiaPainter::skia_paint_of(RustFFI::FfiPaint const& fill_paint
     return paint;
 }
 
-static void draw_shape(SkCanvas& canvas, RustFFI::FfiShape const& shape, SkPaint const& paint)
+// Skia scales the blur of a mask filter by how far apart the canvas matrix maps points around the origin of the local
+// coordinate system. A matrix with perspective maps them differently across the plane, so under one the blur is scaled
+// by how far apart the matrix maps points around the middle of the blurred shape instead.
+static sk_sp<SkMaskFilter> blur_mask_filter(SkCanvas const& canvas, float sigma, SkPoint middle_of_blurred_shape)
 {
+    auto matrix = canvas.getTotalMatrix();
+    if (!matrix.hasPerspective())
+        return SkMaskFilter::MakeBlur(kNormal_SkBlurStyle, sigma);
+    matrix.preTranslate(middle_of_blurred_shape.x(), middle_of_blurred_shape.y());
+    return SkMaskFilter::MakeBlur(kNormal_SkBlurStyle, matrix.mapRadius(sigma), false);
+}
+
+static void draw_shape(SkCanvas& canvas, RustFFI::FfiShape const& shape, SkPaint paint, float blur_sigma)
+{
+    auto blurred = [&](SkPoint middle_of_shape) -> SkPaint const& {
+        if (blur_sigma > 0)
+            paint.setMaskFilter(blur_mask_filter(canvas, blur_sigma, middle_of_shape));
+        return paint;
+    };
     switch (shape.kind) {
     case RustFFI::ShapeKind::EverythingInsideClip:
         canvas.drawPaint(paint);
         return;
     case RustFFI::ShapeKind::Rect:
-        canvas.drawRect(to_skia_rect(shape.rect), paint);
+        canvas.drawRect(to_skia_rect(shape.rect), blurred(to_skia_rect(shape.rect).center()));
         return;
     case RustFFI::ShapeKind::Path: {
         auto path = Gfx::skia_path_from_serialized_bytes(shape.path_bytes);
         path.setFillType(to_skia_path_fill_type(shape.winding_rule));
-        canvas.drawPath(path, paint);
+        canvas.drawPath(path, blurred(path.getBounds().center()));
         return;
     }
     case RustFFI::ShapeKind::Line:
-        canvas.drawLine(to_skia_point(shape.from), to_skia_point(shape.to), paint);
+        canvas.drawLine(to_skia_point(shape.from), to_skia_point(shape.to), blurred((to_skia_point(shape.from) + to_skia_point(shape.to)) * 0.5f));
         return;
     case RustFFI::ShapeKind::Ellipse:
-        canvas.drawOval(to_skia_rect(shape.rect), paint);
+        canvas.drawOval(to_skia_rect(shape.rect), blurred(to_skia_rect(shape.rect).center()));
         return;
-    case RustFFI::ShapeKind::RoundedRect:
-        canvas.drawRRect(to_skia_rrect(shape.rounded_rect), paint);
+    case RustFFI::ShapeKind::RoundedRect: {
+        auto rounded_rect = to_skia_rrect(shape.rounded_rect);
+        canvas.drawRRect(rounded_rect, blurred(rounded_rect.rect().center()));
         return;
+    }
     case RustFFI::ShapeKind::RoundedRectRing: {
         auto outer = to_skia_rrect(shape.rounded_rect);
         auto inner = to_skia_rrect(shape.inner_rounded_rect);
         auto const& outer_bounds = outer.rect();
         auto const& inner_bounds = inner.rect();
+        // An even-odd fill would also paint where the inner rect reaches outside the outer one.
+        if (blur_sigma > 0 || !outer_bounds.contains(inner_bounds)) {
+            auto ring = Op(SkPath::RRect(outer), SkPath::RRect(inner), SkPathOp::kDifference_SkPathOp);
+            VERIFY(ring.has_value());
+            canvas.drawPath(*ring, blurred(outer_bounds.center()));
+            return;
+        }
         if (inner_bounds.left() > outer_bounds.left() && inner_bounds.top() > outer_bounds.top() && inner_bounds.right() < outer_bounds.right() && inner_bounds.bottom() < outer_bounds.bottom()) {
             canvas.drawDRRect(outer, inner, paint);
             return;
         }
         // Skia's GPU drawDRRect leaves ghost edges where the outlines coincide. A single path cancels those edges.
         canvas.drawPath(SkPathBuilder(SkPathFillType::kEvenOdd).addRRect(outer).addRRect(inner).setIsVolatile(true).detach(), paint);
+        return;
+    }
+    case RustFFI::ShapeKind::SpreadPath: {
+        auto path = Gfx::skia_path_from_serialized_bytes(shape.path_bytes);
+        if (shape.spread != 0) {
+            SkPaint outline_paint;
+            outline_paint.setStyle(SkPaint::kStroke_Style);
+            outline_paint.setStrokeWidth(2 * AK::abs(shape.spread));
+            outline_paint.setStrokeJoin(SkPaint::kMiter_Join);
+            auto outline = skpathutils::FillPathWithPaint(path, outline_paint);
+            if (auto result = Op(path, outline, shape.spread > 0 ? SkPathOp::kUnion_SkPathOp : SkPathOp::kDifference_SkPathOp); result.has_value())
+                path = *result;
+        }
+        if (shape.cut_out_of.has_value()) {
+            if (auto result = Op(SkPath::Rect(to_skia_rect(shape.cut_out_of.value())), path, SkPathOp::kDifference_SkPathOp); result.has_value())
+                path = *result;
+        }
+        canvas.drawPath(path, blurred(path.getBounds().center()));
         return;
     }
     }
@@ -741,7 +785,7 @@ static void draw_shape(SkCanvas& canvas, RustFFI::FfiShape const& shape, SkPaint
 void SkiaPainter::fill(RustFFI::FfiShape const& shape, RustFFI::FfiPaint const& paint)
 {
     if (auto skia_paint = skia_paint_of(paint); skia_paint.has_value())
-        draw_shape(surface().canvas(), shape, *skia_paint);
+        draw_shape(surface().canvas(), shape, *skia_paint, paint.blur_sigma);
 }
 
 void SkiaPainter::stroke(RustFFI::FfiShape const& shape, RustFFI::Stroke const& stroke, RustFFI::FfiPaint const& paint)
@@ -755,104 +799,7 @@ void SkiaPainter::stroke(RustFFI::FfiShape const& shape, RustFFI::Stroke const& 
     skia_paint->setStrokeJoin(to_skia_join(stroke.join_style));
     skia_paint->setStrokeMiter(stroke.miter_limit);
     skia_paint->setPathEffect(SkDashPathEffect::Make({ stroke.dash_array.data(), stroke.dash_array.size() }, stroke.dash_offset));
-    draw_shape(surface().canvas(), shape, *skia_paint);
-}
-
-// Skia scales the blur of a mask filter by how far apart the canvas matrix maps points around the origin of the local
-// coordinate system. A matrix with perspective maps them differently across the plane, so under one the blur is scaled
-// by how far apart the matrix maps points around the middle of the blurred shape instead.
-static sk_sp<SkMaskFilter> blur_mask_filter(SkCanvas const& canvas, float sigma, SkPoint middle_of_blurred_shape)
-{
-    auto matrix = canvas.getTotalMatrix();
-    if (!matrix.hasPerspective())
-        return SkMaskFilter::MakeBlur(kNormal_SkBlurStyle, sigma);
-    matrix.preTranslate(middle_of_blurred_shape.x(), middle_of_blurred_shape.y());
-    return SkMaskFilter::MakeBlur(kNormal_SkBlurStyle, matrix.mapRadius(sigma), false);
-}
-
-void SkiaPainter::play_command(PaintOuterBoxShadow const& command)
-{
-    auto content_rrect = to_skia_rrect(command.device_content_rect, command.content_corner_radii);
-
-    auto& canvas = surface().canvas();
-    canvas.save();
-    canvas.clipRRect(content_rrect, SkClipOp::kDifference, true);
-    SkPaint paint;
-    paint.setAntiAlias(true);
-    paint.setColor(to_skia_color(command.color));
-    auto shadow_rounded_rect = to_skia_rrect(command.shadow_rect, command.shadow_corner_radii);
-    paint.setMaskFilter(blur_mask_filter(canvas, command.blur_radius / 2, shadow_rounded_rect.rect().center()));
-    canvas.drawRRect(shadow_rounded_rect, paint);
-    canvas.restore();
-}
-
-// An outer shadow is drawn outside the box's shape and an inner one inside it, blurred as the rounded rectangle box
-// shadows are.
-void SkiaPainter::play_command(PaintPathBoxShadow const& command)
-{
-    auto shape = path_from_data(command.shape_path_data);
-
-    // The spread distance grows the shape of an outer shadow, and shrinks the shape whose outside casts an inner one,
-    // by the outline of a stroke along the shape twice as wide.
-    auto shadow_shape = shape;
-    if (command.spread_shadow_shape_path_data.size != 0) {
-        shadow_shape = path_from_data(command.spread_shadow_shape_path_data);
-    } else if (command.spread_distance != 0) {
-        SkPaint outline_paint;
-        outline_paint.setStyle(SkPaint::kStroke_Style);
-        outline_paint.setStrokeWidth(2 * AK::abs(command.spread_distance));
-        outline_paint.setStrokeJoin(SkPaint::kMiter_Join);
-        auto outline = skpathutils::FillPathWithPaint(shape, outline_paint);
-        bool grows = command.inner ? command.spread_distance < 0 : command.spread_distance > 0;
-        if (auto result = Op(shape, outline, grows ? SkPathOp::kUnion_SkPathOp : SkPathOp::kDifference_SkPathOp); result.has_value())
-            shadow_shape = *result;
-    }
-    shadow_shape = shadow_shape.makeOffset(command.offset.x(), command.offset.y());
-
-    if (command.inner) {
-        // Everything outside the shape casts the inner shadow, so it is a rectangle reaching past the blur with the
-        // shape cut out of it.
-        auto margin = AK::abs(command.spread_distance) + AK::abs(command.offset.x()) + AK::abs(command.offset.y()) + command.blur_radius * 2 + 1;
-        auto outside = SkPath::Rect(shape.getBounds().makeOutset(margin, margin));
-        if (auto result = Op(outside, shadow_shape, SkPathOp::kDifference_SkPathOp); result.has_value())
-            shadow_shape = *result;
-    }
-
-    auto& canvas = surface().canvas();
-    canvas.save();
-    canvas.clipPath(shape, command.inner ? SkClipOp::kIntersect : SkClipOp::kDifference, true);
-    SkPaint paint;
-    paint.setAntiAlias(true);
-    paint.setColor(to_skia_color(command.color));
-    if (command.blur_radius > 0)
-        paint.setMaskFilter(blur_mask_filter(canvas, command.blur_radius / 2, shape.getBounds().center()));
-    canvas.drawPath(shadow_shape, paint);
-    canvas.restore();
-}
-
-void SkiaPainter::play_command(PaintInnerBoxShadow const& command)
-{
-    auto outer_rect = to_skia_rrect(command.outer_shadow_rect, command.content_corner_radii);
-    auto inner_rect = to_skia_rrect(command.inner_shadow_rect, command.inner_shadow_corner_radii);
-
-    auto outer_path = SkPath::RRect(outer_rect);
-    auto inner_path = SkPath::RRect(inner_rect);
-
-    auto result = Op(outer_path, inner_path, SkPathOp::kDifference_SkPathOp);
-    if (!result.has_value()) {
-        VERIFY_NOT_REACHED();
-    }
-    auto result_path = *std::move(result);
-
-    auto& canvas = surface().canvas();
-    SkPaint path_paint;
-    path_paint.setAntiAlias(true);
-    path_paint.setColor(to_skia_color(command.color));
-    path_paint.setMaskFilter(blur_mask_filter(canvas, command.blur_radius / 2, outer_rect.rect().center()));
-    canvas.save();
-    canvas.clipRRect(to_skia_rrect(command.device_content_rect, command.content_corner_radii), true);
-    canvas.drawPath(result_path, path_paint);
-    canvas.restore();
+    draw_shape(surface().canvas(), shape, *skia_paint, paint.blur_sigma);
 }
 
 void SkiaPainter::play_command(PaintTextShadow const& command)
@@ -889,11 +836,6 @@ void SkiaPainter::play_command(PaintTextShadow const& command)
         draw_glyph_run(canvas, *blob, command.rect, command.translation, command.orientation, shadow_paint);
         canvas.restore();
     }
-}
-
-SkPath SkiaPainter::path_from_data(DisplayListDataSpan path_data) const
-{
-    return Gfx::skia_path_from_serialized_bytes(inline_data(path_data));
 }
 
 void SkiaPainter::push_clip(ReplayClip const& clip)

@@ -124,6 +124,7 @@ pub enum ShapeKind {
     Ellipse,
     RoundedRect,
     RoundedRectRing,
+    SpreadPath,
 }
 
 #[derive(Default)]
@@ -137,6 +138,8 @@ pub struct FfiShape<'a> {
     pub to: FloatPoint,
     pub rounded_rect: RoundedRect,
     pub inner_rounded_rect: RoundedRect,
+    pub spread: f32,
+    pub cut_out_of: OptionalFloatRect,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -162,6 +165,7 @@ pub struct FfiPaint<'a> {
     pub compositing_and_blending_operator: CompositingAndBlendingOperator,
     pub isolated_backdrop_color: OptionalColor,
     pub anti_aliased: bool,
+    pub blur_sigma: f32,
 }
 
 pub struct FfiRaster {
@@ -383,6 +387,17 @@ fn ffi_shape<'a>(shape: &Shape<'a>) -> FfiShape<'a> {
             inner_rounded_rect: inner,
             ..Default::default()
         },
+        Shape::SpreadPath {
+            bytes,
+            spread,
+            cut_out_of,
+        } => FfiShape {
+            kind: ShapeKind::SpreadPath,
+            path_bytes: Span::new(bytes),
+            spread,
+            cut_out_of: cut_out_of.into(),
+            ..Default::default()
+        },
     }
 }
 
@@ -415,6 +430,7 @@ fn ffi_paint<'a>(paint: &Paint<'a, FfiRaster>) -> FfiPaint<'a> {
         compositing_and_blending_operator: paint.compositing_and_blending_operator,
         isolated_backdrop_color: paint.isolated_backdrop_color,
         anti_aliased: paint.anti_aliased,
+        blur_sigma: paint.blur_sigma,
         ..source
     }
 }

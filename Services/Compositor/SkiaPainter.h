@@ -132,7 +132,6 @@ private:
     sk_sp<SkImageFilter> layer_image_filter(Compositing::ReplayLayer const&);
     sk_sp<SkImageFilter> backdrop_image_filter(Compositing::ReplayLayer const&, bool limited_to_region);
     sk_sp<SkImageFilter> image_filter_from_bytes(ReadonlyBytes, Optional<Gfx::FloatRect> blur_edge = {});
-    SkPath path_from_data(Compositing::DisplayListDataSpan) const;
 
     PainterResources const& m_resources;
     PainterOptions m_options;

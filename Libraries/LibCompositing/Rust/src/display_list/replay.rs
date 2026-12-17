@@ -13,9 +13,10 @@ use crate::display_list::commands::{
     DisplayListPaintStyleType, DrawCompositedContext, DrawEllipse, DrawGlyphRun, DrawIsolatedGroup, DrawLine, DrawRect,
     DrawRepeatedDecodedImageFrame, DrawRepeatedTile, DrawTiledDecodedImageFrame, EffectNodeIndex, FillPath, FillRect,
     FillRectWithRoundedCorners, FillRoundedRectRing, ImageFrameResourceId, InlineClipKind, LayerColorFilter,
-    OptionalAffineTransform, OptionalColor, OptionalFloatRect, PaintCaret, PaintConicGradient, PaintLinearGradient,
-    PaintRadialGradient, PaintScrollBar, PaintVectorImage, PathPaintKind, Repeat, ReplayClip, ReplayLayer,
-    SpatialNodeIndex, StrokePath, command_types_played_as_recorded,
+    OptionalAffineTransform, OptionalColor, OptionalFloatRect, PaintCaret, PaintConicGradient, PaintInnerBoxShadow,
+    PaintLinearGradient, PaintOuterBoxShadow, PaintPathBoxShadow, PaintRadialGradient, PaintScrollBar,
+    PaintVectorImage, PathPaintKind, Repeat, ReplayClip, ReplayLayer, SpatialNodeIndex, StrokePath,
+    command_types_played_as_recorded,
 };
 use crate::display_list::depth_sorted_plan::{
     DepthSortedReplayPlan, DepthSortedReplayStep, build_depth_sorted_replay_plan,
@@ -76,6 +77,13 @@ pub enum Shape<'a> {
         outer: RoundedRect,
         inner: RoundedRect,
     },
+    /// The path grown by `spread` (shrunk where it is negative) by the outline of a miter-joined stroke, or, with
+    /// `cut_out_of`, what is left of that rect without it.
+    SpreadPath {
+        bytes: &'a [u8],
+        spread: f32,
+        cut_out_of: Option<FloatRect>,
+    },
 }
 
 pub enum PaintSource<'a, Raster> {
@@ -91,6 +99,8 @@ pub struct Paint<'a, Raster> {
     pub compositing_and_blending_operator: CompositingAndBlendingOperator,
     pub isolated_backdrop_color: OptionalColor,
     pub anti_aliased: bool,
+    /// The sigma of a Gaussian blur of what is drawn, in the coordinates of the shape. 0 for none.
+    pub blur_sigma: f32,
 }
 
 /// The raster primitives a replay draws through. Everything a painter is handed is resolved for the frame: it never
@@ -1075,6 +1085,7 @@ fn color_paint<'a, Raster>(color: Color, opacity: f32, should_anti_alias: Should
         compositing_and_blending_operator: CompositingAndBlendingOperator::Normal,
         isolated_backdrop_color: OptionalColor::none(),
         anti_aliased: should_anti_alias == ShouldAntiAlias::Yes,
+        blur_sigma: 0.0,
     }
 }
 
@@ -1150,6 +1161,55 @@ fn fill_rounded_rect_ring<Painter: ReplayPainter + ?Sized>(
         inner: rounded_rect(inner, inner_radii),
     };
     canvas.painter.fill(&ring, &paint);
+}
+
+fn shadow_paint<'a, Raster>(color: Color, blur_radius: i32) -> Paint<'a, Raster> {
+    Paint {
+        blur_sigma: (blur_radius / 2) as f32,
+        ..color_paint(color, 1.0, ShouldAntiAlias::Yes)
+    }
+}
+
+/// An outer shadow is drawn outside the shape and an inner one inside it, offset within that clip.
+fn paint_path_box_shadow<Painter: ReplayPainter + ?Sized>(
+    canvas: &mut ReplayCanvas<'_, Painter>,
+    command: &PaintPathBoxShadow,
+    payload: &[u8],
+) {
+    let shape = span_bytes(payload, command.shape_path_data);
+    let bounds = command.shape_path_bounding_rect;
+    let clip_mode = if command.inner {
+        ClipMode::Intersect
+    } else {
+        ClipMode::Difference
+    };
+    canvas.push_clip_path_bytes(shape, WindingRule::Nonzero, clip_mode, bounds);
+    let offset = command.offset;
+    canvas.push_transform(&AffineTransform::identity().translated(offset.x, offset.y));
+    // The spread distance grows the shape of an outer shadow, and shrinks the shape whose outside casts an inner one.
+    let spread_shape = span_bytes(payload, command.spread_shadow_shape_path_data);
+    let (bytes, spread) = match (spread_shape.is_empty(), command.inner) {
+        (false, _) => (spread_shape, 0.0),
+        (true, false) => (shape, command.spread_distance),
+        (true, true) => (shape, -command.spread_distance),
+    };
+    // Everything outside the shape casts an inner shadow, so it is a rect reaching past the blur with the shape cut out.
+    let margin =
+        command.spread_distance.abs() + offset.x.abs() + offset.y.abs() + (command.blur_radius * 2) as f32 + 1.0;
+    let cut_out_of = command.inner.then(|| {
+        bounds
+            .inflated(margin * 2.0, margin * 2.0)
+            .translated(-offset.x, -offset.y)
+    });
+    let shadow = Shape::SpreadPath {
+        bytes,
+        spread,
+        cut_out_of,
+    };
+    let paint = shadow_paint(command.color, command.blur_radius);
+    canvas.painter.fill(&shadow, &paint);
+    canvas.pop();
+    canvas.pop();
 }
 
 fn plain_stroke<'a>(thickness: f32) -> Stroke<'a> {
@@ -1483,6 +1543,7 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
                     compositing_and_blending_operator: command.compositing_and_blending_operator,
                     isolated_backdrop_color: command.isolated_backdrop_color,
                     anti_aliased: true,
+                    blur_sigma: 0.0,
                 },
             );
         }
@@ -1509,6 +1570,7 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
                     compositing_and_blending_operator: command.compositing_and_blending_operator,
                     isolated_backdrop_color: command.isolated_backdrop_color,
                     anti_aliased: true,
+                    blur_sigma: 0.0,
                 },
             );
         }
@@ -1549,6 +1611,7 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
                     compositing_and_blending_operator: CompositingAndBlendingOperator::Normal,
                     isolated_backdrop_color: OptionalColor::none(),
                     anti_aliased: true,
+                    blur_sigma: 0.0,
                 },
             );
         }
@@ -1596,6 +1659,7 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
                     compositing_and_blending_operator: command.compositing_and_blending_operator,
                     isolated_backdrop_color: command.isolated_backdrop_color,
                     anti_aliased: false,
+                    blur_sigma: 0.0,
                 },
             );
         }
@@ -1626,6 +1690,7 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
                     compositing_and_blending_operator: command.compositing_and_blending_operator,
                     isolated_backdrop_color: command.isolated_backdrop_color,
                     anti_aliased: true,
+                    blur_sigma: 0.0,
                 },
             );
         }
@@ -1653,6 +1718,7 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
                     compositing_and_blending_operator: command.compositing_and_blending_operator,
                     isolated_backdrop_color: command.isolated_backdrop_color,
                     anti_aliased: true,
+                    blur_sigma: 0.0,
                 },
             );
         }
@@ -1689,6 +1755,38 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
         DisplayListCommandType::DrawLine => draw_line(canvas.painter, &read_command::<DrawLine>(payload)),
         DisplayListCommandType::FillRoundedRectRing => {
             fill_rounded_rect_ring(canvas, &read_command::<FillRoundedRectRing>(payload));
+        }
+        DisplayListCommandType::PaintOuterBoxShadow => {
+            let command = read_command::<PaintOuterBoxShadow>(payload);
+            canvas.push_clip(&ReplayClip {
+                rect: command.device_content_rect.to_float(),
+                corner_radii: command.content_corner_radii,
+                mode: ClipMode::Difference,
+                anti_aliased: true,
+            });
+            let shadow = Shape::RoundedRect(rounded_rect(command.shadow_rect, command.shadow_corner_radii));
+            let paint = shadow_paint(command.color, command.blur_radius);
+            canvas.painter.fill(&shadow, &paint);
+            canvas.pop();
+        }
+        DisplayListCommandType::PaintInnerBoxShadow => {
+            let command = read_command::<PaintInnerBoxShadow>(payload);
+            canvas.push_clip(&ReplayClip {
+                rect: command.device_content_rect.to_float(),
+                corner_radii: command.content_corner_radii,
+                mode: ClipMode::Intersect,
+                anti_aliased: true,
+            });
+            let shadow = Shape::RoundedRectRing {
+                outer: rounded_rect(command.outer_shadow_rect, command.content_corner_radii),
+                inner: rounded_rect(command.inner_shadow_rect, command.inner_shadow_corner_radii),
+            };
+            let paint = shadow_paint(command.color, command.blur_radius);
+            canvas.painter.fill(&shadow, &paint);
+            canvas.pop();
+        }
+        DisplayListCommandType::PaintPathBoxShadow => {
+            paint_path_box_shadow(canvas, &read_command::<PaintPathBoxShadow>(payload), payload);
         }
         DisplayListCommandType::DrawEllipse => {
             let command = read_command::<DrawEllipse>(payload);

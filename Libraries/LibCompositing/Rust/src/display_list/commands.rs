@@ -122,9 +122,6 @@ macro_rules! command_types_played_as_recorded {
         DisplayListCommandType::DrawScaledDecodedImageFrame
             | DisplayListCommandType::DrawCanvas
             | DisplayListCommandType::DrawVideoFrame
-            | DisplayListCommandType::PaintOuterBoxShadow
-            | DisplayListCommandType::PaintInnerBoxShadow
-            | DisplayListCommandType::PaintPathBoxShadow
             | DisplayListCommandType::PaintTextShadow
     };
 }
