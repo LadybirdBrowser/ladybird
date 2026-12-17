@@ -364,7 +364,7 @@ style_boundary! {
         } => {
             let target = super::pipeline::PseudoElementTarget {
                 kind: pseudo_kind,
-                highlight_name,
+                name: highlight_name,
             };
             engine.set_held_pseudo_style_record(node, target, style_record);
             drop(released);

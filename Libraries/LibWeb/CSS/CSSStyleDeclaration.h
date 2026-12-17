@@ -43,7 +43,7 @@ public:
     {
         if (!m_owner_element)
             return {};
-        return DOM::AbstractElement { m_owner_element.as_nonnull(), m_owner_pseudo_element, owner_highlight_name() };
+        return DOM::AbstractElement { m_owner_element.as_nonnull(), m_owner_pseudo_element, owner_name_argument() };
     }
     void set_owner_node(Optional<DOM::AbstractElement>);
 
@@ -51,7 +51,7 @@ public:
     [[nodiscard]] bool is_updating() const { return m_updating; }
     void set_is_updating(bool value) { m_updating = value; }
 
-    virtual Utf16FlyString owner_highlight_name() const { return {}; }
+    virtual Utf16FlyString owner_name_argument() const { return {}; }
 
     // The object of an interface implemented in Rust that owns this declaration block, whose wrappers are this block's.
     void set_owner(Bindings::InterfaceName, Bindings::RustInterfaceCell&);

@@ -135,7 +135,7 @@ impl StyleInstallation {
                     PseudoSlot(kind) => {
                         let target = super::PseudoElementTarget {
                             kind,
-                            highlight_name: StyleAtomID(swap.highlight_name),
+                            name: StyleAtomID(swap.highlight_name),
                         };
                         state.set_held_pseudo_style_record(node, target, swap.style_record());
                     }
@@ -661,7 +661,7 @@ impl RetainedState {
                             self,
                             node,
                             PseudoSlot::pseudo_element(target.kind),
-                            target.highlight_name,
+                            target.name,
                             new_pseudo_record,
                         ));
                     }

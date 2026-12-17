@@ -605,10 +605,10 @@ impl StyleEngine {
                 let answered = self.install_demanded_element(node, &record);
                 RecordDemandAnswer::Record { record: answered }
             }
-            RecordDemand::PseudoElement(pseudo_demand, pseudo_element, highlight_name) => {
+            RecordDemand::PseudoElement(pseudo_demand, pseudo_element, name) => {
                 let target = PseudoElementTarget {
                     kind: pseudo_element as u8,
-                    highlight_name,
+                    name,
                 };
                 let starting_style = pseudo_demand == FfiPseudoElementRecordDemand::StartingStyle;
                 self.answer_pseudo_element_demand(node, &record, target, demand.is_read_only(), starting_style)

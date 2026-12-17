@@ -53,7 +53,7 @@ impl ElementMatch {
     pub(super) fn styles(&self, index: &RuleIndex, target: super::PseudoElementTarget) -> bool {
         self.pseudo_kind == target.kind
             && (target.kind != super::super::publication::pseudo_kind::HIGHLIGHT
-                || index.entry_styles_custom_highlight(self.entry, target.highlight_name))
+                || index.entry_styles_custom_highlight(self.entry, target.name))
     }
 
     /// Whether the entry styles a pseudo-element.

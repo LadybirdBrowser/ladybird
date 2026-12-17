@@ -52,7 +52,7 @@ public:
     RustDeclarationBlock const& declaration_block() const { return m_declarations; }
     u64 identity() const { return m_declarations.identity(); }
 
-    virtual Utf16FlyString owner_highlight_name() const override { return m_owner_highlight_name; }
+    virtual Utf16FlyString owner_name_argument() const override { return m_owner_name_argument; }
 
     bool has_property(PropertyID) const;
 
@@ -87,7 +87,7 @@ private:
     Vector<Utf16FlyString> const& computed_custom_property_names() const;
 
     RustDeclarationBlock m_declarations;
-    Utf16FlyString m_owner_highlight_name;
+    Utf16FlyString m_owner_name_argument;
     mutable Vector<Utf16FlyString> m_cached_computed_custom_property_names;
     mutable GC::Weak<DOM::Document> m_cached_computed_custom_property_document;
     mutable RefPtr<CustomPropertyData const> m_cached_computed_custom_property_data;
