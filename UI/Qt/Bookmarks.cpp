@@ -162,6 +162,7 @@ QMenu& Bookmarks::create_menu(QWidget& parent)
     menu->addSeparator();
     menu->addAction(m_toggle_bookmark_action);
     menu->addAction(m_bookmark_all_tabs_action);
+    dismiss_menu_on_tab_selection_change(*menu);
     menu->addAction(m_bookmarks_separator);
     rebuild_menu_items(*menu);
 

@@ -91,6 +91,7 @@ QMenuBar* Application::create_application_menu_bar(ForBrowserWindow for_browser_
     if (for_browser_window == ForBrowserWindow::Yes) {
         file_menu->addAction(m_close_current_tab_action);
         file_menu->addAction(m_close_current_window_action);
+        dismiss_menu_on_tab_selection_change(*file_menu);
     }
     file_menu->addSeparator();
     file_menu->addAction(m_open_file_action);
