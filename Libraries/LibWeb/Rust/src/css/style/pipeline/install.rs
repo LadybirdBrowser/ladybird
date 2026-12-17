@@ -327,11 +327,10 @@ impl RetainedState {
                     .unwrap_or(computed::FinalStyleRecordID::NONE)
             );
             let old = old_record.raw();
-            // The record of the parent an element inherits from is installed before its own.
+            // The parent is installed first. Its animation overlay shares the base record's environment.
             debug_assert_eq!(parent, self.projection.inheritance_parent(node));
             let parent_environment = parent
-                .and_then(|parent| records.assigned_style_record(parent))
-                .and_then(|record| records.style_record_custom_property_environment(record.raw()))
+                .and_then(|parent| records.custom_property_environment_identity(parent))
                 .unwrap_or(0);
             // Only a store of the element's own needs comparison with the one its parent hands down.
             let parent_record = record
