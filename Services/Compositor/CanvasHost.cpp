@@ -11,6 +11,7 @@
 #include <Compositor/OpenGLContext.h>
 #include <Compositor/PaintingSurface.h>
 #include <Compositor/SkiaBackendContext.h>
+#include <Compositor/SkiaUtils.h>
 #include <Compositor/VideoFrameHolds.h>
 #include <Compositor/VideoFrameSkia.h>
 #include <LibCompositing/CanvasSize.h>
@@ -19,7 +20,46 @@
 #include <LibGfx/ColorSpace.h>
 #include <core/SkImage.h>
 
+// NB: GPU canvases share the compositor's Skia context.
+struct Gfx::DecodedImageFrameRasterizerData final : public Gfx::RasterizerData {
+    sk_sp<SkImage> raster_image;
+    sk_sp<SkImage> gpu_image;
+};
+
 namespace Compositor {
+
+sk_sp<SkImage> image_of_canvas_image_frame(Gfx::DecodedImageFrame const& frame, RefPtr<Gfx::SkiaBackendContext> const& skia_backend_context)
+{
+    auto& images = frame.identity().rasterizer_data().get([] { return make<Gfx::DecodedImageFrameRasterizerData>(); });
+    auto& cached_image = skia_backend_context ? images.gpu_image : images.raster_image;
+    if (cached_image)
+        return cached_image;
+
+    if (skia_backend_context) {
+        if (auto texture_image = Gfx::sk_texture_image_sharing_pixels_of_decoded_image_frame(frame, *skia_backend_context)) {
+            cached_image = texture_image;
+            return texture_image;
+        }
+    }
+
+    cached_image = Gfx::sk_image_adopting_bitmap(frame.bitmap_sharing_pixels(), frame.color_space());
+    return cached_image;
+}
+
+Gfx::Font const* CanvasHost::Canvas2DPainterResources::font(Compositing::FontResourceId id) const
+{
+    return m_host.m_described_canvas_2d_fonts.contains(id) ? &m_host.m_described_canvas_2d_fonts.font(id) : nullptr;
+}
+
+Compositing::RegisteredImageFrame const* CanvasHost::Canvas2DPainterResources::image_frame(Compositing::ImageFrameResourceId id) const
+{
+    return m_host.m_image_frames_registered_while_painting ? m_host.m_image_frames_registered_while_painting->image_frame(id).ptr() : nullptr;
+}
+
+sk_sp<SkImage> CanvasHost::Canvas2DPainterResources::image_of_image_frame(Compositing::RegisteredImageFrame const& image_frame, Compositing::ImageFrameResourceId) const
+{
+    return image_of_canvas_image_frame(image_frame.frame(), m_skia_backend_context);
+}
 
 struct CanvasHost::VideoFrameImage {
     AK_ALLOC_WITH_KMALLOC;
@@ -128,8 +168,11 @@ bool CanvasHost::create_2d_context(Compositing::CanvasId canvas_id, Gfx::IntSize
         return false;
 
     auto draw_surface = command_player->surface();
+    Compositing::RustFFI::CanvasAtStart whole_canvas { .matrix = Gfx::FloatMatrix4x4::identity(), .clip_bounds = draw_surface->rect(), .allows_lcd_text = false };
+    auto& painter_resources = will_read_frequently ? m_painter_resources_in_memory : m_painter_resources_on_gpu;
     Canvas2DContext context {
         .command_player = command_player.release_nonnull(),
+        .painter = make<SkiaPainter>(*draw_surface, whole_canvas, painter_resources, PainterOptions { .colors_are_in_surface_color_space = true }),
         .presented_surfaces = {},
         .presented_surface = draw_surface,
     };
@@ -249,12 +292,12 @@ bool CanvasHost::describe_canvas_2d_fonts(Vector<Compositing::DisplayListFontDes
     return true;
 }
 
-Canvas2DCommandPlayer& CanvasHost::begin_2d_painting(Compositing::CanvasId canvas_id, Compositing::RegisteredImageFrames const& registered_image_frames)
+SkiaPainter& CanvasHost::begin_2d_painting(Compositing::CanvasId canvas_id, Compositing::RegisteredImageFrames const& registered_image_frames)
 {
     VERIFY(!m_image_frames_registered_while_painting);
     m_image_frames_registered_while_painting = &registered_image_frames;
     m_painting_sampled_video_frame_on_gpu = false;
-    return *canvas_2d_context(canvas_id).command_player;
+    return *canvas_2d_context(canvas_id).painter;
 }
 
 bool CanvasHost::end_2d_painting_reporting_whether_video_frames_were_sampled_on_gpu()

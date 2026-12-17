@@ -140,8 +140,8 @@ private:
         ConnectionFromWebContent& web_content_client;
         ContextRasterTargets raster_targets;
         // What a painting of the page of the context draws with, and what a painting of the overlays over it does.
-        PainterResources page_painter_resources;
-        PainterResources overlay_painter_resources;
+        DisplayListPainterResources page_painter_resources;
+        DisplayListPainterResources overlay_painter_resources;
     };
 
     PresentedContext* presented_context_if_present(Web::CompositorContextId);
@@ -212,7 +212,7 @@ private:
         RefPtr<Gfx::PaintingSurface> target_surface;
         // The painter is there while the target is painted into. It rasters on the CPU, so the pixels match a raster
         // of the same list in any other process.
-        Optional<PainterResources> painter_resources;
+        Optional<DisplayListPainterResources> painter_resources;
         OwnPtr<SkiaPainter> painter;
     };
     HashMap<WebContentClientId, HashMap<u64, NonnullOwnPtr<StagedRasterization>>> m_staged_rasterizations;

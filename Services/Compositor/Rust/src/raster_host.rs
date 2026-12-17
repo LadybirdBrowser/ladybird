@@ -18,6 +18,7 @@ use crate::webgl::host::{
 };
 use crate::window_server::{VideoFrameForWindowServer, frame_has_surface};
 use ak::time::MonotonicTime;
+use libcompositing_rust::display_list::canvas_2d_replay::Canvas2DState;
 use libcompositing_rust::display_list::commands::VideoSinkHandle;
 use libcompositing_rust::display_list::commands::{CanvasId, CompositorContextId, DisplayListCommandType};
 use libcompositing_rust::display_list::storage::{
@@ -177,6 +178,7 @@ pub struct FfiWindowServerGpuDevice {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct FfiCanvas2DPainter {
+    pub painter: FfiRasterPainter,
     pub player: *mut c_void,
     /// Plays a command, whose payload is lent for the call.
     pub play_command: unsafe extern "C" fn(*mut c_void, DisplayListCommandType, ak::Span<'_, u8>),
@@ -1241,9 +1243,16 @@ pub struct Canvas2DPainting<'a> {
 }
 
 impl Canvas2DPainting<'_> {
-    pub fn play_command(&self, command_type: DisplayListCommandType, payload: &[u8]) {
-        // SAFETY: The painting has not ended, and the player reads the payload during the call.
-        unsafe { (self.painter.play_command)(self.painter.player, command_type, ak::Span::new(payload)) };
+    pub fn play_tape(&mut self, tape: &[u8], state: &mut Canvas2DState) {
+        let FfiCanvas2DPainter {
+            painter,
+            player,
+            play_command,
+        } = &mut self.painter;
+        state.play_tape(tape, painter, |command_type, payload| {
+            // SAFETY: The painting has not ended, and the player reads the payload during the call.
+            unsafe { play_command(*player, command_type, ak::Span::new(payload)) };
+        });
     }
 
     pub fn end_reporting_whether_video_frames_were_sampled_on_the_gpu(self) -> bool {

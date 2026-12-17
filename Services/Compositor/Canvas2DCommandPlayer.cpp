@@ -12,6 +12,7 @@
 #include <AK/GenericShorthands.h>
 #include <AK/Math.h>
 #include <Compositor/Canvas2DCommandPlayer.h>
+#include <Compositor/CanvasHost.h>
 #include <Compositor/FontSkia.h>
 #include <Compositor/PaintingSurface.h>
 #include <Compositor/SkiaBackendContext.h>
@@ -30,18 +31,9 @@
 #include <core/SkImage.h>
 #include <core/SkMaskFilter.h>
 #include <core/SkPaint.h>
-#include <core/SkPath.h>
-#include <core/SkPathBuilder.h>
 #include <core/SkSurface.h>
-#include <effects/SkDashPathEffect.h>
 #include <effects/SkGradient.h>
 #include <effects/SkImageFilters.h>
-
-// NB: GPU canvases share the compositor's Skia context.
-struct Gfx::DecodedImageFrameRasterizerData final : public Gfx::RasterizerData {
-    sk_sp<SkImage> raster_image;
-    sk_sp<SkImage> gpu_image;
-};
 
 namespace Compositor {
 
@@ -56,7 +48,6 @@ ErrorOr<NonnullOwnPtr<Canvas2DCommandPlayer>> Canvas2DCommandPlayer::create(RefP
 Canvas2DCommandPlayer::Canvas2DCommandPlayer(NonnullRefPtr<Gfx::PaintingSurface> surface, Gfx::ColorSpace const& color_space, Resolvers resolvers)
     : m_color_space(color_space)
     , m_surface(move(surface))
-    , m_initial_save_count(m_surface->canvas().save())
     , m_resolvers(move(resolvers))
 {
 }
@@ -65,21 +56,7 @@ Canvas2DCommandPlayer::~Canvas2DCommandPlayer() = default;
 
 sk_sp<SkImage> Canvas2DCommandPlayer::image_of_frame(Gfx::DecodedImageFrame const& frame) const
 {
-    auto& images = frame.identity().rasterizer_data().get([] { return make<Gfx::DecodedImageFrameRasterizerData>(); });
-    auto skia_backend_context = m_surface->skia_backend_context();
-    auto& cached_image = skia_backend_context ? images.gpu_image : images.raster_image;
-    if (cached_image)
-        return cached_image;
-
-    if (skia_backend_context) {
-        if (auto texture_image = Gfx::sk_texture_image_sharing_pixels_of_decoded_image_frame(frame, *skia_backend_context)) {
-            cached_image = texture_image;
-            return texture_image;
-        }
-    }
-
-    cached_image = Gfx::sk_image_adopting_bitmap(frame.bitmap_sharing_pixels(), frame.color_space());
-    return cached_image;
+    return image_of_canvas_image_frame(frame, m_surface->skia_backend_context());
 }
 
 NonnullRefPtr<Gfx::PaintingSurface> Canvas2DCommandPlayer::surface() const
@@ -100,10 +77,16 @@ void Canvas2DCommandPlayer::play_command(DisplayListCommandType command_type, Re
     case DisplayListCommandType::command_type:                                      \
         play_command(read_display_list_object<Compositing::command_type>(payload)); \
         break;
-        ENUMERATE_CANVAS_2D_COMMANDS(PLAY_CANVAS_2D_COMMAND)
+        PLAY_CANVAS_2D_COMMAND(Canvas2DDrawGlyphRuns)
+        PLAY_CANVAS_2D_COMMAND(Canvas2DDrawImageFrame)
+        PLAY_CANVAS_2D_COMMAND(Canvas2DDrawCanvas)
+        PLAY_CANVAS_2D_COMMAND(Canvas2DDrawVideoFrame)
+        PLAY_CANVAS_2D_COMMAND(Canvas2DClearCanvas)
+        PLAY_CANVAS_2D_COMMAND(Canvas2DPutImageFrame)
+        PLAY_CANVAS_2D_COMMAND(Canvas2DPutPixels)
 #undef PLAY_CANVAS_2D_COMMAND
     default:
-        // NB: Validation lets only the commands of the canvas 2D stream onto the tape of a canvas.
+        // NB: The painter draws the other commands of the canvas 2D stream.
         VERIFY_NOT_REACHED();
     }
     m_payload = {};
@@ -123,11 +106,6 @@ static Vector<T> inline_objects(ReadonlyBytes bytes)
     if (!objects.is_empty())
         __builtin_memcpy(objects.data(), bytes.data(), objects.size() * sizeof(T));
     return objects;
-}
-
-SkPath Canvas2DCommandPlayer::path_from(DisplayListDataSpan path_data) const
-{
-    return Gfx::skia_path_from_serialized_bytes(inline_data(path_data));
 }
 
 sk_sp<SkImageFilter> Canvas2DCommandPlayer::image_filter_from(Canvas2DCompositing const& compositing) const
@@ -412,104 +390,6 @@ static void draw_with_compositing(SkCanvas& canvas, SkPaint& paint, Canvas2DComp
     canvas.restore();
 }
 
-// https://html.spec.whatwg.org/multipage/canvas.html#trace-a-path
-static SkPath prune_path_for_stroking(SkPath const& path)
-{
-    // 2. Prune all zero-length line segments from path.
-    // 3. Remove from path any subpaths containing no lines (i.e. subpaths with just one point).
-    // NB: Skia strokes a zero-length segment with caps, so such segments and the subpaths that are left with no
-    //     lines are removed before the path is stroked.
-    auto is_zero_length = [](SkSpan<SkPoint const> points) {
-        for (size_t i = 1; i < points.size(); ++i) {
-            if (points[i] != points[0])
-                return false;
-        }
-        return true;
-    };
-
-    SkPathBuilder builder(path.getFillType());
-    bool subpath_has_lines = false;
-    auto iterator = path.iter();
-    while (auto record = iterator.next()) {
-        auto points = record->fPoints;
-        switch (record->fVerb) {
-        case SkPathVerb::kMove:
-            subpath_has_lines = false;
-            continue;
-        case SkPathVerb::kClose:
-            if (subpath_has_lines)
-                builder.close();
-            subpath_has_lines = false;
-            continue;
-        case SkPathVerb::kLine:
-        case SkPathVerb::kQuad:
-        case SkPathVerb::kConic:
-        case SkPathVerb::kCubic:
-            break;
-        }
-
-        if (is_zero_length(points))
-            continue;
-        if (!subpath_has_lines) {
-            builder.moveTo(points[0]);
-            subpath_has_lines = true;
-        }
-        switch (record->fVerb) {
-        case SkPathVerb::kLine:
-            builder.lineTo(points[1]);
-            break;
-        case SkPathVerb::kQuad:
-            builder.quadTo(points[1], points[2]);
-            break;
-        case SkPathVerb::kConic:
-            builder.conicTo(points[1], points[2], record->conicWeight());
-            break;
-        case SkPathVerb::kCubic:
-            builder.cubicTo(points[1], points[2], points[3]);
-            break;
-        default:
-            VERIFY_NOT_REACHED();
-        }
-    }
-    return builder.detach();
-}
-
-void Canvas2DCommandPlayer::play_command(Canvas2DFillPath const& command)
-{
-    auto path = path_from(command.path_data);
-    path.setFillType(Gfx::to_skia_path_fill_type(command.winding_rule));
-    auto paint = paint_from(command.paint, command.compositing);
-    if (!paint.has_value())
-        return;
-    paint->setAntiAlias(true);
-    draw_with_compositing(m_surface->canvas(), *paint, command.compositing, { .bounds = path.getBounds(), .is_one_path = true }, [&](SkCanvas& canvas, SkPaint const& paint) {
-        canvas.drawPath(path, paint);
-    });
-}
-
-void Canvas2DCommandPlayer::play_command(Canvas2DStrokePath const& command)
-{
-    // Skia treats zero thickness as a special case and will draw a hairline, while we want to draw nothing.
-    if (command.thickness <= 0)
-        return;
-
-    auto path = prune_path_for_stroking(path_from(command.path_data));
-    auto dash_array = inline_objects<float>(inline_data(command.dash_array));
-    auto paint = paint_from(command.paint, command.compositing);
-    if (!paint.has_value())
-        return;
-    paint->setAntiAlias(true);
-    paint->setStyle(SkPaint::Style::kStroke_Style);
-    paint->setStrokeWidth(command.thickness);
-    paint->setStrokeCap(Gfx::to_skia_cap(command.cap_style));
-    paint->setStrokeJoin(Gfx::to_skia_join(command.join_style));
-    paint->setStrokeMiter(command.miter_limit);
-    paint->setPathEffect(SkDashPathEffect::Make({ dash_array.data(), dash_array.size() }, command.dash_offset));
-    draw_with_compositing(m_surface->canvas(), *paint, command.compositing, { .bounds = path.getBounds(), .is_one_path = true }, [&](SkCanvas& canvas, SkPaint const& paint) {
-        canvas.drawPath(path, paint);
-    });
-}
-
 void Canvas2DCommandPlayer::play_command(Canvas2DDrawGlyphRuns const& command)
 {
     if (!m_resolvers.font)
@@ -619,11 +499,6 @@ void Canvas2DCommandPlayer::clear_rect(Gfx::FloatRect const& rect, Gfx::Color co
     canvas.restore();
 }
 
-void Canvas2DCommandPlayer::play_command(Canvas2DClearRect const& command)
-{
-    clear_rect(command.rect, command.color);
-}
-
 void Canvas2DCommandPlayer::play_command(Canvas2DDrawImageFrame const& command)
 {
     auto const* frame = m_resolvers.image_frame(command.frame_id.value());
@@ -702,35 +577,6 @@ void Canvas2DCommandPlayer::draw_image(SkImage const& image, Gfx::FloatRect cons
             &paint,
             SkCanvas::kStrict_SrcRectConstraint);
     });
-}
-
-void Canvas2DCommandPlayer::play_command(Canvas2DSetTransform const& command)
-{
-    m_surface->canvas().setMatrix(Gfx::to_skia_matrix(command.transform));
-}
-
-void Canvas2DCommandPlayer::play_command(Canvas2DSave const&)
-{
-    m_surface->canvas().save();
-}
-
-void Canvas2DCommandPlayer::play_command(Canvas2DRestore const&)
-{
-    m_surface->canvas().restore();
-}
-
-void Canvas2DCommandPlayer::play_command(Canvas2DClipPath const& command)
-{
-    auto path = path_from(command.path_data);
-    path.setFillType(Gfx::to_skia_path_fill_type(command.winding_rule));
-    m_surface->canvas().clipPath(path, SkClipOp::kIntersect, true);
-}
-
-void Canvas2DCommandPlayer::play_command(Canvas2DReset const&)
-{
-    auto& canvas = m_surface->canvas();
-    canvas.restoreToCount(m_initial_save_count);
-    canvas.save();
 }
 
 void Canvas2DCommandPlayer::play_command(Canvas2DClearCanvas const& command)

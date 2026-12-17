@@ -25,6 +25,7 @@
 #include <Compositor/Forward.h>
 #include <Compositor/OpenGLContext.h>
 #include <Compositor/PresentableSurface.h>
+#include <Compositor/SkiaPainter.h>
 #include <Compositor/VideoFrameView.h>
 #include <LibCompositing/DisplayList/DisplayListResourceIds.h>
 #include <LibCompositing/Forward.h>
@@ -51,6 +52,8 @@ namespace Compositor {
 class Canvas2DCommandPlayer;
 class VideoFrameHolds;
 
+sk_sp<SkImage> image_of_canvas_image_frame(Gfx::DecodedImageFrame const&, RefPtr<Gfx::SkiaBackendContext> const&);
+
 class CanvasHost {
 public:
     CanvasHost(RefPtr<Gfx::SkiaBackendContext>, CanvasSurfaceRegistry&, VideoFrameHolds const&);
@@ -62,7 +65,8 @@ public:
     void destroy_webgl_context(Compositing::CanvasId);
 
     [[nodiscard]] bool describe_canvas_2d_fonts(Vector<Compositing::DisplayListFontDescription> const&, Compositing::RegisteredTypefaces const&);
-    Canvas2DCommandPlayer& begin_2d_painting(Compositing::CanvasId, Compositing::RegisteredImageFrames const&);
+    SkiaPainter& begin_2d_painting(Compositing::CanvasId, Compositing::RegisteredImageFrames const&);
+    Canvas2DCommandPlayer& canvas_2d_command_player(Compositing::CanvasId id) { return *canvas_2d_context(id).command_player; }
     bool end_2d_painting_reporting_whether_video_frames_were_sampled_on_gpu();
     bool try_present_2d_context(Compositing::CanvasId);
     // A canvas that is not double buffered shows the surface its context draws into, and holds no other.
@@ -90,6 +94,7 @@ public:
 private:
     struct Canvas2DContext {
         NonnullOwnPtr<Canvas2DCommandPlayer> command_player;
+        NonnullOwnPtr<SkiaPainter> painter;
         PresentableSurfacePool presented_surfaces;
         NonnullRefPtr<Gfx::PaintingSurface> presented_surface;
 
@@ -104,7 +109,27 @@ private:
     bool present_copy_of_2d_context(Compositing::CanvasId, Canvas2DContext&, bool content_is_new);
     sk_sp<SkImage> held_video_frame_image(Media::VideoSinkHandle, u64 generation, RefPtr<Gfx::SkiaBackendContext> const& skia_backend_context_of_canvas, Gfx::IntSize& picture_size);
 
+    class Canvas2DPainterResources final : public PainterResources {
+    public:
+        Canvas2DPainterResources(CanvasHost& host, RefPtr<Gfx::SkiaBackendContext> skia_backend_context)
+            : m_host(host)
+            , m_skia_backend_context(move(skia_backend_context))
+        {
+        }
+
+        RefPtr<Gfx::SkiaBackendContext> const& skia_backend_context() const override { return m_skia_backend_context; }
+        Gfx::Font const* font(Compositing::FontResourceId) const override;
+        Compositing::RegisteredImageFrame const* image_frame(Compositing::ImageFrameResourceId) const override;
+        sk_sp<SkImage> image_of_image_frame(Compositing::RegisteredImageFrame const&, Compositing::ImageFrameResourceId) const override;
+
+    private:
+        CanvasHost& m_host;
+        RefPtr<Gfx::SkiaBackendContext> m_skia_backend_context;
+    };
+
     RefPtr<Gfx::SkiaBackendContext> m_skia_backend_context;
+    Canvas2DPainterResources m_painter_resources_on_gpu { *this, m_skia_backend_context };
+    Canvas2DPainterResources m_painter_resources_in_memory { *this, nullptr };
     CanvasSurfaceRegistry& m_canvas_surface_registry;
     Compositing::CanvasSurfaceOwnerId m_canvas_surface_owner_id;
     HashMap<Compositing::CanvasId, Context> m_contexts;

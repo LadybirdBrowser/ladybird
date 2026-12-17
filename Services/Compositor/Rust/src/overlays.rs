@@ -338,21 +338,8 @@ impl OverlayPicture {
         if let Some(controls) = &self.picture_in_picture_controls {
             canvas.push_layer(&ReplayLayer {
                 opacity: controls.opacity,
-                blend_mode: CompositingAndBlendingOperator::Normal,
-                filter_bytes: std::ptr::null(),
-                filter_bytes_size: 0,
-                backdrop_filter_bytes: std::ptr::null(),
-                backdrop_filter_bytes_size: 0,
-                backdrop_region: IntRect::default(),
-                backdrop_corner_radii: Default::default(),
-                backdrop_base_color: Color::TRANSPARENT,
-                backdrop_blur_edge: OptionalFloatRect::none(),
-                filter_cache_key: 0,
                 content_bounds: OptionalFloatRect::from(Some(controls.bounds.to_float())),
-                color_filter: Default::default(),
-                is_masked: false,
-                draws_content_onto_canvas_below: false,
-                filters_single_image: false,
+                ..Default::default()
             });
             replay_overlay_records(&controls.records, canvas);
             canvas.pop();

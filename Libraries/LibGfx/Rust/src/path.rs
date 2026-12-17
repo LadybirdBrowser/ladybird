@@ -15,8 +15,8 @@ use crate::geometry::{FloatPoint, FloatRect, FloatSize};
 use crate::matrix::AffineTransform;
 use crate::paint_enums::WindingRule;
 pub use arcs::elliptical_arc_tangent_angles;
-use geometry::PathGeometry;
 pub use geometry::PathVerb;
+use geometry::{PathElement, PathGeometry, Segment};
 pub use measure::PathVertex;
 
 mod arcs;
@@ -333,6 +333,44 @@ impl Path {
                 dash_offset: style.dash_offset,
             },
         ))
+    }
+
+    // https://html.spec.whatwg.org/multipage/canvas.html#trace-a-path
+    // 2. Prune all zero-length line segments from path.
+    // 3. Remove from path any subpaths containing no lines (i.e. subpaths with just one point).
+    pub fn without_zero_length_segments(&self) -> Path {
+        let mut pruned = PathGeometry::new();
+        pruned.set_fill_rule(self.geometry.fill_rule());
+        let mut subpath_has_lines = false;
+        for element in self.geometry.elements() {
+            let segment = match element {
+                PathElement::MoveTo(_) => {
+                    subpath_has_lines = false;
+                    continue;
+                }
+                PathElement::Close(_) => {
+                    if subpath_has_lines {
+                        pruned.contour_close();
+                    }
+                    subpath_has_lines = false;
+                    continue;
+                }
+                PathElement::Segment(segment) if segment.is_degenerate() => continue,
+                PathElement::Segment(segment) => segment,
+            };
+            if !subpath_has_lines {
+                pruned.contour_move_to(segment.start());
+                subpath_has_lines = true;
+            }
+            match segment {
+                Segment::Line([_, end]) => pruned.contour_line_to(end),
+                Segment::Quad([_, control, end]) => pruned.contour_quad_to(control, end),
+                Segment::Conic([_, control, end], weight) => pruned.contour_conic_to(control, end, weight),
+                Segment::Cubic([_, control1, control2, end]) => pruned.contour_cubic_to(control1, control2, end),
+            }
+        }
+        pruned.update_state_from_contours();
+        Self::from_geometry(pruned)
     }
 
     pub fn copy_transformed(&self, affine_values: [f32; 6]) -> Path {

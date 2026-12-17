@@ -23,6 +23,7 @@
 class GrDirectContext;
 class SkCanvas;
 class SkColorFilter;
+class SkColorSpace;
 class SkImage;
 class SkImageFilter;
 class SkPaint;
@@ -36,29 +37,57 @@ namespace Compositor {
 // take — as a Skia runtime effect. Exposed so a benchmark can time the shipped effect, rather than a copy of it.
 sk_sp<SkColorFilter> force_dark_image_color_filter();
 
-// What a painting draws with: the fonts, and the caches of what the painter makes from them and from the rest. It draws
-// no image frame without `image_frames`, no canvas without `canvas_surfaces`, and no video without
-// `current_video_frame`. Whoever keeps the resources keeps them for longer than the painters that draw with them.
-struct PainterResources {
+// What a painting draws with, and the caches of what the painter makes of it. A draw of what is missing draws nothing.
+// Whoever keeps the resources keeps them for longer than the painters that draw with them.
+class PainterResources {
+public:
     // The GPU the painter makes images and rasters for, which is none for a painting on the CPU.
-    RefPtr<Gfx::SkiaBackendContext> skia_backend_context;
-    DrawnFonts const& fonts;
-    DisplayListRasterCache& raster_cache;
-    DrawnImageFrames const* image_frames { nullptr };
-    OwnedCanvasSurfaces const* canvas_surfaces { nullptr };
-    // Answers the frame that a video sink shows now, which is null for a sink that shows none.
-    Function<Optional<RetainedVideoFrame>(Media::VideoSinkHandle)> current_video_frame;
+    virtual RefPtr<Gfx::SkiaBackendContext> const& skia_backend_context() const = 0;
+    virtual Gfx::Font const* font(Compositing::FontResourceId) const = 0;
+    virtual Compositing::RegisteredImageFrame const* image_frame(Compositing::ImageFrameResourceId) const = 0;
+    virtual sk_sp<SkImage> image_of_image_frame(Compositing::RegisteredImageFrame const&, Compositing::ImageFrameResourceId) const = 0;
+    virtual Gfx::PaintingSurface const* canvas_surface(Compositing::CanvasId) const { return nullptr; }
+    // The image of the frame that the video sink shows now, which can be larger than the frame, whose size it gives.
+    virtual sk_sp<SkImage> image_of_current_video_frame(Media::VideoSinkHandle, Gfx::IntSize& visible_size) const;
+    virtual DisplayListRasterCache* raster_cache() const { return nullptr; }
+
+protected:
+    ~PainterResources() = default;
+};
+
+class DisplayListPainterResources final : public PainterResources {
+public:
+    // `current_video_frame` answers the frame that a video sink shows now, which is none for a sink that shows none.
+    DisplayListPainterResources(RefPtr<Gfx::SkiaBackendContext>, DrawnFonts const&, DisplayListRasterCache&, DrawnImageFrames const* = nullptr, OwnedCanvasSurfaces const* = nullptr, Function<Optional<RetainedVideoFrame>(Media::VideoSinkHandle)> current_video_frame = {});
+
+    RefPtr<Gfx::SkiaBackendContext> const& skia_backend_context() const override { return m_skia_backend_context; }
+    Gfx::Font const* font(Compositing::FontResourceId) const override;
+    Compositing::RegisteredImageFrame const* image_frame(Compositing::ImageFrameResourceId) const override;
+    sk_sp<SkImage> image_of_image_frame(Compositing::RegisteredImageFrame const&, Compositing::ImageFrameResourceId) const override;
+    Gfx::PaintingSurface const* canvas_surface(Compositing::CanvasId) const override;
+    sk_sp<SkImage> image_of_current_video_frame(Media::VideoSinkHandle, Gfx::IntSize& visible_size) const override;
+    DisplayListRasterCache* raster_cache() const override { return &m_raster_cache; }
+
+private:
+    RefPtr<Gfx::SkiaBackendContext> m_skia_backend_context;
+    DrawnFonts const& m_fonts;
+    DisplayListRasterCache& m_raster_cache;
+    DrawnImageFrames const* m_image_frames { nullptr };
+    OwnedCanvasSurfaces const* m_canvas_surfaces { nullptr };
+    Function<Optional<RetainedVideoFrame>(Media::VideoSinkHandle)> m_current_video_frame;
 };
 
 struct PainterOptions {
     // How much brighter than white the surface can show an image with a gain map, which is 1 where it cannot.
     float gain_map_headroom { 1.f };
+    // A canvas gives its colors in the color space of its surface, where a display list gives them in sRGB.
+    bool colors_are_in_surface_color_space { false };
 };
 
 // Paints with Skia whatever a Rust replay draws through the raster painter it is handed. It knows nothing of the
 // visual context tree, scroll offsets or frames: every value it gets is resolved for what it draws. A painter is made
-// for one painting, into the surface, from the matrix and the clip, and with the resources that it is made with. The
-// painting ends with it, which leaves the canvas of the surface as the painter found it.
+// for one painting, or for all that a 2D canvas draws, into the surface, from the matrix and the clip, and with the
+// resources that it is made with. It leaves the canvas of the surface as it found it.
 class SkiaPainter final {
     AK_MAKE_NONCOPYABLE(SkiaPainter);
     AK_MAKE_NONMOVABLE(SkiaPainter);
@@ -79,9 +108,8 @@ private:
     struct PainterCallbacks;
 
     Gfx::PaintingSurface& surface() const { return *m_surface; }
-    Gfx::Font const& font(Compositing::FontResourceId id) const { return m_resources.fonts.font(id); }
-    Compositing::RegisteredImageFrame const& image_frame(Compositing::ImageFrameResourceId id) const { return m_resources.image_frames->image_frame(id); }
-    DisplayListRasterCache& raster_cache() const { return m_resources.raster_cache; }
+    // What only the painter of a display list draws with.
+    DisplayListRasterCache& raster_cache() const { return *m_resources.raster_cache(); }
 
     void draw_glyph_run(Compositing::RustFFI::GlyphRunDraw const&);
     void draw_image(Compositing::RustFFI::FfiImageSource const&, Compositing::RustFFI::ImageDraw const&);
@@ -89,7 +117,7 @@ private:
     void set_matrix(Gfx::FloatMatrix4x4 const&);
     void push_clip(Compositing::ReplayClip const&);
     void push_clip_path(Gfx::PathData const&, u64 path_identity, Gfx::WindingRule);
-    void push_clip_path_bytes(ReadonlyBytes, Gfx::WindingRule, Compositing::ClipMode);
+    void clip_path_bytes(ReadonlyBytes, Gfx::WindingRule, Compositing::ClipMode);
     void push_transform(Gfx::AffineTransform const&);
     void push_layer(Compositing::ReplayLayer const&);
     void pop();
@@ -115,6 +143,7 @@ private:
     PainterResources const& m_resources;
     PainterOptions m_options;
     NonnullRefPtr<Gfx::PaintingSurface> m_surface;
+    SkColorSpace* m_color_space_of_colors { nullptr };
     Compositing::RustFFI::CanvasAtStart m_canvas_at_start;
 
     int m_save_count_of_canvas_before_painting { 0 };

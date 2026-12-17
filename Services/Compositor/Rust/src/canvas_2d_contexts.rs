@@ -6,7 +6,7 @@
 
 use crate::host::WebContentClientId;
 use crate::raster_host::RasterHost;
-use libcompositing_rust::display_list::canvas_2d::for_each_canvas_2d_command;
+use libcompositing_rust::display_list::canvas_2d_replay::Canvas2DState;
 use libcompositing_rust::display_list::commands::CanvasId;
 use libcompositing_rust::display_list::validate::validate_canvas_2d_tape;
 use libcompositing_rust::ipc_types::{Compositing_Canvas2DCommandStreamSegment, Web_Bindings_PredefinedColorSpace};
@@ -28,6 +28,7 @@ struct ClientContexts {
 }
 
 struct Context {
+    state: Canvas2DState,
     drew_since_presenting: bool,
     /// A canvas that is not double buffered shows the surface its context draws into, and holds no other.
     is_double_buffered: bool,
@@ -76,6 +77,7 @@ impl Canvas2DContexts {
             contexts.contexts.insert(
                 creation.canvas_id,
                 Context {
+                    state: Canvas2DState::default(),
                     drew_since_presenting: false,
                     // A canvas that draws in memory presents onto the GPU.
                     is_double_buffered: creation.will_read_frequently,
@@ -180,16 +182,16 @@ impl Canvas2DContexts {
             // The canvas may have been destroyed while this segment was pending in
             // WebContent, so a missing context is not a protocol violation.
             let Some(Context {
-                drew_since_presenting, ..
+                state,
+                drew_since_presenting,
+                ..
             }) = contexts.contexts.get_mut(&segment.canvas_id)
             else {
                 continue;
             };
             if !segment.tape.is_empty() {
-                let painting = raster.begin_canvas_2d_painting(client.0, segment.canvas_id);
-                for_each_canvas_2d_command(&segment.tape, |command_type, payload| {
-                    painting.play_command(command_type, payload);
-                });
+                let mut painting = raster.begin_canvas_2d_painting(client.0, segment.canvas_id);
+                painting.play_tape(&segment.tape, state);
                 if painting.end_reporting_whether_video_frames_were_sampled_on_the_gpu()
                     && !contexts_that_sampled_video_frames.contains(&segment.canvas_id)
                 {

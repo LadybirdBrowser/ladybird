@@ -185,22 +185,9 @@ IPC::RawMessage::OutcomeInRust CompositorState::handle_message_from_render_clock
 CompositorState::PresentedContext::PresentedContext(CompositorState& state, ConnectionFromWebContent& web_content_client, OwnedCanvasSurfaces canvas_surfaces)
     : web_content_client(web_content_client)
     , raster_targets(canvas_surfaces)
-    , page_painter_resources {
-        .skia_backend_context = state.m_skia_backend_context,
-        .fonts = raster_targets.fonts(),
-        .raster_cache = raster_targets.raster_cache(),
-        .image_frames = &raster_targets.image_frames(),
-        .canvas_surfaces = &raster_targets.canvas_surfaces(),
-        .current_video_frame = [&state, &web_content_client](Media::VideoSinkHandle handle) { return state.current_video_frame(web_content_client, handle); },
-    }
-    , overlay_painter_resources {
-        .skia_backend_context = state.m_skia_backend_context,
-        .fonts = raster_targets.overlay_fonts(),
-        .raster_cache = raster_targets.overlay_raster_cache(),
-        .image_frames = nullptr,
-        .canvas_surfaces = nullptr,
-        .current_video_frame = nullptr,
-    }
+    , page_painter_resources(state.m_skia_backend_context, raster_targets.fonts(), raster_targets.raster_cache(), &raster_targets.image_frames(), &raster_targets.canvas_surfaces(),
+          [&state, &web_content_client](Media::VideoSinkHandle handle) { return state.current_video_frame(web_content_client, handle); })
+    , overlay_painter_resources(state.m_skia_backend_context, raster_targets.overlay_fonts(), raster_targets.overlay_raster_cache())
 {
 }
 
@@ -1297,9 +1284,10 @@ void CompositorState::begin_canvas_2d_painting(WebContentClientId client_id, Com
     VERIFY(client);
     VERIFY(!m_canvas_host_painting_2d_context);
     m_canvas_host_painting_2d_context = &client->canvas_host();
-    auto& player = m_canvas_host_painting_2d_context->begin_2d_painting(canvas_id, client->registered_image_frames());
+    auto& canvas_painter = m_canvas_host_painting_2d_context->begin_2d_painting(canvas_id, client->registered_image_frames());
     painter = {
-        .player = &player,
+        .painter = canvas_painter.raster_painter(),
+        .player = &m_canvas_host_painting_2d_context->canvas_2d_command_player(canvas_id),
         .play_command = [](void* player, Compositing::DisplayListCommandType command_type, ReadonlyBytes payload) { static_cast<Canvas2DCommandPlayer*>(player)->play_command(command_type, payload); },
     };
 }
@@ -1325,19 +1313,13 @@ bool CompositorState::begin_staged_rasterization(WebContentClientId client, u64 
     }
     __builtin_memset(target.scanline_u8(0), 0, target.size_in_bytes());
     rasterization->target_surface = Gfx::PaintingSurface::wrap_bitmap(target);
-    rasterization->painter_resources.emplace(PainterResources {
-        .skia_backend_context = nullptr,
-        .fonts = rasterization->fonts,
-        .raster_cache = rasterization->raster_cache,
-        .image_frames = &rasterization->image_frames,
-        .canvas_surfaces = &*rasterization->canvas_surfaces,
-        .current_video_frame = nullptr,
-    });
+    Function<Optional<RetainedVideoFrame>(Media::VideoSinkHandle)> current_video_frame;
     if (auto web_content_client = m_web_content_clients.get(client); web_content_client.has_value()) {
-        rasterization->painter_resources->current_video_frame = [this, &web_content_client = *web_content_client.value()](Media::VideoSinkHandle handle) {
+        current_video_frame = [this, &web_content_client = *web_content_client.value()](Media::VideoSinkHandle handle) {
             return this->current_video_frame(web_content_client, handle);
         };
     }
+    rasterization->painter_resources.emplace(nullptr, rasterization->fonts, rasterization->raster_cache, &rasterization->image_frames, &*rasterization->canvas_surfaces, move(current_video_frame));
     Compositing::RustFFI::CanvasAtStart whole_surface_as_it_is { .matrix = Gfx::FloatMatrix4x4::identity(), .clip_bounds = rasterization->target_surface->rect(), .allows_lcd_text = false };
     rasterization->painter = make<SkiaPainter>(*rasterization->target_surface, whole_surface_as_it_is, *rasterization->painter_resources, PainterOptions { .gain_map_headroom = 1.f });
     painter = rasterization->painter->raster_painter();

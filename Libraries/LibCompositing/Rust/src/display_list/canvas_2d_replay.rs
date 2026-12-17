@@ -1,0 +1,444 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+use super::builder::read_command;
+use super::canvas_2d::for_each_canvas_2d_command;
+use super::commands::{
+    Canvas2DClearRect, Canvas2DClipPath, Canvas2DCompositing, Canvas2DFillPath, Canvas2DPaint, Canvas2DPaintKind,
+    Canvas2DPatternRepetition, Canvas2DSetTransform, Canvas2DStrokePath, ClipMode, DisplayListCommandType,
+    DisplayListDataSpan, OptionalColor, Repeat, ReplayClip, ReplayLayer,
+};
+use super::nested_records::span_bytes;
+use super::placement::is_finite_rect;
+use super::replay::{Paint, PaintSource, ReplayPainter, Shape, ValueOfAnyBits, rotation_about};
+use crate::host::{Gradient, GradientKind, ImagePattern, Stroke};
+use ak::Span;
+use libgfx_rust::CompositingAndBlendingOperator as Operator;
+use libgfx_rust::path::Path;
+use libgfx_rust::{
+    AffineTransform, CapStyle, Color, CornerRadii, FloatPoint, FloatRect, JoinStyle, ScalingMode, WindingRule,
+    affine_to_matrix,
+};
+use std::borrow::Cow;
+
+const LARGEST_SIGMA_OF_BLURRED_GEOMETRY: f32 = 128.0;
+
+/// The matrix and the saved states of a 2D canvas, which outlive a tape. The first saved state is the one the canvas
+/// was created with.
+#[derive(Default)]
+pub struct Canvas2DState {
+    matrix: AffineTransform,
+    saved_matrices: Vec<AffineTransform>,
+}
+
+/// A draw, and how to find the bounds of what it covers before it is filtered, in the coordinates of the matrix, for the
+/// layers that need them. The fill or the stroke of one path reaches each pixel one time only. Glyphs can overlap, and
+/// an image has an alpha of its own in each pixel.
+struct Draw<'a, Bounds> {
+    compositing: &'a Canvas2DCompositing,
+    filter: &'a [u8],
+    bounds: Bounds,
+    is_one_path: bool,
+    is_one_glyph: bool,
+}
+
+impl<Bounds> Draw<'_, Bounds> {
+    fn bounds_for_layer<P: ?Sized>(&self, painter: &mut P) -> Option<FloatRect>
+    where
+        Bounds: Fn(&mut P) -> FloatRect,
+    {
+        let layers_need_bounds =
+            self.compositing.has_shadow || (self.compositing.has_filter && self.compositing.filter_in_bitmap_space);
+        layers_need_bounds.then(|| (self.bounds)(painter))
+    }
+}
+
+fn draw_of_path<'a, P: ?Sized>(
+    payload: &'a [u8],
+    compositing: &'a Canvas2DCompositing,
+    path_bytes: &'a [u8],
+    outset: f32,
+) -> Draw<'a, impl Fn(&mut P) -> FloatRect + 'a> {
+    Draw {
+        compositing,
+        filter: span_bytes(payload, compositing.filter),
+        bounds: move |_: &mut P| {
+            let [x, y, width, height] = Path::from_serialized_bytes(path_bytes).bounding_box();
+            FloatRect::new(x, y, width, height).inflated(outset * 2.0, outset * 2.0)
+        },
+        is_one_path: true,
+        is_one_glyph: false,
+    }
+}
+
+impl Canvas2DState {
+    /// Plays a tape that passed `validate_canvas_2d_tape`, and hands what the painter does not draw to `play_elsewhere`.
+    pub fn play_tape<P: ReplayPainter + ?Sized>(
+        &mut self,
+        tape: &[u8],
+        painter: &mut P,
+        mut play_elsewhere: impl FnMut(DisplayListCommandType, &[u8]),
+    ) {
+        for_each_canvas_2d_command(tape, |command_type, payload| {
+            if self.saved_matrices.is_empty() {
+                painter.push();
+                self.saved_matrices.push(self.matrix);
+            }
+            match command_type {
+                DisplayListCommandType::Canvas2DFillPath => self.fill_path(painter, read_command(payload), payload),
+                DisplayListCommandType::Canvas2DStrokePath => self.stroke_path(painter, read_command(payload), payload),
+                DisplayListCommandType::Canvas2DClearRect => {
+                    let command: Canvas2DClearRect = read_command(payload);
+                    clear_rect(painter, command.rect, command.color);
+                }
+                DisplayListCommandType::Canvas2DSetTransform => {
+                    self.matrix = read_command::<Canvas2DSetTransform>(payload).transform;
+                    set_matrix(painter, self.matrix);
+                }
+                DisplayListCommandType::Canvas2DSave => {
+                    painter.push();
+                    self.saved_matrices.push(self.matrix);
+                }
+                DisplayListCommandType::Canvas2DRestore => {
+                    if self.saved_matrices.len() > 1 {
+                        painter.pop();
+                        self.matrix = self.saved_matrices.pop().unwrap_or_default();
+                    }
+                }
+                DisplayListCommandType::Canvas2DClipPath => {
+                    let command: Canvas2DClipPath = read_command(payload);
+                    let path_bytes = span_bytes(payload, command.path_data);
+                    painter.clip_path_bytes(path_bytes, command.winding_rule, ClipMode::Intersect);
+                }
+                DisplayListCommandType::Canvas2DReset => {
+                    for _ in 0..self.saved_matrices.len() {
+                        painter.pop();
+                    }
+                    *self = Self::default();
+                }
+                _ => play_elsewhere(command_type, payload),
+            }
+        });
+    }
+
+    fn fill_path<P: ReplayPainter + ?Sized>(&self, painter: &mut P, command: Canvas2DFillPath, payload: &[u8]) {
+        let bytes = span_bytes(payload, command.path_data);
+        let draw = draw_of_path(payload, &command.compositing, bytes, 0.0);
+        let shape = Shape::Path {
+            bytes,
+            winding_rule: command.winding_rule,
+        };
+        with_paint(payload, &command.paint, &command.compositing, |paint| {
+            self.draw_with_compositing(painter, &draw, paint, |painter, paint| painter.fill(&shape, paint));
+        });
+    }
+
+    fn stroke_path<P: ReplayPainter + ?Sized>(&self, painter: &mut P, command: Canvas2DStrokePath, payload: &[u8]) {
+        // NB: A stroke of no thickness would be a hairline.
+        if command.thickness <= 0.0 {
+            return;
+        }
+        let dash_array = values_of_span::<f32>(payload, command.dash_array);
+        let stroke = Stroke {
+            thickness: command.thickness,
+            cap_style: command.cap_style,
+            join_style: command.join_style,
+            miter_limit: command.miter_limit,
+            dash_array: Span::new(&dash_array),
+            dash_offset: command.dash_offset,
+        };
+        let mut outset = command.thickness / 2.0;
+        if command.join_style == JoinStyle::Miter {
+            outset *= command.miter_limit.max(1.0);
+        }
+        if command.cap_style == CapStyle::Square {
+            outset = outset.max(command.thickness / 2.0 * std::f32::consts::SQRT_2);
+        }
+        let bytes = span_bytes(payload, command.path_data);
+        let draw = draw_of_path(payload, &command.compositing, bytes, outset);
+        let shape = Shape::Path {
+            bytes,
+            winding_rule: WindingRule::Nonzero,
+        };
+        with_paint(payload, &command.paint, &command.compositing, |paint| {
+            self.draw_with_compositing(painter, &draw, paint, |painter, paint| {
+                painter.stroke(&shape, &stroke, paint);
+            });
+        });
+    }
+
+    // https://html.spec.whatwg.org/multipage/canvas.html#drawing-model
+    fn draw_with_compositing<P: ReplayPainter + ?Sized>(
+        &self,
+        painter: &mut P,
+        draw: &Draw<'_, impl Fn(&mut P) -> FloatRect>,
+        mut paint: Paint<'_, P::Raster>,
+        mut draw_source: impl FnMut(&mut P, &Paint<'_, P::Raster>),
+    ) {
+        // 5. When shadows are drawn, render the shadow from image B, using the current shadow styles, creating image C.
+        // 6. When shadows are drawn, composite C within the clipping region over the current output bitmap using the
+        //    current compositing and blending operator.
+        if draw.compositing.has_shadow {
+            self.draw_shadow(painter, draw, &paint, &mut draw_source);
+        }
+
+        // 7. Composite B within the clipping region over the current output bitmap using the current compositing and
+        //    blending operator.
+        let operator = draw.compositing.compositing_and_blending_operator;
+        if !affects_pixels_not_covered_by_source(operator) {
+            paint.compositing_and_blending_operator = operator;
+            return self.draw_filtered(painter, draw, &paint, &mut draw_source);
+        }
+        // NB: A draw only touches the pixels that it covers. For the operators that also affect uncovered pixels, the
+        //     source is drawn into a transparent layer, which is then composited onto all of the destination inside
+        //     the clip.
+        painter.push_layer(&ReplayLayer {
+            blend_mode: operator,
+            ..Default::default()
+        });
+        self.draw_filtered(painter, draw, &paint, &mut draw_source);
+        painter.pop();
+    }
+
+    fn draw_shadow<P: ReplayPainter + ?Sized>(
+        &self,
+        painter: &mut P,
+        draw: &Draw<'_, impl Fn(&mut P) -> FloatRect>,
+        paint: &Paint<'_, P::Raster>,
+        draw_source: &mut impl FnMut(&mut P, &Paint<'_, P::Raster>),
+    ) {
+        let operator = draw.compositing.compositing_and_blending_operator;
+        let shadow = &draw.compositing.shadow;
+        // NB: The current transformation matrix affects neither the offset nor the blur of a shadow. A shadow without
+        //     blur of one path in one color is the same path in the color of the shadow, moved by the offset of the
+        //     shadow. With an offset of whole pixels, the path has the same edges as a layer moved by the offset. With
+        //     an operator other than source-over, a pixel that the path covers partly can blend differently from the
+        //     same pixel of a layer. A blurred shadow of one path or of one glyph in one color is the same geometry
+        //     blurred. The blurs of several glyphs would composite where they meet rather than blur as one shape.
+        let is_moved_path = draw.is_one_path
+            && shadow.blur == 0.0
+            && shadow.offset_x == shadow.offset_x.round()
+            && shadow.offset_y == shadow.offset_y.round();
+        let is_blurred_geometry = (draw.is_one_path || draw.is_one_glyph)
+            && shadow.blur > 0.0
+            && shadow.blur / 2.0 <= LARGEST_SIGMA_OF_BLURRED_GEOMETRY;
+        match paint.source {
+            PaintSource::Color(color)
+                if (is_moved_path || is_blurred_geometry)
+                    && matches!(operator, Operator::Normal | Operator::SourceOver)
+                    && !draw.compositing.has_filter =>
+            {
+                let mut shadow_matrix = self.matrix;
+                shadow_matrix.values[4] += shadow.offset_x;
+                shadow_matrix.values[5] += shadow.offset_y;
+                set_matrix(painter, shadow_matrix);
+                // NB: The shadow takes the alpha of image B, which is the alpha of the paint.
+                let shadow_paint = Paint {
+                    source: PaintSource::Color(shadow.color),
+                    opacity: f32::from(color.alpha()) / 255.0 * paint.opacity,
+                    color_glyphs_as_silhouettes: is_blurred_geometry,
+                    blur_sigma: if is_blurred_geometry { shadow.blur / 2.0 } else { 0.0 },
+                    blur_ignores_matrix: true,
+                    ..*paint
+                };
+                draw_source(painter, &shadow_paint);
+                set_matrix(painter, self.matrix);
+            }
+            _ => {
+                // NB: Otherwise the source is drawn into a layer that makes its shadow in the coordinates of the canvas.
+                //     A layer without bounds is as large as the clipping region, which makes each draw that casts a
+                //     shadow cost as much as a draw that fills the canvas. An operator that also affects the pixels that
+                //     the shadow does not cover needs the layer to span the clipping region.
+                let content_bounds = (!affects_pixels_not_covered_by_source(operator) && !draw.compositing.has_filter)
+                    .then(|| bounds_in_canvas_pixels(self.matrix, draw.bounds_for_layer(painter)))
+                    .flatten();
+                set_matrix(painter, AffineTransform::identity());
+                painter.push_layer(&ReplayLayer {
+                    blend_mode: operator,
+                    content_bounds: content_bounds.into(),
+                    shadow_color: OptionalColor::some(shadow.color),
+                    shadow_offset: FloatPoint {
+                        x: shadow.offset_x,
+                        y: shadow.offset_y,
+                    },
+                    shadow_sigma: shadow.blur / 2.0,
+                    ..Default::default()
+                });
+                set_matrix(painter, self.matrix);
+                self.draw_filtered(painter, draw, paint, draw_source);
+                painter.pop();
+                set_matrix(painter, self.matrix);
+            }
+        }
+    }
+
+    fn draw_filtered<P: ReplayPainter + ?Sized>(
+        &self,
+        painter: &mut P,
+        draw: &Draw<'_, impl Fn(&mut P) -> FloatRect>,
+        paint: &Paint<'_, P::Raster>,
+        draw_source: &mut impl FnMut(&mut P, &Paint<'_, P::Raster>),
+    ) {
+        if !draw.compositing.has_filter {
+            return draw_source(painter, paint);
+        }
+        // https://html.spec.whatwg.org/multipage/canvas.html#filters
+        // Filter coordinates are not affected by the current transformation matrix.
+        if !draw.compositing.filter_in_bitmap_space {
+            let filtered_paint = Paint {
+                filter_bytes: draw.filter,
+                ..*paint
+            };
+            return draw_source(painter, &filtered_paint);
+        }
+        set_matrix(painter, AffineTransform::identity());
+        let content_bounds = bounds_in_canvas_pixels(self.matrix, draw.bounds_for_layer(painter));
+        painter.push_layer(&ReplayLayer {
+            blend_mode: paint.compositing_and_blending_operator,
+            filter_bytes: draw.filter.as_ptr(),
+            filter_bytes_size: draw.filter.len(),
+            content_bounds: content_bounds.into(),
+            ..Default::default()
+        });
+        set_matrix(painter, self.matrix);
+        let unfiltered_paint = Paint {
+            compositing_and_blending_operator: Operator::Normal,
+            ..*paint
+        };
+        draw_source(painter, &unfiltered_paint);
+        painter.pop();
+        set_matrix(painter, self.matrix);
+    }
+}
+
+fn set_matrix<P: ReplayPainter + ?Sized>(painter: &mut P, matrix: AffineTransform) {
+    painter.set_matrix(&affine_to_matrix(matrix));
+}
+
+fn clear_rect<P: ReplayPainter + ?Sized>(painter: &mut P, rect: FloatRect, color: Color) {
+    painter.push_clip(&ReplayClip {
+        rect,
+        corner_radii: CornerRadii::default(),
+        mode: ClipMode::Intersect,
+        anti_aliased: false,
+    });
+    let paint = Paint {
+        compositing_and_blending_operator: Operator::Copy,
+        anti_aliased: false,
+        ..Paint::new(PaintSource::Color(color))
+    };
+    painter.fill(&Shape::EverythingInsideClip, &paint);
+    painter.pop();
+}
+
+// NB: These operators change the destination even where the source is fully transparent, which makes them affect
+//     pixels that the source does not cover.
+fn affects_pixels_not_covered_by_source(operator: Operator) -> bool {
+    matches!(
+        operator,
+        Operator::Copy | Operator::SourceIn | Operator::SourceOut | Operator::DestinationIn | Operator::DestinationATop
+    )
+}
+
+fn bounds_in_canvas_pixels(matrix: AffineTransform, bounds: Option<FloatRect>) -> Option<FloatRect> {
+    let bounds = bounds.filter(|bounds| is_finite_rect(*bounds) && matrix.values.iter().all(|v| v.is_finite()))?;
+    let rect = matrix.map_rect(bounds);
+    // NB: Antialiasing can reach into the pixels around the shape.
+    is_finite_rect(rect).then(|| rect.inflated(2.0, 2.0))
+}
+
+fn with_paint<R>(
+    payload: &[u8],
+    style: &Canvas2DPaint,
+    compositing: &Canvas2DCompositing,
+    draw: impl FnOnce(Paint<'_, R>),
+) {
+    let colors = values_of_span::<Color>(payload, style.color_stops.colors);
+    let positions = values_of_span::<f32>(payload, style.color_stops.positions);
+    let gradient = Gradient {
+        colors: Span::new(&colors),
+        positions: Span::new(&positions),
+        ..Default::default()
+    };
+    let paints_nothing = PaintSource::Color(Color::TRANSPARENT);
+    let source = match style.kind {
+        Canvas2DPaintKind::Color => PaintSource::Color(style.color),
+        Canvas2DPaintKind::Pattern if !style.pattern_has_image => return,
+        Canvas2DPaintKind::Pattern => {
+            let repeats = |axis| {
+                style.pattern_repetition == Canvas2DPatternRepetition::Repeat || style.pattern_repetition == axis
+            };
+            let pattern = ImagePattern {
+                tiles_at_picture_size: true,
+                repeat: Repeat {
+                    x: repeats(Canvas2DPatternRepetition::RepeatX),
+                    y: repeats(Canvas2DPatternRepetition::RepeatY),
+                },
+                transform: style.pattern_transform,
+                // FIXME: Honor the image smoothing quality.
+                scaling_mode: if style.pattern_smoothing_disabled {
+                    ScalingMode::NearestNeighbor
+                } else {
+                    ScalingMode::Bilinear
+                },
+                ..Default::default()
+            };
+            PaintSource::ImageFramePattern(style.pattern_image_id, pattern)
+        }
+        // https://html.spec.whatwg.org/multipage/canvas.html#gradients
+        // When there are no stops, the gradient is transparent black.
+        _ if colors.is_empty() => paints_nothing,
+        // https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-createlineargradient
+        // If x0 = x1 and y0 = y1, then the linear gradient must paint nothing.
+        Canvas2DPaintKind::LinearGradient if style.start_point == style.end_point => paints_nothing,
+        Canvas2DPaintKind::LinearGradient => PaintSource::Gradient(Gradient {
+            start_point: style.start_point,
+            end_point: style.end_point,
+            ..gradient
+        }),
+        // https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-createradialgradient
+        // 1. If x0 = x1 and y0 = y1 and r0 = r1, then the radial gradient must paint nothing. Return.
+        Canvas2DPaintKind::RadialGradient
+            if style.start_point == style.end_point && style.start_radius == style.end_radius =>
+        {
+            paints_nothing
+        }
+        Canvas2DPaintKind::RadialGradient => PaintSource::Gradient(Gradient {
+            kind: GradientKind::TwoCircleRadial,
+            start_point: style.start_point,
+            start_radius: style.start_radius,
+            end_point: style.end_point,
+            end_radius: style.end_radius,
+            ..gradient
+        }),
+        // NB: The angles of a sweep gradient pick where its colors start and end, and every angle outside of them takes
+        //     the color of the nearest end. So the gradient is rotated to its start angle instead.
+        Canvas2DPaintKind::ConicGradient => PaintSource::Gradient(Gradient {
+            kind: GradientKind::Sweep,
+            start_point: style.start_point,
+            end_angle: 360.0,
+            transform: rotation_about(style.start_point, style.start_angle * 180.0 / std::f32::consts::PI),
+            ..gradient
+        }),
+    };
+    draw(Paint {
+        opacity: compositing.global_alpha,
+        ..Paint::new(source)
+    });
+}
+
+/// The values of an array span, which a tape may hold unaligned.
+fn values_of_span<T: ValueOfAnyBits + Copy>(payload: &[u8], span: DisplayListDataSpan) -> Cow<'_, [T]> {
+    let bytes = span_bytes(payload, span);
+    // SAFETY: Any bits are a valid `T`, and `align_to` leaves out the bytes that are not aligned for one.
+    let (unaligned_start, values, unaligned_end) = unsafe { bytes.align_to::<T>() };
+    if unaligned_start.is_empty() && unaligned_end.is_empty() {
+        return Cow::Borrowed(values);
+    }
+    // SAFETY: The bytes hold whole values, and any bits are a valid `T`.
+    let read = |index| unsafe { bytes.as_ptr().cast::<T>().add(index).read_unaligned() };
+    Cow::Owned((0..bytes.len() / size_of::<T>()).map(read).collect())
+}
