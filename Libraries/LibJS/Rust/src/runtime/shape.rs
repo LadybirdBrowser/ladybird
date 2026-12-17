@@ -126,9 +126,9 @@ struct RareData {
     /// The shape a new object gets when it takes a copy of the properties of an object of this shape (see
     /// `Object::copy_properties_to_new_object()`).
     copy_shape: Option<Gc<Shape>>,
-    /// The validity of the prototype chain that [[Set]] of the properties of this shape was last found to create them
-    /// under (see `Object::set_of_properties_of_creates_them()`).
-    set_creates_properties_validity: Option<GcWeak<WatchpointSet>>,
+    /// The destination prototype chains under which [[Set]] of the properties of this shape creates them
+    /// (see `Object::set_of_properties_of_creates_them()`).
+    set_creates_properties: SetCreatesPropertiesCache,
     /// The shapes that sealing and freezing objects of this shape give them, by integrity level.
     integrity_level_shapes: [Option<Gc<Shape>>; 2],
     /// The shape that preventing extensions gives objects of this shape.
@@ -138,6 +138,56 @@ struct RareData {
     watched_slots: HashMap<u32, WatchedSlot, RandomState>,
     /// The offsets of the slots whose value changed while watched (see `Shape::was_slot_replaced()`).
     replaced_slots: Vec<u32>,
+}
+
+/// Keep the usual single destination inline. Object.assign() can copy properties of the same
+/// source to objects with different prototypes.
+#[derive(Default)]
+struct SetCreatesPropertiesCache {
+    first: Option<GcWeak<WatchpointSet>>,
+    #[expect(
+        clippy::box_collection,
+        reason = "Only allocate the table for shapes copied under several prototype chains"
+    )]
+    others: Option<Box<HashMap<usize, GcWeak<WatchpointSet>, RandomState>>>,
+}
+
+impl SetCreatesPropertiesCache {
+    // Keep the table lookup out of the hot path for a single destination prototype.
+    #[inline(never)]
+    fn contains_other(&self, validity: Gc<WatchpointSet>) -> bool {
+        self.others
+            .as_ref()
+            .and_then(|others| others.get(&validity.as_ptr().addr()))
+            .and_then(GcWeak::get)
+            == Some(validity)
+    }
+
+    fn insert(&mut self, vm: &Vm, validity: Gc<WatchpointSet>) {
+        let weak = GcWeak::new(vm.heap(), validity);
+        if self
+            .first
+            .as_ref()
+            .and_then(GcWeak::get)
+            .is_none_or(|first| !first.is_valid())
+        {
+            self.first = Some(weak);
+            return;
+        }
+
+        // NB: The address is only a key. Check the weak reference on lookup in case the
+        //     address was reused, and discard entries for chains that changed, died or moved.
+        let others = self.others.get_or_insert_with(Box::default);
+        if others.len() == others.capacity() {
+            others.retain(|address, entry| {
+                entry
+                    .get()
+                    .is_some_and(|set| set.as_ptr().addr() == *address && set.is_valid())
+            });
+            others.reserve(others.len() / 2);
+        }
+        others.insert(validity.as_ptr().addr(), weak);
+    }
 }
 
 /// What a prototype shape knows of the replacement of the value in one of the slots of its object.
@@ -299,8 +349,8 @@ unsafe impl Trace for OwnStringKeys {
 }
 
 // SAFETY: Visits the keys of delete transitions, the own string keys, the copy shape, the shapes of integrity levels and
-// the watchpoint sets of slots. The shapes of transitions and child prototype shapes are weak, and so are the keys of
-// prototype transitions, which are only compared.
+//         the watchpoint sets of slots. Transition targets, child prototype shapes and cached destination prototype
+//         chains are weak. Addresses used as keys are only compared.
 unsafe impl Trace for RareData {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
         // FIXME: The delete transition keys should be weak, but we have to mark them for now in case they go stale.
@@ -1189,16 +1239,14 @@ impl Shape {
     /// `validity`.
     pub fn set_of_properties_was_found_to_create_them(&self, validity: Gc<WatchpointSet>) -> bool {
         self.rare_data().is_some_and(|rare_data| {
-            rare_data.set_creates_properties_validity.as_ref().and_then(GcWeak::get) == Some(validity)
+            let cache = &rare_data.set_creates_properties;
+            cache.first.as_ref().and_then(GcWeak::get) == Some(validity) || cache.contains_other(validity)
         })
     }
 
     pub fn note_set_of_properties_creates_them(&self, vm: &Vm, validity: Gc<WatchpointSet>) {
         assert!(!self.is_dictionary());
-        let validity = GcWeak::new(vm.heap(), validity);
-        self.with_rare_data(vm, |rare_data| {
-            rare_data.set_creates_properties_validity = Some(validity);
-        });
+        self.with_rare_data(vm, |rare_data| rare_data.set_creates_properties.insert(vm, validity));
     }
 
     /// The key and the metadata of the property that objects of this shape, which is not a dictionary, got as their

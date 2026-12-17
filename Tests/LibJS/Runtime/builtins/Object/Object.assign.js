@@ -576,6 +576,38 @@ describe("copies without the internal methods", () => {
         expect(() => Object.assign(Object.create(prototype), { z: 0 }, make())).toThrow(TypeError);
     });
 
+    test("one source copied to objects with different prototype chains", () => {
+        const source = { payload: 42, other: 1 };
+        const first = {};
+        const parent = {};
+        const second = Object.create(parent);
+        const copy = prototype => Object.assign(Object.create(prototype), source);
+
+        for (let i = 0; i < 3; ++i) {
+            expect(copy(first)).toEqual(source);
+            expect(copy(second)).toEqual(source);
+        }
+
+        runAfterMovingCollection(() => {
+            expect(copy(first)).toEqual(source);
+            expect(copy(second)).toEqual(source);
+            Object.defineProperty(parent, "payload", {
+                set(value) {
+                    this.seen = value;
+                },
+            });
+            const result = copy(second);
+            expect(Object.hasOwn(result, "payload")).toBeFalse();
+            expect(result.seen).toBe(42);
+            expect(result.other).toBe(1);
+            expect(copy(first)).toEqual(source);
+
+            Object.defineProperty(first, "payload", { value: 0, writable: false });
+            expect(() => copy(first)).toThrow(TypeError);
+            expect(copy(second).seen).toBe(42);
+        });
+    });
+
     test("a property of %Object.prototype% that is not writable", () => {
         const make = () => ({ someKeyNothingElseUses: 1 });
         expect(Object.assign({}, make())).toEqual({ someKeyNothingElseUses: 1 });

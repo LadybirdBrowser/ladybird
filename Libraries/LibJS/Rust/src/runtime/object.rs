@@ -1629,9 +1629,8 @@ impl Object {
     /// properties as an accessor or as a data property that is not writable.
     pub fn set_of_properties_of_creates_them(&self, vm: &Vm, from: &Object) -> bool {
         let from_shape = from.shape();
-        // OPTIMIZATION: The answer holds for as long as the prototype chain stays as it is, so the shape of `from` keeps
-        //               the validity of the chain it was last found for. A dictionary shape changes in place, so it
-        //               keeps nothing.
+        // OPTIMIZATION: The shape of `from` remembers which destination prototype chains allow creating
+        //               its properties. A dictionary shape changes in place, so it keeps nothing.
         let validity = self
             .shape()
             .prototype()
