@@ -1353,8 +1353,22 @@ impl<'a> Scratch<'a> {
             true => &self.applied,
             false => &self.matches,
         };
-        let has_rules = matches.iter().any(|matched| matched.styles(context.index, target));
         let generating = read == PseudoElementRead::Generating;
+        // A reset such as *::before { box-sizing: border-box } still contributes
+        // to an explicit style query. When generating boxes, a matched rule must
+        // supply content before the cascade can possibly generate this one.
+        let needs_content = generating && matches!(kind, pseudo_kind::BEFORE | pseudo_kind::AFTER);
+        let has_rules = matches.iter().any(|matched| {
+            matched.styles(context.index, target)
+                && (!needs_content
+                    || state
+                        .rules
+                        .declared_properties_of(matched.rule)
+                        .iter()
+                        .any(|declaration| {
+                            declaration.property() == crate::css::property_metadata::property_id::CONTENT
+                        }))
+        });
         let highlight = pseudo_kind::is_highlight(kind);
         // A pass styles the highlight pseudo-elements of the elements the host shows a highlight
         // of their kind in, and a read of their styles those of any other.
