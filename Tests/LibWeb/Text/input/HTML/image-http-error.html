@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        async function check(url) {
+            const image = new Image();
+            const event = await new Promise(resolve => {
+                image.onload = image.onerror = resolve;
+                image.src = url;
+            });
+            println(`${url}: ${event.type}, width ${image.naturalWidth}`);
+        }
+
+        const url = "../../../Assets/120.png?pipe=status(404)";
+        println(`HTTP status: ${(await fetch(url)).status}`);
+        await check(url);
+        await check(url);
+        await check("../../../Assets/120.png?pipe=status(500)");
+        await check("../../../Assets/blank.html?pipe=status(404)");
+    });
+</script>

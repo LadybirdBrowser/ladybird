@@ -6,7 +6,7 @@
         const echo = (path, status, size, delay) => server.createEcho("GET", path, {
             status,
             headers: { "Content-Type": "image/svg+xml", "Cache-Control": "no-store" },
-            body: `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}"><rect width="100%" height="100%" fill="green"/></svg>`,
+            body: status === 404 ? "" : `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}"><rect width="100%" height="100%" fill="green"/></svg>`,
             delay_ms: delay,
         });
 
