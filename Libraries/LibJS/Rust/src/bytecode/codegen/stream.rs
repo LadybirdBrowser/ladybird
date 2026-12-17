@@ -2038,13 +2038,15 @@ impl Generator<'_> {
     /// `super.name`, or `super[key]` with the key on top of the stack, as a value or something to call.
     pub(super) fn value_of_super_property(&mut self, name: Option<Name>, is_callee: bool) {
         let (base, key, first_temporary) = self.pop_super_reference(name);
-        let dst = self.temporary();
-        self.put_get_of_super(dst, base, key);
         if is_callee {
-            self.push_callee(dst, Operand::register(Register::THIS_VALUE), first_temporary);
-        } else {
-            self.push_value(dst, first_temporary);
+            let callee = self.temporary();
+            self.put_get_of_super(callee, base, key);
+            self.push_callee(callee, Operand::register(Register::THIS_VALUE), first_temporary);
+            return;
         }
+        self.push_result(first_temporary, |generator, dst| {
+            generator.put_get_of_super(dst, base, key);
+        });
     }
 
     /// `super.name`, or `super[key]` with the key on top of the stack, about to be written.
