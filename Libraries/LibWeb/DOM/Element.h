@@ -858,9 +858,6 @@ protected:
 
     struct RareData;
 
-public:
-    void bump_dom_tree_version_for_attribute_change();
-
 private:
     void publish_implicit_anchor_element();
     void clear_custom_highlight_styles();

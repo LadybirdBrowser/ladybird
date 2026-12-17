@@ -616,9 +616,6 @@ pub struct DocumentCore {
     /// The stamps the last changes to the attributes of the elements whose node document is the document that the
     /// filters of collections read took, one for each HTMLCollection::AttributeInvalidationType but None.
     collection_attribute_versions: [Cell<u64>; COLLECTION_ATTRIBUTE_TYPE_COUNT],
-    /// The DOM tree version of the document that the tree positions of its elements, which sorting its animations
-    /// reads, were taken at. An attribute change moves no element, so it keeps them, see attributes.rs.
-    element_tree_positions_dom_tree_version: Cell<u64>,
     /// The version counters of the trees whose root is an element whose node document is the document, see
     /// tree_version.rs.
     element_rooted_tree_versions: TreeVersions,
@@ -714,7 +711,6 @@ impl DocumentCore {
             node_tree_version: Cell::new(0),
             element_tree_version: Cell::new(0),
             collection_attribute_versions: Default::default(),
-            element_tree_positions_dom_tree_version: Cell::new(0),
             element_rooted_tree_versions: TreeVersions::new(),
             ids: IdMapField::empty(),
             style_engine_host: StyleEngineHostField::null(),
@@ -1223,11 +1219,6 @@ impl DocumentCore {
     #[inline(always)]
     pub(super) fn set_collection_attribute_version(&self, attribute_type: usize, stamp: u64) {
         self.collection_attribute_versions[attribute_type].set(stamp);
-    }
-
-    #[inline(always)]
-    pub(super) fn element_tree_positions_dom_tree_version(&self) -> &Cell<u64> {
-        &self.element_tree_positions_dom_tree_version
     }
 
     #[inline(always)]

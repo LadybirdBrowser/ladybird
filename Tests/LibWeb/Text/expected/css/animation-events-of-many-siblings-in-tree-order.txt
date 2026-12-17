@@ -4,3 +4,5 @@ compares before each walk of the tree:
   composite order compared by tree position x256
   composite order compared by tree position x256
 compares after an attribute change:
+compares after inserting text:
+compares after removing text:

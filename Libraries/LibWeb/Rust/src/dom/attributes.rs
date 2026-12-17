@@ -75,7 +75,6 @@ use super::strings::units_equal;
 use super::strings::units_equal_ascii;
 use super::strings::units_equal_ascii_lowercased;
 use super::tree_version::bump_dom_tree_version;
-use super::tree_version::dom_tree_version;
 use crate::css::declaration_block::DeclarationBlock;
 use crate::css::style::dom_inputs;
 use crate::dom::element::as_element;
@@ -741,7 +740,7 @@ fn handle_attribute_changes_of(
             if attribute_types != 0 {
                 collection_attributes_changed(main_thread, element, attribute_types);
             }
-            bump_dom_tree_version_for_attribute_change(main_thread, element);
+            bump_dom_tree_version(main_thread, element);
         }
     }
 }
@@ -934,18 +933,6 @@ pub(super) fn add_to_subtree_name_filter(element: NodeRef, bits: u64) {
         }
         filter.set(filter.get() | bits);
         current = node.parent();
-    }
-}
-
-/// Bumps the DOM tree version for a change to an attribute of the element, which moves no element, so the tree
-/// positions of the elements of the document taken at the version before stand.
-#[inline(always)]
-fn bump_dom_tree_version_for_attribute_change(main_thread: &mut MainThread<'_>, element: NodeRef) {
-    let version_before = dom_tree_version(element);
-    bump_dom_tree_version(main_thread, element);
-    let positions_version = element.document_core().element_tree_positions_dom_tree_version();
-    if positions_version.get() == version_before {
-        positions_version.set(dom_tree_version(element.document()));
     }
 }
 
@@ -1899,18 +1886,6 @@ pub unsafe extern "C" fn rust_dom_write_attribute_value_without_change_steps(
             append_to_attribute_list(element, name, value);
         }
     }
-}
-
-/// Bumps the DOM tree version for a change to an attribute of the element that C++ makes itself.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_bump_dom_tree_version_for_attribute_change(element: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
-    bump_dom_tree_version_for_attribute_change(&mut main_thread, element);
 }
 
 // NB: The functions below are entry points for libweb_bindings_rust, which links libweb_rust and calls them as Rust

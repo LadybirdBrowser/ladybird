@@ -59,6 +59,17 @@
         internals.beginRenderingTrace();
         document.getAnimations();
         printTreePositionCompares("compares after an attribute change:");
+
+        // An insertion at the front of the list moves no element if the inserted node is text.
+        host.prepend("before");
+        internals.beginRenderingTrace();
+        document.getAnimations();
+        printTreePositionCompares("compares after inserting text:");
+
+        host.firstChild.remove();
+        internals.beginRenderingTrace();
+        document.getAnimations();
+        printTreePositionCompares("compares after removing text:");
         done();
     });
 </script>
