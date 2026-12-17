@@ -28,6 +28,14 @@
             println(JSON.stringify([input.type, input.value, input.checked]));
         }
 
+        // A shared list can supply the initial type. Later changes to the type and checkedness are per input.
+        container.innerHTML = '<input class="choice" type="checkbox">'.repeat(6);
+        const first = container.firstElementChild;
+        const last = container.lastElementChild;
+        first.removeAttribute("type");
+        last.click();
+        println(JSON.stringify([first.type, first.checked, last.type, last.checked, last.value]));
+
         for (const attributes of ['checked value="a\nb"', 'value="a\nb" checked type="checkbox"', 'checked type="checkbox" value="a\nb"']) {
             container.innerHTML = `<input class="x" ${attributes}>`.repeat(6);
             container.firstElementChild.defaultValue = "changed";
