@@ -269,6 +269,9 @@ pub fn on_budget_exhausted(vm: &Vm, pc: u32, is_loop: bool) {
     if let Some(feedback) = executable.feedback() {
         feedback.update_value_feedback();
     }
+    if super::hints::keep_profiling(&executable) {
+        return;
+    }
     if options.dump_feedback && !executable.has_dumped_feedback() {
         executable.set_has_dumped_feedback();
         if let Some(description) = super::feedback_dump::describe_feedback(&executable) {
@@ -473,7 +476,6 @@ fn finish_compile(
     }
     if executable.jit_compile_state() != CompileState::Installed {
         executable.set_jit_compile_state(CompileState::None);
-        super::hints::note_not_installed(&executable);
         super::hints::replace_profiling_budget(&executable, recompile_budget(&vm.jit));
     }
 }

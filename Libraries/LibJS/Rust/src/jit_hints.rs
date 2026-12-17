@@ -43,26 +43,20 @@ const COMPILE_FLOOR_UNIT: u32 = 4;
 const NEVER_EARLY_UNITS: u32 = u32::MAX >> TAG_BITS;
 const MAX_COMPILE_FLOOR: u32 = (NEVER_EARLY_UNITS - 1) * COMPILE_FLOOR_UNIT;
 
-/// The state of a hint is the stable count (see `JitHint::stable_count()`) in the low 10 bits, two flags, a bit that is
-/// not used, and the age of the hint in its set of the table in the high 3 bits (see `JitHintTable::touch()`).
-const STABLE_COUNT_BITS: u32 = 10;
-const MAX_STABLE_COUNT: u16 = (1 << STABLE_COUNT_BITS) - 1;
-const COMPILED_FLAG: u16 = 1 << STABLE_COUNT_BITS;
-const REFUSED_FLAG: u16 = 1 << (STABLE_COUNT_BITS + 1);
-const AGE_SHIFT: u32 = STABLE_COUNT_BITS + 3;
+/// The low 11 bits describe the feedback of the last successful compile. The next two are flags and the
+/// high three hold the age of the hint in its set (see `JitHintTable::touch()`).
+pub const FEEDBACK_BITS: u32 = 11;
+const FEEDBACK_MASK: u16 = (1 << FEEDBACK_BITS) - 1;
+const COMPILED_FLAG: u16 = 1 << FEEDBACK_BITS;
+const REFUSED_FLAG: u16 = COMPILED_FLAG << 1;
+const AGE_SHIFT: u32 = FEEDBACK_BITS + 2;
 const MAX_AGE: u16 = u16::MAX >> AGE_SHIFT;
-
-/// How many invocations after its feedback last changed in the last run a function with a hint gets compiled at.
-const STABLE_COUNT_MARGIN: u16 = 10;
 
 /// How many invocations after code compiled early from its hint was compiled, if that code was discarded for a
 /// speculation that failed, the next run compiles the function at the earliest.
 const DISCARD_STEP: u16 = 100;
 
-const _: () = assert!(
-    MAX_STABLE_COUNT + STABLE_COUNT_MARGIN > 400 && MAX_COMPILE_FLOOR >= 400,
-    "the default threshold fits"
-);
+const _: () = assert!(MAX_COMPILE_FLOOR >= 400, "the default threshold fits");
 
 /// The table keeps two exit sites inline for every function. Readers and writers see the full history,
 /// including any older sites the set still has room for.
@@ -77,7 +71,7 @@ where
 {
     /// The tag in the low 24 bits (zero for an empty entry) and the compile floor above it.
     tag_and_floor: u32,
-    /// The stable count, compiled and refused flags, and age within the set (see `STABLE_COUNT_BITS`).
+    /// The feedback fingerprint, compiled and refused flags, and age within the set.
     state: u16,
     /// One bit for each of the first 16 property lookup caches that went megamorphic.
     megamorphic_caches: u16,
@@ -133,15 +127,10 @@ where
         }
     }
 
-    /// How many invocations, counted like the tier-up budget from when the interpreter started collecting feedback for
-    /// the function, it took until its feedback last changed in a way the JIT reads before its first compile.
-    /// `MAX_STABLE_COUNT` stands for that many or more.
-    pub fn stable_count(&self) -> u16 {
-        self.state & MAX_STABLE_COUNT
-    }
-
-    fn set_stable_count(&mut self, count: u16) {
-        self.state = (self.state & !MAX_STABLE_COUNT) | count.min(MAX_STABLE_COUNT);
+    /// A fingerprint of the feedback the last installed code compiled from. A match only advances the
+    /// next tier-up check. The compiler always uses the new executable's own feedback.
+    pub fn feedback_fingerprint(&self) -> u16 {
+        self.state & FEEDBACK_MASK
     }
 
     /// Whether the function got code.
@@ -165,7 +154,7 @@ where
     /// After how many invocations the function is compiled at the earliest, as code compiled earlier from this hint
     /// was discarded (see `note_discard_of_early_code()`), or `u32::MAX` if that floor would be more than
     /// `MAX_COMPILE_FLOOR`: then the hint never has the function compiled earlier than without it. It is kept apart
-    /// from the stable count, which the first code of every executable of the function replaces.
+    /// from the fingerprint, which every successful compile replaces.
     pub fn compile_floor(&self) -> u32 {
         match self.tag_and_floor >> TAG_BITS {
             NEVER_EARLY_UNITS => u32::MAX,
@@ -238,11 +227,9 @@ where
         }
     }
 
-    /// Notes that the function got code, after its feedback last changed `stable_count` invocations into collecting
-    /// it.
-    pub fn note_compiled(&mut self, stable_count: u16) {
-        self.set_stable_count(stable_count);
-        self.state |= COMPILED_FLAG;
+    /// Records the feedback the installed code compiled from, preserving any floor and the age of the hint.
+    pub fn note_compiled(&mut self, fingerprint: u16) {
+        self.state = (self.state & !FEEDBACK_MASK) | (fingerprint & FEEDBACK_MASK) | COMPILED_FLAG;
     }
 
     /// Notes that code of the function that was compiled early from this hint, after `early_compile_point` invocations
@@ -257,40 +244,12 @@ where
         self.set_compile_floor(floor.max(self.compile_floor()));
     }
 
-    /// After how many invocations the hint has the function compiled, before the warm-up and the threshold bound it: a
-    /// few after its feedback last changed in the last run, but not before the compile floor, or never if its feedback
-    /// took `MAX_STABLE_COUNT` invocations or more to settle.
-    fn compile_after(&self) -> u32 {
-        let stable_count = self.stable_count();
-        if stable_count >= MAX_STABLE_COUNT {
-            return u32::MAX;
-        }
-        (u32::from(stable_count) + u32::from(STABLE_COUNT_MARGIN)).max(self.compile_floor())
-    }
-
-    /// After how many invocations, counted from when the interpreter starts collecting feedback for it, a function with
-    /// this hint gets compiled: as `compile_after()` says, but after no fewer than the `warmup` invocations of a
-    /// warm-up, and never later than after `threshold` invocations, as without the hint. At least one.
-    pub fn first_compile_after(&self, warmup: u32, threshold: u32) -> u32 {
-        self.compile_after().max(warmup).min(threshold).max(1)
-    }
-
-    /// The tier-up budget that a function with this hint collects feedback with, where `regular_budget` is the one it
-    /// has without the hint and an invocation costs `invocation_cost`. The hint never makes it larger, also when the
-    /// "random-thresholds" option of LIBJS_JIT made it a part of the threshold.
-    pub fn profiling_budget(
-        &self,
-        warmup: u32,
-        callee_boost: u32,
-        threshold: u32,
-        regular_budget: i32,
-        invocation_cost: i32,
-    ) -> i32 {
-        // Entry charges the budget before executing the body. Leave room for a profiling call
-        // even when a compiled caller spends the whole boost at once. Otherwise the first
-        // snapshot can lack feedback even for the first instruction after Enter.
-        let minimum = warmup.max(callee_boost.saturating_add(1));
-        i32::try_from(self.first_compile_after(minimum, threshold))
+    /// Check the feedback on the next entry after warm-up. The invocation that finished warming up
+    /// collects feedback already. Without warm-up, entry charges the budget before running the first
+    /// body, so leave more than a boosted call's worth of budget. Discards can raise either minimum.
+    pub fn profiling_budget(&self, warmup: u32, callee_boost: u32, regular_budget: i32, invocation_cost: i32) -> i32 {
+        let minimum = if warmup == 0 { callee_boost.saturating_add(1) } else { 1 };
+        i32::try_from(self.compile_floor().max(minimum))
             .unwrap_or(i32::MAX)
             .saturating_mul(invocation_cost)
             .min(regular_budget)
@@ -307,13 +266,13 @@ where
 
     /// Whether the next run of the function does anything else with this hint than without it, with a tier-up
     /// threshold of `threshold`: it stays refused, leaves out speculations at exit sites, compiles earlier than the
-    /// threshold, maybe with caches that start megamorphic, or has a compile floor, which keeps a later stable count
-    /// from compiling the function as early again as the code that was discarded. The table keeps only such hints.
+    /// threshold, maybe with caches that start megamorphic, or has a compile floor, which keeps a later match
+    /// from compiling the function as early as the discarded code. The table keeps only such hints.
     fn changes_something(&self, threshold: u32) -> bool {
         self.refused()
             || self.exit_sites().next().is_some()
             || self.compile_floor() != 0
-            || (self.compiled() && (self.compile_after() < threshold || self.megamorphic_caches != 0))
+            || (self.compiled() && (threshold > 1 || self.megamorphic_caches != 0))
     }
 
     /// Whether this hint fits the function's bytecode and property lookup caches. A key can find the
@@ -338,6 +297,23 @@ where
         }
         are_instruction_starts(bytecode, &mut offsets[..count])
     }
+}
+
+/// How much more feedback to collect before checking again, or None to compile now. Space the checks
+/// farther apart each time the feedback differs. A back edge can check after a fraction of a call, and a
+/// boosted call can spend more than the whole budget. Always count what was actually spent.
+pub fn next_profiling_budget(
+    expected: u16,
+    current: u16,
+    spent: i32,
+    regular_budget: i32,
+    invocation_cost: i32,
+) -> Option<i32> {
+    if expected == current || spent >= regular_budget {
+        return None;
+    }
+    let next = spent.saturating_mul(3).max(invocation_cost.saturating_mul(4));
+    Some(next.min(regular_budget.saturating_sub(spent)))
 }
 
 /// After how many invocations of `invocation_cost` code was compiled whose compile started once its function spent
@@ -762,7 +738,7 @@ mod tests {
         let hint = table.find(5).expect("the hint is there");
         assert!(hint.compiled());
         assert!(!hint.refused());
-        assert_eq!(hint.stable_count(), 25);
+        assert_eq!(hint.feedback_fingerprint(), 25);
         assert_eq!(hint.exit_sites().collect::<Vec<_>>(), [(12, 7)]);
         assert_eq!(table.find(6), None);
         assert_eq!(table.in_use(), 1);
@@ -915,71 +891,66 @@ mod tests {
     }
 
     #[test]
-    fn a_hint_that_compiles_too_early_corrects_itself() {
+    fn a_match_compiles_immediately_and_mismatches_back_off_to_the_original_threshold() {
+        const COST: i32 = 16;
+        let regular = THRESHOLD as i32 * COST;
         let mut hint = JitHint::new(1);
-        hint.note_compiled(20);
-        assert_eq!(hint.first_compile_after(8, THRESHOLD), 30);
-        assert_eq!(hint.first_compile_after(50, THRESHOLD), 50, "not before the warm-up");
-
-        // NB: The floor is kept in steps of `COMPILE_FLOOR_UNIT` invocations, rounded up.
-        hint.note_discard_of_early_code(30, THRESHOLD);
-        assert_eq!(hint.first_compile_after(8, THRESHOLD), 132);
-        assert_eq!(hint.stable_count(), 20, "the floor is kept apart from the stable count");
-
-        for _ in 0..10 {
-            hint.note_discard_of_early_code(hint.first_compile_after(WARMUP, THRESHOLD), THRESHOLD);
+        hint.note_compiled(0);
+        let mut spent = hint.profiling_budget(WARMUP, 16, regular, COST);
+        let expected = hint.feedback_fingerprint();
+        for check in [1, 5, 20, 80, 320] {
+            assert_eq!(spent, check * COST);
+            assert_eq!(next_profiling_budget(expected, 0, spent, regular, COST), None);
+            spent += next_profiling_budget(expected, 1, spent, regular, COST).unwrap();
         }
+        assert_eq!(spent, regular);
+        assert_eq!(next_profiling_budget(expected, 1, spent, regular, COST), None);
+        assert_eq!(next_profiling_budget(expected, 1, spent + COST, regular, COST), None);
         assert_eq!(
-            hint.first_compile_after(8, THRESHOLD),
-            THRESHOLD,
-            "never later than the threshold"
+            next_profiling_budget(expected, 1, i32::MAX - 1, i32::MAX, COST),
+            Some(1)
         );
-
-        let mut hint = JitHint::new(1);
-        hint.note_compiled(5000);
-        assert_eq!(hint.stable_count(), MAX_STABLE_COUNT, "the count saturates");
-        assert_eq!(hint.first_compile_after(8, 4000), 4000);
-        assert!(!hint.changes_something(4000));
     }
 
     #[test]
     fn a_discard_moves_the_compile_point_the_code_used() {
+        const COST: i32 = 16;
+        let regular = THRESHOLD as i32 * COST;
         let mut hint = JitHint::new(1);
         hint.note_compiled(20);
-        assert_eq!(
-            hint.first_compile_after(250, THRESHOLD),
-            250,
-            "the warm-up holds the compile"
-        );
-        hint.note_discard_of_early_code(250, THRESHOLD);
-        assert_eq!(hint.first_compile_after(250, THRESHOLD), 352);
-
-        let mut hint = JitHint::new(1);
-        hint.note_compiled(20);
-        hint.note_discard_of_early_code(30, THRESHOLD);
-        hint.note_discard_of_early_code(30, THRESHOLD);
-        assert_eq!(
-            hint.first_compile_after(WARMUP, THRESHOLD),
-            132,
-            "two executables that compiled at the same point move the hint once"
-        );
+        for _ in 0..2 {
+            hint.note_discard_of_early_code(30, THRESHOLD);
+            assert_eq!(
+                hint.compile_floor(),
+                132,
+                "two executables that compiled at the same point move the hint once"
+            );
+        }
+        hint.note_compiled(200);
+        assert_eq!(hint.feedback_fingerprint(), 200);
+        assert_eq!(hint.profiling_budget(WARMUP, 16, regular, COST), 132 * COST);
         hint.note_discard_of_early_code(132, THRESHOLD);
-        assert_eq!(hint.first_compile_after(WARMUP, THRESHOLD), 232);
+        assert_eq!(hint.compile_floor(), 232);
+        for _ in 0..10 {
+            hint.note_discard_of_early_code(hint.compile_floor(), THRESHOLD);
+        }
+        assert_eq!(hint.profiling_budget(WARMUP, 16, regular, COST), regular);
     }
 
     #[test]
-    fn a_compile_that_started_without_the_hint_keeps_its_floor() {
+    fn replacing_feedback_preserves_the_flags_and_age() {
         let mut hint = JitHint::new(1);
-        hint.note_compiled(20);
-        hint.note_discard_of_early_code(30, THRESHOLD);
-        hint.note_compiled(20);
-        assert_eq!(hint.first_compile_after(WARMUP, THRESHOLD), 132);
-        hint.note_compiled(200);
-        assert_eq!(
-            hint.first_compile_after(WARMUP, THRESHOLD),
-            210,
-            "feedback that settled later moves the compile past the floor"
-        );
+        hint.note_compiled(u16::MAX);
+        assert!(hint.compiled());
+        assert_eq!(hint.feedback_fingerprint(), FEEDBACK_MASK);
+        assert!(!hint.refused());
+        assert_eq!(hint.age(), 0);
+        hint.set_refused();
+        hint.set_age(5);
+        hint.note_compiled(0);
+        assert_eq!(hint.feedback_fingerprint(), 0);
+        assert!(hint.refused());
+        assert_eq!(hint.age(), 5);
     }
 
     #[test]
@@ -993,13 +964,9 @@ mod tests {
         assert_eq!(hint.compile_floor(), MAX_COMPILE_FLOOR, "the largest floor that fits");
         hint.note_discard_of_early_code(MAX_COMPILE_FLOOR, LARGE_THRESHOLD);
         assert_eq!(hint.compile_floor(), u32::MAX, "a floor that does not fit saturates");
-        assert_eq!(hint.first_compile_after(WARMUP, LARGE_THRESHOLD), LARGE_THRESHOLD);
+        assert_eq!(hint.profiling_budget(WARMUP, 16, regular, COST), regular);
         assert_eq!(
-            hint.profiling_budget(WARMUP, 16, LARGE_THRESHOLD, regular, COST),
-            regular
-        );
-        assert_eq!(
-            hint.profiling_budget(WARMUP, 16, LARGE_THRESHOLD, 25 * COST, COST),
+            hint.profiling_budget(WARMUP, 16, 25 * COST, COST),
             25 * COST,
             "also a random part of the threshold"
         );
@@ -1007,10 +974,7 @@ mod tests {
         hint.note_compiled(20);
         hint.note_discard_of_early_code(30, LARGE_THRESHOLD);
         assert_eq!(hint.compile_floor(), u32::MAX, "and stays");
-        assert_eq!(
-            hint.profiling_budget(WARMUP, 16, LARGE_THRESHOLD, regular, COST),
-            regular
-        );
+        assert_eq!(hint.profiling_budget(WARMUP, 16, regular, COST), regular);
         let mut table = JitHintTable::new();
         assert!(table.update(5, LARGE_THRESHOLD, |stored| *stored = hint));
         assert_eq!(table.find(5).map(|stored| stored.compile_floor()), Some(u32::MAX));
@@ -1025,12 +989,9 @@ mod tests {
         }));
         assert!(
             table.update(5, THRESHOLD, |hint| hint.note_compiled(20)),
-            "so that a later stable count does not compile early again"
+            "so that a later match does not compile early again"
         );
-        assert_eq!(
-            table.find(5).map(|hint| hint.first_compile_after(WARMUP, THRESHOLD)),
-            Some(THRESHOLD)
-        );
+        assert_eq!(table.find(5).map(|hint| hint.compile_floor()), Some(THRESHOLD));
     }
 
     #[test]
@@ -1109,25 +1070,15 @@ mod tests {
         let regular = THRESHOLD as i32 * COST;
         let mut hint = JitHint::new(1);
         hint.note_compiled(0);
-        assert_eq!(hint.profiling_budget(WARMUP, 16, THRESHOLD, regular, COST), 17 * COST);
-        assert_eq!(hint.profiling_budget(WARMUP, 1, THRESHOLD, regular, COST), 10 * COST);
+        assert_eq!(hint.profiling_budget(0, 16, regular, COST), 17 * COST);
+        assert_eq!(hint.profiling_budget(0, 1, regular, COST), 2 * COST);
+        assert_eq!(hint.profiling_budget(0, u32::MAX, regular, COST), regular);
+        assert_eq!(hint.profiling_budget(WARMUP, 16, regular, COST), COST);
+        assert_eq!(hint.profiling_budget(WARMUP, 16, 0, COST), 0);
         assert_eq!(
-            hint.profiling_budget(WARMUP, u32::MAX, THRESHOLD, regular, COST),
-            regular
-        );
-    }
-
-    #[test]
-    fn a_hint_only_makes_the_profiling_budget_smaller() {
-        const COST: i32 = 100;
-        let regular = THRESHOLD as i32 * COST;
-        let mut hint = JitHint::new(1);
-        hint.note_compiled(20);
-        assert_eq!(hint.profiling_budget(WARMUP, 16, THRESHOLD, regular, COST), 30 * COST);
-        assert_eq!(
-            hint.profiling_budget(WARMUP, 16, THRESHOLD, 25 * COST, COST),
-            25 * COST,
-            "a random part of the threshold that is smaller stays"
+            hint.profiling_budget(WARMUP, 16, 4, COST),
+            4,
+            "a smaller randomized budget stays"
         );
     }
 
@@ -1194,14 +1145,14 @@ mod tests {
         let mut table = JitHintTable::new();
         assert!(!table.update(5, THRESHOLD, |_| {}), "an empty hint changes nothing");
         assert!(
-            !table.update(5, THRESHOLD, |hint| hint.note_compiled(390)),
+            !table.update(5, 1, |hint| hint.note_compiled(390)),
             "nor does one of a function that compiles at the threshold anyway"
         );
         assert!(table.sets.is_none(), "a hint that is not kept takes no memory");
 
         assert!(table.update(5, THRESHOLD, |hint| hint.note_compiled(389)));
         assert!(
-            !table.update(5, THRESHOLD, |hint| hint.note_compiled(390)),
+            !table.update(5, 1, |hint| hint.note_compiled(390)),
             "a hint that stops changing anything goes"
         );
         assert_eq!(table.find(5), None);
