@@ -85,14 +85,14 @@ endpoint CompositorWebContentServer
     // release_snapshot names the token. Given `inside_context`, only what the list draws inside that context is
     // rasterized, without the transforms, effects and clips around it.
     [RustReceiver, RustSender] create_snapshot(u64 token, Gfx::IntSize size, Compositing::DisplayList display_list, Compositing::VisualContextTree visual_context_tree, Vector<Gfx::FloatPoint> scroll_offsets, Optional<Compositing::RasterInsideContext> inside_context) =|
-    [RustReceiver] release_snapshot(u64 token) =|
+    // Hides the drag image that shows the snapshot, too.
+    [RustReceiver, RustSender] release_snapshot(u64 token) =|
 
     // A drag that started in a document of the context shows a snapshot over the outermost context that the context is
     // nested in, with the hot spot of the snapshot under the pointer. The size, the hot spot and the position of the
     // pointer are in device pixels of the context. The position is that of the input event with the ID, or 0 for input
     // that did not come through the compositor. The compositor moves the image with the pointer it sees itself.
-    [RustReceiver] show_drag_image(Web::CompositorContextId context_id, u64 snapshot_token, Gfx::FloatSize size, Gfx::FloatPoint hot_spot, Gfx::FloatPoint position, u64 input_event_id) =|
-    [RustReceiver] hide_drag_image(Web::CompositorContextId context_id) =|
+    [RustReceiver, RustSender] show_drag_image(Web::CompositorContextId context_id, u64 snapshot_token, Gfx::FloatSize size, Gfx::FloatPoint hot_spot, Gfx::FloatPoint position, u64 input_event_id) =|
     // The rect of the drag image that is shown over the outermost context that the context is nested in, in device
     // pixels of that context, and the color of a pixel of its snapshot.
     drag_image_for_testing(Web::CompositorContextId context_id, Gfx::IntPoint pixel) => (Optional<Gfx::FloatRect> rect, Optional<Gfx::Color> pixel_color)

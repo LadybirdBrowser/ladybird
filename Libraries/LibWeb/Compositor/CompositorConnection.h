@@ -94,11 +94,8 @@ public:
     // Has the compositor rasterize the recording the document of the host took in last into `target`, which holds the
     // raster for what is sent to the compositor after this.
     bool rasterize_last_recording(Layout::RustFFI::DocumentHost const&, Layout::BegunRead const&, NonnullRefPtr<Gfx::Bitmap> target);
-    OwnPtr<Snapshot> snapshot_image(Layout::RustFFI::FfiImageRasterization const&, Gfx::IntSize);
-    OwnPtr<Snapshot> snapshot_element(DOM::Document const&, Layout::RustFFI::DocumentHost const&, Layout::BegunRead const&, Compositing::RustFFI::NodeSlotId viewport, Layout::RustFFI::FfiRecordingInputs const&, ReadonlySpan<GC::Ref<DOM::Range>> text_fragment_ranges, Compositing::RustFFI::NodeSlotId element, Layout::RustFFI::FfiRecordingPublishCallbacks const&, Optional<CSSPixelSize> maximum_size, Optional<CSSPixelPoint> point_in_viewport, CSSPixelSize& size, CSSPixelPoint& point_in_raster);
-    void release_snapshot(u64 token);
-    void show_drag_image(Web::CompositorContextId, u64 snapshot_token, Gfx::FloatSize, Gfx::FloatPoint hot_spot, Gfx::FloatPoint position, u64 input_event_id);
-    void hide_drag_image(Web::CompositorContextId);
+    Optional<Snapshot> snapshot_image(Layout::RustFFI::FfiImageRasterization const&, Gfx::IntSize);
+    Optional<Snapshot> snapshot_element(DOM::Document const&, Layout::RustFFI::DocumentHost const&, Layout::BegunRead const&, Compositing::RustFFI::NodeSlotId viewport, Layout::RustFFI::FfiRecordingInputs const&, ReadonlySpan<GC::Ref<DOM::Range>> text_fragment_ranges, Compositing::RustFFI::NodeSlotId element, Layout::RustFFI::FfiRecordingPublishCallbacks const&, Optional<CSSPixelSize> maximum_size, Optional<CSSPixelPoint> point_in_viewport, CSSPixelSize& size, CSSPixelPoint& point_in_raster);
     Optional<Gfx::FloatRect> drag_image_for_testing(Web::CompositorContextId, Gfx::IntPoint pixel, Optional<Gfx::Color>& pixel_color);
     void invalidate_wheel_event_listener_state(Web::CompositorContextId, u64 generation);
     void invalidate_keyboard_scroll_state(Web::CompositorContextId, u64 generation);

@@ -9,6 +9,7 @@
 #include <AK/Types.h>
 #include <LibGfx/DecodedImageFrame.h>
 #include <LibWeb/Compositor/NavigablePresenter.h>
+#include <LibWeb/Compositor/Snapshot.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/HTML/PaintConfig.h>
@@ -24,7 +25,6 @@ namespace Web::Compositor {
 
 class CompositorHost;
 struct FlightPresentation;
-class Snapshot;
 
 }
 
@@ -58,7 +58,7 @@ struct InspectorOverlayInputs {
 };
 
 struct ElementSnapshot {
-    NonnullOwnPtr<Compositor::Snapshot> snapshot;
+    Compositor::Snapshot snapshot;
     CSSPixelSize size;
     CSSPixelPoint point_in_raster;
 };
@@ -100,7 +100,7 @@ WEB_API bool rasterize_image_paint(Compositor::CompositorHost const&, ImagePaint
 WEB_API bool rasterize_image_frame(Compositor::CompositorHost const&, Gfx::DecodedImageFrame const&, Gfx::FloatRect const& dest_rect, Gfx::ScalingMode, NonnullRefPtr<Gfx::Bitmap> target);
 // Has the compositor keep a snapshot of the size, at most 8192 pixels on a side, that an image frame or what a canvas
 // shows fills.
-WEB_API OwnPtr<Compositor::Snapshot> snapshot_image_frame(Compositor::CompositorHost const&, Gfx::DecodedImageFrame const&, Gfx::IntSize);
-WEB_API OwnPtr<Compositor::Snapshot> snapshot_canvas(Compositor::CompositorHost const&, Optional<Compositing::CanvasId>, Gfx::IntSize);
+WEB_API Optional<Compositor::Snapshot> snapshot_image_frame(Compositor::CompositorHost const&, Gfx::DecodedImageFrame const&, Gfx::IntSize);
+WEB_API Optional<Compositor::Snapshot> snapshot_canvas(Compositor::CompositorHost const&, Optional<Compositing::CanvasId>, Gfx::IntSize);
 
 }

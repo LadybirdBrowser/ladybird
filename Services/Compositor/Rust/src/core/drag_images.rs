@@ -29,15 +29,23 @@ impl CompositorCore {
             .insert(token, snapshot);
     }
 
-    /// A drag image that shows the snapshot keeps it until the drag image is hidden.
+    /// Hides the drag image that shows the snapshot, too.
     pub(crate) fn release_snapshot(&self, client: WebContentClientId, token: u64) {
-        if let Some(snapshots) = self.snapshots.borrow_mut().get_mut(&client) {
-            snapshots.remove(&token);
+        let snapshot = self
+            .snapshots
+            .borrow_mut()
+            .get_mut(&client)
+            .and_then(|snapshots| snapshots.remove(&token));
+        if let Some(snapshot) = snapshot {
+            self.hide_drag_images(|_, image| Rc::ptr_eq(&image.snapshot, &snapshot));
         }
     }
 
     pub(crate) fn forget_snapshots_of_client(&self, client: WebContentClientId) {
+        let _entered = self.enter();
+
         self.snapshots.borrow_mut().remove(&client);
+        self.hide_drag_images(|_, image| image.client == client);
     }
 
     /// Shows the snapshot over the outermost context that the context is nested in, with its hot spot at the position,
@@ -69,7 +77,7 @@ impl CompositorCore {
         let outermost_context = self
             .context_if_present(outermost_context_id)
             .expect("the outermost context exists");
-        let shows_image_of_context = |image: &DragImage| image.client == client && image.source_context == context_id;
+        let shows_snapshot = |image: &DragImage| Rc::ptr_eq(&image.snapshot, &snapshot);
         let pointer_seen_by_compositor = outermost_context
             .borrow()
             .position_of_pointer_drag_as_of(input_event_id);
@@ -77,14 +85,13 @@ impl CompositorCore {
             outermost_context
                 .borrow()
                 .drag_image()
-                .filter(|image| shows_image_of_context(image))
+                .filter(|image| shows_snapshot(image))
                 .and_then(|image| image.pointer)
         });
         // A context that moved into another outermost context shows its drag image over that one only.
-        self.hide_drag_images(|id, image| id != outermost_context_id && shows_image_of_context(image));
+        self.hide_drag_images(|id, image| id != outermost_context_id && shows_snapshot(image));
         let drag_image = DragImage {
             client,
-            source_context: context_id,
             snapshot,
             size,
             hot_spot,
@@ -117,15 +124,6 @@ impl CompositorCore {
         if context.borrow_mut().set_drag_image(Some(drag_image)) {
             self.request_present_at_presented_viewport_rect(context_id);
         }
-    }
-
-    pub(crate) fn hide_drag_image(&self, client: WebContentClientId, context_id: CompositorContextId) {
-        self.hide_drag_images(|_, image| image.client == client && image.source_context == context_id);
-    }
-
-    /// Hides the drag images that a drag in the context showed.
-    pub(super) fn hide_drag_images_of_context(&self, context_id: CompositorContextId) {
-        self.hide_drag_images(|_, image| image.source_context == context_id);
     }
 
     fn hide_drag_images(&self, hides: impl Fn(CompositorContextId, &DragImage) -> bool) {

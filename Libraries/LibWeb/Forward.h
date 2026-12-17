@@ -75,7 +75,6 @@ class CompositorConnection;
 class CompositorContextHandle;
 class CompositorHost;
 class NavigablePresenter;
-class Snapshot;
 
 }
 
