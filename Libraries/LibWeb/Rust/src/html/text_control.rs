@@ -450,6 +450,11 @@ pub(crate) fn set_the_selection_range(
     }
 
     let core = text_control_core(&text_control);
+    if source == SelectionSource::Dom && text_control.document().document_core().focused_area() == Some(text_control) {
+        crate::editing::document_editing::ensure_editing(&text_control.document())
+            .focused_control_selection_set_by_script
+            .set(true);
+    }
     let mut was_modified =
         core.selection_start.get() != new_selection_start || core.selection_end.get() != new_selection_end;
     core.selection_start.set(new_selection_start);

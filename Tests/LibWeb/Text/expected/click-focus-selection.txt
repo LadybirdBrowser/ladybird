@@ -1,0 +1,21 @@
+number: 703
+text: 703
+second click: true
+textarea: 703
+second click: true
+text: a703def
+second click: true
+reselected on focus: 0..3
+previous selection collapsed: true
+text two-pixel move keeps selection only on macOS: true
+text drag after select: 0..0
+text drag after setSelectionRange: 1..10
+text selectstart on press: 1
+text canceled drag: 1..3, 1 selectstart
+text canceled drag inside selection: 0..10, 1 selectstart
+textarea two-pixel move keeps selection only on macOS: true
+textarea drag after select: 0..0
+textarea drag after setSelectionRange: 1..10
+textarea selectstart on press: 1
+textarea canceled drag: 1..3, 1 selectstart
+textarea canceled drag inside selection: 0..10, 1 selectstart

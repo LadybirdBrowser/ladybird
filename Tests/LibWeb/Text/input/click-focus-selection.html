@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    input, textarea { display: block; width: 160px; font: 16px/20px monospace; }
+</style>
+<input type="number" value="100" onfocus="this.select()">
+<input type="text" value="100" onfocus="this.select()">
+<textarea onfocus="this.select()">100</textarea>
+<input type="text" value="abcdef" onfocus="this.setSelectionRange(1, 3)">
+<input id="plain" value="abcdef">
+<script>
+    test(() => {
+        function click(field) {
+            const rect = field.getBoundingClientRect();
+            internals.click(rect.left + 52, rect.top + 10);
+        }
+
+        for (const field of document.querySelectorAll("[onfocus]")) {
+            click(field);
+            internals.sendText(field, "703");
+            println(`${field.type}: ${field.value}`);
+            if (field.type !== "number") {
+                field.select();
+                click(field);
+                println(`second click: ${field.selectionStart === field.selectionEnd}`);
+            }
+        }
+        const text = document.querySelector("input[type=text]");
+        text.select();
+        text.blur();
+        click(text);
+        println(`reselected on focus: ${text.selectionStart}..${text.selectionEnd}`);
+
+        plain.setSelectionRange(1, 3);
+        click(plain);
+        println(`previous selection collapsed: ${plain.selectionStart === plain.selectionEnd}`);
+
+        for (const field of [text, document.querySelector("textarea")]) {
+            field.value = "abcdefghij";
+            const rect = field.getBoundingClientRect();
+            const x = rect.left + 52;
+            const y = rect.top + 10;
+            function drag(end) {
+                field.blur();
+                internals.clickAndHold(x, y);
+                internals.mouseMove(end, y, 0, 1);
+                internals.mouseUp(end, y);
+                return `${field.selectionStart}..${field.selectionEnd}`;
+            }
+            const keptSelection = drag(x + 2) === "0..10";
+            const isMac = navigator.platform.startsWith("Mac");
+            println(`${field.type} two-pixel move keeps selection only on macOS: ${keptSelection === isMac}`);
+            println(`${field.type} drag after select: ${drag(rect.left)}`);
+            field.onfocus = () => field.setSelectionRange(1, 3);
+            println(`${field.type} drag after setSelectionRange: ${drag(rect.right)}`);
+
+            field.blur();
+            let starts = 0;
+            internals.getShadowRoot(field).addEventListener("selectstart", event => {
+                ++starts;
+                event.preventDefault();
+            });
+            internals.clickAndHold(x, y);
+            println(`${field.type} selectstart on press: ${starts}`);
+            internals.mouseMove(rect.left + 80, y, 0, 1);
+            internals.mouseMove(rect.right, y, 0, 1);
+            internals.mouseUp(rect.right, y);
+            println(`${field.type} canceled drag: ${field.selectionStart}..${field.selectionEnd}, ${starts} selectstart`);
+            field.onfocus = () => field.select();
+            starts = 0;
+            println(`${field.type} canceled drag inside selection: ${drag(rect.left)}, ${starts} selectstart`);
+        }
+    });
+</script>
