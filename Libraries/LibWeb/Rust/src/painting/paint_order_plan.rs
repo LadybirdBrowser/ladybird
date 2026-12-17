@@ -11,6 +11,7 @@
 //! are explicit references, so a consumer can record them, reuse them, or collect their order.
 
 use crate::fast_hash::FastMap;
+use crate::layout::fragment_tree::FragmentLink;
 use crate::layout::node_data::{NodeKind, NodeSlotId};
 use crate::layout::node_facts::{self, NodeShape};
 use crate::painting::paint_read::{PaintRead, PaintRow};
@@ -377,20 +378,22 @@ impl PaintOrderInputs {
     }
 
     pub(crate) fn gather(arena: &impl PaintRead, row: NodeSlotId) -> Self {
+        arena.with_committed_fragment_link(row, |link| Self::gather_with_link(arena, row, link))
+    }
+
+    pub(crate) fn gather_with_link(arena: &impl PaintRead, row: NodeSlotId, link: Option<&FragmentLink>) -> Self {
         let node = arena.node(row);
         let display = node_facts::node_display(node.and_then(PaintRow::style));
         let kind = node.map(|node| node.kind());
         let paintable = arena.paintable_data(row);
         let z_index = style_queries::z_index(arena, row);
         let (collapsed_borders, hidden_from_display, committed_containing_block) =
-            arena.with_committed_fragment_link(row, |link| {
-                link.map_or((false, false, NodeSlotId::INVALID), |link| {
-                    (
-                        link.fragment.collapsed_table_borders().is_some(),
-                        link.placement.hidden_by_collapsed_columns() || link.placement.hidden_by_position_visibility(),
-                        link.placement.containing_block,
-                    )
-                })
+            link.map_or((false, false, NodeSlotId::INVALID), |link| {
+                (
+                    link.fragment.collapsed_table_borders().is_some(),
+                    link.placement.hidden_by_collapsed_columns() || link.placement.hidden_by_position_visibility(),
+                    link.placement.containing_block,
+                )
             });
         let fragmented_inline = node.is_some_and(PaintRow::is_fragmented_inline);
         let containing_block = if committed_containing_block.is_invalid() {
