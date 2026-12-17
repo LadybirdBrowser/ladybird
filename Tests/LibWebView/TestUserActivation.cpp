@@ -39,6 +39,24 @@ public:
     }
 };
 
+// NB: The page reaches a world other than the main one through the internals object.
+class TestApplicationWithInternals : public Test::HeadlessApplication {
+    WEB_VIEW_APPLICATION(TestApplicationWithInternals)
+
+public:
+    explicit TestApplicationWithInternals(Optional<ByteString> ladybird_binary_path)
+        : Test::HeadlessApplication(move(ladybird_binary_path))
+    {
+    }
+
+    virtual void create_platform_options(WebView::BrowserOptions& browser_options, WebView::RequestServerOptions&, WebView::WebContentOptions& web_content_options) override
+    {
+        browser_options.headless_mode = WebView::HeadlessMode::Test;
+        browser_options.disable_sql_database = WebView::DisableSQLDatabase::Yes;
+        web_content_options.expose_internals_object = WebView::ExposeInternalsObject::Yes;
+    }
+};
+
 size_t view_count()
 {
     size_t count = 0;
@@ -49,7 +67,7 @@ size_t view_count()
     return count;
 }
 
-void click(WebView::ViewImplementation& view, Web::DevicePixelPoint position, Web::UIEvents::MouseButton button)
+void click(WebView::ViewImplementation& view, Web::DevicePixelPoint position, Web::UIEvents::MouseButton button, Web::UIEvents::KeyModifier modifiers = Web::UIEvents::Mod_None)
 {
     view.enqueue_input_event(Web::MouseEvent {
         .type = Web::MouseEvent::Type::MouseDown,
@@ -57,6 +75,7 @@ void click(WebView::ViewImplementation& view, Web::DevicePixelPoint position, We
         .screen_position = position,
         .button = button,
         .buttons = button,
+        .modifiers = modifiers,
         .click_count = 1,
         .browser_data = nullptr,
     });
@@ -65,6 +84,7 @@ void click(WebView::ViewImplementation& view, Web::DevicePixelPoint position, We
         .position = position,
         .screen_position = position,
         .button = button,
+        .modifiers = modifiers,
         .click_count = 1,
         .browser_data = nullptr,
     });
@@ -174,4 +194,54 @@ TEST_CASE(user_activation)
     press_gamepad_button(gamepad_page.client(), gamepad);
     VERIFY(gamepad_page.has_transient_user_activation());
     outln("a gamepad user gesture for a document allowed to use gamepads again gives activation");
+}
+
+TEST_CASE(modified_click_background_tab)
+{
+    Test::HeadlessTestEnvironment environment { "TestUserActivationBackgroundTab"sv };
+
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplicationWithInternals>());
+    VERIFY(app->blocks_pop_ups());
+
+    auto theme_path = LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
+    auto view = WebView::HeadlessWebView::create(TRY_OR_FAIL(Gfx::load_system_theme(theme_path.string())), { 800, 600 });
+
+    size_t loads_finished = 0;
+    view->on_load_finish = [&](auto const&) { ++loads_finished; };
+
+    // NB: The UI process tells the view whether to show each popup the page opens. The view creates no window for them.
+    Vector<Web::HTML::ActivateTab> popup_activate_tabs;
+    view->on_new_web_view = [&](auto activate_tab, auto, auto&) {
+        popup_activate_tabs.append(activate_tab);
+        return String {};
+    };
+
+    Core::EventLoop::current().spin_until([&]() { return loads_finished >= 1; });
+
+    // A click that script dispatches on a link with the platform's key for a new tab held opens the link in a background
+    // tab, as the user's own click does, only if script of a world other than the main one dispatches it, or the page
+    // handles such a click of the user. Otherwise, as with Shift held too or for a link with target="_blank", the tab
+    // opens in the foreground.
+    view->load_html("<!DOCTYPE html>"
+                    "<a id=\"link\" href=\"https://example.com/\"></a><a id=\"blank\" href=\"https://example.com/\" target=\"_blank\"></a>"
+                    "<script>function modifiedClick(link, shiftKey) { const mac = /mac/i.test(navigator.platform); link.dispatchEvent(new MouseEvent('click', { ctrlKey: !mac, metaKey: mac, shiftKey })); }</script>"
+                    "<button onclick=\"modifiedClick(link, false)\" style=\"position:fixed;left:0;top:0;width:160px;height:600px\"></button>"
+                    "<button onclick=\"internals.evaluateInWorld('other', `(${modifiedClick})(document.getElementById('link'), false)`)\" style=\"position:fixed;left:160px;top:0;width:160px;height:600px\"></button>"
+                    "<button onclick=\"modifiedClick(link, true)\" style=\"position:fixed;left:320px;top:0;width:160px;height:600px\"></button>"
+                    "<button onclick=\"blank.click()\" style=\"position:fixed;left:480px;top:0;width:160px;height:600px\"></button>"
+                    "<button onclick=\"modifiedClick(link, false)\" style=\"position:fixed;left:640px;top:0;width:160px;height:600px\"></button>"sv);
+    Core::EventLoop::current().spin_until([&]() { return loads_finished >= 2; });
+
+    click(*view, { 80, 300 }, Web::UIEvents::MouseButton::Primary);
+    click(*view, { 240, 300 }, Web::UIEvents::MouseButton::Primary);
+    click(*view, { 400, 300 }, Web::UIEvents::MouseButton::Primary);
+    click(*view, { 560, 300 }, Web::UIEvents::MouseButton::Primary);
+    click(*view, { 720, 300 }, Web::UIEvents::MouseButton::Primary, Web::UIEvents::Mod_PlatformCtrl);
+    Core::EventLoop::current().spin_until([&]() { return popup_activate_tabs.size() >= 5; });
+    VERIFY(popup_activate_tabs[0] == Web::HTML::ActivateTab::Yes);
+    VERIFY(popup_activate_tabs[1] == Web::HTML::ActivateTab::No);
+    VERIFY(popup_activate_tabs[2] == Web::HTML::ActivateTab::Yes);
+    VERIFY(popup_activate_tabs[3] == Web::HTML::ActivateTab::Yes);
+    VERIFY(popup_activate_tabs[4] == Web::HTML::ActivateTab::No);
+    outln("a script's modified click opens a background tab only from another world or for such a click of the user");
 }
