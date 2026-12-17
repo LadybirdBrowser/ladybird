@@ -696,7 +696,10 @@ impl RetainedState {
                 || self.container_effects_for_host.get(&node).is_some()
             {
                 let sets = &self.computed_group_sets;
-                let old_view = sets.style_record_view(old).filter(|_| !below_display_none);
+                let old_view = match old == 0 || below_display_none {
+                    true => None,
+                    false => sets.style_record_view(old),
+                };
                 let new_view = sets.style_record_view(new).expect("an installed record is live");
                 let facts = super::main_effects::InstallationFacts {
                     composed_by_the_host,
