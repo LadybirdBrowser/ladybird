@@ -6,11 +6,14 @@
 
 #include <AK/Base64.h>
 #include <LibWeb/Bindings/Wrappable.h>
+#include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
+#include <LibWeb/HTML/CanvasRenderingContext2D.h>
 #include <LibWeb/HTML/DragDataStore.h>
 #include <LibWeb/HTML/HTMLCanvasElement.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
+#include <LibWeb/HTML/ImageBitmapRenderingContext.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Painting/PaintingRustBridge.h>
 
@@ -45,7 +48,7 @@ void web_drag_data_store_encode_file_data(ReadonlyBytes, ErrorOr<String>*);
 DragImage* web_drag_data_store_generate_drag_image(DOM::Element&);
 void web_drag_data_store_delete_drag_image(DragImage*);
 DragImage* web_drag_data_store_generate_default_feedback(DOM::Element&, double drag_origin_x, double drag_origin_y, double* hot_spot_x, double* hot_spot_y);
-void web_drag_data_store_set_drag_image_overlay(DOM::Document&, DragImage const*, double hot_spot_x, double hot_spot_y, double x, double y);
+void web_drag_data_store_show_drag_image(DOM::Document&, DragImage const*, double hot_spot_x, double hot_spot_y, double x, double y);
 }
 
 NonnullRefPtr<DragDataStore> DragDataStore::create()
@@ -113,27 +116,40 @@ void web_drag_data_store_delete_byte_buffer(ByteBuffer* owner)
 
 static Optional<DragImage> generate_drag_image(DOM::Element& element)
 {
+    auto& page = element.document().page();
+    if (!page.has_compositor_host())
+        return {};
+    auto& compositor_host = page.compositor_host();
+
     if (auto* image_element = as_if<HTMLImageElement>(element)) {
         CSSPixelSize natural_size { image_element->natural_width(), image_element->natural_height() };
         if (natural_size.is_empty())
             return DragImage {};
-        auto device_pixels_per_css_pixel = element.document().page().client().device_pixels_per_css_pixel();
-        return DragImage { shown_image_of(*image_element)->default_frame(natural_size.to_type<double>().scaled(device_pixels_per_css_pixel).to_rounded<int>()), natural_size };
+        auto device_size = natural_size.to_type<double>().scaled(page.client().device_pixels_per_css_pixel()).to_rounded<int>();
+        auto frame = shown_image_of(*image_element)->default_frame(device_size);
+        return DragImage { frame.has_value() ? Painting::snapshot_image_frame(compositor_host, *frame, device_size) : nullptr, natural_size };
     }
 
     if (auto* canvas = as_if<HTMLCanvasElement>(element)) {
-        canvas->prepare_for_compositing();
-        auto frame = canvas->get_frame_from_surface();
-        if (!frame.has_value())
+        // NB: A 2D canvas without a box presents nothing on its own.
+        if (auto context = canvas->canvas_rendering_context_2d())
+            context->prepare_for_compositing();
+        else
+            canvas->prepare_for_compositing();
+        compositor_host.flush_canvas_2d_stream();
+        auto size = canvas->bitmap_size_for_canvas();
+        if (size.is_empty())
             return {};
-        auto size = frame->size().to_type<CSSPixels>();
-        return DragImage { move(frame), size };
+        // NB: The output bitmap of an ImageBitmapRenderingContext is drawn as the image of the canvas.
+        if (auto* context = canvas->canvas_bitmap_renderer_context(); context && !context->is_blank())
+            return DragImage { Painting::snapshot_image_frame(compositor_host, *context->frame(), size), size.to_type<CSSPixels>() };
+        return DragImage { Painting::snapshot_canvas(compositor_host, canvas->canvas_id(), size), size.to_type<CSSPixels>() };
     }
 
-    auto raster = element.document().rasterize_element(element);
-    if (!raster.has_value())
+    auto snapshot = element.document().snapshot_element(element);
+    if (!snapshot.has_value())
         return {};
-    return DragImage { move(raster->frame), raster->size };
+    return DragImage { move(snapshot->snapshot), snapshot->size };
 }
 
 DragImage* web_drag_data_store_generate_drag_image(DOM::Element& element)
@@ -160,25 +176,23 @@ DragImage* web_drag_data_store_generate_default_feedback(DOM::Element& element, 
     if (is<HTMLImageElement>(element))
         maximum_size = CSSPixelSize { MAXIMUM_IMAGE_DIMENSION, MAXIMUM_IMAGE_DIMENSION };
     CSSPixelPoint drag_origin { CSSPixels(drag_origin_x), CSSPixels(drag_origin_y) };
-    auto raster = element.document().rasterize_element(element, maximum_size, drag_origin);
-    if (!raster.has_value())
+    auto snapshot = element.document().snapshot_element(element, maximum_size, drag_origin);
+    if (!snapshot.has_value())
         return nullptr;
-    *hot_spot_x = raster->point_in_raster.x().to_double();
-    *hot_spot_y = raster->point_in_raster.y().to_double();
-    return new DragImage { move(raster->frame), raster->size };
+    *hot_spot_x = snapshot->point_in_raster.x().to_double();
+    *hot_spot_y = snapshot->point_in_raster.y().to_double();
+    return new DragImage { move(snapshot->snapshot), snapshot->size };
 }
 
-void web_drag_data_store_set_drag_image_overlay(DOM::Document& document, DragImage const* image, double hot_spot_x, double hot_spot_y, double x, double y)
+void web_drag_data_store_show_drag_image(DOM::Document& document, DragImage const* image, double hot_spot_x, double hot_spot_y, double x, double y)
 {
     if (!image) {
-        document.set_drag_image_overlay({});
+        document.hide_drag_image();
         return;
     }
-    if (!image->frame.has_value())
+    if (!image->snapshot)
         return;
-    CSSPixelPoint position { CSSPixels(x), CSSPixels(y) };
-    CSSPixelPoint hot_spot { CSSPixels(hot_spot_x), CSSPixels(hot_spot_y) };
-    document.set_drag_image_overlay(Painting::DragImageOverlay { *image->frame, { position - hot_spot, image->size } });
+    document.show_drag_image(*image->snapshot, image->size, { CSSPixels(hot_spot_x), CSSPixels(hot_spot_y) }, { CSSPixels(x), CSSPixels(y) });
 }
 
 void web_drag_data_store_encode_file_data(ReadonlyBytes bytes, ErrorOr<String>* result)

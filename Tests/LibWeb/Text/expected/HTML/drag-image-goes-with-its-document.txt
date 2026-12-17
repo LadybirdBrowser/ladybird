@@ -1,0 +1,3 @@
+In removed iframes, 20 drags: [0,10 60x40]
+In iframes that their dragstart listeners remove, 20 drags: [0,10 60x40]
+In navigated iframes, 20 drags: [0,10 60x40]

@@ -170,6 +170,8 @@ pub(crate) struct DragDataStore {
     hot_spot_coordinate: Cell<Option<IntPoint>>,
     // https://html.spec.whatwg.org/multipage/dnd.html#drag-data-store-default-feedback
     default_feedback: RefCell<Option<(DragImage, (f64, f64))>>,
+    /// Whether the document that shows the feedback is gone, after which the store takes no bitmap.
+    is_feedback_dropped: Cell<bool>,
 }
 
 impl DragDataStore {
@@ -181,6 +183,7 @@ impl DragDataStore {
             bitmap: RefCell::default(),
             hot_spot_coordinate: Cell::default(),
             default_feedback: RefCell::default(),
+            is_feedback_dropped: Cell::new(false),
         })
     }
 
@@ -201,7 +204,15 @@ impl DragDataStore {
     }
 
     pub(super) fn set_bitmap(&self, bitmap: Option<DragImage>) {
-        *self.bitmap.borrow_mut() = bitmap;
+        if !self.is_feedback_dropped.get() {
+            *self.bitmap.borrow_mut() = bitmap;
+        }
+    }
+
+    pub(super) fn drop_feedback(&self) {
+        self.is_feedback_dropped.set(true);
+        self.bitmap.take();
+        self.default_feedback.take();
     }
 
     pub(super) fn set_hot_spot_coordinate(&self, coordinate: IntPoint) {

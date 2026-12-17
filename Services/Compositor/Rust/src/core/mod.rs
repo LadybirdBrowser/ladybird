@@ -7,6 +7,7 @@
 //! Context lifecycle, frame scheduling, and input routing for the compositor.
 
 mod canvas_stillness;
+mod drag_images;
 mod input;
 pub mod messages;
 pub mod presenting;
@@ -64,6 +65,7 @@ pub struct CompositorCore {
     webgl_contexts: RefCell<crate::webgl::WebGLContexts>,
     canvas_activity: RefCell<crate::canvas_activity::CanvasActivity>,
     canvases_coming_to_rest_timer_is_set: Cell<bool>,
+    snapshots: RefCell<HashMap<WebContentClientId, HashMap<u64, Rc<PaintingSurface>>>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -197,6 +199,7 @@ impl CompositorCore {
             webgl_contexts: RefCell::default(),
             canvas_activity: RefCell::default(),
             canvases_coming_to_rest_timer_is_set: Cell::new(false),
+            snapshots: RefCell::default(),
         }
     }
 
@@ -276,6 +279,7 @@ impl CompositorCore {
             }
         }
         self.contexts.remove(&context_id);
+        self.hide_drag_images_of_context(context_id);
         self.presenting.remove(&context_id);
         self.raster_caches_of_contexts.forget_context(context_id);
         self.remote_layers.borrow_mut().context_destroyed(context_id);

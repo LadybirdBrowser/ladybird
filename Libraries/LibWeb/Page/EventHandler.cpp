@@ -118,6 +118,7 @@ GC::ForeignCell* web_html_start_drag_and_drop(DOM::Document&, DOM::Node* drag_ta
 DragAndDropResult web_html_continue_drag_and_drop(GC::ForeignCell&, DOM::Document&, DOM::Node&, DragAndDropInput const&);
 DragAndDropResult web_html_end_drag_and_drop(GC::ForeignCell&, DOM::Document&, bool dropped, DragAndDropInput const&);
 void web_html_abandon_drag_and_drop(GC::ForeignCell&);
+void web_html_drop_drag_feedback(GC::ForeignCell&);
 DragAndDropResult web_html_fire_drag_start(GC::ForeignCell&, DOM::Document&, DragAndDropInput const&);
 }
 
@@ -4439,6 +4440,12 @@ void EventHandler::report_hovered_link_to_client(GC::Ptr<DOM::Node> target)
     if (page.hover_link().has_link() || page.is_in_tooltip_area())
         hover_reporting_navigable = m_navigable;
     page.set_hover_reporting_navigable({}, hover_reporting_navigable);
+}
+
+void EventHandler::drop_drag_image(Badge<HTML::LocalNavigable>)
+{
+    if (m_drag_and_drop_operation)
+        web_html_drop_drag_feedback(*m_drag_and_drop_operation);
 }
 
 void EventHandler::reset_hover_for_document_replacement(Badge<HTML::LocalNavigable>)

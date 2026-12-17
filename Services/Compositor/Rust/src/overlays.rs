@@ -7,8 +7,11 @@
 //! What the compositor draws over the page of a context: the overlays the browser asks for. They are recorded as display
 //! list records and played through the same painter as the page.
 
+use crate::host::WebContentClientId;
+use crate::surfaces::painting_surface::PaintingSurface;
 use ak::time::MonotonicTime;
 use libcompositing_rust::display_list::builder::{DisplayListBuilder, HEADER_SIZE, PendingInlineClip};
+use libcompositing_rust::display_list::commands::CompositorContextId;
 use libcompositing_rust::display_list::commands::{
     ContextRef, DisplayListCommand, DisplayListDataSpan, DisplayListGlyph, DisplayListPaintStyle, DrawGlyphRun,
     FillPath, FillRect, FontResourceId, OptionalFloatRect, PathPaintKind, ReplayLayer, StrokePath,
@@ -17,6 +20,7 @@ use libcompositing_rust::display_list::ffi_bytes::FfiBytes;
 use libcompositing_rust::display_list::replay::{
     RecordsContext, ReplayCanvas, ReplayFrame, ReplayPainter, replay_records,
 };
+use libcompositing_rust::host::SurfaceDraw;
 pub use libcompositing_rust::ipc_types::{
     Compositing_CompositorLayersOverlayState as CompositorLayersOverlayState,
     Compositing_PausedDebuggerOverlayAction as PausedDebuggerOverlayAction,
@@ -32,11 +36,12 @@ use libcompositing_rust::scrolling::overlay_fade::OverlayFade;
 use libcompositing_rust::visual_context::{TransformData, TransformDataRole, VisualContextTree};
 use libgfx_rust::path::Path;
 use libgfx_rust::{
-    CapStyle, Color, CompositingAndBlendingOperator, FloatMatrix4x4, FloatPoint, FloatRect, GlyphRunOrientation,
-    IntRect, IntSize, JoinStyle, ShouldAntiAlias, WindingRule, enclosing_int_rect,
+    CapStyle, Color, CompositingAndBlendingOperator, FloatMatrix4x4, FloatPoint, FloatRect, FloatSize,
+    GlyphRunOrientation, IntRect, IntSize, JoinStyle, ShouldAntiAlias, WindingRule, enclosing_int_rect,
 };
 use libipc_rust::wire::Utf8String;
 use std::borrow::Cow;
+use std::rc::Rc;
 
 /// A label of an overlay as the host shapes it: the font it resolved, in the overlays' resources, and where each glyph
 /// goes along the line, in device pixels.
@@ -69,6 +74,41 @@ pub trait OverlayLabelShaper {
 const PAUSED_DEBUGGER_LABEL: &str = "Paused in debugger";
 const PAUSED_DEBUGGER_LABEL_FONT_SIZE_IN_POINTS: f32 = 12.0;
 
+const DRAG_IMAGE_OPACITY: f32 = 0.75;
+
+/// The image of a drag that started in `source_context`, which is this context or one nested in it: a snapshot that the
+/// client keeps, with its hot spot under the pointer. The size, the hot spot and the pointer are in device pixels of
+/// this context.
+#[derive(Clone)]
+pub struct DragImage {
+    pub client: WebContentClientId,
+    pub source_context: CompositorContextId,
+    pub snapshot: Rc<PaintingSurface>,
+    pub size: FloatSize,
+    pub hot_spot: FloatPoint,
+    /// None until the pointer is known.
+    pub pointer: Option<FloatPoint>,
+}
+
+impl DragImage {
+    pub fn rect(&self) -> Option<FloatRect> {
+        let pointer = self.pointer?;
+        Some(FloatRect::new(
+            pointer.x - self.hot_spot.x,
+            pointer.y - self.hot_spot.y,
+            self.size.width,
+            self.size.height,
+        ))
+    }
+
+    fn picture(&self) -> Option<DragImagePicture> {
+        Some(DragImagePicture {
+            snapshot: self.snapshot.clone(),
+            rect: enclosing_int_rect(self.rect()?),
+        })
+    }
+}
+
 #[derive(Default)]
 pub struct ContextOverlays {
     ui_overlays: UIOverlays,
@@ -76,6 +116,7 @@ pub struct ContextOverlays {
     // The label of the paused debugger overlay, for the font family and device pixel ratio it was shaped for.
     paused_debugger_label: Option<(Option<Utf8String>, f64, Option<OverlayLabel>)>,
     compositor_layers_overlay_needs_frames_until: Option<MonotonicTime>,
+    drag_image: Option<DragImage>,
 }
 
 impl ContextOverlays {
@@ -101,6 +142,18 @@ impl ContextOverlays {
 
     pub fn set_compositor_layers_overlay_needs_frames_until(&mut self, until: Option<MonotonicTime>) {
         self.compositor_layers_overlay_needs_frames_until = until;
+    }
+
+    pub fn drag_image(&self) -> Option<&DragImage> {
+        self.drag_image.as_ref()
+    }
+
+    /// Answers whether what the drag image draws changed.
+    pub fn set_drag_image(&mut self, drag_image: Option<DragImage>) -> bool {
+        let picture_of = |drag_image: Option<&DragImage>| drag_image.and_then(DragImage::picture);
+        let changed = picture_of(self.drag_image.as_ref()) != picture_of(drag_image.as_ref());
+        self.drag_image = drag_image;
+        changed
     }
 
     pub fn fades_or_compositor_layers_overlay_need_frame(&self) -> bool {
@@ -164,9 +217,14 @@ impl ContextOverlays {
         if self.ui_overlays.paused_debugger.is_some() || picture_in_picture_controls.is_some() {
             bounds = viewport_rect;
         }
+        let drag_image = self.drag_image.as_ref().and_then(DragImage::picture);
+        if let Some(drag_image) = &drag_image {
+            bounds = bounds.united(drag_image.rect);
+        }
         OverlayPicture {
             ui_overlay_records: AlignedRecords::new(&ui_overlay_records.finish().bytes),
             picture_in_picture_controls,
+            drag_image,
             bounds: bounds.intersected(viewport_rect),
             compositor_layers: self.ui_overlays.compositor_layers.clone(),
         }
@@ -236,10 +294,22 @@ struct PictureInPictureControlsPicture {
     records: AlignedRecords,
 }
 
+struct DragImagePicture {
+    snapshot: Rc<PaintingSurface>,
+    rect: IntRect,
+}
+
+impl PartialEq for DragImagePicture {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.snapshot, &other.snapshot) && self.rect == other.rect
+    }
+}
+
 /// What the overlays draw over one frame, in the order they are drawn, and the part of the viewport they cover.
 pub struct OverlayPicture {
     ui_overlay_records: AlignedRecords,
     picture_in_picture_controls: Option<PictureInPictureControlsPicture>,
+    drag_image: Option<DragImagePicture>,
     pub bounds: IntRect,
     /// The compositor records that overlay once it has rastered the frame's tiles, which it shows.
     pub compositor_layers: Option<CompositorLayersOverlayState>,
@@ -296,6 +366,7 @@ impl OverlayPicture {
         self.bounds == other.bounds
             && self.ui_overlay_records_draw_same_as(other)
             && self.picture_in_picture_controls_draw_same_as(other)
+            && self.drag_image == other.drag_image
     }
 
     /// What of the viewport the overlays draw otherwise than over the frame `latest`, but for the overlay of the
@@ -304,8 +375,19 @@ impl OverlayPicture {
         if !self.ui_overlay_records_draw_same_as(latest) {
             return self.bounds.united(latest.bounds);
         }
+        let rect_of_drag_image = |picture: &OverlayPicture| {
+            picture
+                .drag_image
+                .as_ref()
+                .map_or_else(IntRect::default, |image| image.rect)
+        };
+        let damage_of_drag_image = if self.drag_image == latest.drag_image {
+            IntRect::default()
+        } else {
+            rect_of_drag_image(self).united(rect_of_drag_image(latest))
+        };
         if self.picture_in_picture_controls_draw_same_as(latest) {
-            return IntRect::default();
+            return damage_of_drag_image;
         }
         let bounds_of_picture_in_picture_controls = |picture: &OverlayPicture| {
             picture
@@ -313,7 +395,9 @@ impl OverlayPicture {
                 .as_ref()
                 .map_or_else(IntRect::default, |controls| controls.bounds)
         };
-        bounds_of_picture_in_picture_controls(self).united(bounds_of_picture_in_picture_controls(latest))
+        bounds_of_picture_in_picture_controls(self)
+            .united(bounds_of_picture_in_picture_controls(latest))
+            .united(damage_of_drag_image)
     }
 
     fn ui_overlay_records_draw_same_as(&self, other: &OverlayPicture) -> bool {
@@ -336,15 +420,37 @@ impl OverlayPicture {
     pub fn paint(&self, canvas: &mut ReplayCanvas<'_, impl ReplayPainter>) {
         replay_overlay_records(&self.ui_overlay_records, canvas);
         if let Some(controls) = &self.picture_in_picture_controls {
-            canvas.push_layer(&ReplayLayer {
-                opacity: controls.opacity,
-                content_bounds: OptionalFloatRect::from(Some(controls.bounds.to_float())),
-                ..Default::default()
+            with_opacity(canvas, controls.opacity, controls.bounds, |canvas| {
+                replay_overlay_records(&controls.records, canvas);
             });
-            replay_overlay_records(&controls.records, canvas);
-            canvas.pop();
+        }
+        if let Some(drag_image) = &self.drag_image {
+            with_opacity(canvas, DRAG_IMAGE_OPACITY, drag_image.rect, |canvas| {
+                let size = drag_image.snapshot.size();
+                canvas.painter.draw_surface(&SurfaceDraw {
+                    surface: Rc::as_ptr(&drag_image.snapshot).cast_mut().cast(),
+                    source_rect: IntRect::new(0, 0, size.width, size.height),
+                    target_rect: drag_image.rect,
+                    filtered: true,
+                });
+            });
         }
     }
+}
+
+fn with_opacity<Painter: ReplayPainter>(
+    canvas: &mut ReplayCanvas<'_, Painter>,
+    opacity: f32,
+    bounds: IntRect,
+    paint: impl FnOnce(&mut ReplayCanvas<'_, Painter>),
+) {
+    canvas.push_layer(&ReplayLayer {
+        opacity,
+        content_bounds: OptionalFloatRect::from(Some(bounds.to_float())),
+        ..Default::default()
+    });
+    paint(canvas);
+    canvas.pop();
 }
 
 /// The records of one overlay, with the payload of each command laid out after the command as the painter reads it.

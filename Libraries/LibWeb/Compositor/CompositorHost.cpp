@@ -222,12 +222,57 @@ bool CompositorHost::rasterize_last_recording(Layout::RustFFI::DocumentHost cons
     return connection->rasterize_last_recording(document_host, read, move(target));
 }
 
-bool CompositorHost::rasterize_element(DOM::Document const& document, Layout::RustFFI::DocumentHost const& document_host, Layout::BegunRead const& read, Compositing::RustFFI::NodeSlotId viewport, Layout::RustFFI::FfiRecordingInputs const& inputs, ReadonlySpan<GC::Ref<DOM::Range>> text_fragment_ranges, Compositing::RustFFI::NodeSlotId element, Layout::RustFFI::FfiRecordingPublishCallbacks const& publish, Optional<CSSPixelSize> maximum_size, Optional<CSSPixelPoint> point_in_viewport, Layout::RustFFI::FfiElementRasterTarget const& target, CSSPixelSize& size, CSSPixelPoint& point_in_raster) const
+Snapshot::Snapshot(CompositorConnection& connection, u64 token)
+    : m_connection(connection.make_weak_ptr<CompositorConnection>())
+    , m_token(token)
+{
+}
+
+Snapshot::~Snapshot()
+{
+    if (auto connection = m_connection.strong_ref())
+        connection->release_snapshot(m_token);
+}
+
+CompositorConnection const* Snapshot::connection() const
+{
+    return m_connection.ptr();
+}
+
+OwnPtr<Snapshot> CompositorHost::snapshot_image(Layout::RustFFI::FfiImageRasterization const& image, Gfx::IntSize size) const
 {
     auto* connection = compositor_connection();
     if (!connection)
-        return false;
-    return connection->rasterize_element(document, document_host, read, viewport, inputs, text_fragment_ranges, element, publish, maximum_size, point_in_viewport, target, size, point_in_raster);
+        return {};
+    return connection->snapshot_image(image, size);
+}
+
+OwnPtr<Snapshot> CompositorHost::snapshot_element(DOM::Document const& document, Layout::RustFFI::DocumentHost const& document_host, Layout::BegunRead const& read, Compositing::RustFFI::NodeSlotId viewport, Layout::RustFFI::FfiRecordingInputs const& inputs, ReadonlySpan<GC::Ref<DOM::Range>> text_fragment_ranges, Compositing::RustFFI::NodeSlotId element, Layout::RustFFI::FfiRecordingPublishCallbacks const& publish, Optional<CSSPixelSize> maximum_size, Optional<CSSPixelPoint> point_in_viewport, CSSPixelSize& size, CSSPixelPoint& point_in_raster) const
+{
+    auto* connection = compositor_connection();
+    if (!connection)
+        return {};
+    return connection->snapshot_element(document, document_host, read, viewport, inputs, text_fragment_ranges, element, publish, maximum_size, point_in_viewport, size, point_in_raster);
+}
+
+void CompositorHost::show_drag_image(Web::CompositorContextId context_id, Snapshot const& snapshot, Gfx::FloatSize size, Gfx::FloatPoint hot_spot, Gfx::FloatPoint position)
+{
+    // A compositor that took the place of the one that made the snapshot does not know it.
+    if (auto* connection = compositor_connection(); connection && connection == snapshot.connection())
+        connection->show_drag_image(context_id, snapshot.token(), size, hot_spot, position);
+}
+
+void CompositorHost::hide_drag_image(Web::CompositorContextId context_id)
+{
+    if (auto* connection = compositor_connection())
+        connection->hide_drag_image(context_id);
+}
+
+Optional<Gfx::FloatRect> CompositorHost::drag_image_for_testing(Web::CompositorContextId context_id, Gfx::IntPoint pixel, Optional<Gfx::Color>& pixel_color)
+{
+    if (auto* connection = compositor_connection())
+        return connection->drag_image_for_testing(context_id, pixel, pixel_color);
+    return {};
 }
 
 void CompositorHost::destroy_context(Web::CompositorContextId context_id)

@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<style>
+    body {
+        margin: 0;
+    }
+    iframe {
+        position: absolute;
+        left: 100px;
+        top: 50px;
+        width: 200px;
+        height: 150px;
+        border: none;
+    }
+</style>
+<script src="../include.js"></script>
+<script>
+    const describeDragImage = () => {
+        const rect = internals.dragImageRect();
+        if (rect === null)
+            return "no drag image";
+        return `${rect}, (0, 0) ${internals.dragImagePixel(0, 0)}, (59, 39) ${internals.dragImagePixel(59, 39)}`;
+    };
+
+    promiseTest(async () => {
+        const frame = document.createElement("iframe");
+        frame.srcdoc = "<body style='margin: 0'><div draggable='true' style='width: 60px; height: 40px; background: green'></div>";
+        const loaded = new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));
+        document.body.append(frame);
+        await loaded;
+        await animationFrame();
+        await animationFrame();
+        // The compositor places a drag image from the iframe where the frames it has show the iframe.
+        internals.synchronizeCompositor();
+
+        internals.mouseDown(130, 70);
+        internals.mouseMove(130, 80);
+        println(`Pointer inside the iframe: ${describeDragImage()}`);
+        internals.mouseMove(290, 190);
+        println(`Pointer at the corner of the iframe: ${describeDragImage()}`);
+        internals.mouseUp(290, 190);
+        println(`After the drop: ${describeDragImage()}`);
+
+        internals.mouseDown(130, 70);
+        internals.mouseMove(130, 80);
+        frame.remove();
+        println(`After the iframe is removed: ${describeDragImage()}`);
+        internals.mouseUp(130, 80);
+    });
+</script>

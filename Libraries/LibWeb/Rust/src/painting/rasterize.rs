@@ -5,14 +5,15 @@
  */
 
 //! Rasterizing an image into a bitmap of the host's, such as a cursor, an image bitmap or a notification icon: a display
-//! list that draws the image, which the compositor rasterizes into the bitmap.
+//! list that draws the image, which the compositor rasterizes into the bitmap. A snapshot, such as a drag image, is a
+//! raster that the compositor keeps instead.
 
 use crate::layout::node_data::{NodeKind, NodeSlotId};
 use crate::paint_stage::CompositorPoster;
 use crate::painting::display_list::builder::RecordedDisplayList;
 use crate::painting::display_list::chunks::{Chunk, chunks_of};
 use crate::painting::display_list::commands::{
-    ContextRef, DisplayListCommandRun, DisplayListResourceId, ImageFrameResourceId, SpatialNodeIndex,
+    CanvasId, ContextRef, DisplayListCommandRun, DisplayListResourceId, ImageFrameResourceId, SpatialNodeIndex,
     VISUAL_VIEWPORT_NODE_INDEX,
 };
 use crate::painting::display_list::ids::allocate_display_list_id;
@@ -23,12 +24,12 @@ use crate::painting::vector_image_cache::{FfiVectorImageKey, VectorImageKey};
 use crate::painting::vector_image_records::{VectorImageRecords, display_list_holding_vector_image_records};
 use crate::painting::visual_context::{SpatialData, SpatialNodeTransforms, VisualContextTree, WorldTransforms};
 use crate::render_state::DocumentHost;
-use libcompositing_rust::display_list::raster_inside_context::RasterInsideContext;
+use libcompositing_rust::display_list::raster_inside_context::{MAXIMUM_SNAPSHOT_LENGTH, RasterInsideContext};
 use libcompositing_rust::ipc_types::Compositing_DisplayListProperties;
-use libcompositing_rust::ipc_types::compositor_web_content_server::messages::RasterizeDisplayList;
+use libcompositing_rust::ipc_types::compositor_web_content_server::messages::{CreateSnapshot, RasterizeDisplayList};
 use libgfx_rust::font::FontHandle;
 use libgfx_rust::image_frame::ImageFrameHandle;
-use libgfx_rust::{FloatPoint, FloatRect, IntSize, ScalingMode};
+use libgfx_rust::{FloatPoint, FloatRect, IntSize, ScalingMode, enclosing_int_rect};
 use libipc_rust::cpp_connection::{CppConnection, FfiConnection, FfiThreadSafeMessagePoster};
 use std::ffi::c_void;
 use std::sync::Arc;
@@ -41,6 +42,7 @@ pub enum FfiImageRasterizationKind {
     DecodedFrame,
     VectorImage,
     Gradient,
+    Canvas,
 }
 
 /// An image to rasterize, and where in the bitmap it goes.
@@ -61,6 +63,8 @@ pub struct FfiImageRasterization {
     pub gradient_tile_size: crate::layout::used_values::FfiCssPixelSize,
     /// The `FfiColorResolutionStyle` the gradient's color stops resolve against.
     pub gradient_stop_color_resolution_style: *const c_void,
+    /// The canvas a canvas draws, or 0 for a canvas that draws nothing.
+    pub canvas_id: u64,
 }
 
 /// The display list that draws `image`, and what it draws besides its tape.
@@ -128,6 +132,15 @@ unsafe fn record_image(image: &FfiImageRasterization) -> (RecordedDisplayList, D
                 ForceDarkRole::None,
             );
         }
+        FfiImageRasterizationKind::Canvas => {
+            if image.canvas_id != 0 {
+                recorder.draw_canvas(
+                    enclosing_int_rect(dest_rect),
+                    CanvasId(image.canvas_id),
+                    image.scaling_mode,
+                );
+            }
+        }
     }
     (recorder.into_builder().finish(), resources)
 }
@@ -139,29 +152,32 @@ pub enum RasterizationOutcome {
     CompositorLost,
 }
 
-/// Stages what the display list draws under `token` and has the compositor rasterize it into `target_bitmap`, against
-/// `tree`, the visual context tree it was recorded against, or only what it draws `inside_context`.
+/// What the compositor rasterizes a display list into.
+pub(crate) enum RasterTarget<'a> {
+    /// A shareable `Gfx::Bitmap` of the host's, which the call waits for the compositor to rasterize into.
+    Bitmap(&'a CppConnection, *const c_void),
+    /// A snapshot of the size that the compositor keeps under the token, of only what the list draws inside the
+    /// context, if one is given.
+    Snapshot(IntSize, Option<RasterInsideContext>),
+}
+
+/// Stages what the display list draws under `token` and has the compositor rasterize it into `target`, against `tree`,
+/// the visual context tree it was recorded against.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn rasterize(
-    connection: &CppConnection,
     poster: &CompositorPoster,
     token: u64,
     display_list: &RecordedDisplayList,
     tree: Arc<VisualContextTree>,
     scroll_offsets: Vec<FloatPoint>,
-    inside_context: Option<RasterInsideContext>,
     root_group_color: libgfx_rust::Color,
     resources: &DisplayListResources,
-    target_bitmap: *const c_void,
+    target: RasterTarget<'_>,
 ) -> RasterizationOutcome {
     let display_list = display_list_holding_vector_image_records(display_list, &resources.vector_images);
     let resources = resources.with_vector_image_resources();
     let fonts: Vec<FontHandle> = resources.fonts.values().cloned().collect();
     let image_frames: Vec<ImageFrameHandle> = resources.image_frames.values().cloned().collect();
-    // SAFETY: The caller keeps the bitmap live for the call.
-    if !unsafe { poster.stage_rasterization(token, &fonts, &image_frames, target_bitmap) } {
-        return RasterizationOutcome::NotRasterized;
-    }
     // The list goes whole, as chunks named by what the compositor replays.
     let chunks: Vec<Chunk> = chunks_of(&display_list.bytes, &display_list.command_runs, &display_list.chunks)
         .map(|(chunk, records, runs)| {
@@ -192,16 +208,41 @@ pub(crate) fn rasterize(
         );
         return RasterizationOutcome::NotRasterized;
     };
-    match connection.send_sync(RasterizeDisplayList {
-        token,
-        display_list,
-        visual_context_tree: tree,
-        scroll_offsets,
-        inside_context,
-    }) {
-        Some(response) if response.success => RasterizationOutcome::Rasterized,
-        Some(_) => RasterizationOutcome::NotRasterized,
-        None => RasterizationOutcome::CompositorLost,
+    // The compositor holds what is staged until the message below uses it up, so nothing returns in between.
+    let target_bitmap = match target {
+        RasterTarget::Bitmap(_, target_bitmap) => target_bitmap,
+        RasterTarget::Snapshot(..) => core::ptr::null(),
+    };
+    // SAFETY: The caller keeps a target bitmap live for the call.
+    if !unsafe { poster.stage_rasterization(token, &fonts, &image_frames, target_bitmap) } {
+        return RasterizationOutcome::NotRasterized;
+    }
+    match target {
+        RasterTarget::Bitmap(connection, _) => match connection.send_sync(RasterizeDisplayList {
+            token,
+            display_list,
+            visual_context_tree: tree,
+            scroll_offsets,
+        }) {
+            Some(response) if response.success => RasterizationOutcome::Rasterized,
+            Some(_) => RasterizationOutcome::NotRasterized,
+            None => RasterizationOutcome::CompositorLost,
+        },
+        RasterTarget::Snapshot(size, inside_context) => {
+            let message = CreateSnapshot {
+                token,
+                size,
+                display_list,
+                visual_context_tree: tree,
+                scroll_offsets,
+                inside_context,
+            };
+            if poster.post(message) {
+                RasterizationOutcome::Rasterized
+            } else {
+                RasterizationOutcome::CompositorLost
+            }
+        }
     }
 }
 
@@ -226,16 +267,53 @@ pub unsafe extern "C" fn render_state_rasterize_image(
     // SAFETY: As above.
     let (display_list, resources) = unsafe { record_image(image) };
     rasterize(
-        &connection,
         &poster,
         token,
         &display_list,
         Arc::new(VisualContextTree::create_identity()),
         Vec::new(),
-        None,
         libgfx_rust::Color::TRANSPARENT,
         &resources,
-        target_bitmap,
+        RasterTarget::Bitmap(&connection, target_bitmap),
+    )
+}
+
+/// Has the compositor keep a snapshot of the size under `token`, at most 8192 pixels on a side, that `image` fills.
+///
+/// # Safety
+///
+/// `poster` must hold one reference to a live poster on the transport of the connection to the compositor, which the
+/// caller gives up, and what `image` points at must be live for the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn render_state_snapshot_image(
+    poster: FfiThreadSafeMessagePoster,
+    token: u64,
+    image: &FfiImageRasterization,
+    size: IntSize,
+) -> RasterizationOutcome {
+    let scale = 1f64.min(f64::from(MAXIMUM_SNAPSHOT_LENGTH) / f64::from(size.width.max(size.height)));
+    let scaled = |length: i32| ((f64::from(length) * scale) as i32).max(1);
+    let size = IntSize {
+        width: scaled(size.width),
+        height: scaled(size.height),
+    };
+    let image = FfiImageRasterization {
+        dest_rect: FloatRect::new(0.0, 0.0, size.width as f32, size.height as f32),
+        ..*image
+    };
+    // SAFETY: Guaranteed by the caller.
+    let poster = unsafe { CompositorPoster::adopt(poster) };
+    // SAFETY: As above.
+    let (display_list, resources) = unsafe { record_image(&image) };
+    rasterize(
+        &poster,
+        token,
+        &display_list,
+        Arc::new(VisualContextTree::create_identity()),
+        Vec::new(),
+        libgfx_rust::Color::TRANSPARENT,
+        &resources,
+        RasterTarget::Snapshot(size, None),
     )
 }
 
@@ -267,16 +345,14 @@ pub unsafe extern "C" fn render_state_rasterize_last_recording(
         return RasterizationOutcome::NotRasterized;
     };
     rasterize(
-        &connection,
         &poster,
         token,
         &recording.display_list,
         tree,
         Vec::new(),
-        None,
         recording.root_group_color,
         &recording.resources,
-        target_bitmap,
+        RasterTarget::Bitmap(&connection, target_bitmap),
     )
 }
 
@@ -333,18 +409,4 @@ pub(crate) fn point_in_space_of_viewport_point(
     WorldTransforms::new(tree, scroll_offsets, None)
         .bounds_in_space_of_root_rect(space, FloatRect::new(point.x, point.y, 0.0, 0.0))
         .map(FloatRect::top_left)
-}
-
-/// Allocates the shareable `Gfx::Bitmap` of the size given that an element is rasterized into, and answers it, or null
-/// where it could not.
-#[repr(C)]
-pub struct FfiElementRasterTarget {
-    context: *mut c_void,
-    allocate: extern "C" fn(*mut c_void, IntSize) -> *const c_void,
-}
-
-impl FfiElementRasterTarget {
-    pub(crate) fn allocate(&self, size: IntSize) -> *const c_void {
-        (self.allocate)(self.context, size)
-    }
 }

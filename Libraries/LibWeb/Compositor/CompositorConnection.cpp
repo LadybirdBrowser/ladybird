@@ -453,13 +453,58 @@ bool CompositorConnection::rasterize_last_recording(Layout::RustFFI::DocumentHos
     return did_rasterize(Layout::RustFFI::render_state_rasterize_last_recording(to_ffi_with_one_reference(), m_poster->to_ffi_with_one_reference(), token, &document_host, &read, target.ptr()));
 }
 
-bool CompositorConnection::rasterize_element(DOM::Document const& document, Layout::RustFFI::DocumentHost const& document_host, Layout::BegunRead const& read, Compositing::RustFFI::NodeSlotId viewport, Layout::RustFFI::FfiRecordingInputs const& inputs, ReadonlySpan<GC::Ref<DOM::Range>> text_fragment_ranges, Compositing::RustFFI::NodeSlotId element, Layout::RustFFI::FfiRecordingPublishCallbacks const& publish, Optional<CSSPixelSize> maximum_size, Optional<CSSPixelPoint> point_in_viewport, Layout::RustFFI::FfiElementRasterTarget const& target, CSSPixelSize& size, CSSPixelPoint& point_in_raster)
+OwnPtr<Snapshot> CompositorConnection::snapshot_image(Layout::RustFFI::FfiImageRasterization const& image, Gfx::IntSize size)
 {
     if (!can_send_message_to_compositor())
-        return false;
+        return {};
 
     auto token = m_next_rasterization_token++;
-    return did_rasterize(Layout::RustFFI::render_state_rasterize_element(to_ffi_with_one_reference(), m_poster->to_ffi_with_one_reference(), token, &document, &document_host, &read, viewport, inputs, text_fragment_ranges, element, publish, maximum_size.has_value() ? &*maximum_size : nullptr, point_in_viewport.has_value() ? &*point_in_viewport : nullptr, target, &size, &point_in_raster));
+    if (!did_rasterize(Layout::RustFFI::render_state_snapshot_image(m_poster->to_ffi_with_one_reference(), token, &image, size)))
+        return {};
+    return make<Snapshot>(*this, token);
+}
+
+OwnPtr<Snapshot> CompositorConnection::snapshot_element(DOM::Document const& document, Layout::RustFFI::DocumentHost const& document_host, Layout::BegunRead const& read, Compositing::RustFFI::NodeSlotId viewport, Layout::RustFFI::FfiRecordingInputs const& inputs, ReadonlySpan<GC::Ref<DOM::Range>> text_fragment_ranges, Compositing::RustFFI::NodeSlotId element, Layout::RustFFI::FfiRecordingPublishCallbacks const& publish, Optional<CSSPixelSize> maximum_size, Optional<CSSPixelPoint> point_in_viewport, CSSPixelSize& size, CSSPixelPoint& point_in_raster)
+{
+    if (!can_send_message_to_compositor())
+        return {};
+
+    auto token = m_next_rasterization_token++;
+    if (!did_rasterize(Layout::RustFFI::render_state_snapshot_element(m_poster->to_ffi_with_one_reference(), token, &document, &document_host, &read, viewport, inputs, text_fragment_ranges, element, publish, maximum_size.has_value() ? &*maximum_size : nullptr, point_in_viewport.has_value() ? &*point_in_viewport : nullptr, &size, &point_in_raster)))
+        return {};
+    return make<Snapshot>(*this, token);
+}
+
+void CompositorConnection::release_snapshot(u64 token)
+{
+    if (can_send_message_to_compositor())
+        async_release_snapshot(token);
+}
+
+void CompositorConnection::show_drag_image(Web::CompositorContextId context_id, u64 snapshot_token, Gfx::FloatSize size, Gfx::FloatPoint hot_spot, Gfx::FloatPoint position)
+{
+    if (can_send_message_to_compositor())
+        async_show_drag_image(context_id, snapshot_token, size, hot_spot, position);
+}
+
+void CompositorConnection::hide_drag_image(Web::CompositorContextId context_id)
+{
+    if (can_send_message_to_compositor())
+        async_hide_drag_image(context_id);
+}
+
+Optional<Gfx::FloatRect> CompositorConnection::drag_image_for_testing(Web::CompositorContextId context_id, Gfx::IntPoint pixel, Optional<Gfx::Color>& pixel_color)
+{
+    if (!can_send_message_to_compositor())
+        return {};
+
+    auto response = send_sync_but_allow_failure<Messages::CompositorWebContentServer::DragImageForTesting>(context_id, pixel);
+    if (!response) {
+        did_lose_compositor();
+        return {};
+    }
+    pixel_color = response->pixel_color();
+    return response->rect();
 }
 
 bool CompositorConnection::did_rasterize(Layout::RustFFI::RasterizationOutcome outcome)
@@ -994,7 +1039,9 @@ extern "C" WEB_API bool web_compositor_stage_rasterization(void* poster, u64 tok
     staged_image_frame_ids.ensure_capacity(staged_image_frames.size());
     for (auto const* image_frame : staged_image_frames)
         staged_image_frame_ids.unchecked_append(Compositing::ImageFrameResourceId { image_frame->id() });
-    auto& target = const_cast<Gfx::Bitmap&>(*static_cast<Gfx::Bitmap const*>(target_bitmap));
-    auto encoded_message = MUST(Messages::CompositorWebContentServer::StageRasterization::static_encode(token, Web::Compositor::descriptions_of_fonts(staged_fonts), staged_image_frame_ids, Gfx::ShareableBitmap { target, Gfx::ShareableBitmap::ConstructWithKnownGoodBitmap }));
+    Optional<Gfx::ShareableBitmap> target;
+    if (target_bitmap)
+        target = Gfx::ShareableBitmap { const_cast<Gfx::Bitmap&>(*static_cast<Gfx::Bitmap const*>(target_bitmap)), Gfx::ShareableBitmap::ConstructWithKnownGoodBitmap };
+    auto encoded_message = MUST(Messages::CompositorWebContentServer::StageRasterization::static_encode(token, Web::Compositor::descriptions_of_fonts(staged_fonts), staged_image_frame_ids, move(target)));
     return message_poster.try_post(encoded_message);
 }

@@ -22,17 +22,7 @@
                 expect: {
                     displayList: `
                         @canvas RECORD (empty)
-                        @viewport ASSEMBLE
-                          @viewport/preamble COPY
-                          @viewport/scroll-metadata COPY
-                          @viewport/background COPY
-                          @viewport/border COPY
-                          BlockContainer<HTML>/descendants(background-and-borders) COPY
-                          @viewport/foreground COPY
-                          BlockContainer<HTML>/descendants(foreground) COPY
-                          BlockContainer<HTML> COPY
-                          @viewport/outline COPY
-                        @inspector-overlays RECORD
+                        @viewport COPY
                     `,
                 },
             },
@@ -42,16 +32,7 @@
                 expect: {
                     displayList: `
                         @canvas RECORD (empty)
-                        @viewport ASSEMBLE
-                          @viewport/preamble COPY
-                          @viewport/scroll-metadata COPY
-                          @viewport/background COPY
-                          @viewport/border COPY
-                          BlockContainer<HTML>/descendants(background-and-borders) COPY
-                          @viewport/foreground COPY
-                          BlockContainer<HTML>/descendants(foreground) COPY
-                          BlockContainer<HTML> COPY
-                          @viewport/outline COPY
+                        @viewport COPY
                     `,
                 },
             },

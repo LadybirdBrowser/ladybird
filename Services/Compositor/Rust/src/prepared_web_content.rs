@@ -18,7 +18,7 @@ use libcompositing_rust::ipc_types::compositor_web_content_server::{self, messag
 use libcompositing_rust::ipc_types::{Core_AnonymousBuffer, SharedDisplayList};
 use libcompositing_rust::scrolling::{CompositorContextId, DisplayList, KeyboardScrollState, ScrollStateSnapshot};
 use libcompositing_rust::visual_context::VisualContextTree;
-use libgfx_rust::{Color, FloatPoint};
+use libgfx_rust::{Color, FloatPoint, IntSize};
 use libipc_rust::wire::decode_message_header;
 use libipc_rust::{Attachment, DecodeError, Decoder, EndpointMessage};
 use std::sync::Arc;
@@ -27,6 +27,7 @@ pub enum PreparedWebContentMessage {
     DisplayList(Box<PreparedDisplayListUpdate>),
     VisualContextTree(Box<PreparedVisualContextUpdate>),
     RasterizeDisplayList(Box<PreparedRasterization>),
+    CreateSnapshot(Box<PreparedSnapshot>),
     Canvas2dStream(UpdateCanvas2dStream),
 }
 
@@ -54,10 +55,29 @@ impl PreparedWebContentMessage {
                 ))))
             },
             RasterizeDisplayList::MESSAGE_ID => |decoder, _, _, mapper| {
+                let message: RasterizeDisplayList = decoder.decode()?;
                 Ok(Self::RasterizeDisplayList(Box::new(PreparedRasterization::new(
-                    decoder.decode()?,
+                    message.token,
+                    message.display_list,
+                    message.visual_context_tree,
+                    message.scroll_offsets,
+                    None,
                     mapper,
                 ))))
+            },
+            CreateSnapshot::MESSAGE_ID => |decoder, _, _, mapper| {
+                let message: CreateSnapshot = decoder.decode()?;
+                Ok(Self::CreateSnapshot(Box::new(PreparedSnapshot {
+                    size: message.size,
+                    rasterization: PreparedRasterization::new(
+                        message.token,
+                        message.display_list,
+                        message.visual_context_tree,
+                        message.scroll_offsets,
+                        message.inside_context,
+                        mapper,
+                    ),
+                })))
             },
             UpdateCanvas2dStream::MESSAGE_ID => |decoder, _, _, _| Ok(Self::Canvas2dStream(decoder.decode()?)),
             _ => return None,
@@ -253,8 +273,20 @@ pub struct Rasterization {
     pub root_group_color: Color,
 }
 
+pub struct PreparedSnapshot {
+    pub size: IntSize,
+    pub rasterization: PreparedRasterization,
+}
+
 impl PreparedRasterization {
-    pub fn new(message: RasterizeDisplayList, mapper: FfiSharedMemoryMapper) -> Self {
+    fn new(
+        token: u64,
+        display_list: SharedDisplayList,
+        tree: Arc<VisualContextTree>,
+        scroll_offsets: Vec<FloatPoint>,
+        inside_context: Option<RasterInsideContext>,
+        mapper: FfiSharedMemoryMapper,
+    ) -> Self {
         use RasterizationFailure::{Misbehavior, Receive, Skip};
 
         let SharedDisplayList {
@@ -263,15 +295,13 @@ impl PreparedRasterization {
             packed_chunk_sizes,
             properties,
             ..
-        } = message.display_list;
+        } = display_list;
         let rasterization = (|| {
             let storage = mapper
                 .receive_display_list_chunks(packed_chunks, &packed_chunk_sizes)
                 .and_then(|sent| chunks_of_list_sent_whole(sent, &chunks_in_paint_order))
                 .and_then(DisplayListStorage::of_chunks)
                 .map_err(Receive)?;
-            let tree = message.visual_context_tree;
-            let scroll_offsets = message.scroll_offsets;
             if !scroll_offsets
                 .iter()
                 .all(|offset| offset.x.is_finite() && offset.y.is_finite())
@@ -285,7 +315,7 @@ impl PreparedRasterization {
             {
                 return Err(Skip("Display list does not match its visual context tree"));
             }
-            if let Some(inside_context) = message.inside_context {
+            if let Some(inside_context) = inside_context {
                 if !inside_context.is_valid_under(&tree) {
                     return Err(Misbehavior(
                         "WebContent asked to rasterize what a display list draws inside a context its tree does not hold",
@@ -298,9 +328,8 @@ impl PreparedRasterization {
                     return Err(Skip("Display list draws nothing inside the context to rasterize"));
                 }
             }
-            let inside_context = message
-                .inside_context
-                .map(|inside_context| (inside_context, inside_context.clips_left_to_composite(&tree)));
+            let inside_context =
+                inside_context.map(|inside_context| (inside_context, inside_context.clips_left_to_composite(&tree)));
             let image_frame_ids = image_frames_drawn(Some(&storage), &tree);
             Ok(Rasterization {
                 storage,
@@ -311,10 +340,7 @@ impl PreparedRasterization {
                 root_group_color: properties.root_group_color,
             })
         })();
-        Self {
-            token: message.token,
-            rasterization,
-        }
+        Self { token, rasterization }
     }
 }
 

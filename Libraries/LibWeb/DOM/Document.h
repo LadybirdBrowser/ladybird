@@ -63,7 +63,6 @@
 #include <LibWeb/InvalidateDisplayList.h>
 #include <LibWeb/Layout/LayoutRustFFI.h>
 #include <LibWeb/Painting/DisplayListRecording.h>
-#include <LibWeb/Painting/DragImageOverlay.h>
 #include <LibWeb/Painting/FlexboxInspectorOverlay.h>
 #include <LibWeb/Painting/Forward.h>
 #include <LibWeb/Painting/GridInspectorOverlay.h>
@@ -111,7 +110,7 @@ namespace Web::CSS {
 namespace Web::Painting {
 
 struct DisplayListDumpOptions;
-struct ElementRaster;
+struct ElementSnapshot;
 
 }
 
@@ -1616,8 +1615,10 @@ public:
     TraversalDecision hit_test_all(Layout::BegunRead const& read, CSSPixelPoint, Function<TraversalDecision(Painting::HitTestResult)> const&);
 
     void set_caret_hit_test_debug_rect(Optional<CSSPixelRect>);
-    Optional<Painting::DragImageOverlay> const& drag_image_overlay() const { return m_drag_image_overlay; }
-    void set_drag_image_overlay(Optional<Painting::DragImageOverlay>);
+    // Has the compositor show the snapshot of the size over the page as the image of a drag that started here, with the
+    // hot spot under the pointer, at the position in the viewport.
+    void show_drag_image(Compositor::Snapshot const&, CSSPixelSize, CSSPixelPoint hot_spot, CSSPixelPoint position);
+    void hide_drag_image();
 
     RenderingStats* rendering_stats() const { return m_rendering_stats.ptr(); }
     RenderingStats& ensure_rendering_stats() const;
@@ -1710,7 +1711,7 @@ public:
     void exit_picture_in_picture(GC::Ref<WebIDL::Promise>);
 
     Utf16String dump_display_list(Painting::DisplayListDumpOptions const&);
-    Optional<Painting::ElementRaster> rasterize_element(Element&, Optional<CSSPixelSize> maximum_size = {}, Optional<CSSPixelPoint> point_in_viewport = {});
+    Optional<Painting::ElementSnapshot> snapshot_element(Element&, Optional<CSSPixelSize> maximum_size = {}, Optional<CSSPixelPoint> point_in_viewport = {});
     Utf16String dump_stacking_context_tree();
 
     // https://www.w3.org/TR/css-properties-values-api-1/#dom-window-registeredpropertyset-slot
@@ -2337,7 +2338,8 @@ private:
     Optional<HitTestItemsOnScreen> m_hit_test_items_on_screen;
     [[nodiscard]] bool hit_test_items_on_screen_are_as_adopted() const;
     Optional<CSSPixelRect> m_caret_hit_test_debug_rect;
-    Optional<Painting::DragImageOverlay> m_drag_image_overlay;
+    // The context the compositor shows the image of a drag that started here over.
+    Optional<Web::CompositorContextId> m_drag_image_context;
 
     mutable StyleUpdateStatistics m_style_update_statistics;
 

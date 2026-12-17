@@ -27,6 +27,7 @@ pub type Web_CSSPixelPoint = CssPixelPoint;
 pub type Gfx_IntPoint = libgfx_rust::IntPoint;
 pub type Gfx_FloatPoint = libgfx_rust::FloatPoint;
 pub type Gfx_IntSize = libgfx_rust::IntSize;
+pub type Gfx_FloatSize = libgfx_rust::FloatSize;
 pub type Gfx_IntRect = libgfx_rust::IntRect;
 pub type Gfx_FloatRect = libgfx_rust::FloatRect;
 pub type Gfx_Color = libgfx_rust::Color;

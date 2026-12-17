@@ -268,6 +268,15 @@ impl ContextState {
         self.overlays.set_compositor_layers_overlay_needs_frames_until(until);
     }
 
+    pub fn drag_image(&self) -> Option<&DragImage> {
+        self.overlays.drag_image()
+    }
+
+    /// Answers whether what the drag image draws changed.
+    pub fn set_drag_image(&mut self, drag_image: Option<DragImage>) -> bool {
+        self.overlays.set_drag_image(drag_image)
+    }
+
     /// Advances the fades of the overlays to a frame, and answers whether any of them changed. The frame finds what
     /// changed by comparing what the overlays draw over it with what they drew over the frame before.
     pub fn advance_overlay_fades(&mut self, frame_time: MonotonicTime) -> bool {

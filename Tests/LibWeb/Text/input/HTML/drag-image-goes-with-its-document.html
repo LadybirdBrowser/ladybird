@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<style>
+    body {
+        margin: 0;
+    }
+    #source {
+        width: 60px;
+        height: 40px;
+        background: green;
+    }
+    iframe {
+        position: absolute;
+        left: 100px;
+        top: 50px;
+        width: 200px;
+        height: 150px;
+        border: none;
+    }
+</style>
+<div id="source" draggable="true"></div>
+<script src="../include.js"></script>
+<script>
+    // The compositor keeps few images for a page, so more drags than that only show one if it forgets those of the
+    // documents that are gone.
+    const dragCount = 20;
+    let startedDrags = 0;
+
+    const startDragInFrame = async dragstart => {
+        const frame = document.createElement("iframe");
+        frame.srcdoc = "<body style='margin: 0'><div draggable='true' style='width: 60px; height: 40px'></div>";
+        const loaded = new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));
+        document.body.append(frame);
+        await loaded;
+        frame.contentDocument.querySelector("div").addEventListener("dragstart", event => {
+            ++startedDrags;
+            dragstart?.(frame, event);
+        });
+        internals.mouseDown(130, 70);
+        internals.mouseMove(130, 80);
+        return frame;
+    };
+
+    const describeNextDrag = title => {
+        internals.mouseUp(130, 80);
+        internals.mouseDown(30, 20);
+        internals.mouseMove(30, 30);
+        println(`${title}, ${startedDrags} drags: ${internals.dragImageRect()}`);
+        startedDrags = 0;
+        internals.mouseUp(30, 30);
+    };
+
+    promiseTest(async () => {
+        for (let i = 0; i < dragCount; ++i)
+            (await startDragInFrame()).remove();
+        describeNextDrag("In removed iframes");
+
+        for (let i = 0; i < dragCount; ++i) {
+            await startDragInFrame((frame, event) => {
+                frame.remove();
+                event.dataTransfer.setDragImage(source, 0, 0);
+            });
+        }
+        describeNextDrag("In iframes that their dragstart listeners remove");
+
+        for (let i = 0; i < dragCount; ++i) {
+            const frame = await startDragInFrame();
+            const navigated = new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));
+            frame.srcdoc = "<p>Another document</p>";
+            await navigated;
+            if (internals.dragImageRect() !== null)
+                println("FAIL: The image of a drag outlives its document");
+            internals.mouseUp(130, 80);
+            frame.remove();
+        }
+        describeNextDrag("In navigated iframes");
+    });
+</script>
