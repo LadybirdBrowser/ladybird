@@ -84,23 +84,8 @@ private:
     Compositing::RegisteredImageFrame const& image_frame(Compositing::ImageFrameResourceId id) const { return m_resources.image_frames->image_frame(id); }
     DisplayListRasterCache& raster_cache() const { return m_resources.raster_cache; }
 
-    ReadonlyBytes inline_data(Compositing::DisplayListDataSpan span) const
-    {
-        VERIFY(static_cast<size_t>(span.offset) + span.size <= m_current_command_payload.size());
-        return m_current_command_payload.slice(span.offset, span.size);
-    }
-    template<typename T>
-    ReadonlySpan<T> inline_objects(Compositing::DisplayListDataSpan span) const
-    {
-        static_assert(alignof(T) <= Compositing::display_list_payload_alignment);
-        auto bytes = inline_data(span);
-        VERIFY(bytes.size() % sizeof(T) == 0);
-        VERIFY(reinterpret_cast<FlatPtr>(bytes.data()) % alignof(T) == 0);
-        return { reinterpret_cast<T const*>(bytes.data()), bytes.size() / sizeof(T) };
-    }
-
     void play_command_bytes(Compositing::DisplayListCommandType, ReadonlyBytes payload);
-    void play_glyph_run(ReadonlyBytes payload, bool lcd_antialiased);
+    void draw_glyph_run(Compositing::RustFFI::GlyphRunDraw const&);
 #define DECLARE_PLAY_COMMAND(command_type) \
     void play_command(Compositing::command_type const&);
     ENUMERATE_DISPLAY_LIST_COMMANDS_PLAYED_AS_RECORDED(DECLARE_PLAY_COMMAND)
@@ -137,7 +122,6 @@ private:
     PainterOptions m_options;
     NonnullRefPtr<Gfx::PaintingSurface> m_surface;
     Compositing::RustFFI::CanvasAtStart m_canvas_at_start;
-    ReadonlyBytes m_current_command_payload;
 
     int m_save_count_of_canvas_before_painting { 0 };
 };

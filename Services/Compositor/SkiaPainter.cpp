@@ -8,7 +8,6 @@
 #include <AK/Math.h>
 #include <AK/NeverDestroyed.h>
 #include <AK/StringHash.h>
-#include <AK/TemporaryChange.h>
 #include <AK/Time.h>
 #include <AK/Vector.h>
 #include <core/SkBitmap.h>
@@ -119,7 +118,7 @@ struct SkiaPainter::PainterCallbacks {
             .push_transform = [](void* context, Gfx::AffineTransform const* transform) { PainterCallbacks::painter(context).push_transform(*transform); },
             .push_clip_path_bytes = [](void* context, u8 const* path_bytes, size_t path_bytes_size, Gfx::WindingRule winding_rule, Compositing::ClipMode mode) { PainterCallbacks::painter(context).push_clip_path_bytes({ path_bytes, path_bytes_size }, winding_rule, mode); },
             .play_command = [](void* context, DisplayListCommandType command_type, u8 const* payload, size_t payload_size) { PainterCallbacks::painter(context).play_command_bytes(command_type, { payload, payload_size }); },
-            .draw_glyph_run = [](void* context, u8 const* payload, size_t payload_size, bool lcd_antialiased) { PainterCallbacks::painter(context).play_glyph_run({ payload, payload_size }, lcd_antialiased); },
+            .draw_glyph_run = [](void* context, RustFFI::GlyphRunDraw const* draw) { PainterCallbacks::painter(context).draw_glyph_run(*draw); },
             .draw_composited_context = [](void* context, RustFFI::CompositedContextDraw const* draw) { PainterCallbacks::painter(context).draw_composited_context(*draw); },
             .make_raster = [](void* context, Gfx::IntSize size, RustFFI::CanvasAtStart const* canvas_at_start, void (*paint)(void*, RustFFI::FfiRasterPainter*), void* paint_context) -> void* { return PainterCallbacks::painter(context).make_raster(size, *canvas_at_start, { paint, paint_context }).release(); },
             .draw_raster = [](void* context, void* raster, RustFFI::RasterDraw const* draw) { PainterCallbacks::painter(context).draw_raster(*static_cast<SkImage*>(raster), *draw); },
@@ -138,7 +137,6 @@ RustFFI::FfiRasterPainter SkiaPainter::raster_painter()
 
 void SkiaPainter::play_command_bytes(DisplayListCommandType command_type, ReadonlyBytes payload)
 {
-    TemporaryChange current_command_payload_change { m_current_command_payload, payload };
     switch (command_type) {
 #define PLAY_DISPLAY_LIST_COMMAND(command_type)                        \
     case DisplayListCommandType::command_type:                         \
@@ -185,66 +183,6 @@ static void clip_to_rounded_rect(SkCanvas& canvas, auto const& rect, Gfx::Corner
         canvas.clipRRect(to_skia_rrect(rect, corner_radii), clip_op, anti_aliased);
     else
         canvas.clipRect(to_skia_rect(rect), clip_op, anti_aliased);
-}
-
-// The turn that sets a run laid out as horizontal text, from the top-left corner of rect, along a vertical line.
-static SkMatrix vertical_glyph_run_rotation(Gfx::IntRect const& rect, Gfx::GlyphRunOrientation orientation)
-{
-    if (orientation == Gfx::GlyphRunOrientation::VerticalCounterclockwise) {
-        // A quarter turn counterclockwise about the top-left corner, then down by the rect's height: The run starts at
-        // the bottom-left corner and runs upwards, with the tops of its glyphs facing left.
-        auto rotation = SkMatrix::Translate(0, rect.height());
-        rotation.preRotate(-90, rect.top_left().x(), rect.top_left().y());
-        return rotation;
-    }
-    auto rotation = SkMatrix::Translate(rect.width(), 0);
-    rotation.preRotate(90, rect.top_left().x(), rect.top_left().y());
-    return rotation;
-}
-
-static void draw_glyph_run(SkCanvas& canvas, SkTextBlob const& blob, Gfx::IntRect const& rect, Gfx::FloatPoint translation, Gfx::GlyphRunOrientation orientation, SkPaint const& paint)
-{
-    if (orientation == Gfx::GlyphRunOrientation::Horizontal) {
-        canvas.drawTextBlob(&blob, translation.x(), translation.y(), paint);
-        return;
-    }
-    canvas.save();
-    canvas.concat(vertical_glyph_run_rotation(rect, orientation));
-    canvas.drawTextBlob(&blob, translation.x(), translation.y(), paint);
-    canvas.restore();
-}
-
-static SkRect glyph_run_bounds_including_antialiasing(SkTextBlob const& blob, Gfx::IntRect const& rect, Gfx::FloatPoint translation, Gfx::GlyphRunOrientation orientation)
-{
-    auto bounds = blob.bounds().makeOffset(translation.x(), translation.y());
-    if (orientation != Gfx::GlyphRunOrientation::Horizontal)
-        bounds = vertical_glyph_run_rotation(rect, orientation).mapRect(bounds);
-    bounds.outset(1, 1);
-    return bounds;
-}
-
-void SkiaPainter::play_glyph_run(ReadonlyBytes payload, bool lcd_antialiased)
-{
-    TemporaryChange current_command_payload_change { m_current_command_payload, payload };
-    auto const& command = read_display_list_object<DrawGlyphRun>(payload);
-    auto glyphs = inline_objects<DisplayListGlyph>(command.glyphs);
-    if (glyphs.is_empty())
-        return;
-
-    auto& canvas = surface().canvas();
-    auto blob = raster_cache().text_blob(font(command.font_id), command.font_id, command.scale, glyphs, command.font_smoothing, lcd_antialiased);
-    if (!blob)
-        return;
-
-    SkPaint paint;
-    paint.setColor(to_skia_color(command.color));
-    if (command.stroke_width > 0) {
-        paint.setStyle(SkPaint::kStroke_Style);
-        paint.setStrokeWidth(command.stroke_width);
-        paint.setStrokeMiter(4);
-        paint.setAntiAlias(true);
-    }
-    draw_glyph_run(canvas, *blob, command.rect, command.translation, command.orientation, paint);
 }
 
 static void apply_compositing_and_blending_operator(SkPaint& paint, Gfx::CompositingAndBlendingOperator compositing_and_blending_operator)
@@ -709,6 +647,41 @@ static sk_sp<SkMaskFilter> blur_mask_filter(SkCanvas const& canvas, float sigma,
     return SkMaskFilter::MakeBlur(kNormal_SkBlurStyle, matrix.mapRadius(sigma), false);
 }
 
+void SkiaPainter::draw_glyph_run(RustFFI::GlyphRunDraw const& draw)
+{
+    if (draw.glyphs.is_empty())
+        return;
+    auto blob = raster_cache().text_blob(font(draw.font_id), draw.font_id, draw.scale, draw.glyphs, draw.font_smoothing, draw.lcd_antialiased);
+    if (!blob)
+        return;
+
+    SkPaint paint;
+    // The kSrcIn blend also turns color glyphs, which Skia paints in their own colors, into a flat silhouette.
+    if (draw.color_glyphs_as_silhouettes)
+        paint.setColorFilter(SkColorFilters::Blend(to_skia_color(draw.color), SkBlendMode::kSrcIn));
+    else
+        paint.setColor(to_skia_color(draw.color));
+    if (draw.stroke_width > 0) {
+        paint.setStyle(SkPaint::kStroke_Style);
+        paint.setStrokeWidth(draw.stroke_width);
+        paint.setStrokeMiter(4);
+        paint.setAntiAlias(true);
+    }
+    // A blur is a mask filter rather than a layer where it can be, since Skia caches blurred glyphs the way it caches
+    // others, and a layer costs a render pass of its own.
+    auto& canvas = surface().canvas();
+    if (draw.blur_sigma > 0) {
+        auto const& matrix = canvas.getTotalMatrix();
+        if (!matrix.hasPerspective() && matrix.mapRadius(draw.blur_sigma) > Gfx::max_mask_filter_blur_sigma) {
+            paint.setImageFilter(SkImageFilters::Blur(draw.blur_sigma, draw.blur_sigma, nullptr));
+        } else {
+            auto bounds_including_antialiasing = blob->bounds().makeOffset(draw.baseline_start.x(), draw.baseline_start.y()).makeOutset(1, 1);
+            paint.setMaskFilter(blur_mask_filter(canvas, draw.blur_sigma, bounds_including_antialiasing.center()));
+        }
+    }
+    canvas.drawTextBlob(blob.get(), draw.baseline_start.x(), draw.baseline_start.y(), paint);
+}
+
 static void draw_shape(SkCanvas& canvas, RustFFI::FfiShape const& shape, SkPaint paint, float blur_sigma)
 {
     auto blurred = [&](SkPoint middle_of_shape) -> SkPaint const& {
@@ -800,42 +773,6 @@ void SkiaPainter::stroke(RustFFI::FfiShape const& shape, RustFFI::Stroke const& 
     skia_paint->setStrokeMiter(stroke.miter_limit);
     skia_paint->setPathEffect(SkDashPathEffect::Make({ stroke.dash_array.data(), stroke.dash_array.size() }, stroke.dash_offset));
     draw_shape(surface().canvas(), shape, *skia_paint, paint.blur_sigma);
-}
-
-void SkiaPainter::play_command(PaintTextShadow const& command)
-{
-    auto glyphs = inline_objects<DisplayListGlyph>(command.glyphs);
-    auto layers = inline_objects<TextShadowLayer>(command.layers);
-    if (glyphs.is_empty() || layers.is_empty())
-        return;
-
-    auto blob = raster_cache().text_blob(font(command.font_id), command.font_id, command.scale, glyphs, command.font_smoothing);
-    if (!blob)
-        return;
-
-    // Each shadow draws the glyphs blurred by a mask filter rather than through a layer, since Skia caches blurred glyphs
-    // the way it caches others, and a layer costs a render pass of its own.
-    auto& canvas = surface().canvas();
-    for (auto const& layer : layers) {
-        SkPaint shadow_paint;
-        // The kSrcIn blend also turns color glyphs, which Skia paints in their own colors, into a flat silhouette.
-        shadow_paint.setColorFilter(SkColorFilters::Blend(to_skia_color(layer.color), SkBlendMode::kSrcIn));
-        // The offset moves the shadow on the page, so it applies outside the turn that sets a vertical run.
-        canvas.save();
-        canvas.translate(layer.offset.x(), layer.offset.y());
-        if (layer.blur_radius > 0) {
-            auto sigma = layer.blur_radius / 2;
-            auto const& matrix = canvas.getTotalMatrix();
-            if (!matrix.hasPerspective() && matrix.mapRadius(sigma) > Gfx::max_mask_filter_blur_sigma) {
-                shadow_paint.setImageFilter(SkImageFilters::Blur(sigma, sigma, nullptr));
-            } else {
-                auto glyph_bounds = glyph_run_bounds_including_antialiasing(*blob, command.rect, command.translation, command.orientation);
-                shadow_paint.setMaskFilter(blur_mask_filter(canvas, sigma, glyph_bounds.center()));
-            }
-        }
-        draw_glyph_run(canvas, *blob, command.rect, command.translation, command.orientation, shadow_paint);
-        canvas.restore();
-    }
 }
 
 void SkiaPainter::push_clip(ReplayClip const& clip)

@@ -122,7 +122,6 @@ macro_rules! command_types_played_as_recorded {
         DisplayListCommandType::DrawScaledDecodedImageFrame
             | DisplayListCommandType::DrawCanvas
             | DisplayListCommandType::DrawVideoFrame
-            | DisplayListCommandType::PaintTextShadow
     };
 }
 pub(crate) use command_types_played_as_recorded;

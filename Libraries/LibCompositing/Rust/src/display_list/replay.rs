@@ -9,14 +9,14 @@ use crate::display_list::builder::{
 };
 use crate::display_list::commands::{
     ClipMode, ClipNodeIndex, DisplayListCommandHeader, DisplayListCommandRun, DisplayListCommandType,
-    DisplayListDataSpan, DisplayListGradientColorStops, DisplayListGradientSpreadMethod, DisplayListPaintStyle,
-    DisplayListPaintStyleType, DrawCompositedContext, DrawEllipse, DrawGlyphRun, DrawIsolatedGroup, DrawLine, DrawRect,
-    DrawRepeatedDecodedImageFrame, DrawRepeatedTile, DrawTiledDecodedImageFrame, EffectNodeIndex, FillPath, FillRect,
-    FillRectWithRoundedCorners, FillRoundedRectRing, ImageFrameResourceId, InlineClipKind, LayerColorFilter,
-    OptionalAffineTransform, OptionalColor, OptionalFloatRect, PaintCaret, PaintConicGradient, PaintInnerBoxShadow,
-    PaintLinearGradient, PaintOuterBoxShadow, PaintPathBoxShadow, PaintRadialGradient, PaintScrollBar,
-    PaintVectorImage, PathPaintKind, Repeat, ReplayClip, ReplayLayer, SpatialNodeIndex, StrokePath,
-    command_types_played_as_recorded,
+    DisplayListDataSpan, DisplayListGlyph, DisplayListGradientColorStops, DisplayListGradientSpreadMethod,
+    DisplayListPaintStyle, DisplayListPaintStyleType, DrawCompositedContext, DrawEllipse, DrawGlyphRun,
+    DrawIsolatedGroup, DrawLine, DrawRect, DrawRepeatedDecodedImageFrame, DrawRepeatedTile, DrawTiledDecodedImageFrame,
+    EffectNodeIndex, FillPath, FillRect, FillRectWithRoundedCorners, FillRoundedRectRing, ImageFrameResourceId,
+    InlineClipKind, LayerColorFilter, OptionalAffineTransform, OptionalColor, OptionalFloatRect, PaintCaret,
+    PaintConicGradient, PaintInnerBoxShadow, PaintLinearGradient, PaintOuterBoxShadow, PaintPathBoxShadow,
+    PaintRadialGradient, PaintScrollBar, PaintTextShadow, PaintVectorImage, PathPaintKind, Repeat, ReplayClip,
+    ReplayLayer, SpatialNodeIndex, StrokePath, TextShadowLayer, command_types_played_as_recorded,
 };
 use crate::display_list::depth_sorted_plan::{
     DepthSortedReplayPlan, DepthSortedReplayStep, build_depth_sorted_replay_plan,
@@ -32,8 +32,8 @@ use crate::display_list::placement::{
 use crate::display_list::raster_caches::{RasterCaches, byte_size_of_raster};
 use crate::display_list::storage::{ChunkIndexInList, DisplayListStorage, ListSpan};
 use crate::host::{
-    CanvasAtStart, CompositedContextDraw, Gradient, GradientKind, ImagePattern, RasterDraw, RoundedRect, Stroke,
-    SurfaceDraw,
+    CanvasAtStart, CompositedContextDraw, GlyphRunDraw, Gradient, GradientKind, ImagePattern, RasterDraw, RoundedRect,
+    Stroke, SurfaceDraw,
 };
 use crate::visual_context::queries::TreeCullingScratch;
 use crate::visual_context::world_transforms::bounds_of_projected_rect_if_corners_in_front_of_eye;
@@ -50,7 +50,7 @@ use libgfx_rust::{
     AffineTransform, CapStyle, Color, CompositingAndBlendingOperator, CornerRadii, CornerRadius, FloatMatrix4x4,
     FloatPoint, FloatRect, FloatSize, FloatVector3, GlyphRunOrientation, GradientInterpolationMethod, IntPoint,
     IntRect, IntSize, InterpolationColorSpace, LineStyle, MaskKind, ScalingMode, ShouldAntiAlias, WindingRule,
-    affine_to_matrix, enclosed_int_rect, enclosing_int_rect,
+    affine_to_matrix, enclosed_int_rect, enclosing_int_rect, translated_then_multiplied,
 };
 use std::cell::{OnceCell, RefCell};
 use std::hash::Hasher;
@@ -119,7 +119,7 @@ pub trait ReplayPainter {
     fn push_clip_path_bytes(&mut self, path_bytes: &[u8], winding_rule: WindingRule, mode: ClipMode);
     /// Plays one command as it was recorded. `payload` starts with the command struct, whose spans point into it.
     fn play_command(&mut self, command_type: DisplayListCommandType, payload: &[u8]);
-    fn draw_glyph_run(&mut self, payload: &[u8], lcd_antialiased: bool);
+    fn draw_glyph_run(&mut self, draw: &GlyphRunDraw<'_>);
     fn draw_composited_context(&mut self, draw: &CompositedContextDraw);
     fn paints_on_gpu(&self) -> bool;
     fn make_raster(
@@ -1212,6 +1212,29 @@ fn paint_path_box_shadow<Painter: ReplayPainter + ?Sized>(
     canvas.pop();
 }
 
+fn draw_glyph_run_along_orientation<Painter: ReplayPainter + ?Sized>(
+    canvas: &mut ReplayCanvas<'_, Painter>,
+    draw: &GlyphRunDraw<'_>,
+    rect: IntRect,
+    orientation: GlyphRunOrientation,
+) {
+    // The turn sets a run laid out as horizontal text, from the top-left corner of rect, along a vertical line. Turned
+    // counterclockwise, the run starts at the bottom-left corner and runs upwards, with the tops of its glyphs facing
+    // left.
+    let rect = rect.to_float();
+    let (degrees, shift) = match orientation {
+        GlyphRunOrientation::Horizontal => return canvas.painter.draw_glyph_run(draw),
+        GlyphRunOrientation::VerticalCounterclockwise => (-90.0, FloatPoint { x: 0.0, y: rect.height }),
+        GlyphRunOrientation::Vertical => (90.0, FloatPoint { x: rect.width, y: 0.0 }),
+    };
+    canvas.push_transform(&translated_then_multiplied(
+        shift,
+        rotation_about(rect.top_left(), degrees).value,
+    ));
+    canvas.painter.draw_glyph_run(draw);
+    canvas.pop();
+}
+
 fn plain_stroke<'a>(thickness: f32) -> Stroke<'a> {
     Stroke {
         thickness,
@@ -1349,6 +1372,8 @@ fn paint_path<'t, Painter: ReplayPainter + ?Sized>(
 trait ValueOfAnyBits {}
 impl ValueOfAnyBits for f32 {}
 impl ValueOfAnyBits for Color {}
+impl ValueOfAnyBits for DisplayListGlyph {}
+impl ValueOfAnyBits for TextShadowLayer {}
 
 fn span_of_validated_values<T: ValueOfAnyBits>(payload: &[u8], span: DisplayListDataSpan) -> Span<'_, T> {
     // SAFETY: Any bits are a valid `T`, and `align_to` leaves out the bytes that are not aligned for one.
@@ -1411,8 +1436,39 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
             );
         }
         DisplayListCommandType::DrawGlyphRun => {
-            let lcd_antialiased = canvas.draws_glyph_run_with_lcd_antialiasing(&read_command::<DrawGlyphRun>(payload));
-            canvas.painter.draw_glyph_run(payload, lcd_antialiased);
+            let command = read_command::<DrawGlyphRun>(payload);
+            let draw = GlyphRunDraw {
+                font_id: command.font_id,
+                glyphs: span_of_validated_values(payload, command.glyphs),
+                baseline_start: command.translation,
+                scale: command.scale,
+                font_smoothing: command.font_smoothing,
+                lcd_antialiased: canvas.draws_glyph_run_with_lcd_antialiasing(&command),
+                color: command.color,
+                stroke_width: command.stroke_width,
+                ..Default::default()
+            };
+            draw_glyph_run_along_orientation(canvas, &draw, command.rect, command.orientation);
+        }
+        DisplayListCommandType::PaintTextShadow => {
+            let command = read_command::<PaintTextShadow>(payload);
+            for layer in span_of_validated_values::<TextShadowLayer>(payload, command.layers).as_slice() {
+                // The offset moves the shadow on the page, so it applies outside the turn that sets a vertical run.
+                canvas.push_transform(&AffineTransform::identity().translated(layer.offset.x, layer.offset.y));
+                let draw = GlyphRunDraw {
+                    font_id: command.font_id,
+                    glyphs: span_of_validated_values(payload, command.glyphs),
+                    baseline_start: command.translation,
+                    scale: command.scale,
+                    font_smoothing: command.font_smoothing,
+                    color: layer.color,
+                    blur_sigma: (layer.blur_radius / 2) as f32,
+                    color_glyphs_as_silhouettes: true,
+                    ..Default::default()
+                };
+                draw_glyph_run_along_orientation(canvas, &draw, command.rect, command.orientation);
+                canvas.pop();
+            }
         }
         DisplayListCommandType::FillRectWithRoundedCorners => {
             let command = read_command::<FillRectWithRoundedCorners>(payload);
@@ -3314,7 +3370,7 @@ mod tests {
         fn push_clip_path_bytes(&mut self, _path_bytes: &[u8], _winding_rule: WindingRule, _mode: ClipMode) {}
 
         fn play_command(&mut self, _command_type: DisplayListCommandType, _payload: &[u8]) {}
-        fn draw_glyph_run(&mut self, _payload: &[u8], _lcd_antialiased: bool) {}
+        fn draw_glyph_run(&mut self, _draw: &GlyphRunDraw<'_>) {}
         fn draw_composited_context(&mut self, _draw: &CompositedContextDraw) {}
         fn paints_on_gpu(&self) -> bool {
             false
