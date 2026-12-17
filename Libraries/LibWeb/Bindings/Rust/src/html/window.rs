@@ -24,14 +24,14 @@ use libweb_rust::dom::bindings::HookException;
 use crate::bindings::callback::CallbackFunction;
 use crate::bindings::conversions::{CppInterface, UsvString};
 use crate::bindings::conversions::{window_proxy_in_realm, window_proxy_object};
-use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
+use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::dom_event_target::{DomEventTarget, WindowOrRemoteWindow};
 use crate::bindings::dom_node::{DomNode, hook_exception, wrap_wrappable};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::global_object::CppWindow;
+use crate::bindings::interface::cell_from_abi;
 use crate::bindings::interface::{Interface, Ref, implementation_of, with_temporary_execution_context_and_callbacks};
-use crate::bindings::interface::{cell_from_abi, report_an_exception};
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::bindings::realm_data::{realm_data, wrapper_world_of};
 use crate::bindings::world::with_call_context;
@@ -54,7 +54,7 @@ use crate::html::window_or_worker_global_scope::{
     GlobalScopeBoolean, GlobalScopeObject, GlobalScopeString, global_scope_boolean, global_scope_object,
     global_scope_string,
 };
-use crate::request_idle_callback::idle_deadline::IdleDeadline;
+use crate::request_idle_callback::idle_callbacks;
 use crate::request_idle_callback::idle_request::IdleRequestOptions;
 use crate::selection::selection::Selection;
 
@@ -537,13 +537,6 @@ unsafe extern "C" {
     fn web_html_window_match_media(window: *mut c_void, query: usize) -> *mut c_void;
     fn web_html_window_get_selection(window: *mut c_void) -> *mut c_void;
     fn web_html_window_custom_elements(window: *mut c_void) -> *mut c_void;
-    fn web_html_window_request_idle_callback(
-        window: *mut c_void,
-        callback: *mut c_void,
-        has_timeout: bool,
-        timeout: u32,
-    ) -> u32;
-    fn web_html_window_cancel_idle_callback(window: *mut c_void, handle: u32);
 }
 
 fn set_string(this: &DomEventTarget, which: GlobalScopeString, value: &Utf16String) {
@@ -813,25 +806,29 @@ pub(crate) fn scroll_by_coordinates(
 /// https://w3c.github.io/requestidlecallback/#dom-window-requestidlecallback
 pub(crate) fn request_idle_callback(
     this: &DomEventTarget,
-    _: &BrandedCallContext<'_>,
+    cx: &BrandedCallContext<'_>,
     callback: CallbackFunction,
     options: IdleRequestOptions,
 ) -> WebIdlResult<u32> {
-    // SAFETY: The Window and the callback are live.
-    Ok(unsafe {
-        web_html_window_request_idle_callback(
-            window_cell(this),
-            callback.as_ptr(),
-            options.timeout.is_some(),
-            options.timeout.unwrap_or_default(),
-        )
-    })
+    // SAFETY: The Window is live.
+    let window = unsafe { CppWindow::from_raw(window_cell(this)) };
+    Ok(idle_callbacks::request_idle_callback(
+        cx.vm(),
+        &window,
+        callback,
+        options.timeout,
+    ))
 }
 
 /// https://w3c.github.io/requestidlecallback/#dom-window-cancelidlecallback
-pub(crate) fn cancel_idle_callback(this: &DomEventTarget, _: &BrandedCallContext<'_>, handle: u32) -> WebIdlResult<()> {
+pub(crate) fn cancel_idle_callback(
+    this: &DomEventTarget,
+    cx: &BrandedCallContext<'_>,
+    handle: u32,
+) -> WebIdlResult<()> {
     // SAFETY: The Window is live.
-    unsafe { web_html_window_cancel_idle_callback(window_cell(this), handle) };
+    let window = unsafe { CppWindow::from_raw(window_cell(this)) };
+    idle_callbacks::cancel_idle_callback(cx.vm(), &window, handle);
     Ok(())
 }
 
@@ -1136,25 +1133,4 @@ pub(crate) fn get_computed_style(
             pseudo_elt.as_ref().map_or(0, Utf16String::raw_identity),
         ))
     })
-}
-
-/// Invokes the idle request callback of requestIdleCallback() with the wrapper of the deadline in the realm of the
-/// callback function, and reports what it throws to the console of the relevant realm of the Window.
-///
-/// # Safety
-///
-/// `deadline` must be the live cell of an IdleDeadline.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_html_invoke_idle_request_callback(
-    callback: &LentCppCell<cpp_class::CallbackType>,
-    deadline: NonNull<c_void>,
-    window: &LentCppCell<cpp_class::Window>,
-) {
-    let vm = Vm::of_this_thread();
-    let callback = CallbackFunction::from_lent(callback);
-    // SAFETY: Guaranteed by the caller.
-    let deadline = unsafe { cell_from_abi::<IdleDeadline>(deadline.as_ptr()) };
-    if let Err(Exception::Thrown(error)) = callback.invoke_detached(vm, (), (deadline,)) {
-        report_an_exception(CppWindow::from_lent(window).realm(), error.value());
-    }
 }

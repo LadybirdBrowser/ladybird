@@ -8,22 +8,11 @@
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
-#include <LibWeb/RequestIdleCallback/IdleDeadline.h>
 
 namespace Web::RequestIdleCallback {
 
-extern "C" {
-// Defined in Bindings/Rust/src/request_idle_callback/idle_deadline.rs.
-void* web_rust_idle_deadline_create(bool did_timeout);
-
 // Called by Bindings/Rust/src/request_idle_callback/idle_deadline.rs.
-double web_request_idle_callback_idle_deadline_deadline(HTML::EnvironmentSettingsObject&);
-}
-
-GC::Ref<IdleDeadline> IdleDeadline::create(bool did_timeout)
-{
-    return GC::Ref { *static_cast<IdleDeadline*>(web_rust_idle_deadline_create(did_timeout)) };
-}
+extern "C" double web_request_idle_callback_idle_deadline_deadline(HTML::EnvironmentSettingsObject&);
 
 double web_request_idle_callback_idle_deadline_deadline(HTML::EnvironmentSettingsObject& settings_object)
 {

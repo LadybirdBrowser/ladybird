@@ -38,7 +38,6 @@
 #include <LibWeb/HTML/WorkerGlobalScope.h>
 #include <LibWeb/HighResolutionTime/Performance.h>
 #include <LibWeb/IndexedDB/IDBFactory.h>
-#include <LibWeb/RequestIdleCallback/IdleDeadline.h>
 #include <LibWeb/Selection/Selection.h>
 #include <LibWeb/ServiceWorker/CacheStorage.h>
 #include <LibWeb/ServiceWorker/Clients.h>
@@ -190,12 +189,9 @@ static ObjectToWrap object_to_wrap(GC::Ptr<T> object)
     return object_to_wrap(GC::Ref { *object });
 }
 
-// NB: The Rust bindings invoke the callbacks of requestIdleCallback() and requestAnimationFrame() of a Window, in
-//     Libraries/LibWeb/Bindings/Rust/src/html/window.rs and window_or_worker_global_scope.rs.
+// NB: The Rust bindings invoke the callbacks of requestAnimationFrame() of a Window, in
+//     Libraries/LibWeb/Bindings/Rust/src/html/window_or_worker_global_scope.rs.
 extern "C" {
-// Invokes the idle request callback with the wrapper of the deadline in the realm of the callback function, and reports
-// what it throws to the console of the relevant realm of the window.
-void web_html_invoke_idle_request_callback(WebIDL::CallbackType&, RequestIdleCallback::IdleDeadline&, Window&);
 // Invokes the frame request callback with the timestamp, and reports what it throws to the console of the realm of the
 // callback function.
 void web_html_invoke_frame_request_callback(WebIDL::CallbackType&, double now);
@@ -227,8 +223,6 @@ void web_html_window_set_opener_browsing_context_to_null(DOM::EventTarget*);
 void* web_html_window_get_computed_style(DOM::EventTarget*, DOM::Element*, bool has_pseudo_element, FlatPtr pseudo_element);
 CSS::MediaQueryList* web_html_window_match_media(DOM::EventTarget*, FlatPtr query);
 Selection::Selection* web_html_window_get_selection(DOM::EventTarget*);
-u32 web_html_window_request_idle_callback(DOM::EventTarget*, WebIDL::CallbackType*, bool has_timeout, u32 timeout);
-void web_html_window_cancel_idle_callback(DOM::EventTarget*, u32);
 bool web_html_global_scope_request_animation_frame(DOM::RustFFI::HookException*, DOM::EventTarget*, bool is_window, WebIDL::CallbackType*, u32* handle);
 bool web_html_global_scope_cancel_animation_frame(DOM::RustFFI::HookException*, DOM::EventTarget*, bool is_window, u32);
 EnvironmentSettingsObject* web_html_global_scope_relevant_settings_object(DOM::EventTarget*, bool is_window);
@@ -570,27 +564,6 @@ CSS::MediaQueryList* web_html_window_match_media(DOM::EventTarget* target, FlatP
 Selection::Selection* web_html_window_get_selection(DOM::EventTarget* target)
 {
     return as_window(target).get_selection().ptr();
-}
-
-u32 web_html_window_request_idle_callback(DOM::EventTarget* target, WebIDL::CallbackType* callback, bool has_timeout, u32 timeout)
-{
-    // NB: A plain GC reference rather than a GC::Root, for the same reason as in
-    //     web_html_global_scope_request_animation_frame() below: the window's idle callback lists trace the handler, so
-    //     the callback lives exactly as long as the window's document.
-    // NB: An exception that the callback throws is reported to the console of the window's relevant realm.
-    auto& window = as_window(target);
-    auto handler = GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *callback }, GC::Ref { window }), [](GC::Ref<WebIDL::CallbackType>& callback, GC::Ref<Window>& window, GC::Ref<RequestIdleCallback::IdleDeadline> deadline) {
-        web_html_invoke_idle_request_callback(*callback, *deadline, *window);
-    });
-    Optional<u32> options_timeout;
-    if (has_timeout)
-        options_timeout = timeout;
-    return window.request_idle_callback(handler, options_timeout);
-}
-
-void web_html_window_cancel_idle_callback(DOM::EventTarget* target, u32 handle)
-{
-    as_window(target).cancel_idle_callback(handle);
 }
 
 bool web_html_global_scope_request_animation_frame(DOM::RustFFI::HookException* exception, DOM::EventTarget* target, bool is_window, WebIDL::CallbackType* callback, u32* handle)

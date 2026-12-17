@@ -952,15 +952,23 @@ void web_html_window_or_worker_global_scope_register_permission_status(Environme
         global_scope->register_permission_status(*status);
 }
 
-extern "C" void web_html_window_or_worker_global_scope_run_steps_after_a_timeout(EnvironmentSettingsObject& global_settings_object, u64 milliseconds, void* cell, void (*steps)(void*));
+extern "C" i32 web_html_window_or_worker_global_scope_run_steps_after_a_timeout(EnvironmentSettingsObject& global_settings_object, u64 milliseconds, void* cell, void (*steps)(void*));
+extern "C" void web_html_window_or_worker_global_scope_cancel_timeout_steps(EnvironmentSettingsObject& global_settings_object, i32 timer_key);
 
-void web_html_window_or_worker_global_scope_run_steps_after_a_timeout(EnvironmentSettingsObject& global_settings_object, u64 milliseconds, void* cell, void (*steps)(void*))
+i32 web_html_window_or_worker_global_scope_run_steps_after_a_timeout(EnvironmentSettingsObject& global_settings_object, u64 milliseconds, void* cell, void (*steps)(void*))
 {
     auto* scope = HTML::global_window_or_worker_global_scope_if_any(global_settings_object);
     VERIFY(scope);
-    scope->run_steps_after_a_timeout(milliseconds, GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *static_cast<GC::Cell*>(cell) }, steps), [](auto& cell, auto& steps) {
+    return scope->run_steps_after_a_timeout(milliseconds, GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *static_cast<GC::Cell*>(cell) }, steps), [](auto& cell, auto& steps) {
         steps(cell.ptr());
     }));
+}
+
+void web_html_window_or_worker_global_scope_cancel_timeout_steps(EnvironmentSettingsObject& global_settings_object, i32 timer_key)
+{
+    auto* scope = HTML::global_window_or_worker_global_scope_if_any(global_settings_object);
+    VERIFY(scope);
+    scope->cancel_timeout_steps(timer_key);
 }
 
 }

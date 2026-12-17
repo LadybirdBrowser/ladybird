@@ -72,7 +72,6 @@
 #include <LibWeb/Page/RenderingStats.h>
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Painting/PaintingRustBridge.h>
-#include <LibWeb/RequestIdleCallback/IdleDeadline.h>
 #include <LibWeb/Selection/Selection.h>
 #include <LibWeb/Speech/SpeechSynthesis.h>
 #include <LibWeb/WebExtensions/ExtensionAPI.h>
@@ -187,41 +186,6 @@ void run_animation_frame_callbacks(DOM::Document& document, double now)
         set_rendering_pending(document, RenderingPendingReason::ScheduledAnimationFrameCallbacks, driver.callback_count());
 }
 
-// NB: A GC cell, so that the window's two idle callback lists trace the handler, and with it the WebIDL callback the
-//     handler captures, for exactly as long as the window holds the callback.
-class IdleCallback final : public GC::Cell {
-    GC_CELL(IdleCallback, GC::Cell);
-    GC_DECLARE_ALLOCATOR(IdleCallback);
-
-public:
-    using Handler = IdleCallbackHandler;
-
-    IdleCallback(Handler handler, u32 handle)
-        : m_handler(handler)
-        , m_handle(handle)
-    {
-    }
-
-    void invoke(GC::Ref<RequestIdleCallback::IdleDeadline> deadline) { m_handler->function()(deadline); }
-    u32 handle() const { return m_handle; }
-    Optional<i32> timeout_timer_id() const { return m_timeout_timer_id; }
-    void set_timeout_timer_id(i32 timeout_timer_id) { m_timeout_timer_id = timeout_timer_id; }
-    void clear_timeout_timer_id() { m_timeout_timer_id.clear(); }
-
-private:
-    virtual void visit_edges(Cell::Visitor& visitor) override
-    {
-        Base::visit_edges(visitor);
-        visitor.visit(m_handler);
-    }
-
-    Handler m_handler;
-    u32 m_handle { 0 };
-    Optional<i32> m_timeout_timer_id;
-};
-
-GC_DEFINE_ALLOCATOR(IdleCallback);
-
 GC::Ref<Window> Window::create()
 {
     return GC::Heap::the().allocate<Window>();
@@ -259,8 +223,6 @@ void Window::visit_edges(GC::Cell::Visitor& visitor)
     visitor.visit(m_navigator);
     visitor.visit(m_navigation);
     visitor.visit(m_animation_frame_callback_driver);
-    visitor.visit(m_idle_request_callbacks);
-    visitor.visit(m_runnable_idle_callbacks);
     DOM::RustFFI::rust_html_trace_close_watcher_manager(&m_close_watcher_manager, reinterpret_cast<GCVisitor*>(&visitor));
     visitor.visit(m_cookie_store);
     visitor.visit(m_speech_synthesis);
@@ -744,100 +706,6 @@ void Window::consume_user_activation()
     //     those it hosts.
     consume_user_activation_of_windows_hosted_by(page(), UserActivationConsumption::Transient);
     page().client().page_did_consume_user_activation(UserActivationConsumption::Transient);
-}
-
-// https://w3c.github.io/requestidlecallback/#start-an-idle-period-algorithm
-void Window::start_an_idle_period()
-{
-    // 1. Optionally, if the user agent determines the idle period should be delayed, return from this algorithm.
-    // NB: The requestIdleCallback spec allows user agents to delay idle periods, and explicitly calls out hidden
-    // documents as a case where throttling idle period generation is appropriate. We currently keep hidden-document
-    // idle callbacks pending until the document becomes visible.
-    if (associated_document().hidden())
-        return;
-
-    // 2. Let pending_list be window's list of idle request callbacks.
-    auto& pending_list = m_idle_request_callbacks;
-    // 3. Let run_list be window's list of runnable idle callbacks.
-    auto& run_list = m_runnable_idle_callbacks;
-    for (auto& [handle, callback] : pending_list)
-        run_list.set(handle, move(callback));
-    // 4. Clear pending_list.
-    pending_list.clear();
-
-    // FIXME: This might not agree with the spec, but currently we use 100% CPU if we keep queueing tasks
-    if (run_list.is_empty())
-        return;
-
-    // 5. Queue a task on the queue associated with the idle-task task source,
-    //    which performs the steps defined in the invoke idle callbacks algorithm with window and getDeadline as parameters.
-    queue_global_task(Task::Source::IdleTask, HTML::relevant_settings_object(*this), GC::create_function(GC::Heap::the(), GC::captures(*this), [](Window& self) {
-        self.invoke_idle_callbacks();
-    }),
-        Task::Priority::Idle);
-}
-
-// https://w3c.github.io/requestidlecallback/#invoke-idle-callbacks-algorithm
-void Window::invoke_idle_callbacks()
-{
-    auto& event_loop = main_thread_event_loop();
-    // 1. If the user-agent believes it should end the idle period early due to newly scheduled high-priority work, return from the algorithm.
-    // 2. Let now be the current time.
-    auto now = HighResolutionTime::unsafe_shared_current_time();
-    // 3. If now is less than the result of calling getDeadline and the window's list of runnable idle callbacks is not empty:
-    if (now < event_loop.compute_deadline() && !m_runnable_idle_callbacks.is_empty()) {
-        // 1. Pop the top callback from window's list of runnable idle callbacks.
-        auto callback = m_runnable_idle_callbacks.take_first();
-        if (callback->timeout_timer_id().has_value()) {
-            cancel_timeout_steps(*callback->timeout_timer_id());
-            callback->clear_timeout_timer_id();
-        }
-        // 2. Let deadlineArg be a new IdleDeadline whose [get deadline time algorithm] is getDeadline.
-        auto deadline_arg = RequestIdleCallback::IdleDeadline::create();
-        // 3. Call callback with deadlineArg as its argument. If an uncaught runtime script error occurs, then report the exception.
-        event_loop.did_run_idle_callback();
-        // NB: The handler reports the exception, see web_html_window_request_idle_callback().
-        callback->invoke(deadline_arg);
-        // 4. If window's list of runnable idle callbacks is not empty, queue a task which performs the steps
-        //    in the invoke idle callbacks algorithm with getDeadline and window as a parameters and return from this algorithm
-        if (!m_runnable_idle_callbacks.is_empty()) {
-            queue_global_task(Task::Source::IdleTask, HTML::relevant_settings_object(*this), GC::create_function(GC::Heap::the(), GC::captures(*this), [](Window& self) {
-                self.invoke_idle_callbacks();
-            }),
-                Task::Priority::Idle);
-        }
-    }
-}
-
-// https://w3c.github.io/requestidlecallback/#invoke-idle-callback-timeout-algorithm
-void Window::invoke_idle_callback_timeout(u32 handle)
-{
-    // 1. Let callback be the result of finding the entry in window's list of idle request callbacks or the list of
-    //    runnable idle callbacks that is associated with the value given by the handle argument passed to the algorithm.
-    auto taken = m_idle_request_callbacks.take(handle);
-    if (!taken.has_value())
-        taken = m_runnable_idle_callbacks.take(handle);
-
-    // 2. If callback is not undefined:
-    if (!taken.has_value())
-        return;
-    auto callback = taken.release_value();
-
-    callback->clear_timeout_timer_id();
-    main_thread_event_loop().did_run_idle_callback();
-
-    // 2.1. Remove callback from both window's list of idle request callbacks and the list of runnable idle callbacks.
-    // NB: Taking the callback from whichever list contained it above implements this step, since it can only be in one.
-
-    // 2.2. Let now be the current time.
-
-    // 2.3. Let deadlineArg be a new IdleDeadline. Set the get deadline time algorithm associated with deadlineArg to an
-    //      algorithm returning now and set the timeout associated with deadlineArg to true.
-    auto deadline_arg = RequestIdleCallback::IdleDeadline::create(true);
-
-    // 2.4. Invoke callback with « deadlineArg » and "report".
-    // NB: The handler reports the exception, see web_html_window_request_idle_callback().
-    callback->invoke(deadline_arg);
 }
 
 void Window::set_associated_document(DOM::Document& document)
@@ -1724,63 +1592,6 @@ bool Window::has_animation_frame_callbacks()
     if (!m_animation_frame_callback_driver)
         return false;
     return m_animation_frame_callback_driver->has_callbacks();
-}
-
-// https://w3c.github.io/requestidlecallback/#dom-window-requestidlecallback
-u32 Window::request_idle_callback(IdleCallbackHandler callback, Optional<u32> timeout)
-{
-    // 1. Let window be this Window object.
-
-    // 2. Increment the window's idle callback identifier by one.
-    m_idle_callback_identifier++;
-
-    // 3. Let handle be the current value of window's idle callback identifier.
-    auto handle = m_idle_callback_identifier;
-
-    // 4. Push callback to the end of window's list of idle request callbacks, associated with handle.
-    auto idle_callback = GC::Heap::the().allocate<IdleCallback>(callback, handle);
-    m_idle_request_callbacks.set(handle, idle_callback);
-    main_thread_event_loop().did_request_idle_callback();
-
-    // 5. Return handle and then continue running this algorithm asynchronously.
-
-    // 6. If the timeout property is present in options and has a positive value:
-    if (timeout.has_value() && *timeout > 0) {
-        // 1. Wait for timeout milliseconds.
-        auto timeout_timer_id = run_steps_after_a_timeout(*timeout, GC::create_function(GC::Heap::the(), GC::captures(*this, handle), [](Window& self, u32 handle) {
-            // FIXME: 2. Wait until all invocations of this algorithm, whose timeout added to their posted time occurred before this one's, have completed.
-            // FIXME: 3. Optionally, wait a further user-agent defined length of time.
-
-            // 4. Queue a task on the queue associated with the idle-task task source, which performs the invoke idle callback timeout algorithm, passing handle and window as arguments.
-            // NB: A timed-out idle task has normal scheduling priority so that higher-priority work cannot keep it from
-            //     running indefinitely. Its task source remains the idle-task task source as required by the specification.
-            queue_global_task(Task::Source::IdleTask, HTML::relevant_settings_object(self), GC::create_function(GC::Heap::the(), GC::captures(self, handle), [](Window& self, u32 handle) {
-                self.invoke_idle_callback_timeout(handle);
-            }));
-        }));
-        idle_callback->set_timeout_timer_id(timeout_timer_id);
-    }
-
-    return handle;
-}
-
-// https://w3c.github.io/requestidlecallback/#dom-window-cancelidlecallback
-void Window::cancel_idle_callback(u32 handle)
-{
-    // 1. Let window be this Window object.
-
-    // 2. Find the entry in either the window's list of idle request callbacks or list of runnable idle callbacks
-    //    that is associated with the value handle.
-    // 3. If there is such an entry, remove it from both window's list of idle request callbacks and the list of runnable idle callbacks.
-    auto remove_callback = [&](auto& callbacks) {
-        auto callback = callbacks.take(handle);
-        if (!callback.has_value())
-            return;
-        if ((*callback)->timeout_timer_id().has_value())
-            cancel_timeout_steps(*(*callback)->timeout_timer_id());
-    };
-    remove_callback(m_idle_request_callbacks);
-    remove_callback(m_runnable_idle_callbacks);
 }
 
 // https://w3c.github.io/selection-api/#dom-window-getselection
