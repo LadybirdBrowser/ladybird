@@ -411,9 +411,10 @@ void Tab::initialize(Optional<u64> hub_view_id)
     };
 
     view().on_web_content_crashed = [this](auto) {
-        m_on_close_decision = {};
         m_page_dialogs->did_crash();
         m_page_prompts->did_crash();
+        if (auto on_decision = AK::move(m_on_close_decision))
+            on_decision(*this, CloseDecision::Interrupted);
     };
 
     view().on_state_change = [this](Hub::ViewState const& previous_state) {

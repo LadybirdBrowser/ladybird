@@ -10,6 +10,7 @@
 #include <AK/ScopeGuard.h>
 #include <AK/TemporaryChange.h>
 #include <Hub/LaunchArguments.h>
+#include <LibCore/Process.h>
 #include <LibCore/Promise.h>
 #include <LibGfx/Bitmap.h>
 #include <LibURL/InternalURLs.h>
@@ -2877,6 +2878,29 @@ TEST_CASE(a_hidden_tab_awaiting_a_close_decision_cannot_be_unloaded)
     dialog->dismiss();
     EXPECT(window.other_tabs_to_unload_with(*tab).has_value());
     EXPECT(QTest::qWaitFor([&] { return window.tab_count() == 2; }));
+}
+
+TEST_CASE(close_other_tabs_continues_after_a_crash_and_the_tab_can_prompt_again)
+{
+    auto& window = new_window_with_blank_tabs(3);
+    auto cleanup = delete_after_test(window);
+    auto dialog = load_page_that_asks_to_stay(window, 2);
+    QPointer tab = window.current_tab();
+    tab_menu_action(*window.tab_at(0), "Close Other Tabs").trigger();
+    wait_for_close_prompt(dialog);
+
+    auto pid = tab->view().web_content_pid();
+    VERIFY(pid > 0);
+    TRY_OR_FAIL(Core::Process::terminate_process(pid, Core::Process::TerminationMode::Forceful));
+    VERIFY(QTest::qWaitFor([&] { return tab && tab->view().crash_overlay_active(); }));
+    VERIFY(QTest::qWaitFor([&] { return window.tab_count() == 2; }));
+    VERIFY(tab && window.tab_at(1) == tab.data());
+
+    dialog = load_page_that_asks_to_stay(window, 1);
+    tab->request_close();
+    VERIFY(window.tab_count() == 2);
+    wait_for_close_prompt(dialog);
+    dialog->dismiss();
 }
 
 TEST_CASE(close_other_tabs_continues_in_the_original_window_when_the_prompting_tab_moves)

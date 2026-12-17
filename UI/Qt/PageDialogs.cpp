@@ -607,6 +607,7 @@ void PageDialogs::withdraw_file_picker()
 
 void PageDialogs::did_crash()
 {
+    m_already_requested_close = false;
     m_suppress_javascript_dialogs_until_navigation = false;
     withdraw_javascript_dialog();
 
