@@ -1,0 +1,21 @@
+Ladybird gives the sidebar a menu entry of its own. Gecko uses
+sidebarAction.getMenuIcon() and updateWindow() to reflect the tab.
+WebKit leaves presentation to the host in WebExtensionContext::
+notifyDelegateOfSidebarUpdate(). Chromium’s SidePanelService checks for
+a menu entry in HasSidePanelContextMenuActionForTab().
+
+Ladybird takes the panel’s title and icon from the selected tab’s
+sidebar action, even when the extension has a separate toolbar
+button. Gecko’s sidebarAction.updateWindow() gets the values for
+the selected tab from its tab context. WebKit falls back to the
+parent’s title in WebExtensionSidebar::title(). Chromium gets the
+title and icon from SidePanelHeaderController::GetTitleText() and
+GetIconImage() for the selected entry.
+
+Ladybird uses an extension icon for the panel when the extension
+has no sidebar action icon. Chromium’s ExtensionSidePanelCoordinator
+loads the extension’s icons in LoadExtensionIcon(). WebKit looks up
+sidebar overrides in WebExtensionSidebar::icon() before falling back
+to the extension’s action icon.
+
+These comparisons come from reading the engines’ sources only.
