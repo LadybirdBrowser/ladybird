@@ -477,9 +477,8 @@ impl PropertyLookupCache {
         &[]
     }
 
-    /// The entries for `shape` and `key` (see PropertyLookupCacheEntry::key; 0 for named accesses). A megamorphic cache
-    /// finds the one for them and moves it first, where the interpreter looks. The entries must not be held across
-    /// anything that may update the cache.
+    /// Returns the entries for `shape` and `key`, which is 0 for named accesses. A hit in a megamorphic cache is copied
+    /// to the entry that the interpreter checks. Do not hold the entries across anything that may update the cache.
     #[inline(always)]
     pub fn entry_slots_for_shape(&self, shape: Gc<Shape>, key: u64) -> impl Iterator<Item = &PropertyLookupCacheEntry> {
         self.entry_slots_that_may_match(shape, key).iter().filter(move |entry| {
