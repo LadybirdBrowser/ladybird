@@ -101,6 +101,19 @@ fn generate_opcode_impl(mut w: impl Write, ops: &[InstructionDefinition]) -> Gen
     writeln!(w, "        !matches!(self, {})", enders.join(" | "))?;
     writeln!(w, "    }}")?;
     writeln!(w)?;
+    writeln!(
+        w,
+        "    /// This instruction counts a loop iteration in the interpreter."
+    )?;
+    writeln!(w, "    pub fn is_loop_back_edge(self) -> bool {{")?;
+    let back_edges = ops
+        .iter()
+        .filter(|op| op.loop_variant_of.is_some())
+        .map(|op| format!("OpCode::{}", op.name))
+        .collect::<Vec<_>>();
+    writeln!(w, "        matches!(self, {})", back_edges.join(" | "))?;
+    writeln!(w, "    }}")?;
+    writeln!(w)?;
     writeln!(w, "    pub fn name(self) -> &'static str {{")?;
     writeln!(w, "        match self {{")?;
     for op in ops {

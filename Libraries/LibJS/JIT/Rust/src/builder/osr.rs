@@ -46,41 +46,13 @@ use crate::bytecode::cfg::Loop;
 use crate::ir::BlockId;
 use ak::ZoneVec;
 
-/// Whether instructions with this opcode are loop back edges, which count
-/// loop iterations in the interpreter.
-pub(crate) fn is_loop_back_edge(opcode: OpCode) -> bool {
-    use OpCode as O;
-    matches!(
-        opcode,
-        O::JumpLoop
-            | O::JumpTrueLoop
-            | O::JumpFalseLoop
-            | O::JumpLessThanLoop
-            | O::JumpGreaterThanLoop
-            | O::JumpLessThanEqualsLoop
-            | O::JumpGreaterThanEqualsLoop
-            | O::JumpLooselyEqualsLoop
-            | O::JumpLooselyInequalsLoop
-            | O::JumpStrictlyEqualsLoop
-            | O::JumpStrictlyInequalsLoop
-            | O::JumpLessThanLoopRhsInt32
-            | O::JumpLessThanEqualsLoopRhsInt32
-            | O::JumpGreaterThanLoopRhsInt32
-            | O::JumpGreaterThanEqualsLoopRhsInt32
-            | O::JumpStrictlyEqualsLoopRhsInt32
-            | O::JumpStrictlyInequalsLoopRhsInt32
-            | O::JumpLooselyEqualsLoopRhsInt32
-            | O::JumpLooselyInequalsLoopRhsInt32
-    )
-}
-
 impl<'a> GraphBuilder<'a, '_> {
     /// Whether the instruction with the given index is a back edge that an on-stack replacement entry can be built at.
     pub(super) fn can_build_osr_entry(&self, index: usize) -> bool {
         let decoded = &self.function.instructions[index];
         // NB: Back edges in unreachable code lead to blocks that are
         //     never built.
-        is_loop_back_edge(decoded.instruction.opcode())
+        decoded.instruction.opcode().is_loop_back_edge()
             && self.instruction_has_run(decoded)
             && self
                 .function
@@ -303,7 +275,7 @@ impl<'a> GraphBuilder<'a, '_> {
                 .blocks
                 .iter()
                 .flat_map(|&block| &instructions[cfg.blocks[block].instructions.clone()])
-                .filter(|instruction| is_loop_back_edge(instruction.instruction.opcode()))
+                .filter(|instruction| instruction.instruction.opcode().is_loop_back_edge())
                 .map(|instruction| instruction.pc)
         };
         for back_edge_pc in back_edges_in(entered_loop) {
