@@ -769,13 +769,7 @@ impl<'tree> Commit<'_, 'tree> {
             .with_committed_fragment_link(node, |previous_link| link.change_from(previous_link));
         // NB: A box that position-visibility hides or shows again leaves or joins the paint tree while its row lives,
         //     which the incremental update of the visual contexts does not follow.
-        let hidden_by_position_visibility_changed = self.arena().with_committed_fragment_link(node, |previous_link| {
-            previous_link.is_some_and(|previous_link| {
-                previous_link.placement.hidden_by_position_visibility()
-                    != link.placement.hidden_by_position_visibility()
-            })
-        });
-        if hidden_by_position_visibility_changed {
+        if change.hidden_by_position_visibility_changed {
             self.arena_mut()
                 .paintable_rows_mut()
                 .request_full_visual_context_rebuild(
