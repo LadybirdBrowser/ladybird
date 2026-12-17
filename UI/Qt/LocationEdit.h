@@ -103,7 +103,7 @@ private:
     virtual void focusInEvent(QFocusEvent* event) override;
     virtual void focusOutEvent(QFocusEvent* event) override;
     virtual void keyPressEvent(QKeyEvent* event) override;
-    virtual void native_text_editing_command_will_execute(Web::TextEditingCommand const&) override;
+    virtual void apply_text_editing_command(Web::TextEditingCommand const&) override;
     virtual void mouseReleaseEvent(QMouseEvent* event) override;
     virtual void resizeEvent(QResizeEvent* event) override;
     virtual QSize sizeHint() const override;

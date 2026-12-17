@@ -1029,16 +1029,21 @@ void LocationEdit::hide_focus_ring()
     update_focus_ring(0);
 }
 
-void LocationEdit::native_text_editing_command_will_execute(Web::TextEditingCommand const& command)
+void LocationEdit::apply_text_editing_command(Web::TextEditingCommand const& command)
 {
     if (command.extend_selection) {
         auto focus = cursorPosition();
         auto anchor = hasSelectedText() ? (focus == selectionStart() ? selectionEnd() : selectionStart()) : focus;
         m_omnibox.accept_completion();
         setSelection(anchor, focus - anchor);
-        return;
+        return NativeTextEditingLineEdit::apply_text_editing_command(command);
     }
     using Type = Web::TextEditingCommand::Type;
+    if (command.type == Type::MoveDown && m_omnibox.select_next_suggestion())
+        return;
+    if (command.type == Type::MoveUp && m_omnibox.select_previous_suggestion())
+        return;
+
     switch (command.type) {
     case Type::DeleteBackward:
     case Type::DeleteForward:
@@ -1060,12 +1065,22 @@ void LocationEdit::native_text_editing_command_will_execute(Web::TextEditingComm
         m_omnibox.cursor_moved(false);
         break;
     }
+    NativeTextEditingLineEdit::apply_text_editing_command(command);
 }
 
 void LocationEdit::keyPressEvent(QKeyEvent* event)
 {
     if (handle_native_text_editing_key(*event))
         return;
+#ifdef AK_OS_MACOS
+    // Qt reports the physical Control key as Meta on macOS.
+    if (event->modifiers() == Qt::MetaModifier && (event->key() == Qt::Key_N || event->key() == Qt::Key_P)) {
+        using Type = Web::TextEditingCommand::Type;
+        apply_text_editing_command({ event->key() == Qt::Key_N ? Type::MoveDown : Type::MoveUp });
+        event->accept();
+        return;
+    }
+#endif
     if (event->key() == Qt::Key_Escape) {
         if (m_omnibox.escape_pressed() == WebView::Omnibox::EscapeAction::ClosedPopup)
             return;

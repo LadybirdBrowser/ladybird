@@ -10,22 +10,33 @@
 
 #include <QAction>
 #include <QCoreApplication>
+#include <QFocusEvent>
 #include <QKeyEvent>
+#include <QListView>
 #include <QToolButton>
+#include <QVBoxLayout>
 #include <QWidget>
 
 namespace {
 
-class EmptySuggestionProvider final : public WebView::OmniboxSuggestionProvider {
+class TestSuggestionProvider final : public WebView::OmniboxSuggestionProvider {
 public:
     AK_ALLOC_WITH_KMALLOC;
 
     virtual void query(WebView::AutocompleteQueryID query_id, String, size_t) override
     {
-        on_suggestions(query_id, {}, WebView::AutocompleteResultKind::Final);
+        Vector<WebView::AutocompleteSuggestion> suggestions;
+        for (auto const& text : suggestion_texts) {
+            WebView::AutocompleteSuggestion suggestion;
+            suggestion.text = text;
+            suggestions.append(move(suggestion));
+        }
+        on_suggestions(query_id, move(suggestions), WebView::AutocompleteResultKind::Final);
     }
 
     virtual void cancel() override { }
+
+    Vector<String> suggestion_texts;
 };
 
 }
@@ -34,7 +45,7 @@ TEST_CASE(zoom_indicator_hides_while_editing_or_when_the_url_is_hidden)
 {
     auto settings = WebView::Settings::create_from_json(JsonObject {});
     QWidget window;
-    Ladybird::LocationEdit field(&window, settings, make<EmptySuggestionProvider>());
+    Ladybird::LocationEdit field(&window, settings, make<TestSuggestionProvider>());
     window.show();
     window.activateWindow();
     QCoreApplication::processEvents();
@@ -67,11 +78,59 @@ TEST_CASE(zoom_indicator_hides_while_editing_or_when_the_url_is_hidden)
 }
 
 #ifdef AK_OS_MACOS
+TEST_CASE(control_n_and_p_navigate_location_suggestions)
+{
+    auto settings = WebView::Settings::create_from_json(JsonObject {});
+    QWidget host;
+    QVBoxLayout layout(&host);
+    auto provider = make<TestSuggestionProvider>();
+    provider->suggestion_texts = { "asdf"_string, "asdf one"_string, "asdf two"_string };
+    Ladybird::LocationEdit field(&host, settings, move(provider));
+    field.set_suggestions_host(&host);
+    auto* list = host.findChild<QListView*>();
+    VERIFY(list);
+    QFocusEvent focus { QEvent::FocusIn };
+    QCoreApplication::sendEvent(&field, &focus);
+
+    auto press = [&](Qt::Key key, Qt::KeyboardModifiers modifiers) {
+        QKeyEvent event { QEvent::KeyPress, key, modifiers };
+        QCoreApplication::sendEvent(&field, &event);
+    };
+
+    field.setText("text");
+    field.setCursorPosition(2);
+    press(Qt::Key_N, Qt::MetaModifier);
+    EXPECT_EQ(field.cursorPosition(), 4);
+    press(Qt::Key_P, Qt::MetaModifier);
+    EXPECT_EQ(field.cursorPosition(), 0);
+    EXPECT(field.text() == "text");
+
+    field.selectAll();
+    field.insert("asdf");
+    EXPECT_EQ(list->currentIndex().row(), 0);
+    press(Qt::Key_N, Qt::MetaModifier);
+    EXPECT_EQ(list->currentIndex().row(), 1);
+    EXPECT(field.text() == "asdf one");
+
+    press(Qt::Key_N, Qt::ControlModifier);
+    EXPECT_EQ(list->currentIndex().row(), 1);
+    press(Qt::Key_P, Qt::ControlModifier);
+    EXPECT_EQ(list->currentIndex().row(), 1);
+    EXPECT(field.text() == "asdf one");
+
+    press(Qt::Key_P, Qt::MetaModifier);
+    EXPECT_EQ(list->currentIndex().row(), 0);
+    EXPECT(field.text() == "asdf");
+    press(Qt::Key_P, Qt::MetaModifier);
+    EXPECT_EQ(list->currentIndex().row(), 2);
+    EXPECT(field.text() == "asdf two");
+}
+
 TEST_CASE(command_backspace_deletes_to_the_start_of_the_address)
 {
     auto settings = WebView::Settings::create_from_json(JsonObject {});
     QWidget window;
-    Ladybird::LocationEdit field(&window, settings, make<EmptySuggestionProvider>());
+    Ladybird::LocationEdit field(&window, settings, make<TestSuggestionProvider>());
     field.setText("hello world!");
     field.setCursorPosition(11);
     QKeyEvent backspace { QEvent::KeyPress, Qt::Key_Backspace, Qt::ControlModifier };

@@ -40,10 +40,8 @@ bool NativeTextEditingLineEdit::handle_native_text_editing_key(QKeyEvent& event)
     auto binding = m_native_text_editing_bindings.commands_for_key_event(event);
     if (!binding.binding_resolved)
         return false;
-    for (auto const& command : binding.commands) {
-        native_text_editing_command_will_execute(command);
+    for (auto const& command : binding.commands)
         apply_text_editing_command(command);
-    }
     event.accept();
     return true;
 #else

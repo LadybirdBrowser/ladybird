@@ -26,8 +26,7 @@ protected:
     virtual void focusInEvent(QFocusEvent*) override;
     virtual void keyPressEvent(QKeyEvent*) override;
     bool handle_native_text_editing_key(QKeyEvent&);
-    void apply_text_editing_command(Web::TextEditingCommand const&);
-    virtual void native_text_editing_command_will_execute(Web::TextEditingCommand const&) { }
+    virtual void apply_text_editing_command(Web::TextEditingCommand const&);
 
 private:
 #ifdef AK_OS_MACOS
