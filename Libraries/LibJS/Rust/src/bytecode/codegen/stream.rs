@@ -1137,10 +1137,7 @@ impl Generator<'_> {
         if exit == Exit::Return {
             self.emit_mov(completion_value, value);
         }
-        let kind = self
-            .context
-            .constants
-            .add_i32(FINALLY_FIRST_EXIT + i32::try_from(position).expect("a function has few exits"));
+        let kind = self.context.constants.add_i32(finally_exit_kind(position));
         self.emit_mov(completion_type, kind);
         self.jump(body);
     }
@@ -1214,7 +1211,7 @@ impl Generator<'_> {
         let (completion_type, completion_value) = (finally.completion_type, finally.completion_value);
         let normal = finally.has_normal_completion.then_some((FINALLY_NORMAL, None));
         let exits = finally.exits.into_iter().enumerate().map(|(position, exit)| {
-            let kind = FINALLY_FIRST_EXIT + i32::try_from(position).expect("a function has few exits");
+            let kind = finally_exit_kind(position);
             (kind, Some(exit))
         });
         let mut arms = normal.into_iter().chain(exits);
