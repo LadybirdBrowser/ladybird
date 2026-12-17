@@ -287,21 +287,9 @@ void AnimationUpdateContext::publish()
             // NB: Publishing the composition had the style engine restyle the element's pseudo-elements and the
             //     children that compute from what the composition moved, in its next pass.
 
-            // NB: refresh_computed_style() already publishes the new record to the layout node, unless the node shows a
-            //     style the arena derived from the old one. Only that, inherited values and image resources require
-            //     the additional C++ style side effects.
-            auto apply_layout_node_style_side_effects = [&](Layout::NodeWithStyle& layout_node, CSS::StyleRecordID style_record) {
-                if (animated_property_invalidation.requires_layout_node_style_application || layout_node.has_layout_derived_style())
-                    layout_node.apply_style(style_record);
-                else if (animated_property_invalidation.requires_style_resource_update)
-                    layout_node.attach_style_resources();
-            };
-            if (!element.pseudo_element().has_value()) {
-                if (auto* layout_node = target->unsafe_layout_node(read))
-                    apply_layout_node_style_side_effects(*layout_node, target->style_record_identity());
-            } else if (auto pseudo_element_node = target->pseudo_element_unsafe_layout_node(read, element.pseudo_element().value())) {
-                apply_layout_node_style_side_effects(*pseudo_element_node, target->style_record_identity(element.pseudo_element()));
-            }
+            auto pseudo_element = element.pseudo_element();
+            if (auto* layout_node = pseudo_element.has_value() ? target->pseudo_element_unsafe_layout_node(read, *pseudo_element) : target->unsafe_layout_node(read))
+                layout_node->apply_animated_style(target->style_record_identity(pseudo_element), animated_property_invalidation);
 
             if (invalidation.needs_relayout())
                 target->set_needs_layout_update(DOM::SetNeedsLayoutReason::KeyframeEffect);

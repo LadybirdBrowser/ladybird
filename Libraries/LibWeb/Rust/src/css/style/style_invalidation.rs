@@ -978,6 +978,8 @@ impl RetainedState {
                     | property_id::BORDER_IMAGE_SOURCE
                     | property_id::MASK_IMAGE
                     | property_id::MASK_BORDER_SOURCE
+                    | property_id::LIST_STYLE_IMAGE
+                    | property_id::CURSOR
             ) {
                 ffi_result.requires_style_resource_update = true;
             }

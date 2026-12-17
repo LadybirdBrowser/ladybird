@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/image-with-color-transition-ref.html">
+<style>
+    section {
+        width: 40px;
+        height: 40px;
+        padding-left: 40px;
+        background: url("../data/solid-red-4x4.png") left / 40px 40px no-repeat;
+        color: rgb(0, 0, 0);
+        transition: color 1s linear;
+    }
+    section::before { display: block; content: ""; height: 40px; background: currentcolor; }
+    main.changed section { color: rgb(0, 200, 0); background-image: url("../data/smiley.png"); }
+    main.changed section:last-child { background-image: none; }
+</style>
+<main>
+    <section></section>
+    <section></section>
+    <section></section>
+</main>
+<script>
+    const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
+    const image = new Image();
+    image.src = "../data/smiley.png";
+    image.decode().then(async () => {
+        await nextFrame();
+        await nextFrame();
+        const parent = document.querySelector("main");
+        parent.className = "changed";
+        for (const [index, row] of Array.from(parent.children).entries()) {
+            const transition = row.getAnimations()[0];
+            transition.pause();
+            transition.currentTime = 250 * (index + 1);
+        }
+        // Change the color and the image in the same animation sample.
+        const row = document.createElement("section");
+        document.body.appendChild(row);
+        const changeImage = row.animate([
+            { color: "black", backgroundImage: "none" },
+            { color: "rgb(0, 200, 0)", backgroundImage: 'url("../data/smiley.png")' }
+        ], 1000);
+        changeImage.pause();
+        changeImage.currentTime = 750;
+        await nextFrame();
+        await nextFrame();
+        document.documentElement.classList.remove("reftest-wait");
+    });
+</script>
+</html>
