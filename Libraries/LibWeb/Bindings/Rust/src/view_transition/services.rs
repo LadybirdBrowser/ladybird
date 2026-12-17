@@ -16,6 +16,7 @@ unsafe extern "C" {
     fn web_dom_document_ensure_dynamic_view_transition_style_sheet(document: *mut c_void);
     fn web_dom_document_set_dynamic_view_transition_style_sheet_rules(document: *mut c_void, rules: usize);
     fn web_dom_document_set_rendering_suppression_for_view_transitions(document: *mut c_void, value: bool);
+    fn web_view_transition_document_request_rendering_update(document: *mut c_void);
     fn web_view_transition_document_set_captured_classes(
         document: *mut c_void,
         names: *const usize,
@@ -66,6 +67,12 @@ impl CppDocument {
     pub(super) fn set_rendering_suppression_for_view_transitions(&self, value: bool) {
         // SAFETY: The Document is live.
         unsafe { web_dom_document_set_rendering_suppression_for_view_transitions(self.as_ptr(), value) };
+    }
+
+    /// Asks for a rendering update of the document.
+    pub(super) fn request_rendering_update(&self) {
+        // SAFETY: The Document is live.
+        unsafe { web_view_transition_document_request_rendering_update(self.as_ptr()) };
     }
 
     /// Has the selectors of the named view transition pseudo-elements match their classes against `classes`: each is a

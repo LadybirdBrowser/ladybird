@@ -15,6 +15,7 @@ use libweb_rust::dom::bindings::{self as dom_bindings, TreeLink};
 use libweb_rust::dom::node_class::node_classes;
 use libweb_rust::dom::view_transition_tree::{
     ViewTransitionGroupEntry, clear_view_transition_tree, set_up_view_transition_tree,
+    view_transition_tree_has_active_animations,
 };
 use libweb_rust::typed_om::serialize_an_identifier;
 
@@ -895,15 +896,16 @@ impl ViewTransition {
         // To handle transition frame given a ViewTransition transition:
 
         // 1. Let document be transition’s relevant global object’s associated document.
-        // 2. Let hasActiveAnimations be a boolean, initially false.
-        let has_active_animations = false;
+        let document = &this.document;
 
-        // FIXME: 3. For each element of transition’s transition root pseudo-element’s inclusive descendants:
-        // FIXME:    - For each animation whose timeline is a document timeline associated with document, and contains at
-        //             least one associated effect whose effect target is element, set hasActiveAnimations to true if any of
-        //             the following conditions are true:
-        //             - animation’s play state is paused or running.
-        //             - document’s pending animation event queue has any events associated with animation.
+        // 2. Let hasActiveAnimations be a boolean, initially false.
+        // 3. For each element of transition’s transition root pseudo-element’s inclusive descendants:
+        //    - For each animation whose timeline is a document timeline associated with document, and contains at least
+        //      one associated effect whose effect target is element, set hasActiveAnimations to true if any of the
+        //      following conditions are true:
+        //      - animation’s play state is paused or running.
+        //      - document’s pending animation event queue has any events associated with animation.
+        let has_active_animations = view_transition_tree_has_active_animations(on_main_thread(vm), document.cell());
 
         // 4. If hasActiveAnimations is false:
         if !has_active_animations {

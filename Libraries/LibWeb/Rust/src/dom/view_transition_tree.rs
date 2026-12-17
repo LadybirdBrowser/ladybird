@@ -15,6 +15,8 @@
 //! its originating element, after it has left the tree.
 
 use core::cell::OnceCell;
+use core::ffi::c_void;
+use core::ptr::NonNull;
 
 use ak::Utf16FlyString;
 use libgc_api::Trace;
@@ -30,6 +32,10 @@ use super::node_ref::{NodeRef, RawNullableNodeRef};
 use super::pre_insert::{PreInsertValidity, pre_insert};
 use super::rare_extras::{ensure_rare_extras, rare_extras};
 use super::remove::remove_all_children;
+use crate::animations::animation::AnimationHandle;
+use crate::animations::timeline::TimelineKind;
+use crate::animations::timeline_host::document_animations;
+use crate::animations::timing::AnimationPlayState;
 use crate::css::style::{arrival_walk, departure_walk};
 use crate::stage::MainThread;
 
@@ -248,6 +254,42 @@ pub fn clear_view_transition_tree(cx: impl OnMainThread, document: &NodeCell) {
         .expect("a document with a view transition tree keeps it")
         .tree_root
         .set(None);
+}
+
+/// Whether an animation of an element of the view transition tree of `document` keeps the transition going: one whose
+/// timeline is a document timeline associated with `document`, whose play state is paused or running, or of which
+/// `document`'s pending animation event queue holds an event.
+/// https://drafts.csswg.org/css-view-transitions-1/#handle-transition-frame
+pub fn view_transition_tree_has_active_animations(cx: impl OnMainThread, document: &NodeCell) -> bool {
+    let document = super::bindings::node(cx, document);
+    let Some(root) = view_transition_tree_root(document) else {
+        return false;
+    };
+    let host_document = NonNull::from(document.cell()).cast::<c_void>();
+    // SAFETY: The document is live, and nothing below reaches its animations again.
+    let pending_events = &unsafe { document_animations(host_document) }.pending_events;
+    let is_active = |animation: &AnimationHandle| {
+        let record = animation.borrow();
+        let is_of_a_document_timeline = record.timeline().is_some_and(|timeline| {
+            timeline.document() == host_document && matches!(timeline.borrow().kind, TimelineKind::Document { .. })
+        });
+        is_of_a_document_timeline
+            && (matches!(
+                record.play_state(),
+                AnimationPlayState::Paused | AnimationPlayState::Running
+            ) || pending_events.has_events_of(animation))
+    };
+    let mut node = root.next_in_subtree(root);
+    while let Some(element) = node {
+        if element
+            .element_animations()
+            .is_some_and(|animations| animations.associated().iter().any(is_active))
+        {
+            return true;
+        }
+        node = element.next_in_subtree(root);
+    }
+    false
 }
 
 /// The element of the view transition tree of `originating_element` that stands for its view transition pseudo-element

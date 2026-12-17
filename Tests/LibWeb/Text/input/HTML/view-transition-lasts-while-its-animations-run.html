@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html class="paused">
+<style>
+    #a { width: 100px; height: 50px; view-transition-name: a; }
+    .paused::view-transition-group(*),
+    .paused::view-transition-image-pair(*),
+    .paused::view-transition-old(*),
+    .paused::view-transition-new(*) {
+        animation-play-state: paused;
+    }
+    .long::view-transition-group(*) { animation-duration: 1000s; }
+</style>
+<div id="a"></div>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const frames = count => new Promise(resolve => {
+            const frame = () => (--count ? requestAnimationFrame(frame) : resolve());
+            requestAnimationFrame(frame);
+        });
+        const root = document.documentElement;
+
+        let transition = document.startViewTransition();
+        await transition.ready;
+        await frames(5);
+        println(`paused animations, after 5 frames: active ${document.activeViewTransition === transition}`);
+        root.classList.remove("paused");
+        await transition.finished;
+        println(`animations resumed: finished, active ${document.activeViewTransition !== null}`);
+
+        root.classList.add("long");
+        transition = document.startViewTransition();
+        await transition.ready;
+        await frames(5);
+        println(`running animations, after 5 frames: active ${document.activeViewTransition === transition}`);
+        root.classList.remove("long");
+        await transition.finished;
+        println(`animations shortened: finished, active ${document.activeViewTransition !== null}`);
+
+        root.classList.add("long");
+        transition = document.startViewTransition();
+        await transition.ready;
+        await frames(2);
+        transition.skipTransition();
+        await transition.finished;
+        println(`skipped while running: finished, active ${document.activeViewTransition !== null}`);
+        done();
+    });
+</script>

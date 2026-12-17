@@ -126,6 +126,12 @@ impl CppDocument {
             else if active_view_transition.phase() == Phase::Animating {
                 ViewTransition::handle_transition_frame(&active_view_transition, vm);
             }
+
+            // NB: The pseudo-elements of an animating transition change from frame to frame, whatever else asks for a
+            //     rendering update, and the next one handles the next frame of the transition.
+            if active_view_transition.phase() == Phase::Animating {
+                self.request_rendering_update();
+            }
         }
     }
 
