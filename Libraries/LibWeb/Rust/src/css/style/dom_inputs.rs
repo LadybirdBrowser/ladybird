@@ -656,6 +656,15 @@ struct ElementNames {
     attributes: core::ops::Range<usize>,
 }
 
+#[derive(Clone, Copy, Default)]
+struct ArrivingAttributeName {
+    name: StyleAtomID,
+    is_known_unread: bool,
+    /// The last value interned under this name. The host's atoms keep the string
+    /// alive, and what reads its text cannot change while the block is interned.
+    last_value: Option<(usize, StyleAtomID)>,
+}
+
 /// What the names of one block of arriving elements are published as, with what is found out by name along the way.
 /// Names repeat, so what one element answers holds for the next one asking.
 struct ArrivingNames<'h> {
@@ -663,8 +672,7 @@ struct ArrivingNames<'h> {
     fold_ids_and_classes: bool,
     /// The tag, folded tag and namespace atoms of each qualified name of an element.
     kinds: TableByName<(StyleAtomID, StyleAtomID, StyleAtomID), 64>,
-    /// The atom of each qualified name of an attribute, and whether nothing of the engine reads it.
-    attribute_names: TableByName<(StyleAtomID, bool), 32>,
+    attribute_names: TableByName<ArrivingAttributeName, 32>,
     class_names: TableByName<StyleAtomID, 32>,
     classes: Vec<StyleAtomID>,
     attributes: Vec<AttributeFact>,
@@ -686,7 +694,7 @@ impl<'h> ArrivingNames<'h> {
     fn of(&mut self, element: Element<'_>) -> ElementNames {
         let host = self.host;
         let name = element.core().qualified_name();
-        let (tag, folded_tag, namespace) = self.kinds.get_or_insert(name.identity(), || {
+        let (tag, folded_tag, namespace) = *self.kinds.get_or_insert(name.identity(), || {
             // SAFETY: The element's name lives for the call, and its parts with it.
             unsafe {
                 let tag = host_atoms::intern(host, name.local_name().raw_identity());
@@ -721,7 +729,7 @@ impl<'h> ArrivingNames<'h> {
         for class in element.classes() {
             // Class names are nonempty tokens. The elements hold them throughout the block.
             let identity = class.raw_identity();
-            let atom = self.class_names.get_or_insert(identity, || {
+            let atom = *self.class_names.get_or_insert(identity, || {
                 // SAFETY: The class is live.
                 unsafe { host_atoms::intern_id_or_class(host, identity, self.fold_ids_and_classes) }
             });
@@ -731,7 +739,7 @@ impl<'h> ArrivingNames<'h> {
         let attributes_start = self.attributes.len();
         for attribute in element.attributes() {
             let attribute_name = attribute.name();
-            let (name, is_known_unread) = self.attribute_names.get_or_insert(attribute_name.identity(), || {
+            let entry = self.attribute_names.get_or_insert(attribute_name.identity(), || {
                 let local_name = attribute_name.local_name().raw_identity();
                 let namespace = attribute_name
                     .namespace()
@@ -744,15 +752,30 @@ impl<'h> ArrivingNames<'h> {
                     // SAFETY: As above.
                     unsafe { host_atoms::note_attribute_withheld(host, local_name, namespace) };
                 }
-                (name, is_known_unread)
+                ArrivingAttributeName {
+                    name,
+                    is_known_unread,
+                    last_value: None,
+                }
             });
-            if is_known_unread {
+            if entry.is_known_unread {
                 continue;
             }
             let value = attribute.value().to_fly_string();
-            // SAFETY: The value lives for the call.
-            let value = unsafe { host_atoms::intern_attribute_value(host, name, value.raw_identity()) };
-            self.attributes.push(AttributeFact { name, value });
+            let identity = value.raw_identity();
+            let atom = match entry.last_value {
+                Some((last, atom)) if last == identity => atom,
+                _ => {
+                    // SAFETY: The value lives for the call.
+                    let atom = unsafe { host_atoms::intern_attribute_value(host, entry.name, identity) };
+                    entry.last_value = Some((identity, atom));
+                    atom
+                }
+            };
+            self.attributes.push(AttributeFact {
+                name: entry.name,
+                value: atom,
+            });
         }
 
         ElementNames {
@@ -788,13 +811,13 @@ impl<T: Copy + Default, const SLOTS: usize> Default for TableByName<T, SLOTS> {
 impl<T: Copy, const SLOTS: usize> TableByName<T, SLOTS> {
     /// What the table holds for the name named by `identity`, which is never zero, found out by `find` where it holds
     /// nothing for it.
-    fn get_or_insert(&mut self, identity: usize, find: impl FnOnce() -> T) -> T {
+    fn get_or_insert(&mut self, identity: usize, find: impl FnOnce() -> T) -> &mut T {
         // Fibonacci hashing: the high bits of the product depend on all of an allocation's address.
         let hash = identity.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> (usize::BITS - SLOTS.trailing_zeros());
         let slot = &mut self.slots[hash];
         if slot.0 != identity {
             *slot = (identity, find());
         }
-        slot.1
+        &mut slot.1
     }
 }
