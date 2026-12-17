@@ -575,7 +575,7 @@ fn highlight(_dark: bool) -> Rgba {
 }
 
 fn highlight_text(dark: bool) -> Rgba {
-    if dark { rgb(20, 20, 20) } else { rgb(255, 255, 255) }
+    canvas_text(dark)
 }
 
 fn link_text(dark: bool) -> Rgba {
@@ -594,8 +594,8 @@ fn selected_item(_dark: bool) -> Rgba {
     rgb(61, 174, 233)
 }
 
-fn selected_item_text(dark: bool) -> Rgba {
-    if dark { rgb(20, 20, 20) } else { rgb(255, 255, 255) }
+fn selected_item_text(_dark: bool) -> Rgba {
+    rgb(20, 20, 20)
 }
 
 fn visited_text(dark: bool) -> Rgba {
