@@ -1,0 +1,11 @@
+Ladybird uses the decorating box’s first available font to resolve
+from-font. Blink’s TextDecorationThickness::Resolve() reads the
+primary font’s UnderlineThickness(), Gecko’s function for this,
+ComputeDecorationLineThickness(), uses the font’s underlineSize,
+and WebKit’s TextDecorationThickness::resolve() reads the primary
+font’s underlineThickness().
+
+With 20px Times New Roman, Chrome 159.0.8154.59, Firefox 151.0 and
+WebKit 26.5 all painted a 1-device-pixel underline at DPR 1 and a
+2-device-pixel underline at DPR 2. The same held for Georgia at
+20px. Auto and explicit lengths keep their own rounding rules.
