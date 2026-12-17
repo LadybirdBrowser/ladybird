@@ -234,4 +234,24 @@ describe("Cached missing property", () => {
         expectToBeFoundOnceAdded(read, array, Array.prototype);
         expectToBeFoundOnceAdded(read, array, Object.prototype);
     });
+
+    test("on two shapes is found once their prototype has it", () => {
+        const prototype = {};
+        const first = Object.create(prototype);
+        const second = Object.create(prototype);
+        second.other = true;
+
+        function read(object) {
+            return object.value;
+        }
+
+        expect(read(first)).toBeUndefined();
+        expect(read(second)).toBeUndefined();
+        expect(read(first)).toBeUndefined();
+        expect(read(second)).toBeUndefined();
+
+        prototype.value = 42;
+        expect(read(first)).toBe(42);
+        expect(read(second)).toBe(42);
+    });
 });
