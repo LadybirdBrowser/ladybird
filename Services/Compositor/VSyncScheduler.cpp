@@ -29,6 +29,7 @@
 #    include <LibThreading/Thread.h>
 
 #    include <AK/Windows.h>
+#    include <dcomp.h>
 #    include <dxgi.h>
 #    include <wrl/client.h>
 #endif
@@ -535,6 +536,56 @@ static i64 frame_interval_nanoseconds(double refresh_rate)
     return static_cast<i64>((1'000'000'000.0 / refresh_rate) + 0.5);
 }
 
+class CompositorClock {
+public:
+    static CompositorClock const* the()
+    {
+        static CompositorClock const clock;
+        return clock.m_wait ? &clock : nullptr;
+    }
+
+    Optional<AK::Duration> frame_interval() const
+    {
+        COMPOSITION_FRAME_ID frame_id = 0;
+        COMPOSITION_FRAME_STATS statistics {};
+        if (FAILED(m_get_frame_id(COMPOSITION_FRAME_ID_CONFIRMED, &frame_id))
+            || FAILED(m_get_statistics(frame_id, &statistics, 0, nullptr, nullptr))
+            || statistics.framePeriod == 0)
+            return {};
+
+        static i64 const ticks_per_second = [] {
+            LARGE_INTEGER frequency;
+            QueryPerformanceFrequency(&frequency);
+            return frequency.QuadPart;
+        }();
+        return AK::Duration::from_nanoseconds(static_cast<i64>(statistics.framePeriod) * 1'000'000'000 / ticks_per_second);
+    }
+
+    void wait_for_frame_start(HANDLE stop_event, AK::Duration timeout) const
+    {
+        m_wait(1, &stop_event, static_cast<DWORD>(timeout.to_milliseconds()));
+    }
+
+private:
+    CompositorClock()
+    {
+        auto* dcomp = LoadLibraryExW(L"dcomp.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+        if (!dcomp)
+            return;
+#    pragma clang diagnostic push
+#    pragma clang diagnostic ignored "-Wcast-function-type-mismatch"
+        m_get_frame_id = reinterpret_cast<decltype(m_get_frame_id)>(GetProcAddress(dcomp, "DCompositionGetFrameId"));
+        m_get_statistics = reinterpret_cast<decltype(m_get_statistics)>(GetProcAddress(dcomp, "DCompositionGetStatistics"));
+        if (m_get_frame_id && m_get_statistics)
+            m_wait = reinterpret_cast<decltype(m_wait)>(GetProcAddress(dcomp, "DCompositionWaitForCompositorClock"));
+#    pragma clang diagnostic pop
+    }
+
+    decltype(&DCompositionGetFrameId) m_get_frame_id { nullptr };
+    decltype(&DCompositionGetStatistics) m_get_statistics { nullptr };
+    decltype(&DCompositionWaitForCompositorClock) m_wait { nullptr };
+};
+
 class VSyncThreadState final : public AtomicRefCounted<VSyncThreadState> {
 public:
     AK_ALLOC_WITH_KMALLOC;
@@ -595,6 +646,7 @@ public:
     {
         int consecutive_early_returns = 0;
         Optional<MonotonicTime> fallback_tick_time;
+        Optional<MonotonicTime> last_vertical_blank;
         while (!m_invalidated.load()) {
             if (!park_while_idle())
                 break;
@@ -602,7 +654,9 @@ public:
             auto wait_began = MonotonicTime::now();
             auto reached_vertical_blank = wait_for_vertical_blank_of_monitor();
             auto frame_time = MonotonicTime::now();
-            auto returned_early = frame_time - wait_began < shortest_vsync_wait;
+            auto is_a_refresh_after_last_vertical_blank = last_vertical_blank.has_value()
+                && (frame_time - *last_vertical_blank).to_nanoseconds() > m_frame_interval_nanoseconds.load() / 2;
+            auto returned_early = frame_time - wait_began < shortest_vsync_wait && !is_a_refresh_after_last_vertical_blank;
             consecutive_early_returns = returned_early ? consecutive_early_returns + 1 : 0;
             if (!reached_vertical_blank || consecutive_early_returns > 1) {
                 auto interval = AK::Duration::from_nanoseconds(m_frame_interval_nanoseconds.load());
@@ -615,8 +669,11 @@ public:
                 if (!sleep_until(*fallback_tick_time))
                     break;
                 frame_time = *fallback_tick_time;
+                last_vertical_blank = {};
             } else {
                 fallback_tick_time = {};
+                last_vertical_blank = frame_time;
+                wait_for_compositor_frame_start_if_display_is_slower();
             }
 
             tick(frame_time);
@@ -663,6 +720,19 @@ private:
             dbgln("Compositor: Unable to wait for the vertical blank of monitor {:p}, so its vsync follows the refresh interval while that lasts", m_monitor);
         }
         return false;
+    }
+
+    void wait_for_compositor_frame_start_if_display_is_slower()
+    {
+        auto const* compositor_clock = CompositorClock::the();
+        if (!compositor_clock)
+            return;
+        auto compositor_frame_interval = compositor_clock->frame_interval();
+        if (!compositor_frame_interval.has_value())
+            return;
+        auto display_is_slower = compositor_frame_interval->to_nanoseconds() < m_frame_interval_nanoseconds.load() / 100 * 95;
+        if (display_is_slower)
+            compositor_clock->wait_for_frame_start(m_stop_event, AK::Duration::from_nanoseconds(m_frame_interval_nanoseconds.load()));
     }
 
     void find_output_of_monitor()
