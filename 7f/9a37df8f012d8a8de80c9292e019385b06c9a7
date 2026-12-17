@@ -1,0 +1,12 @@
+Ladybird fires load on an object that embeds about:blank, with or
+without an explicit text/html type. All three engines fired it with the
+child window available. Blink’s LocalDOMWindow::DispatchLoadEvent()
+calls DispatchLoad() on the owner. WebKit’s LocalDOMWindow calls
+LocalFrame::dispatchLoadEventToParent(), and Gecko dispatches to the
+embedder in nsGlobalWindowInner::FireFrameLoadEvent().
+
+In Ladybird and all three engines, the load handler saw the same
+about:blank document through contentDocument and through the child
+window, both with and without the type attribute.
+
+Compared in Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5.
