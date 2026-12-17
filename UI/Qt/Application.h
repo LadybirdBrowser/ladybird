@@ -171,7 +171,9 @@ public:
 
         ErrorOr<void> run();
     };
-    void offer_restart_after_update();
+    Function<bool()> is_active = [] { return QGuiApplication::applicationState() == Qt::ApplicationActive; };
+    Function<void(QWidget&)> alert = [](QWidget& window) { QApplication::alert(&window); };
+    void offer_restart_after_update(WebView::UpdateCheckTrigger);
     Optional<QString> update_button_label() const;
     void show_update_popover(BrowserWindow&);
     void restart();
@@ -544,6 +546,7 @@ private:
         bool is_debug { false };
     };
     void set_update_offer(Optional<UpdateOffer>);
+    void show_automatic_update_offer();
     Optional<UpdateOffer> m_update_offer;
     bool m_profile_is_temporary { false };
     RestartCommand m_restart_command;

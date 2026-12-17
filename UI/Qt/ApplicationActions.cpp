@@ -769,7 +769,7 @@ void Application::create_debug_actions(PageOptions const& options)
     });
 #endif
     add_menu_action(*m_debug_menu, "Simulate Restart After Update"sv, [this]() {
-        offer_restart_after_update();
+        offer_restart_after_update(WebView::UpdateCheckTrigger::Debug);
     });
 }
 
