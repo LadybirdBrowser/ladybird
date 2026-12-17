@@ -1,0 +1,5 @@
+A fieldset with grid-template-rows: subgrid, a 200px legend, and 20px
+of content, in a max-content column of a min-content grid, is now 200px
+wide in Ladybird, as it was before ddc17b5be4e. Chrome 159, Firefox 151,
+and WebKit 26.5 all make it 200px wide too; each sizes a fieldset’s
+column from the larger of its legend and its content.
