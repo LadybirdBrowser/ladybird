@@ -512,7 +512,6 @@ set(SOURCES
     WebDriver/BiDi/Input.cpp
     WebDriver/BiDi/Network.cpp
     WebDriver/BiDi/RemoteValue.cpp
-    WebDriver/BiDi/Script.cpp
     WebDriver/Contexts.cpp
     WebDriver/ElementLocationStrategies.cpp
     WebDriver/ElementReference.cpp

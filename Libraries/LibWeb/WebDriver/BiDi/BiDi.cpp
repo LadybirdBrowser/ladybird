@@ -6,8 +6,6 @@
 
 #include <AK/HashTable.h>
 #include <AK/JsonArray.h>
-#include <AK/StringBuilder.h>
-#include <AK/Time.h>
 #include <LibGC/Function.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/LocalNavigable.h>
@@ -18,7 +16,6 @@
 #include <LibWeb/WebDriver/BiDi/BiDi.h>
 #include <LibWeb/WebDriver/BiDi/Network.h>
 #include <LibWeb/WebDriver/BiDi/RemoteValue.h>
-#include <LibWeb/WebDriver/BiDi/Script.h>
 #include <LibWeb/WebDriver/JSON.h>
 
 namespace Web::WebDriver::BiDi {
@@ -50,9 +47,13 @@ static EventSink& event_sink()
 
 static void install_console_clients_for_existing_documents();
 
-// NB: Defined in Bindings/Rust/src/webdriver/bidi.rs, which gives the console of the realm of the settings object a
-//     client that prints nothing, such that the console steps run for it.
-extern "C" void web_bidi_install_console_steps_client(HTML::EnvironmentSettingsObject&);
+// NB: Defined in Bindings/Rust/src/webdriver/bidi.rs.
+extern "C" {
+void web_bidi_install_console_steps_client(HTML::EnvironmentSettingsObject&);
+bool web_bidi_run_command(Optional<Error>&, HTML::Navigable&, ReadonlyBytes method, ReadonlySpan<JSONNode> params, GC::Function<void(Response)>& on_complete);
+void web_bidi_realm_is_ready(HTML::EnvironmentSettingsObject&, bool emit_realm_created);
+void web_bidi_forget_realm(HTML::EnvironmentSettingsObject&);
+}
 
 // NB: The ids of the realms that are reported as destroyed, whose documents are not destroyed yet.
 static HashTable<String>& destroyed_realm_ids()
@@ -79,8 +80,7 @@ void set_session_state(BiDiSessionState session_state)
 
     // NB: The objects the handles of a session that ended name are not kept alive any longer.
     if (!g_is_active && was_active) {
-        fail_all_pending_evaluations();
-        clear_all_handle_object_maps();
+        forget_all_realms();
         destroyed_realm_ids().clear();
     }
 }
@@ -123,31 +123,6 @@ void navigation_event(HTML::Navigable const& navigable, StringView event_name, O
         event_sink().on_navigation_event(navigable, event_name, navigation_id, url);
 }
 
-// https://w3c.github.io/webdriver-bidi/#event-script-realmCreated
-static void emit_realm_created(DOM::Document& document)
-{
-    if (!is_event_enabled("script.realmCreated"sv))
-        return;
-
-    auto navigable = document.navigable();
-    if (!navigable || navigable->active_document().ptr() != &document)
-        return;
-
-    // 1. Let environment settings be the newly created environment settings object.
-    // 2. Let realm info be the result of get the realm info given environment settings.
-    // 3. If realm info is null, return.
-    auto realm_info = get_the_realm_info(document.relevant_settings_object());
-    if (!realm_info.has_value())
-        return;
-
-    // 4. Let related navigables be the result of get related navigables given environment settings.
-    // 5. Let body be a map matching the script.RealmCreated production, with the params field set to realm info.
-    // 6. For each session in the set of sessions for which an event is enabled given "script.realmCreated" and related
-    //    navigables:
-    //     1. Emit an event with session and body.
-    emit_event(*navigable, "script.realmCreated"_string, realm_info.release_value());
-}
-
 void document_is_ready_for_scripts(DOM::Document& document)
 {
     ensure_console_steps_run_for(document);
@@ -158,10 +133,11 @@ void document_is_ready_for_scripts(DOM::Document& document)
     // AD-HOC: The settings object of a window is set up before the window has an associated Document with a navigable,
     //         when getting its realm info returns null. The realm is reported as created once its document is active
     //         in a navigable instead.
-    emit_realm_created(document);
+    auto navigable = document.navigable();
+    auto emit_realm_created = is_event_enabled("script.realmCreated"sv) && navigable && navigable->active_document().ptr() == &document;
 
     // https://w3c.github.io/webdriver-bidi/#run-webdriver-bidi-preload-scripts
-    run_webdriver_bidi_preload_scripts(document.relevant_settings_object());
+    web_bidi_realm_is_ready(document.relevant_settings_object(), emit_realm_created);
 }
 
 // https://w3c.github.io/webdriver-bidi/#event-script-realmDestroyed
@@ -200,132 +176,16 @@ void unloading_document_cleanup_steps(DOM::Document& document)
     }
 
     // NB: The realm is discarded, and the objects its handles name with it.
-    clear_handle_object_map(settings);
-    fail_pending_evaluations(settings);
+    web_bidi_forget_realm(settings);
 }
 
-// https://w3c.github.io/webdriver-bidi/#get-related-navigables
-static GC::Ptr<HTML::Navigable> related_navigable(HTML::EnvironmentSettingsObject& settings)
+void run_command(HTML::Navigable& navigable, StringView method, JsonObject const& params, OnCommandComplete on_complete)
 {
-    // 1. Let related navigables be an empty set.
-    // 2. If settings' relevant global object is a Window:
-    //     1. Let navigable be relevant global object's associated Document's node navigable.
-    //     2. If navigable is not null, append navigable to related navigables.
-    // FIXME: 3. Otherwise if the global object specified by settings is a WorkerGlobalScope, for each owner in the global
-    //           object's owner set:
-    if (auto* window = as_if<HTML::Window>(settings.global_object_impl()))
-        return window->associated_document().navigable();
-
-    // 4. Return related navigables.
-    return nullptr;
-}
-
-// https://w3c.github.io/webdriver-bidi/#event-log-entryAdded
-// NB: The console steps given the method of the console and the steps of the Rust bindings that give the text of the
-//     arguments, their serialized args and the stack trace, which compute them.
-static void console_steps(HTML::EnvironmentSettingsObject& settings, StringView method, void* context, JSONCloneSteps steps)
-{
-    auto navigable = related_navigable(settings);
-    if (!navigable)
-        return;
-
-    // 1. For each session in active BiDi sessions:
-
-    // 1. If method is "error" or "assert", let level be "error". If method is "debug" or "trace" let level be "debug". If
-    //    method is "warn", let level be "warn". Otherwise let level be "info".
-    auto level = "info"sv;
-    if (method.is_one_of("error"sv, "assert"sv))
-        level = "error"sv;
-    else if (method.is_one_of("debug"sv, "trace"sv))
-        level = "debug"sv;
-    else if (method == "warn"sv)
-        level = "warn"sv;
-
-    // 2. Let timestamp be a time value representing the current date and time in UTC.
-    auto timestamp = UnixDateTime::now().milliseconds_since_epoch();
-
-    // 3. Let text be an empty string.
-    // 4. If Type(args[0]) is String, and args[0] contains a formatting specifier, let formatted args be Formatter(args).
-    //    Otherwise let formatted args be args.
-    // 5. For each arg in formatted args:
-    // 6. Let realm be the realm id of the current Realm Record.
-    // 7. Let serialized args be a new list.
-    // 8. Let serialization options be a map matching the script.SerializationOptions production with the fields set to
-    //    their default values.
-    // 9. For each arg of args:
-    // NB: The Rust bindings give the text, the serialized args and the stack, which is the current stack trace
-    //     unless the console method is a trace.
-    auto text_and_args = json_clone(context, steps).release_value();
-    auto& parts = text_and_args.as_array();
-
-    // 10. Let source be the result of get the source given current Realm Record.
-    auto source = get_the_source(settings);
-
-    // 11. Let stack be the current stack trace.
-    auto stack = parts.at(2).as_object();
-
-    // 12. Let entry be a map matching the log.ConsoleLogEntry production, with the the level field set to level, the
-    //     text field set to text, the timestamp field set to timestamp, the stackTrace field set to stack, the method
-    //     field set to method, the source field set to source, and the args field set to serialized args.
-    JsonObject entry;
-    entry.set("type"sv, "console"sv);
-    entry.set("level"sv, level);
-    entry.set("text"sv, parts.at(0).as_string());
-    entry.set("timestamp"sv, timestamp);
-    entry.set("stackTrace"sv, move(stack));
-    entry.set("method"sv, method);
-    entry.set("source"sv, move(source));
-    entry.set("args"sv, parts.at(1).as_array());
-
-    // 13. Let body be a map matching the log.EntryAdded production, with the params field set to entry.
-    // 14. Let settings be the current settings object
-    // 15. Let related navigables be the result of get related navigables given settings.
-    // 16. If event is enabled with session, "log.entryAdded" and related navigables, emit an event with session and body.
-    //     Otherwise, buffer a log event with session, related browsing contexts, and body.
-    // NB: WebDriver emits the event, or buffers it.
-    emit_event(*navigable, "log.entryAdded"_string, move(entry));
-}
-
-// https://w3c.github.io/webdriver-bidi/#event-log-entryAdded
-// NB: The error reporting steps given the text of the error and the steps of the Rust bindings that append its stack
-//     trace, which compute them.
-static void error_reporting_steps(HTML::EnvironmentSettingsObject& settings, String message, void* context, JSONCloneSteps stack_steps)
-{
-    // 1. If handled is true return.
-    // NB: The caller only runs these steps for an error that is not handled.
-
-    // 2. Let settings be script's settings object.
-    auto navigable = related_navigable(settings);
-    if (!navigable)
-        return;
-
-    // 3. Let timestamp be a time value representing the current date and time in UTC.
-    auto timestamp = UnixDateTime::now().milliseconds_since_epoch();
-
-    // 4. Let stack be the stack trace for an exception with the exception corresponding to the error being reported.
-    auto stack = json_clone(context, stack_steps).release_value();
-
-    // 5. Let source be the result of get the source given current Realm Record.
-    auto source = get_the_source(settings);
-
-    // 6. Let entry be a map matching the log.JavascriptLogEntry production, with level set to "error", text set to
-    //    message, source set to source, timestamp set to timestamp, and the stackTrace field set to stack.
-    JsonObject entry;
-    entry.set("type"sv, "javascript"sv);
-    entry.set("level"sv, "error"sv);
-    entry.set("text"sv, move(message));
-    entry.set("source"sv, move(source));
-    entry.set("timestamp"sv, timestamp);
-    entry.set("stackTrace"sv, move(stack));
-
-    // 7. Let body be a map matching the log.EntryAdded production, with the params field set to entry.
-    // 8. Let related navigables be the result of get related navigables given settings.
-    // 9. For each session in active BiDi sessions:
-    //     1. If event is enabled with session, "log.entryAdded" and related navigables, emit an event with session and
-    //        body.
-    //        Otherwise, buffer a log event with session, related browsing contexts, and body.
-    // NB: WebDriver emits the event, or buffers it.
-    emit_event(*navigable, "log.entryAdded"_string, move(entry));
+    Optional<Error> error;
+    lend_json_nodes(params, [&](ReadonlySpan<JSONNode> nodes) {
+        if (!web_bidi_run_command(error, navigable, method.bytes(), nodes, *on_complete))
+            on_complete->function()(error.release_value());
+    });
 }
 
 void ensure_console_steps_run_for(DOM::Document& document)
@@ -345,26 +205,93 @@ static void install_console_clients_for_existing_documents()
     }
 }
 
+using StringSteps = void (*)(void* context, ReadonlyBytes);
+
 // NB: Called by the Rust bindings, in Bindings/Rust/src/webdriver/bidi.rs.
 extern "C" {
-bool web_bidi_is_active();
-void web_bidi_error_reporting_steps(HTML::EnvironmentSettingsObject&, ReadonlyBytes text, void* context, JSONCloneSteps stack_steps);
-void web_bidi_console_steps(HTML::EnvironmentSettingsObject&, ReadonlyBytes method, void* context, JSONCloneSteps steps);
+bool web_bidi_is_active(ReadonlyBytes event_name);
+void web_bidi_emit_event(HTML::EnvironmentSettingsObject&, ReadonlyBytes name, void* context, JSONCloneSteps);
+void web_bidi_window_navigable_id(HTML::EnvironmentSettingsObject&, bool top_level_traversable, void* context, StringSteps);
+HTML::EnvironmentSettingsObject* web_bidi_active_document_settings(HTML::Navigable&, bool& execution_ready);
+void web_bidi_lend_preload_scripts(void* context, JSONNodeSteps);
+void web_bidi_complete_command(GC::Function<void(Response)>& on_complete, void* context, JSONCloneSteps);
+void web_bidi_run_activation_notification_steps(HTML::EnvironmentSettingsObject&);
 }
 
-bool web_bidi_is_active()
+bool web_bidi_is_active(ReadonlyBytes event_name)
 {
-    return is_active();
+    return is_active() && (event_name.is_empty() || is_event_enabled(StringView { event_name }));
 }
 
-void web_bidi_error_reporting_steps(HTML::EnvironmentSettingsObject& settings, ReadonlyBytes text, void* context, JSONCloneSteps stack_steps)
+// https://w3c.github.io/webdriver-bidi/#get-related-navigables
+static GC::Ptr<HTML::Navigable> related_navigable(HTML::EnvironmentSettingsObject& settings)
 {
-    error_reporting_steps(settings, String::from_utf8_without_validation(text), context, stack_steps);
+    // FIXME: Return the navigables of the owner set of a WorkerGlobalScope.
+    if (auto* window = as_if<HTML::Window>(settings.global_object_impl()))
+        return window->associated_document().navigable();
+    return nullptr;
 }
 
-void web_bidi_console_steps(HTML::EnvironmentSettingsObject& settings, ReadonlyBytes method, void* context, JSONCloneSteps steps)
+void web_bidi_emit_event(HTML::EnvironmentSettingsObject& settings, ReadonlyBytes name, void* context, JSONCloneSteps steps)
 {
-    console_steps(settings, StringView { method }, context, steps);
+    if (auto navigable = related_navigable(settings))
+        emit_event(*navigable, String::from_utf8_without_validation(name), json_clone(context, steps).release_value());
+}
+
+void web_bidi_window_navigable_id(HTML::EnvironmentSettingsObject& settings, bool top_level_traversable, void* context, StringSteps steps)
+{
+    auto navigable = related_navigable(settings);
+    if (!navigable)
+        return;
+    auto id = navigable_id(top_level_traversable ? *navigable->top_level_traversable() : *navigable);
+    steps(context, id.bytes());
+}
+
+HTML::EnvironmentSettingsObject* web_bidi_active_document_settings(HTML::Navigable& navigable, bool& execution_ready)
+{
+    auto* local_navigable = as_if<HTML::LocalNavigable>(navigable);
+    auto document = local_navigable ? local_navigable->active_document() : nullptr;
+    if (!document)
+        return nullptr;
+    auto& settings = document->relevant_settings_object();
+    execution_ready = settings.execution_ready;
+    return &settings;
+}
+
+void web_bidi_lend_preload_scripts(void* context, JSONNodeSteps steps)
+{
+    auto strings = [](Vector<String> const& strings) {
+        JsonArray array;
+        for (auto const& string : strings)
+            array.must_append(string);
+        return array;
+    };
+    JsonArray preload_scripts;
+    for (auto const& preload_script : session_state().preload_scripts) {
+        JsonObject object;
+        object.set("functionDeclaration"sv, preload_script.function_declaration);
+        object.set("arguments"sv, preload_script.arguments);
+        if (preload_script.contexts.has_value())
+            object.set("contexts"sv, strings(*preload_script.contexts));
+        if (preload_script.sandbox.has_value())
+            object.set("sandbox"sv, *preload_script.sandbox);
+        object.set("userContexts"sv, strings(preload_script.user_contexts));
+        preload_scripts.must_append(move(object));
+    }
+    lend_json_nodes(preload_scripts, context, steps);
+}
+
+void web_bidi_complete_command(GC::Function<void(Response)>& on_complete, void* context, JSONCloneSteps steps)
+{
+    on_complete.function()(json_clone(context, steps));
+}
+
+// https://html.spec.whatwg.org/multipage/interaction.html#activation-notification
+void web_bidi_run_activation_notification_steps(HTML::EnvironmentSettingsObject& settings)
+{
+    // AD-HOC: Notify the window of the realm, the way a user interaction with its document does.
+    if (auto* window = as_if<HTML::Window>(settings.global_object_impl()))
+        window->notify_about_user_activation();
 }
 
 }

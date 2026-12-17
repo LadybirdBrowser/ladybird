@@ -200,6 +200,9 @@ enum class JSONErrorCode : u8 {
     JavascriptError,
     InvalidArgument,
     NoSuchHandle,
+    NoSuchFrame,
+    UnknownError,
+    UnsupportedOperation,
 };
 
 extern "C" {
@@ -246,6 +249,12 @@ void web_webdriver_set_error(Optional<Error>& error, JSONErrorCode code, Readonl
             return ErrorCode::InvalidArgument;
         case JSONErrorCode::NoSuchHandle:
             return ErrorCode::NoSuchHandle;
+        case JSONErrorCode::NoSuchFrame:
+            return ErrorCode::NoSuchFrame;
+        case JSONErrorCode::UnknownError:
+            return ErrorCode::UnknownError;
+        case JSONErrorCode::UnsupportedOperation:
+            return ErrorCode::UnsupportedOperation;
         }
         VERIFY_NOT_REACHED();
     }();

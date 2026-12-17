@@ -9,7 +9,7 @@
 #include <AK/JsonObject.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
-#include <LibWeb/WebDriver/BiDi/Script.h>
+#include <LibWeb/WebDriver/BiDi/BiDi.h>
 
 // https://w3c.github.io/webdriver-bidi/#module-input
 namespace Web::WebDriver::BiDi {

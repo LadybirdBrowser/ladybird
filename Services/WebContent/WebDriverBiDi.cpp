@@ -16,7 +16,6 @@
 #include <LibWeb/WebDriver/BiDi/BrowsingContext.h>
 #include <LibWeb/WebDriver/BiDi/Input.h>
 #include <LibWeb/WebDriver/BiDi/Network.h>
-#include <LibWeb/WebDriver/BiDi/Script.h>
 #include <LibWebCommon/WebDriver/Input.h>
 #include <WebContent/ConnectionFromClient.h>
 #include <WebContent/PageClient.h>
@@ -117,14 +116,8 @@ void run_webdriver_bidi_command(PageClient& page_client, u64 command_id, Web::HT
         return;
     }
 
-    if (method == "script.evaluate"sv)
-        return Web::WebDriver::BiDi::evaluate(*navigable, params, move(on_complete));
-    if (method == "script.callFunction"sv)
-        return Web::WebDriver::BiDi::call_function(*navigable, params, move(on_complete));
-    if (method == "script.disown"sv)
-        return on_complete->function()(Web::WebDriver::BiDi::disown(*navigable, params));
-    if (method == "script.getRealms"sv)
-        return on_complete->function()(Web::WebDriver::BiDi::get_realms(*navigable, params));
+    if (method.is_one_of("script.evaluate"sv, "script.callFunction"sv, "script.disown"sv, "script.getRealms"sv))
+        return Web::WebDriver::BiDi::run_command(*navigable, method, params, move(on_complete));
     if (method == "browsingContext.captureScreenshot"sv) {
         if (!screenshot_request_id.has_value())
             return on_complete->function()(Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::UnsupportedOperation, "The Browser did not ask for a screenshot"sv));
