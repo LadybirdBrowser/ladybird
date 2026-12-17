@@ -82,7 +82,6 @@ pub fn handling(opcode: OpCode) -> Handling {
         | O::Mov
         | O::MovWide
         | O::WideNameIndices
-        | O::MovSrcUndefined
         | O::Jump
         | O::JumpTrue
         | O::JumpFalse

@@ -868,8 +868,8 @@ fn trivial_frame_operations_are_native() {
     let program = assemble(|_| {
         vec![
             Instruction::GetLexicalEnvironment { dst: r(5) },
-            Instruction::MovSrcUndefined { dst: r(6) },
-            Instruction::MovSrcUndefined { dst: r(3) },
+            Instruction::Mov { dst: r(6), src: c(0) },
+            Instruction::Mov { dst: r(3), src: c(0) },
             Instruction::IsCallable { dst: r(7), value: r(5) },
             Instruction::SetLexicalEnvironment { environment: r(5) },
             Instruction::LeavePrivateEnvironment,
@@ -879,8 +879,11 @@ fn trivial_frame_operations_are_native() {
             Instruction::Throw { src: l(0) },
         ]
     });
+    let mut snapshot = snapshot_for(&program, test_layout());
+    let constants = snapshot.executables[0].constants;
+    snapshot[constants][0] = value::UNDEFINED;
     assert_dump(
-        &dump_of(&program),
+        &dump(&optimized_graph(&snapshot), &test_layout()),
         "
         [[B0]]:
           Jump [[B1]]
@@ -890,10 +893,10 @@ fn trivial_frame_operations_are_native() {
           [[V5]] = IsCallable ([[V2]])
           [[V6]]:pointer = SetLexicalEnvironment ([[V2]])
           LeavePrivateEnvironment
-          CallSlowPath Throw @21 ([[V5]]) [[[FS0]]]
+          CallSlowPath Throw @23 ([[V5]]) [[[FS0]]]
           Unreachable
         frame states:
-          [[FS0]]: pc 21 after {r3=#undefined}
+          [[FS0]]: pc 23 after {r3=#undefined}
         ",
     );
 }
@@ -2372,14 +2375,10 @@ pub(crate) mod inlining {
             })
         };
         // An undefined `this` becomes the global this value.
-        let undefined_this = assemble(|_| {
-            vec![
-                Instruction::MovSrcUndefined { dst: r(6) },
-                call(r(5), a(0), r(6), vec![]),
-                Instruction::Return { value: r(5) },
-            ]
-        });
-        let dump = dump_inlined(&undefined_this, &callee, function(false, true));
+        let mut snapshot = snapshot_with_callee(&with_this(c(0)), &callee, function(false, true));
+        let constants = snapshot.executables[0].constants;
+        snapshot[constants][0] = value::UNDEFINED;
+        let dump = dump(&optimized_graph(&snapshot), &test_layout());
         assert!(dump.contains("Return (#0xfff9000000006000)"), "{dump}");
         // Any other `this` must be an object.
         let dump = dump_inlined(&with_this(r(2)), &callee, function(false, true));

@@ -64,10 +64,6 @@ fn generate_specializations(
     op: &InstructionDefinition,
     instruction_set: &InstructionSet,
 ) -> GeneratorResult {
-    // Keep emitting plain moves, even for undefined.
-    if op.name == "Mov" {
-        return Ok(());
-    }
     let mut forms = instruction_set
         .specializations
         .iter()

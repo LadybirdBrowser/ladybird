@@ -205,7 +205,6 @@ asm_dispatch_table:
     .quad asm_handler_GetPrivateById
     .quad asm_handler_PutPrivateById
     .quad asm_handler_GetImmutableBinding
-    .quad asm_handler_MovSrcUndefined
     .quad asm_handler_AddLhsInt32
     .quad asm_handler_AddRhsInt32
     .quad asm_handler_SubRhsInt32
@@ -243,6 +242,7 @@ asm_dispatch_table:
     .quad asm_handler_JumpStrictlyInequalsLoopRhsInt32
     .quad asm_handler_JumpLooselyEqualsLoopRhsInt32
     .quad asm_handler_JumpLooselyInequalsLoopRhsInt32
+    .quad asm_handler_fallback
     .quad asm_handler_fallback
     .quad asm_handler_fallback
     .quad asm_handler_fallback
@@ -1271,10 +1271,6 @@ CSYM(js_interpreter_handler_ranges):
     .quad asm_handler_GetImmutableBinding_hot_end
     .quad asm_handler_GetImmutableBinding_cold
     .quad asm_handler_GetImmutableBinding_cold_end
-    .quad asm_handler_MovSrcUndefined
-    .quad asm_handler_MovSrcUndefined_hot_end
-    .quad asm_handler_MovSrcUndefined_cold
-    .quad asm_handler_MovSrcUndefined_cold_end
     .quad asm_handler_AddLhsInt32
     .quad asm_handler_AddLhsInt32_hot_end
     .quad asm_handler_AddLhsInt32_cold
@@ -1423,6 +1419,10 @@ CSYM(js_interpreter_handler_ranges):
     .quad asm_handler_JumpLooselyInequalsLoopRhsInt32_hot_end
     .quad asm_handler_JumpLooselyInequalsLoopRhsInt32_cold
     .quad asm_handler_JumpLooselyInequalsLoopRhsInt32_cold_end
+    .quad asm_handler_fallback
+    .quad asm_handler_fallback_hot_end
+    .quad asm_handler_fallback_cold
+    .quad asm_handler_fallback_cold_end
     .quad asm_handler_fallback
     .quad asm_handler_fallback_hot_end
     .quad asm_handler_fallback_cold
@@ -6957,16 +6957,6 @@ asm_handler_GetImmutableBinding:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 asm_handler_GetImmutableBinding_hot_end:
-
-.p2align 6
-asm_handler_MovSrcUndefined:
-    movabs r11, 9222809086901354496
-    movzx eax, BYTE PTR [r14 + r13 + 1]
-    mov QWORD PTR [rbx + rax * 8], r11
-    add r13d, 2
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-asm_handler_MovSrcUndefined_hot_end:
 
 .p2align 6
 asm_handler_AddLhsInt32:
@@ -17765,8 +17755,6 @@ asm_handler_PutPrivateById_cold:
 asm_handler_PutPrivateById_cold_end:
 asm_handler_GetImmutableBinding_cold:
 asm_handler_GetImmutableBinding_cold_end:
-asm_handler_MovSrcUndefined_cold:
-asm_handler_MovSrcUndefined_cold_end:
 asm_handler_AddLhsInt32_cold:
 # Cold paths for AddLhsInt32
 .Lasm_AddLhsInt32.ssa_block_6:

@@ -1131,11 +1131,10 @@ impl ProgramGenerator {
             };
         }
         match self.random.below(13) {
-            0..=2 => Instruction::Mov {
+            0..=4 => Instruction::Mov {
                 dst: self.writable(),
                 src: self.readable(),
             },
-            3 | 4 => Instruction::MovSrcUndefined { dst: self.writable() },
             5 => Instruction::Add {
                 arith_feedback: 0,
                 dst: self.writable(),
