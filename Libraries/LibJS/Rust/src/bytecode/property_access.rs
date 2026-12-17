@@ -556,7 +556,7 @@ pub fn throw_if_nullish_put_base(
     throw_null_or_undefined_property_access(vm, base, get_base_identifier(), property_name)
 }
 
-/// What putting a value through a property lookup cache came to.
+/// The result of attempting a cached property write.
 pub(crate) enum CachedPut {
     Done,
     /// The property is an accessor, whose setter is yet to be called.
