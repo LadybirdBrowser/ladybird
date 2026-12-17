@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/green-100x100-ref.html">
+<style>
+    body { margin: 0 }
+    ol { position: absolute; z-index: 1; margin: 0; padding: 0 }
+    li { position: relative; width: 120px; height: 8px; background: red }
+    li::before, span::after { content: counter(list-item); background: linear-gradient(red, red) }
+    li:nth-child(odd) { transform: translateX(1px) }
+    main { width: 100px; height: 100px; background: green }
+</style>
+<ol></ol>
+<script>
+    const list = document.querySelector("ol");
+    list.innerHTML = "<li><span>Red</span></li>".repeat(150);
+
+    requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+            const kept = list.children[70];
+            list.replaceChildren(kept);
+            list.offsetHeight;
+            list.remove();
+            document.body.offsetHeight;
+            document.body.append(document.createElement("main"));
+            document.documentElement.classList.remove("reftest-wait");
+        });
+    });
+</script>
+</html>

@@ -1434,8 +1434,7 @@ fn drop_list_rows(host: &mut TreeBuilderHost<'_>, dropped: &[OldRow]) -> Vec<Rep
         }
         for row in dropped {
             let host_calls = host.host_calls();
-            crate::layout::layout_node_arena::prepare_subtree_for_detach(host_calls, host.arena_mut(), row.slot);
-            host.free_subtree(row.slot);
+            host_calls.retire_subtree(host.arena_mut(), row.slot);
         }
     }
     replaced_fragments

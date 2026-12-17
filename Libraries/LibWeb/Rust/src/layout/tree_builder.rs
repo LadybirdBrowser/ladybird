@@ -672,7 +672,7 @@ pub(crate) fn detach_remaining_rows_for_removal(
 ) {
     // A pseudo-element's boxes are found through its generator's identity, so they go while the identity still finds
     // them. A ::backdrop box sits outside the generator's box, so no rebuild of the parent would free it.
-    if node.element_index().is_some() {
+    if node.element_index().is_some() && arena.has_bound_pseudo_element_rows(node) {
         // NB: Counters and quotes after the node's boxes move with the counters and quotes its pseudo-elements change,
         //     which only a build of the whole tree finds again.
         let pseudo_elements_change_generated_content =
@@ -689,9 +689,7 @@ pub(crate) fn detach_remaining_rows_for_removal(
         {
             arena.set_needs_full_layout_tree_update(true);
         }
-        if arena.has_bound_pseudo_element_rows(node) {
-            arena.note_boxes_removed_ahead_of_layout();
-        }
+        arena.note_boxes_removed_ahead_of_layout();
         clear_synthetic_pseudo_element_boxes(host_calls, arena, node);
     }
     let row = arena.bound_row(node);
@@ -703,10 +701,11 @@ pub(crate) fn detach_remaining_rows_for_removal(
     crate::painting::ffi::paintable_cleared_from_node_leaving_ancestors(host_calls, arena, row);
     let top_layer_placement = topmost_layout_node_of_top_layer_placement(arena, row);
     if !top_layer_placement.is_invalid() {
-        super::layout_node_arena::prepare_subtree_for_detach(host_calls, arena, top_layer_placement);
-        let was_attached = arena.detach_from_parent(top_layer_placement);
-        assert!(was_attached, "a top layer placement is a viewport child");
-        host_calls.free_subtree(arena, top_layer_placement);
+        assert!(
+            !arena.data(top_layer_placement).parent.get().is_invalid(),
+            "a top layer placement is a viewport child"
+        );
+        host_calls.retire_subtree(arena, top_layer_placement);
     }
 }
 
@@ -735,14 +734,7 @@ fn free_pseudo_element_box(
     if row.is_invalid() {
         return;
     }
-    let mut rows = Vec::new();
-    arena.for_each_node_in_layout_subtree_in_pre_order(row, |row| rows.push(row));
-    for row in rows {
-        crate::painting::ffi::paintable_cleared_from_node(host_calls, arena, row);
-    }
-    super::layout_node_arena::prepare_subtree_for_detach(host_calls, arena, row);
-    arena.detach_from_parent(row);
-    host_calls.free_subtree(arena, row);
+    host_calls.retire_pseudo_element_subtree(arena, row);
 }
 
 /// Clears every stale layout node in the shadow-including subtree `root` names.

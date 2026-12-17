@@ -6,6 +6,7 @@
 
 use crate::layout::LayoutNodeArena;
 use crate::layout::layout_node_arena::FreedSubtree;
+use crate::layout::layout_node_arena::SubtreeRemoval;
 use crate::layout::node_data::{NodeKind, NodeSlotId};
 use crate::painting::paint_read::GeometryRead;
 use crate::painting::paintable_rows::PaintableRowReset;
@@ -274,6 +275,17 @@ fn tell_shell_of_style_damage(main_thread: &MainThread, facts: crate::layout::ho
 }
 
 impl HostCalls<'_> {
+    pub(super) fn retire_subtree(self, arena: &mut LayoutNodeArena, root: NodeSlotId) {
+        self.0
+            .owe(OwedHostCall::Freed(arena.remove_subtree(root, SubtreeRemoval::Detach)));
+    }
+
+    pub(super) fn retire_pseudo_element_subtree(self, arena: &mut LayoutNodeArena, root: NodeSlotId) {
+        self.0.owe(OwedHostCall::Freed(
+            arena.remove_subtree(root, SubtreeRemoval::DetachPseudoElement(self)),
+        ));
+    }
+
     /// Frees the subtree `root` heads, and owes the host the destruction of what its rows held that the host owns the
     /// memory of.
     pub(crate) fn free_subtree(self, arena: &mut LayoutNodeArena, root: NodeSlotId) {
