@@ -1163,10 +1163,10 @@ impl Generator<'_> {
             self.put(op::ThrowIfNotObject { src: awaited });
             let done_key = self.intern_property_key_text(crate::utf16::Utf16View::Ascii(b"done"));
             let done = self.held_register();
-            self.put_get_by_key(done, awaited, done_key);
+            self.put_get(done, awaited, PropertyKey::Named(done_key));
             self.jump_if(done, end_label);
             let value_key = self.intern_property_key_text(crate::utf16::Utf16View::Ascii(b"value"));
-            self.put_get_by_key(value, awaited, value_key);
+            self.put_get(value, awaited, PropertyKey::Named(value_key));
             self.release_held_registers(held);
         } else {
             self.put(op::IteratorNextUnpack {
@@ -1627,7 +1627,8 @@ impl Generator<'_> {
                     let name = Name(tree.node_a(item));
                     self.prepare_pattern_target(NodeId(tree.node_b(item)), row, mode)?;
                     property_value = self.temporary();
-                    self.put_get_by_id(property_value, object, name);
+                    let key = self.intern_property_key(name);
+                    self.put_get(property_value, object, PropertyKey::Named(key));
                     if has_rest {
                         let text = tree.name_text(name);
                         excluded_names.push(self.add_constant_string_view(text));
@@ -1652,7 +1653,8 @@ impl Generator<'_> {
                     element_first_row = key.index() + 2;
                     self.prepare_pattern_target(element, element_first_row, mode)?;
                     property_value = self.temporary();
-                    self.put_get_by_value(property_value, object, converted);
+                    let key = self.property_key_of_operand(converted);
+                    self.put_get(property_value, object, key);
                 }
                 _ => {
                     let key = NodeId(tree.node_a(item));
@@ -1663,10 +1665,11 @@ impl Generator<'_> {
                     self.prepare_pattern_target(element, element_first_row, mode)?;
                     property_value = self.temporary();
                     if tree.node_tag(key) == tag::IDENT_KEY {
-                        self.put_get_by_id(property_value, object, Name(tree.node_a(key)));
+                        let property_key = self.intern_property_key(Name(tree.node_a(key)));
+                        self.put_get(property_value, object, PropertyKey::Named(property_key));
                     } else {
                         let property_key = self.intern_property_key_text(text.view());
-                        self.put_get_by_key(property_value, object, property_key);
+                        self.put_get(property_value, object, PropertyKey::Named(property_key));
                     }
                     if has_rest {
                         let name = match &text {

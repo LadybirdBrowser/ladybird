@@ -64,7 +64,7 @@ use super::scope::Identifier;
 const UNBOUND: u32 = u32::MAX;
 
 /// What an evaluated expression is, for whatever consumes it.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, Debug)]
 pub enum ValKind {
     Value(Operand),
     Callee {
@@ -90,7 +90,7 @@ pub enum ValKind {
 }
 
 /// Something that is about to be written.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, Debug)]
 pub enum Target {
     Local {
         local: Operand,
@@ -104,17 +104,13 @@ pub enum Target {
         name: Name,
         kind: NameTargetKind,
     },
-    Member {
+    Property {
         base: Operand,
-        name: Name,
-    },
-    Index {
-        base: Operand,
-        key: Operand,
+        key: PropertyKey,
     },
     Super {
         base: Operand,
-        key: SuperKey,
+        key: PropertyKey,
     },
     Private {
         base: Operand,
@@ -131,13 +127,6 @@ pub enum NameTargetKind {
     Resolved { environment: Operand },
     Lexical { known_initialized: bool },
     Declaration,
-}
-
-/// The key of a property of `super`.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum SuperKey {
-    Name(Name),
-    Value(Operand),
 }
 
 /// What writes the binding of an identifier, which determines when to resolve it.
@@ -202,17 +191,13 @@ impl Target {
                 | NameTargetKind::Resolved { environment: operand } => visit(operand),
                 NameTargetKind::Global | NameTargetKind::Lexical { .. } | NameTargetKind::Declaration => {}
             },
-            Self::Member { base, .. } | Self::Private { base, .. } => visit(base),
-            Self::Index { base, key } => {
+            Self::Property { base, key } | Self::Super { base, key } => {
                 visit(base);
-                visit(key);
-            }
-            Self::Super { base, key } => {
-                visit(base);
-                if let SuperKey::Value(key) = key {
+                if let PropertyKey::Computed(key) = key {
                     visit(key);
                 }
             }
+            Self::Private { base, .. } => visit(base),
             Self::Invalid(operand) => visit(operand),
         }
     }
@@ -1921,41 +1906,53 @@ impl Generator<'_> {
             }
         }
         let (base, first_temporary) = self.pop_operand();
+        let key = PropertyKey::Named(self.intern_property_key(name));
         self.push_result(first_temporary, |generator, dst| {
-            generator.put_get_by_id(dst, base, name);
+            generator.put_get(dst, base, key);
         });
     }
 
-    #[inline(always)]
-    pub(super) fn put_get_by_id(&mut self, dst: Operand, base: Operand, name: Name) {
-        let key = self.intern_property_key(name);
-        self.put_get_by_key(dst, base, key);
-    }
-
-    pub(super) fn put_get_by_key(&mut self, dst: Operand, base: Operand, key: PropertyKeyTableIndex) {
-        if self.context.names.is_length_property_key(key) {
-            let cache = self.next_property_lookup_cache();
-            let keyed_feedback = self.next_keyed_feedback();
-            self.put_with_destination(
-                op::GetLength {
-                    keyed_feedback,
+    pub(super) fn put_get(&mut self, dst: Operand, base: Operand, key: PropertyKey) {
+        match key {
+            PropertyKey::Named(property) if self.context.names.is_length_property_key(property) => {
+                let cache = self.next_property_lookup_cache();
+                let keyed_feedback = self.next_keyed_feedback();
+                self.put_with_destination(
+                    op::GetLength {
+                        keyed_feedback,
+                        dst,
+                        base,
+                        cache,
+                    },
                     dst,
-                    base,
-                    cache,
-                },
-                dst,
-            );
-        } else {
-            let cache = self.next_property_lookup_cache();
-            self.put_with_destination(
-                op::GetById {
+                );
+            }
+            PropertyKey::Named(property) => {
+                let cache = self.next_property_lookup_cache();
+                self.put_with_destination(
+                    op::GetById {
+                        dst,
+                        base,
+                        property,
+                        cache,
+                    },
                     dst,
-                    base,
-                    property: key,
-                    cache,
-                },
-                dst,
-            );
+                );
+            }
+            PropertyKey::Computed(property) => {
+                let keyed_feedback = self.next_keyed_feedback();
+                let cache = self.next_property_lookup_cache();
+                self.put_with_destination(
+                    op::GetByValue {
+                        keyed_feedback,
+                        dst,
+                        base,
+                        property,
+                        cache,
+                    },
+                    dst,
+                );
+            }
         }
     }
 
@@ -1975,29 +1972,11 @@ impl Generator<'_> {
             return;
         }
         let (key, _) = self.pop_operand();
+        let key = self.property_key_of_operand(key);
         let (base, first_temporary) = self.pop_operand();
         self.push_result(first_temporary, |generator, dst| {
-            generator.put_get_by_value(dst, base, key);
+            generator.put_get(dst, base, key);
         });
-    }
-
-    pub(super) fn put_get_by_value(&mut self, dst: Operand, base: Operand, key: Operand) {
-        if let Some(key) = self.try_constant_string_to_property_key(key) {
-            self.put_get_by_key(dst, base, key);
-            return;
-        }
-        let keyed_feedback = self.next_keyed_feedback();
-        let cache = self.next_property_lookup_cache();
-        self.put_with_destination(
-            op::GetByValue {
-                keyed_feedback,
-                dst,
-                base,
-                property: key,
-                cache,
-            },
-            dst,
-        );
     }
 
     // --- Properties of `super` and private names ---
@@ -2012,27 +1991,23 @@ impl Generator<'_> {
 
     fn pop_super_base(&mut self) -> (Operand, u32) {
         let this_value = self.pop_value();
-        debug_assert!(this_value.kind == ValKind::SuperThis);
+        debug_assert!(matches!(this_value.kind, ValKind::SuperThis));
         let base = self.temporary();
         self.put(op::ResolveSuperBase { dst: base });
         (base, this_value.first_temporary)
     }
 
     /// Takes the key of a property of `super` off the stack, unless it has a name, and the base.
-    fn pop_super_reference(&mut self, name: Option<Name>) -> (Operand, SuperKey, u32) {
+    fn pop_super_reference(&mut self, name: Option<Name>) -> (Operand, PropertyKey, u32) {
         let key = match name {
-            Some(name) => SuperKey::Name(name),
-            None => SuperKey::Value(self.pop_operand().0),
+            Some(name) => PropertyKey::Named(self.intern_property_key(name)),
+            None => {
+                let (key, _) = self.pop_operand();
+                self.property_key_of_operand(key)
+            }
         };
         let (base, first_temporary) = self.pop_super_base();
         (base, key, first_temporary)
-    }
-
-    fn put_get_of_super(&mut self, dst: Operand, base: Operand, key: SuperKey) {
-        match key {
-            SuperKey::Name(name) => emit_get_by_id_with_this(self, dst, base, name),
-            SuperKey::Value(key) => emit_get_by_value_with_this(self, dst, base, key),
-        }
     }
 
     /// `super.name`, or `super[key]` with the key on top of the stack, as a value or something to call.
@@ -2040,12 +2015,12 @@ impl Generator<'_> {
         let (base, key, first_temporary) = self.pop_super_reference(name);
         if is_callee {
             let callee = self.temporary();
-            self.put_get_of_super(callee, base, key);
+            emit_get_with_this(self, callee, base, key);
             self.push_callee(callee, Operand::register(Register::THIS_VALUE), first_temporary);
             return;
         }
         self.push_result(first_temporary, |generator, dst| {
-            generator.put_get_of_super(dst, base, key);
+            emit_get_with_this(generator, dst, base, key);
         });
     }
 
@@ -2179,7 +2154,8 @@ impl Generator<'_> {
     pub(super) fn callee_of_member(&mut self, name: Name) {
         let (base, first_temporary) = self.pop_operand();
         let callee = self.temporary();
-        self.put_get_by_id(callee, base, name);
+        let key = PropertyKey::Named(self.intern_property_key(name));
+        self.put_get(callee, base, key);
         self.push_callee(callee, base, first_temporary);
     }
 
@@ -2187,7 +2163,8 @@ impl Generator<'_> {
         let (key, _) = self.pop_operand();
         let (base, first_temporary) = self.pop_operand();
         let callee = self.temporary();
-        self.put_get_by_value(callee, base, key);
+        let key = self.property_key_of_operand(key);
+        self.put_get(callee, base, key);
         self.push_callee(callee, base, first_temporary);
     }
 
@@ -2676,17 +2653,13 @@ impl Generator<'_> {
     pub(super) fn delete_target(&mut self) {
         let (target, first_temporary) = self.pop_target();
         match target {
-            Target::Member { base, name } => {
-                let property = self.intern_property_key(name);
-                self.push_result_of(first_temporary, |dst| op::DeleteById { dst, base, property });
-            }
-            Target::Index { base, key } => match self.try_constant_string_to_property_key(key) {
-                Some(property) => self.push_result_of(first_temporary, |dst| op::DeleteById { dst, base, property }),
-                None => self.push_result_of(first_temporary, |dst| op::DeleteByValue {
-                    dst,
-                    base,
-                    property: key,
-                }),
+            Target::Property { base, key } => match key {
+                PropertyKey::Named(property) => {
+                    self.push_result_of(first_temporary, |dst| op::DeleteById { dst, base, property });
+                }
+                PropertyKey::Computed(property) => {
+                    self.push_result_of(first_temporary, |dst| op::DeleteByValue { dst, base, property });
+                }
             },
             Target::Super { .. } => {
                 let error_string = self.intern_string_text(utf16!("Can't delete a property on 'super'").into());
@@ -2942,13 +2915,15 @@ impl Generator<'_> {
     #[inline(always)]
     pub(super) fn target_of_member(&mut self, name: Name) {
         let (base, first_temporary) = self.pop_operand();
-        self.push(ValKind::Target(Target::Member { base, name }), first_temporary);
+        let key = PropertyKey::Named(self.intern_property_key(name));
+        self.push(ValKind::Target(Target::Property { base, key }), first_temporary);
     }
 
     pub(super) fn target_of_index(&mut self) {
         let (key, _) = self.pop_operand();
         let (base, first_temporary) = self.pop_operand();
-        self.push(ValKind::Target(Target::Index { base, key }), first_temporary);
+        let key = self.property_key_of_operand(key);
+        self.push(ValKind::Target(Target::Property { base, key }), first_temporary);
     }
 
     /// Stores `value` to `target`.
@@ -2980,15 +2955,8 @@ impl Generator<'_> {
                     NameTargetKind::Declaration => emit_initialize_lexical_binding(self, identifier, value),
                 }
             }
-            Target::Member { base, name } => {
-                let key = self.intern_property_key(name);
-                emit_put_by_id(self, base, key, value, libjs_abi::PutKind::Normal);
-            }
-            Target::Index { base, key } => emit_put_by_value(self, base, key, value, libjs_abi::PutKind::Normal),
-            Target::Super { base, key } => match key {
-                SuperKey::Name(name) => emit_put_by_id_with_this(self, base, name, value),
-                SuperKey::Value(key) => emit_put_by_value_with_this(self, base, key, value),
-            },
+            Target::Property { base, key } => emit_put(self, base, key, value, libjs_abi::PutKind::Normal),
+            Target::Super { base, key } => emit_put_with_this(self, base, key, value),
             Target::Private { base, name } => {
                 let property = intern_private_name(self, name);
                 let cache = self.next_property_lookup_cache();
@@ -3062,10 +3030,13 @@ impl Generator<'_> {
     pub(super) fn read_target(&mut self) {
         let (mut target, target_first_temporary) = self.pop_target();
         // NB: The key gets converted once, for both the read and the write.
-        if let Target::Index { base, key }
+        if let Target::Property {
+            base,
+            key: PropertyKey::Computed(key),
+        }
         | Target::Super {
             base,
-            key: SuperKey::Value(key),
+            key: PropertyKey::Computed(key),
         } = &mut target
         {
             *key = self.read_modify_write_key(*base, *key);
@@ -3119,9 +3090,8 @@ impl Generator<'_> {
                     NameTargetKind::Declaration => unreachable!("a declaration does not read its binding"),
                 }
             }
-            Target::Member { base, name } => self.put_get_by_id(dst, base, name),
-            Target::Index { base, key } => self.put_get_by_value(dst, base, key),
-            Target::Super { base, key } => self.put_get_of_super(dst, base, key),
+            Target::Property { base, key } => self.put_get(dst, base, key),
+            Target::Super { base, key } => emit_get_with_this(self, dst, base, key),
             Target::Private { base, name } => self.put_get_private(dst, base, name),
             Target::Local { .. } | Target::Invalid(_) => unreachable!("there is no instruction to read this"),
         }
@@ -3346,7 +3316,7 @@ impl Generator<'_> {
                 property_slot: slot,
             });
         } else {
-            emit_put_by_id(self, dst, key, value, libjs_abi::PutKind::Own);
+            emit_put(self, dst, PropertyKey::Named(key), value, libjs_abi::PutKind::Own);
         }
         self.release_temporaries_from(dst.index() + 1);
     }
@@ -3361,16 +3331,16 @@ impl Generator<'_> {
     pub(super) fn object_put_by_id(&mut self, key: PropertyKeyTableIndex, kind: libjs_abi::PutKind) {
         let (value, _) = self.pop_operand();
         let object = self.object_below(0);
-        emit_put_by_id(self, object, key, value, kind);
+        emit_put(self, object, PropertyKey::Named(key), value, kind);
         self.release_temporaries_from(object.index() + 1);
     }
 
     /// `1: value`, with the value and the object on top of the stack.
     pub(super) fn object_number_property(&mut self, key: f64, kind: libjs_abi::PutKind) {
         let (value, _) = self.pop_operand();
-        let key = self.context.constants.add_number(key);
+        let key = PropertyKey::Computed(self.context.constants.add_number(key));
         let object = self.object_below(0);
-        emit_put_by_value(self, object, key, value, kind);
+        emit_put(self, object, key, value, kind);
         self.release_temporaries_from(object.index() + 1);
     }
 
@@ -3405,7 +3375,8 @@ impl Generator<'_> {
             });
         }
         let object = self.object_below(0);
-        emit_put_by_value(self, object, key, value, kind);
+        let key = self.property_key_of_operand(key);
+        emit_put(self, object, key, value, kind);
         self.release_temporaries_from(object.index() + 1);
     }
 
