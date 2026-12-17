@@ -1209,8 +1209,12 @@ impl PlanTree {
     }
 
     pub(crate) fn set_flag(&mut self, slot: NodeSlotId, flag: NodeFlag, value: bool) {
+        self.set_flag_at(slot, self.locate(slot), flag, value);
+    }
+
+    fn set_flag_at(&mut self, slot: NodeSlotId, (chunk, offset): (usize, usize), flag: NodeFlag, value: bool) {
         self.forget_edge_derivation_of(slot);
-        let flags = self.row_mut(slot).flags.get_mut();
+        let flags = self.chunks[chunk].row_mut(offset).flags.get_mut();
         if value {
             *flags |= flag as u32;
         } else {
@@ -1721,7 +1725,7 @@ impl PlanTree {
             *parent_chunk.row_mut(parent_at.1).flags.get_mut() |= item_flag as u32;
         }
         if let Some(inline) = children_are_inline {
-            self.set_flag(parent, NodeFlag::ChildrenAreInline, inline);
+            self.set_flag_at(parent, parent_at, NodeFlag::ChildrenAreInline, inline);
         }
     }
 
