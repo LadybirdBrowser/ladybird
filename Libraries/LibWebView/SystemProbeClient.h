@@ -29,7 +29,9 @@ class WEBVIEW_API SystemProbeClient {
 public:
     AK_ALLOC_WITH_KMALLOC;
 
-    static constexpr AK::Duration timeout = AK::Duration::from_seconds(4);
+    // Startup waits for the probe only this long. The probe keeps running until it reports or times out.
+    static constexpr AK::Duration startup_deadline = AK::Duration::from_seconds(4);
+    static constexpr AK::Duration timeout = AK::Duration::from_seconds(60);
     static constexpr size_t maximum_report_size = 64 * KiB;
 
     // Destroying the client before the probe reports stops the probe without calling on_finish.
@@ -39,17 +41,18 @@ public:
 
     bool has_finished() const { return m_facts.has_value(); }
 
+    enum class ReadResult {
+        Pending,
+        Finished,
+    };
+    ReadResult read_available_output();
+
 private:
     friend struct SystemProbeTestAccess;
 
     SystemProbeClient() = default;
 
     void start_reading();
-    enum class ReadResult {
-        Pending,
-        Finished,
-    };
-    ReadResult read_available_output();
     void finish_with_report();
     void finish(PlatformFeatures::SystemFacts);
     void terminate_probe();
