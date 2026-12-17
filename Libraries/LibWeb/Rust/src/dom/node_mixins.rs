@@ -11,9 +11,13 @@
 
 use hashbrown::HashSet;
 
-use super::insert::push_children;
+use super::adopt::adopt;
 use super::insert::with_nodes_to_insert;
 use super::node::NodeCell;
+use super::node_core::DOCUMENT_HAS_EDITING_HISTORY;
+use super::node_core::DOCUMENT_HAS_MUTATION_LISTENER;
+use super::node_core::DOCUMENT_STYLE_HAS_SPELLING_MARKERS;
+use super::node_core::DOCUMENT_STYLE_HAS_TOP_LAYER_ELEMENTS;
 use super::node_core::NodeType;
 use super::node_objects::create_document_fragment;
 use super::node_objects::create_text;
@@ -22,9 +26,10 @@ use super::pre_insert::ChildrenToExclude;
 use super::pre_insert::PreInsertValidity;
 use super::pre_insert::ensure_pre_insert_validity_of;
 use super::pre_insert::pre_insert;
+use super::remove::remove_all_children;
 use super::replace::replace;
-use super::replace::replace_all;
 use super::replace::replace_all_collecting;
+use super::replace::replace_all_with_nodes;
 use super::rooted_nodes::RootedNodeListCore;
 use super::rooted_nodes::RootedNodes;
 use super::strings::BorrowedString;
@@ -180,12 +185,35 @@ fn append(
     check(pre_insert_collecting(main_thread, node, this, None, list))
 }
 
-/// OPTIMIZATION: Replaces all of the children of `this` with `nodes`, as replaceChildren() does, without making the
-///               DocumentFragment that converting the nodes into a node makes, which no one can observe, where there
-///               are two nodes or more, none a DocumentFragment, each with the node document of `this`, no parent and no
-///               second place in `nodes`, and `this` is no Document. Answers whether it did, or which DOMException to
-///               throw where the pre-insert validity of a node into `this` says to throw one.
-fn replace_children_without_fragment(
+/// Whether to consider transferring all of `source`'s children to `parent` in another document.
+/// Keep both trees in the light DOM and exclude editing, pending style work and listeners
+/// that would need to see the individual changes to the fragment.
+fn can_transfer_children(source: NodeRef, parent: NodeRef) -> bool {
+    if source.document() == parent.document()
+        || source.document_core().has_browsing_context()
+        || source.document_core().style_engine_host().is_some()
+        || !super::steps::children_changed_steps_do_nothing(source)
+    {
+        return false;
+    }
+    [source, parent].into_iter().all(|node| {
+        let document = node.document_core();
+        node.html_element_prefix().is_some()
+            && node.shadow_root().is_none()
+            && node.root() == node.document()
+            && !node.core().is_in_editable_subtree()
+            && !document.may_have_deferred_style_change_event()
+            && !document.may_have_blocking_wheel_event_listener()
+            && document.flags() & (DOCUMENT_HAS_EDITING_HISTORY | DOCUMENT_HAS_MUTATION_LISTENER) == 0
+            && !document.has_style_flag(DOCUMENT_STYLE_HAS_TOP_LAYER_ELEMENTS | DOCUMENT_STYLE_HAS_SPELLING_MARKERS)
+    })
+}
+
+/// Collect the arguments in their final order for replaceChildren() where no one can observe the
+/// temporary DocumentFragment. On success the list holds distinct, parentless nodes of this document
+/// that satisfy pre-insert validity. On failure the caller discards the list and converts them as usual.
+/// https://dom.spec.whatwg.org/#convert-nodes-into-a-node
+fn collect_without_fragment(
     main_thread: &mut MainThread<'_>,
     this: NodeRef,
     nodes: &[NodeOrString],
@@ -194,7 +222,42 @@ fn replace_children_without_fragment(
     if nodes.len() < 2 || this.node_type() == NodeType::DOCUMENT_NODE {
         return Ok(false);
     }
-    let start = list.len();
+    if let Some(source) = nodes[0].node().and_then(|node| node.parent()) {
+        if !can_transfer_children(source, this) {
+            return Ok(false);
+        }
+        // OPTIMIZATION: The children of an element in another document are distinct, valid children
+        //               of this element and cannot be its ancestors.
+        //               Collect all of them in order, as in replaceChildren(...parsed.body.childNodes).
+        let mut children = source.children();
+        list.reserve(nodes.len());
+        for argument in nodes {
+            let Some(child) = children.next() else { return Ok(false) };
+            if argument.node() != Some(child) {
+                return Ok(false);
+            }
+            list.push(child);
+        }
+        // NB: Check the old children too. Removing an iframe can abort a navigation and run script
+        //     that sees the fragment. Both walks reject shadow hosts before reaching a shadow tree.
+        if children.next().is_some()
+            || !source
+                .descendants()
+                .chain(this.descendants())
+                .all(super::steps::can_skip_temporary_fragment)
+        {
+            return Ok(false);
+        }
+        // NB: No step can see another sibling in the fragment. Remove all the siblings together,
+        //     with a separate mutation record for each removal, before adopting them in order.
+        remove_all_children(main_thread, source, false);
+        for &node in list.as_slice() {
+            adopt(main_thread, node, this.document());
+        }
+        return Ok(true);
+    }
+
+    // OPTIMIZATION: Distinct parentless nodes in this document need no removal or adoption.
     let mut seen = HashSet::with_capacity(nodes.len());
     for argument in nodes {
         let can_take = argument.node().filter(|&node| {
@@ -204,21 +267,14 @@ fn replace_children_without_fragment(
                 && seen.insert(core::ptr::from_ref(node.cell()))
         });
         let Some(node) = can_take else {
-            list.truncate(start);
             return Ok(false);
         };
         let validity = ensure_pre_insert_validity_of(main_thread, node, this, None, ChildrenToExclude::ParentsChildren);
         if validity != PreInsertValidity::Valid {
-            list.truncate(start);
             return Err(validity);
         }
         list.push(node);
     }
-    let removed_start = list.len();
-    push_children(this, list);
-    let (added_nodes, removed_nodes) = list.as_slice()[start..].split_at(removed_start - start);
-    replace_all(main_thread, None, this, added_nodes, removed_nodes);
-    list.truncate(start);
     Ok(true)
 }
 
@@ -229,9 +285,12 @@ fn replace_children(
     nodes: &[NodeOrString],
     list: &mut RootedNodes<'_>,
 ) -> Result<(), PreInsertValidity> {
-    if replace_children_without_fragment(main_thread, this, nodes, list)? {
+    debug_assert!(list.is_empty());
+    if collect_without_fragment(main_thread, this, nodes, list)? {
+        replace_all_with_nodes(main_thread, this, list);
         return Ok(());
     }
+    list.truncate(0);
 
     // 1. Let node be the result of converting nodes into a node given nodes and this’s node document.
     let node = convert_nodes_into_a_node(main_thread, nodes, this.document(), list)?;

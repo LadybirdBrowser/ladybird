@@ -52,6 +52,7 @@ use super::element_core::ELEMENT_MAY_HAVE_SYNTHETIC_PSEUDO_ELEMENTS;
 use super::element_core::ELEMENT_USES_DOCUMENT_GLOBAL_CUSTOM_ELEMENT_REGISTRY;
 use super::hooks::IsSubtreeRoot;
 use super::hooks::RemovalFacts;
+use super::node_class::NODE_CLASS_HAS_ADOPTING_STEPS;
 use super::node_class::NODE_CLASS_HAS_CHILDREN_CHANGED_STEPS;
 use super::node_class::NODE_CLASS_HAS_INSERTION_STEPS;
 use super::node_class::NODE_CLASS_HAS_MOVING_STEPS;
@@ -84,7 +85,7 @@ fn is_character_data_or_doctype(node: NodeRef) -> bool {
     )
 }
 
-/// Whether `element`, which is not connected, has none of the steps `class_steps` beyond those of every element and
+/// Whether, while disconnected, `element` has none of the steps `class_steps` beyond those of every element and
 /// every HTML element, and those have nothing to do for it besides what they would do to the editable flag.
 /// An insertion or move can make an HTML element inert if it inherits inertness from `new_parent`.
 #[inline(always)]
@@ -102,6 +103,49 @@ fn element_steps_do_nothing(element: NodeRef, new_parent: Option<NodeRef>, class
         return false;
     }
     !element.class_id().is_a(NodeClassId::HTMLElement) || !new_parent.is_some_and(nearest_html_element_is_inert)
+}
+
+/// Whether a node can pass through an unobservable DocumentFragment without running
+/// script or changing state there. Called before removal, while the node is still
+/// connected. The normal removal, adoption and final insertion steps still run.
+/// https://dom.spec.whatwg.org/#convert-nodes-into-a-node
+pub(super) fn can_skip_temporary_fragment(node: NodeRef) -> bool {
+    if node.core().is_in_editable_subtree() || node.core().style_node_id().is_some() {
+        return false;
+    }
+    if matches!(node.node_type(), NodeType::TEXT_NODE | NodeType::COMMENT_NODE) {
+        return true;
+    }
+    let Some(prefix) = node.html_element_prefix() else {
+        return false;
+    };
+    let class = node.class_id();
+    if matches!(class, NodeClassId::HTMLSlotElement | NodeClassId::HTMLFormElement)
+        || prefix.element.custom_element_state.get() != CUSTOM_ELEMENT_STATE_UNCUSTOMIZED
+        || !element_steps_do_nothing(
+            node,
+            None,
+            NODE_CLASS_HAS_POST_CONNECTION_STEPS,
+            ELEMENT_MAY_HAVE_SYNTHETIC_PSEUDO_ELEMENTS | ELEMENT_IS_INERT,
+        )
+    {
+        return false;
+    }
+    // SAFETY: The caller holds the node alive and nothing changes it during this walk.
+    if prefix.popover_is_showing()
+        || unsafe { prefix.element.has_animations() || prefix.element.installed_style().is_some() }
+    {
+        return false;
+    }
+
+    if class.steps() & (NODE_CLASS_HAS_INSERTION_STEPS | NODE_CLASS_HAS_REMOVING_STEPS | NODE_CLASS_HAS_ADOPTING_STEPS)
+        == 0
+    {
+        return true;
+    }
+    // NB: A control cannot gain a form owner in the fragment, since the
+    //     checks above exclude forms. A radio group would need updating there.
+    is_unowned_control_with_no_removing_steps(node)
 }
 
 /// Whether the insertion steps with `node`, which is in a subtree that has just joined its parent's children, and the
@@ -241,6 +285,13 @@ fn is_unowned_control_outside_radio_group(node: NodeRef) -> bool {
     matches!(class, NodeClassId::HTMLInputElement | NodeClassId::HTMLButtonElement)
         && node.rare_data().is_null()
         && (class != NodeClassId::HTMLInputElement || !radio_button_group::needs_registration_update(node))
+}
+
+// HTMLInputElement::removed_from() also closes any open data list suggestions.
+#[inline]
+fn is_unowned_control_with_no_removing_steps(node: NodeRef) -> bool {
+    is_unowned_control_outside_radio_group(node)
+        && (node.class_id() != NodeClassId::HTMLInputElement || !text_control_core(&node).has(INPUT_PICKER_IS_OPEN))
 }
 
 /// Whether the insertion steps with `node`, which is in a subtree that has just connected and whose insertion steps the
@@ -387,12 +438,8 @@ pub(super) fn try_finish_descendant_removing_steps(
     if steps & NODE_CLASS_HAS_POST_CONNECTION_STEPS != 0 || class == NodeClassId::HTMLSlotElement {
         return false;
     }
-    // HTMLInputElement::removed_from() also closes any open data list suggestions.
     let is_control = steps & NODE_CLASS_HAS_REMOVING_STEPS != 0;
-    if is_control
-        && (!is_unowned_control_outside_radio_group(node)
-            || (class == NodeClassId::HTMLInputElement && text_control_core(&node).has(INPUT_PICKER_IS_OPEN)))
-    {
+    if is_control && !is_unowned_control_with_no_removing_steps(node) {
         return false;
     }
     let Some(html) = node.html_element_prefix() else {

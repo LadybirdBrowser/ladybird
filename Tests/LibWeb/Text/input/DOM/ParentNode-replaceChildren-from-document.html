@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body>
+<script>
+    function transferChildren() {
+        const target = document.createElement("form");
+        target.id = "target";
+        target.append(document.createElement("div"));
+        document.body.append(target);
+
+        const parser = new DOMParser();
+        const source = parser.parseFromString(
+            '<div id="one"><input type="checkbox" checked></div> <div id="two"><button>go</button></div>',
+            "text/html"
+        );
+        const body = source.body;
+        const [first, space, last] = body.childNodes;
+        const range = source.createRange();
+        range.setStart(first, 0);
+        range.setEndAfter(last);
+        const iterator = source.createNodeIterator(body, NodeFilter.SHOW_ALL);
+        iterator.nextNode();
+        iterator.nextNode();
+        const observer = new MutationObserver(() => {});
+        observer.observe(body, { childList: true, subtree: true, attributes: true });
+        observer.observe(target, { childList: true });
+        target.replaceChildren(...body.childNodes);
+
+        // A transient observer on the moved child still reports attribute changes.
+        first.firstChild.title = "moved";
+
+        function name(node) {
+            return node?.id || node?.nodeName || "-";
+        }
+        for (const record of observer.takeRecords()) {
+            if (record.type === "attributes") {
+                println(`${name(record.target)} changed ${record.attributeName}`);
+                continue;
+            }
+            const added = Array.from(record.addedNodes, name);
+            const removed = Array.from(record.removedNodes, name);
+            const previous = name(record.previousSibling);
+            const next = name(record.nextSibling);
+            println(`${name(record.target)} +[${added}] -[${removed}] between ${previous} and ${next}`);
+        }
+        observer.disconnect();
+        println("Emptied the source " + (body.childNodes.length === 0));
+        println("Collapsed range " + (range.collapsed && range.startContainer === body && range.startOffset === 0));
+        println("Moved iterator " + (iterator.referenceNode === body));
+        println("Updated ID maps " + (source.getElementById("one") === null && document.getElementById("one") === first));
+        println("Moved all children " + (target.firstChild === first && first.nextSibling === space && target.lastChild === last));
+        const checkbox = first.firstChild;
+        const button = last.firstChild;
+        println("Kept state and associated controls " + (checkbox.checked && checkbox.form === target && button.form === target));
+        const adopted = [first, space, last, checkbox, button];
+        println("Adopted descendants " + adopted.every(node => node.ownerDocument === document));
+
+        // Repeated or reordered arguments do not describe the original list of siblings.
+        const other = parser.parseFromString("<i>one</i><b>two</b><i>three</i>", "text/html");
+        const [one, two, three] = other.body.children;
+        target.replaceChildren(three, one, three);
+        println("Left the other sibling " + (other.body.firstChild === two && other.body.childNodes.length === 1));
+        println(target.innerHTML);
+    }
+
+    promiseTest(async () => {
+        transferChildren();
+
+        const main = document.createElement("main");
+        document.body.append(main);
+        const iframe = document.createElement("iframe");
+        iframe.src = "../wpt-import/common/blank.html";
+        const loaded = new Promise(resolve => iframe.onload = resolve);
+        main.append(iframe);
+        await loaded;
+
+        const parsed = new DOMParser().parseFromString("<p>after</p><p>end</p>", "text/html");
+        const [first, second] = parsed.body.childNodes;
+
+        // Removing the iframe aborts its navigation. The handler sees the arguments
+        // after their conversion to a node and before their insertion into main.
+        const navigation = iframe.contentWindow.navigation;
+        navigation.onnavigate = event => {
+            event.signal.onabort = () => {
+                println("Parent during removal " + first.parentNode?.nodeName);
+                println("Already siblings " + (second.previousSibling === first));
+                println("Already adopted " + (first.ownerDocument === document));
+            };
+            main.replaceChildren(first, second);
+        };
+        navigation.navigate("#1").committed.catch(() => {});
+        println("Inserted after removal " + (first.parentNode === main));
+    });
+</script>
