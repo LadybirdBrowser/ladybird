@@ -452,6 +452,26 @@ pub(crate) fn hook_exception_in_realm(realm: Gc<Realm>, exception: &mut HookExce
     Exception::Thrown(Throw::new(hook_exception_value(realm, exception)))
 }
 
+/// Drops the exception that the slot holds, for steps whose caller only needs to know that they threw.
+pub(crate) fn discard_hook_exception(exception: &mut HookException) {
+    let (mut simple_exception_type, mut message, mut dom_exception) = (0, 0, core::ptr::null_mut());
+    // SAFETY: The slot holds an exception, which LibWeb takes.
+    let kind = unsafe {
+        web_bindings_take_hook_exception(
+            core::ptr::from_mut(exception),
+            &mut simple_exception_type,
+            &mut message,
+            &mut dom_exception,
+        )
+    };
+    match kind {
+        // SAFETY: LibWeb hands over the message.
+        0 => drop(unsafe { Utf16String::from_raw_owned(message) }),
+        1 => {}
+        _ => drop(take_pending_exception()),
+    }
+}
+
 /// Throws the WebIDL::Exception that the slot holds, which C++ gives up, in the realm, for the special operations of the
 /// interfaces implemented in C++: a simple exception as a new error of the current realm, a DOMException as its wrapper
 /// in the wrapper world of the realm, and the pending JavaScript exception as itself.

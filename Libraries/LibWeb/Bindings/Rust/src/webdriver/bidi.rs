@@ -21,14 +21,13 @@ use libjs_rust::api::{
     ProxyObject, Realm, RegExpObject, Root, Set, ThrowCompletionOr, Trace, Utf16View, Value, Vm, WeakMap, WeakSet,
     call, make_date, make_day, make_time, regexp_create, string_to_bigint, time_clip, wrappable_of,
 };
-use libweb_rust::dom::bindings::HookException;
 use libweb_rust::dom::bindings::{self as dom_bindings, AttrNamePart, ElementNamePart, TreeLink};
 use libweb_rust::dom::node_class::NodeClassId;
 use libweb_rust::dom::xpath::{CompileError, EvaluateError, Expression, ORDERED_NODE_SNAPSHOT_TYPE, Outcome};
 
 use crate::bindings::conversions::{window_proxy_cell, window_proxy_from_object};
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
-use crate::bindings::dom_node::{DomNode, hook_exception, wrap_node_in_realm};
+use crate::bindings::dom_node::{DomNode, wrap_node_in_realm};
 use crate::bindings::environment_settings_object::{
     CppEnvironmentSettingsObject, current_settings_object, settings_object_of_realm,
 };
@@ -36,8 +35,8 @@ use crate::bindings::global_object::realm_window_associated_document;
 use crate::bindings::interface::{with_temporary_execution_context, with_temporary_execution_context_and_callbacks};
 use crate::bindings::promise::{WebIdlPromise, create_resolved_promise, react_to_promise};
 use crate::crypto::crypto::generate_random_uuid;
+use crate::dom::document_or_shadow_root::query_selector_all_nodes;
 use crate::dom::node::node_of;
-use crate::dom::node_list::{NodeListSteps, web_dom_node_list_steps};
 use crate::html::environments::{clean_up_after_running_script, prepare_to_run_script};
 use crate::html::exception_reporting::{OmitError, report_an_exception};
 use crate::html::html_element::get_the_text;
@@ -116,13 +115,6 @@ unsafe extern "C" {
     /// navigable container or has none.
     fn web_bidi_content_navigable_id(node: *mut c_void, context: *mut c_void, steps: StringSteps) -> bool;
 
-    fn web_dom_parent_node_query_selector(
-        exception: *mut HookException,
-        node: *mut c_void,
-        selectors: usize,
-        all: bool,
-        result: *mut *mut c_void,
-    ) -> bool;
 }
 
 /// The string that C++ gives to the steps that it is given, if it gives one.
@@ -2358,35 +2350,14 @@ impl Command<'_> {
                     // 1. Let elements be the result of match a selector against a tree with parse result and
                     //    navigable’s active document root using scoping root context node.
                     // NB: This is what querySelectorAll() does with context node as this.
-                    let mut exception = HookException::new();
-                    let mut elements = core::ptr::null_mut();
-                    // SAFETY: The slot holds no exception, the node is a live parent node, and the selector is lent
-                    //         for the call.
-                    let completed = unsafe {
-                        web_dom_parent_node_query_selector(
-                            &raw mut exception,
-                            context_node.as_ptr(),
-                            selector.raw_identity(),
-                            true,
-                            &raw mut elements,
-                        )
-                    };
-                    if !completed {
-                        drop(hook_exception(self.vm, &mut exception));
+                    let Some(elements) = query_selector_all_nodes(self.vm, context_node, &selector) else {
                         return Err(invalid_selector("The selector is not a valid CSS selector"));
-                    }
-                    let elements = NonNull::new(elements).expect("querySelectorAll() returns a NodeList");
+                    };
 
                     // 2. For each element in elements:
-                    // SAFETY: The stack holds the live list, which keeps the nodes it represents alive.
-                    let length = unsafe { web_dom_node_list_steps(elements, NodeListSteps::Length, 0) };
-                    for index in 0..length {
+                    for element in marked_values(&elements) {
                         // 1. Append element to returned nodes.
-                        let index = u32::try_from(index).expect("a NodeList has at most u32::MAX nodes");
-                        // SAFETY: As above.
-                        let element = unsafe { web_dom_node_list_steps(elements, NodeListSteps::Item, index) };
-                        // SAFETY: The list gives a live node.
-                        result_nodes.push(unsafe { DomNode::from_ptr(element as *mut c_void) }.unwrap());
+                        result_nodes.push(element);
 
                         // 2. If maximum returned node count is not null and size of returned nodes is equal to
                         //    maximum returned node count, return success with data returned nodes.
@@ -2634,12 +2605,14 @@ impl Command<'_> {
 }
 
 /// The values of the marked list, which keeps them alive.
-fn marked_values<'a, T: Trace + Clone + 'static>(list: &'a MarkedVec<'_, T>) -> impl Iterator<Item = T> + 'a {
+pub(crate) fn marked_values<'a, T: Trace + Clone + 'static>(
+    list: &'a MarkedVec<'_, T>,
+) -> impl Iterator<Item = T> + 'a {
     (0..list.len()).map_while(|index| list.get(index))
 }
 
 /// Whether the node is of the class, or of one that descends from it.
-fn is_a(node: DomNode, class: NodeClassId) -> bool {
+pub(crate) fn is_a(node: DomNode, class: NodeClassId) -> bool {
     // SAFETY: A DomNode holds a live node, which starts with its wrappable prefix.
     unsafe { dom_bindings::node_class_id_of_wrappable(NonNull::from(node.cell()).cast()) }.is_a(class)
 }

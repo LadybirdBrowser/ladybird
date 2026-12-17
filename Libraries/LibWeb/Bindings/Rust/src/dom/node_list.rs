@@ -9,7 +9,7 @@
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
-use libjs_rust::api::wrappable_of;
+use libjs_rust::api::{MarkedVec, Vm, wrappable_of};
 use libweb_rust::dom::node::NodeCell;
 
 use crate::bindings::WebIdlResult;
@@ -21,13 +21,27 @@ use crate::bindings::world::BrandedCallContext;
 /// takes them.
 #[derive(Clone, Copy)]
 #[repr(u8)]
-pub(crate) enum NodeListSteps {
+enum NodeListSteps {
     Length = 0,
     Item = 1,
 }
 
 unsafe extern "C" {
-    pub(crate) fn web_dom_node_list_steps(list: NonNull<c_void>, steps: NodeListSteps, index: u32) -> usize;
+    fn web_dom_node_list_steps(list: NonNull<c_void>, steps: NodeListSteps, index: u32) -> usize;
+}
+
+/// The nodes that the list, which the caller holds, represents, in order.
+pub(crate) fn nodes_of(vm: &Vm, list: NonNull<c_void>) -> MarkedVec<'_, DomNode> {
+    let nodes = MarkedVec::new(vm);
+    // SAFETY: The caller keeps the list, and so the nodes it represents, alive.
+    let length = unsafe { web_dom_node_list_steps(list, NodeListSteps::Length, 0) };
+    for index in 0..u32::try_from(length).expect("a NodeList has at most u32::MAX nodes") {
+        // SAFETY: As above.
+        let node = unsafe { web_dom_node_list_steps(list, NodeListSteps::Item, index) };
+        // SAFETY: As above.
+        nodes.push(unsafe { DomNode::from_ptr(node as *mut c_void) }.expect("the list has the index"));
+    }
+    nodes
 }
 
 /// The list that the wrapper `this` wraps.

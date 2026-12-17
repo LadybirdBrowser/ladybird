@@ -8,8 +8,6 @@
 #pragma once
 
 #include <AK/String.h>
-#include <AK/Utf16FlyString.h>
-#include <AK/Variant.h>
 #include <LibGC/Ptr.h>
 #include <LibWeb/DOM/NodeList.h>
 #include <LibWeb/Export.h>
@@ -19,7 +17,7 @@
 namespace Web::WebDriver {
 
 // https://w3c.github.io/webdriver/#dfn-table-of-location-strategies
-enum class LocationStrategy {
+enum class LocationStrategy : u8 {
     CssSelector,
     LinkText,
     PartialLinkText,
@@ -28,7 +26,7 @@ enum class LocationStrategy {
 };
 
 WEB_API Optional<LocationStrategy> location_strategy_from_string(StringView type);
-WEB_API ErrorOr<GC::Ref<DOM::NodeList>, Error> invoke_location_strategy(LocationStrategy type, DOM::ParentNode& start_node,
-    Variant<String, Utf16FlyString> const& selector);
+// NB: The Rust bindings run the location strategy.
+WEB_API ErrorOr<GC::Ref<DOM::NodeList>, Error> invoke_location_strategy(LocationStrategy type, DOM::ParentNode& start_node, String const& selector);
 
 }

@@ -2916,9 +2916,7 @@ public:
         GC::Ref<GC::Timer> timer)
         : m_browsing_context(browsing_context)
         , m_location_strategy(location_strategy)
-        , m_selector(location_strategy == Web::WebDriver::LocationStrategy::TagName
-                  ? Variant<String, Utf16FlyString> { Utf16FlyString::from_utf8(selector) }
-                  : Variant<String, Utf16FlyString> { move(selector) })
+        , m_selector(move(selector))
         , m_get_start_node(get_start_node)
         , m_on_complete(on_complete)
         , m_timer(timer)
@@ -2992,7 +2990,7 @@ private:
     GC::Ref<Web::HTML::BrowsingContext const> m_browsing_context;
 
     Web::WebDriver::LocationStrategy m_location_strategy;
-    Variant<String, Utf16FlyString> m_selector;
+    String m_selector;
 
     WebDriverConnection::GetStartNode m_get_start_node;
     WebDriverConnection::OnFindComplete m_on_complete;

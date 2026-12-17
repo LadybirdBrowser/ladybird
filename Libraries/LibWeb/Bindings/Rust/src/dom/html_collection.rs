@@ -10,14 +10,14 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::wrappable_of;
+use libjs_rust::api::{MarkedVec, Vm, wrappable_of};
 use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::node::NodeCell;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::dom_node::DomNode;
-use crate::bindings::world::BrandedCallContext;
+use crate::bindings::world::{BrandedCallContext, on_main_thread};
 
 /// The steps of the members of HTMLCollection that need the state C++ keeps for a collection, as
 /// web_dom_html_collection_steps() takes them.
@@ -50,6 +50,30 @@ fn element_at(address: usize) -> Option<DomNode> {
     let element = NonNull::new(address as *mut NodeCell)?;
     // SAFETY: The collection keeps the elements it represents alive, and the caller holds the collection.
     Some(unsafe { DomNode::from_cell(element.as_ref()) })
+}
+
+/// The elements that the collection, which the caller holds, represents, in order.
+pub(crate) fn elements_of(vm: &Vm, collection: NonNull<c_void>) -> MarkedVec<'_, DomNode> {
+    let cx = on_main_thread(vm);
+    let elements = MarkedVec::new(vm);
+    // SAFETY: The caller keeps the collection, and so the elements it represents, alive.
+    if let Some(collection) = unsafe { dom_bindings::html_collection_without_cpp_state(collection) } {
+        for index in 0..dom_bindings::collection_length(cx, collection) {
+            // SAFETY: As above, and the element is pushed to the marked list before anything calls into C++.
+            let element = unsafe { dom_bindings::collection_item(cx, collection, index) };
+            // SAFETY: As above.
+            elements.push(unsafe { DomNode::from_cell(element.expect("the collection has the index")) });
+        }
+        return elements;
+    }
+    // SAFETY: As above.
+    let length = unsafe { web_dom_html_collection_steps(collection, HTMLCollectionSteps::Length, 0, 0) };
+    for index in 0..u32::try_from(length).unwrap_or(u32::MAX) {
+        // SAFETY: As above.
+        let element = unsafe { web_dom_html_collection_steps(collection, HTMLCollectionSteps::Item, index, 0) };
+        elements.push(element_at(element).expect("the collection has the index"));
+    }
+    elements
 }
 
 /// https://dom.spec.whatwg.org/#dom-htmlcollection-length

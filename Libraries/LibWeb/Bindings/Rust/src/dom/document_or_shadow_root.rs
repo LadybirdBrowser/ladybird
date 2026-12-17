@@ -8,17 +8,20 @@
 //! share, that are implemented in Rust. They call LibWeb through the exports in DOM/NodeBindingsExports.cpp.
 
 use core::ffi::c_void;
+use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::MarkedVec;
+use libjs_rust::api::{MarkedVec, Vm};
 use libweb_rust::dom::bindings::HookException;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
-use crate::bindings::dom_node::{DomNode, hook_exception, wrapped_cpp_object};
+use crate::bindings::dom_node::{DomNode, discard_hook_exception, hook_exception, wrapped_cpp_object};
 use crate::bindings::interface::{Ref, cell_from_abi};
 use crate::bindings::world::{self, BrandedCallContext, ToWorldValue};
 use crate::css::style_sheet_list::StyleSheetList;
+use crate::dom::html_collection::elements_of;
+use crate::dom::node_list::nodes_of;
 use crate::html::custom_element_registry::CustomElementRegistry;
 use crate::html::custom_state_set::CustomStateSet;
 
@@ -236,6 +239,53 @@ fn query_selector_result(
         return Err(hook_exception(cx.vm(), &mut exception));
     }
     Ok(result)
+}
+
+/// The nodes that querySelectorAll() with the parent node as this returns, or none if it throws.
+pub(crate) fn query_selector_all_nodes<'v>(
+    vm: &'v Vm,
+    node: DomNode,
+    selectors: &Utf16String,
+) -> Option<MarkedVec<'v, DomNode>> {
+    let mut exception = HookException::new();
+    let mut node_list = core::ptr::null_mut();
+    // SAFETY: The slot holds no exception, the node is a live parent node, and the selectors are lent for the call.
+    let completed = unsafe {
+        web_dom_parent_node_query_selector(
+            &raw mut exception,
+            node.as_ptr(),
+            selectors.raw_identity(),
+            true,
+            &raw mut node_list,
+        )
+    };
+    if !completed {
+        discard_hook_exception(&mut exception);
+        return None;
+    }
+    Some(nodes_of(
+        vm,
+        NonNull::new(node_list).expect("querySelectorAll() returns a NodeList"),
+    ))
+}
+
+/// The elements that getElementsByTagName() with the parent node as this returns.
+pub(crate) fn elements_by_tag_name<'v>(
+    vm: &'v Vm,
+    node: DomNode,
+    qualified_name: &Utf16String,
+) -> MarkedVec<'v, DomNode> {
+    // SAFETY: The node is a live parent node, the name is lent for the call, and LibWeb returns a live collection.
+    let collection = unsafe {
+        web_dom_node_collection(
+            node.as_ptr(),
+            NodeCollection::TagName,
+            true,
+            qualified_name.raw_identity(),
+            0,
+        )
+    };
+    elements_of(vm, NonNull::new(collection).expect("LibWeb makes a collection"))
 }
 
 /// https://dom.spec.whatwg.org/#dom-parentnode-queryselector
