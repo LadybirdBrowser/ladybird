@@ -1,0 +1,7 @@
+image_name: img#image-id
+image-id: img#image-id
+form_name: HTMLCollection(form#form-id, form#)
+object_both: object#object_both
+embed_and_div: HTMLCollection(embed#embed_and_div, div#embed_and_div)
+image_and_div: HTMLCollection(img#other-id, div#image_and_div)
+image_name after its ID becomes its name: img#image_name

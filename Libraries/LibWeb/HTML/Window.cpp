@@ -2005,17 +2005,17 @@ Window::NamedObjects Window::named_objects(Utf16View name)
 
     // embed, form, img, or object elements that have a name content attribute whose value is name
     // and are in a document tree with window's associated Document as their root; and
-    // elements whose ID is name and that are in a document tree with window's associated Document as their root.
     for (auto element : associated_document().potentially_named_elements()) {
-        if (element->id().has_value()) {
-            // NOTE: The element will be added when we iterate over the element_by_id() map below.
-            continue;
-        }
         if (!is_named_element_by_name(*element))
+            continue;
+        // NB: An element whose ID is also name is added with the elements by ID below.
+        if (auto id = element->id(); id.has_value() && id->view() == name)
             continue;
         if (auto element_name = element->name(); element_name.has_value() && element_name->view() == name)
             objects.elements.append(*element);
     }
+
+    // elements whose ID is name and that are in a document tree with window's associated Document as their root.
     DOM::RootedNodeList elements_with_id;
     DOM::elements_with_id(associated_document(), name, DOM::InTreeOrder::Yes, elements_with_id);
     for (auto const& element : elements_with_id.nodes())
