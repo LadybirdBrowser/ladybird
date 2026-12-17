@@ -2413,6 +2413,21 @@ impl AbsposEngine<'_> {
         };
         let used = sized.cells;
         used.set_content_inline_size(inline_size);
+        self.solve_inline_margins_and_insets(sized, inputs, equation, inline_size);
+        let follows_layout_input =
+            !uses_replaced_size && self.state.content_sizes_asked_for() == content_sizes_asked_for_before;
+        used.update_cells(|cells| {
+            cells.note_size_follows_layout_input(fragment_tree::SizeHeld::INLINE, follows_layout_input);
+        });
+    }
+
+    fn solve_inline_margins_and_insets(
+        &self,
+        sized: OutOfFlowBox<'_>,
+        inputs: &abspos_inputs::AbsposLayoutInputs,
+        equation: AxisEquation,
+        inline_size: CssPixels,
+    ) {
         let solution = equation.solve(
             inline_size,
             || {
@@ -2422,12 +2437,9 @@ impl AbsposEngine<'_> {
             || self.auto_margin_overflow(inputs.containing_block, SizingAxis::Inline),
         );
         Self::set_used_inline_insets(sized, solution.start, solution.end);
-        let follows_layout_input =
-            !uses_replaced_size && self.state.content_sizes_asked_for() == content_sizes_asked_for_before;
-        used.update_cells(|cells| {
+        sized.cells.update_cells(|cells| {
             cells.margin_left = solution.margin_start;
             cells.margin_right = solution.margin_end;
-            cells.note_size_follows_layout_input(fragment_tree::SizeHeld::INLINE, follows_layout_input);
         });
     }
 
@@ -2779,18 +2791,7 @@ impl AbsposEngine<'_> {
         if !height.is_intrinsic_sizing_constraint() {
             used.update_cells(|cells| cells.has_definite_block_size = true);
         }
-        let solution = match resolved_block_size {
-            Ok(block_size) => equation.solve(
-                block_size,
-                || {
-                    self.static_offset(sized, static_position_rect_for_sizing(inputs))
-                        .block_offset
-                },
-                || self.auto_margin_overflow(inputs.containing_block, SizingAxis::Block),
-            ),
-            Err(_) => equation.unresolved(),
-        };
-        Self::set_used_block_insets(sized, solution.start, solution.end);
+        self.solve_block_margins_and_insets(sized, inputs, equation, resolved_block_size.ok());
         let style = *self.style_of(sized);
         let (min_height, max_height) = (style.min_height(), style.max_height());
         let fits_content = height.is_auto() && self.sizes_to_fit_content(sized, equation, false);
@@ -2812,13 +2813,36 @@ impl AbsposEngine<'_> {
             || !(min_height.is_auto() || min_height.is_length())
             || !(max_height.is_none() || max_height.is_length());
         used.update_cells(|cells| {
-            cells.margin_top = solution.margin_start;
-            cells.margin_bottom = solution.margin_end;
             cells.note_size_follows_layout_input(fragment_tree::SizeHeld::BLOCK, follows_layout_input);
             cells.note_size_follows_layout_input(
                 fragment_tree::SizeHeld::TAKES_IN_BLOCK_SIZE_OF_CONTAINING_BLOCK,
                 took_in_block_size_of_containing_block,
             );
+        });
+    }
+
+    fn solve_block_margins_and_insets(
+        &self,
+        sized: OutOfFlowBox<'_>,
+        inputs: &abspos_inputs::AbsposLayoutInputs,
+        equation: AxisEquation,
+        block_size: Option<CssPixels>,
+    ) {
+        let solution = match block_size {
+            Some(block_size) => equation.solve(
+                block_size,
+                || {
+                    self.static_offset(sized, static_position_rect_for_sizing(inputs))
+                        .block_offset
+                },
+                || self.auto_margin_overflow(inputs.containing_block, SizingAxis::Block),
+            ),
+            None => equation.unresolved(),
+        };
+        Self::set_used_block_insets(sized, solution.start, solution.end);
+        sized.cells.update_cells(|cells| {
+            cells.margin_top = solution.margin_start;
+            cells.margin_bottom = solution.margin_end;
         });
     }
 }
