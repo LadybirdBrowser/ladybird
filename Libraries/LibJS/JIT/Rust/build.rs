@@ -20,7 +20,6 @@ use flapc::metadata::field_type_info;
 use flapc::rust_bytecode::InstructionSet;
 use flapc::rust_bytecode::count_field_name;
 use flapc::rust_bytecode::generate_encode_method;
-use flapc::rust_bytecode::generate_encoded_size_method;
 use flapc::rust_bytecode::generate_field_reads;
 use flapc::rust_bytecode::generate_instruction_enum;
 use flapc::rust_bytecode::generate_instruction_length_from_bytes;
@@ -543,7 +542,6 @@ fn generate_rust_code(mut w: impl Write, ops: &[InstructionDefinition], record_f
     writeln!(w, "#[allow(dead_code)]")?;
     writeln!(w, "impl Instruction<'_> {{")?;
     generate_encode_method(&mut w, ops, "encode_with", "TestEncoder<'_>")?;
-    generate_encoded_size_method(&mut w, ops)?;
     writeln!(
         w,
         "    pub fn encode(&self, bytes: &mut Vec<u8>) {{ self.encode_with(&mut TestEncoder {{ bytes }}); }}"
