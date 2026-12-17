@@ -13,7 +13,7 @@
 #include <Compositor/SkiaBackendContext.h>
 #include <Compositor/SkiaUtils.h>
 #include <Compositor/VideoFrameSkia.h>
-#include <LibCompositing/DisplayList/DisplayListCommand.h>
+#include <LibCompositing/DisplayList/DisplayListCommandsGenerated.h>
 #include <LibCompositing/DisplayList/DisplayListResources.h>
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/ColorSpace.h>

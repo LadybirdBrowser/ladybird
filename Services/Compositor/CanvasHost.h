@@ -32,6 +32,7 @@
 #include <LibCompositing/Types.h>
 #include <LibCompositing/WebGL/Types.h>
 #include <LibCore/AnonymousBuffer.h>
+#include <LibGfx/ColorSpace.h>
 #include <LibGfx/Forward.h>
 #include <LibGfx/ShareableBitmap.h>
 #include <LibMedia/VideoSinkHandle.h>
@@ -49,7 +50,6 @@ class CanvasSurfaceRegistry;
 
 namespace Compositor {
 
-class Canvas2DCommandPlayer;
 class VideoFrameHolds;
 
 sk_sp<SkImage> image_of_canvas_image_frame(Gfx::DecodedImageFrame const&, RefPtr<Gfx::SkiaBackendContext> const&);
@@ -66,8 +66,10 @@ public:
 
     [[nodiscard]] bool describe_canvas_2d_fonts(Vector<Compositing::DisplayListFontDescription> const&, Compositing::RegisteredTypefaces const&);
     SkiaPainter& begin_2d_painting(Compositing::CanvasId, Compositing::RegisteredImageFrames const&);
-    Canvas2DCommandPlayer& canvas_2d_command_player(Compositing::CanvasId id) { return *canvas_2d_context(id).command_player; }
-    bool end_2d_painting_reporting_whether_video_frames_were_sampled_on_gpu();
+    void clear_painted_2d_context(Gfx::Color);
+    void put_image_frame_into_painted_2d_context(Compositing::ImageFrameResourceId, Gfx::IntPoint);
+    void put_pixels_into_painted_2d_context(ReadonlySpan<u32> pixels, Gfx::IntPoint, Gfx::IntSize, Compositing::Canvas2DColorSpace);
+    bool end_2d_painting_reporting_whether_it_read_gpu_pixels_that_change_outside_skia();
     bool try_present_2d_context(Compositing::CanvasId);
     // A canvas that is not double buffered shows the surface its context draws into, and holds no other.
     bool try_stop_double_buffering_2d_context(Compositing::CanvasId);
@@ -93,7 +95,8 @@ public:
 
 private:
     struct Canvas2DContext {
-        NonnullOwnPtr<Canvas2DCommandPlayer> command_player;
+        NonnullRefPtr<Gfx::PaintingSurface> draw_surface;
+        Gfx::ColorSpace color_space;
         NonnullOwnPtr<SkiaPainter> painter;
         PresentableSurfacePool presented_surfaces;
         NonnullRefPtr<Gfx::PaintingSurface> presented_surface;
@@ -104,7 +107,6 @@ private:
     using Context = Variant<Canvas2DContext, WebGLContext>;
 
     Context* context(Compositing::CanvasId);
-    OwnPtr<Canvas2DCommandPlayer> create_2d_command_player(Gfx::IntSize, bool alpha, bool will_read_frequently, Gfx::ColorSpace const&);
     Canvas2DContext& canvas_2d_context(Compositing::CanvasId);
     bool present_copy_of_2d_context(Compositing::CanvasId, Canvas2DContext&, bool content_is_new);
     sk_sp<SkImage> held_video_frame_image(Media::VideoSinkHandle, u64 generation, RefPtr<Gfx::SkiaBackendContext> const& skia_backend_context_of_canvas, Gfx::IntSize& picture_size);
@@ -121,6 +123,8 @@ private:
         Gfx::Font const* font(Compositing::FontResourceId) const override;
         Compositing::RegisteredImageFrame const* image_frame(Compositing::ImageFrameResourceId) const override;
         sk_sp<SkImage> image_of_image_frame(Compositing::RegisteredImageFrame const&, Compositing::ImageFrameResourceId) const override;
+        sk_sp<SkImage> image_of_canvas(Compositing::CanvasId) const override;
+        sk_sp<SkImage> image_of_held_video_frame(Media::VideoSinkHandle, u64 generation, Gfx::IntSize& picture_size) const override;
 
     private:
         CanvasHost& m_host;
@@ -135,11 +139,12 @@ private:
     HashMap<Compositing::CanvasId, Context> m_contexts;
     DrawnFonts m_described_canvas_2d_fonts;
     Compositing::RegisteredImageFrames const* m_image_frames_registered_while_painting { nullptr };
+    Canvas2DContext* m_painted_2d_context { nullptr };
 
     VideoFrameHolds const& m_video_frame_holds;
     struct VideoFrameImage;
     HashMap<Media::VideoSinkHandle, NonnullOwnPtr<VideoFrameImage>> m_video_frame_images;
-    bool m_painting_sampled_video_frame_on_gpu { false };
+    bool m_painting_read_gpu_pixels_that_change_outside_skia { false };
 };
 
 }

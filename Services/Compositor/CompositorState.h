@@ -168,7 +168,7 @@ private:
     void finish_staged_rasterization(WebContentClientId, u64 token);
     CanvasHost& canvas_host_of(WebContentClientId);
     void begin_canvas_2d_painting(WebContentClientId, Compositing::CanvasId, RustFFI::FfiCanvas2DPainter&);
-    bool end_canvas_2d_painting_reporting_whether_video_frames_were_sampled_on_gpu();
+    bool end_canvas_2d_painting_reporting_whether_it_read_gpu_pixels_that_change_outside_skia();
     void report_live_content(Web::CompositorContextId, ReadonlySpan<u64> canvas_ids, ReadonlySpan<u64> video_sink_handles, void* receiver, void (*receive)(void*, RustFFI::FfiLiveContent const*));
     bool window_server_gpu_device(RustFFI::FfiWindowServerGpuDevice&);
     Gfx::PaintingSurface const* wrap_d3d12_resource_as_surface(void* resource, Gfx::IntSize);

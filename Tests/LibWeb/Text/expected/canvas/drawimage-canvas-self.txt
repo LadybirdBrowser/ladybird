@@ -1,2 +1,3 @@
 right half received the pre-draw left half (blue): true
 left half is untouched (blue): true
+image, shadow, shadow drawn again: 0,0,255,255 255,0,0,255 0,0,0,0

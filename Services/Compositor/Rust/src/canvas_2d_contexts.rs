@@ -177,7 +177,7 @@ impl Canvas2DContexts {
         }
 
         let mut canvases_that_presented = Vec::new();
-        let mut contexts_that_sampled_video_frames = Vec::new();
+        let mut contexts_that_read_gpu_pixels_that_change_outside_skia = Vec::new();
         for segment in segments {
             // The canvas may have been destroyed while this segment was pending in
             // WebContent, so a missing context is not a protocol violation.
@@ -192,10 +192,10 @@ impl Canvas2DContexts {
             if !segment.tape.is_empty() {
                 let mut painting = raster.begin_canvas_2d_painting(client.0, segment.canvas_id);
                 painting.play_tape(&segment.tape, state);
-                if painting.end_reporting_whether_video_frames_were_sampled_on_the_gpu()
-                    && !contexts_that_sampled_video_frames.contains(&segment.canvas_id)
+                if painting.end_reporting_whether_it_read_gpu_pixels_that_change_outside_skia()
+                    && !contexts_that_read_gpu_pixels_that_change_outside_skia.contains(&segment.canvas_id)
                 {
-                    contexts_that_sampled_video_frames.push(segment.canvas_id);
+                    contexts_that_read_gpu_pixels_that_change_outside_skia.push(segment.canvas_id);
                 }
                 *drew_since_presenting = true;
             }
@@ -209,10 +209,10 @@ impl Canvas2DContexts {
         }
         canvases_that_presented.sort_unstable();
         canvases_that_presented.dedup();
-        // The frames stay held only until WebContent releases them, which follows this stream, so the GPU has to have
-        // finished sampling them by then.
-        if !contexts_that_sampled_video_frames.is_empty() {
-            raster.flush_canvas_2d_contexts(client.0, &contexts_that_sampled_video_frames);
+        // Video frames stay held only until WebContent releases them, and WebGL draws its next frame outside Skia, both
+        // after this stream, so the GPU has to have finished reading them by then.
+        if !contexts_that_read_gpu_pixels_that_change_outside_skia.is_empty() {
+            raster.flush_canvas_2d_contexts(client.0, &contexts_that_read_gpu_pixels_that_change_outside_skia);
         }
         Ok(canvases_that_presented)
     }
