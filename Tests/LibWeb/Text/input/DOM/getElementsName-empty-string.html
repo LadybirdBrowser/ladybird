@@ -1,8 +1,15 @@
 <!DOCTYPE html>
 <script src="../include.js"></script>
 <div name=""></div>
+<div></div>
+<div id="renamed" name="named"></div>
 <script>
     test(() => {
-        println(`document.getElementsByName("").length: ${document.getElementsByName("").length}`);
+        const elements = document.getElementsByName("");
+        println(`document.getElementsByName("").length: ${elements.length}`);
+        document.getElementById("renamed").setAttribute("name", "");
+        println(`length after emptying a name: ${elements.length}`);
+        document.getElementById("renamed").removeAttribute("name");
+        println(`length after removing a name: ${elements.length}`);
     });
 </script>

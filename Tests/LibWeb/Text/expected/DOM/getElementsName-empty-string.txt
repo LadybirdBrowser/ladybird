@@ -1,1 +1,3 @@
-document.getElementsByName("").length: 0
+document.getElementsByName("").length: 1
+length after emptying a name: 2
+length after removing a name: 1
