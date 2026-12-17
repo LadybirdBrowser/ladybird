@@ -431,15 +431,62 @@ impl SiblingFilter {
     }
 }
 
-/// The filter hash of a key every element the compound left of the subject of `selector` matches carries, where the
-/// subject is right of `~`: what the filter of an element's earlier siblings rejects the selector on. Only names
-/// written in ASCII lowercase count, which every document carries as written.
-pub(super) fn earlier_sibling_key(selector: crate::css::selector::Selector<'_>) -> Option<u32> {
-    use crate::css::selector::{NamespaceType, SimpleSelector};
-    let (combinator, left) = selector.left()?;
-    if combinator != crate::css::selector::Combinator::SubsequentSibling || left.is_relative_anchor() {
-        return None;
+/// What an element matching the subject needs from its siblings. A general sibling
+/// selector tests one hash against the filter of all earlier siblings. An adjacent
+/// sibling selector can use every required key of the compound just to the left.
+pub(super) enum SiblingKey {
+    Earlier(u32),
+    Previous(u32),
+}
+
+impl SiblingKey {
+    // The filter hash leaves the high bit of the bucket word free to distinguish the two.
+    const PREVIOUS_FLAG: u32 = 1 << 31;
+
+    pub(super) fn required_left_of(subject: crate::css::selector::Selector<'_>) -> Option<Self> {
+        use crate::css::selector::Combinator;
+        let (combinator, left) = subject.left()?;
+        if left.is_relative_anchor() {
+            return None;
+        }
+        match combinator {
+            Combinator::NextSibling => {
+                let bits = Self::previous_bits(left.required_dispatch_bloom());
+                (bits != 0).then_some(Self::Previous(bits))
+            }
+            Combinator::SubsequentSibling => earlier_sibling_hash(left).map(Self::Earlier),
+            _ => None,
+        }
     }
+
+    /// Fold the two halves together to fit the bucket word. Collisions only admit extra candidates.
+    #[inline]
+    pub(super) fn previous_bits(bloom: u64) -> u32 {
+        (bloom | (bloom >> 32)) as u32 & !Self::PREVIOUS_FLAG
+    }
+
+    pub(super) fn packed(self) -> u32 {
+        const { assert!(HASH_MASK & Self::PREVIOUS_FLAG == 0) };
+        match self {
+            Self::Previous(bits) => bits | Self::PREVIOUS_FLAG,
+            Self::Earlier(hash) => hash,
+        }
+    }
+
+    #[inline]
+    pub(super) fn from_packed(word: u32) -> Self {
+        if word & Self::PREVIOUS_FLAG == 0 {
+            Self::Earlier(word)
+        } else {
+            Self::Previous(word & !Self::PREVIOUS_FLAG)
+        }
+    }
+}
+
+/// A filter hash a matching earlier sibling must carry. Use only names written in ASCII
+/// lowercase, which every document carries as written.
+fn earlier_sibling_hash(left: crate::css::selector::Selector<'_>) -> Option<u32> {
+    use crate::css::selector::{NamespaceType, SimpleSelector};
     let mut id = None;
     for name in left.ids_and_classes() {
         match name {

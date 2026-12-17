@@ -23,7 +23,7 @@ use super::super::index::dispatch_bloom_bit;
 use super::super::selector_analysis::{EntryFacts, collect_tested_names, state_dispatch_key, subject_dispatch_keys};
 use super::super::weak_pool::WeakPool;
 use super::super::*;
-use super::bloom::AncestorHashes;
+use super::bloom::{AncestorHashes, SiblingKey};
 use super::extent_map::{Extent, ExtentMap, FrozenExtentMap, KeyHash, PagedExtentMap};
 use super::invalidation::{MAX_SEGMENT_PARTS, Trigger, name_key_of};
 use super::rule_changes::{Regrouped, RuleIndexChanges, StayedEntry};
@@ -458,8 +458,7 @@ pub(super) struct BucketEntry {
     entry: u32,
     /// The entry's selector, in the space of the buckets' part.
     selector: SelectorRef,
-    /// The key every earlier sibling of a subject right of `~` carries one of, where
-    /// [`Self::HAS_SIBLING_KEY`] says the entry has one.
+    /// The packed sibling requirement, where [`Self::HAS_SIBLING_KEY`] says the entry has one.
     sibling_key: u32,
     /// The Bloom bits an element has to carry to match the subject compound.
     subject_bloom: u64,
@@ -495,7 +494,6 @@ impl BucketEntry {
     /// The slot of the entry `entry` of `selector`, inside `@scope` where `scoped`.
     fn new(selector: crate::css::selector::Selector<'_>, entry: u32, selector_ref: SelectorRef, scoped: bool) -> Self {
         assert!(entry & Self::FLAGS == 0, "rule entry space exhausted");
-        let sibling_key = super::bloom::earlier_sibling_key(selector);
         let mut flags = 0;
         if scoped {
             flags |= Self::SCOPED;
@@ -512,17 +510,18 @@ impl BucketEntry {
             Covered::Always => flags |= Self::SUBJECT_COVERED,
             Covered::ForALowercaseTag => flags |= Self::SUBJECT_COVERED_FOR_A_LOWERCASE_TAG,
         }
+        // A transparent pseudo-element's originating element carries the keys we dispatch on.
+        // Use the same compound for its own required keys and those of its ancestors and siblings.
+        let subject = super::super::selector_analysis::subject_compound(selector);
+        let sibling_key = SiblingKey::required_left_of(subject);
         if sibling_key.is_some() {
             flags |= Self::HAS_SIBLING_KEY;
         }
-        // A transparent pseudo-element's originating element carries the keys we dispatch on.
-        // Use the same compound for its own required keys and those of its ancestors.
-        let subject = super::super::selector_analysis::subject_compound(selector);
         Self {
             ancestor_hashes: AncestorHashes::required_left_of(subject),
             entry: entry | flags,
             selector: selector_ref,
-            sibling_key: sibling_key.unwrap_or(0),
+            sibling_key: sibling_key.map_or(0, SiblingKey::packed),
             subject_bloom: subject.required_dispatch_bloom()
                 | super::super::component_matching::subject_namespace(selector).map_or(0, super::bloom::namespace_bit),
         }
@@ -778,10 +777,11 @@ impl BucketSlot<'_> {
             || (tag_is_lowercase && self.entry & BucketEntry::SUBJECT_COVERED_FOR_A_LOWERCASE_TAG != 0)
     }
 
-    /// The key an earlier sibling of a matching subject carries, where the entry has one.
+    /// The sibling requirement of this entry, if any.
     #[inline(always)]
-    pub(super) fn sibling_key(&self) -> Option<u32> {
-        (self.entry & BucketEntry::HAS_SIBLING_KEY != 0).then_some(self.words[BUCKET_SLOT_SIBLING_KEY])
+    pub(super) fn sibling_key(&self) -> Option<SiblingKey> {
+        (self.entry & BucketEntry::HAS_SIBLING_KEY != 0)
+            .then(|| SiblingKey::from_packed(self.words[BUCKET_SLOT_SIBLING_KEY]))
     }
 
     /// The entry as [`Buckets`] takes it.
