@@ -1,0 +1,11 @@
+Harness status: OK
+
+Found 6 tests
+
+6 Fail
+Fail	serialization test MLKEM768-P256
+Fail	serialization test {name: MLKEM768-P256}
+Fail	serialization test MLKEM768-X25519
+Fail	serialization test {name: MLKEM768-X25519}
+Fail	serialization test MLKEM1024-P384
+Fail	serialization test {name: MLKEM1024-P384}
