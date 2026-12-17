@@ -238,7 +238,7 @@ impl RetainedState {
 
     /// What moving each of `elements` from the record assigned it to the one `live` holds for it damages, on the threads
     /// of the pool where many move. Installing an element reads only its own records, which none of this changes.
-    fn element_move_damages(&self, live: &Live, elements: &[StyleNodeID]) -> Vec<u32> {
+    fn element_move_damages(&self, live: &Live, elements: &[(StyleNodeID, Option<StyleNodeID>)]) -> Vec<u32> {
         const ELEMENTS_PER_TASK: usize = 64;
         // Restyling a list often moves many elements between the same two records. Compare each pair
         // once per task, keeping elements whose boxes react differently to the same change apart.
@@ -249,7 +249,7 @@ impl RetainedState {
             )]
             let mut damages = HashMap::default();
             move |&(index, old, new): &(usize, computed::FinalStyleRecordID, &Arc<Record>)| {
-                let facts = self.element_damage_facts(elements[index], false);
+                let facts = self.element_damage_facts(elements[index].0, false);
                 *damages
                     .entry(PointerKey::new(new, (old, facts)))
                     .or_insert_with(|| self.element_record_damage_to(facts, old, new))
@@ -259,7 +259,7 @@ impl RetainedState {
         let moving: Vec<_> = elements
             .iter()
             .enumerate()
-            .filter_map(|(index, &node)| {
+            .filter_map(|(index, &(node, _))| {
                 let old = self.computed_group_sets.assigned_style_record(node)?;
                 Some((index, old, live.demanded_record(node)?))
             })
@@ -309,10 +309,10 @@ impl RetainedState {
         let ordered = std::mem::take(&mut scratch.ordered);
         let element_damages = self.element_move_damages(live, &ordered);
         let mut rows = Vec::with_capacity(ordered.len());
-        for (index, (&node, &element_damage)) in ordered.iter().zip(&element_damages).enumerate() {
+        for (index, (&(node, parent), &element_damage)) in ordered.iter().zip(&element_damages).enumerate() {
             if let Some(ahead) = ordered
                 .get(index + super::records::RECORDS_AHEAD)
-                .and_then(|&ahead| live.demanded_record(ahead))
+                .and_then(|&(ahead, _)| live.demanded_record(ahead))
             {
                 ahead.prefetch();
             }
@@ -329,7 +329,7 @@ impl RetainedState {
                 .unwrap_or(computed::FinalStyleRecordID::NONE);
             let old = old_record.raw();
             // The record of the parent an element inherits from is installed before its own.
-            let parent = self.projection.inheritance_parent(node);
+            debug_assert_eq!(parent, self.projection.inheritance_parent(node));
             let parent_environment = parent
                 .and_then(|parent| records.assigned_style_record(parent))
                 .and_then(|record| records.style_record_custom_property_environment(record.raw()))
@@ -1140,7 +1140,8 @@ mod tests {
         for &node in children {
             state.computed_group_sets.assign_installed_record(node, installed);
         }
-        let damages = state.element_move_damages(state.live_style.as_ref().unwrap(), children);
+        let ordered = [nodes[1], nodes[2]].map(|node| (node, state.projection.inheritance_parent(node)));
+        let damages = state.element_move_damages(state.live_style.as_ref().unwrap(), &ordered);
         let rebuilds = |damage| {
             main_effects_of_damage(Some(damage), [])
                 .0

@@ -2113,9 +2113,21 @@ impl Projection {
         let assigned_elements = self.assigned_nodes_of(node).iter().copied().filter(move |&assigned| {
             assigned.element_index().is_some() && self.assigned_slot_of(assigned) == Some(node)
         });
-        let own_children = self
-            .children(node)
-            .filter(move |&child| self.inheritance_parent(child) == Some(node));
+        // A child's slot and its next sibling share a row. Its parent is
+        // already known here, as is the host if that parent is a shadow root.
+        let parent = self.host_of(node).unwrap_or(node);
+        let mut next = self.first_element_child(node);
+        let own_children = std::iter::from_fn(move || {
+            while let Some(child) = next {
+                let row = self.committed.get(child.element_slot())?;
+                debug_assert_eq!(row.links.parent, Some(node));
+                next = row.links.next_element_sibling;
+                if row.facts.lists.assigned_slot().unwrap_or(parent) == node {
+                    return Some(child);
+                }
+            }
+            None
+        });
         shadow_root_children.chain(assigned_elements).chain(own_children)
     }
 

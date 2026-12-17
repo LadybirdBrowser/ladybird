@@ -41,9 +41,10 @@ pub(super) struct InstallScratch {
     /// the marks it gave it. Marks of an earlier generation are no marks.
     marks: Vec<u32>,
     generation: u32,
-    stack: Vec<StyleNodeID>,
-    /// The elements the installation installs, in flat tree order.
-    pub(super) ordered: Vec<StyleNodeID>,
+    stack: Vec<(StyleNodeID, Option<StyleNodeID>)>,
+    /// The elements to install in flat tree order, with the parents
+    /// they inherit from. The walk already knows those parents.
+    pub(super) ordered: Vec<(StyleNodeID, Option<StyleNodeID>)>,
     /// The ancestors of an element whose answer to whether it was hidden before is not known yet.
     pub(super) chain: Vec<StyleNodeID>,
     pub(super) document_damage: Vec<u32>,
@@ -111,16 +112,16 @@ impl InstallScratch {
     pub(super) fn order(&mut self, tree: &Projection, root: StyleNodeID, nodes: impl IntoIterator<Item = StyleNodeID>) {
         self.ordered.clear();
         let mut listed = 0usize;
-        let mut last_listed = root;
+        let mut last_listed = (root, None);
         let mut last_reaches_root = false;
         for node in nodes {
             if !tree.is_live(node) || !self.mark(node, LISTED) {
                 continue;
             }
             listed += 1;
-            last_listed = node;
             let mut top = node;
             let mut ancestor = tree.inheritance_parent(node);
+            last_listed = (node, ancestor);
             while let Some(current) = ancestor
                 && self.mark(current, HOLDING)
             {
@@ -138,17 +139,17 @@ impl InstallScratch {
             return;
         }
         self.stack.clear();
-        self.stack.push(root);
-        while let Some(node) = self.stack.pop() {
+        self.stack.push((root, tree.inheritance_parent(root)));
+        while let Some((node, parent)) = self.stack.pop() {
             let marks = self.marks_of(node);
             if marks & LISTED != 0 {
-                self.ordered.push(node);
+                self.ordered.push((node, parent));
             }
             if marks & HOLDING != 0 {
                 let first = self.stack.len();
                 for child in tree.style_children(node) {
                     if self.marks_of(child) & (LISTED | HOLDING) != 0 {
-                        self.stack.push(child);
+                        self.stack.push((child, Some(node)));
                     }
                 }
                 self.stack[first..].reverse();
@@ -262,7 +263,10 @@ mod tests {
         let mut scratch = InstallScratch::default();
         scratch.start(tree);
         scratch.order(tree, nodes[0], [nodes[4], nodes[2], nodes[1], nodes[4], nodes[2]]);
-        assert_eq!(scratch.ordered, [nodes[1], nodes[2], nodes[4]]);
+        assert_eq!(
+            scratch.ordered,
+            [nodes[1], nodes[2], nodes[4]].map(|node| (node, tree.inheritance_parent(node)))
+        );
 
         // What one installation marked is not marked in the next.
         scratch.note_hidden_before(nodes[3], true);
@@ -271,7 +275,10 @@ mod tests {
         scratch.start(tree);
         assert_eq!(scratch.hidden_before(nodes[3]), None);
         scratch.order(tree, nodes[0], [nodes[3]]);
-        assert_eq!(scratch.ordered, [nodes[3]]);
+        assert_eq!(
+            scratch.ordered,
+            [nodes[3]].map(|node| (node, tree.inheritance_parent(node)))
+        );
 
         // Nor once the generations wrapped around.
         scratch.note_hidden_before(nodes[3], false);
@@ -279,7 +286,10 @@ mod tests {
         scratch.start(tree);
         assert_eq!(scratch.hidden_before(nodes[3]), None);
         scratch.order(tree, nodes[0], [nodes[0], nodes[1]]);
-        assert_eq!(scratch.ordered, [nodes[0], nodes[1]]);
+        assert_eq!(
+            scratch.ordered,
+            [nodes[0], nodes[1]].map(|node| (node, tree.inheritance_parent(node)))
+        );
 
         // One element is ordered under a root above it that is not its topmost ancestor, and not
         // at all outside the root.
@@ -289,7 +299,10 @@ mod tests {
         let mut scratch = InstallScratch::default();
         scratch.start(tree);
         scratch.order(tree, nodes[1], [nodes[3]]);
-        assert_eq!(scratch.ordered, [nodes[3]]);
+        assert_eq!(
+            scratch.ordered,
+            [nodes[3]].map(|node| (node, tree.inheritance_parent(node)))
+        );
         scratch.start(tree);
         scratch.order(tree, nodes[3], [nodes[1]]);
         assert!(scratch.ordered.is_empty());
