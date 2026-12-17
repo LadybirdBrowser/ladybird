@@ -1,0 +1,50 @@
+Ladybird serves a local replacement under the requested URL only if
+the content blocker also blocks the request. It decodes the data URL
+locally, with no network request, and marks the response no-store.
+
+From source, Chromium’s HandleBeforeRequestRedirect() redirects a
+Blink request to the extension’s chosen URL. Gecko’s WebRequest
+observer calls channel.redirectTo(), and WebKit’s RedirectAction
+sets the URL in applyToRequest(). Ladybird keeps the original URL
+and supplies the bytes directly, so the page sees a successful load
+without a redirect to a different origin.
+
+Like uBlock Origin, Ladybird distinguishes a redirect rule from a
+blocking rule. Its built-in resources cover only empty responses
+and a transparent pixel. They include no third-party scripts.
+
+For XHR and fetch(), uBlock Origin’s RedirectEntry.toURL() chooses
+a data URL to avoid exposing the extension ID. In Chromium, from
+source, GetSecurityPolicyForURL() and BuildHttpHeaders() allow any
+origin to read a web-accessible resource. Gecko’s WebRequest handler
+in HttpObserverManager.applyChanges() allows the requesting origin
+and credentials on the redirect. Ladybird allows that origin on the
+local response and runs the CORS check. No preflight goes out or
+grants permission for a later network request.
+
+Ladybird only supplies replacements for GET and HEAD. A local 200
+for a POST would acknowledge a write the server never saw, and
+invalidate a cached GET. The redirectRequest() modifier in uBlock
+Origin has no such method restriction.
+
+Ladybird never substitutes a worker script or one of its imports.
+From source, Chromium’s ServiceWorkerNewScriptLoader rejects any
+redirect in OnReceiveRedirect(), and so does the update checker,
+ServiceWorkerSingleScriptUpdateChecker. WebKit sets redirect mode
+to error in scriptFetchOptions(). CompareNetwork::Initialize() in
+Gecko sets the redirect limit to zero for the main script, but
+Gecko allows some extension redirects for imported scripts. Ladybird
+also blocks those replacements when checking for an update, so
+an update can’t install a built-in script under the site’s URL.
+
+Ladybird sets “Cross-Origin-Resource-Policy: cross-origin” on local
+replacements so pages with require-corp can load the empty script. From
+source, uBlock Origin’s RedirectEntry.toURL() picks the web-accessible
+noop.js for a classic script matching a redirect=noopjs rule. Chromium
+sets the same header in BuildHttpHeaders() for resources marked as
+web-accessible by GetSecurityPolicyForURL(). In Firefox, the redirect
+goes to a moz-extension URL. ExtensionProtocolHandler loads the file
+from disk or a JAR, so the HTTP channel’s CORP check for responses in
+HttpBaseChannel::ProcessCrossOriginResourcePolicyHeader() doesn’t run.
+WebKit’s shouldCrossOriginResourcePolicyCancelLoad() allows a response
+with this header under require-corp.
