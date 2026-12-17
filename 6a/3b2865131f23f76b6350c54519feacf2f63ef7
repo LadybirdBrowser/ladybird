@@ -1,0 +1,8 @@
+Ladybird ignores an HTML end tag that would close a MathML or SVG
+integration point through an open HTML element. Blink checks the
+namespace in HTMLStackItem::MatchesHTMLTag(), and WebKit checks the
+element name or calls matchesHTMLTag() in itemMatchesName(). Gecko
+checks the namespace in nsHtml5TreeBuilder::anyOtherEndTagInBody(). All
+three agreed on mi, mtext and desc, and on closing a nested HTML mi.
+
+Compared in Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5.
