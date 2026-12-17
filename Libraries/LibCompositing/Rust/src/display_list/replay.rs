@@ -12,10 +12,10 @@ use crate::display_list::commands::{
     DisplayListDataSpan, DisplayListGradientColorStops, DisplayListGradientSpreadMethod, DisplayListPaintStyle,
     DisplayListPaintStyleType, DrawCompositedContext, DrawEllipse, DrawGlyphRun, DrawIsolatedGroup, DrawLine, DrawRect,
     DrawRepeatedDecodedImageFrame, DrawRepeatedTile, DrawTiledDecodedImageFrame, EffectNodeIndex, FillPath, FillRect,
-    FillRectWithRoundedCorners, ImageFrameResourceId, InlineClipKind, LayerColorFilter, OptionalAffineTransform,
-    OptionalColor, OptionalFloatRect, PaintCaret, PaintConicGradient, PaintLinearGradient, PaintRadialGradient,
-    PaintScrollBar, PaintVectorImage, PathPaintKind, Repeat, ReplayClip, ReplayLayer, SpatialNodeIndex, StrokePath,
-    command_types_played_as_recorded,
+    FillRectWithRoundedCorners, FillRoundedRectRing, ImageFrameResourceId, InlineClipKind, LayerColorFilter,
+    OptionalAffineTransform, OptionalColor, OptionalFloatRect, PaintCaret, PaintConicGradient, PaintLinearGradient,
+    PaintRadialGradient, PaintScrollBar, PaintVectorImage, PathPaintKind, Repeat, ReplayClip, ReplayLayer,
+    SpatialNodeIndex, StrokePath, command_types_played_as_recorded,
 };
 use crate::display_list::depth_sorted_plan::{
     DepthSortedReplayPlan, DepthSortedReplayStep, build_depth_sorted_replay_plan,
@@ -31,8 +31,8 @@ use crate::display_list::placement::{
 use crate::display_list::raster_caches::{RasterCaches, byte_size_of_raster};
 use crate::display_list::storage::{ChunkIndexInList, DisplayListStorage, ListSpan};
 use crate::host::{
-    CanvasAtStart, CompositedContextDraw, Gradient, GradientKind, ImagePattern, RasterDraw, ResolvedFillRect,
-    ResolvedFillRectWithRoundedCorners, ResolvedStrokeRect, Stroke, SurfaceDraw,
+    CanvasAtStart, CompositedContextDraw, Gradient, GradientKind, ImagePattern, RasterDraw, RoundedRect, Stroke,
+    SurfaceDraw,
 };
 use crate::visual_context::queries::TreeCullingScratch;
 use crate::visual_context::world_transforms::bounds_of_projected_rect_if_corners_in_front_of_eye;
@@ -46,10 +46,10 @@ use ak::math;
 use libgfx_rust::filter::Filter;
 use libgfx_rust::path::Path;
 use libgfx_rust::{
-    AffineTransform, CapStyle, Color, CompositingAndBlendingOperator, CornerRadii, FloatMatrix4x4, FloatPoint,
-    FloatRect, FloatSize, FloatVector3, GlyphRunOrientation, GradientInterpolationMethod, IntPoint, IntRect, IntSize,
-    InterpolationColorSpace, LineStyle, MaskKind, ScalingMode, ShouldAntiAlias, WindingRule, affine_to_matrix,
-    enclosed_int_rect, enclosing_int_rect,
+    AffineTransform, CapStyle, Color, CompositingAndBlendingOperator, CornerRadii, CornerRadius, FloatMatrix4x4,
+    FloatPoint, FloatRect, FloatSize, FloatVector3, GlyphRunOrientation, GradientInterpolationMethod, IntPoint,
+    IntRect, IntSize, InterpolationColorSpace, LineStyle, MaskKind, ScalingMode, ShouldAntiAlias, WindingRule,
+    affine_to_matrix, enclosed_int_rect, enclosing_int_rect,
 };
 use std::cell::{OnceCell, RefCell};
 use std::hash::Hasher;
@@ -61,9 +61,21 @@ pub type PaintRaster<'a, Painter> = &'a mut dyn FnMut(&mut Painter, CanvasAtStar
 pub enum Shape<'a> {
     EverythingInsideClip,
     Rect(FloatRect),
-    Path { bytes: &'a [u8], winding_rule: WindingRule },
-    Line { from: FloatPoint, to: FloatPoint },
+    Path {
+        bytes: &'a [u8],
+        winding_rule: WindingRule,
+    },
+    Line {
+        from: FloatPoint,
+        to: FloatPoint,
+    },
     Ellipse(FloatRect),
+    RoundedRect(RoundedRect),
+    /// The outer rounded rect without the inner one.
+    RoundedRectRing {
+        outer: RoundedRect,
+        inner: RoundedRect,
+    },
 }
 
 pub enum PaintSource<'a, Raster> {
@@ -98,9 +110,6 @@ pub trait ReplayPainter {
     /// Plays one command as it was recorded. `payload` starts with the command struct, whose spans point into it.
     fn play_command(&mut self, command_type: DisplayListCommandType, payload: &[u8]);
     fn draw_glyph_run(&mut self, payload: &[u8], lcd_antialiased: bool);
-    fn fill_rect(&mut self, fill: &ResolvedFillRect);
-    fn fill_rect_with_rounded_corners(&mut self, fill: &ResolvedFillRectWithRoundedCorners);
-    fn stroke_rect(&mut self, stroke: &ResolvedStrokeRect);
     fn draw_composited_context(&mut self, draw: &CompositedContextDraw);
     fn paints_on_gpu(&self) -> bool;
     fn make_raster(
@@ -318,19 +327,26 @@ impl<'p, Painter: ReplayPainter + ?Sized> ReplayCanvas<'p, Painter> {
         self.painter.pop();
     }
 
-    fn fill_rect_remembering_opaque_text_background(&mut self, fill: &ResolvedFillRect) {
-        self.painter.fill_rect(fill);
-        if fill.color.alpha() == 255
-            && fill.opacity >= 1.0
-            && fill.corner_radius == 0.0
-            && fill.compositing_and_blending_operator == CompositingAndBlendingOperator::Normal
+    fn fill_rect_remembering_opaque_text_background(
+        &mut self,
+        rect: IntRect,
+        color: Color,
+        compositing_and_blending_operator: CompositingAndBlendingOperator,
+    ) {
+        let paint = Paint {
+            compositing_and_blending_operator,
+            ..color_paint(color, 1.0, ShouldAntiAlias::Yes)
+        };
+        self.painter.fill(&Shape::Rect(rect.to_float()), &paint);
+        if color.alpha() == 255
+            && compositing_and_blending_operator == CompositingAndBlendingOperator::Normal
             && self.saved.is_empty()
             && self.level.draws_onto_lcd_text_target
             && let Some(translation) = translation_if_only_translates(&self.level.matrix.flattened())
         {
             // This fill passed through only the compositor's damage clip, which also clips the text. Store the fill's
             // bounds independent of that clip so partial repaints use the same edging.
-            let whole_pixels = enclosed_int_rect(fill.rect.translated(translation.x, translation.y));
+            let whole_pixels = enclosed_int_rect(rect.to_float().translated(translation.x, translation.y));
             if self.opaque_text_background.is_empty() || whole_pixels.contains_rect(self.opaque_text_background) {
                 self.opaque_text_background = whole_pixels;
             }
@@ -586,36 +602,32 @@ fn paint_scrollbar<Painter: ReplayPainter + ?Sized>(painter: &mut Painter, scrol
             .all(|edge| *edge == edge.round())
     };
     if scrollbar.track_color.alpha() != 0 {
-        painter.fill_rect(&ResolvedFillRect {
-            rect: scrollbar.gutter_rect,
-            corner_radius: 0.0,
-            color: scrollbar.track_color,
-            opacity,
-            compositing_and_blending_operator: CompositingAndBlendingOperator::Normal,
+        let paint = Paint {
             anti_aliased: !lies_on_whole_pixels(scrollbar.gutter_rect),
-        });
+            ..color_paint(scrollbar.track_color, opacity, ShouldAntiAlias::Yes)
+        };
+        painter.fill(&Shape::Rect(scrollbar.gutter_rect), &paint);
     }
     let thumb = scrollbar.thumb_rect;
     if thumb.is_empty() {
         return;
     }
     let corner_radius = (thumb.right() - thumb.x) / 2.0;
-    painter.fill_rect(&ResolvedFillRect {
+    let thumb_shape = Shape::RoundedRect(RoundedRect {
         rect: thumb,
-        corner_radius,
-        color: scrollbar.thumb_color,
-        opacity,
-        compositing_and_blending_operator: CompositingAndBlendingOperator::Normal,
+        corner_radii: [FloatSize {
+            width: corner_radius,
+            height: corner_radius,
+        }; 4],
+    });
+    let paint = Paint {
         // A thumb that is growing or shrinking has edges between pixels.
         anti_aliased: !lies_on_whole_pixels(thumb),
-    });
-    painter.stroke_rect(&ResolvedStrokeRect {
-        rect: scrollbar.thumb_rect,
-        corner_radius,
-        color: scrollbar.thumb_outline_color,
-        opacity,
-        line_width: 1.0,
-    });
+        ..color_paint(scrollbar.thumb_color, opacity, ShouldAntiAlias::Yes)
+    };
+    painter.fill(&thumb_shape, &paint);
+    let paint = color_paint(scrollbar.thumb_outline_color, opacity, ShouldAntiAlias::Yes);
+    painter.stroke(&thumb_shape, &plain_stroke(1.0), &paint);
 }
 
 /// The scrollbar with nothing to paint but `part`.
@@ -1066,6 +1078,80 @@ fn color_paint<'a, Raster>(color: Color, opacity: f32, should_anti_alias: Should
     }
 }
 
+fn rounded_rect(rect: IntRect, corner_radii: CornerRadii) -> RoundedRect {
+    let radius = |corner: CornerRadius| FloatSize {
+        width: corner.horizontal_radius as f32,
+        height: corner.vertical_radius as f32,
+    };
+    let CornerRadii {
+        top_left,
+        top_right,
+        bottom_right,
+        bottom_left,
+    } = corner_radii;
+    RoundedRect {
+        rect: rect.to_float(),
+        corner_radii: [top_left, top_right, bottom_right, bottom_left].map(radius),
+    }
+}
+
+fn fill_rounded_rect_ring<Painter: ReplayPainter + ?Sized>(
+    canvas: &mut ReplayCanvas<'_, Painter>,
+    command: &FillRoundedRectRing,
+) {
+    let rect = command.rect;
+    let top = command.top_width.max(0).min(rect.height);
+    let bottom = command.bottom_width.max(0).min(rect.height - top);
+    let left = command.left_width.max(0).min(rect.width);
+    let right = command.right_width.max(0).min(rect.width - left);
+    let inner = IntRect::new(
+        rect.x + left,
+        rect.y + top,
+        rect.width - left - right,
+        rect.height - top - bottom,
+    );
+    let paint = color_paint(command.color, 1.0, ShouldAntiAlias::Yes);
+    let radii = command.corner_radii;
+    // Without curved corners the ring is four bands, which draw as plain rects. Their shared edges only stay invisible
+    // while they land on whole device pixels, so under any other matrix the ring is drawn as one shape, whose coverage
+    // is resolved once for the whole ring.
+    if !radii.has_any_radius() && matrix_translates_by_whole_device_pixels(&canvas.matrix().flattened()) {
+        let bands = [
+            IntRect::new(rect.x, rect.y, rect.width, top),
+            IntRect::new(rect.x, inner.bottom(), rect.width, bottom),
+            IntRect::new(rect.x, inner.y, left, inner.height),
+            IntRect::new(inner.right(), inner.y, right, inner.height),
+        ];
+        for band in bands.into_iter().filter(|band| !band.is_empty()) {
+            canvas.painter.fill(&Shape::Rect(band.to_float()), &paint);
+        }
+        return;
+    }
+    if inner.is_empty() {
+        canvas
+            .painter
+            .fill(&Shape::RoundedRect(rounded_rect(rect, radii)), &paint);
+        return;
+    }
+    // An inner corner keeps its curve only while both radii stay positive after the adjacent edges are taken off, as a
+    // corner with one zero radius is square.
+    let inner_corner = |corner: CornerRadius, horizontal_edge_width: i32, vertical_edge_width: i32| CornerRadius {
+        horizontal_radius: (corner.horizontal_radius - horizontal_edge_width).max(0),
+        vertical_radius: (corner.vertical_radius - vertical_edge_width).max(0),
+    };
+    let inner_radii = CornerRadii {
+        top_left: inner_corner(radii.top_left, left, top),
+        top_right: inner_corner(radii.top_right, right, top),
+        bottom_right: inner_corner(radii.bottom_right, right, bottom),
+        bottom_left: inner_corner(radii.bottom_left, left, bottom),
+    };
+    let ring = Shape::RoundedRectRing {
+        outer: rounded_rect(rect, radii),
+        inner: rounded_rect(inner, inner_radii),
+    };
+    canvas.painter.fill(&ring, &paint);
+}
+
 fn plain_stroke<'a>(thickness: f32) -> Stroke<'a> {
     Stroke {
         thickness,
@@ -1258,14 +1344,11 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
                 tree.sampled_background_color(command.background_color_animation_effect)
                     .unwrap_or(command.color)
             };
-            canvas.fill_rect_remembering_opaque_text_background(&ResolvedFillRect {
-                rect: command.rect.to_float(),
-                corner_radius: 0.0,
+            canvas.fill_rect_remembering_opaque_text_background(
+                command.rect,
                 color,
-                opacity: 1.0,
-                compositing_and_blending_operator: command.compositing_and_blending_operator,
-                anti_aliased: true,
-            });
+                command.compositing_and_blending_operator,
+            );
         }
         DisplayListCommandType::DrawGlyphRun => {
             let lcd_antialiased = canvas.draws_glyph_run_with_lcd_antialiasing(&read_command::<DrawGlyphRun>(payload));
@@ -1279,25 +1362,16 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
                 tree.sampled_background_color(command.background_color_animation_effect)
                     .unwrap_or(command.color)
             };
+            let shape = Shape::RoundedRect(rounded_rect(command.rect, command.corner_radii));
             canvas
                 .painter
-                .fill_rect_with_rounded_corners(&ResolvedFillRectWithRoundedCorners {
-                    rect: command.rect,
-                    color,
-                    corner_radii: command.corner_radii,
-                });
+                .fill(&shape, &color_paint(color, 1.0, ShouldAntiAlias::Yes));
         }
         DisplayListCommandType::PaintCaret => {
             let command = read_command::<PaintCaret>(payload);
             if caret_is_visible_at_time(&command, context.frame.time_ns) {
-                canvas.painter.fill_rect(&ResolvedFillRect {
-                    rect: command.rect.to_float(),
-                    corner_radius: 0.0,
-                    color: command.color,
-                    opacity: 1.0,
-                    compositing_and_blending_operator: CompositingAndBlendingOperator::Normal,
-                    anti_aliased: true,
-                });
+                let paint = color_paint(command.color, 1.0, ShouldAntiAlias::Yes);
+                canvas.painter.fill(&Shape::Rect(command.rect.to_float()), &paint);
             }
         }
         DisplayListCommandType::PaintScrollBar => {
@@ -1613,6 +1687,9 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
             paint_path(&shape, Some(&stroke), paint_style, paint, payload, context, canvas);
         }
         DisplayListCommandType::DrawLine => draw_line(canvas.painter, &read_command::<DrawLine>(payload)),
+        DisplayListCommandType::FillRoundedRectRing => {
+            fill_rounded_rect_ring(canvas, &read_command::<FillRoundedRectRing>(payload));
+        }
         DisplayListCommandType::DrawEllipse => {
             let command = read_command::<DrawEllipse>(payload);
             let stroke = plain_stroke(command.thickness as f32);
@@ -2780,14 +2857,7 @@ impl<Painter: ReplayPainter + ?Sized> CompositingInsideEffects<'_, '_, Painter> 
         rect_to_surface: Option<FloatMatrix4x4>,
     ) {
         self.draw_at_raster_pixels_inside_innermost_effect(clips, rect, rect_to_surface, |canvas| {
-            canvas.fill_rect_remembering_opaque_text_background(&ResolvedFillRect {
-                rect: rect.to_float(),
-                corner_radius: 0.0,
-                color,
-                opacity: 1.0,
-                compositing_and_blending_operator: CompositingAndBlendingOperator::Normal,
-                anti_aliased: true,
-            });
+            canvas.fill_rect_remembering_opaque_text_background(rect, color, CompositingAndBlendingOperator::Normal);
         });
     }
 
@@ -3147,11 +3217,6 @@ mod tests {
 
         fn play_command(&mut self, _command_type: DisplayListCommandType, _payload: &[u8]) {}
         fn draw_glyph_run(&mut self, _payload: &[u8], _lcd_antialiased: bool) {}
-        fn fill_rect(&mut self, fill: &ResolvedFillRect) {
-            self.filled_rects.push(fill.rect);
-        }
-        fn fill_rect_with_rounded_corners(&mut self, _fill: &ResolvedFillRectWithRoundedCorners) {}
-        fn stroke_rect(&mut self, _stroke: &ResolvedStrokeRect) {}
         fn draw_composited_context(&mut self, _draw: &CompositedContextDraw) {}
         fn paints_on_gpu(&self) -> bool {
             false
@@ -3160,7 +3225,11 @@ mod tests {
             None
         }
         fn draw_raster(&mut self, _raster: &(), _draw: &RasterDraw) {}
-        fn fill(&mut self, _shape: &Shape<'_>, _paint: &Paint<'_, ()>) {}
+        fn fill(&mut self, shape: &Shape<'_>, _paint: &Paint<'_, ()>) {
+            if let Shape::Rect(rect) = shape {
+                self.filled_rects.push(*rect);
+            }
+        }
         fn stroke(&mut self, _shape: &Shape<'_>, _stroke: &Stroke<'_>, _paint: &Paint<'_, ()>) {}
         fn draw_surface(&mut self, _draw: &SurfaceDraw) {}
 

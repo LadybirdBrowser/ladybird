@@ -13,43 +13,11 @@ use ak::Span;
 use libgfx_rust::path::Path;
 use libgfx_rust::path::ffi::PathGeometryData;
 use libgfx_rust::{
-    AffineTransform, CapStyle, Color, CompositingAndBlendingOperator, CornerRadii, FloatMatrix4x4, FloatPoint,
-    FloatRect, FloatSize, FloatVector3, GradientInterpolationMethod, IntRect, IntSize, JoinStyle, ScalingMode,
-    WindingRule,
+    AffineTransform, CapStyle, Color, CompositingAndBlendingOperator, FloatMatrix4x4, FloatPoint, FloatRect, FloatSize,
+    FloatVector3, GradientInterpolationMethod, IntRect, IntSize, JoinStyle, ScalingMode, WindingRule,
 };
 use std::ffi::c_void;
 use std::ptr::NonNull;
-
-/// A rect fill whose color the replay resolved for the frame.
-#[derive(Clone, Copy, Debug, PartialEq)]
-#[repr(C)]
-pub struct ResolvedFillRect {
-    pub rect: FloatRect,
-    pub corner_radius: f32,
-    pub color: Color,
-    pub opacity: f32,
-    pub compositing_and_blending_operator: CompositingAndBlendingOperator,
-    pub anti_aliased: bool,
-}
-
-/// A rounded rect fill whose color the replay resolved for the frame.
-#[derive(Clone, Copy, Debug, PartialEq)]
-#[repr(C)]
-pub struct ResolvedFillRectWithRoundedCorners {
-    pub rect: IntRect,
-    pub color: Color,
-    pub corner_radii: CornerRadii,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-#[repr(C)]
-pub struct ResolvedStrokeRect {
-    pub rect: FloatRect,
-    pub corner_radius: f32,
-    pub color: Color,
-    pub opacity: f32,
-    pub line_width: f32,
-}
 
 /// The frame of another context drawn from the surface that holds it: the part of the surface the frame is in, and
 /// where it goes, with its origin already snapped where it lands on whole pixels.
@@ -137,6 +105,14 @@ pub struct Stroke<'a> {
     pub dash_offset: f32,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[repr(C)]
+pub struct RoundedRect {
+    pub rect: FloatRect,
+    /// The horizontal and vertical radius of each corner, clockwise from the top-left one.
+    pub corner_radii: [FloatSize; 4],
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(u8)]
 pub enum ShapeKind {
@@ -146,6 +122,8 @@ pub enum ShapeKind {
     Path,
     Line,
     Ellipse,
+    RoundedRect,
+    RoundedRectRing,
 }
 
 #[derive(Default)]
@@ -157,6 +135,8 @@ pub struct FfiShape<'a> {
     pub winding_rule: WindingRule,
     pub from: FloatPoint,
     pub to: FloatPoint,
+    pub rounded_rect: RoundedRect,
+    pub inner_rounded_rect: RoundedRect,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -227,9 +207,6 @@ pub struct FfiRasterPainter {
     // Arguments: the command type, and the payload that starts with the command struct, with its size.
     pub play_command: unsafe extern "C" fn(*mut c_void, DisplayListCommandType, *const u8, usize),
     pub draw_glyph_run: unsafe extern "C" fn(*mut c_void, *const u8, usize, bool),
-    pub fill_rect: unsafe extern "C" fn(*mut c_void, *const ResolvedFillRect),
-    pub fill_rect_with_rounded_corners: unsafe extern "C" fn(*mut c_void, *const ResolvedFillRectWithRoundedCorners),
-    pub stroke_rect: unsafe extern "C" fn(*mut c_void, *const ResolvedStrokeRect),
     pub draw_composited_context: unsafe extern "C" fn(*mut c_void, *const CompositedContextDraw),
     pub make_raster: unsafe extern "C" fn(
         *mut c_void,
@@ -316,21 +293,6 @@ impl ReplayPainter for FfiRasterPainter {
         unsafe { (self.draw_glyph_run)(self.context, payload.as_ptr(), payload.len(), lcd_antialiased) };
     }
 
-    fn fill_rect(&mut self, fill: &ResolvedFillRect) {
-        // SAFETY: The C++ painter reads the fill synchronously.
-        unsafe { (self.fill_rect)(self.context, fill) };
-    }
-
-    fn fill_rect_with_rounded_corners(&mut self, fill: &ResolvedFillRectWithRoundedCorners) {
-        // SAFETY: The C++ painter reads the fill synchronously.
-        unsafe { (self.fill_rect_with_rounded_corners)(self.context, fill) };
-    }
-
-    fn stroke_rect(&mut self, stroke: &ResolvedStrokeRect) {
-        // SAFETY: The C++ painter reads the stroke synchronously.
-        unsafe { (self.stroke_rect)(self.context, stroke) };
-    }
-
     fn draw_composited_context(&mut self, draw: &CompositedContextDraw) {
         // SAFETY: The C++ painter reads the draw synchronously.
         unsafe { (self.draw_composited_context)(self.context, draw) };
@@ -408,6 +370,17 @@ fn ffi_shape<'a>(shape: &Shape<'a>) -> FfiShape<'a> {
         Shape::Ellipse(rect) => FfiShape {
             kind: ShapeKind::Ellipse,
             rect,
+            ..Default::default()
+        },
+        Shape::RoundedRect(rounded_rect) => FfiShape {
+            kind: ShapeKind::RoundedRect,
+            rounded_rect,
+            ..Default::default()
+        },
+        Shape::RoundedRectRing { outer, inner } => FfiShape {
+            kind: ShapeKind::RoundedRectRing,
+            rounded_rect: outer,
+            inner_rounded_rect: inner,
             ..Default::default()
         },
     }
