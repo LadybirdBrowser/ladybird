@@ -806,7 +806,8 @@ impl RetainedState {
     ) {
         self.computed_group_sets.assign_installed_record(node, new_record);
         // The containers the element's descendants ask about are the ones its new record describes.
-        self.set_element_container_query_inputs(node, new_record.raw());
+        let available = self.record_supports_size_queries(node, record);
+        self.size_container_queries.set_availability(node, available);
         // What its container-relative lengths read of the containers above it is the host's to
         // record, which restyles it when they resize.
         self.note_container_unit_reads(node, record, false);

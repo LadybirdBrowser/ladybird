@@ -563,8 +563,11 @@ impl RetainedState {
 
     /// The element asks for another principal box, as its published host facts say.
     pub(crate) fn note_box_kind_change(&mut self, node: StyleNodeID) {
-        if let Some(style_record) = self.held_style_record(node) {
-            self.set_element_container_query_inputs(node, style_record);
+        if let Some(record) = self.held_style_records.get(node)
+            && bridge::host_record_identity(record) != 0
+        {
+            let available = self.record_supports_size_queries(node, record);
+            self.size_container_queries.set_availability(node, available);
         }
     }
 
@@ -1381,12 +1384,16 @@ impl RetainedState {
         record: Option<std::sync::Arc<super::pipeline::Record>>,
     ) {
         let style_record = record.as_deref().map_or(0, bridge::host_record_identity);
+        let available = style_record != 0
+            && record
+                .as_deref()
+                .is_some_and(|record| self.record_supports_size_queries(node, record));
         let previous = self.held_style_records.set(node, record);
         if let (Some(previous), Some(current)) = (previous, self.held_style_records.get(node)) {
             self.size_container_queries
                 .note_held_record_change(node, previous, current);
         }
-        self.set_element_container_query_inputs(node, style_record);
+        self.size_container_queries.set_availability(node, available);
         // A `rem` the host resolves reads the font of the record it holds for the document element,
         // which it can install in the middle of a style update.
         if self.projection.adjustment_facts(node) & bridge::element_adjustment_fact::IS_DOCUMENT_ELEMENT != 0 {
@@ -1433,13 +1440,11 @@ impl RetainedState {
         self.container_query_input_row(node, self.container_style_record(node)?, false)
     }
 
-    /// Follow whether an element answers size queries as a record it is published with says. A
-    /// record without its box group makes it answer none, and so does one naming no container type.
-    pub(super) fn set_element_container_query_inputs(&mut self, node: StyleNodeID, style_record: u64) {
-        let is_available = self
-            .container_query_input_row(node, style_record, false)
-            .is_some_and(|row| row.supports_size_queries());
-        self.size_container_queries.set_availability(node, is_available);
+    /// The caller already has this record in hand. Check its groups directly instead of
+    /// looking it up again by the identity it was installed under.
+    pub(super) fn record_supports_size_queries(&self, node: StyleNodeID, record: &super::pipeline::Record) -> bool {
+        self.container_query_input_row_of_payloads(node, &record.payloads, 0, false)
+            .is_some_and(|row| row.supports_size_queries())
     }
 
     /// What a record says of its element as a query container: none for a record without its box
