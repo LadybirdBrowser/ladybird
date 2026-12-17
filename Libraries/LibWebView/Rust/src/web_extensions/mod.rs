@@ -27,6 +27,7 @@ pub mod management;
 pub mod manifest;
 pub mod menus;
 pub mod messages;
+pub mod native_messaging;
 pub mod permission_text;
 pub mod permissions;
 pub mod popup;

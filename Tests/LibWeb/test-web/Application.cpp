@@ -190,6 +190,7 @@ ErrorOr<void> Application::load_test_extensions()
         TestExtension { "packed.xpi"sv, "packed@extensions.tests.ladybird.org"sv, "c0ffee00-0000-4000-8000-000000000002"sv },
         TestExtension { "outside-popup"sv, "outside-popup@extensions.tests.ladybird.org"sv, "c0ffee00-0000-4000-8000-000000000003"sv },
         TestExtension { "manifest-v3"sv, "manifest-v3@extensions.tests.ladybird.org"sv, "c0ffee00-0000-4000-8000-000000000004"sv },
+        TestExtension { "native-messaging"sv, "native-messaging@extensions.tests.ladybird.org"sv, "c0ffee00-0000-4000-8000-000000000005"sv },
     };
 
     for (auto const& test_extension : test_extensions) {
@@ -222,6 +223,16 @@ Optional<ByteString> Application::test_extension_directory(StringView name) cons
     if (!FileSystem::is_directory(path))
         return {};
     return path;
+}
+
+Vector<ByteString> Application::native_messaging_host_directories() const
+{
+    if (!native_messaging_host_directory.has_value())
+        return {};
+    return {
+        LexicalPath::join(*native_messaging_host_directory, "first"sv).string(),
+        LexicalPath::join(*native_messaging_host_directory, "second"sv).string(),
+    };
 }
 
 ErrorOr<void> Application::wait_for_test_extensions(Function<bool()> const& should_stop)

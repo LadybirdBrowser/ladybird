@@ -2,6 +2,11 @@
     "manifest_version": 2,
     "name": "Native messaging test extension",
     "version": "1.0",
+    "browser_specific_settings": {
+        "gecko": {
+            "id": "native-messaging@extensions.tests.ladybird.org"
+        }
+    },
     "permissions": ["nativeMessaging"],
     "web_accessible_resources": ["native-page.html", "native-page.js"]
 }

@@ -9,6 +9,7 @@
 #include <AK/Debug.h>
 #include <AK/JsonArray.h>
 #include <AK/JsonObject.h>
+#include <AK/LexicalPath.h>
 #include <AK/Math.h>
 #include <AK/ScopeGuard.h>
 #include <AK/StringBuilder.h>
@@ -66,6 +67,7 @@
 #include <LibWebView/ExtensionCookies.h>
 #include <LibWebView/ExtensionDownloads.h>
 #include <LibWebView/ExtensionIdentity.h>
+#include <LibWebView/ExtensionNativeApplication.h>
 #include <LibWebView/ExtensionPopup.h>
 #include <LibWebView/ExtensionPorts.h>
 #include <LibWebView/ExtensionRegistry.h>
@@ -356,6 +358,7 @@ Application::~Application()
     if (m_extension_registry)
         m_extension_registry->unload_all_for_exit();
     m_extension_registry = nullptr;
+    ExtensionNativeApplication::end_all_for_exit();
 
     m_spare_web_content_process = nullptr;
 
@@ -1064,6 +1067,33 @@ ErrorOr<void, String> Application::unload_extension(StringView id)
     return {};
 }
 
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/Native_manifests#native_messaging_manifests
+// The directories with the manifests of native messaging hosts, in the order in which a host is looked for. The
+// manifest of a host is the file with the name of the host and ".json", and a host is that of the first directory
+// whose manifest allows the extension.
+//
+// Ladybird has a directory of its own, which is where an application that supports Ladybird puts its manifest:
+//
+//     macOS    ~/Library/Application Support/Ladybird/NativeMessagingHosts
+//     Windows  %APPDATA%\Ladybird\NativeMessagingHosts
+//     others   $XDG_CONFIG_HOME/Ladybird/NativeMessagingHosts, where $XDG_CONFIG_HOME is ~/.config if not set
+//
+// The manifest is one for Firefox, whose extensions Ladybird runs: "allowed_extensions" has the IDs of the extensions
+// that may start the host.
+Vector<ByteString> Application::native_messaging_host_directories() const
+{
+    // FIXME: In a Flatpak, the sandbox keeps the browser from finding and starting applications outside of it.
+
+#if defined(AK_OS_MACOS)
+    auto root = Core::StandardPaths::user_data_directory();
+#else
+    auto root = Core::StandardPaths::config_directory();
+#endif
+    Vector<ByteString> directories;
+    directories.append(LexicalPath::join(root, "Ladybird"sv, "NativeMessagingHosts"sv).string());
+    return directories;
+}
+
 ErrorOr<void, String> Application::reload_extension(StringView id)
 {
     TRY(unload_extension(id));
@@ -1309,6 +1339,8 @@ bool Application::extension_permissions_did_change(Extension& extension, String 
     });
     if (!extension.has_api_permission("identity"sv))
         ExtensionIdentity::cancel_for_extension(extension.uuid());
+    if (!extension.has_api_permission("nativeMessaging"sv))
+        ExtensionPorts::close_native_ports(extension.uuid(), "The extension no longer has the nativeMessaging permission"sv);
     ExtensionWebRequests::extension_permissions_did_change(extension);
     if (had_side_panel_permission != extension.has_side_panel_permission()) {
         if (!extension.has_sidebar())

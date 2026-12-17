@@ -6,13 +6,16 @@
 
 #include <AK/HashMap.h>
 #include <AK/JsonObject.h>
+#include <AK/JsonValue.h>
 #include <AK/NeverDestroyed.h>
+#include <AK/OwnPtr.h>
 #include <AK/Vector.h>
 #include <LibURL/URL.h>
 #include <LibWebView/CanonicalNavigable.h>
 #include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/Extension.h>
 #include <LibWebView/ExtensionContentScripts.h>
+#include <LibWebView/ExtensionNativeApplication.h>
 #include <LibWebView/ExtensionPorts.h>
 #include <LibWebView/WebContentClient.h>
 #include <LibWebView/WebContentPage.h>
@@ -23,6 +26,7 @@ namespace WebView::ExtensionPorts {
 //     has only so many open in all.
 static constexpr size_t max_ports_per_page = 1024;
 static constexpr size_t max_ports_per_extension = 4096;
+static constexpr size_t max_native_applications_per_extension = 64;
 
 struct Receiver {
     PortEnd end;
@@ -36,6 +40,8 @@ struct Port {
     Vector<Receiver> receivers;
     // Whether a receiver had runtime.onConnect listeners.
     bool has_receiver { false };
+    // The application at the other end of a port that runtime.connectNative() opened, which has no receivers.
+    OwnPtr<ExtensionNativeApplication> native_application;
 };
 
 static HashMap<u64, Port>& ports()
@@ -104,7 +110,7 @@ static void open(Extension const& extension, PortEnd opener, u64 request_id, Vec
         return;
     }
     auto arguments_json = MUST(String::formatted("[{},{}]", port_id, event_arguments_tail));
-    Port port { extension.uuid(), move(opener), {}, false };
+    Port port { extension.uuid(), move(opener), {}, false, {} };
     for (auto& receiver : receivers) {
         // NB: The token of the event is the ID of the port, which the document answers with whether it listens.
         deliver(receiver, "runtime.onConnect"sv, arguments_json, port_id);
@@ -146,11 +152,63 @@ void connect_to_tab(Extension const& extension, PortEnd opener, URL::URL const& 
     open(extension, move(opener), request_id, move(receivers), MUST(String::formatted("{},{}", name_json, sender.serialized())));
 }
 
+static void close_native_port(u64 port_id, Optional<StringView> error)
+{
+    auto it = ports().find(port_id);
+    if (it == ports().end())
+        return;
+    tell_of_disconnect(it->value.opener, port_id, error);
+    ports().remove(it);
+}
+
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/connectNative
+void connect_to_native_application(Extension const& extension, PortEnd opener, u64 request_id, String const& host_json)
+{
+    if (auto result = check_port_limits(extension, opener); result.is_error()) {
+        respond(opener, request_id, result.release_error(), {});
+        return;
+    }
+    // An application runs for a while after its port closes, and counts until it has exited.
+    if (ExtensionNativeApplication::running_count(extension.id()) >= max_native_applications_per_extension) {
+        respond(opener, request_id, "Too many native applications are running"_string, {});
+        return;
+    }
+
+    auto host = MUST(JsonValue::from_string(host_json)).as_object();
+    auto path = host.get_string("path"sv)->to_byte_string();
+    auto application = ExtensionNativeApplication::launch(path, host.get_string("manifestPath"sv)->to_byte_string(), extension.id());
+    if (application.is_error()) {
+        warnln("Unable to start the native messaging host {}: {}", path, application.error());
+        respond(opener, request_id, MUST(String::from_utf8(ExtensionNativeApplication::start_error)), {});
+        return;
+    }
+
+    auto port_id = Extension::allocate_event_token();
+    application.value()->on_message = [port_id](String message_json) {
+        if (auto port = ports().get(port_id); port.has_value())
+            deliver(port->opener, "runtime.onPortMessage"sv, MUST(String::formatted("[{},{}]", port_id, message_json)));
+    };
+    application.value()->on_close = [port_id](Optional<StringView> error) {
+        close_native_port(port_id, error);
+    };
+    respond(opener, request_id, {}, String::number(port_id));
+    ports().set(port_id, Port { extension.uuid(), move(opener), {}, false, application.release_value() });
+}
+
 void post_message(Extension const& extension, PortEnd const& from, u64 request_id, u64 port_id, String const& message_json)
 {
     auto port = ports().get(port_id);
     if (!port.has_value() || port->extension_uuid != extension.uuid()) {
         respond(from, request_id, "The port is closed"_string, {});
+        return;
+    }
+    if (port->native_application && is_same_end(port->opener, from)) {
+        if (port->native_application->post_message(message_json)) {
+            respond(from, request_id, {}, {});
+            return;
+        }
+        respond(from, request_id, MUST(String::from_utf8(ExtensionNativeApplication::communication_error)), {});
+        close_native_port(port_id, ExtensionNativeApplication::communication_error);
         return;
     }
     auto arguments_json = MUST(String::formatted("[{},{}]", port_id, message_json));
@@ -241,6 +299,17 @@ void page_did_close(WebContentPage& page)
     if (ports().is_empty())
         return;
     close_ends([&](PortEnd const& end) { return end.page == &page; });
+}
+
+void close_native_ports(String const& extension_uuid, StringView error)
+{
+    Vector<u64> port_ids;
+    for (auto const& [port_id, port] : ports()) {
+        if (port.native_application && port.extension_uuid == extension_uuid)
+            port_ids.append(port_id);
+    }
+    for (auto port_id : port_ids)
+        close_native_port(port_id, error);
 }
 
 void extension_did_unload(String const& extension_uuid)

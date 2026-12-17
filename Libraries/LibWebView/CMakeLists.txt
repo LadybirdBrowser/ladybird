@@ -47,6 +47,7 @@ set(SOURCES
     ExtensionRegistry.cpp
     ExtensionSidebar.cpp
     ExtensionMenus.cpp
+    ExtensionNativeApplication.cpp
     ExtensionTabs.cpp
     ExtensionToolbarIcons.cpp
     ExtensionWebNavigation.cpp

@@ -133,7 +133,10 @@ pub unsafe extern "C" fn web_extensions_registry_destroy(registry: *mut Extensio
 /// `bytes` must lend the bytes of a path for the call.
 unsafe fn path_of(bytes: FfiBytes) -> std::path::PathBuf {
     // SAFETY: The caller lends the bytes.
-    let bytes = unsafe { bytes.as_slice() };
+    path_of_bytes(unsafe { bytes.as_slice() })
+}
+
+fn path_of_bytes(bytes: &[u8]) -> std::path::PathBuf {
     // NB: A path need not be UTF-8, as on Linux, where any bytes but NUL may name a file.
     #[cfg(unix)]
     return std::path::Path::new(<std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(bytes)).to_path_buf();
@@ -1352,6 +1355,7 @@ pub enum FfiAnswerKind {
     LaunchWebAuthFlow,
     RequestPermissions,
     RemovePermissions,
+    ConnectNative,
 }
 
 /// # Safety
@@ -2007,7 +2011,8 @@ pub struct FfiUserSettings {
 /// `ctx`. A StorageChanged answer has no bytes if nothing changed. The port ID is that of PostPortMessage and
 /// DisconnectPort, and 0 for any other answer. `is_content_script` says whether the request comes from a content script,
 /// in the process of a web page, as the Hub knows from the process that sent it. `user_settings` may be null, and must
-/// lend its bytes for the call otherwise.
+/// lend its bytes for the call otherwise. `native_messaging_directories` has the paths of the directories with the
+/// manifests of native messaging hosts, with a NUL after each.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_extensions_extension_handle_api_request(
     extension: &mut FfiExtension,
@@ -2019,10 +2024,17 @@ pub unsafe extern "C" fn web_extensions_extension_handle_api_request(
     arguments_json: FfiBytes,
     user_settings: *const FfiUserSettings,
     system_languages: FfiBytes,
+    native_messaging_directories: FfiBytes,
     ctx: *mut c_void,
     on_answer: unsafe extern "C" fn(ctx: *mut c_void, kind: FfiAnswerKind, port_id: u64, string: FfiBytes),
 ) {
     abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let native_messaging_directories: Vec<_> = unsafe { native_messaging_directories.as_slice() }
+            .split(|byte| *byte == 0)
+            .filter(|path| !path.is_empty())
+            .map(path_of_bytes)
+            .collect();
         // SAFETY: The caller lends the bytes.
         let (namespace, function, arguments_json, system_languages) = unsafe {
             (
@@ -2077,6 +2089,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_api_request(
             user_settings: user_settings.as_ref(),
             system_languages: &system_languages,
             uninstall_url: Some(&mut extension.uninstall_url),
+            native_messaging_directories: &native_messaging_directories,
         };
         let answer = api::handle_request(context, &namespace, &function, &arguments_json);
         let (kind, port_id, string) = match answer {
@@ -2105,6 +2118,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_api_request(
             api::Answer::LaunchWebAuthFlow(json) => (FfiAnswerKind::LaunchWebAuthFlow, 0, json),
             api::Answer::RequestPermissions(json) => (FfiAnswerKind::RequestPermissions, 0, json),
             api::Answer::RemovePermissions(json) => (FfiAnswerKind::RemovePermissions, 0, json),
+            api::Answer::ConnectNative(json) => (FfiAnswerKind::ConnectNative, 0, json),
         };
         // SAFETY: The caller passes a callback for `ctx`.
         unsafe { on_answer(ctx, kind, port_id, FfiBytes::from_slice(string.as_bytes())) };
