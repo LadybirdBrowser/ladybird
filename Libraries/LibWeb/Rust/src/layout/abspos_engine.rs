@@ -3858,14 +3858,17 @@ impl<'pass> AbsposEngine<'pass> {
                 child.coordinate_space_box,
                 None,
             );
-            let mut containing_block_info = containing_block_info_override.unwrap_or_else(|| {
-                self.base_containing_block_info(
+            // The base already describes these insets unless resolving an
+            // anchor changed them. A containing block override wins either way.
+            let mut containing_block_info = match (containing_block_info_override, &resolved) {
+                (None, Some(insets)) => self.base_containing_block_info(
                     child_box,
                     inline_containing_block_rect,
                     &containing_block_geometry,
-                    resolved.as_ref(),
-                )
-            });
+                    Some(insets),
+                ),
+                _ => unresolved_containing_block_info,
+            };
             self.apply_anchor_center_alignment(
                 child_box,
                 &containing_block_geometry,
