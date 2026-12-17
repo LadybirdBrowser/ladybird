@@ -799,11 +799,11 @@ pub(crate) enum OwnedImageProvider {
     HandedOver,
 }
 
-pub(super) enum SubtreeRemoval<'a> {
+pub(super) enum SubtreeRemoval {
     AlreadyDetached,
     Detach,
     /// Clear the committed boxes while their enclosing paint order is still known.
-    DetachPseudoElement(HostCalls<'a>),
+    DetachPseudoElement,
 }
 
 struct FreedRow {
@@ -816,7 +816,6 @@ struct FreedRow {
 pub(crate) struct FreedSubtree {
     /// Each freed row, as it was named before it was freed.
     rows: Vec<FreedRow>,
-    paintable_row_resets: Vec<crate::painting::paintable_rows::PaintableRowReset>,
     arena_pinned_style_records: Vec<u64>,
     style_engine: crate::css::style::StyleEngineHandle,
 }
@@ -876,9 +875,6 @@ impl FreedSubtree {
                 drop(image);
                 host_tables.drop_style_images(slot);
             }
-        }
-        for reset in self.paintable_row_resets {
-            reset.tell(main_thread);
         }
         if !self.style_engine.is_null() {
             for style_record in self.arena_pinned_style_records {
@@ -1893,7 +1889,7 @@ impl LayoutNodeArena {
 
     /// Collect the subtree once, while all rows still have their original links.
     /// Detachment, freeing and the host callbacks consume the same rows in tree order.
-    pub(super) fn remove_subtree(&mut self, root: NodeSlotId, removal: SubtreeRemoval<'_>) -> FreedSubtree {
+    pub(super) fn remove_subtree(&mut self, root: NodeSlotId, removal: SubtreeRemoval) -> FreedSubtree {
         assert!(!root.is_invalid(), "invalid layout node arena slot ID");
         let mut rows = Vec::new();
         self.for_each_node_in_layout_subtree_in_pre_order(root, |slot| {
@@ -1902,9 +1898,9 @@ impl LayoutNodeArena {
                 detached_kind: None,
             });
         });
-        if let SubtreeRemoval::DetachPseudoElement(host_calls) = removal {
+        if let SubtreeRemoval::DetachPseudoElement = removal {
             for row in &rows {
-                crate::painting::ffi::paintable_cleared_from_node(host_calls, self, row.slot);
+                crate::painting::ffi::paintable_cleared_from_node(self, row.slot);
             }
         }
         if !matches!(removal, SubtreeRemoval::AlreadyDetached) {
@@ -1932,7 +1928,6 @@ impl LayoutNodeArena {
             }
         }
 
-        let mut paintable_row_resets = Vec::new();
         let mut arena_pinned_style_records = Vec::new();
         for &FreedRow { slot, .. } in &rows {
             if self.style_record_pins[slot.slot_index() as usize] != ArenaStylePin::None {
@@ -1945,14 +1940,11 @@ impl LayoutNodeArena {
             if let Some(shown) = self.derived_styles_shown_before_host_installs.remove(&slot) {
                 arena_pinned_style_records.push(shown.record);
             }
-            if let Some(reset) = self.free_unlinked_slot(slot) {
-                paintable_row_resets.push(reset);
-            }
+            self.free_unlinked_slot(slot);
         }
         self.stop_storing_rows_of_free_chunks(&rows);
         FreedSubtree {
             rows,
-            paintable_row_resets,
             arena_pinned_style_records,
             style_engine: self.style_engine.0,
         }
@@ -2022,7 +2014,7 @@ impl LayoutNodeArena {
         self.data(row).kind.get()
     }
 
-    fn free_unlinked_slot(&mut self, id: NodeSlotId) -> Option<crate::painting::paintable_rows::PaintableRowReset> {
+    fn free_unlinked_slot(&mut self, id: NodeSlotId) {
         *self.searchable_text = None;
         let index = id.slot_index();
         let id_generation = id.generation();
@@ -2036,10 +2028,7 @@ impl LayoutNodeArena {
             metadata.generation != u8::MAX
         };
 
-        let paintable_row_reset = self.prepare_paintable_row_freed_reset(index);
-        if let Some(reset) = paintable_row_reset {
-            self.paintable_row_freed(reset);
-        }
+        self.free_paintable_row(id);
         self.inline_boxes_lifted_out_of.remove(&id);
         self.out_of_flow_positioning_contained.remove(&id);
         if !self.rows_positioned_against_implicit_anchor.is_empty() {
@@ -2131,7 +2120,6 @@ impl LayoutNodeArena {
             let generation = self.slot_metadata[index as usize].generation;
             self.free_list.push(free_slot_entry(index, generation));
         }
-        paintable_row_reset
     }
 
     // NB: The invalid ID names a slot past every chunk the arena can hold, or one whose generation never matches, so
@@ -7690,12 +7678,7 @@ mod tests {
         }
         in_a_change(&mut arena, |arena| arena.bind_row(row));
         in_a_change(&mut arena, |arena| arena.populate_paintable_row(row));
-        in_a_change(&mut arena, |arena| {
-            let reset = arena
-                .prepare_paintable_row_cleared_reset(row)
-                .expect("a populated row has a reset");
-            arena.paintable_row_cleared(reset);
-        });
+        in_a_change(&mut arena, |arena| arena.clear_committed_box(row));
         in_a_change(&mut arena, |arena| {
             arena
                 .free_subtree(row)
@@ -8686,6 +8669,43 @@ mod tests {
     }
 
     #[test]
+    fn clearing_or_freeing_a_paintable_row_invalidates_memoized_absolute_rects() {
+        let mut arena = LayoutNodeArena::new();
+        let row = arena.allocate_for_test().slot;
+        arena.populate_paintable_row(row);
+        let epoch = arena.absolute_rect_memo_epoch();
+        arena.clear_committed_box(row);
+        assert_ne!(arena.absolute_rect_memo_epoch(), epoch);
+
+        arena.populate_paintable_row(row);
+        let epoch = arena.absolute_rect_memo_epoch();
+        arena
+            .free_subtree(row)
+            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+        assert_ne!(arena.absolute_rect_memo_epoch(), epoch);
+    }
+
+    #[test]
+    fn freeing_an_image_box_releases_its_map_even_before_layout() {
+        use crate::painting::image_map_areas::{AreaCoverage, PublishedImageMapArea};
+
+        let mut arena = LayoutNodeArena::new();
+        let row = arena.allocate_for_test().slot;
+        arena.image_map_areas_mut().publish(
+            row,
+            Box::new([PublishedImageMapArea {
+                style_node: 1,
+                coverage: AreaCoverage::WholeImage,
+            }]),
+        );
+        assert!(arena.image_map_areas().has_areas(row));
+        arena
+            .free_subtree(row)
+            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+        assert!(!arena.image_map_areas().has_areas(row));
+    }
+
+    #[test]
     fn clearing_a_committed_box_evicts_its_fragment_link_and_abspos_inputs() {
         let mut arena = LayoutNodeArena::new();
         let allocation = arena.allocate_for_test();
@@ -8697,12 +8717,7 @@ mod tests {
         assert!(arena.committed_fragment_link(allocation.slot).is_some());
         assert_eq!(arena.saved_abspos_layout_inputs(allocation.slot), Some(inputs));
 
-        let work = crate::layout::tree_mutation::OwedHostWork::default();
-        crate::painting::ffi::paintable_cleared_from_node(
-            crate::layout::tree_mutation::HostCalls(&work),
-            &mut arena,
-            allocation.slot,
-        );
+        crate::painting::ffi::paintable_cleared_from_node(&mut arena, allocation.slot);
 
         assert!(arena.committed_fragment_link(allocation.slot).is_none());
         assert_eq!(arena.saved_abspos_layout_inputs(allocation.slot), None);

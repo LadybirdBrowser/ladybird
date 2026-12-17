@@ -149,16 +149,6 @@ pub const SELECTION_STATE_END: u8 = 2;
 pub const SELECTION_STATE_START_AND_END: u8 = 3;
 pub const SELECTION_STATE_FULL: u8 = 4;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u8)]
-pub enum PaintableRowResetKind {
-    Recommitted = 0,
-    Cleared = 1,
-    Freed = 2,
-    /// The viewport's row, which the document is bound to, was recommitted.
-    ViewportRecommitted = 3,
-}
-
 pub use crate::layout::inline_content::{FragmentRecord, GlyphRunRecord, InlineBoxPieceRecord};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

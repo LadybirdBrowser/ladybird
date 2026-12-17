@@ -42,33 +42,14 @@ pub(crate) fn read_arena<A, R>(
     host.ask(wait, |state| answer(state.arena_mut(), args))
 }
 
-/// Clears the committed box of `layout_node` and tells the document's chrome state, at once or
-/// once the change that clears it is over.
-pub(crate) fn paintable_cleared_from_node(
-    host_calls: crate::layout::tree_mutation::HostCalls<'_>,
-    arena: &mut LayoutNodeArena,
-    layout_node: NodeSlotId,
-) {
+/// Clears the committed box of `layout_node` and invalidates the ancestors that held it.
+pub(crate) fn paintable_cleared_from_node(arena: &mut LayoutNodeArena, layout_node: NodeSlotId) {
     // NB: A box can stay in the tree after it gives up its committed box, until its parent's rebuild frees it, and a
     //     layout before that keeps the fragments of its ancestors that hold it.
     if arena.slot_is_live(layout_node) {
         arena.invalidate_committed_geometry_of_ancestors(layout_node);
     }
-    paintable_cleared_from_node_leaving_ancestors(host_calls, arena, layout_node);
-}
-
-/// As [`paintable_cleared_from_node`], for a box whose ancestors the build that takes it out of the tree invalidates as
-/// far as its leaving changes them.
-pub(crate) fn paintable_cleared_from_node_leaving_ancestors(
-    host_calls: crate::layout::tree_mutation::HostCalls<'_>,
-    arena: &mut LayoutNodeArena,
-    layout_node: NodeSlotId,
-) {
-    arena.clear_committed_fragment_link(layout_node);
-    if let Some(reset) = arena.prepare_paintable_row_cleared_reset(layout_node) {
-        host_calls.paintable_row_reset(reset);
-        arena.paintable_row_cleared(reset);
-    }
+    arena.clear_committed_box(layout_node);
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
