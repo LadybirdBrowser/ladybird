@@ -313,13 +313,11 @@ impl StyleJobAnswer {
             "the render side installs a transaction once"
         );
         use super::bridge::MainEffects;
-        let below_first_styles = self.installation_for_host.take_first_styles_below_first_styles();
-        let mut below_first_styles = below_first_styles.into_iter().peekable();
-        for (index, row) in self.installation_for_host.effects.iter_mut().enumerate() {
+        for row in &mut self.installation_for_host.effects {
             let node = row.node();
             // The boxes of an element with no box are built with its children's, which have none to replace: the build
             // reaches them from the first of them to have a parent with a box, whatever they are marked with.
-            if let Some((_, parent)) = below_first_styles.next_if(|&(below, _)| below as usize == index)
+            if let Some(parent) = StyleNodeID::from_raw(row.first_style_parent)
                 && arena.bound_row(node).is_invalid()
                 && arena.bound_row(parent).is_invalid()
             {

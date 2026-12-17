@@ -93,9 +93,6 @@ pub(crate) struct StyleInstallation {
     /// The records the elements and their pseudo-elements move away from, which their moves and effects read, pinned
     /// until the host ends the transaction.
     pub(crate) pinned_records: Vec<u64>,
-    /// The elements taking their first style whose parent, its layout tree parent as well, takes its first style in
-    /// this installation too, in the order of their effects, each with the index of those and that parent.
-    first_styles_below_first_styles: Vec<(u32, StyleNodeID)>,
     /// The descendants whose styles the effects of hidden elements clear, in the order of those effects, which name
     /// theirs. The host clears just these, rather than those its own tree has below each hidden element: a transaction
     /// that flew decided them from the tree as it was sealed, which the writes made beside it may have moved since.
@@ -182,18 +179,6 @@ impl StyleInstallation {
             effects.effects |= bridge::MainEffects::HOST_BOX_FACTS;
         }
         self.keep_effects_with_host_work();
-    }
-
-    /// Notes that the element whose effects the installation noted last takes its first style below `parent`, which
-    /// takes its first style too.
-    fn note_first_style_below_first_style(&mut self, parent: StyleNodeID) {
-        let index = u32::try_from(self.effects.len() - 1).expect("an installation's effects fit their index");
-        self.first_styles_below_first_styles.push((index, parent));
-    }
-
-    /// Takes the elements `note_first_style_below_first_style` noted.
-    pub(crate) fn take_first_styles_below_first_styles(&mut self) -> Vec<(u32, StyleNodeID)> {
-        std::mem::take(&mut self.first_styles_below_first_styles)
     }
 
     /// Keeps the effects of only the elements the main thread has anything to do for beside swapping in their styles.
@@ -727,22 +712,22 @@ impl RetainedState {
                     pseudo_elements,
                 };
                 let first_style = facts.element_damage.is_none();
-                let effects = self.main_effects(node, old_view, new_view, facts);
+                let mut effects = self.main_effects(node, old_view, new_view, facts);
                 if effects
                     .effects
                     .intersects(bridge::MainEffects::CLEAR_HIDDEN_DESCENDANTS)
                 {
                     scratch.note_effects_clear_hidden_descendants(node);
                 }
-                installation.note_element_effects(effects, first_swap);
                 if first_style {
                     scratch.note_first_style(node);
                     if let Some(parent) = parent.filter(|&parent| {
                         scratch.takes_first_style(parent) && self.projection.parent(node) == Some(parent)
                     }) {
-                        installation.note_first_style_below_first_style(parent);
+                        effects.first_style_parent = parent.raw();
                     }
                 }
+                installation.note_element_effects(effects, first_swap);
             }
             installation.end_element(node, first_swap);
             if let Some(adopted) = adopted {
