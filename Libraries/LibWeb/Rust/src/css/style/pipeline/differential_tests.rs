@@ -682,6 +682,29 @@ fn run_seed_on_one_thread_and_on_several(seed_index: u64, rule_source: fn(usize)
 }
 
 #[test]
+fn style_passes_run_without_workers_after_the_pool_fails_to_start() {
+    use crate::style_layout_pool::StyleLayoutPool;
+    use std::sync::Arc;
+
+    for pool in [StyleLayoutPool::of_engine(), StyleLayoutPool::of_process()] {
+        let pool = Arc::new(pool);
+        let failed = pool.for_threads_with(4, |builder| {
+            builder
+                .spawn_handler(|_| Err(std::io::ErrorKind::WouldBlock.into()))
+                .build()
+        });
+        assert!(failed.is_none());
+        assert!(pool.for_threads_with(2, |_| panic!("retried a failed build")).is_none());
+
+        let (mut engine, nodes) = document_with_children(128);
+        engine.share_style_layout_pool(Arc::clone(&pool));
+        start_live_on(&mut engine, nodes[0], 4);
+        assert_eq!(assert_live_matches_cold(&mut engine, nodes[0]), nodes.len());
+        assert!(pool.started().is_none());
+    }
+}
+
+#[test]
 fn seeded_transactions_restyle_alike_on_one_thread_and_on_several() {
     for_each_seed(THREAD_SEEDS, |seed_index| {
         run_seed_on_one_thread_and_on_several(seed_index, rule_source)

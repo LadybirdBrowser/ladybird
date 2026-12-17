@@ -35,7 +35,13 @@ pub(crate) enum StyleLayoutPool {
     /// that. There are none where a pass runs on the calling thread alone.
     OfProcess(OnceLock<Option<Arc<rayon::ThreadPool>>>),
     /// The threads of an engine no render state holds, such as a test's, started once a pass first asks for them.
-    OfEngine(Mutex<Option<Arc<rayon::ThreadPool>>>),
+    OfEngine(Mutex<EnginePool>),
+}
+
+pub(crate) enum EnginePool {
+    Unstarted,
+    Running(Arc<rayon::ThreadPool>),
+    Failed,
 }
 
 impl StyleLayoutPool {
@@ -47,31 +53,43 @@ impl StyleLayoutPool {
 
     /// The threads of an engine, which the first pass to ask for them starts.
     pub(crate) fn of_engine() -> Self {
-        Self::OfEngine(Mutex::new(None))
+        Self::OfEngine(Mutex::new(EnginePool::Unstarted))
     }
 
-    /// The pool a pass on `threads` threads runs on besides the calling thread, or none for a pass on one thread. The
-    /// threads of the process stay as they are, however many a pass asks for.
+    /// A pass runs on the calling thread alone if it asks for one thread or the pool couldn't start.
+    /// The threads of the process stay as they are, however many a pass asks for.
     pub(crate) fn for_threads(&self, threads: u32) -> Option<Arc<rayon::ThreadPool>> {
-        let workers = workers_for_threads(threads);
-        if workers == 0 {
-            return None;
-        }
+        self.for_threads_with(threads, rayon::ThreadPoolBuilder::build)
+    }
+
+    pub(crate) fn for_threads_with(
+        &self,
+        threads: u32,
+        build: impl FnOnce(rayon::ThreadPoolBuilder) -> Result<rayon::ThreadPool, rayon::ThreadPoolBuildError>,
+    ) -> Option<Arc<rayon::ThreadPool>> {
+        let workers = workers_for_threads(threads)?;
+        let start_threads = |workers| {
+            build(thread_pool_builder(workers))
+                .inspect_err(|error| {
+                    ak::warnln!("Couldn't start the style and layout thread pool: {error}. Using the calling thread.");
+                })
+                .ok()
+                .map(Arc::new)
+        };
         match self {
             Self::OfProcess(pool) => pool
-                .get_or_init(|| {
-                    let workers = workers_for_threads(threads_from_environment());
-                    (workers > 0).then(|| Arc::new(start_threads(workers)))
-                })
+                .get_or_init(|| workers_for_threads(threads_from_environment()).and_then(start_threads))
                 .clone(),
             Self::OfEngine(pool) => {
-                let mut pool = pool.lock().unwrap_or_else(PoisonError::into_inner);
-                if let Some(pool) = pool.as_ref().filter(|pool| pool.current_num_threads() == workers) {
-                    return Some(pool.clone());
+                let mut state = pool.lock().unwrap_or_else(PoisonError::into_inner);
+                match &*state {
+                    EnginePool::Failed => return None,
+                    EnginePool::Running(pool) if pool.current_num_threads() == workers => return Some(pool.clone()),
+                    EnginePool::Unstarted | EnginePool::Running(_) => {}
                 }
-                let started = Arc::new(start_threads(workers));
-                *pool = Some(started.clone());
-                Some(started)
+                let started = start_threads(workers);
+                *state = started.clone().map_or(EnginePool::Failed, EnginePool::Running);
+                started
             }
         }
     }
@@ -80,7 +98,10 @@ impl StyleLayoutPool {
     pub(crate) fn started(&self) -> Option<Arc<rayon::ThreadPool>> {
         match self {
             Self::OfProcess(pool) => pool.get().cloned().flatten(),
-            Self::OfEngine(pool) => pool.lock().unwrap_or_else(PoisonError::into_inner).clone(),
+            Self::OfEngine(pool) => match &*pool.lock().unwrap_or_else(PoisonError::into_inner) {
+                EnginePool::Running(pool) => Some(pool.clone()),
+                EnginePool::Unstarted | EnginePool::Failed => None,
+            },
         }
     }
 }
@@ -95,20 +116,19 @@ pub(crate) fn threads_from_environment() -> u32 {
 
 /// How many threads a pass on `threads` threads runs on besides the calling thread, which is one of them: on the default
 /// number for the machine for none.
-fn workers_for_threads(threads: u32) -> usize {
+fn workers_for_threads(threads: u32) -> Option<usize> {
     let threads = match threads {
         0 => default_thread_count(),
         threads => (threads as usize).min(MAX_THREAD_COUNT),
     };
-    threads.max(1) - 1
+    let workers = threads.saturating_sub(1);
+    (workers > 0).then_some(workers)
 }
 
-fn start_threads(workers: usize) -> rayon::ThreadPool {
+fn thread_pool_builder(workers: usize) -> rayon::ThreadPoolBuilder {
     rayon::ThreadPoolBuilder::new()
         .num_threads(workers)
         .stack_size(crate::stage_thread::STAGE_THREAD_STACK_SIZE)
         .thread_name(|index| format!("StyleLayout {index}"))
         .start_handler(|_| crate::stage_thread::run_thread_setup())
-        .build()
-        .expect("the style and layout thread pool starts")
 }

@@ -323,11 +323,11 @@ impl ProcessStyle {
         let rules = self.user_agent_rules();
         let variant = pipeline::rule_store::UserAgentVariant::of_published_sheet(&rules, source_identity, failing)?;
         let process = Arc::clone(self);
-        let thread = std::thread::Builder::new()
+        std::thread::Builder::new()
             .name("Style UA index".into())
             .spawn(move || process.rule_indexes.index_ahead(rules.store(), &variant))
-            .expect("the thread indexing the user agent's rules starts");
-        Some(thread)
+            .inspect_err(|error| ak::warnln!("Couldn't index the user agent rules ahead of time: {error}"))
+            .ok()
     }
 
     /// The atoms every engine and document host of the process interns names in.
