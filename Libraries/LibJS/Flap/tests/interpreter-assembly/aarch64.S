@@ -5532,7 +5532,7 @@ asm_handler_PutById:
     lsr x9, x2, #48
     mov w10, #65529
     cmp x9, x10
-    b.ne .Lasm_PutById.ssa_block_2
+    b.ne .Lasm_PutById.ssa_block_1
     and x2, x2, #0x7ffffffff
     add x2, x2, x24
     ldr w1, [x2, #20]
@@ -5544,13 +5544,13 @@ asm_handler_PutById:
     cbz x0, .Lasm_PutById.assert_failure_1
     ldrh w3, [x21, #6]
     ldr x0, [x0, x3, lsl #3]
-    cbz x0, .Lasm_PutById.ssa_block_2
+    cbz x0, .Lasm_PutById.ssa_block_1
     and x0, x0, #0xfffffffffffffffc
     cbz x0, .Lasm_PutById.assert_predicate_failure_23
     ldp x4, x3, [x0, #24]
     cmp x4, x1
     b.ne .Lasm_PutById.ssa_block_2
-    cbnz x3, .Lasm_PutById.ssa_block_2
+    cbnz x3, .Lasm_PutById.ssa_block_1
     ldp w3, w4, [x0, #4]
     ldr w9, [x1, #40]
     cmp w9, w4
@@ -14648,73 +14648,73 @@ asm_handler_GetByIdWithThis_cold:
 asm_handler_GetByIdWithThis_cold_end:
 asm_handler_PutById_cold:
 // Cold paths for PutById
-.Lasm_PutById.ssa_block_2:
-    sub sp, sp, #16
-    ldrb w12, [x21, #1]
-    ldr x11, [x27, x12, lsl #3]
-.Lasm_PutById.value_ready_4:
-    str x11, [sp]
-    ldrb w12, [x21, #4]
-    ldr x11, [x27, x12, lsl #3]
-.Lasm_PutById.value_ready_5:
-    str x11, [sp, #8]
-    mov x0, x20
-    sub w1, w21, w26
-    mov x2, x21
-    add x3, sp, #0
-    bl CSYM(asm_try_put_by_id_cache)
-.Lasm_PutById.values_restore_stack_6:
-    add sp, sp, #16
-.Lasm_PutById.values_call_done_3:
-    cbnz w0, .Lasm_PutById.ssa_block_1
-    ldrb w9, [x21, #8]
-    add x21, x21, #8
-    ldr x10, [x19, x9, lsl #3]
-    br x10
 .Lasm_PutById.ssa_block_1:
     mov x0, x20
     sub w1, w21, w26
     str w1, [x28, #64]
     ldrb w9, [x21, #1]
     ldr x10, [x27, x9, lsl #3]
-.Lasm_PutById.scalar_value_ready_7:
+.Lasm_PutById.scalar_value_ready_3:
     mov x3, x10
     ldrb w9, [x21, #4]
     ldr x10, [x27, x9, lsl #3]
-.Lasm_PutById.scalar_value_ready_8:
+.Lasm_PutById.scalar_value_ready_4:
     mov x4, x10
     mov x0, x20
     sub w1, w21, w26
     mov x2, x21
     bl CSYM(asm_slow_path_put_by_id)
     tbz x0, #63, 1f
-    b .Lasm_PutById.scalar_result_done_9
+    b .Lasm_PutById.scalar_result_done_5
 1:
     tbnz x0, #32, 1f
-    b .Lasm_PutById.scalar_result_done_9
+    b .Lasm_PutById.scalar_result_done_5
 1:
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
     br x10
-.Lasm_PutById.scalar_result_done_9:
+.Lasm_PutById.scalar_result_done_5:
     tbz x0, #63, 1f
     b .Lexit
 1:
     tbnz x0, #32, 1f
-    b .Lasm_PutById.slow_path_transfer_10
+    b .Lasm_PutById.slow_path_transfer_6
 1:
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
     br x10
-.Lasm_PutById.slow_path_transfer_10:
+.Lasm_PutById.slow_path_transfer_6:
     ldr x28, [x20]
     ldr x9, [x28, #88]
     ldr x26, [x9, #40]
     add x27, x28, #136
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
+    ldr x10, [x19, x9, lsl #3]
+    br x10
+.Lasm_PutById.ssa_block_2:
+    sub sp, sp, #16
+    ldrb w12, [x21, #1]
+    ldr x11, [x27, x12, lsl #3]
+.Lasm_PutById.value_ready_8:
+    str x11, [sp]
+    ldrb w12, [x21, #4]
+    ldr x11, [x27, x12, lsl #3]
+.Lasm_PutById.value_ready_9:
+    str x11, [sp, #8]
+    mov x0, x20
+    sub w1, w21, w26
+    mov x2, x21
+    add x3, sp, #0
+    bl CSYM(asm_try_put_by_id_cache)
+.Lasm_PutById.values_restore_stack_10:
+    add sp, sp, #16
+.Lasm_PutById.values_call_done_7:
+    cbnz w0, .Lasm_PutById.ssa_block_1
+    ldrb w9, [x21, #8]
+    add x21, x21, #8
     ldr x10, [x19, x9, lsl #3]
     br x10
 asm_handler_PutById_cold_end:
