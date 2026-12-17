@@ -65,6 +65,14 @@ impl MlKemSize {
             Self::MlKem1024 => 1568,
         }
     }
+
+    pub(crate) fn ciphertext_size(self) -> usize {
+        match self {
+            Self::MlKem512 => 768,
+            Self::MlKem768 => 1088,
+            Self::MlKem1024 => 1568,
+        }
+    }
 }
 
 impl ParameterSet {

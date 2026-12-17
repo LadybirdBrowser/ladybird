@@ -1,0 +1,57 @@
+MLKEM768-P256
+    private key: imported a private key
+    public key: imported a public key
+    private key with use sig: DataError
+    private key with public usages: SyntaxError
+    public key with private usages: SyntaxError
+    alg ML-KEM-768: DataError
+    short seed: DataError
+    another key's pub: DataError
+    short public key: DataError
+    decapsulation: the same shared key
+    altered ML-KEM ciphertext: another shared key
+    short ciphertext: OperationError
+    empty ciphertext: OperationError
+    group element of zeros in the ciphertext: OperationError
+    raw public key: imported, encapsulated
+    raw public key without its last byte: DataError
+    group element of zeros in the raw public key: imported, encapsulate OperationError
+    raw public key of 0xff bytes: imported, encapsulate OperationError
+MLKEM768-X25519
+    private key: imported a private key
+    public key: imported a public key
+    private key with use sig: DataError
+    private key with public usages: SyntaxError
+    public key with private usages: SyntaxError
+    alg ML-KEM-768: DataError
+    short seed: DataError
+    another key's pub: DataError
+    short public key: DataError
+    decapsulation: the same shared key
+    altered ML-KEM ciphertext: another shared key
+    short ciphertext: OperationError
+    empty ciphertext: OperationError
+    group element of zeros in the ciphertext: OperationError
+    raw public key: imported, encapsulated
+    raw public key without its last byte: DataError
+    group element of zeros in the raw public key: imported, encapsulate OperationError
+    raw public key of 0xff bytes: imported, encapsulate OperationError
+MLKEM1024-P384
+    private key: imported a private key
+    public key: imported a public key
+    private key with use sig: DataError
+    private key with public usages: SyntaxError
+    public key with private usages: SyntaxError
+    alg ML-KEM-768: DataError
+    short seed: DataError
+    another key's pub: DataError
+    short public key: DataError
+    decapsulation: the same shared key
+    altered ML-KEM ciphertext: another shared key
+    short ciphertext: OperationError
+    empty ciphertext: OperationError
+    group element of zeros in the ciphertext: OperationError
+    raw public key: imported, encapsulated
+    raw public key without its last byte: DataError
+    group element of zeros in the raw public key: imported, encapsulate OperationError
+    raw public key of 0xff bytes: imported, encapsulate OperationError

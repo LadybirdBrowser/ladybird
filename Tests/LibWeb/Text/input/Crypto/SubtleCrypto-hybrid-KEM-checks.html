@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    const privateUsages = ["decapsulateBits"];
+    const publicUsages = ["encapsulateBits"];
+
+    async function attempt(name, callback) {
+        try {
+            println(`    ${name}: ${await callback()}`);
+        } catch (e) {
+            println(`    ${name}: ${e.name}`);
+        }
+    }
+
+    function equal(a, b) {
+        a = new Uint8Array(a);
+        b = new Uint8Array(b);
+        return a.length === b.length && a.every((byte, i) => byte === b[i]);
+    }
+
+    async function exportJwk(algorithm) {
+        const keyPair = await crypto.subtle.generateKey(algorithm, true, [...privateUsages, ...publicUsages]);
+        const { kty, alg, pub, priv } = await crypto.subtle.exportKey("jwk", keyPair.privateKey);
+        return { kty, alg, pub, priv };
+    }
+
+    promiseTest(async () => {
+        for (const algorithm of ["MLKEM768-P256", "MLKEM768-X25519", "MLKEM1024-P384"]) {
+            println(algorithm);
+            const privateJwk = await exportJwk(algorithm);
+            const { priv, ...publicJwk } = privateJwk;
+            const otherJwk = await exportJwk(algorithm);
+            const importJwk = async (jwk, usages) => {
+                const key = await crypto.subtle.importKey("jwk", jwk, algorithm, true, usages);
+                return `imported a ${key.type} key`;
+            };
+
+            await attempt("private key", () => importJwk(privateJwk, privateUsages));
+            await attempt("public key", () => importJwk(publicJwk, publicUsages));
+            await attempt("private key with use sig", () => importJwk({ ...privateJwk, use: "sig" }, privateUsages));
+            await attempt("private key with public usages", () => importJwk(privateJwk, publicUsages));
+            await attempt("public key with private usages", () => importJwk(publicJwk, privateUsages));
+            await attempt("alg ML-KEM-768", () => importJwk({ ...privateJwk, alg: "ML-KEM-768" }, privateUsages));
+            await attempt("short seed", () => importJwk({ ...privateJwk, priv: priv.slice(0, 40) }, privateUsages));
+            await attempt("another key's pub", () => importJwk({ ...privateJwk, pub: otherJwk.pub }, privateUsages));
+            await attempt("short public key", () =>
+                importJwk({ ...publicJwk, pub: publicJwk.pub.slice(0, 1000) }, publicUsages)
+            );
+
+            const privateKey = await crypto.subtle.importKey("jwk", privateJwk, algorithm, true, privateUsages);
+            const publicKey = await crypto.subtle.getPublicKey(privateKey, publicUsages);
+            const { sharedKey, ciphertext } = await crypto.subtle.encapsulateBits(algorithm, publicKey);
+            const decapsulate = async bytes =>
+                equal(await crypto.subtle.decapsulateBits(algorithm, privateKey, bytes), sharedKey)
+                    ? "the same shared key"
+                    : "another shared key";
+
+            await attempt("decapsulation", () => decapsulate(ciphertext));
+            await attempt("altered ML-KEM ciphertext", () => {
+                const altered = new Uint8Array(ciphertext).slice();
+                altered[0] ^= 1;
+                return decapsulate(altered);
+            });
+            await attempt("short ciphertext", () => decapsulate(ciphertext.slice(1)));
+            await attempt("empty ciphertext", () => decapsulate(new ArrayBuffer(0)));
+            await attempt("group element of zeros in the ciphertext", () =>
+                decapsulate(new Uint8Array(ciphertext).fill(0, algorithm === "MLKEM1024-P384" ? 1568 : 1088))
+            );
+
+            const rawPublicKey = new Uint8Array(await crypto.subtle.exportKey("raw-public", publicKey));
+            const encapsulate = async bytes => {
+                const key = await crypto.subtle.importKey("raw-public", bytes, algorithm, true, publicUsages);
+                try {
+                    await crypto.subtle.encapsulateBits(algorithm, key);
+                    return "imported, encapsulated";
+                } catch (e) {
+                    return `imported, encapsulate ${e.name}`;
+                }
+            };
+            await attempt("raw public key", () => encapsulate(rawPublicKey));
+            await attempt("raw public key without its last byte", () => encapsulate(rawPublicKey.slice(0, -1)));
+            await attempt("group element of zeros in the raw public key", () =>
+                encapsulate(rawPublicKey.slice().fill(0, algorithm === "MLKEM1024-P384" ? 1568 : 1184))
+            );
+            await attempt("raw public key of 0xff bytes", () => encapsulate(rawPublicKey.slice().fill(0xff)));
+        }
+    });
+</script>

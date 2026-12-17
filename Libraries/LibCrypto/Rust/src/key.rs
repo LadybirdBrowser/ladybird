@@ -7,10 +7,11 @@
  */
 
 use crate::ec::{self, EcPrivateKey, EcPublicKey};
+use crate::hybrid::{self, HybridKemPrivateKey, HybridKemPublicKey};
 use crate::ml::{self, MlDsaPublicKey, MlKemPublicKey, MlPrivateKey};
 use crate::rsa::{self, RsaPrivateKey, RsaPublicKey};
 use crate::sys;
-use crate::{OkpCurve, OkpKey, okp_key_from_raw};
+use crate::{HybridKemKind, OkpCurve, OkpKey, okp_key_from_raw};
 
 pub struct KeyHandle(pub(crate) Key);
 
@@ -21,6 +22,8 @@ pub(crate) enum Key {
     MlDsaPublic(MlDsaPublicKey),
     MlKemPublic(MlKemPublicKey),
     MlPrivate(MlPrivateKey),
+    HybridKemPublic(HybridKemPublicKey),
+    HybridKemPrivate(HybridKemPrivateKey),
     EcPublic(EcPublicKey),
     EcPrivate(EcPrivateKey),
     RsaPublic(RsaPublicKey),
@@ -43,10 +46,12 @@ pub enum HandleTag {
     MlKemPrivate = 8,
     OkpPublic = 9,
     OkpPrivate = 10,
+    HybridKemPublic = 11,
+    HybridKemPrivate = 12,
 }
 
 impl HandleTag {
-    const ALL: [Self; 11] = [
+    const ALL: [Self; 13] = [
         Self::Secret,
         Self::RsaPublic,
         Self::RsaPrivate,
@@ -58,6 +63,8 @@ impl HandleTag {
         Self::MlKemPrivate,
         Self::OkpPublic,
         Self::OkpPrivate,
+        Self::HybridKemPublic,
+        Self::HybridKemPrivate,
     ];
 
     /// The number of buffers that a key of this tag stores. An EC private key stores one, followed by its public key's
@@ -69,8 +76,9 @@ impl HandleTag {
             | Self::MlDsaPublic
             | Self::MlKemPublic
             | Self::OkpPublic
-            | Self::OkpPrivate => 1,
-            Self::RsaPublic | Self::EcPublic => 2,
+            | Self::OkpPrivate
+            | Self::HybridKemPublic => 1,
+            Self::RsaPublic | Self::EcPublic | Self::HybridKemPrivate => 2,
             Self::MlDsaPrivate | Self::MlKemPrivate => 3,
             Self::RsaPrivate => 8,
         }
@@ -194,16 +202,20 @@ impl KeyHandle {
             Key::MlDsaPublic(key) => key.stored(),
             Key::MlKemPublic(key) => key.stored(),
             Key::MlPrivate(key) => key.stored(),
+            Key::HybridKemPublic(key) => key.stored(),
+            Key::HybridKemPrivate(key) => key.stored(),
         }
     }
 
-    /// The key that a stored form holds, as `to_stored()` gives it. An OKP key's curve is not stored with it.
+    /// The key that a stored form holds, as `to_stored()` gives it. An OKP key's curve and a hybrid KEM key's KEM are not
+    /// stored with it.
     pub fn from_stored(
         tag: HandleTag,
         buffers: &[&[u8]],
         ec_parameters: Option<&[u32]>,
         has_ec_public_key: bool,
         okp_curve: Option<OkpCurve>,
+        hybrid_kem_kind: Option<HybridKemKind>,
     ) -> Result<Self, KeyDecodeError> {
         let is_ec_private_key = tag == HandleTag::EcPrivate;
         let expected = tag.buffer_count() + if has_ec_public_key { 2 } else { 0 };
@@ -223,6 +235,9 @@ impl KeyHandle {
             }
             HandleTag::MlDsaPublic | HandleTag::MlDsaPrivate | HandleTag::MlKemPublic | HandleTag::MlKemPrivate => {
                 ml::decode_stored(tag, buffers)
+            }
+            HandleTag::HybridKemPublic | HandleTag::HybridKemPrivate => {
+                hybrid::decode_stored(tag, buffers, hybrid_kem_kind)
             }
         }
     }
