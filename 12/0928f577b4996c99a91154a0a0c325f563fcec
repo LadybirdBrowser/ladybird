@@ -1,0 +1,46 @@
+Ladybird gives webRequest listeners the peer IP when available and
+the HTTP version, status code and reason phrase. A direct disk cache
+hit has no peer. After a 304, Ladybird reports the cached status
+and reason phrase, with fromCache set to true. Both kinds of hit
+use HTTP/1.1 because the disk cache stores neither the original
+protocol version nor the original server address.
+
+Ladybird follows Chromium in reporting the merged response once.
+Gecko also gives onHeadersReceived the 304 before the merge. For
+the merged response, Ladybird gives all three events the address
+of the peer that answered the conditional request, as Gecko does.
+Chromium defines no ip on onHeadersReceived, and gives the other
+two events the stored address of the server that sent the response.
+
+On an error, Ladybird gives onErrorOccurred the connected peer’s
+address even if the server hasn’t sent headers yet. It omits the
+address if there’s no peer, and never includes the HTTP status.
+
+Gecko gets the peer IP and status line from ChannelWrapper methods
+GetRemoteAddress() and GetStatusLine(). In WebRequest.sys.mjs, the
+getRequestData() method reads the address for errors too, whereas
+STATUS_TYPES excludes onErrorOccurred.
+
+Chromium invokes WebRequestEventDetails::SetResponseHeaders() for
+onHeadersReceived. WebRequestEventRouter::OnErrorOccurred() calls
+SetResponseSource() for a started request, so the event includes
+the IP only if WebRequestInfo already has it. A listener can cancel
+the request before Chromium records the address.
+
+On a 304, Gecko’s nsHttpChannel::ProcessNotModified() switches to
+the cached response head, keeping the peer address that the channel
+got in OnStartRequest(). WebRequest.sys.mjs marks the merged response
+as cached in observe(). HttpBaseChannel::GetResponseVersion() reads
+the protocol version from the cached head.
+
+Chromium’s HttpCache::Transaction::DoUpdateCachedResponse() keeps
+the stored endpoint and cache flag. HttpResponseHeaders::Update()
+keeps the stored status line. BuildResponseHead() passes the stored
+endpoint and cache flag to WebRequestInfo, and SetResponseSource()
+includes them in onResponseStarted and onCompleted.
+
+WebKit’s headersReceivedDetails() gives the status text and the
+cache flag without the address. On error, WebExtensionContextProxy::
+resourceLoadDidCompleteWithError() omits both the IP and the status.
+
+The comparison comes from reading the engine sources only.
