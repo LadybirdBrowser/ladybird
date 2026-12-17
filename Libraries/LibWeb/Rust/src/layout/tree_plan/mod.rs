@@ -678,24 +678,6 @@ impl BuiltChunk {
         }
     }
 
-    fn set_columns(&mut self, offset: usize, row_columns: RowColumns) {
-        match &mut self.storage {
-            RowStorage::Own { columns, .. } => {
-                columns[offset] = RowColumns {
-                    pre_order_position: columns[offset].pre_order_position,
-                    box_facts: columns[offset].box_facts,
-                    ..row_columns
-                }
-            }
-            RowStorage::Chunk(chunk) => {
-                chunk.columns.style_records[offset] = row_columns.style_record;
-                chunk.columns.style_nodes[offset] = row_columns.style_node;
-                chunk.columns.unique_node_ids[offset] = row_columns.unique_node_id;
-            }
-            RowStorage::HandedOn => unreachable!("a plan writes no row of a chunk it handed on"),
-        }
-    }
-
     fn style_node(&self, offset: usize) -> Option<crate::css::style::tree::StyleNodeID> {
         match &self.storage {
             RowStorage::Own { columns, .. } => columns[offset].style_node,
@@ -724,20 +706,20 @@ impl BuiltChunk {
 
     /// Writes a row, with its facts, in the slot after the last one the build filled.
     #[inline]
-    fn push_row(&mut self, row: NodeData, facts: u32) {
+    fn push_row(&mut self, row: NodeData, row_columns: RowColumns) {
         let offset = self.start + self.len;
         match &mut self.storage {
             RowStorage::Own { rows, columns } => {
                 debug_assert_eq!(rows.len(), offset);
                 rows.push(row);
-                columns.push(RowColumns {
-                    box_facts: facts,
-                    ..RowColumns::default()
-                });
+                columns.push(row_columns);
             }
             RowStorage::Chunk(chunk) => {
                 *chunk.rows.unpublished_slot_mut(offset) = row;
-                chunk.columns.box_facts[offset] = facts;
+                chunk.columns.box_facts[offset] = row_columns.box_facts;
+                chunk.columns.style_records[offset] = row_columns.style_record;
+                chunk.columns.style_nodes[offset] = row_columns.style_node;
+                chunk.columns.unique_node_ids[offset] = row_columns.unique_node_id;
             }
             RowStorage::HandedOn => unreachable!("a plan writes no row of a chunk it handed on"),
         }
@@ -981,13 +963,6 @@ impl PlanTree {
         self.chunks[position].facts_mut(offset)
     }
 
-    /// Writes what the arena keeps beside the row of `slot`, which is not a stand-in.
-    pub(crate) fn set_columns(&mut self, slot: NodeSlotId, columns: RowColumns) {
-        let (position, offset) = self.locate(slot);
-        debug_assert_ne!(position, 0, "a stand-in row is the arena's");
-        self.chunks[position].set_columns(offset, columns);
-    }
-
     /// The node the row of `slot`, which is not a stand-in, is bound to, if any.
     pub(crate) fn style_node(&self, slot: NodeSlotId) -> Option<crate::css::style::tree::StyleNodeID> {
         let (position, offset) = self.locate(slot);
@@ -1026,12 +1001,21 @@ impl PlanTree {
         self.previous_stand_in = std::mem::replace(&mut self.latest_stand_in, (slot, offset as u32));
         chunk.push_row(
             Self::new_row(&node, slot.generation()),
-            node.facts & !(box_fact::OPEN_PARENT | box_fact::HAS_TABLE_PART_CHILD),
+            RowColumns {
+                box_facts: node.facts & !(box_fact::OPEN_PARENT | box_fact::HAS_TABLE_PART_CHILD),
+                ..Default::default()
+            },
         );
     }
 
     #[inline]
     pub(crate) fn push(&mut self, node: PlanNode) -> NodeSlotId {
+        self.push_with(node, |_| RowColumns::default())
+    }
+
+    /// Stamp the row and its columns together while the chunk and offset are at hand.
+    #[inline]
+    fn push_with(&mut self, node: PlanNode, stamp: impl FnOnce(&mut NodeData) -> RowColumns) -> NodeSlotId {
         if self.chunks[self.current_chunk].is_full() {
             self.claim_chunk();
         }
@@ -1049,7 +1033,10 @@ impl PlanTree {
                 FRESH_ROW_GENERATION,
             ),
         };
-        chunk.push_row(Self::new_row(&node, slot.generation()), node.facts);
+        let mut row = Self::new_row(&node, slot.generation());
+        let mut columns = stamp(&mut row);
+        columns.box_facts = node.facts;
+        chunk.push_row(row, columns);
         self.latest_row = (slot, position as u32, offset as u32);
         self.row_count += 1;
         slot

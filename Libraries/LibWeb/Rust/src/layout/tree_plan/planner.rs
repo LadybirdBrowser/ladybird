@@ -2422,13 +2422,29 @@ impl<'a> Planner<'a> {
             box_facts = (box_facts & !box_fact::OF_DISPLAY) | box_facts_of_display(display) | box_fact::RENDERED_LEGEND;
         }
         self.places_boxes_of_unbound_nodes |= is_unbound;
-        let node = self.tree.push(PlanNode {
+        let planned = PlanNode {
             style: Some(payloads),
             ..PlanNode::new(kind, flags, box_facts)
+        };
+        let node = self.tree.push_with(planned, |row| {
+            let Some(stamp) = stamped_row else {
+                return super::RowColumns::default();
+            };
+            *row.flags.get_mut() |= stamp.flags;
+            *row.element_facts.get_mut() = stamp.element_facts;
+            if matches!(kind, NodeKind::BlockContainer | NodeKind::ListItemBox) {
+                row.style_establishes_block_context = Some(stamp.establishes_block_context);
+            }
+            *row.dom_paint_facts.get_mut() = stamp.dom_paint_facts;
+            row.table_column_span = stamp.spans.column_span;
+            row.table_row_span = stamp.spans.row_span;
+            super::RowColumns {
+                style_record: record,
+                style_node: Some(element),
+                unique_node_id: stamp.unique_node_id,
+                ..Default::default()
+            }
         });
-        if let Some(stamped_row) = stamped_row {
-            self.stamp_element_row(node, flags, element, record, stamped_row);
-        }
         let math_layout_kind = MathLayoutKind::from_construction_facts(construction_facts);
         if math_layout_kind != MathLayoutKind::NotMathML && stamped_row.is_some() {
             self.tree.math_layout_kinds.insert(node, math_layout_kind);
@@ -2503,36 +2519,6 @@ impl<'a> Planner<'a> {
             self.batch = enclosing_batch;
         }
         self.preceding_content.push(PrecedingContent::Box(node));
-    }
-
-    /// Finishes stamping the principal box of `element` with `record`, whose groups the row already holds.
-    fn stamp_element_row(
-        &mut self,
-        node: NodeSlotId,
-        flags: u32,
-        element: StyleNodeID,
-        record: u64,
-        stamped_row: StampedRow,
-    ) {
-        let flags = flags | stamped_row.flags;
-        let row = self.tree.row_mut(node);
-        *row.flags.get_mut() = flags;
-        *row.element_facts.get_mut() = stamped_row.element_facts;
-        if matches!(row.kind.get(), NodeKind::BlockContainer | NodeKind::ListItemBox) {
-            row.style_establishes_block_context = Some(stamped_row.establishes_block_context);
-        }
-        *row.dom_paint_facts.get_mut() = stamped_row.dom_paint_facts;
-        row.table_column_span = stamped_row.spans.column_span;
-        row.table_row_span = stamped_row.spans.row_span;
-        self.tree.set_columns(
-            node,
-            super::RowColumns {
-                style_record: record,
-                style_node: Some(element),
-                unique_node_id: stamped_row.unique_node_id,
-                ..Default::default()
-            },
-        );
     }
 
     fn plan_element_box_descendants(
@@ -3612,16 +3598,11 @@ impl<'a> Planner<'a> {
             box_fact::INLINE_OUTSIDE,
         );
         text_node.generated_for = generated_for;
-        let row = self.tree.push(text_node);
-        self.tree.set_columns(
-            row,
-            super::RowColumns {
-                style_record: 0,
-                style_node: Some(element),
-                unique_node_id: self.engine.element_unique_node_id(element),
-                ..Default::default()
-            },
-        );
+        let row = self.tree.push_with(text_node, |_| super::RowColumns {
+            style_node: Some(element),
+            unique_node_id: self.engine.element_unique_node_id(element),
+            ..Default::default()
+        });
         self.content.text_rows.push(row);
         row
     }
@@ -3879,17 +3860,15 @@ impl<'a> Planner<'a> {
             text_facts |= box_fact::PARENT_HOLDS_HIGHLIGHT_STYLE;
         }
         self.places_boxes_of_unbound_nodes |= self.arena.bound_row(text).is_invalid();
-        let text_node = self.tree.push(PlanNode::new(NodeKind::TextNode, flags, text_facts));
-        *self.tree.row_mut(text_node).dom_paint_facts.get_mut() = engine.node_dom_paint_facts(text);
-        self.tree.set_columns(
-            text_node,
-            super::RowColumns {
-                style_record: 0,
-                style_node: Some(text),
-                unique_node_id: 0,
-                ..Default::default()
-            },
-        );
+        let text_node = self
+            .tree
+            .push_with(PlanNode::new(NodeKind::TextNode, flags, text_facts), |row| {
+                *row.dom_paint_facts.get_mut() = engine.node_dom_paint_facts(text);
+                super::RowColumns {
+                    style_node: Some(text),
+                    ..Default::default()
+                }
+            });
         if needs_style_wrapper {
             // NB: The children of the wrapper are derived as the commit attaches them, as the wrapper's style is.
             let wrapper = self.tree.push(PlanNode::new(
