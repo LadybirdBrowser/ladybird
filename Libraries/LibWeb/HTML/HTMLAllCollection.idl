@@ -1,9 +1,9 @@
-[Exposed=Window, LegacyUnenumerableNamedProperties, RustBindings]
+[Exposed=Window, LegacyUnenumerableNamedProperties, ImplementedIn=Rust]
 interface HTMLAllCollection {
-    [ImplementedIn=Rust] readonly attribute unsigned long length;
-    getter Element (unsigned long index);
-    [ImplementedIn=Rust] getter (HTMLCollection or Element)? namedItem(DOMString name);
-    [ImplementedIn=Rust] (HTMLCollection or Element)? item(optional DOMString nameOrIndex);
+    readonly attribute unsigned long length;
+    [ImplementedAs=indexed_element] getter Element (unsigned long index);
+    getter (HTMLCollection or Element)? namedItem(DOMString name);
+    (HTMLCollection or Element)? item(optional DOMString nameOrIndex);
 
     // Note: HTMLAllCollection objects have a custom [[Call]] internal method and an [[IsHTMLDDA]] internal slot.
 };

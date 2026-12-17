@@ -3321,7 +3321,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/dom/weak_cells.rs"),
             manifest_dir.join("src/dom/xpath.rs"),
             manifest_dir.join("src/html/accessible_name.rs"),
-            manifest_dir.join("src/html/all_collection.rs"),
             manifest_dir.join("src/html/location.rs"),
             manifest_dir.join("src/html/named_properties.rs"),
             manifest_dir.join("src/html/aria_role.rs"),

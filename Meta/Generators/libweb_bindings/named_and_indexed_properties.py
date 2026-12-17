@@ -18,7 +18,6 @@ from Utils.webidl_parser import Interface
 from Utils.webidl_parser import SpecialOperation
 
 SPECIAL_NAMED_PROPERTY_VALUE_INTERFACES = (
-    "HTMLAllCollection",
     "HTMLFormControlsCollection",
     "HTMLFormElement",
 )
@@ -125,7 +124,6 @@ def named_property_getter_call(interface: Interface) -> Optional[str]:
 
     if interface.name in (
         "Document",
-        "HTMLAllCollection",
         "HTMLFormControlsCollection",
         "HTMLFormElement",
         "Window",
@@ -249,7 +247,6 @@ def write_named_item_value_implementation(
         includes.add("LibWeb/DOM/Node.h")
         includes.add("LibWeb/HTML/RadioNodeList.h")
         value_source_by_interface = {
-            "HTMLAllCollection": "impl.named_item(name)",
             "HTMLFormControlsCollection": "impl.named_item_or_radio_node_list(name)",
             "HTMLFormElement": "HTML::form_named_item_or_radio_node_list(impl, name)",
         }

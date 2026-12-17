@@ -63,6 +63,7 @@ use crate::html::custom_element_registry::CustomElementRegistry;
 use crate::html::drag_event::initialize_drag_event_for_create_event;
 use crate::html::exports::create_storage_event_for_create_event;
 use crate::html::hash_change_event::create_hash_change_event_for_create_event;
+use crate::html::html_all_collection::HTMLAllCollection;
 use crate::html::html_insertion::is_in_xml_document;
 use crate::html::message_event::MessageEvent;
 use crate::html::navigable::CppNavigable;
@@ -1199,13 +1200,6 @@ fn registry_pointer(registry: Option<Ref<CustomElementRegistry>>) -> *mut c_void
     registry.map_or(core::ptr::null_mut(), cell_into_abi)
 }
 
-/// The object of the document, which LibWeb keeps or makes, as its wrapper in the realm of the call.
-fn document_object(this: &DomNode, cx: &BrandedCallContext<'_>, which: DocumentObject) -> Option<CppInterface> {
-    // SAFETY: The node is a live document, and LibWeb returns null or a live wrappable of the interface that the IDL
-    //         names.
-    unsafe { wrapped_cpp_object(cx, web_dom_document_object(document_ptr(this), which)) }
-}
-
 fn set_document_string(this: &DomNode, which: DocumentSetString, value: &Utf16String) -> WebIdlResult<()> {
     // SAFETY: The node is a live document, and the string is lent for the call.
     run_document_steps(this, |exception| unsafe {
@@ -1306,8 +1300,11 @@ pub(crate) fn visibility_state(this: &DomNode, _: &BrandedCallContext<'_>) -> We
 }
 
 /// https://html.spec.whatwg.org/multipage/obsolete.html#dom-document-all
-pub(crate) fn all(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<CppInterface> {
-    Ok(document_object(this, cx, DocumentObject::All).expect("a document keeps its HTMLAllCollection"))
+pub(crate) fn all(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<HTMLAllCollection>> {
+    // SAFETY: The node is a live document, which keeps its HTMLAllCollection.
+    let all = unsafe { web_dom_document_object(document_ptr(this), DocumentObject::All) };
+    // SAFETY: LibWeb returns the cell of a live HTMLAllCollection.
+    Ok(unsafe { cell_from_abi(all) })
 }
 
 /// https://w3c.github.io/picture-in-picture/#dom-document-pictureinpictureenabled

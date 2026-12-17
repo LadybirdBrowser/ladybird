@@ -16,7 +16,6 @@
 #include <LibWeb/DOM/NodeList.h>
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/HTML/BrowsingContext.h>
-#include <LibWeb/HTML/HTMLAllCollection.h>
 #include <LibWeb/HTML/HTMLFormControlsCollection.h>
 #include <LibWeb/HTML/HTMLOptionsCollection.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
@@ -228,8 +227,7 @@ bool web_webdriver_is_platform_collection(Bindings::Wrappable const&);
 //     collection is, https://w3c.github.io/webdriver/#dfn-collection
 bool web_webdriver_is_platform_collection(Bindings::Wrappable const& wrappable)
 {
-    return is<HTML::HTMLAllCollection>(wrappable)
-        || is<DOM::HTMLCollection>(wrappable)
+    return is<DOM::HTMLCollection>(wrappable)
         || is<HTML::HTMLFormControlsCollection>(wrappable)
         || is<HTML::HTMLOptionsCollection>(wrappable)
         || is<DOM::NodeList>(wrappable);
