@@ -23,7 +23,7 @@ block0:
   [  64] End value:reg5
 
 
-member$7ecba5b0 optional-chain.js:7:5
+member$6f5062e3 optional-chain.js:7:5
   Registers: 6
   Blocks:    4
   Constants:
@@ -31,21 +31,20 @@ member$7ecba5b0 optional-chain.js:7:5
 
 block0:
   [   0] Enter
-  [   1] Mov dst:reg5, src:arg0
-  [   4] JumpNullish condition:reg5, true_target:block2, false_target:block1
+  [   1] JumpNullish condition:arg0, true_target:block2, false_target:block1
 
 block1:
-  [   e] GetById dst:reg5, base:reg5, `x`
-  [  15] Jump target:block3
+  [   b] GetById dst:reg5, base:arg0, `x`
+  [  12] Jump target:block3
 
 block2:
-  [  1a] Mov dst:reg5, src:Undefined
+  [  17] Mov dst:reg5, src:Undefined
 
 block3:
-  [  1d] Return value:reg5
+  [  1a] Return value:reg5
 
 
-nested_member$17caa880 optional-chain.js:10:5
+nested_member$2ccdcd6d optional-chain.js:10:5
   Registers: 6
   Blocks:    5
   Constants:
@@ -53,49 +52,47 @@ nested_member$17caa880 optional-chain.js:10:5
 
 block0:
   [   0] Enter
-  [   1] Mov dst:reg5, src:arg0
-  [   4] JumpNullish condition:reg5, true_target:block3, false_target:block1
+  [   1] JumpNullish condition:arg0, true_target:block3, false_target:block1
 
 block1:
-  [   e] GetById dst:reg5, base:reg5, `x`
-  [  15] JumpNullish condition:reg5, true_target:block3, false_target:block2
+  [   b] GetById dst:reg5, base:arg0, `x`
+  [  12] JumpNullish condition:reg5, true_target:block3, false_target:block2
 
 block2:
-  [  1f] GetById dst:reg5, base:reg5, `y`
-  [  26] Jump target:block4
+  [  1c] GetById dst:reg5, base:reg5, `y`
+  [  23] Jump target:block4
 
 block3:
-  [  2b] Mov dst:reg5, src:Undefined
+  [  28] Mov dst:reg5, src:Undefined
 
 block4:
-  [  2e] Return value:reg5
+  [  2b] Return value:reg5
 
 
-call_no_args$ba289097 optional-chain.js:13:5
-  Registers: 7
+call_no_args$294b5542 optional-chain.js:13:5
+  Registers: 6
   Blocks:    4
   Constants:
     [0] = Undefined
 
 block0:
   [   0] Enter
-  [   1] Mov dst:reg5, src:arg0
-  [   4] JumpNullish condition:reg5, true_target:block2, false_target:block1
+  [   1] JumpNullish condition:arg0, true_target:block2, false_target:block1
 
 block1:
-  [   e] GetById dst:reg6, base:reg5, `foo`
-  [  15] Call call_feedback:0, dst:reg5, callee:reg6, this_value:reg5
-  [  1c] Jump target:block3
+  [   b] GetById dst:reg5, base:arg0, `foo`
+  [  12] Call call_feedback:0, dst:reg5, callee:reg5, this_value:arg0
+  [  19] Jump target:block3
 
 block2:
-  [  21] Mov dst:reg5, src:Undefined
+  [  1e] Mov dst:reg5, src:Undefined
 
 block3:
-  [  24] Return value:reg5
+  [  21] Return value:reg5
 
 
-call_with_args$860123be optional-chain.js:16:5
-  Registers: 7
+call_with_args$73c1efe1 optional-chain.js:16:5
+  Registers: 6
   Blocks:    4
   Constants:
     [0] = Int32(1)
@@ -105,22 +102,21 @@ call_with_args$860123be optional-chain.js:16:5
 
 block0:
   [   0] Enter
-  [   1] Mov dst:reg5, src:arg0
-  [   4] JumpNullish condition:reg5, true_target:block2, false_target:block1
+  [   1] JumpNullish condition:arg0, true_target:block2, false_target:block1
 
 block1:
-  [   e] GetById dst:reg6, base:reg5, `foo`
-  [  15] Call call_feedback:0, dst:reg5, callee:reg6, this_value:reg5, arguments:[Int32(1), Int32(2), Int32(3)]
-  [  1f] Jump target:block3
+  [   b] GetById dst:reg5, base:arg0, `foo`
+  [  12] Call call_feedback:0, dst:reg5, callee:reg5, this_value:arg0, arguments:[Int32(1), Int32(2), Int32(3)]
+  [  1c] Jump target:block3
 
 block2:
-  [  24] Mov dst:reg5, src:Undefined
+  [  21] Mov dst:reg5, src:Undefined
 
 block3:
-  [  27] Return value:reg5
+  [  24] Return value:reg5
 
 
-computed$13a2f825 optional-chain.js:19:5
+computed$63cf3736 optional-chain.js:19:5
   Registers: 6
   Blocks:    4
   Constants:
@@ -128,21 +124,20 @@ computed$13a2f825 optional-chain.js:19:5
 
 block0:
   [   0] Enter
-  [   1] Mov dst:reg5, src:arg0
-  [   4] JumpNullish condition:reg5, true_target:block2, false_target:block1
+  [   1] JumpNullish condition:arg0, true_target:block2, false_target:block1
 
 block1:
-  [   e] GetById dst:reg5, base:reg5, `hello`
-  [  15] Jump target:block3
+  [   b] GetById dst:reg5, base:arg0, `hello`
+  [  12] Jump target:block3
 
 block2:
-  [  1a] Mov dst:reg5, src:Undefined
+  [  17] Mov dst:reg5, src:Undefined
 
 block3:
-  [  1d] Return value:reg5
+  [  1a] Return value:reg5
 
 
-member_then_call$148b542e optional-chain.js:22:5
+member_then_call$83ae18d9 optional-chain.js:22:5
   Registers: 7
   Blocks:    4
   Constants:
@@ -150,17 +145,16 @@ member_then_call$148b542e optional-chain.js:22:5
 
 block0:
   [   0] Enter
-  [   1] Mov dst:reg5, src:arg0
-  [   4] JumpNullish condition:reg5, true_target:block2, false_target:block1
+  [   1] JumpNullish condition:arg0, true_target:block2, false_target:block1
 
 block1:
-  [   e] GetById dst:reg5, base:reg5, `x`
-  [  15] GetById dst:reg6, base:reg5, `foo`
-  [  1c] Call call_feedback:0, dst:reg5, callee:reg6, this_value:reg5
-  [  23] Jump target:block3
+  [   b] GetById dst:reg5, base:arg0, `x`
+  [  12] GetById dst:reg6, base:reg5, `foo`
+  [  19] Call call_feedback:0, dst:reg5, callee:reg6, this_value:reg5
+  [  20] Jump target:block3
 
 block2:
-  [  28] Mov dst:reg5, src:Undefined
+  [  25] Mov dst:reg5, src:Undefined
 
 block3:
-  [  2b] Return value:reg5
+  [  28] Return value:reg5

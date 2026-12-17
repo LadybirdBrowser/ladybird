@@ -13,7 +13,7 @@ block0:
   [  18] End value:reg5
 
 
-deleteKeys$c5398f5b delete-constant-key.js:4:5
+deleteKeys$345c5406 delete-constant-key.js:4:5
   Registers: 6
   Blocks:    4
   Constants:
@@ -26,15 +26,14 @@ block0:
   [   1] DeleteById dst:reg5, base:arg0, `name`
   [   6] DeleteByValue dst:reg5, base:arg0, property:String("0")
   [   a] DeleteByValue dst:reg5, base:arg0, property:Int32(0)
-  [   e] Mov dst:reg5, src:arg0
-  [  11] JumpNullish condition:reg5, true_target:block2, false_target:block1
+  [   e] JumpNullish condition:arg0, true_target:block2, false_target:block1
 
 block1:
-  [  1b] DeleteById dst:reg5, base:reg5, `name`
-  [  20] Jump target:block3
+  [  18] DeleteById dst:reg5, base:arg0, `name`
+  [  1d] Jump target:block3
 
 block2:
-  [  25] Mov dst:reg5, src:Bool(true)
+  [  22] Mov dst:reg5, src:Bool(true)
 
 block3:
-  [  28] Return value:reg5
+  [  25] Return value:reg5
