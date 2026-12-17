@@ -99,7 +99,6 @@
 #include <LibWeb/HTML/HTMLOptionElement.h>
 #include <LibWeb/HTML/HTMLSelectElement.h>
 #include <LibWeb/HTML/HTMLSlotElement.h>
-#include <LibWeb/HTML/HTMLStyleElement.h>
 #include <LibWeb/HTML/HTMLTableCellElement.h>
 #include <LibWeb/HTML/HTMLTableElement.h>
 #include <LibWeb/HTML/HTMLTemplateElement.h>
@@ -4522,6 +4521,8 @@ bool Element::is_potentially_render_blocking()
     if (is_implicitly_potentially_render_blocking())
         return true;
     if (is_html_script_element() && RustFFI::rust_html_script_is_implicitly_potentially_render_blocking(this))
+        return true;
+    if (is_html_style_element() && RustFFI::rust_html_style_is_implicitly_potentially_render_blocking(this))
         return true;
     if (namespace_uri() != Namespace::HTML || !local_name().is_one_of(HTML::TagNames::link, HTML::TagNames::script, HTML::TagNames::style))
         return false;

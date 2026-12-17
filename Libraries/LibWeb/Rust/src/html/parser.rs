@@ -113,6 +113,7 @@ use crate::html::script;
 use crate::html::script::with_parser_changing_children;
 use crate::html::speculative_html_parser::SpeculativeHtmlParser;
 use crate::html::speculative_html_parser::document_base_url;
+use crate::html::style_element;
 use crate::html::template::set_template_contents;
 use crate::html::template::template_contents;
 use crate::html::the_end;
@@ -440,13 +441,15 @@ unsafe extern "C" fn create_an_element_for_the_token(
     );
     release_qualified_name(&mut main_thread, name);
 
-    // NB: C++ sets up a link element, a style element and a media element.
+    // AD-HOC: Let style elements know which document they were originally parsed for.
+    //         This is used for the render-blocking logic.
     let class_id = element.class_id();
-    if class_id == NodeClassId::HTMLLinkElement
-        || class_id == NodeClassId::HTMLStyleElement
-        || class_id == NodeClassId::SVGStyleElement
-        || class_id.is_a(NodeClassId::HTMLMediaElement)
-    {
+    if style_element::is_style_element_class(class_id) {
+        style_element::set_parser_document(&mut main_thread, element, document);
+    }
+
+    // NB: C++ sets up a link element and a media element.
+    if class_id == NodeClassId::HTMLLinkElement || class_id.is_a(NodeClassId::HTMLMediaElement) {
         // SAFETY: The nodes are live.
         unsafe {
             web_html_parser_did_create_element(
@@ -1101,6 +1104,22 @@ unsafe extern "C" fn mark_script_already_started(_parser: *mut c_void, element: 
     }
 }
 
+unsafe extern "C" fn handle_element_popped(element: usize) {
+    // SAFETY: Tree construction calls this on the main thread with a live element.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: As above.
+    let node = unsafe { node_from_handle(element, &main_thread) };
+    // https://html.spec.whatwg.org/multipage/semantics.html#update-a-style-block
+    // When a style element is popped off the stack of open elements of an HTML parser or XML parser,
+    // the user agent must run the update a style block algorithm.
+    if style_element::is_style_element_class(node.class_id()) {
+        style_element::did_pop_off_parser_stack_of_open_elements(&mut main_thread, node);
+    }
+
+    // SAFETY: As above.
+    unsafe { ladybird_html_parser_handle_element_popped(element) };
+}
+
 unsafe extern "C" fn set_script_text_from_parser(element: usize) {
     // SAFETY: Tree construction calls this on the main thread with a live script element.
     let mut main_thread = unsafe { main_thread() };
@@ -1123,7 +1142,7 @@ static DOCUMENT_TREE_HOST: TreeHost = TreeHost {
     insert_text,
     add_missing_attribute,
     remove_node,
-    handle_element_popped: ladybird_html_parser_handle_element_popped,
+    handle_element_popped,
     set_script_source_line,
     mark_script_already_started,
     parent_node,

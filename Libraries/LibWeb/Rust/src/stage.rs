@@ -288,6 +288,7 @@ ffi_entry!(crate::html::dialog::MainThreadFfiEntry);
 ffi_entry!(crate::html::inertness::MainThreadFfiEntry);
 ffi_entry!(crate::html::media::MainThreadFfiEntry);
 ffi_entry!(crate::html::script::MainThreadFfiEntry);
+ffi_entry!(crate::html::style_element::MainThreadFfiEntry);
 ffi_entry!(crate::html::fragment_fast_path::MainThreadFfiEntry);
 ffi_entry!(crate::html::parser::MainThreadFfiEntry);
 #[cfg(not(test))]

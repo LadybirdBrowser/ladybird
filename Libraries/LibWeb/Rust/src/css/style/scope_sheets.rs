@@ -13,7 +13,7 @@ use super::sheet_input::{self, FfiSheetFontsChange, RecordInEngine, node};
 use crate::css::counter_representation::RegisteredCounterStyles;
 use crate::css::counter_style::CounterStyleRules;
 use crate::css::style_sheet::{NativeStyleSheet, NativeStyleSheetFlag};
-use crate::dom::bindings::{OnMainThread, OnMainThreadByContract};
+use crate::dom::bindings::OnMainThread;
 use crate::dom::element::as_element;
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
@@ -103,6 +103,15 @@ impl ScopeSheet {
     pub(crate) fn new(sheet: &NativeStyleSheet) -> Self {
         // SAFETY: The state of a sheet that joins a scope is live.
         unsafe { web_css_sheet_state_ref(sheet.companion()) };
+        Self(sheet.retained())
+    }
+
+    /// Takes over a reference to the state of `sheet` that the caller holds.
+    ///
+    /// # Safety
+    ///
+    /// The caller must hold a reference to the state of the sheet, which it gives up.
+    pub(crate) unsafe fn adopt(sheet: &NativeStyleSheet) -> Self {
         Self(sheet.retained())
     }
 
@@ -689,44 +698,25 @@ pub(crate) fn move_sheet(sheet: &NativeStyleSheet) {
     invalidate_rule_cache_after_style_sheet_change(source, sheet);
 }
 
-/// # Safety
-///
-/// The sheet must be a sheet of a live state with an owner node, and the call made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_style_scope_move_sheet(sheet: &NativeStyleSheet) {
-    move_sheet(sheet);
-}
-
 /// Removes `sheet`, the associated CSS style sheet of a style element, from the list that holds it. Where the style
 /// engine compiled the sheet for itself alone, it leaves the sheet in the engine for the sheet that replaces it to
 /// take over, and answers the scope, which records its detachment if no sheet does.
-///
-/// # Safety
-///
-/// As for [`rust_style_scope_move_sheet`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_style_element_remove_sheet(sheet: &NativeStyleSheet) -> *const NodeCell {
+pub(crate) fn style_element_remove_sheet(sheet: &NativeStyleSheet) -> Option<NodeRef> {
     let defer = sheet.engine.engine_sheet_id.get() != 0 && !sheet.shares_compiled_style_sheet();
     let scope = single_owner(sheet);
     let record = if defer { RecordInEngine::No } else { RecordInEngine::Yes };
     remove_a_css_style_sheet(scope, sheet, record);
-    if defer { scope.cell() } else { std::ptr::null() }
+    defer.then_some(scope)
 }
 
 /// Adds `sheet`, the new associated CSS style sheet of the style element `element`, to its list. It takes over the
-/// style engine's program of `replaced` where that is not null, see [`rust_style_element_remove_sheet`].
-///
-/// # Safety
-///
-/// The element must be live, the sheets sheets of live states, and the call made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_style_element_add_sheet(
-    element: &NodeCell,
+/// style engine's program of `replaced` where that is some, see [`style_element_remove_sheet`].
+pub(crate) fn style_element_add_sheet(
+    cx: impl OnMainThread,
+    element: NodeRef,
     sheet: &NativeStyleSheet,
     replaced: Option<&NativeStyleSheet>,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (element, cx) = unsafe { (node(element), OnMainThreadByContract::new()) };
     let record = if replaced.is_some() {
         RecordInEngine::No
     } else {
@@ -838,7 +828,7 @@ pub unsafe extern "C" fn rust_style_scope_view_transition_sheet(
 ///
 /// # Safety
 ///
-/// As for [`rust_style_element_add_sheet`].
+/// The document must be live, the sheet a sheet of a live state, and the call made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_style_scope_add_injected_sheet(
     document: &NodeCell,

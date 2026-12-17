@@ -32,7 +32,6 @@
 #include <LibWeb/DOM/ProcessingInstruction.h>
 #include <LibWeb/DOM/QualifiedName.h>
 #include <LibWeb/DOM/ShadowRoot.h>
-#include <LibWeb/DOM/StyleElementBase.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/HTML/CustomElements/CustomElementDefinition.h>
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
@@ -467,11 +466,6 @@ void web_html_parser_did_create_element(DOM::Element& element, DOM::Document& do
         link_element->set_was_enabled_when_created_by_parser(HTMLParser::badge(), !has_disabled_attribute);
     }
 
-    // AD-HOC: Let style elements know which document they were originally parsed for.
-    //         This is used for the render-blocking logic.
-    if (auto* style_element = as_if<DOM::StyleElementBase>(element))
-        style_element->set_parser_document(HTMLParser::badge(), document);
-
     // https://html.spec.whatwg.org/multipage/media.html#blocked-on-parser
     // When a media element is created by an HTML parser or XML parser, the user agent must set the element's
     // blocked-on-parser flag to true.
@@ -684,12 +678,6 @@ extern "C" bool ladybird_html_parser_document_is_iframe_srcdoc_document(DOM::Doc
 
 extern "C" void ladybird_html_parser_handle_element_popped(size_t element)
 {
-    // https://html.spec.whatwg.org/multipage/semantics.html#update-a-style-block
-    // When a style element is popped off the stack of open elements of an HTML parser or XML parser,
-    // the user agent must run the update a style block algorithm.
-    if (auto* style_element = as_if<DOM::StyleElementBase>(node_from_html_parser_ffi(element)))
-        style_element->did_pop_off_parser_stack_of_open_elements();
-
     // https://html.spec.whatwg.org/multipage/form-elements.html#the-option-element
     // When an option element is popped off the stack of open elements of an HTML parser or XML parser,
     // the user agent must run maybe clone an option into selectedcontent given the option element.

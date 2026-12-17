@@ -3377,6 +3377,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/html/select_rendering.rs"),
             manifest_dir.join("src/html/selected_content.rs"),
             manifest_dir.join("src/html/source_set.rs"),
+            manifest_dir.join("src/html/style_element.rs"),
             manifest_dir.join("src/html/summary.rs"),
             manifest_dir.join("src/html/table.rs"),
             manifest_dir.join("src/html/template.rs"),

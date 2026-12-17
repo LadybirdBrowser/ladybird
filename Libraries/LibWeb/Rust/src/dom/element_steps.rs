@@ -83,6 +83,7 @@ use crate::html::select;
 use crate::html::select_rendering;
 use crate::html::selected_content;
 use crate::html::source;
+use crate::html::style_element;
 use crate::html::summary;
 use crate::html::template;
 use crate::html::text_area;
@@ -729,6 +730,18 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
             .with_adopting_steps(source::adopting_steps),
     ),
     (
+        NodeClassId::HTMLStyleElement,
+        ElementSteps::NONE
+            .with_box_kind(BoxKindStep::Of(box_kinds::html_element))
+            .with_payload(&style_element::PAYLOAD)
+            .with_attribute_change_steps(style_element::attribute_change_steps)
+            .with_insertion_steps(style_element::insertion_steps)
+            .with_removing_steps(style_element::removing_steps)
+            .with_moving_steps(style_element::moving_steps)
+            .with_children_changed_steps(style_element::children_changed_steps)
+            .with_adopting_steps(style_element::adopting_steps),
+    ),
+    (
         NodeClassId::HTMLSummaryElement,
         ElementSteps::NONE.with_activation_behavior(summary::activation_behavior),
     ),
@@ -881,6 +894,16 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
             .with_children_changed_steps(script::children_changed_steps)
             .with_adopting_steps(script::adopting_steps)
             .with_cloning_steps(script::cloning_steps),
+    ),
+    (
+        NodeClassId::SVGStyleElement,
+        ElementSteps::box_kind(ElementBoxKind::NoBox)
+            .with_attribute_change_steps(style_element::attribute_change_steps)
+            .with_insertion_steps(style_element::insertion_steps)
+            .with_removing_steps(style_element::removing_steps)
+            .with_moving_steps(style_element::moving_steps)
+            .with_children_changed_steps(style_element::children_changed_steps)
+            .with_adopting_steps(style_element::adopting_steps),
     ),
     (
         NodeClassId::SVGTitleElement,

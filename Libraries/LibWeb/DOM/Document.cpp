@@ -145,7 +145,6 @@
 #include <LibWeb/HTML/HTMLMetaElement.h>
 #include <LibWeb/HTML/HTMLObjectElement.h>
 #include <LibWeb/HTML/HTMLSlotElement.h>
-#include <LibWeb/HTML/HTMLStyleElement.h>
 #include <LibWeb/HTML/HTMLTableCaptionElement.h>
 #include <LibWeb/HTML/HTMLTableCellElement.h>
 #include <LibWeb/HTML/HTMLTableColElement.h>
@@ -212,7 +211,6 @@
 #include <LibWeb/SVG/SVGElement.h>
 #include <LibWeb/SVG/SVGResourceDocument.h>
 #include <LibWeb/SVG/SVGSVGElement.h>
-#include <LibWeb/SVG/SVGStyleElement.h>
 #include <LibWeb/SVG/TagNames.h>
 #include <LibWeb/Selection/Selection.h>
 #include <LibWeb/StyleEngineRustFFI.h>
@@ -8550,12 +8548,8 @@ Optional<Utf16String> Document::get_style_sheet_source(CSS::StyleSheetIdentifier
     case CSS::StyleSheetIdentifier::Type::StyleElement:
         if (identifier.dom_element_unique_id.has_value()) {
             if (auto* node = Node::from_unique_id(*identifier.dom_element_unique_id)) {
-                if (node->is_html_style_element()) {
-                    if (auto* sheet = as<HTML::HTMLStyleElement>(*node).sheet())
-                        return sheet->source_text();
-                }
-                if (node->is_svg_style_element()) {
-                    if (auto* sheet = as<SVG::SVGStyleElement>(*node).sheet())
+                if (node->is_html_style_element() || node->is_svg_style_element()) {
+                    if (auto const* sheet = static_cast<CSS::StyleSheetState const*>(RustFFI::rust_html_style_element_associated_css_style_sheet(node)))
                         return sheet->source_text();
                 }
             }

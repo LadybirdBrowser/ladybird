@@ -83,7 +83,7 @@ unsafe extern "C" {
         source_text: usize,
     ) -> bool;
     /// Whether the running script is of a wrapper world other than the main one.
-    fn web_html_script_element_running_script_is_of_other_world() -> bool;
+    pub(crate) fn web_html_script_element_running_script_is_of_other_world() -> bool;
     /// Queues an element task on the DOM manipulation task source given `element` to fire an event named error at it.
     fn web_html_script_element_queue_error_event_task(element: NonNull<NodeCell>);
     /// The [[CryptographicNonce]] of `element`, whose reference passes to the caller, where `element` is nonceable, and
@@ -141,13 +141,13 @@ unsafe extern "C" {
     fn web_html_script_element_register_an_import_map(element: NonNull<NodeCell>, result: NonNull<c_void>);
 
     /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#potentially-render-blocking
-    fn web_dom_element_is_potentially_render_blocking(element: NonNull<NodeCell>) -> bool;
+    pub(crate) fn web_dom_element_is_potentially_render_blocking(element: NonNull<NodeCell>) -> bool;
     /// Whether `element` is in the render-blocking element set of its node document.
-    fn web_dom_element_is_render_blocking(element: NonNull<NodeCell>) -> bool;
+    pub(crate) fn web_dom_element_is_render_blocking(element: NonNull<NodeCell>) -> bool;
     /// https://html.spec.whatwg.org/multipage/dom.html#block-rendering
-    fn web_dom_element_block_rendering(element: NonNull<NodeCell>);
+    pub(crate) fn web_dom_element_block_rendering(element: NonNull<NodeCell>);
     /// https://html.spec.whatwg.org/multipage/dom.html#unblock-rendering
-    fn web_dom_element_unblock_rendering(element: NonNull<NodeCell>);
+    pub(crate) fn web_dom_element_unblock_rendering(element: NonNull<NodeCell>);
 
     /// The name of the encoding of `document`, whose reference passes to the caller.
     /// https://dom.spec.whatwg.org/#concept-document-encoding
@@ -698,6 +698,11 @@ pub unsafe extern "C" fn rust_html_script_blocking_style_sheet_set_contains(
     let (main_thread, document) = unsafe { main_thread_and_node(document) };
     // SAFETY: As above.
     let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    script_blocking_style_sheet_set_contains(document, element)
+}
+
+/// https://html.spec.whatwg.org/multipage/semantics.html#script-blocking-style-sheet-set
+pub(crate) fn script_blocking_style_sheet_set_contains(document: NodeRef, element: NodeRef) -> bool {
     document_scripts(document).is_some_and(|scripts| scripts.script_blocking_style_sheet_set.contains(element))
 }
 
@@ -712,7 +717,16 @@ pub unsafe extern "C" fn rust_html_script_blocking_style_sheet_set_append(docume
     let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
     // SAFETY: As above.
     let element = unsafe { NodeRef::from_cell(element, &main_thread) };
-    let set = &ensure_document_scripts(&mut main_thread, document).script_blocking_style_sheet_set;
+    script_blocking_style_sheet_set_append(&mut main_thread, document, element);
+}
+
+/// https://html.spec.whatwg.org/multipage/semantics.html#script-blocking-style-sheet-set
+pub(crate) fn script_blocking_style_sheet_set_append(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    element: NodeRef,
+) {
+    let set = &ensure_document_scripts(main_thread, document).script_blocking_style_sheet_set;
     if !set.contains(element) {
         set.push(element);
     }
@@ -729,6 +743,11 @@ pub unsafe extern "C" fn rust_html_script_blocking_style_sheet_set_remove(docume
     let (main_thread, document) = unsafe { main_thread_and_node(document) };
     // SAFETY: As above.
     let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    script_blocking_style_sheet_set_remove(document, element);
+}
+
+/// https://html.spec.whatwg.org/multipage/semantics.html#script-blocking-style-sheet-set
+pub(crate) fn script_blocking_style_sheet_set_remove(document: NodeRef, element: NodeRef) {
     if let Some(scripts) = document_scripts(document)
         && let Some(index) = scripts.script_blocking_style_sheet_set.position(element)
     {

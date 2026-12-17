@@ -90,6 +90,7 @@ pub(crate) mod selected_content;
 pub(crate) mod source;
 pub mod source_set;
 pub(crate) mod speculative_html_parser;
+pub mod style_element;
 pub(crate) mod summary;
 pub(crate) mod table;
 pub(crate) mod template;
