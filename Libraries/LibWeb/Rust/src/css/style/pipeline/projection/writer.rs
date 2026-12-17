@@ -353,24 +353,26 @@ impl ProjectionWriter {
     /// hands its keys and its summary up to its ancestors, as far as one that holds them all already: that one's
     /// ancestors hold them too.
     fn summarize_written_subtrees(&mut self) {
-        for index in 0..self.written.nodes.len() {
-            let node = self.written.nodes[index];
-            let Some(row) = self.row(node).filter(|row| row.live()) else {
+        let mut rows = self.rows.writer();
+        for &node in &self.written.nodes {
+            let Some(row) = rows.get(node.element_slot()).filter(|row| row.live()) else {
                 continue;
             };
             let keys = row.subtree_keys | subtree_keys_of(&row.facts.lists, &self.catalogs.name_forms);
+            if keys == 0 {
+                continue;
+            }
             let mut ancestor = row.links.parent;
             while let Some(current) = ancestor {
                 let slot = current.element_slot();
-                let Some((held, parent)) = self.rows.get(slot).map(|row| (row.subtree_keys, row.links.parent)) else {
+                let Some((held, parent)) = rows.get(slot).map(|row| (row.subtree_keys, row.links.parent)) else {
                     break;
                 };
                 if held & keys == keys {
                     break;
                 }
-                if let Some(mut row) = self.rows.row_mut(slot) {
-                    row.subtree_keys = held | keys;
-                }
+                // The row exists and gains at least one key.
+                rows.row_mut(slot).subtree_keys = held | keys;
                 ancestor = parent;
             }
         }
