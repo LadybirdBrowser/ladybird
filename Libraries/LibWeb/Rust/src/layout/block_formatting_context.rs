@@ -6753,19 +6753,17 @@ impl<'pass> BlockFormattingContext<'pass> {
         clean: &CleanFlowChild,
         containing_block_position_in_root: FfiCssPixelPoint,
     ) -> bool {
+        let memo = &clean.memo;
         if self.floats.borrow().is_empty() {
-            return clean.memo.reads_no_floats();
+            return memo.floats_in_reach().is_empty();
         }
-        let Some(floats_read) = clean.memo.floats_read_by_contents() else {
-            return true;
-        };
-        if floats_read.read_before_top_margins_settled
-            && (floats_read.stored_in_open_top_margin_group
-                || floats_read.margins_before_box != self.margin_state().margins_since_reset)
+        if memo.holds(FlowMemoFlags::READ_BEFORE_TOP_MARGINS_SETTLED)
+            && (memo.holds(FlowMemoFlags::STORED_IN_OPEN_TOP_MARGIN_GROUP)
+                || memo.margins_before_box() != self.margin_state().margins_since_reset)
         {
             return false;
         }
-        let Some(read_start_from_border_box) = floats_read.read_start_from_border_box else {
+        let Some(read_start_from_border_box) = memo.float_read_start_from_border_box() else {
             return true;
         };
         let border_box_block_start =
@@ -6775,14 +6773,16 @@ impl<'pass> BlockFormattingContext<'pass> {
             .get()
             .max(self.lowest_right_margin_edge.get());
         if lowest_margin_edge.is_none_or(|edge| edge <= border_box_block_start + read_start_from_border_box) {
-            return floats_read.floats_in_reach.is_empty();
+            return memo.floats_in_reach().is_empty();
         }
         self.floats_in_reach_of_contents(
             self.floating_box_count(),
             read_start_from_border_box,
             border_box_block_start,
             containing_block_position_in_root.x + clean.memo.content_inline_offset,
-        ) == floats_read.floats_in_reach
+        )
+        .as_slice()
+            == memo.floats_in_reach()
     }
 
     fn note_floats_read_by_reused_contents(
@@ -6793,10 +6793,7 @@ impl<'pass> BlockFormattingContext<'pass> {
         containing_block_position_in_root: FfiCssPixelPoint,
         was_in_open_top_margin_group: bool,
     ) {
-        let Some(floats_read) = clean.memo.floats_read_by_contents() else {
-            return;
-        };
-        let Some(read_start_from_border_box) = floats_read.read_start_from_border_box else {
+        let Some(read_start_from_border_box) = clean.memo.float_read_start_from_border_box() else {
             return;
         };
         self.note_float_read_from(
@@ -6806,7 +6803,7 @@ impl<'pass> BlockFormattingContext<'pass> {
                 - clean.sizes.border_box_top()
                 + read_start_from_border_box,
         );
-        if was_in_open_top_margin_group && floats_read.read_before_top_margins_settled {
+        if was_in_open_top_margin_group && clean.memo.holds(FlowMemoFlags::READ_BEFORE_TOP_MARGINS_SETTLED) {
             self.note_float_read_before_top_margins_settled();
         }
     }
@@ -10092,6 +10089,60 @@ enum ChildAheadPlan {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn float_reads_follow_a_reused_box_into_another_margin_group() {
+        use in_flow_block_cache::{FloatsReadByContents, FlowMemo, FlowMemoParts, InFlowBlockKey};
+
+        let key = InFlowBlockKey {
+            container_stamp: 1,
+            incoming_outside_marker_line: None,
+            contents_ignore_quirky_margins: false,
+        };
+        let validity = fc_run_cache::FcRunCacheValidity {
+            slot_generation: u8::MAX,
+            fragment_cache_epoch: 7,
+        };
+        let start = CssPixels::from_raw(-100);
+        let memo = FlowMemo::new(FlowMemoParts {
+            key: key.clone(),
+            validity,
+            fragment_identity: 1,
+            flags: FlowMemoFlags::of(&[]),
+            content_inline_offset: CssPixels::default(),
+            baselines_from_content_top: DerivedBaselines::default(),
+            margins_left_by_contents: BlockMarginState::of_flow_root(Node::INVALID),
+            floats_read_by_contents: FloatsReadByContents {
+                margins_before_box: CollapsedMargins::default(),
+                stored_in_open_top_margin_group: true,
+                read_before_top_margins_settled: true,
+                read_start_from_border_box: Some(start),
+                floats_in_reach: SmallVec::new(),
+            },
+            floats_placed_by_contents: Vec::new(),
+            outgoing_outside_marker_line: None,
+        });
+
+        let margin = CollapsedMargins::default().with_margin(CssPixels::from_raw(300));
+        let moved = memo.placed_again(2, margin, false);
+        assert!(moved.stands_for(validity, &key));
+        assert!(!moved.stands_for(
+            fc_run_cache::FcRunCacheValidity {
+                slot_generation: 0,
+                ..validity
+            },
+            &key
+        ));
+        assert!(moved.holds(FlowMemoFlags::READ_BEFORE_TOP_MARGINS_SETTLED));
+        assert!(!moved.holds(FlowMemoFlags::STORED_IN_OPEN_TOP_MARGIN_GROUP));
+        assert_eq!(moved.float_read_start_from_border_box(), Some(start));
+        assert!(moved.floats_in_reach().is_empty());
+
+        let restored = moved.clone().placed_again(3, CollapsedMargins::default(), true);
+        assert!(restored.holds(FlowMemoFlags::STORED_IN_OPEN_TOP_MARGIN_GROUP));
+        assert_eq!(restored.margins_before_box(), CollapsedMargins::default());
+        assert_eq!(moved.margins_before_box(), margin);
+    }
 
     #[test]
     fn splitting_a_float_band_keeps_the_intrusions_on_both_sides_of_the_boundary() {
