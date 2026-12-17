@@ -110,16 +110,6 @@ pub(super) struct FloatsReadByContents {
     pub(super) floats_in_reach: smallvec::SmallVec<[block_formatting_context::FloatInReach; 2]>,
 }
 
-impl FloatsReadByContents {
-    /// Whether the contents read no float, which holds wherever the box is placed in a flow without floats, and needs
-    /// nothing kept.
-    fn read_nothing(&self) -> bool {
-        !self.read_before_top_margins_settled
-            && self.read_start_from_border_box.is_none()
-            && self.floats_in_reach.is_empty()
-    }
-}
-
 /// What the flow of a block container keeps of a block-level child it laid out and placed: enough to place the child
 /// again without laying it out, while nothing in its subtree changed, its container hands it the same, and its box
 /// still shows the fragment that layout placed. The fragment, its placement and the block-axis sizes come from the
@@ -143,8 +133,11 @@ pub(super) struct FlowMemo {
     /// the most negative of the margins since the last reset, and of those of the top margin group. The flags hold the
     /// rest.
     contents_margins: [CssPixels; 4],
-    flags: FlowMemoFlags,
-    slot_generation: u8,
+    // Even when no float reached the contents, a float placed later could. Keep
+    // the start of the affected area here, with the actual floats out of line.
+    float_read_start_from_border_box: CssPixels,
+    // The top byte holds the slot generation, leaving room for another full length in this cache line.
+    flags_and_generation: u32,
 }
 
 const _: () = assert!(size_of::<FlowMemo>() == 64);
@@ -156,7 +149,8 @@ struct RareFlowMemo {
     outgoing_outside_marker_line: Option<block_formatting_context::OutsideMarkerLine>,
     /// What the contents left in their margin state, where the compact form does not hold it.
     contents_margins: Option<block_formatting_context::BlockMarginState>,
-    floats_read: Option<FloatsReadByContents>,
+    margins_before_box: block_formatting_context::CollapsedMargins,
+    floats_in_reach: smallvec::SmallVec<[block_formatting_context::FloatInReach; 2]>,
     /// The floats the child's contents placed, relative to the child's content box.
     floats_placed: Vec<block_formatting_context::FloatingBox>,
     /// The mirror shifts of the first and last baselines, where the lines that give them are mirrored.
@@ -168,7 +162,8 @@ impl RareFlowMemo {
         let is_needed = self.incoming_outside_marker_line.is_some()
             || self.outgoing_outside_marker_line.is_some()
             || self.contents_margins.is_some()
-            || self.floats_read.is_some()
+            || self.margins_before_box != Default::default()
+            || !self.floats_in_reach.is_empty()
             || !self.floats_placed.is_empty()
             || self.baseline_mirror_shifts.is_some();
         is_needed.then(|| std::sync::Arc::new(self))
@@ -177,10 +172,7 @@ impl RareFlowMemo {
 
 impl crate::heap_size::HeapSize for RareFlowMemo {
     fn heap_size(&self, _: &mut crate::heap_size::HeapSizer) -> usize {
-        crate::heap_size::vec_bytes(&self.floats_placed)
-            + self.floats_read.as_ref().map_or(0, |floats_read| {
-                crate::heap_size::small_vec_bytes(&floats_read.floats_in_reach)
-            })
+        crate::heap_size::vec_bytes(&self.floats_placed) + crate::heap_size::small_vec_bytes(&self.floats_in_reach)
     }
 }
 
@@ -221,6 +213,12 @@ impl FlowMemoFlags {
     /// The bits that hold the margin state the contents left.
     const MARGIN_STATE: u32 = ((1 << 20) - 1) & !((1 << 12) - 1);
 
+    const HAS_FLOAT_READ_START: u32 = 1 << 20;
+    pub(super) const READ_BEFORE_TOP_MARGINS_SETTLED: u32 = 1 << 21;
+    pub(super) const STORED_IN_OPEN_TOP_MARGIN_GROUP: u32 = 1 << 22;
+    const FLOAT_READS: u32 =
+        Self::HAS_FLOAT_READ_START | Self::READ_BEFORE_TOP_MARGINS_SETTLED | Self::STORED_IN_OPEN_TOP_MARGIN_GROUP;
+
     /// The flags with each of `facts` that holds.
     pub(super) fn of(facts: &[(u32, bool)]) -> Self {
         Self(
@@ -253,6 +251,13 @@ pub(super) struct FlowMemoParts {
 }
 
 impl FlowMemo {
+    const GENERATION_SHIFT: u32 = 24;
+    const FLAG_MASK: u32 = (1 << Self::GENERATION_SHIFT) - 1;
+
+    fn flags(&self) -> FlowMemoFlags {
+        FlowMemoFlags(self.flags_and_generation & Self::FLAG_MASK)
+    }
+
     pub(super) fn new(parts: FlowMemoParts) -> Self {
         let FlowMemoParts {
             key,
@@ -266,7 +271,26 @@ impl FlowMemo {
             floats_placed_by_contents,
             outgoing_outside_marker_line,
         } = parts;
+        let FloatsReadByContents {
+            margins_before_box,
+            stored_in_open_top_margin_group,
+            read_before_top_margins_settled,
+            read_start_from_border_box,
+            floats_in_reach,
+        } = floats_read_by_contents;
         let mut flags = FlowMemoFlags::of(&[
+            (
+                FlowMemoFlags::HAS_FLOAT_READ_START,
+                read_start_from_border_box.is_some(),
+            ),
+            (
+                FlowMemoFlags::READ_BEFORE_TOP_MARGINS_SETTLED,
+                read_before_top_margins_settled,
+            ),
+            (
+                FlowMemoFlags::STORED_IN_OPEN_TOP_MARGIN_GROUP,
+                stored_in_open_top_margin_group,
+            ),
             (flags.0, true),
             (FlowMemoFlags::HAS_FIRST_BASELINE, baselines.first.is_some()),
             (FlowMemoFlags::HAS_LAST_BASELINE, baselines.last.is_some()),
@@ -285,7 +309,13 @@ impl FlowMemo {
             // NB: A child that gives its container a first baseline leaves no outside marker line waiting for one.
             outgoing_outside_marker_line: outgoing_outside_marker_line.filter(|_| baselines.first.is_none()),
             contents_margins: None,
-            floats_read: (!floats_read_by_contents.read_nothing()).then_some(floats_read_by_contents),
+            // Once the top margins have settled, reads depend only on the floats in reach.
+            margins_before_box: if read_before_top_margins_settled {
+                margins_before_box
+            } else {
+                Default::default()
+            },
+            floats_in_reach,
             floats_placed: floats_placed_by_contents,
             baseline_mirror_shifts: (baselines.first_mirror_shift != CssPixels::default()
                 || baselines.last_mirror_shift != CssPixels::default())
@@ -298,6 +328,7 @@ impl FlowMemo {
             }
             None => rare.contents_margins = Some(margins_left_by_contents),
         }
+        debug_assert_eq!(flags.0 & !Self::FLAG_MASK, 0);
         Self {
             fragment_identity,
             rare: rare.into_shared(),
@@ -310,8 +341,8 @@ impl FlowMemo {
                 baselines.inline_alignment.unwrap_or_default(),
             ],
             contents_margins,
-            flags,
-            slot_generation: validity.slot_generation,
+            float_read_start_from_border_box: read_start_from_border_box.unwrap_or_default(),
+            flags_and_generation: flags.0 | (u32::from(validity.slot_generation) << Self::GENERATION_SHIFT),
         }
     }
 
@@ -326,7 +357,7 @@ impl FlowMemo {
 
     fn validity(&self) -> fc_run_cache::FcRunCacheValidity {
         fc_run_cache::FcRunCacheValidity {
-            slot_generation: self.slot_generation,
+            slot_generation: (self.flags_and_generation >> Self::GENERATION_SHIFT) as u8,
             fragment_cache_epoch: self.fragment_cache_epoch,
         }
     }
@@ -340,17 +371,22 @@ impl FlowMemo {
         in_open_top_margin_group: bool,
     ) -> Self {
         self.fragment_identity = fragment_identity;
-        if let Some(rare) = self.rare.as_mut().filter(|rare| rare.floats_read.is_some())
-            && let Some(floats_read) = std::sync::Arc::make_mut(rare).floats_read.as_mut()
-        {
-            floats_read.margins_before_box = margins_before_box;
-            floats_read.stored_in_open_top_margin_group = in_open_top_margin_group;
+        if self.holds(FlowMemoFlags::READ_BEFORE_TOP_MARGINS_SETTLED) {
+            if in_open_top_margin_group {
+                self.flags_and_generation |= FlowMemoFlags::STORED_IN_OPEN_TOP_MARGIN_GROUP;
+            } else {
+                self.flags_and_generation &= !FlowMemoFlags::STORED_IN_OPEN_TOP_MARGIN_GROUP;
+            }
+            if self.margins_before_box() != margins_before_box {
+                let rare = self.rare.get_or_insert_default();
+                std::sync::Arc::make_mut(rare).margins_before_box = margins_before_box;
+            }
         }
         self
     }
 
     pub(super) fn holds(&self, fact: u32) -> bool {
-        self.flags.holds(fact)
+        self.flags().holds(fact)
     }
 
     fn incoming_outside_marker_line(&self) -> Option<block_formatting_context::OutsideMarkerLine> {
@@ -382,7 +418,7 @@ impl FlowMemo {
     /// What the contents of `node`, the child, left in their margin state.
     pub(super) fn margins_left_by_contents(&self, node: Node) -> block_formatting_context::BlockMarginState {
         if self.holds(FlowMemoFlags::MARGINS_COMPACT) {
-            return block_formatting_context::BlockMarginState::of_compact(node, self.contents_margins, self.flags);
+            return block_formatting_context::BlockMarginState::of_compact(node, self.contents_margins, self.flags());
         }
         self.rare
             .as_ref()
@@ -390,15 +426,20 @@ impl FlowMemo {
             .expect("a memo keeps the margins of the contents in the compact form or with the rare facts")
     }
 
-    /// What the contents read of floats, where they read any or got clearance.
-    pub(super) fn floats_read_by_contents(&self) -> Option<&FloatsReadByContents> {
-        self.rare.as_ref()?.floats_read.as_ref()
+    pub(super) fn float_read_start_from_border_box(&self) -> Option<CssPixels> {
+        self.holds(FlowMemoFlags::HAS_FLOAT_READ_START)
+            .then_some(self.float_read_start_from_border_box)
     }
 
-    /// Whether the contents read no float where they were laid out without a float in reach.
-    pub(super) fn reads_no_floats(&self) -> bool {
-        self.floats_read_by_contents()
-            .is_none_or(|floats_read| floats_read.floats_in_reach.is_empty())
+    pub(super) fn margins_before_box(&self) -> block_formatting_context::CollapsedMargins {
+        self.rare
+            .as_ref()
+            .map(|rare| rare.margins_before_box)
+            .unwrap_or_default()
+    }
+
+    pub(super) fn floats_in_reach(&self) -> &[block_formatting_context::FloatInReach] {
+        self.rare.as_ref().map_or(&[], |rare| &rare.floats_in_reach)
     }
 
     /// The floats the child's contents placed, relative to the child's content box.
@@ -413,9 +454,10 @@ impl FlowMemo {
             ("validity", self.validity() == other.validity()),
             ("stamp", self.container_stamp == other.container_stamp),
             (
-                // NB: The margins are compared below.
+                // Margins are compared below. The float reads depend on the placement.
                 "flags",
-                self.flags.0 & !FlowMemoFlags::MARGIN_STATE == other.flags.0 & !FlowMemoFlags::MARGIN_STATE,
+                self.flags().0 & !(FlowMemoFlags::MARGIN_STATE | FlowMemoFlags::FLOAT_READS)
+                    == other.flags().0 & !(FlowMemoFlags::MARGIN_STATE | FlowMemoFlags::FLOAT_READS),
             ),
             (
                 "inline offset",
