@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body>
+<script>
+    test(() => {
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync(`
+            :host { padding-left: 1px; }
+            :host([active]) { padding-left: 2px; }
+            :host([active])::before { content: "active"; }
+            :host([active]) > span { padding-top: 3px; }
+            :is(:host, span) { padding-right: 4px; }
+        `);
+        const makeHost = active => {
+            const host = document.createElement("div");
+            host.toggleAttribute("active", active);
+            const root = host.attachShadow({ mode: "open" });
+            root.adoptedStyleSheets = [sheet];
+            root.append(document.createElement("span"));
+            document.body.append(host);
+            return host;
+        };
+        const print = host => {
+            const hostStyle = getComputedStyle(host);
+            const before = getComputedStyle(host, "::before");
+            const childStyle = getComputedStyle(host.shadowRoot.firstChild);
+            println([hostStyle.paddingLeft, hostStyle.paddingRight, before.content].join(" "));
+            println([childStyle.paddingLeft, childStyle.paddingTop, childStyle.paddingRight].join(" "));
+        };
+
+        const first = makeHost(false);
+        const second = makeHost(true);
+        const third = makeHost(false);
+        print(first);
+        print(second);
+        print(third);
+
+        first.toggleAttribute("active");
+        second.toggleAttribute("active");
+        print(first);
+        print(second);
+        sheet.insertRule(":host { padding-bottom: 5px; }", sheet.cssRules.length);
+        println(getComputedStyle(third).paddingBottom);
+        sheet.deleteRule(0);
+        print(third);
+    });
+</script>
