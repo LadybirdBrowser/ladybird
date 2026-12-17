@@ -1,0 +1,20 @@
+<!doctype html>
+<script src="../include.js"></script>
+<body>
+<script>
+    promiseTest(async () => {
+        async function check(extension) {
+            const image = new Image();
+            document.body.append(image);
+            const start = performance.now();
+            image.src = "../../data/short-frame-delays." + extension;
+            await image.decode();
+            await waitForImageAnimationState(image.src, state => state.loopsCompleted > 0);
+            return performance.now() - start;
+        }
+
+        const formats = ["gif", "webp", "png"];
+        const durations = await Promise.all(formats.map(check));
+        formats.forEach((format, i) => println(`${format}: ${durations[i] >= 190 ? "PASS" : "loop finished too early"}`));
+    });
+</script>

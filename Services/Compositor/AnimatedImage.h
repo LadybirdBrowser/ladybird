@@ -70,8 +70,6 @@ public:
 private:
     static constexpr u32 BUFFER_POOL_SIZE = 8;
     static constexpr u32 REQUEST_BATCH_SIZE = 4;
-    // NB: The decoders hand out what the file says, which can be 0 for each frame of a loop.
-    static constexpr u32 MINIMUM_FRAME_DURATION_IN_MILLISECONDS = 10;
 
     struct BufferSlot {
         Optional<u32> frame_index;

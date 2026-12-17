@@ -19,7 +19,8 @@ AnimatedImage::AnimatedImage(Description description)
 {
     VERIFY(!m_frame_durations_in_milliseconds.is_empty());
     for (auto& duration : m_frame_durations_in_milliseconds) {
-        duration = max(duration, MINIMUM_FRAME_DURATION_IN_MILLISECONDS);
+        if (duration <= 10)
+            duration = 100;
         m_loop_duration_in_milliseconds += duration;
     }
 }

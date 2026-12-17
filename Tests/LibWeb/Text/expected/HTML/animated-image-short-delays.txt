@@ -1,0 +1,3 @@
+gif: PASS
+webp: PASS
+png: PASS
