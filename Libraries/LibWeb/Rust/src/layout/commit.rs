@@ -552,8 +552,7 @@ impl<'tree> Commit<'_, 'tree> {
         );
         // NB: A row keeps the containing block stamped on it while that stays the containing block its link names. A
         //     row stamped with none, because its containing block had no row yet, is stamped again.
-        if !row_existed_before_this_commit
-            || link_change.paint_order_link_inputs_changed
+        if (row_existed_before_this_commit && link_change.paint_order_link_inputs_changed)
             || link.placement.containing_block.is_invalid()
             || crate::painting::paint_read::GeometryRead::paintable_data(&self.arena().paintable_rows(), node)
                 .containing_block
@@ -815,13 +814,32 @@ impl<'tree> Commit<'_, 'tree> {
             }
             fragment_content_changed |= enclosing_line_root_changes.fragment_changed;
         } else if offset_changed {
+            // A new box starts with no containing block. Where its parent is its containing
+            // block and already committed, record it now. PLACE below will invalidate the
+            // parent's ink overflow along with the box's. This saves revisiting the link and
+            // sending the same change again at the end of the commit.
+            if !row_existed_before_this_commit {
+                let block = link.placement.containing_block;
+                if !block.is_invalid()
+                    && self.arena().data(node).parent.get() == block
+                    && self.was_met(block)
+                    && !self.broken_boxes.contains_key(&block.slot_index())
+                    && self.arena().paintable_row_is_populated(block)
+                {
+                    self.arena_mut()
+                        .paintable_rows_mut()
+                        .paintable_data_mut(node)
+                        .containing_block = block;
+                }
+            }
             paint_change |= RowPaintChange::PLACE;
         }
-        if offset_changed {
+        // NewRow already covers both the box and its descendants.
+        if row_existed_before_this_commit && offset_changed {
             self.arena_mut()
                 .note_visual_context_box_dirty(node, VisualContextBoxDirtyKind::MovedWithDescendants);
         }
-        if fragment_content_changed {
+        if row_existed_before_this_commit && fragment_content_changed {
             self.arena_mut()
                 .note_visual_context_box_dirty(node, VisualContextBoxDirtyKind::RecommittedInPlace);
         }

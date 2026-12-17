@@ -47,7 +47,9 @@ impl BoxDirtyBits {
     }
 
     pub fn moves_descendants(&self) -> bool {
-        self.contains(VisualContextBoxDirtyKind::MovedWithDescendants)
+        // Descendants of a newly populated box can already have paintable rows.
+        self.contains(VisualContextBoxDirtyKind::NewRow)
+            || self.contains(VisualContextBoxDirtyKind::MovedWithDescendants)
             || self.contains(VisualContextBoxDirtyKind::ContainingBlockChanged)
     }
 
@@ -157,6 +159,7 @@ mod tests {
         assert!(bits.moves_descendants());
         assert!(!bits.is_value_only());
         assert!(dirty.boxes[&slot(3, 2)].contains(VisualContextBoxDirtyKind::NewRow));
+        assert!(dirty.boxes[&slot(3, 2)].moves_descendants());
         assert!(!dirty.is_value_only());
     }
 
