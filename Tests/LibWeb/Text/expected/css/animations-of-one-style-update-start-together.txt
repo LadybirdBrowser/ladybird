@@ -1,0 +1,4 @@
+move starts at the frame that began it: true
+fade starts at the frame that began it: true
+turn starts at the frame that began it: true
+fade starts at the frame that began it: true

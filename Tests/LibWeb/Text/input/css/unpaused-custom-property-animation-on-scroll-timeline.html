@@ -1,0 +1,48 @@
+<!doctype html>
+<style>
+    @property --t {
+        syntax: "<number>";
+        inherits: false;
+        initial-value: 0;
+    }
+
+    @keyframes move {
+        to {
+            --t: 1;
+        }
+    }
+
+    #scroller {
+        width: 100px;
+        height: 100px;
+        overflow: scroll;
+    }
+
+    #content {
+        height: 1100px;
+    }
+
+    #box {
+        animation: move 1s linear paused;
+    }
+</style>
+<div id="scroller"><div id="content"></div></div>
+<div id="box"></div>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const timeline = new ScrollTimeline({ source: scroller });
+        scroller.scrollTop = (scroller.scrollHeight - scroller.clientHeight) / 2;
+        await animationFrame();
+        await animationFrame();
+
+        const animation = box.getAnimations()[0];
+        animation.timeline = timeline;
+        await animation.ready;
+        println(`paused: ${animation.currentTime}`);
+
+        box.style.animationPlayState = "running";
+        await animation.ready;
+        println(`unpaused: ${animation.currentTime}`);
+    });
+</script>

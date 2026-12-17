@@ -1420,7 +1420,9 @@ void EventLoop::update_the_rendering_after_style_and_layout(Vector<GC::Root<DOM:
     //         update, which makes them ready (https://drafts.csswg.org/web-animations-1/#ready): their pending play
     //         tasks run at its time, and the layout of step 19 samples them from there. Left pending until the next
     //         update, they would not run in the tasks before it, beside which the render clock ticks a document's
-    //         running animations. What the compositor may run keeps the start it is handed until then.
+    //         running animations, and they would start later than the ones that do by however late that update comes.
+    //         A transition the compositor may run stays pending, as it keeps the time of its style change event to
+    //         start at.
     for (auto& document : docs) {
         // NB: A play task resolves the animation's ready promise.
         TemporaryExecutionContext execution_context { document->relevant_settings_object() };

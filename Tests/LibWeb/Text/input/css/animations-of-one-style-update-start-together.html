@@ -1,0 +1,82 @@
+<!doctype html>
+<style>
+    @property --t {
+        syntax: "<number>";
+        inherits: false;
+        initial-value: 0;
+    }
+
+    @keyframes move {
+        to {
+            --t: 1;
+        }
+    }
+
+    @keyframes fade {
+        to {
+            opacity: 0;
+        }
+    }
+
+    @keyframes turn {
+        to {
+            rotate: 1turn;
+        }
+    }
+
+    div {
+        width: 10px;
+        height: 10px;
+        background: green;
+    }
+
+    .running {
+        animation:
+            move 60s linear,
+            fade 60s linear,
+            turn 60s linear;
+    }
+
+    .running ~ .delayed {
+        animation: fade 60s 30s linear;
+    }
+</style>
+<div id="box"></div>
+<div id="delayedBox" class="delayed"></div>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        await animationFrame();
+        await animationFrame();
+
+        internals.setManualRenderingOpportunities(true);
+        async function renderFrame(callback) {
+            const frame = new Promise(resolve =>
+                requestAnimationFrame(time => {
+                    callback?.();
+                    resolve(time);
+                })
+            );
+            internals.injectRenderingOpportunity(performance.now());
+            const frameTime = await frame;
+            await new Promise(resolve => setTimeout(resolve, 0));
+            return frameTime;
+        }
+
+        // The style update of this frame begins the animations.
+        const firstFrameTime = await renderFrame(() => {
+            box.className = "running";
+        });
+
+        // The update after the one that began the animations comes late, as when a long task is in between.
+        await new Promise(resolve => setTimeout(resolve, 50));
+        await renderFrame();
+        internals.setManualRenderingOpportunities(false);
+
+        for (const animation of [...box.getAnimations(), ...delayedBox.getAnimations()]) {
+            const startsAtFirstFrame = Math.abs(animation.startTime - firstFrameTime) < 1;
+            println(`${animation.animationName} starts at the frame that began it: ${startsAtFirstFrame}`);
+        }
+        done();
+    });
+</script>
