@@ -426,6 +426,14 @@ impl LayoutNodeArena {
             end <= MAX_NODE_SLOT_COUNT as usize,
             "layout node arena exhausted its slot index space"
         );
+        // The build hands over chunks in index order. Put their unused tails on the stack
+        // highest first, so that taking the free slots can skip sorting them next time.
+        for chunk in filled.iter().rev() {
+            let start = chunk.index as usize * SLOTS_PER_CHUNK;
+            for index in (start + chunk.used..start + SLOTS_PER_CHUNK).rev() {
+                self.free_list.push(free_slot_entry(index as u32, 0));
+            }
+        }
         let previous_end = self.slot_metadata.len();
         for index in (previous_end..first_slot).rev() {
             self.free_list.push(free_slot_entry(index as u32, 0));
@@ -494,9 +502,6 @@ impl LayoutNodeArena {
                 .expect("layout node arena live count overflowed");
             for index in chunk_slot..chunk_slot + chunk.used {
                 self.note_tree_build_allocation(NodeSlotId::new(index as u32, FRESH_ROW_GENERATION));
-            }
-            for index in (chunk_slot + chunk.used..chunk_slot + SLOTS_PER_CHUNK).rev() {
-                self.free_list.push(free_slot_entry(index as u32, 0));
             }
         }
         self.image_resources_owed_records.resize_with_default(end);
