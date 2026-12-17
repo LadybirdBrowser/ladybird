@@ -2694,27 +2694,29 @@ impl<'a> Planner<'a> {
             }
         }
 
-        let svg_attributes = self.arena.style_node_svg_attribute_facts(element);
-        if plans_svg_resources && svg_attributes.is_graphics_element {
-            // NB: The box of an SVG resource a graphics element references is built again with the element's list.
-            let in_unit_list = std::mem::take(&mut self.in_unit_list);
-            self.plan_svg_resources(element, node, *svg_attributes);
-            self.in_unit_list = in_unit_list;
-        } else if plans_svg_resources
-            && type_facts & element_adjustment_fact::IS_SVG_CLIP_PATH_ELEMENT != 0
-            && let Some(clip_path) = self
-                .arena
-                .element_by_svg_reference(element, svg_attributes.clip_path_reference_atom)
-                .filter(|&resolved| {
-                    self.engine.element_adjustment_facts(resolved) & element_adjustment_fact::IS_SVG_CLIP_PATH_ELEMENT
-                        != 0
-                })
-        {
-            // NB: A <clipPath> is clipped by the clipping path its own clip-path references.
-            //     https://drafts.fxtf.org/css-masking/#ClipPathElement
-            let in_unit_list = std::mem::take(&mut self.in_unit_list);
-            self.plan_svg_resource_with_forced_root(element, node, clip_path);
-            self.in_unit_list = in_unit_list;
+        if plans_svg_resources && type_facts & element_adjustment_fact::IS_SVG_ELEMENT != 0 {
+            let svg_attributes = self.arena.style_node_svg_attribute_facts(element);
+            if svg_attributes.is_graphics_element {
+                // NB: The box of an SVG resource a graphics element references is built again with the element's list.
+                let in_unit_list = std::mem::take(&mut self.in_unit_list);
+                self.plan_svg_resources(element, node, *svg_attributes);
+                self.in_unit_list = in_unit_list;
+            } else if type_facts & element_adjustment_fact::IS_SVG_CLIP_PATH_ELEMENT != 0
+                && let Some(clip_path) = self
+                    .arena
+                    .element_by_svg_reference(element, svg_attributes.clip_path_reference_atom)
+                    .filter(|&resolved| {
+                        self.engine.element_adjustment_facts(resolved)
+                            & element_adjustment_fact::IS_SVG_CLIP_PATH_ELEMENT
+                            != 0
+                    })
+            {
+                // NB: A <clipPath> is clipped by the clipping path its own clip-path references.
+                //     https://drafts.fxtf.org/css-masking/#ClipPathElement
+                let in_unit_list = std::mem::take(&mut self.in_unit_list);
+                self.plan_svg_resource_with_forced_root(element, node, clip_path);
+                self.in_unit_list = in_unit_list;
+            }
         }
         if can_have_children && !children_are_discarded && !self.has_svg_root && !plans_window {
             // Add ::marker and ::after once normal children are complete.
