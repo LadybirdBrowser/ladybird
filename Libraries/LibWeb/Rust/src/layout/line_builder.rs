@@ -366,6 +366,55 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
         self.containing_style
     }
 
+    /// Whether the line-over side of the lines is their block-end side, as in vertical-lr. Such a line is laid out with
+    /// its line-over side at its block start, and mirrored within itself where it is placed.
+    /// https://drafts.csswg.org/css-writing-modes-4/#line-orientation
+    fn lines_are_flipped(&self) -> bool {
+        self.containing_style.writing_mode() == writing_mode::VERTICAL_LR
+    }
+
+    /// The cells of the box of `fragment`, an atomic inline, with the sides that face the line-over and line-under
+    /// sides of the line on its top and bottom, as the line lays it out.
+    fn atomic_inline_cells_in_line(
+        &self,
+        fragment: &line_box_fragment::LineBoxFragmentData,
+    ) -> used_values::RootInputCells {
+        let mut cells = fragment.box_cells();
+        if self.lines_are_flipped() {
+            std::mem::swap(&mut cells.margin_top, &mut cells.margin_bottom);
+            std::mem::swap(&mut cells.border_top, &mut cells.border_bottom);
+            std::mem::swap(&mut cells.padding_top, &mut cells.padding_bottom);
+        }
+        cells
+    }
+
+    /// The baselines that the contents of `fragment`, an atomic inline, give it, from the side of its content box that
+    /// faces the line-over side of the line.
+    fn atomic_inline_content_baselines_in_line(
+        &self,
+        fragment: &line_box_fragment::LineBoxFragmentData,
+    ) -> formatting_context::DerivedBaselines {
+        let baselines = fragment
+            .content_baselines
+            .expect("the fragment of an element item carries the content baselines of its box");
+        if !self.lines_are_flipped() {
+            return baselines;
+        }
+        // NB: The baselines lie where the lines that give them are placed, mirrored within themselves if they are
+        //     flipped too, and the box's line-over side is its block-end side.
+        let content_block_size = fragment.box_cells().content_block_size;
+        let flip = |baseline: Option<CssPixels>, mirror_shift: CssPixels| {
+            baseline.map(|baseline| content_block_size - (baseline + mirror_shift))
+        };
+        formatting_context::DerivedBaselines {
+            first: flip(baselines.first, baselines.first_mirror_shift),
+            last: flip(baselines.last, baselines.last_mirror_shift),
+            inline_alignment: flip(baselines.inline_alignment, baselines.last_mirror_shift),
+            first_mirror_shift: CssPixels::default(),
+            last_mirror_shift: CssPixels::default(),
+        }
+    }
+
     fn style(&self, node: Node) -> StyleValues<'context> {
         if let Some((cached_node, style)) = self.style_cache.get()
             && cached_node == node
@@ -1489,7 +1538,7 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
             line_height: style.line_height(),
         };
         if fragment.is_atomic_inline {
-            let atomic_inline = fragment.box_cells();
+            let atomic_inline = self.atomic_inline_cells_in_line(fragment);
             metrics.effective_box_block_start_offset = atomic_inline.margin_top + atomic_inline.border_box_top(false);
             metrics.effective_box_block_end_offset =
                 atomic_inline.margin_bottom + atomic_inline.border_box_bottom(false);
@@ -1528,13 +1577,11 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
                 continue;
             }
             // NB: An ellipsis is text in the block's style, whichever node it stands at.
-            let (node, style_source, content_baselines, box_cells, is_ellipsis) = {
+            let (node, style_source, is_ellipsis) = {
                 let fragment = &self.line(line_index).fragments[fragment_index];
                 (
                     fragment.layout_node,
                     fragment.style_source,
-                    fragment.content_baselines,
-                    fragment.box_cells,
                     fragment.is_block_ellipsis || fragment.is_text_overflow_ellipsis,
                 )
             };
@@ -1544,13 +1591,13 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
                     self.text_fragment_layout_bounds(line_index, fragment_index, style)
                         .ascent
                 } else {
-                    let box_cells = box_cells.expect("the fragment of an element item carries the cells of its box");
+                    let line = self.line(line_index);
+                    let fragment = &line.fragments[fragment_index];
                     formatting_context::inline_box_baseline(
                         &self.context().pass,
                         node,
-                        &box_cells,
-                        content_baselines
-                            .expect("the fragment of an element item carries the content baselines of its box"),
+                        &self.atomic_inline_cells_in_line(fragment),
+                        self.atomic_inline_content_baselines_in_line(fragment),
                     )
                 };
             self.line_mut(line_index).fragments[fragment_index].baseline = fragment_baseline;
@@ -2465,7 +2512,7 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
                 snapshot.block_offset = fragment.block_offset;
             }
             let (inline_box_start, inline_box_end) = if snapshot.is_atomic_inline {
-                let atomic_inline = self.line(line_index).fragments[fragment_index].box_cells();
+                let atomic_inline = self.atomic_inline_cells_in_line(&self.line(line_index).fragments[fragment_index]);
                 (
                     snapshot.block_offset - (atomic_inline.margin_top + atomic_inline.border_box_top(false)),
                     snapshot.block_offset

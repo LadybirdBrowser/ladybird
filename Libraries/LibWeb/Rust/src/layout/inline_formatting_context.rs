@@ -4378,13 +4378,14 @@ impl<'context> InlineFormattingContext<'context> {
             let content_inline_size = self.inline_size_of_block_container_holding_lines();
             let mut lines_after_clamp_point_rect = CssPixelRect::default();
             let mut atomic_inlines_after_clamp_point = Vec::new();
+            let lines_are_flipped = self.style(self.containing_block).writing_mode() == writing_mode::VERTICAL_LR;
             for line in self.line_data().line_boxes[state_at_clamp_point.current_line_index..]
                 .iter()
                 .filter(|line| !line.is_empty())
             {
                 lines_after_clamp_point_rect.unite(line_rect(line, content_inline_size).into());
                 for fragment in line.visible_fragments() {
-                    let (x, y) = fragment.offset();
+                    let (x, y) = Self::offset_of_fragment_in_line(line, fragment, lines_are_flipped);
                     let relative_insets =
                         self.relative_insets_of_inline_ancestors(self.pass.parent(fragment.layout_node));
                     let position = FfiCssPixelPoint {
@@ -4618,10 +4619,28 @@ impl<'context> InlineFormattingContext<'context> {
         self.parent.append_floating_boxes(floating_boxes_after_clamp_point);
     }
 
+    /// Where `fragment` is placed on `line`, mirrored within the line where its lines are flipped, as in vertical-lr.
+    fn offset_of_fragment_in_line(
+        line: &line_box::LineBoxData,
+        fragment: &line_box_fragment::LineBoxFragmentData,
+        lines_are_flipped: bool,
+    ) -> (CssPixels, CssPixels) {
+        // NOTE: An interrupting block-level box is placed without line mirroring.
+        if !lines_are_flipped || line.has_block_level_box {
+            return fragment.offset();
+        }
+        let block_offset = line.mirrored_block_offset(fragment.block_offset, fragment.block_length);
+        geometry::to_physical(fragment.writing_mode, fragment.inline_offset, block_offset)
+    }
+
     fn place_atomic_inlines(&self) {
         if self.placed_atomic_inlines.borrow().is_empty() {
             return;
         }
+        // https://drafts.csswg.org/css-writing-modes-4/#line-orientation
+        // NB: The line-over side of a vertical-lr line is its block-end side, so the line is laid out mirrored within
+        //     itself, and its atomic inlines are mirrored along with its text where they are placed.
+        let lines_are_flipped = self.style(self.containing_block).writing_mode() == writing_mode::VERTICAL_LR;
         for (line_index, line) in self.line_data().line_boxes.iter().enumerate() {
             if line.has_block_level_box {
                 continue;
@@ -4630,7 +4649,7 @@ impl<'context> InlineFormattingContext<'context> {
                 if !fragment.is_atomic_inline {
                     continue;
                 }
-                let (x, y) = fragment.offset();
+                let (x, y) = Self::offset_of_fragment_in_line(line, fragment, lines_are_flipped);
                 // Atomic boxes are painted independently of their line fragments. Apply the inline ancestors'
                 // relative insets to their placement as well as to the line data folded below.
                 let relative_insets = self.relative_insets_of_inline_ancestors(self.pass.parent(fragment.layout_node));
