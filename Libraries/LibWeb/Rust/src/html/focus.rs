@@ -1173,6 +1173,9 @@ fn set_focused_area(
     }
 
     document.document_core().set_focused_area(focused_area);
+    if let Some(editing) = crate::editing::document_editing::editing_of(&document) {
+        editing.focused_control_selection_set_by_script.set(false);
+    }
     set_focused_container_has_explicit_focus(main_thread, document, false);
     publish_focused_text_control_nodes(main_thread, old_focused_area, false);
     publish_focused_text_control_nodes(main_thread, focused_area, true);

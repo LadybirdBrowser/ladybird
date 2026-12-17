@@ -60,6 +60,7 @@ pub const EDITING_TASK_WRITING_SUGGESTION_SELECTION_CHECK: u8 = 1 << 3;
 
 /// The editing state of a document.
 pub(crate) struct DocumentEditing {
+    pub(crate) focused_control_selection_set_by_script: Cell<bool>,
     pub(crate) history: EditingHistory,
     pub(crate) spelling: Spelling,
     pub(crate) suggestions: WritingSuggestions,
@@ -91,6 +92,7 @@ impl DocumentEditingField {
     pub(crate) fn ensure(&self) -> &DocumentEditing {
         if self.editing.get().is_null() {
             let editing = Box::new(DocumentEditing {
+                focused_control_selection_set_by_script: Cell::new(false),
                 history: EditingHistory::new(),
                 spelling: Spelling::new(),
                 suggestions: WritingSuggestions::new(),

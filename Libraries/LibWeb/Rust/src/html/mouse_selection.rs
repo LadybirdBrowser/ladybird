@@ -971,6 +971,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
     fn press(&mut self, input: &MouseSelectionInput) -> bool {
         let point = CssPixelPoint::from(input.point);
         let pressed_select = Option::<NodeRef>::from(input.pressed_node).and_then(select_for_press);
+        let previous_focus = focused_area(self.document);
         let caret = self.prepare_mouse_selection(point);
         if let Some(select) = pressed_select
             && select.document() == self.document
@@ -1006,12 +1007,44 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
             return false;
         }
 
-        if cfg!(target_os = "macos")
+        let single_click = input.click_count == 1 && input.modifiers & MODIFIER_SHIFT == 0;
+        let preserve_selection = cfg!(target_os = "macos")
             && input.press_is_drag_candidate
-            && input.click_count == 1
-            && input.modifiers & MODIFIER_SHIFT == 0
-            && self.selection_contains_position(&caret)
+            && single_click
+            && self.selection_contains_position(&caret);
+        if preserve_selection {
+            self.stop_updating_selection();
+        }
+
+        if single_click
+            && crate::editing::document_editing::editing_of(&self.document)
+                .is_some_and(|editing| editing.focused_control_selection_set_by_script.get())
+            && let Some(hit_node) = self.resolve(caret.boundary.node)
+            && let Some(target) = self.active_input_events_target(hit_node)
+            && target.kind == InputEventsTargetKind::TextControl
+            && Some(target.node) != previous_focus
         {
+            let control = text_control_core(&target.node);
+            if control.selection_start() != control.selection_end() {
+                let Some((caret, _)) = self.fire_selectstart_event(point, caret) else {
+                    return false;
+                };
+                let Some(hit_node) = self.resolve(caret.boundary.node) else {
+                    return false;
+                };
+                if self.active_input_events_target(hit_node) != Some(target) {
+                    return false;
+                }
+                self.state.set_target(Some(target));
+                self.set_caret_for_auto_scroll(&caret);
+                if !preserve_selection {
+                    self.state.mode.set(MOUSE_SELECTION_MODE_CHARACTER);
+                    return true;
+                }
+            }
+        }
+
+        if preserve_selection {
             self.outcome.preserved = true;
             return false;
         }
@@ -1029,16 +1062,27 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
             return false;
         }
         debug_assert_ne!(self.state.mode.get(), MOUSE_SELECTION_MODE_NONE);
+        self.set_caret_for_auto_scroll(&caret);
+        true
+    }
 
+    fn set_caret_for_auto_scroll(&mut self, caret: &Caret) {
         // NB: Initiating the selection may run script (setting a selection inside an editing host runs the focusing
         //     steps on it), which may have rebuilt the layout tree and invalidated the caret position's box.
         if self.is_populated(caret.paintable) {
             self.outcome.caret_paintable = caret.paintable;
         }
-        true
     }
 
     fn preserved_press_dragged(&mut self, input: &MouseSelectionInput) -> bool {
+        if let Some(target) = self.state.target() {
+            if self.active_input_events_target(target.node) != Some(target) {
+                return false;
+            }
+            self.state.mode.set(MOUSE_SELECTION_MODE_CHARACTER);
+            return true;
+        }
+
         let point = CssPixelPoint::from(input.point);
         let Some(caret) = self.prepare_mouse_selection(point) else {
             return false;
@@ -1052,13 +1096,14 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         if !self.initiate_character_selection(&caret, user_select, false) {
             return false;
         }
-        if self.is_populated(caret.paintable) {
-            self.outcome.caret_paintable = caret.paintable;
-        }
+        self.set_caret_for_auto_scroll(&caret);
         true
     }
 
     fn preserved_press_released(&mut self, input: &MouseSelectionInput) {
+        if self.state.target().is_some() {
+            return;
+        }
         let Some(caret) = self.caret_position_from_point(input.point.into(), None) else {
             return;
         };
