@@ -731,9 +731,6 @@ pub struct Vm {
     /// properties: the writable own data properties they change and the properties they add, by shape and name (see
     /// put_by_value_with_keyed_store_cache()).
     keyed_property_store_cache: KeyedPropertyLookupCache,
-    /// An empty cache that PutByValue fills for one put at a time, to find out how to remember it in the keyed
-    /// property store cache.
-    keyed_property_store_scratch_cache: PropertyLookupCache,
     host_ensure_can_add_private_element: Cell<HostEnsureCanAddPrivateElement>,
     host_get_code_for_eval: Cell<HostGetCodeForEval>,
     host_ensure_can_compile_strings: Cell<HostEnsureCanCompileStrings>,
@@ -925,7 +922,6 @@ impl Vm {
             prototype_transition_cache: Box::new(PrototypeTransitionCache::new()),
             construct_shape_cache: Box::new(ConstructShapeCache::new()),
             keyed_property_store_cache: KeyedPropertyLookupCache::new(),
-            keyed_property_store_scratch_cache: PropertyLookupCache::new(),
             host_ensure_can_add_private_element: Cell::new(default_host_ensure_can_add_private_element),
             host_get_code_for_eval: Cell::new(default_host_get_code_for_eval),
             host_ensure_can_compile_strings: Cell::new(default_host_ensure_can_compile_strings),
@@ -2107,10 +2103,6 @@ impl Vm {
 
     pub fn keyed_property_store_cache(&self) -> &KeyedPropertyLookupCache {
         &self.keyed_property_store_cache
-    }
-
-    pub fn keyed_property_store_scratch_cache(&self) -> &PropertyLookupCache {
-        &self.keyed_property_store_scratch_cache
     }
 
     /// Stores the value the running frame returns and clears its exception, for the slow paths that leave the

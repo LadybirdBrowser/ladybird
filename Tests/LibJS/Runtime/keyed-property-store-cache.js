@@ -103,6 +103,22 @@ describe("keyed property store cache", () => {
         expect(Object.keys(added).length).toBe(10);
     });
 
+    test("a setter can reenter a keyed store and replace itself on the receiver", () => {
+        const prototype = {
+            set x(value) {
+                write(this, "y", value * 2);
+                Object.defineProperty(this, "x", { value, writable: true });
+            },
+        };
+        for (let i = 0; i < 50; ++i) {
+            const object = Object.create(prototype);
+            write(object, "x", i);
+            write(object, "x", i + 1);
+            expect(object.x).toBe(i + 1);
+            expect(object.y).toBe(i * 2);
+        }
+    });
+
     test("additions to objects of the same shape", () => {
         const objects = makeObjects();
         const prototype = {};
