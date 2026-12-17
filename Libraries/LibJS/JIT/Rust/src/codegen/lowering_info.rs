@@ -450,6 +450,7 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
             ..plain
         },
         // The tag of an operand, with a bit that tells two of the tags apart set.
+        Op::CheckNoAlias => plain,
         Op::CheckIdentityComparable => plain.with_temps(1),
         Op::CheckObject | Op::CheckObjectOrNull => plain,
         // The function object.
