@@ -1924,26 +1924,14 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
         // NB: A line's direction is its block's, unless unicode-bidi: plaintext gave the line the direction of its own
         //     first strong character, and start and end are that direction's edges.
         let line_direction = self.line(line_index).direction;
-        let aligned_inline_offset = |inline_length| {
-            let excess = self.available_inline_size_for_current_line.to_px_or_zero() - inline_length;
-            if excess < CssPixels::default() {
-                return if line_direction == direction::RTL {
-                    start_inline_offset + excess
-                } else {
-                    start_inline_offset
-                };
-            }
-            start_inline_offset
-                + match text_align {
-                    text_align::CENTER | text_align::_WEBKIT_CENTER | text_align::_LIBWEB_INHERIT_OR_CENTER => {
-                        excess / 2
-                    }
-                    text_align::START if line_direction == direction::RTL => excess,
-                    text_align::END if line_direction == direction::LTR => excess,
-                    text_align::RIGHT | text_align::_WEBKIT_RIGHT => excess,
-                    text_align::MATCH_PARENT => unreachable!("match-parent must be resolved"),
-                    _ => CssPixels::default(),
-                }
+        let aligned_inline_offset = |length| {
+            aligned_line_start(
+                self.available_inline_size_for_current_line,
+                length,
+                start_inline_offset,
+                line_direction,
+                text_align,
+            )
         };
         let (line_inline_length, hanging_space) = {
             let line = self.line(line_index);
@@ -2643,6 +2631,33 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
 }
 
 // https://drafts.csswg.org/css2/#propdef-vertical-align
+/// Where the line starts within the space left by floats, after applying text alignment.
+pub(super) fn aligned_line_start(
+    available: AvailableSize,
+    inline_length: CssPixels,
+    start_inline_offset: CssPixels,
+    line_direction: u8,
+    text_align: u8,
+) -> CssPixels {
+    let excess = available.to_px_or_zero() - inline_length;
+    if excess < CssPixels::default() {
+        return if line_direction == direction::RTL {
+            start_inline_offset + excess
+        } else {
+            start_inline_offset
+        };
+    }
+    start_inline_offset
+        + match text_align {
+            text_align::CENTER | text_align::_WEBKIT_CENTER | text_align::_LIBWEB_INHERIT_OR_CENTER => excess / 2,
+            text_align::START if line_direction == direction::RTL => excess,
+            text_align::END if line_direction == direction::LTR => excess,
+            text_align::RIGHT | text_align::_WEBKIT_RIGHT => excess,
+            text_align::MATCH_PARENT => unreachable!("match-parent must be resolved"),
+            _ => CssPixels::default(),
+        }
+}
+
 // https://drafts.csswg.org/css-text-3/#text-align-last-property
 // This property describes how the last line of a block or a line right before a forced line break is aligned.
 /// The text-align a line takes: the block's text-align-last for its last line or a line before a forced break, and its

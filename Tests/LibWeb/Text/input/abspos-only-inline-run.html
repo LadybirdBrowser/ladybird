@@ -29,5 +29,13 @@
         run.style.textAlign = "start";
         run.dir = "rtl";
         positions();
+
+        // The line is both the first and the last, even when the indent overflows it.
+        run.style.textAlignLast = "left";
+        positions();
+        run.style.textIndent = "400px";
+        positions();
+        run.dir = "ltr";
+        positions();
     });
 </script>
