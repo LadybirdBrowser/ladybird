@@ -41,7 +41,7 @@ use crate::css::style::custom_property_cascade::{
 use crate::css::style::memory_report::{MemoryOwner, MemoryReport};
 use crate::fork::ForkReset;
 use smallvec::SmallVec;
-use std::cell::Cell;
+use std::cell::{Cell, OnceCell};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -1994,7 +1994,8 @@ impl Live {
                 self.hints.add_for(node, bits, entry);
             }
             recycle(&mut memo.added);
-            // The path and its keys are valid only for this transaction.
+            // The filters and the path are valid only for this transaction.
+            memo.levels.clear();
             if let Some(path) = &mut memo.ancestors {
                 path.recycle();
             }
@@ -2842,6 +2843,8 @@ struct RelativeAnchors {
 /// What a thread following changes keeps between the changes it follows in a transaction.
 #[derive(Default)]
 struct FollowScratch {
+    /// The filters this thread has used most recently in this transaction.
+    levels: SmallVec<[Box<Level>; 4]>,
     memo: CompoundMemo,
     /// Where siblings stand, now and before the transaction.
     after: MatchScratch,
@@ -2911,6 +2914,7 @@ impl FollowScratch {
         self.memo.heap_size()
             + self.after.heap_size()
             + self.before.heap_size()
+            + crate::heap_size::small_vec_bytes(&self.levels)
             + crate::heap_size::vec_bytes(&self.added)
             + self.ancestors.as_ref().map_or(0, AncestorPath::heap_size)
             + crate::heap_size::map_bytes(&self.past_arrived)
@@ -3309,6 +3313,7 @@ struct Follower<'a> {
     subtrees_left: bool,
     /// Whether every entry decides in the document's tree, which is the group answers are shared in.
     all_in_the_document: bool,
+    levels: &'a mut SmallVec<[Box<Level>; 4]>,
     memo: &'a mut CompoundMemo,
     /// The hints the elements followed to get, with the rule index entry each is for, or
     /// `u32::MAX` for every entry.
@@ -3325,6 +3330,8 @@ type Links = SmallVec<[Dependency; 8]>;
 struct Level {
     links: Links,
     filter: LinkFilter,
+    /// This level without its child combinators, where it has any.
+    descendants: OnceCell<Box<Level>>,
     /// Whether every link is a descendant combinator's, which reaches the children's descendants
     /// too.
     all_descendant: bool,
@@ -3349,6 +3356,7 @@ impl Level {
         subtree_keys.sort_unstable();
         subtree_keys.dedup();
         Self {
+            descendants: OnceCell::new(),
             filter: LinkFilter::of(map, &links),
             all_descendant: links
                 .iter()
@@ -3357,6 +3365,23 @@ impl Level {
             subtree_keys,
             reaches_every_subtree,
         }
+    }
+
+    /// The links that reach below every child, which are the level's own
+    /// when all its links are descendant combinators.
+    fn continuing(&self, map: &InvalidationMap) -> &Level {
+        if self.all_descendant {
+            return self;
+        }
+        self.descendants.get_or_init(|| {
+            let links = self
+                .links
+                .iter()
+                .copied()
+                .filter(|&link| map.step(link).combinator == ReachCombinator::Descendant)
+                .collect();
+            Box::new(Level::of(map, links))
+        })
     }
 
     /// Whether a link may reach an element of a subtree whose keys `summary` summarizes: an element is tested only
@@ -3376,6 +3401,7 @@ impl<'a> Follower<'a> {
         let projection = &state.projection;
         let FollowScratch {
             memo,
+            levels,
             after: after_workspace,
             before: before_workspace,
             added,
@@ -3400,6 +3426,7 @@ impl<'a> Follower<'a> {
             subtrees_left: false,
             all_in_the_document: index.decides_only_in_the_document(),
             memo,
+            levels,
             added,
             ancestors,
             visits: 0,
@@ -3923,11 +3950,12 @@ impl<'a> Follower<'a> {
             links.dedup();
         }
         if !down.is_empty() {
-            self.descend(node, &down);
+            self.descend(node, down);
         }
-        if !across.is_empty() {
-            let first = self.projection.next_element_sibling(node);
-            self.walk_siblings(first, &Level::of(self.map, Links::new()), across);
+        if !across.is_empty()
+            && let Some(first) = self.projection.next_element_sibling(node)
+        {
+            self.with_level(Links::new(), |this, level| this.walk_siblings(first, level, across));
         }
     }
 
@@ -3935,7 +3963,7 @@ impl<'a> Follower<'a> {
     /// the sibling before it.
     fn follow_across(&mut self, first: StyleNodeID, links: &[Dependency]) {
         let across: Links = links.iter().copied().collect();
-        self.walk_siblings(Some(first), &Level::of(self.map, Links::new()), across);
+        self.with_level(Links::new(), |this, level| this.walk_siblings(first, level, across));
     }
 
     /// File a link followed from `node` with the ones reaching its children and descendants or
@@ -4058,13 +4086,12 @@ impl<'a> Follower<'a> {
         }
     }
 
-    /// Test the children of `parent` against the links in `down`, and their descendants against
+    /// Test the children of `parent` against `links`, and their descendants against
     /// the descendant combinators' among them.
-    fn descend(&mut self, parent: StyleNodeID, down: &[Dependency]) {
+    fn descend(&mut self, parent: StyleNodeID, mut links: Links) {
         // NB: A link whose key no element below the parent carries is tested against none of them.
         let summary = self.projection.subtree_keys(parent);
         let (map, mut dropped) = (self.map, Links::new());
-        let mut links: Links = down.iter().copied().collect();
         links.retain(|link| {
             let reaches = map
                 .step(*link)
@@ -4080,28 +4107,42 @@ impl<'a> Follower<'a> {
             dropped.is_empty() || self.no_element_below_carries_a_key(parent, &Level::of(map, dropped)),
             "the summary of the keys below an element lacks a key one of them carries"
         );
-        if links.is_empty() {
-            return;
+        if !links.is_empty()
+            && let Some(first) = self.projection.first_element_child(parent)
+        {
+            self.with_level(links, |this, level| this.walk_siblings(first, level, Links::new()));
         }
-        let level = Level::of(map, links);
-        let first = self.projection.first_element_child(parent);
-        self.walk_siblings(first, &level, Links::new());
+    }
+
+    /// Siblings and cousins often carry the same links to their children.
+    /// The invalidation map and the projection stay fixed for this transaction,
+    /// so equal link lists can share a filter even across separate descents.
+    fn with_level(&mut self, links: Links, walk: impl FnOnce(&mut Self, &Level)) {
+        const CAPACITY: usize = 16;
+        // Take the filter out while walking. Descending can reuse any other
+        // filter, including ones left by earlier walks on this thread.
+        let level = match self.levels.iter().rposition(|level| level.links == links) {
+            Some(slot) => self.levels.remove(slot),
+            None => Box::new(Level::of(self.map, links)),
+        };
+        walk(self, &level);
+        if self.levels.len() == CAPACITY {
+            self.levels.remove(0);
+        }
+        self.levels.push(level);
     }
 
     /// Test `first` and its later siblings against the links of `level`, which reach every child
     /// of their parent, and those in `across`, which reach the siblings after the one they were
     /// followed from.
-    fn walk_siblings(&mut self, first: Option<StyleNodeID>, level: &Level, across: Links) {
+    fn walk_siblings(&mut self, first: StyleNodeID, level: &Level, across: Links) {
         let (tree, map) = (self.projection, self.map);
-        // The links the descendants of every sibling are tested against: the level's own, where
-        // they all are a descendant combinator's.
-        let mut built: Option<Level> = None;
         let mut candidates: SmallVec<[Dependency; 8]> = SmallVec::new();
         // NB: The links reaching later siblings are tested against each sibling of the run, so
         //     their steps are looked up once, as they join it.
         let mut across: SmallVec<[(Dependency, Step); 4]> =
             across.into_iter().map(|link| (link, map.step(link))).collect();
-        let mut sibling = first;
+        let mut sibling = Some(first);
         while let Some(current) = sibling {
             // NB: With no link left to test or to descend with, no later sibling can be reached.
             if level.links.is_empty() && across.is_empty() {
@@ -4114,24 +4155,11 @@ impl<'a> Follower<'a> {
             self.visits += 1;
             candidates.clear();
             level.filter.candidates(row, &mut candidates);
-            let continuing = match level.all_descendant {
-                true => level,
-                false => &*built.get_or_insert_with(|| {
-                    Level::of(
-                        map,
-                        level
-                            .links
-                            .iter()
-                            .copied()
-                            .filter(|&link| map.step(link).combinator == ReachCombinator::Descendant)
-                            .collect(),
-                    )
-                }),
-            };
+            let continuing = level.continuing(map);
             // NB: Most elements of a walk are tested against no link, and only pass the level's on to their children.
             if candidates.is_empty() && across.is_empty() {
                 if !continuing.links.is_empty()
-                    && let first_child @ Some(_) = tree.first_element_child(current)
+                    && let Some(first_child) = tree.first_element_child(current)
                     && self.reaches_below(current, continuing)
                 {
                     self.walk_siblings(first_child, continuing, Links::new());
@@ -4169,10 +4197,9 @@ impl<'a> Follower<'a> {
                     across.push((link, map.step(link)));
                 }
             }
-            let first_child = tree.first_element_child(current);
-            if first_child.is_none() {
+            let Some(first_child) = tree.first_element_child(current) else {
                 continue;
-            }
+            };
             if added.is_empty() {
                 if !continuing.links.is_empty() && self.reaches_below(current, continuing) {
                     self.walk_siblings(first_child, continuing, Links::new());
@@ -4182,10 +4209,11 @@ impl<'a> Follower<'a> {
                 links.extend(added);
                 links.sort_unstable();
                 links.dedup();
-                let level = Level::of(map, links);
-                if self.reaches_below(current, &level) {
-                    self.walk_siblings(first_child, &level, Links::new());
-                }
+                self.with_level(links, |this, level| {
+                    if this.reaches_below(current, level) {
+                        this.walk_siblings(first_child, level, Links::new());
+                    }
+                });
             }
         }
     }
