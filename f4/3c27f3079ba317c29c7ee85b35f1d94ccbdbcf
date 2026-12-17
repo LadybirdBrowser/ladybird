@@ -1,0 +1,27 @@
+Ladybird applies per-tab values over global defaults, and requires
+a user gesture to open, close, or toggle the sidebar. Gecko uses
+sidebarAction.getContextData() and the requireUserInput schema flag.
+The rejection strings match Gecko’s, since extensions can read them.
+WebKit’s WebExtensionAPISidebarAction::toggle() checks the gesture too.
+Chromium’s SidePanelOpenFunction requires one only for opening.
+
+Ladybird keeps a click active for the document that receives it through
+the toolbar or menu listeners, until they reply or the document goes
+away — and for at most 30 seconds, which bounds a missing reply while
+allowing synchronous work beyond the 5s activation window. Gecko scopes
+withHandlingUserInput() to the call, in ExtensionChild and ext-menus.js,
+and IsHandlingUserInput() checks event depth without a timer. Chromium
+calls NotifyUserActivation() in Dispatcher::DispatchEvent() when it
+delivers the event to a background page, and ServiceWorkerData uses
+ExtensionInteractionProvider::Scope::ForWorker() for a worker. Blink
+sets kActivationLifespan to 5s. WebKit checks UserGestureIndicator::
+processingUserGesture() in WebExtensionAPISidebarAction::open().
+
+Ladybird displays the extension’s name for an empty sidebar title.
+The API still returns the empty string, and clearing the override
+restores the inherited title. Gecko separates these two values in
+sidebarAction.updateButton() and getProperty(). Chromium has no
+sidebarAction title API. WebKit keeps the title override separate from
+the extension name in WebExtensionSidebar::title().
+
+These comparisons come from reading the engines’ sources only.
