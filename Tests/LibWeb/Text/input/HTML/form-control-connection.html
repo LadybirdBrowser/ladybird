@@ -36,5 +36,19 @@
         println(`Hidden control: ${getComputedStyle(standalone).marginRight}`);
         standalone.firstChild.firstChild.remove();
         println(`After removal: ${getComputedStyle(standalone).marginRight}`);
+
+        const list = document.createElement("section");
+        container.append(list);
+        const item = '<div><input type="checkbox" required><button></button></div>';
+        list.innerHTML = item + item + '<div><input form="later"></div>';
+        const controls = Array.from(list.children).slice(0, 2).flatMap(item => Array.from(item.children));
+        println(`Outside forms: ${controls.every(control => control.form === null)}`);
+        println(`Explicit owner: ${list.lastChild.firstChild.form === form}`);
+
+        fieldset.append(list);
+        println(`Inside form: ${controls.every(control => control.form === form)}`);
+        println(`Inside fieldset: ${getComputedStyle(fieldset).marginRight}`);
+        list.innerHTML = item + item;
+        println(`Replacement: ${Array.from(list.querySelectorAll("input")).every(control => control.form === form)}`);
     });
 </script>
