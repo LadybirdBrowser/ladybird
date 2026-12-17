@@ -2851,7 +2851,12 @@ void ConnectionFromClient::set_dom_node_tag(Web::PageId, Web::UniqueNodeID node_
         MUST(new_element->append_child(*child_node));
     }
 
-    element.parent()->replace_child(*new_element, element).release_value_but_fixme_should_propagate_errors();
+    {
+        // NB: Without an execution context around it, the removal of a document element that is in a view transition would
+        //     perform a microtask checkpoint while it is under way.
+        Web::HTML::TemporaryExecutionContext context { element.document().relevant_settings_object() };
+        element.parent()->replace_child(*new_element, element).release_value_but_fixme_should_propagate_errors();
+    }
     reply(new_element->unique_id());
 }
 
@@ -2971,10 +2976,16 @@ void ConnectionFromClient::remove_dom_node(Web::PageId page_id, Web::UniqueNodeI
     auto* previous_dom_node = dom_node->previous_sibling();
     if (!previous_dom_node)
         previous_dom_node = dom_node->parent();
+    auto previous_dom_node_id = previous_dom_node->unique_id();
 
-    dom_node->remove();
+    {
+        // NB: Without an execution context around it, the removal of a document element that is in a view transition would
+        //     perform a microtask checkpoint while it is under way.
+        Web::HTML::TemporaryExecutionContext context { dom_node->document().relevant_settings_object() };
+        dom_node->remove();
+    }
 
-    reply(previous_dom_node->unique_id());
+    reply(previous_dom_node_id);
 }
 
 void ConnectionFromClient::take_document_screenshot(Web::PageId page_id, Compositing::ScreenshotRequestId request_id, bool from_the_viewport)

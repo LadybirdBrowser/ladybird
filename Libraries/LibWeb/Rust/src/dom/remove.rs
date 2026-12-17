@@ -72,6 +72,11 @@ pub(crate) fn remove(main_thread: &mut MainThread<'_>, node: NodeRef, suppress_o
     // 2. Assert: parent is non-null.
     let parent = parent.expect("a removed node has a parent");
 
+    // NB: A view transition ends as the document element it originates from leaves.
+    if parent.is_document() && node.is_element() {
+        hooks::document_element_leaves(main_thread, parent);
+    }
+
     hooks::prepare_to_change_children(main_thread, parent);
     hooks::prepare_to_disconnect(main_thread, node);
 
@@ -162,6 +167,11 @@ pub(super) fn remove_all_children_with_steps(
 
     if parent.first_child().is_none() {
         return;
+    }
+
+    // NB: A view transition ends as the document element it originates from leaves.
+    if parent.is_document() {
+        hooks::document_element_leaves(main_thread, parent);
     }
 
     hooks::prepare_to_change_children(main_thread, parent);

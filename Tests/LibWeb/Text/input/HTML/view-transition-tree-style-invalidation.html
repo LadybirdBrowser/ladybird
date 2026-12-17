@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<style>
+    #a { width: 100px; height: 50px; view-transition-name: a; view-transition-class: k; }
+    #b { width: 100px; height: 50px; view-transition-name: b; }
+    ::view-transition-group(*) { animation-play-state: paused; }
+</style>
+<style id="rules">
+    ::view-transition-group(a) { color: rgb(1, 1, 1); }
+    ::view-transition-group(b) { color: rgb(2, 2, 2); }
+    html.on::view-transition-group(*.k) { background-color: rgb(3, 3, 3); }
+    ::view-transition-image-pair(a) { color: inherit; }
+</style>
+<div id="a"></div>
+<div id="b"></div>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const root = document.documentElement;
+        const style = pseudo => getComputedStyle(root, pseudo);
+        const report = title => {
+            const [a, b, pair] = [style("::view-transition-group(a)"), style("::view-transition-group(b)"), style("::view-transition-image-pair(a)")];
+            println(`${title}: group(a) ${a.color} ${a.backgroundColor}, group(b) ${b.color} ${b.backgroundColor}, image-pair(a) ${pair.color}`);
+        };
+
+        const transition = document.startViewTransition();
+        await transition.ready;
+        report("ready");
+
+        const sheet = document.getElementById("rules").sheet;
+        sheet.cssRules[0].style.color = "rgb(4, 4, 4)";
+        report("rule of group(a) changed");
+
+        sheet.deleteRule(1);
+        report("rule of group(b) removed");
+
+        sheet.insertRule("::view-transition-group(b) { color: rgb(5, 5, 5); }", 1);
+        report("rule of group(b) inserted");
+
+        root.classList.add("on");
+        report("class added to html");
+
+        root.classList.remove("on");
+        report("class removed from html");
+
+        transition.skipTransition();
+        await transition.finished.catch(() => {});
+        done();
+    });
+</script>

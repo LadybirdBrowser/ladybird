@@ -1,0 +1,6 @@
+ready: group(a) rgb(1, 1, 1) rgba(0, 0, 0, 0), group(b) rgb(2, 2, 2) rgba(0, 0, 0, 0), image-pair(a) rgb(1, 1, 1)
+rule of group(a) changed: group(a) rgb(4, 4, 4) rgba(0, 0, 0, 0), group(b) rgb(2, 2, 2) rgba(0, 0, 0, 0), image-pair(a) rgb(4, 4, 4)
+rule of group(b) removed: group(a) rgb(4, 4, 4) rgba(0, 0, 0, 0), group(b) rgb(0, 0, 0) rgba(0, 0, 0, 0), image-pair(a) rgb(4, 4, 4)
+rule of group(b) inserted: group(a) rgb(4, 4, 4) rgba(0, 0, 0, 0), group(b) rgb(5, 5, 5) rgba(0, 0, 0, 0), image-pair(a) rgb(4, 4, 4)
+class added to html: group(a) rgb(4, 4, 4) rgb(3, 3, 3), group(b) rgb(5, 5, 5) rgba(0, 0, 0, 0), image-pair(a) rgb(4, 4, 4)
+class removed from html: group(a) rgb(4, 4, 4) rgba(0, 0, 0, 0), group(b) rgb(5, 5, 5) rgba(0, 0, 0, 0), image-pair(a) rgb(4, 4, 4)

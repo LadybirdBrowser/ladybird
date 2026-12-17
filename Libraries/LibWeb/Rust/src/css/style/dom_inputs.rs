@@ -658,8 +658,16 @@ impl<'h> ElementArrivals<'h> {
             .borrow_mut()
             .writes()
             .record_element_arrival(node, &arrival, &facts, custom_states, relations);
-        if arrival.associated_pseudo_kind_plus_one != 0 {
-            memo.note_backing_element(node);
+        match arrival.associated_pseudo_kind_plus_one.checked_sub(1) {
+            Some(kind) if super::publication::pseudo_kind::is_named_view_transition(kind) => {
+                let name = crate::dom::view_transition_tree::view_transition_name(element.node().into())
+                    .expect("an element standing for a named view transition pseudo-element has a name");
+                // SAFETY: The element holds the name.
+                let name = unsafe { super::host_atoms::intern(host, name.raw_identity()) };
+                memo.note_view_transition_name(node, name);
+            }
+            Some(kind) if !super::publication::pseudo_kind::is_view_transition(kind) => memo.note_backing_element(node),
+            _ => {}
         }
         // The engine finds an element by its ID as it is written, in every mode.
         if let Some(name) = id_name {
