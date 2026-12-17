@@ -180,19 +180,6 @@ impl NavigableScrolling {
         })
     }
 
-    /// The step of a page key: most of the scrollport's height, keeping a little of what was in view.
-    fn page_scroll_distance_for_key_input(&self, scrolling_box: Option<ScrollBox<'_>>) -> CssPixels {
-        let height = match scrolling_box.filter(|scrolling_box| !scrolling_box.is_viewport()) {
-            Some(scrolling_box) => scrolling_box.absolute_padding_box_rect().height,
-            None => self.facts().viewport_rect.height,
-        };
-        // A scrollport with no height still moves by a pixel, so a page key never leaves it stuck.
-        height
-            .scaled(0.875)
-            .max(height - CssPixels::from_integer(40))
-            .max(CssPixels::from_integer(1))
-    }
-
     /// The default action of a key that scrolls `document`, the active document, from `scroll_target`, where nothing
     /// else takes the key.
     pub(super) fn scroll_for_key(
@@ -254,20 +241,17 @@ impl NavigableScrolling {
         let _key_holds_boxes_it_scrolls = self.hold_scroll_gesture_until_key_release(key, intent);
         let direction = CssPixels::from_integer(if backward { -1 } else { 1 });
         if let Some(scrolling_box) = boxes.scrolling_box_for_key_input(point(CssPixels::default(), direction)) {
-            let delta = point(
-                CssPixels::default(),
-                direction * self.page_scroll_distance_for_key_input(Some(scrolling_box)),
-            );
+            let delta = point(CssPixels::default(), direction * scrolling_box.page_scroll_distance());
             if self.continued_scroll_step_moves(scrolling_box, delta, ScrollAnimationKind::Keyboard)
                 && self.perform_a_scroll_step_for_key_input(scrolling_box, delta, intent)
             {
                 return;
             }
         }
-        let delta = point(
-            CssPixels::default(),
-            direction * self.page_scroll_distance_for_key_input(None),
-        );
+        let Some(viewport) = boxes.layout_box(boxes.document) else {
+            return;
+        };
+        let delta = point(CssPixels::default(), direction * viewport.page_scroll_distance());
         if !boxes.viewport_is_in_scroll_chain_for_key_input(delta) {
             return;
         }

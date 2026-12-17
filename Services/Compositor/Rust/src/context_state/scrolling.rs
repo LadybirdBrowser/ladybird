@@ -1153,6 +1153,7 @@ mod tests {
                     stable_node_id: scroller_of_kind(kind),
                     parent_scroll_node_index: None,
                     scrollport_rect: IntRect::new(0, 0, 100, 100),
+                    page_step: FloatPoint { x: 87.5, y: 87.5 },
                     min_scroll_offset: FloatPoint::default(),
                     max_scroll_offset: FloatPoint { x: 0.0, y: 1000.0 },
                     is_viewport: kind == AsyncScrollNodeKind::Viewport,

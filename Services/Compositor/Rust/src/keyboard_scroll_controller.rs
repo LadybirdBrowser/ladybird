@@ -49,21 +49,6 @@ impl Default for KeyboardScrollController {
     }
 }
 
-// The step of a page key: most of the scrollport's height, keeping a little of what was in view.
-pub fn page_step_for_scrollport_height(height: f32, async_scroll_tree: &AsyncScrollTree) -> f32 {
-    let device_height_of = |css_pixels: i64| {
-        async_scroll_tree
-            .device_offset_from_css_pixels(CssPixelPoint {
-                x: CssPixels::default(),
-                y: CssPixels::from_integer(css_pixels),
-            })
-            .y
-    };
-    (height * 0.875)
-        .max(height - device_height_of(40))
-        .max(device_height_of(1))
-}
-
 impl KeyboardScrollController {
     pub fn invalidate_state(&mut self, generation: u64) {
         if generation < self.state.generation {

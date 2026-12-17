@@ -286,20 +286,6 @@ impl ContextState {
         Some(PendingFrame::within(self.async_scrolling_viewport_rect))
     }
 
-    // https://source.chromium.org/chromium/chromium/src/+/main:cc/input/scroll_utils.cc
-    // INTEROP: A page is most of the scrollport, keeping as much of the last page in view as Chromium does.
-    fn scrollbar_page_step(scrollport_length: f32, device_pixels_per_css_pixel: f32) -> f32 {
-        const MIN_FRACTION_TO_STEP_WHEN_PAGING: f32 = 0.875;
-        const MAX_OVERLAP_BETWEEN_PAGES: f32 = 40.0;
-        max(
-            1.0,
-            max(
-                scrollport_length * MIN_FRACTION_TO_STEP_WHEN_PAGING,
-                scrollport_length - MAX_OVERLAP_BETWEEN_PAGES * device_pixels_per_css_pixel,
-            ),
-        )
-    }
-
     /// Pages the scroller of the captured scrollbar once toward the pointer, from where a page scroll in flight goes,
     /// unless the thumb has reached the pointer there.
     pub(super) fn page_captured_scrollbar(&mut self, now: MonotonicTime) -> Option<PendingFrame> {
@@ -336,10 +322,7 @@ impl ContextState {
         } else {
             Orientation::Horizontal
         };
-        let step = Self::scrollbar_page_step(
-            node.scrollport_rect.primary_size_for_orientation(orientation) as f32,
-            self.async_scroll_tree.device_pixels_per_css_pixel() as f32,
-        );
+        let step = node.page_step.primary_offset_for_orientation(orientation);
         let mut destination = step_start;
         destination.set_primary_offset_for_orientation(
             orientation,

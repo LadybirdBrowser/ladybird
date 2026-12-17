@@ -1761,16 +1761,6 @@ GC::Ptr<DOM::Node> EventHandler::scroll_target_for_key_input() const
 // FIXME: Implement scroll by line and by page instead of approximating the behavior of other browsers.
 static constexpr int arrow_key_scroll_distance = 100;
 
-// The step of a page key: most of the scrollport's height, keeping a little of what was in view.
-CSSPixels EventHandler::page_scroll_distance_for_key_input(Layout::Node const* scrolling_box) const
-{
-    auto height = !scrolling_box || scrolling_box->is_viewport()
-        ? m_navigable->viewport_size().height()
-        : Painting::absolute_padding_box_rect(*scrolling_box).height();
-    // A scrollport with no height still moves by a pixel, so a page key never leaves it stuck.
-    return max(max(height.scaled(0.875), height - 40), CSSPixels(1));
-}
-
 static bool focused_area_activates_on_space(DOM::Node const* focused_area)
 {
     return is<HTML::HTMLButtonElement>(focused_area)
@@ -1838,7 +1828,7 @@ EventHandler::KeyboardScrollSnapshot EventHandler::keyboard_scroll_snapshot() co
     }
     snapshot.state = {
         .target = Painting::async_scroll_node_stable_id(*scrolling_box),
-        .page_scroll_distance = static_cast<float>(page_scroll_distance_for_key_input(scrolling_box).to_double() * document->page().client().device_pixels_per_css_pixel()),
+        .page_scroll_distance = static_cast<float>(HTML::web_navigable_scrolling_viewport_page_step(*document) * document->page().client().device_pixels_per_css_pixel()),
         .arrow_scroll_distance = static_cast<float>(arrow_key_scroll_distance * document->page().client().device_pixels_per_css_pixel()),
     };
     return snapshot;

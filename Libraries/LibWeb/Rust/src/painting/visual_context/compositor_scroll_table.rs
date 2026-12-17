@@ -91,11 +91,11 @@ pub(crate) fn compositor_scroll_node_record(
             None => VISUAL_VIEWPORT_NODE_INDEX,
         };
     let is_viewport = source.node_kind_if_live(paintable) == Some(NodeKind::Viewport);
+    let scrollport = paintable_geometry::absolute_padding_box_rect(source, paintable);
     let scrollport_rect = if is_viewport {
         IntRect::new(0, 0, device_viewport_size.width, device_viewport_size.height)
     } else {
-        DevicePixelConverter::new(device_pixels_per_css_pixel)
-            .rounded_device_rect(paintable_geometry::absolute_padding_box_rect(source, paintable))
+        DevicePixelConverter::new(device_pixels_per_css_pixel).rounded_device_rect(scrollport)
     };
     let scale = device_pixels_per_css_pixel;
     let wheel_scrollable_axes = wheel_scrollable_axes(paintable);
@@ -105,6 +105,7 @@ pub(crate) fn compositor_scroll_node_record(
         scroll_node_index: source.paintable_data(paintable).own_scroll_node_index,
         parent_scroll_node_index,
         scrollport_rect,
+        page_step: css_point_to_device_point(scroll_snap::page_scroll_step(source, paintable, scrollport), scale),
         min_scroll_offset: css_point_to_device_point(minimum_scroll_offset(source, paintable), scale),
         max_scroll_offset: css_point_to_device_point(maximum_scroll_offset(source, paintable), scale),
         scroll_node_kind,
