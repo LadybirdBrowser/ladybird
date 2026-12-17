@@ -192,6 +192,7 @@ enum class InvalidateLayoutTreeReason {
     X(ChildDocumentStyleUpdate, false)              \
     X(CursorLineNavigation, true)                   \
     X(Debugging, false)                             \
+    X(GetAnimations, false)                         \
     X(DocumentElementFromPoint, false)              \
     X(DocumentElementsFromPoint, false)             \
     X(DocumentCaretPositionFromPoint, false)        \

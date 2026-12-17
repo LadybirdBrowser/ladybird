@@ -22,6 +22,7 @@
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/Event.h>
+#include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/NavigableContainer.h>
@@ -300,10 +301,44 @@ void web_animation_event_set_time_stamp(DOM::Event*, double time_stamp);
 
 // NB: Script observes a CSS animation or transition with the style of its owning element computed, and the play state
 //     of an animation, or the animations of a node, with the style of the node document computed.
+// https://drafts.csswg.org/css-conditional-5/#animated-containers
+// NB: Whether an element around or inside the node has a style that a size container query decides, which the size of
+//     the container decides once layout settles it.
+static bool style_around_node_depends_on_size_container_query(DOM::Node& node)
+{
+    // NB: The elements around are those the style inherits through, such as the slot a slotted element is assigned to.
+    Optional<DOM::AbstractElement> inheriting_element;
+    if (auto* element = as_if<DOM::Element>(node)) {
+        inheriting_element = DOM::AbstractElement { *element };
+    } else if (auto* shadow_root = as_if<DOM::ShadowRoot>(node)) {
+        if (shadow_root->host()->style_depends_on_size_container_query())
+            return true;
+        inheriting_element = DOM::AbstractElement { *shadow_root->host() };
+    }
+    if (inheriting_element.has_value()) {
+        for (auto ancestor = inheriting_element->element_to_inherit_style_from(); ancestor.has_value(); ancestor = ancestor->element_to_inherit_style_from()) {
+            if (ancestor->element().style_depends_on_size_container_query())
+                return true;
+        }
+    }
+    bool depends = false;
+    node.for_each_in_inclusive_subtree_of_type<DOM::Element>([&](DOM::Element const& element) {
+        if (!element.style_depends_on_size_container_query())
+            return TraversalDecision::Continue;
+        depends = true;
+        return TraversalDecision::Break;
+    });
+    return depends;
+}
+
 void web_animation_update_style_of_element(DOM::Node* node, bool has_pseudo_element, u8 pseudo_element, StyleUpdateScope scope)
 {
     if (scope == StyleUpdateScope::Document) {
-        node->document().update_style();
+        auto& document = node->document();
+        document.update_style();
+        // Styles that size container queries decide depend on the sizes of their containers, which only layout settles.
+        if (!document.layout_is_up_to_date() && style_around_node_depends_on_size_container_query(*node))
+            document.update_layout(DOM::UpdateLayoutReason::GetAnimations);
         return;
     }
     DOM::AbstractElement owning_element { as<DOM::Element>(*node), has_pseudo_element ? static_cast<CSS::PseudoElement>(pseudo_element) : Optional<CSS::PseudoElement> {} };
