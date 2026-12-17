@@ -1659,9 +1659,9 @@ pub fn parse_pseudo_element_selector(
     };
     // https://drafts.csswg.org/cssom/#dom-window-getcomputedstyle
     // Parse pseudoElt as a <pseudo-element-selector>, and let type be the result.
-    // NB: Computed style lookup identifies one pseudo-element, so a view-transition argument must name it exactly.
-    if for_computed_style
-        && let PseudoElementValue::TransitionName(argument) = &pseudo_element.value
+    // NB: Computed style lookup identifies one pseudo-element, as the target of an animation does, so a view-transition
+    //     argument must name it exactly.
+    if let PseudoElementValue::TransitionName(argument) = &pseudo_element.value
         && (!matches!(argument.name, TransitionNameSelector::Name(_)) || !argument.classes.is_empty())
     {
         return Err(());
