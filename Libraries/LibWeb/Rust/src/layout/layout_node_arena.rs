@@ -4352,19 +4352,23 @@ impl LayoutNodeArena {
         self.decide_relayout_against_derived_style_shown_before_host_install(node);
     }
 
+    pub(crate) fn table_wrapper_of(&self, node: NodeSlotId) -> Option<NodeSlotId> {
+        let parent = self.data(node).parent.get();
+        (!parent.is_invalid()
+            && self.data(parent).kind.get() == NodeKind::TableWrapper
+            && self
+                .style_view(node)
+                .is_some_and(|payloads| payloads.display().is_table_inside()))
+        .then_some(parent)
+    }
+
     fn reinherit_own_derived_style_and_anonymous_descendants(&mut self, host_calls: HostCalls<'_>, node: NodeSlotId) {
         if self.node_style_record(node) == 0 {
             return;
         }
         self.reinherit_first_letter_box(host_calls, node);
         self.rewrite_used_display(host_calls, node);
-        let parent = self.data(node).parent.get();
-        let parent_is_table_wrapper_of_this_table_box = !parent.is_invalid()
-            && self.data(parent).kind.get() == NodeKind::TableWrapper
-            && self
-                .style_view(node)
-                .is_some_and(|payloads| payloads.display().is_table_inside());
-        if parent_is_table_wrapper_of_this_table_box {
+        if let Some(parent) = self.table_wrapper_of(node) {
             let derived = self.derive_anonymous_style_record(
                 self.node_style_record(node),
                 AnonymousStyleKind::TableWrapper,
