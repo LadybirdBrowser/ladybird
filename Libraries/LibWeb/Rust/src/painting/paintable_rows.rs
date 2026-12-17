@@ -113,6 +113,25 @@ mod tests {
     }
 
     #[test]
+    fn a_repopulated_row_starts_without_paint_data_from_the_previous_box() {
+        let mut arena = LayoutNodeArena::new();
+        let node = arena.allocate_for_test().slot;
+        arena
+            .write_shape(node)
+            .set_kind(crate::layout::node_data::NodeKind::BlockContainer);
+        arena.populate_paintable_row(node);
+        arena.committed_side_data_mut(node).containing_block_fragment = 3;
+        arena.ensure_stacking_context_entries_for_root(node);
+        assert!(arena.stacking_context_entries(node).is_some());
+
+        let reset = arena.prepare_paintable_row_cleared_reset(node).unwrap();
+        arena.paintable_row_cleared(reset);
+        arena.populate_paintable_row(node);
+        assert!(arena.committed_side_data(node) == &CommittedSideData::default());
+        assert!(arena.stacking_context_entries(node).is_none());
+    }
+
+    #[test]
     fn an_inline_box_shows_scrollable_overflow_once_it_stores_a_scroll_offset() {
         use crate::css::css_pixels::{CssPixelRect, CssPixels};
         use crate::layout::node_data::NodeKind;
@@ -844,6 +863,13 @@ impl LayoutNodeArena {
             store.side_data.resize_with_default(index + 1);
         }
 
+        // Growing the columns gives us default rows. Reused slots are just as empty:
+        // reset_paintable_row clears them when the old box goes away.
+        debug_assert!(store.rows.get(index).is_some_and(|row| row.slot_generation == 0));
+        debug_assert!(store.committed_side_data.get(index) == Some(&CommittedSideData::default()));
+        debug_assert!(matches!(store.visual_context_records.get(index), Some(None)));
+        debug_assert!(matches!(store.visual_context_node_handles.get(index), Some(None)));
+        debug_assert!(matches!(store.stacking_context_entries.get(index), Some(None)));
         store.population_writes += 1;
         store.rows.set(
             index,
@@ -856,14 +882,10 @@ impl LayoutNodeArena {
             overflow_style,
             ..Default::default()
         };
-        store.committed_side_data.set(index, CommittedSideData::default());
         store.paint_change_stamps.set(
             index,
             PaintChangeStamps::of_a_row_new_to_the_document(store.paint_generations.generation_writes_stamp_with()),
         );
-        store.visual_context_records.set(index, None);
-        set_visual_context_node_handles(&mut store.visual_context_node_handles, index, None);
-        drop_table(&mut store.stacking_context_entries, index);
         if let Some(dirty) = self.paintable_rows.ink_overflow_dirty.get_mut(index) {
             *dirty = false;
         }
