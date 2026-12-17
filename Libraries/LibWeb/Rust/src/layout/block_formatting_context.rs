@@ -5337,7 +5337,19 @@ impl<'pass> BlockFormattingContext<'pass> {
         // inline size being definite (aspect-ratio transfer), which an
         // independent run only commits in its prelude — so independent
         // children resolve these pre-body block sizes there instead.
-        if !has_independent_formatting_context {
+        // OPTIMIZATION: With initial block sizes on a normal box the contents alone decide
+        // its block size. There is nothing to resolve up front or transfer from the inline axis.
+        let sizes_to_contents = !has_independent_formatting_context
+            && sizing_context::is_plain_auto(style.height())
+            && sizing_context::is_plain_auto(style.min_height())
+            && style.max_height().is_none()
+            && !facts.document_in_quirks_mode()
+            && !facts.has_auto_content_box_size()
+            && !facts.has_preferred_aspect_ratio()
+            && facts.default_preferred_width().is_none()
+            && !style.display().is_table_inside()
+            && !style.display().is_flex_inside();
+        if !has_independent_formatting_context && !sizes_to_contents {
             self.resolve_block_size_before_contents(
                 sized_child,
                 available_space_for_block_size_resolution,
@@ -5549,7 +5561,26 @@ impl<'pass> BlockFormattingContext<'pass> {
 
         // An independent run resolved its automatic block size in its own epilogue; same-flow children still resolve
         // here.
-        if !has_independent_formatting_context {
+        if sizes_to_contents {
+            let size = self.compute_automatic_block_size_for_block_level_element(
+                sized_child,
+                self.metrics_of(sized_child)
+                    .available_inner_space_or_constraints_from(available_space_for_block_size_resolution),
+                input.containing_block_constraints,
+                None,
+                summary_of_children_laid_out_in_this_flow.as_ref(),
+            );
+            let resolved = sizing_context::ResolvedBlockSize {
+                content_block_size: size,
+                makes_block_size_definite: false,
+                follows_layout_input: false,
+            };
+            self.update_cells_of(sized_child, |cells| resolved.apply_to_cells(cells));
+            // The setter can still clamp a saturated size even without CSS min/max constraints.
+            if self.metrics_of(sized_child).content_block_size != size {
+                self.margin_state_mut().box_last_in_flow_child_margin_bottom_collapsed = false;
+            }
+        } else if !has_independent_formatting_context {
             self.resolve_block_size_after_contents(
                 sized_child,
                 available_space_for_block_size_resolution,
