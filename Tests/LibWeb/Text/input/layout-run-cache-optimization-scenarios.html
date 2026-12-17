@@ -92,6 +92,7 @@
 
                 const outOfFlow = makeElement("width: 10px; height: 10px");
                 outOfFlow.id = "target";
+                outOfFlow.textContent = "x";
                 outOfFlow.style.position = testCase.position;
                 if (testCase.axis === "inline") {
                     outOfFlow.style.right = "10px";
