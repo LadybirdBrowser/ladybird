@@ -169,7 +169,6 @@ define_class_ids! {
     PromiseConstructor,
     PromiseCapability,
     ResolvingFunctions,
-    AwaitedCompletion,
     PromiseReaction,
     PromiseResolvingFunction,
     RemainingElements,

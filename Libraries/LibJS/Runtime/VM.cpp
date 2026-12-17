@@ -148,9 +148,7 @@ VM::~VM()
 {
     VERIFY(s_the == this);
 
-    // The hooks may hold roots, which have to go before the heap does, and the data of the embedder's agent may not
-    // outlive the VM.
-    js_vm_set_agent(vm_abi(*this), nullptr);
+    // The hooks may hold roots, which have to go before the heap does.
     js_vm_set_embedder(vm_abi(*this), nullptr, nullptr);
     clear_host_hooks();
 
