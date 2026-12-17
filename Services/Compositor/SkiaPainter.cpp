@@ -136,7 +136,9 @@ struct SkiaPainter::PainterCallbacks {
             .fill_rect_with_rounded_corners = [](void* context, RustFFI::ResolvedFillRectWithRoundedCorners const* fill) { PainterCallbacks::painter(context).fill_rect_with_rounded_corners(*fill); },
             .stroke_rect = [](void* context, RustFFI::ResolvedStrokeRect const* stroke) { PainterCallbacks::painter(context).stroke_rect(*stroke); },
             .draw_composited_context = [](void* context, RustFFI::CompositedContextDraw const* draw) { PainterCallbacks::painter(context).draw_composited_context(*draw); },
-            .play_command_with_tile = [](void* context, DisplayListCommandType command_type, u8 const* payload, size_t payload_size, RustFFI::TileRaster const* tile, void (*paint_tile)(void*, RustFFI::FfiRasterPainter*), void* paint_tile_context) { PainterCallbacks::painter(context).play_command_with_tile(command_type, { payload, payload_size }, *tile, { paint_tile, paint_tile_context }); },
+            .make_raster = [](void* context, Gfx::IntSize size, RustFFI::CanvasAtStart const* canvas_at_start, void (*paint)(void*, RustFFI::FfiRasterPainter*), void* paint_context) -> void* { return PainterCallbacks::painter(context).make_raster(size, *canvas_at_start, { paint, paint_context }).release(); },
+            .play_command_with_raster = [](void* context, DisplayListCommandType command_type, u8 const* payload, size_t payload_size, void* raster) { PainterCallbacks::painter(context).play_command_with_raster(command_type, { payload, payload_size }, sk_ref_sp(static_cast<SkImage*>(raster))); },
+            .release_raster = [](void* raster) { static_cast<SkImage*>(raster)->unref(); },
             .draw_vector_image_from_raster = [](void* context, RustFFI::VectorImagePlacement const* placement, bool may_make_raster, void (*paint_image)(void*, RustFFI::FfiRasterPainter*), void* paint_image_context) { return PainterCallbacks::painter(context).draw_vector_image_from_raster(*placement, may_make_raster, { paint_image, paint_image_context }); },
             .draw_surface = [](void* context, RustFFI::SurfaceDraw const* draw) { PainterCallbacks::painter(context).draw_surface(*draw); },
         };
@@ -652,51 +654,34 @@ void SkiaPainter::play_command(DrawTiledDecodedImageFrame const& command)
     canvas.drawRect(to_skia_rect(pattern_rect), paint);
 }
 
-static Gfx::IntSize raster_size_of(RustFFI::TileRaster const& tile)
+sk_sp<SkImage> SkiaPainter::make_raster(Gfx::IntSize size, RustFFI::CanvasAtStart const& canvas_at_start, RasterContent content)
 {
-    return tile.size.scaled(max(tile.raster_scale, 1));
-}
-
-void SkiaPainter::paint_raster(Gfx::PaintingSurface& raster_surface, RustFFI::CanvasAtStart const& canvas_at_start, RasterContent content)
-{
-    SkiaPainter painter_of_raster { raster_surface, canvas_at_start, m_resources, { .gain_map_headroom = m_options.gain_map_headroom } };
-    auto raster_painter = painter_of_raster.raster_painter();
-    content.paint(content.context, &raster_painter);
-}
-
-sk_sp<SkImage> SkiaPainter::raster_of_tile(RustFFI::TileRaster const& tile, RasterContent tile_content)
-{
-    auto raster_size = raster_size_of(tile);
-    if (tile.cacheable) {
-        if (auto image = raster_cache().repeated_tile_raster(tile.key, raster_size, m_resources.skia_backend_context))
-            return image;
-    }
-    // NB: A tile can be larger than any surface, e.g. a background tile far wider than a bitmap can be.
-    auto tile_surface_or_error = Gfx::PaintingSurface::try_create_with_size(raster_size, Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, m_resources.skia_backend_context);
-    if (tile_surface_or_error.is_error())
+    // NB: A raster can be larger than any surface, e.g. a background tile far wider than a bitmap can be.
+    auto raster_surface_or_error = Gfx::PaintingSurface::try_create_with_size(size, Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, m_resources.skia_backend_context);
+    if (raster_surface_or_error.is_error())
         return nullptr;
-    auto tile_surface = tile_surface_or_error.release_value();
-    tile_surface->canvas().clear(SK_ColorTRANSPARENT);
-    paint_raster(*tile_surface, canvas_at_start_of_raster(raster_size, max(tile.raster_scale, 1)), tile_content);
-    auto image = tile_surface->sk_surface().makeImageSnapshot();
-    if (image && tile.cacheable)
-        raster_cache().add_repeated_tile_raster(tile.key, raster_size, m_resources.skia_backend_context, image);
-    return image;
+    auto raster_surface = raster_surface_or_error.release_value();
+    raster_surface->canvas().clear(SK_ColorTRANSPARENT);
+    {
+        SkiaPainter painter_of_raster { *raster_surface, canvas_at_start, m_resources, { .gain_map_headroom = m_options.gain_map_headroom } };
+        auto raster_painter = painter_of_raster.raster_painter();
+        content.paint(content.context, &raster_painter);
+    }
+    return raster_surface->sk_surface().makeImageSnapshot();
 }
 
-void SkiaPainter::play_command_with_tile(DisplayListCommandType command_type, ReadonlyBytes payload, RustFFI::TileRaster const& tile, RasterContent tile_content)
+void SkiaPainter::play_command_with_raster(DisplayListCommandType command_type, ReadonlyBytes payload, sk_sp<SkImage> raster)
 {
-    auto tile_raster = raster_of_tile(tile, tile_content);
     TemporaryChange current_command_payload_change { m_current_command_payload, payload };
     switch (command_type) {
     case DisplayListCommandType::DrawRepeatedTile:
-        draw_repeated_tile(read_display_list_object<DrawRepeatedTile>(payload), move(tile_raster));
+        draw_repeated_tile(read_display_list_object<DrawRepeatedTile>(payload), move(raster));
         break;
     case DisplayListCommandType::FillPath:
-        fill_path(read_display_list_object<FillPath>(payload), move(tile_raster));
+        fill_path(read_display_list_object<FillPath>(payload), move(raster));
         break;
     case DisplayListCommandType::StrokePath:
-        stroke_path(read_display_list_object<StrokePath>(payload), move(tile_raster));
+        stroke_path(read_display_list_object<StrokePath>(payload), move(raster));
         break;
     default:
         VERIFY_NOT_REACHED();
@@ -1414,17 +1399,11 @@ bool SkiaPainter::draw_vector_image_from_raster(RustFFI::VectorImagePlacement co
         return false;
 
     // NB: When the raster can't be allocated, the replay paints the records in place instead.
-    auto raster_surface_or_error = Gfx::PaintingSurface::try_create_with_size(
-        raster_rect.size(), Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, m_resources.skia_backend_context);
-    if (raster_surface_or_error.is_error()) {
-        raster_cache().finish_vector_image_raster(vector_image_id, raster_scale, m_resources.skia_backend_context, raster_rect, nullptr);
+    auto image = make_raster(raster_rect.size(), canvas_at_start_of_raster(raster_rect.size(), raster_scale, -raster_rect.location()), image_content);
+    image = raster_cache().finish_vector_image_raster(vector_image_id, raster_scale, m_resources.skia_backend_context, raster_rect, move(image));
+    if (!image)
         return false;
-    }
-    auto raster_surface = raster_surface_or_error.release_value();
-    raster_surface->canvas().clear(SK_ColorTRANSPARENT);
-    paint_raster(*raster_surface, canvas_at_start_of_raster(raster_rect.size(), raster_scale, -raster_rect.location()), image_content);
-    if (auto image = raster_cache().finish_vector_image_raster(vector_image_id, raster_scale, m_resources.skia_backend_context, raster_rect, raster_surface->sk_surface().makeImageSnapshot()))
-        draw_raster(*image, raster_rect);
+    draw_raster(*image, raster_rect);
     return true;
 }
 

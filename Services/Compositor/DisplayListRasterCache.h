@@ -95,8 +95,6 @@ public:
     // The image of the frame that the video sink shows. The image can be larger than the frame, whose visible size is
     // the part of it to draw.
     sk_sp<SkImage> image_for_video_sink(Media::VideoSinkHandle, RetainedVideoFrame const&, RefPtr<Gfx::SkiaBackendContext> const&, Gfx::IntSize& visible_size);
-    sk_sp<SkImage> repeated_tile_raster(u64 tile_key, Gfx::IntSize, RefPtr<Gfx::SkiaBackendContext> const&);
-    void add_repeated_tile_raster(u64 tile_key, Gfx::IntSize, RefPtr<Gfx::SkiaBackendContext> const&, sk_sp<SkImage>);
     // The rasters of an SVG image are made at a raster scale, a power of two of the size its records were recorded at.
     // Their rects are in the pixels of the image at that scale.
     sk_sp<SkImage> vector_image_raster(Compositing::DisplayListResourceId, int raster_scale, RefPtr<Gfx::SkiaBackendContext> const&, Gfx::IntRect visible_rect_in_raster_pixels, Gfx::IntRect& raster_rect_in_raster_pixels);
@@ -124,7 +122,6 @@ public:
 private:
     struct ImageFrameImage;
     struct VideoSinkImage;
-    struct RepeatedTileRaster;
     struct VectorImageRasters;
     struct TextBlob;
     struct ClipPath;
@@ -135,9 +132,6 @@ private:
 
     HashMap<u64, NonnullOwnPtr<ImageFrameImage>> m_image_frame_images;
     HashMap<u64, NonnullOwnPtr<VideoSinkImage>> m_video_sink_images;
-    HashMap<u64, NonnullOwnPtr<RepeatedTileRaster>> m_repeated_tile_rasters;
-    size_t m_repeated_tile_raster_bytes { 0 };
-    MonotonicTime m_repeated_tile_raster_cache_sweep_time { MonotonicTime::now() };
     HashMap<u64, NonnullOwnPtr<VectorImageRasters>> m_vector_image_rasters;
     size_t m_vector_image_raster_cache_bytes { 0 };
     size_t m_vector_image_raster_cache_reserved_bytes { 0 };

@@ -86,24 +86,6 @@ struct DisplayListRasterCache::VideoSinkImage {
     Gfx::IntSize visible_size;
 };
 
-struct DisplayListRasterCache::RepeatedTileRaster {
-    AK_ALLOC_WITH_KMALLOC;
-
-    RepeatedTileRaster(Gfx::IntSize tile_size, RefPtr<Gfx::SkiaBackendContext> skia_backend_context, sk_sp<SkImage> image)
-        : tile_size(tile_size)
-        , skia_backend_context(move(skia_backend_context))
-        , image(move(image))
-    {
-    }
-
-    size_t byte_size() const { return static_cast<size_t>(tile_size.width()) * tile_size.height() * 4; }
-
-    Gfx::IntSize tile_size;
-    RefPtr<Gfx::SkiaBackendContext> skia_backend_context;
-    sk_sp<SkImage> image;
-    MonotonicTime last_used { MonotonicTime::now() };
-};
-
 struct DisplayListRasterCache::VectorImageRasters {
     AK_ALLOC_WITH_KMALLOC;
 
@@ -336,51 +318,6 @@ sk_sp<SkImage> DisplayListRasterCache::image_for_video_sink(Media::VideoSinkHand
     cached_image.visible_size = size_of(frame.view());
     visible_size = cached_image.visible_size;
     return image;
-}
-
-sk_sp<SkImage> DisplayListRasterCache::repeated_tile_raster(u64 tile_key, Gfx::IntSize tile_size, RefPtr<Gfx::SkiaBackendContext> const& skia_backend_context)
-{
-    auto cached_raster = m_repeated_tile_rasters.find(tile_key);
-    if (cached_raster == m_repeated_tile_rasters.end())
-        return nullptr;
-
-    auto& raster = *cached_raster->value;
-    if (raster.tile_size != tile_size)
-        return nullptr;
-    if (raster.skia_backend_context.ptr() != skia_backend_context.ptr())
-        return nullptr;
-
-    raster.last_used = MonotonicTime::now();
-    return raster.image;
-}
-
-void DisplayListRasterCache::add_repeated_tile_raster(u64 tile_key, Gfx::IntSize tile_size, RefPtr<Gfx::SkiaBackendContext> const& skia_backend_context, sk_sp<SkImage> image)
-{
-    // When the budget is exceeded, evict the rasters that no recent frame drew. If the tiles in use still leave no
-    // room, skip caching this one instead of evicting tiles in use, so that tiles that one frame draws together do not
-    // evict each other and get rebuilt on every frame. Sweeps happen at most once per idle duration, so a working set
-    // that overflows the budget does not rescan the cache for every tile it skips.
-    constexpr size_t max_repeated_tile_raster_bytes = 32 * MiB;
-    constexpr auto repeated_tile_raster_idle_duration = AK::Duration::from_milliseconds(250);
-    if (auto existing = m_repeated_tile_rasters.take(tile_key); existing.has_value())
-        m_repeated_tile_raster_bytes -= (*existing)->byte_size();
-    auto raster = make<RepeatedTileRaster>(tile_size, skia_backend_context, move(image));
-    if (m_repeated_tile_raster_bytes + raster->byte_size() > max_repeated_tile_raster_bytes) {
-        auto now = MonotonicTime::now();
-        if (now - m_repeated_tile_raster_cache_sweep_time < repeated_tile_raster_idle_duration)
-            return;
-        m_repeated_tile_raster_cache_sweep_time = now;
-        m_repeated_tile_rasters.remove_all_matching([&](auto, auto const& cached_raster) {
-            if (now - cached_raster->last_used < repeated_tile_raster_idle_duration)
-                return false;
-            m_repeated_tile_raster_bytes -= cached_raster->byte_size();
-            return true;
-        });
-        if (m_repeated_tile_raster_bytes + raster->byte_size() > max_repeated_tile_raster_bytes)
-            return;
-    }
-    m_repeated_tile_raster_bytes += raster->byte_size();
-    m_repeated_tile_rasters.set(tile_key, move(raster));
 }
 
 sk_sp<SkImage> DisplayListRasterCache::vector_image_raster(DisplayListResourceId id, int raster_scale, RefPtr<Gfx::SkiaBackendContext> const& skia_backend_context, Gfx::IntRect visible_rect_in_raster_pixels, Gfx::IntRect& raster_rect_in_raster_pixels)
