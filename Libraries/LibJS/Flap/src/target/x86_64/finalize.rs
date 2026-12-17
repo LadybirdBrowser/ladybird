@@ -1766,6 +1766,11 @@ impl Backend for X86_64Backend {
         vm_load(emit, destination);
     }
 
+    fn finalize_cage_offset_mask(&self, emit: &mut Emit<'_>, operands: &[AllocatedOperand]) {
+        let destination = operands.physical_register(0);
+        emit!(emit.output, X86_64; Opcode::AndCageOffsetMask => [register destination];);
+    }
+
     fn finalize_program_counter_load(&self, emit: &mut Emit<'_>, operands: &[AllocatedOperand]) {
         use crate::target::registers::x86_64::R13;
 

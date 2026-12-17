@@ -378,6 +378,7 @@ define_machine_opcodes! {
     [SignExtendRaxToRdx] => Self::SignExtendRaxToRdx => [[]] printing simple!("cqo");
     [SignedDivide64Register] => Self::SignedDivide64Register => [[R]] printing simple!("idiv"; native(0));
     [SignedDivide32Register] => Self::SignedDivide32Register => [[R]] printing simple!("idiv"; integer(0, IntegerWidth::U32));
+    [AndCageOffsetMask] => Self::AndCageOffsetMask => [[R]] printing simple!("and"; native(0), SimpleOperand::Literal("QWORD PTR [rip + asm_cage_offset_mask]"));
     [LoadSecondaryDispatchTable(u8)] => Self::LoadSecondaryDispatchTable(prefix) => [[R]] printing simple!("lea"; native(0), SimpleOperand::Literal(match prefix {
         0xfb => "[rip + asm_dispatch_table_fb]",
         0xfc => "[rip + asm_dispatch_table_fc]",

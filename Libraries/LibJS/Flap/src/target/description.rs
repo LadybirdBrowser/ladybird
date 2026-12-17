@@ -145,6 +145,7 @@ pub(crate) enum Operation {
     Control(ControlOperation),
     Call(CallKind),
     LoadVm,
+    AndCageOffsetMask,
     LoadProgramCounter,
     StoreOperand,
     LoadLabel,
@@ -900,6 +901,7 @@ fn lookup_operation(operation: Operation) -> &'static InstructionDescription {
             }
         }
         Operation::LoadVm => &const { plain(&[GprOut]) },
+        Operation::AndCageOffsetMask => &const { plain(&[GprInOut]).scratches(&[], &[X9]) },
         Operation::LoadProgramCounter => &const { plain(&[GprOut]) },
         Operation::StoreOperand => {
             &const {

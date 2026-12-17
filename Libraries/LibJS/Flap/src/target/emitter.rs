@@ -292,11 +292,29 @@ fn emit_raw_bytes_dispatch_tables(out: &mut String, program: &MachineProgram) {
     w!(out);
 }
 
+/// The word that and_cage_offset_mask ANDs with, which the runtime stores before it runs any code.
+fn emit_cage_offset_mask(out: &mut String, program: &MachineProgram) {
+    match program.target.object_format {
+        ObjectFormat::MachO => w!(out, ".section __DATA,__data"),
+        ObjectFormat::Elf | ObjectFormat::Coff => w!(out, ".data"),
+    }
+    w!(out, ".p2align 3");
+    let cage_offset_mask = program.interpreter_symbol("cage_offset_mask");
+    w!(out, ".globl CSYM({cage_offset_mask})");
+    w!(out, "CSYM({cage_offset_mask}):");
+    w!(out, "asm_cage_offset_mask:");
+    w!(out, "    .quad 0");
+    w!(out);
+    w!(out, ".text");
+    w!(out);
+}
+
 pub(crate) fn emit_dispatch_tables(out: &mut String, program: &MachineProgram) {
     if program.profile.instruction_encoding() == crate::profile::InstructionEncoding::RawBytes {
         emit_raw_bytes_dispatch_tables(out, program);
         return;
     }
+    emit_cage_offset_mask(out, program);
     match program.target.object_format {
         ObjectFormat::MachO => w!(out, ".section __DATA,__const"),
         ObjectFormat::Elf => w!(out, ".section .data.rel.ro"),

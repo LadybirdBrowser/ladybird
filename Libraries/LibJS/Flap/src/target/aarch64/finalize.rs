@@ -35,7 +35,7 @@ use crate::target::registers::{
     PhysicalRegister,
     aarch64::{X9, X21, X22, X23, X24, X25, X26, XZR},
 };
-use crate::{Architecture, CompileError, CompileStage, Target};
+use crate::{Architecture, CompileError, CompileStage, ObjectFormat, Target};
 
 fn machine_instruction(opcode: Opcode, operands: Vec<MachineOperand>) -> MachineInstruction {
     MachineInstruction {
@@ -2187,6 +2187,44 @@ impl Backend for Aarch64Backend {
 
         let destination = operands.physical_register(0);
         emit!(emit.output, Aarch64; Opcode::MoveRegister(IntegerWidth::U64) => [register destination, register X20];);
+    }
+
+    fn finalize_cage_offset_mask(&self, emit: &mut Emit<'_>, operands: &[AllocatedOperand]) {
+        use super::Slot;
+
+        let destination = operands.physical_register(0);
+        let (page, page_offset) = match emit.object_format {
+            ObjectFormat::MachO => (
+                "asm_cage_offset_mask@PAGE",
+                Slot::Register("[x", ", asm_cage_offset_mask@PAGEOFF]"),
+            ),
+            ObjectFormat::Elf | ObjectFormat::Coff => (
+                "asm_cage_offset_mask",
+                Slot::Register("[x", ", :lo12:asm_cage_offset_mask]"),
+            ),
+        };
+        let generic = |mnemonic, slots, operands| machine_instruction(Opcode::Generic(mnemonic, slots), operands);
+        let x = || Some(Slot::Register("x", ""));
+        let scratch = MachineOperand::PhysicalRegister(X9);
+        emit.output.push(generic(
+            "adrp",
+            [x(), Some(Slot::Literal(page)), None, None],
+            vec![scratch.clone()],
+        ));
+        emit.output.push(generic(
+            "ldr",
+            [x(), Some(page_offset), None, None],
+            vec![scratch.clone(), scratch.clone()],
+        ));
+        emit.output.push(generic(
+            "and",
+            [x(), x(), x(), None],
+            vec![
+                MachineOperand::PhysicalRegister(destination),
+                MachineOperand::PhysicalRegister(destination),
+                scratch,
+            ],
+        ));
     }
 
     fn finalize_program_counter_load(&self, emit: &mut Emit<'_>, operands: &[AllocatedOperand]) {
