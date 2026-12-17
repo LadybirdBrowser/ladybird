@@ -4277,8 +4277,13 @@ void LocalNavigable::repaint_after_compositor_process_reconnect()
         presenter().forget_compositor_display_list();
     }
 
-    for (auto const& child_navigable : child_navigables())
-        child_navigable->repaint_after_compositor_process_reconnect();
+    GC::RootVector<GC::Ref<LocalNavigable>> children;
+    for (auto& navigable : all_local_navigables()) {
+        if (navigable.parent().ptr() == this)
+            children.append(navigable);
+    }
+    for (auto const& child : children)
+        child->repaint_after_compositor_process_reconnect();
 }
 
 void LocalNavigable::set_should_show_line_box_borders(bool value)
