@@ -7,14 +7,18 @@
 #include "HeadlessTest.h"
 #include <AK/LexicalPath.h>
 #include <AK/Random.h>
+#include <LibCore/EventLoop.h>
 #include <LibGfx/SystemTheme.h>
 #include <LibTest/TestCase.h>
 #include <LibURL/Parser.h>
 #include <LibWebCommon/HTML/NavigationPopulationRequest.h>
 #include <LibWebCommon/Page/NavigationTarget.h>
 #include <LibWebView/Application.h>
+#include <LibWebView/CanonicalBrowsingContext.h>
+#include <LibWebView/CanonicalBrowsingContextGroup.h>
 #include <LibWebView/CanonicalDocument.h>
 #include <LibWebView/CanonicalEnvironmentSettingsObject.h>
+#include <LibWebView/CanonicalSessionHistoryEntry.h>
 #include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/CanonicalWindow.h>
 #include <LibWebView/HeadlessWebView.h>
@@ -175,4 +179,78 @@ TEST_CASE(renderer_download_permission_claims)
     VERIFY(checking->start_request.source_snapshot_params.allows_downloading);
 
     outln("PASS: renderers cannot say whether a navigation's source allows downloading");
+}
+
+TEST_CASE(renderer_document_domain_reports)
+{
+    using Web::HTML::CrossOriginIsolationMode;
+    using Web::HTML::SandboxingFlagSet;
+
+    Test::HeadlessTestEnvironment environment { "TestRendererDocumentDomainReports"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+    auto theme_path = LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
+    auto theme = TRY_OR_FAIL(Gfx::load_system_theme(theme_path.string()));
+    auto view = WebView::HeadlessWebView::create(move(theme), { 800, 600 });
+    auto& traversable = view->traversable();
+    auto& page = view->page();
+    WebContentClientPageStub& reporter = page;
+    auto other_page = TRY_OR_FAIL(traversable.obtain_page_to_host_traversable(nullptr));
+    VERIFY(&other_page->client() != &page.client());
+
+    auto initial_entry = traversable.active_session_history_entry();
+    auto& context = traversable.active_browsing_context();
+    auto url = URL::Parser::basic_parse("https://a.example.com/"sv).release_value();
+    Web::HTML::CrossProcessIdAllocator ids { .namespace_id = 0xfeed0000 };
+    auto host_document = [&](SandboxingFlagSet flags = {}, bool origin_keyed = false, CrossOriginIsolationMode isolation = CrossOriginIsolationMode::None) {
+        auto agent = WebView::CanonicalSimilarOriginWindowAgent::create(isolation, origin_keyed);
+        auto window = WebView::CanonicalWindow::create(move(agent));
+        window->set_up_a_window_environment_settings_object({}, url);
+        auto document = WebView::CanonicalDocument::create(ids.allocate(), url, url.origin(), context, move(window), flags, WebView::CanonicalDocument::IsInitialAboutBlank::No);
+        document->set_host(page);
+        traversable.set_active_session_history_entry(WebView::CanonicalSessionHistoryEntry::create(WebView::CanonicalDocumentState::create(ids.allocate(), document)));
+        return document;
+    };
+
+    auto sandboxed = host_document(SandboxingFlagSet::SandboxedDocumentDomain);
+    reporter.did_set_document_domain(sandboxed->id(), "example.com"_utf16);
+    EXPECT(!sandboxed->origin().domain().has_value());
+
+    auto origin_keyed = host_document({}, true);
+    reporter.did_set_document_domain(origin_keyed->id(), "example.com"_utf16);
+    EXPECT(!origin_keyed->origin().domain().has_value());
+
+    auto isolated = host_document({}, false, CrossOriginIsolationMode::Concrete);
+    reporter.did_set_document_domain(isolated->id(), "example.com"_utf16);
+    EXPECT(!isolated->origin().domain().has_value());
+
+    auto opaque = host_document();
+    auto opaque_origin = URL::Origin::create_opaque();
+    opaque->set_origin_for_testing(opaque_origin);
+    reporter.did_set_document_domain(opaque->id(), "example.com"_utf16);
+    EXPECT(opaque->origin().is_same_origin(opaque_origin));
+
+    auto reported_domain = [&](WebContentClientPageStub& sender, Utf16String domain) {
+        auto document = host_document();
+        sender.did_set_document_domain(document->id(), move(domain));
+        return document->origin().domain();
+    };
+    EXPECT(!reported_domain(*other_page, "example.com"_utf16).has_value());
+    EXPECT(!reported_domain(reporter, "other.com"_utf16).has_value());
+    EXPECT(!reported_domain(reporter, "b.example.com"_utf16).has_value());
+    EXPECT(!reported_domain(reporter, "com"_utf16).has_value());
+    EXPECT(!reported_domain(reporter, "invalid host"_utf16).has_value());
+    EXPECT(reported_domain(reporter, "a.example.com"_utf16) == URL::Host { "a.example.com"_string });
+
+    auto document = host_document();
+    auto child = WebView::CanonicalBrowsingContext::create_a_new_browsing_context_and_document(document.ptr(), Web::HTML::ReplicatedContainerState {}, *context.group(), ids.allocate(), {}).document;
+    reporter.did_set_document_domain(document->id(), "example.com"_utf16);
+    EXPECT(document->origin().domain() == URL::Host { "example.com"_string });
+    EXPECT(child->origin().domain() == URL::Host { "example.com"_string });
+
+    reporter.did_set_document_domain(document->id(), "a.example.com"_utf16);
+    EXPECT(document->origin().domain() == URL::Host { "example.com"_string });
+
+    traversable.set_active_session_history_entry(move(initial_entry));
+    traversable.release_page_if_unused(other_page);
+    Core::EventLoop::current().spin_until([&] { return !other_page->detached_close_pending(); });
 }

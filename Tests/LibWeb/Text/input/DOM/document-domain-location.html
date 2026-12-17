@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const frame = document.createElement("iframe");
+        frame.src = await httpTestServer().createEcho("GET", "/document-domain-location-" + uniqueID(), {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: "<!DOCTYPE html>",
+        });
+        const loaded = new Promise(resolve => (frame.onload = resolve));
+        document.body.appendChild(frame);
+        await loaded;
+        const target = frame.contentWindow.location;
+        const read = () => target.marker;
+        const write = () => (target.marker = "written");
+        for (let i = 0; i < 10; ++i) {
+            write();
+            read();
+        }
+        document.domain = document.domain;
+        for (const operation of [read, write]) {
+            try {
+                println(operation());
+            } catch (error) {
+                println(error.name);
+            }
+        }
+    });
+</script>

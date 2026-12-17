@@ -1,0 +1,8 @@
+Harness status: OK
+
+Found 3 tests
+
+3 Pass
+Pass	Setting document.domain must not change same-originness
+Pass	The registrable domain suffix check must happen before the bail-out
+Pass	Having an origin-keyed subdomain child try to set document.domain must not change the document.domain value it sees

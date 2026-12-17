@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const probe = `<!DOCTYPE html><script>
+            const results = [document.domain];
+            for (const value of ["127.0.0.1", "127.0.0.2", "0.0.1"]) {
+                try {
+                    document.domain = value;
+                    results.push(document.domain);
+                } catch (error) {
+                    results.push(error.name);
+                }
+            }
+            parent.postMessage(results, "*");
+        <\/script>`;
+        const url = new URL(
+            await httpTestServer().createEcho("GET", "/document-domain-ip-" + uniqueID(), {
+                status: 200,
+                headers: { "Content-Type": "text/html" },
+                body: probe,
+            })
+        );
+        url.hostname = "127.0.0.1";
+        const frame = document.createElement("iframe");
+        document.body.appendChild(frame);
+        for (const src of [url, "data:text/html," + encodeURIComponent(probe)]) {
+            const result = new Promise(resolve => window.addEventListener("message", event => resolve(event.data), { once: true }));
+            frame.src = src;
+            println(JSON.stringify(await result));
+        }
+    });
+</script>

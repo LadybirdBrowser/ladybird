@@ -1,0 +1,9 @@
+Harness status: OK
+
+Found 4 tests
+
+4 Pass
+Pass	basics
+Pass	current document
+Pass	new Document()
+Pass	XMLHttpRequest's response document

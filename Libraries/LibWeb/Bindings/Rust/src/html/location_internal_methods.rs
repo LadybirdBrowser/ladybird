@@ -218,7 +218,8 @@ unsafe extern "C" fn get(
 
     // 1. If IsPlatformObjectSameOrigin(this) is true, then return ? OrdinaryGet(this, P, Receiver).
     if is_platform_object_same_origin(wrapper) {
-        let may_cache_lookup = matches!(phase, PropertyLookupPhase::OwnProperty);
+        let may_cache_lookup =
+            vm.current_realm() == Some(wrapper.shape().realm()) && matches!(phase, PropertyLookupPhase::OwnProperty);
         let cache_metadata = if may_cache_lookup { cache_metadata } else { None };
         return completion_into_abi(wrapper.ordinary_get(vm, property_key, receiver, cache_metadata, phase));
     }
@@ -251,7 +252,8 @@ unsafe extern "C" fn set(
 
     // 1. If IsPlatformObjectSameOrigin(this) is true, then return ? OrdinarySet(this, P, V, Receiver).
     if is_platform_object_same_origin(wrapper) {
-        let may_cache_lookup = matches!(phase, PropertyLookupPhase::OwnProperty);
+        let may_cache_lookup =
+            vm.current_realm() == Some(wrapper.shape().realm()) && matches!(phase, PropertyLookupPhase::OwnProperty);
         let cache_metadata = if may_cache_lookup { cache_metadata } else { None };
         return completion_into_abi(wrapper.ordinary_set(vm, property_key, value, receiver, cache_metadata, phase));
     }

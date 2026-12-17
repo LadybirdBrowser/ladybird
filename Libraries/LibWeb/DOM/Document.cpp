@@ -5657,14 +5657,17 @@ WebIDL::ExceptionOr<void> Document::set_domain(Utf16View domain)
         return WebIDL::SecurityError::create("Document.domain setter called on a Document with a null effective domain"_utf16);
 
     // 5. If the given value is not a registrable domain suffix of and is not equal to effectiveDomain, then throw a "SecurityError" DOMException.
-    if (!is_a_registrable_domain_suffix_of_or_is_equal_to(domain, effective_domain.value()))
+    auto host = URL::Parser::parse_host(domain);
+    if (!host.has_value() || !is_a_registrable_domain_suffix_of_or_is_equal_to(*host, *effective_domain))
         return WebIDL::SecurityError::create("Document.domain setter called for an invalid domain"_utf16);
 
-    // FIXME: 6. If the surrounding agent's agent cluster's is origin-keyed is true, then return.
+    // 6. If the surrounding agent's agent cluster's is origin-keyed is true, then return.
+    if (as<HTML::WindowEnvironmentSettingsObject>(relevant_settings_object()).agent_cluster_is_origin_keyed())
+        return {};
 
-    // FIXME: 7. Set this's origin's domain to the result of parsing the given value.
-
-    dbgln("(STUBBED) Document::set_domain(domain='{}')", domain);
+    // 7. Set this's origin's domain to the result of parsing the given value.
+    m_origin->set_domain(host.release_value());
+    page().client().page_did_set_document_domain(id(), Utf16String::from_utf16(domain));
     return {};
 }
 

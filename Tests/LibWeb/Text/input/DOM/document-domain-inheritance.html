@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const url = new URL(
+            await httpTestServer().createEcho("GET", "/document-domain-" + uniqueID(), {
+                status: 200,
+                headers: { "Content-Type": "text/html", "Origin-Agent-Cluster": "?0" },
+                body: `<!DOCTYPE html><body><script>
+                    const blank = document.body.appendChild(document.createElement("iframe"));
+                    const detached = document.implementation.createHTMLDocument("");
+                    const results = [originAgentCluster];
+                    try {
+                        detached.domain = "example.localhost";
+                    } catch (error) {
+                        results.push(error.name);
+                    }
+                    results.push(document.domain, detached.domain);
+                    const child = document.createElement("iframe");
+                    child.srcdoc = "<!DOCTYPE html>";
+                    child.onload = () => {
+                        results.push(child.contentDocument.domain);
+                        try {
+                            child.contentDocument.domain = "EXAMPLE.localhost";
+                            results.push(document.domain, blank.contentDocument.domain, detached.domain);
+                            document.domain = "example.localhost";
+                            results.push(child.contentDocument.domain, location.hostname);
+                            document.domain = "sub.example.localhost";
+                        } catch (error) {
+                            results.push(error.name);
+                        }
+                        parent.postMessage(results, "*");
+                    };
+                    document.body.appendChild(child);
+                    document.domain = "sub.example.localhost";
+                <\/script>`,
+            })
+        );
+        url.hostname = "deep.sub.example.localhost";
+        const frame = document.createElement("iframe");
+        const result = new Promise(resolve => window.addEventListener("message", event => resolve(event.data), { once: true }));
+        frame.src = url;
+        document.body.appendChild(frame);
+        println((await result).join(" "));
+    });
+</script>

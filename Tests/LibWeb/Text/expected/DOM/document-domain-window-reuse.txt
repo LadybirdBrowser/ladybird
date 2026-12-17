@@ -1,0 +1,4 @@
+Reused the initial window: true
+Can access the loaded document: true
+Reused the initial window: false
+Can access the loaded document: false

@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const url = await httpTestServer().createEcho("GET", "/document-domain-reuse-" + uniqueID(), {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: `<!DOCTYPE html><script>parent.postMessage("initialWindow" in window, "*");<\/script>`,
+        });
+        async function checkWindowReuse(frame) {
+            frame.contentWindow.initialWindow = true;
+            const result = new Promise(resolve =>
+                window.addEventListener("message", event => resolve(event.data), { once: true })
+            );
+            frame.src = url;
+            println("Reused the initial window: " + (await result));
+            println("Can access the loaded document: " + (frame.contentDocument !== null));
+            frame.remove();
+        }
+
+        await checkWindowReuse(document.body.appendChild(document.createElement("iframe")));
+        const sibling = document.body.appendChild(document.createElement("iframe"));
+        const child = document.createElement("iframe");
+        const loaded = new Promise(resolve => (child.onload = resolve));
+        child.srcdoc = "<!DOCTYPE html><script>document.domain = document.domain;<\/script>";
+        document.body.appendChild(child);
+        await loaded;
+        await checkWindowReuse(sibling);
+    });
+</script>

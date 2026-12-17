@@ -1,0 +1,17 @@
+Harness status: OK
+
+Found 12 tests
+
+12 Pass
+Pass	Access allowed if same-origin with no 'document.domain' modification. (Sanity check)
+Pass	Access not allowed if different-origin with no 'document.domain' modification. (Sanity check)
+Pass	Access disallowed if same-origin but only one sets document.domain.
+Pass	Access allowed if same-origin and both set document.domain to existing value.
+Pass	Access allowed if different-origin but both set document.domain to parent domain.
+Pass	Access disallowed again if same-origin, both set document-domain to existing value, then one sets to parent.
+Pass	Access is revoked to Window object when we stop being same effective script origin due to document.domain.
+Pass	Access is revoked to Location object when we stop being same effective script origin due to document.domain.
+Pass	Access is not revoked to Document object when we stop being same effective script origin due to document.domain.
+Pass	Access is not revoked to random object when we stop being same effective script origin due to document.domain.
+Pass	Access evolves correctly for non-cross-origin objects when we join up via document.domain and then diverge again.
+Pass	Access evolves correctly for cross-origin objects when we join up via document.domain and then diverge again.
