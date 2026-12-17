@@ -1,0 +1,33 @@
+<!doctype html>
+<body>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const parent = document.createElement("section");
+        const sibling = document.createElement("div");
+        const host = document.createElement("div");
+        const template = document.createElement("template");
+        parent.append(sibling, host);
+        host.attachShadow({ mode: "open" }).append(template);
+        const child = document.createElement("span");
+        template.content.append(child);
+
+        function checkCycle(node) {
+            try {
+                child.appendChild(node);
+                println("unexpected insertion");
+            } catch (error) {
+                println(error.name);
+            }
+        }
+
+        checkCycle(parent);
+        checkCycle(host);
+        checkCycle(template);
+        child.appendChild(sibling);
+        println(sibling.getRootNode() === template.content);
+        document.body.appendChild(parent);
+        checkCycle(parent);
+        checkCycle(host);
+    });
+</script>

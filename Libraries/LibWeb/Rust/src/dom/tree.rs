@@ -111,12 +111,15 @@ impl<'a> Node<'a> {
     pub fn is_host_including_inclusive_ancestor_of(self, other: Node<'a>) -> bool {
         // An object A is a host-including inclusive ancestor of an object B, if either A is an inclusive ancestor of B,
         // or if B’s root has a non-null host and A is a host-including inclusive ancestor of B’s root’s host.
+        // An insertion usually brings a detached node or subtree. Walk up the ancestor chain only in the tree
+        // that could contain both nodes. The root's host can still lead us there from a different tree.
+        let our_root = self.root();
         let mut other = other;
         loop {
-            if self.is_inclusive_ancestor_of(other) {
-                return true;
-            }
             let root = other.root();
+            if our_root == root {
+                return self == root || self.is_inclusive_ancestor_of(other);
+            }
             if root.node_type() != NodeType::DOCUMENT_FRAGMENT_NODE {
                 return false;
             }
