@@ -2315,6 +2315,14 @@ impl AbsposEngine<'_> {
             );
         }
         sized.cells.set_content_inline_size(inline_size);
+        // A definite length has no size limits transferred from the block
+        // axis. With the initial limits there is no clamping to do either.
+        if style.unresolved_width().is_length()
+            && style.max_width().is_none()
+            && sizing_context::is_plain_auto(style.min_width())
+        {
+            return inline_size;
+        }
         if !sizing.should_treat_max_inline_size_as_none(node, available_space.inline_size, constraints) {
             inline_size = inline_size.min(inner_size(style.max_width()));
         }
@@ -2608,6 +2616,15 @@ impl AbsposEngine<'_> {
             )
         };
         // NB: Resolving the preferred size resolves a calc-size() in it already.
+        // A specified length never stretches between insets or takes its
+        // size from the contents, even with both insets specified.
+        if style.unresolved_height().is_length()
+            && style.max_height().is_none()
+            && sizing_context::is_plain_auto(style.min_height())
+            && !self.facts(sized.node).is_table_wrapper()
+        {
+            return Ok(inner_size(style.height()));
+        }
         let treats_block_size_as_auto =
             sizing.should_treat_block_size_as_auto(sized.sized_box(), available_space, constraints);
         let block_size = if self.facts(sized.node).is_table_wrapper() {
