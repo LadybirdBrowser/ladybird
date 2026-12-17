@@ -28,6 +28,8 @@ use libgc_api::Trace;
 use libgc_api::WeakImpl;
 use smallvec::SmallVec;
 
+use crate::dom::collection::CollectionAttributeType;
+use crate::dom::collection::collection_state_changed;
 use crate::dom::element_core::ELEMENT_IS_FORM_ASSOCIATED_CUSTOM;
 use crate::dom::element_kind_facts::HTML_ELEMENT_IS_FORM_ASSOCIATED;
 use crate::dom::element_kind_facts::HTML_ELEMENT_IS_LISTED;
@@ -472,6 +474,7 @@ fn associate(main_thread: &mut MainThread<'_>, element: NodeRef, form: Option<No
         if let Some(old_form) = old_form {
             crate::html::form::remove_past_names_of_associated_element(old_form, element);
         }
+        collection_state_changed(main_thread, element, CollectionAttributeType::FormControls);
         hooks::form_owner_changed(main_thread, element, old_form);
     }
 }

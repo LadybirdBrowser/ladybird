@@ -613,8 +613,8 @@ pub struct DocumentCore {
     /// The stamp of the last change to the children of a node whose node document is the document that added or
     /// removed an element.
     element_tree_version: Cell<u64>,
-    /// The stamps the last changes to the attributes of the elements whose node document is the document that the
-    /// filters of collections read took, one for each HTMLCollection::AttributeInvalidationType but None.
+    /// The stamps the last changes to the state of the elements whose node document is the document that the filters
+    /// of collections read took, one for each CollectionAttributeType but None.
     collection_attribute_versions: [Cell<u64>; COLLECTION_ATTRIBUTE_TYPE_COUNT],
     /// The version counters of the trees whose root is an element whose node document is the document, see
     /// tree_version.rs.
@@ -678,7 +678,7 @@ pub struct DocumentCore {
 }
 
 /// The number of attribute types whose changes DocumentCore counts for the collections.
-pub const COLLECTION_ATTRIBUTE_TYPE_COUNT: usize = 5;
+pub const COLLECTION_ATTRIBUTE_TYPE_COUNT: usize = 6;
 
 // NB: The style flags and the count of registered observers appended take what was padding, so the core keeps its size.
 const _: () = assert!(core::mem::offset_of!(DocumentCore, window) == 4);

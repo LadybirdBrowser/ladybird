@@ -25,6 +25,8 @@ use libgc_api::Trace;
 use super::custom_element_algorithms::try_to_upgrade;
 use super::custom_element_reactions::enqueue_a_custom_element_upgrade_reaction;
 use crate::dom::attributes::HTML_NAMESPACE;
+use crate::dom::collection::CollectionAttributeType;
+use crate::dom::collection::collection_state_changed;
 use crate::dom::element_core::ELEMENT_IS_FORM_ASSOCIATED_CUSTOM;
 use crate::dom::element_core::ELEMENT_USES_DOCUMENT_GLOBAL_CUSTOM_ELEMENT_REGISTRY;
 use crate::dom::element_factory::ElementRegistry;
@@ -73,11 +75,6 @@ pub enum LifecycleCallback {
     FormResetCallback = 6,
     FormDisabledCallback = 7,
     FormStateRestoreCallback = 8,
-}
-
-unsafe extern "C" {
-    /// Has the collections of the form controls of the document filter its elements again.
-    fn web_dom_document_bump_form_controls_version(document: NonNull<NodeCell>);
 }
 
 /// A live HTML::CustomElementRegistry.
@@ -424,8 +421,7 @@ pub(crate) fn set_custom_element_definition(
         .set_flag(ELEMENT_IS_FORM_ASSOCIATED_CUSTOM, is_form_associated);
 
     if was_form_associated != is_form_associated {
-        // SAFETY: The document is live.
-        unsafe { web_dom_document_bump_form_controls_version(NonNull::from(element.document().cell())) };
+        collection_state_changed(main_thread, element, CollectionAttributeType::FormControls);
     }
 }
 

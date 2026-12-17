@@ -47,21 +47,8 @@ public:
         Descendants = to_underlying(RustFFI::CollectionScope::Descendants),
     };
 
-    enum class Kind : u8 {
-        Generic,
-        FormControls,
-        SelectedOptions,
-    };
-
-    // The attributes whose changes can change which elements a filter matches.
-    enum class AttributeInvalidationType : u8 {
-        None,
-        Class,
-        Name,
-        IdOrName,
-        Href,
-        FormControls,
-    };
+    // The state whose changes can change which elements a filter matches.
+    using AttributeInvalidationType = RustFFI::CollectionAttributeType;
 
     using Filter = GC::Ref<GC::Function<bool(Element const&)>>;
 
@@ -74,7 +61,7 @@ public:
         bool in_quirks_mode { false };
     };
 
-    [[nodiscard]] static GC::Ref<HTMLCollection> create(ParentNode& root, Scope, Filter, AttributeInvalidationType, Kind = Kind::Generic);
+    [[nodiscard]] static GC::Ref<HTMLCollection> create(ParentNode& root, Scope, Filter, AttributeInvalidationType);
     [[nodiscard]] static GC::Ref<HTMLCollection> create(ParentNode& root, Scope, BuiltinFilter, AttributeInvalidationType = AttributeInvalidationType::None);
 
     // NB: The core forgets the nodes the collection found when the collection is swept, not when it is finalized, as
@@ -94,14 +81,14 @@ public:
     bool element_matches_filter(Element const& element) const { return (*m_filter)(element); }
 
 protected:
-    HTMLCollection(ParentNode& root, Scope, Filter, AttributeInvalidationType, Kind = Kind::Generic);
+    HTMLCollection(ParentNode& root, Scope, Filter, AttributeInvalidationType);
     HTMLCollection(ParentNode& root, Scope, BuiltinFilter, AttributeInvalidationType);
 
     GC::Ref<ParentNode> root();
     GC::Ref<ParentNode const> root() const;
 
     // Collections whose elements are in an order of their own, rather than in tree order, put them in that order in C++.
-    void keep_elements_in_own_order() { m_core.cpp_state |= keeps_elements_in_own_order_bit; }
+    void keep_elements_in_own_order() { m_core.cpp_state = 1; }
     virtual void collect_elements_into(GC::RootVector<GC::Ref<Node>>&) const;
 
     virtual void visit_edges(GC::Cell::Visitor&) override;
@@ -111,23 +98,9 @@ private:
     virtual GC::Cell const& owner_cell(Badge<GC::Heap>) const override;
     virtual void remove_dead_cells(Badge<GC::Heap>) override;
 
-    // NB: The core's byte for C++ holds the kind of the collection and whether it keeps its elements in an order of
-    //     its own. It is zero for a collection with no C++ state.
-    static constexpr u8 kind_mask = 0x3;
-    static constexpr u8 keeps_elements_in_own_order_bit = 1 << 2;
-    Kind kind() const { return static_cast<Kind>(m_core.cpp_state & kind_mask); }
-    bool keeps_elements_in_own_order() const { return m_core.cpp_state & keeps_elements_in_own_order_bit; }
-    bool has_cpp_state() const { return m_core.cpp_state != 0; }
+    // NB: The core's byte for C++ holds whether the collection keeps its elements in an order of its own.
+    bool keeps_elements_in_own_order() const { return m_core.cpp_state != 0; }
 
-    size_t length_with_cpp_state() const;
-    Element* item_with_cpp_state(size_t index) const;
-    u64 invalidation_version(Document const&) const;
-    void forget_elements_if_kind_changed() const
-    {
-        if (kind() != Kind::Generic) [[unlikely]]
-            forget_elements_if_document_state_changed();
-    }
-    void forget_elements_if_document_state_changed() const;
     void update_elements_in_own_order_if_needed() const;
     void update_name_to_element_mappings_if_needed() const;
 
@@ -156,8 +129,6 @@ private:
     struct RareData {
         AK_ALLOC_WITH_KMALLOC;
 
-        // The version of the state of the document a collection of another kind than Generic reads.
-        u64 cached_kind_version { 0 };
         Optional<NameToElementMappings> name_to_element_mappings;
     };
     RareData& ensure_rare_data() const;

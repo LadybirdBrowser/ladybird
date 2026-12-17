@@ -3815,11 +3815,6 @@ bool RustFFI::web_dom_documents_have_same_relevant_settings_object(Node* a, Node
     return &as<Document>(*a).relevant_settings_object() == &as<Document>(*b).relevant_settings_object();
 }
 
-void RustFFI::web_dom_document_bump_form_controls_version(Node* document)
-{
-    as<Document>(*document).bump_form_controls_version();
-}
-
 // NB: What the script elements ask of documents, see Rust/src/html/script.rs.
 size_t RustFFI::web_dom_document_encoding_or_default(Node* document)
 {

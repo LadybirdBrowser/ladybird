@@ -26,9 +26,6 @@ static_assert(offsetof(RustFFI::CollectionCore, list) == 48);
 static_assert(sizeof(RustFFI::CollectionNames) == 24 && alignof(RustFFI::CollectionNames) == 8);
 static_assert(offsetof(RustFFI::CollectionNames, class_names) == 16);
 
-// NB: DocumentCore counts the changes to the attributes of each type but None, see Rust/src/dom/attributes.rs.
-static_assert(to_underlying(HTMLCollection::AttributeInvalidationType::FormControls) == RustFFI::COLLECTION_ATTRIBUTE_TYPE_COUNT);
-
 // The steps of the members of HTMLCollection that need the state C++ keeps for a collection, as
 // web_dom_html_collection_steps() takes them.
 enum class HTMLCollectionSteps : u8 {
@@ -57,9 +54,9 @@ FlatPtr web_dom_html_collection_steps(HTMLCollection const* collection, HTMLColl
     VERIFY_NOT_REACHED();
 }
 
-GC::Ref<HTMLCollection> HTMLCollection::create(ParentNode& root, Scope scope, Filter filter, AttributeInvalidationType attribute_invalidation_type, Kind kind)
+GC::Ref<HTMLCollection> HTMLCollection::create(ParentNode& root, Scope scope, Filter filter, AttributeInvalidationType attribute_invalidation_type)
 {
-    return GC::Heap::the().allocate<HTMLCollection>(root, scope, filter, attribute_invalidation_type, kind);
+    return GC::Heap::the().allocate<HTMLCollection>(root, scope, filter, attribute_invalidation_type);
 }
 
 GC::Ref<HTMLCollection> HTMLCollection::create(ParentNode& root, Scope scope, BuiltinFilter filter, AttributeInvalidationType attribute_invalidation_type)
@@ -67,7 +64,7 @@ GC::Ref<HTMLCollection> HTMLCollection::create(ParentNode& root, Scope scope, Bu
     return GC::Heap::the().allocate<HTMLCollection>(root, scope, move(filter), attribute_invalidation_type);
 }
 
-static RustFFI::CollectionCore make_core(ParentNode& root, HTMLCollection::Scope scope, HTMLCollection::AttributeInvalidationType attribute_invalidation_type, RustFFI::CollectionFilter filter, bool in_quirks_mode, HTMLCollection::Kind kind)
+static RustFFI::CollectionCore make_core(ParentNode& root, HTMLCollection::Scope scope, HTMLCollection::AttributeInvalidationType attribute_invalidation_type, RustFFI::CollectionFilter filter, bool in_quirks_mode)
 {
     return {
         .root = &root,
@@ -80,17 +77,17 @@ static RustFFI::CollectionCore make_core(ParentNode& root, HTMLCollection::Scope
         .filter = filter,
         .scope = static_cast<RustFFI::CollectionScope>(to_underlying(scope)),
         .validity = scope == HTMLCollection::Scope::Children ? RustFFI::CollectionValidity::ElementChildren : RustFFI::CollectionValidity::ElementTree,
-        .attribute_type = to_underlying(attribute_invalidation_type),
+        .attribute_type = attribute_invalidation_type,
         .flags = static_cast<u8>(in_quirks_mode ? RustFFI::COLLECTION_IN_QUIRKS_MODE : 0),
-        .cpp_state = to_underlying(kind),
+        .cpp_state = 0,
         .child_walk = RustFFI::ChildWalk::None,
         .list = nullptr,
     };
 }
 
-HTMLCollection::HTMLCollection(ParentNode& root, Scope scope, Filter filter, AttributeInvalidationType attribute_invalidation_type, Kind kind)
+HTMLCollection::HTMLCollection(ParentNode& root, Scope scope, Filter filter, AttributeInvalidationType attribute_invalidation_type)
     : GC::WeakContainer(heap())
-    , m_core(make_core(root, scope, attribute_invalidation_type, RustFFI::CollectionFilter::Host, false, kind))
+    , m_core(make_core(root, scope, attribute_invalidation_type, RustFFI::CollectionFilter::Host, false))
     , m_filter(filter)
 {
     // NB: libweb_rust finds the core and the names of a collection at these offsets into the collection's cell.
@@ -100,28 +97,11 @@ HTMLCollection::HTMLCollection(ParentNode& root, Scope scope, Filter filter, Att
     //     its tail padding, where only the Itanium ABI could.
     static_assert(offsetof(HTMLCollection, m_core) >= sizeof(Bindings::GCAllocatedWrappable));
     static_assert(offsetof(HTMLCollection, m_names) == RustFFI::COLLECTION_NAMES_OFFSET);
-
-    static_assert(to_underlying(Kind::SelectedOptions) <= kind_mask);
-}
-
-static HTMLCollection::Kind kind_of_builtin_filter(RustFFI::CollectionFilter filter)
-{
-    switch (filter) {
-    // NB: Whether an element is listed depends on whether it is a form-associated custom element, which no tree version
-    //     counts, so a collection of the listed elements finds them again as the form controls version changes.
-    case RustFFI::CollectionFilter::ListedElements:
-        return HTMLCollection::Kind::FormControls;
-    // NB: No tree version counts the selectedness of an option either.
-    case RustFFI::CollectionFilter::SelectedOptions:
-        return HTMLCollection::Kind::SelectedOptions;
-    default:
-        return HTMLCollection::Kind::Generic;
-    }
 }
 
 HTMLCollection::HTMLCollection(ParentNode& root, Scope scope, BuiltinFilter filter, AttributeInvalidationType attribute_invalidation_type)
     : GC::WeakContainer(heap())
-    , m_core(make_core(root, scope, attribute_invalidation_type, filter.filter, filter.in_quirks_mode, kind_of_builtin_filter(filter.filter)))
+    , m_core(make_core(root, scope, attribute_invalidation_type, filter.filter, filter.in_quirks_mode))
     , m_names {
         .name = move(filter.name),
         .other_name = move(filter.other_name),
@@ -182,32 +162,6 @@ GC::Ref<ParentNode const> HTMLCollection::root() const
     return as<ParentNode>(*m_core.root);
 }
 
-u64 HTMLCollection::invalidation_version(Document const& document) const
-{
-    switch (kind()) {
-    case Kind::Generic:
-        return 0;
-    case Kind::FormControls:
-        return document.form_controls_version();
-    case Kind::SelectedOptions:
-        return document.option_selectedness_version();
-    }
-    VERIFY_NOT_REACHED();
-}
-
-// A collection of another kind than Generic also reads state of the document that no tree version counts, so it finds
-// its elements again whenever that changes.
-void HTMLCollection::forget_elements_if_document_state_changed() const
-{
-    auto& rare_data = ensure_rare_data();
-    auto invalidation_version = this->invalidation_version(root()->document());
-    if (invalidation_version == rare_data.cached_kind_version)
-        return;
-    rare_data.cached_kind_version = invalidation_version;
-    RustFFI::rust_dom_collection_forget_nodes(this);
-    rare_data.name_to_element_mappings.clear();
-}
-
 void HTMLCollection::collect_elements_into(GC::RootVector<GC::Ref<Node>>& elements) const
 {
     for (u32 index = 0;; ++index) {
@@ -220,7 +174,6 @@ void HTMLCollection::collect_elements_into(GC::RootVector<GC::Ref<Node>>& elemen
 
 void HTMLCollection::update_elements_in_own_order_if_needed() const
 {
-    forget_elements_if_kind_changed();
     if (RustFFI::rust_dom_collection_validate(this) && m_core.list)
         return;
     GC::RootVector<GC::Ref<Node>> elements;
@@ -230,8 +183,6 @@ void HTMLCollection::update_elements_in_own_order_if_needed() const
 
 bool HTMLCollection::cache_is_valid() const
 {
-    if (kind() != Kind::Generic && (!m_rare_data || invalidation_version(root()->document()) != m_rare_data->cached_kind_version))
-        return false;
     if (!RustFFI::rust_dom_collection_versions_are_current(this))
         return false;
     if (keeps_elements_in_own_order())
@@ -242,7 +193,7 @@ bool HTMLCollection::cache_is_valid() const
 void HTMLCollection::update_name_to_element_mappings_if_needed() const
 {
     auto length = this->length();
-    auto id_or_name_version = root()->document().collection_attribute_version(to_underlying(AttributeInvalidationType::IdOrName));
+    auto id_or_name_version = root()->document().collection_attribute_version(AttributeInvalidationType::IdOrName);
     auto& rare_data = ensure_rare_data();
     if (rare_data.name_to_element_mappings.has_value()
         && rare_data.name_to_element_mappings->tree_version == m_core.tree_version
@@ -287,18 +238,8 @@ GC::RootVector<GC::Ref<Element>> HTMLCollection::collect_matching_elements() con
 size_t HTMLCollection::length() const
 {
     // The length getter steps are to return the number of nodes represented by the collection.
-    if (has_cpp_state()) [[unlikely]]
-        return length_with_cpp_state();
-    return RustFFI::rust_dom_collection_length(this);
-}
-
-size_t HTMLCollection::length_with_cpp_state() const
-{
-    if (keeps_elements_in_own_order()) {
+    if (keeps_elements_in_own_order()) [[unlikely]]
         update_elements_in_own_order_if_needed();
-        return m_core.length;
-    }
-    forget_elements_if_kind_changed();
     return RustFFI::rust_dom_collection_length(this);
 }
 
@@ -306,24 +247,10 @@ size_t HTMLCollection::length_with_cpp_state() const
 Element* HTMLCollection::item(size_t index) const
 {
     // The item(index) method steps are to return the indexth element in the collection. If there is no indexth element in the collection, then the method must return null.
-    if (has_cpp_state()) [[unlikely]]
-        return item_with_cpp_state(index);
     if (index >= RustFFI::COLLECTION_LENGTH_UNKNOWN)
         return nullptr;
-    return static_cast<Element*>(const_cast<Node*>(RustFFI::rust_dom_collection_item(this, index)));
-}
-
-Element* HTMLCollection::item_with_cpp_state(size_t index) const
-{
-    if (keeps_elements_in_own_order()) {
+    if (keeps_elements_in_own_order()) [[unlikely]]
         update_elements_in_own_order_if_needed();
-        if (index >= m_core.length)
-            return nullptr;
-        return static_cast<Element*>(m_core.list[index].ptr());
-    }
-    if (index >= RustFFI::COLLECTION_LENGTH_UNKNOWN)
-        return nullptr;
-    forget_elements_if_kind_changed();
     return static_cast<Element*>(const_cast<Node*>(RustFFI::rust_dom_collection_item(this, index)));
 }
 

@@ -58,7 +58,13 @@ use crate::html::presentational_hints::has_attribute;
 use crate::html::table;
 use crate::stage::MainThread;
 
-super::trace::fields_without_cells!(ChildWalk, CollectionFilter, CollectionScope, CollectionValidity);
+super::trace::fields_without_cells!(
+    ChildWalk,
+    CollectionAttributeType,
+    CollectionFilter,
+    CollectionScope,
+    CollectionValidity
+);
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
@@ -138,9 +144,7 @@ pub enum CollectionFilter {
     /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-options
     SelectOptions,
     /// The option elements whose cached nearest ancestor select element is the root and whose selectedness is true,
-    /// which the selectedOptions attribute of a select element matches. NB: No tree version counts a change to the
-    ///     selectedness of an option, so C++ has the collection find its nodes again as the document's option
-    ///     selectedness version changes.
+    /// which the selectedOptions attribute of a select element matches.
     /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-selectedoptions
     SelectedOptions,
     /// No element, which the applets attribute of a document matches.
@@ -232,6 +236,31 @@ pub enum CollectionValidity {
     DomTree,
 }
 
+/// The state other than the tree that a collection's filter reads. DocumentCore keeps the stamp of the last change to
+/// each but None.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CollectionAttributeType {
+    None,
+    Class,
+    Name,
+    IdOrName,
+    Href,
+    /// The type attributes, the form owners, and which elements are form-associated custom elements.
+    FormControls,
+    /// The selectedness of the option elements.
+    OptionSelectedness,
+}
+
+impl CollectionAttributeType {
+    /// The index of the stamp in DocumentCore, for any type but None.
+    const fn index(self) -> usize {
+        self as usize - 1
+    }
+}
+
+const _: () = assert!(CollectionAttributeType::OptionSelectedness.index() + 1 == COLLECTION_ATTRIBUTE_TYPE_COUNT);
+
 /// How childNodes or children was last indexed.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -259,8 +288,8 @@ pub struct CollectionCore {
     /// The tree version the cursor and the length were found at, or for CollectionValidity::ElementChildren the stamp
     /// of the root's element children, see CollectionValidity.
     tree_version: Cell<u64>,
-    /// The version of the attributes of the collection's attribute type, or the node tree version for
-    /// CollectionValidity::DomTree, the cursor and the length were found at.
+    /// The version of the collection's attribute type the cursor and the length were found at, or for
+    /// CollectionValidity::DomTree the later of it and the node tree version.
     attribute_version: Cell<u64>,
     /// The last stamp handed out when the versions were last found current, which tells that they still are while no
     /// version has taken a stamp since.
@@ -269,9 +298,7 @@ pub struct CollectionCore {
     filter: CollectionFilter,
     scope: CollectionScope,
     validity: CollectionValidity,
-    /// The index of the DocumentCore attribute version that a change to the attributes the filter reads moves, plus
-    /// one, or 0 where the filter reads none.
-    attribute_type: u8,
+    attribute_type: CollectionAttributeType,
     /// The COLLECTION_* flags.
     flags: u8,
     /// A byte that only C++ writes, for the state of its collection classes, and that is zero for a collection that
@@ -394,7 +421,12 @@ impl CollectionCore {
             ),
             CollectionValidity::ElementChildren => (element_children_stamp(root), self.attribute_version_now(root)),
             CollectionValidity::NodeTree => (root.document_core().node_tree_version(), 0),
-            CollectionValidity::DomTree => (dom_tree_version(root), root.document_core().node_tree_version()),
+            CollectionValidity::DomTree => (
+                dom_tree_version(root),
+                root.document_core()
+                    .node_tree_version()
+                    .max(self.attribute_version_now(root)),
+            ),
         }
     }
 
@@ -403,10 +435,10 @@ impl CollectionCore {
     #[inline(always)]
     fn attribute_version_now(&self, root: NodeRef) -> u64 {
         match self.attribute_type {
-            0 => 0,
+            CollectionAttributeType::None => 0,
             attribute_type => root
                 .document_core()
-                .collection_attribute_version(usize::from(attribute_type - 1)),
+                .collection_attribute_version(attribute_type.index()),
         }
     }
 
@@ -440,7 +472,8 @@ impl CollectionCore {
             CollectionValidity::NodeTree => self.tree_version.get() == document.node_tree_version(),
             CollectionValidity::DomTree => {
                 self.tree_version.get() == dom_tree_version(root)
-                    && self.attribute_version.get() == document.node_tree_version()
+                    && self.attribute_version.get()
+                        == document.node_tree_version().max(self.attribute_version_now(root))
             }
         }
     }
@@ -1223,6 +1256,15 @@ fn make_cached_collection(
     collection
 }
 
+/// Records that the state of type `attribute_type` of an element whose node document is that of `element` changed.
+pub(crate) fn collection_state_changed(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    attribute_type: CollectionAttributeType,
+) {
+    collection_attributes_changed(main_thread, element, 1 << attribute_type.index());
+}
+
 /// Records that the attributes of an element whose node document is `document` changed, which the filters of the
 /// collections whose attribute types are in `attribute_types` read, as a mask of the bits of their indices into
 /// DocumentCore's attribute versions.
@@ -1286,7 +1328,7 @@ mod tests {
             filter,
             scope,
             validity,
-            attribute_type: 0,
+            attribute_type: CollectionAttributeType::None,
             flags,
             cpp_state: 0,
             child_walk: Cell::new(ChildWalk::None),
