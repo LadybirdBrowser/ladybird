@@ -191,9 +191,12 @@ fn insert_nodes<I: Inserter>(
     let mut any_node_has_post_connection_steps = false;
 
     // 7. For each node in nodes, in tree order:
-    // OPTIMIZATION: Every subtree that joins a connected parent is served by one scope, which remembers what the
-    //               insertion steps ask about the parent and its ancestors for all of them, see insert_each_node().
-    if I::KIND == InsertionKind::Dom && parent.is_connected() {
+    // Share a scope across subtrees. For a single detached node in the same document, adoption
+    // does nothing. Open its scope directly in the callback after linking, saving a round trip.
+    if I::KIND == InsertionKind::Dom
+        && parent.is_connected()
+        && !matches!(nodes, [only] if only.parent().is_none() && only.document() == parent.document())
+    {
         hooks::with_subtree_insertion_scope(main_thread, parent, |main_thread, scope| {
             insert_each_node::<I>(
                 main_thread,
@@ -335,25 +338,13 @@ fn insert_each_node<I: Inserter>(
         //                 parent.
         //               The parser's insertions do none of it.
         if I::KIND == InsertionKind::Dom && parent.is_connected() {
-            match scope {
-                Some(scope) => hooks::inserted_into_connected_children(
-                    main_thread,
-                    scope,
-                    parent,
-                    node,
-                    any_node_has_post_connection_steps,
-                ),
-                // NB: The parent was not connected as step 7 began, and the steps of an earlier node connected it.
-                None => hooks::with_subtree_insertion_scope(main_thread, parent, |main_thread, scope| {
-                    hooks::inserted_into_connected_children(
-                        main_thread,
-                        scope,
-                        parent,
-                        node,
-                        any_node_has_post_connection_steps,
-                    );
-                }),
-            }
+            hooks::inserted_into_connected_children(
+                main_thread,
+                scope,
+                parent,
+                node,
+                any_node_has_post_connection_steps,
+            );
         } else if node.first_child().is_some() || node.shadow_root().is_some() || !insertion_steps_do_nothing(node) {
             // A disconnected leaf often finishes here while building a subtree. Once a hook
             // can run we still have to walk any children it adds, even to a leaf.

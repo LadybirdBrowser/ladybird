@@ -301,7 +301,7 @@ pub struct DomHooks {
     ),
     /// See [`inserted_into_connected_children`].
     pub inserted_into_connected_children: unsafe extern "C" fn(
-        scope: NonNull<c_void>,
+        scope: *mut c_void,
         content_blocker_has_cosmetic_rules: bool,
         parent: RawNodeRef,
         node: RawNodeRef,
@@ -3792,23 +3792,23 @@ pub(crate) fn with_subtree_insertion_scope<'host>(
 /// What the DOM's insertions do for `node` after steps 7.2 to 7.6, which have inserted it into the children of `parent`,
 /// which is connected, or not where `parent` does not allow it: brings the state of the focused area to the ancestors
 /// of a subtree that holds it, records the arrival of the subtree for the style engine, and runs step 7.7 through
-/// rust_dom_run_insertion_steps(), inside `scope`, which serves the insertion steps of the subtree while they run.
+/// rust_dom_run_insertion_steps(). Without a shared `scope`, the callback opens one for just this subtree.
 ///
 /// Can run script, allocate and change the tree.
 #[inline]
 pub(crate) fn inserted_into_connected_children(
     main_thread: &mut MainThread<'_>,
-    scope: SubtreeInsertionScope,
+    scope: Option<SubtreeInsertionScope>,
     parent: NodeRef,
     node: NodeRef,
     any_node_has_post_connection_steps: &mut bool,
 ) {
-    // SAFETY: The callback is called on the main thread with live nodes, inside the call of the callback that opened
-    //         the scope.
+    // SAFETY: The callback is called on the main thread with live nodes. A shared scope
+    //         lives for the enclosing callback. Null asks the host to open its own scope.
     unsafe {
         (hooks(main_thread).inserted_into_connected_children)(
-            scope.scope,
-            scope.content_blocker_has_cosmetic_rules,
+            scope.map_or(std::ptr::null_mut(), |scope| scope.scope.as_ptr()),
+            scope.is_some_and(|scope| scope.content_blocker_has_cosmetic_rules),
             parent,
             node,
             any_node_has_post_connection_steps,
