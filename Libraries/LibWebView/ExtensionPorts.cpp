@@ -62,9 +62,9 @@ static void respond(PortEnd const& end, u64 request_id, Optional<String> error, 
 }
 
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/Port#ondisconnect
-static void tell_of_disconnect(PortEnd const& end, u64 port_id, bool with_error)
+static void tell_of_disconnect(PortEnd const& end, u64 port_id, Optional<StringView> error = {})
 {
-    auto error_json = with_error ? MUST(String::formatted("\"{}\"", Extension::no_message_receiver_error)) : "null"_string;
+    auto error_json = error.has_value() ? MUST(String::formatted("\"{}\"", *error)) : "null"_string;
     deliver(end, "runtime.onPortDisconnect"sv, MUST(String::formatted("[{},{}]", port_id, error_json)));
 }
 
@@ -74,7 +74,7 @@ static void close_if_without_receivers(u64 port_id)
     auto it = ports().find(port_id);
     if (it == ports().end() || !it->value.receivers.is_empty())
         return;
-    tell_of_disconnect(it->value.opener, port_id, !it->value.has_receiver);
+    tell_of_disconnect(it->value.opener, port_id, it->value.has_receiver ? Optional<StringView> {} : Extension::no_message_receiver_error);
     ports().remove(it);
 }
 
@@ -100,7 +100,7 @@ static void open(Extension const& extension, PortEnd opener, u64 request_id, Vec
     auto port_id = Extension::allocate_event_token();
     respond(opener, request_id, {}, String::number(port_id));
     if (receivers.is_empty()) {
-        tell_of_disconnect(opener, port_id, true);
+        tell_of_disconnect(opener, port_id, Extension::no_message_receiver_error);
         return;
     }
     auto arguments_json = MUST(String::formatted("[{},{}]", port_id, event_arguments_tail));
@@ -176,7 +176,7 @@ void disconnect(Extension const& extension, PortEnd const& from, u64 request_id,
     auto& port = it->value;
     if (is_same_end(port.opener, from)) {
         for (auto const& receiver : port.receivers)
-            tell_of_disconnect(receiver.end, port_id, false);
+            tell_of_disconnect(receiver.end, port_id);
         ports().remove(it);
         return;
     }
@@ -219,7 +219,7 @@ static void close_ends(Function<bool(PortEnd const&)> const& is_gone)
         if (is_gone(port.opener)) {
             for (auto const& receiver : port.receivers) {
                 if (!is_gone(receiver.end))
-                    tell_of_disconnect(receiver.end, port_id, false);
+                    tell_of_disconnect(receiver.end, port_id);
             }
             ports().remove(it);
             continue;
@@ -248,9 +248,9 @@ void extension_did_unload(String const& extension_uuid)
     ports().remove_all_matching([&](u64 port_id, Port const& port) {
         if (port.extension_uuid != extension_uuid)
             return false;
-        tell_of_disconnect(port.opener, port_id, false);
+        tell_of_disconnect(port.opener, port_id);
         for (auto const& receiver : port.receivers)
-            tell_of_disconnect(receiver.end, port_id, false);
+            tell_of_disconnect(receiver.end, port_id);
         return true;
     });
 }
