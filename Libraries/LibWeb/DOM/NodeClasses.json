@@ -167,12 +167,12 @@
                             }
                         },
                         "SVG::SVGUseElement": ["shell", "insertion steps", "removing steps", "moving steps", "adopting steps"],
-                        "SVG::SVGViewElement": {}
+                        "SVG::SVGViewElement": "shell"
                     },
                     "SVG::SVGMPathElement": ["shell", "insertion steps", "removing steps", "moving steps"],
                     "SVG::SVGMarkerElement": "shell",
                     "SVG::SVGMetadataElement": "shell",
-                    "SVG::SVGPatternElement": {},
+                    "SVG::SVGPatternElement": ["shell", "insertion steps", "removing steps", "moving steps"],
                     "SVG::SVGScriptElement": ["shell", "post-connection steps", "children changed steps", "adopting steps"],
                     "SVG::SVGStopElement": "shell",
                     "SVG::SVGStyleElement": {},

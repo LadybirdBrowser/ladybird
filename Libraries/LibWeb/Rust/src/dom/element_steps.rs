@@ -851,12 +851,25 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
             .with_adopting_steps(svg::use_element::adopting_steps),
     ),
     (
+        NodeClassId::SVGViewElement,
+        ElementSteps::box_kind(ElementBoxKind::NoBox)
+            .with_attribute_change_steps(svg::referrers::view_attribute_change_steps),
+    ),
+    (
         NodeClassId::SVGMPathElement,
         ElementSteps::box_kind(ElementBoxKind::NoBox)
             .with_insertion_steps(svg::animation::mpath_insertion_steps)
             .with_removing_steps(svg::animation::mpath_removing_steps)
             .with_moving_steps(svg::animation::mpath_moving_steps)
             .with_attribute_change_steps(svg::animation::mpath_attribute_change_steps),
+    ),
+    (
+        NodeClassId::SVGPatternElement,
+        ElementSteps::box_kind(ElementBoxKind::NoBox)
+            .with_attribute_change_steps(svg::referrers::pattern_attribute_change_steps)
+            .with_insertion_steps(svg::referrers::pattern_insertion_steps)
+            .with_removing_steps(svg::referrers::pattern_removing_steps)
+            .with_moving_steps(svg::referrers::pattern_moving_steps),
     ),
     (
         NodeClassId::SVGScriptElement,

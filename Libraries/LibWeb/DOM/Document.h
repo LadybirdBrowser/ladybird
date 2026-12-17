@@ -69,7 +69,6 @@
 #include <LibWeb/Painting/GridInspectorOverlay.h>
 #include <LibWeb/Painting/HitTestResult.h>
 #include <LibWeb/Painting/ScrollSnap.h>
-#include <LibWeb/SVG/SVGPatternElement.h>
 #include <LibWeb/TrustedTypes/TrustedHTML.h>
 #include <LibWeb/ValueParserRustFFI.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
@@ -1465,10 +1464,6 @@ public:
     // Whether the DOM's SVG paint resources are as the frame being painted saw them: as they were when its layout flew,
     // for a frame that flew.
     bool svg_paint_resources_are_as_painted_frame_saw_them() const;
-    void update_svg_marker_references(Badge<SVG::SVGElement>, Element& referrer, Array<Utf16FlyString, 3> const& previous_marker_ids, Array<Utf16FlyString, 3> const& current_marker_ids);
-    void register_svg_pattern_element(Badge<SVG::SVGPatternElement>, SVG::SVGPatternElement&);
-    void unregister_svg_pattern_element(Badge<SVG::SVGPatternElement>, SVG::SVGPatternElement&);
-    void republish_svg_patterns_inheriting_from(Utf16FlyString const& id);
     void register_css_box_svg_resource_referrer(Utf16FlyString const& id, Element&);
     void schedule_full_accumulated_visual_context_rebuild(Layout::RustFFI::VisualContextUpdateScope);
     void schedule_accumulated_visual_context_update(Layout::BegunRead const& read, Element&, AccumulatedVisualContextUpdateScope);
@@ -1834,7 +1829,6 @@ private:
     friend struct CompositorAnimationUpdatePass;
 
     void svg_resource_id_changed(Utf16FlyString const&);
-    void republish_svg_patterns_inheriting_from(Utf16FlyString const& id, HashTable<SVG::SVGPatternElement const*>& republished);
     void rebuild_css_box_svg_resource_referrers(Utf16FlyString const& id);
 
     void finish_animated_style_update();
@@ -2141,9 +2135,6 @@ private:
     // It's responsibility of object that requires DocumentObserver to keep it alive.
     GC::WeakHashSet<DocumentObserver> m_document_observers;
 
-    // Not visited: registered elements are connected and thus kept alive by the tree.
-    HashMap<Utf16FlyString, GC::WeakHashSet<Element>> m_svg_marker_referrers;
-
     // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#iframe-load-in-progress
     bool m_iframe_load_in_progress { false };
 
@@ -2327,10 +2318,6 @@ private:
     GC::Ptr<Platform::Timer> m_parser_start_hold_cap;
 
     Vector<GC::Ref<DOM::Element>> m_potentially_named_elements;
-
-    // Every connected <pattern>, which is what lets a pattern that inherits attributes from the pattern its `href` names
-    // be republished when the chain changes.
-    SVG::SVGPatternElement::DocumentPatternElementList m_svg_pattern_elements;
 
     // The elements whose CSS box's `clip-path` named each id when their style was last published.
     HashMap<Utf16FlyString, GC::WeakHashSet<Element>> m_css_box_svg_resource_referrers;

@@ -210,7 +210,6 @@
 #include <LibWeb/PointerLock/PointerLock.h>
 #include <LibWeb/SVG/SVGDecodedImageData.h>
 #include <LibWeb/SVG/SVGElement.h>
-#include <LibWeb/SVG/SVGPatternElement.h>
 #include <LibWeb/SVG/SVGResourceDocument.h>
 #include <LibWeb/SVG/SVGSVGElement.h>
 #include <LibWeb/SVG/SVGStyleElement.h>
@@ -8347,7 +8346,6 @@ void Document::subtree_was_moved(Badge<DOM::Node>, DOM::Node& subtree, DOM::Node
         note_svg_paint_resources_changed();
         subtree.for_each_shadow_including_inclusive_descendant([&](Node& node) {
             if (auto* element = as_if<Element>(node); element && element->id().has_value()) {
-                republish_svg_patterns_inheriting_from(*element->id());
                 svg_resource_id_changed(*element->id());
             }
             return TraversalDecision::Continue;
@@ -8373,11 +8371,9 @@ void Document::element_id_changed(Badge<DOM::Element>, GC::Ref<DOM::Element> ele
     auto new_id = element->id();
     note_svg_paint_resources_changed();
     if (old_id.has_value()) {
-        republish_svg_patterns_inheriting_from(*old_id);
         svg_resource_id_changed(*old_id);
     }
     if (new_id.has_value()) {
-        republish_svg_patterns_inheriting_from(*new_id);
         svg_resource_id_changed(*new_id);
     }
 }
@@ -8396,7 +8392,6 @@ void Document::element_with_id_was_added(Badge<DOM::Element>, GC::Ref<DOM::Eleme
     // NB: libweb_rust has put the element in the map of elements by ID, see Rust/src/dom/id_map.rs.
     if (auto id = element->id(); id.has_value()) {
         note_svg_paint_resources_changed();
-        republish_svg_patterns_inheriting_from(*id);
         svg_resource_id_changed(*id);
     }
 }
@@ -8411,7 +8406,6 @@ void Document::element_with_id_was_removed(Badge<DOM::Element>, GC::Ref<DOM::Ele
     // NB: libweb_rust has taken the element out of the map of elements by ID, see Rust/src/dom/id_map.rs.
     if (auto id = element->id(); id.has_value()) {
         note_svg_paint_resources_changed();
-        republish_svg_patterns_inheriting_from(*id);
         svg_resource_id_changed(*id);
     }
 }
@@ -9376,65 +9370,12 @@ void Document::request_frame_for_pending_repaint()
         container->document().request_frame_for_pending_repaint();
 }
 
-void Document::update_svg_marker_references(Badge<SVG::SVGElement>, Element& referrer, Array<Utf16FlyString, 3> const& previous_marker_ids, Array<Utf16FlyString, 3> const& current_marker_ids)
-{
-    for (auto const& previous_marker_id : previous_marker_ids) {
-        if (previous_marker_id.is_empty() || current_marker_ids.contains_slow(previous_marker_id))
-            continue;
-        if (auto referrers = m_svg_marker_referrers.get(previous_marker_id); referrers.has_value()) {
-            referrers->remove(referrer);
-            if (referrers->is_empty())
-                m_svg_marker_referrers.remove(previous_marker_id);
-        }
-    }
-
-    for (auto const& marker_id : current_marker_ids) {
-        if (!marker_id.is_empty() && !previous_marker_ids.contains_slow(marker_id))
-            m_svg_marker_referrers.ensure(marker_id).set(referrer);
-    }
-}
-
+// NB: libweb_rust republishes the patterns whose `href` chain passes through the ID, and keeps the elements whose
+//     markers the ID names, see Rust/src/svg/referrers.rs.
 void Document::svg_resource_id_changed(Utf16FlyString const& id)
 {
     rebuild_css_box_svg_resource_referrers(id);
-
-    if (auto referrers = m_svg_marker_referrers.get(id); referrers.has_value()) {
-        for (auto& element : *referrers)
-            element.set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::SVGResourceContentChange);
-    }
-}
-
-// A pattern connecting or disconnecting needs no republication of its own here: one that can be named has an id, and
-// the id's arrival or departure republishes the patterns that name it.
-void Document::register_svg_pattern_element(Badge<SVG::SVGPatternElement>, SVG::SVGPatternElement& pattern)
-{
-    m_svg_pattern_elements.append(pattern);
-}
-
-void Document::unregister_svg_pattern_element(Badge<SVG::SVGPatternElement>, SVG::SVGPatternElement& pattern)
-{
-    m_svg_pattern_elements.remove(pattern);
-}
-
-// A <pattern> that names another pattern inherits the attributes it does not carry from it, so its published facts
-// are not a function of its own attributes: anything that changes what an id along its `href` chain names, or what a
-// pattern along that chain carries, changes them. Republish the patterns whose chain passes through `id`.
-void Document::republish_svg_patterns_inheriting_from(Utf16FlyString const& id)
-{
-    GC::RootHashTable<SVG::SVGPatternElement const*> republished;
-    republish_svg_patterns_inheriting_from(id, republished);
-}
-
-void Document::republish_svg_patterns_inheriting_from(Utf16FlyString const& id, HashTable<SVG::SVGPatternElement const*>& republished)
-{
-    for (auto& pattern : m_svg_pattern_elements) {
-        // Each pattern is republished once, which also ends the walk along a cyclic chain.
-        if (pattern.linked_id() != id.view() || republished.set(&pattern) != AK::HashSetResult::InsertedNewEntry)
-            continue;
-        pattern.publish_svg_attribute_facts();
-        if (auto pattern_id = pattern.id(); pattern_id.has_value())
-            republish_svg_patterns_inheriting_from(*pattern_id, republished);
-    }
+    RustFFI::rust_svg_resource_id_changed(this, id.raw_identity());
 }
 
 static void remove_stale_css_box_svg_resource_referrers(Utf16FlyString const& id, GC::WeakHashSet<Element>& referrers)

@@ -38,7 +38,6 @@ public:
     void publish_svg_attribute_facts();
 
     bool is_resource_element() const;
-    void set_referenced_marker_ids(Array<Utf16FlyString, 3> const&);
     bool is_referenceable_in_display_none_subtree() const;
 
     virtual bool is_presentational_hint(Utf16FlyString const&) const final override;
@@ -73,9 +72,6 @@ protected:
     void mark_resource_box_referencing_elements_for_layout_update();
 
 private:
-    struct RareData;
-    virtual OwnPtr<DOM::Node::RareData> create_rare_data() const override;
-
     void update_presentation_attribute_style(Utf16FlyString const& name, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_);
 
     mutable Optional<Vector<CSS::StyleProperty>> m_presentation_attribute_style;

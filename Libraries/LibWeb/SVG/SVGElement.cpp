@@ -38,17 +38,6 @@
 
 namespace Web::SVG {
 
-struct SVGElement::RareData final : DOM::Element::RareData {
-    AK_ALLOC_WITH_KMALLOC;
-
-    Array<Utf16FlyString, 3> referenced_marker_ids;
-};
-
-OwnPtr<DOM::Node::RareData> SVGElement::create_rare_data() const
-{
-    return make<RareData>();
-}
-
 SVGElement::SVGElement(DOM::RustMadePrefix prefix)
     : Element(prefix)
 {
@@ -433,17 +422,6 @@ bool SVGElement::describes_svg_paint_resource() const
     return false;
 }
 
-void SVGElement::set_referenced_marker_ids(Array<Utf16FlyString, 3> const& ids)
-{
-    if (!rare_data() && ids == Array<Utf16FlyString, 3> {})
-        return;
-    auto& previous = static_cast<RareData&>(ensure_rare_data()).referenced_marker_ids;
-    if (ids != previous) {
-        document().update_svg_marker_references({}, *this, previous, ids);
-        previous = ids;
-    }
-}
-
 bool SVGElement::is_resource_element() const
 {
     return is_svg_marker_element() || is_svg_gradient_element() || is_svg_pattern_element() || is_svg_clip_path_element() || is_svg_mask_element() || is_svg_filter_element();
@@ -522,7 +500,6 @@ void SVGElement::prepare_for_style_computation()
 void SVGElement::removed_from(IsSubtreeRoot is_subtree_root, Node* old_ancestor, Node& old_root)
 {
     Base::removed_from(is_subtree_root, old_ancestor, old_root);
-    set_referenced_marker_ids({});
     note_svg_paint_resource_description_may_have_changed();
 
     if (!DOM::RustFFI::rust_svg_element_removed(this, &old_root))
@@ -687,7 +664,18 @@ Gfx::Size<double> SVGElement::viewport_size_for_percentage_resolution(Layout::Be
 
 }
 
-void Web::DOM::RustFFI::web_svg_use_element_request_layout_tree_rebuild(Node* use_element)
+void Web::DOM::RustFFI::web_svg_request_layout_tree_rebuild(Node* element, LayoutTreeRebuild reason)
 {
-    use_element->set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::SVGUseElementShadowTreeRebuild);
+    switch (reason) {
+    case LayoutTreeRebuild::UseElementShadowTree:
+        return element->set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::SVGUseElementShadowTreeRebuild);
+    case LayoutTreeRebuild::ResourceContentChange:
+        return element->set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::SVGResourceContentChange);
+    }
+    VERIFY_NOT_REACHED();
+}
+
+void Web::DOM::RustFFI::web_svg_publish_attribute_facts(Node* element)
+{
+    as<Web::SVG::SVGElement>(*element).publish_svg_attribute_facts();
 }
