@@ -24,10 +24,6 @@ class WEB_API AK_COMPACT_EMPTY_BASES SVGElement
     WEB_WRAPPABLE(SVGElement, DOM::Element);
 
 public:
-    GC::Ptr<SVGSVGElement> owner_svg_element();
-    GC::Ptr<SVGSVGElement> outermost_svg_element();
-    GC::Ptr<SVGElement> viewport_element();
-
     bool should_include_in_accessibility_tree() const;
     virtual Optional<ARIA::Role> default_role() const override;
 

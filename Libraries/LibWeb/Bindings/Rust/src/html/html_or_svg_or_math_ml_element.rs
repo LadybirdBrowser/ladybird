@@ -28,8 +28,6 @@ pub(crate) enum HTMLOrSVGObject {
     Dataset = 0,
     Style = 1,
     AttributeStyleMap = 2,
-    OwnerSVGElement = 3,
-    ViewportElement = 4,
 }
 
 /// The focus steps of an HTML, SVG or MathML element that web_html_or_svg_element_focus() runs.
