@@ -25,6 +25,7 @@ pub(super) struct EntryFacts {
     pub(super) scoped: bool,
     pub(super) revalidates: bool,
     pub(super) host: bool,
+    pub(super) host_only: bool,
     pub(super) slotted: bool,
     pub(super) part: bool,
 }
@@ -45,6 +46,11 @@ impl EntryFacts {
             // NB: Asking the host is the wider of the two answers where the subject may be the
             //     scoping root, which can be the host.
             host: scoped || names_the_host(&first),
+            // A direct :host in the subject requires the host. One on an ancestor or in an
+            // alternative like :is(:host, button) can still match elements inside the tree.
+            host_only: first.simple_selectors.iter().any(|simple| {
+                matches!(simple, SimpleSelector::PseudoClass(pseudo_class) if pseudo_class.pseudo_class == PseudoClassType::Host)
+            }),
             slotted: pseudo_element == Some(PseudoElementType::Slotted),
             part: pseudo_element == Some(PseudoElementType::Part),
         }
