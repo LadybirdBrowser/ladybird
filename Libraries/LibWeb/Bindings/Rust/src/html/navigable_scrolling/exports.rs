@@ -575,14 +575,10 @@ pub extern "C" fn web_navigable_scrolling_scroll_viewport_by_delta(
     scrolling: &Scrolling,
     delta: FfiCssPixelPoint,
     scroll_kind: ScrollKind,
+    animation_kind: ScrollAnimationKind,
 ) -> bool {
     let _call_in = scrolling.call_in(None);
-    scrolling.scroll_viewport_by_delta(
-        delta.into(),
-        ScrollBehavior::Smooth,
-        scroll_kind,
-        ScrollAnimationKind::Keyboard,
-    )
+    scrolling.scroll_viewport_by_delta(delta.into(), ScrollBehavior::Smooth, scroll_kind, animation_kind)
 }
 
 /// # Safety

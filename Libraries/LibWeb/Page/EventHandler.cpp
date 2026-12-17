@@ -1310,7 +1310,7 @@ EventResult EventHandler::handle_mousewheel(CSSPixelPoint visual_viewport_positi
             auto axes = Painting::wheel_scrollable_axes(*document->layout_node(read));
             CSSPixelPoint viewport_delta { axes.horizontal ? delta.x() : 0, axes.vertical ? delta.y() : 0 };
             if (!viewport_delta.is_zero())
-                answer.performed_default_action = m_navigable->scroll_viewport_by_delta(viewport_delta, Bindings::ScrollBehavior::Smooth, Painting::ScrollKind::Relative, Compositing::ScrollAnimationKind::Wheel);
+                answer.performed_default_action = HTML::web_navigable_scrolling_scroll_viewport_by_delta(m_navigable->scrolling(), viewport_delta, Painting::ScrollKind::Relative, Compositing::ScrollAnimationKind::Wheel);
         }
     }
     record_input_routing(answer.routing_decision.value_or(InputRoutingDecision::NoAnswerFromCompositor), answer.routed_scroller, {}, InputTraceStage::CompositorForMainThread);
@@ -2065,7 +2065,7 @@ void EventHandler::scroll_for_key(DOM::Document& document, UIEvents::KeyCode key
             return;
         if (!viewport_is_in_scroll_chain_for_key_input({ delta_x, delta_y }))
             return;
-        HTML::web_navigable_scrolling_scroll_viewport_by_delta(m_navigable->scrolling(), { delta_x, delta_y }, Painting::ScrollKind::Relative);
+        HTML::web_navigable_scrolling_scroll_viewport_by_delta(m_navigable->scrolling(), { delta_x, delta_y }, Painting::ScrollKind::Relative, Compositing::ScrollAnimationKind::Keyboard);
     };
     auto scroll_by_page_for_key_input = [&](bool backward) {
         auto key_holds_boxes_it_scrolls = hold_scroll_gesture_until_key_release(Compositing::SnapSelectionStrategy::Type::EndPositionAndDirection);
@@ -2082,7 +2082,7 @@ void EventHandler::scroll_for_key(DOM::Document& document, UIEvents::KeyCode key
         CSSPixelPoint delta { 0, direction * page_scroll_distance_for_key_input(nullptr) };
         if (!viewport_is_in_scroll_chain_for_key_input(delta))
             return;
-        HTML::web_navigable_scrolling_scroll_viewport_by_delta(m_navigable->scrolling(), delta, Painting::ScrollKind::Relative);
+        HTML::web_navigable_scrolling_scroll_viewport_by_delta(m_navigable->scrolling(), delta, Painting::ScrollKind::Relative, Compositing::ScrollAnimationKind::Keyboard);
     };
     auto scroll_to_the_beginning_for_key_input = [&] {
         auto key_holds_boxes_it_scrolls = hold_scroll_gesture_until_key_release(Compositing::SnapSelectionStrategy::Type::EndPosition);
@@ -2094,7 +2094,7 @@ void EventHandler::scroll_for_key(DOM::Document& document, UIEvents::KeyCode key
             return;
         if (!viewport_is_in_scroll_chain_for_key_input({ 0, -CSSPixels::max() }))
             return;
-        HTML::web_navigable_scrolling_scroll_viewport_by_delta(m_navigable->scrolling(), { 0, -CSSPixels::max() }, Painting::ScrollKind::Absolute);
+        HTML::web_navigable_scrolling_scroll_viewport_by_delta(m_navigable->scrolling(), { 0, -CSSPixels::max() }, Painting::ScrollKind::Absolute, Compositing::ScrollAnimationKind::Keyboard);
     };
     auto scroll_to_the_end_for_key_input = [&] {
         auto key_holds_boxes_it_scrolls = hold_scroll_gesture_until_key_release(Compositing::SnapSelectionStrategy::Type::EndPosition);
@@ -2104,7 +2104,7 @@ void EventHandler::scroll_for_key(DOM::Document& document, UIEvents::KeyCode key
             return;
         if (!viewport_is_in_scroll_chain_for_key_input({ 0, CSSPixels::max() }))
             return;
-        HTML::web_navigable_scrolling_scroll_viewport_by_delta(m_navigable->scrolling(), { 0, CSSPixels::max() }, Painting::ScrollKind::Absolute);
+        HTML::web_navigable_scrolling_scroll_viewport_by_delta(m_navigable->scrolling(), { 0, CSSPixels::max() }, Painting::ScrollKind::Absolute, Compositing::ScrollAnimationKind::Keyboard);
     };
     using KeyScroll = DOM::RustFFI::KeyScroll;
     switch (scroll) {

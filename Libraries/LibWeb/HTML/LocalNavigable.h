@@ -624,7 +624,7 @@ void web_navigable_scrolling_give_back_unsent_scroll_requests(GC::ForeignCell&, 
 WebIDL::Promise* web_navigable_scrolling_perform_a_scroll(GC::ForeignCell&, DOM::Element*, i64 element_id, CSSPixelPoint position, Bindings::ScrollBehavior, bool has_relative_displacement, CSSPixelPoint relative_displacement);
 size_t web_navigable_scrolling_first_box_a_continued_scroll_step_moves(GC::ForeignCell&, DOM::Document&, u32 const* slots, size_t count, CSSPixelPoint delta, Compositing::ScrollAnimationKind);
 bool web_navigable_scrolling_scroll_scrolling_box_by_delta(GC::ForeignCell&, DOM::Document&, u32 slot, CSSPixelPoint delta, Painting::ScrollKind, Compositing::ScrollAnimationKind);
-bool web_navigable_scrolling_scroll_viewport_by_delta(GC::ForeignCell&, CSSPixelPoint delta, Painting::ScrollKind);
+bool web_navigable_scrolling_scroll_viewport_by_delta(GC::ForeignCell&, CSSPixelPoint delta, Painting::ScrollKind, Compositing::ScrollAnimationKind);
 bool web_navigable_scrolling_perform_a_scroll_step_for_key_input(GC::ForeignCell&, DOM::Document&, u32 const* slots, size_t count, CSSPixelPoint delta, Compositing::SnapSelectionStrategy::Type);
 bool web_navigable_scrolling_perform_a_snapped_scroll_for_key_input(GC::ForeignCell&, DOM::Document&, u32 slot, CSSPixelPoint delta, Compositing::SnapSelectionStrategy::Type, Painting::ScrollKind);
 bool web_navigable_scrolling_scroll_box_by_user_input(GC::ForeignCell&, UserScrollGestureHold*, DOM::Document&, u32 slot, double delta_x, double delta_y);
