@@ -28,7 +28,7 @@ use super::projection::ElementFacts;
 use super::records::{Record, Records};
 use super::rules::{RuleIndex, ScopeGroupID};
 use smallvec::SmallVec;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 /// One bit per candidate in a bucket.
 const CAPACITY: usize = u64::BITS as usize;
@@ -229,8 +229,17 @@ struct Candidate {
     revalidation: Revalidation,
 }
 
+/// The first candidates of each bucket in a parallel traversal are available to all its tasks.
+/// A worker can give an element the identity of a sibling another worker styled, so their children
+/// can agree on their parent too. Once published a candidate stays put until all the tasks finish.
+#[derive(Default)]
+pub(super) struct ParallelCandidates {
+    buckets: [[OnceLock<Candidate>; 4]; BUCKETS],
+}
+
 #[derive(Default)]
 pub(super) struct SharingCache {
+    pub(super) parallel: Option<Arc<ParallelCandidates>>,
     candidates: Vec<Candidate>,
     buckets: [u64; BUCKETS],
     next: usize,
@@ -274,11 +283,21 @@ impl SharingCache {
         mut revalidate: impl FnMut() -> Option<Revalidation>,
     ) -> Option<(Arc<Record>, StyleNodeID)> {
         let mut revalidation = None;
-        let mut bucket = self.buckets[key.bucket()];
-        while bucket != 0 {
-            let index = bucket.trailing_zeros() as usize;
-            bucket &= bucket - 1;
-            let candidate = &self.candidates[index];
+        let bucket = key.bucket();
+        let mut local = self.buckets[bucket];
+        let recent = std::iter::from_fn(|| {
+            if local == 0 {
+                return None;
+            }
+            let index = local.trailing_zeros() as usize;
+            local &= local - 1;
+            Some(&self.candidates[index])
+        });
+        let parallel = self
+            .parallel
+            .iter()
+            .flat_map(|table| table.buckets[bucket].iter().map_while(OnceLock::get));
+        for candidate in recent.chain(parallel) {
             if candidate.key != *key {
                 continue;
             }
@@ -321,12 +340,24 @@ impl SharingCache {
         identity: StyleNodeID,
         revalidation: Revalidation,
     ) {
-        let candidate = Candidate {
+        let mut candidate = Candidate {
             key,
             record,
             identity,
             revalidation,
         };
+        // The traversal has installed the element's record, matches and pseudo-elements before
+        // publishing the candidate here. A reader of the slot can now read them all by identity.
+        if let Some(table) = &self.parallel {
+            for slot in &table.buckets[candidate.key.bucket()] {
+                if slot.get().is_none() {
+                    match slot.set(candidate) {
+                        Ok(()) => return,
+                        Err(ours) => candidate = ours,
+                    }
+                }
+            }
+        }
         // Keep the most recent insertions in a ring. No candidate moves on a hit.
         let slot = self.next;
         self.next = (slot + 1) % CAPACITY;

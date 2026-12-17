@@ -33,7 +33,7 @@ use super::matching::{ElementMatch, MatchCounters, Matcher};
 use super::records::{BoxlessPseudoReads, ChildImpact, RareStyleFacts, Record, Records};
 use super::rule_changes::all_lose_every_longhand;
 use super::rules::{ContainerGateID, RuleIndex};
-use super::sharing::SharingCache;
+use super::sharing::{ParallelCandidates, SharingCache};
 #[cfg(test)]
 use super::write_once::WriteOnce;
 use crate::css::computed_values::{GroupSeed, GroupValueFacts, LonghandID};
@@ -2668,6 +2668,7 @@ unsafe impl Send for Scratch<'_> {}
 /// The scratch of every thread of the pool, plus one for a traversal on the calling thread. Each
 /// is boxed, as a scratch is large and moving it costs more than the pass of one element.
 struct Scratches<'a> {
+    parallel: std::sync::OnceLock<std::sync::Arc<ParallelCandidates>>,
     pool: Option<&'a rayon::ThreadPool>,
     slots: Vec<Mutex<Option<Box<Scratch<'a>>>>>,
 }
@@ -2741,6 +2742,9 @@ fn style_trees<'scope, 'a: 'scope>(
     hand_off_size: usize,
 ) -> VecDeque<Queued> {
     scratches.with(context, |scratch| {
+        if scope.is_some() && context.uses_caches && scratch.sharing.parallel.is_none() {
+            scratch.sharing.parallel = Some(scratches.parallel.get_or_init(Default::default).clone());
+        }
         let mut remaining_at_current_depth = discovered.len();
         while let Some(Queued {
             node,
@@ -3042,6 +3046,7 @@ fn style_queued<T: Sync>(
 ) -> Statistics {
     let workers = pool.map_or(0, rayon::ThreadPool::current_num_threads);
     let scratches = Scratches {
+        parallel: Default::default(),
         pool,
         slots: (0..=workers).map(|_| Mutex::new(None)).collect(),
     };
