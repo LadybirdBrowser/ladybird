@@ -1263,8 +1263,10 @@ void PageClient::page_did_finish_loading(Web::HTML::CrossProcessId navigable_id,
 {
     // The UI announces the load from the accessibility tree it holds, so send it the changes still waiting first: They
     // arrive ahead of the load finishing.
-    if (m_accessibility_update_timer && m_accessibility_update_timer->is_active() && page().accessibility_interested()) {
+    auto update_is_waiting = (m_accessibility_update_timer && m_accessibility_update_timer->is_active()) || m_accessibility_publish_is_queued;
+    if (update_is_waiting && page().accessibility_interested()) {
         m_accessibility_update_timer->stop();
+        m_accessibility_publish_is_queued = false;
         publish_accessibility_tree(false);
     }
     client().async_did_finish_loading(m_id, navigable_id, document_id);
@@ -1310,9 +1312,17 @@ void PageClient::schedule_accessibility_tree_update(AccessibilityUpdateDelay del
 
     if (!m_accessibility_update_timer) {
         m_accessibility_update_timer = Core::Timer::create_single_shot(AK::Duration::from_milliseconds(200), [this] {
-            if (m_is_closed || !page().accessibility_interested())
+            if (m_is_closed || !page().accessibility_interested() || m_accessibility_publish_is_queued)
                 return;
-            publish_accessibility_tree(false);
+
+            // The clock lanes only record frames beside a task, so the tree is built in one: the page keeps painting
+            // where the compositor scrolls to while a large tree is built.
+            m_accessibility_publish_is_queued = true;
+            Web::HTML::queue_a_task(Web::HTML::Task::Source::Unspecified, Web::HTML::main_thread_event_loop(), nullptr, GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *this }), [](auto& self) {
+                if (!exchange(self->m_accessibility_publish_is_queued, false) || self->m_is_closed || !self->page().accessibility_interested())
+                    return;
+                self->publish_accessibility_tree(false);
+            }));
         });
     }
 
