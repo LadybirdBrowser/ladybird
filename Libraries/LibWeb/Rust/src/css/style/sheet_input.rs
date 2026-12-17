@@ -793,6 +793,9 @@ pub(super) fn evaluate_media_queries(sheet: &NativeStyleSheet, document: NodeRef
     let sheet = &*sheet.retained();
     flush_deferred_style_change_event(document);
     let host = host_of(document);
+    if sheet.match_without_media_queries(&host.sheet_inputs().media_states_token) {
+        return NativeStyleSheetMediaEvaluation::default();
+    }
     let mut result = NativeStyleSheetMediaEvaluation::default();
     let mut conditions = Vec::new();
     with_media_environment(document, &mut |environment| {
