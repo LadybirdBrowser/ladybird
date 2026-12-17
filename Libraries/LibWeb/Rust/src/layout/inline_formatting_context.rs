@@ -3476,7 +3476,7 @@ impl<'context> InlineFormattingContext<'context> {
         let Some(mut remaining) = line_builder.remaining_inline_size_for_soft_wrap() else {
             return;
         };
-        while let [space, word, after, ..] = iterator.remaining_items() {
+        while let [space, word, tail @ ..] = iterator.remaining_items() {
             let prepared = iterator.prepared_content();
             let plain_text = |item: &inline_level_iterator::Item| {
                 item.node == node
@@ -3488,15 +3488,24 @@ impl<'context> InlineFormattingContext<'context> {
             };
             if !plain_text(space)
                 || !plain_text(word)
-                || !plain_text(after)
                 || !space.is_whitespace(self, prepared)
                 || space.collapses_into_preceding_space(prepared)
                 || word.is_whitespace(self, prepared)
                 || word.trailing_whitespace.length_in_code_units != 0
-                || !after.is_whitespace(self, prepared)
                 || space.has_soft_wraps(prepared)
-                || word.has_soft_wraps(prepared)
-                || remaining - space.inline_size - word.inline_size < after.inline_size
+                || remaining - space.inline_size < word.inline_size
+                || tail.first().is_some_and(|after| {
+                    !plain_text(after)
+                        || !after.is_whitespace(self, prepared)
+                        || remaining - space.inline_size - word.inline_size < after.inline_size
+                })
+            {
+                break;
+            }
+            // The break at the space measures only up to the first soft wrap.
+            // A prefix shaped on its own can be wider than the whole word.
+            if let Some((_, width)) = word.first_soft_wrap_with_width(self, prepared, style)
+                && remaining - space.inline_size < width
             {
                 break;
             }
@@ -4085,7 +4094,7 @@ impl<'context> InlineFormattingContext<'context> {
                     line_builder.append_text_item(&mut item, iterator.prepared_content(), style);
                     // The last word leaves the same state as this one, including the opportunity
                     // for a break after overflow-breakable text.
-                    if can_append_fitting_words && wrapping_word && iterator.items().len() >= 3 {
+                    if can_append_fitting_words && wrapping_word && iterator.items().len() >= 2 {
                         self.append_fitting_words(iterator, line_builder, item.node, style, item_index);
                     }
                 }

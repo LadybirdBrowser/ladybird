@@ -17,6 +17,8 @@
 <div class="case" id="nested-boundary"><span>A</span><span>bc--&gt;</span></div>
 <div class="case" id="break-all-word" style="word-break: break-all">a <span>b2cd3ef</span></div>
 <div class="case" id="break-anywhere-word" style="line-break: anywhere">ab3cd4ef</div>
+<div class="case" id="fitting-words" style="word-break: break-all; width: 8ch">ab cd ef</div>
+<div class="case" id="partial-word" style="word-break: break-all; width: 7.5ch">a b2 c3d4</div>
 <script>
     document.getElementById("balanced-clusters").textContent = "a\u0301-".repeat(7);
     promiseTest(async () => {
