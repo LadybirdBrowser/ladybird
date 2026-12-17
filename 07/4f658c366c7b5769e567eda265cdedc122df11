@@ -1,0 +1,60 @@
+Ladybird stops building the XML tree when an inline script calls
+window.stop(). Blink’s XMLDocumentParserRs checks IsStopped(), WebKit’s
+XMLDocumentParser::stopParsing() calls xmlStopParser(), and Gecko’s
+nsParser::Terminate() terminates its Expat driver.
+
+All three skipped the following paragraph and script. Ladybird reaches
+complete, as Chrome and Firefox did. WebKit stayed at interactive.
+
+When a parent calls stop() while the XHTML parser waits for a script,
+Ladybird releases the load delay for that script. As in Chrome and
+Firefox, the child reaches complete without firing load, and the
+parent fires load. WebKit still had the child at loading and the
+parent at interactive after three seconds. None of the engines ran
+the script or parsed past it.
+
+Blink’s XMLParserScriptRunner::Detach() stops watching the pending
+script. On termination, Gecko’s ScriptLoader::ParsingComplete() cancels
+requests and calls DeferCheckpointReached() to unblock load. WebKit’s
+Document::cancelParsing() detaches the parser and calls explicitClose()
+on the document being stopped.
+
+Ladybird also completes both XHTML and HTML when stop() cancels a
+deferred script. Only the parent fires load, and the script never
+runs. Chrome and Firefox agreed on those results. Firefox reached
+interactive before stop() in both cases, and finished loading the
+parent before the child reached complete. Chrome reached interactive
+only for HTML. In XHTML, Blink’s XMLParserScriptRunner treats defer
+as parser-blocking in ProcessScriptElement(). Document::CancelParsing()
+sets readiness to complete without dispatching load.
+
+WebKit’s HTMLDocumentParser::attemptToRunDeferredScriptsAndEnd()
+waits for deferred scripts. In XHTML, XMLDocumentParser pauses for
+a pending script. After two seconds the child was still interactive
+for HTML and loading for XHTML. Both parents stayed interactive.
+
+Compared in Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5.
+
+With a pending deferred script, Ladybird leaves a document being
+replaced at interactive, as WebKit 26.5 did. Chrome 159.0.8154.59
+also reported complete. Firefox 151.0 reported the slow script’s
+error, ran the next script, fired DOMContentLoaded and reported
+complete before the replacement document ran.
+
+A generated background page in Ladybird keeps the fetched modules
+that follow the one that called stop(). In an HTTP page with two
+modules importing the same dependency, Firefox and WebKit ran the
+second module too. Chrome skipped it. This exception allows the
+background page to install its listeners before held messages arrive.
+
+Ladybird lets a document render once parsing stops, even if a script
+removes the body while a deferred script is pending. Chrome, Firefox
+and WebKit all ran the child frame’s animation callback before the
+script arrived. The child was interactive and the box was 100px wide.
+
+Gecko’s Document::IsRenderBlocked() checks for a missing body only
+while loading. WebKit’s Document::isRenderBlocked() checks a flag
+set by Document::blockRenderingOn(). Blink starts lifecycle updates in
+Document::BeginLifecycleUpdatesIfRenderingReady() once its blocking
+resources have loaded. The same test ran in Chrome 159.0.8154.59,
+Firefox 151.0 and WebKit 26.5.
