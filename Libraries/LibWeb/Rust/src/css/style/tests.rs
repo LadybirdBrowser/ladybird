@@ -613,11 +613,8 @@ fn a_departed_node_routes_from_retained_facts_without_being_published() {
     );
     engine.record_tree_delta(nodes[3], Some(relations(Some(nodes[2].raw()), None, None)), None);
 
-    let mut published = Vec::new();
-    engine.run_style_update(nodes[0], |reactions| {
-        published.extend(reactions.iter().map(|reaction| reaction.style_node));
-    });
-    assert!(!published.contains(&nodes[3].raw()));
+    let rows = engine.run_style_update(nodes[0]);
+    assert!(!rows.iter().any(|row| row.style_node == nodes[3].raw()));
 }
 
 #[test]
@@ -643,11 +640,8 @@ fn a_shadow_root_routes_without_being_published_as_a_style_output() {
         },
     );
 
-    let mut published = Vec::new();
-    engine.run_style_update(host, |reactions| {
-        published.extend(reactions.iter().map(|reaction| reaction.style_node));
-    });
-    assert!(!published.contains(&shadow_root.raw()));
+    let rows = engine.run_style_update(host);
+    assert!(!rows.iter().any(|row| row.style_node == shadow_root.raw()));
 }
 
 #[test]

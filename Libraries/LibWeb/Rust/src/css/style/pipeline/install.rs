@@ -1182,13 +1182,10 @@ mod tests {
         let record = engine.computed_group_sets.assigned_style_record(target).unwrap();
         assert!(engine.rechecks_starting_style(target, u8::MAX, record));
         engine.demand_installation(unrelated).unwrap().unwrap();
-        let mut rechecked = None;
-        engine.run_style_update(container, |rows| {
-            let row = rows.iter().find(|row| row.style_node == target.raw()).unwrap();
-            assert_eq!(row.old_style_record, row.new_style_record);
-            rechecked = Some(row.owes_a_transition_step);
-        });
-        assert_eq!(rechecked, Some(true));
+        let rows = engine.run_style_update(container);
+        let row = rows.iter().find(|row| row.style_node == target.raw()).unwrap();
+        assert_eq!(row.old_style_record, row.new_style_record);
+        assert!(row.owes_a_transition_step);
         assert!(engine.size_container_queries.invalidated_starting_styles.is_empty());
     }
 
