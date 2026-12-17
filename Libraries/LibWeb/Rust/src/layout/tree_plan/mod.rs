@@ -235,6 +235,14 @@ impl<'a> PlannedBox<'a> {
         self.row
     }
 
+    /// The style a box is planned with: an element's, or the style of the box a stand-in stands in for.
+    #[inline]
+    fn style(&self) -> Option<crate::layout::ComputedValuesView<'a>> {
+        // SAFETY: The record a planned row names is a published one, which outlives the build, as the records of the rows
+        //         the plan stands in for do.
+        self.row.style.get().map(|style| unsafe { style.view() })
+    }
+
     pub(crate) fn ancestor_facts(&self) -> u8 {
         self.row.ancestor_facts
     }
@@ -1230,22 +1238,25 @@ impl PlanTree {
 
     /// Makes `parent` the box the walk places the boxes it plans next below, until [`Self::close_parent`].
     pub(crate) fn open_parent(&mut self, parent: NodeSlotId) {
-        let derivation = self.children_derivation(parent);
         let (position, offset) = self.locate(parent);
+        let parent_box = self.box_at((position, offset));
+        let anonymous = parent_box.has_flag(NodeFlag::Anonymous);
+        let derivation = self.children_derivation_of(parent, parent_box);
         let facts = self.chunks[position].facts_mut(offset);
         debug_assert_eq!(*facts & box_fact::OPEN_PARENT, 0, "the walk opens a child list once");
         *facts |= box_fact::OPEN_PARENT;
         self.open_parents
             .push((parent, derivation, position as u32, offset as u32));
-        if !self.node(parent).has_flag(NodeFlag::Anonymous) {
+        if !anonymous {
             self.open_element_boxes += 1;
         }
     }
 
     pub(crate) fn close_parent(&mut self) {
-        let (parent, _, position, offset) = self.open_parents.pop().expect("the walk closes a child list it opened");
-        *self.chunks[position as usize].facts_mut(offset as usize) &= !box_fact::OPEN_PARENT;
-        if !self.node(parent).has_flag(NodeFlag::Anonymous) {
+        let (_, _, position, offset) = self.open_parents.pop().expect("the walk closes a child list it opened");
+        let chunk = &mut self.chunks[position as usize];
+        *chunk.facts_mut(offset as usize) &= !box_fact::OPEN_PARENT;
+        if !crate::layout::node_facts::has_flag(chunk.row(offset as usize), NodeFlag::Anonymous) {
             self.open_element_boxes -= 1;
         }
     }
@@ -1276,12 +1287,9 @@ impl PlanTree {
         self.node(node).has_fact(box_fact::OPEN_PARENT)
     }
 
-    /// The style a box is planned with: an element's, or the style of the box a stand-in stands in for.
     #[inline]
     pub(crate) fn style_of(&self, node: NodeSlotId) -> Option<crate::layout::ComputedValuesView<'_>> {
-        // SAFETY: The record a planned row names is a published one, which outlives the build, as the records of the rows
-        //         the plan stands in for do.
-        self.node(node).row.style.get().map(|style| unsafe { style.view() })
+        self.node(node).style()
     }
 
     /// Notes the layout algorithm `node`, a stand-in, selects, as the box it stands in for does.
@@ -1345,8 +1353,12 @@ impl PlanTree {
     }
 
     fn children_derivation(&self, parent: NodeSlotId) -> ChildrenDerivation {
+        self.children_derivation_of(parent, self.node(parent))
+    }
+
+    fn children_derivation_of(&self, parent: NodeSlotId, parent_box: PlannedBox<'_>) -> ChildrenDerivation {
         use crate::layout::layout_node_arena::item_flag_of_children;
-        let parent_box = self.node(parent);
+
         let parent_is_derived_on_commit = parent_box.has_fact(box_fact::DERIVED_ON_COMMIT);
         if parent_box.has_fact(box_fact::CHILDREN_DERIVED_ON_COMMIT) {
             return ChildrenDerivation {
@@ -1356,7 +1368,7 @@ impl PlanTree {
                 item_flag: None,
             };
         }
-        let parent_style = self.style_of(parent);
+        let parent_style = parent_box.style();
         ChildrenDerivation {
             derived_on_commit: false,
             parent_is_derived_on_commit,
@@ -1438,7 +1450,8 @@ impl PlanTree {
             facts |= box_fact::CHILDREN_DERIVED_ON_COMMIT;
         }
         let ancestor_facts = if planned.has_flag(NodeFlag::Anonymous) {
-            self.ancestor_facts_of_children(parent, self.node(parent), self.style_of(parent), true)
+            let parent_box = self.node(parent);
+            self.ancestor_facts_of_children(parent, parent_box, parent_box.style(), true)
         } else {
             derivation.ancestor_facts
         };
@@ -1451,7 +1464,7 @@ impl PlanTree {
             // NB: The style of a box the walk planned is absolutely positioned where its facts say so.
             //     A table wrapper, whose style the commit makes, is where its facts say so.
             let is_absolutely_positioned = planned.has_fact(box_fact::ABSOLUTELY_POSITIONED)
-                && match self.style_of(child) {
+                && match planned.style() {
                     Some(style) => style.is_absolutely_positioned(),
                     None => planned.kind() == NodeKind::TableWrapper,
                 };
@@ -1669,13 +1682,12 @@ impl PlanTree {
         };
         self.derive_attached_row(parent, child, child_at, &derivation);
         let child_box = self.box_at(child_at);
-        if child_box.has_fact(box_fact::TABLE_PART) {
-            self.note_table_part_child(parent_at);
-        }
-        let child_box = self.box_at(child_at);
         let is_inline = child_box.has_fact(box_fact::INLINE_OUTSIDE);
         let is_out_of_flow = child_box.is_out_of_flow();
         let is_text = crate::layout::node_facts::kind_is_text(child_box.kind());
+        if child_box.has_fact(box_fact::TABLE_PART) {
+            self.note_table_part_child(parent_at);
+        }
         let parent_chunk = &mut self.chunks[parent_at.0];
         let parent_facts = parent_chunk.facts_mut(parent_at.1);
         if is_inline || !is_out_of_flow {
