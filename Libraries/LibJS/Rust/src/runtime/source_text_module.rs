@@ -469,14 +469,12 @@ impl SourceTextModule {
             // iv. Else,
             else {
                 // 1. Perform env.CreateImportBinding(in.[[LocalName]], resolution.[[Module]], resolution.[[BindingName]]).
-                environment
-                    .create_import_binding(
-                        vm,
-                        import_entry.local_name.clone(),
-                        Some(resolved_module),
-                        resolution.export_name.clone(),
-                    )
-                    .must();
+                environment.create_import_binding(
+                    vm,
+                    import_entry.local_name.clone(),
+                    resolved_module,
+                    resolution.export_name.clone(),
+                );
                 self.imported_bindings.borrow_mut(vm).push(ImportedBinding::Unresolved {
                     module: resolved_module,
                     binding_name: resolution.export_name,

@@ -17,7 +17,6 @@ use ak::Utf16FlyString;
 use libgc_api::Trace;
 
 use crate::gc::class::{Class, GcCell, define_cell};
-use crate::gc::class_id::ClassId;
 use crate::gc::gc_ref_cell::GcRefCell;
 use crate::gc::visitor::Visitor;
 use crate::interpreter::vm::Vm;
@@ -41,38 +40,10 @@ use crate::runtime::error_types::ErrorType;
 use crate::runtime::module_environment::ModuleEnvironment;
 use crate::runtime::value_storage;
 
-#[derive(Clone)]
-pub struct Binding {
-    pub name: Utf16FlyString,
-    pub value: Value,
-    pub strict: bool,
-    pub mutable: bool,
-    pub can_be_deleted: bool,
-    pub initialized: bool,
-}
-
-/// A binding of the environment that was searched, by index, or a copy of a binding of another environment, which
-/// module environments find for their indirect bindings.
-pub enum BindingAndIndex {
-    Index(usize),
-    Temporary(Binding),
-}
-
-impl BindingAndIndex {
-    /// The binding, where `environment` is the environment that found it.
-    pub fn binding(&self, environment: &DeclarativeEnvironment) -> Binding {
-        match self {
-            Self::Index(index) => environment.binding_at(*index),
-            Self::Temporary(binding) => binding.clone(),
-        }
-    }
-
-    pub fn index(&self) -> Option<usize> {
-        match self {
-            Self::Index(index) => Some(*index),
-            Self::Temporary(_) => None,
-        }
-    }
+/// A binding an environment holds itself, by index, or an import, which a module environment resolves when it is read.
+pub(crate) enum Binding<'a> {
+    Direct(usize),
+    Indirect(&'a ModuleEnvironment),
 }
 
 /// Extra state for dynamic bindings, disposal and JIT dependencies.
@@ -575,17 +546,6 @@ impl DeclarativeEnvironment {
         rare_data.binding_flags.set(local_index, 0);
     }
 
-    fn binding_at(&self, index: usize) -> Binding {
-        Binding {
-            name: self.binding_name(index),
-            value: self.binding_values().get(index),
-            strict: self.binding_is_strict(index),
-            mutable: self.binding_is_mutable(index),
-            can_be_deleted: self.binding_can_be_deleted(index),
-            initialized: self.binding_is_initialized(index),
-        }
-    }
-
     fn binding_name(&self, index: usize) -> Utf16FlyString {
         if let Some(shape) = self.shape.get()
             && index < shape.size()
@@ -626,42 +586,32 @@ impl DeclarativeEnvironment {
         !self.binding_values().get(index).is_empty()
     }
 
-    /// Finds a binding the way the class of the environment does; ModuleEnvironment overrides this.
-    pub(crate) fn find_binding_and_index(&self, name: &Utf16FlyString) -> Option<BindingAndIndex> {
-        if self.class().id == ClassId::ModuleEnvironment {
-            let module_environment = self
-                .downcast_ref::<ModuleEnvironment>()
-                .expect("the environment is a module environment");
-            return module_environment.find_binding_and_index(name);
+    pub(crate) fn find_binding(&self, name: &Utf16FlyString) -> Option<Binding<'_>> {
+        if let Some(index) = self.binding_index(name) {
+            return Some(Binding::Direct(index));
         }
-        self.declarative_find_binding_and_index(name)
+        let module = self.downcast_ref::<ModuleEnvironment>()?;
+        module.has_indirect_binding(name).then_some(Binding::Indirect(module))
     }
 
-    /// DeclarativeEnvironment::find_binding_and_index itself, for the classes that override it.
-    pub(crate) fn declarative_find_binding_and_index(&self, name: &Utf16FlyString) -> Option<BindingAndIndex> {
+    /// The index of a binding the environment holds itself.
+    pub(super) fn binding_index(&self, name: &Utf16FlyString) -> Option<usize> {
         if let Some(shape) = self.shape.get()
             && let Some(index) = shape.find_binding(name)
         {
-            return Some(BindingAndIndex::Index(index));
+            return Some(index);
         }
-
-        if let Some(rare_data) = self.rare_data()
-            && let Some(&index) = rare_data.storage.bindings_assoc.borrow().get(name)
-        {
-            return Some(BindingAndIndex::Index(index));
-        }
-
-        None
+        self.rare_data()?.storage.bindings_assoc.borrow().get(name).copied()
     }
 
     // 9.1.1.1.1 HasBinding ( name ), https://tc39.es/ecma262/#sec-declarative-environment-records-hasbinding-n
     pub fn has_binding(&self, name: &Utf16FlyString, out_index: Option<&mut Option<usize>>) -> ThrowCompletionOr<bool> {
-        let Some(binding_and_index) = self.find_binding_and_index(name) else {
+        let Some(binding) = self.find_binding(name) else {
             return Ok(false);
         };
         if !self.is_permanently_screwed_by_eval()
             && let Some(out_index) = out_index
-            && let Some(index) = binding_and_index.index()
+            && let Binding::Direct(index) = binding
         {
             *out_index = Some(index);
         }
@@ -676,7 +626,7 @@ impl DeclarativeEnvironment {
         can_be_deleted: bool,
     ) -> ThrowCompletionOr<()> {
         // 1. Assert: envRecord does not already have a binding for name.
-        debug_assert!(self.find_binding_and_index(name).is_none());
+        debug_assert!(self.find_binding(name).is_none());
 
         // 2. Create a mutable binding in envRecord for name and record that it is uninitialized. If deletable is true, record that the newly created binding may be deleted by a subsequent DeleteBinding call.
         self.append_binding(
@@ -692,7 +642,7 @@ impl DeclarativeEnvironment {
     // 9.1.1.1.3 CreateImmutableBinding ( name, strict ), https://tc39.es/ecma262/#sec-declarative-environment-records-createimmutablebinding-n-s
     pub fn create_immutable_binding(&self, vm: &Vm, name: &Utf16FlyString, strict: bool) -> ThrowCompletionOr<()> {
         // 1. Assert: envRecord does not already have a binding for name.
-        debug_assert!(self.find_binding_and_index(name).is_none());
+        debug_assert!(self.find_binding(name).is_none());
 
         // 2. Create an immutable binding in envRecord for name and record that it is uninitialized. If strict is true, record that the newly created binding is a strict binding.
         self.append_binding(name, if strict { BINDING_FLAG_STRICT } else { 0 });
@@ -712,8 +662,7 @@ impl DeclarativeEnvironment {
         hint: InitializeBindingHint,
     ) -> ThrowCompletionOr<()> {
         let index = self
-            .find_binding_and_index(name)
-            .and_then(|binding_and_index| binding_and_index.index())
+            .binding_index(name)
             .expect("InitializeBinding is only performed on a binding of the environment itself");
         self.initialize_binding_direct(vm, index, value, hint)
     }
@@ -750,7 +699,7 @@ impl DeclarativeEnvironment {
         strict: bool,
     ) -> ThrowCompletionOr<()> {
         // 1. If envRecord does not have a binding for name, then
-        let Some(binding_and_index) = self.find_binding_and_index(name) else {
+        let Some(binding) = self.find_binding(name) else {
             // a. If strict is true, throw a ReferenceError exception.
             if strict {
                 return vm.throw_completion(ErrorKind::ReferenceError, ErrorType::UnknownIdentifier, &[name]);
@@ -769,11 +718,13 @@ impl DeclarativeEnvironment {
         };
 
         // 2-5. (extracted into a non-standard function below)
-        if let Some(index) = binding_and_index.index() {
-            self.set_mutable_binding_direct(vm, index, value, strict)?;
-        } else {
-            let mut binding = binding_and_index.binding(self);
-            self.set_mutable_binding_of_binding(vm, &mut binding, value, strict)?;
+        match binding {
+            Binding::Direct(index) => self.set_mutable_binding_direct(vm, index, value, strict)?,
+            // NB: An import is initialized and immutable even while its target is in the dead zone.
+            Binding::Indirect(_) if strict => {
+                return vm.throw_completion(ErrorKind::TypeError, ErrorType::InvalidAssignToConst, &[]);
+            }
+            Binding::Indirect(_) => {}
         }
 
         // 6. Return unused.
@@ -807,50 +758,22 @@ impl DeclarativeEnvironment {
         Ok(())
     }
 
-    /// set_mutable_binding_direct for a binding found outside the environment's own storage.
-    fn set_mutable_binding_of_binding(
-        &self,
-        vm: &Vm,
-        binding: &mut Binding,
-        value: Value,
-        strict: bool,
-    ) -> ThrowCompletionOr<()> {
-        let strict = strict || binding.strict;
-
-        if !binding.initialized {
-            return vm.throw_completion(
-                ErrorKind::ReferenceError,
-                ErrorType::BindingNotInitialized,
-                &[&binding.name],
-            );
-        }
-
-        if binding.mutable {
-            binding.value = value;
-        } else if strict {
-            return vm.throw_completion(ErrorKind::TypeError, ErrorType::InvalidAssignToConst, &[]);
-        }
-
-        Ok(())
-    }
-
     // 9.1.1.1.6 GetBindingValue ( name, strict ), https://tc39.es/ecma262/#sec-declarative-environment-records-getbindingvalue-n-s
-    pub fn get_binding_value(&self, vm: &Vm, name: &Utf16FlyString, _strict: bool) -> ThrowCompletionOr<Value> {
+    pub fn get_binding_value(&self, vm: &Vm, name: &Utf16FlyString, strict: bool) -> ThrowCompletionOr<Value> {
         // 1. Assert: envRecord has a binding for name.
-        let binding_and_index = self
-            .find_binding_and_index(name)
+        let binding = self
+            .find_binding(name)
             .expect("GetBindingValue is only performed on a binding the environment has");
 
         // 2-3. (extracted into a non-standard function below)
-        if let Some(index) = binding_and_index.index() {
-            return self.get_binding_value_direct(vm, index);
+        match binding {
+            Binding::Direct(index) => self.get_binding_value_direct(vm, index),
+            Binding::Indirect(module) => module.get_binding_value(vm, name, strict),
         }
-
-        let binding = binding_and_index.binding(self);
-        self.get_binding_value_of_binding(vm, &binding)
     }
 
     pub fn get_binding_value_direct(&self, vm: &Vm, index: usize) -> ThrowCompletionOr<Value> {
+        // 2. If the binding for name in envRecord is an uninitialized binding, throw a ReferenceError exception.
         if !self.binding_is_initialized(index) {
             return vm.throw_completion(
                 ErrorKind::ReferenceError,
@@ -859,6 +782,7 @@ impl DeclarativeEnvironment {
             );
         }
 
+        // 3. Return the value currently bound to name in envRecord.
         Ok(self.binding_values().get(index))
     }
 
@@ -866,34 +790,16 @@ impl DeclarativeEnvironment {
         self.binding_values().get(index)
     }
 
-    /// get_binding_value_direct for a binding found outside the environment's own storage.
-    fn get_binding_value_of_binding(&self, vm: &Vm, binding: &Binding) -> ThrowCompletionOr<Value> {
-        // 2. If the binding for name in envRecord is an uninitialized binding, throw a ReferenceError exception.
-        if !binding.initialized {
-            return vm.throw_completion(
-                ErrorKind::ReferenceError,
-                ErrorType::BindingNotInitialized,
-                &[&binding.name],
-            );
-        }
-
-        // 3. Return the value currently bound to name in envRecord.
-        Ok(binding.value)
-    }
-
     // 9.1.1.1.7 DeleteBinding ( name ), https://tc39.es/ecma262/#sec-declarative-environment-records-deletebinding-n
     pub fn delete_binding(&self, vm: &Vm, name: &Utf16FlyString) -> ThrowCompletionOr<bool> {
         // 1. Assert: envRecord has a binding for name.
-        let binding_and_index = self
-            .find_binding_and_index(name)
+        let binding = self
+            .find_binding(name)
             .expect("DeleteBinding is only performed on a binding the environment has");
 
         // 2. If the binding for name in envRecord cannot be deleted, return false.
-        let Some(index) = binding_and_index.index() else {
-            if !binding_and_index.binding(self).can_be_deleted {
-                return Ok(false);
-            }
-            unreachable!("only bindings of the environment itself can be deleted");
+        let Binding::Direct(index) = binding else {
+            return Ok(false);
         };
 
         if !self.binding_can_be_deleted(index) {
@@ -930,10 +836,13 @@ impl DeclarativeEnvironment {
     }
 
     pub fn binding_is_mutable_by_name(&self, name: &Utf16FlyString) -> bool {
-        let binding = self
-            .find_binding_and_index(name)
-            .expect("the environment has a binding for the name");
-        binding.binding(self).mutable
+        match self
+            .find_binding(name)
+            .expect("the environment has a binding for the name")
+        {
+            Binding::Direct(index) => self.binding_is_mutable(index),
+            Binding::Indirect(_) => false,
+        }
     }
 
     pub fn shrink_to_fit(&self) {
