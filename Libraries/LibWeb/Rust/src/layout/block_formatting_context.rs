@@ -1945,27 +1945,9 @@ impl<'pass> BlockFormattingContext<'pass> {
         contents
     }
 
-    /// Collapses the margins after a block-level box of this flow: what the contents of the box left in their margin
-    /// state, where the box has contents in this flow, and its block-end margin.
-    fn collapse_margins_after_block_level_box(
-        &self,
-        margins_left_by_contents: Option<&BlockMarginState>,
-        collapses_through: bool,
-        continues_in_next_fragment: bool,
-        margin_bottom: CssPixels,
-        margin_bottom_is_quirky: bool,
-    ) {
-        self.margin_state_mut().collapse_margins_after_block_level_box(
-            margins_left_by_contents,
-            collapses_through,
-            continues_in_next_fragment,
-            margin_bottom,
-            margin_bottom_is_quirky,
-        );
-    }
-
     /// Moves the flow past a block-level box whose border box ends at `border_box_block_end`, and collapses the
-    /// margins after it. Margins that collapse through the box leave the flow where it is. And where they would but
+    /// margins after it. Returns the collapsed margin to record on the placed child.
+    /// Margins that collapse through the box leave the flow where it is. And where they would but
     /// for its clearance, the flow goes on from where the margins of the box began, `margins_after_clearance` before
     /// its block end.
     #[allow(clippy::too_many_arguments)]
@@ -1978,66 +1960,27 @@ impl<'pass> BlockFormattingContext<'pass> {
         continues_in_next_fragment: bool,
         margin_bottom: CssPixels,
         margin_bottom_is_quirky: bool,
-    ) {
+    ) -> CssPixels {
         if let Some(margins_after_clearance) = margins_after_clearance {
             self.block_offset_of_current_block_container
                 .set(Some(border_box_block_end - margins_after_clearance.collapsed_margin()));
-            self.margin_state_mut().collapse_margins_through_box_with_clearance(
+            return self.margin_state_mut().collapse_margins_through_box_with_clearance(
                 margins_after_clearance,
                 margins_left_by_contents,
                 margin_bottom,
             );
-            return;
         }
         if !collapses_through {
             self.block_offset_of_current_block_container
                 .set(Some(border_box_block_end));
         }
-        self.collapse_margins_after_block_level_box(
+        self.margin_state_mut().collapse_margins_after_block_level_box(
             margins_left_by_contents,
             collapses_through,
             continues_in_next_fragment,
             margin_bottom,
             margin_bottom_is_quirky,
-        );
-    }
-
-    /// The margin this flow leaves past the block end of a block-level box, which collapsing the margins after the box
-    /// answers (see [`BlockMarginState::collapse_margins_after_block_level_box`]), before they are collapsed.
-    /// `contents_are_in_this_flow` says if the innermost margin state is that of the box's contents.
-    fn block_end_margin_collapsed_after_block_level_box(
-        &self,
-        contents_are_in_this_flow: bool,
-        collapses_through: bool,
-        margins_after_clearance: Option<CollapsedMargins>,
-        continues_in_next_fragment: bool,
-        margin_bottom: CssPixels,
-        margin_bottom_is_quirky: bool,
-    ) -> CssPixels {
-        let states = self.margin_states.borrow();
-        let (enclosing, margins_left_by_contents) = if contents_are_in_this_flow {
-            let [.., enclosing, contents] = states.as_slice() else {
-                panic!("a block container's contents have a margin state of their own");
-            };
-            (enclosing, Some(contents))
-        } else {
-            (states.last().expect("a flow has a margin state"), None)
-        };
-        let mut margin_state = enclosing.clone();
-        match margins_after_clearance {
-            Some(margins_after_clearance) => margin_state.collapse_margins_through_box_with_clearance(
-                margins_after_clearance,
-                margins_left_by_contents,
-                margin_bottom,
-            ),
-            None => margin_state.collapse_margins_after_block_level_box(
-                margins_left_by_contents,
-                collapses_through,
-                continues_in_next_fragment,
-                margin_bottom,
-                margin_bottom_is_quirky,
-            ),
-        }
+        )
     }
 
     /// Takes out the top margin group of the innermost margin state, whose margins collapse into the block-start margin
@@ -5882,27 +5825,38 @@ impl<'pass> BlockFormattingContext<'pass> {
         // NB: Clearance goes above the block-start margin of a box, so the margins of a box that would collapse
         //     through it without the clearance still collapse with each other.
         let margins_after_clearance = margins_after_clearance.filter(|_| margins_collapse_through_without_clearance);
+        let size_held = self.size_held_by_in_flow_box(
+            sized_child,
+            &metrics,
+            !collapses_through && pending_position.is_some(),
+            depends_on_percentage_block_size,
+            border_box_block_start_in_root,
+        );
+        // Placement only reads the collapsed margin we give it. Advance the flow once,
+        // now that sizing no longer needs the pending margins of the contents.
+        let margins_left_by_contents =
+            (!has_independent_formatting_context).then(|| self.leave_margin_state_of_contents(node));
+        let border_box_block_end = pending_position.unwrap_or_default().y
+            + metrics.content_block_size()
+            + metrics.border_box_bottom(metrics.uses_collapsing_borders_model());
+        let block_end_margin = self.move_flow_past_block_level_box(
+            border_box_block_end,
+            margins_left_by_contents.as_ref(),
+            collapses_through,
+            margins_after_clearance,
+            fragment_facts.breaks.continues_in_next,
+            metrics.margin_bottom(),
+            self.facts(node).has_quirky_block_end_margin(),
+        );
+
         let placed_child = child_to_place
             .with_offset_from_relatively_positioned_inline_ancestors(
                 interrupted_inline_content.map_or(FfiCssPixelPoint::default(), |interrupted| {
                     interrupted.offset_from_relatively_positioned_inline_ancestors
                 }),
             )
-            .with_block_end_margin_collapsed_in_flow(self.block_end_margin_collapsed_after_block_level_box(
-                !has_independent_formatting_context,
-                collapses_through,
-                margins_after_clearance,
-                fragment_facts.breaks.continues_in_next,
-                metrics.margin_bottom(),
-                self.facts(node).has_quirky_block_end_margin(),
-            ))
-            .with_size_held(self.size_held_by_in_flow_box(
-                sized_child,
-                &metrics,
-                !collapses_through && pending_position.is_some(),
-                depends_on_percentage_block_size,
-                border_box_block_start_in_root,
-            ));
+            .with_block_end_margin_collapsed_in_flow(block_end_margin)
+            .with_size_held(size_held);
         let mut deferred_legend = None;
         let placed = match pending_position {
             Some(position) => formatting_context::place_child(
@@ -5927,21 +5881,6 @@ impl<'pass> BlockFormattingContext<'pass> {
         {
             summary.include_placed_child(block_end);
         }
-        let margins_left_by_contents =
-            (!has_independent_formatting_context).then(|| self.leave_margin_state_of_contents(node));
-        let border_box_block_end = pending_position.unwrap_or_default().y
-            + metrics.content_block_size()
-            + metrics.border_box_bottom(metrics.uses_collapsing_borders_model());
-        self.move_flow_past_block_level_box(
-            border_box_block_end,
-            margins_left_by_contents.as_ref(),
-            collapses_through,
-            margins_after_clearance,
-            fragment_facts.breaks.continues_in_next,
-            metrics.margin_bottom(),
-            self.facts(node).has_quirky_block_end_margin(),
-        );
-
         let content_offset = pending_position.unwrap_or_default();
         let margin_box_block_end = content_offset.y
             + metrics.content_block_size()
