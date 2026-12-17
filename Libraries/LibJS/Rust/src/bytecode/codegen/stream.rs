@@ -2842,17 +2842,9 @@ impl Generator<'_> {
         self.push_value(dst, first_temporary);
     }
 
-    /// Drops all but the last of `count` values on top of the stack.
-    pub(super) fn sequence(&mut self, count: usize) {
-        let stream = &mut self.context.stream;
-        let last = stream.values.pop().expect("a sequence has values");
-        let start = stream.values.len() + 1 - count;
-        let first_temporary = stream.values[start].first_temporary;
-        stream.values.truncate(start);
-        stream.values.push(Val {
-            first_temporary,
-            ..last
-        });
+    pub(super) fn discard_value(&mut self) {
+        let value = self.pop_value();
+        self.release_temporaries_from(value.first_temporary);
     }
 
     // --- Targets ---

@@ -1215,6 +1215,24 @@ mod tests {
     }
 
     #[test]
+    fn discarded_comma_operands_reuse_their_registers() {
+        let compile_body = |body: &str| {
+            let program = compile(&format!("function f(x) {{ {body} }}"));
+            compile_with_enough_stack(&first_payload(&program), false)
+        };
+        let statements = compile_body(&format!("{}return x;", "x = 1; g(); ".repeat(150)));
+        let operands = "x = 1, g(), ".repeat(150);
+        for body in [format!("return {operands}x;"), format!("return ({operands}x);")] {
+            let sequence = compile_body(&body);
+            assert_eq!(
+                sequence.executable.number_of_registers,
+                statements.executable.number_of_registers
+            );
+            assert_eq!(sequence.executable.bytecode.len(), statements.executable.bytecode.len());
+        }
+    }
+
+    #[test]
     fn discarded_instructions_reserve_no_inline_caches_or_feedback() {
         let live = compile("var hoisted; liveGlobal + 1;");
         let with_dead_code = compile("if (false) { var hoisted; deadGlobal + 1; } liveGlobal + 1;");

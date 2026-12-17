@@ -331,8 +331,11 @@ impl Generator<'_> {
                         row += 1;
                         continue;
                     }
-                    let value_is_used = (next_tag(tags, row) != tag::EXPR_STMT || self.tracks_completion())
-                        && !self.is_unused_value_row(row);
+                    let value_is_used = match next_tag(tags, row) {
+                        tag::MARK_DISCARD => false,
+                        tag::EXPR_STMT => self.tracks_completion(),
+                        _ => !self.is_unused_value_row(row),
+                    };
                     self.update(UpdateOp::from_token(b), row_tag == tag::PREFIX_UPDATE, value_is_used);
                 }
                 tag::CONDITIONAL => self.end_branch_expression(),
@@ -341,7 +344,8 @@ impl Generator<'_> {
                 tag::MARK_LOGICAL => {
                     self.logical_after_left(logical_operator_of_mark(a), pending_logical.take().is_some());
                 }
-                tag::SEQUENCE => self.sequence(tree.node_list(a).len()),
+                tag::MARK_DISCARD => self.discard_value(),
+                tag::SEQUENCE => {}
                 tag::ARRAY => self.array(tree.node_list(a).len()),
                 tag::MARK_OBJECT => self.object_begin(a),
                 tag::OBJECT => {}
