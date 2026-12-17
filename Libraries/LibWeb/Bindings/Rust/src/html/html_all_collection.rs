@@ -9,9 +9,11 @@
 
 use core::ffi::c_void;
 
-use ak::{Utf16FlyString, Utf16String};
+use ak::{Utf16FlyString, Utf16String, Utf16StringUnits};
 use libjs_rust::api::Trace;
-use libweb_rust::dom::bindings::{self as dom_bindings, AllIndexedOrNamed, CollectionFilter, CollectionNames};
+use libweb_rust::dom::bindings::{
+    self as dom_bindings, Collection, CollectionFilter, CollectionNames, CollectionScope,
+};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
@@ -32,52 +34,15 @@ pub(crate) enum HTMLCollectionOrElement {
 // https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#the-htmlallcollection-interface
 #[derive(Trace)]
 pub(crate) struct HTMLAllCollection {
-    // https://dom.spec.whatwg.org/#concept-collection-root
-    root: CppDocument,
+    collection: Collection,
 }
 
 impl Wrappable for HTMLAllCollection {}
 
 impl HTMLAllCollection {
-    // https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#concept-get-all-indexed-or-named
-    fn get_the_all_indexed_or_named_elements(
-        &self,
-        cx: &BrandedCallContext<'_>,
-        name_or_index: &Utf16String,
-        allow_index: bool,
-    ) -> Option<HTMLCollectionOrElement> {
-        // SAFETY: The node is wrapped before anything calls into C++.
-        let found = unsafe {
-            dom_bindings::html_all_collection_indexed_or_named(cx, self.root.cell(), name_or_index, allow_index)
-        };
-        match found {
-            AllIndexedOrNamed::None => None,
-            AllIndexedOrNamed::One(element) => {
-                // SAFETY: The wrapper of an element is a wrapper of an Element.
-                let element = unsafe { CppInterface::from_wrapper(wrap_node(cx, node_of(element))) };
-                Some(HTMLCollectionOrElement::Element(element))
-            }
-            AllIndexedOrNamed::Many => {
-                // 2. Let subCollection be an HTMLCollection object rooted at the same Document as collection, whose
-                //    filter matches only elements that are either:
-                // 5. Otherwise, return subCollection.
-                let names = CollectionNames {
-                    name: Some(Utf16FlyString::from_utf16_string(name_or_index)),
-                    ..CollectionNames::default()
-                };
-                Some(HTMLCollectionOrElement::HTMLCollection(HTMLCollection::create(
-                    cx.vm(),
-                    self.root.cell(),
-                    CollectionFilter::AllNamedElements,
-                    names,
-                )))
-            }
-        }
-    }
-
     // https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#the-htmlallcollection-interface:supported-property-names
     pub(crate) fn supported_property_names(&self, cx: &BrandedCallContext<'_>) -> Vec<Utf16String> {
-        dom_bindings::html_all_collection_supported_property_names(cx, self.root.cell())
+        dom_bindings::html_all_collection_supported_property_names(cx, &self.collection)
             .into_iter()
             .map(Utf16String::from)
             .collect()
@@ -86,19 +51,16 @@ impl HTMLAllCollection {
     // https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#dom-htmlallcollection-length
     pub(crate) fn length(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
         // The length getter steps are to return the number of nodes represented by the collection.
-        Ok(dom_bindings::html_all_collection_length(cx, self.root.cell()))
+        Ok(dom_bindings::collection_length(cx, &self.collection))
     }
 
     // https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#the-htmlallcollection-interface:concept-get-all-indexed
     pub(crate) fn indexed_element(&self, cx: &BrandedCallContext<'_>, index: u32) -> WebIdlResult<CppInterface> {
         // The indexed property getter must return the result of getting the "all"-indexed element from this given the
         // passed index.
-        // SAFETY: The node is wrapped before anything calls into C++, and its wrapper is a wrapper of an Element.
-        Ok(unsafe {
-            let element = dom_bindings::html_all_collection_indexed_element(cx, self.root.cell(), index)
-                .expect("the bindings only pass supported property indices");
-            CppInterface::from_wrapper(wrap_node(cx, node_of(element)))
-        })
+        Ok(self
+            .get_the_all_indexed_element(cx, index)
+            .expect("the bindings only pass supported property indices"))
     }
 
     // https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#dom-htmlallcollection-nameditem
@@ -109,7 +71,7 @@ impl HTMLAllCollection {
     ) -> WebIdlResult<Option<HTMLCollectionOrElement>> {
         // The namedItem(name) method steps are to return the result of getting the "all"-named element(s) from this
         // given name.
-        Ok(self.get_the_all_indexed_or_named_elements(cx, &name, false))
+        Ok(self.get_the_all_named_elements(cx, &name))
     }
 
     // https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#dom-htmlallcollection-item
@@ -124,13 +86,129 @@ impl HTMLAllCollection {
         };
 
         // 2. Return the result of getting the "all"-indexed or named element(s) from this, given nameOrIndex.
-        Ok(self.get_the_all_indexed_or_named_elements(cx, &name_or_index, true))
+        Ok(self.get_the_all_indexed_or_named_elements(cx, &name_or_index))
     }
+
+    // https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#concept-get-all-indexed
+    fn get_the_all_indexed_element(&self, cx: &BrandedCallContext<'_>, index: u32) -> Option<CppInterface> {
+        // To get the "all"-indexed element from collection (an HTMLAllCollection) given index, return the indexth
+        // element in collection, or null if there is no such indexth element.
+        // SAFETY: The node is wrapped before anything calls into C++, and its wrapper is a wrapper of an Element.
+        unsafe {
+            dom_bindings::collection_item(cx, &self.collection, index)
+                .map(|element| CppInterface::from_wrapper(wrap_node(cx, node_of(element))))
+        }
+    }
+
+    // https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#concept-get-all-named
+    fn get_the_all_named_elements(
+        &self,
+        cx: &BrandedCallContext<'_>,
+        name: &Utf16String,
+    ) -> Option<HTMLCollectionOrElement> {
+        // 1. If name is the empty string, return null.
+        if name.is_empty() {
+            return None;
+        }
+
+        // 2. Let subCollection be an HTMLCollection object rooted at the same Document as collection, whose filter
+        //    matches only elements that are either:
+        //    * "all"-named elements with a name attribute equal to name, or
+        //    * elements with an ID equal to name.
+        let sub_collection = HTMLCollection::create(
+            cx.vm(),
+            dom_bindings::collection_root(&self.collection),
+            CollectionFilter::AllNamedElements,
+            CollectionNames {
+                name: Some(Utf16FlyString::from_utf16_string(name)),
+                ..CollectionNames::default()
+            },
+        );
+
+        match dom_bindings::collection_length(cx, sub_collection.collection()) {
+            // 3. If there is exactly one element in subCollection, then return that element.
+            1 => {
+                // SAFETY: The node is wrapped before anything calls into C++, and its wrapper is a wrapper of an
+                //         Element.
+                let element = unsafe {
+                    dom_bindings::collection_item(cx, sub_collection.collection(), 0)
+                        .map(|element| CppInterface::from_wrapper(wrap_node(cx, node_of(element))))
+                };
+                element.map(HTMLCollectionOrElement::Element)
+            }
+            // 4. Otherwise, if subCollection is empty, return null.
+            0 => None,
+            // 5. Otherwise, return subCollection.
+            _ => Some(HTMLCollectionOrElement::HTMLCollection(sub_collection)),
+        }
+    }
+
+    // https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#concept-get-all-indexed-or-named
+    fn get_the_all_indexed_or_named_elements(
+        &self,
+        cx: &BrandedCallContext<'_>,
+        name_or_index: &Utf16String,
+    ) -> Option<HTMLCollectionOrElement> {
+        // 1. If nameOrIndex, converted to a JavaScript String value, is an array index property name, return the
+        //    result of getting the "all"-indexed element from collection given the number represented by nameOrIndex.
+        if let Some(index) = parse_array_index_property_name(name_or_index.as_units()) {
+            return self
+                .get_the_all_indexed_element(cx, index)
+                .map(HTMLCollectionOrElement::Element);
+        }
+
+        // 2. Return the result of getting the "all"-named element(s) from collection given nameOrIndex.
+        self.get_the_all_named_elements(cx, name_or_index)
+    }
+}
+
+/// The number the string `name_or_index` represents, if it is an array index property name.
+fn parse_array_index_property_name(name_or_index: Utf16StringUnits<'_>) -> Option<u32> {
+    let mut value: u64 = 0;
+    let mut length = 0usize;
+    let mut first = 0u16;
+    let mut is_digits = true;
+    let mut add = |unit: u16| {
+        if length == 0 {
+            first = unit;
+        }
+        length += 1;
+        if !(u16::from(b'0')..=u16::from(b'9')).contains(&unit) {
+            is_digits = false;
+            return;
+        }
+        value = value
+            .saturating_mul(10)
+            .saturating_add(u64::from(unit - u16::from(b'0')));
+    };
+    match name_or_index {
+        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => {
+            units.iter().for_each(|&unit| add(u16::from(unit)));
+        }
+        Utf16StringUnits::Utf16(units) => units.iter().for_each(|&unit| add(unit)),
+    }
+    if length == 0 || !is_digits || (first == u16::from(b'0') && length > 1) {
+        return None;
+    }
+    if value >= u64::from(u32::MAX) {
+        return None;
+    }
+    Some(value as u32)
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn web_html_all_collection_create(document: &LentCppCell<cpp_class::Document>) -> *mut c_void {
+    let root = CppDocument::from_lent(document);
     cell_into_abi(allocate(document.vm(), |_| HTMLAllCollection {
-        root: CppDocument::from_lent(document),
+        // SAFETY: The document is live, and this runs on the main thread.
+        collection: unsafe {
+            Collection::new(
+                root.cell(),
+                CollectionScope::Descendants,
+                CollectionFilter::All,
+                0,
+                CollectionNames::default(),
+            )
+        },
     }))
 }
