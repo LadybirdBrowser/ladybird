@@ -334,37 +334,43 @@ impl AsyncGenerator {
         // 4.n. Assert: This step is never reached.
     }
 
-    // 27.6.3.6 AsyncGeneratorResume ( generator, completion ), https://tc39.es/ecma262/#sec-asyncgeneratorresume
+    // 27.9.3.6 AsyncGeneratorResume ( gen, completion ), https://tc39.es/ecma262/#sec-asyncgeneratorresume
     pub fn resume(&self, vm: &Vm, completion: Completion) -> ThrowCompletionOr<()> {
-        // 1. Assert: generator.[[AsyncGeneratorState]] is either suspendedStart or suspendedYield.
+        // 1. Assert: gen.[[AsyncGeneratorState]] is either suspended-start or suspended-yield.
         assert!(matches!(
             self.async_generator_state.get(),
             AsyncGeneratorState::SuspendedStart | AsyncGeneratorState::SuspendedYield
         ));
 
-        // 2. Let genContext be generator.[[AsyncGeneratorContext]].
+        // 2. Let genContext be gen.[[AsyncGeneratorContext]].
         let generator_context = self.async_generator_context();
 
-        // 3. Let callerContext be the running execution context.
+        // 3. Set gen.[[AsyncGeneratorState]] to executing.
+        // NB: Set below instead, so that a stack overflow leaves the generator resumable.
+
+        // 4. Perform ! RunSuspendedContext(genContext, completion).
+        // 9.4.7 RunSuspendedContext ( context, completionRecord ), https://tc39.es/ecma262/#sec-runsuspendedcontext
+        // 1. Let callerContext be the running execution context.
         let caller_context = vm.running_execution_context();
 
-        // 4. Suspend callerContext.
-        // 5. Set generator.[[AsyncGeneratorState]] to executing.
+        // 2. Suspend callerContext.
+        // 3. Push context onto the execution context stack; context is now the running execution context.
+        if let Err(throw) = vm.push_resumed_execution_context_checking_stack_space(generator_context) {
+            // NB: The caller rejects the promise of the request.
+            self.async_generator_queue.borrow_mut(vm).pop_back();
+            return Err(throw);
+        }
         self.async_generator_state.set(AsyncGeneratorState::Executing);
 
-        // 6. Push genContext onto the execution context stack; genContext is now the running execution context.
-        vm.push_resumed_execution_context_checking_stack_space(generator_context)?;
-
-        // 7. Resume the suspended evaluation of genContext using completion as the result of the operation that suspended
-        //    it. Let result be the Completion Record returned by the resumed computation.
-        // 8. Assert: result is never an abrupt completion.
+        // 4. Resume the suspended evaluation of context passing completionRecord as the result of the operation that
+        //    suspended it. Let result be the Completion Record passed by the resumed computation.
         self.execute(vm, completion);
 
-        // 9. Assert: When we return here, genContext has already been removed from the execution context stack and
-        //    callerContext is the currently running execution context.
+        // 5. Assert: When we reach this step, context has already been removed from the execution context stack and
+        //    callerContext is the running execution context again.
         assert!(vm.running_execution_context() == caller_context);
 
-        // 10. Return unused.
+        // 5. Return unused.
         Ok(())
     }
 
