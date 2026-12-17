@@ -2583,7 +2583,7 @@ impl<'a> Planner<'a> {
         }
 
         // Resolve counters now that we exist in the layout tree.
-        let enters_counter_children = match &counters {
+        let enters_counter_children = match counters {
             OwnerCounters::Placed(placed) => {
                 self.counters.enter_children(placed);
                 true
@@ -2593,7 +2593,7 @@ impl<'a> Planner<'a> {
                 self.events.push(PlanEvent::ResolveCounters {
                     element,
                     may_change_counters,
-                    in_tree_order: *in_tree_order,
+                    in_tree_order,
                 });
                 false
             }
@@ -2887,12 +2887,13 @@ impl<'a> Planner<'a> {
             self.stale_subtrees.push((element, StaleSubtreeScope::Inclusive));
         }
         let counters = self.element_counters(element, may_change_counters);
-        match &counters {
+        let enters_counter_children = matches!(counters, OwnerCounters::Placed(_));
+        match counters {
             OwnerCounters::Placed(placed) => self.counters.enter_children(placed),
             OwnerCounters::AfterCommit { in_tree_order } => self.events.push(PlanEvent::ResolveCounters {
                 element,
                 may_change_counters,
-                in_tree_order: *in_tree_order,
+                in_tree_order,
             }),
             OwnerCounters::Entered => unreachable!("only a job's walk starts below an element"),
         }
@@ -2916,7 +2917,7 @@ impl<'a> Planner<'a> {
         if !content_visibility_hidden {
             self.plan_pseudo_element(element, GENERATED_FOR_AFTER, parent, ChildPosition::Append, None);
         }
-        if matches!(counters, OwnerCounters::Placed(_)) {
+        if enters_counter_children {
             self.counters
                 .leave_children(self.arena, self.engine, self.arena.counters_sets());
         }
