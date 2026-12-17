@@ -567,8 +567,7 @@ pub(crate) fn cells_before_sizing(
 ) -> RootInputCells {
     assert!(!node.is_invalid());
     let facts = NodeFacts::new(pass, node);
-
-    let style = StyleValues::for_node(pass, node);
+    let style = facts.style();
     let percentage_basis_inline_size = constraints.percentage_basis_inline_size;
     let percentage_basis_block_size = constraints.percentage_basis_block_size;
 
@@ -644,7 +643,7 @@ pub(crate) fn cells_before_sizing(
                 && facts.display().is_block_outside()
                 && facts.parent_is_unfloated_flow_container()
                 && containing_block_has_definite_size(Axis::Inline)
-                && !formatting_context::frame_established_by(pass, node).is_orthogonal_to(pass.frame)
+                && !geometry::Frame::of(style.writing_mode()).is_orthogonal_to(pass.frame)
             {
                 let available = containing_block_size_for_axis(Axis::Inline);
                 return Some(clamp_to_max_dimension_value(

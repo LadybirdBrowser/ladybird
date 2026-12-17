@@ -1624,7 +1624,7 @@ pub(crate) fn root_lays_out_content_against_its_own_block_size(
         && sizing.own_style_depends_on_percentage_block_size(outside_marker);
     facts.is_fieldset_box()
         || facts.lays_out_in_columns()
-        || is_line_clamp_container(sizing.pass(), root)
+        || is_line_clamp_container(&facts)
         || facts.uses_button_layout()
         || facts.is_text_input()
         || facts.is_anonymous_button_content_wrapper()
@@ -1731,25 +1731,25 @@ impl<'pass> BlockFormattingContext<'pass> {
         previous_line_data: Option<std::sync::Arc<inline_content::InlineContent>>,
         inline_layout_of_child_table_box: Option<std::sync::Arc<table_formatting_context::TableInlineLayout>>,
     ) -> Self {
-        let style = StyleValues::for_node(&run.pass, run.box_);
-        let computed_continue = style.continue_();
-        let is_line_clamp_container = is_line_clamp_container(&run.pass, run.box_);
+        let facts = NodeFacts::new(&run.pass, run.box_);
+        let style = facts.style();
+        let is_line_clamp_container = is_line_clamp_container(&facts);
         // AD-HOC: Content after a -webkit-legacy clamp point stays scrollable overflow, matching other engines. Sites
         //         detect clamped text by comparing scrollHeight with clientHeight.
         let clamped_content_is_scrollable_overflow =
-            is_line_clamp_container && computed_continue == continue_value::_WEBKIT_LEGACY;
+            is_line_clamp_container && style.continue_() == continue_value::_WEBKIT_LEGACY;
         Self {
             fieldset_subgrid_parent: None,
             run: run.clone(),
             root_cells,
-            previous_line_data: previous_line_data
-                .filter(|_| !aligns_content_in_block_axis(&NodeFacts::new(&run.pass, run.box_))),
+            previous_line_data: previous_line_data.filter(|_| !aligns_content_in_block_axis(&facts)),
             block_offset_of_current_block_container: Cell::new(None),
             children_stamp: Cell::new(None),
             last_margin_adjustment: Cell::new(None),
-            margin_states: RefCell::new(vec![BlockMarginState::of_flow_root(run.box_).ignoring_quirky_margins(
-                NodeFacts::new(&run.pass, run.box_).ignores_quirky_margins_at_its_edges(),
-            )]),
+            margin_states: RefCell::new(vec![
+                BlockMarginState::of_flow_root(run.box_)
+                    .ignoring_quirky_margins(facts.ignores_quirky_margins_at_its_edges()),
+            ]),
             outside_marker_line: Cell::new(None),
             outside_marker_line_box_block_size_of_root: Cell::new(None),
             floats: RefCell::new(Vec::new()),
@@ -2145,7 +2145,7 @@ impl<'pass> BlockFormattingContext<'pass> {
         collapses_through_without_clearance: bool,
     ) -> FlowMemoFlags {
         let facts = self.facts(node);
-        let cleared_sides = FloatSides::cleared_by(&self.style(node));
+        let cleared_sides = FloatSides::cleared_by(&facts.style());
         FlowMemoFlags::of(&[
             (
                 FlowMemoFlags::HAS_QUIRKY_BLOCK_START_MARGIN,
@@ -5392,7 +5392,7 @@ impl<'pass> BlockFormattingContext<'pass> {
         if is_list_item_box && !marker.is_invalid() {
             let marker_facts = self.facts(marker);
             if !marker_facts.list_marker_is_inside() {
-                let marker_style = self.style(marker);
+                let marker_style = marker_facts.style();
                 let estimated_block_size = line_builder::content_area_block_size(marker_style);
                 let marker_block_offset =
                     Self::marker_centered_block_offset(marker_style.line_height(), estimated_block_size);
@@ -9762,8 +9762,8 @@ impl<'pass> BlockFormattingContext<'pass> {
     }
 }
 
-pub(crate) fn is_line_clamp_container(pass: &LayoutPass<'_>, node: Node) -> bool {
-    let style = StyleValues::for_node(pass, node);
+fn is_line_clamp_container(facts: &NodeFacts<'_>) -> bool {
+    let style = facts.style();
     let computed_continue = style.continue_();
     // https://drafts.csswg.org/css-overflow-4/#continue
     // If the box is a block container, then it must establish an independent formatting context that also becomes
@@ -9776,7 +9776,7 @@ pub(crate) fn is_line_clamp_container(pass: &LayoutPass<'_>, node: Node) -> bool
         || (computed_continue == continue_value::_WEBKIT_LEGACY
             && style.display_before_box_type_transformation().is_webkit_box_inside()
             && style.webkit_box_orient() == webkit_box_orient::VERTICAL))
-        && !NodeFacts::new(pass, node).lays_out_in_columns()
+        && !facts.lays_out_in_columns()
 }
 
 pub(crate) fn is_column_spanner(pass: &LayoutPass<'_>, node: Node) -> bool {
@@ -9784,7 +9784,7 @@ pub(crate) fn is_column_spanner(pass: &LayoutPass<'_>, node: Node) -> bool {
     facts.is_flow_layout_participant()
         && !facts.is_floating()
         && facts.display().is_block_outside()
-        && StyleValues::for_node(pass, node).column_span() == column_span::ALL
+        && facts.style().column_span() == column_span::ALL
 }
 
 pub(crate) fn box_avoids_floats_because_it_establishes_formatting_context(pass: &LayoutPass<'_>, node: Node) -> bool {
@@ -9981,7 +9981,7 @@ pub(crate) fn automatic_block_size_of_independent_root_ahead_of_its_contents(
     let node = sized.node;
     let pass = *sizing.pass();
     let facts = NodeFacts::new(&pass, node);
-    let style = StyleValues::for_node(&pass, node);
+    let style = facts.style();
     let display = style.display();
     let automatic_content_block_size = if facts.node_has_size_containment() {
         if style.contain_intrinsic_height_has_length() {

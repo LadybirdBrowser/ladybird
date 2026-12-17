@@ -800,7 +800,7 @@ pub(crate) fn box_baseline_with_content_baselines(
     content_baselines: DerivedBaselines,
 ) -> CssPixels {
     let facts = NodeFacts::new(pass, box_);
-    let style = StyleValues::for_node(pass, box_);
+    let style = facts.style();
     let collapsed = metrics.uses_collapsing_borders_model();
 
     // https://drafts.csswg.org/css2/#propdef-vertical-align
@@ -1216,7 +1216,7 @@ pub(crate) fn mirror_shift_of_child_baseline(
     let facts = NodeFacts::new(pass, child);
     // NB: A baseline taken from the block-end margin edge comes from no line.
     if source == ChildBaselineSource::Synthesized
-        || !baseline_set_derives_from_content(&facts, StyleValues::for_node(pass, child), baseline_set)
+        || !baseline_set_derives_from_content(&facts, facts.style(), baseline_set)
     {
         return CssPixels::default();
     }
@@ -2223,7 +2223,7 @@ fn resolve_float_root_block_size_ahead_of_its_contents(
         && sizing.box_is_sized_as_replaced_element(sized_root.sized_box(), available_space, constraints);
     if facts.has_auto_content_box_size()
         || block_size_is_definite_from_aspect_ratio
-        || (StyleValues::for_node(&run.pass, node).display().is_flex_inside()
+        || (facts.style().display().is_flex_inside()
             && !float_flex_container_resolves_its_own_automatic_block_size(input))
     {
         sizing.resolve_used_block_size_if_treated_as_auto(sized_root, available_space, constraints, None, || {
@@ -3456,7 +3456,7 @@ pub(crate) fn propagate_percentage_block_size_dependency_to_containing_block(
         return;
     }
     let relative_block_insets_resolve_against_containing_block = facts.is_relatively_positioned() && {
-        let style = StyleValues::for_node(pass, child);
+        let style = facts.style();
         style.inset_top().contains_percentage() || style.inset_bottom().contains_percentage()
     };
     if !child_depends_on_percentage_block_size && !relative_block_insets_resolve_against_containing_block {
