@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<style>
+    body {
+        margin: 0;
+        user-select: none;
+    }
+    .custom {
+        cursor: url(../../../Assets/120.png), help;
+    }
+    div {
+        width: 100px;
+        height: 100px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+    #grid {
+        display: grid;
+    }
+    #table {
+        display: table;
+    }
+    #beside-block {
+        display: block;
+    }
+</style>
+<section class="custom">
+    <div>X</div>
+    <div id="grid">X</div>
+    <div id="table">X</div>
+    <div id="beside-block">X<p></p></div>
+</section>
+<section id="dynamic"><div>X</div></section>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        await waitForCondition(() => {
+            internals.mouseMove(5, 5);
+            return internals.currentCursor() === "Image";
+        });
+        for (const [x, y] of [[50, 50], [50, 150], [5, 205], [5, 305], [50, 450]]) {
+            internals.mouseMove(x, y);
+            println(internals.currentCursor());
+        }
+        document.getElementById("dynamic").className = "custom";
+        internals.mouseMove(50, 451);
+        println(internals.currentCursor());
+    });
+</script>
