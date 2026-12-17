@@ -1,0 +1,42 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    body { height: 5000px; }
+    iframe { position: fixed; inset: 0; width: 200px; height: 200px; border: 0; }
+</style>
+<iframe srcdoc="<body style='height: 5000px'>"></iframe>
+<script>
+    promiseTest(async () => {
+        if (document.readyState !== "complete")
+            await new Promise(resolve => addEventListener("load", resolve));
+
+        const events = [];
+        for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click", "auxclick"])
+            addEventListener(type, event => events.push(event.type));
+
+        async function start(x) {
+            await internals.mouseEventThroughUIProcess("mousedown", x, 100, { button: 1 });
+            await internals.mouseEventThroughUIProcess("mouseup", x, 100, { button: 1 });
+            events.length = 0;
+        }
+
+        async function click(label) {
+            await Promise.all([
+                internals.mouseEventThroughUIProcess("mousedown", 300, 100),
+                internals.mouseEventThroughUIProcess("mouseup", 300, 100),
+            ]);
+            println(`${label}: ${events.join(" ")}`);
+        }
+
+        await start(300);
+        await click("ending press");
+
+        await start(300);
+        internals.sendKeyThroughUIProcess("Escape");
+        await click("after Escape");
+
+        await start(100);
+        document.querySelector("iframe").remove();
+        await click("after removal");
+    });
+</script>

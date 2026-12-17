@@ -108,6 +108,7 @@ struct Web::MouseEvent {
     Web::PointerInputData pointer_data;
     Optional<Web::WheelGestureMark> wheel_gesture_mark;
     Optional<Gfx::FloatPoint> locked_pointer_movement;
+    bool ends_middle_button_scroll;
 }
 
 [ExistingCpp]

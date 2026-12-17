@@ -417,7 +417,7 @@ public:
     bool accepts_input() const { return m_accepts_input; }
     void set_accepts_input(bool accepts_input) { m_accepts_input = accepts_input; }
     // The page reporting on an event must be the one handling it.
-    void did_finish_handling_input_event(Badge<WebContentPage>, WebContentPage const& reporting_page, u64 event_id, Web::EventResult event_result);
+    void did_finish_handling_input_event(Badge<WebContentPage>, WebContentPage const& reporting_page, u64 event_id, Web::EventResult event_result, Optional<Web::HTML::CrossProcessId> scrolling_navigable_id);
     void did_forward_input_event(Badge<WebContentPage>, WebContentPage const& reporting_page, u64 event_id, WebContentPage& endpoint);
     void did_forward_pinch_event(Badge<WebContentPage>, WebContentPage const& reporting_page, Web::PinchEvent const&, WebContentPage& endpoint);
     // Whether the page has yet to finish handling input that gives it user activation.
@@ -1163,6 +1163,13 @@ protected:
     Optional<u64> m_inspect_element_hit_test_request_id;
     Optional<Web::UniqueNodeID> m_inspect_element_node_id;
     bool m_inspect_element_activated_before_hit_test { false };
+
+    struct MiddleButtonScroll {
+        u64 input_event_id;
+        Web::HTML::CrossProcessId navigable_id;
+        WeakPtr<CanonicalDocument> document;
+    };
+    Optional<MiddleButtonScroll> m_middle_button_scroll;
 
     struct PendingInputEvent {
         Web::InputEvent event;

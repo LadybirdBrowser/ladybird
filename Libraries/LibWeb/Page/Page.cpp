@@ -8,6 +8,7 @@
 
 #include <AK/AnyOf.h>
 #include <AK/SourceLocation.h>
+#include <AK/TemporaryChange.h>
 #include <AK/Utf16StringBuilder.h>
 #include <LibAudio/RecordStream.h>
 #include <LibCamera/CaptureStream.h>
@@ -574,7 +575,7 @@ EventResult Page::handle_mouseup(DevicePixelPoint position, DevicePixelPoint scr
     return handle_mouseup(local_traversable(), position, screen_position, button, buttons, modifiers, nullptr);
 }
 
-EventResult Page::handle_mousedown(HTML::LocalNavigable& root, DevicePixelPoint position, DevicePixelPoint screen_position, unsigned button, unsigned buttons, unsigned modifiers, int click_count, Optional<Web::ScrollbarDraggedByCompositor> const& scrollbar_dragged_by_compositor, Optional<RemoteInputEventTarget>* remote_target)
+EventResult Page::handle_mousedown(HTML::LocalNavigable& root, DevicePixelPoint position, DevicePixelPoint screen_position, unsigned button, unsigned buttons, unsigned modifiers, int click_count, Optional<Web::ScrollbarDraggedByCompositor> const& scrollbar_dragged_by_compositor, Optional<RemoteInputEventTarget>* remote_target, bool ends_middle_button_scroll)
 {
     // NB: A primary press while another button is held continues that press, which keeps its tracking.
     if (button == UIEvents::MouseButton::Primary && (buttons & ~button) == 0) {
@@ -582,16 +583,14 @@ EventResult Page::handle_mousedown(HTML::LocalNavigable& root, DevicePixelPoint 
             navigable->event_handler().reset_mouse_input_tracking({});
         m_mouse_event_tracking_navigable = nullptr;
     }
-    // NB: A press anywhere, in any document, ends a middle button scroll. It still goes where it's aimed, but it has no
-    //     default actions there, so it can't start a scroll of its own.
-    GC::Ptr<HTML::LocalNavigable> middle_button_scrolling_navigable = m_middle_button_scrolling_navigable.ptr();
-    m_press_ends_a_middle_button_scroll = middle_button_scrolling_navigable && !middle_button_scrolling_navigable->has_been_destroyed();
+
+    if (auto scrolling = m_middle_button_scrolling_navigable; scrolling && !scrolling->has_been_destroyed()) {
+        ends_middle_button_scroll = true;
+        scrolling->event_handler().end_middle_button_scroll_for_press({});
+    }
+    TemporaryChange ending_scroll { m_press_ends_a_middle_button_scroll, ends_middle_button_scroll };
     auto pointer = mouse_pointer(root, position, screen_position);
-    auto result = pointer.event_handler.handle_mousedown(pointer.position, pointer.screen_position, button, buttons, modifiers, click_count, scrollbar_dragged_by_compositor, remote_target);
-    if (m_press_ends_a_middle_button_scroll && !middle_button_scrolling_navigable->has_been_destroyed())
-        middle_button_scrolling_navigable->event_handler().end_middle_button_scroll_for_press({});
-    m_press_ends_a_middle_button_scroll = false;
-    return result;
+    return pointer.event_handler.handle_mousedown(pointer.position, pointer.screen_position, button, buttons, modifiers, click_count, scrollbar_dragged_by_compositor, remote_target);
 }
 
 EventResult Page::handle_mousedown(DevicePixelPoint position, DevicePixelPoint screen_position, unsigned button, unsigned buttons, unsigned modifiers, int click_count)
@@ -614,6 +613,18 @@ void Page::set_hover_reporting_navigable(Badge<EventHandler>, GC::Ptr<HTML::Loca
 void Page::set_middle_button_scrolling_navigable(Badge<EventHandler>, GC::Ptr<HTML::LocalNavigable> navigable)
 {
     m_middle_button_scrolling_navigable = navigable;
+    if (navigable)
+        m_middle_button_scroll_input_event_id = navigable->event_handler().handling_input_event_id();
+    else if (auto id = exchange(m_middle_button_scroll_input_event_id, 0))
+        client().page_did_stop_middle_button_scroll(id);
+}
+
+void Page::end_middle_button_scroll_for_press(u64 input_event_id)
+{
+    if (input_event_id != m_middle_button_scroll_input_event_id)
+        return;
+    if (auto scrolling = m_middle_button_scrolling_navigable; scrolling && !scrolling->has_been_destroyed())
+        scrolling->event_handler().end_middle_button_scroll_for_press({});
 }
 
 // NB: A pointer capture ends as the pointer is locked, as if the page released it.

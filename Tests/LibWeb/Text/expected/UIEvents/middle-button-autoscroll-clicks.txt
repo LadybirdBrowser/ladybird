@@ -1,0 +1,13 @@
+start: pointerdown:1@body mousedown:1@body pointerup:1@a mouseup:1@a
+stop in page: pointerup:0@a mouseup:0@a
+active: false, followed: false
+start: pointerdown:1@body mousedown:1@body pointerup:1@body mouseup:1@body
+stop in page: pointerup:1@a mouseup:1@a
+active: false, followed: false
+start: pointerdown:1@body mousedown:1@body pointerup:1@body mouseup:1@body
+stop in page: contextmenu:2@a pointerup:2@a mouseup:2@a
+active: false, followed: false
+start: pointerdown:1@body mousedown:1@body pointerup:1@body mouseup:1@body
+stop in iframe: pointerup:0@a mouseup:0@a
+active: false, followed: false
+next click: pointerdown:0@a mousedown:0@a pointerup:0@a mouseup:0@a click:0@a

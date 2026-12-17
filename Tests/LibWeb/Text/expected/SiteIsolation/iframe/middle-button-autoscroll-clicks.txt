@@ -1,0 +1,8 @@
+WebContent#0
+  iframe#0: remote WebContent#1
+page: mousedown mouseup mouseup
+iframe: mouseup mousedown mouseup mousedown mouseup click
+release in iframe: mousedown mouseup mouseup
+without a UI middle press: mousedown mouseup click
+locked iframe: mouseup
+after unlock: mousedown mouseup click

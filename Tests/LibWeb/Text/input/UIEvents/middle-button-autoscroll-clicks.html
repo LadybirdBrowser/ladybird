@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    body { margin: 0; height: 5000px; }
+    a, iframe { position: fixed; top: 200px; width: 100px; height: 100px; border: 0; }
+    a { left: 200px; }
+    iframe { left: 400px; }
+</style>
+<a href="#clicked">link</a>
+<iframe srcdoc="<a style='position:fixed;inset:0' href='#clicked'>link</a>"></iframe>
+<script>
+    promiseTest(async () => {
+        if (document.readyState !== "complete")
+            await new Promise(resolve => addEventListener("load", resolve));
+
+        const child = document.querySelector("iframe").contentWindow;
+        const output = [];
+        const events = [];
+        for (const target of [window, child]) {
+            for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click", "auxclick", "contextmenu"]) {
+                target.addEventListener(type, event => {
+                    events.push(`${event.type}:${event.button}@${event.target.localName}`);
+                    if (type === "contextmenu")
+                        event.preventDefault();
+                }, true);
+            }
+        }
+
+        const captureLink = document.querySelector("a");
+        let pointerId;
+        addEventListener("pointerdown", event => {
+            pointerId = event.pointerId;
+            captureLink.setPointerCapture(pointerId);
+        }, { once: true });
+
+        const mouse = (type, x, y, button) => internals.mouseEventThroughUIProcess(type, x, y, { button });
+        for (const [button, target, x] of [[0, window, 250], [1, window, 250], [2, window, 250], [0, child, 450]]) {
+            await mouse("mousemove", 100, 100, 0);
+            await mouse("mousedown", 100, 100, 1);
+            await mouse("mouseup", 100, 100, 1);
+            output.push(`start: ${events.splice(0).join(" ")}`);
+            if (captureLink.hasPointerCapture(pointerId))
+                output.push("Link still has pointer capture");
+
+            await mouse("mousemove", x, 250, 0);
+            await mouse("mousedown", x, 250, button);
+            await mouse("mouseup", x, 250, button);
+            await animationFrame();
+            const link = target.document.querySelector("a");
+            output.push(`stop in ${target === window ? "page" : "iframe"}: ${events.splice(0).join(" ")}`);
+            output.push(`active: ${link.matches(":active")}, followed: ${target.location.hash === "#clicked"}`);
+        }
+
+        await mouse("mousedown", 450, 250, 0);
+        await mouse("mouseup", 450, 250, 0);
+        for (const line of output)
+            println(line);
+        println(`next click: ${events.join(" ")}`);
+    });
+</script>

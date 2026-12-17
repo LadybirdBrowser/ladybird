@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<style>
+    body { height: 5000px; }
+    iframe { position: fixed; left: 300px; top: 0; width: 200px; height: 200px; border: 0; }
+</style>
+<script>
+    promiseTest(async () => {
+        const url = new URL(await httpTestServer().createEcho("GET", "/autoscroll-clicks", {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: `<!DOCTYPE html><body style="height: 5000px"><script>
+                const events = [];
+                for (const type of ["mousedown", "mouseup", "click", "auxclick"])
+                    addEventListener(type, event => events.push(event.type));
+                addEventListener("message", async event => {
+                    if (event.data === "lock") {
+                        internals.grantTransientActivation();
+                        document.body.tabIndex = -1;
+                        document.body.focus();
+                        try {
+                            await document.body.requestPointerLock();
+                        } catch (error) {
+                            parent.postMessage([error.name], "*");
+                            return;
+                        }
+                    } else if (event.data === "unlock") {
+                        const unlocked = new Promise(resolve => document.addEventListener("pointerlockchange", resolve, { once: true }));
+                        document.exitPointerLock();
+                        await unlocked;
+                    }
+                    parent.postMessage(events.splice(0), "*");
+                });
+                parent.postMessage("ready", "*");
+            <\/script>`,
+        }));
+        url.hostname = uniqueLocalhostHostname("autoscroll-clicks");
+        const nextMessage = () => new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+        const ready = nextMessage();
+        const iframe = document.createElement("iframe");
+        iframe.src = url;
+        document.body.appendChild(iframe);
+        await ready;
+        await animationFrame();
+        println(internals.dumpSiteIsolationProcessTree().trimEnd());
+
+        const events = [];
+        for (const type of ["mousedown", "mouseup", "click", "auxclick"])
+            addEventListener(type, event => events.push(event.type));
+        async function click(x, button) {
+            await internals.mouseEventThroughUIProcess("mousemove", x, 100);
+            await internals.mouseEventThroughUIProcess("mousedown", x, 100, { button });
+            await internals.mouseEventThroughUIProcess("mouseup", x, 100, { button });
+        }
+        await click(100, 1);
+        await click(400, 0);
+        await click(400, 1);
+        await click(100, 0);
+        await click(400, 0);
+        async function message(command) {
+            const reply = nextMessage();
+            iframe.contentWindow.postMessage(command, "*");
+            return (await reply).join(" ");
+        }
+        println(`page: ${events.splice(0).join(" ")}`);
+        println(`iframe: ${await message("report")}`);
+
+        await internals.mouseEventThroughUIProcess("mousedown", 400, 100, { button: 1 });
+        await internals.mouseEventThroughUIProcess("mousedown", 100, 100, { buttons: 5 });
+        await internals.mouseEventThroughUIProcess("mouseup", 400, 100, { buttons: 4 });
+        await internals.mouseEventThroughUIProcess("mouseup", 400, 100, { button: 1 });
+        println(`release in iframe: ${await message("report")}`);
+
+        internals.mouseDown(100, 100, 1, 1);
+        internals.mouseUp(100, 100, 1);
+        await click(400, 0);
+        println(`without a UI middle press: ${await message("report")}`);
+
+        await click(100, 1);
+        const error = await message("lock");
+        if (error) {
+            println(error);
+            return;
+        }
+        const locked = { lockedPointerMovement: {} };
+        await internals.mouseEventThroughUIProcess("mousedown", 100, 100, locked);
+        await internals.mouseEventThroughUIProcess("mouseup", 100, 100, locked);
+        println(`locked iframe: ${await message("unlock")}`);
+        events.length = 0;
+        await click(100, 0);
+        println(`after unlock: ${events.join(" ")}`);
+    });
+</script>

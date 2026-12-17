@@ -1663,8 +1663,20 @@ void ViewImplementation::enqueue_input_event(Web::InputEvent event)
 // Input waits while the compositor decides whether it forwards a key event, so a key it hands back is not overtaken.
 void ViewImplementation::send_queued_input_events()
 {
+    bool awaiting_scroll_change = false;
     bool has_earlier_pinch_yet_to_zoom = false;
     for (size_t index = 0; index < m_pending_input_events.size(); ++index) {
+        auto const& event = m_pending_input_events[index].event;
+        // A middle press may start a scroll, and its release or Escape may end it. Wait for the page to say which
+        // happened before deciding whether a later press ends the scroll.
+        if (auto const* key = event.get_pointer<Web::KeyEvent>(); key && key->type == Web::KeyEvent::Type::KeyDown && key->key == Web::UIEvents::KeyCode::Key_Escape && m_middle_button_scroll.has_value())
+            awaiting_scroll_change = true;
+        if (auto const* mouse = event.get_pointer<Web::MouseEvent>(); mouse && is_mouse_input(*mouse)) {
+            if (awaiting_scroll_change && mouse->type == Web::MouseEvent::Type::MouseDown)
+                return;
+            if (mouse->button == Web::UIEvents::MouseButton::Middle && first_is_one_of(mouse->type, Web::MouseEvent::Type::MouseDown, Web::MouseEvent::Type::MouseUp))
+                awaiting_scroll_change = true;
+        }
         // Pinches in different processes share the tab's visual viewport. A later pinch must not zoom it before an
         // earlier frame has dispatched its wheel event and, if uncanceled, returned for the zoom. A pinch the
         // compositor zoomed for holds back nothing, so a busy page does not hold back the zoom.
@@ -1674,6 +1686,9 @@ void ViewImplementation::send_queued_input_events()
             send_input_event(index);
         if (auto const* pinch_event = m_pending_input_events[index].event.get_pointer<Web::PinchEvent>())
             has_earlier_pinch_yet_to_zoom = !pinch_event->async_zoom_performed_default_action;
+        // The press goes straight to the page. Its release through the compositor could otherwise arrive first.
+        if (auto const* mouse = event.get_pointer<Web::MouseEvent>(); mouse && mouse->ends_middle_button_scroll)
+            return;
         if (m_pending_input_events[index].awaits_compositor_dispatch())
             return;
     }
@@ -1719,7 +1734,7 @@ void ViewImplementation::send_input_event(size_t index)
             else
                 pending.endpoint->async_key_event(event.clone_without_browser_data());
         },
-        [&](Web::MouseEvent const& event) {
+        [&](Web::MouseEvent& event) {
             // The compositor scrolls or drags a scrollbar for the event when it can, then forwards the event to
             // WebContent behind the scroll updates that produced, consumes it, or hands it back for direct dispatch.
             // NB: A locked pointer neither scrolls nor drags a scrollbar, and its events go to the pointer-lock target
@@ -1727,13 +1742,30 @@ void ViewImplementation::send_input_event(size_t index)
             //     The lock is the one held as the event leaves, as an event may wait behind a key event for the
             //     compositor while a lock begins or ends. The event of a lock that ended goes to the page, which drops
             //     it unless it is the release of a button.
-            if (is_mouse_input(event) && m_pointer_lock_holder.has_value() && m_pointer_lock_holder->granted) {
+            bool pointer_locked = is_mouse_input(event) && m_pointer_lock_holder.has_value() && m_pointer_lock_holder->granted;
+            if (pointer_locked)
                 pending.endpoint = m_pointer_lock_holder->page;
+
+            if (event.type == Web::MouseEvent::Type::MouseDown && is_mouse_input(event) && m_middle_button_scroll.has_value()) {
+                auto scroll = m_middle_button_scroll.release_value();
+                auto navigable = traversable().find(scroll.navigable_id);
+                if (navigable.has_value() && scroll.document.ptr() == &navigable->active_document()) {
+                    if (auto host = scroll.document->host(); host && host->is_open()) {
+                        event.ends_middle_button_scroll = true;
+                        pending.user_activation_time.clear();
+                        m_inputs_to_open_links_in_new_tabs.remove_all_matching([&](auto const& input) { return input.event_id == event.id; });
+                        if (host != pending.endpoint)
+                            host->async_end_middle_button_scroll_for_press(scroll.input_event_id);
+                    }
+                }
+            }
+
+            if (pointer_locked) {
                 if (auto root_navigable_id = m_pointer_lock_holder->root_navigable_id; root_navigable_id.has_value())
                     pending.endpoint->async_mouse_event_in_hosted_root(*root_navigable_id, event.clone_without_browser_data());
                 else
                     pending.endpoint->async_mouse_event(event.clone_without_browser_data());
-            } else if (event.locked_pointer_movement.has_value())
+            } else if (event.locked_pointer_movement.has_value() || event.ends_middle_button_scroll)
                 pending.endpoint->async_mouse_event(event.clone_without_browser_data());
             else if (!event.pointer_data.ptr() && pending.endpoint->handle_and_dispatch_mouse_event_in_compositor(event))
                 pending.routed_through_compositor = true;
@@ -1904,7 +1936,7 @@ static bool is_history_traversal_key_event(Web::KeyEvent const& event)
     return event.modifiers == modifier || event.modifiers == (modifier | Web::UIEvents::Mod_Keypad);
 }
 
-void ViewImplementation::did_finish_handling_input_event(Badge<WebContentPage>, WebContentPage const& reporting_page, u64 event_id, Web::EventResult event_result)
+void ViewImplementation::did_finish_handling_input_event(Badge<WebContentPage>, WebContentPage const& reporting_page, u64 event_id, Web::EventResult event_result, Optional<Web::HTML::CrossProcessId> scrolling_navigable_id)
 {
     // Adjacent events can be handled by different processes, which finish them in no particular order.
     auto index = m_pending_input_events.find_first_index_if([&](auto const& pending) { return Web::input_event_id(pending.event) == event_id; });
@@ -1946,6 +1978,15 @@ void ViewImplementation::did_finish_handling_input_event(Badge<WebContentPage>, 
             pending_input.routed_through_compositor = false;
             send_queued_input_events();
             return;
+        }
+    }
+
+    if (scrolling_navigable_id.has_value() && pending_input.sent && event_result == Web::EventResult::Handled) {
+        auto const* mouse = pending_input.event.get_pointer<Web::MouseEvent>();
+        if (mouse && is_mouse_input(*mouse) && mouse->type == Web::MouseEvent::Type::MouseDown && mouse->button == Web::UIEvents::MouseButton::Middle && !mouse->ends_middle_button_scroll) {
+            auto navigable = reporting_page.hosted_navigable(*scrolling_navigable_id);
+            if (navigable.has_value() && reporting_page.hosts_active_document_of(*navigable))
+                m_middle_button_scroll = MiddleButtonScroll { event_id, *scrolling_navigable_id, navigable->active_document().make_weak_ptr() };
         }
     }
 

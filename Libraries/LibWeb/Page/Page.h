@@ -247,7 +247,7 @@ public:
     ChromeMetrics chrome_metrics() const;
 
     EventResult handle_mouseup(HTML::LocalNavigable& root, DevicePixelPoint, DevicePixelPoint screen_position, unsigned button, unsigned buttons, unsigned modifiers, Optional<RemoteInputEventTarget>* remote_target);
-    EventResult handle_mousedown(HTML::LocalNavigable& root, DevicePixelPoint, DevicePixelPoint screen_position, unsigned button, unsigned buttons, unsigned modifiers, int click_count, Optional<Web::ScrollbarDraggedByCompositor> const&, Optional<RemoteInputEventTarget>* remote_target);
+    EventResult handle_mousedown(HTML::LocalNavigable& root, DevicePixelPoint, DevicePixelPoint screen_position, unsigned button, unsigned buttons, unsigned modifiers, int click_count, Optional<Web::ScrollbarDraggedByCompositor> const&, Optional<RemoteInputEventTarget>* remote_target, bool ends_middle_button_scroll = false);
     EventResult handle_mousemove(HTML::LocalNavigable& root, DevicePixelPoint, DevicePixelPoint screen_position, unsigned buttons, unsigned modifiers, Optional<RemoteInputEventTarget>* remote_target);
     EventResult handle_mouseleave(HTML::LocalNavigable& root);
     EventResult handle_mousecancel(HTML::LocalNavigable& root);
@@ -353,6 +353,8 @@ public:
     void set_hover_reporting_navigable(Badge<EventHandler>, GC::Ptr<HTML::LocalNavigable>);
     void set_middle_button_scrolling_navigable(Badge<EventHandler>, GC::Ptr<HTML::LocalNavigable>);
     GC::Ptr<HTML::LocalNavigable> middle_button_scrolling_navigable() const { return m_middle_button_scrolling_navigable.ptr(); }
+    u64 middle_button_scroll_input_event_id() const { return m_middle_button_scroll_input_event_id; }
+    void end_middle_button_scroll_for_press(u64 input_event_id);
     bool press_ends_a_middle_button_scroll() const { return m_press_ends_a_middle_button_scroll; }
 
     void did_lock_pointer(DOM::Document&);
@@ -732,7 +734,7 @@ private:
 
     // The navigable whose middle button scroll is running. It hears of every mouse event, wherever the pointer is.
     GC::Weak<HTML::LocalNavigable> m_middle_button_scrolling_navigable;
-    // Whether the press being handled ends a middle button scroll, and so has no default actions.
+    u64 m_middle_button_scroll_input_event_id { 0 };
     bool m_press_ends_a_middle_button_scroll { false };
 
     GC::Ptr<HTML::Navigable> m_top_level_traversable;
@@ -1050,6 +1052,7 @@ public:
     virtual void page_did_request_exit_fullscreen() { }
     virtual void page_did_exit_picture_in_picture() { }
     virtual void page_did_change_picture_in_picture_video_size(Gfx::IntSize) { }
+    virtual void page_did_stop_middle_button_scroll(u64) { }
     virtual void page_did_request_pointer_lock([[maybe_unused]] HTML::CrossProcessId document_id, [[maybe_unused]] bool has_transient_activation) { }
     virtual void page_did_release_pointer_lock([[maybe_unused]] bool released_by_document) { }
     virtual void page_did_change_picture_in_picture_player_controls_visibility(bool) { }

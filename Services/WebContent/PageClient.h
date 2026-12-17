@@ -269,6 +269,7 @@ private:
     virtual void page_did_request_minimize_window() override;
     virtual void page_did_request_fullscreen_window() override;
     virtual void page_did_request_exit_fullscreen() override;
+    virtual void page_did_stop_middle_button_scroll(u64 input_event_id) override;
     virtual void page_did_request_pointer_lock(Web::HTML::CrossProcessId document_id, bool has_transient_activation) override;
     virtual void page_did_release_pointer_lock(bool released_by_document) override;
     virtual void page_did_exit_picture_in_picture() override;

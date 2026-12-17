@@ -688,7 +688,12 @@ void PageClient::did_handle_input_event(Web::PageId page_id, Web::InputEvent con
 
 void PageClient::report_finished_handling_input_event(Web::PageId page_id, u64 event_id, Web::EventResult event_was_handled)
 {
-    client().async_did_finish_handling_input_event(page_id, event_id, event_was_handled);
+    Optional<Web::HTML::CrossProcessId> scrolling_navigable_id;
+    if (event_id != 0 && event_id == page().middle_button_scroll_input_event_id()) {
+        if (auto navigable = page().middle_button_scrolling_navigable())
+            scrolling_navigable_id = navigable->id();
+    }
+    client().async_did_finish_handling_input_event(page_id, event_id, event_was_handled, scrolling_navigable_id);
 }
 
 void PageClient::forward_hover_to_remote_navigable(Web::HTML::CrossProcessId frame_id, Optional<Web::CSSPixelPoint> position, Web::CSSPixelPoint screen_position, u32 buttons, u32 modifiers)
@@ -1208,6 +1213,11 @@ void PageClient::page_did_request_fullscreen_window()
 void PageClient::page_did_request_exit_fullscreen()
 {
     client().async_did_request_exit_fullscreen(m_id);
+}
+
+void PageClient::page_did_stop_middle_button_scroll(u64 input_event_id)
+{
+    client().async_did_stop_middle_button_scroll(m_id, input_event_id);
 }
 
 void PageClient::page_did_request_pointer_lock(Web::HTML::CrossProcessId document_id, bool has_transient_activation)

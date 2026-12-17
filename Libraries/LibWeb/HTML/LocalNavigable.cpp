@@ -230,6 +230,7 @@ LocalNavigable::~LocalNavigable() = default;
 
 void LocalNavigable::set_has_been_destroyed()
 {
+    m_event_handler.stop_middle_button_scroll();
     if (m_scrolling)
         web_navigable_scrolling_tear_down(*m_scrolling, ScrollingTeardown::HoverUpdate);
     m_event_handler.drop_drag_image({});
@@ -1144,6 +1145,7 @@ void LocalNavigable::set_active_document(GC::Ptr<DOM::Document> document)
         // And so does the hover the page reported to its client; end it.
         if (m_scrolling)
             web_navigable_scrolling_tear_down(*m_scrolling, ScrollingTeardown::DocumentReplaced);
+        m_event_handler.stop_middle_button_scroll();
         m_event_handler.reset_hover_for_document_replacement({});
         m_event_handler.drop_drag_image({});
         // NB: A composition belongs to the outgoing document, not the navigable that survives it.
