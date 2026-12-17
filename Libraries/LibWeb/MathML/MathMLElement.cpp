@@ -10,7 +10,6 @@
 #include <LibWeb/Layout/NodeArena.h>
 #include <LibWeb/MathML/AttributeNames.h>
 #include <LibWeb/MathML/MathMLElement.h>
-#include <LibWeb/MathML/TagNames.h>
 
 namespace Web::MathML {
 
@@ -63,14 +62,6 @@ void MathMLElement::inserted()
 {
     Base::inserted();
     HTMLOrSVGOrMathMLElement::inserted();
-}
-
-Optional<ARIA::Role> MathMLElement::default_role() const
-{
-    // https://www.w3.org/TR/html-aria/#el-math
-    if (local_name() == TagNames::math)
-        return ARIA::Role::math;
-    return {};
 }
 
 bool MathMLElement::is_focusable() const

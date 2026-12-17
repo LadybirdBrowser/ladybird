@@ -31,7 +31,7 @@ use crate::dom::slots;
 use crate::dom::strings::{push_units, units_equal_ascii};
 use crate::editing::algorithms::is_text;
 use crate::html::aria_role::AriaRole;
-use crate::html::aria_role::role_from_raw;
+use crate::html::aria_role::{element_default_role, role_from_raw};
 use crate::html::input_state::type_state;
 use crate::html::presentational_hints::attribute;
 use crate::stage::MainThread;
@@ -203,7 +203,7 @@ impl Computation<'_, '_> {
             // isn’t an aside element or section element.
             // https://github.com/w3c/aria/issues/2391
             if role.is_none() && !self.has_local_name(element, "aside") && !self.has_local_name(element, "section") {
-                role = self.role(element, AriaStep::DefaultRole);
+                role = element_default_role(self.main_thread, element);
             }
 
             // 2. Compute the text alternative for the current node:

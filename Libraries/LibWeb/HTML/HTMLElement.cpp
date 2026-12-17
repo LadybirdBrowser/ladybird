@@ -767,14 +767,6 @@ static u8 raw_aria_role(Optional<ARIA::Role> role)
 }
 
 // NB: libweb_rust works out the default ARIA role, see Rust/src/html/aria_role.rs.
-Optional<ARIA::Role> HTMLElement::default_role() const
-{
-    auto role = DOM::RustFFI::AriaRole::alert;
-    if (!DOM::RustFFI::rust_html_element_default_role(this, &role))
-        return {};
-    return static_cast<ARIA::Role>(role);
-}
-
 u8 HTMLElement::rust_aria_step(DOM::Node* node, DOM::RustFFI::AriaStep step)
 {
     auto const& element = as<DOM::Element>(*node);
@@ -796,8 +788,6 @@ u8 HTMLElement::rust_aria_step(DOM::Node* node, DOM::RustFFI::AriaStep step)
         return element.hyperlink_href().is_empty();
     case DOM::RustFFI::AriaStep::RoleFromRoleAttribute:
         return raw_aria_role(element.role_from_role_attribute_value());
-    case DOM::RustFFI::AriaStep::DefaultRole:
-        return raw_aria_role(element.default_role());
     case DOM::RustFFI::AriaStep::AccessibleNameWithoutRoleIsEmpty:
         return element.accessible_name(element.document(), DOM::ShouldComputeRole::No).value().is_empty();
     case DOM::RustFFI::AriaStep::IsFocusable:

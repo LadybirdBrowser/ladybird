@@ -73,7 +73,16 @@ Optional<Role> ARIAMixin::role_or_default() const
 {
     if (auto role = role_from_role_attribute_value(); role.has_value())
         return role;
-    return to_element().default_role();
+    return default_role();
+}
+
+// NB: libweb_rust picks the default role, see Rust/src/html/aria_role.rs.
+Optional<Role> ARIAMixin::default_role() const
+{
+    auto role = DOM::RustFFI::AriaRole::alert;
+    if (!DOM::RustFFI::rust_element_default_role(&to_element(), &role))
+        return {};
+    return static_cast<Role>(role);
 }
 
 // https://www.w3.org/TR/wai-aria-1.2/#global_states
