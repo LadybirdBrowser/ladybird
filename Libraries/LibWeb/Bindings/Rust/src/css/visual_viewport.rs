@@ -300,12 +300,12 @@ impl VisualViewport {
     pub(crate) fn map_to_layout_viewport(&self, position: CssPixelPoint) -> CssPixelPoint {
         let inverse = self.transform().inverse().unwrap_or_default();
         let mapped = inverse.map_point(FloatPoint {
-            x: position.x.to_int() as f32,
-            y: position.y.to_int() as f32,
+            x: position.x.to_float(),
+            y: position.y.to_float(),
         });
         CssPixelPoint::new(
-            CssPixels::from_integer(mapped.x.round_ties_even() as i64),
-            CssPixels::from_integer(mapped.y.round_ties_even() as i64),
+            CssPixels::nearest_value_for_f32(mapped.x),
+            CssPixels::nearest_value_for_f32(mapped.y),
         )
     }
 
