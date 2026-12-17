@@ -2249,11 +2249,11 @@ impl<'pass> BlockFormattingContext<'pass> {
     fn resolve_vertical_box_model_metrics(
         &self,
         sized_child: ChildSizedHere<'_>,
+        style: StyleValues<'_>,
         containing_block_inline_size: CssPixels,
         constraints: ContainingBlockConstraints,
     ) {
         let node = sized_child.node;
-        let style = self.style(node);
         let padding_basis = self.padding_percentage_basis(node, &style, containing_block_inline_size, constraints);
         self.update_cells_of(sized_child, |cells| {
             cells.resolve_vertical_box_model(&style, containing_block_inline_size);
@@ -4079,8 +4079,9 @@ impl<'pass> BlockFormattingContext<'pass> {
         let constraints = input.containing_block_constraints;
         let cells = Cell::new(used_values::cells_before_sizing(&self.run.pass, node, constraints));
         let sized_box = ChildSizedHere::laid_out_in(node, &cells);
-        self.resolve_vertical_box_model_metrics(sized_box, containing_block_inline_size, constraints);
-        self.resolve_block_size_known_ahead_of_contents(sized_box, input);
+        let facts = self.facts(node);
+        self.resolve_vertical_box_model_metrics(sized_box, facts.style(), containing_block_inline_size, constraints);
+        self.resolve_block_size_known_ahead_of_contents(sized_box, &facts, input);
         self.resolve_inline_size_of_in_flow_box(sized_box, input.available_space, constraints, None);
         let available_space =
             self.sizing()
@@ -4948,6 +4949,7 @@ impl<'pass> BlockFormattingContext<'pass> {
 
         self.resolve_vertical_box_model_metrics(
             sized_child,
+            facts.style(),
             block_container_inline_size,
             input.containing_block_constraints,
         );
@@ -5047,7 +5049,7 @@ impl<'pass> BlockFormattingContext<'pass> {
         };
         // A quirky block-start margin that collapses into the block start of a quirks-mode body or table cell is left
         // out, by clearance too.
-        let block_start_margin_is_quirky = self.facts(node).has_quirky_block_start_margin();
+        let block_start_margin_is_quirky = facts.has_quirky_block_start_margin();
         let ignores_block_start_margin = block_start_margin_is_quirky && self.margin_state().ignores_quirky_margins();
         if !discards_block_start_margin {
             self.margin_state_mut()
@@ -5082,9 +5084,9 @@ impl<'pass> BlockFormattingContext<'pass> {
         }
         self.margin_state_mut().update_open_top_margin_group();
 
-        let style = self.style(node);
+        let style = facts.style();
         let block_size_is_definite_from_aspect_ratio =
-            self.resolve_block_size_known_ahead_of_contents(sized_child, &input);
+            self.resolve_block_size_known_ahead_of_contents(sized_child, &facts, &input);
 
         if !has_independent_formatting_context && !facts.is_block_container() {
             // Keep the C++ behavior: diagnose and skip this unsupported box after its
@@ -5959,17 +5961,19 @@ impl<'pass> BlockFormattingContext<'pass> {
             .run
             .state
             .track_percentage_block_size_dependency_while_laying_out(node);
+        let facts = self.facts(node);
         self.resolve_vertical_box_model_metrics(
             sized_child,
+            facts.style(),
             block_container.cells.content_inline_size,
             input.containing_block_constraints,
         );
         self.margin_state_mut().add_margin_of_box(
             self.metrics_of(sized_child).margin_top(),
-            self.facts(node).has_quirky_block_start_margin(),
+            facts.has_quirky_block_start_margin(),
         );
         self.margin_state_mut().update_open_top_margin_group();
-        self.resolve_block_size_known_ahead_of_contents(sized_child, &input);
+        self.resolve_block_size_known_ahead_of_contents(sized_child, &facts, &input);
         let unplaced = self.lay_out_unplaced_block_level_box(
             run,
             sized_child,
@@ -5995,12 +5999,16 @@ impl<'pass> BlockFormattingContext<'pass> {
 
     /// Resolves the block size of a block-level box where it follows without laying out its contents, and returns
     /// whether it follows from the aspect ratio of the box.
-    fn resolve_block_size_known_ahead_of_contents(&self, sized_child: ChildSizedHere<'_>, input: &LayoutInput) -> bool {
+    fn resolve_block_size_known_ahead_of_contents(
+        &self,
+        sized_child: ChildSizedHere<'_>,
+        facts: &NodeFacts<'_>,
+        input: &LayoutInput,
+    ) -> bool {
         let node = sized_child.node;
-        let facts = self.facts(node);
         let box_is_html_element_in_quirks_mode = facts.document_in_quirks_mode()
             && facts.is_html_html_element()
-            && crate::layout::sizing_context::is_plain_auto(self.style(node).height());
+            && crate::layout::sizing_context::is_plain_auto(facts.style().height());
         let block_size_is_definite_from_aspect_ratio = self.metrics_of(sized_child).has_definite_inline_size()
             && facts.has_preferred_aspect_ratio()
             && self.sizing().box_is_sized_as_replaced_element(
@@ -7099,7 +7107,12 @@ impl<'pass> BlockFormattingContext<'pass> {
         let constraints = child_input.containing_block_constraints;
         let cells = Cell::new(used_values::cells_before_sizing(&self.run.pass, child, constraints));
         let sized_child = ChildSizedHere::ahead_of_its_run(child, &cells);
-        self.resolve_vertical_box_model_metrics(sized_child, block_container.cells.content_inline_size, constraints);
+        self.resolve_vertical_box_model_metrics(
+            sized_child,
+            facts.style(),
+            block_container.cells.content_inline_size,
+            constraints,
+        );
         let input = if facts.is_floating() {
             self.size_float_for_its_run(
                 sized_child,
@@ -7108,7 +7121,7 @@ impl<'pass> BlockFormattingContext<'pass> {
                 containing_block_position_in_root,
             )
         } else {
-            self.resolve_block_size_known_ahead_of_contents(sized_child, child_input);
+            self.resolve_block_size_known_ahead_of_contents(sized_child, &facts, child_input);
             let available_space = child_input.available_space;
             let opportunity_beside_no_floats = (matches!(available_space.inline_size, AvailableSize::Definite(_))
                 && self.box_should_avoid_floats_because_it_establishes_fc(sized_child))
@@ -8964,6 +8977,7 @@ impl<'pass> BlockFormattingContext<'pass> {
         let block_container_inline_size = block_container.cells.content_inline_size;
         self.resolve_vertical_box_model_metrics(
             sized_float,
+            self.style(sized_float.node),
             block_container_inline_size,
             input.containing_block_constraints,
         );
