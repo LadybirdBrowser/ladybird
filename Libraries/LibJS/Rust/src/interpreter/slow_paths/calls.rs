@@ -20,6 +20,8 @@ use crate::interpreter::runtime_functions::{
 };
 use crate::interpreter::slow_paths::feedback;
 use crate::interpreter::vm::{EvalMode, Vm};
+use crate::jit::code::EntryStatus;
+use crate::jit::entry_exit::{can_enter_jit_code, enter_jit_code};
 use crate::layout::cell::{CellHeader, Gc};
 use crate::layout::execution_context::ExecutionContext;
 use crate::layout::feedback::CallFeedbackForwarding;
@@ -336,7 +338,43 @@ pub(crate) fn execute_call_with_arguments(
     )
 }
 
+/// A slow path can push a new frame or resume an existing one, even at offset zero.
+/// JIT callers handle a new frame in finish_generic_call() instead.
+fn finish_call(vm: &Vm, control: SlowPathControl) -> SlowPathControl {
+    if control == SlowPathControl::ENTER_FRAME {
+        return start_inline_frame(vm);
+    }
+    control
+}
+
+/// Run the new frame in its installed code if possible. A return resumes the caller and an
+/// exit resumes the frame the JIT left running. The slow path has already bound the receiver.
+pub(super) fn start_inline_frame(vm: &Vm) -> SlowPathControl {
+    if !can_enter_jit_code(vm, &vm.current_executable()) {
+        return SlowPathControl::dispatch_at(0);
+    }
+    let frame = vm.running_execution_context().expect("the callee is running");
+    let result = enter_jit_code(vm, frame);
+    match result.status {
+        EntryStatus::Returned => vm.return_from_running_frame(Value::from_bits(result.value)),
+        EntryStatus::Resume => {}
+        EntryStatus::ExitInterpreter => return SlowPathControl::EXIT,
+    }
+    SlowPathControl::dispatch_at(vm.running_execution_context_ref().program_counter.get())
+}
+
 pub fn call(
+    vm: &Vm,
+    pc: u32,
+    instruction: &op::Call,
+    values: &mut op::CallValues,
+    arguments: &[Value],
+) -> SlowPathControl {
+    let control = call_impl(vm, pc, instruction, values, arguments);
+    finish_call(vm, control)
+}
+
+pub(crate) fn call_impl(
     vm: &Vm,
     pc: u32,
     instruction: &op::Call,
@@ -377,7 +415,7 @@ pub fn call(
             )
             .is_some()
         {
-            return SlowPathControl::dispatch_at(0);
+            return SlowPathControl::ENTER_FRAME;
         }
     }
     values.dst = asm_try!(
@@ -548,6 +586,17 @@ pub fn call_construct(
     values: &mut op::CallConstructValues,
     arguments: &[Value],
 ) -> SlowPathControl {
+    let control = call_construct_impl(vm, pc, instruction, values, arguments);
+    finish_call(vm, control)
+}
+
+pub(crate) fn call_construct_impl(
+    vm: &Vm,
+    pc: u32,
+    instruction: &op::CallConstruct,
+    values: &mut op::CallConstructValues,
+    arguments: &[Value],
+) -> SlowPathControl {
     feedback::record_call(
         vm,
         instruction.call_feedback,
@@ -586,11 +635,11 @@ pub fn call_construct(
             return throw_error(vm, pc, ErrorKind::InternalError, ErrorType::CallStackSizeExceeded, &[]);
         };
         // Constructors retain their receiver even when the body never reads this.
-        // SAFETY: The frame was just entered, and the interpreter runs it next.
+        // SAFETY: This is the newly pushed frame, before the constructor starts running.
         unsafe { context.as_ref() }
             .this_value
             .set(Value::from_object(this_object));
-        return SlowPathControl::dispatch_at(0);
+        return SlowPathControl::ENTER_FRAME;
     }
     values.dst = asm_try!(
         vm,
@@ -668,7 +717,7 @@ pub fn super_call(
     values: &mut op::SuperCallValues,
     arguments: &[Value],
 ) -> SlowPathControl {
-    super_call_with_arguments(
+    let control = super_call_with_arguments(
         vm,
         pc,
         pc + instruction.length(),
@@ -677,7 +726,8 @@ pub fn super_call(
         arguments,
         instruction.call_feedback,
         &mut values.dst,
-    )
+    );
+    finish_call(vm, control)
 }
 
 /// Steps 1, 2, 5 and 6 of the evaluation of `super(...)` for the SuperCallWithForwardedArguments instruction of a
@@ -692,7 +742,7 @@ pub fn super_call_with_forwarded_arguments(
     let mut storage = ArgumentStorage::empty();
     storage.fill_from_passed_arguments(vm, frame);
     let arguments = storage.values();
-    super_call_with_arguments(
+    let control = super_call_with_arguments(
         vm,
         pc,
         pc + op::SuperCallWithForwardedArguments::LENGTH,
@@ -701,7 +751,8 @@ pub fn super_call_with_forwarded_arguments(
         &arguments,
         instruction.call_feedback,
         &mut values.dst,
-    )
+    );
+    finish_call(vm, control)
 }
 
 /// Steps 1, 2, 5 and 6 of the evaluation of `super(...)`.
@@ -760,7 +811,7 @@ pub(crate) fn super_call_with_arguments(
         ) else {
             return throw_error(vm, pc, ErrorKind::InternalError, ErrorType::CallStackSizeExceeded, &[]);
         };
-        // SAFETY: The frame was just entered, and the interpreter runs it next.
+        // SAFETY: This is the newly pushed frame, before the constructor starts running.
         let context = unsafe { context.as_ref() };
         if let Some(this_object) = this_object {
             vm.bind_this_in_inline_frame(function, context, Value::from_object(this_object));
@@ -770,7 +821,7 @@ pub(crate) fn super_call_with_arguments(
             context.caller_is_construct.set(true);
             context.caller_is_derived_construct.set(true);
         }
-        return SlowPathControl::dispatch_at(0);
+        return SlowPathControl::ENTER_FRAME;
     }
 
     let argument_count = argument_count_of(arguments.len());

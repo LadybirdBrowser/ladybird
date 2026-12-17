@@ -602,22 +602,16 @@ fn call_from_jit_or_generic(
     }
 }
 
-/// Runs the generic slow path of a call instruction, and stores its result in the frame if the call returned normally.
-/// A callee frame the slow path pushed for the interpreter to run runs to completion here, since the frame's JIT code
-/// waits for the call.
+/// Store the result of a generic call or run the frame the slow path pushed. The caller's JIT code
+/// waits here until the call completes.
 fn finish_generic_call(vm: &Vm, site: &JitCallSite, control: SlowPathControl, result: Value) -> SlowPathControl {
     if control.continues_in_frame() {
         frame_of(site.frame).slots()[site.dst as usize].set(result);
-        return control;
+    } else if control == SlowPathControl::ENTER_FRAME {
+        let callee = vm.running_execution_context().expect("the callee is running");
+        return run_callee_frame_from_jit(vm, site, callee);
     }
-    let Some(running) = vm.running_execution_context() else {
-        return control;
-    };
-    if control.0 < 0 || running == site.frame || frame_of(running).caller_frame.get() != site.frame.as_ptr() {
-        // NB: An exception went to a handler in this frame, or unwound it.
-        return control;
-    }
-    run_callee_frame_from_jit(vm, site, running)
+    control
 }
 
 /// `i64 libjs_jit_call(VM*, ExecutionContext*, u32 pc)`: runs the call instruction at `pc` of the frame, the running
@@ -671,7 +665,7 @@ pub unsafe extern "C" fn libjs_jit_call(vm: *const Vm, frame: *mut ExecutionCont
                 this_value,
                 arguments: [],
             };
-            let control = slow_paths::call(vm, pc, call, &mut values, &arguments);
+            let control = slow_paths::calls::call_impl(vm, pc, call, &mut values, &arguments);
             finish_generic_call(vm, &site, control, values.dst)
         }
         _ if opcode == OpCode::CallConstruct as u8 => {
@@ -699,7 +693,7 @@ pub unsafe extern "C" fn libjs_jit_call(vm: *const Vm, frame: *mut ExecutionCont
                 callee,
                 arguments: [],
             };
-            let control = slow_paths::call_construct(vm, pc, call, &mut values, &arguments);
+            let control = slow_paths::calls::call_construct_impl(vm, pc, call, &mut values, &arguments);
             finish_generic_call(vm, &site, control, values.dst)
         }
         _ if opcode == OpCode::SuperCall as u8 => {
