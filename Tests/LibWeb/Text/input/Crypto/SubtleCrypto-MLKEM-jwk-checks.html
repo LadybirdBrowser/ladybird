@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const algorithm = "ML-KEM-512";
+        const privateUsages = ["decapsulateBits"];
+        const publicUsages = ["encapsulateBits"];
+        const exportJwk = async () => {
+            const keyPair = await crypto.subtle.generateKey(algorithm, true, [...privateUsages, ...publicUsages]);
+            const { kty, alg, pub, priv } = await crypto.subtle.exportKey("jwk", keyPair.privateKey);
+            return { kty, alg, pub, priv };
+        };
+        const privateJwk = await exportJwk();
+        const { priv, ...publicJwk } = privateJwk;
+        const otherJwk = await exportJwk();
+
+        const cases = {
+            "private key": [privateJwk, privateUsages],
+            "public key": [publicJwk, publicUsages],
+            "private key with use enc": [{ ...privateJwk, use: "enc" }, privateUsages],
+            "private key with use sig": [{ ...privateJwk, use: "sig" }, privateUsages],
+            "private key with public usages": [privateJwk, publicUsages],
+            "public key with private usages": [publicJwk, privateUsages],
+            "wrong kty": [{ ...privateJwk, kty: "oct" }, privateUsages],
+            "alg of another parameter set": [{ ...privateJwk, alg: "ML-KEM-768" }, privateUsages],
+            "missing alg": [{ ...privateJwk, alg: undefined }, privateUsages],
+            "key_ops without the usages": [{ ...privateJwk, key_ops: ["decapsulateKey"] }, privateUsages],
+            "not extractable": [{ ...privateJwk, ext: false }, privateUsages],
+            "short seed": [{ ...privateJwk, priv: priv.slice(0, 43) }, privateUsages],
+            "private key without pub": [{ ...privateJwk, pub: undefined }, privateUsages],
+            "private key with another key's pub": [{ ...privateJwk, pub: otherJwk.pub }, privateUsages],
+            "short public key": [{ ...publicJwk, pub: publicJwk.pub.slice(0, 1000) }, publicUsages],
+            "public key without pub": [{ ...publicJwk, pub: undefined }, publicUsages],
+        };
+        for (const [name, [jwk, usages]] of Object.entries(cases)) {
+            try {
+                const key = await crypto.subtle.importKey("jwk", jwk, algorithm, true, usages);
+                println(`${name}: imported a ${key.type} key`);
+            } catch (e) {
+                println(`${name}: ${e.name}`);
+            }
+        }
+    });
+</script>

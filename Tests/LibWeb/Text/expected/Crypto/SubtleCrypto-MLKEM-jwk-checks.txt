@@ -1,0 +1,16 @@
+private key: imported a private key
+public key: imported a public key
+private key with use enc: imported a private key
+private key with use sig: DataError
+private key with public usages: SyntaxError
+public key with private usages: SyntaxError
+wrong kty: DataError
+alg of another parameter set: DataError
+missing alg: DataError
+key_ops without the usages: DataError
+not extractable: DataError
+short seed: DataError
+private key without pub: DataError
+private key with another key's pub: DataError
+short public key: DataError
+public key without pub: DataError
