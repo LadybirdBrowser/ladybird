@@ -297,12 +297,14 @@ fn insert_each_node<I: Inserter>(
         if child.is_some() || document_allows_child(parent, node) {
             // 2. If child is null, then append node to parent’s children.
             // 3. Otherwise, insert node into parent’s children before child’s index.
+            // Linking cannot run script or change the parent's root. The inserted node takes that same root.
+            let needs_slot_assignment = parent.shadow_root().is_some() || parent.root().is_shadow_root();
             links::insert_child_with_subtree_roots(
                 main_thread,
                 parent,
                 node,
                 child,
-                subtree_roots_for_insertion(parent),
+                subtree_roots_for_insertion(parent, needs_slot_assignment),
             );
 
             // 4. If parent is a shadow host whose shadow root’s slot assignment is "named" and node is a slottable,
@@ -310,7 +312,9 @@ fn insert_each_node<I: Inserter>(
             // 5. If parent’s root is a shadow root, and parent is a slot whose assigned nodes is the empty list, then
             //    run signal a slot change for parent.
             // 6. Run assign slottables for a tree with node’s root.
-            assign_slots_after_linking(main_thread, parent, node);
+            if needs_slot_assignment {
+                assign_slots_after_linking(main_thread, parent, node);
+            }
         }
 
         // NB: For the DOM's insertions into a connected parent, the callback does what they do for the subtree
@@ -373,8 +377,8 @@ fn insert_each_node<I: Inserter>(
 ///               into a connected parent gives the nodes their root itself before it does anything that could read
 ///               it, see RustDOMHooks::inserted_into_connected_children() in DOM/Node.cpp.
 #[inline(always)]
-fn subtree_roots_for_insertion(parent: NodeRef) -> SubtreeRoots {
-    if parent.is_connected() && parent.shadow_root().is_none() && !parent.root().is_shadow_root() {
+fn subtree_roots_for_insertion(parent: NodeRef, needs_slot_assignment: bool) -> SubtreeRoots {
+    if parent.is_connected() && !needs_slot_assignment {
         return SubtreeRoots::RootOnly;
     }
     SubtreeRoots::All
