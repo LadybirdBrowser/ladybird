@@ -140,10 +140,14 @@ pub(crate) fn lay_out_in_parallel<J: Send, R: Send>(
     let pass = *pass;
     let run_task = |job: J| {
         let host_findings = run_state::HostFindingsSink::default();
-        let lease = SubtreeLease::of(pass.arena(), root_of(&job));
-        let result = lease.while_held(settings.verifies_subtree_leases, || {
-            run(pass.on_this_thread().noting_host_findings_in(&host_findings), job)
-        });
+        let lease = settings
+            .verifies_subtree_leases
+            .then(|| SubtreeLease::of(pass.arena(), root_of(&job)));
+        let run_job = || run(pass.on_this_thread().noting_host_findings_in(&host_findings), job);
+        let result = match lease {
+            Some(lease) => lease.while_held(run_job),
+            None => run_job(),
+        };
         ForkedTask {
             result,
             host_findings: host_findings.take(),
@@ -351,10 +355,7 @@ impl SubtreeLease {
         }
     }
 
-    fn while_held<R>(self, verifies: bool, run: impl FnOnce() -> R) -> R {
-        if !verifies {
-            return run();
-        }
+    fn while_held<R>(self, run: impl FnOnce() -> R) -> R {
         let enclosing = SUBTREE_LEASE_OF_THIS_THREAD.replace(Some(self));
         let result = run();
         SUBTREE_LEASE_OF_THIS_THREAD.set(enclosing);
