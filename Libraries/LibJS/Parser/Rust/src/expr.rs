@@ -203,9 +203,7 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
             let right_start = self.tok_start;
             let operand = self.parse_unary(false, false, no_in);
             let right = self.parse_binary_operators(operand, right_start, right_precedence, no_in);
-            if self.ast.tag[right as usize] == tag::PRIVATE_NAME {
-                self.fail(right_start, "A private name can only be the left side of `in`");
-            }
+            self.check_right_operand(right, right_start);
             let _ = left_start;
             left = self.ast.push(
                 tag::BINARY_BASE + (kind as u8 - T::Nullish as u8),
@@ -219,6 +217,12 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
                     "`??` cannot be mixed with `||` or `&&` without parentheses",
                 );
             }
+        }
+    }
+
+    fn check_right_operand(&mut self, right: u32, start: u32) {
+        if self.ast.tag[right as usize] == tag::PRIVATE_NAME {
+            self.fail(start, "A private name can only be the left side of `in`");
         }
     }
 
@@ -323,7 +327,9 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
             }
             let operator_pos = self.tok_start;
             self.next();
+            let right_start = self.tok_start;
             let right = self.parse_operand(false, false, no_in);
+            self.check_right_operand(right, right_start);
             return self.ast.push(
                 tag::BINARY_BASE + (T::StarStar as u8 - T::Nullish as u8),
                 operator_pos,

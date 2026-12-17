@@ -150,6 +150,14 @@ class C {
     `).not.toEval();
 });
 
+test("private identifier as the right operand of a binary operator throws", () => {
+    for (const operator of ["**", "*", "+", "<<", "<", "in"]) {
+        expect(`class C { #field; f(o) { return 2 ${operator} #field in o; } }`).not.toEval();
+    }
+    expect(`class C { #field; f(o) { return 2 ** 3 ** #field in o; } }`).not.toEval();
+    expect(`class C { #field; f(o) { return 2 ** (#field in o); } }`).toEval();
+});
+
 test("private identifier followed by 'in' with parenthesized yield is valid", () => {
     class C {
         #field = 42;
