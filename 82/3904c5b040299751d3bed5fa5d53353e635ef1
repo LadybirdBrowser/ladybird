@@ -1,0 +1,12 @@
+Ladybird accepts a data: answer for a permitted fetch after an HTTP
+redirect, and tells the extension of the redirect and completion. It
+keeps the restriction on scripts, frames and top-level navigations.
+
+Gecko sets allowInsecureRedirectToDataURI in WebRequest.sys.mjs for
+that redirect alone, and permits a script. Chromium gives data: URLs
+priority in MergeOnBeforeRequestResponses(). Its API documents the
+redirect as the final event. WebKit reports HTTP redirections through
+WebExtensionContextProxy::resourceLoadDidPerformHTTPRedirection()
+without taking a blocking answer.
+
+The comparison comes from reading the engine sources only.
