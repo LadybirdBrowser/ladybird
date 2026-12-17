@@ -22,6 +22,27 @@ describe("basic usage", () => {
         expect(disposed).toEqual(["c", "b", "a"]);
     });
 
+    asyncTest("only the asynchronous disposal suspends a running promise reaction", async () => {
+        const order = [];
+        await Promise.resolve().then(async () => {
+            Promise.resolve().then(() => order.push("queued"));
+            {
+                await using outer = null;
+                {
+                    using inner = {
+                        [Symbol.dispose]() {
+                            order.push("dispose");
+                            return Promise.resolve().then(() => order.push("resolved"));
+                        },
+                    };
+                }
+                order.push("after sync");
+            }
+            order.push("after async");
+        });
+        expect(order).toEqual(["dispose", "after sync", "queued", "resolved", "after async"]);
+    });
+
     asyncTest("waits for the promise of the dispose method", async () => {
         let resolved = false;
         {

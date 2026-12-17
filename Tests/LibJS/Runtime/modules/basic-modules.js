@@ -310,6 +310,16 @@ describe("in- and exports", () => {
         expectModulePassed("./top-level-dispose.mjs");
     });
 
+    test("module evaluation waits for asynchronous disposal before resolving the import", () => {
+        let order = null;
+        import("./top-level-async-dispose.mjs").then(module => {
+            order = module.order;
+            order.push("imported");
+        });
+        runQueuedPromiseJobs();
+        expect(order).toEqual(["body", "before await", "queued", "after await", "sync", "imported"]);
+    });
+
     test("default export of parenthesized named class expression", () => {
         expectModulePassed("./default-export-named-class-expression.mjs");
     });
