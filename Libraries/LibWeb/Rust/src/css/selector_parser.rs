@@ -1069,6 +1069,10 @@ impl<'a> SelectorParser<'a> {
                     .iter()
                     .map(|identifier| self.name(identifier.units()))
                     .collect(),
+                PseudoElementValue::TransitionName(argument) => match &argument.name {
+                    Some(TransitionNameSelector::Name(name)) => Box::new([self.name(name.units())]),
+                    _ => Box::new([]),
+                },
                 _ => Box::new([]),
             },
             value,
@@ -1669,7 +1673,7 @@ pub extern "C" fn rust_selector_parse_pseudo_element(
     let Ok((selector, pseudo_element)) = parse_pseudo_element_selector(input, for_computed_style) else {
         return failure;
     };
-    let name_argument = selector.view().target_highlight_name_text().map_or(0, |name| {
+    let name_argument = selector.view().target_name_argument_text().map_or(0, |name| {
         std::mem::ManuallyDrop::new(RetainedUtf16FlyString::from_utf16(name)).raw()
     });
     FfiParsedPseudoElement {

@@ -661,7 +661,8 @@ pub extern "C" fn style_engine_answer_record_demand(
 }
 
 /// Answer a read of one of an element's pseudo-elements the host makes before the next style update. `name_argument`
-/// is the atom of the custom highlight name of a `::highlight()`, and zero for any other pseudo-element.
+/// is the atom of the custom highlight name of a `::highlight()` or of the view transition name of a named view
+/// transition pseudo-element, and zero for any other pseudo-element.
 ///
 /// NB: The demand and the pseudo-element arrive as `u32`s, as the one of an element does.
 #[unsafe(no_mangle)]

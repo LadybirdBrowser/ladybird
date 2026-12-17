@@ -951,6 +951,15 @@ pub(super) mod pseudo_kind {
             SEARCH_TEXT | SEARCH_TEXT_CURRENT | SELECTION | SPELLING_ERROR | HIGHLIGHT
         )
     }
+
+    /// https://drafts.csswg.org/css-view-transitions-1/#named-view-transition-pseudo
+    pub(in crate::css::style) const fn is_named_view_transition(kind: u8) -> bool {
+        use crate::css::selector::PseudoElementType;
+        kind == PseudoElementType::ViewTransitionGroup as u8
+            || kind == PseudoElementType::ViewTransitionImagePair as u8
+            || kind == PseudoElementType::ViewTransitionOld as u8
+            || kind == PseudoElementType::ViewTransitionNew as u8
+    }
 }
 
 #[cfg(test)]

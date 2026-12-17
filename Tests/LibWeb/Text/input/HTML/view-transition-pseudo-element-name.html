@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<style>
+    ::view-transition-group(*) { background-color: rgb(0, 0, 1); }
+    ::view-transition-group(a) { color: rgb(1, 2, 3); }
+    ::view-transition-group(zzz) { color: rgb(9, 9, 9); }
+    ::view-transition-old(a) { color: rgb(4, 5, 6); }
+</style>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const pseudo of ["::view-transition-group(a)", "::view-transition-group(zzz)", "::view-transition-group(b)", "::view-transition-old(a)", "::view-transition-old(zzz)"]) {
+            const style = getComputedStyle(document.documentElement, pseudo);
+            println(`${pseudo}: color ${style.color}, background-color ${style.backgroundColor}`);
+        }
+    });
+</script>

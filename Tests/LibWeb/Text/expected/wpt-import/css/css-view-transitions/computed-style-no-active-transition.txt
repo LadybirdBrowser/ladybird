@@ -1,0 +1,9 @@
+Harness status: OK
+
+Found 3 tests
+
+1 Pass
+2 Fail
+Fail	Check default values of VT pseudo properties outside of an active view transition
+Pass	Values of VT pseudo properties with author stylesheet outside of an active view transition
+Fail	Value of inherited VT pseudo properties

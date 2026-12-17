@@ -2411,6 +2411,10 @@ impl RuleIndex {
         self.selector_of_entry(entry).targets_custom_highlight(name)
     }
 
+    pub(super) fn entry_styles_view_transition_name(&self, entry: u32, name: StyleAtomID) -> bool {
+        self.selector_of_entry(entry).targets_view_transition_name(name)
+    }
+
     /// The arena holding the selector of entry `entry`.
     pub(super) fn arena_of_entry(&self, entry: u32) -> &crate::css::selector::SelectorListRef {
         let space = self.space_of_entry(entry);
