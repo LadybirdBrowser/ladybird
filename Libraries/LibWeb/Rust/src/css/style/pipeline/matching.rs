@@ -158,11 +158,36 @@ struct FamilySources<'a> {
     key_bits: u64,
 }
 
+/// The buckets reached by one element's dispatch keys. The index and projection do not
+/// change during a matcher's lifetime, even when it visits several trees of a group.
+struct ReachedBuckets<'a> {
+    sheets: SheetSources,
+    family: Family,
+    facts: &'a ElementFacts,
+    is_document_root: bool,
+    buckets: SmallVec<[(BucketSlots<'a>, BucketSource<'a>); 4]>,
+}
+
+impl ReachedBuckets<'_> {
+    fn applies(&self, sheets: SheetSources, family: Family, facts: &ElementFacts, is_document_root: bool) -> bool {
+        // These are all the inputs to Projection::for_each_dispatch_probe. The lists include
+        // the tag, id, classes, attributes, directionality, custom states and part names.
+        self.family == family
+            && self.sheets == sheets
+            && self.is_document_root == is_document_root
+            && self.facts.lists_identity() == facts.lists_identity()
+            && self.facts.states() == facts.states()
+            && self.facts.heading_level() == facts.heading_level()
+    }
+}
+
 pub(super) struct Matcher<'a> {
     index: &'a RuleIndex,
     /// The buckets elements reach entries of `index` by: its own, or those of a part of it.
     buckets: &'a RuleIndex,
     family_sources: FamilySources<'a>,
+    recent: Vec<ReachedBuckets<'a>>,
+    next_recent: usize,
     state: &'a RetainedState,
     evaluator: ProjectionEvaluator<'a>,
     projection: &'a Projection,
@@ -204,6 +229,8 @@ impl<'a> Matcher<'a> {
             index,
             buckets,
             family_sources: FamilySources::default(),
+            recent: Vec::new(),
+            next_recent: 0,
             state,
             // NB: A matcher lives for one pass, over which the projection holds still, so its
             //     evaluator keeps the sibling positions and positional answers it finds for the
@@ -550,7 +577,7 @@ impl<'a> Matcher<'a> {
         out: &mut Vec<ElementMatch>,
     ) -> Result<(), Incomplete> {
         let (scope, family) = (reach.scope, reach.family);
-        self.gather_sources(scope, family);
+        let sheets = self.gather_sources(scope, family);
         let projection = self.projection;
         let is_document_root = projection.parent(node).is_none();
         // OPTIMIZATION: The element already summarizes every key for_each_dispatch_probe will visit.
@@ -575,6 +602,20 @@ impl<'a> Matcher<'a> {
             // NB: A tag that is its own ASCII-lowercase form has no folding of its own.
             tag_is_lowercase: facts.folded_tag().is_none(),
         };
+        let scope_group = self.index.group_of(scope);
+        // Share the lookups alone. An entry still has to see this element's own ancestors,
+        // siblings and tree, and to record every structural dependency of matching it.
+        if let Some(i) = self
+            .recent
+            .iter()
+            .position(|held| held.applies(sheets, family, facts, is_document_root))
+        {
+            for j in 0..self.recent[i].buckets.len() {
+                let (bucket, source) = self.recent[i].buckets[j].clone();
+                self.offer_all(bucket, source, node, reach, scope_group, keys, out)?;
+            }
+            return Ok(());
+        }
         // NB: Each source is asked for the same keys, which are read from the element and hashed once.
         let mut probes: SmallVec<[(DispatchKey, KeyHash, u64); 16]> = SmallVec::new();
         projection.for_each_dispatch_probe(facts, is_document_root, |key, _| {
@@ -583,7 +624,8 @@ impl<'a> Matcher<'a> {
                 probes.push((key, Buckets::hash_of(&key), bit));
             }
         });
-        let scope_group = self.index.group_of(scope);
+        let mut reached = SmallVec::new();
+        let mut fits = true;
         for i in 0..self.family_sources.sources.len() {
             let source = self.family_sources.sources[i];
             let buckets = source.buckets.family(family);
@@ -595,8 +637,30 @@ impl<'a> Matcher<'a> {
                 if bucket_bits & *bit != 0
                     && let Some(bucket) = buckets.get_hashed(key, *hash)
                 {
+                    if reached.len() < reached.inline_size() {
+                        reached.push((bucket.clone(), source));
+                    } else {
+                        fits = false;
+                    }
                     self.offer_all(bucket, source, node, reach, scope_group, keys, out)?;
                 }
+            }
+        }
+        // Bound both the number of elements and the storage for any one element.
+        if fits && let Some(held) = projection.facts(node).filter(|held| std::ptr::eq(*held, facts)) {
+            const CAPACITY: usize = 8;
+            let selection = ReachedBuckets {
+                sheets,
+                family,
+                facts: held,
+                is_document_root,
+                buckets: reached,
+            };
+            if self.recent.len() < CAPACITY {
+                self.recent.push(selection);
+            } else {
+                self.recent[self.next_recent] = selection;
+                self.next_recent = (self.next_recent + 1) % CAPACITY;
             }
         }
         Ok(())
