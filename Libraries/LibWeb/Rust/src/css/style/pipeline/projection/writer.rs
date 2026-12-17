@@ -399,6 +399,7 @@ impl ProjectionWriter {
 
     /// How the element stands in the tree as written, or none where it stands in no tree.
     #[must_use]
+    #[inline]
     pub(in crate::css::style) fn written_relations(&self, node: StyleNodeID) -> Option<TreeRelations> {
         self.row(node).and_then(relations_of)
     }

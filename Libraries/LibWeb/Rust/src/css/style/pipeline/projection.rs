@@ -2235,8 +2235,9 @@ writes_for_test! {
     retire_texts(nodes: [StyleNodeID; 1]);
 }
 
+#[inline]
 fn relations_of(row: &Row) -> Option<TreeRelations> {
-    row.has_relations().then_some(TreeRelations {
+    row.has_relations().then(|| TreeRelations {
         parent: row.links.parent,
         previous_element_sibling: row.links.previous_element_sibling,
         next_element_sibling: row.links.next_element_sibling,
