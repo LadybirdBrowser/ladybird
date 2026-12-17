@@ -1005,7 +1005,7 @@ fn parse_opacity_value(value: &ComponentValue) -> Option<StyleValueData> {
 
 pub(crate) fn is_arbitrary_substitution_function(name: &[u16]) -> bool {
     (name.len() >= 2 && name[0] == u16::from(b'-') && name[1] == u16::from(b'-'))
-        || ["attr", "env", "ident", "if", "inherit", "var"]
+        || ["attr", "env", "ident", "if", "inherit", "random-item", "var"]
             .iter()
             .any(|function| equals_ascii_case_insensitive(name, function.as_bytes()))
 }

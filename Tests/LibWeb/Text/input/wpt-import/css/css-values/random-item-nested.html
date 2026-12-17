@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<link rel="help" href="https://drafts.csswg.org/css-values-5/#funcdef-random-item">
+<link rel="author" title="Joanne Pan" href="https://github.com/J0pan">
+<script src="../../resources/testharness.js"></script>
+<script src="../../resources/testharnessreport.js"></script>
+<div id="target"></div>
+<script>
+
+const target = document.getElementById('target');
+
+// Nested random-item(): the inner function resolves after the outer selects it.
+test(() => {
+    target.style.color = 'green';
+    target.style.color = 'random-item(fixed 0, random-item(fixed 0.999, red, rgb(1, 2, 3)), blue)';
+    assert_equals(getComputedStyle(target).color, 'rgb(1, 2, 3)');
+}, 'random-item() nested inside random-item()');
+
+// random-item() inside a var() reference.
+test(() => {
+    target.style.cssText = '--list: random-item(fixed 0, rgb(1, 2, 3), rgb(4, 5, 6)); color: var(--list);';
+    assert_equals(getComputedStyle(target).color, 'rgb(1, 2, 3)');
+}, 'random-item() resolved through var()');
+
+// random-item() as a var() fallback.
+test(() => {
+    target.style.cssText = 'color: var(--missing, random-item(fixed 0, rgb(7, 8, 9), blue));';
+    assert_equals(getComputedStyle(target).color, 'rgb(7, 8, 9)');
+}, 'random-item() used as a var() fallback');
+
+// random-item() feeding a shorthand property.
+test(() => {
+    target.style.margin = '';
+    target.style.margin = 'random-item(fixed 0, 1px 2px, 3px 4px)';
+    const style = getComputedStyle(target);
+    assert_equals(style.marginTop, '1px');
+    assert_equals(style.marginRight, '2px');
+}, 'random-item() expands in a shorthand property');
+
+test(() => {
+    const observed = new Set();
+    try {
+        for (let i = 0; i < 50; i++) {
+            const element = document.createElement('div');
+            element.style.animationName =
+                `random-item(auto,
+                    random-item(auto, one, two),
+                    random-item(auto, two, one))`;
+            target.appendChild(element);
+            observed.add(getComputedStyle(element).animationName);
+        }
+    } finally {
+        target.innerHTML = '';
+    }
+    // The outer and inner `random-item()` functions should have independent random cache names
+    // due to having separate indexes. If they have the same index, then only the value `one`
+    // will ever be produced:
+    // - If the outer draws the first option, the inner will also draw the first option (`one`)
+    // - If the outer draws the second option, the inner will also draw the second option (`one`)
+    //
+    // Observing a value of `two` indicates that the functions had different random cache names.
+    assert_true(observed.has('two'), 'inner and outer random-item() shared a random base value');
+}, 'auto random-item() nested inside auto random-item() have independent random base values');
+
+// {}-wrapped <random-key>: literal.
+test(() => {
+    target.style.color = 'green';
+    target.style.color = 'random-item({fixed 0}, rgb(1, 2, 3), blue)';
+    assert_equals(getComputedStyle(target).color, 'rgb(1, 2, 3)');
+}, 'random-item() accepts a {}-wrapped <random-key>');
+
+// {}-wrapped <random-key>: resolves after var() substitution.
+test(() => {
+    target.style.cssText =
+        '--key: fixed 0; color: random-item({var(--key)}, rgb(1, 2, 3), blue);';
+    assert_equals(getComputedStyle(target).color, 'rgb(1, 2, 3)');
+}, 'random-item() accepts a {}-wrapped <random-key> built from var()');
+
+</script>

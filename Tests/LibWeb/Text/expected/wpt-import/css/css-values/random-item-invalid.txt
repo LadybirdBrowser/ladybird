@@ -1,0 +1,19 @@
+Harness status: OK
+
+Found 14 tests
+
+14 Pass
+Pass	e.style['font-family'] = "random-item()" should not set the property value
+Pass	e.style['font-family'] = "random-item( )" should not set the property value
+Pass	e.style['font-family'] = "random-item(auto)" should not set the property value
+Pass	e.style['font-family'] = "random-item(, serif, sans-serif)" should not set the property value
+Pass	e.style['font-family'] = "random-item(auto, !)" should not set the property value
+Pass	e.style['font-family'] = "random-item(auto, ;)" should not set the property value
+Pass	e.style['font-family'] = "random-item(auto, })" should not set the property value
+Pass	e.style['font-family'] = "random-item(auto, ])" should not set the property value
+Pass	e.style['font-family'] = "random-item(auto, {serif)" should not set the property value
+Pass	e.style['font-family'] = "random-item(auto, serif})" should not set the property value
+Pass	e.style['font-family'] = "random-item(auto, {Times, serif)" should not set the property value
+Pass	e.style['font-family'] = "random-item({auto, serif, sans-serif)" should not set the property value
+Pass	e.style['font-family'] = "random-item(auto, {Times, serif} extra)" should not set the property value
+Pass	e.style['font-family'] = "random-item(auto, extra {Times, serif})" should not set the property value

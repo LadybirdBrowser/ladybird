@@ -1,0 +1,9 @@
+Harness status: OK
+
+Found 4 tests
+
+4 Pass
+Pass	Query condition should be valid but unknown: (width: random-item(--foo, 10px, 30px))
+Pass	random-item() is disallowed in a @container style() query
+Pass	random-item() is disallowed in a @container style() range query (custom property = random-item())
+Pass	random-item() is disallowed in a @container style() range query (random-item() = random-item())

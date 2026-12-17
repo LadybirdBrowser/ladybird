@@ -1,0 +1,60 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>random-item() preserves animation taint through custom properties</title>
+<link rel="help" href="https://drafts.csswg.org/css-values-5/#funcdef-random-item">
+<link rel="help" href="https://drafts.csswg.org/css-variables-1/#animation-tainted">
+<script src="../../resources/testharness.js"></script>
+<script src="../../resources/testharnessreport.js"></script>
+<style>
+  @keyframes supply-values {
+    from, to { --source: foo; --index: 0; }
+  }
+
+  #parent {
+    animation: supply-values 1s linear both paused;
+  }
+
+  #child {
+    --derived-item: random-item(fixed 0, var(--source), bar);
+    animation-name: var(--derived-item, none);
+  }
+
+  #sibling {
+    --derived-key: random-item(fixed var(--index), foo, bar);
+    animation-name: var(--derived-key, none);
+  }
+</style>
+<div id="parent">
+  <div id="child"></div>
+  <div id="sibling"></div>
+</div>
+<script>
+  const parentElement = document.getElementById("parent");
+  const childElement = document.getElementById("child");
+  const siblingElement = document.getElementById("sibling");
+  const animationReady = parentElement.getAnimations()[0].ready;
+
+  promise_test(async () => {
+    await animationReady;
+    assert_equals(
+        getComputedStyle(childElement).getPropertyValue("--derived-item"),
+        "foo");
+  }, "random-item() selects an item from an animation-tainted custom property");
+
+  promise_test(async () => {
+    await animationReady;
+    assert_equals(
+        getComputedStyle(siblingElement).getPropertyValue("--derived-key"),
+        "foo");
+  }, "random-item() resolves a <random-key> from an animation-tainted custom property");
+
+  promise_test(async () => {
+    await animationReady;
+    assert_equals(getComputedStyle(childElement).animationName, "none");
+  }, "animation taint from the selected item makes animation-name use its fallback");
+
+  promise_test(async () => {
+    await animationReady;
+    assert_equals(getComputedStyle(siblingElement).animationName, "none");
+  }, "animation taint from the <random-key> makes animation-name use its fallback");
+</script>

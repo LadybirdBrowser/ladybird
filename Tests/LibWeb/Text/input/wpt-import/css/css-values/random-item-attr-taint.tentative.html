@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<title>CSS Values: random-item() propagates attr-taint</title>
+<link rel="help" href="https://drafts.csswg.org/css-values-5/#funcdef-random-item">
+<link rel="help" href="https://drafts.csswg.org/css-values-5/#attr-security">
+<script src="../../resources/testharness.js"></script>
+<script src="../../resources/testharnessreport.js"></script>
+<div id="target"></div>
+<script>
+
+const target = document.getElementById('target');
+
+// A url() inside the selected item that came from attr() must be rejected
+// for background-image (attr-tainted values cannot resolve to URLs).
+test(() => {
+    target.setAttribute('data-url',
+        'url("https://does-not-exist.test/404.png")');
+    target.style.backgroundImage = 'none';
+    target.style.backgroundImage =
+        'random-item(fixed 0, attr(data-url type(<url>)), url(b.png))';
+    assert_equals(getComputedStyle(target).backgroundImage, 'none');
+}, 'attr-taint from the selected item taints the whole random-item()');
+
+// An attr() inside the <random-key> taints the selected item too, even when
+// that item is a static url().
+test(() => {
+    target.setAttribute('data-idx', '0');
+    target.style.backgroundImage = 'none';
+    target.style.backgroundImage =
+        'random-item(fixed attr(data-idx type(<number>)), ' +
+        'url("https://does-not-exist.test/404.png"), url(b.png))';
+    assert_equals(getComputedStyle(target).backgroundImage, 'none');
+}, 'attr-taint from the <random-key> taints the whole random-item()');
+
+</script>

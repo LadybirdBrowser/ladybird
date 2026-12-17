@@ -2356,12 +2356,12 @@ pub struct ColorSchemePayload {
 }
 
 /// What an unresolved value's text holds, found once when the value is made from the components it
-/// tokenizes to: which substitution functions it uses (bits 0-6, in the order of
-/// `SubstitutionFunctionsPresence`'s fields), whether it is a lone CSS-wide keyword (bit 7), whether
-/// it calls a tree-counting function (bit 8), whether it references a custom property by name (bit
-/// 9), whether a reference names its property by anything but a plain identifier (bit 10), whether
-/// the engine serialized the text from tokens, so that its comments only keep tokens apart (bit 11),
-/// and whether an `attr()` may substitute what its attribute's value holds (bit 12).
+/// tokenizes to: which substitution functions it uses (bits 0-7, in the order of
+/// `SubstitutionFunctionsPresence`'s fields), whether it is a lone CSS-wide keyword (bit 8), whether
+/// it calls a tree-counting function (bit 9), whether it references a custom property by name (bit
+/// 10), whether a reference names its property by anything but a plain identifier (bit 11), whether
+/// the engine serialized the text from tokens, so that its comments only keep tokens apart (bit 12),
+/// and whether an `attr()` may substitute what its attribute's value holds (bit 13).
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(transparent)]
 pub struct UnresolvedFacts(u16);
@@ -2369,12 +2369,12 @@ pub struct UnresolvedFacts(u16);
 const _: () = assert!(size_of::<UnresolvedFacts>() == 2);
 
 impl UnresolvedFacts {
-    const LONE_CSS_WIDE_KEYWORD: u16 = 1 << 7;
-    const CALLS_TREE_COUNTING_FUNCTION: u16 = 1 << 8;
-    const NAMES_CUSTOM_PROPERTIES: u16 = 1 << 9;
-    const HIDES_A_REFERENCE: u16 = 1 << 10;
-    const SERIALIZED_BY_THE_ENGINE: u16 = 1 << 11;
-    const SUBSTITUTES_AN_ATTRIBUTE_VALUE: u16 = 1 << 12;
+    const LONE_CSS_WIDE_KEYWORD: u16 = 1 << 8;
+    const CALLS_TREE_COUNTING_FUNCTION: u16 = 1 << 9;
+    const NAMES_CUSTOM_PROPERTIES: u16 = 1 << 10;
+    const HIDES_A_REFERENCE: u16 = 1 << 11;
+    const SERIALIZED_BY_THE_ENGINE: u16 = 1 << 12;
+    const SUBSTITUTES_AN_ATTRIBUTE_VALUE: u16 = 1 << 13;
 
     /// The facts of a value whose text tokenizes to `values` and uses the substitution functions
     /// `presence` says, beside those of the custom properties it references.
@@ -2386,6 +2386,7 @@ impl UnresolvedFacts {
             presence.ident,
             presence.if_,
             presence.inherit,
+            presence.random_item,
             presence.var,
         ]
         .iter()
@@ -2425,7 +2426,8 @@ impl UnresolvedFacts {
             ident: bit(3),
             if_: bit(4),
             inherit: bit(5),
-            var: bit(6),
+            random_item: bit(6),
+            var: bit(7),
         }
     }
 
@@ -3817,6 +3819,7 @@ impl StyleValueData {
                 write_bool(hasher, presence.ident);
                 write_bool(hasher, presence.if_);
                 write_bool(hasher, presence.inherit);
+                write_bool(hasher, presence.random_item);
                 write_bool(hasher, presence.var);
                 write_bool(hasher, *contains_attr_tainted_values);
             }

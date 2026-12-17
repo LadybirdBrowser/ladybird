@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<style>
+@property --animated {
+    syntax: "<length>";
+    inherits: false;
+    initial-value: 0px;
+}
+@keyframes move {
+    from, to {
+        --animated: 10px;
+    }
+}
+#target {
+    --reader: random-item(--k, var(--animated), var(--animated));
+    animation: move 100s paused;
+}
+</style>
+<div id="target"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        // A custom property that reads an animated one through random-item() reads its animated value.
+        println(`--reader: ${getComputedStyle(document.getElementById("target")).getPropertyValue("--reader").trim()}`);
+    });
+</script>

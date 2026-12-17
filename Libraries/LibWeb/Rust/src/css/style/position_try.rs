@@ -915,6 +915,8 @@ impl RetainedState {
                 value = original_shorthand_value.clone_retained();
             }
             if matches!(value.optional_data(), Some(StyleValueData::Unresolved { .. })) {
+                // FIXME: A random caching key that only a @position-try rule names has no base value drawn yet, and
+                //        takes 0 here: layout only reads the engine, and nothing draws such keys before it runs.
                 value = self.substitute_keyframe_value(
                     node,
                     None,
@@ -924,6 +926,7 @@ impl RetainedState {
                     &[],
                     &value,
                     &std::cell::RefCell::new(None),
+                    None,
                 );
             }
             expand_shorthands_with(property, &value, false, &mut |longhand, data, _| {

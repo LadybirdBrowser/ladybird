@@ -17,6 +17,7 @@ pub(crate) enum ArbitrarySubstitutionFunction {
     Ident,
     If,
     Inherit,
+    RandomItem,
     Var,
 }
 
@@ -28,12 +29,20 @@ pub(crate) struct SubstitutionFunctionsPresence {
     pub ident: bool,
     pub if_: bool,
     pub inherit: bool,
+    pub random_item: bool,
     pub var: bool,
 }
 
 impl SubstitutionFunctionsPresence {
     pub(crate) fn has_any(self) -> bool {
-        self.attr || self.dashed_function || self.env || self.ident || self.if_ || self.inherit || self.var
+        self.attr
+            || self.dashed_function
+            || self.env
+            || self.ident
+            || self.if_
+            || self.inherit
+            || self.random_item
+            || self.var
     }
 }
 
@@ -55,6 +64,9 @@ pub(crate) fn arbitrary_substitution_function(name: &[u16]) -> Option<ArbitraryS
     }
     if equals_ascii_case_insensitive(name, b"inherit") {
         return Some(ArbitrarySubstitutionFunction::Inherit);
+    }
+    if equals_ascii_case_insensitive(name, b"random-item") {
+        return Some(ArbitrarySubstitutionFunction::RandomItem);
     }
     if equals_ascii_case_insensitive(name, b"var") {
         return Some(ArbitrarySubstitutionFunction::Var);
@@ -285,6 +297,31 @@ pub(crate) fn arguments_are_valid(function: ArbitrarySubstitutionFunction, value
             parse_declaration_value_then_optional_declaration_value(values, &mut position, EndToken::Comma)
                 && position == values.len()
         }
+        // https://drafts.csswg.org/css-values-5/#random-item
+        // <random-item-args> = random-item( <declaration-value>, [ <declaration-value>? ]# )
+        ArbitrarySubstitutionFunction::RandomItem => {
+            if !parse_dashed_function_argument(values, &mut position) {
+                return false;
+            }
+            discard_whitespace(values, &mut position);
+            let mut item_count = 0;
+            while position < values.len() {
+                if !values[position].is_comma() {
+                    return false;
+                }
+                position += 1;
+                item_count += 1;
+                discard_whitespace(values, &mut position);
+                if position == values.len() || values[position].is_comma() {
+                    continue;
+                }
+                if !parse_dashed_function_argument(values, &mut position) {
+                    return false;
+                }
+                discard_whitespace(values, &mut position);
+            }
+            item_count != 0
+        }
         ArbitrarySubstitutionFunction::Var => {
             parse_declaration_value_then_optional_declaration_value(values, &mut position, EndToken::Comma)
                 && position == values.len()
@@ -361,6 +398,7 @@ fn collect_presence_from_value(value: &ComponentValue, presence: &mut Substituti
                     ArbitrarySubstitutionFunction::Ident => presence.ident = true,
                     ArbitrarySubstitutionFunction::If => presence.if_ = true,
                     ArbitrarySubstitutionFunction::Inherit => presence.inherit = true,
+                    ArbitrarySubstitutionFunction::RandomItem => presence.random_item = true,
                     ArbitrarySubstitutionFunction::Var => presence.var = true,
                 }
             }
@@ -564,7 +602,7 @@ mod tests {
                 ..Default::default()
             })
         );
-        assert!(!collect("random-item(--choice, one, two)").unwrap().has_any());
+        assert!(collect("random-item(--choice, one, two)").unwrap().random_item);
     }
 
     #[test]
@@ -575,6 +613,7 @@ mod tests {
             "var( --name ,fallback)",
             "var(ident(\"--\" name))",
             "ident(my \"name\" 3)",
+            "random-item(auto, , {a, b}, c)",
             "env(name 0 1, fallback)",
             "attr(data-name type(<string>), fallback)",
             "env(safe-area-inset-top, 0px)",
@@ -595,6 +634,9 @@ mod tests {
             "ident()",
             "ident(a, b)",
             "ident(a {})",
+            "random-item(auto)",
+            "random-item(, a)",
+            "random-item(auto, {a, b} c)",
             "env(name 0px)",
             "env(name -1)",
             "env(name 1.5, fallback)",
