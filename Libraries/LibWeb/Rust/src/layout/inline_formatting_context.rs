@@ -4806,20 +4806,25 @@ impl<'context> InlineFormattingContext<'context> {
         builder.remove_last_line_if_empty();
     }
 
-    pub(crate) fn run(&mut self) -> block_formatting_context::ChildrenSummary {
-        assert!(self.facts(self.containing_block).children_are_inline());
-        if self.position_children_on_empty_line() {
-            return block_formatting_context::ChildrenSummary {
-                lines: Some(std::mem::take(self.line_data.get_mut())),
-                ..Default::default()
-            };
-        }
+    pub(super) fn prepare_inline_content(&self) -> std::sync::Arc<prepared_inline_content::PreparedInlineContent> {
+        let inline_basis = self.input.containing_block_constraints.inline_basis();
+        prepared_inline_content::PreparedInlineContent::for_block_container(
+            self.pass,
+            self.containing_block,
+            inline_basis,
+        )
+    }
+
+    fn lay_out_lines(&mut self) {
         let run = self.run;
         let iterator = match run.fragmentainer.as_ref() {
             Some(fragmentainer) => {
                 inline_level_iterator::InlineLevelIterator::new_sharing_items(self, &fragmentainer.inline_items)
             }
-            None => inline_level_iterator::InlineLevelIterator::new(self),
+            None => {
+                let prepared = self.prepare_inline_content();
+                prepared.resolve_items_for_run(self, inline_level_iterator::AtomicInlineSizing::Layout)
+            }
         };
         let uses_token_ink_metrics = self.facts(self.containing_block).display().is_math_inside()
             && matches!(
@@ -4837,6 +4842,17 @@ impl<'context> InlineFormattingContext<'context> {
         if uses_token_ink_metrics && let [line] = self.line_data.get_mut().line_boxes.as_mut_slice() {
             math_formatting_context::size_token_line_to_ink(line);
         }
+    }
+
+    pub(crate) fn run(&mut self) -> block_formatting_context::ChildrenSummary {
+        assert!(self.facts(self.containing_block).children_are_inline());
+        if self.position_children_on_empty_line() {
+            return block_formatting_context::ChildrenSummary {
+                lines: Some(std::mem::take(self.line_data.get_mut())),
+                ..Default::default()
+            };
+        }
+        self.lay_out_lines();
         if self.text_box_trim_sides.end && self.fragmentainer_stop_token.borrow().is_none() {
             self.trim_block_end_of_last_formatted_line();
         }

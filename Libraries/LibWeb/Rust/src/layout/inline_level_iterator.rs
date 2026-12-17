@@ -3165,12 +3165,6 @@ pub(crate) struct InlineLevelIterator {
 }
 
 impl InlineLevelIterator {
-    pub(crate) fn new(context: &mut inline_formatting_context::InlineFormattingContext<'_>) -> Self {
-        let inline_basis = context.input.containing_block_constraints.inline_basis();
-        PreparedInlineContent::for_block_container(context.pass, context.containing_block, inline_basis)
-            .resolve_items_for_run(context, AtomicInlineSizing::Layout)
-    }
-
     pub(crate) fn new_sharing_items(
         context: &mut inline_formatting_context::InlineFormattingContext<'_>,
         cache: &InlineItemCache,
@@ -3206,7 +3200,9 @@ impl InlineLevelIterator {
                 prepared,
             };
         }
-        let iterator = Self::new(context);
+        let iterator = context
+            .prepare_inline_content()
+            .resolve_items_for_run(context, AtomicInlineSizing::Layout);
         if !iterator.items.as_slice().iter().all(|item| item.type_.stays_on_lines()) {
             return iterator;
         }
