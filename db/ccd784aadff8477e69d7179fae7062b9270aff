@@ -1,0 +1,10 @@
+Ladybird lets a registered blocking listener decide the first request
+after startup. At restart it holds requests that match a saved filter
+until the background page has had a chance to register its listeners.
+
+Gecko primes saved blocking listeners in webRequest.primeListener().
+Chromium keeps inactive listeners in WebRequestEventRouter until the
+extension registers again. WebKit dispatches to registered observers
+through WebExtensionAPIWebRequestEvent::enumerateListeners().
+
+The comparison comes from reading the engine sources only.
