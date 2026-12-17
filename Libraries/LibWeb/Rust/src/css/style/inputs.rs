@@ -957,6 +957,7 @@ impl RetainedState {
     }
 
     /// Record whether the text node holds the value of a password input.
+    #[cfg(test)]
     pub fn set_text_is_password_input(&mut self, node: StyleNodeID, value: bool) {
         self.tree.set_text_is_password_input(node, value);
     }
@@ -967,6 +968,7 @@ impl RetainedState {
     }
 
     /// Record which kind of tree the text node arrived in.
+    #[cfg(test)]
     pub fn set_text_is_in_user_agent_shadow_tree(&mut self, node: StyleNodeID, value: bool) {
         self.tree.set_text_is_in_user_agent_shadow_tree(node, value);
     }

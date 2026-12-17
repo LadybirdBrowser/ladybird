@@ -16,7 +16,7 @@ use super::dom_tree_relations::{
     PreviousSiblings, arrived_element_at_or_after, arrived_element_at_or_before, dom_order_link_of, relations_of,
     tree_scope_of,
 };
-use super::engine_calls::{EngineWrite, TextArrival};
+use super::engine_calls::EngineWrite;
 use super::host_atoms;
 use super::index::{AttributeFact, StyleAtomID};
 use super::projection_writes::ElementArrivalFacts;
@@ -32,30 +32,6 @@ use crate::html::custom_states;
 use crate::html::directionality;
 use crate::render_state::{ArenaChange, DocumentHost};
 use crate::stage::MainThread;
-
-/// A text node of an arriving subtree, and its identity and what it is beyond the characters it holds.
-pub(crate) struct ArrivingText {
-    pub(crate) text: NodeRef,
-    pub(crate) node: StyleNodeID,
-    pub(crate) is_in_user_agent_shadow_tree: bool,
-    pub(crate) is_password_input: bool,
-}
-
-/// Writes each text node of an arriving subtree, with the characters it holds, in one write.
-pub(crate) fn stage_text_arrivals(host: &DocumentHost, main_thread: &MainThread<'_>, texts: &[ArrivingText]) {
-    let texts: Box<[TextArrival]> = texts
-        .iter()
-        .map(|text| TextArrival {
-            node: text.node,
-            data: text.text.read(main_thread).data().to_utf16_string(),
-            is_in_user_agent_shadow_tree: text.is_in_user_agent_shadow_tree,
-            is_password_input: text.is_password_input,
-        })
-        .collect();
-    if !texts.is_empty() {
-        host.queue_change(ArenaChange::Engine(EngineWrite::TextArrivals(texts)));
-    }
-}
 
 /// The host of the style engine that tracks the tree `node` is connected in, and the identity the engine gave the node,
 /// where it gave it one.
