@@ -1,0 +1,4 @@
+--by-key: 7
+width: 7px
+height: 7px
+padding-left: 3px
