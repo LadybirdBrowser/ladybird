@@ -1506,34 +1506,34 @@ impl<'a> Planner<'a> {
         }
     }
 
-    /// Whether the walk may leave the descendants of `node`, an element's box it just placed, to a job: the box keeps
-    /// the boxes below it, as a box that is not an inline box does, and nothing above it in SVG content or the top
-    /// layer decides how they are built.
-    fn may_defer_descendants_of(&self, element: StyleNodeID, node: NodeSlotId) -> bool {
-        let kind = self.tree.node(node).kind();
-        self.batch.is_some()
-            && (self.engine.first_dom_child(element).is_some() || self.engine.shadow_root_of(element).is_some())
-            && !self.inside_svg_content
-            && !self.has_svg_root
-            && !self.layout_svg_resource_with_forced_root
-            && !self.layout_svg_pattern
-            && !self.layout_top_layer
-            && kind != NodeKind::InlineNode
-            && !node_facts::kind_is_svg_content(kind)
-    }
-
     /// Leaves the descendants of `node`, the box of `element`, to the job of the child list the walk is in, if it can
     /// make one, and answers whether it did.
     fn defer_descendants(
         &mut self,
         element: StyleNodeID,
         node: NodeSlotId,
+        kind: NodeKind,
         descendant_facts: DescendantFacts,
-        counter_frame: Option<CounterFrame>,
+        counters: &OwnerCounters,
     ) -> bool {
         let Some(mut batch) = self.batch else {
             return false;
         };
+        // The box must keep the boxes below it, with nothing above it in SVG content or the top layer
+        // deciding how they are built.
+        debug_assert_eq!(kind, self.tree.node(node).kind());
+        if kind == NodeKind::InlineNode
+            || node_facts::kind_is_svg_content(kind)
+            || self.inside_svg_content
+            || self.has_svg_root
+            || self.layout_svg_resource_with_forced_root
+            || self.layout_svg_pattern
+            || self.layout_top_layer
+            || (self.engine.first_dom_child(element).is_none() && self.engine.shadow_root_of(element).is_none())
+        {
+            return false;
+        }
+        debug_assert!(!matches!(counters, OwnerCounters::AfterCommit { in_tree_order: false }));
         let job = match batch.job {
             Some(job) if batch.roots_left > 0 => job,
             _ => {
@@ -1555,6 +1555,11 @@ impl<'a> Planner<'a> {
         batch.job = Some(job);
         batch.roots_left -= 1;
         self.batch = Some(batch);
+        let counter_frame = match counters {
+            OwnerCounters::Placed(placed) => Some(placed.frame()),
+            OwnerCounters::AfterCommit { .. } => None,
+            OwnerCounters::Entered => unreachable!("only a job's walk starts below an element"),
+        };
         let element_boxes_above = self.element_boxes_open();
         let roots = &mut self.jobs[job as usize].roots;
         let root = roots.len() as u32;
@@ -2502,17 +2507,7 @@ impl<'a> Planner<'a> {
             has_style_containment,
         };
         let counters = self.element_counters(element, may_change_counters);
-        let counter_frame = match &counters {
-            OwnerCounters::Placed(placed) => Some(placed.frame()),
-            OwnerCounters::AfterCommit { in_tree_order } => {
-                debug_assert!(*in_tree_order || !self.may_defer_descendants_of(element, node));
-                None
-            }
-            OwnerCounters::Entered => unreachable!("only a job's walk starts below an element"),
-        };
-        if !self.may_defer_descendants_of(element, node)
-            || !self.defer_descendants(element, node, descendant_facts, counter_frame)
-        {
+        if !self.defer_descendants(element, node, kind, descendant_facts, &counters) {
             // NB: The child lists below a box planned here are its own, which no job of this one's takes.
             let enclosing_batch = self.batch.take();
             self.plan_element_box_descendants(element, node, descendant_facts, counters);
