@@ -3478,11 +3478,12 @@ handler PutById(
         dispatch_next;
     };
 
-    guard let Value<Object>(object) = load(base) else try_cache;
+    guard let Value<Object>(object) = load(base) else slow;
     let shape = object.shape;
-    guard let property_cache = load_property_lookup_cache(cache) else try_cache;
+    guard let property_cache = load_property_lookup_cache(cache) else slow;
     guard property_cache.shape == shape else try_cache;
-    guard property_cache.prototype == 0 else try_cache;
+    # A cached write to an inherited property needs to call the setter, which only the slow path does.
+    guard property_cache.prototype == 0 else slow;
     guard property_cache.shape_dictionary_generation == shape.dictionary_generation else try_cache;
     # NB: Addition entries have no slot at their offset.
     guard property_cache.writes_data_property != 0 else try_cache;
