@@ -6683,7 +6683,6 @@ pub struct FfiHostAnimationSample {
     pub base_custom_property_store: *const c_void,
     /// The store of the element the sampled one inherits from.
     pub inheritance_custom_property_store: *const c_void,
-    pub element_declares_own_custom_properties: bool,
     /// The identities of the element's custom-property environment and the one it inherits, under
     /// which values substituted against the element hold.
     pub custom_property_environments: [u64; 2],
@@ -6928,7 +6927,6 @@ impl FfiHostAnimationSample {
                 substitution: self.custom_property_store,
                 base: self.base_custom_property_store,
                 inheritance: self.inheritance_custom_property_store,
-                element_declares_custom_properties: self.element_declares_own_custom_properties,
             },
             custom_property_environments: self.custom_property_environments,
             custom_property_registration_generation: self.custom_property_registration_generation,

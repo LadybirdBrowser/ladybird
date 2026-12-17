@@ -671,7 +671,6 @@ impl super::StyleEngine {
                 // A sample that animates a custom property is the host's, so none composes over the element's own.
                 base: store,
                 inheritance: inheritance_store,
-                element_declares_custom_properties: false,
             },
             custom_property_environments,
             inheritance_parent_record,

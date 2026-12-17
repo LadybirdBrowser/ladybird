@@ -445,7 +445,6 @@ struct AnimationDeclaration {
     property_id: u16,
     custom_name_id: u32,
     custom_is_inherited: bool,
-    custom_is_important: bool,
     value: RetainedStyleValueData,
     style_sheet_resource_context: FfiAnimationStyleSheetResourceContext,
     use_initial: bool,
@@ -648,7 +647,8 @@ fn resolve_animation_declarations(
                 style_sheet_resource_context: declaration.style_sheet_resource_context,
                 use_initial: declaration.use_initial,
                 is_transition: declaration.is_transition,
-                suppressed_by_important: !declaration.is_transition && declaration.custom_is_important,
+                // NB: Custom properties already passed the importance check when selecting intervals.
+                suppressed_by_important: false,
             });
             continue;
         }
@@ -8860,8 +8860,6 @@ pub(crate) struct KeyframeStores {
     /// The store of the element the sampled one inherits from, which a keyframe saying `inherit`
     /// takes from.
     pub(crate) inheritance: *const std::ffi::c_void,
-    /// Whether the element declares custom properties of its own, which may be important.
-    pub(crate) element_declares_custom_properties: bool,
 }
 
 impl KeyframeStores {
@@ -9108,19 +9106,6 @@ impl AnimatedCustomProperties {
         &self.units[name_id as usize - 1]
     }
 
-    /// Whether the element declares the name `!important` itself, which keeps an animation from
-    /// animating it.
-    fn is_important(&self, name_id: u32) -> bool {
-        let name_raw = self.name(name_id).raw();
-        self.stores.element_declares_custom_properties
-            && unsafe { KeyframeStores::store(self.stores.base) }.is_some_and(|store| {
-                store
-                    .own_values
-                    .get(&name_raw)
-                    .is_some_and(|entry| entry.declared.is_some() && entry.important)
-            })
-    }
-
     fn initial_value(&self, registry: &Registry, name_id: u32) -> RetainedStyleValueData {
         registry.initial_value(self.units(name_id))
     }
@@ -9320,6 +9305,7 @@ fn select_contributing_custom_property_intervals(
     selected: &[SelectedEffect<'_>],
     custom_properties: &mut AnimatedCustomProperties,
     registry: &Registry,
+    is_important: impl Fn(usize) -> bool,
 ) -> Vec<Vec<CustomPropertyInterval>> {
     let mut intervals_by_effect = Vec::with_capacity(selected.len());
     // NB: A replacing interval hides lower effects for its property. Neutral and additive
@@ -9329,7 +9315,9 @@ fn select_contributing_custom_property_intervals(
         let effect = selection.effect;
         let mut intervals = Vec::new();
         for (name_id, keyframe_lookups) in build_custom_property_keyframe_lookups(effect, custom_properties) {
-            if keyframe_lookups.len() < 2 || custom_properties.is_important(name_id) && !effect.is_transition() {
+            if keyframe_lookups.len() < 2
+                || (!effect.is_transition() && is_important(custom_properties.name(name_id).raw()))
+            {
                 continue;
             }
             if replaced_names.contains(&name_id) {
@@ -9422,7 +9410,11 @@ pub(crate) fn resolve_published_animation_declarations(
     let mut effects = Vec::new();
     let mut declarations = Vec::new();
     let mut base_urls = Vec::new();
-    let intervals_by_effect = select_contributing_custom_property_intervals(selected, &mut custom_properties, registry);
+    let important_names = std::cell::LazyCell::new(|| longhands.important_custom_property_names(engine));
+    let intervals_by_effect =
+        select_contributing_custom_property_intervals(selected, &mut custom_properties, registry, |name| {
+            important_names.contains(&name)
+        });
     for (selection, intervals) in selected.iter().zip(intervals_by_effect) {
         let effect = selection.effect;
         let is_transition = effect.is_transition();
@@ -9543,7 +9535,6 @@ pub(crate) fn resolve_published_animation_declarations(
                                             property_id: longhand,
                                             custom_name_id: 0,
                                             custom_is_inherited: false,
-                                            custom_is_important: false,
                                             value: data.clone_retained(),
                                             style_sheet_resource_context,
                                             use_initial: false,
@@ -9570,7 +9561,6 @@ pub(crate) fn resolve_published_animation_declarations(
                     property_id: declaration.property_id,
                     custom_name_id: 0,
                     custom_is_inherited: false,
-                    custom_is_important: false,
                     value,
                     style_sheet_resource_context,
                     use_initial,
@@ -9580,7 +9570,6 @@ pub(crate) fn resolve_published_animation_declarations(
         }
         for mut interval in intervals {
             let name_id = interval.custom_name_id;
-            let important = custom_properties.is_important(name_id);
             let name = custom_properties.units(name_id);
             let (retained_interval_values, can_retain_interval_values) = effect
                 .retained_custom_property_interval_values(
@@ -9620,7 +9609,6 @@ pub(crate) fn resolve_published_animation_declarations(
                     property_id: crate::css::property_metadata::property_id::CUSTOM,
                     custom_name_id: name_id,
                     custom_is_inherited,
-                    custom_is_important: important,
                     value,
                     style_sheet_resource_context,
                     use_initial: matches!(declaration.value, KeyframeValue::ElementValue),
@@ -10094,7 +10082,6 @@ mod tests {
                 substitution: std::ptr::null(),
                 base: std::ptr::null(),
                 inheritance: std::ptr::null(),
-                element_declares_custom_properties: false,
             },
             names: Vec::new(),
             units: Vec::new(),
@@ -10112,7 +10099,8 @@ mod tests {
                 .iter()
                 .map(|effect| SelectedEffect { effect, current_key })
                 .collect::<Vec<_>>();
-            let intervals = select_contributing_custom_property_intervals(&selected, &mut custom_properties, registry);
+            let intervals =
+                select_contributing_custom_property_intervals(&selected, &mut custom_properties, registry, |_| false);
             assert_eq!(intervals[1][0].declaration_indices(), expected_span);
             assert_eq!(intervals[0].len(), lower_count, "lower effect count at {current_key}");
         }
@@ -10258,7 +10246,6 @@ mod tests {
             AnimationDeclaration {
                 custom_name_id: 0,
                 custom_is_inherited: false,
-                custom_is_important: false,
                 keyframe_index: 0,
                 property_id: property_id::OPACITY,
                 value: RetainedStyleValueData::from_arc(values[0].clone()),
@@ -10269,7 +10256,6 @@ mod tests {
             AnimationDeclaration {
                 custom_name_id: 0,
                 custom_is_inherited: false,
-                custom_is_important: false,
                 keyframe_index: 1,
                 property_id: property_id::COLOR,
                 value: RetainedStyleValueData::from_arc(values[1].clone()),
@@ -10280,7 +10266,6 @@ mod tests {
             AnimationDeclaration {
                 custom_name_id: 0,
                 custom_is_inherited: false,
-                custom_is_important: false,
                 keyframe_index: 2,
                 property_id: property_id::OPACITY,
                 value: RetainedStyleValueData::from_arc(values[2].clone()),
@@ -10324,7 +10309,6 @@ mod tests {
             property_id: crate::css::property_metadata::property_id::BORDER,
             custom_name_id: 0,
             custom_is_inherited: false,
-            custom_is_important: false,
             value: RetainedStyleValueData::from_arc(pending),
             style_sheet_resource_context: FfiAnimationStyleSheetResourceContext::empty(),
             use_initial: false,
