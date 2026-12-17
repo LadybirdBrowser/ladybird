@@ -354,6 +354,9 @@ pub(crate) struct NodeData {
     /// The [`ElementFact`]s of the element the row is the principal box of, which no style change changes. It sits in
     /// what would otherwise be padding before `flags`.
     pub element_facts: ShapeCell<u8>,
+    /// The part of block formatting context establishment decided by the style alone, for
+    /// block containers that layout asks about repeatedly. Occupies the last byte before flags.
+    pub style_establishes_block_context: Option<bool>,
     pub flags: ShapeCell<u32>,
     /// Advanced on every layout invalidation that reaches this node or its
     /// subtree, with no propagation boundary: unlike intrinsic size resets,
@@ -382,6 +385,7 @@ impl Default for NodeData {
             kind: ShapeCell::new(NodeKind::Unset),
             generated_for: ShapeCell::new(0),
             element_facts: ShapeCell::new(0),
+            style_establishes_block_context: None,
             flags: ShapeCell::new(0),
             slot_generation: ShapeCell::new(0),
             compositor_animation_frame_kinds: ShapeCell::new(0),
@@ -405,6 +409,15 @@ pub(crate) struct UnpublishedNodeFactsMut<'a> {
 }
 
 impl NodeData {
+    pub(crate) fn set_style(&mut self, style: Option<LayoutStyleRef>) {
+        *self.style.get_mut() = style;
+        self.style_establishes_block_context = match self.kind.get() {
+            NodeKind::BlockContainer | NodeKind::ListItemBox => super::node_facts::node_style_view(self)
+                .map(|style| style.own_style_establishes_block_formatting_context()),
+            _ => None,
+        };
+    }
+
     pub(crate) fn is_rendered_legend(&self) -> bool {
         self.element_facts.get() & ElementFact::RendersFieldsetLegend as u8 != 0
     }
@@ -516,6 +529,7 @@ mod tests {
     fn node_data_keeps_its_size_and_field_offsets() {
         assert_eq!(std::mem::size_of::<NodeData>(), 48);
         assert_eq!(std::mem::offset_of!(NodeData, element_facts), 22);
+        assert_eq!(std::mem::offset_of!(NodeData, style_establishes_block_context), 23);
         assert_eq!(std::mem::offset_of!(NodeData, flags), 24);
         assert_eq!(std::mem::offset_of!(NodeData, fragment_cache_epoch), 28);
         assert_eq!(std::mem::offset_of!(NodeData, slot_generation), 32);

@@ -240,7 +240,10 @@ impl<'a> ShapeWriter<'a> {
     }
 
     pub(crate) fn set_style(&mut self, style: Option<LayoutStyleRef>) {
-        self.write(|data| &mut data.style, style);
+        if self.data.style.get() != style {
+            self.mark();
+            self.data.set_style(style);
+        }
     }
 
     /// Installing a style record also writes the record ID alongside the row.
@@ -248,7 +251,7 @@ impl<'a> ShapeWriter<'a> {
     pub(crate) fn install_style_record(&mut self, style: Option<LayoutStyleRef>) {
         self.mark_row();
         self.writes.note_style();
-        self.data.style.set(style);
+        self.data.set_style(style);
     }
 }
 
