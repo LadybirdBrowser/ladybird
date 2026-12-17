@@ -2079,6 +2079,12 @@ impl PendingAbsposAtRoot {
         self.entries.push(entry);
     }
 
+    // The entry accumulator also places its root. Other runs lay out the root's
+    // positioned children together once the root has its final size.
+    fn can_drain(&self, is_entry_accumulator: bool) -> bool {
+        self.contained_below_root != 0 || (is_entry_accumulator && self.contained_by_root != 0)
+    }
+
     fn take_matching(
         &mut self,
         root: Node,
@@ -2495,10 +2501,7 @@ impl RunFragmentBuilder {
             holds_pending_abspos_below_root,
             ..
         } = &mut *inner;
-        // The entry accumulator also places its root. Other runs lay out the root's
-        // positioned children together once the root has its final size.
-        let can_drain_at_root = pending_abspos_at_root.contained_below_root != 0
-            || (self.is_entry_accumulator && pending_abspos_at_root.contained_by_root != 0);
+        let can_drain_at_root = pending_abspos_at_root.can_drain(self.is_entry_accumulator);
         if !can_drain_at_root && !*holds_pending_abspos_below_root {
             return Vec::new();
         }
@@ -2802,34 +2805,25 @@ impl RunFragmentBuilder {
         inner.holds_pending_abspos_below_root |= receives_pending_abspos;
     }
 
-    /// Whether `fast_place_child_root` can place `node` directly without going through
-    /// `pending_fragments`.
-    pub(crate) fn can_fast_place_child_root(
-        &self,
-        node: crate::layout::node_data::NodeSlotId,
-        root: &RunRootFragment,
-        containing_block: crate::layout::node_data::NodeSlotId,
-    ) -> bool {
-        if root.payloads_past_run.is_some() || containing_block != self.root_node || self.is_entry_accumulator {
+    /// A placement only drains the pending positioned children of this box and those waiting at
+    /// the root. When neither can contribute a child, we can place the box without first opening it.
+    pub(crate) fn can_place_directly(&self, node: Node, root: Option<&RunRootFragment>) -> bool {
+        if root.is_some_and(|root| root.payloads_past_run.is_some()) {
             return false;
         }
         let inner = self.inner.borrow();
-        // NB: Placing a child drains the pending absolutely positioned boxes whose containing block the run owns and
-        //     has placed, which only those whose containing block is not the root can be. The fast path drains none.
-        !inner.holds_pending_abspos_below_root
-            && inner.pending_abspos_at_root.contained_below_root == 0
+        !inner.pending_abspos_at_root.can_drain(self.is_entry_accumulator)
             && !inner.pending_fragments.contains_key(&node.slot_index())
     }
 
-    /// Fast path for placing a child whose own run returned a root fragment with no payloads past
-    /// the run, whose containing block is this run's root, and which has no pending abspos, anchors,
-    /// or contents shift. Avoids inserting and removing a `PendingFragment` entry in the map.
+    /// Places a box with no pending children, propagated payloads, anchor or contents shift.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn fast_place_child_root(
+    pub(crate) fn place_directly(
         &self,
         pass: &LayoutPass<'_>,
         node: crate::layout::node_data::NodeSlotId,
-        root: RunRootFragment,
+        root: Option<RunRootFragment>,
+        abspos_layout_inputs: Option<std::sync::Arc<abspos_inputs::AbsposLayoutInputs>>,
         placement: run_state::BoxPlacement,
         geometry: FragmentGeometry,
         facts: run_state::FactsDecidedByParent,
@@ -2851,12 +2845,17 @@ impl RunFragmentBuilder {
         let physical_content_size = pass.frame.size_to_physical(content_size.0, content_size.1);
         pass.fragment_builder_scratch()
             .note_physical_content_size(self.builder, node, physical_content_size);
-        let link_placement =
-            LinkPlacement::of_box(&facts, &geometry.cells, None, containing_line_box_index, pass.frame);
+        let link_placement = LinkPlacement::of_box(
+            &facts,
+            &geometry.cells,
+            abspos_layout_inputs,
+            containing_line_box_index,
+            pass.frame,
+        );
         let fragment = fragment_of_placed_box(
             pass,
             node,
-            Some(root.fragment),
+            root.map(|root| root.fragment),
             Vec::new(),
             geometry,
             facts.fragment_facts.breaks,
@@ -2870,7 +2869,12 @@ impl RunFragmentBuilder {
             placement: link_placement,
             containing_block_size: None,
         };
-        inner.top_scope_links.push(link);
+        let block = placement.containing_block;
+        if block == self.root_node && !self.is_entry_accumulator {
+            inner.top_scope_links.push(link);
+        } else {
+            self.attach(pass, &mut inner, link, (!block.is_invalid()).then_some(block));
+        }
         PlacedFragment {
             fragment,
             exports_payloads: false,
