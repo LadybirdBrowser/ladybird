@@ -58,11 +58,10 @@ const SEEN_CAPACITY: usize = 64;
 const COUNT_PERIOD: u32 = 1024;
 
 /// What a computation reads of its parent and of the element, besides what the element matched
-/// and declares. The parent's groups and custom properties are compared by identity, which the
-/// entry's reference to the parent's record keeps from going to another.
+/// and declares. The entry holds the parent record to compare its inherited groups and keep
+/// the identities of its custom properties alive.
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct MatchedContext {
-    pub(super) parent_inherited_groups: [usize; super::super::computed::ENGINE_INHERITED_GROUP_COUNT],
     pub(super) parent_color: u32,
     /// The inherited longhands the parent holds as bits, and its effective zoom.
     pub(super) parent_inherited_values: crate::css::computed_value_types::InheritedSetValues,
@@ -209,7 +208,10 @@ impl<'a> MatchedKey<'a> {
                 crate::css::style_value::style_value_content_hash(written.optional_data()).hash(&mut hasher);
             }
         }
-        context.parent_inherited_groups.hash(&mut hasher);
+        // Two parents styled independently can hand down the same values. Hash a few common
+        // differences and compare the groups themselves on a hit.
+        context.parent_inherited_values.hash(&mut hasher);
+        parent.computed_values().font().font_size.raw_value().hash(&mut hasher);
         context.parent_color.hash(&mut hasher);
         context.parent_custom_properties.hash(&mut hasher);
         context.adjustment_facts.hash(&mut hasher);
@@ -651,6 +653,27 @@ impl Entry {
             && self.context == key.context
             && self.declarations.are(declared, key.context.pseudo_kind)
             && self.declares_as(state, node, key.declares_own)
+            && self.inherits_as(key.parent)
+    }
+
+    fn inherits_as(&self, parent: &Record) -> bool {
+        let held = &self.parent;
+        if held.payloads.shares_inherited_groups_with(&parent.payloads) {
+            return true;
+        }
+
+        // Keep the specified values a child can resolve against its own currentcolor, and
+        // check both the payloads and the computed longhands stored beside them.
+        held.effective_color_scheme() == parent.effective_color_scheme()
+            && held.has_identical_inheritance_sources(parent)
+            && crate::css::computed_values::INHERITED_SET_GROUPS
+                .into_iter()
+                .all(|group| {
+                    let first = held.payloads[group].as_ptr();
+                    let second = parent.payloads[group].as_ptr();
+                    // SAFETY: Each record holds the payload of this group.
+                    unsafe { crate::css::computed_values::groups_hold_the_same(group, first, second) }
+                })
     }
 
     /// Whether the record answers for the element of `key`.
@@ -799,6 +822,33 @@ mod tests {
     }
 
     #[test]
+    fn children_inherit_equal_fonts_built_for_different_parents() {
+        let (mut engine, nodes) = two_parents(
+            ".one { font-size: 24px; width: 10px; } .two { font-size: 24px; width: 20px; } \
+             .child { height: 2em; } .tall { line-height: 3; }",
+        );
+        add_class(&mut engine, nodes[1], "one");
+        add_class(&mut engine, nodes[2], "two");
+        add_class(&mut engine, nodes[3], "child");
+        start_live(&mut engine, nodes[0]);
+        add_class(&mut engine, nodes[4], "child");
+        run_style_update(&mut engine, nodes[0]);
+        assert!(Arc::ptr_eq(
+            &live_record(&engine, nodes[3]),
+            &live_record(&engine, nodes[4])
+        ));
+        assert_live_matches_cold(&mut engine, nodes[0]);
+
+        add_class(&mut engine, nodes[2], "tall");
+        run_style_update(&mut engine, nodes[0]);
+        assert!(!Arc::ptr_eq(
+            &live_record(&engine, nodes[3]),
+            &live_record(&engine, nodes[4])
+        ));
+        assert_live_matches_cold(&mut engine, nodes[0]);
+    }
+
+    #[test]
     fn parents_inheriting_otherwise_keep_their_children_apart() {
         let (mut engine, nodes) = two_parents(
             ".small { font-size: 10px; color: rgb(1, 1, 1); } .large { font-size: 20px; color: rgb(2, 2, 2); } \
@@ -933,7 +983,6 @@ mod tests {
     fn stress_context(state: &RetainedState, node: StyleNodeID, parent: &Arc<Record>, index: u32) -> MatchedContext {
         let facts = state.projection.facts(node).expect("the node is an element");
         MatchedContext {
-            parent_inherited_groups: [0; crate::css::style::computed::ENGINE_INHERITED_GROUP_COUNT],
             parent_color: parent.payloads.current_color(),
             parent_inherited_values: parent.payloads.inherited_values(),
             parent_dependency_flags: parent.facts().publication_dependency_flags(),

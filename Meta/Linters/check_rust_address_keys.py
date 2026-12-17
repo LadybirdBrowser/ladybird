@@ -47,7 +47,7 @@ ALLOWED = {
     "css/style/pipeline/records.rs": 2,
     "css/style/pipeline/rules.rs": 2,
     "css/style/pipeline/sharing.rs": 1,
-    "css/style/pipeline/traversal.rs": 3,
+    "css/style/pipeline/traversal.rs": 1,
     "css/style_compute/ffi_test_stubs.rs": 1,
 }
 
