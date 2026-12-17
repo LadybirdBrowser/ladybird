@@ -128,8 +128,15 @@ fn adopt_from_other_document(
             )
         };
 
+        // OPTIMIZATION: While changing the owner document, note whether either
+        //               of the next two walks has work. Adopting steps can
+        //               change the tree, so keep following live links there.
+        let mut has_custom_elements = false;
+        let mut has_adopting_steps = false;
         // 1. For each inclusiveDescendant in node’s shadow-including inclusive descendants:
         for_each_shadow_including_inclusive_descendant(node, &mut |inclusive_descendant| {
+            has_custom_elements |= is_custom(inclusive_descendant);
+            has_adopting_steps |= inclusive_descendant.class_id().steps() & NODE_CLASS_HAS_ADOPTING_STEPS != 0;
             // 1. Set inclusiveDescendant’s node document to document.
             set_document(main_thread, inclusive_descendant, document, preserves_wrappers);
 
@@ -223,28 +230,32 @@ fn adopt_from_other_document(
         //    shadow-including tree order:
         //    enqueue a custom element callback reaction with inclusiveDescendant, callback name "adoptedCallback", and
         //    « oldDocument, document ».
-        for_each_shadow_including_inclusive_descendant(node, &mut |inclusive_descendant| {
-            if inclusive_descendant.is_element() && is_custom(inclusive_descendant) {
-                enqueue_an_adopted_callback_reaction(main_thread, inclusive_descendant, old_document, document);
-            }
-        });
+        if has_custom_elements {
+            for_each_shadow_including_inclusive_descendant(node, &mut |inclusive_descendant| {
+                if is_custom(inclusive_descendant) {
+                    enqueue_an_adopted_callback_reaction(main_thread, inclusive_descendant, old_document, document);
+                }
+            });
+        }
 
         // 3. For each inclusiveDescendant in node’s shadow-including inclusive descendants, in shadow-including tree
         //     order:
         //    run the adopting steps with inclusiveDescendant and oldDocument.
-        for_each_shadow_including_inclusive_descendant(node, &mut |inclusive_descendant| {
-            // OPTIMIZATION: Most classes have no adopting steps.
-            if inclusive_descendant.class_id().steps() & NODE_CLASS_HAS_ADOPTING_STEPS == 0 {
-                return;
-            }
-            // SAFETY: The nodes are live.
-            unsafe {
-                web_dom_node_adopted_from(
-                    NonNull::from(inclusive_descendant.cell()),
-                    NonNull::from(old_document.cell()),
-                );
-            }
-        });
+        if has_adopting_steps {
+            for_each_shadow_including_inclusive_descendant(node, &mut |inclusive_descendant| {
+                // OPTIMIZATION: Most classes have no adopting steps.
+                if inclusive_descendant.class_id().steps() & NODE_CLASS_HAS_ADOPTING_STEPS == 0 {
+                    return;
+                }
+                // SAFETY: The nodes are live.
+                unsafe {
+                    web_dom_node_adopted_from(
+                        NonNull::from(inclusive_descendant.cell()),
+                        NonNull::from(old_document.cell()),
+                    );
+                }
+            });
+        }
 
         // The engine the adopted sheets were attached to belongs to the document they left;
         // attaching them again is what tells this one that they decide here. Do this after the
