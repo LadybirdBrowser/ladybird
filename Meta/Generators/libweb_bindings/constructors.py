@@ -90,6 +90,7 @@ def write_html_constructor(
     includes.add("LibWeb/DOM/Element.h")
     includes.add("LibWeb/DOM/ElementFactory.h")
     includes.add("LibWeb/HTML/CustomElements/CustomElementAlgorithms.h")
+    includes.add("LibWeb/Namespace.h")
 
     symbol = f"web_bindings_{title_case_to_snake_case(interface.name)}_html_constructor_interface"
     out.write(
