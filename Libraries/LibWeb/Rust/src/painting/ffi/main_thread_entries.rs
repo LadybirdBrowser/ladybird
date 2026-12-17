@@ -854,20 +854,18 @@ pub unsafe extern "C" fn render_state_record_display_list(
 }
 
 /// Records the box `subtree` of `host`'s document alone, with `inputs` and the viewport `viewport`, and has the
-/// compositor rasterize it under `token` into a bitmap `target` allocates, without the transforms, effects and clips
-/// around the box. The raster covers the box and what it draws, scaled down to fit in `maximum_size`, if given, and in
-/// 8192 device pixels on a side. Answers the raster's size in `out_size` and where `point_in_viewport`, if given, lands
-/// in it in `out_point`, in CSS pixels. The recording is not published.
+/// compositor keep a snapshot of it under `token`, without the transforms, effects and clips around the box. The
+/// snapshot covers the box and what it draws, scaled down to fit in `maximum_size`, if given, and in 8192 device pixels
+/// on a side. Answers the snapshot's size in `out_size` and where `point_in_viewport`, if given, lands in it in
+/// `out_point`, in CSS pixels. The recording is not published.
 ///
 /// # Safety
 ///
-/// As for [`render_state_record_display_list`]. `connection` must hold one reference to the live connection to the
-/// compositor of this thread, and `poster` one reference to a live poster on its transport, which the caller gives up,
-/// and a bitmap `target` allocates must be live for the call.
+/// As for [`render_state_record_display_list`]. `poster` must hold one reference to a live poster on the transport of
+/// the connection to the compositor of this thread, which the caller gives up.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn render_state_rasterize_element(
-    connection: libipc_rust::cpp_connection::FfiConnection,
+pub unsafe extern "C" fn render_state_snapshot_element(
     poster: libipc_rust::cpp_connection::FfiThreadSafeMessagePoster,
     token: u64,
     document: &crate::dom::node::NodeCell,
@@ -880,25 +878,17 @@ pub unsafe extern "C" fn render_state_rasterize_element(
     publish: crate::painting::host::FfiRecordingPublishCallbacks,
     maximum_size: Option<&crate::layout::used_values::FfiCssPixelSize>,
     point_in_viewport: Option<&crate::layout::used_values::FfiCssPixelPoint>,
-    target: crate::painting::rasterize::FfiElementRasterTarget,
     out_size: &mut crate::layout::used_values::FfiCssPixelSize,
     out_point: &mut crate::layout::used_values::FfiCssPixelPoint,
 ) -> crate::painting::rasterize::RasterizationOutcome {
     use crate::painting::rasterize::{RasterizationOutcome, context_around_subtree, point_in_space_of_viewport_point};
     use libcompositing_rust::display_list::raster_inside_context::{
-        RasterInsideContext, bounds_of_runs_inside_context, geometry_inside_context,
+        MAXIMUM_SNAPSHOT_LENGTH, RasterInsideContext, bounds_of_runs_inside_context, geometry_inside_context,
     };
     use libcompositing_rust::display_list::reach::Reach;
 
-    const MAXIMUM_RASTER_DIMENSION: f64 = 8192.0;
-
     // SAFETY: Guaranteed by the caller.
-    let (connection, poster) = unsafe {
-        (
-            libipc_rust::cpp_connection::CppConnection::adopt(connection),
-            crate::paint_stage::CompositorPoster::adopt(poster),
-        )
-    };
+    let poster = unsafe { crate::paint_stage::CompositorPoster::adopt(poster) };
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { main_thread(host) };
     let document_facts = crate::dom::highlight_states::document_recording_facts(
@@ -1008,16 +998,12 @@ pub unsafe extern "C" fn render_state_rasterize_element(
             .min(maximum_size.height.to_double() / height)
     });
     let device_scale = (device_pixels_per_css_pixel * scale)
-        .min(MAXIMUM_RASTER_DIMENSION / width)
-        .min(MAXIMUM_RASTER_DIMENSION / height);
+        .min(f64::from(MAXIMUM_SNAPSHOT_LENGTH) / width)
+        .min(f64::from(MAXIMUM_SNAPSHOT_LENGTH) / height);
     let device_size = libgfx_rust::IntSize {
         width: ((width * device_scale).ceil() as i32).max(1),
         height: ((height * device_scale).ceil() as i32).max(1),
     };
-    let target_bitmap = target.allocate(device_size);
-    if target_bitmap.is_null() {
-        return RasterizationOutcome::NotRasterized;
-    }
     let raster_scale = (device_scale / device_pixels_per_css_pixel) as f32;
     let inside_context = RasterInsideContext {
         context,
@@ -1028,16 +1014,14 @@ pub unsafe extern "C" fn render_state_rasterize_element(
         },
     };
     let outcome = crate::painting::rasterize::rasterize(
-        &connection,
         &poster,
         token,
         &output.display_list,
         tree,
         scroll_offsets,
-        Some(inside_context),
         libgfx_rust::Color::TRANSPARENT,
         &output.resources,
-        target_bitmap,
+        crate::painting::rasterize::RasterTarget::Snapshot(device_size, Some(inside_context)),
     );
     *out_size = crate::layout::used_values::FfiCssPixelSize {
         width: rect.width.scaled(scale),

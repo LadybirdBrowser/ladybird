@@ -22,7 +22,7 @@ use libcompositing_rust::ipc_types::{
     Compositing_ContextVisibility as ContextVisibility, compositor_control_server, compositor_presentation_server,
     compositor_web_content_server, render_clock_server,
 };
-use libgfx_rust::{IntPoint, IntSize};
+use libgfx_rust::{FloatRect, IntPoint, IntSize};
 use libipc_rust::cpp_connection::{FfiReceivedMessageBytes, RawAttachment, RawMessage};
 use std::rc::Rc;
 
@@ -456,6 +456,26 @@ pub extern "C" fn compositor_core_forget_web_content_client(core: &CompositorCor
     core.canvas_2d_contexts().forget_client(client);
     core.webgl_contexts().forget_client(client);
     core.forget_canvases_of_client(client);
+    core.forget_snapshots_of_client(client);
+}
+
+/// The rect of the drag image that the client shows over the outermost context that the context is nested in, and its
+/// snapshot, with one reference that the caller takes over. Answers null where the client shows none there.
+#[unsafe(no_mangle)]
+pub extern "C" fn compositor_core_drag_image_for_testing(
+    core: &CompositorCore,
+    web_content_client_id: u64,
+    context_id: u64,
+    rect: &mut FloatRect,
+) -> *const PaintingSurface {
+    let Some((image_rect, snapshot)) = core.drag_image_for_testing(
+        WebContentClientId(web_content_client_id),
+        CompositorContextId(context_id),
+    ) else {
+        return std::ptr::null();
+    };
+    *rect = image_rect;
+    PaintingSurface::into_ffi(snapshot)
 }
 
 #[unsafe(no_mangle)]

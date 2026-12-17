@@ -233,6 +233,7 @@ void LocalNavigable::set_has_been_destroyed()
 {
     if (m_scrolling)
         web_navigable_scrolling_tear_down(*m_scrolling, ScrollingTeardown::HoverUpdate);
+    m_event_handler.drop_drag_image({});
     destroy_compositor_context();
     m_has_been_destroyed = true;
     DOM::Document::invalidate_full_activity();
@@ -1145,6 +1146,7 @@ void LocalNavigable::set_active_document(GC::Ptr<DOM::Document> document)
         if (m_scrolling)
             web_navigable_scrolling_tear_down(*m_scrolling, ScrollingTeardown::DocumentReplaced);
         m_event_handler.reset_hover_for_document_replacement({});
+        m_event_handler.drop_drag_image({});
         // NB: A composition belongs to the outgoing document, not the navigable that survives it.
         forget_input_method_composition_session();
         m_active_document->set_navigable(nullptr);

@@ -48,9 +48,9 @@ unsafe extern "C" {
         hot_spot_x: &mut f64,
         hot_spot_y: &mut f64,
     ) -> *mut NativeDragImage;
-    /// Shows the image over the document, with the hot spot at the point in the viewport, or shows nothing over it if
-    /// the image is null.
-    fn web_drag_data_store_set_drag_image_overlay(
+    /// Has the compositor show the image over the page as the image of a drag that started in the document, with the
+    /// hot spot at the point in the viewport, or show none if the image is null.
+    fn web_drag_data_store_show_drag_image(
         document: *mut c_void,
         image: *const NativeDragImage,
         hot_spot_x: f64,
@@ -336,7 +336,7 @@ impl DragAndDropOperation {
             };
             // SAFETY: The document and the image are live.
             unsafe {
-                web_drag_data_store_set_drag_image_overlay(
+                web_drag_data_store_show_drag_image(
                     document.as_ptr(),
                     feedback.image.as_ptr(),
                     feedback.hot_spot.0,
@@ -351,13 +351,21 @@ impl DragAndDropOperation {
     /// When the drag-and-drop operation has completed, we no longer need the drag data store and its related fields.
     /// The cell goes along with them, and with it what suppresses other input events. What remains is the feedback.
     fn reset(&self) {
+        self.drop_feedback();
         self.drag_data_store.take();
         self.immediate_user_selection.set(None);
         self.current_target_element.set(None);
+    }
+
+    /// Hides the drag image, and has the compositor forget it without waiting for the operation to be collected.
+    fn drop_feedback(&self) {
+        if let Some(drag_data_store) = self.drag_data_store.borrow().as_ref() {
+            drag_data_store.drop_feedback();
+        }
         if let Some(document) = self.feedback_document {
             // SAFETY: The document is live.
             unsafe {
-                web_drag_data_store_set_drag_image_overlay(document.as_ptr(), core::ptr::null(), 0.0, 0.0, 0.0, 0.0);
+                web_drag_data_store_show_drag_image(document.as_ptr(), core::ptr::null(), 0.0, 0.0, 0.0, 0.0);
             }
         }
     }
@@ -919,4 +927,15 @@ pub unsafe extern "C" fn web_html_end_drag_and_drop(
 pub unsafe extern "C" fn web_html_abandon_drag_and_drop(operation: NonNull<c_void>) {
     // SAFETY: Guaranteed by the caller.
     unsafe { operation_from_abi(operation) }.reset();
+}
+
+/// The document that the drag-and-drop operation started in is gone from its navigable, and with it the drag image.
+///
+/// # Safety
+///
+/// `operation` must be a live cell of the class.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_html_drop_drag_feedback(operation: NonNull<c_void>) {
+    // SAFETY: Guaranteed by the caller.
+    unsafe { operation_from_abi(operation) }.drop_feedback();
 }

@@ -312,9 +312,10 @@ pub struct FfiRasterHost {
     /// frames, so the sinks are not asked about.
     pub staged_rasterization_has_resources:
         unsafe extern "C" fn(*mut c_void, u64, u64, ak::Span<'_, u64>, ak::Span<'_, u64>) -> bool,
-    /// Writes the painter that paints into the target of the staged rasterization, with its resources, until
-    /// `finish_staged_rasterization`. Answers false for a target that cannot be painted into.
-    pub begin_staged_rasterization: unsafe extern "C" fn(*mut c_void, u64, u64, *mut FfiRasterPainter) -> bool,
+    /// Writes the painter that paints into the snapshot, or else into the target bitmap of the staged rasterization,
+    /// with its resources, until `finish_staged_rasterization`. Answers false for a target that cannot be painted into.
+    pub begin_staged_rasterization:
+        unsafe extern "C" fn(*mut c_void, u64, u64, *const PaintingSurface, *mut FfiRasterPainter) -> bool,
     /// Ends the painting that began, flushes it into the target, and drops what was staged.
     pub finish_staged_rasterization: unsafe extern "C" fn(*mut c_void, u64, u64),
 
@@ -917,12 +918,20 @@ impl RasterHost {
         unsafe { (self.0.finish_staged_rasterization)(self.host(), client, token) };
     }
 
-    /// Paints into the target of a staged rasterization through a painter, which `paint` drives, and drops what was
-    /// staged. Answers whether the target was painted.
-    pub fn rasterize_staged(&self, client: u64, token: u64, paint: impl FnOnce(&mut FfiRasterPainter)) -> bool {
+    /// Paints into `snapshot`, or else into the target bitmap of a staged rasterization, through a painter, which
+    /// `paint` drives, and drops what was staged. Answers whether the target was painted.
+    pub fn rasterize_staged(
+        &self,
+        client: u64,
+        token: u64,
+        snapshot: Option<&Rc<PaintingSurface>>,
+        paint: impl FnOnce(&mut FfiRasterPainter),
+    ) -> bool {
         let mut painter = std::mem::MaybeUninit::<FfiRasterPainter>::uninit();
-        // SAFETY: The host outlives this, and writes the painter where it answers true.
-        let began = unsafe { (self.0.begin_staged_rasterization)(self.host(), client, token, painter.as_mut_ptr()) };
+        let snapshot = snapshot.map_or(std::ptr::null(), Rc::as_ptr);
+        // SAFETY: The host outlives this, the snapshot is live, and the host writes the painter where it answers true.
+        let began =
+            unsafe { (self.0.begin_staged_rasterization)(self.host(), client, token, snapshot, painter.as_mut_ptr()) };
         if began {
             // SAFETY: The host wrote the painter.
             paint(unsafe { painter.assume_init_mut() });

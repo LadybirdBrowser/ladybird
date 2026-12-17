@@ -1275,20 +1275,37 @@ Optional<Utf16String> Internals::current_cursor_pixel(i32 x, i32 y)
     return Utf16String::from_utf8(image_cursor->bitmap.bitmap()->get_pixel(x, y).to_string());
 }
 
+// The rect of the drag image over the outermost document of the page, in its CSS pixels, and the color of a pixel of the
+// image.
+static Optional<CSSPixelRect> drag_image_for_testing(HTML::Window& window, Gfx::IntPoint pixel, Optional<Gfx::Color>& pixel_color)
+{
+    auto& document = window.associated_document();
+    auto navigable = document.navigable();
+    if (!navigable || !navigable->has_compositor_context() || !document.page().has_compositor_host())
+        return {};
+    auto rect = document.page().compositor_host().drag_image_for_testing(navigable->compositor_context().id(), pixel, pixel_color);
+    if (!rect.has_value())
+        return {};
+    auto device_pixels_per_css_pixel = document.page().client().device_pixels_per_css_pixel();
+    auto to_css_pixels = [&](float value) { return CSSPixels::nearest_value_for(value / device_pixels_per_css_pixel); };
+    return CSSPixelRect { to_css_pixels(rect->x()), to_css_pixels(rect->y()), to_css_pixels(rect->width()), to_css_pixels(rect->height()) };
+}
+
 Optional<Utf16String> Internals::drag_image_rect()
 {
-    auto const& overlay = window().associated_document().drag_image_overlay();
-    if (!overlay.has_value())
+    Optional<Gfx::Color> pixel_color;
+    auto rect = drag_image_for_testing(window(), {}, pixel_color);
+    if (!rect.has_value())
         return {};
-    return Utf16String::formatted("{}", overlay->rect);
+    return Utf16String::formatted("{}", *rect);
 }
 
 Optional<Utf16String> Internals::drag_image_pixel(i32 x, i32 y)
 {
-    auto const& overlay = window().associated_document().drag_image_overlay();
-    if (!overlay.has_value())
+    Optional<Gfx::Color> pixel_color;
+    if (!drag_image_for_testing(window(), { x, y }, pixel_color).has_value() || !pixel_color.has_value())
         return {};
-    return Utf16String::from_utf8(overlay->frame.bitmap_sharing_pixels()->get_pixel(x, y).to_string());
+    return Utf16String::from_utf8(pixel_color->to_string());
 }
 
 Utf16String Internals::theme_color()

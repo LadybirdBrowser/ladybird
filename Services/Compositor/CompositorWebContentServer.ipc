@@ -75,11 +75,24 @@ endpoint CompositorWebContentServer
     commit_placeholder_canvas(Compositing::CanvasId canvas_id, u64 secret, Optional<Compositing::CanvasId> source_canvas_id, Gfx::IntSize size, bool origin_clean) =|
     get_placeholder_canvas_pixels(Compositing::CanvasId canvas_id, Gfx::IntRect rect) => (Gfx::ShareableBitmap pixels, bool origin_clean)
 
-    // A display list is rasterized into the target bitmap with the fonts and the registered image frames staged for
-    // it under a token that the next rasterize_display_list names. Given `inside_context`, only what the list draws
-    // inside that context is rasterized, without the transforms, effects and clips around it.
-    stage_rasterization(u64 token, Vector<Compositing::DisplayListFontDescription> fonts, Vector<Compositing::ImageFrameResourceId> image_frame_ids, Gfx::ShareableBitmap target_bitmap) =|
-    [RustReceiver, RustSender] rasterize_display_list(u64 token, Compositing::DisplayList display_list, Compositing::VisualContextTree visual_context_tree, Vector<Gfx::FloatPoint> scroll_offsets, Optional<Compositing::RasterInsideContext> inside_context) => (bool success)
+    // A display list is rasterized with the fonts and the registered image frames staged for it under a token that the
+    // next rasterize_display_list or create_snapshot names. rasterize_display_list rasterizes it into the target bitmap.
+    stage_rasterization(u64 token, Vector<Compositing::DisplayListFontDescription> fonts, Vector<Compositing::ImageFrameResourceId> image_frame_ids, Optional<Gfx::ShareableBitmap> target_bitmap) =|
+    [RustReceiver, RustSender] rasterize_display_list(u64 token, Compositing::DisplayList display_list, Compositing::VisualContextTree visual_context_tree, Vector<Gfx::FloatPoint> scroll_offsets) => (bool success)
+    // The compositor rasterizes the display list into a snapshot of the size as this message arrives, and keeps it until
+    // release_snapshot names the token. Given `inside_context`, only what the list draws inside that context is
+    // rasterized, without the transforms, effects and clips around it.
+    [RustReceiver, RustSender] create_snapshot(u64 token, Gfx::IntSize size, Compositing::DisplayList display_list, Compositing::VisualContextTree visual_context_tree, Vector<Gfx::FloatPoint> scroll_offsets, Optional<Compositing::RasterInsideContext> inside_context) =|
+    [RustReceiver] release_snapshot(u64 token) =|
+
+    // A drag that started in a document of the context shows a snapshot over the outermost context that the context is
+    // nested in, with the hot spot of the snapshot under the pointer. The size, the hot spot and the position of the
+    // pointer are in device pixels of the context.
+    [RustReceiver] show_drag_image(Web::CompositorContextId context_id, u64 snapshot_token, Gfx::FloatSize size, Gfx::FloatPoint hot_spot, Gfx::FloatPoint position) =|
+    [RustReceiver] hide_drag_image(Web::CompositorContextId context_id) =|
+    // The rect of the drag image that is shown over the outermost context that the context is nested in, in device
+    // pixels of that context, and the color of a pixel of its snapshot.
+    drag_image_for_testing(Web::CompositorContextId context_id, Gfx::IntPoint pixel) => (Optional<Gfx::FloatRect> rect, Optional<Gfx::Color> pixel_color)
 
     // Only Rust sends and receives the messages of WebGL contexts. The commands of a context name the images that they
     // upload by their position among the image sources sent with them.

@@ -7,3 +7,9 @@ struct Gfx::IntSize {
     i32 width;
     i32 height;
 }
+
+[ExistingCpp, Accessors]
+struct Gfx::FloatSize {
+    float width;
+    float height;
+}

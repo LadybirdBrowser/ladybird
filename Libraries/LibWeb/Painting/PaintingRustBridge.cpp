@@ -474,10 +474,6 @@ static void fill_recording_inputs(RecordingInputsStorage& storage, Layout::Begun
     inputs.flex_overlays = ffi_flex_overlays.data();
     inputs.flex_overlay_count = ffi_flex_overlays.size();
     inputs.caret_debug_rect = overlay_inputs.caret_debug_rect;
-    if (overlay_inputs.drag_image.has_value()) {
-        inputs.drag_image_frame = &overlay_inputs.drag_image->frame;
-        inputs.drag_image_rect = overlay_inputs.drag_image->rect;
-    }
     auto& inspector_highlight_label_text = storage.inspector_highlight_label_text;
     auto& inspector_label_fonts = storage.inspector_label_fonts;
     if (overlay_inputs.highlighted_layout_node) {
@@ -610,7 +606,7 @@ Optional<DisplayListRecording> start_rust_display_list_recording(Layout::BegunRe
     return recording;
 }
 
-Optional<ElementRaster> rasterize_element(Layout::BegunRead const& read, DOM::Document& document, Layout::Node const& layout_node, Optional<CSSPixelSize> maximum_size, Optional<CSSPixelPoint> point_in_viewport)
+Optional<ElementSnapshot> snapshot_element(Layout::BegunRead const& read, DOM::Document& document, Layout::Node const& layout_node, Optional<CSSPixelSize> maximum_size, Optional<CSSPixelPoint> point_in_viewport)
 {
     auto* host = document_host(document);
     HTML::PaintConfig paint_config { .records_whole_document = true };
@@ -619,28 +615,13 @@ Optional<ElementRaster> rasterize_element(Layout::BegunRead const& read, DOM::Do
     RecordingInputsStorage storage;
     fill_recording_inputs(storage, read, document, {}, PaintCommandCacheMode::ReadOnly, paint_config, {});
     RecordingPublishContext publish_context { host, read };
-    RefPtr<Gfx::Bitmap> bitmap;
-    Layout::RustFFI::FfiElementRasterTarget target {
-        .context = &bitmap,
-        .allocate = [](void* context, Gfx::IntSize size) -> void const* {
-            auto new_bitmap = Gfx::Bitmap::create_shareable(Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, size);
-            if (new_bitmap.is_error())
-                return nullptr;
-            auto& bitmap = *static_cast<RefPtr<Gfx::Bitmap>*>(context);
-            bitmap = new_bitmap.release_value();
-            return bitmap.ptr();
-        },
-    };
     CSSPixelSize size;
     CSSPixelPoint point_in_raster;
-    if (!document.page().compositor_host().rasterize_element(document, *host, read, viewport_row_slot(read, document), storage.inputs, document.text_fragment_ranges(), committed_row_slot(layout_node), recording_publish_callbacks(publish_context), maximum_size, point_in_viewport, target, size, point_in_raster))
+    auto snapshot = document.page().compositor_host().snapshot_element(document, *host, read, viewport_row_slot(read, document), storage.inputs, document.text_fragment_ranges(), committed_row_slot(layout_node), recording_publish_callbacks(publish_context), maximum_size, point_in_viewport, size, point_in_raster);
+    if (!snapshot)
         return {};
-
-    auto frame = Gfx::DecodedImageFrame::create(*bitmap);
-    if (frame.is_error())
-        return {};
-    return ElementRaster {
-        .frame = frame.release_value(),
+    return ElementSnapshot {
+        .snapshot = snapshot.release_nonnull(),
         .size = size,
         .point_in_raster = point_in_raster,
     };
@@ -708,6 +689,24 @@ bool rasterize_image_frame(Compositor::CompositorHost const& compositor_host, Gf
     image.image_frame = &frame;
     image.scaling_mode = scaling_mode;
     return compositor_host.rasterize_image(image, move(target));
+}
+
+OwnPtr<Compositor::Snapshot> snapshot_image_frame(Compositor::CompositorHost const& compositor_host, Gfx::DecodedImageFrame const& frame, Gfx::IntSize size)
+{
+    Layout::RustFFI::FfiImageRasterization image {};
+    image.kind = Layout::RustFFI::FfiImageRasterizationKind::DecodedFrame;
+    image.image_frame = &frame;
+    image.scaling_mode = Gfx::ScalingMode::Bilinear;
+    return compositor_host.snapshot_image(image, size);
+}
+
+OwnPtr<Compositor::Snapshot> snapshot_canvas(Compositor::CompositorHost const& compositor_host, Optional<Compositing::CanvasId> canvas_id, Gfx::IntSize size)
+{
+    Layout::RustFFI::FfiImageRasterization image {};
+    image.kind = Layout::RustFFI::FfiImageRasterizationKind::Canvas;
+    image.scaling_mode = Gfx::ScalingMode::Bilinear;
+    image.canvas_id = canvas_id.has_value() ? canvas_id->value() : 0;
+    return compositor_host.snapshot_image(image, size);
 }
 
 }

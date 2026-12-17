@@ -26,7 +26,7 @@ use crate::input_event::is_keyboard_scroll_key;
 use crate::keyboard_scroll_controller::{
     KeyRelease, KeyStep, KeyboardScrollController, page_step_for_scrollport_height,
 };
-use crate::overlays::{ContextOverlays, UIOverlays};
+use crate::overlays::{ContextOverlays, DragImage, UIOverlays};
 use crate::scroll_fling_controller::ScrollFlingController;
 use crate::scroll_snap_controller::{ScrollSnapController, SnapScrollStart, StepDecision};
 use crate::scrollbar_controller::{Drag, ScrollbarController};
