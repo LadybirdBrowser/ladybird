@@ -717,9 +717,7 @@ impl<R: PaintRead, LeavesOut: PlanLeavesOut> PaintOrderBuilder<'_, R, LeavesOut>
             self.append_box_phase(PaintPhase::Border);
             self.append_svg_box_foreground();
             self.append_box_phase(PaintPhase::Outline);
-            if self.paint_overlay {
-                self.append_box_phase(PaintPhase::Overlay);
-            }
+            self.append_context_root_overlay(paintable);
             return;
         }
 
@@ -799,8 +797,24 @@ impl<R: PaintRead, LeavesOut: PlanLeavesOut> PaintOrderBuilder<'_, R, LeavesOut>
         }
 
         self.append_box_phase(PaintPhase::Outline);
+        self.append_context_root_overlay(paintable);
+    }
+
+    // NB: A stacking context root that is a scroller or has a resizer paints that chrome however the frame asks for
+    //     overlays, as any other box does. Only the viewport's scrollbars follow the frame's own setting.
+    fn append_context_root_overlay(&mut self, paintable: NodeSlotId) {
         if self.paint_overlay {
             self.append_box_phase(PaintPhase::Overlay);
+            return;
+        }
+        let has_own_chrome = self.layout_arena.node_kind_if_live(paintable) != Some(NodeKind::Viewport)
+            && (self
+                .layout_arena
+                .paintable_data(paintable)
+                .has_flag(PaintableFlag::ScrollContainer)
+                || crate::painting::chrome_geometry::has_resizer(self.layout_arena, paintable));
+        if has_own_chrome {
+            self.append_own_overlay(paintable);
         }
     }
 

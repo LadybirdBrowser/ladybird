@@ -24,4 +24,5 @@ Layers (for a window server that shows tiles and filters what is below layers):
   [L3] horizontal scroll bar #0 space=sticky@s2 in document region=[-1,22 304x21]
   [L4] painted space=sticky@s4 in document
   [L5] painted space=scroller@s5 in sticky@s4 in document composited within [0,60 200x300] of sticky@s4 in document
+  [L6] vertical scroll bar #0 space=sticky@s4 in document region=[182,57 21x306]
 
