@@ -1,0 +1,18 @@
+Ladybird runs the model as an unpacked Manifest V2 extension, which
+answers requests with a Promise while its filters load.
+
+Each copy of the model handles only the pages and requests under
+its own extension UUID. The copies take turns only while they set,
+read, and clear the browser-wide peer-connection setting.
+
+Gecko waits for each Promise in HttpObserverManager.applyChanges().
+Chromium handles the answers in WebRequestEventImpl.addListener().
+WebKit dispatches the request to observers in WebExtensionContextProxy::
+resourceLoadDidSendRequest(), without applying a blocking answer.
+
+Ladybird reports that the extension doesn’t control the peer-connection
+setting. Gecko can change it through ExtensionPreferencesManager and
+media.peerconnection.enabled. Chromium exposes webRTCIPHandlingPolicy
+instead. Ladybird has no equivalent preference to enforce.
+
+The comparison comes from reading the engine sources only.
