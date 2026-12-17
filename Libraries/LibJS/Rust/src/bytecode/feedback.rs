@@ -315,19 +315,19 @@ impl CallFeedback {
         decode_weak_reference(&self.forwarded_target)
     }
 
-    /// Records that the first callee forwarded a call to `target`. Returns whether the feedback changed.
+    /// Records that the first callee forwarded a call to `target`.
     pub fn record_forwarded_call(
         &self,
         target: Gc<CellHeader>,
         forwarding: CallFeedbackForwarding,
         argument_count: usize,
-    ) -> bool {
+    ) {
         let argument_count = u16::try_from(argument_count).unwrap_or(u16::MAX);
         let Some(forwarded_target) = self.forwarded_target() else {
             self.forwarded_target.set(Some(target));
             self.forwarding.set(forwarding as u8);
             self.forwarded_argument_count.set(argument_count);
-            return true;
+            return;
         };
         let flag = if self.forwarding.get() != forwarding as u8 || self.forwarded_argument_count.get() != argument_count
         {
@@ -339,11 +339,9 @@ impl CallFeedback {
                 call_feedback_flags::FORWARDED_POLYMORPHIC
             }
         } else {
-            return false;
+            return;
         };
-        let old_flags = self.flags.get();
-        self.flags.set(old_flags | flag);
-        old_flags | flag != old_flags
+        self.flags.set(self.flags.get() | flag);
     }
 }
 

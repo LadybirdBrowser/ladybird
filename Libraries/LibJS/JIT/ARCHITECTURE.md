@@ -700,11 +700,15 @@ embedder gives a hint key, as the browser does for scripts in its cache of compi
 table per process (`Libraries/LibJS/Rust/src/jit_hints.rs` and `jit/hints.rs`). A hint is found by
 the partition of the HTTP cache, a fingerprint of the script's content, the function's row in the
 script and its bytecode length, so the same content compiled again in the same partition finds it.
-It says whether the function got code, after how many invocations its feedback last changed before
-that, whether it was refused, a compile floor, and up to fourteen exit sites. A function with a hint
-compiles a few invocations after its feedback settled in the last run, subject to the floor.
-Since function entry charges the budget before the body runs, the hint leaves more than one
-boosted call's worth of budget for collecting feedback. The regular budget still caps this.
+It says whether the function got code, an 11-bit fingerprint of the feedback that code used,
+whether compilation was refused, a compile floor, and up to fourteen exit sites. The fingerprint
+describes cache tiers, property offsets, call patterns and observed types. It holds no identities.
+The invocation finishing warm-up starts collecting feedback. On the next entry the JIT checks for
+a match, then checks at increasing intervals if the feedback differs, up to the regular threshold.
+Without warm-up, the first check leaves more than one boosted call's worth of profiling budget,
+since entry charges the budget before the body runs. A match, including a collision, only changes
+when the compiler takes its snapshot. The compiler still needs the current executable's feedback.
+
 The first code leaves out the speculations that exited
 before, and a refused function stays refused. Only a refusal for what the code is, like bytecode the
 JIT does not handle, goes into the hint, never one for what happened in a run, like too many
@@ -715,9 +719,8 @@ The hint keeps the count in the site's feedback byte. With `dump-feedback`, a hi
 leaves alone when a function is compiled and whether it is refused. When code compiled early from a
 hint is discarded because a speculation failed, the floor rises to 100 invocations after the point
 where that code was compiled, but not past the tier-up threshold. A floor past 1016 invocations does
-not fit, and then the function is never compiled earlier than without the hint. The floor is kept
-apart from the count, which the first code of every executable of the function replaces, and a hint
-with a floor is kept.
+not fit, and then the function is never compiled earlier than without the hint. A function with a floor compiles at the floor,
+subject to the regular budget. Each successful install replaces the fingerprint and keeps the floor.
 
 Where an exit met a type, element kind or callee that the feedback keeps, the hint also keeps 8
 bits of that feedback, which the next run ORs into its own before the first compile, so that its

@@ -7,17 +7,11 @@
 //! The runtime side of the JIT hints (see `jit_hints`), which the "no-hints" option of LIBJS_JIT turns off.
 //!
 //! An executable of a function of a script with a hint key gets an `ExecutableHint` once the interpreter starts
-//! collecting feedback for it, so functions that never get warm spend nothing on hints. From then on:
-//! - Until it first gets code, the places that change feedback the JIT reads (its property lookup caches, and the call,
-//!   forwarded call and keyed feedback of the slow paths) stamp it with how many invocations it took so far (see
-//!   `stamp()`). Arithmetic and value feedback stamps nothing, so that the paths that record it, which run for most
-//!   instructions, stay free of hint checks; a speculation on it that fails becomes an exit site that the hint keeps.
-//! - Getting code, exiting at a new site, a discard and a refusal update the hint of its function in the table.
+//! collecting feedback for it, so functions that never get warm spend nothing on hints. A function that got
+//! code before starts looking for the same feedback after warm-up (see `keep_profiling()`). A match lets it
+//! compile early. A discard of early code raises the floor for future compiles (see `note_discard()`).
 //!
-//! An executable whose function has a hint starts from it (see `read()`): a function that got code before gets
-//! compiled a few invocations after its feedback last changed then, but not before the compile floor that discards of
-//! code compiled early raised (see `note_discard()`), and never later than without the hint, the exit sites of the hint
-//! become its own so that its first code does not make a speculation that failed before, and a refused function stays
+//! A function starts with the exit sites of its hint to avoid repeating failed speculations. A refused function stays
 //! refused. With the "dump-feedback" option, a hint leaves alone when a function is compiled and whether it is refused
 //! (see `Options::hints_may_change_tier_up()`). Only refusals for what the code is are written to the hint (see
 //! `RefusalReason::persists()`), never ones for what happened in a run.
@@ -34,7 +28,6 @@
 //! in the last run, so that its first code does not speculate on the few shapes they saw first.
 
 use core::cell::Cell;
-use core::sync::atomic::{AtomicBool, Ordering};
 
 use libjs_jit::bytecode::feedback_slots_at;
 use libjs_jit::code::ExitKind;
@@ -47,14 +40,6 @@ use crate::jit::InterpreterTier;
 use crate::jit_hints::{self, JitHint, MAX_MEGAMORPHIC_CACHES, RefusalReason, function_key};
 use crate::runtime::ecmascript_function_object::as_ecmascript_function_object;
 use crate::runtime::shared_function_instance_data::SharedFunctionInstanceData;
-
-/// Whether any VM of the process uses hints, so that the places that change feedback without a VM at hand check one
-/// flag before they look for the VM of their thread.
-static HINTS_ARE_USED: AtomicBool = AtomicBool::new(false);
-
-pub(crate) fn note_hints_are_used() {
-    HINTS_ARE_USED.store(true, Ordering::Relaxed);
-}
 
 /// What the hints did in a VM, for the "hint-stats" option.
 #[derive(Default)]
@@ -109,13 +94,10 @@ pub struct ExecutableHint {
     /// The budget the executable spent before `profiling_budget`: of the budgets that it replaced, and that compiles
     /// whose code was not installed started with.
     spent_before: Cell<i32>,
-    /// Whether feedback changed while a compile of the executable was queued (see `stamp()`).
-    changed_while_queued: Cell<bool>,
-    /// Whether changes of the executable's feedback are stamped: from when the interpreter started collecting it until
-    /// the executable first got code.
-    stamping: Cell<bool>,
-    /// How many invocations the executable spent in all, counting `spent_before`, when its feedback last changed.
-    stamp: Cell<u16>,
+    /// The feedback to look for after warm-up, until the first compile.
+    expected_feedback: Cell<Option<u16>>,
+    /// The feedback captured for the compile in progress, published only when its code is installed.
+    snapshot_feedback: Cell<u16>,
     /// Whether the executable got code.
     installed: Cell<bool>,
     /// The tier-up budget the executable had without the hint, if the interpreter collected feedback for it with a
@@ -147,7 +129,7 @@ fn write(vm: &Vm, executable: &Executable, hint: &ExecutableHint, update: impl F
             // NB: The table may not have kept the hint when the executable first got code, or let it go since, so a
             //     hint written later starts from what that code taught again.
             if hint.installed.get() && !stored.compiled() {
-                stored.note_compiled(hint.stamp.get());
+                stored.note_compiled(hint.snapshot_feedback.get());
             }
             update(stored);
         });
@@ -210,9 +192,8 @@ fn start(vm: &Vm, executable: &Executable, shared_data: &SharedFunctionInstanceD
         key: function_key(script_key, payload.row, bytecode_length),
         profiling_budget: Cell::new(None),
         spent_before: Cell::new(0),
-        changed_while_queued: Cell::new(false),
-        stamping: Cell::new(false),
-        stamp: Cell::new(0),
+        expected_feedback: Cell::new(None),
+        snapshot_feedback: Cell::new(0),
         installed: Cell::new(false),
         unhinted_budget: Cell::new(None),
         code_early_at: Cell::new(None),
@@ -227,13 +208,6 @@ fn start(vm: &Vm, executable: &Executable, shared_data: &SharedFunctionInstanceD
         } else {
             add_one(&vm.jit.hint_stats.ignored);
         }
-    }
-    if !hint.stamping.get()
-        && executable.interpreter_tier() == InterpreterTier::Profiling
-        && executable.jit_compile_state() == CompileState::None
-    {
-        hint.profiling_budget.set(Some(executable.head.tier_up_budget.get()));
-        hint.stamping.set(true);
     }
     let attached = executable.jit_state().hint.set(hint).is_ok();
     assert!(attached, "an executable gets its hint once");
@@ -300,76 +274,88 @@ fn read(vm: &Vm, executable: &Executable, hint: &ExecutableHint, stored: &JitHin
     let budget = stored.profiling_budget(
         options.warmup,
         options.callee_boost,
-        options.threshold,
         unhinted_budget,
         tier_up_costs::FUNCTION_ENTRY,
     );
-    executable.head.tier_up_budget.set(budget);
-    hint.profiling_budget.set(Some(budget));
-    hint.stamping.set(true);
-    hint.unhinted_budget.set(Some(unhinted_budget));
-}
-
-/// Notes that `cache` learned a shape or moved to another tier, which stamps the running executable if the cache is
-/// one of its own, for callers without a VM at hand. Costs one load and one branch unless a VM uses hints.
-#[inline(always)]
-pub(crate) fn note_cache_change_of_running_executable(cache: &PropertyLookupCache) {
-    if HINTS_ARE_USED.load(Ordering::Relaxed) {
-        stamp_running_executable(cache);
+    if budget < unhinted_budget {
+        // NB: After a discard the floor already determines when to try again.
+        if stored.compile_floor() == 0 {
+            hint.expected_feedback.set(Some(stored.feedback_fingerprint()));
+        }
+        executable.head.tier_up_budget.set(budget);
+        hint.profiling_budget.set(Some(budget));
+        hint.unhinted_budget.set(Some(unhinted_budget));
     }
 }
 
-/// NB: Caches of the VM, like the scratch cache of keyed stores, and the caches of static call sites belong to no
-///     executable, and their changes say nothing about the feedback of the running one.
-#[cold]
-#[inline(never)]
-fn stamp_running_executable(cache: &PropertyLookupCache) {
-    Vm::with_vm_of_this_thread_if_any(|vm| {
-        if !vm.jit.options.uses_hints() {
-            return;
-        }
-        let Some(executable) = vm
-            .running_execution_context_if_any()
-            .and_then(|frame| frame.executable.get())
-        else {
-            return;
-        };
-        let executable = Executable::from_head(executable);
-        if executable
-            .property_lookup_caches()
-            .as_ptr_range()
-            .contains(&core::ptr::from_ref(cache))
-        {
-            stamp(&executable);
-        }
-    });
-}
-
-/// How many invocations `spent` of the tier-up budget are.
-fn invocations_of(spent: i64) -> u16 {
-    u16::try_from(spent.max(0) / i64::from(tier_up_costs::FUNCTION_ENTRY)).unwrap_or(u16::MAX)
-}
-
-/// Notes that feedback of `executable` that the JIT reads changed: it took the budget it spent so far for the
-/// feedback to get where it is. A change while a compile is queued is not stamped, as the code of the compile is
-/// compiled from the feedback its snapshot took, unless that code is not installed (see `note_not_installed()`).
-pub(crate) fn stamp(executable: &Executable) {
-    let Some(hint) = hint_of(executable) else {
-        return;
+/// Summarize the feedback a run can recognize in another realm, without keeping any identities.
+/// A collision only starts compilation sooner. No code makes an assumption based on this fingerprint.
+fn feedback_fingerprint(executable: &Executable) -> u16 {
+    let Some(feedback) = executable.feedback() else {
+        return 0;
     };
-    if !hint.stamping.get() {
-        return;
+    let mut hash = 0x9e37u32;
+    let mut add = |bits: u32| {
+        hash = (hash.rotate_left(5) ^ bits).wrapping_mul(0x9e37_79b9);
+    };
+    for cache in executable.property_lookup_caches() {
+        add(cache.tier() as u32);
+        for entry in cache.entries() {
+            add(entry.entry_type.get() as u32 | entry.property_offset.get() << 4);
+        }
     }
-    if executable.jit_compile_state() != CompileState::None {
-        hint.changed_while_queued.set(true);
-        return;
+    for call in feedback.call() {
+        add(u32::from(call.target.get().is_some())
+            | (u32::from(call.flags.get()) << 1)
+            | (u32::from(call.value.get()) << 16));
+        if call.forwarded_target.get().is_some() {
+            add(u32::from(call.forwarding.get()) | (u32::from(call.forwarded_argument_count.get()) << 8));
+        }
     }
+    for entry in feedback.arith() {
+        add(u32::from(entry.get()));
+    }
+    for entry in feedback.keyed() {
+        add(entry.bits.get());
+    }
+    for entry in feedback.cache_value().iter().chain(feedback.value()) {
+        add(u32::from(entry.get()));
+    }
+    (hash >> (u32::BITS - jit_hints::FEEDBACK_BITS)) as u16
+}
+
+/// Try the first compile once the feedback resembles the last successful compile, or when the regular
+/// budget runs out. Check only at tier-up, so recording feedback costs nothing extra.
+pub(crate) fn keep_profiling(executable: &Executable) -> bool {
+    let Some(hint) = hint_of(executable) else {
+        return false;
+    };
+    let Some(expected) = hint.expected_feedback.take() else {
+        return false;
+    };
+    let regular = hint
+        .unhinted_budget
+        .get()
+        .expect("a feedback check has an original budget");
     let spent = jit_hints::spent_of_budgets(
         hint.spent_before.get(),
         hint.profiling_budget.get(),
         executable.head.tier_up_budget.get(),
     );
-    hint.stamp.set(invocations_of(i64::from(spent)));
+    let Some(next) = jit_hints::next_profiling_budget(
+        expected,
+        feedback_fingerprint(executable),
+        spent,
+        regular,
+        tier_up_costs::FUNCTION_ENTRY,
+    ) else {
+        return false;
+    };
+    if spent.saturating_add(next) < regular {
+        hint.expected_feedback.set(Some(expected));
+    }
+    replace_profiling_budget(executable, next);
+    true
 }
 
 /// Notes that a compile of `executable` takes its snapshot now, before the budget changes to wait for the compile:
@@ -378,26 +364,14 @@ pub(crate) fn note_compile_started(executable: &Executable) {
     let Some(hint) = hint_of(executable) else {
         return;
     };
-    if hint.stamping.get() {
+    hint.expected_feedback.set(None);
+    hint.snapshot_feedback.set(feedback_fingerprint(executable));
+    if hint.profiling_budget.get().is_some() {
         hint.spent_before.set(jit_hints::spent_of_budgets(
             hint.spent_before.get(),
             hint.profiling_budget.take(),
             executable.head.tier_up_budget.get(),
         ));
-        hint.changed_while_queued.set(false);
-    }
-}
-
-/// Notes that a compile of `executable` finished without its code being installed. The next compile takes the
-/// feedback that changed while this one was queued, which was stamped with everything spent before this one. The
-/// caller then gives the executable the budget it collects feedback with for another compile (see
-/// `replace_profiling_budget()`).
-pub(crate) fn note_not_installed(executable: &Executable) {
-    let Some(hint) = hint_of(executable) else {
-        return;
-    };
-    if hint.stamping.get() && hint.changed_while_queued.replace(false) {
-        hint.stamp.set(invocations_of(i64::from(hint.spent_before.get())));
     }
 }
 
@@ -407,7 +381,8 @@ pub(crate) fn note_not_installed(executable: &Executable) {
 /// (see `read()`) before the executable spent anything.
 pub(crate) fn replace_profiling_budget(executable: &Executable, budget: i32) {
     if let Some(hint) = hint_of(executable)
-        && hint.stamping.get()
+        && hint.unhinted_budget.get().is_some()
+        && !hint.installed.get()
     {
         hint.spent_before.set(jit_hints::spent_of_budgets(
             hint.spent_before.get(),
@@ -424,10 +399,8 @@ pub(crate) fn note_installed(vm: &Vm, executable: &Executable) {
     let Some(hint) = hint_of(executable) else {
         return;
     };
-    // NB: Only the first code tells how long the feedback took to settle, and only it can be compiled early: its
-    //     compile started once the executable had spent `spent_before` (see note_compile_started()). Later code was
-    //     compiled from the feedback the interpreter collected again after a discard, which tells what the exits of
-    //     the discarded code met.
+    // NB: Only the first compile can be early. After a discard, remember the new feedback too,
+    //     including what the speculation that failed taught the interpreter.
     let first_code = !hint.installed.replace(true);
     let early_at = jit_hints::early_compile_point(
         first_code,
@@ -436,17 +409,11 @@ pub(crate) fn note_installed(vm: &Vm, executable: &Executable) {
         tier_up_costs::FUNCTION_ENTRY,
     );
     hint.code_early_at.set(early_at);
-    if !first_code {
-        write(vm, executable, hint, |stored| note_observations(executable, stored));
-        return;
-    }
-    hint.stamping.set(false);
     if early_at.is_some() {
         add_one(&vm.jit.hint_stats.early_compiles);
     }
-    let stable_count = hint.stamp.get();
     write(vm, executable, hint, |stored| {
-        stored.note_compiled(stable_count);
+        stored.note_compiled(hint.snapshot_feedback.get());
         note_observations(executable, stored);
     });
 }

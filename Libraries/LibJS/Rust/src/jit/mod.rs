@@ -245,9 +245,6 @@ impl JitState {
         if options.stress_exits != 0 {
             stress_exit_countdown.set(stress_random.between(1, options.stress_exits));
         }
-        if options.uses_hints() {
-            hints::note_hints_are_used();
-        }
         Self {
             options,
             stress_random,

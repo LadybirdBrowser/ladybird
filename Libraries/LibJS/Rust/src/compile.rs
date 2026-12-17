@@ -1502,7 +1502,7 @@ mod tests {
 
         // NB: The cache of compiled scripts let go of the program, and the same content is parsed and compiled again.
         assert_eq!(
-            table.find(key_in(b"partition")).map(|hint| hint.stable_count()),
+            table.find(key_in(b"partition")).map(|hint| hint.feedback_fingerprint()),
             Some(5)
         );
         assert_eq!(table.find(key_in(b"other partition")), None);
