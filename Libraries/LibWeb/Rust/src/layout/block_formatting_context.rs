@@ -2496,7 +2496,7 @@ impl<'pass> BlockFormattingContext<'pass> {
     ) -> bool {
         let node = sized_child.node;
         let facts = self.facts(node);
-        let style = self.style(node);
+        let style = facts.style();
         let sizing = self.sizing();
         // NB: The space beside floats gives a box its automatic inline size, and is what a stretch size fills. The
         //     box that the viewport lays out is the root of the document, and no box is beside it.
@@ -2643,7 +2643,7 @@ impl<'pass> BlockFormattingContext<'pass> {
     ) -> Option<CssPixels> {
         let node = sized_child.node;
         let facts = self.facts(node);
-        let style = self.style(node);
+        let style = facts.style();
         let mut remaining_available_space = available_space;
         if let Some(remaining_inline_size) = float_avoidance_inline_size {
             remaining_available_space.inline_size = AvailableSize::definite(remaining_inline_size);
@@ -4227,7 +4227,7 @@ impl<'pass> BlockFormattingContext<'pass> {
             let content_inline_size = cells.content_inline_size();
             for child in self.children(node) {
                 let child_facts = self.facts(child);
-                let child_style = self.style(child);
+                let child_style = child_facts.style();
                 if child_facts.is_floating() {
                     contents.passed_floats = contents.passed_floats.with(FloatSides::of_float(&child_style));
                 }
@@ -5349,7 +5349,7 @@ impl<'pass> BlockFormattingContext<'pass> {
         let node = sized_child.node;
         let available_space = input.available_space;
         let facts = self.facts(node);
-        let style = self.style(node);
+        let style = facts.style();
         // We set aside cells ahead of a child's run exactly when it has a formatting
         // context of its own. A child laid out ahead of the walk is always in this flow.
         let has_independent_formatting_context = sized_child.cells_laid_out_here().is_none();
@@ -9613,7 +9613,7 @@ impl<'pass> BlockFormattingContext<'pass> {
     ) -> CssPixels {
         let node = sized_child.node;
         let facts = self.facts(node);
-        let style = self.style(node);
+        let style = facts.style();
         // https://drafts.csswg.org/css-contain-2/#containment-size
         // Giving an element size containment makes its principal box a size containment box and has the following
         // effects:

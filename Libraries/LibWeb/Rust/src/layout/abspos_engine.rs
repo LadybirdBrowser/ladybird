@@ -2493,7 +2493,7 @@ impl AbsposEngine<'_> {
     /// - a box with a preferred aspect ratio, which may take one size from the other.
     fn containing_block_alone_lays_out(&self, node: Node, inputs: &abspos_inputs::AbsposLayoutInputs) -> bool {
         let facts = self.facts(node);
-        let style = self.style(node);
+        let style = facts.style();
         // NB: A size or a margin that asks for the size of an anchor takes its fallback while there is no anchor, and
         //     the size of the anchor once another box becomes one.
         self.pass.frame == geometry::Frame::PHYSICAL
