@@ -678,8 +678,11 @@ impl<'tree> Commit<'_, 'tree> {
             // Both the box and its paint parent got new rows with current order stamps,
             // dirty ink overflow and invalidated hit testing. Placing the box also stamped
             // its ancestors. Neither has a line owner or an old positioned subtree to notify.
-            let inputs =
-                crate::painting::paint_order_plan::PaintOrderInputs::gather(&self.arena().paintable_rows(), node);
+            let inputs = crate::painting::paint_order_plan::PaintOrderInputs::gather_with_link(
+                &self.arena().paintable_rows(),
+                node,
+                Some(link),
+            );
             self.arena_mut().update_paint_order_inputs(node, inputs);
         } else {
             self.arena_mut().refresh_paint_order_inputs(node);
