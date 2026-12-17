@@ -1,0 +1,21 @@
+Ladybird gives a horizontal marquee the available width. All three
+engines gave a short marquee 250px in a 250px container, including
+inside a vertical marquee. Gecko sets the inline size in html.css.
+WebKit exempts marquees in RenderBox::sizesLogicalWidthToFitContent().
+Blink’s ContentMinimumInlineSize() discounts the contents of a
+horizontal marquee, and HTMLMarqueeElement::GetMetrics() reads
+the width for the animation.
+
+Ladybird uses the 200px height HTML specifies for a vertical marquee.
+Gecko sets it in html.css and WebKit in StyleAdjuster. Chrome gave the
+vertical marquee the height of one line. All three honored a width of
+120px and a height of 48px.
+
+Compared in Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5.
+
+Ladybird gives a nested horizontal marquee its content width inside
+a horizontal mover. For a 72px child in a 300px marquee, WebKit 26.5
+also gave the inner marquee 72px. Chrome 159.0.8154.59 and Firefox
+151.0 gave it 300px. All three gave horizontal and vertical marquees
+72px in a float, an absolutely positioned box with automatic width,
+an inline-block and a table cell. Ladybird did too.
