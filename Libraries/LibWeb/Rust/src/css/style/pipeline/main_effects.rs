@@ -106,6 +106,7 @@ pub(super) struct PseudoElementComposition {
 /// The facts of an installation the main-side effects read beside the two records.
 pub(super) struct InstallationFacts {
     pub(super) host_facts: element_host_facts::HostFactSet,
+    pub(super) new_record_effects: MainEffects,
     /// The host composes the element's animations over the record.
     pub(super) composed_by_the_host: bool,
     /// The element owes the plan of its animations, which the host applies before it composes them.
@@ -137,7 +138,7 @@ fn animation(record: StyleRecordView<'_>) -> &AnimationValues {
 
 /// Effects determined entirely by the values of one record. When both records
 /// declare timelines the move also compares the declarations.
-fn record_effects(record: StyleRecordView<'_>) -> MainEffects {
+pub(super) fn record_effects(record: StyleRecordView<'_>) -> MainEffects {
     let values = record.computed_values();
     // A scroll container registers for snapping or forgets what it snapped to.
     let makes_scroll_container = |overflow: u8| overflow != overflow::VISIBLE && overflow != overflow::CLIP;
@@ -305,7 +306,7 @@ impl RetainedState {
         let new_values = new.computed_values();
         let old_values = old.map(|record| record.computed_values());
         let is_none = |values: ComputedValuesView<'_>| values.display().is_none();
-        let incoming = record_effects(new);
+        let incoming = facts.new_record_effects;
         let mut record_change = incoming;
         if let Some(old) = old {
             let outgoing = record_effects(old);
