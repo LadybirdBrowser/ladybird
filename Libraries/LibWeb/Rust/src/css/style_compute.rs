@@ -2971,7 +2971,7 @@ pub(crate) fn property_computation_order_for_phase(phase: u8) -> &'static [u16] 
 /// The longhands a partial drive evaluates in one phase: the selected ones, the inputs every drive
 /// evaluates, and the background layer longhands when background-image is selected, in computation
 /// order. A partial drive selects few longhands, so this is much shorter than the phase's order.
-fn partial_drive_phase_order(phase: u8, words: &[u64], background_image_is_selected: bool) -> SmallVec<[u16; 48]> {
+fn partial_drive_phase_order(phase: u8, words: &[u64]) -> SmallVec<[u16; 48]> {
     use crate::css::property_metadata::{
         FIRST_LONGHAND_PROPERTY_ID, NUMBER_OF_LONGHAND_PROPERTIES, property_id as prop,
     };
@@ -3018,7 +3018,8 @@ fn partial_drive_phase_order(phase: u8, words: &[u64], background_image_is_selec
     for property_id in REQUIRED_DRIVER_INPUTS {
         offer(property_id);
     }
-    if background_image_is_selected {
+    let image = usize::from(prop::BACKGROUND_IMAGE - FIRST_LONGHAND_PROPERTY_ID);
+    if words[image / 64] & (1 << (image % 64)) != 0 {
         for property_id in BACKGROUND_LAYER_LONGHANDS {
             offer(property_id);
         }
@@ -3385,7 +3386,6 @@ pub(crate) unsafe fn drive_property_computation(
     let mut evaluated_words = [0; LONGHAND_WORD_COUNT];
     let mut cached_writing_mode_and_direction: Option<(u8, u8)> = None;
 
-    let computation_order = property_computation_order_for_phase(phase);
     // https://drafts.csswg.org/css-viewport/#effective-zoom
     // The effective zoom of an element is the product of its computed value of zoom and all flat tree ancestors'
     // computed values of zoom.
@@ -3423,24 +3423,13 @@ pub(crate) unsafe fn drive_property_computation(
     let mut computed_float: Option<u16> = None;
     let mut computed_position: Option<u16> = None;
     debug_assert!(computed_property_words.is_none_or(|words| words.len() == LONGHAND_WORD_COUNT));
-    let is_selected = |property_id: u16| {
-        let property_index = usize::from(property_id - crate::css::property_metadata::FIRST_LONGHAND_PROPERTY_ID);
-        computed_property_words.is_some_and(|words| words[property_index / 64] & (1 << (property_index % 64)) != 0)
-    };
-    // NB: The background layer longhands are coordinated with the number of background-image layers as they compute,
-    //     so a drive that evaluates background-image again evaluates them again as well.
-    let background_image_is_selected = is_selected(prop::BACKGROUND_IMAGE);
-    let partial_order =
-        computed_property_words.map(|words| partial_drive_phase_order(phase, words, background_image_is_selected));
-    let computation_order = partial_order.as_deref().unwrap_or(computation_order);
+    let partial_order = computed_property_words.map(|words| partial_drive_phase_order(phase, words));
+    let computation_order = partial_order
+        .as_deref()
+        .unwrap_or_else(|| property_computation_order_for_phase(phase));
 
+    // The partial order already includes exactly the selected longhands and their required inputs.
     for &property_id in computation_order {
-        let required_driver_input = is_required_driver_input(property_id);
-        let property_is_selected = is_selected(property_id)
-            || (background_image_is_selected && BACKGROUND_LAYER_LONGHANDS.contains(&property_id));
-        if !required_driver_input && !property_is_selected && computed_property_words.is_some() {
-            continue;
-        }
         if BACKGROUND_LAYER_LONGHANDS.contains(&property_id) {
             writer.set_uncoordinated_background_value(property_id, None);
         }
