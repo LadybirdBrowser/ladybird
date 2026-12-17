@@ -1,0 +1,26 @@
+<!doctype html>
+<script src="include.js"></script>
+<input maxlength="5">
+<textarea maxlength="5"></textarea>
+<script>
+    test(() => {
+        for (const control of document.querySelectorAll("input, textarea")) {
+            control.focus();
+            for (const method of ["sendText", "paste"]) {
+                for (const [value, start, end, text] of [
+                    ["hello", 0, 5, "world"],
+                    ["hello", 2, 4, "xyz"],
+                    ["hello", 2, 2, "x"],
+                    ["longer", 2, 4, "xyz"],
+                    ["longer", 2, 2, "x"],
+                    ["hello", 2, 4, "x" + String.fromCodePoint(0x1f600)],
+                ]) {
+                    control.value = value;
+                    control.setSelectionRange(start, end);
+                    internals[method](control, text);
+                    println(control.localName + " " + method + " " + control.value + " " + control.selectionStart);
+                }
+            }
+        }
+    });
+</script>

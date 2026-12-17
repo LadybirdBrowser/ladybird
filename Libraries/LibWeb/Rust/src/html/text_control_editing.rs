@@ -173,19 +173,31 @@ pub(crate) fn handle_insert_of_units(
         user_typed_in_web_authentication_field(main_thread, control);
     }
 
-    let remaining_length = text_node
-        .text_max_length()
-        .map(|max_length| (max_length as usize).wrapping_sub(text_node.read(main_thread).data().units().len()));
-    let data_for_insertion = match data_string {
-        Some(data_string) if remaining_length.is_none_or(|remaining_length| remaining_length >= data.len()) => {
-            data_string.clone()
-        }
-        _ => ak::Utf16String::from_units_concatenation([units_slice(data, 0, remaining_length.unwrap_or(usize::MAX))]),
-    };
-
     let core = text_control_core(&control);
     let selection_start = core.selection_start();
     let selection_end = core.selection_end();
+    let mut insertion_length = data.len();
+    if let Some(max_length) = text_node.text_max_length() {
+        let length = text_node.read(main_thread).data().units().len();
+        let selected = (selection_end - selection_start) as usize;
+        let remaining = (max_length as usize).saturating_sub(length.saturating_sub(selected));
+        if remaining < insertion_length {
+            insertion_length = remaining;
+            if remaining > 0
+                && (0xd800..0xdc00).contains(&data.code_unit_at(remaining - 1))
+                && (0xdc00..0xe000).contains(&data.code_unit_at(remaining))
+            {
+                insertion_length -= 1;
+            }
+            if insertion_length == 0 {
+                return;
+            }
+        }
+    }
+    let data_for_insertion = match data_string {
+        Some(data_string) if insertion_length == data.len() => data_string.clone(),
+        _ => ak::Utf16String::from_units_concatenation([units_slice(data, 0, insertion_length)]),
+    };
 
     // Record the edit on the document's editing history so the user can undo it. Pastes never
     // coalesce with typing, like in the editing host path.
