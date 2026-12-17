@@ -3182,6 +3182,30 @@ mod tests {
     }
 
     #[test]
+    fn the_writer_lists_first_writes_of_rows_links_and_relations_independently() {
+        for child in [element(2), element(8192)] {
+            let parent = element(1);
+            let mut writer = ProjectionWriter::default();
+            writer.mint(child);
+            writer.mint(parent);
+            for _ in 0..2 {
+                writer.set_has_text_content(child, true);
+                writer.set_first_element_child(parent, Some(child));
+                assert!(!writer.relations_were_written(parent));
+                writer.set_parent(child, Some(parent));
+                writer.set_connected(child, true);
+                writer.set_connected(parent, true);
+                assert!(writer.relations_were_written(parent));
+                let publication = writer.publish();
+                assert_eq!(publication.written, [child, parent]);
+                assert_eq!(publication.links_written, [parent, child]);
+                assert_eq!(publication.relations_written, [child, parent]);
+                assert!(!writer.relations_were_written(child));
+            }
+        }
+    }
+
+    #[test]
     fn merging_publications_keeps_the_first_write_of_each_element() {
         let mut rows = WrittenRows::default();
         rows.extend_from_publication(vec![element(1), element(2), element(8192), element(63)]);
