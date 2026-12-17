@@ -484,7 +484,7 @@ impl ScrollSnapController {
                 y: unsnapped_destination.y - step_start.y,
             },
             selection,
-            animation_kind: ScrollAnimationKind::SmoothScroll,
+            animation_kind: ScrollAnimationKind::Keyboard,
             is_absolute_scroll: false,
         }))
     }

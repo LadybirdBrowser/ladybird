@@ -50,6 +50,7 @@ enum Compositing::ScrollAnimationKind : u8 {
     SmoothScroll = 0,
     Wheel = 1,
     Momentum = 2,
+    Keyboard = 3,
 }
 
 [ExistingCpp]
