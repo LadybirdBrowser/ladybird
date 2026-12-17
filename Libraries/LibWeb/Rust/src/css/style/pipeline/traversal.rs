@@ -847,6 +847,7 @@ impl<'a> Scratch<'a> {
     fn style_element(
         &mut self,
         context: &PassContext<'_>,
+        first_computations: Option<&FirstComputations>,
         node: StyleNodeID,
         reasons: Option<&[u32]>,
         moved: HintBits,
@@ -985,6 +986,12 @@ impl<'a> Scratch<'a> {
             true => self.matched_key(context, node, backed),
             false => None,
         };
+        // A task holds at most one claim. Computing this element neither visits another element
+        // nor waits for another task. A missing input suspends the element until a later round.
+        let computing = first_computations.and_then(|slots| {
+            let hash = matched_key.as_ref()?.hash();
+            slots[hash as usize % slots.len()].start(hash)
+        });
         let found = matched_key
             .as_ref()
             .and_then(|key| self.find_matched_declarations(context, node, key));
@@ -1008,6 +1015,7 @@ impl<'a> Scratch<'a> {
                 )),
                 None => self.compute(context, node, matched_key),
             };
+            drop(computing);
             match computed {
                 Ok((record, computed)) => {
                     if let Some(before) = &matched_before {
@@ -2665,10 +2673,45 @@ struct ComputedFacts {
 // buffer holds no reference between elements.
 unsafe impl Send for Scratch<'_> {}
 
+/// Several workers can reach their first element with the same matched declarations at once.
+/// Give the first one a chance to fill the cache before the others look. Only the first computation
+/// in a slot ever holds anyone up, even if its result cannot be cached. A hash collision can cost
+/// a wait or allow redundant work. The cache still checks the full key.
+#[derive(Default)]
+struct FirstComputation {
+    hash: std::sync::OnceLock<u64>,
+    finished: std::sync::OnceLock<()>,
+}
+
+struct Computing<'a>(&'a FirstComputation);
+
+impl Drop for Computing<'_> {
+    fn drop(&mut self) {
+        let _ = self.0.finished.set(());
+    }
+}
+
+impl FirstComputation {
+    fn start(&self, hash: u64) -> Option<Computing<'_>> {
+        if self.finished.get().is_none() {
+            if self.hash.set(hash).is_ok() {
+                return Some(Computing(self));
+            }
+            if self.hash.get() == Some(&hash) {
+                self.finished.wait();
+            }
+        }
+        None
+    }
+}
+
+type FirstComputations = [FirstComputation; 256];
+
 /// The scratch of every thread of the pool, plus one for a traversal on the calling thread. Each
 /// is boxed, as a scratch is large and moving it costs more than the pass of one element.
 struct Scratches<'a> {
     parallel: std::sync::OnceLock<std::sync::Arc<ParallelCandidates>>,
+    first_computations: std::sync::OnceLock<Box<FirstComputations>>,
     pool: Option<&'a rayon::ThreadPool>,
     slots: Vec<Mutex<Option<Box<Scratch<'a>>>>>,
 }
@@ -2745,6 +2788,12 @@ fn style_trees<'scope, 'a: 'scope>(
         if scope.is_some() && context.uses_caches && scratch.sharing.parallel.is_none() {
             scratch.sharing.parallel = Some(scratches.parallel.get_or_init(Default::default).clone());
         }
+        let first_computations = (scope.is_some() && context.uses_caches).then(|| {
+            scratches
+                .first_computations
+                .get_or_init(|| Box::new(std::array::from_fn(|_| FirstComputation::default())))
+                .as_ref()
+        });
         let mut remaining_at_current_depth = discovered.len();
         while let Some(Queued {
             node,
@@ -2795,6 +2844,7 @@ fn style_trees<'scope, 'a: 'scope>(
                     };
                     scratch.style_element(
                         context,
+                        first_computations,
                         node,
                         reasons,
                         hint & (PARENT_CHANGED | PARENT_RESTYLED | CONTAINERS_MOVED | RECOMPUTE_SELF),
@@ -3047,6 +3097,7 @@ fn style_queued<T: Sync>(
     let workers = pool.map_or(0, rayon::ThreadPool::current_num_threads);
     let scratches = Scratches {
         parallel: Default::default(),
+        first_computations: Default::default(),
         pool,
         slots: (0..=workers).map(|_| Mutex::new(None)).collect(),
     };
@@ -3153,7 +3204,7 @@ fn style_queued<T: Sync>(
 pub(super) fn style_chain(context: &PassContext<'_>, chain: &[StyleNodeID]) -> Statistics {
     let mut scratch = Box::new(Scratch::new(context));
     for &node in chain {
-        scratch.style_element(context, node, None, PARENT_CHANGED);
+        scratch.style_element(context, None, node, None, PARENT_CHANGED);
         if !context.records.computed(node) {
             break;
         }
