@@ -1236,17 +1236,11 @@ impl ComputedGroupSets {
     pub(super) fn assign_installed_record(&mut self, node: StyleNodeID, record: FinalStyleRecordID) {
         let installed = record.installed_record().expect("an installed record");
         let index = node.element_index().expect("only elements are assigned records") as usize;
-        self.installed.hold(installed);
+        let record = self.installed.hold(installed).record().clone();
         if let Some(slot) = self.animation_overlay_column.take(index) {
             self.release_animation_overlay_assignment(slot);
         }
         self.installed_column.grow_to(index + 1);
-        let record = self
-            .installed
-            .get(installed)
-            .expect("an assigned record is installed")
-            .record()
-            .clone();
         let previous = self
             .installed_column
             .replace(index, Some(InstalledStyle { id: installed, record }))
