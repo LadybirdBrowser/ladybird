@@ -136,6 +136,12 @@ impl RasterCachesOfContexts {
             .borrow_mut()
             .retain(|(cached_context_id, _), _| *cached_context_id != context_id);
     }
+
+    pub fn forget_vector_images_other_than(&self, context_id: CompositorContextId, drawn_vector_image_ids: &[u64]) {
+        if let Some(raster_caches) = self.0.borrow_mut().get_mut(&(context_id, PaintingResources::Page)) {
+            raster_caches.forget_vector_images_other_than(drawn_vector_image_ids);
+        }
+    }
 }
 
 /// A frame drawn into a store, or for a frame that changes only what the window server shows by itself, into nothing.

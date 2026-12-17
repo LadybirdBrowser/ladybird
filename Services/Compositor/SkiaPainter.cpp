@@ -101,18 +101,6 @@ void SkiaPainter::start_canvas(SkCanvas& canvas, RustFFI::CanvasAtStart const& c
     canvas.setMatrix(to_skia_matrix4x4(canvas_at_start.matrix));
 }
 
-// The canvas of a raster that nothing clips, where what is drawn is scaled and then moved by `translation`.
-static RustFFI::CanvasAtStart canvas_at_start_of_raster(Gfx::IntSize raster_size, float scale, Gfx::IntPoint translation = {})
-{
-    auto matrix = Gfx::FloatMatrix4x4::identity();
-    matrix[0, 0] = scale;
-    matrix[1, 1] = scale;
-    matrix[0, 3] = translation.x();
-    matrix[1, 3] = translation.y();
-    // NB: Text in a raster is drawn without LCD antialiasing, as what the raster is drawn over is not known here.
-    return { .matrix = matrix, .clip_bounds = { {}, raster_size }, .allows_lcd_text = false };
-}
-
 // The C++ ends of the raster painter the Rust replay drives.
 struct SkiaPainter::PainterCallbacks {
     static SkiaPainter& painter(void* context) { return *static_cast<SkiaPainter*>(context); }
@@ -122,6 +110,7 @@ struct SkiaPainter::PainterCallbacks {
         return {
             .context = &painter,
             .start = painter.m_canvas_at_start,
+            .paints_on_gpu = painter.m_resources.skia_backend_context != nullptr,
             .set_matrix = [](void* context, Gfx::FloatMatrix4x4 const* matrix) { PainterCallbacks::painter(context).set_matrix(*matrix); },
             .push_clip = [](void* context, ReplayClip const* clip) { PainterCallbacks::painter(context).push_clip(*clip); },
             .push_clip_path = [](void* context, Gfx::FFI::PathGeometryData const* path, u64 path_identity, Gfx::WindingRule winding_rule) { PainterCallbacks::painter(context).push_clip_path(Gfx::PathData::from_ffi(*path), path_identity, winding_rule); },
@@ -137,9 +126,9 @@ struct SkiaPainter::PainterCallbacks {
             .stroke_rect = [](void* context, RustFFI::ResolvedStrokeRect const* stroke) { PainterCallbacks::painter(context).stroke_rect(*stroke); },
             .draw_composited_context = [](void* context, RustFFI::CompositedContextDraw const* draw) { PainterCallbacks::painter(context).draw_composited_context(*draw); },
             .make_raster = [](void* context, Gfx::IntSize size, RustFFI::CanvasAtStart const* canvas_at_start, void (*paint)(void*, RustFFI::FfiRasterPainter*), void* paint_context) -> void* { return PainterCallbacks::painter(context).make_raster(size, *canvas_at_start, { paint, paint_context }).release(); },
+            .draw_raster = [](void* context, void* raster, RustFFI::RasterDraw const* draw) { PainterCallbacks::painter(context).draw_raster(*static_cast<SkImage*>(raster), *draw); },
             .play_command_with_raster = [](void* context, DisplayListCommandType command_type, u8 const* payload, size_t payload_size, void* raster) { PainterCallbacks::painter(context).play_command_with_raster(command_type, { payload, payload_size }, sk_ref_sp(static_cast<SkImage*>(raster))); },
             .release_raster = [](void* raster) { static_cast<SkImage*>(raster)->unref(); },
-            .draw_vector_image_from_raster = [](void* context, RustFFI::VectorImagePlacement const* placement, bool may_make_raster, void (*paint_image)(void*, RustFFI::FfiRasterPainter*), void* paint_image_context) { return PainterCallbacks::painter(context).draw_vector_image_from_raster(*placement, may_make_raster, { paint_image, paint_image_context }); },
             .draw_surface = [](void* context, RustFFI::SurfaceDraw const* draw) { PainterCallbacks::painter(context).draw_surface(*draw); },
         };
     }
@@ -668,6 +657,19 @@ sk_sp<SkImage> SkiaPainter::make_raster(Gfx::IntSize size, RustFFI::CanvasAtStar
         content.paint(content.context, &raster_painter);
     }
     return raster_surface->sk_surface().makeImageSnapshot();
+}
+
+void SkiaPainter::draw_raster(SkImage& raster, RustFFI::RasterDraw const& draw)
+{
+    auto sampling = draw.filtered ? SkSamplingOptions(SkFilterMode::kLinear) : SkSamplingOptions();
+    SkPaint paint;
+    if (draw.apply_force_dark)
+        paint.setColorFilter(force_dark_image_color_filter());
+    auto& canvas = surface().canvas();
+    canvas.save();
+    canvas.setMatrix(SkMatrix::I());
+    canvas.drawImageRect(&raster, to_skia_rect(draw.source_rect), to_skia_rect(draw.destination_rect), sampling, &paint, SkCanvas::kStrict_SrcRectConstraint);
+    canvas.restore();
 }
 
 void SkiaPainter::play_command_with_raster(DisplayListCommandType command_type, ReadonlyBytes payload, sk_sp<SkImage> raster)
@@ -1314,97 +1316,6 @@ void SkiaPainter::play_command(PaintConicGradient const& command)
     paint.setAntiAlias(true);
     set_blended_shader(paint, move(shader), command);
     surface().canvas().drawRect(to_skia_rect(rect), paint);
-}
-
-// Rasterize the records of SVG images, which stay the same for as long as the image's id does, at the resolution they
-// were recorded at times the raster scale the replay gives, and reuse the snapshots.
-// The first paint of an image rasterizes only the visible portion, so images replaced every frame do not paint
-// clipped content. Later cache misses rasterize small images whole, so scrolled or sliced images hit one raster.
-// NB: Use this path from the first paint. Direct replay and a cached raster can produce different pixels,
-//     especially when a screenshot targets a CPU bitmap while the cached raster is rendered on the GPU.
-//     The number of previous paints must not change how the image is rendered.
-// Images with live content, or under rotated/skewed/mirrored transforms, are left to the replay, which paints their
-// records in place. Near-integer placements at the raster's resolution avoid filtering; other placements resample.
-// Answers whether nothing is left to draw of the image.
-bool SkiaPainter::draw_vector_image_from_raster(RustFFI::VectorImagePlacement const& command, bool may_make_raster, RasterContent image_content)
-{
-    auto& canvas = surface().canvas();
-    DisplayListResourceId vector_image_id { command.vector_image_id };
-    auto total_matrix = canvas.getTotalMatrix();
-    auto recorded_bounds = Gfx::IntRect { {}, command.recorded_size };
-    auto raster_scale = max(command.raster_scale, 1);
-    auto raster_bounds = Gfx::IntRect { {}, command.recorded_size.scaled(raster_scale) };
-    bool can_show_image_from_raster = m_resources.skia_backend_context && total_matrix.isScaleTranslate() && total_matrix.getScaleX() > 0 && total_matrix.getScaleY() > 0
-        && !command.rect.is_empty() && !recorded_bounds.is_empty();
-    if (!can_show_image_from_raster)
-        return false;
-
-    auto device_rect = total_matrix.mapRect(to_skia_rect(command.rect));
-    constexpr float pixel_exact_epsilon = 1.f / 64.f;
-    auto snapped_device_rect = SkRect::MakeLTRB(
-        SkScalarRoundToScalar(device_rect.left()), SkScalarRoundToScalar(device_rect.top()),
-        SkScalarRoundToScalar(device_rect.right()), SkScalarRoundToScalar(device_rect.bottom()));
-    bool draws_pixel_exact = fabsf(device_rect.left() - snapped_device_rect.left()) <= pixel_exact_epsilon
-        && fabsf(device_rect.top() - snapped_device_rect.top()) <= pixel_exact_epsilon
-        && fabsf(snapped_device_rect.width() - static_cast<float>(raster_bounds.width())) <= pixel_exact_epsilon
-        && fabsf(snapped_device_rect.height() - static_cast<float>(raster_bounds.height())) <= pixel_exact_epsilon;
-    auto placement_device_rect = draws_pixel_exact ? snapped_device_rect : device_rect;
-    auto placement = SkMatrix::RectToRect(SkRect::MakeWH(raster_bounds.width(), raster_bounds.height()), placement_device_rect);
-    SkMatrix inverse_placement;
-    if (placement_device_rect.isEmpty() || !placement.invert(&inverse_placement))
-        return false;
-
-    auto visible_device_rect = SkRect::Make(canvas.getDeviceClipBounds());
-    if (!visible_device_rect.intersect(placement_device_rect))
-        return true;
-    auto visible_in_raster_pixels = inverse_placement.mapRect(visible_device_rect);
-    auto visible_rect_in_raster_pixels = Gfx::enclosing_int_rect(
-        Gfx::FloatRect { visible_in_raster_pixels.left(), visible_in_raster_pixels.top(), visible_in_raster_pixels.width(), visible_in_raster_pixels.height() })
-                                             .intersected(raster_bounds);
-    if (visible_rect_in_raster_pixels.is_empty())
-        return true;
-
-    auto draw_raster = [&](SkImage& image, Gfx::IntRect raster_rect) {
-        auto source_rect = visible_rect_in_raster_pixels.translated(-raster_rect.location());
-        auto destination_rect = placement.mapRect(to_skia_rect(visible_rect_in_raster_pixels));
-        auto sampling = draws_pixel_exact ? SkSamplingOptions() : SkSamplingOptions(SkFilterMode::kLinear);
-        SkPaint paint;
-        if (command.apply_force_dark)
-            paint.setColorFilter(force_dark_image_color_filter());
-        canvas.save();
-        canvas.setMatrix(SkMatrix::I());
-        canvas.drawImageRect(&image, to_skia_rect(source_rect), destination_rect, sampling, &paint, SkCanvas::kStrict_SrcRectConstraint);
-        canvas.restore();
-    };
-
-    Gfx::IntRect cached_raster_rect;
-    if (auto cached_image = raster_cache().vector_image_raster(vector_image_id, raster_scale, m_resources.skia_backend_context, visible_rect_in_raster_pixels, cached_raster_rect)) {
-        draw_raster(*cached_image, cached_raster_rect);
-        return true;
-    }
-    if (!may_make_raster)
-        return false;
-
-    constexpr size_t max_full_image_raster_bytes = 16 * MiB;
-    constexpr int max_full_image_raster_dimension = 16384;
-    constexpr size_t max_raster_bytes = 128 * MiB;
-    auto byte_size = [](Gfx::IntRect const& rect) { return static_cast<size_t>(rect.width()) * rect.height() * 4; };
-    bool rasterize_whole_image = raster_cache().has_rasterized_vector_image(vector_image_id, raster_scale)
-        && byte_size(raster_bounds) <= max_full_image_raster_bytes
-        && raster_bounds.width() <= max_full_image_raster_dimension
-        && raster_bounds.height() <= max_full_image_raster_dimension;
-    auto raster_rect = rasterize_whole_image ? raster_bounds : visible_rect_in_raster_pixels;
-    if (byte_size(raster_rect) > max_raster_bytes
-        || !raster_cache().reserve_vector_image_raster(vector_image_id, m_resources.skia_backend_context, raster_rect))
-        return false;
-
-    // NB: When the raster can't be allocated, the replay paints the records in place instead.
-    auto image = make_raster(raster_rect.size(), canvas_at_start_of_raster(raster_rect.size(), raster_scale, -raster_rect.location()), image_content);
-    image = raster_cache().finish_vector_image_raster(vector_image_id, raster_scale, m_resources.skia_backend_context, raster_rect, move(image));
-    if (!image)
-        return false;
-    draw_raster(*image, raster_rect);
-    return true;
 }
 
 void SkiaPainter::push_clip(ReplayClip const& clip)

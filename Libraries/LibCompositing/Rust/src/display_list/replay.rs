@@ -25,11 +25,11 @@ use crate::display_list::nested_records::{holds_nested_records, span_bytes};
 use crate::display_list::placement::{
     CompositeClipPath, enclosing_int_rect_within_extent_limit, is_finite_rect, translation_if_only_translates,
 };
-use crate::display_list::raster_caches::RasterCaches;
+use crate::display_list::raster_caches::{RasterCaches, byte_size_of_raster};
 use crate::display_list::storage::{ChunkIndexInList, DisplayListStorage, ListSpan};
 use crate::host::{
-    CanvasAtStart, CompositedContextDraw, ResolvedFillRect, ResolvedFillRectWithRoundedCorners, ResolvedStrokeRect,
-    SurfaceDraw, VectorImagePlacement,
+    CanvasAtStart, CompositedContextDraw, RasterDraw, ResolvedFillRect, ResolvedFillRectWithRoundedCorners,
+    ResolvedStrokeRect, SurfaceDraw,
 };
 use crate::visual_context::queries::TreeCullingScratch;
 use crate::visual_context::world_transforms::bounds_of_projected_rect_if_corners_in_front_of_eye;
@@ -42,7 +42,8 @@ use libgfx_rust::filter::Filter;
 use libgfx_rust::path::Path;
 use libgfx_rust::{
     AffineTransform, Color, CompositingAndBlendingOperator, CornerRadii, FloatMatrix4x4, FloatPoint, FloatRect,
-    FloatVector3, GlyphRunOrientation, IntRect, IntSize, MaskKind, WindingRule, affine_to_matrix, enclosed_int_rect,
+    FloatVector3, GlyphRunOrientation, IntPoint, IntRect, IntSize, MaskKind, WindingRule, affine_to_matrix,
+    enclosed_int_rect, enclosing_int_rect,
 };
 use std::cell::{OnceCell, RefCell};
 use std::hash::Hasher;
@@ -72,29 +73,20 @@ pub trait ReplayPainter {
     fn fill_rect_with_rounded_corners(&mut self, fill: &ResolvedFillRectWithRoundedCorners);
     fn stroke_rect(&mut self, stroke: &ResolvedStrokeRect);
     fn draw_composited_context(&mut self, draw: &CompositedContextDraw);
+    fn paints_on_gpu(&self) -> bool;
     fn make_raster(
         &mut self,
         size: IntSize,
         start: CanvasAtStart,
         paint: PaintRaster<'_, Self>,
     ) -> Option<Self::Raster>;
+    fn draw_raster(&mut self, raster: &Self::Raster, draw: &RasterDraw);
     fn play_command_with_raster(
         &mut self,
         command_type: DisplayListCommandType,
         payload: &[u8],
         raster: Option<&Self::Raster>,
     );
-    /// Draws a vector image from a raster of its records, where the painter keeps such rasters and can show the image
-    /// from one. A painter that has to make the raster has `paint_image` paint the records through a painter of that
-    /// raster, which it only does where `may_make_raster`: a raster of some records can differ from replaying them.
-    /// Answers whether nothing is left to draw of the image: it was drawn from a raster, or none of it shows.
-    /// Otherwise the replay paints the records in place.
-    fn draw_vector_image_from_raster(
-        &mut self,
-        placement: &VectorImagePlacement,
-        may_make_raster: bool,
-        paint_image: PaintRaster<'_, Self>,
-    ) -> bool;
     /// Draws pixels of a surface of the compositor under the canvas's matrix and clip.
     fn draw_surface(&mut self, draw: &SurfaceDraw);
 
@@ -705,22 +697,19 @@ fn aliased_clip_to(rect: FloatRect) -> ReplayClip {
 /// the axes then land on the pixel grid, as rects of whole pixels drawn outside of an image do, where rounding along a
 /// chain of transforms would leave slivers of antialiasing.
 fn replay_vector_image_in_place<'t, Painter: ReplayPainter + ?Sized>(
-    placement: &VectorImagePlacement,
+    command: &PaintVectorImage,
     records: &'t [u8],
     context: &RecordsContext<'_, 't>,
     canvas: &mut ReplayCanvas<'_, Painter>,
 ) {
-    let rect = placement.rect;
-    let (recorded_width, recorded_height) = (
-        placement.recorded_size.width as f32,
-        placement.recorded_size.height as f32,
-    );
+    let rect = command.rect;
+    let (recorded_width, recorded_height) = (command.recorded_size.width as f32, command.recorded_size.height as f32);
     let has_size = recorded_width > 0.0 && recorded_height > 0.0;
     let canvas_matrix = canvas.matrix();
     let m = &canvas_matrix.elements;
     let has_no_perspective = m[3][0] == 0.0 && m[3][1] == 0.0 && m[3][3] == 1.0;
 
-    if placement.apply_force_dark {
+    if command.apply_force_dark {
         // NB: Without bounds the layer would span the whole clip. A pixel of margin holds the rounded rect.
         let bounds_with_a_pixel_of_margin =
             has_no_perspective
@@ -786,16 +775,204 @@ fn replay_vector_image_in_place<'t, Painter: ReplayPainter + ?Sized>(
         canvas.pop();
     }
     canvas.pop();
-    if placement.apply_force_dark {
+    if command.apply_force_dark {
         canvas.pop();
     }
 }
 
-/// The canvas of a raster that nothing clips, where what is drawn is scaled.
-fn canvas_at_start_of_raster(raster_size: IntSize, scale: i32) -> CanvasAtStart {
+struct VectorImageRasterPlacement {
+    raster_bounds: IntRect,
+    draws_pixel_exact: bool,
+    device_rect: FloatRect,
+    raster_to_device_pixels: AffineTransform,
+    device_to_raster_pixels: AffineTransform,
+}
+
+impl VectorImageRasterPlacement {
+    fn new(canvas_matrix: &FloatMatrix4x4, command: &PaintVectorImage, raster_scale: i32) -> Option<Self> {
+        let m = &canvas_matrix.elements;
+        let has_no_perspective = m[3][0] == 0.0 && m[3][1] == 0.0 && m[3][3] == 1.0;
+        let canvas_to_device_pixels = canvas_matrix.extract_2d_affine();
+        let scales_by_positive_factors_and_translates = has_no_perspective
+            && canvas_to_device_pixels.b() == 0.0
+            && canvas_to_device_pixels.c() == 0.0
+            && canvas_to_device_pixels.a() > 0.0
+            && canvas_to_device_pixels.d() > 0.0;
+        if !scales_by_positive_factors_and_translates || command.rect.is_empty() || command.recorded_size.is_empty() {
+            return None;
+        }
+        let raster_bounds = IntRect::new(
+            0,
+            0,
+            command.recorded_size.width * raster_scale,
+            command.recorded_size.height * raster_scale,
+        );
+        let device_rect = canvas_to_device_pixels.map_rect(command.rect);
+        let (snapped_left, snapped_top) = (device_rect.x.round(), device_rect.y.round());
+        let snapped_device_rect = FloatRect::new(
+            snapped_left,
+            snapped_top,
+            device_rect.right().round() - snapped_left,
+            device_rect.bottom().round() - snapped_top,
+        );
+        const PIXEL_EXACT_EPSILON: f32 = 1.0 / 64.0;
+        let draws_pixel_exact = (device_rect.x - snapped_device_rect.x).abs() <= PIXEL_EXACT_EPSILON
+            && (device_rect.y - snapped_device_rect.y).abs() <= PIXEL_EXACT_EPSILON
+            && snapped_device_rect.width == raster_bounds.width as f32
+            && snapped_device_rect.height == raster_bounds.height as f32;
+        let device_rect = if draws_pixel_exact {
+            snapped_device_rect
+        } else {
+            device_rect
+        };
+        if device_rect.is_empty() {
+            return None;
+        }
+        let raster_to_device_pixels = AffineTransform::new(
+            device_rect.width / raster_bounds.width as f32,
+            0.0,
+            0.0,
+            device_rect.height / raster_bounds.height as f32,
+            device_rect.x,
+            device_rect.y,
+        );
+        Some(Self {
+            raster_bounds,
+            draws_pixel_exact,
+            device_rect,
+            raster_to_device_pixels,
+            device_to_raster_pixels: raster_to_device_pixels.inverse()?,
+        })
+    }
+
+    fn visible_rect_in_raster_pixels(&self, visible_device_rect: IntRect) -> Option<IntRect> {
+        let visible = visible_device_rect.to_float().intersected(self.device_rect);
+        if visible.is_empty() {
+            return None;
+        }
+        let visible =
+            enclosing_int_rect(self.device_to_raster_pixels.map_rect(visible)).intersected(self.raster_bounds);
+        (!visible.is_empty()).then_some(visible)
+    }
+
+    fn draw(&self, visible_rect_in_raster_pixels: IntRect, raster_rect: IntRect, apply_force_dark: bool) -> RasterDraw {
+        RasterDraw {
+            source_rect: visible_rect_in_raster_pixels.translated(-raster_rect.x, -raster_rect.y),
+            destination_rect: self
+                .raster_to_device_pixels
+                .map_rect(visible_rect_in_raster_pixels.to_float()),
+            filtered: !self.draws_pixel_exact,
+            apply_force_dark,
+        }
+    }
+}
+
+/// Rasterize the records of SVG images, which stay the same for as long as the image's id does, at the resolution they
+/// were recorded at times the raster scale the replay gives, and reuse the snapshots.
+/// The first paint of an image rasterizes only the visible portion, so images replaced every frame do not paint
+/// clipped content. Later cache misses rasterize small images whole, so scrolled or sliced images hit one raster.
+/// NB: Use this path from the first paint. Direct replay and a cached raster can produce different pixels,
+///     especially when a screenshot targets a CPU bitmap while the cached raster is rendered on the GPU.
+///     The number of previous paints must not change how the image is rendered.
+/// Images with live content, or under rotated/skewed/mirrored transforms, are left to the replay, which paints their
+/// records in place. Near-integer placements at the raster's resolution avoid filtering; other placements resample.
+/// Answers whether nothing is left to draw of the image.
+fn draw_vector_image_from_raster<'t, Painter: ReplayPainter + ?Sized>(
+    command: &PaintVectorImage,
+    records: &'t [u8],
+    context: &RecordsContext<'_, 't>,
+    canvas: &mut ReplayCanvas<'_, Painter>,
+) -> bool {
+    if !canvas.painter.paints_on_gpu() {
+        return false;
+    }
+    let canvas_matrix = canvas.matrix();
+    let raster_scale = raster_scale_to_show(
+        &canvas_matrix,
+        command.rect.width,
+        command.rect.height,
+        command.recorded_size,
+    );
+    let Some(placement) = VectorImageRasterPlacement::new(&canvas_matrix, command, raster_scale) else {
+        return false;
+    };
+    let Some(visible_rect_in_raster_pixels) = placement.visible_rect_in_raster_pixels(canvas.visible_rect()) else {
+        return true;
+    };
+    let image_id = command.vector_image_id.0;
+    let draw = |raster_rect| placement.draw(visible_rect_in_raster_pixels, raster_rect, command.apply_force_dark);
+    if let Some((raster, raster_rect)) =
+        canvas
+            .rasters
+            .vector_images
+            .raster_holding(image_id, raster_scale, visible_rect_in_raster_pixels)
+    {
+        canvas.painter.draw_raster(&raster, &draw(raster_rect));
+        return true;
+    }
+    if command.requires_direct_replay {
+        return false;
+    }
+
+    const MAX_WHOLE_IMAGE_RASTER_BYTES: usize = 16 * 1024 * 1024;
+    const MAX_WHOLE_IMAGE_RASTER_DIMENSION: i32 = 16384;
+    const MAX_RASTER_BYTES: usize = 128 * 1024 * 1024;
+    let raster_bounds = placement.raster_bounds;
+    let rasterizes_whole_image = canvas.rasters.vector_images.has_raster_at_scale(image_id, raster_scale)
+        && byte_size_of_raster(raster_bounds.width, raster_bounds.height) <= MAX_WHOLE_IMAGE_RASTER_BYTES
+        && raster_bounds.width <= MAX_WHOLE_IMAGE_RASTER_DIMENSION
+        && raster_bounds.height <= MAX_WHOLE_IMAGE_RASTER_DIMENSION;
+    let raster_rect = if rasterizes_whole_image {
+        raster_bounds
+    } else {
+        visible_rect_in_raster_pixels
+    };
+    if byte_size_of_raster(raster_rect.width, raster_rect.height) > MAX_RASTER_BYTES
+        || !canvas.rasters.vector_images.reserve(raster_rect)
+    {
+        return false;
+    }
+    let raster_size = IntSize {
+        width: raster_rect.width,
+        height: raster_rect.height,
+    };
+    let rasters = &mut *canvas.rasters;
+    let raster = canvas.painter.make_raster(
+        raster_size,
+        canvas_at_start_of_raster(
+            raster_size,
+            raster_scale,
+            IntPoint {
+                x: -raster_rect.x,
+                y: -raster_rect.y,
+            },
+        ),
+        &mut |painter_of_raster, start| {
+            replay_records(
+                records,
+                context,
+                &mut ReplayCanvas::new(start, painter_of_raster, rasters),
+            );
+        },
+    );
+    // NB: When the raster can't be allocated, the replay paints the records in place instead.
+    let Some(raster) = rasters
+        .vector_images
+        .finish_reserved(image_id, raster_scale, raster_rect, raster)
+    else {
+        return false;
+    };
+    canvas.painter.draw_raster(&raster, &draw(raster_rect));
+    true
+}
+
+/// The canvas of a raster that nothing clips, where what is drawn is scaled and then moved by `translation`.
+fn canvas_at_start_of_raster(raster_size: IntSize, scale: i32, translation: IntPoint) -> CanvasAtStart {
     let mut matrix = FloatMatrix4x4::identity();
     matrix.elements[0][0] = scale as f32;
     matrix.elements[1][1] = scale as f32;
+    matrix.elements[0][3] = translation.x as f32;
+    matrix.elements[1][3] = translation.y as f32;
     // NB: Text in a raster is drawn without LCD antialiasing, as what the raster is drawn over is not known here.
     CanvasAtStart {
         matrix,
@@ -841,7 +1018,7 @@ fn play_command_with_tile<'t, Painter: ReplayPainter + ?Sized>(
         let rasters = &mut *canvas.rasters;
         let raster = Rc::new(canvas.painter.make_raster(
             raster_size,
-            canvas_at_start_of_raster(raster_size, tile.raster_scale),
+            canvas_at_start_of_raster(raster_size, tile.raster_scale, IntPoint::default()),
             &mut |tile_painter, start| {
                 replay_records(
                     tile_records,
@@ -1044,18 +1221,6 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
         }
         DisplayListCommandType::PaintVectorImage => {
             let command = read_command::<PaintVectorImage>(payload);
-            let placement = VectorImagePlacement {
-                vector_image_id: command.vector_image_id.0,
-                rect: command.rect,
-                recorded_size: command.recorded_size,
-                raster_scale: raster_scale_to_show(
-                    &canvas.matrix(),
-                    command.rect.width,
-                    command.rect.height,
-                    command.recorded_size,
-                ),
-                apply_force_dark: command.apply_force_dark,
-            };
             let records = span_bytes(payload, command.records);
             let vector_image_frame = context.frame.without_scroll_offsets_or_scrollbars();
             let vector_image_context = RecordsContext {
@@ -1063,20 +1228,8 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
                 frame: &vector_image_frame,
                 scrollbar_part: context.scrollbar_part,
             };
-            let rasters = &mut *canvas.rasters;
-            let nothing_is_left_to_draw = canvas.painter.draw_vector_image_from_raster(
-                &placement,
-                !command.requires_direct_replay,
-                &mut |painter_of_raster, start| {
-                    replay_records(
-                        records,
-                        &vector_image_context,
-                        &mut ReplayCanvas::new(start, painter_of_raster, rasters),
-                    );
-                },
-            );
-            if !nothing_is_left_to_draw {
-                replay_vector_image_in_place(&placement, records, &vector_image_context, canvas);
+            if !draw_vector_image_from_raster(&command, records, &vector_image_context, canvas) {
+                replay_vector_image_in_place(&command, records, &vector_image_context, canvas);
             }
         }
         // The backdrop filter is applied by the layer of the effect the command records under.
@@ -2631,23 +2784,19 @@ mod tests {
         fn fill_rect_with_rounded_corners(&mut self, _fill: &ResolvedFillRectWithRoundedCorners) {}
         fn stroke_rect(&mut self, _stroke: &ResolvedStrokeRect) {}
         fn draw_composited_context(&mut self, _draw: &CompositedContextDraw) {}
+        fn paints_on_gpu(&self) -> bool {
+            false
+        }
         fn make_raster(&mut self, _size: IntSize, _start: CanvasAtStart, _paint: PaintRaster<'_, Self>) -> Option<()> {
             None
         }
+        fn draw_raster(&mut self, _raster: &(), _draw: &RasterDraw) {}
         fn play_command_with_raster(
             &mut self,
             _command_type: DisplayListCommandType,
             _payload: &[u8],
             _raster: Option<&()>,
         ) {
-        }
-        fn draw_vector_image_from_raster(
-            &mut self,
-            _placement: &VectorImagePlacement,
-            _may_make_raster: bool,
-            _paint_image: PaintRaster<'_, Self>,
-        ) -> bool {
-            true
         }
         fn draw_surface(&mut self, _draw: &SurfaceDraw) {}
 

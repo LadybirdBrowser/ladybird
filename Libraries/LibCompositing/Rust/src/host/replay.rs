@@ -70,19 +70,12 @@ pub struct SurfaceDraw {
     pub filtered: bool,
 }
 
-/// Where the records of an SVG image are painted, and the size they were recorded at. The records stay the same for as
-/// long as the id does.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[repr(C)]
-pub struct VectorImagePlacement {
-    pub vector_image_id: u64,
-    pub rect: FloatRect,
-    pub recorded_size: IntSize,
-    /// How many raster pixels a raster of the records has for each pixel of `recorded_size`: a power of two, at which
-    /// the raster has a pixel for each pixel of the canvas that shows it.
-    pub raster_scale: i32,
-    /// Whether the image is drawn with its lightness inverted, as force dark draws a raster image it classifies so. A
-    /// raster the painter keeps of the records stays as authored.
+pub struct RasterDraw {
+    pub source_rect: IntRect,
+    pub destination_rect: FloatRect,
+    pub filtered: bool,
     pub apply_force_dark: bool,
 }
 
@@ -109,13 +102,14 @@ pub struct CanvasAtStart {
 
 /// The raster primitives the replay drives a C++ painter through. The painter knows nothing of the visual context
 /// tree, of scroll offsets or of the frame: every value it gets is resolved for what it draws. It answers nothing but
-/// the rasters it makes, and whether it drew a vector image from a raster.
+/// the rasters it makes.
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub struct FfiRasterPainter {
     pub context: *mut c_void,
     /// The canvas of the target as the paint begins, which the replay starts from.
     pub start: CanvasAtStart,
+    pub paints_on_gpu: bool,
     pub set_matrix: unsafe extern "C" fn(*mut c_void, *const FloatMatrix4x4),
     pub push_clip: unsafe extern "C" fn(*mut c_void, *const ReplayClip),
     /// Takes the contours of the path, the identity of the path, and the fill rule.
@@ -139,20 +133,10 @@ pub struct FfiRasterPainter {
         unsafe extern "C" fn(*mut c_void, *mut FfiRasterPainter),
         *mut c_void,
     ) -> *mut c_void,
+    pub draw_raster: unsafe extern "C" fn(*mut c_void, *mut c_void, *const RasterDraw),
     pub play_command_with_raster:
         unsafe extern "C" fn(*mut c_void, DisplayListCommandType, *const u8, usize, *mut c_void),
     pub release_raster: unsafe extern "C" fn(*mut c_void),
-    /// Draws a vector image from a raster of its records. Arguments: the placement, whether a raster may be made of
-    /// records that the painter holds none of, and what paints the records with the context that it takes. A painter
-    /// that makes the raster calls that with a painter of the raster, which it made for the call. Answers whether
-    /// nothing is left to draw of the image; otherwise the replay paints the records in place.
-    pub draw_vector_image_from_raster: unsafe extern "C" fn(
-        *mut c_void,
-        *const VectorImagePlacement,
-        bool,
-        unsafe extern "C" fn(*mut c_void, *mut FfiRasterPainter),
-        *mut c_void,
-    ) -> bool,
     pub draw_surface: unsafe extern "C" fn(*mut c_void, *const SurfaceDraw),
 }
 
@@ -247,6 +231,10 @@ impl ReplayPainter for FfiRasterPainter {
         unsafe { (self.draw_composited_context)(self.context, draw) };
     }
 
+    fn paints_on_gpu(&self) -> bool {
+        self.paints_on_gpu
+    }
+
     fn make_raster(
         &mut self,
         size: IntSize,
@@ -269,6 +257,11 @@ impl ReplayPainter for FfiRasterPainter {
         })
     }
 
+    fn draw_raster(&mut self, raster: &FfiRaster, draw: &RasterDraw) {
+        // SAFETY: The raster is live, and the C++ painter reads the draw synchronously.
+        unsafe { (self.draw_raster)(self.context, raster.raster.as_ptr(), draw) };
+    }
+
     fn play_command_with_raster(
         &mut self,
         command_type: DisplayListCommandType,
@@ -278,24 +271,6 @@ impl ReplayPainter for FfiRasterPainter {
         let raster = raster.map_or(std::ptr::null_mut(), |raster| raster.raster.as_ptr());
         // SAFETY: The raster is live or null, and the C++ painter reads the payload synchronously.
         unsafe { (self.play_command_with_raster)(self.context, command_type, payload.as_ptr(), payload.len(), raster) };
-    }
-
-    fn draw_vector_image_from_raster(
-        &mut self,
-        placement: &VectorImagePlacement,
-        may_make_raster: bool,
-        mut paint_image: PaintRaster<'_, Self>,
-    ) -> bool {
-        // SAFETY: The C++ painter reads the placement, and has the image painted, before it returns.
-        unsafe {
-            (self.draw_vector_image_from_raster)(
-                self.context,
-                placement,
-                may_make_raster,
-                paint_raster_through_its_painter,
-                (&raw mut paint_image).cast(),
-            )
-        }
     }
 
     fn draw_surface(&mut self, draw: &SurfaceDraw) {

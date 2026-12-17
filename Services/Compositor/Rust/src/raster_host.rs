@@ -150,9 +150,9 @@ pub struct LiveContent {
 }
 
 /// What the display list and the visual context tree of a context draw, by their IDs: the fonts and the image frames,
-/// which the host keeps for the context, the video sinks, the SVG images, whose rasters the host keeps, the identities
-/// of the paths that the clips of the tree clip to, and the keys of the layers of the tree that hold a filter or a
-/// backdrop filter, whose clip paths and layer filters the host keeps. Lent for the call it is handed to.
+/// which the host keeps for the context, the video sinks, the identities of the paths that the clips of the tree clip
+/// to, and the keys of the layers of the tree that hold a filter or a backdrop filter, whose clip paths and layer
+/// filters the host keeps. Lent for the call it is handed to.
 #[repr(C)]
 pub struct FfiDrawnResources<'a> {
     pub keep_described_fonts: bool,
@@ -160,7 +160,6 @@ pub struct FfiDrawnResources<'a> {
     pub image_frame_ids: ak::Span<'a, u64>,
     pub video_sink_handles: ak::Span<'a, u64>,
     pub previous_video_sink_handles: ak::Span<'a, u64>,
-    pub vector_image_ids: ak::Span<'a, u64>,
     pub clip_path_identities: ak::Span<'a, u64>,
     pub layer_filter_cache_keys: ak::Span<'a, u64>,
 }

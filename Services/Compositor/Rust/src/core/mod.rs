@@ -131,7 +131,6 @@ pub(crate) fn with_drawn_resources(
     let ids = |ids_of: fn(&DisplayListSummary) -> &[u64]| summary.map_or(&[][..], ids_of);
     let previous_ids = |ids_of: fn(&DisplayListSummary) -> &[u64]| previous_summary.map_or(&[][..], ids_of);
     let font_ids = union_of_drawn_ids(ids(|s| &s.font_ids), previous_ids(|s| &s.font_ids));
-    let vector_image_ids = union_of_drawn_ids(ids(|s| &s.vector_image_ids), previous_ids(|s| &s.vector_image_ids));
     image_frame_ids.extend_from_slice(previous_ids(|s| &s.image_frame_ids));
     retain(FfiDrawnResources {
         keep_described_fonts,
@@ -139,7 +138,6 @@ pub(crate) fn with_drawn_resources(
         image_frame_ids: ak::Span::new(&image_frame_ids),
         video_sink_handles: ak::Span::new(ids(|s| &s.video_sink_handles)),
         previous_video_sink_handles: ak::Span::new(previous_ids(|s| &s.video_sink_handles)),
-        vector_image_ids: ak::Span::new(&vector_image_ids),
         clip_path_identities: ak::Span::new(clip_path_identities),
         layer_filter_cache_keys: ak::Span::new(layer_filter_cache_keys),
     });
@@ -794,6 +792,13 @@ impl CompositorCore {
             &context.layer_filter_cache_keys_drawn(),
             keep_described_fonts,
             |resources| self.raster.set_drawn_resources(context_id, &resources),
+        );
+        self.raster_caches_of_contexts.forget_vector_images_other_than(
+            context_id,
+            &union_of_drawn_ids(
+                summary.map_or(&[][..], |summary| &summary.vector_image_ids[..]),
+                previous_summary.map_or(&[][..], |summary| &summary.vector_image_ids[..]),
+            ),
         );
     }
 

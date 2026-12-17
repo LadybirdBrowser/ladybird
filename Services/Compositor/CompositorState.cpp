@@ -1218,7 +1218,6 @@ void CompositorState::set_drawn_resources(Web::CompositorContextId context_id, R
     raster_targets.retain_only_image_frames(resources.image_frame_ids);
     if (raster_targets.set_drawn_video_sinks(resources.video_sink_handles, resources.previous_video_sink_handles))
         update_unpainted_video_update_scheduling();
-    raster_targets.raster_cache().forget_vector_images_other_than(resources.vector_image_ids);
     raster_targets.raster_cache().keep_only_clip_paths(resources.clip_path_identities);
     raster_targets.raster_cache().keep_only_layer_filters(resources.layer_filter_cache_keys);
 }
