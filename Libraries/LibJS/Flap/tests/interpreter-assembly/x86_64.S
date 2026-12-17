@@ -269,6 +269,7 @@ asm_dispatch_table:
     .quad asm_handler_fallback
     .quad asm_handler_fallback
     .quad asm_handler_fallback
+    .quad asm_handler_fallback
 
 .globl CSYM(js_interpreter_debug_dispatch_table)
 CSYM(js_interpreter_debug_dispatch_table):
@@ -1421,6 +1422,10 @@ CSYM(js_interpreter_handler_ranges):
     .quad asm_handler_JumpLooselyInequalsLoopRhsInt32_hot_end
     .quad asm_handler_JumpLooselyInequalsLoopRhsInt32_cold
     .quad asm_handler_JumpLooselyInequalsLoopRhsInt32_cold_end
+    .quad asm_handler_fallback
+    .quad asm_handler_fallback_hot_end
+    .quad asm_handler_fallback_cold
+    .quad asm_handler_fallback_cold_end
     .quad asm_handler_fallback
     .quad asm_handler_fallback_hot_end
     .quad asm_handler_fallback_cold
