@@ -21,21 +21,26 @@ use libjs_rust::api::{
     ProxyObject, Realm, RegExpObject, Root, Set, ThrowCompletionOr, Trace, Utf16View, Value, Vm, WeakMap, WeakSet,
     call, make_date, make_day, make_time, regexp_create, string_to_bigint, time_clip, wrappable_of,
 };
+use libweb_rust::dom::bindings::HookException;
 use libweb_rust::dom::bindings::{self as dom_bindings, TreeLink};
 use libweb_rust::dom::node_class::NodeClassId;
+use libweb_rust::dom::xpath::{CompileError, EvaluateError, Expression, ORDERED_NODE_SNAPSHOT_TYPE, Outcome};
 
 use crate::bindings::conversions::{window_proxy_cell, window_proxy_from_object};
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
-use crate::bindings::dom_node::{DomNode, wrap_node_in_realm};
+use crate::bindings::dom_node::{DomNode, hook_exception, wrap_node_in_realm};
 use crate::bindings::environment_settings_object::{
     CppEnvironmentSettingsObject, current_settings_object, settings_object_of_realm,
 };
+use crate::bindings::global_object::realm_window_associated_document;
 use crate::bindings::interface::{with_temporary_execution_context, with_temporary_execution_context_and_callbacks};
 use crate::bindings::promise::{WebIdlPromise, create_resolved_promise, react_to_promise};
 use crate::crypto::crypto::generate_random_uuid;
 use crate::dom::node::node_of;
+use crate::dom::node_list::{NodeListSteps, web_dom_node_list_steps};
 use crate::html::environments::{clean_up_after_running_script, prepare_to_run_script};
 use crate::html::exception_reporting::{OmitError, report_an_exception};
+use crate::html::html_element::get_the_text;
 use crate::html::running_scripts::run_a_classic_script;
 use crate::html::script_fetch_options::ScriptFetchOptions;
 use crate::html::scripts::create_a_classic_script;
@@ -104,6 +109,27 @@ unsafe extern "C" {
 
     /// Whether a BiDi session is active, and enables the event if one is named.
     fn web_bidi_is_active(event_name: Span<'_, u8>) -> bool;
+
+    /// Gives the computed role of the element, or its accessible name where `name`, to the steps, or returns false if
+    /// it has none.
+    fn web_bidi_accessibility_attribute(
+        element: *mut c_void,
+        name: bool,
+        context: *mut c_void,
+        steps: StringSteps,
+    ) -> bool;
+
+    /// Gives the navigable id of the content navigable of the node to the steps, or returns false if the node is no
+    /// navigable container or has none.
+    fn web_bidi_content_navigable_id(node: *mut c_void, context: *mut c_void, steps: StringSteps) -> bool;
+
+    fn web_dom_parent_node_query_selector(
+        exception: *mut HookException,
+        node: *mut c_void,
+        selectors: usize,
+        all: bool,
+        result: *mut *mut c_void,
+    ) -> bool;
 }
 
 /// The string that C++ gives to the steps that it is given, if it gives one.
@@ -119,6 +145,21 @@ fn string_given_by_cpp(give: impl FnOnce(*mut c_void, StringSteps)) -> Option<Ve
 
 fn wtf8_of_string_value(value: Value) -> Vec<u8> {
     value.as_string().utf16_string_view().to_wtf8()
+}
+
+/// The text in uppercase, with any lone surrogate kept as it is.
+fn wtf8_to_uppercase(text: &[u8]) -> Vec<u8> {
+    let mut uppercase = Vec::with_capacity(text.len());
+    for chunk in text.utf8_chunks() {
+        uppercase.extend_from_slice(chunk.valid().to_uppercase().as_bytes());
+        uppercase.extend_from_slice(chunk.invalid());
+    }
+    uppercase
+}
+
+/// Mirrors AK::StringUtils::contains, which finds no needle, not even an empty one, in an empty haystack.
+pub(crate) fn wtf8_contains(haystack: &[u8], needle: &[u8]) -> bool {
+    !haystack.is_empty() && (needle.is_empty() || haystack.windows(needle.len()).any(|window| window == needle))
 }
 
 fn random_uuid() -> Vec<u8> {
@@ -143,23 +184,11 @@ pub(crate) enum ResultOwnership {
 }
 
 /// https://w3c.github.io/webdriver-bidi/#type-script-SerializationOptions
-#[repr(u8)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum IncludeShadowTree {
     None,
     Open,
     All,
-}
-
-/// The serialization options as C++ passes them, WebDriver::BiDi::RemoteValueSerializationOptions in
-/// Libraries/LibWeb/WebDriver/BiDi/RemoteValue.h.
-#[repr(C)]
-pub(crate) struct FfiSerializationOptions {
-    has_max_dom_depth: bool,
-    max_dom_depth: u64,
-    has_max_object_depth: bool,
-    max_object_depth: u64,
-    include_shadow_tree: IncludeShadowTree,
 }
 
 /// https://w3c.github.io/webdriver-bidi/#type-script-SerializationOptions
@@ -177,16 +206,6 @@ impl Default for SerializationOptions {
             max_dom_depth: Some(0),
             max_object_depth: None,
             include_shadow_tree: IncludeShadowTree::None,
-        }
-    }
-}
-
-impl From<&FfiSerializationOptions> for SerializationOptions {
-    fn from(options: &FfiSerializationOptions) -> Self {
-        Self {
-            max_dom_depth: options.has_max_dom_depth.then_some(options.max_dom_depth),
-            max_object_depth: options.has_max_object_depth.then_some(options.max_object_depth),
-            include_shadow_tree: options.include_shadow_tree,
         }
     }
 }
@@ -2113,6 +2132,648 @@ impl Command<'_> {
         // 6. Return success with data body.
         self.complete(&Json::Object(body));
     }
+
+    /// https://w3c.github.io/webdriver-bidi/#command-browsingContext-locateNodes
+    fn locate_nodes(&self, params: &JsonObject) -> Result<(), Failed> {
+        // 1. Let navigable id be command parameters["context"].
+        // 2. Let navigable be the result of trying to get a navigable with navigable id.
+        // 3. Assert: navigable is not null.
+        let Some((settings, _)) = self.active_document_settings() else {
+            return Err(self.fail(ErrorCode::NoSuchFrame, "Browsing context not found"));
+        };
+
+        // 4. Let realm be the result of trying to get a realm from a navigable with navigable id of navigable and null.
+        let result =
+            with_temporary_execution_context(settings.realm(), || self.locate_nodes_in_realm(params, &settings))?;
+        self.complete(&result);
+        Ok(())
+    }
+
+    fn locate_nodes_in_realm(
+        &self,
+        params: &JsonObject,
+        settings: &CppEnvironmentSettingsObject,
+    ) -> Result<Json, Failed> {
+        // 5. Let locator be command parameters["locator"].
+        let Some(locator) = params.get_object("locator") else {
+            return Err(self.invalid_argument("Parameter 'locator' must be an object"));
+        };
+
+        // 6. If command parameters contains "startNodes", let start nodes parameter be command parameters["startNodes"].
+        //    Otherwise let start nodes parameter be null.
+        let invalid_start_nodes =
+            || self.invalid_argument("Parameter 'startNodes' must be a non-empty list of shared references");
+        let start_nodes_parameter = match params.get("startNodes") {
+            None => None,
+            Some(Json::Array(start_nodes)) if !start_nodes.is_empty() => Some(start_nodes),
+            Some(_) => return Err(invalid_start_nodes()),
+        };
+
+        // 7. If command parameters contains "maxNodeCount", let maximum returned node count be
+        //    command parameters["maxNodeCount"]. Otherwise, let maximum returned node count be null.
+        let maximum_returned_node_count = params
+            .get("maxNodeCount")
+            .map(|count| {
+                as_js_uint(count)
+                    .filter(|count| *count >= 1)
+                    .and_then(|count| usize::try_from(count).ok())
+                    .ok_or_else(|| self.invalid_argument("Parameter 'maxNodeCount' must be an integer greater than 0"))
+            })
+            .transpose()?;
+
+        // NB: The serialization options are checked before any node is located.
+        // 14. If command parameters contains "serializationOptions", let serialization options be
+        //     command parameters["serializationOptions"]. Otherwise, let serialization options be a map matching the
+        //     script.SerializationOptions production with the fields set to their default values.
+        let serialization_options = self.get_serialization_options(params)?;
+
+        // 8. Let context nodes be an empty list.
+        let context_nodes = MarkedVec::new(self.vm);
+
+        // 9. If start nodes parameter is null, append the navigable's active document to context nodes. Otherwise, for
+        //    each serialized start node in start nodes parameter:
+        let Some(start_nodes_parameter) = start_nodes_parameter else {
+            // SAFETY: The realm of a document's settings object is a window realm, with a live associated Document.
+            context_nodes
+                .push(unsafe { DomNode::from_ptr(realm_window_associated_document(settings.realm())) }.unwrap());
+            return self.locate_nodes_from(
+                locator,
+                None,
+                &context_nodes,
+                maximum_returned_node_count,
+                settings,
+                serialization_options,
+            );
+        };
+        for serialized_start_node in start_nodes_parameter {
+            // script.SharedReference = { sharedId: script.SharedId, ? handle: script.Handle, Extensible }
+            let Json::Object(serialized_start_node) = serialized_start_node else {
+                return Err(invalid_start_nodes());
+            };
+            let Some(shared_id) = serialized_start_node.get_string("sharedId") else {
+                return Err(invalid_start_nodes());
+            };
+            if serialized_start_node
+                .get("handle")
+                .is_some_and(|handle| !matches!(handle, Json::String(_)))
+            {
+                return Err(invalid_start_nodes());
+            }
+
+            // 1. Let start node be the result of trying to deserialize shared reference given serialized start node,
+            //    realm and session.
+            // SAFETY: The slot and the settings object are live, and LibWeb returns null or a live node.
+            let start_node = unsafe {
+                DomNode::from_ptr(web_bidi_deserialize_shared_reference(
+                    self.error,
+                    settings.as_ptr(),
+                    Span::new(shared_id),
+                ))
+            }
+            .ok_or(Failed)?;
+
+            // 2. Append start node to context nodes.
+            // INTEROP: A start node is a node that can have element children: an element, a document, or a document
+            //          fragment.
+            if !is_a(start_node, NodeClassId::Element)
+                && !is_a(start_node, NodeClassId::Document)
+                && !is_a(start_node, NodeClassId::DocumentFragment)
+            {
+                return Err(self.invalid_argument("A start node must be an element, a document or a document fragment"));
+            }
+            context_nodes.push(start_node);
+        }
+        self.locate_nodes_from(
+            locator,
+            Some(start_nodes_parameter),
+            &context_nodes,
+            maximum_returned_node_count,
+            settings,
+            serialization_options,
+        )
+    }
+
+    fn locate_nodes_from(
+        &self,
+        locator: &JsonObject,
+        start_nodes_parameter: Option<&Vec<Json>>,
+        context_nodes: &MarkedVec<'_, DomNode>,
+        maximum_returned_node_count: Option<usize>,
+        settings: &CppEnvironmentSettingsObject,
+        serialization_options: SerializationOptions,
+    ) -> Result<Json, Failed> {
+        // 10. Assert size of context nodes is greater than 0.
+        assert!(!context_nodes.is_empty());
+
+        // 11. Let type be locator["type"].
+        let Some(type_) = locator.get_string("type") else {
+            return Err(self.invalid_argument("The type of the locator must be a string"));
+        };
+        let string_value = || {
+            locator
+                .get_string("value")
+                .ok_or_else(|| self.invalid_argument("The value of the locator must be a string"))
+        };
+        let object_value = || {
+            locator
+                .get_object("value")
+                .ok_or_else(|| self.invalid_argument("The value of the locator must be an object"))
+        };
+
+        let result_nodes = MarkedVec::new(self.vm);
+        let invalid_selector = |message| self.fail(ErrorCode::InvalidSelector, message);
+
+        // 12. In the following list of conditions and associated steps, run the first set of steps for which the
+        //     associated condition is true:
+        match type_ {
+            // -> type is the string "css"
+            b"css" => {
+                // 1. Let selector be locator["value"].
+                let selector = utf16_string_of_utf8(Span::new(string_value()?));
+
+                // 2. Let result nodes be a result of trying to locate nodes using css given navigable, context nodes,
+                //    selector and maximum returned nodes.
+                // https://w3c.github.io/webdriver-bidi/#locate-nodes-using-css
+                // 1. Let returned nodes be an empty list.
+                // 2. Let parse result be the result of parse a selector given selector.
+                // 3. If parse result is failure, return error with error code invalid selector.
+                // 4. For each context node of context nodes:
+                'context_nodes: for context_node in marked_values(context_nodes) {
+                    // 1. Let elements be the result of match a selector against a tree with parse result and
+                    //    navigable’s active document root using scoping root context node.
+                    // NB: This is what querySelectorAll() does with context node as this.
+                    let mut exception = HookException::new();
+                    let mut elements = core::ptr::null_mut();
+                    // SAFETY: The slot holds no exception, the node is a live parent node, and the selector is lent
+                    //         for the call.
+                    let completed = unsafe {
+                        web_dom_parent_node_query_selector(
+                            &raw mut exception,
+                            context_node.as_ptr(),
+                            selector.raw_identity(),
+                            true,
+                            &raw mut elements,
+                        )
+                    };
+                    if !completed {
+                        drop(hook_exception(self.vm, &mut exception));
+                        return Err(invalid_selector("The selector is not a valid CSS selector"));
+                    }
+                    let elements = NonNull::new(elements).expect("querySelectorAll() returns a NodeList");
+
+                    // 2. For each element in elements:
+                    // SAFETY: The stack holds the live list, which keeps the nodes it represents alive.
+                    let length = unsafe { web_dom_node_list_steps(elements, NodeListSteps::Length, 0) };
+                    for index in 0..length {
+                        // 1. Append element to returned nodes.
+                        let index = u32::try_from(index).expect("a NodeList has at most u32::MAX nodes");
+                        // SAFETY: As above.
+                        let element = unsafe { web_dom_node_list_steps(elements, NodeListSteps::Item, index) };
+                        // SAFETY: The list gives a live node.
+                        result_nodes.push(unsafe { DomNode::from_ptr(element as *mut c_void) }.unwrap());
+
+                        // 2. If maximum returned node count is not null and size of returned nodes is equal to
+                        //    maximum returned node count, return success with data returned nodes.
+                        if Some(result_nodes.len()) == maximum_returned_node_count {
+                            break 'context_nodes;
+                        }
+                    }
+                }
+
+                // 5. Return success with data returned nodes.
+            }
+            // -> type is the string "xpath"
+            b"xpath" => {
+                // 1. Let selector be locator["value"].
+                let selector = string_value()?;
+
+                // 2. Let result nodes be a result of trying to locate nodes using xpath given navigable, context nodes,
+                //    selector and maximum returned nodes.
+                // https://w3c.github.io/webdriver-bidi/#locate-nodes-using-xpath
+                // 1. Let returned nodes be an empty list.
+                // 2. For each context node of context nodes:
+                'context_nodes: for context_node in marked_values(context_nodes) {
+                    // 1. Let evaluate result be the result of calling evaluate on navigable's active document, with
+                    //    arguments selector, context node, null, ORDERED_NODE_SNAPSHOT_TYPE, and null. If this throws a
+                    //    "SyntaxError" DOMException, return error with error code invalid selector; otherwise, if this
+                    //    throws any other exception return error with error code unknown error.
+                    // NB: A prefix has no namespace without a resolver, which throws a "NamespaceError" DOMException.
+                    let expression = match Expression::compile_wtf8(selector, |_| Err(())) {
+                        Ok(expression) => expression,
+                        Err(CompileError::Syntax(_)) => {
+                            return Err(invalid_selector("The selector is not a valid XPath expression"));
+                        }
+                        Err(CompileError::Prefix(..)) => {
+                            return Err(self.fail(ErrorCode::UnknownError, "Unable to evaluate the XPath expression"));
+                        }
+                    };
+                    // SAFETY: The context node is live, and its tree keeps the nodes of the outcome alive while they
+                    //         are pushed to the marked list.
+                    let nodes = match unsafe { expression.evaluate(context_node.cell(), ORDERED_NODE_SNAPSHOT_TYPE) } {
+                        Ok(Outcome::Nodes { nodes, .. }) => nodes,
+                        Ok(_) => unreachable!("a node result type selects nodes"),
+                        Err(EvaluateError::NotANodeSet) => {
+                            return Err(invalid_selector("The selector is not a valid XPath expression"));
+                        }
+                        Err(_) => {
+                            return Err(self.fail(ErrorCode::UnknownError, "Unable to evaluate the XPath expression"));
+                        }
+                    };
+
+                    // 2. Let index be 0.
+                    // 3. Let length be the result of getting the snapshotLength property from evaluate result.
+                    // 4. Repeat, while index is less than length:
+                    for node in nodes {
+                        // 1. Let node be the result of calling snapshotItem with evaluate result as this and index as
+                        //    the argument.
+                        // 2. Append node to returned nodes.
+                        // SAFETY: See above.
+                        result_nodes.push(unsafe { DomNode::from_cell(node.as_ref()) });
+
+                        // 3. If maximum returned node count not null and size of returned nodes is equal to maximum
+                        //    returned node count, return success with data returned nodes.
+                        if Some(result_nodes.len()) == maximum_returned_node_count {
+                            break 'context_nodes;
+                        }
+
+                        // 4. Set index to index + 1.
+                    }
+                }
+
+                // 3. Return success with data returned nodes.
+            }
+            // -> type is the string "innerText"
+            b"innerText" => {
+                // 1. Let selector be locator["value"].
+                let selector = string_value()?;
+
+                // 2. If locator contains maxDepth, let max depth be locator["maxDepth"]. Otherwise, let max depth be
+                //    null.
+                let max_depth = locator
+                    .get("maxDepth")
+                    .map(|max_depth| {
+                        as_js_uint(max_depth).ok_or_else(|| {
+                            self.invalid_argument("The maxDepth of the locator must be an unsigned integer")
+                        })
+                    })
+                    .transpose()?;
+
+                // 3. If locator contains ignoreCase, let ignore case be locator["ignoreCase"]. Otherwise, let ignore
+                //    case be false.
+                let ignore_case = match locator.get("ignoreCase") {
+                    None => false,
+                    Some(Json::Boolean(ignore_case)) => *ignore_case,
+                    Some(_) => return Err(self.invalid_argument("The ignoreCase of the locator must be a boolean")),
+                };
+
+                // 4. If locator contains matchType, let match type be locator["matchType"]. Otherwise, let match type
+                //    be "full".
+                let match_type = match locator.get("matchType") {
+                    None => MatchType::Full,
+                    Some(Json::String(match_type)) if match_type == b"full" => MatchType::Full,
+                    Some(Json::String(match_type)) if match_type == b"partial" => MatchType::Partial,
+                    Some(_) => {
+                        return Err(
+                            self.invalid_argument("The matchType of the locator must be \"full\" or \"partial\"")
+                        );
+                    }
+                };
+
+                // 5. Let result nodes be a result of trying to locate nodes using inner text given context nodes,
+                //    selector, max depth, match type, ignore case and maximum returned node count.
+                // https://w3c.github.io/webdriver-bidi/#locate-nodes-using-inner-text
+                // 1. If selector is the empty string, return error with error code invalid selector.
+                if selector.is_empty() {
+                    return Err(invalid_selector("The inner text selector is empty"));
+                }
+
+                // 3. If ignore case is false, let search text be selector. Otherwise, let search text be the result of
+                //    toUppercase with selector according to the Unicode Default Case Conversion algorithm.
+                let search = InnerTextSearch {
+                    vm: self.vm,
+                    text: if ignore_case {
+                        wtf8_to_uppercase(selector)
+                    } else {
+                        selector.to_vec()
+                    },
+                    match_type,
+                    ignore_case,
+                    maximum_returned_node_count,
+                };
+                search.locate_nodes(context_nodes, max_depth, &result_nodes);
+            }
+            // -> type is the string "accessibility"
+            b"accessibility" => {
+                // 1. Let selector be locator["value"].
+                let selector = object_value()?;
+                let string_selector = |name, message| match selector.get(name) {
+                    None => Ok(None),
+                    Some(Json::String(string)) => Ok(Some(string.as_slice())),
+                    Some(_) => Err(self.invalid_argument(message)),
+                };
+                let role_selector = string_selector("role", "The role of the locator must be a string")?;
+                let name_selector = string_selector("name", "The name of the locator must be a string")?;
+
+                // 2. Let result nodes be locate nodes using accessibility attributes given context nodes, selector, and
+                //    maximum returned node count.
+                // https://w3c.github.io/webdriver-bidi/#locate-nodes-using-accessibility-attributes
+                // 1. If selector does not contain "role" and selector does not contain "name", return error with error
+                //    code invalid selector.
+                if role_selector.is_none() && name_selector.is_none() {
+                    return Err(invalid_selector(
+                        "The accessibility locator has neither a role nor a name",
+                    ));
+                }
+
+                // 2. Return the result of collect nodes using accessibility attributes with context nodes, selector,
+                //    maximum returned node count, and null.
+                collect_nodes_using_accessibility_attributes(
+                    self.vm,
+                    context_nodes,
+                    [role_selector, name_selector],
+                    maximum_returned_node_count,
+                    &result_nodes,
+                );
+            }
+            // -> type is the string "context"
+            b"context" => {
+                // 1. If start nodes parameter is not null, return error with error code "invalid argument".
+                if start_nodes_parameter.is_some() {
+                    return Err(self.invalid_argument("A context locator does not take start nodes"));
+                }
+
+                // 2. Let selector be locator["value"].
+                // 3. Let context id be selector["context"].
+                let Some(context_id) = object_value()?.get_string("context") else {
+                    return Err(self.invalid_argument("The context of the locator must be a string"));
+                };
+
+                // 4. Let child navigable be the result of trying to get a navigable with context id.
+                // 5. If child navigable's parent is not navigable, return error with error code "invalid argument".
+                // 6. Let result nodes be locate the container element given child navigable.
+                // NB: The children of the navigable are the navigables of the navigable containers in its active
+                //     document. The containers of the child navigables can be in shadow trees.
+                let document = context_nodes.get(0).expect("the context nodes are the document");
+                // SAFETY: The container is pushed to the marked list before anything else calls into C++, which only
+                //         reads the live nodes the walk gives it, and the context outlives each call.
+                let container = unsafe {
+                    dom_bindings::find_shadow_including_descendant(on_main_thread(self.vm), document.cell(), |node| {
+                        string_given_by_cpp(|context, steps| {
+                            web_bidi_content_navigable_id(NonNull::from(node).as_ptr().cast(), context, steps);
+                        })
+                        .is_some_and(|id| id == context_id)
+                    })
+                };
+                let Some(container) = container else {
+                    return Err(
+                        self.invalid_argument("The context of the locator is not a child of the browsing context")
+                    );
+                };
+
+                // https://w3c.github.io/webdriver-bidi/#locate-the-container-element
+                // 1. Let returned nodes be an empty list.
+                // 2. If navigable's container is not null, append navigable's container to returned nodes.
+                // 3. Return returned nodes.
+                result_nodes.push(node_of(container));
+
+                // 7. Assert: For each node in result nodes, node's node navigable is navigable.
+            }
+            _ => return Err(self.invalid_argument("Unknown locator type")),
+        }
+
+        // 13. Assert: maximum returned node count is null or size of result nodes is less than or equal to maximum
+        //     returned node count.
+        assert!(maximum_returned_node_count.is_none_or(|count| result_nodes.len() <= count));
+
+        // 15. Let result ownership be "none".
+        // 16. Let serialized nodes be an empty list.
+        // 17. For each result node in result nodes:
+        let serialized_nodes = marked_values(&result_nodes)
+            .map(|result_node| {
+                // 1. Let serialized node be the result of serialize as a remote value with result node, serialization
+                //    options, result ownership, a new map as serialization internal map, realm and session.
+                // 2. Append serialized node to serialized nodes.
+                let value = Root::new(
+                    self.vm,
+                    Value::from_object(wrap_node_in_realm(settings.realm(), result_node.cell())),
+                );
+                Serializer::serialize(
+                    self.vm,
+                    settings,
+                    value.value(),
+                    serialization_options,
+                    ResultOwnership::None,
+                )
+            })
+            .collect();
+
+        // 18. Let result be a map matching the browsingContext.LocateNodesResult production, with the nodes field set
+        //     serialized nodes.
+        let mut result = JsonObject::default();
+        result.set("nodes", Json::Array(serialized_nodes));
+
+        // 19. Return success with data result.
+        Ok(Json::Object(result))
+    }
+}
+
+/// The values of the marked list, which keeps them alive.
+fn marked_values<'a, T: Trace + Clone + 'static>(list: &'a MarkedVec<'_, T>) -> impl Iterator<Item = T> + 'a {
+    (0..list.len()).map_while(|index| list.get(index))
+}
+
+/// Whether the node is of the class, or of one that descends from it.
+fn is_a(node: DomNode, class: NodeClassId) -> bool {
+    // SAFETY: A DomNode holds a live node, which starts with its wrappable prefix.
+    unsafe { dom_bindings::node_class_id_of_wrappable(NonNull::from(node.cell()).cast()) }.is_a(class)
+}
+
+/// The children of the node that are elements, as the children of a node are for locating nodes.
+fn element_children(vm: &Vm, node: DomNode) -> MarkedVec<'_, DomNode> {
+    let children = MarkedVec::new(vm);
+    // SAFETY: Each child is pushed to the marked list before anything calls into C++.
+    let mut child = unsafe { dom_bindings::tree_link(on_main_thread(vm), node.cell(), TreeLink::FirstChild) };
+    while let Some(current) = child {
+        if is_a(node_of(current), NodeClassId::Element) {
+            children.push(node_of(current));
+        }
+        // SAFETY: As above.
+        child = unsafe { dom_bindings::tree_link(on_main_thread(vm), current, TreeLink::NextSibling) };
+    }
+    children
+}
+
+/// https://w3c.github.io/webdriver-bidi/#locate-nodes-using-inner-text
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MatchType {
+    Full,
+    Partial,
+}
+
+/// The parameters of locate nodes using inner text that stay the same for the children of a node.
+struct InnerTextSearch<'a> {
+    vm: &'a Vm,
+    text: Vec<u8>,
+    match_type: MatchType,
+    ignore_case: bool,
+    maximum_returned_node_count: Option<usize>,
+}
+
+impl InnerTextSearch<'_> {
+    /// https://w3c.github.io/webdriver-bidi/#locate-nodes-using-inner-text
+    /// NB: Steps 1 and 3 run once, for the first call, and the returned nodes are appended to the list.
+    fn locate_nodes(
+        &self,
+        context_nodes: &MarkedVec<'_, DomNode>,
+        max_depth: Option<u64>,
+        returned: &MarkedVec<'_, DomNode>,
+    ) {
+        // 2. Let returned nodes be an empty list.
+        let returned_nodes = MarkedVec::new(self.vm);
+
+        // 4. For each context node in context nodes:
+        for context_node in marked_values(context_nodes) {
+            // 1. If context node implements Document or DocumentFragment:
+            if is_a(context_node, NodeClassId::Document) || is_a(context_node, NodeClassId::DocumentFragment) {
+                // 1. Let child nodes be an empty list.
+                // 2. For each node child in the children of context node.
+                //     1. Append child to child nodes.
+                // 3. Extend returned nodes with the result of trying to locate nodes using inner text with child nodes,
+                //    selector, max depth, match type, ignore case, and maximum returned node count.
+                self.locate_nodes(&element_children(self.vm, context_node), max_depth, &returned_nodes);
+            }
+
+            // 2. If context node does not implement HTMLElement then continue.
+            if !is_a(context_node, NodeClassId::HTMLElement) {
+                continue;
+            }
+
+            // 3. Let node inner text be the result of calling the innerText getter steps with context node as the this
+            //    value.
+            let Ok(node_inner_text) = get_the_text(&context_node) else {
+                unreachable!("getting the text of an element does not throw");
+            };
+            let node_inner_text = Utf16View::of_string(&node_inner_text).to_wtf8();
+
+            // 4. If ignore case is false, let node text be node inner text. Otherwise, let node text be the result of
+            //    toUppercase with node inner text according to the Unicode Default Case Conversion algorithm.
+            let node_text = if self.ignore_case {
+                wtf8_to_uppercase(&node_inner_text)
+            } else {
+                node_inner_text
+            };
+
+            // 5. If search text is a code point substring of node text, perform the following steps:
+            if !wtf8_contains(&node_text, &self.text) {
+                continue;
+            }
+
+            // 1. Let child nodes be an empty list and, for each node child in the children of context node:
+            //     1. Append child to child nodes.
+            let child_nodes = element_children(self.vm, context_node);
+
+            // 2. If size of child nodes is equal to 0 or max depth is equal to 0, perform the following steps:
+            if child_nodes.is_empty() || max_depth == Some(0) {
+                // 1. If match type is "full" and node text is search text, append context node to returned nodes.
+                // 2. Otherwise, if match type is "partial", append context node to returned nodes.
+                if self.match_type == MatchType::Partial || node_text == self.text {
+                    returned_nodes.push(context_node);
+                }
+            }
+            // 3. Otherwise, perform the following steps:
+            else {
+                // 1. Let child max depth be null if max depth is null, or max depth - 1 otherwise.
+                // 2. Let child node matches be the result of locate nodes using inner text with child nodes, selector,
+                //    child max depth, match type, ignore case, and maximum returned node count.
+                let child_node_matches = MarkedVec::new(self.vm);
+                self.locate_nodes(
+                    &child_nodes,
+                    max_depth.map(|max_depth| max_depth - 1),
+                    &child_node_matches,
+                );
+
+                // 3. If size of child node matches is equal to 0 and match type is "partial", append context node to
+                //    returned nodes. Otherwise, extend returned nodes with child node matches.
+                if child_node_matches.is_empty() && self.match_type == MatchType::Partial {
+                    returned_nodes.push(context_node);
+                } else {
+                    marked_values(&child_node_matches).for_each(|node| returned_nodes.push(node));
+                }
+            }
+        }
+
+        // 5. If maximum returned node count is not null, remove all entries in returned nodes with an index greater than
+        //    or equal to maximum returned node count.
+        // 6. Return success with data returned nodes.
+        marked_values(&returned_nodes)
+            .take(self.maximum_returned_node_count.unwrap_or(usize::MAX))
+            .for_each(|node| returned.push(node));
+    }
+}
+
+/// https://w3c.github.io/webdriver-bidi/#collect-nodes-using-accessibility-attributes
+/// NB: The selector is the role and the name, where given.
+fn collect_nodes_using_accessibility_attributes(
+    vm: &Vm,
+    context_nodes: &MarkedVec<'_, DomNode>,
+    selector: [Option<&[u8]>; 2],
+    maximum_returned_node_count: Option<usize>,
+    returned_nodes: &MarkedVec<'_, DomNode>,
+) {
+    // 1. If returned nodes is null:
+    //     1. Set returned nodes to an empty list.
+
+    // 2. For each context node in context nodes:
+    for context_node in marked_values(context_nodes) {
+        // 1. Let match be true.
+        // 2. If context node implements Element:
+        //     1. If selector contains "role":
+        //         1. Let role be the computed role of context node.
+        //         2. If selector["role"] is not role:
+        //             1. Set match to false.
+        //     2. If selector contains "name":
+        //         1. Let name be the accessible name of context node.
+        //         2. If selector["name"] is not name:
+        //             1. Set match to false.
+        // 3. Otherwise, set match to false.
+        let is_match = is_a(context_node, NodeClassId::Element)
+            && selector.iter().zip([false, true]).all(|(selector, name)| {
+                selector.is_none_or(|selector| {
+                    string_given_by_cpp(|context, steps| {
+                        // SAFETY: The node is a live element, and the context outlives the call.
+                        unsafe { web_bidi_accessibility_attribute(context_node.as_ptr(), name, context, steps) };
+                    })
+                    .is_some_and(|attribute| attribute == selector)
+                })
+            });
+
+        // 4. If match is true:
+        if is_match {
+            // 1. If maximum returned node count is not null and size of returned nodes is equal to maximum returned
+            //    node count, break.
+            if Some(returned_nodes.len()) == maximum_returned_node_count {
+                break;
+            }
+
+            // 2. Append context node to returned nodes.
+            returned_nodes.push(context_node);
+        }
+
+        // 5. Let child nodes be an empty list and, for each node child in the children of context node:
+        //     1. If child implements Element, append child to child nodes.
+        // 6. Try to collect nodes using accessibility attributes with child nodes, selector, maximum returned node
+        //    count, and returned nodes.
+        let child_nodes = element_children(vm, context_node);
+        collect_nodes_using_accessibility_attributes(
+            vm,
+            &child_nodes,
+            selector,
+            maximum_returned_node_count,
+            returned_nodes,
+        );
+    }
+
+    // 3. Return returned nodes.
 }
 
 /// The classic script of the source, which WebDriver BiDi creates with the default script fetch options and the API
@@ -2181,6 +2842,7 @@ pub extern "C" fn web_bidi_run_command(
             command.get_realms(&params);
             Ok(())
         }
+        b"browsingContext.locateNodes" => command.locate_nodes(&params),
         _ => unreachable!("C++ runs only the commands that this implements"),
     };
     result.is_ok()
@@ -3018,34 +3680,6 @@ fn parse_date_time_string(string: &[u8]) -> Option<f64> {
     let date = make_day(year, month - 1.0, day);
     let time = make_time(hour, minute, second, millisecond);
     Some(make_date(date, time) - offset_minutes * 60_000.0)
-}
-
-/// Appends the remote value of the node, which serialize as a remote value gives, to the builder,
-/// https://w3c.github.io/webdriver-bidi/#serialize-as-a-remote-value
-#[unsafe(no_mangle)]
-pub extern "C" fn web_bidi_serialize_node(
-    builder: &JsonBuilder,
-    settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
-    node: &LentCppCell<cpp_class::Node>,
-    serialization_options: &FfiSerializationOptions,
-    result_ownership: ResultOwnership,
-) {
-    let vm = settings.vm();
-    let settings = CppEnvironmentSettingsObject::from_lent(settings);
-    // SAFETY: The node is live for the call.
-    let node = unsafe { DomNode::from_ptr(NonNull::from(node).as_ptr().cast()) }.expect("C++ passes the node");
-    let value = Root::new(
-        vm,
-        Value::from_object(wrap_node_in_realm(settings.realm(), node.cell())),
-    );
-    Serializer::serialize(
-        vm,
-        &settings,
-        value.value(),
-        serialization_options.into(),
-        result_ownership,
-    )
-    .append_to(builder);
 }
 
 /// The error reporting steps of log.entryAdded, for an exception that is not handled, given the settings object of
