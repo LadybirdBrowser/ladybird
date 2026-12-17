@@ -141,6 +141,7 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
                 self.expect(T::LParen);
                 let test = self.parse_expression(false, false);
                 self.expect(T::RParen);
+                self.note_result_use(test, result_use::IF_TEST);
                 self.mark(tag::MARK_IF_TEST, 0);
                 self.if_start = start;
                 let consequent = self.parse_statement(Context::If, false);
@@ -295,9 +296,7 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
                 if self.tok == T::KImport {
                     let (kind, _, _) = self.peek();
                     if kind == T::LParen || kind == T::Dot {
-                        let expression = self.parse_expression(false, false);
-                        self.semicolon();
-                        return self.ast.push(tag::EXPR_STMT, start, expression, 0);
+                        return self.parse_expression_statement(start);
                     }
                 }
                 if !top_level || !self.module {
@@ -325,9 +324,7 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
                     });
                     return 0;
                 }
-                let expression = self.parse_expression(false, false);
-                self.semicolon();
-                self.ast.push(tag::EXPR_STMT, start, expression, 0)
+                self.parse_expression_statement(start)
             }
         }
     }
@@ -385,7 +382,12 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
             self.next();
             return self.parse_labeled(start, name, context);
         }
+        self.parse_expression_statement(start)
+    }
+
+    fn parse_expression_statement(&mut self, start: u32) -> u32 {
         let expression = self.parse_expression(false, false);
+        self.note_result_use(expression, result_use::STATEMENT);
         self.semicolon();
         self.ast.push(tag::EXPR_STMT, start, expression, 0)
     }
@@ -855,6 +857,7 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
                 }
             }
         }
+        self.note_result_use(init, result_use::NONE);
         self.expect(T::Semi);
         let test = if self.tok == T::Semi {
             0
@@ -867,6 +870,7 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
         } else {
             self.parse_expression(false, false)
         };
+        self.note_result_use(update, result_use::NONE);
         self.expect(T::RParen);
         let body = self.parse_statement(Context::Single, false);
         let extra = self.ast.extra.len() as u32;

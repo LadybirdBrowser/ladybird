@@ -45,6 +45,7 @@ use crate::utf16::Utf16View;
 
 use libjs_abi::ArgumentsKind;
 use libjs_abi::FunctionNamePrefix;
+use libjs_parser::columns::result_use;
 
 use super::bindings::*;
 use super::context::Generator;
@@ -127,6 +128,13 @@ pub enum NameTargetKind {
     Resolved { environment: Operand },
     Lexical { known_initialized: bool },
     Declaration,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ResultUse {
+    Value,
+    Discard,
+    Test,
 }
 
 /// What writes the binding of an identifier, which determines when to resolve it.
@@ -693,15 +701,19 @@ pub(super) struct Disposal {
     kind: DisposableResourceKind,
 }
 
+/// A logical or conditional expression. The pending branch leads to the alternative or the end.
+#[derive(Clone, Copy)]
+pub(super) struct BranchExpression {
+    dst: Operand,
+    result_use: ResultUse,
+    pending: Label,
+    first_temporary: u32,
+}
+
 /// What is going on around the code being emitted, innermost last.
 #[derive(Clone, Copy)]
 pub(super) enum Control {
-    /// A logical or conditional expression. The pending branch leads to the alternative or the end.
-    BranchExpression {
-        dst: Operand,
-        pending: Label,
-        first_temporary: u32,
-    },
+    BranchExpression(BranchExpression),
     If {
         pending: Label,
     },
@@ -785,8 +797,6 @@ pub struct Stream {
     completion: Option<Operand>,
     /// The computed key that the next anonymous class gets as its name.
     pub(super) pending_computed_class_name: Option<Operand>,
-    /// The row of an expression whose value nothing looks at, even though no statement ends with it.
-    unused_value_row: u32,
 }
 
 impl Stream {
@@ -812,7 +822,6 @@ impl Stream {
         self.has_resolved_this = false;
         self.has_resolved_this_for_good = false;
         self.has_left_entry = false;
-        self.unused_value_row = u32::MAX;
         self.handler = None;
         self.handler_changes.clear();
         self.finallies.clear();
@@ -2713,10 +2722,14 @@ impl Generator<'_> {
         let (test, first_temporary) = self.pop_operand();
         let (else_label, then_label, first_temporary) = if let Some(operator) = logical {
             // logical_after_left already copied the locals on the stack.
-            let (_, end_label, first_temporary) = self.pop_branch_expression();
+            let BranchExpression {
+                pending,
+                first_temporary,
+                ..
+            } = self.pop_branch_expression();
             match operator {
-                LogicalOp::And => (end_label, None, first_temporary),
-                LogicalOp::Or => (self.new_label(), Some(end_label), first_temporary),
+                LogicalOp::And => (pending, None, first_temporary),
+                LogicalOp::Or => (self.new_label(), Some(pending), first_temporary),
                 LogicalOp::NullishCoalescing => unreachable!("a nullish test does not decide truthiness"),
             }
         } else {
@@ -2737,8 +2750,9 @@ impl Generator<'_> {
         let (else_label, first_temporary) = self.branch_on_test(logical, true);
         self.release_temporaries_from(first_temporary);
         let dst = self.temporary();
-        self.context.stream.controls.push(Control::BranchExpression {
+        self.push_branch_expression(BranchExpression {
             dst,
+            result_use: ResultUse::Value,
             pending: else_label,
             first_temporary,
         });
@@ -2746,36 +2760,38 @@ impl Generator<'_> {
 
     pub(super) fn conditional_after_consequent(&mut self) {
         let end_label = self.new_label();
-        let Some(Control::BranchExpression { dst, pending, .. }) = self.context.stream.controls.last_mut() else {
-            unreachable!("a conditional expression is what is going on")
-        };
-        let dst = *dst;
-        let else_label = core::mem::replace(pending, end_label);
-        self.finish_branch_value(dst);
+        let expression = self.pop_branch_expression();
+        self.finish_branch_value(expression.dst);
         self.jump(end_label);
-        self.bind_branch_label(else_label);
+        self.bind_branch_label(expression.pending);
+        self.push_branch_expression(BranchExpression {
+            pending: end_label,
+            ..expression
+        });
     }
 
     /// The value on top of the stack is the left side of `&&`, `||` or `??`.
-    pub(super) fn logical_after_left(&mut self, operator: LogicalOp, continuing: bool) {
+    pub(super) fn logical_after_left(&mut self, operator: LogicalOp, result_use: ResultUse, continuing: bool) {
         let (left, first_temporary) = self.pop_operand();
-        let (dst, end_label, first_temporary) = if continuing {
+        let expression = if continuing {
             self.pop_branch_expression()
         } else {
             self.copy_locals_on_stack();
             self.release_temporaries_from(first_temporary);
-            (self.temporary(), self.new_label(), first_temporary)
+            BranchExpression {
+                dst: self.temporary(),
+                result_use,
+                pending: self.new_label(),
+                first_temporary,
+            }
         };
+        let dst = expression.dst;
         self.move_value_to(dst, left);
         self.release_temporaries_from(dst.index() + 1);
         // NB: The value of a comparison is what the expression gives if it short-circuits.
         self.context.stream.last_comparison = None;
-        self.jump_if_short_circuited(operator, dst, end_label);
-        self.context.stream.controls.push(Control::BranchExpression {
-            dst,
-            pending: end_label,
-            first_temporary,
-        });
+        self.jump_if_short_circuited(operator, dst, expression.pending);
+        self.push_branch_expression(expression);
     }
 
     fn jump_if_short_circuited(&mut self, operator: LogicalOp, dst: Operand, end_label: Label) {
@@ -2794,16 +2810,25 @@ impl Generator<'_> {
         }
     }
 
-    fn pop_branch_expression(&mut self) -> (Operand, Label, u32) {
-        let Some(Control::BranchExpression {
-            dst,
-            pending,
-            first_temporary,
-        }) = self.context.stream.controls.pop()
-        else {
+    pub(super) fn is_tested_branch_expression(&self) -> bool {
+        matches!(
+            self.context.stream.controls.last(),
+            Some(Control::BranchExpression(BranchExpression {
+                result_use: ResultUse::Test,
+                ..
+            }))
+        )
+    }
+
+    fn push_branch_expression(&mut self, expression: BranchExpression) {
+        self.context.stream.controls.push(Control::BranchExpression(expression));
+    }
+
+    fn pop_branch_expression(&mut self) -> BranchExpression {
+        let Some(Control::BranchExpression(expression)) = self.context.stream.controls.pop() else {
             unreachable!("a logical or conditional expression is what is going on")
         };
-        (dst, pending, first_temporary)
+        expression
     }
 
     fn finish_branch_value(&mut self, dst: Operand) {
@@ -2813,10 +2838,10 @@ impl Generator<'_> {
     }
 
     pub(super) fn end_branch_expression(&mut self) {
-        let (dst, end_label, first_temporary) = self.pop_branch_expression();
-        self.finish_branch_value(dst);
-        self.bind_branch_label(end_label);
-        self.push_value(dst, first_temporary);
+        let expression = self.pop_branch_expression();
+        self.finish_branch_value(expression.dst);
+        self.bind_branch_label(expression.pending);
+        self.push_value(expression.dst, expression.first_temporary);
     }
 
     pub(super) fn discard_value(&mut self) {
@@ -3432,6 +3457,17 @@ impl Generator<'_> {
         self.context.stream.completion.is_some()
     }
 
+    #[inline(always)]
+    pub(super) fn result_use(&self, noted: u32) -> ResultUse {
+        match noted {
+            result_use::NONE => ResultUse::Discard,
+            result_use::STATEMENT if !self.tracks_completion() => ResultUse::Discard,
+            result_use::TEST => ResultUse::Test,
+            result_use::IF_TEST if !self.tracks_completion() => ResultUse::Test,
+            _ => ResultUse::Value,
+        }
+    }
+
     /// What the statement evaluated is of no use.
     #[inline(always)]
     pub(super) fn end_of_expression_statement(&mut self) {
@@ -3678,15 +3714,6 @@ impl Generator<'_> {
             .values
             .last()
             .is_some_and(|value| matches!(value.kind, ValKind::Target(_)))
-    }
-
-    #[inline(always)]
-    pub(super) fn is_unused_value_row(&self, row: usize) -> bool {
-        self.context.stream.unused_value_row == u32_from_usize(row)
-    }
-
-    pub(super) fn set_unused_value_row(&mut self, row: u32) {
-        self.context.stream.unused_value_row = row;
     }
 
     #[inline(always)]

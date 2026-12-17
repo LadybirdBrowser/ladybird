@@ -29,12 +29,14 @@ use crate::parser::literals::parse_bigint_literal;
 use libjs_parser::base::OutOfStack;
 use libjs_parser::columns::NONE;
 use libjs_parser::columns::function_flag;
+use libjs_parser::columns::result_use;
 use libjs_parser::columns::tag;
 use libjs_parser::token::N_ARGUMENTS;
 
 use super::context::Generator;
 use super::nodes::*;
 use super::scope::Identifier;
+use super::stream::ResultUse;
 use super::stream::Target;
 use super::stream::TargetBinding;
 use super::stream::ValKind;
@@ -326,18 +328,20 @@ impl Generator<'_> {
                         row += 1;
                         continue;
                     }
-                    let value_is_used = match next_tag(tags, row) {
-                        tag::MARK_DISCARD => false,
-                        tag::EXPR_STMT => self.tracks_completion(),
-                        _ => !self.is_unused_value_row(row),
-                    };
-                    self.update(UpdateOp::from_token(b), row_tag == tag::PREFIX_UPDATE, value_is_used);
+                    let operator = UpdateOp::from_token(b & ((1 << result_use::SHIFT) - 1));
+                    let value_is_used = self.result_use(b >> result_use::SHIFT) == ResultUse::Value;
+                    self.update(operator, row_tag == tag::PREFIX_UPDATE, value_is_used);
                 }
                 tag::CONDITIONAL => self.end_branch_expression(),
                 tag::MARK_CONDITIONAL_TEST => self.conditional_after_test(pending_logical.take()),
                 tag::MARK_CONDITIONAL_ELSE => self.conditional_after_consequent(),
                 tag::MARK_LOGICAL => {
-                    self.logical_after_left(logical_operator_of_mark(a), pending_logical.take().is_some());
+                    let result_use = self.result_use(b);
+                    self.logical_after_left(
+                        logical_operator_of_mark(a),
+                        result_use,
+                        pending_logical.take().is_some(),
+                    );
                 }
                 tag::MARK_DISCARD => self.discard_value(),
                 tag::SEQUENCE => {}
@@ -441,18 +445,12 @@ impl Generator<'_> {
                             self.private_name_in(Name(tree.node_a(NodeId(a))));
                         }
                         BinaryOrLogical::Binary(operator) => self.binary(operator),
-                        // A chain of the same operator can share one short-circuit target. A test
-                        // can consume that branch too, unless it has to reset statement completion.
+                        // The same operator or a test that comes next takes over the branches.
                         BinaryOrLogical::Logical(operator)
-                            if row + 1 < end_row
-                                && match tags[row + 1] {
-                                    tag::MARK_LOGICAL => a_column[row + 1] == u32::from(other),
-                                    tag::MARK_CONDITIONAL_TEST => !matches!(operator, LogicalOp::NullishCoalescing),
-                                    tag::MARK_IF_TEST => {
-                                        !self.tracks_completion() && !matches!(operator, LogicalOp::NullishCoalescing)
-                                    }
-                                    _ => false,
-                                } =>
+                            if self.is_tested_branch_expression()
+                                || row + 1 < end_row
+                                    && tags[row + 1] == tag::MARK_LOGICAL
+                                    && a_column[row + 1] == u32::from(other) =>
                         {
                             pending_logical = Some(operator);
                         }

@@ -620,9 +620,6 @@ impl Generator<'_> {
                 tree.node_tag(NodeId(init)),
                 tag::VAR | tag::LET | tag::CONST | tag::USING | tag::AWAIT_USING
             );
-            if is_expression {
-                self.set_unused_value_row(init);
-            }
             self.sweep_rows(row, init as usize + 1)?;
             row = init as usize + 1;
             if is_expression {
@@ -673,7 +670,6 @@ impl Generator<'_> {
             self.copy_scope_environment(bindings, environment);
         }
         if update != 0 {
-            self.set_unused_value_row(update);
             self.sweep_rows(update_first_row, update as usize + 1)?;
             self.drop_value();
             self.end_of_statement();
