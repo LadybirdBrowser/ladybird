@@ -887,6 +887,13 @@ impl BlockMarginState {
     /// negative of the margins since the last reset and of those of the top margin group, and flags for the rest.
     pub(super) fn compact(&self) -> Option<([CssPixels; 4], FlowMemoFlags)> {
         let group = self.top_margin_group.unwrap_or_default();
+        // The only fields omitted by the compact representation are the two
+        // quirky margins. Avoid unpacking all the flags to check them.
+        if self.margins_since_reset.largest_quirky != CssPixels::default()
+            || group.margins.largest_quirky != CssPixels::default()
+        {
+            return None;
+        }
         let margins = [
             self.margins_since_reset.largest_positive,
             self.margins_since_reset.most_negative,
@@ -909,7 +916,8 @@ impl BlockMarginState {
             (FlowMemoFlags::MARGINS_IGNORE_QUIRKY, self.ignores_quirky_margins),
         ]);
         // NB: Only a state that reads back the same is kept compact.
-        (Self::of_compact(self.block_container, margins, flags) == *self).then_some((margins, flags))
+        debug_assert_eq!(Self::of_compact(self.block_container, margins, flags), *self);
+        Some((margins, flags))
     }
 
     /// The margins of the contents of `block_container` that a memo keeps compact as `margins` and `flags`.
