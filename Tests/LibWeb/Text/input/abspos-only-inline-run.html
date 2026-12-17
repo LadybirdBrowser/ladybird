@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    main { position: relative; width: 300px; }
+    #float { float: left; width: 60px; height: 20px; }
+    #run { text-indent: 20px; line-height: 20px; }
+    span { position: absolute; width: 10px; height: 10px; }
+    #block { height: 40px; }
+</style>
+<main>
+    <div id="float"></div>
+    <div id="run"><span></span><span></span><div id="block"></div></div>
+</main>
+<script>
+    test(() => {
+        const run = document.getElementById("run");
+        const block = document.getElementById("block");
+        const positions = () => {
+            const boxes = [...run.querySelectorAll("span"), block];
+            println(boxes.map(box => `${box.offsetLeft},${box.offsetTop}`).join(" "));
+        };
+
+        // Both boxes use the empty line for their static positions. It takes up no height.
+        positions();
+        document.getElementById("float").remove();
+        positions();
+        run.style.textAlign = "center";
+        positions();
+        run.style.textAlign = "start";
+        run.dir = "rtl";
+        positions();
+    });
+</script>
