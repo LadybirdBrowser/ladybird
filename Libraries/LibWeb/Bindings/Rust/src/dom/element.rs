@@ -59,6 +59,8 @@ use crate::html::html_insertion::{
     fragment_serializing_algorithm_steps, get_trusted_type_compliant_input_for_legacy_sink,
     html_fragment_serialization, insert, is_in_xml_document, target_for_html_insertion,
 };
+use crate::html::navigable_scrolling::ScrollBehavior as NavigableScrollBehavior;
+use crate::html::navigable_scrolling::scroll_into_view::scroll_element_into_view;
 use crate::html::sanitizer::SetHTMLOptions;
 use crate::trusted_types::require_trusted_types_for_directive::does_sink_require_trusted_types;
 use crate::trusted_types::trusted_html::{TrustedHTML, TrustedHTMLOrDOMString};
@@ -80,6 +82,7 @@ use libweb_rust::dom::bindings::{
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::{NodeClassId, node_classes};
 use libweb_rust::dom::qualified_name;
+use libweb_rust::html::scroll_into_view::{ScrollIntoViewAlignment, ScrollIntoViewMode};
 
 /// https://dom.spec.whatwg.org/#concept-element
 #[derive(Clone, Trace)]
@@ -777,14 +780,6 @@ unsafe extern "C" {
         result: *mut *mut c_void,
     ) -> bool;
     fn web_dom_element_check_visibility(element: *mut c_void, flags: u8) -> bool;
-    fn web_dom_element_scroll_into_view(
-        element: *mut c_void,
-        behavior: u8,
-        block: u8,
-        inline: u8,
-        container: u8,
-        promise: *mut c_void,
-    );
     fn web_dom_element_attach_shadow(
         exception: *mut HookException,
         element: *mut c_void,
@@ -1082,7 +1077,14 @@ pub(crate) fn scroll_into_view(
     promise: StoredPromise,
     arg: BooleanOrScrollIntoViewOptions,
 ) -> WebIdlResult<()> {
-    let promise = promise.raw();
+    // 1. Let behavior be "auto".
+    // 2. Let block be "start".
+    // 3. Let inline be "nearest".
+    // 5. If arg is a ScrollIntoViewOptions dictionary, then:
+    //    1. Set behavior to the behavior dictionary member of options.
+    //    2. Set block to the block dictionary member of options.
+    //    3. Set inline to the inline dictionary member of options.
+    // 6. Otherwise, if arg is false, then set block to "end".
     let (behavior, block, inline, container) = match arg {
         BooleanOrScrollIntoViewOptions::Boolean(align_to_top) => (
             ScrollBehavior::Auto,
@@ -1101,17 +1103,25 @@ pub(crate) fn scroll_into_view(
             options.container,
         ),
     };
-    // SAFETY: The node is a live element, and the promise is live.
-    unsafe {
-        web_dom_element_scroll_into_view(
-            this.as_ptr(),
-            behavior as u8,
-            block as u8,
-            inline as u8,
-            container as u8,
-            promise.as_ptr().cast(),
-        );
-    }
+    let alignment = |position| match position {
+        ScrollLogicalPosition::Start => ScrollIntoViewAlignment::Start,
+        ScrollLogicalPosition::Center => ScrollIntoViewAlignment::Center,
+        ScrollLogicalPosition::End => ScrollIntoViewAlignment::End,
+        ScrollLogicalPosition::Nearest => ScrollIntoViewAlignment::Nearest,
+    };
+    scroll_element_into_view(
+        this.cell(),
+        match behavior {
+            ScrollBehavior::Auto => NavigableScrollBehavior::Auto,
+            ScrollBehavior::Instant => NavigableScrollBehavior::Instant,
+            ScrollBehavior::Smooth => NavigableScrollBehavior::Smooth,
+        },
+        alignment(block),
+        alignment(inline),
+        matches!(container, ScrollIntoViewContainer::Nearest),
+        Some(promise),
+        ScrollIntoViewMode::Always,
+    );
     Ok(())
 }
 

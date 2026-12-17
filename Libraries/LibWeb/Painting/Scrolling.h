@@ -50,8 +50,6 @@ CSSPixelPoint scroll_offset(Layout::Node const&);
 CSSPixelPoint minimum_scroll_offset(Layout::Node const&);
 CSSPixelPoint maximum_scroll_offset(Layout::Node const&);
 CSSPixelPoint clamp_scroll_offset(Layout::Node const&, CSSPixelPoint);
-CSSPixelRect scroll_snapport_rect(Layout::Node const&);
-CSSPixelRect scroll_snapport_rect(Layout::Node const&, CSSPixelRect scrollport);
 struct WheelScrollableAxes {
     bool horizontal { false };
     bool vertical { false };

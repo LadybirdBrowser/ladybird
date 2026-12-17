@@ -16,6 +16,7 @@ mod exports;
 mod gestures;
 mod perform;
 mod requests;
+pub(crate) mod scroll_into_view;
 mod user_input;
 
 use core::cell::RefCell;
@@ -147,6 +148,9 @@ unsafe extern "C" {
         document: *mut c_void,
         offset: FfiCssPixelPoint,
     ) -> bool;
+    /// The cell of the scrolls of the navigable of `document`, which this makes if it has none, or null if the
+    /// document has no navigable.
+    fn web_navigable_scrolling_of_document(document: *mut c_void) -> *mut c_void;
     fn web_navigable_scrolling_update_hover(navigable: *mut c_void);
     fn web_navigable_scrolling_decode_images_of_shown_documents_at_sizes_drawn(navigable: *mut c_void);
     /// Reads what the synthetic pseudo-element scroll node `id` has scrolled to into `offset`, or with `store`, stores
@@ -157,6 +161,15 @@ unsafe extern "C" {
         offset: &mut FfiCssPixelPoint,
         store: bool,
     ) -> bool;
+}
+
+/// The cell of the scrolls of the navigable of `document`, if it has a navigable.
+fn scrolling_of_document(document: &NodeCell) -> Option<ScrollingRef> {
+    // SAFETY: The document is live.
+    let scrolling =
+        NonNull::new(unsafe { web_navigable_scrolling_of_document((&raw const *document).cast_mut().cast()) })?;
+    // SAFETY: LibWeb answers the live cell of the scrolls of the navigable.
+    Some(unsafe { Gc::from_non_null(scrolling.cast()) })
 }
 
 fn on_main_thread() -> OnMainThreadByContract {

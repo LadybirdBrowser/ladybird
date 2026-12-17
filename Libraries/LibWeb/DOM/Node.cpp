@@ -3793,20 +3793,6 @@ public:
                 document.set_last_user_focus_was_by_pointer(focus_trigger == HTML::FocusTrigger::Click);
             return;
         }
-        case RustFFI::FocusAction::ScrollIntoView: {
-            HTML::ScrollIntoViewOptions scroll_options;
-            auto scroll_mode = ScrollIntoViewMode::Always;
-            if (value) {
-                scroll_options.block = Bindings::ScrollLogicalPosition::Center;
-                scroll_options.inline_ = Bindings::ScrollLogicalPosition::Center;
-                scroll_mode = ScrollIntoViewMode::IfNeeded;
-            } else {
-                scroll_options.block = Bindings::ScrollLogicalPosition::Nearest;
-                scroll_options.inline_ = Bindings::ScrollLogicalPosition::Nearest;
-            }
-            (void)as<Element>(*node).scroll_into_view(scroll_options, {}, scroll_mode);
-            return;
-        }
         case RustFFI::FocusAction::RequestFocusingStepsForRemoteNavigable: {
             auto& container = as<HTML::NavigableContainer>(*node);
             container.document().page().client().request_focusing_steps_for_remote_navigable(as<HTML::RemoteNavigable>(*container.content_navigable()), static_cast<HTML::FocusTrigger>(value));
@@ -4144,13 +4130,6 @@ public:
                 RustFFI::rust_html_select_list_box_mousedown(&self, as_if<Node>(event->target().ptr()), mouse_event->button, modifiers);
             }));
             as<Element>(*other).add_event_listener(UIEvents::EventNames::mousedown, IDLEventListener::create(mousedown_callback), {});
-            return false;
-        }
-        case RustFFI::SelectStep::ScrollOptionIntoView: {
-            HTML::ScrollIntoViewOptions scroll_options;
-            scroll_options.block = Bindings::ScrollLogicalPosition::Nearest;
-            scroll_options.inline_ = Bindings::ScrollLogicalPosition::Nearest;
-            as<Element>(*other).scroll_into_view(scroll_options, nullptr);
             return false;
         }
         case RustFFI::SelectStep::ForgetTypeAhead:
@@ -4551,6 +4530,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .accessible_name_elements = RustDOMHooks::accessible_name_elements,
         .directionality_step = RustDOMHooks::directionality_step,
         .cached_text_segmenter = RustDOMHooks::cached_text_segmenter,
+        .scroll_into_view = web_dom_scroll_into_view,
     },
     .editing = {
         .dispatch_history_input_event = Editing::RustEditingHooks::dispatch_history_input_event,

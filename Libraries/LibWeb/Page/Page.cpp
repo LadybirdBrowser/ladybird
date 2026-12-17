@@ -2848,13 +2848,7 @@ void Page::update_find_in_page_active_match(Vector<GC::Root<DOM::Range>> const& 
     // NB: Scroll the matched text itself into view. An element around it can be wider than the viewport, as a <pre> of
     //     long lines is, and then scrolling it into view leaves the match where it is.
     document.update_layout(DOM::UpdateLayoutReason::RangeGetClientRects);
-    Layout::ForcedReadScope read { document };
-    DOM::scroll_a_target_into_view(
-        read,
-        DOM::ScrollIntoViewTarget { static_cast<DOM::AbstractRange*>(current_range.ptr()) },
-        DOM::Element::ScrollBehavior::Instant,
-        DOM::Element::ScrollLogicalPosition::Nearest,
-        DOM::Element::ScrollLogicalPosition::Nearest);
+    DOM::web_dom_scroll_into_view(nullptr, current_range.ptr(), Bindings::ScrollBehavior::Instant, Bindings::ScrollLogicalPosition::Nearest, Bindings::ScrollLogicalPosition::Nearest);
 }
 
 void Page::update_find_in_page_highlighted_matches(Vector<GC::Root<DOM::Range>> const& matches, bool highlight_all_matches)

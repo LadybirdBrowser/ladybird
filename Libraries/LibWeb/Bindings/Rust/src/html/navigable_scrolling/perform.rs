@@ -261,6 +261,39 @@ impl NavigableScrolling {
         }
     }
 
+    /// Performs a programmatic scroll of the box of `element`, an element and its unique ID, or of the viewport without
+    /// one, as a call in from C++.
+    pub(super) fn perform_a_scroll(
+        &self,
+        element: Option<(CppCell, i64)>,
+        position: CssPixelPoint,
+        behavior: ScrollBehavior,
+        relative_displacement: Option<CssPixelPoint>,
+    ) -> StoredPromise {
+        let _call_in = self.call_in(None);
+        let Some((element, element_id)) = element else {
+            return self.perform_a_scroll_of_the_viewport(
+                position,
+                behavior,
+                ScrollTrigger::Programmatic,
+                relative_displacement,
+                ScrollKind::Absolute,
+                ScrollAnimationKind::SmoothScroll,
+            );
+        };
+        self.perform_a_scroll_of_a_scrolling_box(
+            StableId::of(element_id, NodeKind::Element),
+            &ScrollOfScrollingBox {
+                position,
+                behavior,
+                associated_element: Some(element),
+                relative_displacement,
+                ..ScrollOfScrollingBox::default()
+            },
+        )
+        .promise
+    }
+
     /// Performs the scroll with an execution context of the realm of the document, which steps that no script runs
     /// need.
     pub(super) fn perform_a_scroll_with_execution_context(

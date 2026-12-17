@@ -108,11 +108,7 @@ bool FormAssociatedElement::show_validation_message()
     // A focus handler can hide the anchor. Keep the focus decision, and omit the prompt for the hidden field.
     if (!anchor.check_visibility({}))
         return true;
-    DOM::Element::ScrollIntoViewOptions options;
-    options.block = DOM::Element::ScrollLogicalPosition::Nearest;
-    options.inline_ = DOM::Element::ScrollLogicalPosition::Nearest;
-    options.behavior = DOM::Element::ScrollBehavior::Instant;
-    anchor.scroll_into_view(options, nullptr);
+    DOM::web_dom_scroll_into_view(&anchor, nullptr, Bindings::ScrollBehavior::Instant, Bindings::ScrollLogicalPosition::Nearest, Bindings::ScrollLogicalPosition::Nearest);
 
     auto& document = anchor.document();
     auto navigable = document.navigable();
@@ -264,8 +260,6 @@ static void reveal_cursor_in_scrolling_boxes(HTMLElement& element, DOM::Text* te
         return;
     if (!text_node || !text_node->is_connected())
         return;
-    auto& document = text_node->document();
-    Layout::ForcedReadScope read { document };
     auto offset = min<WebIDL::UnsignedLong>(selection_end, text_node->length());
     // OPTIMIZATION: A live range would stay registered with the document until it is garbage collected, and every change
     //               to the DOM would have to adjust it until then.
@@ -277,7 +271,7 @@ static void reveal_cursor_in_scrolling_boxes(HTMLElement& element, DOM::Text* te
     });
     if (!cursor_has_rect)
         return;
-    DOM::scroll_a_target_into_view(read, DOM::ScrollIntoViewTarget { static_cast<DOM::AbstractRange*>(cursor.ptr()) }, DOM::Element::ScrollBehavior::Instant, DOM::Element::ScrollLogicalPosition::Nearest, DOM::Element::ScrollLogicalPosition::Nearest);
+    DOM::web_dom_scroll_into_view(nullptr, cursor.ptr(), Bindings::ScrollBehavior::Instant, Bindings::ScrollLogicalPosition::Nearest, Bindings::ScrollLogicalPosition::Nearest);
 }
 
 void FormAssociatedTextControlElement::reveal_cursor_after_edit()

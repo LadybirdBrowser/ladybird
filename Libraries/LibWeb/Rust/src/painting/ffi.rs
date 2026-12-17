@@ -26,10 +26,11 @@ pub(crate) use main_thread_entries::{
     MainThreadFfiEntry, all_point_hits, caret_at_point,
     first_wheel_scrollable_box_along_axis_in_containing_block_chain, hit_caret_position,
     layout_row_paintable_maximum_scroll_offset, layout_row_paintable_minimum_scroll_offset,
-    layout_row_paintable_wheel_scrollable_axes, main_visual_context_tree, render_state_box_ending_scroll_chain,
-    render_state_first_wheel_scrollable_box_in_containing_block_chain, render_state_is_scroll_snap_container,
-    render_state_sticky_device_offset, select_resnap_destination, select_snap_destination, take_recording_traces,
-    topmost_point_hit,
+    layout_row_paintable_wheel_scrollable_axes, layout_row_scroll_snapport_rect, main_visual_context_tree,
+    render_state_box_ending_scroll_chain, render_state_first_wheel_scrollable_box_in_containing_block_chain,
+    render_state_is_scroll_snap_container, render_state_sticky_device_offset,
+    render_state_translations_snap_to_device_pixels, select_resnap_destination, select_snap_destination,
+    take_recording_traces, topmost_point_hit,
 };
 
 crate::render_state::held_node_entries!();

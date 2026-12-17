@@ -870,6 +870,27 @@ fn compare_boundary_points(
     })
 }
 
+/// The start node of `range`.
+pub fn start_container(cx: impl OnMainThread, range: &RangeCell) -> &NodeCell {
+    let main_thread = MainThread::of(cx);
+    let (start, _) = range.core().start(&main_thread);
+    // SAFETY: The range keeps its start node alive for as long as it is borrowed.
+    unsafe { &*core::ptr::from_ref(start.cell()) }
+}
+
+/// The start node of `range` and its common ancestor.
+pub(crate) fn start_node_and_common_ancestor(main_thread: &MainThread<'_>, range: &RangeCell) -> (NodeRef, NodeRef) {
+    let (start, _) = range.core().start(main_thread);
+    let common_ancestor = get_the_common_ancestor(main_thread, range.core());
+    // SAFETY: The range keeps its start node, and so its ancestors, alive.
+    unsafe {
+        (
+            NodeRef::from_cell(start.cell(), main_thread),
+            NodeRef::from_cell(common_ancestor.cell(), main_thread),
+        )
+    }
+}
+
 /// https://dom.spec.whatwg.org/#get-the-common-ancestor
 fn get_the_common_ancestor<'a>(main_thread: &'a MainThread<'_>, range: &RangeCore) -> Node<'a> {
     // To get the common ancestor of a live range range:
