@@ -80,7 +80,7 @@ GC::Ref<HTMLCollection> ParentNode::children()
     // The children getter steps are to return an HTMLCollection collection rooted at this matching only element children.
     auto& children = ensure_rare_data().children;
     if (!children) {
-        children = HTMLCollection::create(*this, HTMLCollection::Scope::Children, HTMLCollection::BuiltinFilter {});
+        children = HTMLCollection::create(*this, HTMLCollection::Scope::Children, HTMLCollection::Filter {});
     }
     return *children;
 }
@@ -119,7 +119,7 @@ GC::Ref<HTMLCollection> ParentNode::create_elements_by_tag_name_collection(Utf16
 {
     // 1. If qualifiedName is "*" (U+002A), return a HTMLCollection rooted at root, whose filter matches only descendant elements.
     if (qualified_name == u"*"sv) {
-        return HTMLCollection::create(*this, HTMLCollection::Scope::Descendants, HTMLCollection::BuiltinFilter {});
+        return HTMLCollection::create(*this, HTMLCollection::Scope::Descendants, HTMLCollection::Filter {});
     }
 
     // 2. Otherwise, if root’s node document is an HTML document, return a HTMLCollection rooted at root, whose filter matches the following descendant elements:
@@ -127,7 +127,7 @@ GC::Ref<HTMLCollection> ParentNode::create_elements_by_tag_name_collection(Utf16
     //    - Whose namespace is not the HTML namespace and whose qualified name is qualifiedName.
     if (root().document().document_type() == Document::Type::HTML) {
         return HTMLCollection::create(*this, HTMLCollection::Scope::Descendants,
-            HTMLCollection::BuiltinFilter {
+            HTMLCollection::Filter {
                 .filter = RustFFI::CollectionFilter::QualifiedNameInHtmlDocument,
                 .name = qualified_name,
                 .other_name = qualified_name.to_ascii_lowercase(),
@@ -135,7 +135,7 @@ GC::Ref<HTMLCollection> ParentNode::create_elements_by_tag_name_collection(Utf16
     }
 
     // 3. Otherwise, return a HTMLCollection rooted at root, whose filter matches descendant elements whose qualified name is qualifiedName.
-    return HTMLCollection::create(*this, HTMLCollection::Scope::Descendants, HTMLCollection::BuiltinFilter { .filter = RustFFI::CollectionFilter::QualifiedName, .name = qualified_name });
+    return HTMLCollection::create(*this, HTMLCollection::Scope::Descendants, HTMLCollection::Filter { .filter = RustFFI::CollectionFilter::QualifiedName, .name = qualified_name });
 }
 
 // https://dom.spec.whatwg.org/#concept-getelementsbytagnamens
@@ -148,22 +148,22 @@ GC::Ref<HTMLCollection> ParentNode::get_elements_by_tag_name_ns(Optional<Utf16Fl
 
     // 2. If both namespace and localName are "*" (U+002A), return a HTMLCollection rooted at root, whose filter matches descendant elements.
     if (namespace_ == u"*"sv && local_name == u"*"sv) {
-        return HTMLCollection::create(*this, HTMLCollection::Scope::Descendants, HTMLCollection::BuiltinFilter {});
+        return HTMLCollection::create(*this, HTMLCollection::Scope::Descendants, HTMLCollection::Filter {});
     }
 
     // 3. Otherwise, if namespace is "*" (U+002A), return a HTMLCollection rooted at root, whose filter matches descendant elements whose local name is localName.
     if (namespace_ == u"*"sv) {
-        return HTMLCollection::create(*this, HTMLCollection::Scope::Descendants, HTMLCollection::BuiltinFilter { .filter = RustFFI::CollectionFilter::LocalName, .name = local_name });
+        return HTMLCollection::create(*this, HTMLCollection::Scope::Descendants, HTMLCollection::Filter { .filter = RustFFI::CollectionFilter::LocalName, .name = local_name });
     }
 
     // 4. Otherwise, if localName is "*" (U+002A), return a HTMLCollection rooted at root, whose filter matches descendant elements whose namespace is namespace.
     if (local_name == u"*"sv) {
-        return HTMLCollection::create(*this, HTMLCollection::Scope::Descendants, HTMLCollection::BuiltinFilter { .filter = RustFFI::CollectionFilter::Namespace, .name = move(namespace_) });
+        return HTMLCollection::create(*this, HTMLCollection::Scope::Descendants, HTMLCollection::Filter { .filter = RustFFI::CollectionFilter::Namespace, .name = move(namespace_) });
     }
 
     // 5. Otherwise, return a HTMLCollection rooted at root, whose filter matches descendant elements whose namespace is namespace and local name is localName.
     return HTMLCollection::create(*this, HTMLCollection::Scope::Descendants,
-        HTMLCollection::BuiltinFilter {
+        HTMLCollection::Filter {
             .filter = RustFFI::CollectionFilter::NamespaceAndLocalName,
             .name = move(namespace_),
             .other_name = local_name,
@@ -200,12 +200,11 @@ GC::Ref<HTMLCollection> ParentNode::get_elements_by_class_name(Utf16View class_n
         append_class_name(class_names.substring_view(*token_start));
 
     return HTMLCollection::create(*this, HTMLCollection::Scope::Descendants,
-        HTMLCollection::BuiltinFilter {
+        HTMLCollection::Filter {
             .filter = RustFFI::CollectionFilter::ClassNames,
             .class_names = move(list_of_class_names),
             .in_quirks_mode = document().in_quirks_mode(),
-        },
-        HTMLCollection::AttributeInvalidationType::Class);
+        });
 }
 
 void elements_with_id(Node const& scope_root, Utf16View id, InTreeOrder in_tree_order, RootedNodeList& result)

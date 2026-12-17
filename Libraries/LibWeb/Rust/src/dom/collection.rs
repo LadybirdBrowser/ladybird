@@ -5,7 +5,7 @@
  */
 
 //! Live collections, HTMLCollection and the live NodeList objects: their state, which C++ keeps in cores whose layout
-//! is defined here, the walks that find the nodes they represent, and the filters that need no C++ state.
+//! is defined here, the walks that find the nodes they represent, and their filters.
 //! https://dom.spec.whatwg.org/#concept-collection
 //!
 //! A collection represents the nodes under its root that its filter matches, in tree order. It remembers the last node
@@ -18,8 +18,7 @@
 //! What a collection remembers holds while the versions it was found at are the current ones, see CollectionValidity.
 //! The collection holds the nodes it remembers weakly: while the versions are current, they are all in the tree its
 //! root is in, which the root keeps alive, and C++ forgets them once one of them dies.
-//! The filters that C++ keeps are called through hooks::collection_filter_matches(), which runs no script and changes
-//! no tree. The collections themselves are C++ cells, which never move, and which the C++ caller keeps alive.
+//! The collections themselves are C++ cells, which never move, and which the C++ caller keeps alive.
 
 use core::cell::Cell;
 use core::cell::UnsafeCell;
@@ -47,13 +46,19 @@ use super::rare_extras::rare_extras;
 use super::strings::FlyStringField;
 use super::strings::OptionalFlyStringField;
 use super::strings::equals_ignoring_ascii_case;
+use super::strings::units_equal;
 use super::strings::units_equal_ascii;
 use super::tree_version::dom_tree_version;
 use super::tree_version::last_stamp;
 use super::tree_version::take_next_stamp;
+use crate::html::all_collection;
+use crate::html::all_collection::non_empty_name;
+use crate::html::form;
+use crate::html::form_owner::associated_elements;
 use crate::html::form_owner::is_listed;
+use crate::html::label;
+use crate::html::named_properties;
 use crate::html::option;
-use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::html::presentational_hints::has_attribute;
 use crate::html::table;
 use crate::stage::MainThread;
@@ -82,7 +87,8 @@ pub const STATIC_NODE_LIST_ITEMS_OFFSET: usize = 40;
 pub const RARE_DATA_CHILD_NODES_OFFSET: usize = 40;
 pub const RARE_DATA_CHILDREN_OFFSET: usize = 44;
 
-/// Where DOM::HTMLCollection embeds its names, right after its core, which HTMLCollection.cpp asserts.
+/// Where DOM::HTMLCollection and DOM::LiveNodeList embed their names, right after their cores, which
+/// HTMLCollection.cpp and LiveNodeList.cpp assert.
 pub const COLLECTION_NAMES_OFFSET: usize = 128;
 
 const _: () = assert!(COLLECTION_NAMES_OFFSET == COLLECTION_CORE_OFFSET + size_of::<CollectionCore>());
@@ -100,8 +106,6 @@ pub const COLLECTION_IN_QUIRKS_MODE: u8 = 1 << 1;
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CollectionFilter {
-    /// The ones the C++ filter of the collection matches, which hooks::collection_filter_matches() asks.
-    Host,
     /// All of them.
     All,
     /// The elements whose qualified name is the name.
@@ -168,6 +172,33 @@ pub enum CollectionFilter {
     /// The script elements, which the scripts attribute of a document matches.
     /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-scripts
     ScriptElements,
+    /// The label elements.
+    LabelElements,
+    /// The label elements in the tree of the root whose labeled control is the root, which the labels attribute of a
+    /// labelable element matches.
+    /// https://html.spec.whatwg.org/multipage/forms.html#dom-lfe-labels
+    LabelsOfElement,
+    /// The form controls of the root, which the elements attribute of a form element matches.
+    /// https://html.spec.whatwg.org/multipage/forms.html#dom-form-elements
+    FormControls,
+    /// The form controls of the root, a form element, whose id or name attribute is the name.
+    /// https://html.spec.whatwg.org/multipage/forms.html#dom-form-nameditem
+    NamedFormControls,
+    /// The img elements whose form owner is the root and whose id or name attribute is the name.
+    /// https://html.spec.whatwg.org/multipage/forms.html#dom-form-nameditem
+    NamedFormImages,
+    /// The HTML elements whose name attribute is the name, which the getElementsByName() method of a document matches.
+    /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-getelementsbyname
+    ElementsByName,
+    /// The "all"-named elements whose name attribute is the name, and the elements whose ID is the name.
+    /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#concept-get-all-named
+    AllNamedElements,
+    /// The named elements of a document with the name.
+    /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-nameditem-filter
+    NamedElementsOfDocument,
+    /// The elements among the named objects of a window with the name.
+    /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-nameditem-filter
+    NamedElementsOfWindow,
 }
 
 impl CollectionFilter {
@@ -179,30 +210,36 @@ impl CollectionFilter {
         }
     }
 
-    /// Whether the filter matches the nodes of a class, or local name, of its own, and so has no names.
+    /// Whether a collection with the filter finds its nodes other than by walking its scope, and so keeps their list.
     #[inline(always)]
-    const fn is_unnamed(self) -> bool {
+    const fn finds_nodes_in_own_order(self) -> bool {
         matches!(
             self,
-            Self::Host
-                | Self::All
-                | Self::AreaElements
-                | Self::OptionElements
-                | Self::RowElements
-                | Self::CellElements
-                | Self::TBodyElements
-                | Self::TableRows
-                | Self::ListedElements
-                | Self::SelectOptions
-                | Self::SelectedOptions
-                | Self::NoElements
-                | Self::NamedAnchorElements
-                | Self::ImageElements
-                | Self::EmbedElements
-                | Self::LinkElements
-                | Self::FormElements
-                | Self::ScriptElements
+            Self::TableRows
+                | Self::LabelsOfElement
+                | Self::FormControls
+                | Self::NamedFormControls
+                | Self::NamedFormImages
         )
+    }
+
+    /// The state other than the tree that the filter reads.
+    const fn attribute_type(self) -> CollectionAttributeType {
+        match self {
+            Self::ClassNames => CollectionAttributeType::Class,
+            Self::NamedAnchorElements => CollectionAttributeType::Name,
+            Self::AllNamedElements | Self::NamedElementsOfDocument | Self::NamedElementsOfWindow => {
+                CollectionAttributeType::IdOrName
+            }
+            Self::LinkElements => CollectionAttributeType::Href,
+            Self::ListedElements
+            | Self::LabelsOfElement
+            | Self::FormControls
+            | Self::NamedFormControls
+            | Self::NamedFormImages => CollectionAttributeType::FormControls,
+            Self::SelectedOptions => CollectionAttributeType::OptionSelectedness,
+            _ => CollectionAttributeType::None,
+        }
     }
 }
 
@@ -272,7 +309,7 @@ pub enum ChildWalk {
     Repeat,
 }
 
-/// The state of a live collection, but for its C++ filter, which C++ keeps.
+/// The state of a live collection.
 #[derive(Trace)]
 #[repr(C)]
 pub struct CollectionCore {
@@ -294,16 +331,12 @@ pub struct CollectionCore {
     /// The last stamp handed out when the versions were last found current, which tells that they still are while no
     /// version has taken a stamp since.
     stamp: Cell<u64>,
-    // NB: C++ sets the fields from filter through cpp_state as it constructs the collection.
     filter: CollectionFilter,
     scope: CollectionScope,
     validity: CollectionValidity,
     attribute_type: CollectionAttributeType,
     /// The COLLECTION_* flags.
     flags: u8,
-    /// A byte that only C++ writes, for the state of its collection classes, and that is zero for a collection that
-    /// C++ keeps no state of its own for, see HTMLCollection.h.
-    cpp_state: u8,
     child_walk: Cell<ChildWalk>,
     /// The nodes the collection represents, as many as its length, or null where it remembers no list of them. The
     /// collection owns the list, which forget_nodes() frees, and holds its nodes weakly, see the module.
@@ -315,11 +348,10 @@ const _: () = assert!(size_of::<CollectionCore>() == 56 && align_of::<Collection
 // NB: HTMLCollection.cpp asserts the same layout of the struct it includes.
 const _: () = assert!(offset_of!(CollectionCore, stamp) == 32);
 const _: () = assert!(offset_of!(CollectionCore, filter) == 40);
-const _: () = assert!(offset_of!(CollectionCore, cpp_state) == 45);
 const _: () = assert!(offset_of!(CollectionCore, list) == 48);
 
-/// The names a named filter compares with, which only DOM::HTMLCollection has, right after its core, as only its
-/// filters are named. C++ sets them as it constructs the collection, and never changes them after that.
+/// The names a filter compares with, right after the core. C++ sets them as it constructs the collection, and never
+/// changes them after that.
 #[repr(C)]
 pub struct CollectionNames {
     /// The name the filter compares with, see CollectionFilter.
@@ -341,7 +373,32 @@ impl CollectionCore {
     pub const CURSOR_OFFSET: usize = COLLECTION_CORE_OFFSET + offset_of!(Self, cursor);
     pub const CURSOR_INDEX_OFFSET: usize = COLLECTION_CORE_OFFSET + offset_of!(Self, cursor_index);
     pub const STAMP_OFFSET: usize = COLLECTION_CORE_OFFSET + offset_of!(Self, stamp);
-    pub const CPP_STATE_OFFSET: usize = COLLECTION_CORE_OFFSET + offset_of!(Self, cpp_state);
+
+    fn new(root: NodeRef, scope: CollectionScope, filter: CollectionFilter, flags: u8) -> Self {
+        let is_of_nodes = flags & COLLECTION_OF_NODES != 0;
+        let validity = match (is_of_nodes, scope, filter) {
+            (true, CollectionScope::Children, CollectionFilter::All) => CollectionValidity::NodeTree,
+            (true, ..) => CollectionValidity::DomTree,
+            (false, CollectionScope::Children, _) => CollectionValidity::ElementChildren,
+            (false, CollectionScope::Descendants, _) => CollectionValidity::ElementTree,
+        };
+        Self {
+            root: NodeMember::new(root.pointer()),
+            cursor: NodeMember::null(),
+            cursor_index: Cell::new(0),
+            length: Cell::new(COLLECTION_LENGTH_UNKNOWN),
+            tree_version: Cell::new(0),
+            attribute_version: Cell::new(0),
+            stamp: Cell::new(0),
+            filter,
+            scope,
+            validity,
+            attribute_type: filter.attribute_type(),
+            flags,
+            child_walk: Cell::new(ChildWalk::None),
+            list: Cell::new(core::ptr::null_mut()),
+        }
+    }
 
     /// The childNodes or children collection.
     fn is_child_collection(&self) -> bool {
@@ -527,18 +584,10 @@ impl CollectionCell {
         }
     }
 
-    /// Whether C++ keeps state of its own for the collection, with which C++ finds the nodes it represents.
-    #[inline(always)]
-    pub(crate) fn has_cpp_state(&self) -> bool {
-        self.core().cpp_state != 0
-    }
-
-    /// The names of a collection whose filter is a named one, see CollectionNames.
     #[inline(always)]
     fn names(&self) -> &CollectionNames {
-        debug_assert!(!self.core().filter.is_unnamed());
-        // SAFETY: Only a DOM::HTMLCollection has a named filter, and it embeds its names COLLECTION_NAMES_OFFSET bytes
-        //         into its cell, which HTMLCollection.cpp asserts.
+        // SAFETY: Every HTMLCollection and LiveNodeList embeds its names COLLECTION_NAMES_OFFSET bytes into its cell, which
+        //         HTMLCollection.cpp and LiveNodeList.cpp assert.
         unsafe {
             &*(self as *const Self)
                 .byte_add(COLLECTION_NAMES_OFFSET)
@@ -575,98 +624,56 @@ fn identity(name: Option<&FlyStringField>) -> Option<usize> {
     name.map(FlyStringField::raw_identity)
 }
 
-/// Whether the filter of `collection`, which is a named filter, matches `element`.
+/// Whether `collection`, which finds its nodes by walking its scope, represents `node`, which is in its scope.
 #[inline(always)]
-fn element_matches(collection: &CollectionCell, element: Element<'_>) -> bool {
-    let core = collection.core();
-    let names = collection.names();
-    let name = || names.name.get().expect("the filter has a name");
-    let other_name = || names.other_name.get().expect("the filter has another name");
-    let qualified_name = || element.core().qualified_name().as_string().raw_identity();
-    match core.filter {
-        CollectionFilter::Host
-        | CollectionFilter::All
-        | CollectionFilter::AreaElements
-        | CollectionFilter::OptionElements
-        | CollectionFilter::RowElements
-        | CollectionFilter::CellElements
-        | CollectionFilter::TBodyElements
-        | CollectionFilter::TableRows
-        | CollectionFilter::ListedElements
-        | CollectionFilter::SelectOptions
-        | CollectionFilter::SelectedOptions
-        | CollectionFilter::NoElements
-        | CollectionFilter::NamedAnchorElements
-        | CollectionFilter::ImageElements
-        | CollectionFilter::EmbedElements
-        | CollectionFilter::LinkElements
-        | CollectionFilter::FormElements
-        | CollectionFilter::ScriptElements => unreachable!("the filter is a named one"),
-        CollectionFilter::QualifiedName => qualified_name() == name().raw_identity(),
-        CollectionFilter::QualifiedNameInHtmlDocument => {
-            // NB: An element is in the HTML namespace exactly when it is an HTMLElement.
-            let is_html = element.node().class_id().is_a(NodeClassId::HTMLElement);
-            qualified_name() == if is_html { other_name() } else { name() }.raw_identity()
-        }
-        CollectionFilter::LocalName => element.local_name().raw_identity() == name().raw_identity(),
-        CollectionFilter::Namespace => identity(element.namespace()) == identity(names.name.get()),
-        CollectionFilter::NamespaceAndLocalName => {
-            identity(element.namespace()) == identity(names.name.get())
-                && element.local_name().raw_identity() == other_name().raw_identity()
-        }
-        CollectionFilter::ClassNames => {
-            let class_names = names.class_names.as_slice();
-            let ignoring_ascii_case = core.flags & COLLECTION_IN_QUIRKS_MODE != 0;
-            if class_names.is_empty() {
-                return false;
-            }
-            for class_name in class_names {
-                if !has_class(element, class_name, ignoring_ascii_case) {
-                    return false;
-                }
-            }
-            true
-        }
-    }
-}
-
-/// Whether `collection` represents `node`, which is in its scope.
-#[inline(always)]
-fn matches(main_thread: &mut MainThread<'_>, collection: &CollectionCell, node: NodeRef) -> bool {
-    let core = collection.core();
-    match core.filter {
-        CollectionFilter::Host => {
-            (core.flags & COLLECTION_OF_NODES != 0 || node.is_element())
-                && hooks::collection_filter_matches(main_thread, collection, node)
-        }
-        _ => builtin_filter_matches(main_thread, collection, node),
-    }
-}
-
-/// Whether `collection`, whose filter is no Host filter, represents `node`, which is in its scope.
-#[inline(always)]
-fn builtin_filter_matches(main_thread: &MainThread<'_>, collection: &CollectionCell, node: NodeRef) -> bool {
+fn matches(main_thread: &MainThread<'_>, collection: &CollectionCell, node: NodeRef) -> bool {
     let core = collection.core();
     if core.flags & COLLECTION_OF_NODES == 0 && !node.is_element() {
         return false;
     }
     let element = || as_element(main_thread, node);
+    let names = || collection.names();
+    let name = || names().name.get().expect("the filter has a name");
+    let other_name = || names().other_name.get().expect("the filter has another name");
+    let qualified_name = || element().core().qualified_name().as_string().raw_identity();
     match core.filter {
         CollectionFilter::All => true,
+        CollectionFilter::QualifiedName => qualified_name() == name().raw_identity(),
+        CollectionFilter::QualifiedNameInHtmlDocument => {
+            // NB: An element is in the HTML namespace exactly when it is an HTMLElement.
+            let is_html = node.class_id().is_a(NodeClassId::HTMLElement);
+            qualified_name() == if is_html { other_name() } else { name() }.raw_identity()
+        }
+        CollectionFilter::LocalName => element().local_name().raw_identity() == name().raw_identity(),
+        CollectionFilter::Namespace => identity(element().namespace()) == identity(names().name.get()),
+        CollectionFilter::NamespaceAndLocalName => {
+            identity(element().namespace()) == identity(names().name.get())
+                && element().local_name().raw_identity() == other_name().raw_identity()
+        }
+        CollectionFilter::ClassNames => {
+            let class_names = names().class_names.as_slice();
+            let ignoring_ascii_case = core.flags & COLLECTION_IN_QUIRKS_MODE != 0;
+            if class_names.is_empty() {
+                return false;
+            }
+            for class_name in class_names {
+                if !has_class(element(), class_name, ignoring_ascii_case) {
+                    return false;
+                }
+            }
+            true
+        }
         CollectionFilter::AreaElements => node.class_id() == NodeClassId::HTMLAreaElement,
         CollectionFilter::OptionElements => node.class_id() == NodeClassId::HTMLOptionElement,
         CollectionFilter::RowElements => node.class_id() == NodeClassId::HTMLTableRowElement,
         CollectionFilter::CellElements => node.class_id() == NodeClassId::HTMLTableCellElement,
         CollectionFilter::TBodyElements => units_equal_ascii(element().local_name().units(), "tbody"),
-        CollectionFilter::TableRows => unreachable!("a table's rows are found in an order of their own"),
         CollectionFilter::ListedElements => is_listed(node),
         CollectionFilter::SelectOptions => is_option_of_select(node, core.root()),
         CollectionFilter::SelectedOptions => is_option_of_select(node, core.root()) && option::selectedness(node),
         CollectionFilter::NoElements => false,
-        // NB: C++'s Element::name() keeps the value of the name attribute where it is not empty.
         CollectionFilter::NamedAnchorElements => {
-            node.class_id().is_a(NodeClassId::HTMLAnchorElement)
-                && attribute_in_no_namespace(element(), "name").is_some_and(|name| !name.is_empty())
+            node.class_id().is_a(NodeClassId::HTMLAnchorElement) && non_empty_name(main_thread, node).is_some()
         }
         CollectionFilter::ImageElements => node.class_id().is_a(NodeClassId::HTMLImageElement),
         CollectionFilter::EmbedElements => node.class_id().is_a(NodeClassId::HTMLEmbedElement),
@@ -676,7 +683,23 @@ fn builtin_filter_matches(main_thread: &MainThread<'_>, collection: &CollectionC
         }
         CollectionFilter::FormElements => node.class_id().is_a(NodeClassId::HTMLFormElement),
         CollectionFilter::ScriptElements => node.class_id().is_a(NodeClassId::HTMLScriptElement),
-        _ => element_matches(collection, element()),
+        CollectionFilter::LabelElements => node.class_id() == NodeClassId::HTMLLabelElement,
+        CollectionFilter::ElementsByName => {
+            node.class_id().is_a(NodeClassId::HTMLElement)
+                && non_empty_name(main_thread, node).is_some_and(|value| units_equal(value.units(), name().units()))
+        }
+        CollectionFilter::AllNamedElements => all_collection::matches_name(main_thread, node, name().units()),
+        CollectionFilter::NamedElementsOfDocument => {
+            named_properties::is_named_element_with_name(main_thread, node, name().units())
+        }
+        CollectionFilter::NamedElementsOfWindow => {
+            named_properties::is_named_object_of_window(main_thread, node, name())
+        }
+        CollectionFilter::TableRows
+        | CollectionFilter::LabelsOfElement
+        | CollectionFilter::FormControls
+        | CollectionFilter::NamedFormControls
+        | CollectionFilter::NamedFormImages => unreachable!("the collection finds its nodes in an order of its own"),
     }
 }
 
@@ -769,8 +792,8 @@ pub(crate) fn length(main_thread: &mut MainThread<'_>, collection: &CollectionCe
 #[inline(never)]
 fn count(main_thread: &mut MainThread<'_>, collection: &CollectionCell) -> u32 {
     let core = collection.core();
-    if core.filter == CollectionFilter::TableRows {
-        remember_table_rows(main_thread, core);
+    if core.filter.finds_nodes_in_own_order() {
+        remember_nodes_in_own_order(main_thread, collection);
         return core.length.get();
     }
     // NB: The nodes up to the cursor are counted already.
@@ -813,7 +836,7 @@ pub(crate) fn item(main_thread: &mut MainThread<'_>, collection: &CollectionCell
             match core.filter {
                 CollectionFilter::All => {
                     let Some(next) = next_of_type(core, cursor) else {
-                        // The cursor is at the last node. As with a named filter, we now know the length.
+                        // The cursor is at the last node, so we now know the length.
                         core.length.set(index);
                         return None;
                     };
@@ -828,8 +851,8 @@ pub(crate) fn item(main_thread: &mut MainThread<'_>, collection: &CollectionCell
                     core.set_cursor(next, index);
                     return Some(next);
                 }
-                CollectionFilter::Host | CollectionFilter::TableRows => {}
-                _ => return next_matching_a_named_filter(main_thread, collection, cursor, index),
+                _ if core.filter.finds_nodes_in_own_order() => {}
+                _ => return next_matching(main_thread, collection, cursor, index),
             }
         }
     }
@@ -848,10 +871,9 @@ fn next_of_type(core: &CollectionCore, node: NodeRef) -> Option<NodeRef> {
     Some(next)
 }
 
-/// The node at `index` among the nodes `collection` represents, which is the one after its cursor at `cursor`, where
-/// its filter is a named one.
+/// The node at `index` among the nodes `collection` represents, which is the one after its cursor at `cursor`.
 #[inline(never)]
-fn next_matching_a_named_filter(
+fn next_matching(
     main_thread: &mut MainThread<'_>,
     collection: &CollectionCell,
     cursor: NodeRef,
@@ -860,7 +882,7 @@ fn next_matching_a_named_filter(
     let core = collection.core();
     let mut candidate = next_in_scope(core, cursor);
     while let Some(next) = candidate {
-        if builtin_filter_matches(main_thread, collection, next) {
+        if matches(main_thread, collection, next) {
             core.set_cursor(next, index);
             return Some(next);
         }
@@ -881,8 +903,8 @@ fn walk_to_item(main_thread: &mut MainThread<'_>, collection: &CollectionCell, i
     }
 
     if core.list.get().is_null() {
-        if core.filter == CollectionFilter::TableRows {
-            remember_table_rows(main_thread, core);
+        if core.filter.finds_nodes_in_own_order() {
+            remember_nodes_in_own_order(main_thread, collection);
         } else if let Some((cursor, cursor_index)) = core.cursor() {
             // Remember the nodes for random access, or when a second walk of the children starts.
             let steps_from_last = match length {
@@ -960,18 +982,78 @@ fn walk_to_item(main_thread: &mut MainThread<'_>, collection: &CollectionCell, i
     Some(node)
 }
 
-/// Remembers the list of the rows of the table that is the root of `core`, whose filter is TableRows, which it does not
-/// have, in the order of the table's rows collection.
+/// Remembers the list of the nodes of `collection`, which finds them in an order of its own, and has no list.
 #[inline(never)]
-fn remember_table_rows(main_thread: &MainThread<'_>, core: &CollectionCore) {
-    let mut rows = Vec::new();
-    table::for_each_row(main_thread, core.root(), |row| {
-        let member = NodeMember::null();
-        member.set(Some(row.pointer()));
-        rows.push(member);
-        ControlFlow::<()>::Continue(())
-    });
-    core.set_list(rows);
+fn remember_nodes_in_own_order(main_thread: &mut MainThread<'_>, collection: &CollectionCell) {
+    let core = collection.core();
+    let mut nodes = Vec::new();
+    let mut push = |node: NodeRef| nodes.push(NodeMember::new(node.pointer()));
+    match core.filter {
+        CollectionFilter::TableRows => {
+            table::for_each_row(main_thread, core.root(), |row| {
+                push(row);
+                ControlFlow::<()>::Continue(())
+            });
+        }
+        // OPTIMIZATION: A form keeps its associated elements in tree order, so its collections are filtered from those
+        //               rather than from a walk of the whole tree the form is in.
+        CollectionFilter::FormControls | CollectionFilter::NamedFormControls | CollectionFilter::NamedFormImages => {
+            let form = core.root();
+            let name = collection.names().name.get().map(FlyStringField::units);
+            if let Some(elements) = associated_elements(form) {
+                for index in 0..elements.len() {
+                    let element = elements.get(index);
+                    let matches = match name {
+                        None => form::is_form_control(form, element),
+                        Some(name) => {
+                            let images = core.filter == CollectionFilter::NamedFormImages;
+                            form::is_named_item_candidate(main_thread, form, element, name, images)
+                        }
+                    };
+                    if matches {
+                        push(element);
+                    }
+                }
+            }
+        }
+        CollectionFilter::LabelsOfElement => {
+            let element = core.root();
+            let is_label_of_element = |main_thread: &MainThread<'_>, node: NodeRef| {
+                node.class_id() == NodeClassId::HTMLLabelElement && label::control(main_thread, node) == Some(element)
+            };
+            let tree_root = element.root();
+            if tree_root.is_document() {
+                // OPTIMIZATION: Every labelable element's labels list looks for the labels in its tree, and a document
+                //               can have thousands of labelable elements but only a handful of labels. So the document
+                //               finds its labels once per change to its tree, rather than each list walking the whole
+                //               tree for them.
+                let labels = cached_collection(main_thread, tree_root, CollectionFilter::LabelElements);
+                // SAFETY: The document keeps the collection.
+                let labels = unsafe { labels.as_ref() };
+                labels.core().validate(main_thread);
+                if labels.core().list().is_none() {
+                    remember_nodes(main_thread, labels);
+                }
+                for label in labels.core().list().expect("the document remembers its labels") {
+                    // SAFETY: The versions are current, so the nodes of the list are alive, see the module.
+                    let label = unsafe { NodeRef::from_member(label) }.expect("a list holds no null");
+                    if is_label_of_element(main_thread, label) {
+                        push(label);
+                    }
+                }
+            } else {
+                let mut current = Some(tree_root);
+                while let Some(node) = current {
+                    if is_label_of_element(main_thread, node) {
+                        push(node);
+                    }
+                    current = node.next_in_subtree(tree_root);
+                }
+            }
+        }
+        _ => unreachable!("the collection walks its scope"),
+    }
+    core.set_list(nodes);
 }
 
 /// Make the list of nodes represented by a collection with no list.
@@ -1015,48 +1097,28 @@ pub unsafe extern "C" fn rust_dom_collection_item(collection: &CollectionCell, i
     item(&mut main_thread, collection, index).map_or(core::ptr::null(), |node| node.cell() as *const NodeCell)
 }
 
-/// Brings the versions of `collection` up to date, and answers whether the nodes it found at the ones before still
-/// hold, for a DOM::HTMLCollection that keeps the nodes it represents in an order of its own.
+/// Makes the core of a collection rooted at `root` at `core`, for DOM::HTMLCollection and DOM::LiveNodeList.
 ///
 /// # Safety
 ///
-/// The collection must be live, and the call must be made on the main thread.
+/// The root must be live, `core` must be writable, with nothing in it to drop, and the call must be made on the main
+/// thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_collection_validate(collection: &CollectionCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    collection.core().validate(&main_thread)
-}
-
-/// Remembers `nodes` as the list of the nodes `collection` represents, in place of what it remembered, for a
-/// DOM::HTMLCollection that keeps the nodes it represents in an order of its own, which C++ reads from the list.
-///
-/// # Safety
-///
-/// The collection must be live, its versions current, `nodes` must be what it represents now, and the call must be
-/// made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_collection_remember_nodes_in_own_order(
-    collection: &CollectionCell,
-    nodes: ak::Span<'_, NodeRef>,
+pub unsafe extern "C" fn rust_dom_collection_construct_core(
+    core: *mut CollectionCore,
+    root: &NodeCell,
+    scope: CollectionScope,
+    filter: CollectionFilter,
+    flags: u8,
 ) {
-    let core = collection.core();
-    core.forget_nodes();
-    core.set_list(
-        nodes
-            .as_slice()
-            .iter()
-            .map(|node| {
-                let member = NodeMember::null();
-                member.set(Some(node.pointer()));
-                member
-            })
-            .collect(),
-    );
+    // SAFETY: Guaranteed by the caller.
+    let (_, root) = unsafe { main_thread_and_node(root) };
+    // SAFETY: Guaranteed by the caller.
+    unsafe { core.write(CollectionCore::new(root, scope, filter, flags)) };
 }
 
-/// Forgets the nodes `collection` found, which C++ does when the state of the document its C++ filter reads changes, and
-/// as it destroys the collection, for DOM::HTMLCollection and DOM::LiveNodeList.
+/// Forgets the nodes `collection` found, which C++ does as one of them dies and as it destroys the collection, for
+/// DOM::HTMLCollection and DOM::LiveNodeList.
 ///
 /// # Safety
 ///
@@ -1066,16 +1128,18 @@ pub unsafe extern "C" fn rust_dom_collection_forget_nodes(collection: &Collectio
     collection.core().forget_nodes();
 }
 
-/// Whether the versions the nodes of `collection` were found at are the current ones, for DOM::HTMLCollection.
+/// Whether `collection` remembers nodes or their number at the current versions, for DOM::HTMLCollection.
 ///
 /// # Safety
 ///
 /// The collection must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_collection_versions_are_current(collection: &CollectionCell) -> bool {
+pub unsafe extern "C" fn rust_dom_collection_has_valid_cache(collection: &CollectionCell) -> bool {
     // SAFETY: Guaranteed by the caller.
     let main_thread = unsafe { main_thread() };
-    collection.core().versions_are_current(&main_thread)
+    let core = collection.core();
+    core.versions_are_current(&main_thread)
+        && (core.length.get() != COLLECTION_LENGTH_UNKNOWN || core.cursor().is_some())
 }
 
 /// A field that holds an HTMLCollection, laid out as C++'s GC::Member<DOM::HTMLCollection>.
@@ -1317,24 +1381,8 @@ mod tests {
         class_names: &[&str],
         validity: CollectionValidity,
     ) -> &'static CollectionCell {
-        let core = CollectionCore {
-            root: NodeMember::null_for_test(),
-            cursor: NodeMember::null_for_test(),
-            cursor_index: Cell::new(0),
-            length: Cell::new(COLLECTION_LENGTH_UNKNOWN),
-            tree_version: Cell::new(0),
-            attribute_version: Cell::new(0),
-            stamp: Cell::new(0),
-            filter,
-            scope,
-            validity,
-            attribute_type: CollectionAttributeType::None,
-            flags,
-            cpp_state: 0,
-            child_walk: Cell::new(ChildWalk::None),
-            list: Cell::new(core::ptr::null_mut()),
-        };
-        core.root.set(Some(root.pointer()));
+        let mut core = CollectionCore::new(root, scope, filter, flags);
+        core.validity = validity;
         let names = CollectionNames {
             name: OptionalFlyStringField::for_test(name),
             other_name: OptionalFlyStringField::for_test(None),

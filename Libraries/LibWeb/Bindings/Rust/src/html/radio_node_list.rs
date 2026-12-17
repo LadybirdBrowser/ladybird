@@ -17,22 +17,15 @@ use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::world::BrandedCallContext;
 
-unsafe extern "C" {
-    fn web_dom_live_node_list_update_nodes_for_kind(list: NonNull<c_void>);
-}
-
-/// The list that the wrapper `this` wraps, with its nodes brought up to date for libweb_rust to walk it.
+/// The list that the wrapper `this` wraps.
 #[inline(always)]
 fn list(this: &CppInterface) -> NonNull<c_void> {
-    let list = wrappable_of(&this.wrapper()).expect("a wrapper of a RadioNodeList wraps one");
-    // SAFETY: The wrapper keeps the list alive.
-    unsafe { web_dom_live_node_list_update_nodes_for_kind(list) };
-    list
+    wrappable_of(&this.wrapper()).expect("a wrapper of a RadioNodeList wraps one")
 }
 
 /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#dom-radionodelist-value
 pub(crate) fn value(this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-    // SAFETY: The wrapper keeps the list alive, its nodes are up to date, and the bindings run on the main thread.
+    // SAFETY: The wrapper keeps the list alive, and the bindings run on the main thread.
     Ok(unsafe { dom_bindings::radio_node_list_value(cx, list(this)) })
 }
 

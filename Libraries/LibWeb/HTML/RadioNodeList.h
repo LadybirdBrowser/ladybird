@@ -17,12 +17,12 @@ class RadioNodeList : public DOM::LiveNodeList {
     GC_DECLARE_ALLOCATOR(RadioNodeList);
 
 public:
-    [[nodiscard]] static GC::Ref<RadioNodeList> create(DOM::Node const& root, Scope scope, Filter filter, Kind = Kind::Generic);
+    [[nodiscard]] static GC::Ref<RadioNodeList> create(HTMLFormElement const& form, DOM::RustFFI::CollectionFilter, Utf16FlyString name);
 
     virtual ~RadioNodeList() override;
 
 private:
-    explicit RadioNodeList(DOM::Node const& root, Scope scope, Filter filter, Kind);
+    RadioNodeList(HTMLFormElement const& form, DOM::RustFFI::CollectionFilter, Utf16FlyString name);
 };
 
 }

@@ -22,6 +22,10 @@ use libgc_api::WeakImpl;
 
 use crate::css::state_invalidation::invalidate_after_default_state_change;
 use crate::dom::attributes::set_an_attribute_value;
+use crate::dom::collection;
+use crate::dom::collection::CollectionCell;
+use crate::dom::collection::CollectionFilter;
+use crate::dom::collection::cached_collection;
 use crate::dom::element::as_element;
 use crate::dom::element_core::FORM_CONSTRUCTING_ENTRY_LIST;
 use crate::dom::element_core::FORM_FIRING_SUBMISSION_EVENTS;
@@ -165,8 +169,6 @@ impl PastNamesField {
 pub struct FormCore {
     /// The DOMTokenList of the relList IDL attribute, from the first time it is read.
     rel_list: WrappableMember,
-    /// The HTMLFormControlsCollection of the elements IDL attribute, from the first time it is read.
-    elements: WrappableMember,
     /// Whether default_button_for_style was set yet.
     #[gc(untraced = "a flag holds no cells")]
     default_button_for_style_initialized: Cell<bool>,
@@ -188,7 +190,6 @@ impl RustPayload for FormCore {
     fn new() -> Self {
         Self {
             rel_list: WrappableMember::null(),
-            elements: WrappableMember::null(),
             default_button_for_style_initialized: Cell::new(false),
             past_names: PastNamesField(Cell::new(core::ptr::null_mut())),
             default_button_for_style: Cell::new(None),
@@ -204,7 +205,7 @@ impl RustPayload for FormCore {
     }
 }
 
-const _: () = assert!(size_of::<FormCore>() == 40);
+const _: () = assert!(size_of::<FormCore>() == 32);
 
 /// The class of the form elements, whose state is a FormCore.
 pub(crate) static PAYLOAD: PayloadClass = payload_class::<FormCore>();
@@ -281,7 +282,7 @@ pub(super) fn collect_submittable_elements(form: NodeRef, list: &mut RootedNodes
 /// Whether `element` is one of the form controls that the elements collection of `form` has: a listed element whose
 /// form owner is `form`, but for input elements in the Image Button state.
 /// https://html.spec.whatwg.org/multipage/forms.html#dom-form-elements
-fn is_form_control(form: NodeRef, element: NodeRef) -> bool {
+pub(crate) fn is_form_control(form: NodeRef, element: NodeRef) -> bool {
     // The elements IDL attribute must return an HTMLFormControlsCollection rooted at the form element's root, whose
     // filter matches listed elements whose form owner is the form element, with the exception of input elements whose
     // type attribute is in the Image Button state, which must, for historical reasons, be excluded from this particular
@@ -903,13 +904,13 @@ pub(crate) fn rel_list(main_thread: &mut MainThread<'_>, form: NodeRef) -> NonNu
 }
 
 /// https://html.spec.whatwg.org/multipage/forms.html#dom-form-elements
-pub(crate) fn elements(main_thread: &mut MainThread<'_>, form: NodeRef) -> NonNull<c_void> {
-    if let Some(collection) = form_core(form).elements.get() {
-        return collection;
-    }
-    let collection = hooks::create_form_controls_collection(main_thread, form);
-    form_core(form).elements.set(collection);
-    collection
+pub(crate) fn elements(main_thread: &mut MainThread<'_>, form: NodeRef) -> NonNull<CollectionCell> {
+    // The elements IDL attribute must return an HTMLFormControlsCollection rooted at the form element's root, whose
+    // filter matches listed elements whose form owner is the form element, with the exception of input elements whose
+    // type attribute is in the Image Button state, which must, for historical reasons, be excluded from this particular
+    // collection.
+    // NB: The collection is rooted at the form instead, as it finds its elements among the form's associated elements.
+    cached_collection(main_thread, form, CollectionFilter::FormControls)
 }
 
 /// https://html.spec.whatwg.org/multipage/forms.html#dom-form-length
@@ -917,7 +918,8 @@ pub(crate) fn length(main_thread: &mut MainThread<'_>, form: NodeRef) -> u32 {
     // The length IDL attribute must return the number of nodes represented by the elements collection.
     // NB: The collection keeps its elements until the tree or the form controls change.
     let collection = elements(main_thread, form);
-    hooks::form_controls_collection_length(main_thread, collection)
+    // SAFETY: The form keeps its elements collection.
+    collection::length(main_thread, unsafe { collection.as_ref() })
 }
 
 /// https://html.spec.whatwg.org/multipage/forms.html#dom-form-item
@@ -925,7 +927,8 @@ pub(crate) fn item(main_thread: &mut MainThread<'_>, form: NodeRef, index: u32) 
     // To determine the value of an indexed property for a form element, the user agent must return the value returned
     // by the item method on the elements collection, when invoked with the given index as its argument.
     let collection = elements(main_thread, form);
-    hooks::form_controls_collection_item(main_thread, collection, index)
+    // SAFETY: The form keeps its elements collection.
+    collection::item(main_thread, unsafe { collection.as_ref() }, index)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-fs-action
@@ -984,7 +987,7 @@ fn id_or_name_is(main_thread: &MainThread<'_>, element: NodeRef, name: ak::Utf16
 /// Whether `element` is a candidate of the named property `name` of `form`: a form control, or where `images` is true,
 /// an img element whose form owner is `form`, that has an id or name attribute equal to `name`.
 /// https://html.spec.whatwg.org/multipage/forms.html#dom-form-nameditem
-fn is_named_item_candidate(
+pub(crate) fn is_named_item_candidate(
     main_thread: &MainThread<'_>,
     form: NodeRef,
     element: NodeRef,
@@ -1331,23 +1334,6 @@ pub unsafe extern "C" fn rust_html_form_set_planned_navigation(form: &NodeCell, 
     set_planned_navigation(form, task_id);
 }
 
-/// Whether `element` is in the elements collection of `form`, for the filter of that collection in C++.
-/// https://html.spec.whatwg.org/multipage/forms.html#dom-form-elements
-///
-/// # Safety
-///
-/// The form and the element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_form_is_form_control(form: &NodeCell, element: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The form is live.
-    let form = unsafe { form_ref(form, &main_thread) };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
-    is_form_control(form, element)
-}
-
 /// The indexed property `index` of `form`, or null where it has none, for the bindings in C++.
 /// https://html.spec.whatwg.org/multipage/forms.html#dom-form-item
 ///
@@ -1388,34 +1374,6 @@ pub unsafe extern "C" fn rust_html_form_named_item(form: &NodeCell, name: usize,
             core::ptr::null()
         }
     }
-}
-
-/// Whether `element` is in the RadioNodeList that the named property of `form` whose name is the string whose raw word
-/// is `name` returns, of img elements where `images` is true, for the filter of that list in C++.
-/// https://html.spec.whatwg.org/multipage/forms.html#dom-form-nameditem
-///
-/// # Safety
-///
-/// The form, the element and the string must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_form_is_named_item_candidate(
-    form: &NodeCell,
-    element: &NodeCell,
-    name: usize,
-    images: bool,
-) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The form is live.
-    let form = unsafe { form_ref(form, &main_thread) };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
-    if element.element_core().is_none() {
-        return false;
-    }
-    // SAFETY: The caller lends the string for the call.
-    let name = unsafe { ak::Utf16String::from_raw_borrowed(name) };
-    is_named_item_candidate(&main_thread, form, element, name.as_units(), images)
 }
 
 /// Whether the fly string whose raw word is `name` is a supported property name of `node`, a node of a shell class with

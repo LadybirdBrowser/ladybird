@@ -15,7 +15,6 @@ namespace Web::HTML {
 void fire_formdata_event(HTMLFormElement&, XHR::FormData&);
 DOM::RustFFI::ChosenNavigable choose_a_navigable_for_form(HTMLFormElement&, DOM::Document& form_document, size_t form_target, void const* rust_url);
 u64 plan_form_navigation(HTMLFormElement&, DOM::RustFFI::FormNavigation const&, HTMLElement& submitter);
-GC::Ref<HTMLFormControlsCollection> create_form_controls_collection(HTMLFormElement&);
 
 extern "C" {
 

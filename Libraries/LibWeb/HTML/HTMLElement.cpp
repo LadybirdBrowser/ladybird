@@ -569,10 +569,7 @@ GC::Ptr<DOM::NodeList> HTMLElement::labels()
 
     auto& labels = ensure_html_element_rare_data().labels;
     if (!labels) {
-        auto filter = GC::create_function(heap(), GC::captures(*this), [](HTMLElement const& element, DOM::Node const& node) {
-            return is<HTMLLabelElement>(node) && DOM::RustFFI::rust_html_label_control(&node) == &element;
-        });
-        labels = DOM::LiveNodeList::create(root(), DOM::LiveNodeList::Scope::Descendants, filter, DOM::LiveNodeList::Kind::Labels);
+        labels = DOM::LiveNodeList::create(*this, DOM::LiveNodeList::Scope::Descendants, DOM::RustFFI::CollectionFilter::LabelsOfElement);
     }
 
     return labels;

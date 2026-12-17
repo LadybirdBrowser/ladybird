@@ -128,8 +128,8 @@ pub enum WrapperLink {
 }
 
 /// Indexed properties of the listed exact host classes. The embedder keeps a read-only
-/// view of either a single item or an array of compressed cell pointers. A stale generation,
-/// extra state or missing index requires ordinary lookup.
+/// view of either a single item or an array of compressed cell pointers. A stale generation
+/// or a missing index requires ordinary lookup.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DirectIndexedGetter {
     pub classes: &'static [u64],
@@ -137,7 +137,6 @@ pub struct DirectIndexedGetter {
     pub wrappers: WrapperOffsets,
     pub generation: u32,
     pub current_generation: u64,
-    pub extra_state: u32,
     pub length: u32,
     pub items: u32,
     /// When the array is absent, only a non-null entry at this exact index is usable.

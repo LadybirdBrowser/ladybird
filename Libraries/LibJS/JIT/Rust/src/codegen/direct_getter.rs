@@ -121,8 +121,6 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             self.masm.bind(cached);
         }
 
-        self.masm
-            .branch_test8_memory(Condition::NonZero, &field(getter.extra_state), slow);
         self.masm.move_imm64(output, getter.current_generation);
         self.masm.load64(output, &Address::new(output, 0));
         self.masm

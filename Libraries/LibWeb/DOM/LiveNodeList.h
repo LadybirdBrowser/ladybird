@@ -30,15 +30,7 @@ public:
         Descendants = to_underlying(RustFFI::CollectionScope::Descendants),
     };
 
-    enum class Kind : u8 {
-        Generic,
-        Labels,
-        FormControls,
-    };
-
-    using Filter = GC::Ref<GC::Function<bool(Node const&)>>;
-
-    [[nodiscard]] static GC::Ref<NodeList> create(Node const& root, Scope, Filter, Kind = Kind::Generic);
+    [[nodiscard]] static GC::Ref<NodeList> create(Node const& root, Scope, RustFFI::CollectionFilter, Optional<Utf16FlyString> name = {});
     // A list of the children of root, as Node::child_nodes() returns it.
     [[nodiscard]] static GC::Ref<NodeList> create_child_nodes(Node const& root);
     // NB: The core forgets the nodes the collection found when the collection is swept, not when it is finalized, as
@@ -48,38 +40,20 @@ public:
     virtual u32 length() const override;
     virtual Node const* item(u32 index) const override;
 
-    // Whether the filter matches node, for libweb_rust.
-    bool node_matches_filter(Node const& node) const { return (*m_filter)(node); }
-
-    // Finds the nodes of a list of the labels of a document, before libweb_rust walks the list.
-    void update_nodes_for_kind() const
-    {
-        if (is_list_of_labels_of_document()) [[unlikely]]
-            find_nodes_among_labels_of_document_if_needed();
-    }
-
 protected:
-    LiveNodeList(Node const& root, Scope, Filter, Kind = Kind::Generic);
+    LiveNodeList(Node const& root, Scope, RustFFI::CollectionFilter, Optional<Utf16FlyString> name = {});
 
 private:
-    explicit LiveNodeList(Node const& root);
-
     virtual void visit_edges(GC::Cell::Visitor&) override;
 
     // ^GC::WeakContainer
     virtual GC::Cell const& owner_cell(Badge<GC::Heap>) const override;
     virtual void remove_dead_cells(Badge<GC::Heap>) override;
 
-    // NB: The core's byte for C++ holds the kind of the list.
-    Kind kind() const { return static_cast<Kind>(m_core.cpp_state); }
-    bool is_list_of_labels_of_document() const;
-    void find_nodes_among_labels_of_document_if_needed() const;
-
     // https://dom.spec.whatwg.org/#concept-collection
     // NB: libweb_rust reads and writes this in place, see Rust/src/dom/collection.rs.
-    mutable RustFFI::CollectionCore m_core;
-
-    GC::Ptr<GC::Function<bool(Node const&)>> m_filter;
+    mutable RustFFI::CollectionCore m_core {};
+    RustFFI::CollectionNames m_names;
 };
 
 }

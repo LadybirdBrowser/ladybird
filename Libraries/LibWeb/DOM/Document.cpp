@@ -3711,13 +3711,9 @@ void Document::dispatch_boundary_events(GC::Ptr<Node> old_hovered_node, GC::Ptr<
 // https://html.spec.whatwg.org/multipage/dom.html#dom-document-getelementsbyname
 GC::Ref<NodeList> Document::get_elements_by_name(Utf16View name)
 {
-    auto name_copy = Utf16String::from_utf16(name);
-    return LiveNodeList::create(*this, LiveNodeList::Scope::Descendants, GC::create_function(heap(), GC::captures(move(name_copy)), [](auto const& name, Node const& node) {
-        if (!is<HTML::HTMLElement>(node))
-            return false;
-        auto element_name = as<DOM::Element>(node).get_attribute(HTML::AttributeNames::name);
-        return element_name.has_value() && !element_name->is_empty() && element_name->utf16_view() == name.utf16_view();
-    }));
+    // The getElementsByName(elementName) method steps are to return a live NodeList containing all the HTML elements in
+    // that document that have a name attribute whose value is identical to the elementName argument, in tree order.
+    return LiveNodeList::create(*this, LiveNodeList::Scope::Descendants, RustFFI::CollectionFilter::ElementsByName, Utf16FlyString::from_utf16(name));
 }
 
 // https://html.spec.whatwg.org/multipage/dom.html#dom-document-all
@@ -6528,24 +6524,6 @@ Utf16String Document::dump_accessibility_tree_as_json()
 
     MUST(json.finish());
     return builder.to_string();
-}
-
-ReadonlySpan<GC::Weak<HTML::HTMLLabelElement>> Document::label_elements() const
-{
-    // OPTIMIZATION: Every labelable element's labels list looks for the labels in its tree, and a document can have
-    //               thousands of labelable elements but only a handful of labels. So the document finds its labels once
-    //               per change to its tree, rather than each list walking the whole tree for them.
-    // The list holds its labels weakly, so that a label removed from the tree (and the subtree it went with) isn't kept
-    // alive until the list is next asked for.
-    if (m_label_elements_dom_tree_version != dom_tree_version()) {
-        m_label_elements.clear_with_capacity();
-        for_each_in_subtree_of_type<HTML::HTMLLabelElement>([&](auto& label) {
-            m_label_elements.append(label);
-            return TraversalDecision::Continue;
-        });
-        m_label_elements_dom_tree_version = dom_tree_version();
-    }
-    return m_label_elements;
 }
 
 AccessibilityChangeTracker::Change Document::build_accessibility_tree_change(AccessibilityChangeTracker& tracker, bool whole_tree)
@@ -10439,7 +10417,7 @@ u8 web_dom_document_named_item(Web::DOM::Document const& document, FlatPtr name,
     }
 
     // 4. Otherwise return an HTMLCollection rooted at the Document node, whose filter matches only named elements with the name name.
-    auto collection = DOM::HTMLCollection::create(*const_cast<DOM::Document*>(&document), DOM::HTMLCollection::Scope::Descendants, GC::create_function(document.heap(), GC::captures(*lent_name), [](auto const& name, DOM::Element const& element) { return DOM::Document::is_named_element_with_name(element, name); }), DOM::HTMLCollection::AttributeInvalidationType::IdOrName);
+    auto collection = DOM::HTMLCollection::create(*const_cast<DOM::Document*>(&document), DOM::HTMLCollection::Scope::Descendants, { .filter = DOM::RustFFI::CollectionFilter::NamedElementsOfDocument, .name = *lent_name });
     *out_item = static_cast<Bindings::Wrappable*>(collection.ptr());
     return to_underlying(HTML::NamedItemKind::Wrappable);
 }

@@ -29,11 +29,8 @@ namespace Web::DOM {
 // NOTE: HTMLCollection is in the DOM namespace because it's part of the DOM specification.
 
 // This class implements a live, filtered view of a DOM subtree.
-// When constructing an HTMLCollection, you provide a root node + a filter.
-// The filter is a simple Function object that answers the question
-// "is this Element part of the collection?"
-// NB: libweb_rust walks the subtree and keeps the collection's state, see Rust/src/dom/collection.rs. It matches the
-//     filters that need no C++ state itself, see BuiltinFilter.
+// NB: libweb_rust walks the subtree, matches the filter and keeps the collection's state, see
+//     Rust/src/dom/collection.rs.
 
 class HTMLCollection
     : public Bindings::GCAllocatedWrappable
@@ -47,13 +44,8 @@ public:
         Descendants = to_underlying(RustFFI::CollectionScope::Descendants),
     };
 
-    // The state whose changes can change which elements a filter matches.
-    using AttributeInvalidationType = RustFFI::CollectionAttributeType;
-
-    using Filter = GC::Ref<GC::Function<bool(Element const&)>>;
-
-    // A filter that libweb_rust matches, see RustFFI::CollectionFilter for what each compares with its names.
-    struct BuiltinFilter {
+    // See RustFFI::CollectionFilter for what each filter compares with its names.
+    struct Filter {
         RustFFI::CollectionFilter filter { RustFFI::CollectionFilter::All };
         Optional<Utf16FlyString> name {};
         Optional<Utf16FlyString> other_name {};
@@ -61,8 +53,7 @@ public:
         bool in_quirks_mode { false };
     };
 
-    [[nodiscard]] static GC::Ref<HTMLCollection> create(ParentNode& root, Scope, Filter, AttributeInvalidationType);
-    [[nodiscard]] static GC::Ref<HTMLCollection> create(ParentNode& root, Scope, BuiltinFilter, AttributeInvalidationType = AttributeInvalidationType::None);
+    [[nodiscard]] static GC::Ref<HTMLCollection> create(ParentNode& root, Scope, Filter);
 
     // NB: The core forgets the nodes the collection found when the collection is swept, not when it is finalized, as
     //     the C++ members that held them did, so that the finalizer of another dead cell can still read them.
@@ -77,19 +68,11 @@ public:
     virtual Vector<Utf16FlyString> supported_property_names() const override;
     virtual bool is_supported_property_name(Utf16FlyString const&) const override;
 
-    // Whether the filter matches element, for libweb_rust.
-    bool element_matches_filter(Element const& element) const { return (*m_filter)(element); }
-
 protected:
-    HTMLCollection(ParentNode& root, Scope, Filter, AttributeInvalidationType);
-    HTMLCollection(ParentNode& root, Scope, BuiltinFilter, AttributeInvalidationType);
+    HTMLCollection(ParentNode& root, Scope, Filter);
 
     GC::Ref<ParentNode> root();
     GC::Ref<ParentNode const> root() const;
-
-    // Collections whose elements are in an order of their own, rather than in tree order, put them in that order in C++.
-    void keep_elements_in_own_order() { m_core.cpp_state = 1; }
-    virtual void collect_elements_into(GC::RootVector<GC::Ref<Node>>&) const;
 
     virtual void visit_edges(GC::Cell::Visitor&) override;
 
@@ -98,10 +81,6 @@ private:
     virtual GC::Cell const& owner_cell(Badge<GC::Heap>) const override;
     virtual void remove_dead_cells(Badge<GC::Heap>) override;
 
-    // NB: The core's byte for C++ holds whether the collection keeps its elements in an order of its own.
-    bool keeps_elements_in_own_order() const { return m_core.cpp_state != 0; }
-
-    void update_elements_in_own_order_if_needed() const;
     void update_name_to_element_mappings_if_needed() const;
 
     friend class Web::Internals::Internals;
@@ -109,13 +88,9 @@ private:
     bool cache_is_valid() const;
 
     // https://dom.spec.whatwg.org/#concept-collection
-    // NB: libweb_rust reads and writes this in place, see Rust/src/dom/collection.rs. A collection that keeps its
-    //     elements in an order of its own keeps them in the core's list.
-    mutable RustFFI::CollectionCore m_core;
-    // NB: libweb_rust reads these where the filter is a named one.
+    // NB: libweb_rust reads and writes this in place, see Rust/src/dom/collection.rs.
+    mutable RustFFI::CollectionCore m_core {};
     RustFFI::CollectionNames m_names;
-
-    GC::Ptr<GC::Function<bool(Element const&)>> m_filter;
 
     struct NameToElementMappings {
         // NB: The collection holds the elements weakly, see remove_dead_cells().

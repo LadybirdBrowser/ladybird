@@ -2851,15 +2851,6 @@ public:
         return static_cast<HTMLCollection const*>(collection)->named_item(Utf16String::from_raw(key));
     }
 
-    static bool collection_filter_matches(Bindings::GCAllocatedWrappable const* collection, Node* node)
-    {
-        // NB: Every HTMLCollection and LiveNodeList keeps its core at the same offset into its cell.
-        auto const& core = *reinterpret_cast<RustFFI::CollectionCore const*>(reinterpret_cast<u8 const*>(collection) + RustFFI::COLLECTION_CORE_OFFSET);
-        if (core.flags & RustFFI::COLLECTION_OF_NODES)
-            return static_cast<LiveNodeList const*>(collection)->node_matches_filter(*node);
-        return static_cast<HTMLCollection const*>(collection)->element_matches_filter(static_cast<Element const&>(*node));
-    }
-
     static void ensure_rare_data(Node* node)
     {
         (void)node->ensure_rare_data();
@@ -2867,24 +2858,11 @@ public:
 
     static Bindings::GCAllocatedWrappable* create_collection(Node* root, RustFFI::CollectionScope scope, RustFFI::CollectionFilter filter)
     {
-        auto attribute_invalidation_type = [&] {
-            switch (filter) {
-            case RustFFI::CollectionFilter::ListedElements:
-                return HTMLCollection::AttributeInvalidationType::FormControls;
-            case RustFFI::CollectionFilter::SelectedOptions:
-                return HTMLCollection::AttributeInvalidationType::OptionSelectedness;
-            case RustFFI::CollectionFilter::NamedAnchorElements:
-                return HTMLCollection::AttributeInvalidationType::Name;
-            case RustFFI::CollectionFilter::LinkElements:
-                return HTMLCollection::AttributeInvalidationType::Href;
-            default:
-                return HTMLCollection::AttributeInvalidationType::None;
-            }
-        }();
         if (filter == RustFFI::CollectionFilter::SelectOptions)
             return HTML::HTMLOptionsCollection::create(as<HTML::HTMLSelectElement>(*root)).ptr();
-        auto collection = HTMLCollection::create(as<ParentNode>(*root), static_cast<HTMLCollection::Scope>(to_underlying(scope)), HTMLCollection::BuiltinFilter { .filter = filter }, attribute_invalidation_type);
-        return collection.ptr();
+        if (filter == RustFFI::CollectionFilter::FormControls)
+            return HTML::HTMLFormControlsCollection::create(as<HTML::HTMLFormElement>(*root)).ptr();
+        return HTMLCollection::create(as<ParentNode>(*root), static_cast<HTMLCollection::Scope>(to_underlying(scope)), { .filter = filter }).ptr();
     }
 
     static void style_engine_staged_first_input(Node* document)
@@ -3492,21 +3470,6 @@ public:
     static u64 plan_form_navigation(Node* form, RustFFI::FormNavigation const* navigation, Node* submitter)
     {
         return HTML::plan_form_navigation(as<HTML::HTMLFormElement>(*form), *navigation, as<HTML::HTMLElement>(*submitter));
-    }
-
-    static void* create_form_controls_collection(Node* form)
-    {
-        return HTML::create_form_controls_collection(as<HTML::HTMLFormElement>(*form)).ptr();
-    }
-
-    static u32 form_controls_collection_length(void* collection)
-    {
-        return static_cast<HTML::HTMLFormControlsCollection*>(collection)->length();
-    }
-
-    static Node* form_controls_collection_item(void* collection, u32 index)
-    {
-        return static_cast<HTML::HTMLFormControlsCollection*>(collection)->item(index);
     }
 
     static bool fire_command_event(Node* target, Node* source, size_t raw_command)
@@ -4418,7 +4381,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .range_boundary_points_set = RustRangeHooks::range_boundary_points_set,
     .range_collapsed = RustRangeHooks::range_collapsed,
     .create_range = RustDOMHooks::create_range,
-    .collection_filter_matches = RustDOMHooks::collection_filter_matches,
     .collection_named_item = RustDOMHooks::collection_named_item,
     .ensure_rare_data = RustDOMHooks::ensure_rare_data,
     .create_collection = RustDOMHooks::create_collection,
@@ -4494,9 +4456,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .selected_files = RustDOMHooks::selected_files,
         .choose_a_navigable_for_form = RustDOMHooks::choose_a_navigable_for_form,
         .plan_form_navigation = RustDOMHooks::plan_form_navigation,
-        .create_form_controls_collection = RustDOMHooks::create_form_controls_collection,
-        .form_controls_collection_length = RustDOMHooks::form_controls_collection_length,
-        .form_controls_collection_item = RustDOMHooks::form_controls_collection_item,
         .fire_command_event = RustDOMHooks::fire_command_event,
         .popover_step = RustDOMHooks::popover_step,
         .fire_beforetoggle_event = RustDOMHooks::fire_beforetoggle_event,

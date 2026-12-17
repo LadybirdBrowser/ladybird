@@ -75,7 +75,7 @@ GC::Ref<DOM::HTMLCollection> HTMLAllCollection::named_collection(Utf16View name)
 {
     // 2. Let subCollection be an HTMLCollection object rooted at the same Document as collection, whose filter matches only elements that are either:
     // 5. Otherwise, return subCollection.
-    return DOM::HTMLCollection::create(*m_root, DOM::HTMLCollection::Scope::Descendants, GC::create_function(m_root->heap(), GC::captures(Utf16String::from_utf16(name)), [](Utf16String const& name, DOM::Element const& element) { return DOM::RustFFI::rust_html_all_collection_element_matches_name(&element, name.raw_identity()); }), DOM::HTMLCollection::AttributeInvalidationType::IdOrName);
+    return DOM::HTMLCollection::create(*m_root, DOM::HTMLCollection::Scope::Descendants, { .filter = DOM::RustFFI::CollectionFilter::AllNamedElements, .name = Utf16FlyString::from_utf16(name) });
 }
 
 extern "C" {

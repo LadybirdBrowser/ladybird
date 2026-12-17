@@ -362,8 +362,6 @@ pub struct DomHooks {
         end_node: RawNodeRef,
         end_offset: u32,
     ) -> NonNull<RangeCell>,
-    /// See [`collection_filter_matches`].
-    pub collection_filter_matches: unsafe extern "C" fn(collection: &CollectionCell, node: RawNodeRef) -> bool,
     /// See [`collection_named_item`].
     pub collection_named_item: unsafe extern "C" fn(collection: &CollectionCell, key: usize) -> RawNullableNodeRef,
     /// See [`ensure_rare_data`].
@@ -774,13 +772,6 @@ pub struct ElementStepHooks {
     /// See [`plan_form_navigation`].
     pub plan_form_navigation:
         unsafe extern "C" fn(form: RawNodeRef, navigation: &FormNavigation, submitter: RawNodeRef) -> u64,
-    /// See [`create_form_controls_collection`].
-    pub create_form_controls_collection: unsafe extern "C" fn(form: RawNodeRef) -> NonNull<c_void>,
-    /// See [`form_controls_collection_length`].
-    pub form_controls_collection_length: unsafe extern "C" fn(collection: NonNull<c_void>) -> u32,
-    /// See [`form_controls_collection_item`].
-    pub form_controls_collection_item:
-        unsafe extern "C" fn(collection: NonNull<c_void>, index: u32) -> RawNullableNodeRef,
     /// See [`fire_command_event`].
     pub fire_command_event: unsafe extern "C" fn(target: RawNodeRef, source: RawNodeRef, raw_command: usize) -> bool,
     /// See [`popover_step`].
@@ -1809,42 +1800,6 @@ pub(crate) fn plan_form_navigation(
     // SAFETY: The callback is called on the main thread with a live form and a navigation whose parts live for the
     //         call, and takes the entry list.
     unsafe { (hooks(main_thread).element_steps.plan_form_navigation)(form, navigation, submitter) }
-}
-
-/// A new HTMLFormControlsCollection that C++ allocates for the elements IDL attribute of `form`, as the start of its
-/// cell.
-/// https://html.spec.whatwg.org/multipage/forms.html#dom-form-elements
-///
-/// Allocates from the heap. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn create_form_controls_collection(main_thread: &mut MainThread<'_>, form: NodeRef) -> NonNull<c_void> {
-    // SAFETY: The callback is called on the main thread with a live form.
-    unsafe { (hooks(main_thread).element_steps.create_form_controls_collection)(form) }
-}
-
-/// The number of nodes represented by the HTMLFormControlsCollection whose cell starts at `collection`, which C++ keeps
-/// in its own order until the tree or the form controls change.
-/// https://dom.spec.whatwg.org/#dom-htmlcollection-length
-///
-/// Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn form_controls_collection_length(main_thread: &mut MainThread<'_>, collection: NonNull<c_void>) -> u32 {
-    // SAFETY: The callback is called on the main thread with a live collection.
-    unsafe { (hooks(main_thread).element_steps.form_controls_collection_length)(collection) }
-}
-
-/// The node at `index` in the HTMLFormControlsCollection whose cell starts at `collection`, if any.
-/// https://dom.spec.whatwg.org/#dom-htmlcollection-item
-///
-/// Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn form_controls_collection_item(
-    main_thread: &mut MainThread<'_>,
-    collection: NonNull<c_void>,
-    index: u32,
-) -> Option<NodeRef> {
-    // SAFETY: The callback is called on the main thread with a live collection.
-    unsafe { (hooks(main_thread).element_steps.form_controls_collection_item)(collection, index) }.into()
 }
 
 /// Fires an event named command at `target`, using CommandEvent, with its command attribute initialized to `command`,
@@ -4165,19 +4120,6 @@ pub(crate) fn window_inner_height(main_thread: &mut MainThread<'_>, document: No
     unsafe { (hooks(main_thread).window_inner_height)(document) }
 }
 
-/// Whether the filter that C++ keeps for `collection` matches `node`.
-///
-/// Can allocate. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn collection_filter_matches(
-    main_thread: &mut MainThread<'_>,
-    collection: &CollectionCell,
-    node: NodeRef,
-) -> bool {
-    // SAFETY: The callback is called on the main thread with a live collection and node.
-    unsafe { (hooks(main_thread).collection_filter_matches)(collection, node) }
-}
-
 /// The first element in `collection`, an HTMLCollection, whose id or name is `key`, as C++ finds it in the map from
 /// names to elements that it keeps for the collection until the tree or the attributes change.
 /// https://dom.spec.whatwg.org/#dom-htmlcollection-nameditem-key
@@ -4193,8 +4135,7 @@ pub(crate) fn collection_named_item(
     unsafe { (hooks(main_thread).collection_named_item)(collection, key.raw_identity()) }.into()
 }
 
-/// A new HTMLCollection that C++ allocates, rooted at `root`, with the scope `scope` and the filter `filter`, which
-/// needs no C++ state.
+/// A new HTMLCollection that C++ allocates, rooted at `root`, with the scope `scope` and the filter `filter`.
 ///
 /// Allocates from the heap. Runs no script, and leaves the tree as it is.
 #[inline]

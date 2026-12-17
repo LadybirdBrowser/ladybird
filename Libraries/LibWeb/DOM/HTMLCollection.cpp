@@ -21,74 +21,32 @@ GC_DEFINE_ALLOCATOR(HTMLCollection);
 static_assert(sizeof(RustFFI::CollectionCore) == 56 && alignof(RustFFI::CollectionCore) == 8);
 static_assert(offsetof(RustFFI::CollectionCore, stamp) == 32);
 static_assert(offsetof(RustFFI::CollectionCore, filter) == 40);
-static_assert(offsetof(RustFFI::CollectionCore, cpp_state) == 45);
 static_assert(offsetof(RustFFI::CollectionCore, list) == 48);
 static_assert(sizeof(RustFFI::CollectionNames) == 24 && alignof(RustFFI::CollectionNames) == 8);
 static_assert(offsetof(RustFFI::CollectionNames, class_names) == 16);
 
-// The steps of the members of HTMLCollection that need the state C++ keeps for a collection, as
-// web_dom_html_collection_steps() takes them.
-enum class HTMLCollectionSteps : u8 {
-    Length,
-    Item,
-    NamedItem,
-};
-
 extern "C" {
-// NB: The Rust bindings run the steps of the members of HTMLCollection, see Bindings/Rust/src/dom/html_collection.rs,
-//     and call this for those that need the state C++ keeps: the length and the indexth element of a collection that
-//     has C++ state, and the element that the name maps of any collection map a key to.
-WEB_API FlatPtr web_dom_html_collection_steps(HTMLCollection const*, HTMLCollectionSteps, u32 index, FlatPtr key);
+// Called by Bindings/Rust/src/dom/html_collection.rs.
+WEB_API Node const* web_dom_html_collection_named_item(HTMLCollection const*, FlatPtr key);
 }
 
-FlatPtr web_dom_html_collection_steps(HTMLCollection const* collection, HTMLCollectionSteps steps, u32 index, FlatPtr key)
+Node const* web_dom_html_collection_named_item(HTMLCollection const* collection, FlatPtr key)
 {
-    switch (steps) {
-    case HTMLCollectionSteps::Length:
-        return collection->length();
-    case HTMLCollectionSteps::Item:
-        return bit_cast<FlatPtr>(collection->item(index));
-    case HTMLCollectionSteps::NamedItem:
-        return bit_cast<FlatPtr>(collection->named_item(Utf16String::from_raw(key)));
-    }
-    VERIFY_NOT_REACHED();
+    return collection->named_item(Utf16String::from_raw(key));
 }
 
-GC::Ref<HTMLCollection> HTMLCollection::create(ParentNode& root, Scope scope, Filter filter, AttributeInvalidationType attribute_invalidation_type)
+GC::Ref<HTMLCollection> HTMLCollection::create(ParentNode& root, Scope scope, Filter filter)
 {
-    return GC::Heap::the().allocate<HTMLCollection>(root, scope, filter, attribute_invalidation_type);
+    return GC::Heap::the().allocate<HTMLCollection>(root, scope, move(filter));
 }
 
-GC::Ref<HTMLCollection> HTMLCollection::create(ParentNode& root, Scope scope, BuiltinFilter filter, AttributeInvalidationType attribute_invalidation_type)
-{
-    return GC::Heap::the().allocate<HTMLCollection>(root, scope, move(filter), attribute_invalidation_type);
-}
-
-static RustFFI::CollectionCore make_core(ParentNode& root, HTMLCollection::Scope scope, HTMLCollection::AttributeInvalidationType attribute_invalidation_type, RustFFI::CollectionFilter filter, bool in_quirks_mode)
-{
-    return {
-        .root = &root,
-        .cursor = nullptr,
-        .cursor_index = 0,
-        .length = RustFFI::COLLECTION_LENGTH_UNKNOWN,
-        .tree_version = 0,
-        .attribute_version = 0,
-        .stamp = 0,
-        .filter = filter,
-        .scope = static_cast<RustFFI::CollectionScope>(to_underlying(scope)),
-        .validity = scope == HTMLCollection::Scope::Children ? RustFFI::CollectionValidity::ElementChildren : RustFFI::CollectionValidity::ElementTree,
-        .attribute_type = attribute_invalidation_type,
-        .flags = static_cast<u8>(in_quirks_mode ? RustFFI::COLLECTION_IN_QUIRKS_MODE : 0),
-        .cpp_state = 0,
-        .child_walk = RustFFI::ChildWalk::None,
-        .list = nullptr,
-    };
-}
-
-HTMLCollection::HTMLCollection(ParentNode& root, Scope scope, Filter filter, AttributeInvalidationType attribute_invalidation_type)
+HTMLCollection::HTMLCollection(ParentNode& root, Scope scope, Filter filter)
     : GC::WeakContainer(heap())
-    , m_core(make_core(root, scope, attribute_invalidation_type, RustFFI::CollectionFilter::Host, false))
-    , m_filter(filter)
+    , m_names {
+        .name = move(filter.name),
+        .other_name = move(filter.other_name),
+        .class_names = move(filter.class_names),
+    }
 {
     // NB: libweb_rust finds the core and the names of a collection at these offsets into the collection's cell.
     static_assert(offsetof(HTMLCollection, m_core) == RustFFI::COLLECTION_CORE_OFFSET);
@@ -97,17 +55,8 @@ HTMLCollection::HTMLCollection(ParentNode& root, Scope scope, Filter filter, Att
     //     its tail padding, where only the Itanium ABI could.
     static_assert(offsetof(HTMLCollection, m_core) >= sizeof(Bindings::GCAllocatedWrappable));
     static_assert(offsetof(HTMLCollection, m_names) == RustFFI::COLLECTION_NAMES_OFFSET);
-}
 
-HTMLCollection::HTMLCollection(ParentNode& root, Scope scope, BuiltinFilter filter, AttributeInvalidationType attribute_invalidation_type)
-    : GC::WeakContainer(heap())
-    , m_core(make_core(root, scope, attribute_invalidation_type, filter.filter, filter.in_quirks_mode))
-    , m_names {
-        .name = move(filter.name),
-        .other_name = move(filter.other_name),
-        .class_names = move(filter.class_names),
-    }
-{
+    RustFFI::rust_dom_collection_construct_core(&m_core, &root, static_cast<RustFFI::CollectionScope>(to_underlying(scope)), filter.filter, filter.in_quirks_mode ? RustFFI::COLLECTION_IN_QUIRKS_MODE : 0);
 }
 
 HTMLCollection::~HTMLCollection()
@@ -119,7 +68,6 @@ void HTMLCollection::visit_edges(GC::Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
     RustFFI::rust_dom_trace_collection_core(&m_core, reinterpret_cast<GCVisitor*>(&visitor));
-    visitor.visit(m_filter);
 }
 
 HTMLCollection::RareData& HTMLCollection::ensure_rare_data() const
@@ -162,38 +110,15 @@ GC::Ref<ParentNode const> HTMLCollection::root() const
     return as<ParentNode>(*m_core.root);
 }
 
-void HTMLCollection::collect_elements_into(GC::RootVector<GC::Ref<Node>>& elements) const
-{
-    for (u32 index = 0;; ++index) {
-        auto const* node = RustFFI::rust_dom_collection_item(this, index);
-        if (!node)
-            return;
-        elements.append(const_cast<Node&>(*node));
-    }
-}
-
-void HTMLCollection::update_elements_in_own_order_if_needed() const
-{
-    if (RustFFI::rust_dom_collection_validate(this) && m_core.list)
-        return;
-    GC::RootVector<GC::Ref<Node>> elements;
-    collect_elements_into(elements);
-    RustFFI::rust_dom_collection_remember_nodes_in_own_order(this, elements.span());
-}
-
 bool HTMLCollection::cache_is_valid() const
 {
-    if (!RustFFI::rust_dom_collection_versions_are_current(this))
-        return false;
-    if (keeps_elements_in_own_order())
-        return m_core.list;
-    return m_core.length != RustFFI::COLLECTION_LENGTH_UNKNOWN || m_core.cursor;
+    return RustFFI::rust_dom_collection_has_valid_cache(this);
 }
 
 void HTMLCollection::update_name_to_element_mappings_if_needed() const
 {
     auto length = this->length();
-    auto id_or_name_version = root()->document().collection_attribute_version(AttributeInvalidationType::IdOrName);
+    auto id_or_name_version = root()->document().collection_attribute_version(RustFFI::CollectionAttributeType::IdOrName);
     auto& rare_data = ensure_rare_data();
     if (rare_data.name_to_element_mappings.has_value()
         && rare_data.name_to_element_mappings->tree_version == m_core.tree_version
@@ -238,8 +163,6 @@ GC::RootVector<GC::Ref<Element>> HTMLCollection::collect_matching_elements() con
 size_t HTMLCollection::length() const
 {
     // The length getter steps are to return the number of nodes represented by the collection.
-    if (keeps_elements_in_own_order()) [[unlikely]]
-        update_elements_in_own_order_if_needed();
     return RustFFI::rust_dom_collection_length(this);
 }
 
@@ -249,8 +172,6 @@ Element* HTMLCollection::item(size_t index) const
     // The item(index) method steps are to return the indexth element in the collection. If there is no indexth element in the collection, then the method must return null.
     if (index >= RustFFI::COLLECTION_LENGTH_UNKNOWN)
         return nullptr;
-    if (keeps_elements_in_own_order()) [[unlikely]]
-        update_elements_in_own_order_if_needed();
     return static_cast<Element*>(const_cast<Node*>(RustFFI::rust_dom_collection_item(this, index)));
 }
 

@@ -15,10 +15,12 @@ use ak::Utf16FlyString;
 use ak::Utf16StringUnits;
 use hashbrown::HashSet;
 
+use crate::dom::element::as_element;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::strings::BorrowedString;
+use crate::dom::strings::FlyStringField;
 use crate::dom::strings::units_equal;
 use crate::html::all_collection::non_empty_id;
 use crate::html::all_collection::non_empty_name;
@@ -94,7 +96,11 @@ fn supported_property_names(
 
 /// Whether `element` is a named element with the name `name`.
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-nameditem-filter
-fn is_named_element_with_name(main_thread: &MainThread<'_>, element: NodeRef, name: Utf16StringUnits<'_>) -> bool {
+pub(crate) fn is_named_element_with_name(
+    main_thread: &MainThread<'_>,
+    element: NodeRef,
+    name: Utf16StringUnits<'_>,
+) -> bool {
     // Named elements with the name name, for the purposes of the above algorithm, are those that are either:
 
     // - Exposed embed, form, iframe, img, or exposed object elements that have a name content attribute whose value
@@ -113,6 +119,38 @@ fn is_named_element_with_name(main_thread: &MainThread<'_>, element: NodeRef, na
         NodeClassId::HTMLImageElement => has_id_equal_to_name() && element_name.is_some(),
         _ => false,
     }
+}
+
+/// Whether `element`, which is in the document tree of a window's associated Document, is among the named objects of the
+/// window with the name `name`.
+/// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-nameditem-filter
+pub(crate) fn is_named_object_of_window(main_thread: &MainThread<'_>, element: NodeRef, name: &FlyStringField) -> bool {
+    // Named objects of window (a Window object) with the name name, for the purposes of the above algorithm, consist of
+    // the following:
+
+    // - document-tree child navigables of window's associated Document whose target name is name;
+    // NB: Window::named_item() handles the navigables.
+
+    // - embed, form, img, or object elements that have a name content attribute whose value is name and are in a
+    //   document tree with window's associated Document as their root; and
+    let is_named_by_name = matches!(
+        element.class_id(),
+        NodeClassId::HTMLEmbedElement
+            | NodeClassId::HTMLFormElement
+            | NodeClassId::HTMLImageElement
+            | NodeClassId::HTMLObjectElement
+    );
+    if is_named_by_name
+        && non_empty_name(main_thread, element)
+            .is_some_and(|element_name| units_equal(element_name.units(), name.units()))
+    {
+        return true;
+    }
+
+    // - elements whose ID is name and that are in a document tree with window's associated Document as their root.
+    as_element(main_thread, element)
+        .id()
+        .is_some_and(|id| id.raw_identity() == name.raw_identity())
 }
 
 /// Appends the supported property names of the document whose potentially named elements are the `count` elements at
