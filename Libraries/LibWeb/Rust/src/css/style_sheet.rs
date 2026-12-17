@@ -429,6 +429,14 @@ impl NativeStyleSheet {
         }
     }
 
+    pub(crate) fn may_name_layers(&self) -> bool {
+        // An import can introduce layers even without a layer name of its own. Once CSSOM
+        // exposes or edits a rule, shared_contents() no longer vouches for the whole tree.
+        self.rules
+            .shared_contents()
+            .is_none_or(|sheet| sheet.has_layer_or_import_rules)
+    }
+
     pub(crate) fn visit_layer_names(&self, prefix: &mut Vec<u16>, visit_name: &mut impl FnMut(&[u16])) {
         fn append_name(prefix: &mut Vec<u16>, name: &[u16]) {
             if !prefix.is_empty() {
@@ -477,13 +485,7 @@ impl NativeStyleSheet {
             }
             prefix.truncate(prefix_length);
         }
-        // An import can introduce layers even without a layer name of its own. Once CSSOM
-        // exposes or edits a rule, shared_contents() no longer vouches for the whole tree.
-        if self
-            .rules
-            .shared_contents()
-            .is_some_and(|sheet| !sheet.has_layer_or_import_rules)
-        {
+        if !self.may_name_layers() {
             return;
         }
         if self.media.matches() {
