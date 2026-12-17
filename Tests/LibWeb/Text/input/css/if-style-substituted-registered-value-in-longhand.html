@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<style>
+@property --x { syntax: "<integer>"; inherits: false; initial-value: 0; }
+@property --key { syntax: "<integer>"; inherits: false; initial-value: 0; }
+@property --len { syntax: "<length>"; inherits: false; initial-value: 0px; }
+.parent { --want-key: 203; --want-len: 20px; }
+.target {
+    --x: sibling-index();
+    --key: calc(var(--x) * 100 + 3);
+    --len: calc(1em + 4px);
+    --by-key: if(style(--want-key: var(--key)): 7; else: 99);
+    width: calc(if(style(--want-key: var(--key)): 7; else: 99) * 1px);
+    height: calc(var(--by-key) * 1px);
+    padding-left: if(style(--want-len: var(--len)): 3px; else: 9px);
+    font-size: 16px;
+}
+</style>
+<div class="parent"><div></div><div class="target" id="target"></div></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        // A longhand's style() query compares the registered values it substitutes as computed, not as written.
+        const style = getComputedStyle(document.getElementById("target"));
+        println(`--by-key: ${style.getPropertyValue("--by-key")}`);
+        println(`width: ${style.width}`);
+        println(`height: ${style.height}`);
+        println(`padding-left: ${style.paddingLeft}`);
+    });
+</script>

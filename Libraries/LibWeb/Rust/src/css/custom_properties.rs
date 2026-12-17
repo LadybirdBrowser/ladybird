@@ -1394,6 +1394,8 @@ struct ASFResolutionContext<'a> {
     /// random-item() functions, and how many of those it substituted so far.
     random_item_property: Option<SubstitutedProperty>,
     random_items_substituted: usize,
+    /// Whether the substitution under way is of an if() condition, whose style queries compare what it substitutes.
+    in_condition: bool,
 }
 
 /// A property a value is substituted for.
@@ -1692,6 +1694,9 @@ fn compute_element_custom_property(
             element_property_reads: context.element_property_reads.as_deref_mut(),
             random_item_property: Some(SubstitutedProperty::Custom(name.clone())),
             random_items_substituted: 0,
+            // NB: The element keeps what the custom property computes to, which an if() condition substituting it
+            //     must not change.
+            in_condition: false,
             ..*context
         };
 
@@ -1800,6 +1805,46 @@ pub(crate) fn resolve_element_custom_properties(
         .collect();
 
     (values, reads)
+}
+
+/// A registered value of the element, computed where an if() condition substitutes it: a style query compares the
+/// computed value, which a value held as parsed need not spell the same, so it computes against what style queries
+/// resolve against. A value already computed comes back unchanged.
+// FIXME: Style queries resolve font-relative lengths against the parent's font, so a registered value with one
+//        computes here against the parent's font rather than the element's own.
+fn computed_for_condition(
+    registry: Option<&CustomPropertyRegistry>,
+    name: &Utf16FlyString,
+    value: RetainedStyleValueData,
+    context: &ASFResolutionContext,
+) -> RetainedStyleValueData {
+    if !context.in_condition {
+        return value;
+    }
+    let (Some(registry), Some(length)) = (registry, context.style_query_length_resolution_context) else {
+        return value;
+    };
+    if registry
+        .registrations
+        .get(name)
+        .is_none_or(|registration| matches!(*registration.syntax, SyntaxNode::Universal))
+    {
+        return value;
+    }
+    let absolutization = crate::css::absolutize::AbsolutizationContext {
+        length,
+        scheme: None,
+        resolved_viewport_relative_length: Cell::new(false),
+        tree_counting: context.style_query_tree_counting,
+        random_base_values: &[],
+        document_base_url: &registry.document_base_url,
+        style_sheet_resource_context: None,
+        current_color: None,
+    };
+    match crate::css::absolutize::absolutize(value.data(), &absolutization) {
+        Some(crate::css::absolutize::Absolutized::Changed(computed)) => computed,
+        _ => value,
+    }
 }
 
 fn computed_property_tokens(value: &RetainedStyleValueData, context: &mut ASFResolutionContext) -> TokenResolution {
@@ -2102,7 +2147,10 @@ fn resolve_custom_property_with_lookup(
         );
 
         return match computed_value {
-            Ok(value) => computed_property_tokens(&value, context),
+            Ok(value) => {
+                let value = computed_for_condition(registry, name, value, context);
+                computed_property_tokens(&value, context)
+            }
             Err(()) => TokenResolution::NotHandled,
         };
     }
@@ -2134,6 +2182,9 @@ fn resolve_custom_property_with_lookup(
         } else {
             TokenResolution::Resolved(tokens.as_ref().clone())
         }
+    } else if context.in_condition {
+        let value = computed_for_condition(registry, name, entry.value.clone(), context);
+        computed_property_tokens(&value, context)
     } else {
         TokenResolution::Resolved(cached_value_tokens(data, context).as_ref().clone())
     };
@@ -3678,7 +3729,10 @@ fn replace_if_function(
             return TokenResolution::Invalid;
         };
         let condition = if contains_arbitrary_substitution_function(&branch[..colon]) {
-            match substitute_tokens(store, registry, &branch[..colon], context, recursion_depth + 1) {
+            let in_condition = std::mem::replace(&mut context.in_condition, true);
+            let substituted = substitute_tokens(store, registry, &branch[..colon], context, recursion_depth + 1);
+            context.in_condition = in_condition;
+            match substituted {
                 TokenResolution::Resolved(tokens) => Cow::Owned(tokens.into_vec()),
                 TokenResolution::Invalid | TokenResolution::Cyclic => Cow::Borrowed(&branch[..colon]),
                 TokenResolution::NotHandled => return TokenResolution::NotHandled,
