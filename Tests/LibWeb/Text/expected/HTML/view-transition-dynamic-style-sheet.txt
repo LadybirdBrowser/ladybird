@@ -1,0 +1,25 @@
+before
+  group: animation-name none, isolation auto
+  image-pair: animation-name none, isolation auto
+  old: animation-name none, isolation auto
+  new: animation-name author, isolation auto
+first transition
+  group: animation-name -ua-view-transition-group-anim-box, isolation auto
+  image-pair: animation-name none, isolation isolate
+  old: animation-name -ua-view-transition-fade-out, -ua-mix-blend-mode-plus-lighter, isolation auto
+  new: animation-name author, isolation auto
+after
+  group: animation-name none, isolation auto
+  image-pair: animation-name none, isolation auto
+  old: animation-name none, isolation auto
+  new: animation-name author, isolation auto
+second transition
+  group: animation-name -ua-view-transition-group-anim-box, isolation auto
+  image-pair: animation-name none, isolation isolate
+  old: animation-name -ua-view-transition-fade-out, -ua-mix-blend-mode-plus-lighter, isolation auto
+  new: animation-name author, isolation auto
+after
+  group: animation-name none, isolation auto
+  image-pair: animation-name none, isolation auto
+  old: animation-name none, isolation auto
+  new: animation-name author, isolation auto

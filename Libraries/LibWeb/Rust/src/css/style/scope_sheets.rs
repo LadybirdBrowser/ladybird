@@ -5,7 +5,8 @@
  */
 
 //! The style sheets of a document or shadow root, in the order they cascade: its CSS style sheets in tree order, its
-//! adopted sheets, and a document's view transition sheet and injected author sheets.
+//! adopted sheets, and a document's injected author sheets. A document also holds its view transition sheet, which
+//! cascades in the user agent origin.
 
 use super::rule_cache::{PublishedPositionTryRules, StyleRuleCache};
 use super::sheet_input::{self, FfiSheetFontsChange, RecordInEngine, node};
@@ -382,14 +383,6 @@ fn for_each_sheet(scope: NodeRef, which: FfiScopeSheets, callback: &mut dyn FnMu
         );
         if which == FfiScopeSheets::ListAndAdopted {
             return;
-        }
-        let view_transition_sheet = data
-            .view_transition_sheet
-            .borrow()
-            .as_ref()
-            .map(|sheet| sheet.0.clone());
-        if let Some(sheet) = view_transition_sheet {
-            callback(&sheet);
         }
     }
     let origin = if which == FfiScopeSheets::Active {
@@ -804,7 +797,9 @@ pub unsafe extern "C" fn rust_style_scope_publish_cascade_layer_order(scope: &No
     publish_cascade_layer_order(unsafe { node(scope) }, None);
 }
 
-/// The view transition sheet of `document`, which becomes `sheet` where it has none and `sheet` is not null.
+/// The view transition sheet of `document`, which becomes `sheet` where it has none and `sheet` is not null. The sheet
+/// cascades in the user agent origin, after the user agent sheets.
+/// https://drafts.csswg.org/css-view-transitions-1/#document-dynamic-view-transition-style-sheet
 ///
 /// # Safety
 ///
@@ -824,11 +819,18 @@ pub unsafe extern "C" fn rust_style_scope_view_transition_sheet(
     }) else {
         return std::ptr::null();
     };
-    let mut slot = data.view_transition_sheet.borrow_mut();
-    if let Some(sheet) = sheet {
-        slot.get_or_insert_with(|| ScopeSheet::new(sheet));
+    if let Some(sheet) = sheet
+        && data.view_transition_sheet.borrow().is_none()
+    {
+        *data.view_transition_sheet.borrow_mut() = Some(ScopeSheet::new(sheet));
+        // NB: The document owns the sheet, so that a change to its rules reaches the document.
+        sheet_input::add_owner(sheet, document);
+        sheet_input::record_view_transition_sheet_attached(sheet, document);
     }
-    slot.as_ref().map_or(std::ptr::null(), |sheet| sheet.0.companion())
+    data.view_transition_sheet
+        .borrow()
+        .as_ref()
+        .map_or(std::ptr::null(), |sheet| sheet.0.companion())
 }
 
 /// Adds `sheet`, parsed from `text`, to the injected sheets of `document` with `handle` and `origin`. A sheet of the

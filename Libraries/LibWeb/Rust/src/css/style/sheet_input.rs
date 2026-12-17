@@ -613,6 +613,28 @@ pub(super) fn record_stylesheet_attached(
     }
 }
 
+/// Attaches `sheet`, the dynamic view transition sheet of `document`, in the user agent origin after every other sheet.
+/// Unlike the user agent sheets, which the process keeps, it is the document's own and changes: its rules are compiled
+/// for the document, and a change to them is recorded as for an author sheet.
+pub(super) fn record_view_transition_sheet_attached(sheet: &NativeStyleSheet, document: NodeRef) {
+    flush_deferred_style_change_event(document);
+    document.document_core().note_style_sheet_set_change();
+    let host = host_of(document);
+    publish_document_kind(host, document);
+    let sheet_id = super::rule_writes::add_sheet(host, FfiCascadeOrigin::UserAgent);
+    set_sheet_id_for(host, sheet, sheet_id);
+    attach_sheet(host, sheet_id, TreeScopeID::DOCUMENT, 0);
+    compile_rules_into(
+        host,
+        document,
+        sheet_id,
+        sheet,
+        0,
+        NativeCompilationPurpose::Rules,
+        MayNameLayers::No,
+    );
+}
+
 fn record_stylesheet_rule_conditions(engine_sheet: &NativeStyleSheet, document: NodeRef, gates_non_author_sheet: bool) {
     flush_deferred_style_change_event(document);
     let host = host_of(document);
