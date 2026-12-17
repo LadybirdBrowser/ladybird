@@ -10,11 +10,11 @@ use crate::display_list::builder::{
 use crate::display_list::commands::{
     ClipMode, ClipNodeIndex, DisplayListCommandHeader, DisplayListCommandRun, DisplayListCommandType,
     DisplayListDataSpan, DisplayListGradientColorStops, DisplayListGradientSpreadMethod, DisplayListPaintStyleType,
-    DrawCompositedContext, DrawGlyphRun, DrawIsolatedGroup, DrawRepeatedTile, EffectNodeIndex, FillPath, FillRect,
-    FillRectWithRoundedCorners, ImageFrameResourceId, InlineClipKind, LayerColorFilter, OptionalAffineTransform,
-    OptionalColor, OptionalFloatRect, PaintCaret, PaintConicGradient, PaintLinearGradient, PaintRadialGradient,
-    PaintScrollBar, PaintVectorImage, PathPaintKind, ReplayClip, ReplayLayer, SpatialNodeIndex, StrokePath,
-    command_types_played_as_recorded,
+    DrawCompositedContext, DrawGlyphRun, DrawIsolatedGroup, DrawRepeatedDecodedImageFrame, DrawRepeatedTile,
+    DrawTiledDecodedImageFrame, EffectNodeIndex, FillPath, FillRect, FillRectWithRoundedCorners, ImageFrameResourceId,
+    InlineClipKind, LayerColorFilter, OptionalAffineTransform, OptionalColor, OptionalFloatRect, PaintCaret,
+    PaintConicGradient, PaintLinearGradient, PaintRadialGradient, PaintScrollBar, PaintVectorImage, PathPaintKind,
+    Repeat, ReplayClip, ReplayLayer, SpatialNodeIndex, StrokePath, command_types_played_as_recorded,
 };
 use crate::display_list::depth_sorted_plan::{
     DepthSortedReplayPlan, DepthSortedReplayStep, build_depth_sorted_replay_plan,
@@ -46,8 +46,8 @@ use libgfx_rust::filter::Filter;
 use libgfx_rust::path::Path;
 use libgfx_rust::{
     AffineTransform, Color, CompositingAndBlendingOperator, CornerRadii, FloatMatrix4x4, FloatPoint, FloatRect,
-    FloatVector3, GlyphRunOrientation, GradientInterpolationMethod, IntPoint, IntRect, IntSize, MaskKind, WindingRule,
-    affine_to_matrix, enclosed_int_rect, enclosing_int_rect,
+    FloatSize, FloatVector3, GlyphRunOrientation, GradientInterpolationMethod, IntPoint, IntRect, IntSize, MaskKind,
+    WindingRule, affine_to_matrix, enclosed_int_rect, enclosing_int_rect,
 };
 use std::cell::{OnceCell, RefCell};
 use std::hash::Hasher;
@@ -1018,16 +1018,13 @@ struct TileRaster {
     raster_scale: i32,
 }
 
-/// Plays a command that draws with a raster of `tile`, whose records are replayed where the replay holds no raster of
-/// the tile.
-fn play_command_with_tile<'t, Painter: ReplayPainter + ?Sized>(
-    header: &DisplayListCommandHeader,
-    payload: &'t [u8],
+/// A raster of `tile`, whose records are replayed where the replay holds no raster of the tile.
+fn raster_of_tile<'t, Painter: ReplayPainter + ?Sized>(
     tile: &TileRaster,
     tile_records: &'t [u8],
     context: &RecordsContext<'_, 't>,
     canvas: &mut ReplayCanvas<'_, Painter>,
-) {
+) -> Option<Rc<Painter::Raster>> {
     let raster_size = IntSize {
         width: tile.size.width * tile.raster_scale,
         height: tile.size.height * tile.raster_scale,
@@ -1035,7 +1032,7 @@ fn play_command_with_tile<'t, Painter: ReplayPainter + ?Sized>(
     let cached_raster = tile
         .cache_key
         .and_then(|key| canvas.rasters.repeated_tiles.raster(key, raster_size));
-    let raster = cached_raster.or_else(|| {
+    cached_raster.or_else(|| {
         let tile_frame = context.frame.without_scroll_offsets();
         let tile_context = RecordsContext {
             tree: context.tree,
@@ -1058,10 +1055,7 @@ fn play_command_with_tile<'t, Painter: ReplayPainter + ?Sized>(
             rasters.repeated_tiles.keep(key, raster_size, raster.clone());
         }
         Some(raster)
-    });
-    canvas
-        .painter
-        .play_command_with_raster(header.command_type, payload, raster.as_deref());
+    })
 }
 
 /// Plays a command that fills or strokes a path, with a raster of the tile of its pattern where it paints with one.
@@ -1092,7 +1086,10 @@ fn play_path_command<'t, Painter: ReplayPainter + ?Sized>(
         raster_scale: 1,
     };
     let tile_records = span_bytes(payload, paint_style.pattern_tile);
-    play_command_with_tile(header, payload, &tile, tile_records, context, canvas);
+    let raster = raster_of_tile(&tile, tile_records, context, canvas);
+    canvas
+        .painter
+        .play_command_with_raster(header.command_type, payload, raster.as_deref());
 }
 
 trait ValueOfAnyBits {}
@@ -1286,7 +1283,92 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
                 size: command.tile_size,
                 raster_scale,
             };
-            play_command_with_tile(header, payload, &tile, tile_records, context, canvas);
+            let Some(raster) = raster_of_tile(&tile, tile_records, context, canvas) else {
+                return;
+            };
+            let pattern = ImagePattern {
+                tile_rect: command.dst_rect,
+                tile_step: command.tile_step,
+                repeat: command.repeat,
+                scaling_mode: command.scaling_mode,
+                ..Default::default()
+            };
+            canvas.painter.fill(
+                &Shape::EverythingInsideClip,
+                &Paint {
+                    source: PaintSource::RasterPattern(&raster, pattern),
+                    opacity: 1.0,
+                    compositing_and_blending_operator: command.compositing_and_blending_operator,
+                    isolated_backdrop_color: command.isolated_backdrop_color,
+                    anti_aliased: true,
+                },
+            );
+        }
+        DisplayListCommandType::DrawRepeatedDecodedImageFrame => {
+            let command = read_command::<DrawRepeatedDecodedImageFrame>(payload);
+            let tile_rect = command.dst_rect.to_float();
+            let pattern = ImagePattern {
+                tile_rect,
+                tile_step: FloatSize {
+                    width: tile_rect.width,
+                    height: tile_rect.height,
+                },
+                repeat: command.repeat,
+                scaling_mode: command.scaling_mode,
+                apply_force_dark: command.apply_force_dark,
+                force_dark_as_fill: command.force_dark_as_fill,
+                ..Default::default()
+            };
+            canvas.painter.fill(
+                &Shape::EverythingInsideClip,
+                &Paint {
+                    source: PaintSource::ImageFramePattern(command.frame_id, pattern),
+                    opacity: 1.0,
+                    compositing_and_blending_operator: command.compositing_and_blending_operator,
+                    isolated_backdrop_color: command.isolated_backdrop_color,
+                    anti_aliased: true,
+                },
+            );
+        }
+        DisplayListCommandType::DrawTiledDecodedImageFrame => {
+            let command = read_command::<DrawTiledDecodedImageFrame>(payload);
+            let tile_rect = command.tile_rect;
+            let clip_rect = command.clip_rect.to_float();
+            let mut pattern_rect = clip_rect;
+            if let Some(tile_count_x) = command.tile_count_x.get() {
+                let width_to_last_tile = (tile_count_x as f32 - 1.0) * command.tile_step.width;
+                (pattern_rect.x, pattern_rect.width) = (tile_rect.x, width_to_last_tile + tile_rect.width);
+            }
+            if let Some(tile_count_y) = command.tile_count_y.get() {
+                let height_to_last_tile = (tile_count_y as f32 - 1.0) * command.tile_step.height;
+                (pattern_rect.y, pattern_rect.height) = (tile_rect.y, height_to_last_tile + tile_rect.height);
+            }
+            let pattern_rect = pattern_rect.intersected(clip_rect);
+            if pattern_rect.is_empty() {
+                return;
+            }
+            let pattern = ImagePattern {
+                source_rect: OptionalFloatRect::some(command.src_rect),
+                tile_rect,
+                tile_step: command.tile_step,
+                repeat: Repeat {
+                    x: command.tile_count_x.get() != Some(1),
+                    y: command.tile_count_y.get() != Some(1),
+                },
+                scaling_mode: command.scaling_mode,
+                apply_force_dark: command.apply_force_dark,
+                ..Default::default()
+            };
+            canvas.painter.fill(
+                &Shape::Rect(pattern_rect),
+                &Paint {
+                    source: PaintSource::ImageFramePattern(command.frame_id, pattern),
+                    opacity: 1.0,
+                    compositing_and_blending_operator: CompositingAndBlendingOperator::Normal,
+                    isolated_backdrop_color: OptionalColor::none(),
+                    anti_aliased: true,
+                },
+            );
         }
         DisplayListCommandType::PaintVectorImage => {
             let command = read_command::<PaintVectorImage>(payload);
