@@ -59,6 +59,32 @@ describe("arguments of super()", () => {
         });
     });
 
+    test("spread super calls bind the returned object before initializing fields", () => {
+        class Parent extends Object {
+            constructor(mode, value) {
+                if (mode === "missing") return;
+                if (mode === "invalid") return 42;
+                if (mode === "replace") return { value };
+                super();
+                this.value = value;
+            }
+        }
+        class Child extends Parent {
+            field = this.value + 1;
+            constructor(...args) {
+                super(...args);
+            }
+        }
+        repeat(i => {
+            expect(new Child("normal", i).field).toBe(i + 1);
+            expect(new Child("replace", i)).toEqual({ value: i, field: i + 1 });
+            if (i % 100 === 0) {
+                expect(() => new Child("missing")).toThrow(ReferenceError);
+                expect(() => new Child("invalid")).toThrow(TypeError);
+            }
+        });
+    });
+
     test("an array iterator that is changed is still used by the spread", () => {
         class A {
             constructor(...args) {

@@ -16443,7 +16443,7 @@ asm_handler_SuperCallWithArgumentArray:
     mov x0, x20
     sub w1, w21, w26
     mov x2, x21
-    bl CSYM(asm_slow_path_super_call_with_argument_array)
+    bl CSYM(asm_slow_path_super_call_with_spread_arguments)
     tbnz x0, #63, .Lasm_SuperCallWithArgumentArray.scalar_result_done_2
     tbz x0, #32, .Lasm_SuperCallWithArgumentArray.scalar_result_done_2
     ldrb w9, [x21, #3]

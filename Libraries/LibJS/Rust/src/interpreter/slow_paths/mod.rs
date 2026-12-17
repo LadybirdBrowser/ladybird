@@ -38,7 +38,8 @@ pub(crate) use calls::{
     call_direct_eval_with_argument_array, call_with_argument_array, call_with_rest_arguments, create_arguments,
     create_rest_params, get_argument, get_class_field_initializer_name, get_class_proto_parent, get_super_constructor,
     new_class, new_function, new_function_wide, set_function_name, stack_overflow, super_call,
-    super_call_with_argument_array, super_call_with_forwarded_arguments, try_inline_call,
+    super_call_with_argument_array, super_call_with_forwarded_arguments, super_call_with_spread_arguments,
+    try_inline_call,
 };
 pub(crate) use control::{
     add_disposable_resource, array_append, async_dispose_resources_step, r#await,
