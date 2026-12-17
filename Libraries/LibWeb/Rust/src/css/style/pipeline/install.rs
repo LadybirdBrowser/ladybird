@@ -300,6 +300,7 @@ impl RetainedState {
         let ordered = std::mem::take(&mut scratch.ordered);
         let mut moves = self.element_moves(live, &ordered).into_iter().peekable();
         let mut rows = Vec::with_capacity(ordered.len());
+        let mut recent_effects = [(0, bridge::MainEffects::NONE); 32];
         for (index, &(node, parent)) in ordered.iter().enumerate() {
             if let Some(ahead) = ordered
                 .get(index + super::records::RECORDS_AHEAD)
@@ -698,8 +699,15 @@ impl RetainedState {
                     false => sets.style_record_view(old),
                 };
                 let new_view = computed::StyleRecordView::of_host_record(installed);
+                // Elements sharing a record share its effects. Index by slot, but compare the
+                // entire identity including its generation. Only this installation reuses them.
+                let recent = &mut recent_effects[new as usize % 32];
+                if recent.0 != new {
+                    *recent = (new, super::main_effects::record_effects(new_view));
+                }
                 let facts = super::main_effects::InstallationFacts {
                     host_facts,
+                    new_record_effects: recent.1,
                     composed_by_the_host,
                     owes_an_animation_plan,
                     owes_a_transition_step,
