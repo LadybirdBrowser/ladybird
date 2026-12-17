@@ -1,0 +1,34 @@
+Ladybird filters the icon candidates by media before comparing sizes, as
+Blink does in Document::IconURLs(). WebKit collects the link attributes
+in LinkIconCollector::iconsOfTypes() without checking media there.
+Gecko’s selectIcons() in FaviconLoader.sys.mjs compares candidates
+without checking the media query. Ladybird follows the HTML rule for
+choosing among multiple icons.
+
+In light mode, Resource Timing showed a request for the light icon in
+Chrome, the dark icon in Firefox and neither in WebKit. Only the
+Ladybird test checked the selected link directly.
+
+Compared in Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5.
+
+Ladybird restores the cached SVG fallback when the selected icon
+stops matching or its replacement fails to rasterize. Chrome requested
+/favicon.ico again when the link stopped matching, and retried the
+light icon after an invalid SVG. Firefox requested each linked icon
+once. WebKit requested neither. Only the Ladybird test observes the
+notification that replaces the icon in the tab.
+
+Ladybird checks the links again when it evaluates media queries.
+Blink’s MediaQueryMatcher::MediaFeaturesChanged() calls LocalFrame::
+UpdateFaviconURL(), which asks Document::IconURLs() for matching
+links. At viewport widths of 600px, 1000px, 600px and 1000px, Chrome
+159.0.8154.59 requested the small and large icons in turn. Firefox
+151.0 requested only the large icon. Both fetched a control icon
+added at the end. WebKit 26.5 fetched none, including the control.
+
+When the last matching link stops matching and there’s no cached
+SVG fallback, Ladybird clears the tab’s bitmap and icon URL. With a
+light-only PNG, Chrome 159.0.8154.59 requested /favicon.ico in dark
+mode and the PNG again in light mode. Firefox 151.0 requested the PNG
+only once. WebKit 26.5 made no icon requests. Only the Ladybird test
+observed the bitmap and URL the page sent to the client.
