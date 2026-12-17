@@ -149,17 +149,20 @@ impl StyleInstallation {
             |cleared: usize| u32::try_from(cleared).expect("an installation's cleared descendants fit their index");
         self.cleared_descendants.clear();
         let mut next_swap = 0;
+        // Only clearing a subtree depends on which swaps have taken place already.
+        // Apply the swaps between two such effects together.
         for effects in &mut self.effects {
+            if !effects
+                .effects
+                .intersects(bridge::MainEffects::CLEAR_HIDDEN_DESCENDANTS)
+            {
+                continue;
+            }
             let swaps_end = effects.swaps_end as usize;
             note_swaps(state, &self.swaps[next_swap..swaps_end.max(next_swap)]);
             next_swap = next_swap.max(swaps_end);
             effects.cleared_descendants_begin = index(self.cleared_descendants.len());
-            if effects
-                .effects
-                .intersects(bridge::MainEffects::CLEAR_HIDDEN_DESCENDANTS)
-            {
-                state.clear_hidden_descendants(effects.node(), &mut self.cleared_descendants);
-            }
+            state.clear_hidden_descendants(effects.node(), &mut self.cleared_descendants);
             effects.cleared_descendants_end = index(self.cleared_descendants.len());
         }
         note_swaps(state, &self.swaps[next_swap..]);
