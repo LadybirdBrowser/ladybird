@@ -1415,13 +1415,14 @@ impl FragmentBuilderScratch {
         builder: u64,
         node: crate::layout::node_data::NodeSlotId,
         placement: run_state::BoxPlacement,
+        physical_content_size: Option<FfiCssPixelSize>,
     ) -> bool {
         self.placed_box_slots.with_row_mut(node.slot_index() as usize, |slot| {
             let was_placed_by_builder = slot.builder == builder;
             *slot = PlacedBoxSlot {
                 builder,
                 placement,
-                physical_content_size: None,
+                physical_content_size,
             };
             was_placed_by_builder
         })
@@ -2229,7 +2230,9 @@ impl RunFragmentBuilder {
         placement: run_state::BoxPlacement,
         cells_for_contained_abspos: Option<CellsInFrame>,
     ) {
-        let was_placed = pass.fragment_builder_scratch().place(self.builder, node, placement);
+        let was_placed = pass
+            .fragment_builder_scratch()
+            .place(self.builder, node, placement, None);
         debug_assert!(!was_placed, "a box is placed once");
         let placed_boxes = &mut self.inner.borrow_mut().placed_boxes;
         placed_boxes.placed_slots.push(node.slot_index());
@@ -2832,7 +2835,11 @@ impl RunFragmentBuilder {
         cells_for_abspos: Option<CellsInFrame>,
     ) -> PlacedFragment {
         let mut inner = self.inner.borrow_mut();
-        let was_placed = pass.fragment_builder_scratch().place(self.builder, node, placement);
+        let content_size = (geometry.cells.content_inline_size, geometry.cells.content_block_size);
+        let physical_content_size = pass.frame.size_to_physical(content_size.0, content_size.1);
+        let was_placed =
+            pass.fragment_builder_scratch()
+                .place(self.builder, node, placement, Some(physical_content_size));
         debug_assert!(!was_placed, "a box is placed once");
         inner.placed_boxes.placed_slots.push(node.slot_index());
         if let Some(cells) = cells_for_abspos {
@@ -2841,10 +2848,6 @@ impl RunFragmentBuilder {
                 .cells_of_abspos_containing_blocks
                 .insert(node.slot_index(), cells);
         }
-        let content_size = (geometry.cells.content_inline_size, geometry.cells.content_block_size);
-        let physical_content_size = pass.frame.size_to_physical(content_size.0, content_size.1);
-        pass.fragment_builder_scratch()
-            .note_physical_content_size(self.builder, node, physical_content_size);
         let link_placement = LinkPlacement::of_box(
             &facts,
             &geometry.cells,
