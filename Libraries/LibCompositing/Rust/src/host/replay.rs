@@ -76,6 +76,8 @@ pub struct ImagePattern {
     pub source_rect: OptionalFloatRect,
     pub tile_rect: FloatRect,
     pub tile_step: FloatSize,
+    /// Whether each tile is the whole picture at its own size, from the origin, in place of what the rects say.
+    pub tiles_at_picture_size: bool,
     pub repeat: Repeat,
     pub transform: OptionalAffineTransform,
     pub scaling_mode: ScalingMode,
@@ -209,6 +211,9 @@ pub struct FfiPaint<'a> {
     pub isolated_backdrop_color: OptionalColor,
     pub anti_aliased: bool,
     pub blur_sigma: f32,
+    pub blur_ignores_matrix: bool,
+    pub color_glyphs_as_silhouettes: bool,
+    pub filter_bytes: Span<'a, u8>,
 }
 
 pub struct FfiRaster {
@@ -250,7 +255,8 @@ pub struct FfiRasterPainter {
     pub pop: unsafe extern "C" fn(*mut c_void),
     pub push_device_space_plane_clip: unsafe extern "C" fn(*mut c_void, *const FloatVector3, usize),
     pub push_transform: unsafe extern "C" fn(*mut c_void, *const AffineTransform),
-    pub push_clip_path_bytes: unsafe extern "C" fn(*mut c_void, *const u8, usize, WindingRule, ClipMode),
+    pub push: unsafe extern "C" fn(*mut c_void),
+    pub clip_path_bytes: unsafe extern "C" fn(*mut c_void, *const u8, usize, WindingRule, ClipMode),
     pub draw_glyph_run: unsafe extern "C" fn(*mut c_void, *const GlyphRunDraw),
     pub draw_image: unsafe extern "C" fn(*mut c_void, *const FfiImageSource, *const ImageDraw),
     pub make_raster: unsafe extern "C" fn(
@@ -323,9 +329,14 @@ impl ReplayPainter for FfiRasterPainter {
         unsafe { (self.push_transform)(self.context, transform) };
     }
 
-    fn push_clip_path_bytes(&mut self, path_bytes: &[u8], winding_rule: WindingRule, mode: ClipMode) {
+    fn push(&mut self) {
+        // SAFETY: The C++ painter pushes synchronously.
+        unsafe { (self.push)(self.context) };
+    }
+
+    fn clip_path_bytes(&mut self, path_bytes: &[u8], winding_rule: WindingRule, mode: ClipMode) {
         // SAFETY: The C++ painter reads the serialized path synchronously.
-        unsafe { (self.push_clip_path_bytes)(self.context, path_bytes.as_ptr(), path_bytes.len(), winding_rule, mode) };
+        unsafe { (self.clip_path_bytes)(self.context, path_bytes.as_ptr(), path_bytes.len(), winding_rule, mode) };
     }
 
     fn draw_glyph_run(&mut self, draw: &GlyphRunDraw<'_>) {
@@ -492,6 +503,9 @@ fn ffi_paint<'a>(paint: &Paint<'a, FfiRaster>) -> FfiPaint<'a> {
         isolated_backdrop_color: paint.isolated_backdrop_color,
         anti_aliased: paint.anti_aliased,
         blur_sigma: paint.blur_sigma,
+        blur_ignores_matrix: paint.blur_ignores_matrix,
+        color_glyphs_as_silhouettes: paint.color_glyphs_as_silhouettes,
+        filter_bytes: Span::new(paint.filter_bytes),
         ..source
     }
 }

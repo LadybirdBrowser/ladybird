@@ -255,7 +255,7 @@ impl TapeWriter {
 
     pub fn stroke_path(&mut self, path: &Path, paint: &Paint, stroke: &Stroke, compositing: &Compositing) {
         self.append_with_inline_data(|inline_data| Canvas2DStrokePath {
-            path_data: inline_data.append_path(path),
+            path_data: inline_data.append_path(&path.without_zero_length_segments()),
             paint: inline_data.append_paint(paint),
             thickness: stroke.thickness,
             cap_style: stroke.cap_style,

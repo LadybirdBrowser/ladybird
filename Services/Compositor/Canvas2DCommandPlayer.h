@@ -24,7 +24,6 @@ class SkColorSpace;
 class SkImage;
 class SkImageFilter;
 class SkPaint;
-class SkPath;
 template<typename T>
 class sk_sp;
 
@@ -69,17 +68,19 @@ public:
     void play_command(Compositing::DisplayListCommandType, ReadonlyBytes payload);
 
 private:
-#define DECLARE_PLAY_COMMAND(command_type) \
-    void play_command(Compositing::command_type const&);
-    ENUMERATE_CANVAS_2D_COMMANDS(DECLARE_PLAY_COMMAND)
-#undef DECLARE_PLAY_COMMAND
+    void play_command(Compositing::Canvas2DDrawGlyphRuns const&);
+    void play_command(Compositing::Canvas2DDrawImageFrame const&);
+    void play_command(Compositing::Canvas2DDrawCanvas const&);
+    void play_command(Compositing::Canvas2DDrawVideoFrame const&);
+    void play_command(Compositing::Canvas2DClearCanvas const&);
+    void play_command(Compositing::Canvas2DPutImageFrame const&);
+    void play_command(Compositing::Canvas2DPutPixels const&);
 
     void clear_rect(Gfx::FloatRect const&, Gfx::Color);
     sk_sp<SkImage> image_of_frame(Gfx::DecodedImageFrame const&) const;
     void draw_image(SkImage const&, Gfx::FloatRect const& dst_rect, Gfx::FloatRect const& src_rect, Gfx::ScalingMode, Compositing::Canvas2DCompositing const&);
 
     ReadonlyBytes inline_data(Compositing::DisplayListDataSpan) const;
-    SkPath path_from(Compositing::DisplayListDataSpan) const;
     sk_sp<SkImageFilter> image_filter_from(Compositing::Canvas2DCompositing const&) const;
     // The colors of a canvas are in the color space of its surface.
     SkColorSpace* surface_color_space() const;
@@ -88,7 +89,6 @@ private:
 
     Gfx::ColorSpace m_color_space;
     NonnullRefPtr<Gfx::PaintingSurface> m_surface;
-    int m_initial_save_count { 0 };
     Resolvers m_resolvers;
     // The payload of the record that plays, which the spans of its command address.
     ReadonlyBytes m_payload;

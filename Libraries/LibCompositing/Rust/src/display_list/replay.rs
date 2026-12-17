@@ -112,6 +112,41 @@ pub struct Paint<'a, Raster> {
     pub anti_aliased: bool,
     /// The sigma of a Gaussian blur of what is drawn, in the coordinates of the shape. 0 for none.
     pub blur_sigma: f32,
+    /// Whether the sigma is in pixels of the canvas instead, whatever the matrix.
+    pub blur_ignores_matrix: bool,
+    pub color_glyphs_as_silhouettes: bool,
+    /// The serialized filter that what is drawn goes through before it is composited, or none where it is empty.
+    pub filter_bytes: &'a [u8],
+}
+
+impl<Raster> Clone for PaintSource<'_, Raster> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<Raster> Copy for PaintSource<'_, Raster> {}
+
+impl<Raster> Clone for Paint<'_, Raster> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<Raster> Copy for Paint<'_, Raster> {}
+
+impl<'a, Raster> Paint<'a, Raster> {
+    pub fn new(source: PaintSource<'a, Raster>) -> Self {
+        Self {
+            source,
+            opacity: 1.0,
+            compositing_and_blending_operator: CompositingAndBlendingOperator::Normal,
+            isolated_backdrop_color: OptionalColor::none(),
+            anti_aliased: true,
+            blur_sigma: 0.0,
+            blur_ignores_matrix: false,
+            color_glyphs_as_silhouettes: false,
+            filter_bytes: &[],
+        }
+    }
 }
 
 /// The raster primitives a replay draws through. Everything a painter is handed is resolved for the frame: it never
@@ -127,7 +162,9 @@ pub trait ReplayPainter {
     fn pop(&mut self);
     fn push_device_space_plane_clip(&mut self, vertices: &[FloatVector3]);
     fn push_transform(&mut self, transform: &AffineTransform);
-    fn push_clip_path_bytes(&mut self, path_bytes: &[u8], winding_rule: WindingRule, mode: ClipMode);
+    /// Saves the matrix and the clip, which the next `pop` brings back.
+    fn push(&mut self);
+    fn clip_path_bytes(&mut self, path_bytes: &[u8], winding_rule: WindingRule, mode: ClipMode);
     fn draw_glyph_run(&mut self, draw: &GlyphRunDraw<'_>);
     fn draw_image(&mut self, source: &ImageSource, draw: &ImageDraw);
     fn paints_on_gpu(&self) -> bool;
@@ -316,7 +353,8 @@ impl<'p, Painter: ReplayPainter + ?Sized> ReplayCanvas<'p, Painter> {
         if mode == ClipMode::Intersect {
             self.clip_to(bounds);
         }
-        self.painter.push_clip_path_bytes(path_bytes, winding_rule, mode);
+        self.painter.push();
+        self.painter.clip_path_bytes(path_bytes, winding_rule, mode);
     }
 
     pub fn push_layer(&mut self, layer: &ReplayLayer) {
@@ -1098,12 +1136,9 @@ fn raster_of_tile<'t, Painter: ReplayPainter + ?Sized>(
 
 fn color_paint<'a, Raster>(color: Color, opacity: f32, should_anti_alias: ShouldAntiAlias) -> Paint<'a, Raster> {
     Paint {
-        source: PaintSource::Color(color),
         opacity,
-        compositing_and_blending_operator: CompositingAndBlendingOperator::Normal,
-        isolated_backdrop_color: OptionalColor::none(),
         anti_aliased: should_anti_alias == ShouldAntiAlias::Yes,
-        blur_sigma: 0.0,
+        ..Paint::new(PaintSource::Color(color))
     }
 }
 
@@ -1387,7 +1422,7 @@ fn paint_path<'t, Painter: ReplayPainter + ?Sized>(
     fill_or_stroke(canvas.painter, shape, stroke, &Paint { source, ..paint });
 }
 
-trait ValueOfAnyBits {}
+pub(crate) trait ValueOfAnyBits {}
 impl ValueOfAnyBits for f32 {}
 impl ValueOfAnyBits for Color {}
 impl ValueOfAnyBits for DisplayListGlyph {}
@@ -1422,7 +1457,7 @@ fn css_gradient(
     }
 }
 
-fn rotation_about(center: FloatPoint, degrees: f32) -> OptionalAffineTransform {
+pub(crate) fn rotation_about(center: FloatPoint, degrees: f32) -> OptionalAffineTransform {
     let (sin, cos) = math::sincos(degrees.to_radians());
     // NB: A right angle given in radians, such as 3.1416rad, is seldom exact.
     let [sin, cos] = [sin, cos].map(|value| if value.abs() <= 1.0 / 4096.0 { 0.0 } else { value });
@@ -1609,7 +1644,7 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
                 filter_bytes: filter.as_ptr(),
                 filter_bytes_size: filter.len(),
                 is_masked,
-                ..plain_layer_of_bounds(None)
+                ..Default::default()
             });
             replay_records(span_bytes(payload, command.content), context, canvas);
             if is_masked {
@@ -1650,12 +1685,9 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
             canvas.painter.fill(
                 &Shape::EverythingInsideClip,
                 &Paint {
-                    source: PaintSource::RasterPattern(&raster, pattern),
-                    opacity: 1.0,
                     compositing_and_blending_operator: command.compositing_and_blending_operator,
                     isolated_backdrop_color: command.isolated_backdrop_color,
-                    anti_aliased: true,
-                    blur_sigma: 0.0,
+                    ..Paint::new(PaintSource::RasterPattern(&raster, pattern))
                 },
             );
         }
@@ -1677,12 +1709,9 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
             canvas.painter.fill(
                 &Shape::EverythingInsideClip,
                 &Paint {
-                    source: PaintSource::ImageFramePattern(command.frame_id, pattern),
-                    opacity: 1.0,
                     compositing_and_blending_operator: command.compositing_and_blending_operator,
                     isolated_backdrop_color: command.isolated_backdrop_color,
-                    anti_aliased: true,
-                    blur_sigma: 0.0,
+                    ..Paint::new(PaintSource::ImageFramePattern(command.frame_id, pattern))
                 },
             );
         }
@@ -1717,14 +1746,7 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
             };
             canvas.painter.fill(
                 &Shape::Rect(pattern_rect),
-                &Paint {
-                    source: PaintSource::ImageFramePattern(command.frame_id, pattern),
-                    opacity: 1.0,
-                    compositing_and_blending_operator: CompositingAndBlendingOperator::Normal,
-                    isolated_backdrop_color: OptionalColor::none(),
-                    anti_aliased: true,
-                    blur_sigma: 0.0,
-                },
+                &Paint::new(PaintSource::ImageFramePattern(command.frame_id, pattern)),
             );
         }
         DisplayListCommandType::PaintVectorImage => {
@@ -1766,12 +1788,10 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
             canvas.painter.fill(
                 &Shape::Rect(rect),
                 &Paint {
-                    source: PaintSource::Gradient(gradient),
-                    opacity: 1.0,
                     compositing_and_blending_operator: command.compositing_and_blending_operator,
                     isolated_backdrop_color: command.isolated_backdrop_color,
                     anti_aliased: false,
-                    blur_sigma: 0.0,
+                    ..Paint::new(PaintSource::Gradient(gradient))
                 },
             );
         }
@@ -1797,12 +1817,9 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
             canvas.painter.fill(
                 &Shape::Rect(command.rect.to_float()),
                 &Paint {
-                    source: PaintSource::Gradient(gradient),
-                    opacity: 1.0,
                     compositing_and_blending_operator: command.compositing_and_blending_operator,
                     isolated_backdrop_color: command.isolated_backdrop_color,
-                    anti_aliased: true,
-                    blur_sigma: 0.0,
+                    ..Paint::new(PaintSource::Gradient(gradient))
                 },
             );
         }
@@ -1825,12 +1842,9 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
             canvas.painter.fill(
                 &Shape::Rect(command.rect.to_float()),
                 &Paint {
-                    source: PaintSource::Gradient(gradient),
-                    opacity: 1.0,
                     compositing_and_blending_operator: command.compositing_and_blending_operator,
                     isolated_backdrop_color: command.isolated_backdrop_color,
-                    anti_aliased: true,
-                    blur_sigma: 0.0,
+                    ..Paint::new(PaintSource::Gradient(gradient))
                 },
             );
         }
@@ -2175,35 +2189,16 @@ fn replay_layer_of(
         backdrop_filter_bytes_size,
         backdrop_region,
         backdrop_corner_radii,
-        backdrop_base_color: Color::TRANSPARENT,
-        backdrop_blur_edge: OptionalFloatRect::none(),
         filter_cache_key,
         content_bounds: OptionalFloatRect::from(content_bounds),
-        color_filter: LayerColorFilter::None,
-        is_masked: false,
-        draws_content_onto_canvas_below: false,
-        filters_single_image: false,
+        ..Default::default()
     }
 }
 
 fn plain_layer_of_bounds(content_bounds: Option<FloatRect>) -> ReplayLayer {
     ReplayLayer {
-        opacity: 1.0,
-        blend_mode: libgfx_rust::CompositingAndBlendingOperator::Normal,
-        filter_bytes: std::ptr::null(),
-        filter_bytes_size: 0,
-        backdrop_filter_bytes: std::ptr::null(),
-        backdrop_filter_bytes_size: 0,
-        backdrop_region: IntRect::default(),
-        backdrop_corner_radii: CornerRadii::default(),
-        backdrop_base_color: Color::TRANSPARENT,
-        backdrop_blur_edge: OptionalFloatRect::none(),
-        filter_cache_key: 0,
         content_bounds: OptionalFloatRect::from(content_bounds),
-        color_filter: LayerColorFilter::None,
-        is_masked: false,
-        draws_content_onto_canvas_below: false,
-        filters_single_image: false,
+        ..Default::default()
     }
 }
 
@@ -2216,7 +2211,7 @@ fn layer_masking_the_layer_around_it(kind: MaskKind) -> ReplayLayer {
             MaskKind::Alpha => LayerColorFilter::None,
             MaskKind::Luminance => LayerColorFilter::LuminanceToAlpha,
         },
-        ..plain_layer_of_bounds(None)
+        ..Default::default()
     }
 }
 
@@ -3499,7 +3494,8 @@ mod tests {
         }
         fn push_transform(&mut self, _transform: &AffineTransform) {}
 
-        fn push_clip_path_bytes(&mut self, _path_bytes: &[u8], _winding_rule: WindingRule, _mode: ClipMode) {}
+        fn push(&mut self) {}
+        fn clip_path_bytes(&mut self, _path_bytes: &[u8], _winding_rule: WindingRule, _mode: ClipMode) {}
 
         fn draw_glyph_run(&mut self, _draw: &GlyphRunDraw<'_>) {}
         fn draw_image(&mut self, _source: &ImageSource, _draw: &ImageDraw) {}

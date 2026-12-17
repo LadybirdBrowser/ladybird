@@ -219,6 +219,36 @@ pub struct ReplayLayer {
     /// The layer only filters one source-over image sampled without interpolation. A painter that can
     /// apply the filter to the image directly can draw it without an intermediate surface.
     pub filters_single_image: bool,
+    /// Where it has a color, the layer draws only the shadow of what it holds, offset and blurred in its coordinates.
+    pub shadow_color: OptionalColor,
+    pub shadow_offset: FloatPoint,
+    pub shadow_sigma: f32,
+}
+
+impl Default for ReplayLayer {
+    fn default() -> Self {
+        Self {
+            opacity: 1.0,
+            blend_mode: CompositingAndBlendingOperator::Normal,
+            filter_bytes: std::ptr::null(),
+            filter_bytes_size: 0,
+            backdrop_filter_bytes: std::ptr::null(),
+            backdrop_filter_bytes_size: 0,
+            backdrop_region: IntRect::default(),
+            backdrop_corner_radii: CornerRadii::default(),
+            backdrop_base_color: Color::TRANSPARENT,
+            backdrop_blur_edge: OptionalFloatRect::none(),
+            filter_cache_key: 0,
+            content_bounds: OptionalFloatRect::none(),
+            color_filter: LayerColorFilter::None,
+            is_masked: false,
+            draws_content_onto_canvas_below: false,
+            filters_single_image: false,
+            shadow_color: OptionalColor::none(),
+            shadow_offset: FloatPoint::default(),
+            shadow_sigma: 0.0,
+        }
+    }
 }
 
 impl ContextRef {
