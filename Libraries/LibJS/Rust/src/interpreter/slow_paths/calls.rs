@@ -11,6 +11,7 @@ use core::cell::Cell;
 use libjs_abi::{ArgumentsKind, FunctionNamePrefix};
 
 use super::{ValueSlice, strict_at, throw_error};
+use crate::bytecode::executable::Executable;
 use crate::bytecode::feedback::call_feedback_flags;
 use crate::bytecode::op;
 use crate::bytecode::property_access::Strict;
@@ -590,6 +591,54 @@ pub fn call_construct(
     finish_call(vm, control)
 }
 
+/// Base constructors receive a new object on entry. Derived constructors
+/// bind their receiver in super() and use it when they return undefined.
+#[allow(clippy::too_many_arguments)]
+fn enter_inline_constructor(
+    vm: &Vm,
+    pc: u32,
+    function: Gc<EcmascriptFunctionObject>,
+    executable: Gc<Executable>,
+    new_target: Gc<FunctionObject>,
+    arguments: &[Value],
+    return_pc: u32,
+    dst_raw: u32,
+) -> SlowPathControl {
+    let mut this_object = None;
+    if function.constructor_kind() == ConstructorKind::Base {
+        // 10.2.2 [[Construct]], step 3.a: Let thisArgument be ? OrdinaryCreateFromConstructor(newTarget,
+        // "%Object.prototype%").
+        // NB: With room for the properties the constructor is known to add.
+        this_object = Some(asm_try!(
+            vm,
+            pc,
+            Object::create_from_constructor_for_construct(vm, new_target, function.shared_data())
+        ));
+    }
+    let Some(context) = vm.push_inline_frame_without_this(
+        function,
+        executable,
+        arguments,
+        argument_count_of(arguments.len()),
+        return_pc,
+        dst_raw,
+        Some(function_object_as_object(new_target)),
+        true,
+    ) else {
+        return throw_error(vm, pc, ErrorKind::InternalError, ErrorType::CallStackSizeExceeded, &[]);
+    };
+    // SAFETY: This is the newly pushed frame, before the constructor starts running.
+    let context = unsafe { context.as_ref() };
+    if let Some(this_object) = this_object {
+        vm.bind_this_in_inline_frame(function, context, Value::from_object(this_object));
+        // Constructors retain their receiver even when the body never reads this.
+        context.this_value.set(Value::from_object(this_object));
+    } else {
+        context.caller_is_derived_construct.set(true);
+    }
+    SlowPathControl::ENTER_FRAME
+}
+
 pub(crate) fn call_construct_impl(
     vm: &Vm,
     pc: u32,
@@ -604,42 +653,30 @@ pub(crate) fn call_construct_impl(
         call_feedback_flags::SAW_CONSTRUCT,
     );
     let callee = values.callee;
-    // NB: Class constructors cannot be called, so their code is no inline call executable, but a construct of a base
-    //     class without fields runs it in an inline frame all the same.
+    // NB: Class constructors cannot be called but may still run in an inline frame for a construct.
     if let Some(function) = value_as_ecmascript_function_object(callee)
         && (function.can_inline_call() || function.is_class_constructor())
         && callee.is_constructor()
         && vm.is_in_current_realm(function.as_function_object_gc())
-        && function.constructor_kind() == ConstructorKind::Base
-        && !function.has_class_data()
         // NB: Taken before anything allocates: a collection could flush the code of the function otherwise, which this
         //     local keeps from happening (see `bytecode::flushing`).
         && let Some(executable) = function.bytecode_executable()
+        && match function.constructor_kind() {
+            ConstructorKind::Base => !function.has_class_data(),
+            ConstructorKind::Derived => executable.code().returns_object_from_super
+                && !function.shared_data().function_environment_has_this_binding(),
+        }
     {
-        // NB: With room for the properties the constructor is known to add.
-        let this_object = asm_try!(
+        return enter_inline_constructor(
             vm,
             pc,
-            Object::create_from_constructor_for_construct(vm, function.as_function_object_gc(), function.shared_data())
-        );
-        let Some(context) = vm.push_inline_frame(
             function,
             executable,
+            function.as_function_object_gc(),
             arguments,
             pc + instruction.length(),
             instruction.dst.0.into(),
-            Value::from_object(this_object),
-            Some(function.upcast()),
-            true,
-        ) else {
-            return throw_error(vm, pc, ErrorKind::InternalError, ErrorType::CallStackSizeExceeded, &[]);
-        };
-        // Constructors retain their receiver even when the body never reads this.
-        // SAFETY: This is the newly pushed frame, before the constructor starts running.
-        unsafe { context.as_ref() }
-            .this_value
-            .set(Value::from_object(this_object));
-        return SlowPathControl::ENTER_FRAME;
+        );
     }
     values.dst = asm_try!(
         vm,
@@ -824,40 +861,7 @@ pub(crate) fn super_call_with_arguments(
         let new_target = vm.get_new_target();
         assert!(new_target.is_object());
         let new_target = new_target.as_function();
-        let mut this_object = None;
-        if function.constructor_kind() == ConstructorKind::Base {
-            // 10.2.2 [[Construct]], step 3.a: Let thisArgument be ? OrdinaryCreateFromConstructor(newTarget,
-            // "%Object.prototype%").
-            // NB: With room for the properties the constructor is known to add.
-            this_object = Some(asm_try!(
-                vm,
-                pc,
-                Object::create_from_constructor_for_construct(vm, new_target, function.shared_data())
-            ));
-        }
-        let Some(context) = vm.push_inline_frame_without_this(
-            function,
-            executable,
-            arguments,
-            argument_count_of(arguments.len()),
-            return_pc,
-            dst_raw,
-            Some(function_object_as_object(new_target)),
-            this_object.is_some(),
-        ) else {
-            return throw_error(vm, pc, ErrorKind::InternalError, ErrorType::CallStackSizeExceeded, &[]);
-        };
-        // SAFETY: This is the newly pushed frame, before the constructor starts running.
-        let context = unsafe { context.as_ref() };
-        if let Some(this_object) = this_object {
-            vm.bind_this_in_inline_frame(function, context, Value::from_object(this_object));
-            // Constructors retain their receiver even when the body never reads this.
-            context.this_value.set(Value::from_object(this_object));
-        } else {
-            context.caller_is_construct.set(true);
-            context.caller_is_derived_construct.set(true);
-        }
-        return SlowPathControl::ENTER_FRAME;
+        return enter_inline_constructor(vm, pc, function, executable, new_target, arguments, return_pc, dst_raw);
     }
 
     let argument_count = argument_count_of(arguments.len());
