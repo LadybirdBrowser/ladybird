@@ -453,7 +453,7 @@ bool CompositorConnection::rasterize_last_recording(Layout::RustFFI::DocumentHos
     return did_rasterize(Layout::RustFFI::render_state_rasterize_last_recording(m_poster->to_ffi_with_one_reference(), token, &document_host, &read, target.ptr()));
 }
 
-OwnPtr<Snapshot> CompositorConnection::snapshot_image(Layout::RustFFI::FfiImageRasterization const& image, Gfx::IntSize size)
+Optional<Snapshot> CompositorConnection::snapshot_image(Layout::RustFFI::FfiImageRasterization const& image, Gfx::IntSize size)
 {
     if (!can_send_message_to_compositor())
         return {};
@@ -461,10 +461,10 @@ OwnPtr<Snapshot> CompositorConnection::snapshot_image(Layout::RustFFI::FfiImageR
     auto token = m_next_rasterization_token++;
     if (!did_rasterize(Layout::RustFFI::render_state_snapshot_image(m_poster->to_ffi_with_one_reference(), token, &image, size)))
         return {};
-    return make<Snapshot>(*this, token);
+    return Snapshot { *this, token };
 }
 
-OwnPtr<Snapshot> CompositorConnection::snapshot_element(DOM::Document const& document, Layout::RustFFI::DocumentHost const& document_host, Layout::BegunRead const& read, Compositing::RustFFI::NodeSlotId viewport, Layout::RustFFI::FfiRecordingInputs const& inputs, ReadonlySpan<GC::Ref<DOM::Range>> text_fragment_ranges, Compositing::RustFFI::NodeSlotId element, Layout::RustFFI::FfiRecordingPublishCallbacks const& publish, Optional<CSSPixelSize> maximum_size, Optional<CSSPixelPoint> point_in_viewport, CSSPixelSize& size, CSSPixelPoint& point_in_raster)
+Optional<Snapshot> CompositorConnection::snapshot_element(DOM::Document const& document, Layout::RustFFI::DocumentHost const& document_host, Layout::BegunRead const& read, Compositing::RustFFI::NodeSlotId viewport, Layout::RustFFI::FfiRecordingInputs const& inputs, ReadonlySpan<GC::Ref<DOM::Range>> text_fragment_ranges, Compositing::RustFFI::NodeSlotId element, Layout::RustFFI::FfiRecordingPublishCallbacks const& publish, Optional<CSSPixelSize> maximum_size, Optional<CSSPixelPoint> point_in_viewport, CSSPixelSize& size, CSSPixelPoint& point_in_raster)
 {
     if (!can_send_message_to_compositor())
         return {};
@@ -472,25 +472,7 @@ OwnPtr<Snapshot> CompositorConnection::snapshot_element(DOM::Document const& doc
     auto token = m_next_rasterization_token++;
     if (!did_rasterize(Layout::RustFFI::render_state_snapshot_element(m_poster->to_ffi_with_one_reference(), token, &document, &document_host, &read, viewport, inputs, text_fragment_ranges, element, publish, maximum_size.has_value() ? &*maximum_size : nullptr, point_in_viewport.has_value() ? &*point_in_viewport : nullptr, &size, &point_in_raster)))
         return {};
-    return make<Snapshot>(*this, token);
-}
-
-void CompositorConnection::release_snapshot(u64 token)
-{
-    if (can_send_message_to_compositor())
-        async_release_snapshot(token);
-}
-
-void CompositorConnection::show_drag_image(Web::CompositorContextId context_id, u64 snapshot_token, Gfx::FloatSize size, Gfx::FloatPoint hot_spot, Gfx::FloatPoint position, u64 input_event_id)
-{
-    if (can_send_message_to_compositor())
-        async_show_drag_image(context_id, snapshot_token, size, hot_spot, position, input_event_id);
-}
-
-void CompositorConnection::hide_drag_image(Web::CompositorContextId context_id)
-{
-    if (can_send_message_to_compositor())
-        async_hide_drag_image(context_id);
+    return Snapshot { *this, token };
 }
 
 Optional<Gfx::FloatRect> CompositorConnection::drag_image_for_testing(Web::CompositorContextId context_id, Gfx::IntPoint pixel, Optional<Gfx::Color>& pixel_color)

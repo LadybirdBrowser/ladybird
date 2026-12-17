@@ -11,7 +11,6 @@ use crate::host::WebContentClientId;
 use crate::surfaces::painting_surface::PaintingSurface;
 use ak::time::MonotonicTime;
 use libcompositing_rust::display_list::builder::{DisplayListBuilder, HEADER_SIZE, PendingInlineClip};
-use libcompositing_rust::display_list::commands::CompositorContextId;
 use libcompositing_rust::display_list::commands::{
     ContextRef, DisplayListCommand, DisplayListDataSpan, DisplayListGlyph, DisplayListPaintStyle, DrawGlyphRun,
     FillPath, FillRect, FontResourceId, OptionalFloatRect, PathPaintKind, ReplayLayer, StrokePath,
@@ -76,13 +75,11 @@ const PAUSED_DEBUGGER_LABEL_FONT_SIZE_IN_POINTS: f32 = 12.0;
 
 const DRAG_IMAGE_OPACITY: f32 = 0.75;
 
-/// The image of a drag that started in `source_context`, which is this context or one nested in it: a snapshot that the
-/// client keeps, with its hot spot under the pointer. The size, the hot spot and the pointer are in device pixels of
-/// this context.
+/// The image of a drag that started in this context or one nested in it: a snapshot that the client keeps, with its hot
+/// spot under the pointer. The size, the hot spot and the pointer are in device pixels of this context.
 #[derive(Clone)]
 pub struct DragImage {
     pub client: WebContentClientId,
-    pub source_context: CompositorContextId,
     pub snapshot: Rc<PaintingSurface>,
     pub size: FloatSize,
     pub hot_spot: FloatPoint,

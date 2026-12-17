@@ -1615,10 +1615,6 @@ public:
     TraversalDecision hit_test_all(Layout::BegunRead const& read, CSSPixelPoint, Function<TraversalDecision(Painting::HitTestResult)> const&);
 
     void set_caret_hit_test_debug_rect(Optional<CSSPixelRect>);
-    // Has the compositor show the snapshot of the size over the page as the image of a drag that started here, with the
-    // hot spot under the pointer, at the position in the viewport that the input event with the ID moved it to.
-    void show_drag_image(Compositor::Snapshot const&, CSSPixelSize, CSSPixelPoint hot_spot, CSSPixelPoint position, u64 input_event_id);
-    void hide_drag_image();
 
     RenderingStats* rendering_stats() const { return m_rendering_stats.ptr(); }
     RenderingStats& ensure_rendering_stats() const;
@@ -2338,8 +2334,6 @@ private:
     Optional<HitTestItemsOnScreen> m_hit_test_items_on_screen;
     [[nodiscard]] bool hit_test_items_on_screen_are_as_adopted() const;
     Optional<CSSPixelRect> m_caret_hit_test_debug_rect;
-    // The context the compositor shows the image of a drag that started here over.
-    Optional<Web::CompositorContextId> m_drag_image_context;
 
     mutable StyleUpdateStatistics m_style_update_statistics;
 

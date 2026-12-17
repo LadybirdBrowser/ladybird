@@ -14,7 +14,6 @@
 #include <AK/OwnPtr.h>
 #include <AK/Types.h>
 #include <AK/Vector.h>
-#include <AK/WeakPtr.h>
 #include <AK/Weakable.h>
 #include <LibCompositing/DisplayList/DisplayListResources.h>
 #include <LibCompositing/Types.h>
@@ -25,6 +24,7 @@
 #include <LibGfx/Point.h>
 #include <LibGfx/Rect.h>
 #include <LibGfx/Size.h>
+#include <LibWeb/Compositor/Snapshot.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 #include <LibWebCommon/Page/InputTrace.h>
@@ -82,26 +82,6 @@ struct AnimatedImageState {
     u32 frame_index { 0 };
     u32 shown_frame_index { 0 };
     u32 loops_completed { 0 };
-};
-
-// A raster that the compositor keeps until the snapshot is destroyed. Only the connection that made it names it.
-class WEB_API Snapshot {
-    AK_MAKE_NONCOPYABLE(Snapshot);
-    AK_MAKE_NONMOVABLE(Snapshot);
-
-public:
-    AK_ALLOC_WITH_KMALLOC;
-
-    Snapshot(CompositorConnection&, u64 token);
-    ~Snapshot();
-
-    // Null once that connection is gone.
-    CompositorConnection const* connection() const;
-    u64 token() const { return m_token; }
-
-private:
-    WeakPtr<CompositorConnection> m_connection;
-    u64 m_token { 0 };
 };
 
 class WEB_API CompositorContextHandle {
@@ -178,15 +158,10 @@ public:
     // rasterize_image() takes, the size of the document's viewport. Does not wait for it: the target holds the raster
     // for what is sent to the compositor after this. Returns false if nothing will be drawn.
     bool rasterize_last_recording(Layout::RustFFI::DocumentHost const&, Layout::BegunRead const&, NonnullRefPtr<Gfx::Bitmap> target) const;
-    // Has the compositor keep a snapshot of an image of the size, or of what an element draws. Returns null if the
+    // Has the compositor keep a snapshot of an image of the size, or of what an element draws. Returns none if the
     // compositor makes none.
-    OwnPtr<Snapshot> snapshot_image(Layout::RustFFI::FfiImageRasterization const&, Gfx::IntSize) const;
-    OwnPtr<Snapshot> snapshot_element(DOM::Document const&, Layout::RustFFI::DocumentHost const&, Layout::BegunRead const&, Compositing::RustFFI::NodeSlotId viewport, Layout::RustFFI::FfiRecordingInputs const&, ReadonlySpan<GC::Ref<DOM::Range>> text_fragment_ranges, Compositing::RustFFI::NodeSlotId element, Layout::RustFFI::FfiRecordingPublishCallbacks const&, Optional<CSSPixelSize> maximum_size, Optional<CSSPixelPoint> point_in_viewport, CSSPixelSize& size, CSSPixelPoint& point_in_raster) const;
-    // Has the compositor show the snapshot as the image of a drag that started in a document of the context, with the
-    // hot spot of the snapshot under the pointer. The size, the hot spot and the position of the pointer are in device
-    // pixels, and the position is that of the input event with the ID.
-    void show_drag_image(Web::CompositorContextId, Snapshot const&, Gfx::FloatSize, Gfx::FloatPoint hot_spot, Gfx::FloatPoint position, u64 input_event_id);
-    void hide_drag_image(Web::CompositorContextId);
+    Optional<Snapshot> snapshot_image(Layout::RustFFI::FfiImageRasterization const&, Gfx::IntSize) const;
+    Optional<Snapshot> snapshot_element(DOM::Document const&, Layout::RustFFI::DocumentHost const&, Layout::BegunRead const&, Compositing::RustFFI::NodeSlotId viewport, Layout::RustFFI::FfiRecordingInputs const&, ReadonlySpan<GC::Ref<DOM::Range>> text_fragment_ranges, Compositing::RustFFI::NodeSlotId element, Layout::RustFFI::FfiRecordingPublishCallbacks const&, Optional<CSSPixelSize> maximum_size, Optional<CSSPixelPoint> point_in_viewport, CSSPixelSize& size, CSSPixelPoint& point_in_raster) const;
     // The rect of the drag image shown over the outermost context that the context is nested in, in device pixels, and
     // the color of a pixel of its snapshot.
     Optional<Gfx::FloatRect> drag_image_for_testing(Web::CompositorContextId, Gfx::IntPoint pixel, Optional<Gfx::Color>& pixel_color);

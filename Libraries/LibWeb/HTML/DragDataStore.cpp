@@ -6,6 +6,7 @@
 
 #include <AK/Base64.h>
 #include <LibWeb/Bindings/Wrappable.h>
+#include <LibWeb/Compositor/CompositorConnection.h>
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
@@ -14,6 +15,7 @@
 #include <LibWeb/HTML/HTMLCanvasElement.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/ImageBitmapRenderingContext.h>
+#include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Painting/PaintingRustBridge.h>
 
@@ -23,6 +25,17 @@ struct DragDataStoreItemView {
     FlatPtr type_string;
     FlatPtr data;
     bool is_file;
+};
+
+// Mirrors NativeDragImage in Bindings/Rust/src/html/drag_data_store.rs, which takes over the reference to the connection
+// and the snapshot. The connection is null for an image that shows nothing.
+struct NativeDragImage {
+    Compositor::CompositorConnection* connection { nullptr };
+    u64 snapshot_token { 0 };
+    double width { 0 };
+    double height { 0 };
+    double hot_spot_x { 0 };
+    double hot_spot_y { 0 };
 };
 
 struct NativeFileBytes {
@@ -45,10 +58,9 @@ void web_rust_drag_data_store_add_file(RustDragDataStore const*, FlatPtr type_st
 
 void web_drag_data_store_delete_byte_buffer(ByteBuffer*);
 void web_drag_data_store_encode_file_data(ReadonlyBytes, ErrorOr<String>*);
-DragImage* web_drag_data_store_generate_drag_image(DOM::Element&);
-void web_drag_data_store_delete_drag_image(DragImage*);
-DragImage* web_drag_data_store_generate_default_feedback(DOM::Element&, double drag_origin_x, double drag_origin_y, double* hot_spot_x, double* hot_spot_y);
-void web_drag_data_store_show_drag_image(DOM::Document&, DragImage const*, double hot_spot_x, double hot_spot_y, double x, double y, u64 input_event_id);
+bool web_drag_data_store_generate_drag_image(DOM::Element&, NativeDragImage*);
+bool web_drag_data_store_generate_default_feedback(DOM::Element&, double drag_origin_x, double drag_origin_y, NativeDragImage*);
+bool web_drag_data_store_compositor_context(DOM::Document const&, u64* context_id, double* device_pixels_per_css_pixel);
 }
 
 NonnullRefPtr<DragDataStore> DragDataStore::create()
@@ -114,20 +126,36 @@ void web_drag_data_store_delete_byte_buffer(ByteBuffer* owner)
     delete owner;
 }
 
-static Optional<DragImage> generate_drag_image(DOM::Element& element)
+static NativeDragImage hand_over(Optional<Compositor::Snapshot> const& snapshot, CSSPixelSize size, CSSPixelPoint hot_spot = {})
+{
+    if (!snapshot.has_value())
+        return {};
+    snapshot->connection.ref();
+    return {
+        .connection = &snapshot->connection,
+        .snapshot_token = snapshot->token,
+        .width = size.width().to_double(),
+        .height = size.height().to_double(),
+        .hot_spot_x = hot_spot.x().to_double(),
+        .hot_spot_y = hot_spot.y().to_double(),
+    };
+}
+
+bool web_drag_data_store_generate_drag_image(DOM::Element& element, NativeDragImage* image)
 {
     auto& page = element.document().page();
     if (!page.has_compositor_host())
-        return {};
+        return false;
     auto& compositor_host = page.compositor_host();
 
     if (auto* image_element = as_if<HTMLImageElement>(element)) {
         CSSPixelSize natural_size { image_element->natural_width(), image_element->natural_height() };
         if (natural_size.is_empty())
-            return DragImage {};
+            return true;
         auto device_size = natural_size.to_type<double>().scaled(page.client().device_pixels_per_css_pixel()).to_rounded<int>();
-        auto frame = shown_image_of(*image_element)->default_frame(device_size);
-        return DragImage { frame.has_value() ? Painting::snapshot_image_frame(compositor_host, *frame, device_size) : nullptr, natural_size };
+        if (auto frame = shown_image_of(*image_element)->default_frame(device_size); frame.has_value())
+            *image = hand_over(Painting::snapshot_image_frame(compositor_host, *frame, device_size), natural_size);
+        return true;
     }
 
     if (auto* canvas = as_if<HTMLCanvasElement>(element)) {
@@ -139,33 +167,24 @@ static Optional<DragImage> generate_drag_image(DOM::Element& element)
         compositor_host.flush_canvas_2d_stream();
         auto size = canvas->bitmap_size_for_canvas();
         if (size.is_empty())
-            return {};
+            return false;
         // NB: The output bitmap of an ImageBitmapRenderingContext is drawn as the image of the canvas.
-        if (auto* context = canvas->canvas_bitmap_renderer_context(); context && !context->is_blank())
-            return DragImage { Painting::snapshot_image_frame(compositor_host, *context->frame(), size), size.to_type<CSSPixels>() };
-        return DragImage { Painting::snapshot_canvas(compositor_host, canvas->canvas_id(), size), size.to_type<CSSPixels>() };
+        auto* context = canvas->canvas_bitmap_renderer_context();
+        auto snapshot = context && !context->is_blank()
+            ? Painting::snapshot_image_frame(compositor_host, *context->frame(), size)
+            : Painting::snapshot_canvas(compositor_host, canvas->canvas_id(), size);
+        *image = hand_over(snapshot, size.to_type<CSSPixels>());
+        return true;
     }
 
     auto snapshot = element.document().snapshot_element(element);
     if (!snapshot.has_value())
-        return {};
-    return DragImage { move(snapshot->snapshot), snapshot->size };
+        return false;
+    *image = hand_over(snapshot->snapshot, snapshot->size);
+    return true;
 }
 
-DragImage* web_drag_data_store_generate_drag_image(DOM::Element& element)
-{
-    auto image = generate_drag_image(element);
-    if (!image.has_value())
-        return nullptr;
-    return new DragImage { image.release_value() };
-}
-
-void web_drag_data_store_delete_drag_image(DragImage* image)
-{
-    delete image;
-}
-
-DragImage* web_drag_data_store_generate_default_feedback(DOM::Element& element, double drag_origin_x, double drag_origin_y, double* hot_spot_x, double* hot_spot_y)
+bool web_drag_data_store_generate_default_feedback(DOM::Element& element, double drag_origin_x, double drag_origin_y, NativeDragImage* image)
 {
 #if defined(AK_OS_MACOS)
     static constexpr CSSPixels MAXIMUM_IMAGE_DIMENSION = 400;
@@ -178,21 +197,20 @@ DragImage* web_drag_data_store_generate_default_feedback(DOM::Element& element, 
     CSSPixelPoint drag_origin { CSSPixels(drag_origin_x), CSSPixels(drag_origin_y) };
     auto snapshot = element.document().snapshot_element(element, maximum_size, drag_origin);
     if (!snapshot.has_value())
-        return nullptr;
-    *hot_spot_x = snapshot->point_in_raster.x().to_double();
-    *hot_spot_y = snapshot->point_in_raster.y().to_double();
-    return new DragImage { move(snapshot->snapshot), snapshot->size };
+        return false;
+    *image = hand_over(snapshot->snapshot, snapshot->size, snapshot->point_in_raster);
+    return true;
 }
 
-void web_drag_data_store_show_drag_image(DOM::Document& document, DragImage const* image, double hot_spot_x, double hot_spot_y, double x, double y, u64 input_event_id)
+// The context that the compositor shows the document in, if any.
+bool web_drag_data_store_compositor_context(DOM::Document const& document, u64* context_id, double* device_pixels_per_css_pixel)
 {
-    if (!image) {
-        document.hide_drag_image();
-        return;
-    }
-    if (!image->snapshot)
-        return;
-    document.show_drag_image(*image->snapshot, image->size, { CSSPixels(hot_spot_x), CSSPixels(hot_spot_y) }, { CSSPixels(x), CSSPixels(y) }, input_event_id);
+    auto navigable = document.navigable();
+    if (!navigable || !navigable->has_compositor_context())
+        return false;
+    *context_id = navigable->compositor_context().id().value();
+    *device_pixels_per_css_pixel = document.page().client().device_pixels_per_css_pixel();
+    return true;
 }
 
 void web_drag_data_store_encode_file_data(ReadonlyBytes bytes, ErrorOr<String>* result)

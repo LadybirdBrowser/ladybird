@@ -618,10 +618,10 @@ Optional<ElementSnapshot> snapshot_element(Layout::BegunRead const& read, DOM::D
     CSSPixelSize size;
     CSSPixelPoint point_in_raster;
     auto snapshot = document.page().compositor_host().snapshot_element(document, *host, read, viewport_row_slot(read, document), storage.inputs, document.text_fragment_ranges(), committed_row_slot(layout_node), recording_publish_callbacks(publish_context), maximum_size, point_in_viewport, size, point_in_raster);
-    if (!snapshot)
+    if (!snapshot.has_value())
         return {};
     return ElementSnapshot {
-        .snapshot = snapshot.release_nonnull(),
+        .snapshot = *snapshot,
         .size = size,
         .point_in_raster = point_in_raster,
     };
@@ -691,7 +691,7 @@ bool rasterize_image_frame(Compositor::CompositorHost const& compositor_host, Gf
     return compositor_host.rasterize_image(image, move(target));
 }
 
-OwnPtr<Compositor::Snapshot> snapshot_image_frame(Compositor::CompositorHost const& compositor_host, Gfx::DecodedImageFrame const& frame, Gfx::IntSize size)
+Optional<Compositor::Snapshot> snapshot_image_frame(Compositor::CompositorHost const& compositor_host, Gfx::DecodedImageFrame const& frame, Gfx::IntSize size)
 {
     Layout::RustFFI::FfiImageRasterization image {};
     image.kind = Layout::RustFFI::FfiImageRasterizationKind::DecodedFrame;
@@ -700,7 +700,7 @@ OwnPtr<Compositor::Snapshot> snapshot_image_frame(Compositor::CompositorHost con
     return compositor_host.snapshot_image(image, size);
 }
 
-OwnPtr<Compositor::Snapshot> snapshot_canvas(Compositor::CompositorHost const& compositor_host, Optional<Compositing::CanvasId> canvas_id, Gfx::IntSize size)
+Optional<Compositor::Snapshot> snapshot_canvas(Compositor::CompositorHost const& compositor_host, Optional<Compositing::CanvasId> canvas_id, Gfx::IntSize size)
 {
     Layout::RustFFI::FfiImageRasterization image {};
     image.kind = Layout::RustFFI::FfiImageRasterizationKind::Canvas;

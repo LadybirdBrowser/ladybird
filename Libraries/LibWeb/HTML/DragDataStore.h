@@ -8,7 +8,6 @@
 
 #include <AK/ByteBuffer.h>
 #include <AK/NonnullRefPtr.h>
-#include <AK/OwnPtr.h>
 #include <AK/RefCounted.h>
 #include <AK/Utf16FlyString.h>
 #include <AK/Utf16String.h>
@@ -19,14 +18,6 @@
 namespace Web::HTML {
 
 struct RustDragDataStore;
-
-struct DragImage {
-    AK_ALLOC_WITH_KMALLOC;
-
-    // Null for an image that shows nothing.
-    OwnPtr<Compositor::Snapshot> snapshot;
-    CSSPixelSize size;
-};
 
 class DragDataStore final : public RefCounted<DragDataStore> {
 public:

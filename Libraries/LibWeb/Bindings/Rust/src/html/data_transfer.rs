@@ -182,10 +182,8 @@ impl DataTransfer {
         // 3. If image is an img element, then set the drag data store bitmap to the element's image (at its natural
         //    size); otherwise, set the drag data store bitmap to an image generated from the given element (the exact
         //    mechanism for doing so is not currently specified).
-        store.set_bitmap(DragImage::generate_from(image));
-
         // 4. Set the drag data store hot spot coordinate to the given x, y coordinate.
-        store.set_hot_spot_coordinate(IntPoint { x, y });
+        store.set_bitmap(DragImage::of_element(image, IntPoint { x, y }));
         Ok(())
     }
 

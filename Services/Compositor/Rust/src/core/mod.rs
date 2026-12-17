@@ -279,7 +279,6 @@ impl CompositorCore {
             }
         }
         self.contexts.remove(&context_id);
-        self.hide_drag_images_of_context(context_id);
         self.presenting.remove(&context_id);
         self.raster_caches_of_contexts.forget_context(context_id);
         self.remote_layers.borrow_mut().context_destroyed(context_id);

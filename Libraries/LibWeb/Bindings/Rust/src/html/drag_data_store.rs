@@ -14,12 +14,16 @@ use core::ptr::NonNull;
 use std::rc::Rc;
 
 use ak::{Span, Utf16FlyString, Utf16String};
-use libgfx_rust::IntPoint;
+use libcompositing_rust::display_list::commands::CompositorContextId;
+use libcompositing_rust::ipc_types::compositor_web_content_server::messages::{ReleaseSnapshot, ShowDragImage};
+use libgfx_rust::{FloatPoint, FloatSize, IntPoint};
 use libjs_rust::api::{Gc, Realm, Utf16View, Vm};
 
 use crate::bindings::conversions::CppInterface;
+use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::{Inherits, Ref, allocate};
 use crate::bindings::lent_string::{LentUtf16FlyString, LentUtf16String};
+use crate::compositor_connection::CompositorConnection;
 use crate::entries_api::file_system_entry::AnyFileSystemEntry;
 use crate::entries_api::file_system_file_entry::FileSystemFileEntry;
 use crate::file_api::blob::{BlobPropertyBag, EndingType};
@@ -28,8 +32,21 @@ use crate::file_api::file::{File, FilePropertyBag};
 unsafe extern "C" {
     fn web_drag_data_store_delete_byte_buffer(owner: NonNull<NativeByteBuffer>);
     fn web_drag_data_store_encode_file_data(bytes: Span<'_, u8>, result: &mut Base64Result);
-    fn web_drag_data_store_generate_drag_image(element: NonNull<c_void>) -> *mut NativeDragImage;
-    fn web_drag_data_store_delete_drag_image(image: NonNull<NativeDragImage>);
+    /// The image that a script sets the element as. Answers false if the element has no rendering.
+    fn web_drag_data_store_generate_drag_image(element: NonNull<c_void>, image: &mut NativeDragImage) -> bool;
+    /// The drag data store default feedback for a drag of the element that started at the point, in the coordinates of
+    /// the viewport. Answers false if the element has no rendering.
+    fn web_drag_data_store_generate_default_feedback(
+        element: *mut c_void,
+        drag_origin_x: f64,
+        drag_origin_y: f64,
+        image: &mut NativeDragImage,
+    ) -> bool;
+    fn web_drag_data_store_compositor_context(
+        document: *mut c_void,
+        context_id: &mut u64,
+        device_pixels_per_css_pixel: &mut f64,
+    ) -> bool;
 }
 
 #[repr(C)]
@@ -63,44 +80,107 @@ impl Drop for NativeFileBytes {
     }
 }
 
+/// An image that the compositor keeps, as HTML/DragDataStore.cpp hands it over, with a reference to the connection it is
+/// kept over, or null for an image that shows nothing. The size and the hot spot are in CSS pixels.
 #[repr(C)]
-pub(super) struct NativeDragImage {
-    _opaque: [u8; 0],
+struct NativeDragImage {
+    connection: *mut c_void,
+    snapshot_token: u64,
+    width: f64,
+    height: f64,
+    hot_spot_x: f64,
+    hot_spot_y: f64,
 }
 
-pub(super) struct DragImage(NonNull<NativeDragImage>);
+/// An image that shows what is being dragged, which the compositor keeps and shows until this is dropped.
+pub(super) struct DragImage {
+    /// None for an image that shows nothing.
+    snapshot: Option<Snapshot>,
+    size: (f64, f64),
+    /// The point in the image that goes under the cursor, in CSS pixels from its left and top sides.
+    hot_spot: (f64, f64),
+}
 
-/// An image that shows what is being dragged, and the point in it that goes under the cursor, in CSS pixels from its
-/// left and top sides.
-pub(super) struct DragFeedback<'a> {
-    pub(super) image: &'a DragImage,
-    pub(super) hot_spot: (f64, f64),
+struct Snapshot {
+    connection: CompositorConnection,
+    token: u64,
+}
+
+impl Drop for Snapshot {
+    fn drop(&mut self) {
+        self.connection.post(ReleaseSnapshot { token: self.token });
+        // SAFETY: The value owns a reference to the connection, which it does not use after this.
+        unsafe { self.connection.release() };
+    }
 }
 
 impl DragImage {
-    pub(super) fn generate_from(element: CppInterface) -> Option<Self> {
-        // SAFETY: The element is live, and LibWeb hands over an image that it allocated with new, or null.
-        NonNull::new(unsafe { web_drag_data_store_generate_drag_image(element.cell_ptr()) }).map(Self)
+    fn generate(generate: impl FnOnce(&mut NativeDragImage) -> bool) -> Option<Self> {
+        let mut image = NativeDragImage {
+            connection: core::ptr::null_mut(),
+            snapshot_token: 0,
+            width: 0.0,
+            height: 0.0,
+            hot_spot_x: 0.0,
+            hot_spot_y: 0.0,
+        };
+        generate(&mut image).then(|| Self {
+            snapshot: NonNull::new(image.connection).map(|connection| Snapshot {
+                // SAFETY: LibWeb hands over a reference to the connection, which the snapshot keeps.
+                connection: unsafe { CompositorConnection::lent(connection) },
+                token: image.snapshot_token,
+            }),
+            size: (image.width, image.height),
+            hot_spot: (image.hot_spot_x, image.hot_spot_y),
+        })
     }
 
-    /// An image that LibWeb allocated with new, or none.
-    ///
-    /// # Safety
-    ///
-    /// `image` must be null or an image that LibWeb allocated with new, whose ownership passes to the result.
-    pub(super) unsafe fn adopt(image: *mut NativeDragImage) -> Option<Self> {
-        NonNull::new(image).map(Self)
+    pub(super) fn of_element(element: CppInterface, hot_spot: IntPoint) -> Option<Self> {
+        // SAFETY: The element is live.
+        let image =
+            Self::generate(|image| unsafe { web_drag_data_store_generate_drag_image(element.cell_ptr(), image) })?;
+        Some(Self {
+            hot_spot: (f64::from(hot_spot.x), f64::from(hot_spot.y)),
+            ..image
+        })
     }
 
-    pub(super) fn as_ptr(&self) -> *const NativeDragImage {
-        self.0.as_ptr()
+    pub(super) fn default_feedback_of(element: DomNode, drag_origin: (f64, f64)) -> Option<Self> {
+        // SAFETY: The element is live.
+        Self::generate(|image| unsafe {
+            web_drag_data_store_generate_default_feedback(element.as_ptr(), drag_origin.0, drag_origin.1, image)
+        })
     }
-}
 
-impl Drop for DragImage {
-    fn drop(&mut self) {
-        // SAFETY: LibWeb transferred ownership of the image to this value.
-        unsafe { web_drag_data_store_delete_drag_image(self.0) };
+    /// Has the compositor show the image over the page of the document, with the hot spot at the position in its
+    /// viewport that the input event with the ID moved the pointer to.
+    pub(super) fn show(&self, document: DomNode, position: (f64, f64), input_event_id: u64) {
+        let Some(snapshot) = &self.snapshot else {
+            return;
+        };
+        let (mut context_id, mut device_pixels_per_css_pixel) = (0, 0.0);
+        // SAFETY: The document is live.
+        if !unsafe {
+            web_drag_data_store_compositor_context(document.as_ptr(), &mut context_id, &mut device_pixels_per_css_pixel)
+        } {
+            return;
+        }
+        let in_device_pixels = |length: f64| (length * device_pixels_per_css_pixel) as f32;
+        let point = |(x, y)| FloatPoint {
+            x: in_device_pixels(x),
+            y: in_device_pixels(y),
+        };
+        snapshot.connection.post(ShowDragImage {
+            context_id: CompositorContextId(context_id),
+            snapshot_token: snapshot.token,
+            size: FloatSize {
+                width: in_device_pixels(self.size.0),
+                height: in_device_pixels(self.size.1),
+            },
+            hot_spot: point(self.hot_spot),
+            position: point(position),
+            input_event_id,
+        });
     }
 }
 
@@ -165,11 +245,11 @@ pub(crate) struct DragDataStore {
     // https://html.spec.whatwg.org/multipage/dnd.html#drag-data-store-allowed-effects-state
     allowed_effects_state: RefCell<Utf16FlyString>,
     // https://html.spec.whatwg.org/multipage/dnd.html#drag-data-store-bitmap
-    bitmap: RefCell<Option<DragImage>>,
     // https://html.spec.whatwg.org/multipage/dnd.html#drag-data-store-hot-spot-coordinate
-    hot_spot_coordinate: Cell<Option<IntPoint>>,
+    // NB: The image holds the hot spot coordinate, which setDragImage() sets along with it.
+    bitmap: RefCell<Option<DragImage>>,
     // https://html.spec.whatwg.org/multipage/dnd.html#drag-data-store-default-feedback
-    default_feedback: RefCell<Option<(DragImage, (f64, f64))>>,
+    default_feedback: RefCell<Option<DragImage>>,
     /// Whether the document that shows the feedback is gone, after which the store takes no bitmap.
     is_feedback_dropped: Cell<bool>,
 }
@@ -181,7 +261,6 @@ impl DragDataStore {
             mode: Cell::new(Mode::Protected),
             allowed_effects_state: RefCell::new(Utf16FlyString::from_utf8("uninitialized")),
             bitmap: RefCell::default(),
-            hot_spot_coordinate: Cell::default(),
             default_feedback: RefCell::default(),
             is_feedback_dropped: Cell::new(false),
         })
@@ -215,30 +294,21 @@ impl DragDataStore {
         self.default_feedback.take();
     }
 
-    pub(super) fn set_hot_spot_coordinate(&self, coordinate: IntPoint) {
-        self.hot_spot_coordinate.set(Some(coordinate));
+    pub(super) fn set_default_feedback(&self, image: Option<DragImage>) {
+        *self.default_feedback.borrow_mut() = image;
     }
 
-    pub(super) fn set_default_feedback(&self, image: DragImage, hot_spot: (f64, f64)) {
-        *self.default_feedback.borrow_mut() = Some((image, hot_spot));
-    }
-
-    /// Calls `show` with the feedback of the drag-and-drop operation, if any: the drag data store bitmap, with the drag
-    /// data store hot spot coordinate, or else the drag data store default feedback.
-    pub(super) fn with_feedback(&self, show: impl FnOnce(Option<DragFeedback<'_>>)) {
-        let bitmap = self.bitmap.borrow();
-        if let Some(image) = bitmap.as_ref() {
-            let hot_spot = self.hot_spot_coordinate.get().unwrap_or_default();
-            return show(Some(DragFeedback {
-                image,
-                hot_spot: (f64::from(hot_spot.x), f64::from(hot_spot.y)),
-            }));
+    /// Shows the feedback of the drag-and-drop operation, if any: the drag data store bitmap, or else the drag data
+    /// store default feedback.
+    pub(super) fn show_feedback(&self, document: DomNode, position: (f64, f64), input_event_id: u64) {
+        if let Some(image) = self
+            .bitmap
+            .borrow()
+            .as_ref()
+            .or(self.default_feedback.borrow().as_ref())
+        {
+            image.show(document, position, input_event_id);
         }
-        let default_feedback = self.default_feedback.borrow();
-        show(default_feedback.as_ref().map(|(image, hot_spot)| DragFeedback {
-            image,
-            hot_spot: *hot_spot,
-        }));
     }
 
     pub(super) fn len(&self) -> usize {

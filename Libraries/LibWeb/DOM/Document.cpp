@@ -9557,27 +9557,6 @@ void Document::set_caret_hit_test_debug_rect(Optional<CSSPixelRect> rect)
     page().client().request_frame_for(*this);
 }
 
-void Document::show_drag_image(Compositor::Snapshot const& snapshot, CSSPixelSize size, CSSPixelPoint hot_spot, CSSPixelPoint position, u64 input_event_id)
-{
-    auto navigable = this->navigable();
-    if (!navigable || !navigable->has_compositor_context() || !page().has_compositor_host())
-        return;
-    auto context_id = navigable->compositor_context().id();
-    if (m_drag_image_context != context_id)
-        hide_drag_image();
-    m_drag_image_context = context_id;
-    auto device_pixels_per_css_pixel = page().client().device_pixels_per_css_pixel();
-    auto to_device_pixels = [&](CSSPixels value) { return static_cast<float>(value.to_double() * device_pixels_per_css_pixel); };
-    page().compositor_host().show_drag_image(context_id, snapshot, { to_device_pixels(size.width()), to_device_pixels(size.height()) }, { to_device_pixels(hot_spot.x()), to_device_pixels(hot_spot.y()) }, { to_device_pixels(position.x()), to_device_pixels(position.y()) }, input_event_id);
-}
-
-void Document::hide_drag_image()
-{
-    auto context_id = exchange(m_drag_image_context, {});
-    if (context_id.has_value() && page().has_compositor_host())
-        page().compositor_host().hide_drag_image(*context_id);
-}
-
 Optional<Painting::HitTestQuery> Document::prepare_hit_test_query(Layout::BegunRead const& read, Optional<i64> visual_animation_sample_time_nanoseconds)
 {
     if (!has_committed_viewport_box())

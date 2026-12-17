@@ -43,7 +43,7 @@ use libcompositing_rust::ipc_types::compositor_presentation_server::messages::{
 use libcompositing_rust::ipc_types::compositor_web_content_server::messages::{
     ApplyScrollRequests, BeginInputTraceForTesting, BeginInputTraceForTestingResponse,
     ClearPerTestInputStateForTesting, ClearPerTestInputStateForTestingResponse, CreateCanvas2dContext, CreateSnapshot,
-    CreateWebglContext, CreateWebglContextResponse, DestroyCanvas2dContext, DestroyWebglContext, HideDragImage,
+    CreateWebglContext, CreateWebglContextResponse, DestroyCanvas2dContext, DestroyWebglContext,
     HurryRenderingOpportunity, InvalidateKeyboardScrollState, InvalidateKeyboardScrollStateResponse,
     InvalidateWheelEventListenerState, PresentFrame, RasterizeDisplayList, RasterizeDisplayListResponse,
     RasterizeDisplayListWithoutReply, ReadBackCanvas2dPixels, ReadBackCanvas2dPixelsResponse, ReleaseSnapshot,
@@ -856,13 +856,6 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
             message.position,
             message.input_event_id,
         );
-        Ok(())
-    }
-
-    fn hide_drag_image(&mut self, message: HideDragImage) -> Result<(), Misbehavior> {
-        if self.context_is_owned_by_sender(message.context_id)? {
-            self.core.hide_drag_image(self.client_id, message.context_id);
-        }
         Ok(())
     }
 
