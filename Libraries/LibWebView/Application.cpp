@@ -1067,19 +1067,43 @@ ErrorOr<void, String> Application::unload_extension(StringView id)
     return {};
 }
 
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/Native_manifests#manifest_location
+// The directories in which Firefox looks for the manifests of native messaging hosts.
+//
+// Ladybird looks in these after its own directory. It runs the extensions of Firefox, and an application that works
+// with one of them has a manifest here once the user has set it up for Firefox, with the IDs of the same extensions.
+// Few applications know of Ladybird's directory, and with these theirs work in Ladybird without another step.
+static Vector<ByteString> firefox_native_messaging_host_directories()
+{
+    Vector<ByteString> directories;
+#if defined(AK_OS_MACOS)
+    directories.append(ByteString::formatted("{}/Library/Application Support/Mozilla/NativeMessagingHosts", Core::StandardPaths::home_directory()));
+    directories.append("/Library/Application Support/Mozilla/NativeMessagingHosts"sv);
+#elif defined(AK_OS_WINDOWS)
+    // FIXME: Find the manifests that the registry names, under Software\Mozilla\NativeMessagingHosts.
+#else
+    directories.append(ByteString::formatted("{}/mozilla/native-messaging-hosts", Core::StandardPaths::config_directory()));
+    directories.append(ByteString::formatted("{}/.mozilla/native-messaging-hosts", Core::StandardPaths::home_directory()));
+    directories.append("/usr/lib/mozilla/native-messaging-hosts"sv);
+    directories.append("/usr/lib64/mozilla/native-messaging-hosts"sv);
+#endif
+    return directories;
+}
+
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/Native_manifests#native_messaging_manifests
 // The directories with the manifests of native messaging hosts, in the order in which a host is looked for. The
 // manifest of a host is the file with the name of the host and ".json", and a host is that of the first directory
 // whose manifest allows the extension.
 //
-// Ladybird has a directory of its own, which is where an application that supports Ladybird puts its manifest:
+// The first is Ladybird's own directory, which is where an application that supports Ladybird puts its manifest:
 //
 //     macOS    ~/Library/Application Support/Ladybird/NativeMessagingHosts
 //     Windows  %APPDATA%\Ladybird\NativeMessagingHosts
 //     others   $XDG_CONFIG_HOME/Ladybird/NativeMessagingHosts, where $XDG_CONFIG_HOME is ~/.config if not set
 //
 // The manifest is one for Firefox, whose extensions Ladybird runs: "allowed_extensions" has the IDs of the extensions
-// that may start the host.
+// that may start the host. Having a directory of its own lets an application support Ladybird apart from Firefox, and
+// lets the user choose a host for Ladybird alone, as what is here goes before what Firefox has.
 Vector<ByteString> Application::native_messaging_host_directories() const
 {
     // FIXME: In a Flatpak, the sandbox keeps the browser from finding and starting applications outside of it.
@@ -1091,6 +1115,7 @@ Vector<ByteString> Application::native_messaging_host_directories() const
 #endif
     Vector<ByteString> directories;
     directories.append(LexicalPath::join(root, "Ladybird"sv, "NativeMessagingHosts"sv).string());
+    directories.extend(firefox_native_messaging_host_directories());
     return directories;
 }
 
