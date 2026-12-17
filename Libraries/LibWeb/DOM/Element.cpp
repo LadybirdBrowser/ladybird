@@ -1411,9 +1411,13 @@ void Element::swap_in_style_record(Layout::BegunRead const& read, Optional<CSS::
     // A new style can change the states and the text formatting the accessibility tree reports for the element.
     if (document().page().accessibility_interested())
         document().invalidate_cached_accessibility_records_after_style_change(*this);
-    // NB: The render side installed the record in a box it styles itself, which the box adopts.
-    if (auto* layout_node = unsafe_layout_node(read))
-        layout_node->set_style_record_identity(m_installed_style);
+    // The render side installed the record in a box it styles itself, which the box adopts.
+    // On the first style installation there is usually no box yet. A frame in flight can
+    // have built one since the host last heard of the element's box.
+    if (may_have_layout_box()) {
+        if (auto* layout_node = unsafe_layout_node(read))
+            layout_node->set_style_record_identity(m_installed_style);
+    }
 }
 
 Element::CustomHighlightStyles const* Element::custom_highlight_styles() const
@@ -1598,8 +1602,10 @@ void Element::apply_style_main_effects(Layout::BegunRead const& read, CSS::MainE
         set_needs_layout_tree_rebuild(read, SetNeedsLayoutTreeUpdateReason::StyleChange, rebuild_root);
 
     if (has_flag(effects, CSS::MainEffects::Images)) {
-        if (auto* layout_node = unsafe_layout_node(read))
-            layout_node->attach_style_resources();
+        if (may_have_layout_box()) {
+            if (auto* layout_node = unsafe_layout_node(read))
+                layout_node->attach_style_resources();
+        }
         for_each_synthetic_pseudo_element([&](CSS::PseudoElement, SyntheticPseudoElement const& pseudo_element) {
             if (auto* layout_node = pseudo_element.unsafe_layout_node(read))
                 layout_node->attach_style_resources();
