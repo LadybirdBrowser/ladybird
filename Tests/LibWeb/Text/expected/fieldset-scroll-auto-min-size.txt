@@ -1,0 +1,11 @@
+legend: 100 / 160
+flex-in-grid: 100 / 160
+grid-in-grid: 100 / 160
+flex-in-flex: 100 / 160
+grid-in-flex: 100 / 160
+block: 100 / 160
+visible: 160 / 160
+min-content: 160 / 160
+vertical: 100 / 160
+scrolled: 50, item: 50, legend: 0
+resized: 10, item: 10

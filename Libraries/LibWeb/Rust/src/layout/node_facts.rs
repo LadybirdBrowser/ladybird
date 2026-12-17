@@ -1803,6 +1803,16 @@ impl<'pass> NodeFacts<'pass> {
         self.replaced_content().default_preferred_height
     }
 
+    pub(crate) fn has_scrollable_overflow_for_sizing(&self) -> bool {
+        if let Some(wrapper) = self.fieldset_content_wrapper() {
+            return self
+                .pass
+                .computed_values_view_if_styled(wrapper)
+                .is_some_and(style_makes_scroll_container);
+        }
+        self.is_scroll_container()
+    }
+
     pub(crate) fn is_scroll_container(&self) -> bool {
         kind_and_style_make_scroll_container(self.data().kind.get(), self.computed_values_view_if_styled())
     }
