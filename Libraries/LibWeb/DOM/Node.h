@@ -507,9 +507,6 @@ public:
 
     void replace_all(GC::Ptr<Node>);
 
-    void string_replace_all(Utf16View);
-    void string_replace_all(Utf16String);
-
     bool is_uninteresting_whitespace_node() const;
 
     Utf16String debug_description() const;

@@ -1895,6 +1895,7 @@ pub struct ResolvedDisplay {
     pub is_block_outside: bool,
     pub is_flex_inside: bool,
     pub is_grid_inside: bool,
+    pub is_contents: bool,
 }
 
 /// The resolved value of the 'display' of `element`, as the editing algorithms read it.
@@ -1918,6 +1919,7 @@ pub(crate) fn resolved_display(main_thread: &mut MainThread<'_>, element: NodeRe
         is_block_outside: display.is_block_outside(),
         is_flex_inside: display.is_flex_inside(),
         is_grid_inside: display.is_grid_inside(),
+        is_contents: display.is_contents(),
     }
 }
 

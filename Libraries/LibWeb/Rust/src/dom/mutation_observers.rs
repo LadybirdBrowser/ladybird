@@ -574,6 +574,7 @@ fn queue_a_mutation_record_for_listeners_or_observers(
             previous_sibling,
             next_sibling,
         );
+        crate::translation::did_mutate(main_thread, target, facts);
     }
 
     // OPTIMIZATION: Without an observer of this type in the document, or without registered observers on an inclusive

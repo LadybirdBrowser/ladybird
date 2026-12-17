@@ -1115,7 +1115,7 @@ pub(crate) fn client_rects_of(main_thread: &mut MainThread<'_>, element: NodeRef
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-element-getboundingclientrect
-fn bounding_client_rect_of(main_thread: &mut MainThread<'_>, element: NodeRef) -> CssPixelRect {
+pub(crate) fn bounding_client_rect_of(main_thread: &mut MainThread<'_>, element: NodeRef) -> CssPixelRect {
     // 1. Let list be the result of invoking getClientRects() on element.
     query_client_rects(main_thread, element, |rows, slot, viewport_mapping, take_off| {
         client_rects::bounding_client_rect(rows, slot, viewport_mapping).translated(-take_off.x, -take_off.y)

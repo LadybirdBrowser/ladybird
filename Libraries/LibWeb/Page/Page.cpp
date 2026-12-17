@@ -63,7 +63,6 @@
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/PointerLock/PointerLock.h>
 #include <LibWeb/Selection/Selection.h>
-#include <LibWeb/Translation/DocumentTranslator.h>
 #include <LibWeb/WebIDL/Promise.h>
 #include <LibWebCommon/Clipboard/SystemClipboard.h>
 #include <LibWebCommon/Fetch/Engine/NetworkActivity.h>
@@ -3342,9 +3341,6 @@ void PageClient::rebind_media_playback_manager(MediaClient::RemotePlaybackManage
 // The UI process asks for the language of the tab's document, which a page hosting it answers.
 TranslationLanguageSample Page::translation_language_sample()
 {
-    // Enough text to tell its language by, but no more.
-    static constexpr size_t MAXIMUM_SAMPLE_LENGTH = 4096;
-
     TranslationLanguageSample sample;
     for (auto const& navigable : hosted_navigables()) {
         if (!navigable->is_top_level_traversable())
@@ -3358,30 +3354,20 @@ TranslationLanguageSample Page::translation_language_sample()
         }
         // NB: The sample is the text in the tree, rather than the rendered text, so taking it never lays the page out: It's
         //     taken from every page that loads, and a layout would change when the page itself sees its layout happen.
-        if (auto* body = document->body()) {
-            Utf16StringBuilder builder;
-            body->for_each_in_subtree([&](DOM::Node const& node) {
-                if (builder.length_in_code_units() >= MAXIMUM_SAMPLE_LENGTH)
-                    return TraversalDecision::Break;
-                if (auto const* element = as_if<DOM::Element>(node)) {
-                    if (first_is_one_of(element->local_name(), HTML::TagNames::script, HTML::TagNames::style, HTML::TagNames::template_, HTML::TagNames::noscript))
-                        return TraversalDecision::SkipChildrenAndContinue;
-                    return TraversalDecision::Continue;
-                }
-                if (auto const* text = as_if<DOM::Text>(node)) {
-                    builder.append(text->data());
-                    builder.append_code_point(' ');
-                }
-                return TraversalDecision::Continue;
-            });
-            auto text = builder.to_string();
-            if (text.length_in_code_units() > MAXIMUM_SAMPLE_LENGTH)
-                text = Utf16String::from_utf16(text.substring_view(0, MAXIMUM_SAMPLE_LENGTH));
-            sample.text = move(text);
-        }
+        if (auto* body = document->body())
+            sample.text = Utf16String::adopt_raw(DOM::RustFFI::rust_translation_language_sample_text(body));
         break;
     }
     return sample;
+}
+
+// NB: libweb_rust translates each document, see Rust/src/translation.rs.
+void Page::start_document_translation(DOM::Document& document)
+{
+    auto started = DOM::RustFFI::rust_translation_start(&document, m_translation_source_language->bytes(), m_translation_target_language->bytes());
+    document.update_has_mutation_listener();
+    if (started)
+        notify_translation_progress();
 }
 
 void Page::start_translation(String source_language, String target_language)
@@ -3393,7 +3379,7 @@ void Page::start_translation(String source_language, String target_language)
     // NB: A document still loading starts too: The text its parser adds later is translated as the page adds it.
     for (auto const& navigable : hosted_navigables()) {
         if (auto document = navigable->active_document())
-            document->document_translator().start(*m_translation_source_language, *m_translation_target_language);
+            start_document_translation(*document);
     }
     notify_translation_progress();
 }
@@ -3406,8 +3392,10 @@ void Page::stop_translation()
     m_translation_target_language.clear();
     m_translation_units_in_flight.clear();
     for (auto const& navigable : hosted_navigables()) {
-        if (auto document = navigable->active_document())
-            document->forget_document_translator();
+        if (auto document = navigable->active_document()) {
+            DOM::RustFFI::rust_translation_forget(document.ptr());
+            document->update_has_mutation_listener();
+        }
     }
 }
 
@@ -3417,15 +3405,19 @@ void Page::did_completely_load_document(DOM::Document& document)
 {
     auto navigable = document.navigable();
     if (is_translating() && navigable && !navigable->is_top_level_traversable())
-        document.document_translator().start(*m_translation_source_language, *m_translation_target_language);
+        start_document_translation(document);
 }
 
 void Page::did_translate(TranslatedUnit unit)
 {
     if (auto document = m_translation_units_in_flight.take(unit.id); document.has_value()) {
         if (auto strong_document = document->ptr()) {
-            if (auto* translator = strong_document->document_translator_if_exists())
-                translator->did_translate(unit);
+            Vector<DOM::RustFFI::FfiTranslationRun> runs;
+            if (unit.runs.has_value()) {
+                for (auto const& run : *unit.runs)
+                    runs.append({ run.text.raw_identity(), run.token, run.keep_as_is });
+            }
+            DOM::RustFFI::rust_translation_did_translate(strong_document.ptr(), unit.id, unit.runs.has_value(), runs.span());
         }
     }
     notify_translation_progress();
@@ -3439,23 +3431,26 @@ void Page::notify_translation_progress()
 
     while (is_translating() && m_translation_units_in_flight.size() < MAXIMUM_UNITS_IN_FLIGHT) {
         GC::Ptr<DOM::Document> best_document;
-        Optional<Translation::DocumentTranslator::Candidate> best_candidate;
+        Optional<u64> best_unit_id;
+        u64 best_priority = 0;
         for (auto const& navigable : hosted_navigables()) {
             auto document = navigable->active_document();
             if (!document)
                 continue;
-            auto* translator = document->document_translator_if_exists();
-            if (!translator || !translator->is_started())
-                continue;
-            auto candidate = translator->next_candidate();
-            if (candidate.has_value() && (!best_candidate.has_value() || candidate->priority < best_candidate->priority)) {
-                best_candidate = candidate;
+            u64 unit_id = 0;
+            u64 priority = 0;
+            if (DOM::RustFFI::rust_translation_next_candidate(document.ptr(), &unit_id, &priority) && (!best_unit_id.has_value() || priority < best_priority)) {
+                best_unit_id = unit_id;
+                best_priority = priority;
                 best_document = document;
             }
         }
-        if (!best_candidate.has_value())
+        if (!best_unit_id.has_value())
             break;
-        auto unit = best_document->document_translator().take_unit_for_translation(best_candidate->unit_id);
+        TranslationUnit unit { *best_unit_id, {} };
+        DOM::RustFFI::rust_translation_take_unit(best_document.ptr(), unit.id, &unit.runs, [](void* runs, size_t text, u32 token, bool keep_as_is) {
+            static_cast<Vector<TranslationRun>*>(runs)->append({ Utf16String::from_raw(text), token, keep_as_is });
+        });
         m_translation_units_in_flight.set(unit.id, *best_document);
         client().page_did_request_translation(unit);
     }
@@ -3463,14 +3458,43 @@ void Page::notify_translation_progress()
     if (m_translation_settled_callbacks.is_empty() || !is_translating() || !m_translation_units_in_flight.is_empty())
         return;
     for (auto const& navigable : hosted_navigables()) {
-        if (auto document = navigable->active_document()) {
-            if (auto* translator = document->document_translator_if_exists(); translator && !translator->is_settled())
-                return;
-        }
+        if (auto document = navigable->active_document(); document && !DOM::RustFFI::rust_translation_is_settled(document.ptr()))
+            return;
     }
     GC::RootVector callbacks { exchange(m_translation_settled_callbacks, {}) };
     for (auto& callback : callbacks)
         callback->function()();
+}
+
+extern "C" {
+
+u64 web_page_allocate_translation_unit_id(DOM::Node const* document);
+bool web_page_translation_viewport_rect(DOM::Node const* document, CSSPixelRect* rect);
+void web_page_schedule_translation_rescan(DOM::Node const* node);
+
+u64 web_page_allocate_translation_unit_id(DOM::Node const* document)
+{
+    return const_cast<DOM::Document&>(document->document()).page().allocate_translation_unit_id();
+}
+
+bool web_page_translation_viewport_rect(DOM::Node const* document, CSSPixelRect* rect)
+{
+    auto navigable = document->document().navigable();
+    if (!navigable)
+        return false;
+    *rect = navigable->viewport_rect();
+    return true;
+}
+
+void web_page_schedule_translation_rescan(DOM::Node const* node)
+{
+    auto& document = const_cast<DOM::Document&>(node->document());
+    HTML::queue_global_task(HTML::Task::Source::DOMManipulation, HTML::relevant_settings_object(document), GC::create_function(document.heap(), GC::captures(GC::Weak<DOM::Document> { document }), [](auto& document) {
+        auto strong_document = document.ptr();
+        if (strong_document && DOM::RustFFI::rust_translation_rescan(strong_document.ptr()))
+            strong_document->page().notify_translation_progress();
+    }));
+}
 }
 
 void Page::request_translation_for_testing(String const& target_language)

@@ -442,6 +442,7 @@ public:
     bool is_translating() const { return m_translation_target_language.has_value(); }
     void did_translate(TranslatedUnit);
     void did_completely_load_document(DOM::Document&);
+    void start_document_translation(DOM::Document&);
     u64 allocate_translation_unit_id() { return m_next_translation_unit_id++; }
     // Sends the most urgent units of the page's documents, as many as may be in flight at once.
     void notify_translation_progress();

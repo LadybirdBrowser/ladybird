@@ -410,9 +410,6 @@ public:
     void remove_find_in_page_highlighted_matches_whose_text_changed();
     void note_find_in_page_dim_changed();
 
-    Translation::DocumentTranslator& document_translator();
-    Translation::DocumentTranslator* document_translator_if_exists() { return m_document_translator.ptr(); }
-    void forget_document_translator();
     bool has_spelling_markers() const { return m_document_core.style_flags & RustFFI::DOCUMENT_STYLE_HAS_SPELLING_MARKERS; }
     bool editing_follows_caret() const { return m_document_core.style_flags & RustFFI::DOCUMENT_STYLE_EDITING_FOLLOWS_CARET; }
     void recompute_search_text_paint_states(Layout::BegunRead const&);
@@ -2228,7 +2225,6 @@ private:
     u64 m_custom_highlight_states_row_generation { 0 };
     Utf16String m_find_in_page_active_match_text;
     Vector<GC::Ref<Range>> m_find_in_page_highlighted_matches;
-    OwnPtr<Translation::DocumentTranslator> m_document_translator;
     Vector<Utf16String> m_find_in_page_highlighted_match_texts;
     u64 m_find_in_page_highlighted_matches_dom_tree_version { 0 };
     u64 m_find_in_page_highlighted_matches_character_data_version { 0 };

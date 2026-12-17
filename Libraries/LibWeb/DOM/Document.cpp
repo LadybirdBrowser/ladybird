@@ -218,7 +218,6 @@
 #include <LibWeb/SVG/TagNames.h>
 #include <LibWeb/Selection/Selection.h>
 #include <LibWeb/StyleEngineRustFFI.h>
-#include <LibWeb/Translation/DocumentTranslator.h>
 #include <LibWeb/UIEvents/CompositionEvent.h>
 #include <LibWeb/UIEvents/EventNames.h>
 #include <LibWeb/UIEvents/KeyboardEvent.h>
@@ -1153,8 +1152,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_query_selector_result_cache);
     if (m_layout_node_arena)
         m_layout_node_arena->visit_edges(visitor);
-    if (m_document_translator)
-        m_document_translator->visit_edges(visitor);
 
     Animations::RustFFI::animations_document_animations_visit_edges(m_animations, &visitor, Animations::visit_host_cell);
 
@@ -1474,21 +1471,6 @@ void Document::collapse_find_in_page_active_match_if_its_text_changed()
     set_find_in_page_active_match(Range::create(match->start_container(), match->start_offset(), match->start_container(), match->start_offset()));
 }
 
-Translation::DocumentTranslator& Document::document_translator()
-{
-    if (!m_document_translator) {
-        m_document_translator = make<Translation::DocumentTranslator>(*this);
-        update_has_mutation_listener();
-    }
-    return *m_document_translator;
-}
-
-void Document::forget_document_translator()
-{
-    m_document_translator = nullptr;
-    update_has_mutation_listener();
-}
-
 void Document::note_spelling_markers_changed()
 {
     set_needs_highlight_style_update(CSS::PseudoElement::SpellingError);
@@ -1680,7 +1662,7 @@ GC::Ptr<HTML::HTMLTitleElement> Document::title_element()
 void Document::update_has_mutation_listener()
 {
     auto& page = this->page();
-    if (page.accessibility_interested() || page.listen_for_dom_mutations() || m_document_translator)
+    if (page.accessibility_interested() || page.listen_for_dom_mutations() || RustFFI::rust_translation_has_translator(this))
         m_document_core.flags |= RustFFI::DOCUMENT_HAS_MUTATION_LISTENER;
     else
         m_document_core.flags &= ~RustFFI::DOCUMENT_HAS_MUTATION_LISTENER;

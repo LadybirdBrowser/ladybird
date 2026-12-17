@@ -66,7 +66,7 @@ pub(crate) fn string_replace_all(
 }
 
 /// https://dom.spec.whatwg.org/#dom-node-textcontent
-pub(super) fn text_content(main_thread: &mut MainThread<'_>, node: NodeRef) -> Option<ak::Utf16String> {
+pub(crate) fn text_content(main_thread: &mut MainThread<'_>, node: NodeRef) -> Option<ak::Utf16String> {
     // The textContent getter steps are to return the following, switching on the interface this implements:
     match node.node_type() {
         // DocumentFragment
@@ -259,24 +259,6 @@ pub(super) fn set_node_value(
         //     Do nothing.
         _ => true,
     }
-}
-
-/// String replace all with the string whose raw word is `string` within `parent`, for DOM::Node.
-/// https://dom.spec.whatwg.org/#string-replace-all
-///
-/// # Safety
-///
-/// The node must be live, `string` the raw word of a live string, `list` the core of an empty DOM::RootedNodeList that
-/// lives for the call, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_string_replace_all(parent: &NodeCell, string: usize, list: &RootedNodeListCore) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, parent) = unsafe { main_thread_and_node(parent) };
-    // SAFETY: The string is live for the call.
-    let string = unsafe { BorrowedString::from_raw(string) };
-    // SAFETY: The list lives for the call, and only this code uses it.
-    let mut list = unsafe { RootedNodes::from_core(list) };
-    string_replace_all(&mut main_thread, parent, string, &mut list);
 }
 
 /// The length of the node.

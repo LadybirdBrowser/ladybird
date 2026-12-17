@@ -713,11 +713,6 @@ public:
     // Returns whether the offset changed.
     bool store_scroll_offset(Badge<HTML::LocalNavigable>, Optional<CSS::PseudoElement> type, CSSPixelPoint offset);
 
-    // https://html.spec.whatwg.org/multipage/dom.html#translation-mode
-    // NB: libweb_rust works out the translation mode, see Rust/src/html/html_element.rs.
-    using TranslationMode = RustFFI::TranslationMode;
-    TranslationMode translation_mode() const;
-
     enum class Directionality {
         Ltr,
         Rtl,

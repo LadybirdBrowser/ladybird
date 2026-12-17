@@ -92,9 +92,8 @@ pub enum HiddenValue {
 
 /// The translation mode of an element.
 /// https://html.spec.whatwg.org/multipage/dom.html#translation-mode
-#[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TranslationMode {
+pub(crate) enum TranslationMode {
     TranslateEnabled,
     NoTranslate,
 }
@@ -885,19 +884,6 @@ pub unsafe extern "C" fn rust_html_computed_heading_level(element: &NodeCell) ->
     // SAFETY: Guaranteed by the caller.
     let (main_thread, element) = unsafe { main_thread_and_node(element) };
     computed_heading_level(&main_thread, element)
-}
-
-/// The translation mode of `element`.
-/// https://html.spec.whatwg.org/multipage/dom.html#translation-mode
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_translation_mode(element: &NodeCell) -> TranslationMode {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, element) = unsafe { main_thread_and_node(element) };
-    translation_mode(&main_thread, element)
 }
 
 /// Whether the spellcheck IDL attribute of `element`, an HTML element, would return true.
