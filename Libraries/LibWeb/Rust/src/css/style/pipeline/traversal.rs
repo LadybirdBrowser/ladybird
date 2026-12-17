@@ -2214,7 +2214,6 @@ impl<'a> Scratch<'a> {
             node,
             matches,
             MatchedContext {
-                parent_inherited_groups: std::array::from_fn(|group| parent_record.payloads[group].as_ptr() as usize),
                 parent_color: parent_record.payloads.current_color(),
                 parent_inherited_values: parent_record.payloads.inherited_values(),
                 parent_dependency_flags: parent_record.facts().publication_dependency_flags(),
@@ -2271,7 +2270,6 @@ impl<'a> Scratch<'a> {
             node,
             matches,
             MatchedContext {
-                parent_inherited_groups: inherited.groups,
                 parent_color: inherited.color,
                 parent_inherited_values: inherited.inherited_values,
                 parent_dependency_flags: inherited.dependency_flags,
@@ -2584,7 +2582,6 @@ struct PseudoElementInheritance<'r> {
     inherited_values: crate::css::computed_value_types::InheritedSetValues,
     /// What a view of that element says its style depends on.
     dependency_flags: u8,
-    groups: [usize; super::super::computed::ENGINE_INHERITED_GROUP_COUNT],
     color: u32,
     /// The custom properties the element hands down, and the ones it holds.
     handed_down: super::records::HeldCustomProperties,
@@ -2616,7 +2613,6 @@ impl<'r> PseudoElementInheritance<'r> {
                 || element.facts().publication_dependency_flags(),
                 |view| view.dependency_flags,
             ),
-            groups: std::array::from_fn(|group| inherited_payloads[group].as_ptr() as usize),
             color: context
                 .records
                 .current_color_of(node)
