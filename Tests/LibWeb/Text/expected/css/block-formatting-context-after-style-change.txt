@@ -1,0 +1,10 @@
+block visible 0
+block hidden 30
+block clip 0
+block auto 30
+block visible 0
+list-item visible 0
+list-item hidden 30
+list-item clip 0
+list-item auto 30
+list-item visible 0

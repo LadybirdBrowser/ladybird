@@ -1,0 +1,19 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    #parent { width: 100px; list-style: none; line-height: 0; }
+    #float { float: left; width: 20px; height: 30px; }
+</style>
+<div id="parent"><div id="float"></div></div>
+<script>
+    test(() => {
+        const parent = document.getElementById("parent");
+        for (const display of ["block", "list-item"]) {
+            parent.style.display = display;
+            for (const overflow of ["visible", "hidden", "clip", "auto", "visible"]) {
+                parent.style.overflow = overflow;
+                println(`${display} ${overflow} ${parent.offsetHeight}`);
+            }
+        }
+    });
+</script>

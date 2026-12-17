@@ -2521,7 +2521,7 @@ impl<'a> Planner<'a> {
         let row = self.tree.row_mut(node);
         *row.flags.get_mut() = flags;
         *row.element_facts.get_mut() = stamped_row.element_facts;
-        *row.style.get_mut() = Some(payloads);
+        row.set_style(Some(payloads));
         *row.dom_paint_facts.get_mut() = stamped_row.dom_paint_facts;
         row.table_column_span = stamped_row.spans.column_span;
         row.table_row_span = stamped_row.spans.row_span;

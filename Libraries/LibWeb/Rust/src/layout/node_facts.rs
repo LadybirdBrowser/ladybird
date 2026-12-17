@@ -698,9 +698,14 @@ pub(crate) fn node_creates_block_formatting_context(
             return false;
         }
         let inside_is_laid_out_as_flow = display.is_flow_inside();
-        if (style.is_floating() && !has_flag(data, NodeFlag::IsFlexItem))
-            || style.own_style_establishes_block_formatting_context()
-        {
+        // A position option can substitute another style for the one the row holds.
+        let establishes_context = || match data.style_establishes_block_context {
+            Some(result) if data.style.get() == Some(super::node_data::LayoutStyleRef::of(style.record_groups())) => {
+                result
+            }
+            _ => style.own_style_establishes_block_formatting_context(),
+        };
+        if (style.is_floating() && !has_flag(data, NodeFlag::IsFlexItem)) || establishes_context() {
             return true;
         }
         // https://drafts.csswg.org/css-writing-modes-4/#block-flow
