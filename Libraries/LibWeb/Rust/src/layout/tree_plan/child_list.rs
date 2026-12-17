@@ -27,6 +27,11 @@ pub(crate) enum ChildPosition {
     Prepend,
 }
 
+enum BlockInsertion {
+    Insert(NodeSlotId),
+    WrapInlineChildren(NodeSlotId),
+}
+
 impl PlannedBox<'_> {
     /// Whether the box is SVG content, see [`node_facts::kind_is_svg_content`].
     pub(crate) fn is_svg_content(&self) -> bool {
@@ -174,24 +179,24 @@ impl PlanTree {
         true
     }
 
-    fn insertion_parent_for_block_node(
-        &mut self,
+    fn insertion_for_block_child<'a>(
+        &'a self,
         parent: NodeSlotId,
-        node: NodeSlotId,
+        parent_box: PlannedBox<'a>,
+        node_box: PlannedBox<'_>,
         position: ChildPosition,
-    ) -> NodeSlotId {
+    ) -> BlockInsertion {
         // Inline is fine for in-flow block children (interrupting blocks) and for out-of-flow children;
         // the inline formatting context emits items for both, in order. That holds for a pseudo-element's box as for a
         // DOM child's: a block-level ::before or ::after interrupts its originating inline box where it is generated.
-        let parent_box = self.node(parent);
         if parent_box.is_inline_flow() {
-            return parent;
+            return BlockInsertion::Insert(parent);
         }
 
         // SVG host ignores the inline/block distinction; wrapping existing inline-level siblings
         // (e.g. shapes next to a foreignObject) would only hide them from SVGFormattingContext.
         if parent_box.is_svg_content() {
-            return parent;
+            return BlockInsertion::Insert(parent);
         }
 
         // Make sure we're not inserting into an inline node, since those do not support block nodes.
@@ -208,10 +213,9 @@ impl PlanTree {
 
         // If the parent block has no children, insert this block into parent.
         if !new_parent_box.has_inline_or_in_flow_block_children() {
-            return new_parent;
+            return BlockInsertion::Insert(new_parent);
         }
 
-        let node_box = self.node(node);
         // If the block is out-of-flow,
         if node_box.is_out_of_flow_child_of(&new_parent_box) {
             let last_child = new_parent_box.last_child();
@@ -228,23 +232,28 @@ impl PlanTree {
                 && last_child_data.has_flag(NodeFlag::Anonymous)
                 && last_child_data.has_flag(NodeFlag::ChildrenAreInline)
             {
-                return last_child;
+                return BlockInsertion::Insert(last_child);
             }
 
             // Otherwise, insert this block into parent.
-            return new_parent;
+            return BlockInsertion::Insert(new_parent);
         }
 
         // If the parent block has block-level children, insert this block into parent.
         if !new_parent_box.has_flag(NodeFlag::ChildrenAreInline) {
-            return new_parent;
+            return BlockInsertion::Insert(new_parent);
         }
 
         // A float or any other inline content still needs the whole run wrapped.
         if position == ChildPosition::Append && self.can_lay_out_markers_without_wrapper(&new_parent_box) {
-            return new_parent;
+            return BlockInsertion::Insert(new_parent);
         }
 
+        BlockInsertion::WrapInlineChildren(new_parent)
+    }
+
+    fn wrap_inline_children(&mut self, new_parent: NodeSlotId) {
+        let new_parent_box = self.node(new_parent);
         // Parent block has inline-level children (our siblings); wrap these siblings into an anonymous wrapper block.
         if new_parent_box.lays_out_each_child_as_its_own_box() {
             // NB: An out-of-flow child of a parent that lays out each of its children as its own box stays a child of
@@ -272,9 +281,6 @@ impl PlanTree {
             self.wrap_run_in_anonymous_wrapper(new_parent, first_child, NodeSlotId::INVALID);
         }
         self.set_flag(new_parent, NodeFlag::ChildrenAreInline, false);
-
-        // Then it's safe to insert this block into parent.
-        new_parent
     }
 
     /// Wraps the children of `parent` from `first` up to `end` (or the last one) in a new anonymous wrapper, which goes
@@ -381,19 +387,24 @@ impl PlanTree {
     ) -> NodeSlotId {
         let ancestor_box = self.node(nearest_insertion_ancestor);
         let ancestor_is_inline_node = ancestor_box.kind() == NodeKind::InlineNode;
-        let is_inline_outside = is_inline_outside
-            || self
-                .node(node)
-                .is_inline_level_absolutely_positioned_box_in_flow_layout(&ancestor_box);
-
-        let insertion_point = if is_inline_outside {
+        let block_child = (!is_inline_outside)
+            .then(|| self.node(node))
+            .filter(|child| !child.is_inline_level_absolutely_positioned_box_in_flow_layout(&ancestor_box));
+        let is_inline_outside = block_child.is_none();
+        let insertion_point = if let Some(child) = block_child {
+            match self.insertion_for_block_child(nearest_insertion_ancestor, ancestor_box, child, position) {
+                BlockInsertion::Insert(parent) => parent,
+                BlockInsertion::WrapInlineChildren(parent) => {
+                    self.wrap_inline_children(parent);
+                    parent
+                }
+            }
+        } else {
             if ancestor_box.needs_wrapper_for_inline_child() {
                 self.edge_child_creating_anonymous_wrapper_if_needed(nearest_insertion_ancestor, position)
             } else {
                 nearest_insertion_ancestor
             }
-        } else {
-            self.insertion_parent_for_block_node(nearest_insertion_ancestor, node, position)
         };
         if insertion_point != nearest_insertion_ancestor && ancestor_is_inline_node {
             self.lifted_out_of_inline_boxes.push((node, nearest_insertion_ancestor));
