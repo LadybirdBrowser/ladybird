@@ -1135,6 +1135,31 @@ struct UncommittedChildLayout {
     host_findings: Option<Box<run_state::HostFindings>>,
 }
 
+/// The children laid out ahead of one walk. Both fork selection and the collection of results keep sibling
+/// order, even when jobs run in reverse. The walk can only reach the first remaining result next.
+#[derive(Default)]
+struct ChildrenLaidOutAhead {
+    tasks: std::vec::IntoIter<parallel_layout::ForkedTask<Option<UncommittedChildLayout>>>,
+}
+
+impl ChildrenLaidOutAhead {
+    fn has_layout_for(&self, child: Node) -> bool {
+        self.tasks
+            .as_slice()
+            .first()
+            .and_then(|task| task.result.as_ref())
+            .is_some_and(|layout| layout.node == child)
+    }
+
+    fn take_layout_for(&mut self, child: Node) -> Option<UncommittedChildLayout> {
+        if self.has_layout_for(child) {
+            self.tasks.next()?.result
+        } else {
+            None
+        }
+    }
+}
+
 /// A child to lay out ahead of the walk over its siblings.
 enum ChildJobAhead {
     /// A float or a block-level box with a formatting context of its own, whose run goes in the run cache.
@@ -1483,8 +1508,6 @@ pub(crate) struct BlockFormattingContext<'pass> {
     float_reads: Cell<FloatReads>,
     /// Whether this walk can still lay out children of this flow ahead of their placement.
     can_start_in_flow_jobs: Cell<bool>,
-    /// The in-flow children laid out ahead of the walks over them that are in progress, by slot.
-    in_flow_children_laid_out_ahead: RefCell<HashMap<u32, UncommittedChildLayout>>,
     /// Whether the flow takes back the placement of each clean child it places from its kept layout, lays the child out
     /// and places it again, and checks that both gave the same (see [`Self::take_back_placement_to_check`]): debug
     /// builds always do, and tests can ask for it.
@@ -1731,7 +1754,6 @@ impl<'pass> BlockFormattingContext<'pass> {
             laid_out_block_size_of_box_avoiding_floats: Cell::new(None),
             float_reads: Cell::new(FloatReads::default()),
             can_start_in_flow_jobs: Cell::new(true),
-            in_flow_children_laid_out_ahead: RefCell::new(HashMap::default()),
             verifies_reused_layouts: cfg!(debug_assertions) || run.pass.arena().verifies_reused_layouts(),
             clean_children_to_check: RefCell::new(Vec::new()),
             derived_baselines_of_root_box: Cell::new(DerivedBaselines::default()),
@@ -6144,10 +6166,6 @@ impl<'pass> BlockFormattingContext<'pass> {
         if self.run.fragmentainer.is_some()
             || !self.run.pass.has_committed_fragment_link(child)
             || self.facts(child).is_anchor_candidate()
-            || self
-                .in_flow_children_laid_out_ahead
-                .borrow()
-                .contains_key(&child.slot_index())
         {
             return None;
         }
@@ -6587,17 +6605,12 @@ impl<'pass> BlockFormattingContext<'pass> {
     /// takes from it. Check its position in the flow before doing any sizing in this walk.
     fn place_child_laid_out_ahead(
         &self,
+        ahead: &mut ChildrenLaidOutAhead,
         node: Node,
         block_container: BlockContainer,
         containing_block_position_in_root: FfiCssPixelPoint,
     ) -> Option<ChildFold> {
-        let layout = {
-            let mut ahead = self.in_flow_children_laid_out_ahead.borrow_mut();
-            if ahead.is_empty() || self.run.fragmentainer.is_some() {
-                return None;
-            }
-            ahead.remove(&node.slot_index())?
-        };
+        let layout = ahead.take_layout_for(node)?;
         let _percentage_block_size_dependency_tracking = self
             .run
             .state
@@ -7176,7 +7189,7 @@ impl<'pass> BlockFormattingContext<'pass> {
         let child_input = &adjusted_input;
         let pass = &self.run.pass;
         if self.keeps_memo_ahead(child) {
-            if !self.can_start_in_flow_jobs.get() {
+            if !self.can_start_in_flow_jobs.get() || self.run.fragmentainer.is_some() {
                 return ChildAheadPlan::NotEligible;
             }
             // A child laid out ahead of the walk is laid out in a flow of its own, from the block start of the run's
@@ -7230,14 +7243,14 @@ impl<'pass> BlockFormattingContext<'pass> {
         block_container: BlockContainer,
         child_input: &LayoutInput,
         containing_block_position_in_root: FfiCssPixelPoint,
-    ) {
+    ) -> ChildrenLaidOutAhead {
         let pass = self.run.pass;
         // Avoid probing clean children and collecting the siblings when we cannot fork them.
         if !parallel_layout::may_fork_siblings(&pass, first_child)
             || pass.lays_out_with_position_option()
             || self.children_stamp_of_walk(block_container.node).is_none()
         {
-            return;
+            return ChildrenLaidOutAhead::default();
         }
         // NB: Sizing a child ahead reads floats only to be repeated when the child is laid out in this flow.
         let float_reads = self.float_reads.get();
@@ -7284,22 +7297,21 @@ impl<'pass> BlockFormattingContext<'pass> {
             .collect();
         self.float_reads.set(float_reads);
         let has_in_flow_jobs = jobs.iter().any(|job| matches!(job, ChildJobAhead::InFlow(_)));
-        let Ok(tasks) =
+        let Ok(mut tasks) =
             parallel_layout::lay_out_in_parallel(&pass, jobs, ChildJobAhead::child, |pass, job| job.lay_out(pass))
         else {
-            return;
+            return ChildrenLaidOutAhead::default();
         };
         // The walk will retry any child it cannot place. Keep those retries in order too.
         // Children with independent formatting contexts can still run in parallel.
-        if has_in_flow_jobs {
-            self.can_start_in_flow_jobs.set(false);
+        if !has_in_flow_jobs {
+            return ChildrenLaidOutAhead::default();
         }
-        self.in_flow_children_laid_out_ahead.borrow_mut().extend(
-            tasks
-                .into_iter()
-                .filter_map(|task| task.result)
-                .map(|laid_out_ahead| (laid_out_ahead.node.slot_index(), laid_out_ahead)),
-        );
+        self.can_start_in_flow_jobs.set(false);
+        tasks.retain(|task| task.result.is_some());
+        ChildrenLaidOutAhead {
+            tasks: tasks.into_iter(),
+        }
     }
 
     /// Where the border box of `child` starts in the root, placed with its kept layout `clean` at the next position in
@@ -7364,6 +7376,7 @@ impl<'pass> BlockFormattingContext<'pass> {
             self.root_flow_children.borrow_mut().clear();
         }
         let mut lays_out_children_ahead = fragmentainer.is_none();
+        let mut ahead = ChildrenLaidOutAhead::default();
         let mut summary = ChildrenSummary::default();
         let mut deferred_floats = Vec::new();
         if let Some(state) = fragmentation_state.as_mut() {
@@ -7411,8 +7424,9 @@ impl<'pass> BlockFormattingContext<'pass> {
                 }
             }
             let mut checks_clean_child = false;
-            if let Some(clean) =
-                self.clean_child_of_walk(child, block_container.node, containing_block_position_in_root)
+            if !ahead.has_layout_for(child)
+                && let Some(clean) =
+                    self.clean_child_of_walk(child, block_container.node, containing_block_position_in_root)
             {
                 let before = self.verifies_reused_layouts.then(|| self.flow_state());
                 let placement = self.place_clean_child(child, clean, containing_block_position_in_root, None);
@@ -7438,7 +7452,7 @@ impl<'pass> BlockFormattingContext<'pass> {
                 )
             {
                 lays_out_children_ahead = false;
-                self.lay_out_children_ahead_from(
+                ahead = self.lay_out_children_ahead_from(
                     child,
                     block_container,
                     &child_input,
@@ -7446,7 +7460,7 @@ impl<'pass> BlockFormattingContext<'pass> {
                 );
             }
             if let Some(fold) =
-                self.place_child_laid_out_ahead(child, block_container, containing_block_position_in_root)
+                self.place_child_laid_out_ahead(&mut ahead, child, block_container, containing_block_position_in_root)
             {
                 self.fold_in(&mut summary, block_container.node, child, Some(fold));
                 continue;
