@@ -5343,7 +5343,9 @@ impl<'pass> BlockFormattingContext<'pass> {
             container_facts.is_fieldset_box() && container_facts.rendered_legend() == node;
 
         // Earlier sibling placement may have invalidated cached float bands.
-        self.rebuild_float_bands();
+        if self.has_floating_boxes() {
+            self.rebuild_float_bands();
+        }
 
         let content_block_offset_before_floats =
             block_offset + margin_top + self.metrics_of(sized_child).border_box_top(false);
