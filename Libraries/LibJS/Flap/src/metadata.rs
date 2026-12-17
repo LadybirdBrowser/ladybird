@@ -145,6 +145,8 @@ pub struct InstructionDefinition {
     /// The terminator may also continue with the next instruction, like a
     /// conditional jump with a single target (`@fallthrough`).
     pub falls_through: bool,
+    /// The handler whose loop back edge this instruction implements.
+    pub loop_variant_of: Option<String>,
     /// Number of bytes before the trailing array, or the whole instruction if there is none.
     pub fixed_size: usize,
     pub array: Option<ArrayLayout>,
@@ -418,6 +420,43 @@ handler Extended()
     }
 
     #[test]
+    fn derives_loop_handlers_and_their_specializations_in_opcode_order() {
+        let mut program = parse_program(
+            "test.flap",
+            r#"
+specialize Branch(condition: Int32);
+handler Branch(condition: in Operand, target: BytecodeOffset)
+    @terminator @fallthrough = branch(condition, target);
+handler Jump(target: BytecodeOffset) @terminator = jump(target);
+loop_variants(Jump, Branch) { count_loop_iteration(); }
+"#,
+        )
+        .unwrap();
+        program.expand_specializations().unwrap();
+        let names = program.ops.iter().map(|op| op.name.as_str()).collect::<Vec<_>>();
+        assert_eq!(
+            names,
+            [
+                "Branch",
+                "Jump",
+                "JumpLoop",
+                "BranchLoop",
+                "BranchConditionInt32",
+                "BranchLoopConditionInt32"
+            ]
+        );
+        for (original, variant) in [(0, 3), (1, 2), (4, 5)] {
+            let jump = &program.ops[original];
+            let back_edge = &program.ops[variant];
+            assert!(jump.loop_variant_of.is_none());
+            assert!(back_edge.loop_variant_of.is_some());
+            assert_eq!(jump.fixed_size, back_edge.fixed_size);
+            assert_eq!(jump.fields, back_edge.fields);
+            assert_eq!(jump.can_fall_through(), back_edge.can_fall_through());
+        }
+    }
+
+    #[test]
     fn parses_fallthrough_terminators() {
         let ops = parse_program(
             "test.flap",
@@ -541,6 +580,11 @@ specialize JumpLessThan( # Only the right-hand side is constant.
             ("handler Bad() @opcode(0xfc, 0x100000000) { exit; }", "is too large"),
             ("handler Bad() @opcode(1) @opcode(2) { exit; }", "duplicate @opcode"),
             ("handler Bad() @opcode(1", "expected ')'"),
+            ("loop_variants(Missing) { count(); }", "unknown jump handler"),
+            (
+                "handler End() @terminator { exit; } loop_variants(End) { count(); }",
+                "must be a jump with a target",
+            ),
             ("handler Open(\n", "expected parameter name"),
             ("handler Missing { dispatch_next; }\n", "expected '('"),
             ("handler 42() { dispatch_next; }\n", "expected handler name"),

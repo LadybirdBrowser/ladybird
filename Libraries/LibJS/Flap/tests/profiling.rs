@@ -20,6 +20,9 @@ handler Check() {
     count_check();
     dispatch_next;
 }
+
+handler Jump(target: BytecodeOffset) @terminator = jump(target);
+loop_variants(Jump) { count_check(); }
 ";
 
 fn parse() -> ParsedCompilationUnit<'static> {
@@ -83,6 +86,9 @@ fn compiles_profiling_code_only_into_the_profiling_variant() {
         );
         assert!(!profiling.contains("CSYM(js_interpreter):"), "{profiling}");
         assert!(handler(&profiling, "Check").contains("56]"), "{profiling}");
+        assert!(!handler(&plain, "JumpLoop").contains("56]"), "{plain}");
+        assert!(!handler(&profiling, "Jump").contains("56]"), "{profiling}");
+        assert!(handler(&profiling, "JumpLoop").contains("56]"), "{profiling}");
     }
 }
 

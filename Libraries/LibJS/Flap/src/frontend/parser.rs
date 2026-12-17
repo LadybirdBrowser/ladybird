@@ -373,8 +373,24 @@ impl<'a> Parser<'a> {
                 let (handler, op) = self.parse_handler()?;
                 declarations.push(Declaration::Handler(handler));
                 ops.push(op);
+            } else if self.at_keyword("loop_variants") {
+                self.parse_loop_variants(&mut declarations, &mut ops)?;
             } else {
-                return self.error("expected 'specialize', 'inline fn', or 'handler'");
+                return self.error("expected 'specialize', 'inline fn', 'handler', or 'loop_variants'");
+            }
+        }
+        // Keep the same specialization order for the loop back edges as for the ordinary jumps.
+        for index in 0..specializations.len() {
+            let source = &specializations[index];
+            if let Some(op) = ops
+                .iter()
+                .find(|op| op.loop_variant_of.as_ref() == Some(&source.bytecode))
+            {
+                specializations.push(Specialization {
+                    bytecode: op.name.clone(),
+                    parameters: source.parameters.clone(),
+                    name: source.name.as_ref().map(|name| format!("{name}Loop")),
+                });
             }
         }
         Ok(ParsedProgram {
@@ -422,6 +438,60 @@ impl<'a> Parser<'a> {
             parameters,
             name,
         })
+    }
+
+    /// The listed jumps get a second handler with the same operands and a shared prologue.
+    fn parse_loop_variants(
+        &mut self,
+        declarations: &mut Vec<Declaration>,
+        ops: &mut Vec<InstructionDefinition>,
+    ) -> Result<(), Diagnostic> {
+        self.consume_keyword("loop_variants")?;
+        self.consume(TokenKind::LeftParen, "'('")?;
+        let mut jumps = Vec::new();
+        loop {
+            jumps.push(self.consume_identifier("jump handler")?);
+            if self.current().kind != TokenKind::Comma {
+                break;
+            }
+            self.advance();
+            if self.current().kind == TokenKind::RightParen {
+                break;
+            }
+        }
+        self.consume(TokenKind::RightParen, "')'")?;
+        let prologue = self.parse_block()?;
+        for (name, span) in jumps {
+            let Some(op) = ops.iter().find(|op| op.name == name) else {
+                return Err(Diagnostic::new(
+                    self.filename,
+                    span,
+                    format!("unknown jump handler '{name}'"),
+                ));
+            };
+            if !op.is_terminator || op.loop_variant_of.is_some() || !op.fields.iter().any(|field| field.ty == "Label") {
+                return Err(Diagnostic::new(
+                    self.filename,
+                    span,
+                    format!("'{name}' must be a jump with a target"),
+                ));
+            }
+            let mut op = op.clone();
+            let mut handler = declarations
+                .iter()
+                .find_map(|declaration| match declaration {
+                    Declaration::Handler(handler) if handler.name == name => Some(handler.clone()),
+                    _ => None,
+                })
+                .expect("each instruction has a handler");
+            op.name = format!("{name}Loop");
+            op.loop_variant_of = Some(name);
+            handler.name = op.name.clone();
+            handler.body.statements.splice(..0, prologue.statements.iter().cloned());
+            declarations.push(Declaration::Handler(handler));
+            ops.push(op);
+        }
+        Ok(())
     }
 
     fn parse_inline_function(&mut self) -> Result<InlineFunctionDeclaration, Diagnostic> {
@@ -521,6 +591,7 @@ impl<'a> Parser<'a> {
             fields: Vec::new(),
             is_terminator: false,
             falls_through: false,
+            loop_variant_of: None,
             opcode: None,
             is_fallback: false,
             fixed_size: 0,
@@ -1912,7 +1983,10 @@ handler Mod(lhs: Value, rhs: Value) {
     #[test]
     fn rejects_legacy_declaration_and_binding_syntax() {
         let cases = [
-            ("macro check() {}", "expected 'specialize', 'inline fn', or 'handler'"),
+            (
+                "macro check() {}",
+                "expected 'specialize', 'inline fn', 'handler', or 'loop_variants'",
+            ),
             (
                 "handler Check(value: Value) { let Value<i32>(integer) = value else .slow; }",
                 "refutable bindings use 'guard let'",

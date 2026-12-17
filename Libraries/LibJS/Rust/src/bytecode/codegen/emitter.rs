@@ -45,6 +45,8 @@ pub(super) struct OperandPosition {
 pub struct BlockEncoder<'a> {
     pub bytes: &'a mut Vec<u8>,
     pub(crate) constants: &'a ConstantTable,
+    /// An instruction with an already bound target uses its loop variant, if it has one.
+    pub(crate) is_back_edge: bool,
     operand_positions: &'a mut Vec<OperandPosition>,
     label_positions: &'a mut Vec<u32>,
     /// One past the highest argument that an instruction refers to so far.
@@ -63,6 +65,7 @@ impl<'a> BlockEncoder<'a> {
         label_positions: &'a mut Vec<u32>,
         number_of_arguments: &'a mut u32,
         watched: Operand,
+        is_back_edge: bool,
     ) -> Self {
         Self {
             bytes,
@@ -70,6 +73,7 @@ impl<'a> BlockEncoder<'a> {
             operand_positions,
             label_positions,
             number_of_arguments,
+            is_back_edge,
             watched,
             watched_position: u32::MAX,
         }

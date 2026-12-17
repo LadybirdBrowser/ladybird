@@ -747,13 +747,6 @@ impl Stream {
         self.current.last_destination = None;
         self.note_control_flow();
     }
-
-    #[inline(always)]
-    fn reference_label(&mut self, label: Label) {
-        self.label_is_referenced[label.0 as usize] = true;
-        self.has_backward_jump |= self.labels[label.0 as usize] != UNBOUND;
-        self.note_control_flow();
-    }
 }
 
 impl Generator<'_> {
@@ -911,6 +904,13 @@ impl Generator<'_> {
     fn encode_into_stream(&mut self, instruction: &impl TypedInstruction, watched: Operand) -> u32 {
         let context = &mut *self.context;
         let stream = &mut context.stream;
+        let mut is_back_edge = false;
+        instruction.for_each_label(|label| {
+            stream.label_is_referenced[label.0 as usize] = true;
+            is_back_edge |= stream.labels[label.0 as usize] != UNBOUND;
+            stream.note_control_flow();
+        });
+        stream.has_backward_jump |= is_back_edge;
         let segment = &mut stream.current;
         if segment.last_source_offset != Some(self.current_source_offset) {
             segment.last_source_offset = Some(self.current_source_offset);
@@ -925,6 +925,7 @@ impl Generator<'_> {
             &mut segment.label_positions,
             &mut stream.number_of_arguments,
             watched,
+            is_back_edge,
         );
         instruction.encode(&mut encoder);
         encoder.watched_position
@@ -948,7 +949,6 @@ impl Generator<'_> {
         if self.context.stream.current.dead {
             return UNBOUND;
         }
-        instruction.for_each_label(|label| self.context.stream.reference_label(label));
         let position = self.encode_into_stream(&instruction, watched);
         if !I::CAN_FALL_THROUGH {
             self.context.stream.current.dead = true;
@@ -1590,19 +1590,10 @@ impl Generator<'_> {
         stream.begin_block();
     }
 
-    #[inline(always)]
-    fn is_label_bound(&self, label: Label) -> bool {
-        self.context.stream.labels[label.0 as usize] != UNBOUND
-    }
-
     /// Goes to `target`, around a loop if that is already bound.
     #[inline(always)]
     pub(super) fn jump(&mut self, target: Label) {
         if self.context.stream.current.dead {
-            return;
-        }
-        if self.is_label_bound(target) {
-            self.put(op::JumpLoop { target });
             return;
         }
         let stream = &self.context.stream;
@@ -1674,11 +1665,10 @@ impl Generator<'_> {
             self.bind_label(next);
             return;
         }
-        match (expected, self.is_label_bound(target)) {
-            (true, false) => self.put(op::JumpTrue { condition, target }),
-            (true, true) => self.put(op::JumpTrueLoop { condition, target }),
-            (false, false) => self.put(op::JumpFalse { condition, target }),
-            (false, true) => self.put(op::JumpFalseLoop { condition, target }),
+        if expected {
+            self.put(op::JumpTrue { condition, target });
+        } else {
+            self.put(op::JumpFalse { condition, target });
         }
     }
 
@@ -1703,7 +1693,6 @@ impl Generator<'_> {
     }
 
     fn put_fused_jump(&mut self, comparison: Comparison, true_target: Label, false_target: Label) {
-        let is_back_edge = self.is_label_bound(true_target) || self.is_label_bound(false_target);
         let Comparison {
             operator,
             arith_feedback,
@@ -1714,28 +1703,24 @@ impl Generator<'_> {
         // NB: An exception from the comparison points at its operator, not at the statement that branches on it.
         let position = core::mem::replace(&mut self.current_source_offset, source_offset);
         macro_rules! fused {
-            ($($operator:ident => $jump:ident, $jump_loop:ident;)*) => {
+            ($($operator:ident => $jump:ident;)*) => {
                 match operator {
                     $(BinaryOp::$operator => {
-                        if is_back_edge {
-                            self.put(op::$jump_loop { arith_feedback, lhs, rhs, true_target, false_target });
-                        } else {
-                            self.put(op::$jump { arith_feedback, lhs, rhs, true_target, false_target });
-                        }
+                        self.put(op::$jump { arith_feedback, lhs, rhs, true_target, false_target });
                     })*
                     _ => unreachable!("only comparisons get fused"),
                 }
             };
         }
         fused!(
-            LessThan => JumpLessThan, JumpLessThanLoop;
-            LessThanEquals => JumpLessThanEquals, JumpLessThanEqualsLoop;
-            GreaterThan => JumpGreaterThan, JumpGreaterThanLoop;
-            GreaterThanEquals => JumpGreaterThanEquals, JumpGreaterThanEqualsLoop;
-            LooselyEquals => JumpLooselyEquals, JumpLooselyEqualsLoop;
-            LooselyInequals => JumpLooselyInequals, JumpLooselyInequalsLoop;
-            StrictlyEquals => JumpStrictlyEquals, JumpStrictlyEqualsLoop;
-            StrictlyInequals => JumpStrictlyInequals, JumpStrictlyInequalsLoop;
+            LessThan => JumpLessThan;
+            LessThanEquals => JumpLessThanEquals;
+            GreaterThan => JumpGreaterThan;
+            GreaterThanEquals => JumpGreaterThanEquals;
+            LooselyEquals => JumpLooselyEquals;
+            LooselyInequals => JumpLooselyInequals;
+            StrictlyEquals => JumpStrictlyEquals;
+            StrictlyInequals => JumpStrictlyInequals;
         );
         self.current_source_offset = position;
     }

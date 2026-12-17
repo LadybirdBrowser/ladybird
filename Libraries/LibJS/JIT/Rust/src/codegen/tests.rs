@@ -1094,7 +1094,7 @@ fn back_edge_pc(program: &Program) -> u32 {
     crate::bytecode::decode_all(&program.bytes, crate::test_zone())
         .unwrap()
         .iter()
-        .find(|decoded| crate::builder::is_loop_back_edge(decoded.instruction.opcode()))
+        .find(|decoded| decoded.instruction.opcode().is_loop_back_edge())
         .expect("the program has a loop")
         .pc
 }

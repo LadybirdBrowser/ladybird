@@ -86,6 +86,14 @@ fn generate_specializations(
         writeln!(w, "        }}")?;
         Ok(())
     };
+    // A loop variant gets its own operand specializations, just like the ordinary jump.
+    if let Some(variant) = instruction_set
+        .base_ops()
+        .iter()
+        .find(|variant| variant.loop_variant_of.as_ref() == Some(&op.name))
+    {
+        emit(variant, "encoder.is_back_edge", &[])?;
+    }
     let mut forms = instruction_set
         .specializations()
         .filter(|(specialization, _)| specialization.bytecode == op.name)
