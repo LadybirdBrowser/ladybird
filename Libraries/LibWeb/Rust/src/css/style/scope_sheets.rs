@@ -480,21 +480,25 @@ pub(super) fn publish_cascade_layer_order(scope: NodeRef, mut pending_attachment
         if pending_attachment.is_some_and(|pending| std::ptr::eq(pending, sheet)) {
             pending_attachment = None;
         }
-        if sheet.media_matches() {
+        if sheet.media_matches() && sheet.rule_sheet().may_name_layers() {
             sheets.push(sheet.retained());
         }
     });
     if let Some(pending) = pending_attachment
         && !pending.flag(NativeStyleSheetFlag::Disabled)
         && pending.media_matches()
+        && pending.rule_sheet().may_name_layers()
     {
         sheets.push(pending.retained());
+    }
+    let flags = flags_of(scope);
+    let previously_had_layers = flags.get() & STYLE_SCOPE_HAS_PUBLISHED_NAMED_LAYER_ORDER != 0;
+    if sheets.is_empty() && !previously_had_layers {
+        return;
     }
     let document = scope.document();
     let host = sheet_input::host_of(document);
     let tree_scope = sheet_input::tree_scope_of(host, scope);
-    let flags = flags_of(scope);
-    let previously_had_layers = flags.get() & STYLE_SCOPE_HAS_PUBLISHED_NAMED_LAYER_ORDER != 0;
     let has_layers =
         crate::css::style_sheet::publish_layer_order(&sheets, host, tree_scope.0, previously_had_layers, || {
             sheet_input::flush_deferred_style_change_event(document);
