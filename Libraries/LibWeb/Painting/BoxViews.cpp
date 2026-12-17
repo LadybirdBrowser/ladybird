@@ -123,13 +123,6 @@ BoxModelMetrics box_model(Layout::Node const& node)
     };
 }
 
-bool has_scrollable_overflow(Layout::Node const& node)
-{
-    Layout::RustFFI::FfiOptionalOverflowData overflow;
-    Layout::RustFFI::render_state_paintable_scrollable_overflow(node.document_host(), committed_row_slot(node), &overflow);
-    return overflow.has_value && overflow.value.has_scrollable_overflow;
-}
-
 Optional<CSSPixelRect> scrollable_overflow_rect(Layout::Node const& node)
 {
     Layout::RustFFI::FfiOptionalOverflowData overflow;
@@ -353,19 +346,6 @@ CSSPixelPoint mouse_event_offset(Layout::Node const& node, CSSPixelPoint viewpor
     // The position where the event occurred, ignoring the transforms that apply to the element and its ancestors,
     // relative to the origin of the padding edge of the target node.
     return point_to_local(node, viewport_position, Layout::RustFFI::ViewportSpace::LayoutViewport) - mouse_event_origin(node);
-}
-
-CSSPixelPoint presented_scroll_offset(Layout::Node const& node, CSSPixelPoint scroll_offset)
-{
-    auto const& document = node.document();
-    if (!has_committed_box(node) || !document.has_committed_viewport_box())
-        return scroll_offset;
-    Layout::ForcedReadScope read { document };
-    if (!Layout::RustFFI::render_state_translations_snap_to_device_pixels(node.document_host(), read, committed_row_slot(node)))
-        return scroll_offset;
-    auto pixel_ratio = document.page().client().device_pixels_per_css_pixel();
-    auto snap = [&](CSSPixels value) { return CSSPixels::nearest_value_for(round(value.to_double() * pixel_ratio) / pixel_ratio); };
-    return { snap(scroll_offset.x()), snap(scroll_offset.y()) };
 }
 
 Optional<String> grid_layout_json(Layout::Node const& node, UniqueNodeID container_node_id)

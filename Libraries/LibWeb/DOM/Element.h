@@ -74,7 +74,6 @@ namespace Web::Bindings {
 
 class WrapperWorld;
 enum class ScrollBehavior : u8;
-enum class ScrollIntoViewContainer : u8;
 enum class ScrollLogicalPosition : u8;
 // NB: The frozen arrays of the reflected FrozenArray<Element>? attributes are created by the Rust bindings, see
 //     Bindings/Rust/src/bindings/reflection.rs. C++ keeps them as the foreign cells they are.
@@ -86,14 +85,17 @@ WEB_API bool cached_reflected_element_array_contains_same_elements(GC::Ptr<GC::F
 
 namespace Web::DOM {
 
-using ScrollIntoViewTarget = Variant<Element*, AbstractRange*>;
-
-enum class ScrollIntoViewMode {
+enum class ScrollIntoViewMode : u8 {
     Always,
     IfNeeded,
 };
 
-void scroll_a_target_into_view(Layout::BegunRead const&, ScrollIntoViewTarget, Bindings::ScrollBehavior, Bindings::ScrollLogicalPosition block, Bindings::ScrollLogicalPosition inline_, GC::Ptr<Element> container = nullptr, GC::Ptr<WebIDL::Promise> promise = nullptr, ScrollIntoViewMode = ScrollIntoViewMode::Always);
+// Scrolls the element into view as scrollIntoView() does, or where it is null, scrolls the target range into view, see
+// Bindings/Rust/src/html/navigable_scrolling/scroll_into_view.rs.
+extern "C" void web_dom_scroll_into_view(Node*, AbstractRange const*, Bindings::ScrollBehavior, Bindings::ScrollLogicalPosition block, Bindings::ScrollLogicalPosition inline_, ScrollIntoViewMode = ScrollIntoViewMode::Always);
+
+// NB: For callers outside LibWeb, which cannot link against an export of the Rust crates directly.
+WEB_API void scroll_element_into_view(Element&, Bindings::ScrollBehavior, Bindings::ScrollLogicalPosition block, Bindings::ScrollLogicalPosition inline_);
 
 // https://dom.spec.whatwg.org/#concept-element-custom-element-state
 // An element’s custom element state is one of "undefined", "failed", "uncustomized", "precustomized", or "custom".
@@ -638,14 +640,6 @@ public:
 
     WebIDL::ExceptionOr<GC::Ptr<Element>> insert_adjacent_element(Utf16View where, GC::Ref<Element> element);
     WebIDL::ExceptionOr<void> insert_adjacent_text(Utf16View where, Utf16View data);
-
-    using ScrollBehavior = Bindings::ScrollBehavior;
-    using ScrollLogicalPosition = Bindings::ScrollLogicalPosition;
-    using ScrollIntoViewContainer = Bindings::ScrollIntoViewContainer;
-    using ScrollIntoViewOptions = HTML::ScrollIntoViewOptions;
-
-    // https://w3c.github.io/csswg-drafts/cssom-view-1/#dom-element-scrollintoview
-    void scroll_into_view(ScrollIntoViewOptions const&, GC::Ptr<WebIDL::Promise>, ScrollIntoViewMode = ScrollIntoViewMode::Always);
 
     // https://www.w3.org/TR/wai-aria-1.2/#ARIAMixin
 #define __ENUMERATE_ARIA_ATTRIBUTE(name, attribute) \

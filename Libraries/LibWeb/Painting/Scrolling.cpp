@@ -55,22 +55,6 @@ CSSPixelPoint clamp_scroll_offset(Layout::Node const& node, CSSPixelPoint offset
     };
 }
 
-CSSPixelRect scroll_snapport_rect(Layout::Node const& node)
-{
-    if (!has_committed_box(node))
-        return {};
-    return scroll_snapport_rect(node, absolute_padding_box_rect(node));
-}
-
-CSSPixelRect scroll_snapport_rect(Layout::Node const& node, CSSPixelRect scrollport)
-{
-    if (!has_committed_box(node))
-        return scrollport;
-    CSSPixelRect rect;
-    Layout::RustFFI::layout_row_scroll_snapport_rect(node.document_host(), committed_row_slot(node), scrollport, &rect);
-    return rect;
-}
-
 WheelScrollableAxes wheel_scrollable_axes(Layout::Node const& node)
 {
     auto axes = Layout::RustFFI::layout_row_paintable_wheel_scrollable_axes(node.document_host(), committed_row_slot(node));

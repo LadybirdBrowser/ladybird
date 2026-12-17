@@ -2317,10 +2317,7 @@ void ConnectionFromClient::perform_accessibility_action(Web::PageId page_id, i64
         // mark it as the page's AT focus target — which is painted as a browser overlay (see outline_data_for_paint).
         // Keyboard activation and form state stay wherever the user last explicitly focused.
         auto show_accessibility_focus_ring = [&element]() {
-            Web::HTML::ScrollIntoViewOptions scroll_options;
-            scroll_options.block = Web::Bindings::ScrollLogicalPosition::Nearest;
-            scroll_options.inline_ = Web::Bindings::ScrollLogicalPosition::Nearest;
-            element.scroll_into_view(scroll_options, nullptr);
+            Web::DOM::scroll_element_into_view(element, Web::Bindings::ScrollBehavior::Auto, Web::Bindings::ScrollLogicalPosition::Nearest, Web::Bindings::ScrollLogicalPosition::Nearest);
             element.document().set_accessibility_focus_target(&element);
         };
 

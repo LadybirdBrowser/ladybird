@@ -18,9 +18,7 @@ use crate::css::css_pixels::{CssPixelRect, CssPixels};
 use crate::layout::node_data::{NodeKind, NodeSlotId};
 use crate::layout::node_facts;
 use crate::painting::chrome_geometry::{maximum_scroll_offset, minimum_scroll_offset};
-use crate::painting::host::{
-    FfiSnapAreaGeometry, FfiSnapAreaIdentity, FfiSnapAxes, FfiSnapContainerGeometry, FfiSnapSelectionStrategy,
-};
+use crate::painting::host::{FfiSnapAreaGeometry, FfiSnapAreaIdentity, FfiSnapAxes, FfiSnapContainerGeometry};
 use crate::painting::paint_read::PaintRead;
 use crate::painting::paintable_geometry;
 use crate::painting::style_queries;
@@ -28,7 +26,7 @@ use crate::painting::visual_context::node_values::compute_transform;
 use libcompositing_rust::display_list::commands::UniqueNodeId;
 use libcompositing_rust::scrolling::SnapAreaIdentity;
 use libcompositing_rust::scrolling::scroll_snap_selection::{
-    SnapAlign, SnapAreaGeometry, SnapAxes, SnapContainerGeometry, SnapSelectionStrategy, SnapStrictness,
+    SnapAlign, SnapAreaGeometry, SnapAxes, SnapContainerGeometry, SnapStrictness,
 };
 use libgfx_rust::{FloatMatrix4x4, FloatPoint, FloatRect};
 
@@ -99,19 +97,6 @@ impl From<FfiSnapAreaGeometry> for SnapAreaGeometry {
             align_x: align(area.align_x),
             align_y: align(area.align_y),
             always_stop: area.always_stop,
-        }
-    }
-}
-
-impl From<&FfiSnapSelectionStrategy> for SnapSelectionStrategy {
-    fn from(strategy: &FfiSnapSelectionStrategy) -> Self {
-        Self {
-            r#type: strategy.r#type,
-            start_offset: strategy.has_start_offset.then(|| strategy.start_offset.into()),
-            displacement: strategy.displacement.into(),
-            starting_positions_boundary: strategy
-                .has_starting_positions_boundary
-                .then(|| strategy.starting_positions_boundary.into()),
         }
     }
 }

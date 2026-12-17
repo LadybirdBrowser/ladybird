@@ -121,54 +121,6 @@ fn snap_areas(
     })
 }
 
-/// # Safety
-///
-/// `receive` must copy what it keeps of the destination synchronously.
-unsafe fn receive_snap_destination(
-    destination: libcompositing_rust::scrolling::SnapDestination,
-    receiver: *mut c_void,
-    receive: unsafe extern "C" fn(*mut c_void, &crate::painting::host::FfiSnapDestination<'_>),
-) {
-    use crate::painting::host::{FfiSnapAreaIdentity, FfiSnapDestination};
-    let x: Vec<FfiSnapAreaIdentity> = destination.snapped_areas.x.into_iter().map(Into::into).collect();
-    let y: Vec<FfiSnapAreaIdentity> = destination.snapped_areas.y.into_iter().map(Into::into).collect();
-    let destination = FfiSnapDestination {
-        position: destination.position.into(),
-        snapped_x: destination.snapped_x,
-        snapped_y: destination.snapped_y,
-        evaluated_x: destination.evaluated_x,
-        evaluated_y: destination.evaluated_y,
-        snapped_areas_x: ak::Span::new(&x),
-        snapped_areas_y: ak::Span::new(&y),
-    };
-    // SAFETY: The caller copies what it keeps of the destination synchronously.
-    unsafe { receive(receiver, &destination) };
-}
-
-/// Answers false, without calling `receive`, for a box that snaps along none of the axes the scroll selects a snap
-/// position in.
-///
-/// # Safety
-///
-/// `host` must be a live document host, on its document's thread. `receive` must copy what it keeps of the
-/// destination synchronously.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn render_state_select_snap_destination(
-    host: &crate::render_state::DocumentHost,
-    snap_container: NodeSlotId,
-    destination: FfiCssPixelPoint,
-    strategy: &crate::painting::host::FfiSnapSelectionStrategy,
-    receiver: *mut c_void,
-    receive: unsafe extern "C" fn(*mut c_void, &crate::painting::host::FfiSnapDestination<'_>),
-) -> bool {
-    let Some(destination) = select_snap_destination(host, snap_container, destination.into(), &strategy.into()) else {
-        return false;
-    };
-    // SAFETY: The caller copies what it keeps of the destination synchronously.
-    unsafe { receive_snap_destination(destination, receiver, receive) };
-    true
-}
-
 /// The snap position of the scroll container `snap_container` for a scroll to `destination`, or none for a box that
 /// snaps along none of the axes the scroll selects a snap position in.
 pub(crate) fn select_snap_destination(
@@ -298,19 +250,14 @@ pub(crate) fn select_resnap_destination(
     ))
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_row_scroll_snapport_rect(
+pub(crate) fn layout_row_scroll_snapport_rect(
     host: &crate::render_state::DocumentHost,
     snap_container: NodeSlotId,
-    scrollport: FfiCssPixelRect,
-    out: &mut FfiCssPixelRect,
-) {
-    *out = {
-        read_measured_rows(host, super::node_read(), |rows| {
-            crate::painting::scroll_snap::scroll_snapport_rect(rows, snap_container, scrollport.into())
-        })
-    }
-    .into();
+    scrollport: CssPixelRect,
+) -> CssPixelRect {
+    read_measured_rows(host, super::node_read(), |rows| {
+        crate::painting::scroll_snap::scroll_snapport_rect(rows, snap_container, scrollport)
+    })
 }
 
 /// Whether the root element of `document` has a scroll snap type in the style it installed, which the viewport snaps
@@ -616,8 +563,7 @@ pub(crate) unsafe fn main_visual_context_tree(
 /// # Safety
 ///
 /// `host` must be a live document host, on its document's thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn render_state_translations_snap_to_device_pixels(
+pub(crate) unsafe fn render_state_translations_snap_to_device_pixels(
     host: &crate::render_state::DocumentHost,
     read: &crate::render_state::BegunRead,
     slot: NodeSlotId,

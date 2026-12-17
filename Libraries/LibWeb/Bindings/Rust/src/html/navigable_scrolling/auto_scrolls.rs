@@ -7,19 +7,18 @@
 //! The scrolls that go on by themselves while the pointer is held: the auto scroll of a selection dragged to the edge
 //! of its scroll container, and the middle button scroll.
 
-use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use libcompositing_rust::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels, FfiCssPixelSize};
-use libjs_rust::api::{Gc, Trace};
+use libjs_rust::api::Trace;
 use libweb_rust::dom::cssom_view::{self, AutoScrollStep, ScrollBox, ScrollLayoutUpdate};
 use libweb_rust::dom::node::NodeCell;
 
 use libcompositing_rust::scrolling::scroll_snap_selection::SnapSelectionStrategyType;
 
 use super::{
-    CompositorScrollRequest, NavigableScrolling, ScrollingRef, SnapPositionSelection, UserScrollGestureHold,
-    on_main_thread, point, subtract,
+    CompositorScrollRequest, NavigableScrolling, SnapPositionSelection, UserScrollGestureHold, on_main_thread, point,
+    scrolling_of_document, subtract,
 };
 use crate::bindings::cpp_cell::CppCell;
 use crate::dom::document::{DocumentElement, web_dom_document_element};
@@ -27,12 +26,6 @@ use crate::dom::document::{DocumentElement, web_dom_document_element};
 const AUTO_SCROLL_INTERVAL_MS: i64 = 16;
 const DEAD_ZONE_RADIUS: f64 = 15.0;
 const MAX_FRAME_INTERVAL_MS: f64 = 100.0;
-
-unsafe extern "C" {
-    /// The cell of the scrolls of the navigable of `document`, which this makes if it has none, or null if the
-    /// document has no navigable.
-    fn web_navigable_scrolling_of_document(document: *mut c_void) -> *mut c_void;
-}
 
 /// The auto scroll of the selection being dragged over the scroll container of the element `container`.
 #[derive(Trace)]
@@ -455,12 +448,9 @@ impl NavigableScrolling {
         let Some(scrolling_box) = auto_scroll_box(node(&document), node(scroller)) else {
             return;
         };
-        // SAFETY: The document is live.
-        let Some(scrolling) = NonNull::new(unsafe { web_navigable_scrolling_of_document(document.as_ptr()) }) else {
+        let Some(scrolling) = scrolling_of_document(node(&document)) else {
             return;
         };
-        // SAFETY: LibWeb answers the live cell of the scrolls of the navigable.
-        let scrolling: ScrollingRef = unsafe { Gc::from_non_null(scrolling.cast()) };
         // Middle button scrolling is one scroll gesture that runs until the mode it belongs to is exited, rather than
         // until it runs out of scrolls, so it is held open for as long as the scroll goes on.
         let hold = {

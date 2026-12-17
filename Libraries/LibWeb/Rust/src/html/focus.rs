@@ -63,6 +63,7 @@ use crate::html::radio_button_group::checked_element_in_group;
 use crate::html::radio_button_group::push_radio_button_group_members;
 use crate::html::radio_button_group::push_radio_button_group_members_in_any_order;
 use crate::html::script::script_blocking_style_sheet_set_is_empty;
+use crate::html::scroll_into_view::{ScrollIntoViewAlignment, ScrollIntoViewMode, scroll_element_into_view};
 use crate::html::summary;
 use crate::stage::MainThread;
 
@@ -2271,13 +2272,12 @@ pub(crate) fn run_focusing_steps(
         //    "center", and "center".
         // AD-HOC: Use the same alignment for sequential keyboard focus, for interoperability. Any other focus scrolls
         //         the element to the nearest edge.
-        let centered = matches!(focus_trigger, FocusTrigger::Script | FocusTrigger::Key);
-        hooks::focus_action(
-            main_thread,
-            focused_area,
-            FocusAction::ScrollIntoView,
-            u8::from(centered),
-        );
+        let (alignment, scroll_mode) = if matches!(focus_trigger, FocusTrigger::Script | FocusTrigger::Key) {
+            (ScrollIntoViewAlignment::Center, ScrollIntoViewMode::IfNeeded)
+        } else {
+            (ScrollIntoViewAlignment::Nearest, ScrollIntoViewMode::Always)
+        };
+        scroll_element_into_view(main_thread, focused_area, alignment, alignment, scroll_mode);
     });
 }
 

@@ -55,6 +55,7 @@ use crate::html::key_input::{
     ClipboardAction, EventHandlerRef, EventHandlerStep, EventResult, InputType, KeyInputState, KeyScroll,
     KeyboardActivationStep, SelectedContentsCopy,
 };
+use crate::html::scroll_into_view::{ScrollIntoViewAlignment, ScrollIntoViewBehavior, ScrollIntoViewMode};
 use crate::html::text_control::SelectionSource;
 use crate::stage::MainThread;
 
@@ -940,6 +941,16 @@ pub struct ElementStepHooks {
     /// See [`cached_text_segmenter`].
     pub cached_text_segmenter:
         unsafe extern "C" fn(text: RawNodeRef, granularity: TextSegmenterGranularity) -> NonNull<c_void>,
+    // NB: C++ registers the functions of the bindings below themselves, so that the calls go from Rust to Rust.
+    /// See [`scroll_into_view`].
+    pub scroll_into_view: unsafe extern "C" fn(
+        element: RawNullableNodeRef,
+        range: Option<&RangeCell>,
+        behavior: ScrollIntoViewBehavior,
+        block: ScrollIntoViewAlignment,
+        inline_: ScrollIntoViewAlignment,
+        scroll_mode: ScrollIntoViewMode,
+    ),
 }
 
 /// The callbacks through which the presentational hints of elements reach C++: the steps of the C++ classes that have
@@ -1029,6 +1040,30 @@ pub(crate) fn custom_element_hooks() -> &'static CustomElementHooks {
     // SAFETY: Nothing writes the table after the first node exists, see RegisteredHooks.
     let hooks = unsafe { *HOOKS.0.get() }.expect("the DOM hooks are registered before any node exists");
     &hooks.custom_elements
+}
+
+/// Scrolls `element` into view as scrollIntoView() does with the behavior "auto", `block` and `inline`, see
+/// Bindings/Rust/src/html/navigable_scrolling/scroll_into_view.rs. Can run layout and script.
+#[inline]
+pub(crate) fn scroll_into_view(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    block: ScrollIntoViewAlignment,
+    inline: ScrollIntoViewAlignment,
+    scroll_mode: ScrollIntoViewMode,
+) {
+    let scroll_into_view = hooks(main_thread).element_steps.scroll_into_view;
+    // SAFETY: The callback is called on the main thread with a live element.
+    unsafe {
+        scroll_into_view(
+            NullableNodeRef::from(Some(element)),
+            None,
+            ScrollIntoViewBehavior::Auto,
+            block,
+            inline,
+            scroll_mode,
+        );
+    };
 }
 
 /// Registers the DOM's callbacks.
@@ -2019,9 +2054,6 @@ pub enum FocusAction {
     /// Records, in the node document of the node, a new focus target, the FocusTrigger of the focus in the low four
     /// bits of the value, and the RequestedFocusVisibility for the node in the high four bits.
     RecordFocusTrigger,
-    /// Scrolls the node, an element, into view: centered where needed if the value is 1, and to the nearest edge
-    /// otherwise.
-    ScrollIntoView,
     /// Asks the process that hosts the content navigable of the node, a navigable container, to run the focusing
     /// steps for it. The value is the FocusTrigger of the focus.
     RequestFocusingStepsForRemoteNavigable,
@@ -2564,8 +2596,6 @@ pub enum SelectStep {
     /// Has the other node, the list box of the element, hand each mousedown event at it to
     /// rust_html_select_list_box_mousedown().
     ListenForListBoxMousedown,
-    /// Scrolls the other node, an option of the element, into view, to the nearest edges, instantly.
-    ScrollOptionIntoView,
     /// Forgets the keys typed into the type-ahead search of the element.
     ForgetTypeAhead,
     /// Answers whether a type-ahead search of the element is under way, which the next key typed continues.
@@ -4610,6 +4640,8 @@ pub enum GeometryRead {
     KeyScroll,
     /// Brings the whole layout of the node, a document, up to date, as an auto scroll of a selection reads it.
     AutoScroll,
+    /// Brings the whole layout of the node's document up to date, as scrolling an element into view reads it.
+    ElementScrollIntoView,
     /// Says whether the layout of the node, a document, is up to date and not being updated.
     LayoutIsUsable,
 }

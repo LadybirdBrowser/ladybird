@@ -11,19 +11,18 @@ use core::ptr::NonNull;
 
 use ak::time::MonotonicTime;
 use libcompositing_rust::css_pixels::{FfiCssPixelPoint, FfiCssPixelRect};
+use libcompositing_rust::scrolling::ScrollRequest;
 use libcompositing_rust::scrolling::USER_SCROLL_SETTLE_DELAY;
-use libcompositing_rust::scrolling::{ScrollAnimationKind, ScrollRequest};
 use libipc_rust::wire::{Decoder, Encoder};
 use libjs_rust::api::EmbedderCell;
 use libweb_rust::dom::cssom_view::KeyScroll;
 
 use super::adopt::FfiAsyncScrollUpdates;
 use super::gestures::ScrollGesturePhase;
-use super::perform::ScrollOfScrollingBox;
 use super::{
-    CompositorScrollRequest, Deadline, NavigableFacts, NavigableScrolling, NodeCell, NodeKind, NodeSlotId,
-    ScrollBehavior, ScrollBox, ScrollKind, ScrollRequestState, ScrollTrigger, ScrollingWork, SnapPositionSelection,
-    SnapSelectionStrategyType, StableId, create, queue_resolution_of,
+    CompositorScrollRequest, Deadline, NavigableFacts, NavigableScrolling, NodeCell, NodeSlotId, ScrollBehavior,
+    ScrollBox, ScrollRequestState, ScrollTrigger, ScrollingWork, SnapPositionSelection, SnapSelectionStrategyType,
+    StableId, create, queue_resolution_of,
 };
 use crate::bindings::cpp_cell::{CppCell, vm_of_cell};
 use crate::bindings::world::StoredPromise;
@@ -508,34 +507,14 @@ pub unsafe extern "C" fn web_navigable_scrolling_perform_a_scroll(
     has_relative_displacement: bool,
     relative_displacement: FfiCssPixelPoint,
 ) -> NonNull<c_void> {
-    let _call_in = scrolling.call_in(None);
+    // SAFETY: Guaranteed by the caller.
+    let element = (!element.is_null()).then(|| (unsafe { CppCell::from_raw(element) }, element_id));
     let relative_displacement = has_relative_displacement.then(|| relative_displacement.into());
-    let promise = if element.is_null() {
-        scrolling.perform_a_scroll_of_the_viewport(
-            position.into(),
-            behavior,
-            ScrollTrigger::Programmatic,
-            relative_displacement,
-            ScrollKind::Absolute,
-            ScrollAnimationKind::SmoothScroll,
-        )
-    } else {
-        // SAFETY: Guaranteed by the caller.
-        let element = unsafe { CppCell::from_raw(element) };
-        scrolling
-            .perform_a_scroll_of_a_scrolling_box(
-                StableId::of(element_id, NodeKind::Element),
-                &ScrollOfScrollingBox {
-                    position: position.into(),
-                    behavior,
-                    associated_element: Some(element),
-                    relative_displacement,
-                    ..ScrollOfScrollingBox::default()
-                },
-            )
-            .promise
-    };
-    promise.raw().as_non_null().cast()
+    scrolling
+        .perform_a_scroll(element, position.into(), behavior, relative_displacement)
+        .raw()
+        .as_non_null()
+        .cast()
 }
 
 /// The default action of a key that scrolls `document`, the active document, from `scroll_target`, which keeps the

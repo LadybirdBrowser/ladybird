@@ -42,43 +42,4 @@ void take_built_scroll_container(Layout::BegunRead const& read, DOM::Document& d
     DOM::RustFFI::rust_css_forget_snapped_areas(&document, scroll_container->document_host(), &scroll_container->held_read(), slot);
 }
 
-static Compositing::SnapAreaIdentity snap_area_identity(Layout::RustFFI::FfiSnapAreaIdentity area)
-{
-    return { UniqueNodeID { area.node_id }, area.pseudo_element_type };
-}
-
-static void receive_snap_destination(void* receiver, Layout::RustFFI::FfiSnapDestination const* destination)
-{
-    Compositing::SnapDestination result {
-        .position = destination->position,
-        .snapped_x = destination->snapped_x,
-        .snapped_y = destination->snapped_y,
-        .evaluated_x = destination->evaluated_x,
-        .evaluated_y = destination->evaluated_y,
-    };
-    for (auto area : destination->snapped_areas_x)
-        result.snapped_areas.x.append(snap_area_identity(area));
-    for (auto area : destination->snapped_areas_y)
-        result.snapped_areas.y.append(snap_area_identity(area));
-    *static_cast<Compositing::SnapDestination*>(receiver) = move(result);
-}
-
-// https://drafts.csswg.org/css-scroll-snap-1/#choosing
-Compositing::SnapDestination adjust_scroll_destination_for_snapping(Layout::Node const& snap_container, CSSPixelPoint destination, Compositing::SnapSelectionStrategy const& strategy)
-{
-    Compositing::SnapDestination result { destination };
-    if (!has_committed_box(snap_container))
-        return result;
-    Layout::RustFFI::FfiSnapSelectionStrategy ffi_strategy {
-        .type = strategy.type,
-        .has_start_offset = strategy.start_offset.has_value(),
-        .start_offset = strategy.start_offset.value_or({}),
-        .displacement = strategy.displacement,
-        .has_starting_positions_boundary = strategy.starting_positions_boundary.has_value(),
-        .starting_positions_boundary = strategy.starting_positions_boundary.value_or({}),
-    };
-    Layout::RustFFI::render_state_select_snap_destination(snap_container.document_host(), committed_row_slot(snap_container), destination, &ffi_strategy, &result, receive_snap_destination);
-    return result;
-}
-
 }

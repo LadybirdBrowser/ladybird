@@ -46,6 +46,7 @@ use crate::html::form_controls::is_disabled_form_control;
 use crate::html::html_element::set_attribute_value;
 use crate::html::option;
 use crate::html::presentational_hints::has_attribute;
+use crate::html::scroll_into_view::{ScrollIntoViewAlignment, ScrollIntoViewMode, scroll_element_into_view};
 use crate::html::select;
 use crate::html::select::NO_LIST_BOX_INDEX;
 use crate::html::select::SELECT_CHEVRON_ICON_HIDDEN;
@@ -924,7 +925,13 @@ fn choose_list_box_row(main_thread: &mut MainThread<'_>, select: NodeRef, index:
         select::update_selectedness(main_thread, select);
         core.list_box_focus_index.set(list_box_index(Some(index)));
         let chosen = core.list_box_options.get(index);
-        hooks::select_step(main_thread, select, SelectStep::ScrollOptionIntoView, Some(chosen));
+        scroll_element_into_view(
+            main_thread,
+            chosen,
+            ScrollIntoViewAlignment::Nearest,
+            ScrollIntoViewAlignment::Nearest,
+            ScrollIntoViewMode::Always,
+        );
 
         let changed = options
             .as_slice()

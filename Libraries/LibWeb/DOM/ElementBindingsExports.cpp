@@ -91,7 +91,6 @@ bool web_dom_element_matches(RustFFI::HookException*, Element*, FlatPtr selector
 bool web_dom_element_closest(RustFFI::HookException*, Element*, FlatPtr selectors, Element** result);
 bool web_dom_element_insert_adjacent(RustFFI::HookException*, Element*, FlatPtr where, Element* element, FlatPtr data, Element** result);
 bool web_dom_element_check_visibility(Element*, u8 flags);
-void web_dom_element_scroll_into_view(Element*, u8 behavior, u8 block, u8 inline_, u8 container, WebIDL::Promise*);
 bool web_dom_element_attach_shadow(RustFFI::HookException*, Element*, u8 mode, bool delegates_focus, u8 slot_assignment, bool clonable, bool serializable, bool has_registry, HTML::CustomElementRegistry* registry, ShadowRoot** result);
 bool web_dom_element_pointer_capture(RustFFI::HookException*, Element*, PointerCapture, i32 pointer_id, bool* result);
 void web_dom_element_request_fullscreen(Element*, WebIDL::Promise*);
@@ -183,16 +182,6 @@ bool web_dom_element_check_visibility(Element* element, u8 flags)
         .opacity_property = has(CheckVisibilityFlag::OpacityProperty),
         .visibility_property = has(CheckVisibilityFlag::VisibilityProperty),
     });
-}
-
-void web_dom_element_scroll_into_view(Element* element, u8 behavior, u8 block, u8 inline_, u8 container, WebIDL::Promise* promise)
-{
-    HTML::ScrollIntoViewOptions options;
-    options.behavior = static_cast<Bindings::ScrollBehavior>(behavior);
-    options.block = static_cast<Bindings::ScrollLogicalPosition>(block);
-    options.inline_ = static_cast<Bindings::ScrollLogicalPosition>(inline_);
-    options.container = static_cast<Bindings::ScrollIntoViewContainer>(container);
-    element->scroll_into_view(options, promise);
 }
 
 bool web_dom_element_attach_shadow(RustFFI::HookException* exception, Element* element, u8 mode, bool delegates_focus, u8 slot_assignment, bool clonable, bool serializable, bool has_registry, HTML::CustomElementRegistry* registry, ShadowRoot** result)

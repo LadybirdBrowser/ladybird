@@ -82,7 +82,7 @@ pub(crate) mod radio_node_list;
 pub(crate) mod reflected_token_lists;
 pub mod sanitizer_configuration;
 pub(crate) mod script;
-pub(crate) mod scroll_into_view;
+pub mod scroll_into_view;
 pub(crate) mod select;
 pub(crate) mod select_rendering;
 pub(crate) mod selected_content;

@@ -1425,13 +1425,12 @@ static ScrollSnapAlignment scroll_snap_alignment_of(Element const& element)
     return { position, position };
 }
 
-// The options an element that a fragment indicates is scrolled into view with: block "start" and inline "nearest",
-// unless its scroll-snap-align says otherwise.
-static HTML::ScrollIntoViewOptions scroll_options_for_element_fragment(Document& document, Element const& element)
+// Scrolls an element that a fragment indicates into view with block "start" and inline "nearest", unless its
+// scroll-snap-align says otherwise.
+static void scroll_element_fragment_into_view(Document& document, Element& element)
 {
-    HTML::ScrollIntoViewOptions scroll_options;
-    scroll_options.block = Bindings::ScrollLogicalPosition::Start;
-    scroll_options.inline_ = Bindings::ScrollLogicalPosition::Nearest;
+    auto block = Bindings::ScrollLogicalPosition::Start;
+    auto inline_ = Bindings::ScrollLogicalPosition::Nearest;
 
     // https://drafts.csswg.org/css-scroll-snap-1/#scroll-snap-area
     // The UA should use the element's scroll snap area to determine which area to bring into view, even when snapping
@@ -1443,10 +1442,10 @@ static HTML::ScrollIntoViewOptions scroll_options_for_element_fragment(Document&
     document.update_layout(UpdateLayoutReason::ElementScrollIntoView);
     auto snap_alignment = scroll_snap_alignment_of(element);
     if (snap_alignment.block.has_value())
-        scroll_options.block = *snap_alignment.block;
+        block = *snap_alignment.block;
     if (snap_alignment.inline_.has_value())
-        scroll_options.inline_ = *snap_alignment.inline_;
-    return scroll_options;
+        inline_ = *snap_alignment.inline_;
+    web_dom_scroll_into_view(&element, nullptr, Bindings::ScrollBehavior::Auto, block, inline_);
 }
 
 static bool realign_find_in_page_match_to_its_text(Range& match, Utf16String const& text)
@@ -4466,16 +4465,9 @@ void Document::scroll_to_the_fragment(IndicatedPart const& indicated_part, bool 
         // 10. Scroll a target into view, with target set to scrollTarget, behavior set to "auto",
         //     block set to blockPosition, and inline set to "nearest".
         if (is_text_directive) {
-            Layout::ForcedReadScope read { *this };
-            (void)scroll_a_target_into_view(
-                read,
-                ScrollIntoViewTarget { static_cast<AbstractRange*>(scroll_target.get<GC::Ptr<Range>>().ptr()) },
-                Bindings::ScrollBehavior::Auto,
-                block_position,
-                Bindings::ScrollLogicalPosition::Nearest);
+            web_dom_scroll_into_view(nullptr, scroll_target.get<GC::Ptr<Range>>().ptr(), Bindings::ScrollBehavior::Auto, block_position, Bindings::ScrollLogicalPosition::Nearest);
         } else {
-            auto scroll_options = scroll_options_for_element_fragment(*this, *target);
-            target->scroll_into_view(scroll_options, nullptr);
+            scroll_element_fragment_into_view(*this, *target);
             if (auto navigable = this->navigable(); navigable && !is_completely_loaded()) {
                 m_element_fragment_scrolled_to_while_loading = *target;
                 m_viewport_scroll_offset_after_element_fragment_scroll = navigable->viewport_scroll_offset();
@@ -4518,13 +4510,7 @@ void Document::try_to_scroll_to_the_fragment([[maybe_unused]] bool allow_text_di
     if (!m_text_fragment_ranges.is_empty()) {
         if (allow_text_directive_scroll) {
             update_layout(UpdateLayoutReason::RangeGetClientRects);
-            Layout::ForcedReadScope read { *this };
-            (void)scroll_a_target_into_view(
-                read,
-                ScrollIntoViewTarget { static_cast<AbstractRange*>(m_text_fragment_ranges.first().ptr()) },
-                Bindings::ScrollBehavior::Auto,
-                Bindings::ScrollLogicalPosition::Center,
-                Bindings::ScrollLogicalPosition::Nearest);
+            web_dom_scroll_into_view(nullptr, m_text_fragment_ranges.first().ptr(), Bindings::ScrollBehavior::Auto, Bindings::ScrollLogicalPosition::Center, Bindings::ScrollLogicalPosition::Nearest);
         }
     } else {
         scroll_to_the_fragment(allow_text_directive_scroll);
@@ -4576,7 +4562,7 @@ void Document::scroll_to_the_element_fragment_again_if_nothing_scrolled_since()
     if (!element || element.ptr() != target_element() || !scroll_offset.has_value() || !navigable
         || navigable->viewport_scroll_offset() != *scroll_offset)
         return;
-    element->scroll_into_view(scroll_options_for_element_fragment(*this, *element), nullptr);
+    scroll_element_fragment_into_view(*this, *element);
 }
 
 void Document::schedule_text_fragment_search_after_parser_progress(Badge<HTML::HTMLParser>)

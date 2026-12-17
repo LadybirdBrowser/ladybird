@@ -8,7 +8,6 @@ use crate::layout::svg_formatting_context::FfiSvgNumberPercentage;
 use crate::layout::used_values;
 use crate::painting::display_list::commands::{OptionalAffineTransform, OptionalColor};
 use crate::stage::MainThread;
-use libcompositing_rust::scrolling::scroll_snap_selection::SnapSelectionStrategyType;
 use libgfx_rust::{Color, IntRect, InterpolationColorSpace};
 use std::ffi::c_void;
 
@@ -550,27 +549,6 @@ pub struct FfiSnapAreaGeometry {
 pub struct FfiSnapAreaIdentity {
     pub node_id: i64,
     pub pseudo_element_type: u8,
-}
-
-#[repr(C)]
-pub struct FfiSnapSelectionStrategy {
-    pub r#type: SnapSelectionStrategyType,
-    pub has_start_offset: bool,
-    pub start_offset: used_values::FfiCssPixelPoint,
-    pub displacement: used_values::FfiCssPixelPoint,
-    pub has_starting_positions_boundary: bool,
-    pub starting_positions_boundary: used_values::FfiCssPixelPoint,
-}
-
-#[repr(C)]
-pub struct FfiSnapDestination<'a> {
-    pub position: used_values::FfiCssPixelPoint,
-    pub snapped_x: bool,
-    pub snapped_y: bool,
-    pub evaluated_x: bool,
-    pub evaluated_y: bool,
-    pub snapped_areas_x: ak::Span<'a, FfiSnapAreaIdentity>,
-    pub snapped_areas_y: ak::Span<'a, FfiSnapAreaIdentity>,
 }
 
 /// How a recording that is published has the host render its SVG images. The fields are private: the callback is

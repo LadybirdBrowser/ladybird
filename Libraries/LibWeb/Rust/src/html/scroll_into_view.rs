@@ -4,20 +4,54 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The geometry of determining the scroll-into-view position.
-//! https://drafts.csswg.org/cssom-view-1/#determine-the-scroll-into-view-position
+//! Scrolling a target into view.
+//! https://drafts.csswg.org/cssom-view-1/#scroll-a-target-into-view
 //!
-//! The lengths are the raw values of C++'s CSSPixels, fixed-point numbers with six fractional bits whose arithmetic
-//! saturates.
+//! The lengths of the geometry are the raw values of CSSPixels, fixed-point numbers with six fractional bits whose
+//! arithmetic saturates.
 
-/// A rectangle of C++'s CSSPixelRect, as raw CSSPixels values.
-#[repr(C)]
+use crate::css::css_enums::{direction, writing_mode};
+use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels, FfiCssPixelPoint};
+use crate::dom::bindings::OnMainThreadByContract;
+use crate::dom::cssom_view::{
+    ScrollBox, document_and_host, element_bounding_client_rect, forced_read, layout_node, navigable_container_of,
+    range_get_client_rects,
+};
+use crate::dom::hooks::{self, GeometryRead, GeometryReadFacts};
+use crate::dom::node::NodeCell;
+use crate::dom::node_ref::NodeRef;
+use crate::dom::queries::{flat_tree_parent, is_shadow_including_inclusive_descendant_of};
+use crate::dom::range::{RangeCell, start_node_and_common_ancestor};
+use crate::layout::node_data::NodeFlag;
+use crate::layout::shell_reads::layout_row_flags;
+use crate::painting::ffi::{
+    FfiOptionalOverflowData, layout_row_scroll_snapport_rect, render_state_paintable_scrollable_overflow,
+    render_state_translations_snap_to_device_pixels,
+};
+use crate::painting::paint_read::PaintRead;
+use crate::painting::style_queries::is_fixed_position;
+use crate::painting::viewport_mapping::{ResolvedViewportMapping, ViewportSpace, resolved_viewport_mapping};
+use crate::stage::MainThread;
+use libcompositing_rust::scrolling::scroll_snap_selection::SnapSelectionStrategy;
+
+/// A rectangle as raw CSSPixels values.
 #[derive(Clone, Copy)]
-pub struct ScrollIntoViewRect {
-    pub x: i32,
-    pub y: i32,
-    pub width: i32,
-    pub height: i32,
+struct ScrollIntoViewRect {
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+}
+
+impl From<CssPixelRect> for ScrollIntoViewRect {
+    fn from(rect: CssPixelRect) -> Self {
+        Self {
+            x: rect.x.raw_value(),
+            y: rect.y.raw_value(),
+            width: rect.width.raw_value(),
+            height: rect.height.raw_value(),
+        }
+    }
 }
 
 impl ScrollIntoViewRect {
@@ -38,11 +72,10 @@ impl ScrollIntoViewRect {
     }
 }
 
-/// A logical position of ScrollIntoViewOptions.
+/// A logical position of ScrollIntoViewOptions, laid out as Bindings::ScrollLogicalPosition.
 /// https://drafts.csswg.org/cssom-view-1/#enumdef-scrolllogicalposition
 #[repr(u8)]
 #[derive(Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code, reason = "C++ passes them")]
 pub enum ScrollIntoViewAlignment {
     Start,
     Center,
@@ -50,30 +83,69 @@ pub enum ScrollIntoViewAlignment {
     Nearest,
 }
 
-/// What C++ knows of the scrolling box and the target as it determines the scroll-into-view position.
-#[repr(C)]
-pub struct ScrollIntoViewGeometry {
-    /// The target bounding border box.
-    pub target_bounding_border_box: ScrollIntoViewRect,
+/// The behavior "auto" of a scroll, laid out as Bindings::ScrollBehavior, which libweb_rust scrolls targets into view
+/// with.
+#[repr(u8)]
+#[derive(Clone, Copy)]
+pub enum ScrollIntoViewBehavior {
+    Auto,
+}
+
+/// Whether a target is scrolled into view where it is in view already, laid out as DOM::ScrollIntoViewMode.
+#[repr(u8)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ScrollIntoViewMode {
+    Always,
+    IfNeeded,
+}
+
+/// A target to scroll into view: an Element or a Range.
+#[derive(Clone, Copy)]
+pub enum ScrollIntoViewTarget<'a> {
+    Element(&'a NodeCell),
+    Range(&'a RangeCell),
+}
+
+/// What scrolling a target into view asks of the documents and the scrolls of their navigables.
+pub trait ScrollIntoViewSteps {
+    /// The offset of the visual viewport of `document`, its width and its height.
+    fn visual_viewport(&self, document: &NodeCell) -> (CssPixelPoint, f64, f64);
+    /// Whether the origins of the documents are same origin.
+    fn is_same_origin(&self, document: &NodeCell, other: &NodeCell) -> bool;
+    /// Performs a scroll of the box of `element`, or without one of the viewport of `document`, to `position`, and adds
+    /// the Promise it returns to ancestorPromises.
+    fn perform_a_scroll(&mut self, document: &NodeCell, element: Option<&NodeCell>, position: CssPixelPoint);
+}
+
+/// Scrolls `element` into view as scrollIntoView() does with the behavior "auto", `block` and `inline`.
+pub(crate) fn scroll_element_into_view(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    block: ScrollIntoViewAlignment,
+    inline: ScrollIntoViewAlignment,
+    scroll_mode: ScrollIntoViewMode,
+) {
+    hooks::scroll_into_view(main_thread, element, block, inline, scroll_mode);
+}
+
+/// What determining the scroll-into-view position knows of the scrolling box and the target.
+struct ScrollIntoViewGeometry {
+    target_bounding_border_box: ScrollIntoViewRect,
     /// The scrolling box, as its scroll snapport.
-    pub scrolling_box_rect: ScrollIntoViewRect,
+    scrolling_box_rect: ScrollIntoViewRect,
     /// The part of the scrolling box that is visible, which the target is compared with where it scrolls only if
     /// needed.
-    pub visible_scrollport_rect: ScrollIntoViewRect,
-    /// The scroll position of the scrolling box.
-    pub current_scroll_x: i32,
-    pub current_scroll_y: i32,
+    visible_scrollport_rect: ScrollIntoViewRect,
+    current_scroll_x: i32,
+    current_scroll_y: i32,
     /// The scroll-margin of the target, top, right, bottom and left, where it is an element.
-    pub scroll_margin: [i32; 4],
-    pub has_scroll_margin: bool,
-    /// Whether the block flow direction of the scrolling box runs along the horizontal axis.
-    pub block_axis_is_horizontal: bool,
+    scroll_margin: Option<[i32; 4]>,
+    block_axis_is_horizontal: bool,
     /// Whether the block flow direction of the scrolling box runs from right to left or from bottom to top.
-    pub block_axis_is_reversed: bool,
+    block_axis_is_reversed: bool,
     /// Whether the inline base direction of the scrolling box runs from right to left or from bottom to top.
-    pub inline_axis_is_reversed: bool,
-    /// Whether the target is scrolled into view only if it is not visible already.
-    pub scroll_only_if_needed: bool,
+    inline_axis_is_reversed: bool,
+    scroll_only_if_needed: bool,
 }
 
 fn start_edge(rect: ScrollIntoViewRect, horizontal: bool, reversed: bool) -> i32 {
@@ -164,9 +236,8 @@ fn is_partly_visible(start: i32, end: i32, visible_start: i32, visible_end: i32)
 }
 
 /// Steps 2 to 11 of determining the scroll-into-view position of a target with the block flow direction position
-/// `block` and the inline base direction position `inline`, from what C++ knows of the scrolling box and the target.
-/// https://drafts.csswg.org/cssom-view-1/#determine-the-scroll-into-view-position
-fn determine_the_scroll_into_view_position(
+/// `block` and the inline base direction position `inline`.
+fn scroll_into_view_position_from_geometry(
     geometry: &ScrollIntoViewGeometry,
     block: ScrollIntoViewAlignment,
     inline: ScrollIntoViewAlignment,
@@ -207,8 +278,7 @@ fn determine_the_scroll_into_view_position(
 
     // AD-HOC: The spec doesn't specify when to do this, but we need to apply scroll-margin and scroll-margin to target
     //         bounding border box (https://drafts.csswg.org/cssom-view-1/#example-51af1565).
-    if geometry.has_scroll_margin {
-        let [top, right, bottom, left] = geometry.scroll_margin;
+    if let Some([top, right, bottom, left]) = geometry.scroll_margin {
         // NB: As C++'s Rect::set_top(), set_right(), set_bottom() and set_left() move the edges, in this order.
         let new_top = target_bounding_border_box.top().saturating_sub(top);
         target_bounding_border_box.y = new_top;
@@ -324,16 +394,480 @@ fn determine_the_scroll_into_view_position(
     )
 }
 
-/// Writes the scroll-into-view position that `geometry`, `block` and `inline` give to `x` and `y`, as raw CSSPixels
-/// values.
+/// The target being scrolled into view, as the steps hold it.
+#[derive(Clone, Copy)]
+enum Target<'a> {
+    Element(NodeRef),
+    Range(&'a RangeCell),
+}
+
+impl Target<'_> {
+    fn document(self, main_thread: &MainThread<'_>) -> NodeRef {
+        match self {
+            Self::Element(element) => element.document(),
+            Self::Range(range) => start_node_and_common_ancestor(main_thread, range).0.document(),
+        }
+    }
+
+    fn bounding_border_box(self, cx: OnMainThreadByContract) -> CssPixelRect {
+        match self {
+            Self::Element(element) => element_bounding_client_rect(cx, element.cell()),
+            // AD-HOC: A range is scrolled to by its beginning, as text-fragment and find-in-page scrolling show a
+            //         match. Using the union of every client rect can put the beginning of a long passage outside
+            //         the viewport.
+            Self::Range(range) => {
+                range_get_client_rects(cx, range)
+                    .first()
+                    .map_or_else(CssPixelRect::default, |rect| {
+                        CssPixelRect::new(
+                            CssPixels::nearest_value_for(rect.x),
+                            CssPixels::nearest_value_for(rect.y),
+                            CssPixels::nearest_value_for(rect.width),
+                            CssPixels::nearest_value_for(rect.height),
+                        )
+                    })
+            }
+        }
+    }
+}
+
+/// The box of the layout node of `node`, a node of `document`, where the layout node of a document is its viewport.
+fn layout_box<'a>(
+    cx: OnMainThreadByContract,
+    main_thread: &MainThread<'_>,
+    document: &'a NodeCell,
+    node: NodeRef,
+) -> Option<ScrollBox<'a>> {
+    let host = document_and_host(main_thread, node.document())?;
+    let slot = if node.is_document() {
+        host.row_identities(forced_read()).bound_viewport_row()?
+    } else {
+        layout_node(main_thread, host, node)?
+    };
+    Some(ScrollBox { cx, document, slot })
+}
+
+/// What the box has scrolled to, or zero without a committed box.
+fn scroll_offset(scroll_box: ScrollBox<'_>) -> CssPixelPoint {
+    let mut offset = FfiCssPixelPoint::default();
+    if scroll_box.has_committed_box() {
+        crate::layout::render_state_row_scroll_offset(scroll_box.host(), scroll_box.slot, &mut offset);
+    }
+    offset.into()
+}
+
+/// The scroll offset `offset` of the box as it is presented: rounded to whole device pixels where the translations of
+/// the space it is painted in snap to them.
+fn presented_scroll_offset(
+    scroll_box: ScrollBox<'_>,
+    offset: CssPixelPoint,
+    facts: &GeometryReadFacts,
+) -> CssPixelPoint {
+    if !scroll_box.has_committed_box() || !facts.is_rendered {
+        return offset;
+    }
+    let host = scroll_box.host();
+    // SAFETY: The host is live, and this runs on its document's thread.
+    let read = host.begun_read_of_script_call(forced_read());
+    if !unsafe { render_state_translations_snap_to_device_pixels(host, read, scroll_box.slot) } {
+        return offset;
+    }
+    let pixel_ratio = facts.device_pixels_per_css_pixel;
+    let snap = |value: CssPixels| CssPixels::nearest_value_for((value.to_double() * pixel_ratio).round() / pixel_ratio);
+    CssPixelPoint::new(snap(offset.x), snap(offset.y))
+}
+
+/// The scroll snapport of the box whose scrollport is `scrollport`.
+fn scroll_snapport_rect(scroll_box: ScrollBox<'_>, scrollport: CssPixelRect) -> CssPixelRect {
+    if !scroll_box.has_committed_box() {
+        return scrollport;
+    }
+    layout_row_scroll_snapport_rect(scroll_box.host(), scroll_box.slot, scrollport)
+}
+
+/// `rect`, in the space the box is painted in, in the coordinates of the layout viewport.
+fn rect_to_viewport(
+    main_thread: &MainThread<'_>,
+    scroll_box: ScrollBox<'_>,
+    rect: CssPixelRect,
+    facts: &GeometryReadFacts,
+) -> CssPixelRect {
+    if !scroll_box.has_committed_box() {
+        return CssPixelRect::default();
+    }
+    let host = scroll_box.host();
+    let mapping = if facts.is_rendered {
+        let read = host.begun_read_of_script_call(forced_read());
+        resolved_viewport_mapping(main_thread, host, read, facts.device_pixels_per_css_pixel as f32)
+    } else {
+        ResolvedViewportMapping::unmapped()
+    };
+    host.read_rows(forced_read(), false, |rows| {
+        mapping
+            .mapping()
+            .rect_to_viewport(rows, scroll_box.slot, rect, ViewportSpace::LayoutViewport)
+    })
+}
+
+/// Whether the box has a committed box with scrollable overflow.
+fn has_scrollable_overflow(scroll_box: ScrollBox<'_>) -> bool {
+    let mut overflow = FfiOptionalOverflowData::default();
+    if scroll_box.has_committed_box() {
+        render_state_paintable_scrollable_overflow(scroll_box.host(), scroll_box.slot, &mut overflow);
+    }
+    overflow.has_value && overflow.value.has_scrollable_overflow
+}
+
 /// https://drafts.csswg.org/cssom-view-1/#determine-the-scroll-into-view-position
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_determine_the_scroll_into_view_position(
-    geometry: &ScrollIntoViewGeometry,
+#[expect(clippy::too_many_arguments)]
+fn determine_the_scroll_into_view_position(
+    cx: OnMainThreadByContract,
+    main_thread: &mut MainThread<'_>,
+    target: Target<'_>,
+    target_bounding_border_box: CssPixelRect,
     block: ScrollIntoViewAlignment,
     inline: ScrollIntoViewAlignment,
-    x: &mut i32,
-    y: &mut i32,
+    scrolling_box: NodeRef,
+    scroll_mode: ScrollIntoViewMode,
+    steps: &dyn ScrollIntoViewSteps,
+) -> CssPixelPoint {
+    // To determine the scroll-into-view position of a target, which is an Element, pseudo-element, or Range, with a
+    // block flow direction position block, an inline base direction position inline, and a scrolling box scrolling box,
+    // run the following steps:
+
+    let facts = hooks::prepare_geometry_read(main_thread, scrolling_box, GeometryRead::DocumentState);
+    let document = scrolling_box.document();
+    let document_cell = document.cell();
+    let scrolling_box_layout_node = layout_box(cx, main_thread, document_cell, scrolling_box);
+    let mut visible_scrollport_rect = CssPixelRect::default();
+    let (scrolling_box_rect, current_scroll_position) = if scrolling_box.is_document() {
+        // NB: Use the visual viewport as the scrolling box, this ensures that the target is scrolled into the visible
+        //     region on screen when the page is pinch-zoomed.
+        let (visual_viewport_offset, width, height) = steps.visual_viewport(document_cell);
+        let mut scrolling_box_rect = CssPixelRect::new(
+            visual_viewport_offset.x,
+            visual_viewport_offset.y,
+            CssPixels::nearest_value_for(width),
+            CssPixels::nearest_value_for(height),
+        );
+        visible_scrollport_rect = scrolling_box_rect;
+        let mut current_scroll_position = viewport_scroll_offset(&facts);
+        if let Some(layout_node) = scrolling_box_layout_node {
+            scrolling_box_rect = scroll_snapport_rect(layout_node, scrolling_box_rect);
+            current_scroll_position = presented_scroll_offset(layout_node, current_scroll_position, &facts);
+        }
+        (scrolling_box_rect, add(current_scroll_position, visual_viewport_offset))
+    } else if let Some(layout_node) = scrolling_box_layout_node.filter(|layout_node| layout_node.has_committed_box()) {
+        let current_scroll_position = presented_scroll_offset(layout_node, scroll_offset(layout_node), &facts);
+        let padding_box = layout_node.absolute_padding_box_rect();
+        let scrolling_box_rect = rect_to_viewport(
+            main_thread,
+            layout_node,
+            scroll_snapport_rect(layout_node, padding_box),
+            &facts,
+        );
+        if scroll_mode == ScrollIntoViewMode::IfNeeded {
+            visible_scrollport_rect = rect_to_viewport(
+                main_thread,
+                layout_node,
+                layout_node.absolute_padding_box_rect(),
+                &facts,
+            );
+        }
+        (scrolling_box_rect, current_scroll_position)
+    } else {
+        return CssPixelPoint::default();
+    };
+
+    // NB: The block flow and inline base directions of the scrolling box decide which physical axis each runs along and
+    //     which way.
+    let (writing_mode, direction) = scrolling_box_layout_node
+        .and_then(|layout_node| {
+            layout_node.host().read_rows(forced_read(), false, |rows| {
+                rows.node_style_if_live(layout_node.slot)
+                    .map(|style| (style.writing_mode(), style.direction()))
+            })
+        })
+        .unwrap_or((writing_mode::HORIZONTAL_TB, direction::LTR));
+
+    // 1. Let target bounding border box be the box represented by the return value of invoking Element’s
+    //    getBoundingClientRect(), if target is an Element, or Range’s getBoundingClientRect(),
+    //    if target is a Range.
+    // AD-HOC: The caller performs this step once and passes the result in, moving it outward as each scrolling box is
+    //         scrolled, so that an outer scrolling box sees where the target is going to be.
+    let scroll_margin = match target {
+        Target::Element(element) => Some(
+            element
+                .read(main_thread)
+                .as_element()
+                .and_then(|element| element.installed_style())
+                .map_or([0; 4], |style| {
+                    let scroll_margin = &style.computed_values().misc_interaction().scroll_margin;
+                    let zero = CssPixels::default();
+                    [
+                        scroll_margin.top.to_px(zero).raw_value(),
+                        scroll_margin.right.to_px(zero).raw_value(),
+                        scroll_margin.bottom.to_px(zero).raw_value(),
+                        scroll_margin.left.to_px(zero).raw_value(),
+                    ]
+                }),
+        ),
+        Target::Range(_) => None,
+    };
+    let geometry = ScrollIntoViewGeometry {
+        target_bounding_border_box: target_bounding_border_box.into(),
+        scrolling_box_rect: scrolling_box_rect.into(),
+        visible_scrollport_rect: visible_scrollport_rect.into(),
+        current_scroll_x: current_scroll_position.x.raw_value(),
+        current_scroll_y: current_scroll_position.y.raw_value(),
+        scroll_margin,
+        block_axis_is_horizontal: writing_mode != writing_mode::HORIZONTAL_TB,
+        block_axis_is_reversed: writing_mode == writing_mode::VERTICAL_RL || writing_mode == writing_mode::SIDEWAYS_RL,
+        inline_axis_is_reversed: (direction == direction::RTL) != (writing_mode == writing_mode::SIDEWAYS_LR),
+        scroll_only_if_needed: scroll_mode == ScrollIntoViewMode::IfNeeded,
+    };
+    let (x, y) = scroll_into_view_position_from_geometry(&geometry, block, inline);
+    CssPixelPoint::new(CssPixels::from_raw(x), CssPixels::from_raw(y))
+}
+
+/// Where the viewport of the navigable of the document of a read is scrolled to.
+fn viewport_scroll_offset(facts: &GeometryReadFacts) -> CssPixelPoint {
+    CssPixelPoint::new(
+        CssPixels::from_raw(facts.viewport_x),
+        CssPixels::from_raw(facts.viewport_y),
+    )
+}
+
+fn add(a: CssPixelPoint, b: CssPixelPoint) -> CssPixelPoint {
+    CssPixelPoint::new(a.x + b.x, a.y + b.y)
+}
+
+/// Whether scrolling a box goes on to the boxes around it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Iteration {
+    Continue,
+    ReachedContainer,
+}
+
+/// The state of the steps to scroll a target into view.
+struct ScrollATargetIntoView<'a, 's> {
+    cx: OnMainThreadByContract,
+    main_thread: MainThread<'static>,
+    target: Target<'a>,
+    target_bounding_border_box: CssPixelRect,
+    block: ScrollIntoViewAlignment,
+    inline: ScrollIntoViewAlignment,
+    container: Option<NodeRef>,
+    scroll_mode: ScrollIntoViewMode,
+    steps: &'s mut dyn ScrollIntoViewSteps,
+}
+
+impl ScrollATargetIntoView<'_, '_> {
+    /// Whether the box of the layout node of `node` is fixed to the viewport.
+    // INTEROP: Scrolling the boxes outside a box that is fixed to the viewport cannot move it, so other engines do not
+    //          scroll them to bring the box into view. A fixed box that compensates for the scroll of its default
+    //          anchor moves with that scroll, so it is not fixed to the viewport.
+    fn is_fixed_to_the_viewport(&self, node: NodeRef) -> bool {
+        let document = node.document();
+        let Some(layout_node) = layout_box(self.cx, &self.main_thread, document.cell(), node) else {
+            return false;
+        };
+        let host = layout_node.host();
+        if !host.read_rows(forced_read(), false, |rows| is_fixed_position(rows, layout_node.slot)) {
+            return false;
+        }
+        let compensates_for_default_anchor_scroll =
+            NodeFlag::CompensatesForHorizontalScroll as u32 | NodeFlag::CompensatesForVerticalScroll as u32;
+        if layout_row_flags(host, layout_node.slot) & compensates_for_default_anchor_scroll != 0 {
+            return false;
+        }
+        layout_node
+            .containing_block()
+            .is_some_and(|containing_block| containing_block.is_viewport())
+    }
+
+    fn target_is_fixed_to_the_viewport(&self) -> bool {
+        let start = match self.target {
+            Target::Element(element) => element,
+            Target::Range(range) => start_node_and_common_ancestor(&self.main_thread, range).0,
+        };
+        core::iter::successors(Some(start), |&node| flat_tree_parent(node))
+            .any(|node| self.is_fixed_to_the_viewport(node))
+    }
+
+    fn scroll_scrolling_box(&mut self, scrolling_box: NodeRef) -> Iteration {
+        // 1. If the Document associated with target is not same origin with the Document associated with the element
+        //    or viewport associated with scrolling box, abort any remaining iteration of this loop.
+        // NB: Each scrolling box is of the Document of target, which is same origin with itself.
+
+        // 2. Let position be the scroll position resulting from running the steps to determine the scroll-into-view
+        //    position of target with behavior as the scroll behavior, block as the block flow position, inline as the
+        //    inline base direction position and scrolling box as the scrolling box.
+        let position = determine_the_scroll_into_view_position(
+            self.cx,
+            &mut self.main_thread,
+            self.target,
+            self.target_bounding_border_box,
+            self.block,
+            self.inline,
+            scrolling_box,
+            self.scroll_mode,
+            &*self.steps,
+        );
+
+        let document = scrolling_box.document();
+        let layout_node = layout_box(self.cx, &self.main_thread, document.cell(), scrolling_box);
+
+        // AD-HOC: A smooth scroll leaves the scrolling box at its old scroll position while the outer scrolling boxes
+        //         are considered, so move the target to where this scroll is going to leave it. The viewport is always
+        //         the outermost scrolling box, so its own scroll cannot affect a later iteration.
+        if !scrolling_box.is_document()
+            && let Some(layout_node) = layout_node.filter(|layout_node| layout_node.has_committed_box())
+        {
+            let facts = hooks::prepare_geometry_read(&mut self.main_thread, scrolling_box, GeometryRead::DocumentState);
+            // https://drafts.csswg.org/css-scroll-snap-1/#re-snap
+            // NB: The scroll below selects a snap position from this same position, so the outer scrolling boxes
+            //     bring the target into view where it ends up after snapping.
+            let snapped_position = layout_node
+                .select_snap_destination(position, &SnapSelectionStrategy::default())
+                .position;
+            let presented_scroll_offset = presented_scroll_offset(layout_node, scroll_offset(layout_node), &facts);
+            let clamped_position = layout_node.clamp_scroll_offset(snapped_position);
+            self.target_bounding_border_box = self.target_bounding_border_box.translated(
+                presented_scroll_offset.x - clamped_position.x,
+                presented_scroll_offset.y - clamped_position.y,
+            );
+            let scrollport_rect = rect_to_viewport(
+                &self.main_thread,
+                layout_node,
+                layout_node.absolute_padding_box_rect(),
+                &facts,
+            );
+            let visible_rect = self.target_bounding_border_box.intersected(scrollport_rect);
+            if !visible_rect.is_empty() {
+                self.target_bounding_border_box = visible_rect;
+            }
+        }
+
+        // 3. If position is not the same as scrolling box's current scroll position, then:
+        let current_scroll_position = if scrolling_box.is_document() {
+            let facts = hooks::prepare_geometry_read(&mut self.main_thread, scrolling_box, GeometryRead::DocumentState);
+            add(
+                viewport_scroll_offset(&facts),
+                self.steps.visual_viewport(document.cell()).0,
+            )
+        } else {
+            layout_node.map_or_else(CssPixelPoint::default, scroll_offset)
+        };
+        if position != current_scroll_position {
+            // -> If scrolling box is associated with an element
+            if scrolling_box.is_element() {
+                self.steps
+                    .perform_a_scroll(document.cell(), Some(scrolling_box.cell()), position);
+            }
+            // -> If scrolling box is associated with a viewport
+            else if scrolling_box.is_document() {
+                // 1. Let document be the viewport’s associated Document.
+                // FIXME: 2. Let root element be document’s root element, if there is one, or null otherwise.
+                // FIXME: 3. Perform a scroll of the viewport to position, with root element as the associated element
+                //           and behavior as the scroll behavior. Add the Promise returned from this step in the set
+                //           ancestorPromises.
+                self.steps.perform_a_scroll(document.cell(), None, position);
+            }
+        }
+
+        // 4. If container is not null and either scrolling box is a shadow-including inclusive ancestor of container
+        //    or is a viewport whose document is a shadow-including inclusive ancestor of container, abort any
+        //    remaining iteration of this loop.
+        // NB: Our viewports *are* Documents in the DOM, so both checks are equivalent.
+        if self
+            .container
+            .is_some_and(|container| is_shadow_including_inclusive_descendant_of(container, scrolling_box))
+        {
+            return Iteration::ReachedContainer;
+        }
+        Iteration::Continue
+    }
+}
+
+/// Runs the steps to scroll `target` into view with `block`, `inline` and `container`, which the caller runs with an
+/// execution context and whose promise `steps` keeps. The behavior is that of the scrolls `steps` performs.
+/// https://drafts.csswg.org/cssom-view-1/#scroll-a-target-into-view
+pub fn scroll_a_target_into_view(
+    cx: OnMainThreadByContract,
+    target: ScrollIntoViewTarget<'_>,
+    block: ScrollIntoViewAlignment,
+    inline: ScrollIntoViewAlignment,
+    container: Option<&NodeCell>,
+    scroll_mode: ScrollIntoViewMode,
+    steps: &mut dyn ScrollIntoViewSteps,
 ) {
-    (*x, *y) = determine_the_scroll_into_view_position(geometry, block, inline);
+    let main_thread = MainThread::of(cx);
+    // SAFETY: The caller holds the nodes.
+    let node = |cell: &NodeCell| unsafe { NodeRef::from_cell(cell, &main_thread) };
+    let target = match target {
+        ScrollIntoViewTarget::Element(element) => Target::Element(node(element)),
+        ScrollIntoViewTarget::Range(range) => Target::Range(range),
+    };
+    let container = container.map(node);
+    let mut state = ScrollATargetIntoView {
+        cx,
+        target_bounding_border_box: target.bounding_border_box(cx),
+        main_thread,
+        target,
+        block,
+        inline,
+        container,
+        scroll_mode,
+        steps,
+    };
+
+    // 1. Let ancestorPromises be an empty set of Promises.
+    // NB: The caller keeps ancestorPromises, see ScrollIntoViewSteps::perform_a_scroll().
+
+    // 2. For each ancestor element or viewport that establishes a scrolling box scrolling box, in order of innermost
+    //    to outermost scrolling box, run these substeps:
+    loop {
+        let mut ancestor = match state.target {
+            Target::Element(element) => flat_tree_parent(element),
+            Target::Range(range) => Some(start_node_and_common_ancestor(&state.main_thread, range).1),
+        };
+        let target_is_fixed = state.target_is_fixed_to_the_viewport();
+        while let Some(node) = ancestor.filter(|ancestor| !ancestor.is_document()) {
+            let document = node.document();
+            if layout_box(cx, &state.main_thread, document.cell(), node).is_some_and(has_scrollable_overflow)
+                && state.scroll_scrolling_box(node) == Iteration::ReachedContainer
+            {
+                return;
+            }
+            if state.is_fixed_to_the_viewport(node) {
+                break;
+            }
+            ancestor = flat_tree_parent(node);
+        }
+
+        let document = state.target.document(&state.main_thread);
+        if !target_is_fixed && state.scroll_scrolling_box(document) == Iteration::ReachedContainer {
+            return;
+        }
+
+        // Element scrolling retains CSSOM View's per-document behavior. Text-fragment ranges
+        // additionally bubble through same-origin iframe containers to bring the match into view.
+        if matches!(state.target, Target::Element(_)) {
+            return;
+        }
+        let Some(container_element) = navigable_container_of(cx, document.cell()) else {
+            return;
+        };
+        // SAFETY: The container of a navigable is live.
+        let container_element = unsafe { NodeRef::from_cell(container_element.as_ref(), &state.main_thread) };
+        if !state
+            .steps
+            .is_same_origin(document.cell(), container_element.document().cell())
+        {
+            return;
+        }
+        state.target = Target::Element(container_element);
+        state.target_bounding_border_box = state.target.bounding_border_box(cx);
+    }
 }

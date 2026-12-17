@@ -23,13 +23,6 @@ struct ScrollToOptions : public ScrollOptions {
     Optional<double> top {};
 };
 
-// https://drafts.csswg.org/cssom-view/#dictdef-scrollintoviewoptions
-struct ScrollIntoViewOptions : public ScrollOptions {
-    Bindings::ScrollLogicalPosition block { Bindings::ScrollLogicalPosition::Start };
-    Bindings::ScrollIntoViewContainer container { Bindings::ScrollIntoViewContainer::All };
-    Bindings::ScrollLogicalPosition inline_ { Bindings::ScrollLogicalPosition::Nearest };
-};
-
 // https://drafts.csswg.org/cssom-view/#normalize-non-finite-values
 [[nodiscard]] inline double normalize_non_finite_values(double value)
 {

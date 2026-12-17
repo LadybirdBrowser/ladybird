@@ -1890,7 +1890,7 @@ pub struct ScrollBoxFacts {
     pub is_viewport: bool,
 }
 
-fn document_and_host(main_thread: &MainThread<'_>, document: NodeRef) -> Option<&'static DocumentHost> {
+pub(crate) fn document_and_host(main_thread: &MainThread<'_>, document: NodeRef) -> Option<&'static DocumentHost> {
     let host = host_of(main_thread, document).filter(|host| host.host_tables().has_layout_arena())?;
     // SAFETY: The host lives as long as the document, which the caller holds for the call.
     Some(unsafe { &*core::ptr::from_ref(host) })
@@ -2064,7 +2064,7 @@ impl<'a> ScrollBox<'a> {
         (main_thread, document, host)
     }
 
-    fn host(self) -> &'static DocumentHost {
+    pub(crate) fn host(self) -> &'static DocumentHost {
         self.main_thread_document_and_host().2
     }
 
@@ -2384,6 +2384,7 @@ pub enum ScrollLayoutUpdate {
     KeyScroll,
     AutoScroll,
     MiddleButtonPress,
+    ScrollIntoView,
 }
 
 /// Brings the layout of `document` up to date for a scroll of one of its boxes.
@@ -2395,8 +2396,15 @@ pub fn update_layout_for_scroll(cx: impl OnMainThread, document: &NodeCell, upda
         ScrollLayoutUpdate::KeyScroll => GeometryRead::KeyScroll,
         ScrollLayoutUpdate::AutoScroll => GeometryRead::AutoScroll,
         ScrollLayoutUpdate::MiddleButtonPress => GeometryRead::MouseSelection,
+        ScrollLayoutUpdate::ScrollIntoView => GeometryRead::ElementScrollIntoView,
     };
     hooks::prepare_geometry_read(&mut main_thread, document, read);
+}
+
+/// Whether `node` has a layout box, as DOM::Node::has_layout_box() reads it.
+pub fn has_layout_box(cx: impl OnMainThread, node: &NodeCell) -> bool {
+    let (main_thread, node) = crate::dom::bindings::main_thread_and_node(cx, node);
+    node.read(&main_thread).core().has_layout_box()
 }
 
 /// Whether the layout of `document` is up to date and not being updated, so that a snap position can be selected.

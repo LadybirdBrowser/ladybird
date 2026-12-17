@@ -989,7 +989,7 @@ unsafe extern "C" {
     fn web_dom_document_document_write_depth(document: *mut c_void, depth: *mut usize, limit_reached: *mut bool);
     fn web_dom_document_set_document_write_depth(document: *mut c_void, depth: usize, limit_reached: bool);
     fn web_dom_document_entry_document() -> *mut c_void;
-    fn web_dom_document_is_same_origin(document: *mut c_void, other: *mut c_void) -> bool;
+    pub(crate) fn web_dom_document_is_same_origin(document: *mut c_void, other: *mut c_void) -> bool;
     fn web_dom_document_node_navigable(document: *mut c_void) -> *mut c_void;
     fn web_dom_document_erase_all_event_listeners_and_handlers_of_shadow_including_inclusive_descendants(
         document: *mut c_void,
