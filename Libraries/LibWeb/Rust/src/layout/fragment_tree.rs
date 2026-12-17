@@ -1044,6 +1044,7 @@ pub(crate) struct LinkChange {
     pub(crate) content_size_change: Option<(FfiCssPixelSize, FfiCssPixelSize)>,
     pub(crate) scrollable_overflow_changed: bool,
     pub(crate) had_scrollable_overflow: bool,
+    pub(crate) hidden_by_position_visibility_changed: bool,
     pub(crate) paint_order_link_inputs_changed: bool,
 }
 
@@ -1124,6 +1125,9 @@ impl FragmentLink {
         let previous_scrollable_overflow = previous_fragment
             .map(|previous| previous.scrollable_overflow)
             .unwrap_or_default();
+        let hidden_by_position_visibility_changed = previous.is_some_and(|previous| {
+            previous.placement.hidden_by_position_visibility() != self.placement.hidden_by_position_visibility()
+        });
         LinkChange {
             fragment_identity_changed,
             box_properties_changed: new_fragment_differs_in(Fragment::has_same_box_properties),
@@ -1140,11 +1144,11 @@ impl FragmentLink {
                 .then_some((previous_content_size, content_size)),
             scrollable_overflow_changed: previous_scrollable_overflow != fragment.scrollable_overflow,
             had_scrollable_overflow: previous_scrollable_overflow.has_scrollable_overflow,
+            hidden_by_position_visibility_changed,
             paint_order_link_inputs_changed: previous.is_none_or(|previous| {
                 previous.placement.containing_block != self.placement.containing_block
                     || previous.placement.hidden_by_collapsed_columns() != self.placement.hidden_by_collapsed_columns()
-                    || previous.placement.hidden_by_position_visibility()
-                        != self.placement.hidden_by_position_visibility()
+                    || hidden_by_position_visibility_changed
                     || previous.fragment.collapsed_table_borders().is_some()
                         != fragment.collapsed_table_borders().is_some()
             }),
