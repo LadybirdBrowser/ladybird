@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    main {
+        columns: 2;
+        width: 4em;
+        height: 8em;
+        font: 20px/1 sans-serif;
+    }
+</style>
+<main></main>
+<script>
+    test(() => {
+        const main = document.querySelector("main");
+        const range = document.createRange();
+        for (const mode of ["vertical-rl", "sideways-rl", "vertical-lr"]) {
+            main.style.writingMode = mode;
+            for (const before of [2, 1, 2]) {
+                main.innerHTML = before === 2
+                    ? "A<br>B<div>C<br>D<br>E<br>F<br>G</div>H"
+                    : "A<div>B<br>C<br>D<br>E<br>F</div>G<br>H";
+                const walker = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
+                const letters = [];
+                while (walker.nextNode()) {
+                    range.selectNodeContents(walker.currentNode);
+                    letters.push(range.getBoundingClientRect());
+                }
+                const aligned = letters.slice(4).every((rect, i) =>
+                    rect.x === letters[i].x && rect.y > letters[i].y);
+                const widths = Array.from(main.querySelector("div").getClientRects(), rect => rect.width);
+                println(`${mode} ${widths.join(",")}: ${aligned}`);
+            }
+        }
+    });
+</script>

@@ -621,23 +621,27 @@ impl<'tree> Commit<'_, 'tree> {
             self.arena_mut().refresh_paint_order_inputs(node);
             return None;
         }
-        let merged_line_data = has_more_fragments
-            .then(|| {
-                inline_content::InlineContent::merge_box_fragments(
-                    fragments
-                        .iter()
-                        .map(|fragment| fragment.link.fragment.line_data.as_deref()),
-                )
-            })
-            .flatten();
-        if let Some(line_data) = merged_line_data.as_ref().or(fragment.line_data.as_ref()) {
-            let line_data_changes = self.set_line_data(
-                node,
-                line_data,
-                previous_inline_content,
-                is_or_was_fragmented,
-                link.fragment.sides.content_size,
-            );
+        let physical_lines = |fragment: &fragment_tree::Fragment| {
+            let lines = fragment.line_data.as_ref()?;
+            (lines.writing_mode != crate::css::css_enums::writing_mode::HORIZONTAL_TB)
+                .then(|| std::sync::Arc::new(lines.in_physical_plane(lines.writing_mode, fragment.sides.content_size)))
+        };
+        let line_data = if has_more_fragments {
+            let projected: Vec<_> = fragments
+                .iter()
+                .map(|part| physical_lines(&part.link.fragment))
+                .collect();
+            inline_content::InlineContent::merge_box_fragments(
+                fragments
+                    .iter()
+                    .zip(&projected)
+                    .map(|(part, lines)| lines.as_deref().or(part.link.fragment.line_data.as_deref())),
+            )
+        } else {
+            physical_lines(fragment)
+        };
+        if let Some(line_data) = line_data.as_ref().or(fragment.line_data.as_ref()) {
+            let line_data_changes = self.set_line_data(node, line_data, previous_inline_content, is_or_was_fragmented);
             line_root_changes_for_children = line_root_changes_for_children.union(line_data_changes);
         } else {
             self.clear_line_data(node);
@@ -997,20 +1001,11 @@ impl<'tree> Commit<'_, 'tree> {
         line_data: &std::sync::Arc<crate::layout::inline_content::InlineContent>,
         previous_content: Option<std::sync::Arc<crate::layout::inline_content::InlineContent>>,
         is_or_was_fragmented: bool,
-        content_size: used_values::FfiCssPixelSize,
     ) -> LineRootChanges {
         if !node_painting::has_lines(self.arena(), slot) {
             self.clear_line_data(slot);
             return LineRootChanges::default();
         }
-        let writing_mode = line_data.writing_mode;
-        let physical_line_data;
-        let line_data = if writing_mode == crate::css::css_enums::writing_mode::HORIZONTAL_TB {
-            line_data
-        } else {
-            physical_line_data = std::sync::Arc::new(line_data.in_physical_plane(writing_mode, content_size));
-            &physical_line_data
-        };
         let has_pieces = !line_data.inline_box_pieces.is_empty();
         if let Some(previous) = previous_content.as_ref()
             && !is_or_was_fragmented
