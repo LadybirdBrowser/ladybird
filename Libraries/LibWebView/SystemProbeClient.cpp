@@ -15,6 +15,10 @@
 #include <LibWebView/Process.h>
 #include <LibWebView/SystemProbeClient.h>
 
+#if defined(AK_OS_WINDOWS)
+#    include <AK/Windows.h>
+#endif
+
 namespace WebView {
 
 static ErrorOr<Core::Process> spawn_probe(Optional<Gfx::GpuDeviceIdentity> const& presentation_device, Core::Handle const& output)
@@ -74,15 +78,27 @@ NonnullOwnPtr<SystemProbeClient> SystemProbeClient::launch(Optional<Gfx::GpuDevi
     }
 
     client.m_process = process.release_value();
-    client.m_notifier = Core::Notifier::construct(Core::Notifier::Kind::Pipe, client.m_output->handle(), Core::Notifier::Type::Read);
-    client.m_notifier->on_activation = [&client] {
-        client.read_available_output();
-    };
-    client.m_timeout_timer = Core::Timer::create_single_shot(timeout, [&client] {
-        client.fail("It did not report in time"sv);
-    });
-    client.m_timeout_timer->start();
+    client.start_reading();
     return client_owner;
+}
+
+void SystemProbeClient::start_reading()
+{
+#if !defined(AK_OS_WINDOWS)
+    if (m_output->set_blocking(false).is_error()) {
+        fail("Its report could not be read"sv);
+        return;
+    }
+#endif
+    m_notifier = Core::Notifier::construct(Core::Notifier::Kind::Pipe, m_output->handle(), Core::Notifier::Type::Read);
+    m_notifier->on_activation = [this] {
+        read_available_output();
+    };
+    m_timeout_timer = Core::Timer::create_single_shot(timeout, [this] {
+        if (read_available_output() == ReadResult::Pending)
+            fail("It did not report in time"sv);
+    });
+    m_timeout_timer->start();
 }
 
 SystemProbeClient::~SystemProbeClient()
@@ -91,26 +107,34 @@ SystemProbeClient::~SystemProbeClient()
         terminate_probe();
 }
 
-void SystemProbeClient::read_available_output()
+SystemProbeClient::ReadResult SystemProbeClient::read_available_output()
 {
     Array<u8, 4 * KiB> buffer;
-    auto result = m_output->read_some(buffer);
-    if (result.is_error()) {
-        if (result.error().is_errno() && (result.error().code() == EINTR || result.error().code() == EAGAIN))
-            return;
-        fail("Its report could not be read"sv);
-        return;
+    for (;;) {
+#if defined(AK_OS_WINDOWS)
+        DWORD available = 0;
+        if (PeekNamedPipe(m_output->handle().native(), nullptr, 0, nullptr, &available, nullptr) && available == 0)
+            return ReadResult::Pending;
+#endif
+        auto result = m_output->read_some(buffer);
+        if (result.is_error()) {
+            if (result.error().is_errno() && result.error().code() == EINTR)
+                continue;
+            if (result.error().is_errno() && result.error().code() == EAGAIN)
+                return ReadResult::Pending;
+            fail("Its report could not be read"sv);
+            return ReadResult::Finished;
+        }
+        if (result.value().is_empty()) {
+            finish_with_report();
+            return ReadResult::Finished;
+        }
+        if (m_report.size() + result.value().size() > maximum_report_size) {
+            fail("Its report was too large"sv);
+            return ReadResult::Finished;
+        }
+        m_report.append(result.value());
     }
-    auto bytes_read = result.value().size();
-    if (bytes_read == 0) {
-        finish_with_report();
-        return;
-    }
-    if (m_report.size() + bytes_read > maximum_report_size) {
-        fail("Its report was too large"sv);
-        return;
-    }
-    m_report.append(result.value());
 }
 
 void SystemProbeClient::finish_with_report()

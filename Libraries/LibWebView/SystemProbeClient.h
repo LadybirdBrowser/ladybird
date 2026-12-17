@@ -40,9 +40,16 @@ public:
     bool has_finished() const { return m_facts.has_value(); }
 
 private:
+    friend struct SystemProbeTestAccess;
+
     SystemProbeClient() = default;
 
-    void read_available_output();
+    void start_reading();
+    enum class ReadResult {
+        Pending,
+        Finished,
+    };
+    ReadResult read_available_output();
     void finish_with_report();
     void finish(PlatformFeatures::SystemFacts);
     void terminate_probe();
