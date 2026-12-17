@@ -1,0 +1,9 @@
+Ladybird draws the transformed input into a layer, then applies
+the canvas filter in output bitmap coordinates. This matches the
+matrix reset in Blink’s Canvas2DRecorderContext::CompositedDraw()
+and Gecko’s AdjustedTargetForFilter before RenderFilterDescription().
+
+WebKit’s CanvasRenderingContext2D::createFilter() passes a unit
+scale to CSSFilterRenderer::create(). CanvasFilterContextSwitcher
+routes the draw through CanvasLayerContextSwitcher. Source inspection
+alone doesn’t establish how every backend handles the transform.
