@@ -1310,7 +1310,7 @@ EventResult EventHandler::handle_mousewheel(CSSPixelPoint visual_viewport_positi
             auto axes = Painting::wheel_scrollable_axes(*document->layout_node(read));
             CSSPixelPoint viewport_delta { axes.horizontal ? delta.x() : 0, axes.vertical ? delta.y() : 0 };
             if (!viewport_delta.is_zero())
-                answer.performed_default_action = m_navigable->scroll_viewport_by_delta(viewport_delta, Bindings::ScrollBehavior::Smooth, Painting::ScrollKind::Relative, Compositing::ScrollAnimationKind::Wheel);
+                answer.performed_default_action = HTML::web_navigable_scrolling_scroll_viewport_by_delta(m_navigable->scrolling(), viewport_delta, Painting::ScrollKind::Relative);
         }
     }
     record_input_routing(answer.routing_decision.value_or(InputRoutingDecision::NoAnswerFromCompositor), answer.routed_scroller, {}, InputTraceStage::CompositorForMainThread);
