@@ -307,8 +307,9 @@ impl Collected<'_, '_, '_, '_, '_> {
         host: &DocumentHost,
         root: NodeRef,
         scope: TreeScopeID,
+        stack: &mut Vec<(NodeRef, TreeScopeID)>,
     ) {
-        let mut stack = vec![(root, scope)];
+        stack.push((root, scope));
         while let Some((node, scope)) = stack.pop() {
             self.collect(main_thread, node, scope);
             let mut child = node.last_child();
@@ -946,6 +947,7 @@ fn record_subtree_arrivals_with(
                         slottables_identified_earlier,
                         element_count: 0,
                     };
+                    let mut stack = Vec::new();
                     for (index, &children_wait) in children_wait.iter().enumerate() {
                         let root = roots.get(index);
                         ensure_dom_order_parent_identity(host, root.parent());
@@ -954,9 +956,10 @@ fn record_subtree_arrivals_with(
                             collected.collect(main_thread, root, scope);
                             arrivals::set(root, CPP_NODE_CHILD_STYLE_ARRIVALS_WAIT, true);
                         } else {
-                            collected.collect_subtree(main_thread, host, root, scope);
+                            collected.collect_subtree(main_thread, host, root, scope, &mut stack);
                         }
                     }
+                    drop(stack);
                     let Collected {
                         arrivals: arrival_list,
                         tree_scopes,
