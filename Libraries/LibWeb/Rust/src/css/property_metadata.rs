@@ -505,7 +505,7 @@ mod tests {
         assert_eq!(property_custom_ident_blacklist(property_id::ANIMATION_NAME), &["none"]);
         assert_eq!(
             property_custom_ident_blacklist(property_id::VIEW_TRANSITION_NAME),
-            &["auto", "none"]
+            &["auto", "match-element", "none"]
         );
         assert!(property_custom_ident_blacklist(property_id::WIDTH).is_empty());
     }
