@@ -619,9 +619,23 @@ mod tests {
             assert!(handle("create", json!([{ key: value }]), None).is_err());
         }
         assert!(handle("create", json!([{ "left": -MAX_WINDOW_COORDINATE }]), None).is_ok());
+        for data in [Value::Null, json!({})] {
+            assert!(matches!(
+                handle("create", json!([data]), None),
+                Ok(Action::Ui(UiRequest::OpenWindow { tab_id: None, urls, .. })) if urls.is_empty()
+            ));
+            assert!(matches!(
+                handle("create", json!([data]), Some(2)),
+                Ok(Action::Create {
+                    opens_window: true,
+                    url: None,
+                    ..
+                })
+            ));
+        }
         assert!(matches!(
             handle("create", json!([{ "tabId": 2 }]), None),
-            Ok(Action::Ui(UiRequest::OpenWindow { tab_id: Some(2), .. }))
+            Ok(Action::Ui(UiRequest::OpenWindow { tab_id: Some(2), urls, .. })) if urls.is_empty()
         ));
         // NB: From a window that no UI reported, a new window is a new tab.
         assert!(matches!(

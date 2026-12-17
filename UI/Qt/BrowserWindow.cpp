@@ -825,7 +825,12 @@ void BrowserWindow::open_new_tab(TabLocation location)
     // NB: With the focus already in the selected tab's address field, its focus ring moves to the new tab's field as it
     //     is, rather than fading in again.
     auto focus_ring_transition = focus_is_in_location_edit_of(*this) ? Tab::FocusRingTransition::Immediate : Tab::FocusRingTransition::FadeIn;
-    auto& tab = new_tab_from_url(Application::settings().new_tab_page_url(), Web::HTML::ActivateTab::Yes, location);
+    auto& tab = create_new_tab(Web::HTML::ActivateTab::Yes, location);
+    auto const& configured = Application::settings().new_tab_page_url();
+    if (configured == WebView::Settings::default_new_tab_page_url())
+        tab.view().load_new_tab_page();
+    else
+        tab.navigate(configured);
     tab.set_url_is_hidden(true);
     tab.focus_location_editor(focus_ring_transition);
 }

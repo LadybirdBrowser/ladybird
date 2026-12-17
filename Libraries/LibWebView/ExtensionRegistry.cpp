@@ -9,8 +9,11 @@
 #include <AK/JsonValue.h>
 #include <AK/Time.h>
 #include <LibURL/ExtensionScheme.h>
+#include <LibURL/Parser.h>
 #include <LibURL/URL.h>
+#include <LibWebView/BrowsingSession.h>
 #include <LibWebView/ExtensionRegistry.h>
+#include <LibWebView/Settings.h>
 #include <RustFFI.h>
 
 namespace WebView {
@@ -436,6 +439,19 @@ void ExtensionRegistry::record_blocking_web_request_listeners(Extension const& e
         warnln("Could not keep the webRequest listeners of the extension {} for its next start", extension.id());
 }
 
+URL::URL ExtensionRegistry::new_tab_page_url(IsPrivate is_private, URL::URL const& configured_url) const
+{
+    if (is_private == IsPrivate::Yes || configured_url != Settings::default_new_tab_page_url())
+        return configured_url;
+    auto page = FFI::web_extensions_registry_new_tab_page(m_registry);
+    if (page.length == 0)
+        return configured_url;
+    auto url = URL::Parser::basic_parse(StringView { reinterpret_cast<char const*>(page.data), page.length });
+    if (!url.has_value() || !extension_for_url(*url))
+        return configured_url;
+    return url.release_value();
+}
+
 RefPtr<Extension> ExtensionRegistry::find_by_id(StringView id) const
 {
     for (auto const& extension : m_extensions) {
@@ -466,12 +482,14 @@ RefPtr<Extension> ExtensionRegistry::extension_for_url(URL::URL const& url) cons
     return extension;
 }
 
-Vector<String> ExtensionRegistry::take_changed_settings()
+Vector<String> ExtensionRegistry::take_changed_settings(URL::URL const& configured_new_tab_page)
 {
+    auto page = new_tab_page_url(IsPrivate::No, configured_new_tab_page);
+    auto owner = page == configured_new_tab_page ? nullptr : extension_for_url(page);
+    auto url = page.serialize();
+    auto owner_id = owner ? owner->id().bytes_as_string_view() : StringView {};
     Vector<String> settings;
-    FFI::web_extensions_take_changed_settings(&settings, [](void* context, FFI::FfiBytes setting) {
-        static_cast<Vector<String>*>(context)->append(String::from_utf8_with_replacement_character({ reinterpret_cast<char const*>(setting.data), setting.length }));
-    });
+    FFI::web_extensions_take_changed_settings(bytes_of(url), bytes_of(owner_id), &settings, append_string);
     return settings;
 }
 

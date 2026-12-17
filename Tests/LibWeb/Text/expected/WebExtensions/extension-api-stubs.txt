@@ -83,7 +83,6 @@ browserSettings.contextMenuShowEvent: resolves {"value":"mousedown","levelOfCont
 browserSettings.ftpProtocolEnabled: resolves {"value":false,"levelOfControl":"not_controllable"}
 browserSettings.homepageOverride: resolves {"value":"about:newtab","levelOfControl":"not_controllable"}
 browserSettings.imageAnimationBehavior: resolves {"value":"normal","levelOfControl":"not_controllable"}
-browserSettings.newTabPageOverride: resolves {"value":"about:newtab","levelOfControl":"not_controllable"}
 browserSettings.newTabPosition: resolves {"value":"relatedAfterCurrent","levelOfControl":"not_controllable"}
 browserSettings.openBookmarksInNewTabs: resolves {"value":false,"levelOfControl":"not_controllable"}
 browserSettings.openSearchResultsInNewTabs: resolves {"value":false,"levelOfControl":"not_controllable"}

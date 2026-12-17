@@ -103,6 +103,7 @@ public:
     void take_frame_snapshot(Function<void(Optional<Gfx::ShareableBitmap>)>);
     void did_take_frame_snapshot(u64 request_id, Optional<Gfx::ShareableBitmap>);
     void set_has_system_focus(bool has_system_focus) { HubConnection::the().async_view_set_has_system_focus(view_id(), has_system_focus); }
+    void load_new_tab_page();
     void load(URL::URL const& url, Web::Bindings::NavigationHistoryBehavior navigation_history_behavior = Web::Bindings::NavigationHistoryBehavior::Auto);
     void load_from_user_input(URL::URL const&);
     void load_from_user_input(StringView input);
@@ -359,8 +360,9 @@ private:
     // 0 names no view: The Hub couldn't open the tab's page, so it keeps what it's asked for until Reload opens one.
     u64 m_view_id { 0 };
     Optional<Hub::View::InitialState> m_initial_state_to_open_view_with;
+    void load_url(Optional<URL::URL> const&, Web::Bindings::NavigationHistoryBehavior);
     struct DeferredLoad {
-        URL::URL url;
+        Optional<URL::URL> url;
         Web::Bindings::NavigationHistoryBehavior navigation_history_behavior;
     };
     void release_navigation_once_opened();

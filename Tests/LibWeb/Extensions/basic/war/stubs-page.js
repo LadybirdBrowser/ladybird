@@ -151,7 +151,7 @@
         for (const name of settingNames(names).filter(name => !controllable.includes(name)))
             report(`privacy.${group}.${name}: ${await settle(browser.privacy[group][name].get({}))}`);
     }
-    for (const name of settingNames(browser.browserSettings))
+    for (const name of settingNames(browser.browserSettings).filter(name => name !== "newTabPageOverride"))
         report(`browserSettings.${name}: ${await settle(browser.browserSettings[name].get({}))}`);
     report(
         `browserSettings.verticalTabs.set(): ${await settle(chrome.browserSettings.verticalTabs.set({ value: true }))}`

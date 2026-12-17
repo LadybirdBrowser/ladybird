@@ -114,7 +114,7 @@ void RemoteView::retry_opening_view()
     }
     if (auto navigation = exchange(m_navigation_once_opened, {}); navigation.has_value())
         navigation->visit(
-            [this](DeferredLoad& load) { this->load(load.url, load.navigation_history_behavior); },
+            [this](DeferredLoad& load) { load_url(load.url, load.navigation_history_behavior); },
             [this](Web::HTML::PreparedNavigationDescriptor& navigation) { load(move(navigation)); });
 }
 
@@ -128,7 +128,19 @@ void RemoteView::release_navigation_once_opened()
     m_navigation_once_opened.clear();
 }
 
+void RemoteView::load_new_tab_page()
+{
+    if (on_load_from_user_input)
+        on_load_from_user_input();
+    load_url({}, Web::Bindings::NavigationHistoryBehavior::Auto);
+}
+
 void RemoteView::load(URL::URL const& url, Web::Bindings::NavigationHistoryBehavior navigation_history_behavior)
+{
+    load_url(url, navigation_history_behavior);
+}
+
+void RemoteView::load_url(Optional<URL::URL> const& url, Web::Bindings::NavigationHistoryBehavior navigation_history_behavior)
 {
     if (m_view_id == 0) {
         release_navigation_once_opened();

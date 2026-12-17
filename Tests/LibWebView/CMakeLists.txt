@@ -94,6 +94,7 @@ set(TEST_SOURCES
     TestDownloadSegmentation.cpp
     TestDownloadStore.cpp
     TestExtension.cpp
+    TestExtensionNewTab.cpp
     TestExternalURLHandler.cpp
     TestFaviconStore.cpp
     TestForceDarkSettings.cpp

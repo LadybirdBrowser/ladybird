@@ -1742,17 +1742,19 @@ WindowConfiguration Application::configuration_for_new_window() const
 void Application::open_new_tab()
 {
     if (!m_active_window) {
-        new_window({ Application::settings().new_tab_page_url() });
+        open_new_window(WebView::IsPrivate::No);
         return;
     }
 
     m_active_window->open_new_tab();
 }
 
-void Application::open_new_window(WebView::IsPrivate is_private)
+BrowserWindow& Application::open_new_window(WebView::IsPrivate is_private)
 {
     // FIXME: Create a new tab page specific to private windows.
-    new_window({ Application::settings().new_tab_page_url() }, configuration_for_new_window(), BrowserWindow::IsPopupWindow::No, is_private);
+    return new_window({}, configuration_for_new_window(), BrowserWindow::IsPopupWindow::No, is_private, {}, ShowWindow::Yes, {}, [](BrowserWindow& window) {
+        window.open_new_tab();
+    });
 }
 
 void Application::restart_private_browsing_session()
@@ -1849,7 +1851,7 @@ void Application::cancel_private_session_restart()
 void Application::focus_location_editor()
 {
     if (!m_active_window) {
-        new_window({ Application::settings().new_tab_page_url() });
+        open_new_window(WebView::IsPrivate::No);
         return;
     }
 
@@ -2320,9 +2322,6 @@ void Application::do_window_request(WebView::WindowRequest const& request, Funct
             configuration.maximized = false;
         }
         auto is_popup = request.is_popup ? BrowserWindow::IsPopupWindow::Yes : BrowserWindow::IsPopupWindow::No;
-        auto urls = request.urls;
-        if (!tab && urls.is_empty())
-            urls.append(Application::settings().new_tab_page_url());
         auto arrange = [&](QWidget& new_window) {
             if (has_bounds)
                 set_window_frame(new_window, request);
@@ -2347,9 +2346,11 @@ void Application::do_window_request(WebView::WindowRequest const& request, Funct
                 return;
             }
         }
-        auto& new_window = this->new_window(tab ? Vector<URL::URL> {} : urls, configuration, is_popup, is_private, {}, ShowWindow::Yes, {}, [&](BrowserWindow& new_window) {
+        auto& new_window = this->new_window(tab ? Vector<URL::URL> {} : request.urls, configuration, is_popup, is_private, {}, ShowWindow::Yes, {}, [&](BrowserWindow& new_window) {
             if (tab)
                 window->move_tab_to_window(window->tab_index(tab), new_window, 0);
+            else if (request.urls.is_empty())
+                new_window.open_new_tab();
             arrange(new_window);
         });
 
@@ -2735,7 +2736,7 @@ void Application::display_update_check_result(WebView::UpdateCheckResult::Kind k
     auto window_for_result = [this]() -> BrowserWindow& {
         if (auto* window = active_window_if_any())
             return *window;
-        return new_window({ Application::settings().new_tab_page_url() }, configuration_for_new_window());
+        return open_new_window(WebView::IsPrivate::No);
     };
 
     switch (kind) {

@@ -1726,7 +1726,9 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
             reject("The tab could not be opened"_string);
             return;
         }
-        view->load_from_browser_ui(action.url.value_or(Application::settings().new_tab_page_url()));
+        view->load_from_browser_ui(action.url.value_or_lazy_evaluated([&] {
+            return Application::extension_registry().new_tab_page_url(view->is_private(), Application::settings().new_tab_page_url());
+        }));
         when_ready(*view, action.active == true, [call, opens_window = action.opens_window, window_key = action.window_key, pinned = action.pinned.value_or(false), moves = move(action.moves)](ViewImplementation const& view) {
             auto placement = placement_of(view);
             if (opens_window && placement.has_value())

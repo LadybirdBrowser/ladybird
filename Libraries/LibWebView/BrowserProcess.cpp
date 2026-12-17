@@ -580,13 +580,13 @@ void UIProcessConnectionFromClient::die()
 void UIProcessConnectionFromClient::create_new_tab(Vector<ByteString> urls)
 {
     if (on_new_tab)
-        on_new_tab(sanitize_urls(urls));
+        on_new_tab(urls.is_empty() ? Vector<URL::URL> {} : sanitize_urls(urls));
 }
 
 void UIProcessConnectionFromClient::create_new_window(Vector<ByteString> urls, IsPrivate is_private)
 {
     if (on_new_window)
-        on_new_window(sanitize_urls(urls), is_private);
+        on_new_window(urls.is_empty() ? Vector<URL::URL> {} : sanitize_urls(urls), is_private);
 }
 
 }
