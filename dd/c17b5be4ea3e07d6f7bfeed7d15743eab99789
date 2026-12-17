@@ -1,0 +1,16 @@
+Ladybird takes the fieldset’s placement in the parent grid and uses
+its anonymous content box as the subgrid. Firefox 151.0 and WebKit 26.5
+agree on the fieldset WPT, on subgridding both axes and on resizing the
+parent’s tracks. Chrome 159.0.8154.59 splits the fieldset into equal
+tracks. All three pass the button case.
+
+Gecko’s nsGridContainerFrame::GetGridContainerFrame() finds the
+fieldset’s inner frame with nsFieldSetFrame::GetInner(). WebKit lays
+out the fieldset’s grid in RenderGrid, handling its legend separately.
+Blink’s LayoutFieldset::InsertedIntoTree() creates an anonymous box for
+the grid inside the fieldset.
+
+With a 10px legend and a 20px first row, Ladybird, Firefox and WebKit
+start the second row at 20px. They also agree on intrinsic tracks, a
+gap, right-to-left placement, nesting and layout containment. Chrome
+places the second row at 10px with the legend.
