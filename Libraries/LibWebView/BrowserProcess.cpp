@@ -395,14 +395,21 @@ ErrorOr<BrowserProcess::ProcessDisposition> BrowserProcess::connect(Vector<ByteS
     return ProcessDisposition::ContinueMainProcess;
 }
 
+NewWindow BrowserProcess::window_for_handover(ReadonlySpan<ByteString> raw_urls, NewWindow new_window)
+{
+    if (new_window == NewWindow::No && raw_urls.is_empty())
+        return NewWindow::Yes;
+    return new_window;
+}
+
 static BrowserProcess::Handover hand_over(UIProcessClient& client, Vector<ByteString> const& raw_urls, NewWindow new_window, AK::Duration timeout)
 {
     auto deadline = MonotonicTime::now() + timeout;
     bool done = false;
-    switch (new_window) {
+    switch (auto window = BrowserProcess::window_for_handover(raw_urls, new_window)) {
     case NewWindow::Yes:
     case NewWindow::Private:
-        done = client.send_sync_until<Messages::UIProcessServer::CreateNewWindow>(deadline, raw_urls, new_window == NewWindow::Private ? IsPrivate::Yes : IsPrivate::No);
+        done = client.send_sync_until<Messages::UIProcessServer::CreateNewWindow>(deadline, raw_urls, window == NewWindow::Private ? IsPrivate::Yes : IsPrivate::No);
         break;
     case NewWindow::No:
         done = client.send_sync_until<Messages::UIProcessServer::CreateNewTab>(deadline, raw_urls);
