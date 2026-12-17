@@ -2049,10 +2049,15 @@ impl Projection {
     /// root it is a child of, or its parent.
     #[must_use]
     pub(in crate::css::style) fn inheritance_parent(&self, node: StyleNodeID) -> Option<StyleNodeID> {
-        if let Some(slot) = self.assigned_slot_of(node) {
+        // Only elements have a row of links here. Their slot and parent share that row.
+        if node.text_index().is_some() {
+            return self.text_assigned_slots.get(&node).copied();
+        }
+        let row = self.committed.get(node.element_slot())?;
+        if let Some(slot) = row.facts.lists.assigned_slot() {
             return Some(slot);
         }
-        let parent = self.parent(node)?;
+        let parent = row.links.parent?;
         Some(self.host_of(parent).unwrap_or(parent))
     }
 
@@ -2116,16 +2121,18 @@ impl Projection {
     /// The elements whose [`Self::inheritance_parent`] is `node`: a shadow host's shadow root
     /// children, a slot's assigned elements, and the children assigned to no slot.
     pub(in crate::css::style) fn style_children(&self, node: StyleNodeID) -> impl Iterator<Item = StyleNodeID> + '_ {
-        let shadow_root_children = self
-            .shadow_root_of(node)
+        let shadow = self.shadow(node);
+        let shadow_root_children = shadow
+            .and_then(|links| links.shadow_root)
             .into_iter()
             .flat_map(|shadow_root| self.children(shadow_root));
-        let assigned_elements = self.assigned_nodes_of(node).iter().copied().filter(move |&assigned| {
+        let assigned = shadow.map_or(&[][..], |links| links.assigned_nodes.as_slice());
+        let assigned_elements = assigned.iter().copied().filter(move |&assigned| {
             assigned.element_index().is_some() && self.assigned_slot_of(assigned) == Some(node)
         });
         // A child's slot and its next sibling share a row. Its parent is
         // already known here, as is the host if that parent is a shadow root.
-        let parent = self.host_of(node).unwrap_or(node);
+        let parent = shadow.and_then(|links| links.host).unwrap_or(node);
         let mut next = self.first_element_child(node);
         let own_children = std::iter::from_fn(move || {
             while let Some(child) = next {
