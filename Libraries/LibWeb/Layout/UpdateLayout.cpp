@@ -99,6 +99,9 @@ Layout::RustFFI::FfiLayoutUpdateHostCallbacks Document::layout_update_host_callb
             auto& document = *static_cast<Document*>(context);
             auto& layout_node = as<Layout::NodeWithStyle>(*static_cast<Layout::Node*>(Layout::RustFFI::render_state_node_shell_if_live(document.layout_node_arena().host(), read, slot)));
             layout_node.attach_style_resources(CSS::StyleRecordID { images.style_record }, images.holds_image_values ? Painting::StyleHoldsImageValues::Yes : Painting::StyleHoldsImageValues::No); },
+        .attach_style_images = [](void* context, Compositing::RustFFI::NodeSlotId slot, CSS::ComputedValuesFFI::StyleRecordGroups const* style, DOM::Node const* element) {
+            auto& document = *static_cast<Document*>(context);
+            Layout::RustFFI::layout_attach_style_images(document.layout_node_arena().host(), slot, style, &document, &document.css_image_resources(), document.page().client().device_pixels_per_css_pixel(), element); },
     };
 }
 

@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/background-image-survives-layout-tree-rebuild-ref.html">
+<style>
+    div {
+        width: 100px;
+        height: 100px;
+        background: url("../data/smiley.png") no-repeat;
+        background-size: 100px 100px;
+    }
+</style>
+<div></div>
+<div id="clear"></div>
+<div id="remove"></div>
+<script>
+    const image = new Image();
+    image.src = "../data/smiley.png";
+    image.decode().then(() => {
+        requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+                document.getElementById("clear").style.backgroundImage = "none";
+                document.getElementById("remove").remove();
+                requestAnimationFrame(() => {
+                    if (window.internals)
+                        internals.signalTestIsDone("PASS");
+                    else
+                        document.documentElement.classList.remove("reftest-wait");
+                });
+            });
+        });
+    });
+</script>
+</html>
