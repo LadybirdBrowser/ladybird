@@ -321,6 +321,9 @@ impl FactLists {
 
     /// The facts to edit, whose lists stay borrowed until an edit changes them.
     pub(super) fn edit(&self) -> FactListsEdit<'_> {
+        if self.0.is_none() {
+            return FactListsEdit::default();
+        }
         FactListsEdit {
             classes: EditedList::Held(self.classes()),
             attributes: EditedList::Held(self.attributes()),
@@ -449,6 +452,12 @@ pub(super) enum EditedList<'a, T: Copy, const INLINE: usize> {
     Changed(SmallVec<[T; INLINE]>),
 }
 
+impl<T: Copy, const INLINE: usize> Default for EditedList<'_, T, INLINE> {
+    fn default() -> Self {
+        Self::Held(&[])
+    }
+}
+
 impl<T: Copy, const INLINE: usize> EditedList<'_, T, INLINE> {
     pub(super) fn to_mut(&mut self) -> &mut SmallVec<[T; INLINE]> {
         if let Self::Held(list) = *self {
@@ -473,6 +482,7 @@ impl<T: Copy, const INLINE: usize> std::ops::Deref for EditedList<'_, T, INLINE>
 }
 
 /// The rare facts of an element, to edit.
+#[derive(Default)]
 pub(super) struct FactListsEdit<'a> {
     pub(super) classes: EditedList<'a, StyleAtomID, 4>,
     pub(super) attributes: EditedList<'a, AttributeFact, 4>,
