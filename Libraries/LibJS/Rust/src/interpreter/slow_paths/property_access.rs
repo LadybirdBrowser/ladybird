@@ -240,7 +240,7 @@ pub fn put_by_id(vm: &Vm, pc: u32, instruction: &op::PutById, values: &mut op::P
         asm_try!(
             vm,
             pc,
-            put_by_value_with_keyed_store_cache(vm, pc, base, 0, value, property_key, Some(cache))
+            put_by_value_with_keyed_store_cache(vm, pc, base, value, property_key, Some(cache))
         );
         return SlowPathControl::continue_at(pc + op::PutById::LENGTH);
     }
@@ -573,7 +573,7 @@ fn put_by_value_impl(
         && property_key.is_string()
         && put_kind_from_operand(instruction.kind) == PutKind::Normal
     {
-        return put_by_value_with_keyed_store_cache(vm, pc, base, property.0, value, &property_key, None);
+        return put_by_value_with_keyed_store_cache(vm, pc, base, value, &property_key, None);
     }
     put_by_property_key(
         vm,
@@ -591,16 +591,13 @@ fn put_by_value_impl(
 
 /// A plain string-keyed put into an object that the instruction's own cache does not take: through the VM's keyed
 /// property store cache, which remembers the writable own data properties such puts change and the properties they
-/// add by shape and name, like the keyed property lookup cache does for gets. A put it does not know is made with an
-/// empty cache of its own, and remembered: as a change or an addition if that cache could have made it, or as a put
-/// to make generically otherwise, so that other puts it cannot make only pay for the lookup. `cache_key` is the key the
-/// entries of that cache are for (see PropertyLookupCacheEntry::key; 0 for named puts). The changes and additions it
-/// makes or learns are also remembered in `site_cache`, the instruction's own cache, if one is given.
+/// add by shape and name, like the keyed property lookup cache does for gets. Any other put is remembered as one to
+/// make without a cache. What a put teaches is also remembered in `site_cache`, the instruction's own cache, if one is
+/// given.
 fn put_by_value_with_keyed_store_cache(
     vm: &Vm,
     pc: u32,
     base: Value,
-    cache_key: u64,
     value: Value,
     property_key: &PropertyKey,
     site_cache: Option<&PropertyLookupCache>,
@@ -610,20 +607,7 @@ fn put_by_value_with_keyed_store_cache(
     let shape = object.shape();
     let store_cache = vm.keyed_property_store_cache();
     let index = KeyedPropertyLookupCache::entry_index_for(shape, name);
-    let generic_put = |cache: Option<&PropertyLookupCache>, cache_key: u64| {
-        put_by_property_key(
-            vm,
-            base,
-            base,
-            value,
-            || base_text(vm),
-            property_key,
-            PutKind::Normal,
-            strict_at(vm, pc),
-            cache,
-            cache_key,
-        )
-    };
+    let put = || property_access::put_on_cache_miss(vm, base, object, base, value, property_key, strict_at(vm, pc));
     let shape_key = ShapeKey::of(shape);
     // NB: The instruction's own cache learns the puts this cache makes for it, like the caches of megamorphic gets do
     //     (see `get_by_value_with_keyed_cache()`), so that its compiled code finds the entry inline again.
@@ -663,37 +647,30 @@ fn put_by_value_with_keyed_store_cache(
                     return Ok(());
                 }
             }
-            _ => return generic_put(None, 0),
+            _ => return put().map(|_| ()),
         }
     }
 
-    let scratch_cache = vm.keyed_property_store_scratch_cache();
-    scratch_cache.forget_entries();
-    generic_put(Some(scratch_cache), cache_key)?;
-    let entry = scratch_cache.first_entry().unwrap_or_default();
-    scratch_cache.forget_entries();
-    // NB: Two names whose entries share a slot of this cache would otherwise miss both caches all the time.
-    if let Some(site_cache) = site_cache
-        && entry.entry_type != PropertyLookupCacheEntryType::Empty
-    {
-        site_cache.update(entry.entry_type, |site_entry| *site_entry = entry);
-    }
-    // NB: Puts the cache does not make are remembered with another type, for the shape they found.
     let mut lookup = KeyedPropertyLookup::for_shape(shape_key);
-    match entry.entry_type {
-        PropertyLookupCacheEntryType::ChangeOwnProperty
-            if entry.writes_data_property && entry.shape == Some(shape_key) =>
-        {
-            lookup.entry_type = PropertyLookupCacheEntryType::ChangeOwnProperty;
-            lookup.property_offset = entry.property_offset;
+    if let Some(entry) = put()? {
+        // NB: Two names whose entries share a slot of this cache would otherwise miss both caches all the time.
+        if let Some(site_cache) = site_cache {
+            site_cache.update(entry.entry_type, |slot| *slot = entry);
         }
-        PropertyLookupCacheEntryType::AddOwnProperty if entry.shape == Some(shape_key) && entry.new_shape.is_some() => {
-            lookup.entry_type = PropertyLookupCacheEntryType::AddOwnProperty;
-            lookup.property_offset = entry.property_offset;
-            lookup.prototype_chain_validity = entry.prototype_chain_validity;
-            lookup.new_shape = entry.new_shape;
+        debug_assert_eq!(entry.shape, Some(shape_key));
+        match entry.entry_type {
+            PropertyLookupCacheEntryType::ChangeOwnProperty if entry.writes_data_property => {
+                lookup.entry_type = entry.entry_type;
+                lookup.property_offset = entry.property_offset;
+            }
+            PropertyLookupCacheEntryType::AddOwnProperty => {
+                lookup.entry_type = entry.entry_type;
+                lookup.property_offset = entry.property_offset;
+                lookup.prototype_chain_validity = entry.prototype_chain_validity;
+                lookup.new_shape = entry.new_shape;
+            }
+            _ => {}
         }
-        _ => {}
     }
     store_cache.set_entry(index, lookup, name);
     Ok(())

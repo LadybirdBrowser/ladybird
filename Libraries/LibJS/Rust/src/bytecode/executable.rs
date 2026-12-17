@@ -271,8 +271,8 @@ struct MonomorphicData {
 struct UncacheableData(MonomorphicData);
 
 // SAFETY: Nothing writes the entry, so threads only ever read it: monomorphic_data() does not hand it out, so neither
-//         do first_entry_slot(), entries() and entry_slots_for_shape(), update(), forget_entries() and
-//         remove_dead_entries() skip the caches that share it, and clear() does not free it.
+//         do first_entry_slot(), entries() and entry_slots_for_shape(), update() and remove_dead_entries() skip the
+//         caches that share it, and clear() does not free it.
 unsafe impl Sync for UncacheableData {}
 
 static UNCACHEABLE_DATA: UncacheableData = UncacheableData(MonomorphicData {
@@ -665,19 +665,6 @@ impl PropertyLookupCache {
         self.clear();
         self.set_data(new_data, MEGAMORPHIC_DATA_TAG);
         true
-    }
-
-    /// Forgets the entries, but keeps the storage of a monomorphic cache, whose next entry then takes the place of the
-    /// empty one.
-    pub fn forget_entries(&self) {
-        if self.is_uncacheable() {
-            return;
-        }
-        if let Some(data) = self.monomorphic_data() {
-            data.entry.set(PropertyLookupCacheEntryData::default());
-            return;
-        }
-        self.clear();
     }
 
     pub fn clear(&self) {
