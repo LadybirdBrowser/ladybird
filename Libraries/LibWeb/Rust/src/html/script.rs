@@ -1958,3 +1958,9 @@ pub(crate) fn cloning_steps(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod ffi_test_stubs {
+    #[unsafe(no_mangle)]
+    extern "C" fn web_dom_document_stop_delaying_the_load_event(_delayer: std::ptr::NonNull<std::ffi::c_void>) {}
+}

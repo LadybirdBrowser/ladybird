@@ -1950,18 +1950,16 @@ pub fn set_select_size(cx: impl OnMainThread, this: &NodeCell, size: u32) {
     select::set_size(&mut main_thread, select, size);
 }
 
-/// The HTMLCollection whose cell starts at `collection`, if C++ keeps no state of its own for it, which C++ otherwise
-/// needs to find the elements it represents.
+/// The HTMLCollection whose cell starts at `collection`.
 ///
 /// # Safety
 ///
 /// The collection must be a live HTMLCollection, which the caller holds for as long as it holds the reference, and the
 /// call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn html_collection_without_cpp_state<'a>(collection: NonNull<c_void>) -> Option<&'a CollectionCell> {
+pub unsafe fn html_collection<'a>(collection: NonNull<c_void>) -> &'a CollectionCell {
     // SAFETY: Guaranteed by the caller.
-    let collection = unsafe { collection.cast::<CollectionCell>().as_ref() };
-    (!collection.has_cpp_state()).then_some(collection)
+    unsafe { collection.cast::<CollectionCell>().as_ref() }
 }
 
 /// https://dom.spec.whatwg.org/#dom-htmlcollection-length
@@ -1993,7 +1991,7 @@ pub unsafe fn collection_item(cx: impl OnMainThread, collection: &CollectionCell
 ///
 /// # Safety
 ///
-/// The list must be a live RadioNodeList whose nodes C++ brought up to date.
+/// The list must be a live RadioNodeList.
 #[inline(always)]
 pub unsafe fn radio_node_list_value(cx: impl OnMainThread, list: NonNull<c_void>) -> ak::Utf16String {
     let mut main_thread = main_thread(cx);
@@ -2005,7 +2003,7 @@ pub unsafe fn radio_node_list_value(cx: impl OnMainThread, list: NonNull<c_void>
 ///
 /// # Safety
 ///
-/// The list must be a live RadioNodeList whose nodes C++ brought up to date.
+/// The list must be a live RadioNodeList.
 #[inline(always)]
 pub unsafe fn set_radio_node_list_value(cx: impl OnMainThread, list: NonNull<c_void>, value: &ak::Utf16String) {
     let mut main_thread = main_thread(cx);
@@ -5046,7 +5044,7 @@ pub fn form_element_rel_list(cx: impl OnMainThread, this: &NodeCell) -> NonNull<
 /// https://html.spec.whatwg.org/multipage/forms.html#dom-form-elements
 pub fn form_element_elements(cx: impl OnMainThread, this: &NodeCell) -> NonNull<c_void> {
     let (mut main_thread, form) = main_thread_and_node(cx, this);
-    form::elements(&mut main_thread, form)
+    form::elements(&mut main_thread, form).cast()
 }
 
 /// https://html.spec.whatwg.org/multipage/forms.html#dom-form-length

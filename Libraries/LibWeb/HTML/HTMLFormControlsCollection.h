@@ -17,20 +17,14 @@ class HTMLFormControlsCollection : public DOM::HTMLCollection {
     GC_DECLARE_ALLOCATOR(HTMLFormControlsCollection);
 
 public:
-    [[nodiscard]] static GC::Ref<HTMLFormControlsCollection> create(DOM::ParentNode& root, Scope, HTMLFormElement& form, Filter filter);
+    [[nodiscard]] static GC::Ref<HTMLFormControlsCollection> create(HTMLFormElement& form);
 
     virtual ~HTMLFormControlsCollection() override;
 
     Variant<Empty, GC::Ref<DOM::Element>, GC::Ref<RadioNodeList>> named_item_or_radio_node_list(Utf16View name) const;
 
 private:
-    HTMLFormControlsCollection(DOM::ParentNode& root, Scope, HTMLFormElement& form, Filter filter);
-
-    virtual void collect_elements_into(GC::RootVector<GC::Ref<DOM::Node>>&) const override;
-
-    virtual void visit_edges(GC::Cell::Visitor&) override;
-
-    GC::Ref<HTMLFormElement> m_form;
+    explicit HTMLFormControlsCollection(HTMLFormElement& form);
 };
 
 }

@@ -3340,7 +3340,6 @@ fn direct_indexed_getters_check_the_class_bounds_and_cache() {
         wrappers: Default::default(),
         generation: 8,
         current_generation: core::ptr::from_ref(&GENERATION) as u64,
-        extra_state: 16,
         fixed: Some(FixedIndexedStorage {
             flags: 17,
             mask: 8,
@@ -3409,9 +3408,6 @@ fn direct_indexed_getters_check_the_class_bounds_and_cache() {
         object[9] += 1;
         assert_eq!(read(&object, 1), fallback);
         object[9] -= 1;
-        implementation[2] |= 1;
-        assert_eq!(read(&object, 1), fallback);
-        implementation[2] &= !1;
         implementation[1] = 0;
         assert_eq!(read(&object, 1), fallback);
         implementation[2] |= 8 << 8;
@@ -3452,7 +3448,6 @@ fn cached_direct_getters_need_a_current_value_or_a_fixed_field() {
         cached: u32,
         fixed: u32,
         flags: u8,
-        extra_state: u8,
     }
 
     let function = low_cell(&[0; 4]);
@@ -3466,7 +3461,6 @@ fn cached_direct_getters_need_a_current_value_or_a_fixed_field() {
         cached: 21,
         fixed: 42,
         flags: 0,
-        extra_state: 0,
     };
     fake.object[10] = core::ptr::from_ref(&implementation) as u64;
     let fixed = Some(FixedIndexedStorage {
@@ -3483,7 +3477,6 @@ fn cached_direct_getters_need_a_current_value_or_a_fixed_field() {
             wrappers: Default::default(),
             generation: 0,
             current_generation: core::ptr::from_ref(&generation) as u64,
-            extra_state: 17,
             fixed,
             length: 8,
             items: 0,
@@ -3510,9 +3503,6 @@ fn cached_direct_getters_need_a_current_value_or_a_fixed_field() {
         .0
     };
     assert_eq!(read(fixed), value::int32(21));
-    implementation.extra_state = 1;
-    assert_eq!(read(fixed), EXITED);
-    implementation.extra_state = 0;
     implementation.generation = 0;
     assert_eq!(read(fixed), EXITED);
     implementation.flags = 8;

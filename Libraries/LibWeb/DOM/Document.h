@@ -364,9 +364,6 @@ public:
     //     another dead cell can still reach them.
     GC_ALLOW_CELL_DESTRUCTOR virtual ~Document() override;
 
-    // The label elements in this document's tree (not in shadow trees), in tree order.
-    ReadonlySpan<GC::Weak<HTML::HTMLLabelElement>> label_elements() const;
-
     // The stamp of the last change to the state of the given type of an element whose node document this is, which
     // libweb_rust takes (see Rust/src/dom/collection.rs), for the collections whose filters read it.
     u64 collection_attribute_version(RustFFI::CollectionAttributeType attribute_type) const { return m_document_core.collection_attribute_versions[to_underlying(attribute_type) - 1]; }
@@ -2369,13 +2366,11 @@ private:
 
     Optional<AK::UnixDateTime> m_last_modified;
 
-    mutable Vector<GC::Weak<HTML::HTMLLabelElement>> m_label_elements;
 
     // The element the fragment last scrolled into view while the document loaded, and the viewport's scroll offset that
     // scroll left, so that the load can correct a layout shift above the element.
     GC::Weak<Element> m_element_fragment_scrolled_to_while_loading;
     Optional<CSSPixelPoint> m_viewport_scroll_offset_after_element_fragment_scroll;
-    mutable u64 m_label_elements_dom_tree_version { NumericLimits<u64>::max() };
 
     Vector<GC::Ref<Element>> m_elements_with_pending_top_layer_membership_change;
 

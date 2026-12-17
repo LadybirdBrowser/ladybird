@@ -74,7 +74,7 @@ pub(crate) fn non_empty_id<'a>(main_thread: &'a MainThread<'_>, element: NodeRef
 
 /// Whether `element` is in the subCollection of getting the "all"-named element(s) given `name`, which is not empty.
 /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#concept-get-all-named
-fn matches_name(main_thread: &MainThread<'_>, element: NodeRef, name: Utf16StringUnits<'_>) -> bool {
+pub(crate) fn matches_name(main_thread: &MainThread<'_>, element: NodeRef, name: Utf16StringUnits<'_>) -> bool {
     // * "all"-named elements with a name attribute equal to name, or
     if is_all_named_element(element)
         && non_empty_name(main_thread, element).is_some_and(|element_name| units_equal(element_name.units(), name))
@@ -259,24 +259,6 @@ pub(crate) fn get_the_all_indexed_or_named_elements(
 
     // 2. Return the result of getting the "all"-named element(s) from collection given nameOrIndex.
     get_the_all_named_elements(main_thread, root, name_or_index)
-}
-
-/// Whether `element` is in the HTMLCollection that getting the "all"-named element(s) given the string whose raw word
-/// is `name` returns, for the filter of that collection in C++.
-///
-/// # Safety
-///
-/// The element and the string must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_all_collection_element_matches_name(element: &NodeCell, name: usize) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, element) = unsafe { main_thread_and_node(element) };
-    if !element.is_element() {
-        return false;
-    }
-    // SAFETY: The caller lends the string for the call.
-    let name = unsafe { ak::Utf16String::from_raw_borrowed(name) };
-    matches_name(&main_thread, element, name.as_units())
 }
 
 /// Calls `append` with `names` and the raw word of each supported property name of the HTMLAllCollection rooted at

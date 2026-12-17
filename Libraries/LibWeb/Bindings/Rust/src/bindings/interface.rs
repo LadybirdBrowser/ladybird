@@ -993,7 +993,6 @@ pub(crate) fn install_direct_indexed_getter(vm: &Vm) {
         wrappers: WRAPPERS,
         generation: CollectionCore::STAMP_OFFSET as u32,
         current_generation: libweb_rust::dom::tree_version::last_stamp_address() as u64,
-        extra_state: CollectionCore::CPP_STATE_OFFSET as u32,
         length: direct_getters::Fields::NODE_LIST_LENGTH.offset,
         items: CollectionCore::ITEMS_OFFSET as u32,
         cached_item: CollectionCore::CURSOR_OFFSET as u32,

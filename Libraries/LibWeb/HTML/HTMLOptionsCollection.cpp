@@ -25,7 +25,7 @@ GC::Ref<HTMLOptionsCollection> HTMLOptionsCollection::create(HTMLSelectElement& 
 }
 
 HTMLOptionsCollection::HTMLOptionsCollection(HTMLSelectElement& select)
-    : DOM::HTMLCollection(select, Scope::Descendants, BuiltinFilter { .filter = DOM::RustFFI::CollectionFilter::SelectOptions }, AttributeInvalidationType::None)
+    : DOM::HTMLCollection(select, Scope::Descendants, Filter { .filter = DOM::RustFFI::CollectionFilter::SelectOptions })
 {
 }
 

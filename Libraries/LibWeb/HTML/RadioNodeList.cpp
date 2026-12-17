@@ -5,19 +5,20 @@
  */
 
 #include <LibGC/Heap.h>
+#include <LibWeb/HTML/HTMLFormElement.h>
 #include <LibWeb/HTML/RadioNodeList.h>
 
 namespace Web::HTML {
 
 GC_DEFINE_ALLOCATOR(RadioNodeList);
 
-GC::Ref<RadioNodeList> RadioNodeList::create(DOM::Node const& root, Scope scope, Filter filter, Kind kind)
+GC::Ref<RadioNodeList> RadioNodeList::create(HTMLFormElement const& form, DOM::RustFFI::CollectionFilter filter, Utf16FlyString name)
 {
-    return GC::Heap::the().allocate<RadioNodeList>(root, scope, filter, kind);
+    return GC::Heap::the().allocate<RadioNodeList>(form, filter, move(name));
 }
 
-RadioNodeList::RadioNodeList(DOM::Node const& root, Scope scope, Filter filter, Kind kind)
-    : DOM::LiveNodeList(root, scope, filter, kind)
+RadioNodeList::RadioNodeList(HTMLFormElement const& form, DOM::RustFFI::CollectionFilter filter, Utf16FlyString name)
+    : DOM::LiveNodeList(form, Scope::Descendants, filter, move(name))
 {
 }
 
