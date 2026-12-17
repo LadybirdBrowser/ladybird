@@ -1,0 +1,18 @@
+flow-root orphans and widows: 200,0 200,40
+flow-root widows only: 0,40 200,0
+flow-root one line allowed: 0,40 200,0
+flow-root orphans only: 200,0 200,40
+flow-root avoid break before: 0,40 200,0
+flow-root empty column: 0,0 200,0
+flow-root can move one: 0,40 200,0 200,40
+flow-root none to spare: 0,40 0,80 200,0
+flow-root can only move one: 0,40 0,80 200,0 200,40
+block orphans and widows: 200,0 200,40
+block widows only: 0,40 200,0
+block one line allowed: 0,40 200,0
+block orphans only: 200,0 200,40
+block avoid break before: 0,40 200,0
+block empty column: 0,0 200,0
+block can move one: 0,40 200,0 200,40
+block none to spare: 0,40 0,80 200,0
+block can only move one: 0,40 0,80 200,0 200,40

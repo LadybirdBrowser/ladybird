@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    main { width: 400px; height: 100px; columns: 2; column-gap: 0; column-fill: auto; font: 20px/40px monospace; }
+    span { display: inline-block; vertical-align: top; }
+</style>
+<body>
+<template>
+    <main><div style="height: 40px"></div><section></section></main>
+</template>
+<script>
+    test(() => {
+        function positions(display, label, orphans, widows, { breakBefore = "auto", first = false, lines = 2 } = {}) {
+            const main = document.querySelector("template").content.firstElementChild.cloneNode(true);
+            const section = main.lastElementChild;
+            Object.assign(section.style, { display, orphans, widows, breakBefore });
+            section.innerHTML = Array.from({ length: lines }, (_, i) => `<span>${i}</span>`).join("<br>");
+            if (lines > 2)
+                main.style.height = `${lines * 40}px`;
+            if (first) {
+                main.firstElementChild.remove();
+                main.style.height = "60px";
+            }
+            document.body.append(main);
+            const origin = main.getBoundingClientRect();
+            const coords = Array.from(section.querySelectorAll("span"), span => {
+                const rect = span.getBoundingClientRect();
+                return `${rect.x - origin.x},${rect.y - origin.y}`;
+            });
+            println(`${display} ${label}: ${coords.join(" ")}`);
+        }
+        for (const display of ["flow-root", "block"]) {
+            positions(display, "orphans and widows", 2, 2);
+            positions(display, "widows only", 1, 2);
+            positions(display, "one line allowed", 1, 1);
+            positions(display, "orphans only", 2, 1);
+            positions(display, "avoid break before", 2, 2, { breakBefore: "avoid-column" });
+            positions(display, "empty column", 2, 2, { first: true });
+            positions(display, "can move one", 1, 2, { lines: 3 });
+            positions(display, "none to spare", 2, 2, { lines: 3 });
+            positions(display, "can only move one", 2, 3, { lines: 4 });
+        }
+    });
+</script>

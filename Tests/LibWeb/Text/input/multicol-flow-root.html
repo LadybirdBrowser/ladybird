@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    main { width: 400px; height: 100px; columns: 2; column-fill: auto; font: 24px/40px sans-serif; }
+    section { display: flow-root; }
+</style>
+<main><section><div>A</div><div>B</div><div>C</div></section></main>
+<script>
+    test(() => {
+        const main = document.querySelector("main");
+        const section = main.firstElementChild;
+        function positions() {
+            const origin = main.getBoundingClientRect();
+            println(Array.from(main.querySelectorAll("div"), div => {
+                const rect = div.getBoundingClientRect();
+                return `${rect.x - origin.x},${rect.y - origin.y}`;
+            }).join(" "));
+        }
+        positions();
+        section.style.display = "block";
+        positions();
+        section.style.cssText = "display: flow-root; padding-top: 10px; box-sizing: border-box; width: 100%";
+        positions();
+        section.firstElementChild.style.height = "0";
+        positions();
+        section.lastElementChild.style.breakBefore = "column";
+        positions();
+        section.style.cssText = "";
+        section.firstElementChild.style.height = "";
+        section.lastElementChild.style.breakBefore = "";
+        section.outerHTML = "<section>" + section.outerHTML + "</section>";
+        positions();
+        main.innerHTML = "<div>A</div><section><div>B</div><div>C</div></section>";
+        positions();
+        main.querySelector("section").style.breakInside = "avoid";
+        positions();
+        main.querySelector("section").style.breakInside = "";
+        main.querySelector("section div").style.breakBefore = "column";
+        positions();
+        main.innerHTML = "<section></section><section><div>A</div><div>B</div><div>C</div></section>";
+        main.style.writingMode = "vertical-rl";
+        main.style.width = "100px";
+        main.style.height = "400px";
+        positions();
+    });
+</script>
