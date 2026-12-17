@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    section {
+        color: black;
+        transition: color 1s linear;
+    }
+    section:nth-child(even) {
+        color: rgb(0, 100, 0);
+    }
+    section.fixed {
+        transition-property: opacity;
+    }
+    section.parent::before {
+        content: "before";
+    }
+    main.changed > section {
+        color: rgb(200, 0, 0);
+    }
+</style>
+<main>
+    <section>A</section>
+    <section>B</section>
+    <section class="fixed">C</section>
+    <section>D</section>
+    <section class="parent"><span>E</span></section>
+    <section>F</section>
+    <section>G</section>
+</main>
+<script>
+    test(() => {
+        const main = document.querySelector("main");
+        internals.updateStyle();
+        main.className = "changed";
+        internals.updateStyle();
+
+        for (const [index, section] of Array.from(main.children).entries()) {
+            for (const transition of section.getAnimations()) {
+                transition.pause();
+                transition.currentTime = index * 100;
+            }
+        }
+
+        internals.updateStyle();
+        for (const section of main.children) {
+            println(getComputedStyle(section).color);
+            if (section.firstElementChild) {
+                println(getComputedStyle(section, "::before").color);
+                println(getComputedStyle(section.firstElementChild).color);
+            }
+        }
+    });
+</script>

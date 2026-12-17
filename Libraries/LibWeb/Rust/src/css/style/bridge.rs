@@ -743,6 +743,8 @@ impl MainEffects {
     /// The element owes the transition step, which the host runs against the record it moves from once it applied the
     /// plan.
     pub(crate) const TRANSITION_STEP: Self = Self(1 << 18);
+    /// The style update could decide the transition step from the element's records alone.
+    pub(crate) const DECIDED_TRANSITION_STEP: Self = Self(1 << 19);
 
     pub(crate) fn with(self, other: Self, condition: bool) -> Self {
         if condition { self | other } else { self }

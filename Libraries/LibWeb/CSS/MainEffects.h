@@ -34,6 +34,7 @@ enum class MainEffects : u32 {
     HostBoxFacts = 1 << 16,
     AnimationPlan = 1 << 17,
     TransitionStep = 1 << 18,
+    DecidedTransitionStep = 1 << 19,
 };
 
 AK_ENUM_BITWISE_OPERATORS(MainEffects);

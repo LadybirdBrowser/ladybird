@@ -723,7 +723,7 @@ static void collect_aspect_ratio_from_dimension_values(Vector<PresentationalHint
 // keep the frame from jumping; publishing that is the same animation overlay publication an animation sample performs,
 // on the same element, over the same base, and the step samples the transitions over the installed record as such a
 // sample does: the box-type transformation of the values they take adjusts the composition, and the base stays current.
-RequiredInvalidationAfterStyleChange StyleComputer::run_transition_step_for_installed_record(Layout::BegunRead const& read, DOM::AbstractElement abstract_element, InstalledStyle const& before_change_style) const
+Optional<StyleComputer::SampledAnimationOverlay> StyleComputer::sample_transition_step_for_installed_record(Layout::BegunRead const& read, DOM::AbstractElement abstract_element, InstalledStyle const& before_change_style) const
 {
     auto const installed_style = abstract_element.installed_style();
     if (!installed_style)
@@ -812,9 +812,13 @@ RequiredInvalidationAfterStyleChange StyleComputer::run_transition_step_for_inst
     } else if (!ComputedValuesFFI::rust_animation_working_set_animates(working_set.ptr())) {
         return {};
     }
-    SampledAnimationOverlay const overlay { abstract_element, working_set.ptr() };
-    StyleEngineFFI::FfiAnimationOverlayPublication publication;
-    publish_sampled_animation_overlays(read, { &overlay, 1 }, { &publication, 1 });
+    return SampledAnimationOverlay { abstract_element, move(working_set) };
+}
+
+RequiredInvalidationAfterStyleChange StyleComputer::install_transition_sample(Layout::BegunRead const& read, DOM::AbstractElement target, StyleEngineFFI::FfiAnimationOverlayPublication const& publication)
+{
+    auto& element = target.element();
+    auto pseudo_element = target.pseudo_element();
     element.refresh_computed_style(read, pseudo_element, InstalledStyle::adopt(publication.record));
     // NB: refresh_computed_style() shows the new record on the element's own layout node, unless the node shows a
     //     style the arena derived from the old one, which applying the style derives again. A transition that starts
@@ -1218,7 +1222,7 @@ void StyleComputer::publish_sampled_animation_overlays(Layout::BegunRead const& 
             .style_node = element.style_node_id().value(),
             .pseudo_kind = pseudo_element_to_ffi(abstract_element.pseudo_element()),
             .style_record = abstract_element.style_record_identity().value(),
-            .working_set = working_set,
+            .working_set = working_set.ptr(),
             .is_document_element = !abstract_element.pseudo_element().has_value() && element.is_document_element(),
             .custom_property_environment = custom_property_data ? custom_property_data->identity() : 0,
             .custom_property_store = custom_property_data ? custom_property_data->rust_store() : nullptr,
