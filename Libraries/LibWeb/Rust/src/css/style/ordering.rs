@@ -166,6 +166,8 @@ impl StyleEngine {
             atoms.insert(name);
             atoms.extend(classes.iter().copied());
         }
+        // NB: An element can have its name before the rules that name it are there.
+        atoms.extend(self.retained.view_transition_names.iter().map(|(_, &name)| name));
         (atoms, visited)
     }
 

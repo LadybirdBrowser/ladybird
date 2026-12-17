@@ -49,6 +49,7 @@ use crate::dom::entry_node::EntryNode;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::view_transition_tree::view_transition_tree_element_of_kind;
 use crate::fast_hash::FastSet;
 use crate::layout::node_data::NodeSlotId;
 use crate::render_state::{BegunRead, DocumentHost};
@@ -672,6 +673,16 @@ impl ComputedStyleDeclarations {
     }
 
     fn owner(&self, element: NodeRef) -> AbstractElement {
+        // NB: An element stands for a view transition pseudo-element while the view transition tree holds it.
+        if let Some(pseudo_element) = self.pseudo_element
+            && let Some(element) =
+                view_transition_tree_element_of_kind(element, pseudo_element, self.name_argument.as_ref())
+        {
+            return AbstractElement {
+                element,
+                pseudo_element: None,
+            };
+        }
         AbstractElement {
             element,
             pseudo_element: self.pseudo_element,

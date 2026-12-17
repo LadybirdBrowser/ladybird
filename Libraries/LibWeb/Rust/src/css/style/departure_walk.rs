@@ -299,6 +299,12 @@ fn record_subtree_disconnecting(
     });
 }
 
+/// Records the departure of `root`, the root of the view transition tree of a document element, which has no children
+/// left, before it is unlinked from the document element.
+pub(crate) fn record_view_transition_tree_disconnecting(main_thread: &mut MainThread<'_>, root: NodeRef) {
+    record_subtree_disconnecting(main_thread, root, PreviousSiblings::Arrived, Departing::Walked);
+}
+
 /// Records that `shadow_root` and its descendants are about to leave the tree with their host.
 pub(crate) fn record_shadow_tree_disconnecting(main_thread: &mut MainThread<'_>, shadow_root: NodeRef) {
     record_subtree_disconnecting(main_thread, shadow_root, PreviousSiblings::Arrived, Departing::Walked);

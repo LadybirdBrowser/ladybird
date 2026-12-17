@@ -157,7 +157,16 @@ pub(crate) fn set_associated_shadow_host_pseudo_element(
         .referenced_elements
         .get_or_init(Box::default)[usize::from(index)]
     .set(Some(element.pointer()));
+    stand_for_pseudo_element(main_thread, element, pseudo_element);
+}
 
+/// Has `element` stand for `pseudo_element` of the host of its tree, without the host knowing it by that: an element of
+/// a view transition tree is one of many of its kind, and takes it before it joins the tree. See view_transition_tree.rs.
+pub(super) fn stand_for_pseudo_element(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    pseudo_element: PseudoElementType,
+) {
     ensure_pseudo_elements(main_thread, element)
         .associated_shadow_host_pseudo_element
         .set(Some(pseudo_element));

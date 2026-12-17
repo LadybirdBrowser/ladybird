@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<style>
+    #a { width: 100px; height: 50px; view-transition-name: a; }
+    ::view-transition-group(a) { color: rgb(1, 2, 3); }
+</style>
+<div id="a"></div>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const lines = [];
+        const report = async (title, transition, remove) => {
+            await transition.ready;
+            const root = document.documentElement;
+            const style = getComputedStyle(root, "::view-transition-group(a)");
+            remove();
+            const ended = document.activeViewTransition === null;
+            const color = style.color;
+            let result;
+            await transition.finished.then(() => result = "fulfilled", error => result = `rejected (${error.name})`);
+            lines.push(`${title}: ended at once ${ended}, group color after ${color}, finished ${result}`);
+        };
+
+        const html = document.documentElement;
+        await report("removed", document.startViewTransition(), () => html.remove());
+        document.append(html);
+
+        await report("replaced", document.startViewTransition(), () => document.replaceChild(document.createElement("html"), document.documentElement));
+        document.documentElement.replaceWith(html);
+
+        const other = document.implementation.createHTMLDocument();
+        await report("adopted", document.startViewTransition(), () => other.adoptNode(html));
+        document.append(html);
+
+        await report("children replaced", document.startViewTransition(), () => document.replaceChildren(document.doctype));
+        document.append(html);
+
+        const transition = document.startViewTransition();
+        html.remove();
+        document.append(html);
+        let result;
+        await transition.ready.then(() => result = "fulfilled", error => result = `rejected (${error.name})`);
+        lines.push(`removed before ready: ready ${result}`);
+
+        for (const line of lines)
+            println(line);
+        done();
+    });
+</script>

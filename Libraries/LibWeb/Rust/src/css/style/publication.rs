@@ -952,6 +952,11 @@ pub(super) mod pseudo_kind {
         )
     }
 
+    /// https://drafts.csswg.org/css-view-transitions-1/#view-transition-pseudo-elements
+    pub(in crate::css::style) const fn is_view_transition(kind: u8) -> bool {
+        kind == crate::css::selector::PseudoElementType::ViewTransition as u8 || is_named_view_transition(kind)
+    }
+
     /// https://drafts.csswg.org/css-view-transitions-1/#named-view-transition-pseudo
     pub(in crate::css::style) const fn is_named_view_transition(kind: u8) -> bool {
         use crate::css::selector::PseudoElementType;

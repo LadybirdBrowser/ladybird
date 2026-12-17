@@ -549,6 +549,8 @@ struct ShadowLinks {
     shadow_root: Option<StyleNodeID>,
     /// A shadow root's host.
     host: Option<StyleNodeID>,
+    /// The root of a document element's view transition tree, whose host it is, though it is not its shadow root.
+    view_transition_root: Option<StyleNodeID>,
     /// A slot's assigned nodes, text nodes included, in the order the DOM assigned them.
     assigned_nodes: SharedList<StyleNodeID>,
     /// Every part name the element is addressable by, each with the host of the level that name
@@ -2047,6 +2049,25 @@ impl Projection {
         self.shadow(shadow_root)?.host
     }
 
+    /// The root of the view transition tree of `host`, a document element.
+    #[must_use]
+    pub(in crate::css::style) fn view_transition_root_of(&self, host: StyleNodeID) -> Option<StyleNodeID> {
+        self.shadow(host)?.view_transition_root
+    }
+
+    /// The roots of the trees whose elements stand for pseudo-elements of `host`: its shadow root and the root of its
+    /// view transition tree.
+    pub(in crate::css::style) fn pseudo_element_tree_roots(
+        &self,
+        host: StyleNodeID,
+    ) -> impl Iterator<Item = StyleNodeID> + '_ {
+        let shadow = self.shadow(host);
+        shadow
+            .and_then(|links| links.shadow_root)
+            .into_iter()
+            .chain(shadow.and_then(|links| links.view_transition_root))
+    }
+
     #[must_use]
     pub(in crate::css::style) fn assigned_slot_of(&self, node: StyleNodeID) -> Option<StyleNodeID> {
         match node.text_index() {
@@ -2177,7 +2198,8 @@ impl Projection {
     }
 
     /// The elements whose [`Self::inheritance_parent`] is `node`: a shadow host's shadow root
-    /// children, a slot's assigned elements, and the children assigned to no slot.
+    /// children, a slot's assigned elements, the children assigned to no slot, and the children of
+    /// the root of a document element's view transition tree.
     pub(in crate::css::style) fn style_children(&self, node: StyleNodeID) -> impl Iterator<Item = StyleNodeID> + '_ {
         let shadow = self.shadow(node);
         let shadow_root_children = shadow
@@ -2189,7 +2211,14 @@ impl Projection {
             assigned.element_index().is_some() && self.assigned_slot_of(assigned) == Some(node)
         });
         let own_children = self.own_style_children(node, shadow);
-        shadow_root_children.chain(assigned_elements).chain(own_children)
+        let view_transition_children = shadow
+            .and_then(|links| links.view_transition_root)
+            .into_iter()
+            .flat_map(|root| self.children(root));
+        shadow_root_children
+            .chain(assigned_elements)
+            .chain(own_children)
+            .chain(view_transition_children)
     }
 
     /// The children of `node`, whose shadow links are `shadow`, that are assigned to no slot.

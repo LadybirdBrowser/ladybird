@@ -111,6 +111,7 @@ fn drop_hook_exception(exception: &mut HookException) {
 #[repr(C)]
 pub struct DomHooks {
     pub tell_pointers_of_removal: extern "C" fn(old_parent: RawNodeRef),
+    pub document_element_leaves: extern "C" fn(document: RawNodeRef),
     pub throw_not_supported_error: extern "C" fn(exception: &mut HookException, message: ak::Span<'_, u8>),
     pub selected_range_changed: extern "C" fn(document: RawNodeRef),
     pub update_primary_selection: extern "C" fn(document: RawNodeRef),
@@ -878,6 +879,14 @@ pub(crate) fn enforce_meta_content_security_policy(
 ) {
     // SAFETY: The callback is called on the main thread with a live document and a live string.
     unsafe { (hooks(main_thread).element_steps.enforce_meta_content_security_policy)(document, input.raw_identity()) }
+}
+
+/// Ends the active view transition of `document`, if it has one, as its document element is about to be removed.
+///
+/// Runs no script. Changes the internal tree of the transition alone.
+#[inline]
+pub(crate) fn document_element_leaves(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    (hooks(main_thread).document_element_leaves)(document);
 }
 
 /// Tells the pointers of the page that nodes left `old_parent`, which they may have been over.

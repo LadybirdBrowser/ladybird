@@ -395,6 +395,14 @@ pub(crate) fn create_user_agent_shadow_root(
     shadow_root
 }
 
+/// Makes a closed shadow root without children, which is user agent internal, whose host is `host`, but which is not the
+/// shadow root of `host`, and returns it.
+pub(super) fn create_view_transition_tree_root(main_thread: &mut MainThread<'_>, host: NodeRef) -> NodeRef {
+    let shadow_root = node_objects::create_shadow_root(main_thread, host.document(), host, true);
+    core_of(&shadow_root).add_flags(SHADOW_ROOT_IS_USER_AGENT_INTERNAL);
+    shadow_root
+}
+
 /// See [`create_user_agent_shadow_root`], for HTML::MediaControls.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_dom_create_user_agent_shadow_root(host: EntryNode<'_>) -> RawNodeRef {

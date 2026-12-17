@@ -5,8 +5,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use core::cell::Cell;
-
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, RecordedCell, Trace, Vm};
 use libweb_rust::dom::node_class::node_classes;
 use libweb_rust::dom::node_core::DocumentCell;
@@ -28,10 +26,6 @@ use crate::html::visibility_state::VisibilityState;
 pub(crate) struct DocumentViewTransitions {
     // https://drafts.csswg.org/css-view-transitions-1/#document-active-view-transition
     active_view_transition: RecordedCell<Option<Ref<ViewTransition>>>,
-
-    // https://drafts.csswg.org/css-view-transitions-1/#document-show-view-transition-tree
-    #[gc(untraced)]
-    show_view_transition_tree: Cell<bool>,
 
     // https://drafts.csswg.org/css-view-transitions-1/#document-update-callback-queue
     update_callback_queue: GcRefCell<Vec<Ref<ViewTransition>>>,
@@ -56,7 +50,6 @@ impl CppDocument {
         self.view_transitions().unwrap_or_else(|| {
             let view_transitions = DOCUMENT_VIEW_TRANSITIONS_CLASS.allocate(vm, |_| DocumentViewTransitions {
                 active_view_transition: RecordedCell::new(None),
-                show_view_transition_tree: Cell::new(false),
                 update_callback_queue: GcRefCell::default(),
             });
             // SAFETY: The cell is of the class.
@@ -76,11 +69,6 @@ impl CppDocument {
         self.ensure_view_transitions(vm)
             .active_view_transition
             .set(view_transition);
-    }
-
-    /// https://drafts.csswg.org/css-view-transitions-1/#document-show-view-transition-tree
-    pub(super) fn set_show_view_transition_tree(&self, vm: &Vm, value: bool) {
-        self.ensure_view_transitions(vm).show_view_transition_tree.set(value);
     }
 
     pub(super) fn append_to_the_update_callback_queue(&self, vm: &Vm, view_transition: Ref<ViewTransition>) {
@@ -244,6 +232,26 @@ pub extern "C" fn web_rust_document_view_transition_page_visibility_change_steps
     document: &LentCppCell<cpp_class::Document>,
 ) {
     CppDocument::from_lent(document).view_transition_page_visibility_change_steps(Vm::of_this_thread());
+}
+
+/// Skips the active view transition of the document, if it has one, as its document element is about to be removed.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_rust_document_end_view_transition_as_document_element_leaves(
+    document: &LentCppCell<cpp_class::Document>,
+) {
+    let document = CppDocument::from_lent(document);
+    if let Some(active_view_transition) = document.active_view_transition() {
+        // NB: The removal of the document element runs no script here, so the reactions to the promises that the skip
+        //     settles are to wait until it is done. What removes the element has an execution context on the stack, which
+        //     keeps the end of this one from performing a microtask checkpoint.
+        with_temporary_execution_context(document.relevant_settings_object().realm(), || {
+            ViewTransition::skip_the_view_transition(
+                &active_view_transition,
+                Vm::of_this_thread(),
+                SkipReason::DOMException("InvalidStateError", "The document element was removed"),
+            );
+        });
+    }
 }
 
 #[unsafe(no_mangle)]

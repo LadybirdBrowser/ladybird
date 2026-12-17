@@ -53,6 +53,7 @@ use super::node_ref::NodeRef;
 use super::pseudo_element::PseudoElementsField;
 use super::top_layer::TopLayerField;
 use super::trace::WrappableMember;
+use super::view_transition_tree::ViewTransitionField;
 use crate::css::scroll_state::DocumentScrollStateField;
 use crate::css::style::element_parts::PartNamesField;
 use crate::html::attr_associated::AriaReferencesField;
@@ -229,6 +230,8 @@ pub(crate) struct RarerExtras {
     pub(super) manual_slot_assignment: ElementMember,
     /// The CONTENT_VISIBILITY_AUTO_* flags of an element, see element_visibility.rs.
     pub(super) content_visibility_auto_state: Cell<u8>,
+    /// The view transition tree of a document, or the pseudo-element an element of such a tree stands for.
+    pub(crate) view_transition: ViewTransitionField,
 }
 
 impl RareExtras {
@@ -285,6 +288,7 @@ unsafe impl Trace for RareExtrasField {
                 rarer.document_translator.trace(visitor);
                 rarer.navigable_container.trace(visitor);
                 rarer.manual_slot_assignment.trace(visitor);
+                rarer.view_transition.trace(visitor);
             }
         }
     }

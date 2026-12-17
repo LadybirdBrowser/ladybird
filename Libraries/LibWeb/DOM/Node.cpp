@@ -902,6 +902,11 @@ GC::Ptr<ShadowRoot> Node::containing_shadow_root()
 static_assert(IsTriviallyCopyable<GC::Ref<Node>> && sizeof(GC::Ref<Node>) == sizeof(void*));
 static_assert(IsTriviallyCopyable<GC::Ptr<Node>> && sizeof(GC::Ptr<Node>) == sizeof(void*));
 
+extern "C" {
+// Defined in Bindings/Rust/src/view_transition/document_view_transitions.rs.
+void web_rust_document_end_view_transition_as_document_element_leaves(Document const&);
+}
+
 // NB: Only the focused select takes typed keys, so one type-ahead search serves every select, rather than each select
 //     holding one of its own.
 struct TypeAheadSearch {
@@ -1274,6 +1279,12 @@ public:
         node->document().page().keyboard_scroll_dom_tree_changed(*node);
     }
 
+    static void document_element_leaves(Node* document)
+    {
+        if (as<Document>(*document).has_active_view_transition())
+            web_rust_document_end_view_transition_as_document_element_leaves(as<Document>(*document));
+    }
+
     static void remove_task(u64 task_id)
     {
         HTML::main_thread_event_loop().task_queue().remove_tasks_matching([&](auto const& task) {
@@ -1330,6 +1341,7 @@ void web_page_client_request_select_dropdown(Node* node, ReadonlySpan<RustFFI::S
 
 static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .tell_pointers_of_removal = RustDOMHooks::tell_pointers_of_removal,
+    .document_element_leaves = RustDOMHooks::document_element_leaves,
     .throw_not_supported_error = RustDOMHooks::throw_not_supported_error,
     .selected_range_changed = RustRangeHooks::selected_range_changed,
     .update_primary_selection = [](Node* document) { as<Document>(*document).page().update_primary_selection(); },
