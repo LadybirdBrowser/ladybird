@@ -1,0 +1,8 @@
+Ladybird separates a table heading from the first body row with one
+newline and omits trailing separators. All three engines agreed.
+WebKit’s Element::innerText() uses plainText() here, and Gecko’s
+nsGenericHTMLElement::GetInnerText() checks the frames. Blink uses
+ShouldEmitNewlineForTableRow() to check for a following row in another
+section of the same table.
+
+Compared in Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5.
