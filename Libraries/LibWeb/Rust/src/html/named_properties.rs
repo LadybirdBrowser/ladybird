@@ -20,7 +20,6 @@ use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::strings::BorrowedString;
-use crate::dom::strings::FlyStringField;
 use crate::dom::strings::units_equal;
 use crate::html::all_collection::non_empty_id;
 use crate::html::all_collection::non_empty_name;
@@ -124,7 +123,7 @@ pub(crate) fn is_named_element_with_name(
 /// Whether `element`, which is in the document tree of a window's associated Document, is among the named objects of the
 /// window with the name `name`.
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-nameditem-filter
-pub(crate) fn is_named_object_of_window(main_thread: &MainThread<'_>, element: NodeRef, name: &FlyStringField) -> bool {
+pub(crate) fn is_named_object_of_window(main_thread: &MainThread<'_>, element: NodeRef, name: &Utf16FlyString) -> bool {
     // Named objects of window (a Window object) with the name name, for the purposes of the above algorithm, consist of
     // the following:
 
@@ -142,7 +141,7 @@ pub(crate) fn is_named_object_of_window(main_thread: &MainThread<'_>, element: N
     );
     if is_named_by_name
         && non_empty_name(main_thread, element)
-            .is_some_and(|element_name| units_equal(element_name.units(), name.units()))
+            .is_some_and(|element_name| units_equal(element_name.units(), name.as_units()))
     {
         return true;
     }

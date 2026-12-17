@@ -1,5 +1,5 @@
 // https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#radionodelist
-[Exposed=Window, RustBindings]
+[Exposed=Window, ImplementedIn=Rust]
 interface RadioNodeList : NodeList {
-    [ImplementedIn=Rust] attribute DOMString value;
+    attribute DOMString value;
 };

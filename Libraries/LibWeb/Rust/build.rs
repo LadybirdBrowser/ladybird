@@ -3114,8 +3114,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "EventHooks".to_string(),
         "InsertionKind".to_string(),
         "RangeCore".to_string(),
-        "CollectionCore".to_string(),
-        "CollectionNames".to_string(),
         "RootedNodeListCore".to_string(),
         "SlotCore".to_string(),
         "OptionCore".to_string(),
@@ -3213,8 +3211,8 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         ("RangeRef", "GC::Ref<Web::DOM::Range>"),
         ("RangeMember", "GC::Member<Web::DOM::Range>"),
         ("AbstractRangeRef", "GC::Ref<Web::DOM::AbstractRange>"),
-        // NB: HTMLCollection and LiveNodeList share this base, whose start is theirs.
-        ("CollectionCell", "Web::Bindings::GCAllocatedWrappable"),
+        // NB: HTMLCollection and NodeList share this base, whose start is theirs.
+        ("CollectionCell", "Web::Bindings::RustInterfaceCell"),
         // NB: The visitor LibGC hands visit_edges(), which C++ passes as the GCVisitor of LibGC/CAPI.h.
         ("GCVisitor", "::GCVisitor"),
         // NB: The declarations of an element's style attribute, which its data keeps, as the value parser header
@@ -3253,7 +3251,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
     }
     expose_css_pixel_types_as_web_types(&mut dom_config);
     dom_config.after_includes.get_or_insert_with(String::new).push_str(
-        "\nnamespace Web { class EventHandler; }\nnamespace Web::DOM { class AbstractRange; class DOMEventListener; class Document; class Element; class Event; class EventTarget; class IDLEventListener; class MutationObserver; class Node; class ShadowRoot; struct MoveScope; enum class ScrollIntoViewMode : uint8_t; }\nnamespace Web::Bindings { class GCAllocatedWrappable; enum class ScrollBehavior : uint8_t; enum class ScrollLogicalPosition : uint8_t; }\nnamespace Web::HTML { class CustomElementDefinition; class CustomElementRegistry; class Window; }\nnamespace Web::Layout::RustFFI { struct DocumentHost; struct BegunRead; struct FfiSnapAreaIdentity; }\nnamespace Web::CSS::Parser::ValueParserFFI { struct DeclarationBlock; }\nnamespace Web::CSS::StyleEngineFFI { struct StyleRuleCache; }",
+        "\nnamespace Web { class EventHandler; }\nnamespace Web::DOM { class AbstractRange; class DOMEventListener; class Document; class Element; class Event; class EventTarget; class IDLEventListener; class MutationObserver; class Node; class ShadowRoot; struct MoveScope; enum class ScrollIntoViewMode : uint8_t; }\nnamespace Web::Bindings { class RustInterfaceCell; enum class ScrollBehavior : uint8_t; enum class ScrollLogicalPosition : uint8_t; }\nnamespace Web::HTML { class CustomElementDefinition; class CustomElementRegistry; class Window; }\nnamespace Web::Layout::RustFFI { struct DocumentHost; struct BegunRead; struct FfiSnapAreaIdentity; }\nnamespace Web::CSS::Parser::ValueParserFFI { struct DeclarationBlock; }\nnamespace Web::CSS::StyleEngineFFI { struct StyleRuleCache; }",
     );
     generate_ffi_header_strict(
         dom_config,

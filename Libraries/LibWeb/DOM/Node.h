@@ -561,8 +561,6 @@ public:
     }
 
 protected:
-    friend class HTMLCollection;
-
     struct RareData {
         AK_ALLOC_WITH_KMALLOC;
 

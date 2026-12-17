@@ -123,18 +123,21 @@ pub enum WrapperLink {
     /// Skip cells outside the given class by following their compressed pointer at `next`,
     /// or return null if there is no such link.
     OfClass { class: ClassIdRange, next: Option<u32> },
-    /// A pointer to storage containing a compressed pointer. Run the getter if either is missing.
-    Lazy { offset: u32 },
+    /// A pointer to storage containing a compressed pointer to a cell that holds its main world wrapper at `wrapper`.
+    /// Run the getter if any of them is missing.
+    Lazy { offset: u32, wrapper: u32 },
 }
 
-/// Indexed properties of the listed exact host classes. The embedder keeps a read-only
-/// view of either a single item or an array of compressed cell pointers. A stale generation
-/// or a missing index requires ordinary lookup.
+/// Indexed properties of the listed exact host classes, whose implementations hold their main world wrappers.
+/// The embedder keeps a read-only view of either a single item or an array of compressed pointers to wrappables.
+/// A stale generation or a missing index requires ordinary lookup.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DirectIndexedGetter {
     pub classes: &'static [u64],
     pub wrapper_implementation: u32,
-    pub wrappers: WrapperOffsets,
+    pub main_world_wrapper: u32,
+    /// How to find the wrapper of an item.
+    pub item_wrappers: WrapperOffsets,
     pub generation: u32,
     pub current_generation: u64,
     pub length: u32,
@@ -145,11 +148,9 @@ pub struct DirectIndexedGetter {
     pub fixed: Option<FixedIndexedStorage>,
 }
 
-/// Implementations with this flag set own an immutable array of full cell pointers instead.
+/// Implementations with this flag set have an array that never changes, whatever its generation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FixedIndexedStorage {
     pub flags: u32,
     pub mask: u8,
-    pub length: u32,
-    pub items: u32,
 }

@@ -18,7 +18,6 @@ use core::ptr::NonNull;
 use libgc_api::capi::GCVisitor;
 use libgc_api::{Trace, Visitor};
 
-use super::collection::CollectionCore;
 use super::event::EventCore;
 use super::node::heap_region_base;
 use super::node_class::NodeClassId;
@@ -169,17 +168,6 @@ pub unsafe extern "C" fn rust_dom_trace_event_core(core: &EventCore, visitor: *m
 /// See trace_core().
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_trace_range_core(core: &RangeCore, visitor: *mut GCVisitor) {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { trace_core(core, visitor) };
-}
-
-/// Traces the fields of a CollectionCore, see the module.
-///
-/// # Safety
-///
-/// See trace_core().
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_trace_collection_core(core: &CollectionCore, visitor: *mut GCVisitor) {
     // SAFETY: Guaranteed by the caller.
     unsafe { trace_core(core, visitor) };
 }

@@ -35,7 +35,7 @@ use libweb_rust::dom::bindings::{self as dom_bindings, HookException};
 use libweb_rust::dom::node_class::NodeClassId;
 
 use crate::bindings::cpp_cell::vm_of_cell;
-use crate::bindings::dom_node::throw_hook_exception;
+use crate::bindings::dom_node::{DomNode, throw_hook_exception};
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::define_to_string_tag;
 use crate::bindings::realm_data::wrapper_world_of;
@@ -44,7 +44,7 @@ use crate::bindings::wrapper::{
     preserve_wrapper, preserve_wrapper_after_adding_an_own_property, web_bindings_preserve_identity_of_platform_object,
     wrap_wrappable_in_realm,
 };
-use crate::html::named_items::{document_named_item_value, window_named_item_value};
+use crate::html::named_items::{document_named_item_value, form_named_item_value, window_named_item_value};
 
 /// Reads the value of an indexed property of a wrapper, if the index is a supported property index. The special
 /// operations of the interfaces implemented in Rust are the entry points that the generated bindings define for them.
@@ -66,11 +66,10 @@ pub(crate) type SupportedPropertyNames =
 /// Whether the name, an AK::Utf16FlyString, is a supported property name.
 pub(crate) type IsSupportedPropertyName = unsafe extern "C" fn(wrapper: *mut c_void, name: usize) -> bool;
 /// The special operations of the interfaces implemented in C++, which take the wrapped implementation object, a
-/// Bindings::Wrappable. The getters return the Bindings::Wrappable that is the value of the property, or null if the
-/// index is not a supported property index or the property has no value.
+/// Bindings::Wrappable. The getter returns the Bindings::Wrappable that is the value of the property, or null if the
+/// index is not a supported property index.
 pub(crate) type WrappableIndexedPropertyGetter =
     unsafe extern "C" fn(wrappable: *mut c_void, index: u32) -> *mut c_void;
-pub(crate) type WrappableNamedPropertyGetter = unsafe extern "C" fn(wrappable: *mut c_void, name: usize) -> *mut c_void;
 /// Sets the indexed property to the nullable Element, a Bindings::Wrappable or null, that the value converts to, or
 /// puts what the steps threw into the slot of the exception and returns false.
 pub(crate) type WrappableIndexedPropertySetter =
@@ -115,7 +114,6 @@ pub(crate) struct LegacyPlatformObjectInfo {
     pub(crate) is_supported_property_name: Option<IsSupportedPropertyName>,
 
     pub(crate) wrappable_item: Option<WrappableIndexedPropertyGetter>,
-    pub(crate) wrappable_named_item: Option<WrappableNamedPropertyGetter>,
     pub(crate) wrappable_set_value_of_new_indexed_property: Option<WrappableIndexedPropertySetter>,
     pub(crate) wrappable_set_value_of_existing_indexed_property: Option<WrappableIndexedPropertySetter>,
 }
@@ -147,7 +145,6 @@ impl LegacyPlatformObjectInfo {
         supported_property_names: None,
         is_supported_property_name: None,
         wrappable_item: None,
-        wrappable_named_item: None,
         wrappable_set_value_of_new_indexed_property: None,
         wrappable_set_value_of_existing_indexed_property: None,
     };
@@ -340,21 +337,17 @@ fn item_value(info: &LegacyPlatformObjectInfo, wrapper: Gc<Object>, index: u32) 
 }
 
 fn named_item_value(info: &LegacyPlatformObjectInfo, wrapper: Gc<Object>, name: &Utf16FlyString) -> Value {
-    if let Some(getter) = info.wrappable_named_item {
-        let wrappable = wrappable_of(&wrapper).expect("the wrapper of an interface implemented in C++ has a wrappable");
-        // SAFETY: The wrapper keeps the object that it wraps alive, and the name is live.
-        return match NonNull::new(unsafe { getter(wrappable.as_ptr(), name.raw_identity()) }) {
-            Some(value) => wrap_property_value(wrapper, value),
-            None => Value::UNDEFINED,
-        };
-    }
     let Some(named_item_value) = info.named_item_value else {
-        // NB: The named properties of a document are found here, as for no other interface implemented in C++.
+        // NB: The named properties of a document and of a form element are found here, as for no other interface
+        //     implemented in C++.
         if let Some(document) = wrappable_of(&wrapper).filter(|wrappable| {
             // SAFETY: The wrapper keeps the object that it wraps alive.
             unsafe { dom_bindings::node_class_id_of_wrappable(*wrappable) }.is_a(NodeClassId::Document)
         }) {
             return document_named_item_value(wrapper.shape().realm(), document, name);
+        }
+        if let Some(form) = DomNode::of_wrapper(&wrapper, NodeClassId::HTMLFormElement) {
+            return form_named_item_value(wrapper.shape().realm(), form, name);
         }
         return Value::UNDEFINED;
     };

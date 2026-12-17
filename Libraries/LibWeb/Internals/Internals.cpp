@@ -516,7 +516,7 @@ WebIDL::UnsignedLongLong Internals::message_port_pending_outgoing_message_count(
 
 bool Internals::html_collection_has_valid_cache(DOM::HTMLCollection& collection)
 {
-    return collection.cache_is_valid();
+    return DOM::RustFFI::rust_dom_collection_has_valid_cache(&collection);
 }
 
 void Internals::fail_next_message_port_transfer(HTML::MessagePort& port)

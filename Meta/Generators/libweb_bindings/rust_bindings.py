@@ -135,6 +135,7 @@ from Generators.libweb_bindings.rust_usage import DefinitionUsage
 from Generators.libweb_bindings.security_checks import SecurityCheckType
 from Generators.libweb_bindings.security_checks import cross_origin_functions
 from Generators.libweb_bindings.security_checks import window_member_is_cross_origin_accessible
+from Generators.libweb_bindings.wrappers import interface_and_inherited_interfaces
 from Generators.libweb_bindings.wrappers import wrapper_name
 from Utils.utils import title_case_to_snake_case
 from Utils.webidl_parser import Attribute
@@ -298,7 +299,8 @@ def direct_getter_fields(
     """The implementation describes the field. The interface determines how to check and unwrap the receiver."""
     value = checked_direct_getter_field(interface, member, context, cpp_offset)
     if is_implemented_in_rust(interface):
-        descriptor = f"rust_direct_getter::<Implementation>({value})"
+        subclasses = "true" if inheriting_interfaces(interface, context) else "false"
+        descriptor = f"rust_direct_getter::<Implementation>({value}, {subclasses})"
     else:
         node_class = node_class_name(interface, context)
         if node_class is not None:
@@ -372,21 +374,37 @@ def write_rust_wrapper_host_class(out: TextIO, context: GenerationContext, inter
     module = f"super::{rust_module_name(interface)}"
     has_cpp_ancestor = cpp_ancestor(interface, context) is not None
 
-    # NB: An interface that inherits indexed properties reads them through the entry point of the interface defining them.
+    # NB: An interface that inherits indexed or named properties reads them through the entry points of the interface
+    #     defining them.
     indexed_interface = rust_interface_with_indexed_properties(interface, context)
     supports_indexed_properties = indexed_interface is not None
     has_indexed_property_setter = rust_members(interface).indexed_property_setter is not None
-    named_properties = rust_members(interface).named_properties
+    named_interface = rust_interface_with_named_properties(interface, context)
+    named_properties = rust_members(named_interface).named_properties if named_interface is not None else None
     if has_indexed_property_setter and inheriting_interfaces(interface, context):
         raise UnsupportedByRustBindings(
             f"{interface.path}: {interface.name} has an indexed property setter and others inherit from it, which the "
             "Rust bindings do not handle yet"
         )
-    if named_properties is not None and inheriting_interfaces(interface, context):
+    if (
+        named_properties is not None
+        and (named_properties.setter is not None or named_properties.deleter is not None)
+        and inheriting_interfaces(interface, context)
+    ):
         raise UnsupportedByRustBindings(
-            f"{interface.path}: {interface.name} supports named properties and others inherit from it, which the "
-            "Rust bindings do not handle yet"
+            f"{interface.path}: {interface.name} has a named property setter or deleter and others inherit from it, "
+            "which the Rust bindings do not handle yet"
         )
+
+    indexed_property_setter_fields: List[Tuple[str, str]] = []
+    if has_indexed_property_setter:
+        indexed_property_setter_fields = [
+            (hook, f"Some({module}::{entry_point})")
+            for hook, entry_point in zip(
+                ("set_value_of_new_indexed_property", "set_value_of_existing_indexed_property"),
+                indexed_property_setter_entry_points(interface),
+            )
+        ]
 
     info_fields: Optional[List[Tuple[str, str]]] = None
     hooks = "core::ptr::null()"
@@ -417,17 +435,23 @@ def write_rust_wrapper_host_class(out: TextIO, context: GenerationContext, inter
                 f"{interface.path}: {interface.name} supports named properties and inherits from an interface "
                 "implemented in C++, which the Rust bindings do not handle yet"
             )
+        assert named_interface is not None
+        named_module = f"super::{rust_module_name(named_interface)}"
+        interfaces_in_chain = interface_and_inherited_interfaces(context, interface)
         setter = named_properties.setter
         deleter = named_properties.deleter
         info_fields = []
         if indexed_interface is not None:
             info_fields.append(("supports_indexed_properties", "true"))
         info_fields.append(("supports_named_properties", "true"))
+        if has_indexed_property_setter:
+            info_fields.append(("has_indexed_property_setter", "true"))
         if setter is not None:
             info_fields.append(("has_named_property_setter", "true"))
         if deleter is not None:
             info_fields.append(("has_named_property_deleter", "true"))
-        if "LegacyUnenumerableNamedProperties" in interface.extended_attributes:
+        # NB: The extended attribute applies to the interfaces that inherit from an interface with it as well.
+        if any("LegacyUnenumerableNamedProperties" in other.extended_attributes for other in interfaces_in_chain):
             info_fields.append(("has_legacy_unenumerable_named_properties_interface_extended_attribute", "true"))
         if "LegacyOverrideBuiltIns" in interface.extended_attributes:
             info_fields.append(("has_legacy_override_built_ins_interface_extended_attribute", "true"))
@@ -442,18 +466,27 @@ def write_rust_wrapper_host_class(out: TextIO, context: GenerationContext, inter
                     f"Some(super::{rust_module_name(indexed_interface)}::{item_value_entry_point(indexed_interface)})",
                 )
             )
-        info_fields.append(("named_item_value", f"Some({module}::{named_item_value_entry_point(interface)})"))
+        info_fields.extend(indexed_property_setter_fields)
+        info_fields.append(
+            ("named_item_value", f"Some({named_module}::{named_item_value_entry_point(named_interface)})")
+        )
         info_fields.extend(
-            (hook, f"Some({module}::{entry_point})")
-            for hook, entry_point in named_property_setter_hooks_and_entry_points(interface, setter)
+            (hook, f"Some({named_module}::{entry_point})")
+            for hook, entry_point in named_property_setter_hooks_and_entry_points(named_interface, setter)
         )
         if deleter is not None:
-            info_fields.append(("delete_value", f"Some({module}::{delete_value_entry_point(interface)})"))
+            info_fields.append(("delete_value", f"Some({named_module}::{delete_value_entry_point(named_interface)})"))
         info_fields.append(
-            ("supported_property_names", f"Some({module}::{supported_property_names_entry_point(interface)})")
+            (
+                "supported_property_names",
+                f"Some({named_module}::{supported_property_names_entry_point(named_interface)})",
+            )
         )
         info_fields.append(
-            ("is_supported_property_name", f"Some({module}::{is_supported_property_name_entry_point(interface)})")
+            (
+                "is_supported_property_name",
+                f"Some({named_module}::{is_supported_property_name_entry_point(named_interface)})",
+            )
         )
         documentation = """/// The wrappers are legacy platform objects, whose indexed properties, if any, the Rust bindings read, and whose named
 /// properties they read, set and delete: their implementation is a cell in their host data, not an implementation
@@ -489,14 +522,7 @@ def write_rust_wrapper_host_class(out: TextIO, context: GenerationContext, inter
                 f"Some(super::{rust_module_name(indexed_interface)}::{item_value_entry_point(indexed_interface)})",
             )
         )
-        if has_indexed_property_setter:
-            info_fields.extend(
-                (hook, f"Some({module}::{entry_point})")
-                for hook, entry_point in zip(
-                    ("set_value_of_new_indexed_property", "set_value_of_existing_indexed_property"),
-                    indexed_property_setter_entry_points(interface),
-                )
-            )
+        info_fields.extend(indexed_property_setter_fields)
         documentation = """/// The wrappers are legacy platform objects, whose indexed properties the Rust bindings read: their implementation is a
 /// cell in their host data, not an implementation object in their wrappable slot.
 """
@@ -2041,6 +2067,17 @@ def rust_interface_with_indexed_properties(interface: Interface, context: Genera
     return None
 
 
+def rust_interface_with_named_properties(interface: Interface, context: GenerationContext) -> Optional[Interface]:
+    """The interface implemented in Rust that defines the named properties of the interface: itself or the closest
+    ancestor implemented in Rust that has them, if any."""
+    candidate: Optional[Interface] = interface
+    while candidate is not None and is_implemented_in_rust(candidate):
+        if rust_members(candidate).named_properties is not None:
+            return candidate
+        candidate = context.interfaces.get(candidate.parent_name)
+    return None
+
+
 def item_value_entry_point(interface: Interface) -> str:
     return rust_entry_point_name(interface, "item_value")
 
@@ -2150,6 +2187,12 @@ def write_rust_indexed_property_setter(
         what,
         keeps_cells_alive=True,
     )
+    calls = [
+        f"cx.with_brand(|cx| Implementation::{method}(&implementation, cx, index, value))"
+        for method in ("set_value_of_new_indexed_property", "set_value_of_existing_indexed_property")
+    ]
+    if setter.has_ce_reactions:
+        calls = [with_ce_reactions(call) for call in calls]
     out.writelines(
         f"""
     /// The steps of the indexed property setter, which the internal methods of the wrapper run.
@@ -2170,17 +2213,14 @@ def write_rust_indexed_property_setter(
             let implementation = implementation_of::<Implementation>(wrapper);
             let cx = CallContext::new(vm, realm);
             let value = {conversion}?;
-            cx.with_brand(|cx| Implementation::{method}(&implementation, cx, index, value))
+            {call}
                 .map_err(|exception| exception.throw_in_current_realm(cx.vm()))?;
             Ok(Value::UNDEFINED)
         }};
         RawNativeFunctionResult::from_completion(steps())
     }}
 """
-        for method, entry_point in zip(
-            ("set_value_of_new_indexed_property", "set_value_of_existing_indexed_property"),
-            indexed_property_setter_entry_points(interface),
-        )
+        for call, entry_point in zip(calls, indexed_property_setter_entry_points(interface))
     )
 
 
@@ -2199,6 +2239,9 @@ def write_rust_named_properties(
         return_type = return_type.without_nullable()
         getter_result = "Ok(Some(value))"
     conversion = rust_to_js_value(return_type, "value", "&cx", context, what)
+    implementation = "implementation_of::<Implementation>(wrapper)"
+    if inheriting_interfaces(interface, context):
+        implementation = "receiver_of(wrapper)"
     out.write(
         f"""
     /// The value of the named property of the wrapper, if the name is a supported property name.
@@ -2215,7 +2258,7 @@ def write_rust_named_properties(
         let (vm, realm, wrapper) = unsafe {{ wrapper_entry_point_arguments(wrapper) }};
         // SAFETY: The caller passes a live fly string.
         let name = Utf16String::from(unsafe {{ Utf16FlyString::from_raw_borrowed(name) }});
-        let implementation = implementation_of::<Implementation>(wrapper);
+        let implementation = {implementation};
         let cx = CallContext::new(vm, realm);
         let {getter_result} = cx.with_brand(|cx| Implementation::{getter.method}(&implementation, cx, name)) else {{
             return false;
@@ -2238,7 +2281,7 @@ def write_rust_named_properties(
     ) {{
         // SAFETY: The caller passes a live wrapper.
         let (vm, realm, wrapper) = unsafe {{ wrapper_entry_point_arguments(wrapper) }};
-        let implementation = implementation_of::<Implementation>(wrapper);
+        let implementation = {implementation};
         let cx = CallContext::new(vm, realm);
         for name in cx.with_brand(|cx| Implementation::supported_property_names(&implementation, cx)) {{
             // SAFETY: The caller's append takes the reference that into_raw() gives up.
@@ -2259,7 +2302,7 @@ def write_rust_named_properties(
         let (vm, realm, wrapper) = unsafe {{ wrapper_entry_point_arguments(wrapper) }};
         // SAFETY: The caller passes a live fly string.
         let name = Utf16String::from(unsafe {{ Utf16FlyString::from_raw_borrowed(name) }});
-        let implementation = implementation_of::<Implementation>(wrapper);
+        let implementation = {implementation};
         let cx = CallContext::new(vm, realm);
         cx.with_brand(|cx| {{
             <Implementation as crate::bindings::interface::Wrappable>::is_supported_property_name(&implementation, cx, &name)

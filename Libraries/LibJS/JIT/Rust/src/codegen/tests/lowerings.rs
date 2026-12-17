@@ -3337,19 +3337,15 @@ fn direct_indexed_getters_check_the_class_bounds_and_cache() {
     let getter = DirectIndexedGetter {
         classes: &[0x1234, 0x5678],
         wrapper_implementation: 80,
-        wrappers: Default::default(),
+        main_world_wrapper: 0,
+        item_wrappers: Default::default(),
         generation: 8,
         current_generation: core::ptr::from_ref(&GENERATION) as u64,
-        fixed: Some(FixedIndexedStorage {
-            flags: 17,
-            mask: 8,
-            length: 24,
-            items: 40,
-        }),
+        fixed: Some(FixedIndexedStorage { flags: 17, mask: 8 }),
         length: 20,
         items: 32,
-        cached_item: 48,
-        cached_index: 52,
+        cached_item: 40,
+        cached_index: 44,
     };
     let program = assemble(|_| {
         vec![
@@ -3377,19 +3373,16 @@ fn direct_indexed_getters_check_the_class_bounds_and_cache() {
             }
         });
         let mut object = [0u64; 11];
-        let mut weak = [object.as_ptr() as u64];
         let result = [0u64; 2];
         let mut result_weak = [result.as_ptr() as u64];
         let target = low_cell(&[result_weak.as_ptr() as u64]);
         let items = [0, compressed(target) as u32];
-        let fixed_items = [target.as_ptr() as u64];
         let mut implementation = [
-            weak.as_ptr() as u64,
+            object.as_ptr() as u64,
             GENERATION,
             2 << 32,
-            1,
+            0,
             items.as_ptr() as u64,
-            fixed_items.as_ptr() as u64,
             0, // A single cached entry and its index
         ];
         object[1] = u64::from(FLAG_IS_PLATFORM_OBJECT);
@@ -3411,13 +3404,13 @@ fn direct_indexed_getters_check_the_class_bounds_and_cache() {
         implementation[1] = 0;
         assert_eq!(read(&object, 1), fallback);
         implementation[2] |= 8 << 8;
-        assert_eq!(read(&object, 0), object_value(&result));
+        assert_eq!(read(&object, 1), object_value(&result));
+        assert_eq!(read(&object, 2), fallback);
+        implementation[0] = 0;
         assert_eq!(read(&object, 1), fallback);
-        weak[0] = 0;
-        assert_eq!(read(&object, 0), fallback);
-        weak[0] = object.as_ptr() as u64;
+        implementation[0] = object.as_ptr() as u64;
         result_weak[0] = 0;
-        assert_eq!(read(&object, 0), fallback);
+        assert_eq!(read(&object, 1), fallback);
 
         // A live list with no known length or no cached items needs the ordinary getter.
         result_weak[0] = result.as_ptr() as u64;
@@ -3427,13 +3420,13 @@ fn direct_indexed_getters_check_the_class_bounds_and_cache() {
         implementation[2] = 2 << 32;
         implementation[4] = 0;
         assert_eq!(read(&object, 1), fallback);
-        implementation[6] = compressed(target) | (1 << 32);
+        implementation[5] = compressed(target) | (1 << 32);
         assert_eq!(read(&object, 1), object_value(&result));
         assert_eq!(read(&object, 0), fallback);
-        assert_eq!(implementation[6], compressed(target) | (1 << 32));
+        assert_eq!(implementation[5], compressed(target) | (1 << 32));
         implementation[1] = 0;
         assert_eq!(read(&object, 1), fallback);
-        std::hint::black_box((&object, &weak, &implementation, &items, &fixed_items, &result_weak));
+        std::hint::black_box((&object, &implementation, &items, &result_weak));
     }
 }
 
@@ -3445,8 +3438,7 @@ fn cached_direct_getters_need_a_current_value_or_a_fixed_field() {
     #[repr(C)]
     struct Implementation {
         generation: u64,
-        cached: u32,
-        fixed: u32,
+        length: u32,
         flags: u8,
     }
 
@@ -3458,23 +3450,18 @@ fn cached_direct_getters_need_a_current_value_or_a_fixed_field() {
     let generation = 1_u64 << 32;
     let mut implementation = Implementation {
         generation,
-        cached: 21,
-        fixed: 42,
+        length: 21,
         flags: 0,
     };
     fake.object[10] = core::ptr::from_ref(&implementation) as u64;
-    let fixed = Some(FixedIndexedStorage {
-        flags: 16,
-        mask: 8,
-        length: 12,
-        items: 0,
-    });
+    let fixed = Some(FixedIndexedStorage { flags: 12, mask: 8 });
     fake.object[9] = 0x1234;
     let read = |fixed| {
         let storage = DirectIndexedGetter {
             classes: &[0x1234],
             wrapper_implementation: 80,
-            wrappers: Default::default(),
+            main_world_wrapper: 0,
+            item_wrappers: Default::default(),
             generation: 0,
             current_generation: core::ptr::from_ref(&generation) as u64,
             fixed,
@@ -3506,10 +3493,10 @@ fn cached_direct_getters_need_a_current_value_or_a_fixed_field() {
     implementation.generation = 0;
     assert_eq!(read(fixed), EXITED);
     implementation.flags = 8;
-    assert_eq!(read(fixed), value::int32(42));
+    assert_eq!(read(fixed), value::int32(21));
     assert_eq!(read(None), EXITED);
     implementation.generation = generation;
-    implementation.cached = u32::MAX;
+    implementation.length = u32::MAX;
     assert_eq!(read(None), EXITED);
     std::hint::black_box((&accessor, &implementation, &generation));
 }

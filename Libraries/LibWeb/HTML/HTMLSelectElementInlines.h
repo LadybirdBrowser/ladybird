@@ -33,4 +33,10 @@ inline HTMLOptionElement* select_item(HTMLSelectElement const& select, WebIDL::U
     return static_cast<HTMLOptionElement*>(const_cast<DOM::Node*>(DOM::RustFFI::rust_html_select_item(&select, index)));
 }
 
+// https://html.spec.whatwg.org/multipage/form-elements.html#the-select-element:set-the-value-of-a-new-indexed-property
+inline WebIDL::ExceptionOr<void> select_set_value_of_indexed_property(HTMLSelectElement& select, u32 index, Optional<GC::Ref<DOM::Element>> option)
+{
+    return DOM::throw_if_not_valid(DOM::RustFFI::rust_html_options_set_value_of_indexed_property(&select, index, option.has_value() ? option->ptr() : nullptr));
+}
+
 }

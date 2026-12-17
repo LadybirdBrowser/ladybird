@@ -9,21 +9,24 @@
 
 use core::ffi::c_void;
 
-use ak::Utf16String;
+use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::Trace;
-use libweb_rust::dom::bindings::{self as dom_bindings, AllIndexedOrNamed};
+use libweb_rust::dom::bindings::{self as dom_bindings, AllIndexedOrNamed, CollectionFilter, CollectionNames};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
-use crate::bindings::dom_node::{wrap_node, wrapped_cpp_object};
-use crate::bindings::interface::{Wrappable, allocate, cell_into_abi};
+use crate::bindings::dom_node::wrap_node;
+use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
 use crate::dom::document::CppDocument;
+use crate::dom::html_collection::HTMLCollection;
 use crate::dom::node::node_of;
 
-unsafe extern "C" {
-    fn web_html_all_collection_named_collection(document: *mut c_void, name: usize) -> *mut c_void;
+/// (HTMLCollection or Element), the result of getting the "all"-indexed or named element(s).
+pub(crate) enum HTMLCollectionOrElement {
+    HTMLCollection(Ref<HTMLCollection>),
+    Element(CppInterface),
 }
 
 // https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#the-htmlallcollection-interface
@@ -42,27 +45,32 @@ impl HTMLAllCollection {
         cx: &BrandedCallContext<'_>,
         name_or_index: &Utf16String,
         allow_index: bool,
-    ) -> Option<CppInterface> {
+    ) -> Option<HTMLCollectionOrElement> {
         // SAFETY: The node is wrapped before anything calls into C++.
         let found = unsafe {
             dom_bindings::html_all_collection_indexed_or_named(cx, self.root.cell(), name_or_index, allow_index)
         };
         match found {
             AllIndexedOrNamed::None => None,
-            // SAFETY: The wrapper of an element is a wrapper of an object of (HTMLCollection or Element).
             AllIndexedOrNamed::One(element) => {
-                Some(unsafe { CppInterface::from_wrapper(wrap_node(cx, node_of(element))) })
+                // SAFETY: The wrapper of an element is a wrapper of an Element.
+                let element = unsafe { CppInterface::from_wrapper(wrap_node(cx, node_of(element))) };
+                Some(HTMLCollectionOrElement::Element(element))
             }
             AllIndexedOrNamed::Many => {
-                // SAFETY: The document is live, the string is lent for the call, and LibWeb returns a live
-                //         HTMLCollection.
-                let sub_collection = unsafe {
-                    wrapped_cpp_object(
-                        cx,
-                        web_html_all_collection_named_collection(self.root.as_ptr(), name_or_index.raw_identity()),
-                    )
+                // 2. Let subCollection be an HTMLCollection object rooted at the same Document as collection, whose
+                //    filter matches only elements that are either:
+                // 5. Otherwise, return subCollection.
+                let names = CollectionNames {
+                    name: Some(Utf16FlyString::from_utf16_string(name_or_index)),
+                    ..CollectionNames::default()
                 };
-                Some(sub_collection.expect("LibWeb makes the HTMLCollection"))
+                Some(HTMLCollectionOrElement::HTMLCollection(HTMLCollection::create(
+                    cx.vm(),
+                    self.root.cell(),
+                    CollectionFilter::AllNamedElements,
+                    names,
+                )))
             }
         }
     }
@@ -98,7 +106,7 @@ impl HTMLAllCollection {
         &self,
         cx: &BrandedCallContext<'_>,
         name: Utf16String,
-    ) -> WebIdlResult<Option<CppInterface>> {
+    ) -> WebIdlResult<Option<HTMLCollectionOrElement>> {
         // The namedItem(name) method steps are to return the result of getting the "all"-named element(s) from this
         // given name.
         Ok(self.get_the_all_indexed_or_named_elements(cx, &name, false))
@@ -109,7 +117,7 @@ impl HTMLAllCollection {
         &self,
         cx: &BrandedCallContext<'_>,
         name_or_index: Option<Utf16String>,
-    ) -> WebIdlResult<Option<CppInterface>> {
+    ) -> WebIdlResult<Option<HTMLCollectionOrElement>> {
         // 1. If nameOrIndex was not provided, return null.
         let Some(name_or_index) = name_or_index else {
             return Ok(None);

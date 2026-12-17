@@ -16,9 +16,12 @@ use libweb_rust::dom::node_class::NodeClassId;
 use super::html_options_collection::HTMLElementOrLong;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::dom_node::{DomNode, dom_exception, kept_collection, validity_exception};
+use crate::bindings::interface::Ref;
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
+use crate::dom::html_collection::HTMLCollection;
 use crate::dom::node::node_of;
+use crate::html::html_options_collection::HTMLOptionsCollection;
 
 pub(crate) use super::form_associated_element::{
     check_validity, form, report_validity, set_custom_validity, validation_message, validity, will_validate,
@@ -96,8 +99,7 @@ pub(crate) fn add_to_options(
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-options
-pub(crate) fn options(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<CppInterface> {
-    // NB: The collection is an HTMLOptionsCollection, which C++ allocates for the SelectOptions filter.
+pub(crate) fn options(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<HTMLOptionsCollection>> {
     Ok(kept_collection(this, cx, CollectionFilter::SelectOptions))
 }
 
@@ -159,7 +161,7 @@ pub(crate) fn remove_option(this: &DomNode, cx: &BrandedCallContext<'_>, index: 
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-selectedoptions
-pub(crate) fn selected_options(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<CppInterface> {
+pub(crate) fn selected_options(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<HTMLCollection>> {
     // The selectedOptions IDL attribute must return an HTMLCollection rooted at the select node, whose filter matches
     // the elements in the list of options that have their selectedness set to true.
     Ok(kept_collection(this, cx, CollectionFilter::SelectedOptions))

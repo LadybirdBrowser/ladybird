@@ -144,8 +144,8 @@ u8 web_html_window_named_item(Web::HTML::Window const& window, FlatPtr name, voi
         return to_underlying(HTML::NamedItemKind::Wrappable);
     }
     if (auto* collection = item.get_pointer<GC::Ref<DOM::HTMLCollection>>()) {
-        *out_item = static_cast<Bindings::Wrappable*>(collection->ptr());
-        return to_underlying(HTML::NamedItemKind::Wrappable);
+        *out_item = static_cast<Bindings::RustInterfaceCell*>(collection->ptr());
+        return to_underlying(HTML::NamedItemKind::HTMLCollection);
     }
     return to_underlying(HTML::NamedItemKind::None);
 }

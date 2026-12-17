@@ -47,6 +47,7 @@ use crate::css::css::{
 };
 use crate::css::style_property_map_read_only::StylePropertyMapReadOnly;
 use crate::dom::dom_token_list::DOMTokenList;
+use crate::dom::html_collection::HTMLCollection;
 use crate::dom::named_node_map::NamedNodeMap;
 use crate::dom::shadow_root::{ShadowRootMode, SlotAssignmentMode};
 use crate::geometry::dom_rect::DOMRect;
@@ -935,35 +936,29 @@ pub(crate) fn matches(this: &DomNode, cx: &BrandedCallContext<'_>, selectors: Ut
 /// https://dom.spec.whatwg.org/#dom-element-getelementsbytagname
 pub(crate) fn get_elements_by_tag_name(
     this: &DomNode,
-    cx: &BrandedCallContext<'_>,
+    _: &BrandedCallContext<'_>,
     qualified_name: Utf16String,
-) -> WebIdlResult<CppInterface> {
-    node_collection(this, cx, NodeCollection::TagName, Some(&qualified_name), None)
+) -> WebIdlResult<Ref<HTMLCollection>> {
+    node_collection(this, NodeCollection::TagName, Some(&qualified_name), None)
 }
 
 /// https://dom.spec.whatwg.org/#dom-element-getelementsbytagnamens
 pub(crate) fn get_elements_by_tag_name_ns(
     this: &DomNode,
-    cx: &BrandedCallContext<'_>,
+    _: &BrandedCallContext<'_>,
     namespace: Option<Utf16String>,
     local_name: Utf16String,
-) -> WebIdlResult<CppInterface> {
-    node_collection(
-        this,
-        cx,
-        NodeCollection::TagNameNS,
-        namespace.as_ref(),
-        Some(&local_name),
-    )
+) -> WebIdlResult<Ref<HTMLCollection>> {
+    node_collection(this, NodeCollection::TagNameNS, namespace.as_ref(), Some(&local_name))
 }
 
 /// https://dom.spec.whatwg.org/#dom-element-getelementsbyclassname
 pub(crate) fn get_elements_by_class_name(
     this: &DomNode,
-    cx: &BrandedCallContext<'_>,
+    _: &BrandedCallContext<'_>,
     class_names: Utf16String,
-) -> WebIdlResult<CppInterface> {
-    node_collection(this, cx, NodeCollection::ClassName, Some(&class_names), None)
+) -> WebIdlResult<Ref<HTMLCollection>> {
+    node_collection(this, NodeCollection::ClassName, Some(&class_names), None)
 }
 
 fn insert_adjacent(

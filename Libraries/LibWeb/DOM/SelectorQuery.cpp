@@ -11,11 +11,11 @@
 #include <LibGC/WeakInlines.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
+#include <LibWeb/DOM/NodeList.h>
 #include <LibWeb/DOM/ParentNode.h>
 #include <LibWeb/DOM/RootedNodeList.h>
 #include <LibWeb/DOM/SelectorQuery.h>
 #include <LibWeb/DOM/ShadowRoot.h>
-#include <LibWeb/DOM/StaticNodeList.h>
 #include <LibWeb/HTML/HTMLHeadingElement.h>
 #include <LibWeb/Namespace.h>
 #include <LibWeb/SelectorRustFFI.h>
@@ -310,7 +310,7 @@ static GC::Ref<NodeList> create_node_list(GC::WeakVector<Element> const& element
     nodes.ensure_capacity(elements.size());
     for (auto& element : elements)
         nodes.unchecked_append(element);
-    return StaticNodeList::create(move(nodes));
+    return NodeList::create_static(nodes);
 }
 
 // https://dom.spec.whatwg.org/#scope-match-a-selectors-string
@@ -318,7 +318,7 @@ static GC::Ref<NodeList> create_node_list(GC::WeakVector<Element> const& element
 GC::Ref<NodeList> SelectorQuery::query_all(ParentNode& root) const
 {
     if (!root.first_element_child())
-        return StaticNodeList::create(ReadonlySpan<GC::Ref<Node>> {});
+        return NodeList::create_static({});
 
     auto& document = root.document();
     if (m_is_result_cacheable) {
@@ -339,7 +339,7 @@ GC::Ref<NodeList> SelectorQuery::query_all(ParentNode& root) const
 
     if (m_is_result_cacheable)
         document.query_selector_result_cache().set(root, *this, QuerySelectorResultCache::ResultType::All, nodes);
-    return StaticNodeList::create(move(nodes));
+    return NodeList::create_static(nodes);
 }
 
 GC_DEFINE_ALLOCATOR(QuerySelectorResultCache);

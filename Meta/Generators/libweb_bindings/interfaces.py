@@ -81,7 +81,6 @@ def write_wrapper_implementation(
         return
 
     named_and_indexed_properties.write_legacy_platform_object_hook_implementations(out, context, includes, interface)
-    named_and_indexed_properties.write_named_item_value_implementation(out, context, includes, interface)
 
 
 def write_declaration(

@@ -14,7 +14,7 @@ use core::ptr::NonNull;
 use ak::Span;
 use libjs_rust::api::{
     Array, EmbedderCell, EmbedderClass, EmbedderValue, Gc, MarkedVec, Object, PrimitiveString, PropertyKey, Realm,
-    Root, ShouldThrowExceptions, Trace, Utf16View, Value, Vm, call, wrappable_of,
+    Root, ShouldThrowExceptions, Trace, Utf16View, Value, Vm, call,
 };
 use libweb_rust::dom::node_class::NodeClassId;
 
@@ -26,6 +26,7 @@ use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::event_target::current_high_resolution_time;
 use crate::bindings::interface::{implementation_if_wrapper, with_temporary_execution_context};
 use crate::bindings::lent_string::LentUtf16FlyString;
+use crate::dom::collection::{is_html_collection, is_node_list};
 use crate::dom::custom_event::create_trusted_custom_event;
 use crate::dom::dom_token_list::DOMTokenList;
 use crate::file_api::file_list::FileList;
@@ -139,7 +140,6 @@ unsafe extern "C" {
         browsing_context: *mut c_void,
         reference: Span<'_, u8>,
     ) -> *mut c_void;
-    fn web_webdriver_is_platform_collection(wrappable: *mut c_void) -> bool;
     fn web_webdriver_deserialize_web_frame_or_window(
         error: &ErrorSlot,
         reference: Span<'_, u8>,
@@ -699,8 +699,8 @@ fn is_collection(value: Gc<Object>) -> bool {
         || implementation_if_wrapper::<DOMTokenList>(value).is_some()
         || implementation_if_wrapper::<FileList>(value).is_some()
         || implementation_if_wrapper::<HTMLAllCollection>(value).is_some()
-        // SAFETY: The wrapper keeps its live wrappable alive.
-        || wrappable_of(&value).is_some_and(|wrappable| unsafe { web_webdriver_is_platform_collection(wrappable.as_ptr()) })
+        || is_html_collection(value)
+        || is_node_list(value)
 }
 
 /// A JSON value that C++ lends converted to a JS value in the realm, whose objects have the prototype, given the nodes

@@ -15,11 +15,12 @@ use std::collections::HashMap;
 use ak::{Span, Utf16String};
 use libjs_rust::api::{
     Array, Date, Error, FunctionObject, Gc, GcRefCell, Map, MarkedVec, NativeFunction, Object, PrintContext,
-    PropertyKey, ProxyObject, RegExpObject, Set, Trace, Utf16View, Value, Vm, call, print, wrappable_of,
+    PropertyKey, ProxyObject, RegExpObject, Set, Trace, Utf16View, Value, Vm, call, print,
 };
 use libweb_rust::dom::node_class::NodeClassId;
 
 use crate::bindings::dom_node::DomNode;
+use crate::dom::collection::{is_html_collection, is_node_list};
 use crate::webdriver::json::{
     ErrorSlot, Json, JsonBuilder, JsonCloneSteps, JsonNodeSteps, JsonObject, json_clone_steps,
 };
@@ -121,9 +122,6 @@ unsafe extern "C" {
 
     /// The value, getter or setter of the property, which this sets to a new value.
     fn web_devtools_set_property_value(property: &DebuggerProperty, which: PropertyValue) -> *const DebuggerValue;
-
-    /// Whether the wrappable is a NodeList or an HTMLCollection.
-    fn web_devtools_is_node_list_or_html_collection(wrappable: *mut c_void) -> bool;
 
     /// Lends the grip fields of the node to the steps.
     fn web_devtools_node_grip_fields(node: *mut c_void, context: *mut c_void, steps: JsonNodeSteps);
@@ -239,12 +237,7 @@ fn read_named_property_without_running_script(vm: &Vm, object: Gc<Object>, name:
 
 /// The length of an array, or of a list of nodes, whose items a preview lists by index.
 fn array_like_length(vm: &Vm, object: Gc<Object>) -> Option<u32> {
-    // SAFETY: The wrapper keeps its live wrappable alive.
-    let is_node_collection = || {
-        wrappable_of(&object)
-            .is_some_and(|wrappable| unsafe { web_devtools_is_node_list_or_html_collection(wrappable.as_ptr()) })
-    };
-    if object.downcast::<Array>().is_none() && !is_node_collection() {
+    if object.downcast::<Array>().is_none() && !is_node_list(object) && !is_html_collection(object) {
         return None;
     }
 

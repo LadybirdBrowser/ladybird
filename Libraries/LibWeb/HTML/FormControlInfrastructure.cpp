@@ -9,10 +9,9 @@
 #include <LibWeb/FileAPI/File.h>
 #include <LibWeb/HTML/FormControlInfrastructure.h>
 #include <LibWeb/HTML/FormDataEvent.h>
-#include <LibWeb/HTML/HTMLFormControlsCollection.h>
 #include <LibWeb/HTML/HTMLFormElement.h>
+#include <LibWeb/HTML/HTMLOptionElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
-#include <LibWeb/HTML/RadioNodeList.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/XHR/FormData.h>
@@ -122,18 +121,10 @@ GC::RootVector<GC::Ref<DOM::Element>> form_submittable_elements(HTMLFormElement 
     return submittable_elements;
 }
 
-// https://html.spec.whatwg.org/multipage/forms.html#dom-form-nameditem
-// NB: libweb_rust finds the candidates and keeps the past names map, see Rust/src/html/form.rs, and this builds the live
-//     RadioNodeList of step 4 where there is more than one.
-Variant<Empty, GC::Ref<DOM::Node>, GC::Ref<RadioNodeList>> form_named_item_or_radio_node_list(HTMLFormElement const& form, Utf16FlyString const& name)
+// https://html.spec.whatwg.org/multipage/form-elements.html#dom-option-selected
+void option_set_selected(HTMLOptionElement& option, bool selected)
 {
-    u8 many = 0;
-    if (auto const* node = DOM::RustFFI::rust_html_form_named_item(&form, name.raw_identity(), &many))
-        return GC::Ref { const_cast<DOM::Node&>(*node) };
-    if (!many)
-        return Empty {};
-    auto filter = many == 2 ? DOM::RustFFI::CollectionFilter::NamedFormImages : DOM::RustFFI::CollectionFilter::NamedFormControls;
-    return RadioNodeList::create(form, filter, name);
+    DOM::RustFFI::rust_html_option_set_selected(&option, selected);
 }
 
 void web_html_form_element_submittable_elements(HTMLFormElement& form, void* elements, void (*on_element)(void*, DOM::Element*))

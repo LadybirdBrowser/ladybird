@@ -7,15 +7,14 @@
 //! The members of SVGSVGElement that are implemented in Rust,
 //! https://svgwg.org/svg2-draft/struct.html#InterfaceSVGSVGElement
 
-use core::ffi::c_void;
-
+use libweb_rust::dom::bindings::Collection;
 use libweb_rust::svg_animation;
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::conversions::CppInterface;
-use crate::bindings::dom_node::{DomNode, wrapped_cpp_object};
+use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::{Ref, allocate};
 use crate::bindings::world::BrandedCallContext;
+use crate::dom::node_list::NodeList;
 use crate::geometry::dictionaries::DOMMatrix2DInit;
 use crate::geometry::dom_matrix::DOMMatrix;
 use crate::geometry::dom_matrix_read_only::DOMMatrixReadOnly;
@@ -98,14 +97,11 @@ pub(crate) fn create_svg_transform_from_matrix(
 pub(crate) use crate::dom::node::get_element_by_id;
 pub(crate) use crate::svg::svg_fit_to_view_box::{preserve_aspect_ratio, view_box};
 
-unsafe extern "C" {
-    /// A new, empty StaticNodeList.
-    fn web_dom_create_empty_static_node_list() -> *mut c_void;
-}
-
-fn empty_node_list(cx: &BrandedCallContext<'_>) -> CppInterface {
-    // SAFETY: LibWeb returns a live NodeList.
-    unsafe { wrapped_cpp_object(cx, web_dom_create_empty_static_node_list()) }.expect("LibWeb returns a NodeList")
+fn empty_node_list(cx: &BrandedCallContext<'_>) -> Ref<NodeList> {
+    // SAFETY: There are no nodes, and a call context is only made on the main thread.
+    allocate(cx.vm(), |_| {
+        NodeList::new(unsafe { Collection::new_static(core::iter::empty()) })
+    })
 }
 
 // https://svgwg.org/svg2-draft/struct.html#__svg__SVGSVGElement__currentScale
@@ -126,7 +122,7 @@ pub(crate) fn get_intersection_list(
     cx: &BrandedCallContext<'_>,
     _: AnyDOMRectReadOnly,
     _: Option<DomNode>,
-) -> WebIdlResult<CppInterface> {
+) -> WebIdlResult<Ref<NodeList>> {
     // FIXME: Implement the intersection list.
     Ok(empty_node_list(cx))
 }
@@ -137,7 +133,7 @@ pub(crate) fn get_enclosure_list(
     cx: &BrandedCallContext<'_>,
     _: AnyDOMRectReadOnly,
     _: Option<DomNode>,
-) -> WebIdlResult<CppInterface> {
+) -> WebIdlResult<Ref<NodeList>> {
     // FIXME: Implement the enclosure list.
     Ok(empty_node_list(cx))
 }

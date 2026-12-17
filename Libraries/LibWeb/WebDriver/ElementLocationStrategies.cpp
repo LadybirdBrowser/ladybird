@@ -6,7 +6,6 @@
  */
 
 #include <LibWeb/DOM/ParentNode.h>
-#include <LibWeb/DOM/StaticNodeList.h>
 #include <LibWeb/WebDriver/ElementLocationStrategies.h>
 
 namespace Web::WebDriver {
@@ -45,7 +44,7 @@ ErrorOr<GC::Ref<DOM::NodeList>, Error> invoke_location_strategy(LocationStrategy
     GC::RootVector<GC::Ref<DOM::Node>> elements;
     if (!web_webdriver_invoke_location_strategy(error, type, start_node, selector.bytes(), elements))
         return error.release_value();
-    return DOM::StaticNodeList::create(move(elements));
+    return DOM::NodeList::create_static(elements);
 }
 
 }

@@ -47,8 +47,13 @@ use super::character_data::whole_text as text_whole_text;
 use super::clone::{CloneError, Cloning, clone_a_node};
 use super::collection;
 use super::collection::COLLECTION_LENGTH_UNKNOWN;
-use super::collection::CollectionCell;
+pub use super::collection::COLLECTION_OF_NODES;
+pub use super::collection::COLLECTION_OFFSET;
+pub use super::collection::Collection;
+pub use super::collection::CollectionCore;
 pub use super::collection::CollectionFilter;
+pub use super::collection::CollectionNames;
+pub use super::collection::CollectionScope;
 use super::collection::cached_collection;
 pub use super::dispatch::EVENT_TYPES_CONSIDERED_FOR_EVENT_TIMING;
 pub use super::dispatch::PlatformInputEvent;
@@ -1951,33 +1956,30 @@ pub fn set_select_size(cx: impl OnMainThread, this: &NodeCell, size: u32) {
     select::set_size(&mut main_thread, select, size);
 }
 
-/// The HTMLCollection whose cell starts at `collection`.
-///
-/// # Safety
-///
-/// The collection must be a live HTMLCollection, which the caller holds for as long as it holds the reference, and the
-/// call must be made on the main thread.
+/// https://dom.spec.whatwg.org/#concept-collection
 #[inline(always)]
-pub unsafe fn html_collection<'a>(collection: NonNull<c_void>) -> &'a CollectionCell {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { collection.cast::<CollectionCell>().as_ref() }
+pub fn collection_root(collection: &Collection) -> &NodeCell {
+    // SAFETY: The collection keeps its root alive.
+    unsafe { &*core::ptr::from_ref(collection.root().cell()) }
 }
 
 /// https://dom.spec.whatwg.org/#dom-htmlcollection-length
+/// https://dom.spec.whatwg.org/#dom-nodelist-length
 #[inline(always)]
-pub fn collection_length(cx: impl OnMainThread, collection: &CollectionCell) -> u32 {
+pub fn collection_length(cx: impl OnMainThread, collection: &Collection) -> u32 {
     let mut main_thread = main_thread(cx);
     collection::length(&mut main_thread, collection)
 }
 
 /// https://dom.spec.whatwg.org/#dom-htmlcollection-item
+/// https://dom.spec.whatwg.org/#dom-nodelist-item
 ///
 /// # Safety
 ///
 /// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
 /// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn collection_item(cx: impl OnMainThread, collection: &CollectionCell, index: u32) -> Option<&NodeCell> {
+pub unsafe fn collection_item(cx: impl OnMainThread, collection: &Collection, index: u32) -> Option<&NodeCell> {
     // NB: A collection never represents as many nodes as its length then tells it does not know.
     if index == COLLECTION_LENGTH_UNKNOWN {
         return None;
@@ -1988,31 +1990,38 @@ pub unsafe fn collection_item(cx: impl OnMainThread, collection: &CollectionCell
     Some(unsafe { &*core::ptr::from_ref(node.cell()) })
 }
 
-/// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#dom-radionodelist-value
+/// https://dom.spec.whatwg.org/#dom-htmlcollection-nameditem-key
 ///
 /// # Safety
 ///
-/// The list must be a live RadioNodeList.
-#[inline(always)]
-pub unsafe fn radio_node_list_value(cx: impl OnMainThread, list: NonNull<c_void>) -> ak::Utf16String {
+/// As for collection_item().
+pub unsafe fn collection_named_item<'a>(
+    cx: impl OnMainThread,
+    collection: &'a Collection,
+    key: &ak::Utf16String,
+) -> Option<&'a NodeCell> {
     let mut main_thread = main_thread(cx);
-    // SAFETY: A RadioNodeList is a collection, see DOM::LiveNodeList.
-    radio_node_list::value(&mut main_thread, unsafe { list.cast::<CollectionCell>().as_ref() })
+    let node = collection::named_item(&mut main_thread, collection, key)?;
+    // SAFETY: The collection keeps the nodes it represents alive for as long as the caller holds the collection.
+    Some(unsafe { &*core::ptr::from_ref(node.cell()) })
+}
+
+/// https://dom.spec.whatwg.org/#ref-for-dfn-supported-property-names
+pub fn collection_supported_property_names(cx: impl OnMainThread, collection: &Collection) -> Vec<ak::Utf16FlyString> {
+    let mut main_thread = main_thread(cx);
+    collection::supported_property_names(&mut main_thread, collection)
 }
 
 /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#dom-radionodelist-value
-///
-/// # Safety
-///
-/// The list must be a live RadioNodeList.
-#[inline(always)]
-pub unsafe fn set_radio_node_list_value(cx: impl OnMainThread, list: NonNull<c_void>, value: &ak::Utf16String) {
+pub fn radio_node_list_value(cx: impl OnMainThread, list: &Collection) -> ak::Utf16String {
     let mut main_thread = main_thread(cx);
-    radio_node_list::set_value(
-        &mut main_thread,
-        unsafe { list.cast::<CollectionCell>().as_ref() },
-        value.as_units(),
-    );
+    radio_node_list::value(&mut main_thread, list)
+}
+
+/// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#dom-radionodelist-value
+pub fn set_radio_node_list_value(cx: impl OnMainThread, list: &Collection, value: &ak::Utf16String) {
+    let mut main_thread = main_thread(cx);
+    radio_node_list::set_value(&mut main_thread, list, value.as_units());
 }
 
 /// https://html.spec.whatwg.org/multipage/scripting.html#script-force-async
@@ -2324,25 +2333,25 @@ pub fn child_text_content(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16St
     queries::child_text_content(&main_thread, node)
 }
 
-/// The select element on which the options collection whose cell starts at `collection` is rooted.
-///
-/// # Safety
-///
-/// The collection must be a live HTMLOptionsCollection, and the call must be made on the main thread.
-#[inline(always)]
-pub unsafe fn options_collection_select<'a>(collection: NonNull<c_void>) -> &'a NodeCell {
-    // SAFETY: Guaranteed by the caller.
-    let select = unsafe { collection.cast::<CollectionCell>().as_ref() }.root();
-    // SAFETY: The collection keeps its root alive for as long as the caller holds the collection.
-    unsafe { &*core::ptr::from_ref(select.cell()) }
-}
-
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-length
 /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#dom-htmloptionscollection-length
 #[inline(always)]
 pub fn select_length(cx: impl OnMainThread, this: &NodeCell) -> u32 {
     let (mut main_thread, select) = main_thread_and_node(cx, this);
     options_collection::length(&mut main_thread, select)
+}
+
+/// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#dom-htmloptionscollection-setter
+pub fn set_value_of_indexed_property_of_options(
+    cx: impl OnMainThread,
+    select: &NodeCell,
+    index: u32,
+    option: Option<&NodeCell>,
+) -> Result<(), OptionsException> {
+    let (mut main_thread, select) = main_thread_and_node(cx, select);
+    // SAFETY: The caller holds the option.
+    let option = option.map(|option| unsafe { NodeRef::from_cell(option, &main_thread) });
+    options_collection::set_value_of_indexed_property(&mut main_thread, select, index, option)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-length
@@ -2465,8 +2474,8 @@ pub unsafe fn label_element_form(cx: impl OnMainThread, this: &NodeCell) -> Opti
     Some(cell_of(this, form))
 }
 
-/// The collection rooted at `this` with the filter `filter`, which `this` keeps and returns each time, as the start of
-/// its cell, a Bindings::GCAllocatedWrappable.
+/// The start of the cell of the collection rooted at `this` with the filter `filter`, which `this` keeps and returns each
+/// time.
 #[inline(always)]
 pub fn kept_collection(cx: impl OnMainThread, this: &NodeCell, filter: CollectionFilter) -> NonNull<c_void> {
     let (mut main_thread, root) = main_thread_and_node(cx, this);
@@ -5052,6 +5061,39 @@ pub fn form_element_elements(cx: impl OnMainThread, this: &NodeCell) -> NonNull<
 pub fn form_element_length(cx: impl OnMainThread, this: &NodeCell) -> u32 {
     let (mut main_thread, form) = main_thread_and_node(cx, this);
     form::length(&mut main_thread, form)
+}
+
+/// What the named property of a form element is.
+pub enum FormNamedItem<'a> {
+    None,
+    One(&'a NodeCell),
+    /// A live RadioNodeList of the elements of the form that the filter matches.
+    Many(CollectionFilter),
+}
+
+/// https://html.spec.whatwg.org/multipage/forms.html#dom-form-nameditem
+///
+/// # Safety
+///
+/// As for collection_item().
+pub unsafe fn form_element_named_item<'a>(
+    cx: impl OnMainThread,
+    form: &'a NodeCell,
+    name: &ak::Utf16FlyString,
+) -> FormNamedItem<'a> {
+    let (main_thread, form_ref) = main_thread_and_node(cx, form);
+    match form::named_item(&main_thread, form_ref, name) {
+        form::NamedItem::None => FormNamedItem::None,
+        form::NamedItem::One(node) => FormNamedItem::One(cell_of(form, node)),
+        form::NamedItem::Many { images: true } => FormNamedItem::Many(CollectionFilter::NamedFormImages),
+        form::NamedItem::Many { images: false } => FormNamedItem::Many(CollectionFilter::NamedFormControls),
+    }
+}
+
+/// Whether the element has either an id attribute or a name attribute equal to `name`.
+pub fn has_id_or_name(cx: impl OnMainThread, element: &NodeCell, name: &ak::Utf16String) -> bool {
+    let (main_thread, element) = main_thread_and_node(cx, element);
+    form::id_or_name_is(&main_thread, element, name.as_units())
 }
 
 /// https://html.spec.whatwg.org/multipage/forms.html#dom-form-submit

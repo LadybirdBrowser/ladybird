@@ -14,18 +14,12 @@ use std::collections::HashSet;
 use ak::Utf16FlyString;
 use libjs_rust::api::{
     Gc, NativeFunction, Object, PropertyKey, Realm, StringObject, Utf16View, Value, Vm, call, utf16_from_wtf8,
-    wrappable_of,
 };
 
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::with_temporary_execution_context;
-
-unsafe extern "C" {
-    /// Whether the implementation object of LibWeb's C++, given as its Bindings::Wrappable, is a NodeList or an
-    /// HTMLCollection.
-    fn web_html_wrappable_is_node_list_or_html_collection(wrappable: *mut c_void) -> bool;
-}
+use crate::dom::collection::{is_html_collection, is_node_list};
 
 // Enough for any list someone reads through, and a bound on the work for an object with a huge number of properties.
 const MAX_MATCHES: usize = 1500;
@@ -189,10 +183,8 @@ fn indexed_key_count(vm: &Vm, object: Gc<Object>) -> Option<f64> {
     let lists_index_keys = object.has_magical_length_property()
         || object.is_typed_array()
         || object.is::<StringObject>()
-        || wrappable_of(&object).is_some_and(|wrappable| {
-            // SAFETY: The object keeps its wrappable alive.
-            unsafe { web_html_wrappable_is_node_list_or_html_collection(wrappable.as_ptr()) }
-        });
+        || is_node_list(object)
+        || is_html_collection(object);
     if !lists_index_keys {
         return None;
     }

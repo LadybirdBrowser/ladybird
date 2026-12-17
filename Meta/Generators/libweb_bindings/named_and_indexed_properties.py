@@ -17,11 +17,6 @@ from Generators.libweb_bindings.wrappers import wrapper_name
 from Utils.webidl_parser import Interface
 from Utils.webidl_parser import SpecialOperation
 
-SPECIAL_NAMED_PROPERTY_VALUE_INTERFACES = (
-    "HTMLFormControlsCollection",
-    "HTMLFormElement",
-)
-
 
 def interface_supports_named_properties(interface: Interface) -> bool:
     return interface.named_property_getter is not None and "Global" in interface.extended_attributes
@@ -36,7 +31,7 @@ INDEXED_PROPERTY_SETTER_FUNCTIONS = (
 # interfaces implemented in C++ fill in, in declaration order. They take the wrapped implementation object and leave
 # the conversions between IDL values and JS values to the Rust bindings, see
 # Libraries/LibWeb/Bindings/Rust/src/bindings/platform_object.rs.
-LEGACY_PLATFORM_OBJECT_INFO_FUNCTIONS = ("wrappable_item", "wrappable_named_item") + INDEXED_PROPERTY_SETTER_FUNCTIONS
+LEGACY_PLATFORM_OBJECT_INFO_FUNCTIONS = ("wrappable_item",) + INDEXED_PROPERTY_SETTER_FUNCTIONS
 
 
 def legacy_platform_object_function_name(interface: Interface, function: str) -> str:
@@ -49,28 +44,15 @@ def legacy_platform_object_function_signature(interface: Interface, function: st
     name = legacy_platform_object_function_name(interface, function)
     if function == "wrappable_item":
         return f"Wrappable* {name}(Wrappable* wrappable, u32 index)"
-    if function == "wrappable_named_item":
-        return f"Wrappable* {name}(Wrappable* wrappable, FlatPtr raw_name)"
     if function in INDEXED_PROPERTY_SETTER_FUNCTIONS:
         return f"bool {name}(Wrappable* wrappable, u32 index, Wrappable* value, DOM::RustFFI::HookException* exception)"
     raise RuntimeError(f"Unknown legacy platform object function '{function}'")
-
-
-def interface_declares_named_item_value(interface: Interface) -> bool:
-    # NB: The Rust bindings find the named properties of a document themselves.
-    if interface.name == "Document":
-        return False
-    return (
-        named_property_getter_call(interface) is not None or interface.name in SPECIAL_NAMED_PROPERTY_VALUE_INTERFACES
-    )
 
 
 def legacy_platform_object_functions_declared_by(interface: Interface) -> list[str]:
     functions = []
     if indexed_property_getter_call(interface) is not None:
         functions.append("wrappable_item")
-    if interface_declares_named_item_value(interface):
-        functions.append("wrappable_named_item")
     if interface.indexed_property_setter is not None:
         if interface.indexed_property_setter.name:
             raise RuntimeError(f"Unsupported indexed property setter with an identifier on '{interface.name}'")
@@ -117,26 +99,6 @@ def indexed_property_getter_call(interface: Interface) -> Optional[str]:
     return f"impl.{method_name}({index_argument})"
 
 
-def named_property_getter_call(interface: Interface) -> Optional[str]:
-    operation = interface.named_property_getter
-    if operation is None:
-        return None
-
-    if interface.name in (
-        "Document",
-        "HTMLFormControlsCollection",
-        "HTMLFormElement",
-        "Window",
-    ):
-        return None
-
-    method_name = idl_implementation_cpp_name(operation)
-    if not method_name:
-        return None
-
-    return f"impl.{method_name}(name)"
-
-
 def include_object_property_value_type(
     includes: GeneratedIncludes, interface: Interface, operation: SpecialOperation, context: GenerationContext
 ) -> None:
@@ -177,12 +139,10 @@ def write_legacy_platform_object_hook_implementations(
 
 def indexed_property_setter_call(interface: Interface, operation: SpecialOperation, function: str) -> str:
     value_name = "idl_value"
-    # NB: libweb_rust sets the indexed properties of an options collection and of its select element, which a free
-    #     function in HTMLOptionsCollection.h has it do.
-    if interface.name == "HTMLOptionsCollection":
-        return f"HTML::set_value_of_indexed_property_of_options(impl.select(), index, {value_name})"
+    # NB: libweb_rust sets the indexed properties of a select element, which a free function in
+    #     HTMLSelectElementInlines.h has it do.
     if interface.name == "HTMLSelectElement":
-        return f"HTML::set_value_of_indexed_property_of_options(impl, index, {value_name})"
+        return f"HTML::select_set_value_of_indexed_property(impl, index, {value_name})"
     return f"impl.{function.removeprefix('wrappable_')}(index, {value_name})"
 
 
@@ -204,7 +164,6 @@ def write_indexed_property_setter_implementations(
 
     includes.add("LibWeb/DOM/Element.h")
     includes.add("LibWeb/DOM/Node.h")
-    includes.add("LibWeb/HTML/HTMLOptionsCollection.h")
     for function in INDEXED_PROPERTY_SETTER_FUNCTIONS:
         call = indexed_property_setter_call(interface, operation, function)
         signature = legacy_platform_object_function_signature(interface, function)
@@ -225,49 +184,3 @@ def write_indexed_property_setter_implementations(
 
 """
         )
-
-
-def write_named_item_value_implementation(
-    out: TextIO,
-    context: GenerationContext,
-    includes: GeneratedIncludes,
-    interface: Interface,
-) -> None:
-    if not interface_declares_named_item_value(interface):
-        return
-
-    includes.add("LibWeb/Bindings/PlatformObject.h")
-    signature = legacy_platform_object_function_signature(interface, "wrappable_named_item")
-    implementation = fully_qualified_name_for_interface(interface)
-
-    if interface.name in SPECIAL_NAMED_PROPERTY_VALUE_INTERFACES:
-        includes.add("AK/Variant.h")
-        includes.add("LibWeb/DOM/Element.h")
-        includes.add("LibWeb/DOM/HTMLCollection.h")
-        includes.add("LibWeb/DOM/Node.h")
-        includes.add("LibWeb/HTML/RadioNodeList.h")
-        value_source_by_interface = {
-            "HTMLFormControlsCollection": "impl.named_item_or_radio_node_list(name)",
-            "HTMLFormElement": "HTML::form_named_item_or_radio_node_list(impl, name)",
-        }
-        value = f"""{value_source_by_interface[interface.name]}.visit(
-        [](Empty) -> Wrappable* {{ return nullptr; }},
-        [](auto const& value) -> Wrappable* {{ return legacy_platform_object_property_value(value); }})"""
-    else:
-        operation = interface.named_property_getter
-        assert operation is not None
-        include_object_property_value_type(includes, interface, operation, context)
-        value = f"legacy_platform_object_property_value({named_property_getter_call(interface)})"
-
-    out.write(
-        f"""extern "C" {signature};
-{signature}
-{{
-    auto const& impl = static_cast<{implementation} const&>(*wrappable);
-    LentUtf16FlyString lent_name {{ raw_name }};
-    auto const& name = *lent_name;
-    return {value};
-}}
-
-"""
-    )

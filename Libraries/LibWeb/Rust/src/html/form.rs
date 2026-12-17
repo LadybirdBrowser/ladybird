@@ -919,7 +919,7 @@ pub(crate) fn length(main_thread: &mut MainThread<'_>, form: NodeRef) -> u32 {
     // NB: The collection keeps its elements until the tree or the form controls change.
     let collection = elements(main_thread, form);
     // SAFETY: The form keeps its elements collection.
-    collection::length(main_thread, unsafe { collection.as_ref() })
+    collection::length(main_thread, unsafe { collection.as_ref() }.collection())
 }
 
 /// https://html.spec.whatwg.org/multipage/forms.html#dom-form-item
@@ -928,7 +928,7 @@ pub(crate) fn item(main_thread: &mut MainThread<'_>, form: NodeRef, index: u32) 
     // by the item method on the elements collection, when invoked with the given index as its argument.
     let collection = elements(main_thread, form);
     // SAFETY: The form keeps its elements collection.
-    collection::item(main_thread, unsafe { collection.as_ref() }, index)
+    collection::item(main_thread, unsafe { collection.as_ref() }.collection(), index)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-fs-action
@@ -977,7 +977,7 @@ pub(super) fn name_attribute<'a>(main_thread: &'a MainThread<'_>, element: NodeR
 }
 
 /// Whether `element` has an id attribute or a name attribute equal to `name`.
-fn id_or_name_is(main_thread: &MainThread<'_>, element: NodeRef, name: ak::Utf16StringUnits<'_>) -> bool {
+pub(crate) fn id_or_name_is(main_thread: &MainThread<'_>, element: NodeRef, name: ak::Utf16StringUnits<'_>) -> bool {
     as_element(main_thread, element)
         .id()
         .is_some_and(|id| units_equal(id.units(), name))
@@ -1347,33 +1347,6 @@ pub unsafe extern "C" fn rust_html_form_item(form: &NodeCell, index: u32) -> *co
     // SAFETY: The form is live.
     let form = unsafe { form_ref(form, &main_thread) };
     item(&mut main_thread, form, index).map_or(core::ptr::null(), |element| element.cell() as *const NodeCell)
-}
-
-/// The named property of `form` whose name is the fly string whose raw word is `name`, for the bindings in C++: the node
-/// to return, or null, with `many` set to 1 where a RadioNodeList of the form controls that are its candidates is to be
-/// returned instead, and to 2 where one of the img elements that are is.
-/// https://html.spec.whatwg.org/multipage/forms.html#dom-form-nameditem
-///
-/// # Safety
-///
-/// The form and the string must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_form_named_item(form: &NodeCell, name: usize, many: &mut u8) -> *const NodeCell {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The form is live.
-    let form = unsafe { form_ref(form, &main_thread) };
-    // SAFETY: The caller lends the string for the call.
-    let name = unsafe { ak::Utf16FlyString::from_raw_borrowed(name) };
-    *many = 0;
-    match named_item(&main_thread, form, &name) {
-        NamedItem::None => core::ptr::null(),
-        NamedItem::One(node) => node.cell() as *const NodeCell,
-        NamedItem::Many { images } => {
-            *many = if images { 2 } else { 1 };
-            core::ptr::null()
-        }
-    }
 }
 
 /// Whether the fly string whose raw word is `name` is a supported property name of `node`, a node of a shell class with

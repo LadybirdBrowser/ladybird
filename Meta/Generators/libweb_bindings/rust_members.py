@@ -325,6 +325,7 @@ class RustIndexedPropertySetter:
     https://webidl.spec.whatwg.org/#legacy-platform-object-set"""
 
     value_parameter: OperationParameter
+    has_ce_reactions: bool
 
 
 @dataclass
@@ -594,7 +595,10 @@ def rust_members(interface: Interface) -> RustMembers:
             fail("it has an indexed property setter and no indexed property getter")
         if setter.name:
             fail("its indexed property setter has an identifier, which the Rust bindings do not handle yet")
-        members.indexed_property_setter = RustIndexedPropertySetter(setter.parameters[1])
+        check_extended_attributes("its indexed property setter", setter.extended_attributes, {"CEReactions"})
+        members.indexed_property_setter = RustIndexedPropertySetter(
+            setter.parameters[1], "CEReactions" in setter.extended_attributes
+        )
 
     def named_property_operation(
         special_operation: Optional[SpecialOperation], kind: str, anonymous_method: str
@@ -626,13 +630,6 @@ def rust_members(interface: Interface) -> RustMembers:
     if named_getter is None and (named_setter is not None or named_deleter is not None):
         fail("it has a named property setter or deleter and no named property getter")
     if named_getter is not None:
-        if setter is not None:
-            fail(
-                "it has an indexed property setter and supports named properties, which the Rust bindings do not "
-                "handle yet"
-            )
-        if interface.parent_name:
-            fail("it supports named properties and inherits from another interface")
         if named_getter.operation.name and not named_getter.operation.return_type.nullable:
             fail(
                 "its named property getter has an identifier and does not return a nullable type, by which the Rust "
