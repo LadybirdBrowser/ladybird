@@ -120,14 +120,11 @@ impl SliceBlockBuilder {
         BlockSlice::from_data(data)
     }
 
-    /// Copies two slices into the block, one after the other, as one.
-    pub fn slice_from_parts<T: Copy>(&mut self, first: &[T], second: &[T]) -> BlockSlice<T> {
-        let data = self.claim::<T>(first.len() + second.len());
-        // SAFETY: There is room for both, and nothing else knows of that memory.
-        unsafe {
-            core::ptr::copy_nonoverlapping(first.as_ptr(), data, first.len());
-            core::ptr::copy_nonoverlapping(second.as_ptr(), data.add(first.len()), second.len());
-        }
+    /// Copies `elements` into the block.
+    pub fn copy_of_slice<T: Copy>(&mut self, elements: &[T]) -> BlockSlice<T> {
+        let data = self.claim::<T>(elements.len());
+        // SAFETY: There is room for them, and nothing else knows of that memory.
+        unsafe { core::ptr::copy_nonoverlapping(elements.as_ptr(), data, elements.len()) };
         BlockSlice::from_data(data)
     }
 
