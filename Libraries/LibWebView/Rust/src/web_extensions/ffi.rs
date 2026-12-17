@@ -943,6 +943,28 @@ pub unsafe extern "C" fn web_extensions_registry_forget(
 }
 
 /// # Safety
+/// The caller lends the registry and key. The callbacks copy the ID and command name before returning.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_registry_command_target(
+    registry: &ExtensionRegistry,
+    key: FfiBytes,
+    ctx: *mut c_void,
+    on_id: OnString,
+    on_name: OnString,
+) -> bool {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let key = unsafe { key.to_string_lossy() };
+        let Some((id, name)) = registry.commands.target(&key) else {
+            return false;
+        };
+        report(ctx, on_id, id);
+        report(ctx, on_name, name);
+        true
+    })
+}
+
+/// # Safety
 /// The caller lends the strings and the registry for the call. Each callback copies its string before returning.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_extensions_registry_command_request(

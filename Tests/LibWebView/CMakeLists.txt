@@ -192,6 +192,7 @@ if (NOT WIN32)
         TestCompositorStartup.cpp
         TestCrashOverlay.cpp
         TestCrashReportSubmission.cpp
+        TestExtensionCommands.cpp
         TestExtensionIdentity.cpp
         TestFavicon.cpp
         TestFileDownloader.cpp

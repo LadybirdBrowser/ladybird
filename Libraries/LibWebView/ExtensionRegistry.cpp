@@ -58,6 +58,14 @@ ErrorOr<void, String> ExtensionRegistry::forget(StringView id)
     return {};
 }
 
+Optional<ExtensionRegistry::CommandTarget> ExtensionRegistry::command_target(StringView shortcut) const
+{
+    CommandTarget target;
+    if (!FFI::web_extensions_registry_command_target(m_registry, bytes_of(shortcut), &target, [](void* context, FFI::FfiBytes id) { set_error(&static_cast<CommandTarget*>(context)->extension_id, id); }, [](void* context, FFI::FfiBytes name) { set_error(&static_cast<CommandTarget*>(context)->name, name); }))
+        return {};
+    return target;
+}
+
 ErrorOr<ExtensionRegistry::CommandResponse, String> ExtensionRegistry::command_request(StringView id, StringView function, StringView arguments)
 {
     CommandResponse response;

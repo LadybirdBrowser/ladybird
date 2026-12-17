@@ -1,0 +1,30 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script>
+    promiseTest(async () => {
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("commands"));
+        try {
+            const { nextMessage } = messageQueue();
+            const frame = document.createElement("iframe");
+            frame.src = `moz-extension://${uuid}/page.html?dispatch`;
+            document.body.appendChild(frame);
+            const { key, visible } = await nextMessage(message => message.key);
+            println(`URL before: ${visible}`);
+            const send = modifiers => internals.sendKeyThroughUIProcess(key, modifiers);
+            addEventListener("keydown", event => event.preventDefault(), { once: true });
+            send(internals.MOD_ALT | internals.MOD_SHIFT);
+            send(internals.MOD_ALT);
+            send(internals.MOD_ALT | internals.MOD_SHIFT);
+            const { gesture } = await nextMessage(message => message.command);
+            println(`user gesture: ${gesture}`);
+            if (!gesture) return;
+            send(internals.MOD_ALT | internals.MOD_SHIFT);
+            const { clicked, events } = await nextMessage(message => message.clicked !== undefined);
+            println(`clicked: ${clicked}`);
+            println(`commands: ${JSON.stringify(events)}`);
+        } finally {
+            await internals.unloadExtension(id);
+        }
+    });
+</script>

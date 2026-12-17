@@ -8,7 +8,9 @@
 #include <AK/JsonArray.h>
 #include <AK/JsonObject.h>
 #include <AK/NeverDestroyed.h>
+#include <AK/StringBuilder.h>
 #include <LibCore/EventLoop.h>
+#include <LibWebCommon/Page/InputEvent.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/Extension.h>
 #include <LibWebView/ExtensionActions.h>
@@ -220,6 +222,92 @@ static RefPtr<Extension> loaded_extension(StringView extension_id)
             return extension;
     }
     return {};
+}
+
+static Web::UIEvents::KeyCode command_key(Web::KeyEvent const& event)
+{
+    using namespace Web::UIEvents;
+    auto key = event.unmodified_key != Key_Invalid ? event.unmodified_key : event.key;
+    if ((key >= Key_A && key <= Key_Z) || (key >= Key_0 && key <= Key_9))
+        return key;
+    if (event.physical_key >= Key_0 && event.physical_key <= Key_9)
+        return event.physical_key;
+    if (event.unmodified_key != Key_Invalid || !(event.modifiers & Mod_Shift) || key == Key_Comma || key == Key_Period)
+        return key;
+    if (event.physical_key == Key_Comma || event.physical_key == Key_Period)
+        return event.physical_key;
+    return key;
+}
+
+String command_shortcut(Web::KeyEvent const& event)
+{
+    using namespace Web::UIEvents;
+    auto key = command_key(event);
+    if (!(event.modifiers & (Mod_Ctrl | Mod_Super | Mod_Alt)) && !(key >= Key_F1 && key <= Key_F12) && !(key >= Key_F13 && key <= Key_F19))
+        return {};
+#if !defined(AK_OS_MACOS)
+    if (event.modifiers & Mod_Super)
+        return {};
+#endif
+    StringBuilder shortcut;
+    if (event.modifiers & Mod_Alt)
+        shortcut.append("Alt+"sv);
+    if (event.modifiers & Mod_PlatformCtrl)
+        shortcut.append("Ctrl+"sv);
+#if defined(AK_OS_MACOS)
+    if (event.modifiers & Mod_Ctrl)
+        shortcut.append("MacCtrl+"sv);
+#endif
+    if (event.modifiers & Mod_Shift)
+        shortcut.append("Shift+"sv);
+    switch (key) {
+#define __ENUMERATE_KEY_CODE(name, ui_name, code) \
+    case Key_##name:                              \
+        shortcut.append(#name ""sv);              \
+        break;
+        ENUMERATE_KEY_CODES
+#undef __ENUMERATE_KEY_CODE
+    }
+    return shortcut.to_string_without_validation();
+}
+
+bool dispatch_command(ViewImplementation& source, StringView shortcut, bool repeat)
+{
+    auto target = Application::extension_registry().command_target(shortcut);
+    if (!target.has_value())
+        return false;
+    auto extension = loaded_extension(target->extension_id);
+    auto window = ExtensionTabs::window_id_of(source);
+    if (!extension || !window.has_value())
+        return false;
+    auto tab = ExtensionTabs::active_tab_of(*window);
+    if (!tab.has_value() || !ExtensionTabs::is_tab_of(*extension, *tab))
+        return false;
+    if (&source != &*tab && !source.is_extension_popup() && !source.extension_sidebar_window().has_value())
+        return false;
+
+    if (repeat)
+        return true;
+
+    auto const& name = target->name;
+    if (name == "_execute_sidebar_action"sv)
+        return extension->has_sidebar_action() && !toggle_sidebar(*tab, extension->id()).is_error();
+    if (name.is_one_of("_execute_action"sv, "_execute_browser_action"sv, "_execute_page_action"sv)) {
+        auto action = name == "_execute_action"sv ? "action"sv : name == "_execute_browser_action"sv ? "browserAction"sv
+                                                                                                     : "pageAction"sv;
+        return extension->action_namespace() == action && !click(*tab, extension->id()).is_error();
+    }
+
+    extension->grant_active_tab(*tab);
+    auto tab_json = ExtensionTabs::tab_json(*extension, *tab);
+    if (!tab_json.has_value())
+        return false;
+    auto arguments = MUST(String::formatted("[{},{}]", JsonValue(name).serialized(), *tab_json));
+    auto token = Extension::allocate_event_token();
+    WebContentPage::for_each_extension_document(*extension, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) {
+        page.note_extension_click(document_id, token);
+        page.async_deliver_extension_event(document_id, {}, token, "commands.onCommand"_string, arguments); }, WebContentPage::IncludeDocumentsToCommit::Yes);
+    return true;
 }
 
 ErrorOr<void, String> toggle_sidebar(ViewImplementation& tab, StringView extension_id)

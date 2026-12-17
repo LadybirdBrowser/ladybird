@@ -131,6 +131,12 @@ public:
     // --forget-extension.
     ErrorOr<void, String> forget(StringView id);
 
+    struct CommandTarget {
+        String extension_id;
+        String name;
+    };
+    Optional<CommandTarget> command_target(StringView shortcut) const;
+
     struct CommandResponse {
         String result;
         String change;
