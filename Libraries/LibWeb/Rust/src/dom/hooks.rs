@@ -914,13 +914,8 @@ pub struct ElementStepHooks {
     /// See [`prepare_geometry_read`].
     pub prepare_geometry_read:
         unsafe extern "C" fn(element: RawNodeRef, read: GeometryRead, facts: &mut GeometryReadFacts),
-    /// See [`scroll_step`].
-    pub scroll_step: unsafe extern "C" fn(
-        element: RawNodeRef,
-        step: ScrollStep,
-        arguments: &ScrollStepArguments,
-        promise: *mut c_void,
-    ) -> bool,
+    /// See [`does_not_snap`].
+    pub does_not_snap: unsafe extern "C" fn(element: RawNodeRef) -> bool,
     /// See [`scripting_is_disabled`].
     pub scripting_is_disabled: unsafe extern "C" fn(node: RawNodeRef) -> bool,
     /// See [`accessible_name_step`].
@@ -952,6 +947,14 @@ pub struct ElementStepHooks {
         inline_: ScrollIntoViewAlignment,
         scroll_mode: ScrollIntoViewMode,
     ),
+    /// See [`perform_a_scroll`].
+    pub perform_a_scroll: unsafe extern "C" fn(
+        element: RawNodeRef,
+        position: &FfiCssPixelPoint,
+        behavior: u8,
+        relative_displacement: Option<&FfiCssPixelPoint>,
+        promise: *mut c_void,
+    ),
     /// See [`scroll_window`].
     pub scroll_window: unsafe extern "C" fn(
         window: RawEventTargetRef,
@@ -960,6 +963,8 @@ pub struct ElementStepHooks {
         relative_displacement: Option<&FfiCssPixelPoint>,
         promise: *mut c_void,
     ),
+    /// See [`resolve_promise`].
+    pub resolve_promise: unsafe extern "C" fn(promise: *mut c_void),
 }
 
 /// The callbacks through which the presentational hints of elements reach C++: the steps of the C++ classes that have
@@ -1075,6 +1080,31 @@ pub(crate) fn scroll_into_view(
     };
 }
 
+/// Performs a scroll of `element` to `position` with the Bindings::ScrollBehavior `behavior`, where its document has a
+/// navigable, and resolves `promise`, a WebIDL::Promise or null, with the promise that returns, or else resolves it, see
+/// Bindings/Rust/src/html/navigable_scrolling/exports.rs. Can run layout, and script where `promise` is not null.
+#[inline]
+pub(crate) fn perform_a_scroll(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    position: CssPixelPoint,
+    behavior: u8,
+    relative_displacement: Option<CssPixelPoint>,
+    promise: *mut c_void,
+) {
+    let relative_displacement = relative_displacement.map(FfiCssPixelPoint::from);
+    // SAFETY: The callback is called on the main thread with a live element and a live promise or null.
+    unsafe {
+        (hooks(main_thread).element_steps.perform_a_scroll)(
+            element,
+            &position.into(),
+            behavior,
+            relative_displacement.as_ref(),
+            promise,
+        );
+    }
+}
+
 /// Invokes scroll() on `window` with `x` and `y` as arguments, as for the displacement of a scrollBy() call where
 /// `relative_displacement` says so, and resolves `promise`, a WebIDL::Promise or null, with the promise that returns,
 /// see Bindings/Rust/src/html/navigable_scrolling/window_scroll.rs. Can run layout, and script where `promise` is not
@@ -1093,6 +1123,13 @@ pub(crate) fn scroll_window(
     unsafe {
         (hooks(main_thread).element_steps.scroll_window)(window, x, y, relative_displacement.as_ref(), promise);
     }
+}
+
+/// Resolves `promise`, a WebIDL::Promise, with undefined. Can run script.
+#[inline]
+pub(crate) fn resolve_promise(main_thread: &mut MainThread<'_>, promise: *mut c_void) {
+    // SAFETY: The callback is called on the main thread with a live promise.
+    unsafe { (hooks(main_thread).element_steps.resolve_promise)(promise) }
 }
 
 /// Registers the DOM's callbacks.
@@ -4727,48 +4764,11 @@ pub(crate) fn prepare_geometry_read(
     facts
 }
 
-/// What scrolling an element asks C++ to do or answer, see [`scroll_step`].
-/// https://drafts.csswg.org/cssom-view/#element-scrolling-members
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ScrollStep {
-    /// Resolves the promise.
-    ResolvePromise,
-    /// Performs a scroll of the element to the position, with the behavior, where its document has a navigable, and
-    /// resolves the promise, if any, with the promise that returns, or else resolves it.
-    ScrollElement,
-    /// Whether, once style is up to date, the element's computed scroll snap strictness is none.
-    DoesNotSnap,
-}
-
-/// The arguments of a [`ScrollStep`].
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default)]
-pub struct ScrollStepArguments {
-    /// For [`ScrollStep::ScrollElement`], the position to scroll to, as raw CSS pixels.
-    pub position_x: i32,
-    pub position_y: i32,
-    /// For [`ScrollStep::ScrollElement`], the Bindings::ScrollBehavior of the scroll.
-    pub behavior: u8,
-    /// The displacement of a scrollBy() call that the scroll is, as raw CSS pixels, where it is one.
-    pub has_relative_displacement: bool,
-    pub relative_displacement_x: i32,
-    pub relative_displacement_y: i32,
-}
-
-/// Has C++ do `step` of scrolling `element`, with `promise`, a WebIDL::Promise, or null. Can allocate and run layout.
-/// Can run script where `promise` is not null: resolving it with the promise of the scroll reads the `then` of that
-/// promise. The events of a scroll fire later.
+/// Whether, once style is up to date, the computed scroll snap strictness of `element` is none. Can run style.
 #[inline]
-pub(crate) fn scroll_step(
-    main_thread: &mut MainThread<'_>,
-    element: NodeRef,
-    step: ScrollStep,
-    arguments: &ScrollStepArguments,
-    promise: *mut c_void,
-) -> bool {
-    // SAFETY: The callback is called on the main thread with a live element and a live promise or null.
-    unsafe { (hooks(main_thread).element_steps.scroll_step)(element, step, arguments, promise) }
+pub(crate) fn does_not_snap(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
+    // SAFETY: The callback is called on the main thread with a live element.
+    unsafe { (hooks(main_thread).element_steps.does_not_snap)(element) }
 }
 
 /// Whether scripting is disabled for `node`. Runs no script.

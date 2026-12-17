@@ -632,7 +632,7 @@ public:
     bool is_viewport_propagation_source() const;
 
     static void rust_prepare_geometry_read(Node*, RustFFI::GeometryRead, RustFFI::GeometryReadFacts*);
-    static bool rust_scroll_step(Node*, RustFFI::ScrollStep, RustFFI::ScrollStepArguments const*, void* promise);
+    static bool rust_does_not_snap(Node*);
 
     bool is_actually_disabled() const;
     bool is_disabled_form_control() const;

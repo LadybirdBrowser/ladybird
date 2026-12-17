@@ -4369,7 +4369,9 @@ extern "C" void web_html_issue_speculative_fetch(Node* document, RustFFI::Specul
 // NB: What the Rust bindings do for the scrolls of libweb_rust, which it calls through its DOM hooks. Defined in
 //     Libraries/LibWeb/Bindings/Rust/src.
 extern "C" {
+void web_dom_element_perform_a_scroll(Node*, CSSPixelPoint const* position, u8 behavior, CSSPixelPoint const* relative_displacement, void* promise);
 void web_html_window_scroll(EventTarget*, double x, double y, CSSPixelPoint const* relative_displacement, void* promise);
+void web_webidl_resolve_promise_with_undefined(void* promise);
 }
 
 static constexpr RustFFI::DomHooks s_rust_dom_hooks {
@@ -4530,14 +4532,16 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .aria_step = HTML::HTMLElement::rust_aria_step,
         .offset_parent_step = HTML::HTMLElement::rust_offset_parent_step,
         .prepare_geometry_read = Element::rust_prepare_geometry_read,
-        .scroll_step = Element::rust_scroll_step,
+        .does_not_snap = Element::rust_does_not_snap,
         .scripting_is_disabled = RustDOMHooks::scripting_is_disabled,
         .accessible_name_step = RustDOMHooks::accessible_name_step,
         .accessible_name_elements = RustDOMHooks::accessible_name_elements,
         .directionality_step = RustDOMHooks::directionality_step,
         .cached_text_segmenter = RustDOMHooks::cached_text_segmenter,
         .scroll_into_view = web_dom_scroll_into_view,
+        .perform_a_scroll = web_dom_element_perform_a_scroll,
         .scroll_window = web_html_window_scroll,
+        .resolve_promise = web_webidl_resolve_promise_with_undefined,
     },
     .editing = {
         .dispatch_history_input_event = Editing::RustEditingHooks::dispatch_history_input_event,

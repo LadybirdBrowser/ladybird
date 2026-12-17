@@ -624,7 +624,6 @@ void web_navigable_scrolling_tear_down(GC::ForeignCell&, ScrollingTeardown);
 void web_navigable_scrolling_take_unsent_scroll_requests(GC::ForeignCell&, u8 const** bytes, size_t* size);
 void web_navigable_scrolling_give_back_unsent_scroll_requests(GC::ForeignCell&, u8 const*, size_t);
 // Performs a scroll of the element, or of the viewport for none.
-WebIDL::Promise* web_navigable_scrolling_perform_a_scroll(GC::ForeignCell&, DOM::Element*, i64 element_id, CSSPixelPoint position, Bindings::ScrollBehavior, bool has_relative_displacement, CSSPixelPoint relative_displacement);
 // The default action of a key that scrolls, a DOM::RustFFI::KeyScroll, from the scroll target.
 void web_navigable_scrolling_scroll_for_key(GC::ForeignCell&, DOM::Document&, DOM::Node const* scroll_target, u32 key, u8 scroll);
 void web_navigable_scrolling_scroll_by_wheel_step(GC::ForeignCell&, DOM::Document&, u32 slot, double delta_x, double delta_y, bool& performed_default_action);

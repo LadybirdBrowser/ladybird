@@ -27,7 +27,7 @@ use crate::dom::bindings::OnMainThreadByContract;
 use crate::dom::box_description::FfiAsyncScrollNodeStableId;
 use crate::dom::dispatch::{self, EVENT_INIT_BUBBLES};
 use crate::dom::event_target::{EventTargetCell, EventTargetMember, EventTargetRef};
-use crate::dom::hooks::{self, GeometryRead, GeometryReadFacts, ScrollStep, ScrollStepArguments};
+use crate::dom::hooks::{self, GeometryRead, GeometryReadFacts};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeType;
@@ -560,26 +560,9 @@ pub fn normalize_non_finite_values(value: f64) -> f64 {
 }
 
 /// Resolves `promise`, a WebIDL::Promise, or null.
-fn resolve_promise(main_thread: &mut MainThread<'_>, element: NodeRef, promise: *mut core::ffi::c_void) {
+fn resolve_promise(main_thread: &mut MainThread<'_>, _: NodeRef, promise: *mut core::ffi::c_void) {
     if !promise.is_null() {
-        hooks::scroll_step(
-            main_thread,
-            element,
-            ScrollStep::ResolvePromise,
-            &ScrollStepArguments::default(),
-            promise,
-        );
-    }
-}
-
-/// The arguments of a scroll step for a scrollBy() call that is `relative_displacement`, if any.
-fn scroll_step_arguments(relative_displacement: Option<CssPixelPoint>) -> ScrollStepArguments {
-    let displacement = relative_displacement.unwrap_or_default();
-    ScrollStepArguments {
-        has_relative_displacement: relative_displacement.is_some(),
-        relative_displacement_x: displacement.x.raw_value(),
-        relative_displacement_y: displacement.y.raw_value(),
-        ..ScrollStepArguments::default()
+        hooks::resolve_promise(main_thread, promise);
     }
 }
 
@@ -724,17 +707,12 @@ fn set_scroll_position(main_thread: &mut MainThread<'_>, element: NodeRef, metri
     } else {
         scroll_offset.x = scaled;
     }
-    let arguments = ScrollStepArguments {
-        position_x: scroll_offset.x.raw_value(),
-        position_y: scroll_offset.y.raw_value(),
-        behavior: SCROLL_BEHAVIOR_AUTO,
-        ..ScrollStepArguments::default()
-    };
-    hooks::scroll_step(
+    hooks::perform_a_scroll(
         main_thread,
         element,
-        ScrollStep::ScrollElement,
-        &arguments,
+        scroll_offset,
+        SCROLL_BEHAVIOR_AUTO,
+        None,
         core::ptr::null_mut(),
     );
 }
@@ -811,13 +789,7 @@ fn scroll(
         && !is_body
         && !is_root
         && element_scroll_offset(element).is_zero()
-        && hooks::scroll_step(
-            main_thread,
-            element,
-            ScrollStep::DoesNotSnap,
-            &ScrollStepArguments::default(),
-            core::ptr::null_mut(),
-        )
+        && hooks::does_not_snap(main_thread, element)
     {
         resolve_promise(main_thread, element, promise);
         return;
@@ -861,13 +833,18 @@ fn scroll(
             CssPixels::nearest_value_for(displacement.y.to_double() * zoom),
         )
     });
-    let arguments = ScrollStepArguments {
-        position_x: CssPixels::nearest_value_for(x * zoom).raw_value(),
-        position_y: CssPixels::nearest_value_for(y * zoom).raw_value(),
-        behavior: options.behavior,
-        ..scroll_step_arguments(relative_displacement)
-    };
-    hooks::scroll_step(main_thread, element, ScrollStep::ScrollElement, &arguments, promise);
+    let position = CssPixelPoint::new(
+        CssPixels::nearest_value_for(x * zoom),
+        CssPixels::nearest_value_for(y * zoom),
+    );
+    hooks::perform_a_scroll(
+        main_thread,
+        element,
+        position,
+        options.behavior,
+        relative_displacement,
+        promise,
+    );
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-element-scrollby
