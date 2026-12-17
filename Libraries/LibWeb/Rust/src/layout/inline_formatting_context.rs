@@ -3476,6 +3476,7 @@ impl<'context> InlineFormattingContext<'context> {
         let Some(mut remaining) = line_builder.remaining_inline_size_for_soft_wrap() else {
             return;
         };
+        let mut added_struts = false;
         while let [space, word, tail @ ..] = iterator.remaining_items() {
             let prepared = iterator.prepared_content();
             let plain_text = |item: &inline_level_iterator::Item| {
@@ -3512,8 +3513,11 @@ impl<'context> InlineFormattingContext<'context> {
             remaining -= space.inline_size;
             remaining -= word.inline_size;
             // This space follows a word on the same line, so it survives collapsing.
-            if space.is_collapsible_whitespace {
+            // Every pair here belongs to the same node on the same line. A strut
+            // keeps the position of the first space that added it.
+            if space.is_collapsible_whitespace && !added_struts {
                 line_builder.add_struts_of_inline_boxes_around(node, CssPixels::default());
+                added_struts = true;
             }
             item_index += 2;
             self.set_current_line_start_offset(item_index, word.offset_in_node);
