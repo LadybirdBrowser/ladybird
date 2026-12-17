@@ -811,23 +811,32 @@ impl ProjectionWriter {
     /// set, its classes and attributes join any its row holds, and its states join those set.
     /// Relations it arrives with are written in the same edit, as [`Self::write_relations`] writes them.
     pub(in crate::css::style) fn write_arrival_facts(&mut self, node: StyleNodeID, arrival: &ArrivalFacts<'_>) {
-        let empty = FactLists::default();
         let mut lists = self
             .rows
             .get(node.element_slot())
-            .map_or_else(|| empty.edit(), |row| row.facts.lists.edit());
-        for &class in arrival.classes {
-            if let Err(index) = lists.classes.binary_search(&class) {
-                lists.classes.to_mut().insert(index, class);
+            .map_or_else(FactListsEdit::default, |row| row.facts.lists.edit());
+        // Most elements arrive with no earlier writes. Borrow any lists
+        // already in the order the selector index uses, with no duplicates.
+        if lists.classes.is_empty() && arrival.classes.is_sorted_by(|left, right| left < right) {
+            lists.classes = EditedList::Held(arrival.classes);
+        } else {
+            for &class in arrival.classes {
+                if let Err(index) = lists.classes.binary_search(&class) {
+                    lists.classes.to_mut().insert(index, class);
+                }
             }
         }
-        for &attribute in arrival.attributes {
-            match lists
-                .attributes
-                .binary_search_by_key(&attribute.name, |written| written.name)
-            {
-                Ok(index) => lists.attributes.to_mut()[index].value = attribute.value,
-                Err(index) => lists.attributes.to_mut().insert(index, attribute),
+        if lists.attributes.is_empty() && arrival.attributes.is_sorted_by(|left, right| left.name < right.name) {
+            lists.attributes = EditedList::Held(arrival.attributes);
+        } else {
+            for &attribute in arrival.attributes {
+                match lists
+                    .attributes
+                    .binary_search_by_key(&attribute.name, |written| written.name)
+                {
+                    Ok(index) => lists.attributes.to_mut()[index].value = attribute.value,
+                    Err(index) => lists.attributes.to_mut().insert(index, attribute),
+                }
             }
         }
         lists.custom_states = EditedList::Held(arrival.custom_states);
