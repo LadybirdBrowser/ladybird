@@ -11,7 +11,7 @@ use libcompositing_rust::ipc_types::{Compositing_RequestedSmoothScroll, Composit
 use libcompositing_rust::scrolling::ScrollAnimationKind;
 use libcompositing_rust::scrolling::smooth_scroll_animation::SmoothScrollAnimation;
 use libjs_rust::api::{Value, Vm};
-use libweb_rust::dom::cssom_view::ScrollBoxFacts;
+use libweb_rust::dom::cssom_view::{ScrollBoxFacts, ScrollLayoutUpdate};
 
 use super::{
     CompositorScrollRequest, Document, InFlightScroll, MainThreadSmoothScroll, NavigableScrolling, NodeKind,
@@ -343,7 +343,7 @@ impl NavigableScrolling {
             && scroll.destination_snapping == DestinationSnapping::SelectSnapPosition
         {
             self.abandon_snapping_of_user_scroll_gesture(id);
-            self.update_layout_for_scroll(document, true);
+            self.update_layout_for_scroll(document, ScrollLayoutUpdate::ElementScroll);
             let mut strategy = SnapSelectionStrategy::default();
             if let Some(displacement) = relative_displacement
                 && !displacement.is_zero()
@@ -947,7 +947,7 @@ impl NavigableScrolling {
             );
 
             // NB: Must update layout before accessing paintables.
-            self.update_layout_for_scroll(&doc, false);
+            self.update_layout_for_scroll(&doc, ScrollLayoutUpdate::ViewportScroll);
 
             let viewport_id = doc.viewport_id();
             let (minimum, maximum) = doc

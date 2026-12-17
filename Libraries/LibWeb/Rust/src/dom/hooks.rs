@@ -4606,6 +4606,10 @@ pub enum GeometryRead {
     ElementsFromPoint,
     /// Brings the whole layout of the node, a document, up to date, as a scroll of its viewport reads it.
     NavigableViewportScroll,
+    /// Brings the whole layout of the node, a document, up to date, as a key that scrolls it reads it.
+    KeyScroll,
+    /// Brings the whole layout of the node, a document, up to date, as an auto scroll of a selection reads it.
+    AutoScroll,
     /// Says whether the layout of the node, a document, is up to date and not being updated.
     LayoutIsUsable,
 }

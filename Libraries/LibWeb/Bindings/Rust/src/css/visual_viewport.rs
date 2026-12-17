@@ -93,7 +93,7 @@ impl VisualViewport {
         unsafe { web_css_visual_viewport_document_is_fully_active(self.document.as_ptr()) }
     }
 
-    fn viewport_rect(&self) -> CssPixelRect {
+    pub(crate) fn viewport_rect(&self) -> CssPixelRect {
         // SAFETY: The document is live.
         let rect = unsafe { web_css_visual_viewport_document_viewport_rect(self.document.as_ptr()) };
         CssPixelRect::new(rect.x, rect.y, rect.width, rect.height)

@@ -213,7 +213,6 @@ public:
     }
 
     // For a held key whose release will not reach the page, as when the window loses focus.
-    void release_held_scroll_key();
 
     void clear_per_test_input_state();
     void clear_hover_for_next_test();
@@ -226,7 +225,6 @@ private:
 
     void fill_key_input_state(DOM::RustFFI::KeyInputState&) const;
     EventResult insert_text(DOM::RustFFI::InputType, Utf16String const& text, Utf16String const* html);
-    void scroll_for_key(DOM::Document&, UIEvents::KeyCode, DOM::RustFFI::KeyScroll);
 
     EventResult insert_pasted_content(Utf16View plain_text, Optional<Utf16String> const& html);
 
@@ -435,8 +433,6 @@ private:
     GC::Ptr<GC::ForeignCell> m_drag_and_drop_operation;
 
     GC::Weak<DOM::Element> m_keyboard_activation_target;
-    Optional<UIEvents::KeyCode> m_held_scroll_key;
-    HTML::OwnUserScrollGestureHold m_scroll_key_gesture_hold;
 
     // The target of the wheel gesture in progress, which the gesture's later wheel events go to without hit testing.
     // The compositor latches the scroller of the gesture.

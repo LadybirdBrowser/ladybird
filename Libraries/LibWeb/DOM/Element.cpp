@@ -2803,6 +2803,12 @@ void Element::rust_prepare_geometry_read(Node* node, RustFFI::GeometryRead read,
     case RustFFI::GeometryRead::NavigableViewportScroll:
         document.update_layout(UpdateLayoutReason::NavigableViewportScroll);
         break;
+    case RustFFI::GeometryRead::KeyScroll:
+        document.update_layout(UpdateLayoutReason::EventHandlerHandleKeyDown);
+        break;
+    case RustFFI::GeometryRead::AutoScroll:
+        document.update_layout(UpdateLayoutReason::AutoScrollSelection);
+        break;
     case RustFFI::GeometryRead::LayoutIsUsable:
         facts->layout_is_usable = document.layout_is_up_to_date() && !document.is_running_update_layout();
         break;
