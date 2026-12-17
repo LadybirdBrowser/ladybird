@@ -1615,18 +1615,10 @@ fn shadow_text_line_break_language_follows_host_mutation() {
     engine.allocate_text_style_nodes(&mut raw_text);
     let [direct, wrapped, light, under_document, detached] = raw_text.map(|raw| StyleNodeID::from_raw(raw).unwrap());
     engine.link_style_nodes_in_dom_order(&[
-        direct.raw(),
-        shadow_root.raw(),
-        0,
-        wrapped.raw(),
-        wrapper.raw(),
-        0,
-        light.raw(),
-        host.raw(),
-        0,
-        under_document.raw(),
-        document.raw(),
-        0,
+        [direct.raw(), shadow_root.raw(), 0],
+        [wrapped.raw(), wrapper.raw(), 0],
+        [light.raw(), host.raw(), 0],
+        [under_document.raw(), document.raw(), 0],
     ]);
     let german = engine.intern_atom(0x13393);
     engine.set_element_language_text(german, &"de".encode_utf16().collect::<Vec<_>>());

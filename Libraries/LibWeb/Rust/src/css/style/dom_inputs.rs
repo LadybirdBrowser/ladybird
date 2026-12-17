@@ -201,9 +201,9 @@ pub(crate) fn stage_element_arrivals(
 /// the engine's tree, after the nearest previous sibling that has an identity. The nodes come in tree order, so each
 /// previous sibling among them takes its place first.
 pub(crate) fn link_nodes_in_dom_order(host: &DocumentHost, main_thread: &MainThread<'_>, nodes: &[NodeRef]) {
-    let links: Box<[u32]> = nodes
+    let links = nodes
         .iter()
-        .flat_map(|node| dom_order_link_of(node.read(main_thread)))
+        .map(|node| dom_order_link_of(node.read(main_thread)))
         .collect();
     host.queue_change(ArenaChange::Engine(EngineWrite::DomOrderLinks(links)));
 }
