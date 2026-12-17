@@ -35,8 +35,8 @@ block0:
   [   1] End value:Undefined
 
 
-f$376a3025 private-logical-assignment-register-order.js:3:16
-  Registers: 7
+f$46e572f2 private-logical-assignment-register-order.js:3:16
+  Registers: 6
   Blocks:    3
   Constants:
     [0] = Int32(1)
@@ -45,12 +45,11 @@ f$376a3025 private-logical-assignment-register-order.js:3:16
 block0:
   [   0] Enter
   [   1] GetPrivateById dst:reg5, base:this, `#x`
-  [   8] Mov dst:reg6, src:reg5
-  [   b] JumpFalse condition:reg6, target:block2
+  [   8] JumpFalse condition:reg5, target:block2
 
 block1:
-  [  11] Mov dst:reg6, src:Int32(1)
-  [  14] PutPrivateById base:this, `#x`, src:reg6
+  [   e] Mov dst:reg5, src:Int32(1)
+  [  11] PutPrivateById base:this, `#x`, src:reg5
 
 block2:
-  [  1b] End value:Undefined
+  [  18] End value:Undefined

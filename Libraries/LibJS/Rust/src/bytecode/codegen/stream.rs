@@ -3075,10 +3075,8 @@ impl Generator<'_> {
     /// The old value of the target of `&&=`, `||=` or `??=` is on top of the stack, and the value that may replace it comes
     /// next.
     pub(super) fn logical_assignment_after_read(&mut self, operator: LogicalOp) {
-        let (old_value, _) = self.pop_operand();
-        self.copy_locals_on_stack();
-        let dst = self.temporary();
-        self.emit_mov(dst, old_value);
+        let (dst, _) = self.pop_operand();
+        self.copy_locals_below(1);
         let end_label = self.new_label();
         self.jump_if_short_circuited(operator, dst, end_label);
         self.context
@@ -3093,11 +3091,17 @@ impl Generator<'_> {
             unreachable!("a logical assignment is what is going on")
         };
         let (value, _) = self.pop_operand();
-        self.move_value_to(dst, value);
         let (target, first_temporary) = self.pop_target();
-        self.store_to_target(target, dst);
-        self.bind_label(end_label);
-        self.release_temporaries_from(dst.index() + 1);
+        if let Target::Local { .. } = target {
+            self.store_to_target(target, value);
+            self.bind_label(end_label);
+            self.release_temporaries_from(first_temporary);
+        } else {
+            self.move_value_to(dst, value);
+            self.store_to_target(target, dst);
+            self.bind_label(end_label);
+            self.release_temporaries_from(dst.index() + 1);
+        }
         self.push_value(dst, first_temporary);
     }
 
