@@ -925,48 +925,53 @@ impl<'a> Scratch<'a> {
         }
         // An element matching what it matched before shares the style of another as one matched
         // anew does: the revalidation answers and what the key holds decide its matches alike.
-        if let (Some(facts), Some(key)) = (facts, &key) {
+        let share = |scratch: &mut Self, have_matches: bool| {
+            let facts = facts?;
+            let key = key.as_ref()?;
             let (matcher, filter, revalidation_matches) = (
-                &mut self.matcher,
-                &self.ancestors.filter,
-                &mut self.revalidation_matches,
+                &mut scratch.matcher,
+                &scratch.ancestors.filter,
+                &mut scratch.revalidation_matches,
             );
-            let shared = self
-                .sharing
-                .find(&state.projection, context.records, node, key, facts, || {
-                    if rematched {
-                        return Some(super::sharing::revalidation_of(context.index, &self.matches));
-                    }
-                    revalidation_matches.clear();
-                    matcher
-                        .match_revalidation_entries(node, facts, filter, revalidation_matches)
-                        .ok()
-                        .map(|()| super::sharing::revalidation_of(context.index, revalidation_matches))
-                });
-            if let Some((record, identity)) = shared {
-                let matches = context.records.insert_shared(node, record, identity);
-                if let Some(before) = &matched_before {
-                    self.backing_elements_moved = Self::moves_backing_elements(
-                        context,
-                        node,
-                        before.as_ref().map(|before| &before[..]),
-                        matches.map(|matches| matches.iter().copied()),
-                    );
-                }
-                self.statistics.outcomes.note(&Outcome::Shared);
-                if context.traces {
-                    self.statistics
-                        .traced_outcomes
-                        .push((node, super::counters::TracedOutcome::Shared));
-                }
-                self.audit_caches(context, node, cache_audit::Reuse::SharedStyle);
-                #[cfg(test)]
-                context.set_output(node, || ElementOutput {
-                    matches: None,
-                    outcome: Outcome::Shared,
-                });
-                return Self::children_are_styled(context, node);
+            let (record, identity) =
+                scratch
+                    .sharing
+                    .find(&state.projection, context.records, node, key, facts, || {
+                        if have_matches {
+                            return Some(super::sharing::revalidation_of(context.index, &scratch.matches));
+                        }
+                        revalidation_matches.clear();
+                        matcher
+                            .match_revalidation_entries(node, facts, filter, revalidation_matches)
+                            .ok()
+                            .map(|()| super::sharing::revalidation_of(context.index, revalidation_matches))
+                    })?;
+            let matches = context.records.insert_shared(node, record, identity);
+            if let Some(before) = &matched_before {
+                scratch.backing_elements_moved = Self::moves_backing_elements(
+                    context,
+                    node,
+                    before.as_ref().map(|before| &before[..]),
+                    matches.map(|matches| matches.iter().copied()),
+                );
             }
+            scratch.statistics.outcomes.note(&Outcome::Shared);
+            if context.traces {
+                scratch
+                    .statistics
+                    .traced_outcomes
+                    .push((node, super::counters::TracedOutcome::Shared));
+            }
+            scratch.audit_caches(context, node, cache_audit::Reuse::SharedStyle);
+            #[cfg(test)]
+            context.set_output(node, || ElementOutput {
+                matches: None,
+                outcome: Outcome::Shared,
+            });
+            Some(Self::children_are_styled(context, node))
+        };
+        if let Some(style_children) = share(self, rematched) {
+            return style_children;
         }
         let matched = rematched || {
             self.matches.clear();
@@ -988,10 +993,19 @@ impl<'a> Scratch<'a> {
         };
         // A task holds at most one claim. Computing this element neither visits another element
         // nor waits for another task. A missing input suspends the element until a later round.
+        let mut waited = false;
         let computing = first_computations.and_then(|slots| {
             let hash = matched_key.as_ref()?.hash();
-            slots[hash as usize % slots.len()].start(hash)
+            slots[hash as usize % slots.len()].start(hash, &mut waited)
         });
+        // The worker we waited for may have published a sharing candidate as well.
+        // Taking its identity lets descendants share even across these parallel subtrees.
+        if waited
+            && !self.gated
+            && let Some(style_children) = share(self, true)
+        {
+            return style_children;
+        }
         let found = matched_key
             .as_ref()
             .and_then(|key| self.find_matched_declarations(context, node, key));
@@ -1015,7 +1029,6 @@ impl<'a> Scratch<'a> {
                 )),
                 None => self.compute(context, node, matched_key),
             };
-            drop(computing);
             match computed {
                 Ok((record, computed)) => {
                     if let Some(before) = &matched_before {
@@ -1045,6 +1058,7 @@ impl<'a> Scratch<'a> {
                         let revalidation = super::sharing::revalidation_of(context.index, &self.matches);
                         self.sharing.insert(key, record, node, revalidation);
                     }
+                    drop(computing);
                     self.audit_caches(
                         context,
                         node,
@@ -2692,13 +2706,14 @@ impl Drop for Computing<'_> {
 }
 
 impl FirstComputation {
-    fn start(&self, hash: u64) -> Option<Computing<'_>> {
+    fn start(&self, hash: u64, waited: &mut bool) -> Option<Computing<'_>> {
         if self.finished.get().is_none() {
             if self.hash.set(hash).is_ok() {
                 return Some(Computing(self));
             }
             if self.hash.get() == Some(&hash) {
                 self.finished.wait();
+                *waited = true;
             }
         }
         None
