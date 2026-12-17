@@ -67,11 +67,7 @@ impl ProjectionWrites<'_> {
 
     /// Make the element identities of `nodes`, which the host minted, live, with no links yet.
     pub(in crate::css::style) fn mint(&mut self, nodes: impl IntoIterator<Item = StyleNodeID>) {
-        for node in nodes {
-            if node.element_index().is_some() {
-                self.projection.mint(node);
-            }
-        }
+        self.projection.mint_elements(nodes);
     }
 
     // -- Tree ----------------------------------------------------------------------------------
