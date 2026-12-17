@@ -1732,11 +1732,19 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         node: Node,
         constraints: ContainingBlockConstraints,
     ) -> &'pass ComputedSize {
-        let size = self.style(node).height();
+        let facts = self.facts(node);
+        let style = self.with_anchor_sizes(node, facts.style());
+        Self::preferred_block_size_from(&facts, style.height(), constraints)
+    }
+
+    fn preferred_block_size_from(
+        facts: &NodeFacts<'_>,
+        size: &'pass ComputedSize,
+        constraints: ContainingBlockConstraints,
+    ) -> &'pass ComputedSize {
         if !size.contains_percentage() {
             return size;
         }
-        let facts = self.facts(node);
         // https://www.w3.org/TR/CSS22/visudet.html#the-height-property
         // If the height of the containing block is not specified explicitly (i.e., it depends on
         // content height), and this element is not absolutely positioned, the percentage value
@@ -1782,9 +1790,10 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         constraints: ContainingBlockConstraints,
     ) -> bool {
         let node = sized.node;
-        let style = self.style(node);
-        let size = style.height();
         let facts = self.facts(node);
+        let style = self.with_anchor_sizes(node, facts.style());
+        let size = style.height();
+        let preferred = Self::preferred_block_size_from(&facts, size, constraints);
         // https://drafts.csswg.org/css-sizing-3/#cyclic-percentage-contribution
         if size.contains_percentage() {
             match formatting_context::cyclic_percentage_intrinsic_contribution(
@@ -1798,7 +1807,7 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
                     //         contribution in either axis. But a percentage height with nothing to resolve against is
                     //         auto here, as it is everywhere else, for web compatibility — so the box takes its block
                     //         size from its aspect ratio or natural size, as with height: auto.
-                    if !self.preferred_block_size(node, constraints).is_auto() {
+                    if !preferred.is_auto() {
                         return false;
                     }
                 }
@@ -1808,7 +1817,7 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
                 formatting_context::CyclicPercentageIntrinsicContribution::NotCyclic => {}
             }
         }
-        if self.preferred_block_size(node, constraints).is_auto() {
+        if preferred.is_auto() {
             if sized.metrics().has_definite_inline_size() && facts.has_preferred_aspect_ratio() {
                 return false;
             }
