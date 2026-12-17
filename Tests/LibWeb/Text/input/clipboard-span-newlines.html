@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<div id="sample"><pre>
+<code>
+<span>foo</span>
+<span>bar</span>
+</code>
+</pre>
+<span>baz</span>
+<span>qux</span></div>
+<script>
+    test(() => {
+        function copy(label) {
+            getSelection().selectAllChildren(sample);
+            println(`${label}: ${JSON.stringify(internals.selectedTextForClipboard())}`);
+        }
+        copy("code block");
+        sample.innerHTML = "<span>foo</span>\n<span>bar</span>\n\n<span>baz</span>";
+        for (const mode of ["normal", "nowrap", "pre", "pre-wrap", "pre-line", "break-spaces"]) {
+            sample.style.whiteSpace = mode;
+            copy(mode);
+        }
+        sample.style.whiteSpace = "pre-wrap";
+        sample.innerHTML = "<div>foo\n</div><div>\nbar</div>";
+        copy("trailing and leading breaks");
+        sample.innerHTML = "<p>foo\n</p><p>bar</p>";
+        copy("paragraph break");
+    });
+</script>
