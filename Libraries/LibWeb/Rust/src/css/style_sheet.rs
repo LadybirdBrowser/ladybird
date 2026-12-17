@@ -1084,6 +1084,25 @@ mod tests {
     }
 
     #[test]
+    fn counter_styles_follow_edits_to_an_imported_sheet() {
+        let parent = sheet(&parse("@import 'other.css';"));
+        let child = sheet(&parse(".item { list-style-type: custom }"));
+        let import = crate::css::rule::rule_list_identity_at(parent.rules(), 0);
+        parent.set_import(import, Some(child.clone()));
+        let collects_counter_styles = || {
+            let mut rules = crate::css::counter_style::CounterStyleRules::default();
+            rules.add_rules_from_sheet(&parent, 0);
+            !rules.is_empty()
+        };
+        assert!(!collects_counter_styles());
+        let counter = sheet(&parse("@counter-style custom { system: cyclic; symbols: x; }"));
+        child.rules.insert(0, counter.rules.rule_at(0));
+        assert!(collects_counter_styles());
+        child.rules.remove(0);
+        assert!(!collects_counter_styles());
+    }
+
+    #[test]
     fn counter_style_rules_follow_edits_to_a_shared_sheet() {
         let parsed = parse(".item { list-style-type: custom }");
         let first = sheet(&parsed);

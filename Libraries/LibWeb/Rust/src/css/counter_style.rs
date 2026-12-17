@@ -519,19 +519,27 @@ impl CounterStyleRules {
 
     /// Adds the effective `@counter-style` rules of a later sheet, whose cascade origin has the precedence `origin`.
     pub(crate) fn add_rules_from_sheet(&mut self, sheet: &NativeStyleSheet, origin: u8) {
+        // A constructed sheet can be adopted into many shadow trees. Skip the walk in each
+        // scope if the unmodified parse rules out counter styles, including through imports.
+        let sheet = sheet.rule_sheet();
+        if sheet
+            .rules()
+            .shared_contents()
+            .is_some_and(|parsed| !parsed.has_counter_style_rules && !parsed.has_layer_or_import_rules)
+        {
+            return;
+        }
         let preorder = FfiRuleTraversalOrder::Preorder;
-        sheet
-            .rule_sheet()
-            .visit_effective_rule_data(preorder, &[], &mut |rule, layer_prefix, _| {
-                if rule.rule_type() == NativeRuleType::CounterStyle {
-                    self.0.push(CounterStyleRule {
-                        name: rule.definition_name().expect("the rule has a name").units().into(),
-                        descriptors: rule.descriptors().expect("the rule has descriptors"),
-                        origin,
-                        qualified_layer_name: layer_prefix.into(),
-                    });
-                }
-            });
+        sheet.visit_effective_rule_data(preorder, &[], &mut |rule, layer_prefix, _| {
+            if rule.rule_type() == NativeRuleType::CounterStyle {
+                self.0.push(CounterStyleRule {
+                    name: rule.definition_name().expect("the rule has a name").units().into(),
+                    descriptors: rule.descriptors().expect("the rule has descriptors"),
+                    origin,
+                    qualified_layer_name: layer_prefix.into(),
+                });
+            }
+        });
     }
 }
 
