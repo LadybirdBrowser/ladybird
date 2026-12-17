@@ -26,7 +26,6 @@
 #include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
-#include <LibWeb/HTML/UserScrollGestureHold.h>
 #include <LibWeb/Layout/LayoutRustFFI.h>
 #include <LibWeb/Painting/Forward.h>
 #include <LibWebCommon/Clipboard/SystemClipboard.h>
@@ -68,7 +67,6 @@ struct RemoteInputEventTarget {
 };
 
 class WEB_API EventHandler {
-    friend class AutoScrollHandler;
 
 public:
     EventHandler(Badge<HTML::LocalNavigable>, HTML::LocalNavigable&);
@@ -193,7 +191,7 @@ public:
         CSS::StyleNodeID anchor_child;
         Optional<CSSPixelRect> scrollport;
     };
-    Optional<SelectionDragForLanes> selection_drag_for_lanes(Layout::BegunRead const&) const;
+    Optional<SelectionDragForLanes> selection_drag_for_lanes() const;
 
     void reset_mouse_input_tracking(Badge<Page>);
     void end_primary_press(Badge<Page>);
@@ -204,13 +202,6 @@ public:
     void update_middle_button_scroll(Badge<Page>, CSSPixelPoint screen_position);
     void end_middle_button_scroll_for_press(Badge<Page>);
     void end_middle_button_scroll_after_release_elsewhere(Badge<Page>, u32 button);
-
-    Optional<MiddleButtonScrollHandler&> middle_button_scroll_handler() const
-    {
-        if (m_middle_button_scroll_handler)
-            return *m_middle_button_scroll_handler;
-        return {};
-    }
 
     // For a held key whose release will not reach the page, as when the window loses focus.
 
@@ -427,8 +418,6 @@ private:
     PointerState m_mouse_pointer;
     HashMap<i32, NonnullRefPtr<AdditionalPointerState>> m_additional_pointers;
 
-    OwnPtr<AutoScrollHandler> m_auto_scroll_handler;
-    OwnPtr<MiddleButtonScrollHandler> m_middle_button_scroll_handler;
     // The drag-and-drop operation in progress, a cell of Bindings/Rust/src/html/drag_and_drop.rs.
     GC::Ptr<GC::ForeignCell> m_drag_and_drop_operation;
 

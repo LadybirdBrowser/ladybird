@@ -54,9 +54,7 @@ GC_UNTRACED_CAPTURE(URL::Origin);
 
 namespace Web {
 
-class AutoScrollHandler;
 class EventHandler;
-class MiddleButtonScrollHandler;
 class Page;
 class PageClient;
 class Resource;
@@ -685,7 +683,6 @@ class TextTrackList;
 class Timer;
 class TimeRanges;
 class UserActivation;
-class UserScrollGestureHold;
 class VideoTrack;
 class VideoTrackList;
 class VisibilityStateEntry;

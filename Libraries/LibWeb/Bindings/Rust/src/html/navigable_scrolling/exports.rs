@@ -10,7 +10,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::time::MonotonicTime;
-use libcompositing_rust::css_pixels::{CssPixels, FfiCssPixelPoint};
+use libcompositing_rust::css_pixels::{FfiCssPixelPoint, FfiCssPixelRect};
 use libcompositing_rust::scrolling::USER_SCROLL_SETTLE_DELAY;
 use libcompositing_rust::scrolling::{ScrollAnimationKind, ScrollRequest};
 use libipc_rust::wire::{Decoder, Encoder};
@@ -23,14 +23,14 @@ use super::perform::ScrollOfScrollingBox;
 use super::{
     CompositorScrollRequest, Deadline, NavigableFacts, NavigableScrolling, NodeCell, NodeKind, NodeSlotId,
     ScrollBehavior, ScrollBox, ScrollKind, ScrollRequestState, ScrollTrigger, ScrollingWork, SnapPositionSelection,
-    SnapSelectionStrategyType, StableId, UserScrollGestureHold, create, point, queue_resolution_of, subtract,
+    SnapSelectionStrategyType, StableId, create, queue_resolution_of,
 };
 use crate::bindings::cpp_cell::{CppCell, vm_of_cell};
 use crate::bindings::world::StoredPromise;
 
 type Scrolling = EmbedderCell<NavigableScrolling>;
 
-fn layout_box(document: &NodeCell, slot: u32) -> ScrollBox<'_> {
+pub(super) fn layout_box(document: &NodeCell, slot: u32) -> ScrollBox<'_> {
     ScrollBox {
         cx: super::on_main_thread(),
         document,
@@ -391,6 +391,8 @@ pub enum ScrollingTeardown {
     CompositorProcessReconnected,
     /// Only the key that scrolled last is let go of, as it is released.
     HeldScrollKey,
+    AutoScroll,
+    MiddleButtonScroll,
 }
 
 #[unsafe(no_mangle)]
@@ -410,6 +412,8 @@ pub extern "C" fn web_navigable_scrolling_tear_down(scrolling: &Scrolling, teard
             scrolling.cancel_scroll_sequences();
         }
         ScrollingTeardown::HeldScrollKey => scrolling.release_held_scroll_key(),
+        ScrollingTeardown::AutoScroll => scrolling.stop_auto_scroll(),
+        ScrollingTeardown::MiddleButtonScroll => scrolling.stop_middle_button_scroll(),
         ScrollingTeardown::CompositorProcessReconnected => {
             scrolling.resolve_all_pending_async_scroll_operations();
             // A new compositor process has applied none of the scrolls this navigable asked the old one for.
@@ -569,73 +573,83 @@ pub extern "C" fn web_navigable_scrolling_scroll_by_wheel_step(
     );
 }
 
-/// The caller destroys the hold with web_navigable_scrolling_destroy_user_scroll_gesture_hold().
+/// Starts an auto scroll of the selection whose caret is in the box in the row `caret_slot` of `document`.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_navigable_scrolling_create_user_scroll_gesture_hold(
+pub extern "C" fn web_navigable_scrolling_start_auto_scroll(
     scrolling: &Scrolling,
-    takes_over_momentum: bool,
-) -> NonNull<UserScrollGestureHold> {
-    NonNull::from(Box::leak(UserScrollGestureHold::new(
-        scrolling.this(),
-        takes_over_momentum,
-    )))
-}
-
-/// # Safety
-///
-/// `hold` must be a hold that web_navigable_scrolling_create_user_scroll_gesture_hold() made, which nothing lends.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_navigable_scrolling_destroy_user_scroll_gesture_hold(
-    hold: NonNull<UserScrollGestureHold>,
-) {
-    // SAFETY: Guaranteed by the caller.
-    drop(unsafe { Box::from_raw(hold.as_ptr()) });
-}
-
-/// Scrolls the box by user input, which keeps its gesture going even where it does not move the box.
-///
-/// # Safety
-///
-/// `hold` must be a live hold that web_navigable_scrolling_create_user_scroll_gesture_hold() made, or null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_navigable_scrolling_scroll_box_by_user_input(
-    scrolling: &Scrolling,
-    hold: Option<NonNull<UserScrollGestureHold>>,
     document: &NodeCell,
-    slot: u32,
-    delta_x: f64,
-    delta_y: f64,
+    caret_slot: u32,
+) {
+    let _call_in = scrolling.call_in(None);
+    scrolling.start_auto_scroll(layout_box(document, caret_slot));
+}
+
+/// Moves `mouse` to where the pointer of the selection the auto scroll scrolls for goes.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_navigable_scrolling_move_auto_scroll_pointer(
+    scrolling: &Scrolling,
+    mouse: &mut FfiCssPixelPoint,
+) {
+    let _call_in = scrolling.call_in(None);
+    *mouse = scrolling.move_auto_scroll_pointer((*mouse).into()).into();
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn web_navigable_scrolling_auto_scroll_scrollport(
+    scrolling: &Scrolling,
+    rect: &mut FfiCssPixelRect,
 ) -> bool {
     let _call_in = scrolling.call_in(None);
-    let scrolling_box = layout_box(document, slot);
-    if let Some(hold) = hold
-        && let Some(id) = scrolling_box.facts().stable_id
-    {
-        // SAFETY: Guaranteed by the caller.
-        unsafe { hold.as_ref() }.hold(id);
-    }
-    scrolling.note_user_scroll_input_intent(SnapSelectionStrategyType::EndPosition);
-    let facts = scrolling_box.facts();
-    // A scroll by nothing is not user input: it neither takes over a scroll in flight nor keeps a gesture going.
-    if !facts.has_committed_box || (delta_x == 0.0 && delta_y == 0.0) {
-        return false;
-    }
-    let (Some(id), Some(document)) = (facts.stable_id, scrolling.active_document()) else {
+    let Some(scrollport) = scrolling.auto_scroll_scrollport() else {
         return false;
     };
-    let before = facts.scroll_offset;
-    scrolling.abort_in_flight_smooth_scrolls_taken_over_by_user_input(id, before);
-    let offset = point(
-        before.x + CssPixels::nearest_value_for(delta_x),
-        before.y + CssPixels::nearest_value_for(delta_y),
-    );
-    if !scrolling.set_scroll_offset(scrolling_box, offset, CompositorScrollRequest::UserInputJump) {
-        scrolling.extend_user_scroll_gesture_of(id);
-        return false;
-    }
-    document.record_relative_scroll(id, subtract(scrolling_box.facts().scroll_offset, before));
-    scrolling.note_user_scroll_gesture_of(id, Some(before), true, SnapPositionSelection::AtGestureEnd);
+    *rect = scrollport.into();
     true
+}
+
+/// Runs a tick of the auto scroll and the middle button scroll, and answers whether to extend the selection to
+/// `selection_point` after the auto scroll scrolled.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_navigable_scrolling_run_auto_scrolls(
+    scrolling: &Scrolling,
+    frame_timestamp: f64,
+    is_handling_mouse_selection: bool,
+    selection_point: &mut FfiCssPixelPoint,
+) -> bool {
+    let _call_in = scrolling.call_in(None);
+    let Some(point) = scrolling.run_auto_scrolls(frame_timestamp, is_handling_mouse_selection) else {
+        return false;
+    };
+    *selection_point = point.into();
+    true
+}
+
+/// Starts a middle button scroll from the box in the row `hit_slot` of `document`, and answers whether it found a
+/// scroller around it.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_navigable_scrolling_start_middle_button_scroll(
+    scrolling: &Scrolling,
+    document: &NodeCell,
+    hit_slot: u32,
+    origin: &FfiCssPixelPoint,
+    screen_origin: &FfiCssPixelPoint,
+) -> bool {
+    let _call_in = scrolling.call_in(None);
+    scrolling.start_middle_button_scroll(
+        document,
+        layout_box(document, hit_slot),
+        (*origin).into(),
+        (*screen_origin).into(),
+    )
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn web_navigable_scrolling_move_middle_button_scroll_pointer(
+    scrolling: &Scrolling,
+    screen_position: &FfiCssPixelPoint,
+) {
+    let _call_in = scrolling.call_in(None);
+    scrolling.move_middle_button_scroll_pointer((*screen_position).into());
 }
 
 /// How the visual viewport is zoomed. Laid out as HTML::VisualViewportZoom.

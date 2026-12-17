@@ -251,7 +251,7 @@ bool seal_clock_plan(DOM::Document& document, bool may_plan, u64 update_serial)
             }
             Optional<Web::EventHandler::SelectionDragForLanes> selection_drag;
             if (auto navigable = document.navigable())
-                selection_drag = navigable->event_handler().selection_drag_for_lanes(read);
+                selection_drag = navigable->event_handler().selection_drag_for_lanes();
             auto scrollport = selection_drag.has_value() ? selection_drag->scrollport.value_or(CSSPixelRect {}) : CSSPixelRect {};
             hover = Layout::RustFFI::FfiHoverPlanInputs {
                 .device_pixels_per_css_pixel = document.page().client().device_pixels_per_css_pixel(),

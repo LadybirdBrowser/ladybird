@@ -40,6 +40,7 @@ use crate::layout::FfiCssPixelRect;
 use crate::layout::layout_changes::set_element_scroll_offset;
 use crate::layout::node_data::{NodeKind, NodeSlotId};
 use crate::layout::script_entries::{TextRange, text_range_rects};
+use crate::layout::used_values::FfiCssPixelSize;
 use crate::painting::ffi::render_state_has_paintable_row;
 use crate::painting::paint_read::{GeometryRead as _, PaintRead, PaintRow};
 use crate::painting::paintable_data::{
@@ -2231,6 +2232,55 @@ impl<'a> ScrollBox<'a> {
             == Some(NodeKind::Viewport)
     }
 
+    pub fn has_committed_box(self) -> bool {
+        render_state_has_paintable_row(self.host(), self.slot)
+    }
+
+    pub fn first_wheel_scrollable_box_in_containing_block_chain(self) -> Option<Self> {
+        let host = self.host();
+        self.with_slot(
+            crate::painting::ffi::render_state_first_wheel_scrollable_box_in_containing_block_chain(host, self.slot),
+        )
+    }
+
+    /// The nearest box in the containing block chain, this one included, that the wheel can scroll along the axis, if
+    /// no box before it keeps the scrolls along that axis to itself, and where there is none, whether the chain passes
+    /// those scrolls on past its end.
+    pub fn first_wheel_scrollable_box_along_axis_in_containing_block_chain(
+        self,
+        vertical: bool,
+    ) -> (Option<Self>, bool) {
+        let (slot, chain_passes_scrolls_on) =
+            crate::painting::ffi::first_wheel_scrollable_box_along_axis_in_containing_block_chain(
+                self.host(),
+                self.slot,
+                vertical,
+            );
+        (self.with_slot(slot), chain_passes_scrolls_on)
+    }
+
+    /// The element the box is the box of, if any.
+    pub fn element(self) -> Option<NonNull<NodeCell>> {
+        let (mut main_thread, document, host) = self.main_thread_document_and_host();
+        let rows = host.fresh_rows(forced_read());
+        let node = crate::dom::box_description::dom_node_of_row(&mut main_thread, document, &rows, self.slot)?;
+        node.is_element().then(|| NonNull::from(node.cell()))
+    }
+
+    /// What an auto scroll of a selection drag over the scrollport of the box does with the pointer at `mouse`, in the
+    /// coordinates of the viewport, which is `viewport_size` large.
+    pub fn auto_scroll_step(self, viewport_size: FfiCssPixelSize, mouse: CssPixelPoint) -> Option<AutoScrollStep> {
+        let (mut main_thread, document, host) = self.main_thread_document_and_host();
+        let facts = hooks::prepare_geometry_read(&mut main_thread, document, GeometryRead::DocumentState);
+        let viewport_mapping = if facts.is_rendered {
+            let read = host.begun_read_of_script_call(forced_read());
+            resolved_viewport_mapping(&main_thread, host, read, facts.device_pixels_per_css_pixel as f32)
+        } else {
+            ResolvedViewportMapping::unmapped()
+        };
+        crate::layout::script_entries::auto_scroll_step(host, self.slot, &viewport_mapping, &viewport_size, mouse)
+    }
+
     pub fn absolute_padding_box_rect(self) -> CssPixelRect {
         let mut rect = FfiCssPixelRect::default();
         crate::layout::script_entries::layout_script_paintable_absolute_padding_box_rect(
@@ -2312,6 +2362,20 @@ pub fn scrolls_smoothly(cx: impl OnMainThread, behavior: u8, element: Option<&No
     behavior == SMOOTH
 }
 
+pub use crate::layout::script_entries::FfiAutoScrollStep as AutoScrollStep;
+
+/// The node document of `node`.
+pub fn node_document(cx: impl OnMainThread, node: &NodeCell) -> NonNull<NodeCell> {
+    let (_, node) = crate::dom::bindings::main_thread_and_node(cx, node);
+    NonNull::from(node.document().cell())
+}
+
+/// The container of the node navigable of `document`, if it has one.
+pub fn navigable_container_of(cx: impl OnMainThread, document: &NodeCell) -> Option<NonNull<NodeCell>> {
+    let (mut main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
+    hooks::navigable_container(&mut main_thread, document).map(|container| NonNull::from(container.cell()))
+}
+
 /// How a scroll of a box of a document brings its layout up to date.
 #[derive(Clone, Copy)]
 pub enum ScrollLayoutUpdate {
@@ -2319,6 +2383,7 @@ pub enum ScrollLayoutUpdate {
     ViewportScroll,
     KeyScroll,
     AutoScroll,
+    MiddleButtonPress,
 }
 
 /// Brings the layout of `document` up to date for a scroll of one of its boxes.
@@ -2329,6 +2394,7 @@ pub fn update_layout_for_scroll(cx: impl OnMainThread, document: &NodeCell, upda
         ScrollLayoutUpdate::ViewportScroll => GeometryRead::NavigableViewportScroll,
         ScrollLayoutUpdate::KeyScroll => GeometryRead::KeyScroll,
         ScrollLayoutUpdate::AutoScroll => GeometryRead::AutoScroll,
+        ScrollLayoutUpdate::MiddleButtonPress => GeometryRead::MouseSelection,
     };
     hooks::prepare_geometry_read(&mut main_thread, document, read);
 }
