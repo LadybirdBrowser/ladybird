@@ -16,7 +16,6 @@
 #include <AK/Variant.h>
 #include <LibGC/Heap.h>
 #include <LibWeb/Bindings/Forward.h>
-#include <LibWeb/Bindings/IdleRequest.h>
 #include <LibWeb/DOM/EventTarget.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
@@ -52,9 +51,7 @@ WEB_API WebIDL::ExceptionOr<void> initialize_window_web_interfaces(HTML::Window&
 
 namespace Web::HTML {
 
-class IdleCallback;
 using AnimationFrameCallbackHandler = GC::Ref<GC::Function<void(double)>>;
-using IdleCallbackHandler = GC::Ref<GC::Function<void(GC::Ref<RequestIdleCallback::IdleDeadline>)>>;
 
 // The kind of a named item of a Window or a Document that C++ hands the Rust bindings, see
 // Bindings/Rust/src/html/named_items.rs.
@@ -123,9 +120,6 @@ public:
 
     WebIDL::ExceptionOr<GC::Ref<Storage>> local_storage();
     WebIDL::ExceptionOr<GC::Ref<Storage>> session_storage();
-
-    void start_an_idle_period();
-    bool has_idle_callbacks() const { return !m_idle_request_callbacks.is_empty() || !m_runnable_idle_callbacks.is_empty(); }
 
     // https://html.spec.whatwg.org/multipage/interaction.html#sticky-activation
     bool has_sticky_activation() const;
@@ -217,9 +211,6 @@ public:
     WebIDL::UnsignedLong request_animation_frame(AnimationFrameCallbackHandler);
     void cancel_animation_frame(WebIDL::UnsignedLong handle);
 
-    u32 request_idle_callback(IdleCallbackHandler, Optional<u32> timeout);
-    void cancel_idle_callback(u32 handle);
-
     GC::Ptr<Selection::Selection> get_selection() const;
 
     [[nodiscard]] GC::Ref<External> external();
@@ -271,9 +262,6 @@ private:
     virtual void visit_edges(Cell::Visitor&) override;
     virtual void finalize() override;
 
-    void invoke_idle_callbacks();
-    void invoke_idle_callback_timeout(u32 handle);
-
     bool cannot_show_simple_dialogs() const;
 
     struct [[nodiscard]] NamedObjects {
@@ -302,15 +290,6 @@ private:
     GC::Ptr<Navigation> m_navigation;
 
     GC::Ptr<AnimationFrameCallbackDriver> m_animation_frame_callback_driver;
-
-    // NB: Both lists are keyed by handle — so a timeout or cancelIdleCallback() finds its callback without walking past
-    //     every other pending one — and ordered, so an idle period still runs them first-in first-out.
-    // https://w3c.github.io/requestidlecallback/#dfn-list-of-idle-request-callbacks
-    OrderedHashMap<u32, GC::Ref<IdleCallback>> m_idle_request_callbacks;
-    // https://w3c.github.io/requestidlecallback/#dfn-list-of-runnable-idle-callbacks
-    OrderedHashMap<u32, GC::Ref<IdleCallback>> m_runnable_idle_callbacks;
-    // https://w3c.github.io/requestidlecallback/#dfn-idle-callback-identifier
-    u32 m_idle_callback_identifier = 0;
 
     // https://html.spec.whatwg.org/multipage/interaction.html#user-activation-data-model
     HighResolutionTime::DOMHighResTimeStamp m_last_activation_timestamp { AK::Infinity<double> };

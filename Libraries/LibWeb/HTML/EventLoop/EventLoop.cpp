@@ -63,6 +63,14 @@ void web_html_restore_the_javascript_execution_context_stack();
 bool web_html_javascript_execution_context_stack_is_empty();
 // Defined in Bindings/Rust/src/paint_timing/paint_timing.rs.
 void web_rust_paint_timing_mark_paint_timing(DOM::Document&);
+// Defined in Bindings/Rust/src/request_idle_callback/idle_callbacks.rs.
+bool web_html_window_has_idle_callbacks(Window&);
+void web_html_window_start_an_idle_period(Window&);
+
+// Called by Bindings/Rust/src/request_idle_callback/idle_callbacks.rs.
+void web_html_event_loop_did_request_idle_callback();
+void web_html_event_loop_did_run_idle_callback();
+double web_html_event_loop_compute_deadline();
 }
 
 GC_DEFINE_ALLOCATOR(EventLoop);
@@ -393,7 +401,7 @@ bool EventLoop::run_one_turn_of_the_processing_model()
         bool has_idle_callbacks = false;
         bool has_callbacks_of_hidden_document = false;
         for (auto& window : windows) {
-            if (!window->has_idle_callbacks())
+            if (!web_html_window_has_idle_callbacks(*window))
                 continue;
             if (window->associated_document().hidden()) {
                 has_callbacks_of_hidden_document = true;
@@ -404,7 +412,7 @@ bool EventLoop::run_one_turn_of_the_processing_model()
         }
         // NB: same_loop_windows() leaves out a document that is not fully active, whose callbacks wait for it to come back.
         bool has_callbacks_of_inactive_document = any_of(m_documents, [](auto const& document) {
-            return document && !document->is_fully_active() && document->window() && document->window()->has_idle_callbacks();
+            return document && !document->is_fully_active() && document->window() && web_html_window_has_idle_callbacks(*document->window());
         });
         // OPTIMIZATION: Nothing is looked at here again until an idle callback is asked for.
         m_may_have_idle_callbacks = has_idle_callbacks || has_callbacks_of_hidden_document || has_callbacks_of_inactive_document;
@@ -429,7 +437,7 @@ bool EventLoop::run_one_turn_of_the_processing_model()
 
             // 3. For each win of the same-loop windows for this event loop, perform the start an idle period algorithm for win with the following step: return the result of calling computeDeadline, coarsened given win's relevant settings object's cross-origin isolated capability. [REQUESTIDLECALLBACK]
             for (auto& window : windows)
-                window->start_an_idle_period();
+                web_html_window_start_an_idle_period(*window);
             has_runnable_tasks = m_task_queue->has_runnable_tasks();
         }
     }
@@ -2167,6 +2175,21 @@ void EventLoop::did_request_idle_callback()
     m_may_have_idle_callbacks = true;
     if (m_task_generation != m_task_generation_of_last_idle_callback)
         m_idle_callback_requested_outside_idle_period = true;
+}
+
+void web_html_event_loop_did_request_idle_callback()
+{
+    main_thread_event_loop().did_request_idle_callback();
+}
+
+void web_html_event_loop_did_run_idle_callback()
+{
+    main_thread_event_loop().did_run_idle_callback();
+}
+
+double web_html_event_loop_compute_deadline()
+{
+    return main_thread_event_loop().compute_deadline();
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#event-loop-processing-model:last-idle-period-start-time

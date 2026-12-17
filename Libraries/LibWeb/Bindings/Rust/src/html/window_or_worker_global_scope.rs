@@ -48,7 +48,8 @@ unsafe extern "C" {
         milliseconds: u64,
         cell: *mut c_void,
         steps: unsafe extern "C" fn(*mut c_void),
-    );
+    ) -> i32;
+    fn web_html_window_or_worker_global_scope_cancel_timeout_steps(global_settings_object: *mut c_void, timer_key: i32);
     fn web_html_window_or_worker_global_scope_trusted_types(global_settings_object: *mut c_void) -> *mut c_void;
 }
 
@@ -87,13 +88,14 @@ pub(crate) struct CppWindowOrWorkerGlobalScope(pub(crate) CppEnvironmentSettings
 
 impl CppWindowOrWorkerGlobalScope {
     // https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#run-steps-after-a-timeout
+    // NB: Returns the key of the timer, which cancel_timeout_steps() takes.
     pub(crate) fn run_steps_after_a_timeout<C: Trace + Clone + 'static>(
         &self,
         vm: &Vm,
         milliseconds: u64,
         captures: C,
         steps: fn(&Vm, C),
-    ) {
+    ) -> i32 {
         let cell = pending_steps(vm, captures, steps);
         let global_settings_object = &self.0;
         // SAFETY: The settings object is that of a live Window or WorkerGlobalScope, and LibWeb keeps the steps alive
@@ -104,8 +106,14 @@ impl CppWindowOrWorkerGlobalScope {
                 milliseconds,
                 cell,
                 run_pending_steps,
-            );
+            )
         }
+    }
+
+    /// Stops the timer of run_steps_after_a_timeout() with the key, so that its steps do not run.
+    pub(crate) fn cancel_timeout_steps(&self, timer_key: i32) {
+        // SAFETY: The settings object is that of a live Window or WorkerGlobalScope.
+        unsafe { web_html_window_or_worker_global_scope_cancel_timeout_steps(self.0.as_ptr(), timer_key) };
     }
 }
 

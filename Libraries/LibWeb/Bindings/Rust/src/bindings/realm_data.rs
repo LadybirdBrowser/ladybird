@@ -34,6 +34,7 @@ use crate::html::module_map::ModuleMap;
 use crate::html::plugin::Plugin;
 use crate::paint_timing::paint_timing::DocumentPaintTimingStateRef;
 use crate::performance_timeline::performance_timeline::PerformanceTimelineRef;
+use crate::request_idle_callback::idle_callbacks::WindowIdleCallbacksRef;
 use crate::service_worker::service_worker::ServiceWorker;
 use crate::service_worker::service_worker_container::{ClientMessageQueue, PendingRequestRef, ServiceWorkerContainer};
 use crate::service_worker::service_worker_registration::ServiceWorkerRegistration;
@@ -115,6 +116,9 @@ pub(crate) struct RealmData {
     pub(crate) performance_observer_supported_entry_types: Cell<Option<Gc<Object>>>,
     /// https://w3c.github.io/event-timing/#sec-modifications-HTML
     pub(crate) event_timing_state: Cell<Option<WindowEventTimingStateRef>>,
+    /// What the Window of the realm keeps of requestIdleCallback(), if this is its principal realm and it was asked
+    /// for an idle callback.
+    pub(crate) idle_callbacks: Cell<Option<WindowIdleCallbacksRef>>,
     /// https://w3c.github.io/paint-timing/#sec-reporting-paint-timing
     pub(crate) paint_timing_state: Cell<Option<DocumentPaintTimingStateRef>>,
     /// https://w3c.github.io/gamepad/#internal-slots

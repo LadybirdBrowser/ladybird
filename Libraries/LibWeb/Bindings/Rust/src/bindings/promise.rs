@@ -48,6 +48,7 @@ unsafe extern "C" {
     fn web_bindings_queue_a_global_task(
         global_settings_object: *mut c_void,
         task_source: u8,
+        priority: TaskPriority,
         cell: *mut c_void,
         steps: unsafe extern "C" fn(*mut c_void),
     ) -> u64;
@@ -71,6 +72,7 @@ pub(crate) enum TaskSource {
     DOMManipulation = 1,
     UserInteraction = 2,
     Networking = 3,
+    IdleTask = 5,
     PostedMessage = 6,
     TimerTask = 8,
     JavaScriptEngine = 9,
@@ -96,6 +98,14 @@ pub(crate) enum TaskSource {
 // SAFETY: A task source holds no cells.
 unsafe impl Trace for TaskSource {
     fn trace(&self, _: &mut Visitor) {}
+}
+
+/// The priority of a task, HTML::Task::Priority.
+#[derive(Clone, Copy)]
+#[repr(u8)]
+pub(crate) enum TaskPriority {
+    Normal = 0,
+    Idle = 1,
 }
 
 /// A task that queue_a_global_task() queued, an HTML::TaskID.
@@ -858,6 +868,18 @@ pub(crate) fn queue_a_global_task<C: Trace + Clone + 'static>(
     captures: C,
     steps: fn(&Vm, C),
 ) -> TaskId {
+    queue_a_global_task_with_priority(vm, global, task_source, TaskPriority::Normal, captures, steps)
+}
+
+/// Queues a global task as queue_a_global_task() does, with the priority.
+pub(crate) fn queue_a_global_task_with_priority<C: Trace + Clone + 'static>(
+    vm: &Vm,
+    global: Gc<Object>,
+    task_source: TaskSource,
+    priority: TaskPriority,
+    captures: C,
+    steps: fn(&Vm, C),
+) -> TaskId {
     let cell = pending_steps(vm, captures, steps);
     let global_settings_object = relevant_settings_object(global);
     // SAFETY: The settings object and the cell are live.
@@ -865,6 +887,7 @@ pub(crate) fn queue_a_global_task<C: Trace + Clone + 'static>(
         web_bindings_queue_a_global_task(
             global_settings_object.as_ptr(),
             task_source as u8,
+            priority,
             cell,
             run_pending_steps,
         )
@@ -890,7 +913,15 @@ pub(crate) fn queue_an_element_task<C: Trace + Clone + 'static>(
     // 2. Queue a global task given source, global, and steps.
     let cell = pending_steps(vm, captures, steps);
     // SAFETY: The settings object and the cell are live.
-    unsafe { web_bindings_queue_a_global_task(global_settings_object, task_source as u8, cell, run_pending_steps) };
+    unsafe {
+        web_bindings_queue_a_global_task(
+            global_settings_object,
+            task_source as u8,
+            TaskPriority::Normal,
+            cell,
+            run_pending_steps,
+        )
+    };
 }
 
 /// Removes the tasks from the task queue of the event loop of the realm's agent.

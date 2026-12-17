@@ -838,12 +838,6 @@ namespace Web::ReferrerPolicy {
 
 }
 
-namespace Web::RequestIdleCallback {
-
-class IdleDeadline;
-
-}
-
 namespace Web::ResourceTiming {
 
 class PerformanceResourceTiming;
