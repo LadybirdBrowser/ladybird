@@ -1,0 +1,10 @@
+Fitted: 400x200, zoom-in, scroll 0,0
+Click off center: 1200x600, zoom-out, scroll 550,60
+Exact fit: 1200x600, auto, scroll 0,0
+Smaller window after click at exact fit: 1200x600, zoom-out, scroll 0,0
+Back to fit: 400x200, zoom-in, scroll 0,0
+Resized while fitted: 500x250, zoom-in, scroll 0,0
+Click near top left: 1200x600, zoom-out, scroll 0,0
+Larger window: 1200x600, auto, scroll 0,0
+Fitted to height: 400x200, zoom-in, scroll 0,0
+Click on horizontally centered image: 1200x600, zoom-out, scroll 400,200

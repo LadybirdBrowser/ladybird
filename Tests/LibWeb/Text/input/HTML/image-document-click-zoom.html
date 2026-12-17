@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const popup = window.open();
+        const canvas = document.createElement("canvas");
+        canvas.width = 1200;
+        canvas.height = 600;
+        const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg"));
+        const url = URL.createObjectURL(blob);
+        const frame = () => new Promise(resolve => popup.requestAnimationFrame(resolve));
+
+        async function report(label) {
+            await frame();
+            await frame();
+            const image = popup.document.images[0];
+            const rect = image.getBoundingClientRect();
+            const cursor = popup.getComputedStyle(image).cursor;
+            println(`${label}: ${rect.width}x${rect.height}, ${cursor}, scroll ${popup.scrollX},${popup.scrollY}`);
+        }
+
+        async function resize(width, height) {
+            popup.internals.resizeWindow(width, height);
+            if (!await waitForCondition(() => popup.innerWidth === width && popup.innerHeight === height))
+                throw new Error("Viewport did not resize");
+        }
+
+        try {
+            popup.internals.setDevicePixelRatio(1);
+            await resize(400, 300);
+            popup.location.href = url;
+            if (!await waitForCondition(() => popup.document.images[0]?.naturalWidth === 1200))
+                throw new Error("Image did not load");
+            await report("Fitted");
+
+            popup.internals.click(250, 120);
+            await report("Click off center");
+            await resize(1200, 600);
+            await report("Exact fit");
+            popup.internals.click(250, 120);
+            await resize(400, 300);
+            await report("Smaller window after click at exact fit");
+            popup.internals.click(250, 120);
+            await report("Back to fit");
+            await resize(500, 400);
+            await report("Resized while fitted");
+            popup.internals.click(5, 80);
+            await report("Click near top left");
+            popup.internals.click(250, 120);
+            await resize(1300, 700);
+            await report("Larger window");
+            popup.internals.click(250, 120);
+            await resize(800, 200);
+            await report("Fitted to height");
+            popup.internals.click(500, 100);
+            await report("Click on horizontally centered image");
+        } finally {
+            popup.close();
+            URL.revokeObjectURL(url);
+        }
+    });
+</script>
