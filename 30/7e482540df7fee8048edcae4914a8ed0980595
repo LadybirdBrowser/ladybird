@@ -1,0 +1,12 @@
+Ladybird rounds an untransformed iframe to the device-pixel size of
+its viewport, so a fractional width or height won’t scale its text.
+At a device pixel ratio of 2, Chrome 159.0.8154.59, Firefox 151.0, and
+WebKit 26.5 all painted identical text in headless screenshots of
+frames 300px and 300.25px wide, including one 13000px tall.
+
+Blink rounds the size of the child frame in LayoutEmbeddedContent::
+ReplacedContentRectFrom(). WebKit rounds the widget frame itself in
+RenderWidget::setWidgetGeometry() and translates the graphics context
+in paintContents(). Gecko adds an nsDisplayZoom in nsSubDocumentFrame::
+BuildDisplayList() only when the documents have different numbers of
+app units per device pixel.
