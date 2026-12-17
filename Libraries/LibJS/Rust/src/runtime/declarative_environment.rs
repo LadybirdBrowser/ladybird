@@ -654,7 +654,7 @@ impl DeclarativeEnvironment {
         None
     }
 
-    // 9.1.1.1.1 HasBinding ( N ), https://tc39.es/ecma262/#sec-declarative-environment-records-hasbinding-n
+    // 9.1.1.1.1 HasBinding ( name ), https://tc39.es/ecma262/#sec-declarative-environment-records-hasbinding-n
     pub fn has_binding(&self, name: &Utf16FlyString, out_index: Option<&mut Option<usize>>) -> ThrowCompletionOr<bool> {
         let Some(binding_and_index) = self.find_binding_and_index(name) else {
             return Ok(false);
@@ -668,17 +668,17 @@ impl DeclarativeEnvironment {
         Ok(true)
     }
 
-    // 9.1.1.1.2 CreateMutableBinding ( N, D ), https://tc39.es/ecma262/#sec-declarative-environment-records-createmutablebinding-n-d
+    // 9.1.1.1.2 CreateMutableBinding ( name, deletable ), https://tc39.es/ecma262/#sec-declarative-environment-records-createmutablebinding-n-d
     pub fn create_mutable_binding(
         &self,
         vm: &Vm,
         name: &Utf16FlyString,
         can_be_deleted: bool,
     ) -> ThrowCompletionOr<()> {
-        // 1. Assert: envRec does not already have a binding for N.
+        // 1. Assert: envRecord does not already have a binding for name.
         debug_assert!(self.find_binding_and_index(name).is_none());
 
-        // 2. Create a mutable binding in envRec for N and record that it is uninitialized. If D is true, record that the newly created binding may be deleted by a subsequent DeleteBinding call.
+        // 2. Create a mutable binding in envRecord for name and record that it is uninitialized. If deletable is true, record that the newly created binding may be deleted by a subsequent DeleteBinding call.
         self.append_binding(
             name,
             BINDING_FLAG_MUTABLE | if can_be_deleted { BINDING_FLAG_CAN_BE_DELETED } else { 0 },
@@ -689,12 +689,12 @@ impl DeclarativeEnvironment {
         Ok(())
     }
 
-    // 9.1.1.1.3 CreateImmutableBinding ( N, S ), https://tc39.es/ecma262/#sec-declarative-environment-records-createimmutablebinding-n-s
+    // 9.1.1.1.3 CreateImmutableBinding ( name, strict ), https://tc39.es/ecma262/#sec-declarative-environment-records-createimmutablebinding-n-s
     pub fn create_immutable_binding(&self, vm: &Vm, name: &Utf16FlyString, strict: bool) -> ThrowCompletionOr<()> {
-        // 1. Assert: envRec does not already have a binding for N.
+        // 1. Assert: envRecord does not already have a binding for name.
         debug_assert!(self.find_binding_and_index(name).is_none());
 
-        // 2. Create an immutable binding in envRec for N and record that it is uninitialized. If S is true, record that the newly created binding is a strict binding.
+        // 2. Create an immutable binding in envRecord for name and record that it is uninitialized. If strict is true, record that the newly created binding is a strict binding.
         self.append_binding(name, if strict { BINDING_FLAG_STRICT } else { 0 });
         self.increment_environment_serial_number(vm);
 
@@ -741,7 +741,7 @@ impl DeclarativeEnvironment {
         Ok(())
     }
 
-    // 9.1.1.1.5 SetMutableBinding ( N, V, S ), https://tc39.es/ecma262/#sec-declarative-environment-records-setmutablebinding-n-v-s
+    // 9.1.1.1.5 SetMutableBinding ( name, value, strict ), https://tc39.es/ecma262/#sec-declarative-environment-records-setmutablebinding-n-v-s
     pub fn set_mutable_binding(
         &self,
         vm: &Vm,
@@ -749,18 +749,18 @@ impl DeclarativeEnvironment {
         value: Value,
         strict: bool,
     ) -> ThrowCompletionOr<()> {
-        // 1. If envRec does not have a binding for N, then
+        // 1. If envRecord does not have a binding for name, then
         let Some(binding_and_index) = self.find_binding_and_index(name) else {
-            // a. If S is true, throw a ReferenceError exception.
+            // a. If strict is true, throw a ReferenceError exception.
             if strict {
                 return vm.throw_completion(ErrorKind::ReferenceError, ErrorType::UnknownIdentifier, &[name]);
             }
 
-            // b. Perform ! envRec.CreateMutableBinding(N, true).
+            // b. Perform ! envRecord.CreateMutableBinding(name, true).
             self.create_mutable_binding(vm, name, true)
                 .expect("CreateMutableBinding cannot fail");
 
-            // c. Perform ! envRec.InitializeBinding(N, V, normal).
+            // c. Perform ! envRecord.InitializeBinding(name, value).
             self.initialize_binding(vm, name, value, InitializeBindingHint::Normal)
                 .expect("a normal InitializeBinding cannot fail");
 
@@ -834,9 +834,9 @@ impl DeclarativeEnvironment {
         Ok(())
     }
 
-    // 9.1.1.1.6 GetBindingValue ( N, S ), https://tc39.es/ecma262/#sec-declarative-environment-records-getbindingvalue-n-s
+    // 9.1.1.1.6 GetBindingValue ( name, strict ), https://tc39.es/ecma262/#sec-declarative-environment-records-getbindingvalue-n-s
     pub fn get_binding_value(&self, vm: &Vm, name: &Utf16FlyString, _strict: bool) -> ThrowCompletionOr<Value> {
-        // 1. Assert: envRec has a binding for N.
+        // 1. Assert: envRecord has a binding for name.
         let binding_and_index = self
             .find_binding_and_index(name)
             .expect("GetBindingValue is only performed on a binding the environment has");
@@ -868,7 +868,7 @@ impl DeclarativeEnvironment {
 
     /// get_binding_value_direct for a binding found outside the environment's own storage.
     fn get_binding_value_of_binding(&self, vm: &Vm, binding: &Binding) -> ThrowCompletionOr<Value> {
-        // 2. If the binding for N in envRec is an uninitialized binding, throw a ReferenceError exception.
+        // 2. If the binding for name in envRecord is an uninitialized binding, throw a ReferenceError exception.
         if !binding.initialized {
             return vm.throw_completion(
                 ErrorKind::ReferenceError,
@@ -877,18 +877,18 @@ impl DeclarativeEnvironment {
             );
         }
 
-        // 3. Return the value currently bound to N in envRec.
+        // 3. Return the value currently bound to name in envRecord.
         Ok(binding.value)
     }
 
-    // 9.1.1.1.7 DeleteBinding ( N ), https://tc39.es/ecma262/#sec-declarative-environment-records-deletebinding-n
+    // 9.1.1.1.7 DeleteBinding ( name ), https://tc39.es/ecma262/#sec-declarative-environment-records-deletebinding-n
     pub fn delete_binding(&self, vm: &Vm, name: &Utf16FlyString) -> ThrowCompletionOr<bool> {
-        // 1. Assert: envRec has a binding for the name that is the value of N.
+        // 1. Assert: envRecord has a binding for name.
         let binding_and_index = self
             .find_binding_and_index(name)
             .expect("DeleteBinding is only performed on a binding the environment has");
 
-        // 2. If the binding for N in envRec cannot be deleted, return false.
+        // 2. If the binding for name in envRecord cannot be deleted, return false.
         let Some(index) = binding_and_index.index() else {
             if !binding_and_index.binding(self).can_be_deleted {
                 return Ok(false);
@@ -900,7 +900,7 @@ impl DeclarativeEnvironment {
             return Ok(false);
         }
 
-        // 3. Remove the binding for N from envRec.
+        // 3. Remove the binding for name from envRecord.
         // NOTE: We keep the entry in the parallel vectors to avoid disturbing indices.
         self.clear_binding(name, index);
 

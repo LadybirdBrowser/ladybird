@@ -145,20 +145,20 @@ impl ModuleEnvironment {
         )
     }
 
-    // 9.1.1.5.1 GetBindingValue ( N, S ), https://tc39.es/ecma262/#sec-module-environment-records-getbindingvalue-n-s
+    // 9.1.1.5.1 GetBindingValue ( name, strict ), https://tc39.es/ecma262/#sec-module-environment-records-getbindingvalue-n-s
     pub fn get_binding_value(&self, vm: &Vm, name: &Utf16FlyString, strict: bool) -> ThrowCompletionOr<Value> {
-        // 1. Assert: S is true.
+        // 1. Assert: strict is true.
         assert!(strict);
 
-        // 2. Assert: envRec has a binding for N.
+        // 2. Assert: envRecord has a binding for name.
         let indirect_binding = self.get_indirect_binding(name);
         assert!(indirect_binding.is_some() || self.base.has_binding(name, None).is_ok());
 
-        // 3. If the binding for N is an indirect binding, then
+        // 3. If the binding for name is an indirect binding, then
         if let Some(indirect_binding) = indirect_binding {
-            // a. Let M and N2 be the indirection values provided when this binding for N was created.
+            // a. Let module and targetName be the indirection values provided when this binding for name was created.
 
-            // b. Let targetEnv be M.[[Environment]].
+            // b. Let targetEnv be module.[[Environment]].
             let target_env =
                 environment_of_module(indirect_binding.module.expect("an indirect binding refers to a module"));
 
@@ -167,12 +167,12 @@ impl ModuleEnvironment {
                 return vm.throw_completion(ErrorKind::ReferenceError, ErrorType::ModuleNoEnvironment, &[]);
             };
 
-            // d. Return ? targetEnv.GetBindingValue(N2, true).
+            // d. Return ? targetEnv.GetBindingValue(targetName, true).
             return target_env.get_binding_value(vm, &indirect_binding.binding_name, true);
         }
 
-        // 4. If the binding for N in envRec is an uninitialized binding, throw a ReferenceError exception.
-        // 5. Return the value currently bound to N in envRec.
+        // 4. If the binding for name in envRecord is an uninitialized binding, throw a ReferenceError exception.
+        // 5. Return the value currently bound to name in envRecord.
         // Note: Step 4 & 5 are the steps performed by declarative environment GetBindingValue
         self.base.get_binding_value(vm, name, strict)
     }
@@ -194,7 +194,7 @@ impl ModuleEnvironment {
         Ok(Value::UNDEFINED)
     }
 
-    // 9.1.1.5.5 CreateImportBinding ( N, M, N2 ), https://tc39.es/ecma262/#sec-createimportbinding
+    // 9.1.1.5.5 CreateImportBinding ( envRecord, name, targetModule, targetName ), https://tc39.es/ecma262/#sec-createimportbinding
     pub fn create_import_binding(
         &self,
         vm: &Vm,
@@ -202,12 +202,12 @@ impl ModuleEnvironment {
         module: Option<Gc<Module>>,
         binding_name: Utf16FlyString,
     ) -> ThrowCompletionOr<()> {
-        // 1. Assert: envRec does not already have a binding for N.
+        // 1. Assert: envRecord does not already have a binding for name.
         assert!(self.get_indirect_binding(&name).is_none());
-        // 2. Assert: When M.[[Environment]] is instantiated it will have a direct binding for N2.
+        // 2. Assert: When targetModule.[[Environment]] is instantiated, it will have a direct binding for targetName.
         // FIXME: I don't know what this means or how to check it.
 
-        // 3. Create an immutable indirect binding in envRec for N that references M and N2 as its target binding and record that the binding is initialized.
+        // 3. Create an immutable indirect binding in envRecord for name that references targetModule and targetName as its target binding and record that the binding is initialized.
         // Note: We use the fact that the binding is in this map as it being initialized.
         self.indirect_bindings
             .borrow_mut(vm)
