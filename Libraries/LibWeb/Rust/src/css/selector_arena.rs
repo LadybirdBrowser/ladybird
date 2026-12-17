@@ -964,6 +964,7 @@ impl<'a> SimpleSelectors<'a> {
                 ComponentKind::Id => SimpleView::Id(name()),
                 ComponentKind::Class => SimpleView::Class(name()),
                 ComponentKind::Tag => SimpleView::TagName(arena.qualified_name(bits, data)),
+                ComponentKind::Universal => SimpleView::Universal(arena.qualified_name(bits, data)),
                 ComponentKind::PseudoClass => SimpleView::PseudoClass {
                     kind: pseudo_class_from_ffi(bits.pseudo()),
                     is_search_text_filter: bits.has(SEARCH_TEXT_FILTER),
@@ -982,6 +983,7 @@ pub(crate) enum SimpleView<'a> {
     Class(NameSelector),
     /// A type selector with its namespace and local name.
     TagName(QualifiedName),
+    Universal(QualifiedName),
     /// A pseudo-class, by its kind as the component says it, which needs no decode to tell a state or a structural
     /// test taking no argument, with the component to decode for the rest.
     PseudoClass {
@@ -1040,6 +1042,7 @@ impl<'a> SimpleView<'a> {
             Self::Id(name) => SimpleSelector::Id(name),
             Self::Class(name) => SimpleSelector::Class(name),
             Self::TagName(name) => SimpleSelector::TagName(name),
+            Self::Universal(name) => SimpleSelector::Universal(name),
             Self::Other(other) | Self::PseudoClass { component: other, .. } => other.decode(),
         }
     }

@@ -221,7 +221,7 @@ pub struct FfiSelectorQueryFacts {
 fn collect_query_facts(selector: ArenaSelector<'_>, facts: &mut FfiSelectorQueryFacts) {
     for compound in selector.compounds() {
         for view in compound.simple_selectors.views() {
-            if let SimpleView::Id(_) | SimpleView::Class(_) | SimpleView::TagName(_) = view {
+            if let SimpleView::Id(_) | SimpleView::Class(_) | SimpleView::TagName(_) | SimpleView::Universal(_) = view {
                 continue;
             }
             match view.decode() {

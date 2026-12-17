@@ -916,6 +916,7 @@ impl<S: SelectorSubject> SelectorEvaluator<S> {
             let answer = match view {
                 SimpleView::Id(name) => row_of(self).map(|row| self.has_id_in(row, name, context)),
                 SimpleView::Class(name) => row_of(self).map(|row| self.has_class_in(row, name, context)),
+                SimpleView::Universal(name) => self.is_in_namespace_of(&name, node, context),
                 SimpleView::TagName(name) => match self.is_in_namespace_of(&name, node, context) {
                     Ok(true) => row_of(self).map(|row| self.has_local_name_in(row, &name, context)),
                     other => other,
