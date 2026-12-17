@@ -11,10 +11,11 @@ use ak::Utf16String;
 use libweb_rust::dom::bindings::{self as dom_bindings, CollectionFilter, RowsOf, TableChild, TableException};
 use libweb_rust::dom::node::NodeCell;
 
-use crate::bindings::conversions::CppInterface;
 use crate::bindings::dom_node::{DomNode, kept_collection, validity_exception};
+use crate::bindings::interface::Ref;
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
+use crate::dom::html_collection::HTMLCollection;
 use crate::dom::node::node_of;
 
 /// The exception that a member of a table, table section or tr element throws.
@@ -118,7 +119,7 @@ pub(crate) fn delete_t_foot(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebI
 }
 
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-table-tbodies
-pub(crate) fn t_bodies(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<CppInterface> {
+pub(crate) fn t_bodies(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<HTMLCollection>> {
     // The tBodies getter steps are to return an HTMLCollection rooted at this, whose filter matches only tbody elements
     // that are children of this.
     Ok(kept_collection(this, cx, CollectionFilter::TBodyElements))
@@ -131,7 +132,7 @@ pub(crate) fn create_t_body(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebI
 }
 
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-table-rows
-pub(crate) fn rows(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<CppInterface> {
+pub(crate) fn rows(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<HTMLCollection>> {
     Ok(kept_collection(this, cx, CollectionFilter::TableRows))
 }
 

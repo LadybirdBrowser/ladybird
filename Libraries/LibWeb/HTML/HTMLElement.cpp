@@ -18,7 +18,7 @@
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/ElementRareData.h>
 #include <LibWeb/DOM/Event.h>
-#include <LibWeb/DOM/LiveNodeList.h>
+#include <LibWeb/DOM/NodeList.h>
 #include <LibWeb/DOM/Position.h>
 #include <LibWeb/DOM/Range.h>
 #include <LibWeb/DOM/ShadowRoot.h>
@@ -569,7 +569,7 @@ GC::Ptr<DOM::NodeList> HTMLElement::labels()
 
     auto& labels = ensure_html_element_rare_data().labels;
     if (!labels) {
-        labels = DOM::LiveNodeList::create(*this, DOM::LiveNodeList::Scope::Descendants, DOM::RustFFI::CollectionFilter::LabelsOfElement);
+        labels = DOM::NodeList::create_live(*this, DOM::RustFFI::CollectionScope::Descendants, DOM::RustFFI::CollectionFilter::LabelsOfElement);
     }
 
     return labels;

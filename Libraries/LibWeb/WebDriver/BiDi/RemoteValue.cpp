@@ -6,9 +6,7 @@
 
 #include <AK/Random.h>
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/DOM/HTMLCollection.h>
 #include <LibWeb/DOM/Node.h>
-#include <LibWeb/DOM/NodeList.h>
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
@@ -123,7 +121,6 @@ extern "C" {
 void web_bidi_realm_id(HTML::EnvironmentSettingsObject&, void* context, StringSteps);
 bool web_bidi_get_shared_id_for_a_node(DOM::Node&, void* context, StringSteps);
 bool web_bidi_window_proxy_navigable_id(HTML::WindowProxy&, void* context, StringSteps);
-u8 web_bidi_collection_kind(Bindings::Wrappable const&);
 DOM::Node* web_bidi_deserialize_shared_reference(Optional<Error>&, HTML::EnvironmentSettingsObject&, ReadonlyBytes shared_id);
 }
 
@@ -150,15 +147,6 @@ bool web_bidi_window_proxy_navigable_id(HTML::WindowProxy& window_proxy, void* c
     auto id = navigable_id(*navigable);
     steps(context, id.bytes());
     return true;
-}
-
-u8 web_bidi_collection_kind(Bindings::Wrappable const& wrappable)
-{
-    if (is<DOM::NodeList>(wrappable))
-        return 1;
-    if (is<DOM::HTMLCollection>(wrappable))
-        return 2;
-    return 0;
 }
 
 DOM::Node* web_bidi_deserialize_shared_reference(Optional<Error>& error, HTML::EnvironmentSettingsObject& settings, ReadonlyBytes shared_id)

@@ -7,28 +7,27 @@
 
 #pragma once
 
-#include <LibWeb/Bindings/Wrappable.h>
-#include <LibWeb/Export.h>
+#include <AK/Optional.h>
+#include <AK/Span.h>
+#include <AK/Utf16FlyString.h>
+#include <LibGC/Ptr.h>
+#include <LibWeb/Bindings/NodeList.h>
+#include <LibWeb/Bindings/RustInterface.h>
+#include <LibWeb/DOM/RustFFI.h>
+#include <LibWeb/Forward.h>
 
 namespace Web::DOM {
 
-// https://dom.spec.whatwg.org/#nodelist
-class WEB_API NodeList : public Bindings::GCAllocatedWrappable {
-    WEB_WRAPPABLE(NodeList, Bindings::GCAllocatedWrappable);
+// https://dom.spec.whatwg.org/#interface-nodelist
+class NodeList : public Bindings::RustInterfaceCell {
+    WEB_RUST_INTERFACE(NodeList, node_list)
 
 public:
-    virtual ~NodeList() override;
+    [[nodiscard]] static GC::Ref<NodeList> create_live(Node& root, RustFFI::CollectionScope, RustFFI::CollectionFilter, Optional<Utf16FlyString> const& name = {});
+    [[nodiscard]] static GC::Ref<NodeList> create_static(ReadonlySpan<GC::Ref<Node>>);
 
-    virtual u32 length() const = 0;
-    virtual Node const* item(u32 index) const = 0;
-
-protected:
-    // The direct getter of NodeList.length needs to distinguish the two layouts behind the same wrapper.
-    enum class Storage {
-        Live,
-        Static,
-    };
-    explicit NodeList(Storage);
+    WEB_API u32 length() const;
+    WEB_API Node const* item(u32 index) const;
 };
 
 }

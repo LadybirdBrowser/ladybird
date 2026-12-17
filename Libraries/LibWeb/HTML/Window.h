@@ -62,6 +62,7 @@ enum class NamedItemKind : u8 {
     None,
     WindowProxy,
     Wrappable,
+    HTMLCollection,
 };
 
 class WEB_API AK_COMPACT_EMPTY_BASES Window final

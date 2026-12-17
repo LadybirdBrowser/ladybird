@@ -7,9 +7,8 @@
 //! The options collection of a select element, and the members of the select element that act like its own,
 //! https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#htmloptionscollection
 //!
-//! The collection is a DOM::HTML::HTMLOptionsCollection that C++ allocates, whose filter, the SelectOptions filter of
-//! dom/collection.rs, Rust matches. The select element keeps it among its collections, so the steps here work on the
-//! collection by its select element.
+//! The select element keeps the collection, whose filter is the SelectOptions filter of dom/collection.rs, among its
+//! collections, so the steps here work on the collection by its select element.
 
 use core::ptr::NonNull;
 
@@ -19,7 +18,6 @@ use crate::dom::collection::CollectionFilter;
 use crate::dom::collection::cached_collection;
 use crate::dom::element_factory;
 use crate::dom::element_factory::CreatedElementName;
-use crate::dom::hooks;
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::pre_insert::PreInsertValidity;
@@ -63,7 +61,7 @@ pub(crate) fn options(main_thread: &mut MainThread<'_>, select: NodeRef) -> NonN
 pub(crate) fn length(main_thread: &mut MainThread<'_>, select: NodeRef) -> u32 {
     let options = options(main_thread, select);
     // SAFETY: The select element keeps its options collection alive.
-    collection::length(main_thread, unsafe { options.as_ref() })
+    collection::length(main_thread, unsafe { options.as_ref() }.collection())
 }
 
 /// The node at `index` in the options collection of `select`, if any.
@@ -71,7 +69,7 @@ pub(crate) fn length(main_thread: &mut MainThread<'_>, select: NodeRef) -> u32 {
 pub(crate) fn item(main_thread: &mut MainThread<'_>, select: NodeRef, index: u32) -> Option<NodeRef> {
     let options = options(main_thread, select);
     // SAFETY: The select element keeps its options collection alive.
-    collection::item(main_thread, unsafe { options.as_ref() }, index)
+    collection::item(main_thread, unsafe { options.as_ref() }.collection(), index)
 }
 
 /// The first node in the options collection of `select` whose id or name is `key`.
@@ -79,7 +77,7 @@ pub(crate) fn item(main_thread: &mut MainThread<'_>, select: NodeRef, index: u32
 pub(crate) fn named_item(main_thread: &mut MainThread<'_>, select: NodeRef, key: &ak::Utf16String) -> Option<NodeRef> {
     let options = options(main_thread, select);
     // SAFETY: The select element keeps its options collection alive.
-    hooks::collection_named_item(main_thread, unsafe { options.as_ref() }, key)
+    collection::named_item(main_thread, unsafe { options.as_ref() }.collection(), key)
 }
 
 /// A new option element with no attributes and no child nodes, whose node document is that of `select`.
@@ -316,7 +314,6 @@ pub(crate) fn remove_an_option(main_thread: &mut MainThread<'_>, select: NodeRef
 
 /// Sets the value of the indexed property `index` of the options collection of `select`, or of `select` itself, to
 /// `option`, for the C++ bindings, and answers which DOMException to throw, if they throw one.
-/// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#dom-htmloptionscollection-setter
 /// https://html.spec.whatwg.org/multipage/form-elements.html#the-select-element:set-the-value-of-a-new-indexed-property
 ///
 /// # Safety

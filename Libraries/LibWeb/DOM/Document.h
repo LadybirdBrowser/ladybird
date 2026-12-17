@@ -364,10 +364,6 @@ public:
     //     another dead cell can still reach them.
     GC_ALLOW_CELL_DESTRUCTOR virtual ~Document() override;
 
-    // The stamp of the last change to the state of the given type of an element whose node document this is, which
-    // libweb_rust takes (see Rust/src/dom/collection.rs), for the collections whose filters read it.
-    u64 collection_attribute_version(RustFFI::CollectionAttributeType attribute_type) const { return m_document_core.collection_attribute_versions[to_underlying(attribute_type) - 1]; }
-
     // The version counters of the document's tree, see Node::dom_tree_version().
     RustFFI::TreeVersions const& tree_versions() const { return m_tree_versions; }
 
@@ -2365,7 +2361,6 @@ private:
     HashTable<Utf16FlyString> m_content_blocker_style_sheet_checked_ids;
 
     Optional<AK::UnixDateTime> m_last_modified;
-
 
     // The element the fragment last scrolled into view while the document loaded, and the viewport's scroll offset that
     // scroll left, so that the load can correct a layout shift above the element.

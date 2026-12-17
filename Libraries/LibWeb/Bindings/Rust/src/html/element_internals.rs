@@ -33,6 +33,7 @@ use crate::bindings::world::{BrandedCallContext, on_main_thread};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::document_or_shadow_root::{NodeObject, node_object, states_set};
 use crate::dom::node::node_of;
+use crate::dom::node_list::NodeList;
 use crate::file_api::file::File;
 use crate::xhr::form_data::FormData;
 
@@ -584,13 +585,13 @@ impl ElementInternals {
     }
 
     // https://html.spec.whatwg.org/multipage/forms.html#dom-elementinternals-labels
-    pub(crate) fn labels(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<CppInterface> {
+    pub(crate) fn labels(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<NodeList>> {
         // Form-associated custom elements don't have a labels IDL attribute. Instead, their ElementInternals object has a
         // labels IDL attribute. On getting, it must throw a "NotSupportedError" DOMException if the target element is not a
         // form-associated custom element. Otherwise, it must return that NodeList object, and that same value must always
         // be returned.
         let element = self.form_associated_custom_target_element(cx)?;
-        Ok(node_object(&element, cx, NodeObject::Labels).expect("a form-associated custom element is labelable"))
+        Ok(node_object(&element, NodeObject::Labels).expect("a form-associated custom element is labelable"))
     }
 
     // https://html.spec.whatwg.org/multipage/custom-elements.html#dom-elementinternals-states

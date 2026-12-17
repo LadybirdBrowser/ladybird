@@ -138,7 +138,13 @@ impl<T: Trace> Wrapped<T> {
     /// the state of an object from its cell.
     pub(crate) const IMPLEMENTATION_OFFSET_IN_CELL: usize =
         libjs_rust::api::EmbedderCell::<Self>::VALUE_OFFSET + core::mem::offset_of!(Self, implementation);
+
+    const MAIN_WORLD_WRAPPER_OFFSET_IN_CELL: usize =
+        libjs_rust::api::EmbedderCell::<Self>::VALUE_OFFSET + core::mem::offset_of!(Self, main_world_wrapper);
 }
+
+const _: () =
+    assert!(Wrapped::<()>::MAIN_WORLD_WRAPPER_OFFSET_IN_CELL == direct_getters::RUST_MAIN_WORLD_WRAPPER_OFFSET);
 
 impl<T: Trace> Deref for Wrapped<T> {
     type Target = T;
@@ -972,13 +978,13 @@ const WRAPPERS: WrapperOffsets = WrapperOffsets {
     weak_impl_value: libgc_api::layout::WEAK_IMPL_POINTER_OFFSET as u32,
 };
 
-/// LiveNodeList and HTMLCollection have the same cache. Only StaticNodeList has the flag
-/// for a fixed array. Subclasses can override indexed lookup, so only register the exact classes.
+/// NodeList and HTMLCollection hold the same Collection. Subclasses can override indexed lookup, so only register the
+/// exact classes.
 #[cfg(web_idl_bindings)]
 pub(crate) fn install_direct_indexed_getter(vm: &Vm) {
     use super::generated::wrapper_classes::{HTML_COLLECTION_WRAPPER_HOST_CLASS, NODE_LIST_WRAPPER_HOST_CLASS};
     use libjs_rust::api::{DirectIndexedGetter, FixedIndexedStorage};
-    use libweb_rust::dom::collection::{self, CollectionCore};
+    use libweb_rust::dom::collection::{COLLECTION_IS_STATIC, CollectionCore};
     use std::sync::LazyLock;
 
     static CLASSES: LazyLock<[u64; 2]> = LazyLock::new(|| {
@@ -989,20 +995,18 @@ pub(crate) fn install_direct_indexed_getter(vm: &Vm) {
     });
     static GETTER: LazyLock<DirectIndexedGetter> = LazyLock::new(|| DirectIndexedGetter {
         classes: &*CLASSES,
-        wrapper_implementation: JS_HOST_OBJECT_WRAPPABLE_OFFSET as u32,
-        wrappers: WRAPPERS,
+        wrapper_implementation: JS_HOST_OBJECT_HOST_DATA_OFFSET as u32,
+        main_world_wrapper: direct_getters::RUST_MAIN_WORLD_WRAPPER_OFFSET as u32,
+        item_wrappers: WRAPPERS,
         generation: CollectionCore::STAMP_OFFSET as u32,
         current_generation: libweb_rust::dom::tree_version::last_stamp_address() as u64,
-        length: direct_getters::Fields::NODE_LIST_LENGTH.offset,
+        length: CollectionCore::LENGTH_OFFSET as u32,
         items: CollectionCore::ITEMS_OFFSET as u32,
         cached_item: CollectionCore::CURSOR_OFFSET as u32,
         cached_index: CollectionCore::CURSOR_INDEX_OFFSET as u32,
         fixed: Some(FixedIndexedStorage {
-            flags: direct_getters::WRAPPABLE_FLAGS_OFFSET as u32,
-            mask: collection::WRAPPABLE_IS_STATIC_NODE_LIST,
-            // StaticNodeList::length returns the low 32 bits of the vector size.
-            length: collection::STATIC_NODE_LIST_LENGTH_OFFSET as u32 + if cfg!(target_endian = "big") { 4 } else { 0 },
-            items: collection::STATIC_NODE_LIST_ITEMS_OFFSET as u32,
+            flags: CollectionCore::FLAGS_OFFSET as u32,
+            mask: COLLECTION_IS_STATIC,
         }),
     });
     vm.host_classes().borrow_mut().set_direct_indexed_getter(&GETTER);
@@ -1034,8 +1038,8 @@ pub(crate) fn wrappable_direct_getter(class: &'static JSHostClass, field: Field)
     }
 }
 
-/// A derived Rust interface can put its parent anywhere, so host data needs an exact class match.
-pub(crate) fn rust_direct_getter<T: Interface>(mut field: Field) -> DirectGetter {
+/// Where `subclasses` is true, every interface that inherits from this one must keep its parent at its start.
+pub(crate) fn rust_direct_getter<T: Interface>(mut field: Field, subclasses: bool) -> DirectGetter {
     assert!(!field.kind.is_wrapper());
     let offset = Wrapped::<T>::IMPLEMENTATION_OFFSET_IN_CELL + field.offset as usize;
     field.offset = u32::try_from(offset).expect("a field offset fits in u32");
@@ -1043,6 +1047,7 @@ pub(crate) fn rust_direct_getter<T: Interface>(mut field: Field) -> DirectGetter
         wrapper_implementation: JS_HOST_OBJECT_HOST_DATA_OFFSET as u32,
         class: DirectGetterClass {
             host: core::ptr::from_ref(T::wrapper_class()) as u64,
+            subclasses,
             ..Default::default()
         },
         field,

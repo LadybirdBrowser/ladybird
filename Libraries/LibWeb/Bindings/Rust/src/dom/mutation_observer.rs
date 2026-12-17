@@ -36,6 +36,7 @@ use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_from_abi};
 use crate::bindings::world::{BrandedCallContext, on_main_thread};
 use crate::bindings::{Exception, WebIdlResult};
+use crate::dom::node_list::NodeList;
 
 unsafe extern "C" {
     /// The relevant agent's mutation observer counter, which the hook then increases by 1, see
@@ -378,11 +379,14 @@ pub extern "C" fn web_mutation_observer_enqueue_records(
         // SAFETY: C++ passes live cells, which it roots for the call, or null.
         NonNull::new(cell).map(|cell| unsafe { CppCell::from_raw(cell.as_ptr()) })
     };
-    let (target, added_nodes, removed_nodes) = (
-        cell(target).expect("a record has a target"),
-        cell(added_nodes).expect("a record has added nodes"),
-        cell(removed_nodes).expect("a record has removed nodes"),
-    );
+    let target = cell(target).expect("a record has a target");
+    // SAFETY: C++ passes the live cells of NodeLists, and defers collection for the call.
+    let (added_nodes, removed_nodes) = unsafe {
+        (
+            cell_from_abi::<NodeList>(added_nodes),
+            cell_from_abi::<NodeList>(removed_nodes),
+        )
+    };
 
     // 5. For each observer → mappedOldValue of interestedObservers:
     for interested_observer in interested_observers.as_slice() {
@@ -397,8 +401,8 @@ pub extern "C" fn web_mutation_observer_enqueue_records(
             MutationRecord::new(MutationRecordInit {
                 r#type: record_type.clone(),
                 target: target.clone(),
-                added_nodes: added_nodes.clone(),
-                removed_nodes: removed_nodes.clone(),
+                added_nodes,
+                removed_nodes,
                 previous_sibling: cell(previous_sibling),
                 next_sibling: cell(next_sibling),
                 attribute_name: attribute_name.clone(),

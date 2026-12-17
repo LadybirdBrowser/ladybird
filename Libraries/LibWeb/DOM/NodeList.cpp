@@ -1,44 +1,45 @@
 /*
+ * Copyright (c) 2021, Luke Wilde <lukew@serenityos.org>
  * Copyright (c) 2022, Andreas Kling <andreas@ladybird.org>
  *
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibWeb/DOM/Node.h>
 #include <LibWeb/DOM/NodeList.h>
-#include <LibWeb/DOM/RustFFI.h>
 
 namespace Web::DOM {
 
-NodeList::NodeList(Storage storage)
-{
-    if (storage == Storage::Static)
-        set_embedder_flags(embedder_flags() | RustFFI::WRAPPABLE_IS_STATIC_NODE_LIST);
-}
-
-NodeList::~NodeList() = default;
-
-// The steps of the members of NodeList, as web_dom_node_list_steps() takes them.
-enum class NodeListSteps : u8 {
-    Length,
-    Item,
-};
-
 extern "C" {
 
-// NB: The Rust bindings run the members of NodeList, see Bindings/Rust/src/dom/node_list.rs, and call this for the
-//     length and the indexth node of the list, which the classes that implement NodeList find.
-WEB_API FlatPtr web_dom_node_list_steps(NodeList const*, NodeListSteps, u32 index);
+// Defined in Bindings/Rust/src/dom/collection.rs.
+void* web_dom_create_collection(Node* root, RustFFI::CollectionScope, RustFFI::CollectionFilter, u8 flags, FlatPtr name, FlatPtr other_name, ReadonlySpan<Utf16FlyString> class_names);
 
-FlatPtr web_dom_node_list_steps(NodeList const* list, NodeListSteps steps, u32 index)
-{
-    switch (steps) {
-    case NodeListSteps::Length:
-        return list->length();
-    case NodeListSteps::Item:
-        return bit_cast<FlatPtr>(list->item(index));
-    }
-    VERIFY_NOT_REACHED();
+// Defined in Bindings/Rust/src/dom/node_list.rs.
+void* web_dom_create_static_node_list(ReadonlySpan<GC::Ref<Node>>);
 }
+
+GC::Ref<NodeList> NodeList::create_live(Node& root, RustFFI::CollectionScope scope, RustFFI::CollectionFilter filter, Optional<Utf16FlyString> const& name)
+{
+    auto* list = web_dom_create_collection(&root, scope, filter, RustFFI::COLLECTION_OF_NODES, name.has_value() ? name->raw_identity() : 0, 0, {});
+    return GC::Ref { *static_cast<NodeList*>(list) };
+}
+
+GC::Ref<NodeList> NodeList::create_static(ReadonlySpan<GC::Ref<Node>> nodes)
+{
+    return GC::Ref { *static_cast<NodeList*>(web_dom_create_static_node_list(nodes)) };
+}
+
+// https://dom.spec.whatwg.org/#dom-nodelist-length
+u32 NodeList::length() const
+{
+    return RustFFI::rust_dom_collection_length(this);
+}
+
+// https://dom.spec.whatwg.org/#dom-nodelist-item
+Node const* NodeList::item(u32 index) const
+{
+    return RustFFI::rust_dom_collection_item(this, index);
 }
 
 }

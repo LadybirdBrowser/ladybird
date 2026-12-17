@@ -751,7 +751,6 @@ WRAPPER_CLASSES_IMPORTS = """    use core::ffi::c_void;
 # named_and_indexed_properties.legacy_platform_object_function_signature().
 CPP_SPECIAL_OPERATION_RUST_SIGNATURES = {
     "wrappable_item": "(wrappable: *mut c_void, index: u32) -> *mut c_void",
-    "wrappable_named_item": "(wrappable: *mut c_void, name: usize) -> *mut c_void",
     "wrappable_set_value_of_new_indexed_property": (
         "(wrappable: *mut c_void, index: u32, value: *mut c_void, exception: *mut HookException) -> bool"
     ),

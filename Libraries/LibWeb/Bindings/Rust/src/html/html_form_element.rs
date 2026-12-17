@@ -16,12 +16,13 @@ use libweb_rust::dom::bindings::{self as dom_bindings, RequestSubmitError};
 pub(crate) use libweb_rust::dom::bindings::SelectionMode;
 
 use crate::bindings::conversions::{CppInterface, UsvString};
-use crate::bindings::dom_node::{DomNode, dom_exception, wrap_wrappable};
+use crate::bindings::dom_node::{DomNode, dom_exception};
 use crate::bindings::interface::{Ref, cell_from_abi};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::dom_token_list::DOMTokenList;
 use crate::dom::element::CppElement;
+use crate::html::html_form_controls_collection::HTMLFormControlsCollection;
 
 unsafe extern "C" {
     fn web_html_form_element_submittable_elements(
@@ -86,11 +87,10 @@ pub(crate) fn rel_list(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlRes
 }
 
 /// https://html.spec.whatwg.org/multipage/forms.html#dom-form-elements
-pub(crate) fn elements(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<CppInterface> {
+pub(crate) fn elements(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<HTMLFormControlsCollection>> {
     let collection = dom_bindings::form_element_elements(cx, this.cell());
-    // SAFETY: The form keeps the collection alive, a Bindings::GCAllocatedWrappable whose wrapper is a wrapper of an
-    //         HTMLFormControlsCollection.
-    Ok(unsafe { CppInterface::from_wrapper(wrap_wrappable(cx, collection)) })
+    // SAFETY: The form keeps the cell of the HTMLFormControlsCollection alive.
+    Ok(unsafe { cell_from_abi(collection.as_ptr()) })
 }
 
 /// https://html.spec.whatwg.org/multipage/forms.html#dom-form-length

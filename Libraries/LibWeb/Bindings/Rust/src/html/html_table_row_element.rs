@@ -10,9 +10,10 @@
 use libweb_rust::dom::bindings::{self as dom_bindings, CollectionFilter, TableIndex};
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::conversions::CppInterface;
 use crate::bindings::dom_node::{DomNode, kept_collection};
+use crate::bindings::interface::Ref;
 use crate::bindings::world::BrandedCallContext;
+use crate::dom::html_collection::HTMLCollection;
 use crate::html::html_table_element::{node_or_exception, table_exception};
 
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-tr-rowindex
@@ -26,7 +27,7 @@ pub(crate) fn section_row_index(this: &DomNode, cx: &BrandedCallContext<'_>) -> 
 }
 
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-tr-cells
-pub(crate) fn cells(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<CppInterface> {
+pub(crate) fn cells(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<HTMLCollection>> {
     // The cells attribute must return an HTMLCollection rooted at this tr element, whose filter matches only td and th
     // elements that are children of the tr element.
     Ok(kept_collection(this, cx, CollectionFilter::CellElements))

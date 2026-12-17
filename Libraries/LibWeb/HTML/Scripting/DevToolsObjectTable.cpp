@@ -10,8 +10,6 @@
 #include <LibWeb/DOM/CharacterData.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
-#include <LibWeb/DOM/HTMLCollection.h>
-#include <LibWeb/DOM/NodeList.h>
 #include <LibWeb/Namespace.h>
 #include <LibWeb/WebDriver/JSON.h>
 #include <LibWebCommon/WebView/Debugger.h>
@@ -36,7 +34,6 @@ void web_devtools_set_value(WebView::DebuggerValue&, WebView::DebuggerValueType,
 WebView::DebuggerValue* web_devtools_set_prototype(WebView::DebuggerObjectProperties&);
 WebView::DebuggerProperty* web_devtools_append_property(WebView::DebuggerObjectProperties&, FlatPtr name, bool writable, bool enumerable, bool configurable);
 WebView::DebuggerValue* web_devtools_set_property_value(WebView::DebuggerProperty&, u8 which);
-bool web_devtools_is_node_list_or_html_collection(Bindings::Wrappable const&);
 void web_devtools_node_grip_fields(DOM::Node&, void* context, WebDriver::JSONNodeSteps);
 }
 
@@ -87,11 +84,6 @@ WebView::DebuggerValue* web_devtools_set_property_value(WebView::DebuggerPropert
         return &property.setter.value();
     }
     VERIFY_NOT_REACHED();
-}
-
-bool web_devtools_is_node_list_or_html_collection(Bindings::Wrappable const& wrappable)
-{
-    return is<DOM::NodeList>(wrappable) || is<DOM::HTMLCollection>(wrappable);
 }
 
 // NB: The grip fields of a node, which the Rust bindings give the grip of a node.

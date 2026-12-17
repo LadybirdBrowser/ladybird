@@ -19,7 +19,7 @@ use libjs_rust::api::{
     ConsoleLogLevel, ConsolePrinterArguments, Date, EmbedderCell, EmbedderClass, EmbedderValue, ErrorData, ErrorKind,
     Gc, GeneratorObject, Map, MarkedVec, NativeFunction, Object, PrimitiveString, Promise, PropertyKey, PropertyKind,
     ProxyObject, Realm, RegExpObject, Root, Set, ThrowCompletionOr, Trace, Utf16View, Value, Vm, WeakMap, WeakSet,
-    call, make_date, make_day, make_time, regexp_create, string_to_bigint, time_clip, wrappable_of,
+    call, make_date, make_day, make_time, regexp_create, string_to_bigint, time_clip,
 };
 use libweb_rust::dom::bindings::{self as dom_bindings, AttrNamePart, ElementNamePart, TreeLink};
 use libweb_rust::dom::node_class::NodeClassId;
@@ -35,6 +35,7 @@ use crate::bindings::global_object::realm_window_associated_document;
 use crate::bindings::interface::{with_temporary_execution_context, with_temporary_execution_context_and_callbacks};
 use crate::bindings::promise::{WebIdlPromise, create_resolved_promise, react_to_promise};
 use crate::crypto::crypto::generate_random_uuid;
+use crate::dom::collection::{is_html_collection, is_node_list};
 use crate::dom::document_or_shadow_root::query_selector_all_nodes;
 use crate::dom::node::node_of;
 use crate::html::environments::{clean_up_after_running_script, prepare_to_run_script};
@@ -75,9 +76,6 @@ unsafe extern "C" {
     /// The settings object of the active document of the navigable, or null, and whether its execution ready flag is
     /// set.
     fn web_bidi_active_document_settings(navigable: *mut c_void, execution_ready: &mut bool) -> *mut c_void;
-
-    /// Whether the wrappable is a NodeList (1), an HTMLCollection (2), or neither (0).
-    fn web_bidi_collection_kind(wrappable: *mut c_void) -> u8;
 
     /// The node that the shared id names for the realm of the settings object, or null and the error in the slot.
     fn web_bidi_deserialize_shared_reference(
@@ -882,23 +880,16 @@ impl<'a> Serializer<'a> {
             return Json::Object(simple("arraybuffer"));
         }
 
-        // SAFETY: The wrapper keeps its live wrappable alive.
-        let collection_kind =
-            wrappable_of(&object).map_or(0, |wrappable| unsafe { web_bidi_collection_kind(wrappable.as_ptr()) });
-
         // -> value is a platform object that implements NodeList
         // -> value is a platform object that implements HTMLCollection
-        if collection_kind != 0 {
+        let is_node_list = is_node_list(object);
+        if is_node_list || is_html_collection(object) {
             // Let remote value be serialize an Array-like with script.NodeListRemoteValue, handle id, known object,
             // value, serialization options, ownership type, serialization internal map, realm, and session.
             // Let remote value be serialize an Array-like with script.HTMLCollectionRemoteValue, handle id, known
             // object, value, serialization options, ownership type, known object, serialization internal map, realm,
             // and session.
-            let production = if collection_kind == 1 {
-                "nodelist"
-            } else {
-                "htmlcollection"
-            };
+            let production = if is_node_list { "nodelist" } else { "htmlcollection" };
             let items = self.array_like_items_if_serialized(known_object, serialization_options, object);
             return self.serialize_an_array_like(
                 production,

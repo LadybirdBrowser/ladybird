@@ -29,7 +29,9 @@ use libweb_rust::dom::qualified_name;
 use crate::bindings::conversions::{CppInterface, ToJs};
 use crate::bindings::cpp_cell::vm_of_cell;
 use crate::bindings::global_object::realm_window_associated_document;
-use crate::bindings::interface::{ConstructedCppObject, SecurityCheckType, perform_a_security_check};
+use crate::bindings::interface::{
+    ConstructedCppObject, Interface, Ref, SecurityCheckType, cell_from_abi, perform_a_security_check,
+};
 use crate::bindings::pending_exception::take_pending_exception;
 use crate::bindings::services::web_bindings_take_hook_exception;
 use crate::bindings::world::BrandedCallContext;
@@ -214,13 +216,17 @@ pub(crate) fn wrap_node_in_realm(realm: Gc<Realm>, node: &NodeCell) -> Gc<Object
 }
 
 /// The HTMLCollection rooted at `this` with the filter `filter`, which `this` keeps, and so returns each time, as the
-/// attributes of the HTML elements that return a collection with the [SameObject] extended attribute do.
+/// attributes of the HTML elements that return a collection with the [SameObject] extended attribute do. `T` must be the
+/// interface of the collections with the filter.
 #[inline(always)]
-pub(crate) fn kept_collection(this: &DomNode, cx: &BrandedCallContext<'_>, filter: CollectionFilter) -> CppInterface {
+pub(crate) fn kept_collection<T: Interface>(
+    this: &DomNode,
+    cx: &BrandedCallContext<'_>,
+    filter: CollectionFilter,
+) -> Ref<T> {
     let collection = dom_bindings::kept_collection(cx, this.cell(), filter);
-    // SAFETY: The node keeps the collection alive, a Bindings::GCAllocatedWrappable whose wrapper is a wrapper of an
-    //         HTMLCollection.
-    unsafe { CppInterface::from_wrapper(wrap_wrappable(cx, collection)) }
+    // SAFETY: The node keeps the cell of the collection alive.
+    unsafe { cell_from_abi(collection.as_ptr()) }
 }
 
 /// The wrapper of the Bindings::Wrappable whose cell starts at `wrappable` in the wrapper world of the realm of the

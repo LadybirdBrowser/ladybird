@@ -3,12 +3,12 @@
 typedef (HTMLElement or long) HTMLElementOrLong;
 
 // https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#htmloptionscollection
-[Exposed=Window]
+[Exposed=Window, ImplementedIn=Rust]
 interface HTMLOptionsCollection : HTMLCollection {
-    [CEReactions, ImplementedIn=Rust] attribute unsigned long length; // shadows inherited length
+    [CEReactions] attribute unsigned long length; // shadows inherited length
     getter HTMLOptionElement? (unsigned long index);
     [CEReactions] setter undefined (unsigned long index, HTMLOptionElement? option);
-    [CEReactions, ImplementedIn=Rust] undefined add((HTMLOptionElement or HTMLOptGroupElement) element, optional (HTMLElement or long)? before = null);
-    [CEReactions, ImplementedIn=Rust] undefined remove(long index);
-    [CEReactions, ImplementedIn=Rust] attribute long selectedIndex;
+    [CEReactions] undefined add((HTMLOptionElement or HTMLOptGroupElement) element, optional (HTMLElement or long)? before = null);
+    [CEReactions] undefined remove(long index);
+    [CEReactions] attribute long selectedIndex;
 };

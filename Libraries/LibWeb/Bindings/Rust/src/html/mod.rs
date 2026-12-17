@@ -182,6 +182,8 @@ pub(crate) mod html_embed_element;
 #[cfg(not(test))]
 pub(crate) mod html_field_set_element;
 #[cfg(not(test))]
+pub(crate) mod html_form_controls_collection;
+#[cfg(not(test))]
 pub(crate) mod html_form_element;
 #[cfg(not(test))]
 pub(crate) mod html_frame_element;

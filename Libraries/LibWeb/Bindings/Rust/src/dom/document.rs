@@ -58,6 +58,8 @@ use crate::bindings::{Exception, WebIdlResult};
 use crate::css::font_face_set::FontFaceSet;
 use crate::dom::custom_event::create_custom_event_for_create_event;
 use crate::dom::event::create_event_for_create_event;
+use crate::dom::html_collection::HTMLCollection;
+use crate::dom::node_list::NodeList;
 use crate::html::before_unload_event::create_before_unload_event_for_create_event;
 use crate::html::custom_element_registry::CustomElementRegistry;
 use crate::html::drag_event::initialize_drag_event_for_create_event;
@@ -634,55 +636,55 @@ pub(crate) fn release_events(_: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlR
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-images
-pub(crate) fn images(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<CppInterface> {
+pub(crate) fn images(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<HTMLCollection>> {
     // The images attribute must return an HTMLCollection rooted at the Document node, whose filter matches only img
     // elements.
     Ok(kept_collection(this, cx, CollectionFilter::ImageElements))
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-embeds
-pub(crate) fn embeds(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<CppInterface> {
+pub(crate) fn embeds(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<HTMLCollection>> {
     // The embeds attribute must return an HTMLCollection rooted at the Document node, whose filter matches only embed
     // elements.
     Ok(kept_collection(this, cx, CollectionFilter::EmbedElements))
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-plugins
-pub(crate) fn plugins(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<CppInterface> {
+pub(crate) fn plugins(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<HTMLCollection>> {
     // The plugins attribute must return the same object as that returned by the embeds attribute.
     embeds(this, cx)
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-links
-pub(crate) fn links(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<CppInterface> {
+pub(crate) fn links(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<HTMLCollection>> {
     // The links attribute must return an HTMLCollection rooted at the Document node, whose filter matches only a
     // elements with href attributes and area elements with href attributes.
     Ok(kept_collection(this, cx, CollectionFilter::LinkElements))
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-forms
-pub(crate) fn forms(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<CppInterface> {
+pub(crate) fn forms(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<HTMLCollection>> {
     // The forms attribute must return an HTMLCollection rooted at the Document node, whose filter matches only form
     // elements.
     Ok(kept_collection(this, cx, CollectionFilter::FormElements))
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-scripts
-pub(crate) fn scripts(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<CppInterface> {
+pub(crate) fn scripts(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<HTMLCollection>> {
     // The scripts attribute must return an HTMLCollection rooted at the Document node, whose filter matches only script
     // elements.
     Ok(kept_collection(this, cx, CollectionFilter::ScriptElements))
 }
 
 /// https://html.spec.whatwg.org/multipage/obsolete.html#dom-document-anchors
-pub(crate) fn anchors(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<CppInterface> {
+pub(crate) fn anchors(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<HTMLCollection>> {
     // The anchors attribute must return an HTMLCollection rooted at the Document node, whose filter matches only a
     // elements with name attributes.
     Ok(kept_collection(this, cx, CollectionFilter::NamedAnchorElements))
 }
 
 /// https://html.spec.whatwg.org/multipage/obsolete.html#dom-document-applets
-pub(crate) fn applets(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<CppInterface> {
+pub(crate) fn applets(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<HTMLCollection>> {
     // The applets attribute must return an HTMLCollection rooted at the Document node, whose filter matches nothing.
     Ok(kept_collection(this, cx, CollectionFilter::NoElements))
 }
@@ -1553,10 +1555,10 @@ pub(crate) fn create_range(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdl
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-getelementsbyname
 pub(crate) fn get_elements_by_name(
     this: &DomNode,
-    cx: &BrandedCallContext<'_>,
+    _: &BrandedCallContext<'_>,
     element_name: Utf16String,
-) -> WebIdlResult<CppInterface> {
-    node_collection(this, cx, NodeCollection::Name, Some(&element_name), None)
+) -> WebIdlResult<Ref<NodeList>> {
+    node_collection(this, NodeCollection::Name, Some(&element_name), None)
 }
 
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-document-open

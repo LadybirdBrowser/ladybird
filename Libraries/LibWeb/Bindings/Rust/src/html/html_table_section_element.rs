@@ -10,13 +10,14 @@
 use libweb_rust::dom::bindings::{self as dom_bindings, CollectionFilter, RowsOf};
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::conversions::CppInterface;
 use crate::bindings::dom_node::{DomNode, kept_collection};
+use crate::bindings::interface::Ref;
 use crate::bindings::world::BrandedCallContext;
+use crate::dom::html_collection::HTMLCollection;
 use crate::html::html_table_element::{node_or_exception, table_exception};
 
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-tbody-rows
-pub(crate) fn rows(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<CppInterface> {
+pub(crate) fn rows(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<HTMLCollection>> {
     // The rows attribute must return an HTMLCollection rooted at this element, whose filter matches only tr elements
     // that are children of this element.
     Ok(kept_collection(this, cx, CollectionFilter::RowElements))

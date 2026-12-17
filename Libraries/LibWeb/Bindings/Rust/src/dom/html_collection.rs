@@ -1,88 +1,113 @@
 /*
+ * Copyright (c) 2021-2022, Andreas Kling <andreas@ladybird.org>
+ * Copyright (c) 2021-2023, Luke Wilde <lukew@serenityos.org>
  * Copyright (c) 2026-present, the Ladybird developers.
  *
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The members of HTMLCollection, https://dom.spec.whatwg.org/#interface-htmlcollection
-
-use core::ffi::c_void;
-use core::ptr::NonNull;
+//! HTMLCollection, https://dom.spec.whatwg.org/#interface-htmlcollection
 
 use ak::Utf16String;
-use libjs_rust::api::{MarkedVec, Vm, wrappable_of};
-use libweb_rust::dom::bindings as dom_bindings;
+use libjs_rust::api::{Trace, Vm};
+use libweb_rust::dom::bindings::{
+    self as dom_bindings, COLLECTION_OFFSET, Collection, CollectionCore, CollectionFilter, CollectionNames,
+    CollectionScope,
+};
+use libweb_rust::dom::direct_getters::{Field, FieldKind};
 use libweb_rust::dom::node::NodeCell;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
-use crate::bindings::dom_node::DomNode;
-use crate::bindings::world::{BrandedCallContext, on_main_thread};
+use crate::bindings::dom_node::wrap_node;
+use crate::bindings::interface::{Ref, Wrappable, Wrapped, allocate};
+use crate::bindings::world::BrandedCallContext;
+use crate::dom::node::node_of;
+use crate::html::html_form_controls_collection::HTMLFormControlsCollection;
+use crate::html::html_options_collection::HTMLOptionsCollection;
 
-unsafe extern "C" {
-    fn web_dom_html_collection_named_item(collection: NonNull<c_void>, key: usize) -> *const NodeCell;
+// https://dom.spec.whatwg.org/#interface-htmlcollection
+#[derive(Trace)]
+#[repr(C)]
+pub(crate) struct HTMLCollection {
+    collection: Collection,
 }
 
-/// The collection that the wrapper `this` wraps.
-#[inline(always)]
-fn collection(this: &CppInterface) -> NonNull<c_void> {
-    wrappable_of(&this.wrapper()).expect("a wrapper of an HTMLCollection wraps one")
-}
+const _: () = assert!(Wrapped::<HTMLCollection>::IMPLEMENTATION_OFFSET_IN_CELL == COLLECTION_OFFSET);
 
-/// The elements that the collection, which the caller holds, represents, in order.
-pub(crate) fn elements_of(vm: &Vm, collection: NonNull<c_void>) -> MarkedVec<'_, DomNode> {
-    let cx = on_main_thread(vm);
-    let elements = MarkedVec::new(vm);
-    // SAFETY: The caller keeps the collection, and so the elements it represents, alive.
-    let collection = unsafe { dom_bindings::html_collection(collection) };
-    for index in 0..dom_bindings::collection_length(cx, collection) {
-        // SAFETY: As above, and the element is pushed to the marked list before anything calls into C++.
-        let element = unsafe { dom_bindings::collection_item(cx, collection, index) };
-        // SAFETY: As above.
-        elements.push(unsafe { DomNode::from_cell(element.expect("the collection has the index")) });
+impl Wrappable for HTMLCollection {
+    fn is_supported_property_name(&self, cx: &BrandedCallContext<'_>, name: &Utf16String) -> Option<bool> {
+        // SAFETY: The node is not used.
+        Some(unsafe { dom_bindings::collection_named_item(cx, &self.collection, name) }.is_some())
     }
-    elements
 }
 
-/// https://dom.spec.whatwg.org/#dom-htmlcollection-length
-pub(crate) fn length(this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
-    // The length getter steps are to return the number of nodes represented by the collection.
-    // SAFETY: The wrapper keeps the collection alive, and the bindings run on the main thread.
-    Ok(dom_bindings::collection_length(cx, unsafe {
-        dom_bindings::html_collection(collection(this))
-    }))
-}
+impl HTMLCollection {
+    pub(crate) const LENGTH_GETTER: Field = Field::new(
+        CollectionCore::LENGTH_OFFSET - COLLECTION_OFFSET,
+        FieldKind::IndexedLength,
+    );
 
-/// https://dom.spec.whatwg.org/#dom-htmlcollection-item
-pub(crate) fn item(this: &CppInterface, cx: &BrandedCallContext<'_>, index: u32) -> WebIdlResult<Option<DomNode>> {
-    // The item(index) method steps are to return the indexth element in the collection. If there is no indexth element
-    // in the collection, then the method must return null.
-    // SAFETY: The wrapper keeps the collection alive, and the bindings run on the main thread. The node is wrapped
-    //         before anything calls into C++.
-    let element = unsafe { dom_bindings::collection_item(cx, dom_bindings::html_collection(collection(this)), index) };
-    // SAFETY: The collection keeps the elements it represents alive, and the caller holds the collection.
-    Ok(element.map(|element| unsafe { DomNode::from_cell(element) }))
-}
-
-/// https://dom.spec.whatwg.org/#dom-htmlcollection-nameditem-key
-pub(crate) fn named_item(
-    this: &CppInterface,
-    _: &BrandedCallContext<'_>,
-    key: Utf16String,
-) -> WebIdlResult<Option<DomNode>> {
-    // 1. If key is the empty string, return null.
-    if key.is_empty() {
-        return Ok(None);
+    pub(crate) fn new(collection: Collection) -> Self {
+        Self { collection }
     }
 
-    // 2. Return the first element in the collection for which at least one of the following is true:
-    //    - it has an ID which is key;
-    //    - it is in the HTML namespace and has a name attribute whose value is key;
-    //    or null if there is no such element.
-    // NB: C++ keeps the maps from the names of a collection's elements to them, which it finds them in.
-    // SAFETY: The wrapper keeps the collection alive, the string is lent for the call, and the bindings run on the main
-    //         thread.
-    let element = unsafe { web_dom_html_collection_named_item(collection(this), key.raw_identity()).as_ref() };
-    // SAFETY: The collection keeps the elements it represents alive, and the caller holds the collection.
-    Ok(element.map(|element| unsafe { DomNode::from_cell(element) }))
+    /// An HTMLCollection rooted at `root`, whose filter matches descendants of it.
+    pub(crate) fn create(vm: &Vm, root: &NodeCell, filter: CollectionFilter, names: CollectionNames) -> Ref<Self> {
+        allocate(vm, |_| {
+            // SAFETY: The root is live, and this runs on the main thread.
+            Self::new(unsafe { Collection::new(root, CollectionScope::Descendants, filter, 0, names) })
+        })
+    }
+
+    pub(crate) fn collection(&self) -> &Collection {
+        &self.collection
+    }
+
+    // https://dom.spec.whatwg.org/#ref-for-dfn-supported-property-names
+    pub(crate) fn supported_property_names(&self, cx: &BrandedCallContext<'_>) -> Vec<Utf16String> {
+        dom_bindings::collection_supported_property_names(cx, &self.collection)
+            .into_iter()
+            .map(Utf16String::from)
+            .collect()
+    }
+
+    // https://dom.spec.whatwg.org/#dom-htmlcollection-length
+    pub(crate) fn length(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
+        // The length getter steps are to return the number of nodes represented by the collection.
+        Ok(dom_bindings::collection_length(cx, &self.collection))
+    }
+
+    // https://dom.spec.whatwg.org/#dom-htmlcollection-item
+    pub(crate) fn item(&self, cx: &BrandedCallContext<'_>, index: u32) -> WebIdlResult<Option<CppInterface>> {
+        // The item(index) method steps are to return the indexth element in the collection. If there is no indexth
+        // element in the collection, then the method must return null.
+        // SAFETY: The node is wrapped before anything calls into C++, and its wrapper is a wrapper of an Element.
+        Ok(unsafe {
+            dom_bindings::collection_item(cx, &self.collection, index)
+                .map(|element| CppInterface::from_wrapper(wrap_node(cx, node_of(element))))
+        })
+    }
+
+    // https://dom.spec.whatwg.org/#dom-htmlcollection-nameditem-key
+    pub(crate) fn named_item(
+        &self,
+        cx: &BrandedCallContext<'_>,
+        key: Utf16String,
+    ) -> WebIdlResult<Option<CppInterface>> {
+        // SAFETY: The node is wrapped before anything calls into C++, and its wrapper is a wrapper of an Element.
+        Ok(unsafe {
+            dom_bindings::collection_named_item(cx, &self.collection, &key)
+                .map(|element| CppInterface::from_wrapper(wrap_node(cx, node_of(element))))
+        })
+    }
+}
+
+/// An object that implements HTMLCollection: an HTMLCollection, or an object of an interface that inherits from it.
+#[allow(clippy::enum_variant_names, reason = "the variants have the interfaces’ names")]
+#[derive(Clone, Trace)]
+pub(crate) enum AnyHTMLCollection {
+    HTMLCollection(Ref<HTMLCollection>),
+    HTMLFormControlsCollection(Ref<HTMLFormControlsCollection>),
+    HTMLOptionsCollection(Ref<HTMLOptionsCollection>),
 }

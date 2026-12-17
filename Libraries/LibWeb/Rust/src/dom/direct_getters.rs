@@ -26,7 +26,10 @@ use crate::html::text_control::{INPUT_CHECKED, INPUT_INDETERMINATE, TEXT_CONTROL
 pub struct Fields;
 
 pub const MAIN_WORLD_WRAPPER_OFFSET: usize = WrappablePrefix::MAIN_WORLD_WRAPPER_OFFSET;
-pub const WRAPPABLE_FLAGS_OFFSET: usize = WrappablePrefix::FLAGS_OFFSET;
+
+/// Where the cell of an object of an interface implemented in Rust holds its wrapper in the main world, which Wrapped in
+/// the Rust bindings asserts.
+pub const RUST_MAIN_WORLD_WRAPPER_OFFSET: usize = 16;
 
 /// The inclusive range of node class ids that pass the receiver check for `class`, as in NodeClassId::is_a().
 pub const fn node_class_id_range(class: NodeClassId) -> ClassIdRange {
@@ -60,7 +63,10 @@ pub(super) const fn member(offset: usize) -> Field {
 
 const fn lazy_member(offset: usize) -> Field {
     Field {
-        link: WrapperLink::Lazy { offset: offset as u32 },
+        link: WrapperLink::Lazy {
+            offset: offset as u32,
+            wrapper: RUST_MAIN_WORLD_WRAPPER_OFFSET as u32,
+        },
         ..Field::new(RARE_DATA, FieldKind::Pointer)
     }
 }
@@ -79,12 +85,6 @@ const fn element_link(start: usize, next: Option<usize>) -> Field {
 }
 
 impl Fields {
-    pub const NODE_LIST_LENGTH: Field = Field::new(
-        super::collection::CollectionCore::LENGTH_OFFSET,
-        FieldKind::IndexedLength,
-    );
-    pub const HTML_COLLECTION_LENGTH: Field = Self::NODE_LIST_LENGTH;
-
     pub const NODE_TYPE: Field = Field::immutable(NODE_CORE + NodeCore::NODE_TYPE_OFFSET, FieldKind::Uint16);
     pub const NODE_IS_CONNECTED: Field = Field::flag(NODE_CORE + NodeCore::FLAGS_OFFSET, NODE_IS_CONNECTED);
     pub const NODE_OWNER_DOCUMENT: Field = Field {

@@ -25,14 +25,17 @@ use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::dom_node::{DomNode, hook_exception, wrap_node_in_realm};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::global_object::realm_window_associated_document;
-use crate::bindings::interface::with_temporary_execution_context;
+use crate::bindings::interface::{cell_from_abi, with_temporary_execution_context};
 use crate::bindings::world::with_call_context;
+use crate::dom::collection::nodes_of;
 use crate::dom::document::CppDocument;
+use crate::dom::node_list::NodeList;
 use crate::html::devtools_object_table::{
     DebuggerObjectProperties, DebuggerValue, LoggedObjects, OwnedObjectTable, PropertiesError, compact_text,
     preview_text,
 };
 use crate::html::running_scripts::run_a_classic_script;
+use crate::webdriver::bidi::marked_values;
 use crate::webdriver::json::{ErrorSlot, Json, JsonBuilder, JsonCloneSteps, JsonObject, json_clone_steps};
 use libweb_rust::dom::bindings::HookException;
 
@@ -90,11 +93,6 @@ unsafe extern "C" {
         on_text: unsafe extern "C" fn(*mut c_void, Span<'_, u8>),
     );
     fn web_html_devtools_console_inspected_node(document: *mut c_void) -> *mut c_void;
-    fn web_html_devtools_console_node_list_items(
-        node_list: *mut c_void,
-        context: *mut c_void,
-        append: unsafe extern "C" fn(*mut c_void, *mut c_void),
-    );
     fn web_dom_parent_node_query_selector(
         exception: *mut HookException,
         node: *mut c_void,
@@ -570,19 +568,13 @@ fn query_selector_function(vm: &Vm, console: &DevToolsConsoleRef) -> ThrowComple
 
 // $$(selector, element), equivalent to `(element || document).querySelectorAll(selector)`
 fn query_selector_all_function(vm: &Vm, console: &DevToolsConsoleRef) -> ThrowCompletionOr<Value> {
-    unsafe extern "C" fn append(nodes: *mut c_void, node: *mut c_void) {
-        // SAFETY: nodes is the list of the caller, and LibWeb appends live nodes, which the node list keeps alive.
-        unsafe { (*nodes.cast::<Vec<*mut c_void>>()).push(node) };
-    }
-
     let console = this_console(vm, *console)?;
     let node_list = query_selector(vm, &console, true)?;
-    let mut nodes: Vec<*mut c_void> = Vec::new();
-    // SAFETY: The node list is live, and the list of nodes outlives the call.
-    unsafe { web_html_devtools_console_node_list_items(node_list, (&raw mut nodes).cast(), append) };
+    // SAFETY: LibWeb returns the live cell of a NodeList where the call completed normally.
+    let node_list = unsafe { cell_from_abi::<NodeList>(node_list) };
     let wrapped_nodes = MarkedVec::new(vm);
-    for node in nodes {
-        wrapped_nodes.push(wrap_node(&console, node));
+    for node in marked_values(&nodes_of(vm, node_list.collection())) {
+        wrapped_nodes.push(wrap_node(&console, node.as_ptr()));
     }
     let realm = console.binding_object.shape().realm();
     Ok(Value::from_object(Array::create_from_list(vm, realm, &wrapped_nodes)))

@@ -362,8 +362,6 @@ pub struct DomHooks {
         end_node: RawNodeRef,
         end_offset: u32,
     ) -> NonNull<RangeCell>,
-    /// See [`collection_named_item`].
-    pub collection_named_item: unsafe extern "C" fn(collection: &CollectionCell, key: usize) -> RawNullableNodeRef,
     /// See [`ensure_rare_data`].
     pub ensure_rare_data: unsafe extern "C" fn(node: RawNodeRef),
     /// See [`create_collection`].
@@ -4120,22 +4118,8 @@ pub(crate) fn window_inner_height(main_thread: &mut MainThread<'_>, document: No
     unsafe { (hooks(main_thread).window_inner_height)(document) }
 }
 
-/// The first element in `collection`, an HTMLCollection, whose id or name is `key`, as C++ finds it in the map from
-/// names to elements that it keeps for the collection until the tree or the attributes change.
-/// https://dom.spec.whatwg.org/#dom-htmlcollection-nameditem-key
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn collection_named_item(
-    main_thread: &mut MainThread<'_>,
-    collection: &CollectionCell,
-    key: &ak::Utf16String,
-) -> Option<NodeRef> {
-    // SAFETY: The callback is called on the main thread with a live collection and a string that lives for the call.
-    unsafe { (hooks(main_thread).collection_named_item)(collection, key.raw_identity()) }.into()
-}
-
-/// A new HTMLCollection that C++ allocates, rooted at `root`, with the scope `scope` and the filter `filter`.
+/// A new HTMLCollection, which the Rust bindings allocate, rooted at `root`, with the scope `scope` and the filter
+/// `filter`.
 ///
 /// Allocates from the heap. Runs no script, and leaves the tree as it is.
 #[inline]

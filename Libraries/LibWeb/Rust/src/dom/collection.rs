@@ -4,8 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! Live collections, HTMLCollection and the live NodeList objects: their state, which C++ keeps in cores whose layout
-//! is defined here, the walks that find the nodes they represent, and their filters.
+//! Collections, HTMLCollection and NodeList objects: their state, the walks that find the nodes that live ones
+//! represent, and their filters.
 //! https://dom.spec.whatwg.org/#concept-collection
 //!
 //! A collection represents the nodes under its root that its filter matches, in tree order. It remembers the last node
@@ -17,10 +17,14 @@
 //!
 //! What a collection remembers holds while the versions it was found at are the current ones, see CollectionValidity.
 //! The collection holds the nodes it remembers weakly: while the versions are current, they are all in the tree its
-//! root is in, which the root keeps alive, and C++ forgets them once one of them dies.
-//! The collections themselves are C++ cells, which never move, and which the C++ caller keeps alive.
+//! root is in, which the root keeps alive, and it reads none of them once the versions changed.
+//!
+//! A static collection represents the nodes it was made with, which it keeps alive, and has no root.
+//!
+//! The collections themselves are cells of the Rust bindings, which the caller keeps alive.
 
 use core::cell::Cell;
+use core::cell::RefCell;
 use core::cell::UnsafeCell;
 use core::marker::PhantomData;
 use core::marker::PhantomPinned;
@@ -28,12 +32,14 @@ use core::mem::offset_of;
 use core::ops::ControlFlow;
 use core::ptr::NonNull;
 
+use ak::Utf16FlyString;
+use indexmap::IndexMap;
 use libgc_api::Trace;
+use libgc_api::Visitor;
 use libgc_api::member::write_barrier;
 
 use super::child_index::element_children_stamp;
 use super::element::{Element, as_element};
-use super::element_core::ClassNamesField;
 use super::hooks;
 use super::node::NodeCell;
 use super::node::heap_region_base;
@@ -44,7 +50,6 @@ use super::node_ref::NodeRef;
 use super::rare_extras::ensure_rare_extras;
 use super::rare_extras::rare_extras;
 use super::strings::FlyStringField;
-use super::strings::OptionalFlyStringField;
 use super::strings::equals_ignoring_ascii_case;
 use super::strings::units_equal;
 use super::strings::units_equal_ascii;
@@ -52,6 +57,7 @@ use super::tree_version::dom_tree_version;
 use super::tree_version::last_stamp;
 use super::tree_version::take_next_stamp;
 use crate::html::all_collection;
+use crate::html::all_collection::non_empty_id;
 use crate::html::all_collection::non_empty_name;
 use crate::html::form;
 use crate::html::form_owner::associated_elements;
@@ -73,25 +79,13 @@ super::trace::fields_without_cells!(
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
-/// Where DOM::HTMLCollection and DOM::LiveNodeList embed their cores, in bytes from the start of their cells, which
-/// HTMLCollection.cpp and LiveNodeList.cpp assert.
-pub const COLLECTION_CORE_OFFSET: usize = 72;
-
-/// A StaticNodeList uses the same wrapper as a LiveNodeList, but has a vector in place of a collection core.
-/// NodeList.cpp sets this embedder flag and StaticNodeList.cpp verifies the offsets of the size and buffer.
-pub const WRAPPABLE_IS_STATIC_NODE_LIST: u8 = 1 << 3;
-pub const STATIC_NODE_LIST_LENGTH_OFFSET: usize = 24;
-pub const STATIC_NODE_LIST_ITEMS_OFFSET: usize = 40;
+/// Where the cells of HTMLCollection, NodeList and the interfaces that inherit from them hold their Collection, in bytes
+/// from their start, which html_collection.rs and node_list.rs in the Rust bindings assert.
+pub const COLLECTION_OFFSET: usize = 24;
 
 /// Where Node::RareData caches the childNodes and children collections. Node.cpp verifies both offsets.
 pub const RARE_DATA_CHILD_NODES_OFFSET: usize = 40;
 pub const RARE_DATA_CHILDREN_OFFSET: usize = 44;
-
-/// Where DOM::HTMLCollection and DOM::LiveNodeList embed their names, right after their cores, which
-/// HTMLCollection.cpp and LiveNodeList.cpp assert.
-pub const COLLECTION_NAMES_OFFSET: usize = 128;
-
-const _: () = assert!(COLLECTION_NAMES_OFFSET == COLLECTION_CORE_OFFSET + size_of::<CollectionCore>());
 
 /// The length of a collection that has not counted its nodes since they last changed.
 pub const COLLECTION_LENGTH_UNKNOWN: u32 = u32::MAX;
@@ -101,6 +95,8 @@ pub const COLLECTION_LENGTH_UNKNOWN: u32 = u32::MAX;
 pub const COLLECTION_OF_NODES: u8 = 1 << 0;
 /// The ClassNames filter compares classes without their ASCII case, for a document in quirks mode.
 pub const COLLECTION_IN_QUIRKS_MODE: u8 = 1 << 1;
+/// The collection represents the nodes of its list, which never change.
+pub const COLLECTION_IS_STATIC: u8 = 1 << 2;
 
 /// Which nodes a collection's filter matches, of those its scope and type allow.
 #[repr(u8)]
@@ -309,14 +305,12 @@ pub enum ChildWalk {
     Repeat,
 }
 
-/// The state of a live collection.
-#[derive(Trace)]
+/// What a collection represents, and what it remembers of that.
 #[repr(C)]
 pub struct CollectionCore {
     /// https://dom.spec.whatwg.org/#concept-collection
     root: NodeMember,
     /// The last node the collection reached by index, or null for none. The collection holds it weakly, see the module.
-    #[gc(untraced = "the collection holds its cursor weakly")]
     cursor: NodeMember,
     /// The index of the cursor.
     cursor_index: Cell<u32>,
@@ -339,42 +333,139 @@ pub struct CollectionCore {
     flags: u8,
     child_walk: Cell<ChildWalk>,
     /// The nodes the collection represents, as many as its length, or null where it remembers no list of them. The
-    /// collection owns the list, which forget_nodes() frees, and holds its nodes weakly, see the module.
-    #[gc(untraced = "the collection holds the nodes of its list weakly")]
+    /// collection owns the list, and holds its nodes weakly unless it is static, see the module.
     list: Cell<*mut NodeMember>,
 }
 
-const _: () = assert!(size_of::<CollectionCore>() == 56 && align_of::<CollectionCore>() == 8);
-// NB: HTMLCollection.cpp asserts the same layout of the struct it includes.
-const _: () = assert!(offset_of!(CollectionCore, stamp) == 32);
-const _: () = assert!(offset_of!(CollectionCore, filter) == 40);
-const _: () = assert!(offset_of!(CollectionCore, list) == 48);
-
-/// The names a filter compares with, right after the core. C++ sets them as it constructs the collection, and never
-/// changes them after that.
-#[repr(C)]
-pub struct CollectionNames {
-    /// The name the filter compares with, see CollectionFilter.
-    name: OptionalFlyStringField,
-    /// The other name the filter compares with, see CollectionFilter.
-    other_name: OptionalFlyStringField,
-    /// The classes the ClassNames filter looks for.
-    class_names: ClassNamesField,
+// SAFETY: Visits the root in place, and the nodes of a static collection in the list that it owns, which never changes.
+unsafe impl Trace for CollectionCore {
+    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
+        self.root.trace(visitor);
+        if self.is_static()
+            && let Some(list) = self.list()
+        {
+            for node in list {
+                // SAFETY: See above.
+                unsafe { visitor.visit_owned_member(node) };
+            }
+        }
+    }
 }
 
-const _: () = assert!(size_of::<CollectionNames>() == 24 && align_of::<CollectionNames>() == 8);
-// NB: HTMLCollection.cpp asserts the same layout of the struct it includes.
-const _: () = assert!(offset_of!(CollectionNames, class_names) == 16);
+impl Drop for CollectionCore {
+    fn drop(&mut self) {
+        self.free_list();
+    }
+}
+
+/// The names a filter compares with.
+#[derive(Default)]
+pub struct CollectionNames {
+    /// The name the filter compares with, see CollectionFilter.
+    pub name: Option<Utf16FlyString>,
+    /// The other name the filter compares with, see CollectionFilter.
+    pub other_name: Option<Utf16FlyString>,
+    /// The classes the ClassNames filter looks for.
+    pub class_names: Box<[Utf16FlyString]>,
+}
+
+/// The first element with each of the supported property names of a collection, in the order of the names. The elements
+/// are in the list of the collection or in its tree, see the module, while the versions are current.
+/// https://dom.spec.whatwg.org/#ref-for-dfn-supported-property-names
+struct NamedElements {
+    elements: IndexMap<Utf16FlyString, NodeMember>,
+    tree_version: u64,
+    attribute_version: u64,
+    /// The stamp of the last change to an id or name attribute in the document.
+    id_or_name_version: u64,
+}
+
+/// The HTMLCollection or NodeList that a cell holds.
+#[derive(Trace)]
+#[repr(C)]
+pub struct Collection {
+    core: CollectionCore,
+    #[gc(untraced)]
+    names: CollectionNames,
+    #[gc(untraced = "the collection holds its elements weakly")]
+    named_elements: RefCell<Option<Box<NamedElements>>>,
+}
+
+impl Collection {
+    /// A collection rooted at `root`.
+    ///
+    /// # Safety
+    ///
+    /// The root must be live, and the call must be made on the main thread.
+    pub unsafe fn new(
+        root: &NodeCell,
+        scope: CollectionScope,
+        filter: CollectionFilter,
+        flags: u8,
+        names: CollectionNames,
+    ) -> Self {
+        // SAFETY: Guaranteed by the caller.
+        let (_, root) = unsafe { main_thread_and_node(root) };
+        Self {
+            core: CollectionCore::new(Some(root), scope, filter, flags),
+            names,
+            named_elements: RefCell::new(None),
+        }
+    }
+
+    /// A static collection of `nodes`.
+    ///
+    /// # Safety
+    ///
+    /// The nodes must be live, the call must be made on the main thread, and nothing may collect garbage before the
+    /// collection is in the cell that keeps it alive.
+    pub unsafe fn new_static<'a>(nodes: impl ExactSizeIterator<Item = &'a NodeCell>) -> Self {
+        // SAFETY: Guaranteed by the caller.
+        let main_thread = unsafe { main_thread() };
+        let core = CollectionCore::new(
+            None,
+            CollectionScope::Children,
+            CollectionFilter::All,
+            COLLECTION_OF_NODES | COLLECTION_IS_STATIC,
+        );
+        core.set_list(
+            nodes
+                // SAFETY: Guaranteed by the caller.
+                .map(|node| NodeMember::new(unsafe { NodeRef::from_cell(node, &main_thread) }.pointer()))
+                .collect(),
+        );
+        Self {
+            core,
+            names: CollectionNames::default(),
+            named_elements: RefCell::new(None),
+        }
+    }
+
+    /// How much memory the list of a static collection takes. A live collection forgets its list as the tree changes.
+    pub fn external_memory_size(&self) -> usize {
+        match self.core.is_static() {
+            true => self.core.length.get() as usize * size_of::<NodeMember>(),
+            false => 0,
+        }
+    }
+
+    /// https://dom.spec.whatwg.org/#concept-collection
+    #[inline(always)]
+    pub(crate) fn root(&self) -> NodeRef {
+        self.core.root()
+    }
+}
 
 impl CollectionCore {
-    // The fields the direct length and indexed getters use, relative to the collection's cell.
-    pub const LENGTH_OFFSET: usize = COLLECTION_CORE_OFFSET + offset_of!(Self, length);
-    pub const ITEMS_OFFSET: usize = COLLECTION_CORE_OFFSET + offset_of!(Self, list);
-    pub const CURSOR_OFFSET: usize = COLLECTION_CORE_OFFSET + offset_of!(Self, cursor);
-    pub const CURSOR_INDEX_OFFSET: usize = COLLECTION_CORE_OFFSET + offset_of!(Self, cursor_index);
-    pub const STAMP_OFFSET: usize = COLLECTION_CORE_OFFSET + offset_of!(Self, stamp);
+    // The fields the direct indexed getters use, relative to the collection's cell.
+    pub const LENGTH_OFFSET: usize = COLLECTION_OFFSET + offset_of!(Self, length);
+    pub const ITEMS_OFFSET: usize = COLLECTION_OFFSET + offset_of!(Self, list);
+    pub const CURSOR_OFFSET: usize = COLLECTION_OFFSET + offset_of!(Self, cursor);
+    pub const CURSOR_INDEX_OFFSET: usize = COLLECTION_OFFSET + offset_of!(Self, cursor_index);
+    pub const STAMP_OFFSET: usize = COLLECTION_OFFSET + offset_of!(Self, stamp);
+    pub const FLAGS_OFFSET: usize = COLLECTION_OFFSET + offset_of!(Self, flags);
 
-    fn new(root: NodeRef, scope: CollectionScope, filter: CollectionFilter, flags: u8) -> Self {
+    fn new(root: Option<NodeRef>, scope: CollectionScope, filter: CollectionFilter, flags: u8) -> Self {
         let is_of_nodes = flags & COLLECTION_OF_NODES != 0;
         let validity = match (is_of_nodes, scope, filter) {
             (true, CollectionScope::Children, CollectionFilter::All) => CollectionValidity::NodeTree,
@@ -383,7 +474,7 @@ impl CollectionCore {
             (false, CollectionScope::Descendants, _) => CollectionValidity::ElementTree,
         };
         Self {
-            root: NodeMember::new(root.pointer()),
+            root: root.map_or(NodeMember::null(), |root| NodeMember::new(root.pointer())),
             cursor: NodeMember::null(),
             cursor_index: Cell::new(0),
             length: Cell::new(COLLECTION_LENGTH_UNKNOWN),
@@ -400,6 +491,11 @@ impl CollectionCore {
         }
     }
 
+    #[inline(always)]
+    fn is_static(&self) -> bool {
+        self.flags & COLLECTION_IS_STATIC != 0
+    }
+
     /// The childNodes or children collection.
     fn is_child_collection(&self) -> bool {
         self.filter == CollectionFilter::All && self.scope == CollectionScope::Children
@@ -408,7 +504,7 @@ impl CollectionCore {
     #[inline(always)]
     fn root(&self) -> NodeRef {
         // SAFETY: A collection keeps its root alive.
-        unsafe { NodeRef::from_member(&self.root) }.expect("a collection has a root")
+        unsafe { NodeRef::from_member(&self.root) }.expect("a live collection has a root")
     }
 
     #[inline(always)]
@@ -448,23 +544,31 @@ impl CollectionCore {
     /// Forgets the cursor, the length and the list, which no longer hold.
     #[inline(always)]
     fn forget_nodes(&self) {
-        let list = self.list.replace(core::ptr::null_mut());
+        let had_list = self.free_list();
         // Check only the old indices, as the nodes they described may already be gone.
         let length = self.length.get();
         let walked = self.is_child_collection()
             && length > 1
             && length != COLLECTION_LENGTH_UNKNOWN
-            && (!list.is_null()
-                || (self.child_walk.get() == ChildWalk::Sequential && self.cursor_index.get() == length - 1));
+            && (had_list || (self.child_walk.get() == ChildWalk::Sequential && self.cursor_index.get() == length - 1));
         self.child_walk
             .set(if walked { ChildWalk::Repeat } else { ChildWalk::None });
-        if !list.is_null() {
-            // SAFETY: set_list() made the list from a boxed slice as long as the length.
-            drop(unsafe { Box::from_raw(core::ptr::slice_from_raw_parts_mut(list, length as usize)) });
-        }
         self.cursor.set(None);
         self.cursor_index.set(0);
         self.length.set(COLLECTION_LENGTH_UNKNOWN);
+    }
+
+    /// Frees the list of nodes, and answers whether there was one.
+    #[inline(always)]
+    fn free_list(&self) -> bool {
+        let list = self.list.replace(core::ptr::null_mut());
+        if list.is_null() {
+            return false;
+        }
+        let length = self.length.get() as usize;
+        // SAFETY: set_list() made the list from a boxed slice as long as the length.
+        drop(unsafe { Box::from_raw(core::ptr::slice_from_raw_parts_mut(list, length)) });
+        true
     }
 
     /// The versions a collection's nodes would be found at now, see CollectionValidity.
@@ -515,6 +619,9 @@ impl CollectionCore {
 
     #[inline(never)]
     fn versions_were_found_current(&self) -> bool {
+        if self.is_static() {
+            return true;
+        }
         let root = self.root();
         let document = root.document_core();
         match self.validity {
@@ -556,49 +663,29 @@ impl CollectionCore {
     }
 }
 
-/// A DOM::HTMLCollection or DOM::LiveNodeList as C++ allocates it: the start of its cell, with its core
-/// COLLECTION_CORE_OFFSET bytes into it.
+/// The start of the cell of an HTMLCollection or a NodeList, or of an object of an interface that inherits from one.
 #[repr(C)]
 pub struct CollectionCell {
     // NB: The cell's state changes behind shared references to it.
     _opaque: UnsafeCell<[u8; 0]>,
-    // NB: C++ owns the cell, which never moves, and which stays on the main thread.
-    _owned_by_cpp: PhantomData<(*mut u8, PhantomPinned)>,
+    _not_send_sync_or_unpin: PhantomData<(*mut u8, PhantomPinned)>,
 }
 
 impl CollectionCell {
-    /// https://dom.spec.whatwg.org/#concept-collection
     #[inline(always)]
-    pub(crate) fn root(&self) -> NodeRef {
-        self.core().root()
-    }
-
-    #[inline(always)]
-    fn core(&self) -> &CollectionCore {
-        // SAFETY: Every HTMLCollection and LiveNodeList embeds its core COLLECTION_CORE_OFFSET bytes into its cell, which
-        //         HTMLCollection.cpp and LiveNodeList.cpp assert.
+    pub(crate) fn collection(&self) -> &Collection {
+        // SAFETY: Every such cell holds its collection there, see COLLECTION_OFFSET.
         unsafe {
-            &*(self as *const Self)
-                .byte_add(COLLECTION_CORE_OFFSET)
-                .cast::<CollectionCore>()
-        }
-    }
-
-    #[inline(always)]
-    fn names(&self) -> &CollectionNames {
-        // SAFETY: Every HTMLCollection and LiveNodeList embeds its names COLLECTION_NAMES_OFFSET bytes into its cell, which
-        //         HTMLCollection.cpp and LiveNodeList.cpp assert.
-        unsafe {
-            &*(self as *const Self)
-                .byte_add(COLLECTION_NAMES_OFFSET)
-                .cast::<CollectionNames>()
+            &*core::ptr::from_ref(self)
+                .byte_add(COLLECTION_OFFSET)
+                .cast::<Collection>()
         }
     }
 }
 
 /// Whether `element` has the class `class_name`, compared without its ASCII case where `ignoring_ascii_case` says so.
 #[inline(always)]
-fn has_class(element: Element<'_>, class_name: &FlyStringField, ignoring_ascii_case: bool) -> bool {
+fn has_class(element: Element<'_>, class_name: &Utf16FlyString, ignoring_ascii_case: bool) -> bool {
     if ignoring_ascii_case {
         return has_class_ignoring_ascii_case(element, class_name);
     }
@@ -612,29 +699,30 @@ fn has_class(element: Element<'_>, class_name: &FlyStringField, ignoring_ascii_c
 }
 
 #[inline(never)]
-fn has_class_ignoring_ascii_case(element: Element<'_>, class_name: &FlyStringField) -> bool {
+fn has_class_ignoring_ascii_case(element: Element<'_>, class_name: &Utf16FlyString) -> bool {
     element
         .classes()
         .iter()
-        .any(|class| equals_ignoring_ascii_case(class.units(), class_name.units()))
+        .any(|class| equals_ignoring_ascii_case(class.units(), class_name.as_units()))
 }
 
+/// Whether `namespace` is the name of the filter of a collection, or both are null.
 #[inline(always)]
-fn identity(name: Option<&FlyStringField>) -> Option<usize> {
-    name.map(FlyStringField::raw_identity)
+fn is_namespace(namespace: Option<&FlyStringField>, name: Option<&Utf16FlyString>) -> bool {
+    namespace.map(FlyStringField::raw_identity) == name.map(Utf16FlyString::raw_identity)
 }
 
 /// Whether `collection`, which finds its nodes by walking its scope, represents `node`, which is in its scope.
 #[inline(always)]
-fn matches(main_thread: &MainThread<'_>, collection: &CollectionCell, node: NodeRef) -> bool {
-    let core = collection.core();
+fn matches(main_thread: &MainThread<'_>, collection: &Collection, node: NodeRef) -> bool {
+    let core = &collection.core;
     if core.flags & COLLECTION_OF_NODES == 0 && !node.is_element() {
         return false;
     }
     let element = || as_element(main_thread, node);
-    let names = || collection.names();
-    let name = || names().name.get().expect("the filter has a name");
-    let other_name = || names().other_name.get().expect("the filter has another name");
+    let names = &collection.names;
+    let name = || names.name.as_ref().expect("the filter has a name");
+    let other_name = || names.other_name.as_ref().expect("the filter has another name");
     let qualified_name = || element().core().qualified_name().as_string().raw_identity();
     match core.filter {
         CollectionFilter::All => true,
@@ -645,13 +733,13 @@ fn matches(main_thread: &MainThread<'_>, collection: &CollectionCell, node: Node
             qualified_name() == if is_html { other_name() } else { name() }.raw_identity()
         }
         CollectionFilter::LocalName => element().local_name().raw_identity() == name().raw_identity(),
-        CollectionFilter::Namespace => identity(element().namespace()) == identity(names().name.get()),
+        CollectionFilter::Namespace => is_namespace(element().namespace(), names.name.as_ref()),
         CollectionFilter::NamespaceAndLocalName => {
-            identity(element().namespace()) == identity(names().name.get())
+            is_namespace(element().namespace(), names.name.as_ref())
                 && element().local_name().raw_identity() == other_name().raw_identity()
         }
         CollectionFilter::ClassNames => {
-            let class_names = names().class_names.as_slice();
+            let class_names = &names.class_names;
             let ignoring_ascii_case = core.flags & COLLECTION_IN_QUIRKS_MODE != 0;
             if class_names.is_empty() {
                 return false;
@@ -686,11 +774,11 @@ fn matches(main_thread: &MainThread<'_>, collection: &CollectionCell, node: Node
         CollectionFilter::LabelElements => node.class_id() == NodeClassId::HTMLLabelElement,
         CollectionFilter::ElementsByName => {
             node.class_id().is_a(NodeClassId::HTMLElement)
-                && non_empty_name(main_thread, node).is_some_and(|value| units_equal(value.units(), name().units()))
+                && non_empty_name(main_thread, node).is_some_and(|value| units_equal(value.units(), name().as_units()))
         }
-        CollectionFilter::AllNamedElements => all_collection::matches_name(main_thread, node, name().units()),
+        CollectionFilter::AllNamedElements => all_collection::matches_name(main_thread, node, name().as_units()),
         CollectionFilter::NamedElementsOfDocument => {
-            named_properties::is_named_element_with_name(main_thread, node, name().units())
+            named_properties::is_named_element_with_name(main_thread, node, name().as_units())
         }
         CollectionFilter::NamedElementsOfWindow => {
             named_properties::is_named_object_of_window(main_thread, node, name())
@@ -742,12 +830,8 @@ fn first_in_scope(core: &CollectionCore) -> Option<NodeRef> {
 
 /// The first node `collection` represents from `start` on in tree order, or none.
 #[inline(always)]
-fn find_forward(
-    main_thread: &mut MainThread<'_>,
-    collection: &CollectionCell,
-    start: Option<NodeRef>,
-) -> Option<NodeRef> {
-    let core = collection.core();
+fn find_forward(main_thread: &mut MainThread<'_>, collection: &Collection, start: Option<NodeRef>) -> Option<NodeRef> {
+    let core = &collection.core;
     let mut candidate = start;
     while let Some(node) = candidate {
         if matches(main_thread, collection, node) {
@@ -760,12 +844,8 @@ fn find_forward(
 
 /// The last node `collection` represents from `start` back in tree order, or none.
 #[inline(always)]
-fn find_backward(
-    main_thread: &mut MainThread<'_>,
-    collection: &CollectionCell,
-    start: Option<NodeRef>,
-) -> Option<NodeRef> {
-    let core = collection.core();
+fn find_backward(main_thread: &mut MainThread<'_>, collection: &Collection, start: Option<NodeRef>) -> Option<NodeRef> {
+    let core = &collection.core;
     let mut candidate = start;
     while let Some(node) = candidate {
         if matches(main_thread, collection, node) {
@@ -780,8 +860,8 @@ fn find_backward(
 /// https://dom.spec.whatwg.org/#dom-htmlcollection-length
 /// https://dom.spec.whatwg.org/#dom-nodelist-length
 #[inline(always)]
-pub(crate) fn length(main_thread: &mut MainThread<'_>, collection: &CollectionCell) -> u32 {
-    let core = collection.core();
+pub(crate) fn length(main_thread: &mut MainThread<'_>, collection: &Collection) -> u32 {
+    let core = &collection.core;
     if core.validate(main_thread) && core.length.get() != COLLECTION_LENGTH_UNKNOWN {
         return core.length.get();
     }
@@ -790,8 +870,8 @@ pub(crate) fn length(main_thread: &mut MainThread<'_>, collection: &CollectionCe
 
 /// Counts the nodes `collection` represents. The caller has validated the collection and found no cached length.
 #[inline(never)]
-fn count(main_thread: &mut MainThread<'_>, collection: &CollectionCell) -> u32 {
-    let core = collection.core();
+fn count(main_thread: &mut MainThread<'_>, collection: &Collection) -> u32 {
+    let core = &collection.core;
     if core.filter.finds_nodes_in_own_order() {
         remember_nodes_in_own_order(main_thread, collection);
         return core.length.get();
@@ -823,8 +903,8 @@ fn count(main_thread: &mut MainThread<'_>, collection: &CollectionCell) -> u32 {
 /// https://dom.spec.whatwg.org/#dom-htmlcollection-item
 /// https://dom.spec.whatwg.org/#dom-nodelist-item
 #[inline(always)]
-pub(crate) fn item(main_thread: &mut MainThread<'_>, collection: &CollectionCell, index: u32) -> Option<NodeRef> {
-    let core = collection.core();
+pub(crate) fn item(main_thread: &mut MainThread<'_>, collection: &Collection, index: u32) -> Option<NodeRef> {
+    let core = &collection.core;
     // NB: Asking for the nodes in turn asks for the cursor's node or the one after it.
     if core.validate(main_thread)
         && let Some((cursor, cursor_index)) = core.cursor()
@@ -875,11 +955,11 @@ fn next_of_type(core: &CollectionCore, node: NodeRef) -> Option<NodeRef> {
 #[inline(never)]
 fn next_matching(
     main_thread: &mut MainThread<'_>,
-    collection: &CollectionCell,
+    collection: &Collection,
     cursor: NodeRef,
     index: u32,
 ) -> Option<NodeRef> {
-    let core = collection.core();
+    let core = &collection.core;
     let mut candidate = next_in_scope(core, cursor);
     while let Some(next) = candidate {
         if matches(main_thread, collection, next) {
@@ -895,8 +975,8 @@ fn next_matching(
 
 /// Walks from the nearest known node to the one at `index`. The caller has validated the collection.
 #[inline(never)]
-fn walk_to_item(main_thread: &mut MainThread<'_>, collection: &CollectionCell, index: u32) -> Option<NodeRef> {
-    let core = collection.core();
+fn walk_to_item(main_thread: &mut MainThread<'_>, collection: &Collection, index: u32) -> Option<NodeRef> {
+    let core = &collection.core;
     let length = core.length.get();
     if length != COLLECTION_LENGTH_UNKNOWN && index >= length {
         return None;
@@ -927,7 +1007,10 @@ fn walk_to_item(main_thread: &mut MainThread<'_>, collection: &CollectionCell, i
         let member = list.get(index as usize)?;
         // SAFETY: The versions are current, so the nodes of the list are alive, see the module.
         let node = unsafe { NodeRef::from_member(member) }.expect("a list holds no null");
-        core.set_cursor(node, index);
+        // NB: The node after the cursor of a static collection is not the one after it in the tree.
+        if !core.is_static() {
+            core.set_cursor(node, index);
+        }
         return Some(node);
     }
 
@@ -984,8 +1067,8 @@ fn walk_to_item(main_thread: &mut MainThread<'_>, collection: &CollectionCell, i
 
 /// Remembers the list of the nodes of `collection`, which finds them in an order of its own, and has no list.
 #[inline(never)]
-fn remember_nodes_in_own_order(main_thread: &mut MainThread<'_>, collection: &CollectionCell) {
-    let core = collection.core();
+fn remember_nodes_in_own_order(main_thread: &mut MainThread<'_>, collection: &Collection) {
+    let core = &collection.core;
     let mut nodes = Vec::new();
     let mut push = |node: NodeRef| nodes.push(NodeMember::new(node.pointer()));
     match core.filter {
@@ -999,7 +1082,7 @@ fn remember_nodes_in_own_order(main_thread: &mut MainThread<'_>, collection: &Co
         //               rather than from a walk of the whole tree the form is in.
         CollectionFilter::FormControls | CollectionFilter::NamedFormControls | CollectionFilter::NamedFormImages => {
             let form = core.root();
-            let name = collection.names().name.get().map(FlyStringField::units);
+            let name = collection.names.name.as_ref().map(Utf16FlyString::as_units);
             if let Some(elements) = associated_elements(form) {
                 for index in 0..elements.len() {
                     let element = elements.get(index);
@@ -1029,12 +1112,12 @@ fn remember_nodes_in_own_order(main_thread: &mut MainThread<'_>, collection: &Co
                 //               tree for them.
                 let labels = cached_collection(main_thread, tree_root, CollectionFilter::LabelElements);
                 // SAFETY: The document keeps the collection.
-                let labels = unsafe { labels.as_ref() };
-                labels.core().validate(main_thread);
-                if labels.core().list().is_none() {
+                let labels = unsafe { labels.as_ref() }.collection();
+                labels.core.validate(main_thread);
+                if labels.core.list().is_none() {
                     remember_nodes(main_thread, labels);
                 }
-                for label in labels.core().list().expect("the document remembers its labels") {
+                for label in labels.core.list().expect("the document remembers its labels") {
                     // SAFETY: The versions are current, so the nodes of the list are alive, see the module.
                     let label = unsafe { NodeRef::from_member(label) }.expect("a list holds no null");
                     if is_label_of_element(main_thread, label) {
@@ -1058,8 +1141,8 @@ fn remember_nodes_in_own_order(main_thread: &mut MainThread<'_>, collection: &Co
 
 /// Make the list of nodes represented by a collection with no list.
 #[inline(never)]
-fn remember_nodes(main_thread: &mut MainThread<'_>, collection: &CollectionCell) {
-    let core = collection.core();
+fn remember_nodes(main_thread: &mut MainThread<'_>, collection: &Collection) {
+    let core = &collection.core;
     let mut nodes = match core.length.get() {
         COLLECTION_LENGTH_UNKNOWN => Vec::new(),
         length => Vec::with_capacity(length as usize),
@@ -1072,7 +1155,103 @@ fn remember_nodes(main_thread: &mut MainThread<'_>, collection: &CollectionCell)
     core.set_list(nodes);
 }
 
-/// The number of nodes `collection` represents, for DOM::HTMLCollection and DOM::LiveNodeList.
+/// Calls `callback` with the elements that `collection` represents by their supported property names.
+fn with_named_elements<T>(
+    main_thread: &mut MainThread<'_>,
+    collection: &Collection,
+    callback: impl FnOnce(&IndexMap<Utf16FlyString, NodeMember>) -> T,
+) -> T {
+    let length = length(main_thread, collection);
+    let core = &collection.core;
+    let id_or_name_version = core
+        .root()
+        .document_core()
+        .collection_attribute_version(CollectionAttributeType::IdOrName.index());
+    let mut named_elements = collection.named_elements.borrow_mut();
+    let is_current = named_elements.as_ref().is_some_and(|named_elements| {
+        named_elements.tree_version == core.tree_version.get()
+            && named_elements.attribute_version == core.attribute_version.get()
+            && named_elements.id_or_name_version == id_or_name_version
+    });
+    if !is_current {
+        *named_elements = Some(Box::new(NamedElements {
+            elements: find_named_elements(main_thread, collection, length),
+            tree_version: core.tree_version.get(),
+            attribute_version: core.attribute_version.get(),
+            id_or_name_version,
+        }));
+    }
+    callback(&named_elements.as_ref().expect("the named elements were found").elements)
+}
+
+/// https://dom.spec.whatwg.org/#ref-for-dfn-supported-property-names
+fn find_named_elements(
+    main_thread: &mut MainThread<'_>,
+    collection: &Collection,
+    length: u32,
+) -> IndexMap<Utf16FlyString, NodeMember> {
+    // 1. Let result be an empty list.
+    let mut result = IndexMap::new();
+
+    // 2. For each element represented by the collection, in tree order:
+    for index in 0..length {
+        let node = item(main_thread, collection, index).expect("the index is less than the length");
+
+        // 1. If element has an ID which is not in result, append element’s ID to result.
+        if let Some(id) = non_empty_id(main_thread, node) {
+            result
+                .entry(id.to_fly_string())
+                .or_insert_with(|| NodeMember::new(node.pointer()));
+        }
+
+        // 2. If element is in the HTML namespace and has a name attribute whose value is neither the empty string nor
+        //    is in result, append element’s name attribute value to result.
+        if node.class_id().is_a(NodeClassId::HTMLElement)
+            && let Some(name) = non_empty_name(main_thread, node)
+        {
+            result
+                .entry(name.to_fly_string())
+                .or_insert_with(|| NodeMember::new(node.pointer()));
+        }
+    }
+
+    // 3. Return result.
+    result
+}
+
+/// https://dom.spec.whatwg.org/#ref-for-dfn-supported-property-names
+pub(crate) fn supported_property_names(
+    main_thread: &mut MainThread<'_>,
+    collection: &Collection,
+) -> Vec<Utf16FlyString> {
+    with_named_elements(main_thread, collection, |elements| elements.keys().cloned().collect())
+}
+
+/// https://dom.spec.whatwg.org/#dom-htmlcollection-nameditem-key
+pub(crate) fn named_item(
+    main_thread: &mut MainThread<'_>,
+    collection: &Collection,
+    key: &ak::Utf16String,
+) -> Option<NodeRef> {
+    // 1. If key is the empty string, return null.
+    if key.is_empty() {
+        return None;
+    }
+
+    // 2. Return the first element in the collection for which at least one of the following is true:
+    //    - it has an ID which is key;
+    //    - it is in the HTML namespace and has a name attribute whose value is key;
+    //    or null if there is no such element.
+    let key = Utf16FlyString::from_utf16_string(key);
+    with_named_elements(main_thread, collection, |elements| {
+        // SAFETY: The versions are current, so the elements are alive, see the module.
+        elements
+            .get(&key)
+            .and_then(|element| unsafe { NodeRef::from_member(element) })
+    })
+}
+
+/// The number of nodes `collection` represents.
 ///
 /// # Safety
 ///
@@ -1081,11 +1260,10 @@ fn remember_nodes(main_thread: &mut MainThread<'_>, collection: &CollectionCell)
 pub unsafe extern "C" fn rust_dom_collection_length(collection: &CollectionCell) -> u32 {
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { main_thread() };
-    length(&mut main_thread, collection)
+    length(&mut main_thread, collection.collection())
 }
 
-/// The node at `index` among the nodes `collection` represents, or null, for DOM::HTMLCollection and
-/// DOM::LiveNodeList.
+/// The node at `index` among the nodes `collection` represents, or null.
 ///
 /// # Safety
 ///
@@ -1094,41 +1272,11 @@ pub unsafe extern "C" fn rust_dom_collection_length(collection: &CollectionCell)
 pub unsafe extern "C" fn rust_dom_collection_item(collection: &CollectionCell, index: u32) -> *const NodeCell {
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { main_thread() };
-    item(&mut main_thread, collection, index).map_or(core::ptr::null(), |node| node.cell() as *const NodeCell)
+    item(&mut main_thread, collection.collection(), index)
+        .map_or(core::ptr::null(), |node| node.cell() as *const NodeCell)
 }
 
-/// Makes the core of a collection rooted at `root` at `core`, for DOM::HTMLCollection and DOM::LiveNodeList.
-///
-/// # Safety
-///
-/// The root must be live, `core` must be writable, with nothing in it to drop, and the call must be made on the main
-/// thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_collection_construct_core(
-    core: *mut CollectionCore,
-    root: &NodeCell,
-    scope: CollectionScope,
-    filter: CollectionFilter,
-    flags: u8,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let (_, root) = unsafe { main_thread_and_node(root) };
-    // SAFETY: Guaranteed by the caller.
-    unsafe { core.write(CollectionCore::new(root, scope, filter, flags)) };
-}
-
-/// Forgets the nodes `collection` found, which C++ does as one of them dies and as it destroys the collection, for
-/// DOM::HTMLCollection and DOM::LiveNodeList.
-///
-/// # Safety
-///
-/// The collection must be live or being destroyed, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_collection_forget_nodes(collection: &CollectionCell) {
-    collection.core().forget_nodes();
-}
-
-/// Whether `collection` remembers nodes or their number at the current versions, for DOM::HTMLCollection.
+/// Whether `collection` remembers nodes or their number at the current versions.
 ///
 /// # Safety
 ///
@@ -1137,7 +1285,7 @@ pub unsafe extern "C" fn rust_dom_collection_forget_nodes(collection: &Collectio
 pub unsafe extern "C" fn rust_dom_collection_has_valid_cache(collection: &CollectionCell) -> bool {
     // SAFETY: Guaranteed by the caller.
     let main_thread = unsafe { main_thread() };
-    let core = collection.core();
+    let core = &collection.collection().core;
     core.versions_are_current(&main_thread)
         && (core.length.get() != COLLECTION_LENGTH_UNKNOWN || core.cursor().is_some())
 }
@@ -1352,7 +1500,7 @@ mod tests {
     use super::super::test_tree;
     use super::*;
 
-    /// A collection of `filter` under `root`, laid out in a buffer the test leaks as C++ lays out a collection's cell.
+    /// A collection of `filter` under `root`, which the test leaks.
     fn collection(
         root: NodeRef,
         scope: CollectionScope,
@@ -1360,7 +1508,7 @@ mod tests {
         flags: u8,
         name: Option<&str>,
         class_names: &[&str],
-    ) -> &'static CollectionCell {
+    ) -> &'static Collection {
         collection_with_validity(
             root,
             scope,
@@ -1380,28 +1528,18 @@ mod tests {
         name: Option<&str>,
         class_names: &[&str],
         validity: CollectionValidity,
-    ) -> &'static CollectionCell {
-        let mut core = CollectionCore::new(root, scope, filter, flags);
+    ) -> &'static Collection {
+        let mut core = CollectionCore::new(Some(root), scope, filter, flags);
         core.validity = validity;
-        let names = CollectionNames {
-            name: OptionalFlyStringField::for_test(name),
-            other_name: OptionalFlyStringField::for_test(None),
-            class_names: ClassNamesField::for_test(class_names),
-        };
-        #[repr(C)]
-        struct TestCell {
-            _base: [u64; COLLECTION_CORE_OFFSET / 8],
-            core: CollectionCore,
-            names: CollectionNames,
-        }
-        let cell = Box::leak(Box::new(TestCell {
-            _base: [0; COLLECTION_CORE_OFFSET / 8],
+        Box::leak(Box::new(Collection {
             core,
-            names,
-        }));
-        // SAFETY: The buffer starts with the cell, and has its core COLLECTION_CORE_OFFSET bytes into it, followed by its
-        //         names.
-        unsafe { &*(cell as *const TestCell).cast::<CollectionCell>() }
+            names: CollectionNames {
+                name: name.map(Utf16FlyString::from_utf8),
+                other_name: None,
+                class_names: class_names.iter().map(|name| Utf16FlyString::from_utf8(name)).collect(),
+            },
+            named_elements: RefCell::new(None),
+        }))
     }
 
     fn element(main_thread: &MainThread<'_>, local_name: &str, classes: &[&str]) -> NodeRef {
@@ -1410,7 +1548,7 @@ mod tests {
         NodeRef::from(test_tree::element(main_thread, core).node())
     }
 
-    fn items(main_thread: &mut MainThread<'_>, collection: &CollectionCell, indices: &[u32]) -> Vec<Option<NodeRef>> {
+    fn items(main_thread: &mut MainThread<'_>, collection: &Collection, indices: &[u32]) -> Vec<Option<NodeRef>> {
         indices
             .iter()
             .map(|&index| item(main_thread, collection, index))
@@ -1549,7 +1687,7 @@ mod tests {
             CollectionValidity::ElementChildren,
         );
         // NB: Whether the collection still holds the nodes it found, which it forgets otherwise.
-        let still_holds = |main_thread: &MainThread<'_>| children.core().validate(main_thread);
+        let still_holds = |main_thread: &MainThread<'_>| children.core.validate(main_thread);
         assert_eq!(length(&mut main_thread, children), 2);
 
         insert_child(&mut main_thread, a, nested, None);
@@ -1609,9 +1747,9 @@ mod tests {
             [Some(a), Some(b), Some(text)]
         );
         for collection in [children, nodes] {
-            assert!(collection.core().list().is_none());
+            assert!(collection.core.list().is_none());
             assert_eq!(item(&mut main_thread, collection, 0), Some(a));
-            assert!(collection.core().list().is_some());
+            assert!(collection.core.list().is_some());
         }
 
         remove_child(&mut main_thread, root, a);
@@ -1639,10 +1777,10 @@ mod tests {
             items(&mut main_thread, children, &[3, 0, 3]),
             [Some(d), Some(a), Some(d)]
         );
-        assert!(children.core().list().is_none());
+        assert!(children.core.list().is_none());
         remove_child(&mut main_thread, root, a);
         assert_eq!(length(&mut main_thread, children), 3);
-        assert!(children.core().list().is_none());
+        assert!(children.core.list().is_none());
 
         // A walk followed by a mutation can still speed up a second walk.
         assert_eq!(
@@ -1651,21 +1789,21 @@ mod tests {
         );
         insert_child(&mut main_thread, root, a, None);
         assert_eq!(length(&mut main_thread, children), 4);
-        assert!(children.core().list().is_none());
+        assert!(children.core.list().is_none());
         assert_eq!(
             items(&mut main_thread, children, &[0, 1, 2, 3]),
             [Some(b), Some(c), Some(d), Some(a)]
         );
-        assert!(children.core().list().is_some());
+        assert!(children.core.list().is_some());
 
         // Once the caller stops indexing, further mutations and recounts need no array.
         for (node, count) in [(b, 3), (c, 2)] {
             remove_child(&mut main_thread, root, node);
             assert_eq!(length(&mut main_thread, children), count);
-            assert!(children.core().list().is_none());
+            assert!(children.core.list().is_none());
         }
         assert_eq!(items(&mut main_thread, children, &[0, 1]), [Some(d), Some(a)]);
-        assert!(children.core().list().is_none());
+        assert!(children.core.list().is_none());
     }
 
     #[test]
@@ -1685,16 +1823,16 @@ mod tests {
             items(&mut main_thread, children, &[0, 1]),
             [Some(nodes[0]), Some(nodes[1])]
         );
-        assert!(children.core().list().is_none());
+        assert!(children.core.list().is_none());
         assert_eq!(
             items(&mut main_thread, children, &[4, 2, 5, 6, 0]),
             [Some(nodes[4]), Some(nodes[2]), Some(nodes[5]), None, Some(nodes[0])]
         );
-        assert_eq!(children.core().list().map(<[NodeMember]>::len), Some(6));
+        assert_eq!(children.core.list().map(<[NodeMember]>::len), Some(6));
 
         remove_child(&mut main_thread, root, nodes[3]);
         assert_eq!(items(&mut main_thread, children, &[3]), [Some(nodes[4])]);
-        assert!(children.core().list().is_none());
+        assert!(children.core.list().is_none());
         assert_eq!(length(&mut main_thread, children), 5);
     }
 }

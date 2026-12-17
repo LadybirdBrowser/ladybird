@@ -21,6 +21,8 @@ pub(crate) mod caret_position;
 #[cfg(not(test))]
 pub(crate) mod character_data;
 #[cfg(not(test))]
+pub(crate) mod collection;
+#[cfg(not(test))]
 pub(crate) mod comment;
 #[cfg(not(test))]
 pub(crate) mod custom_event;

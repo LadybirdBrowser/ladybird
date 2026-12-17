@@ -8,7 +8,6 @@
 
 // NB: The shell HTMLFormElement.h, which Rust/build.rs generates, ends by including this.
 
-#include <AK/Variant.h>
 #include <LibGC/RootVector.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/RustFFI.h>
@@ -42,6 +41,5 @@ inline DOM::Element* form_item(HTMLFormElement const& form, WebIDL::UnsignedLong
 }
 
 GC::RootVector<GC::Ref<DOM::Element>> form_submittable_elements(HTMLFormElement const&);
-Variant<Empty, GC::Ref<DOM::Node>, GC::Ref<RadioNodeList>> form_named_item_or_radio_node_list(HTMLFormElement const&, Utf16FlyString const& name);
 
 }

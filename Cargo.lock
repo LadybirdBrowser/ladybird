@@ -2394,6 +2394,7 @@ dependencies = [
  "encoding_rs",
  "foldhash 0.2.0",
  "hashbrown 0.17.1",
+ "indexmap",
  "ladybird_allocator",
  "ladybird_build_support",
  "libaudio_rust",

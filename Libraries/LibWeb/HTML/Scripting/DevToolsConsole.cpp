@@ -9,7 +9,6 @@
 #include <AK/Utf16String.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
-#include <LibWeb/DOM/NodeList.h>
 #include <LibWeb/HTML/Scripting/ClassicScript.h>
 #include <LibWeb/HTML/Scripting/DevToolsConsole.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
@@ -172,7 +171,6 @@ void web_html_devtools_console_send_error(DOM::Document&, ReadonlyBytes name, Re
 void web_html_devtools_console_send_group_end(DOM::Document&);
 void web_html_devtools_console_element_summary(DOM::Element&, void* context, void (*on_text)(void*, ReadonlyBytes));
 DOM::Node* web_html_devtools_console_inspected_node(DOM::Document&);
-void web_html_devtools_console_node_list_items(GC::Cell& node_list, void* context, void (*append)(void*, DOM::Node*));
 }
 
 GC::ForeignCell* web_dom_document_devtools_console(DOM::Document& document)
@@ -258,16 +256,6 @@ void web_html_devtools_console_element_summary(DOM::Element& element, void* cont
 DOM::Node* web_html_devtools_console_inspected_node(DOM::Document& document)
 {
     return const_cast<DOM::Node*>(document.inspected_node().ptr());
-}
-
-void web_html_devtools_console_node_list_items(GC::Cell& node_list, void* context, void (*append)(void*, DOM::Node*))
-{
-    auto& list = static_cast<DOM::NodeList&>(node_list);
-    for (u32 i = 0; i < list.length(); ++i) {
-        auto* node = list.item(i);
-        VERIFY(node);
-        append(context, const_cast<DOM::Node*>(node));
-    }
 }
 
 }

@@ -53,19 +53,18 @@
 #include <LibWeb/DOM/EventDispatcher.h>
 #include <LibWeb/DOM/HTMLCollection.h>
 #include <LibWeb/DOM/IDLEventListener.h>
-#include <LibWeb/DOM/LiveNodeList.h>
 #include <LibWeb/DOM/MutationObserver.h>
 #include <LibWeb/DOM/MutationType.h>
 #include <LibWeb/DOM/NamedNodeMap.h>
 #include <LibWeb/DOM/Node.h>
 #include <LibWeb/DOM/NodeIdentity.h>
+#include <LibWeb/DOM/NodeList.h>
 #include <LibWeb/DOM/ParentNode.h>
 #include <LibWeb/DOM/ProcessingInstruction.h>
 #include <LibWeb/DOM/Range.h>
 #include <LibWeb/DOM/RootedNodeList.h>
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/DOM/Slottable.h>
-#include <LibWeb/DOM/StaticNodeList.h>
 #include <LibWeb/DOM/SubtreeInsertionScope.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/DOM/XMLDocument.h>
@@ -88,7 +87,6 @@
 #include <LibWeb/HTML/HTMLDocument.h>
 #include <LibWeb/HTML/HTMLElement.h>
 #include <LibWeb/HTML/HTMLFieldSetElement.h>
-#include <LibWeb/HTML/HTMLFormControlsCollection.h>
 #include <LibWeb/HTML/HTMLFormElement.h>
 #include <LibWeb/HTML/HTMLHtmlElement.h>
 #include <LibWeb/HTML/HTMLIFrameElement.h>
@@ -100,7 +98,6 @@
 #include <LibWeb/HTML/HTMLMetaElement.h>
 #include <LibWeb/HTML/HTMLOptGroupElement.h>
 #include <LibWeb/HTML/HTMLOptionElement.h>
-#include <LibWeb/HTML/HTMLOptionsCollection.h>
 #include <LibWeb/HTML/HTMLScriptElement.h>
 #include <LibWeb/HTML/HTMLSelectElement.h>
 #include <LibWeb/HTML/HTMLSlotElement.h>
@@ -1739,7 +1736,7 @@ GC::Ref<NodeList> Node::child_nodes()
 {
     auto& child_nodes = ensure_rare_data().child_nodes;
     if (!child_nodes) {
-        child_nodes = LiveNodeList::create_child_nodes(*this);
+        child_nodes = NodeList::create_live(*this, RustFFI::CollectionScope::Children, RustFFI::CollectionFilter::All);
     }
     return *child_nodes;
 }
@@ -2837,23 +2834,13 @@ public:
         as<Document>(*document).live_range_boundary_points_set();
     }
 
-    // https://dom.spec.whatwg.org/#concept-collection
-    static Node* collection_named_item(Bindings::GCAllocatedWrappable const* collection, size_t key)
-    {
-        return static_cast<HTMLCollection const*>(collection)->named_item(Utf16String::from_raw(key));
-    }
-
     static void ensure_rare_data(Node* node)
     {
         (void)node->ensure_rare_data();
     }
 
-    static Bindings::GCAllocatedWrappable* create_collection(Node* root, RustFFI::CollectionScope scope, RustFFI::CollectionFilter filter)
+    static Bindings::RustInterfaceCell* create_collection(Node* root, RustFFI::CollectionScope scope, RustFFI::CollectionFilter filter)
     {
-        if (filter == RustFFI::CollectionFilter::SelectOptions)
-            return HTML::HTMLOptionsCollection::create(as<HTML::HTMLSelectElement>(*root)).ptr();
-        if (filter == RustFFI::CollectionFilter::FormControls)
-            return HTML::HTMLFormControlsCollection::create(as<HTML::HTMLFormElement>(*root)).ptr();
         return HTMLCollection::create(as<ParentNode>(*root), static_cast<HTMLCollection::Scope>(to_underlying(scope)), { .filter = filter }).ptr();
     }
 
@@ -2905,7 +2892,7 @@ public:
 
         // AD-HOC: Notify the UI if it is interested in DOM mutations (i.e. for DevTools).
         if (page.listen_for_dom_mutations())
-            page.client().page_did_mutate_dom(type, *target, StaticNodeList::create(added_nodes), StaticNodeList::create(removed_nodes), previous_sibling, next_sibling, attribute_name);
+            page.client().page_did_mutate_dom(type, *target, NodeList::create_static(added_nodes), NodeList::create_static(removed_nodes), previous_sibling, next_sibling, attribute_name);
     }
 
     // https://dom.spec.whatwg.org/#queue-a-mutation-record
@@ -2914,8 +2901,8 @@ public:
         // NB: The observers come as pointers from libweb_rust's memory, which a collection would not keep in place.
         GC::DeferGC defer_gc(target->heap());
 
-        auto added_nodes_list = StaticNodeList::create(added_nodes);
-        auto removed_nodes_list = StaticNodeList::create(removed_nodes);
+        auto added_nodes_list = NodeList::create_static(added_nodes);
+        auto removed_nodes_list = NodeList::create_static(removed_nodes);
         auto& surrounding_agent = HTML::relevant_similar_origin_window_agent(*target);
 
         // 5. For each observer → mappedOldValue of interestedObservers:
@@ -2925,7 +2912,7 @@ public:
         //       set to nextSibling.
         //    2. Enqueue record to observer’s record queue.
         // NB: Rust makes the records, see Bindings/Rust/src/dom/mutation_observer.rs.
-        web_mutation_observer_enqueue_records(mutation_record_type(facts->record_type).raw_identity(), static_cast<GC::Cell*>(target), facts, static_cast<GC::Cell*>(added_nodes_list.ptr()), static_cast<GC::Cell*>(removed_nodes_list.ptr()), static_cast<GC::Cell*>(previous_sibling), static_cast<GC::Cell*>(next_sibling), interested_observers);
+        web_mutation_observer_enqueue_records(mutation_record_type(facts->record_type).raw_identity(), static_cast<GC::Cell*>(target), facts, static_cast<Bindings::RustInterfaceCell*>(added_nodes_list.ptr()), static_cast<Bindings::RustInterfaceCell*>(removed_nodes_list.ptr()), static_cast<GC::Cell*>(previous_sibling), static_cast<GC::Cell*>(next_sibling), interested_observers);
 
         for (auto const& interested_observer : interested_observers) {
             auto& observer = *static_cast<MutationObserver*>(const_cast<void*>(interested_observer.observer));
@@ -4373,7 +4360,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .range_boundary_points_set = RustRangeHooks::range_boundary_points_set,
     .range_collapsed = RustRangeHooks::range_collapsed,
     .create_range = RustDOMHooks::create_range,
-    .collection_named_item = RustDOMHooks::collection_named_item,
     .ensure_rare_data = RustDOMHooks::ensure_rare_data,
     .create_collection = RustDOMHooks::create_collection,
     .mutation_side_effects = RustDOMHooks::mutation_side_effects,
