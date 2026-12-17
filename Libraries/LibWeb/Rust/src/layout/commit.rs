@@ -203,6 +203,8 @@ fn line_root_changes_repaint_inline_box(
 struct Holder {
     /// Invalid at the top of the pass.
     node: Node,
+    /// The commit populated the row holding this link and already dirtied its paint order.
+    new_row: bool,
     /// Which of its box's fragments the fragment is, or None at the top of the pass.
     fragment_index: Option<u32>,
     /// How many lines the box's earlier fragments hold, by which the fragment's line indices count on.
@@ -214,6 +216,7 @@ impl Holder {
     fn top_of_pass() -> Self {
         Self {
             node: Node::INVALID,
+            new_row: false,
             fragment_index: None,
             line_index_offset: 0,
             line_root_changes: Default::default(),
@@ -342,7 +345,12 @@ impl<'tree> Commit<'_, 'tree> {
             containing_block_fragment,
             containing_block_line_index_offset: line_index_offset,
         }];
-        let Some(children_holder) = self.commit_box(node, fragments, holder.line_root_changes) else {
+        let Some(children_holder) = self.commit_box(
+            node,
+            fragments,
+            holder.line_root_changes,
+            holder.new_row.then_some(holder.node),
+        ) else {
             return;
         };
         for child in &link.fragment.children {
@@ -419,6 +427,7 @@ impl<'tree> Commit<'_, 'tree> {
         // NB: The box commits once all its fragments are met. Its children see its lines as changed meanwhile.
         let children_holder = Holder {
             node,
+            new_row: false,
             fragment_index: Some(fragment_index),
             line_index_offset: lines_before,
             line_root_changes: LineRootChanges::all(),
@@ -434,7 +443,7 @@ impl<'tree> Commit<'_, 'tree> {
                 .broken_boxes
                 .remove(&node.slot_index())
                 .expect("a met broken box is listed");
-            if let Some(holder) = self.commit_box(node, broken.fragments, broken.enclosing_line_root_changes) {
+            if let Some(holder) = self.commit_box(node, broken.fragments, broken.enclosing_line_root_changes, None) {
                 self.finish_box(node, holder.line_root_changes);
             }
         }
@@ -462,6 +471,7 @@ impl<'tree> Commit<'_, 'tree> {
         node: Node,
         fragments: fragment_tree::SlotFragments<'tree>,
         enclosing_line_root_changes: LineRootChanges,
+        new_holder: Option<Node>,
     ) -> Option<Holder> {
         let first = fragments.first().expect("a committed box has a fragment");
         let link_with_merged_line_index;
@@ -532,6 +542,7 @@ impl<'tree> Commit<'_, 'tree> {
             self.arena_mut().gather_layout_style_snapshot_geometry(node);
             return Some(Holder {
                 node,
+                new_row: false,
                 fragment_index: Some(0),
                 line_index_offset: 0,
                 line_root_changes: enclosing_line_root_changes,
@@ -632,9 +643,31 @@ impl<'tree> Commit<'_, 'tree> {
         self.arena_mut().gather_layout_style_snapshot_geometry(node);
         // NB: A link can change what orders the painting of a box that keeps its fragment, such as whether collapsed
         //     columns hide it.
-        self.arena_mut().refresh_paint_order_inputs(node);
+        if !row_existed_before_this_commit
+            && new_holder.is_some_and(|parent| {
+                self.arena().data(node).parent.get() == parent
+                    && !node_painting::is_fragmented_inline(&self.arena().paintable_rows(), node)
+                    && !node_painting::is_fragmented_inline(&self.arena().paintable_rows(), parent)
+                    && !self
+                        .arena()
+                        .paint_state()
+                        .visual_context
+                        .positioned_descendants
+                        .contains_key(&parent)
+            })
+        {
+            // Both the box and its paint parent got new rows with current order stamps,
+            // dirty ink overflow and invalidated hit testing. Placing the box also stamped
+            // its ancestors. Neither has a line owner or an old positioned subtree to notify.
+            let inputs =
+                crate::painting::paint_order_plan::PaintOrderInputs::gather(&self.arena().paintable_rows(), node);
+            self.arena_mut().update_paint_order_inputs(node, inputs);
+        } else {
+            self.arena_mut().refresh_paint_order_inputs(node);
+        }
         Some(Holder {
             node,
+            new_row: !row_existed_before_this_commit,
             fragment_index: Some(0),
             line_index_offset: 0,
             line_root_changes: line_root_changes_for_children,
