@@ -391,17 +391,16 @@ fn inline_establishes_absolute_position_containing_block(style: ComputedValuesVi
         || will_change_has_any_property(style, &[b"position", b"filter", b"backdrop-filter"])
 }
 
-/// Whether a box with `style` may establish a containing block for absolutely or fixed positioned boxes, which
-/// [`establishes_positioning_containing_blocks`] answers for the box. A box this answers no for establishes neither,
-/// unless it is the viewport or a `<foreignObject>`'s box, which establish them whatever their style.
-pub(crate) fn style_may_establish_positioning_containing_blocks(style: ComputedValuesView<'_>) -> bool {
+/// Whether anything besides `position` in this style might establish a positioning
+/// containing block. The viewport and a foreignObject establish one regardless of style.
+/// See [`establishes_positioning_containing_blocks`] for the test on the attached box.
+pub(crate) fn style_may_establish_containing_block_apart_from_position(style: ComputedValuesView<'_>) -> bool {
     use crate::css::css_enums::{backface_visibility, content_visibility};
     let transform = style.transform();
     let effects = style.effects();
     let box_values = style.box_values();
     let misc = style.misc_interaction();
-    style.position() != positioning::STATIC
-        || !misc.implicit_will_change.as_slice().is_empty()
+    !misc.implicit_will_change.as_slice().is_empty()
         || matches!(handle_value(&misc.will_change), Some(StyleValueData::ValueList { .. }))
         || !transform.transformations.pointer.is_null()
         || !transform.translate.pointer.is_null()
