@@ -10,8 +10,8 @@ use ak::Utf16FlyString;
 use libjs_abi::PutKind;
 
 use crate::bytecode::executable::{
-    KeyedPropertyLookup, KeyedPropertyLookupCache, PropertyLookupCache, PropertyLookupCacheEntryData,
-    PropertyLookupCacheEntryType,
+    KeyedPropertyLookup, KeyedPropertyLookupCache, PropertyLookupCache, PropertyLookupCacheEntry,
+    PropertyLookupCacheEntryData, PropertyLookupCacheEntryType,
 };
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
@@ -564,6 +564,34 @@ pub(crate) enum CachedPut {
     Miss,
 }
 
+/// Apply the shape transition of an addition entry whose shape and generation match. The caller
+/// initializes the new slot immediately, before the object can be observed.
+#[inline(always)]
+pub(crate) fn prepare_cached_property_addition(
+    vm: &Vm,
+    object: Gc<Object>,
+    entry: &PropertyLookupCacheEntry,
+    property_key: Option<&PropertyKey>,
+) -> bool {
+    debug_assert_eq!(entry.entry_type.get(), PropertyLookupCacheEntryType::AddOwnProperty);
+    if !property_addition_is_cacheable(vm, &object, property_key) {
+        return false;
+    }
+    // NB: A mutation of the prototype chain could have added a setter for the property.
+    if entry
+        .prototype_chain_validity
+        .get()
+        .is_some_and(|validity| !validity.is_valid())
+    {
+        return false;
+    }
+    let Some(new_shape) = entry.new_shape.get() else {
+        return false;
+    };
+    object.unsafe_set_shape(new_shape);
+    true
+}
+
 /// Puts `value` into `object` if an entry of `cache` says how. `property_key` is as in
 /// `property_addition_is_cacheable()`.
 #[inline(always)]
@@ -578,7 +606,6 @@ pub(crate) fn put_through_cache(
     let shape = object.shape();
     for entry in cache.entry_slots_for_shape(shape, cache_key) {
         let property_offset = entry.property_offset.get();
-        let prototype_chain_validity = entry.prototype_chain_validity.get();
         match entry.entry_type.get() {
             PropertyLookupCacheEntryType::ChangeOwnProperty => {
                 let current = object.get_direct(property_offset);
@@ -595,17 +622,9 @@ pub(crate) fn put_through_cache(
                 return CachedPut::Done;
             }
             PropertyLookupCacheEntryType::AddOwnProperty => {
-                if !property_addition_is_cacheable(vm, &object, property_key) {
+                if !prepare_cached_property_addition(vm, object, entry, property_key) {
                     continue;
                 }
-                // NB: A mutation of the prototype chain could have added a setter for the property.
-                if prototype_chain_validity.is_some_and(|validity| !validity.is_valid()) {
-                    continue;
-                }
-                let Some(new_shape) = entry.new_shape.get() else {
-                    continue;
-                };
-                object.unsafe_set_shape(new_shape);
                 object.initialize_direct(property_offset, value);
                 return CachedPut::Done;
             }
@@ -613,7 +632,11 @@ pub(crate) fn put_through_cache(
                 let Some(prototype) = entry.prototype.get() else {
                     continue;
                 };
-                if !prototype_chain_validity.is_some_and(|validity| validity.is_valid()) {
+                if !entry
+                    .prototype_chain_validity
+                    .get()
+                    .is_some_and(|validity| validity.is_valid())
+                {
                     continue;
                 }
                 let inherited = prototype.get_direct(property_offset);
