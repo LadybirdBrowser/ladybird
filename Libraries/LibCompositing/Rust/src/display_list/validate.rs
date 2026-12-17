@@ -313,7 +313,7 @@ fn validate_canvas_2d_compositing(payload: Payload, offset: usize) -> Result<(),
         payload.filter_span_at(offset + offset_of!(Canvas2DCompositing, filter))?;
     }
     payload.bool_at(offset + offset_of!(Canvas2DCompositing, filter_in_bitmap_space))?;
-    // The player turns the global alpha into a byte, which only a value from 0 to 1 converts to.
+    // The global alpha is the opacity of what the canvas draws, which only a value from 0 to 1 is.
     let global_alpha = payload.f32_at(offset + offset_of!(Canvas2DCompositing, global_alpha));
     if !(0.0..=1.0).contains(&global_alpha) {
         return Err("Canvas 2D stream command has a global alpha outside 0 to 1");
@@ -684,7 +684,7 @@ fn validate_header_bytes(bytes: &[u8], kind: TapeKind) -> Result<DisplayListComm
             if !header.command_type.is_canvas_2d() {
                 return Err("Canvas 2D stream holds a command of a display list");
             }
-            // The canvas player plays commands one by one under the state of the canvas.
+            // A canvas draws its commands one by one under its state.
             if header.inline_clip_count != 0 || header.has_inline_transform {
                 return Err("Canvas 2D stream command has inline clips or an inline transform");
             }

@@ -61,6 +61,7 @@ use std::rc::Rc;
 
 /// Paints what a raster holds through the painter of the raster, from the canvas that the raster starts with.
 pub type PaintRaster<'a, Painter> = &'a mut dyn FnMut(&mut Painter, CanvasAtStart);
+pub type UseImage<'a, Painter> = &'a mut dyn FnMut(&mut Painter, &<Painter as ReplayPainter>::Image);
 
 pub enum Shape<'a> {
     EverythingInsideClip,
@@ -100,6 +101,10 @@ pub enum ImageSource {
     ImageFrame(ImageFrameSource),
     Canvas(CanvasId),
     VideoSink(VideoSinkHandle),
+    HeldVideoFrame {
+        sink_handle: VideoSinkHandle,
+        generation: u64,
+    },
     /// A surface that holds the frame of another context.
     Surface(*mut c_void),
 }
@@ -154,6 +159,7 @@ impl<'a, Raster> Paint<'a, Raster> {
 /// canvas, see `ReplayCanvas`.
 pub trait ReplayPainter {
     type Raster;
+    type Image;
 
     fn set_matrix(&mut self, matrix: &FloatMatrix4x4);
     fn push_clip(&mut self, clip: &ReplayClip);
@@ -168,7 +174,9 @@ pub trait ReplayPainter {
     fn draw_glyph_run(&mut self, draw: &GlyphRunDraw<'_>, paint: &Paint<'_, Self::Raster>);
     /// The bounds of the glyphs as they are drawn, in the coordinates of the matrix.
     fn bounds_of_glyph_run(&mut self, draw: &GlyphRunDraw<'_>) -> FloatRect;
-    fn draw_image(&mut self, source: &ImageSource, draw: &ImageDraw);
+    /// Finds an image once, for all the draws that `use_image` makes of it. Without an image, it is not called.
+    fn with_image(&mut self, source: &ImageSource, use_image: UseImage<'_, Self>);
+    fn draw_image(&mut self, image: &Self::Image, draw: &ImageDraw<'_>);
     fn paints_on_gpu(&self) -> bool;
     fn make_raster(
         &mut self,
@@ -1601,7 +1609,9 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
                 ..Default::default()
             };
             let source = ImageSource::Surface(resolved_context.surface);
-            canvas.painter.draw_image(&source, &draw);
+            canvas
+                .painter
+                .with_image(&source, &mut |painter, image| painter.draw_image(image, &draw));
         }
         DisplayListCommandType::DrawScaledDecodedImageFrame => {
             let command = read_command::<DrawScaledDecodedImageFrame>(payload);
@@ -1616,8 +1626,11 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
                 scaling_mode: command.scaling_mode,
                 compositing_and_blending_operator: command.compositing_and_blending_operator,
                 isolated_backdrop_color: command.isolated_backdrop_color,
+                ..Default::default()
             };
-            canvas.painter.draw_image(&source, &draw);
+            canvas
+                .painter
+                .with_image(&source, &mut |painter, image| painter.draw_image(image, &draw));
         }
         DisplayListCommandType::DrawCanvas => {
             let command = read_command::<DrawCanvas>(payload);
@@ -1627,7 +1640,9 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
                 ..Default::default()
             };
             let source = ImageSource::Canvas(command.canvas_id);
-            canvas.painter.draw_image(&source, &draw);
+            canvas
+                .painter
+                .with_image(&source, &mut |painter, image| painter.draw_image(image, &draw));
         }
         DisplayListCommandType::DrawVideoFrame => {
             let command = read_command::<DrawVideoFrame>(payload);
@@ -1637,7 +1652,9 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
                 ..Default::default()
             };
             let source = ImageSource::VideoSink(command.video_sink_handle);
-            canvas.painter.draw_image(&source, &draw);
+            canvas
+                .painter
+                .with_image(&source, &mut |painter, image| painter.draw_image(image, &draw));
         }
         DisplayListCommandType::DrawIsolatedGroup => {
             let command = read_command::<DrawIsolatedGroup>(payload);
@@ -3470,6 +3487,7 @@ mod tests {
 
     impl ReplayPainter for RecordingPainter {
         type Raster = ();
+        type Image = ();
 
         fn set_matrix(&mut self, matrix: &FloatMatrix4x4) {
             self.events.push(PainterEvent::SetMatrix(*matrix));
@@ -3507,7 +3525,8 @@ mod tests {
         fn bounds_of_glyph_run(&mut self, _draw: &GlyphRunDraw<'_>) -> FloatRect {
             FloatRect::default()
         }
-        fn draw_image(&mut self, _source: &ImageSource, _draw: &ImageDraw) {}
+        fn with_image(&mut self, _source: &ImageSource, _use_image: UseImage<'_, Self>) {}
+        fn draw_image(&mut self, _image: &(), _draw: &ImageDraw<'_>) {}
         fn paints_on_gpu(&self) -> bool {
             false
         }

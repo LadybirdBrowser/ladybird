@@ -8,7 +8,7 @@ use crate::display_list::commands::{
     CanvasId, ClipMode, DisplayListGlyph, DisplayListGradientSpreadMethod, FontResourceId, ImageFrameResourceId,
     OptionalAffineTransform, OptionalColor, OptionalFloatRect, Repeat, ReplayClip, ReplayLayer, VideoSinkHandle,
 };
-use crate::display_list::replay::{ImageSource, Paint, PaintRaster, PaintSource, ReplayPainter, Shape};
+use crate::display_list::replay::{ImageSource, Paint, PaintRaster, PaintSource, ReplayPainter, Shape, UseImage};
 use ak::Span;
 use libgfx_rust::path::Path;
 use libgfx_rust::path::ffi::PathGeometryData;
@@ -157,15 +157,32 @@ pub enum PaintSourceKind {
     RasterPattern,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
 #[repr(C)]
-pub struct ImageDraw {
+pub struct ImageDraw<'a> {
     /// The part of the picture to draw, or none for the whole picture.
     pub src_rect: OptionalFloatRect,
     pub dst_rect: FloatRect,
     pub scaling_mode: ScalingMode,
     pub compositing_and_blending_operator: CompositingAndBlendingOperator,
     pub isolated_backdrop_color: OptionalColor,
+    pub opacity: f32,
+    pub anti_aliased: bool,
+    pub filter_bytes: Span<'a, u8>,
+}
+
+impl Default for ImageDraw<'_> {
+    fn default() -> Self {
+        Self {
+            src_rect: OptionalFloatRect::default(),
+            dst_rect: FloatRect::default(),
+            scaling_mode: ScalingMode::default(),
+            compositing_and_blending_operator: CompositingAndBlendingOperator::default(),
+            isolated_backdrop_color: OptionalColor::default(),
+            opacity: 1.0,
+            anti_aliased: true,
+            filter_bytes: Span::default(),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -183,6 +200,7 @@ pub enum ImageSourceKind {
     ImageFrame,
     Canvas,
     VideoSink,
+    HeldVideoFrame,
     Surface,
 }
 
@@ -193,6 +211,7 @@ pub struct FfiImageSource {
     pub image_frame: ImageFrameSource,
     pub canvas_id: CanvasId,
     pub video_sink_handle: VideoSinkHandle,
+    pub generation: u64,
     pub surface: Option<NonNull<c_void>>,
 }
 
@@ -258,7 +277,14 @@ pub struct FfiRasterPainter {
     pub clip_path_bytes: unsafe extern "C" fn(*mut c_void, *const u8, usize, WindingRule, ClipMode),
     pub draw_glyph_run: unsafe extern "C" fn(*mut c_void, *const GlyphRunDraw, *const FfiPaint),
     pub bounds_of_glyph_run: unsafe extern "C" fn(*mut c_void, *const GlyphRunDraw, *mut FloatRect),
-    pub draw_image: unsafe extern "C" fn(*mut c_void, *const FfiImageSource, *const ImageDraw),
+    /// Calls back with the image it found, which lives through that call, or not at all.
+    pub with_image: unsafe extern "C" fn(
+        *mut c_void,
+        *const FfiImageSource,
+        unsafe extern "C" fn(*mut c_void, *const c_void),
+        *mut c_void,
+    ),
+    pub draw_image: unsafe extern "C" fn(*mut c_void, *const c_void, *const ImageDraw),
     pub make_raster: unsafe extern "C" fn(
         *mut c_void,
         IntSize,
@@ -290,8 +316,27 @@ unsafe extern "C" fn paint_raster_through_its_painter(paint_raster: *mut c_void,
     paint_raster(painter, start);
 }
 
+pub struct FfiImage(*const c_void);
+
+struct ImageUse<'a> {
+    painter: &'a mut FfiRasterPainter,
+    use_image: UseImage<'a, FfiRasterPainter>,
+}
+
+/// What a C++ painter calls with the image that it found.
+///
+/// # Safety
+/// `image_use` points to the `ImageUse` that the C++ painter was handed this function with, and `image` to what it
+/// found. Both live through the call, and nothing else uses them during it.
+unsafe extern "C" fn use_image_with_its_painter(image_use: *mut c_void, image: *const c_void) {
+    // SAFETY: See above.
+    let ImageUse { painter, use_image } = unsafe { &mut *image_use.cast::<ImageUse<'_>>() };
+    use_image(painter, &FfiImage(image));
+}
+
 impl ReplayPainter for FfiRasterPainter {
     type Raster = FfiRaster;
+    type Image = FfiImage;
 
     fn set_matrix(&mut self, matrix: &FloatMatrix4x4) {
         // SAFETY: The C++ painter reads the matrix synchronously.
@@ -352,10 +397,27 @@ impl ReplayPainter for FfiRasterPainter {
         bounds
     }
 
-    fn draw_image(&mut self, source: &ImageSource, draw: &ImageDraw) {
+    fn with_image(&mut self, source: &ImageSource, use_image: UseImage<'_, Self>) {
         let source = ffi_image_source(source);
-        // SAFETY: The C++ painter reads the source and the draw synchronously.
-        unsafe { (self.draw_image)(self.context, &raw const source, draw) };
+        let (with_image, context) = (self.with_image, self.context);
+        let mut image_use = ImageUse {
+            painter: self,
+            use_image,
+        };
+        // SAFETY: The C++ painter reads the source, and has the image used, before it returns.
+        unsafe {
+            with_image(
+                context,
+                &raw const source,
+                use_image_with_its_painter,
+                (&raw mut image_use).cast(),
+            );
+        };
+    }
+
+    fn draw_image(&mut self, image: &FfiImage, draw: &ImageDraw<'_>) {
+        // SAFETY: The image lives while it is used, and the C++ painter reads the draw synchronously.
+        unsafe { (self.draw_image)(self.context, image.0, draw) };
     }
 
     fn paints_on_gpu(&self) -> bool {
@@ -471,6 +533,15 @@ fn ffi_image_source(source: &ImageSource) -> FfiImageSource {
         ImageSource::VideoSink(video_sink_handle) => FfiImageSource {
             kind: ImageSourceKind::VideoSink,
             video_sink_handle,
+            ..Default::default()
+        },
+        ImageSource::HeldVideoFrame {
+            sink_handle,
+            generation,
+        } => FfiImageSource {
+            kind: ImageSourceKind::HeldVideoFrame,
+            video_sink_handle: sink_handle,
+            generation,
             ..Default::default()
         },
         ImageSource::Surface(surface) => FfiImageSource {

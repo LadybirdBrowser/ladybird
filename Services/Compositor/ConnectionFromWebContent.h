@@ -15,7 +15,7 @@
 #include <Compositor/RenderClockConnection.h>
 #include <Compositor/VideoFrameHolds.h>
 #include <Compositor/VideoPresentationClient.h>
-#include <LibCompositing/DisplayList/DisplayListCommand.h>
+#include <LibCompositing/DisplayList/DisplayListCommandsGenerated.h>
 #include <LibCompositing/DisplayList/DisplayListResources.h>
 #include <LibCompositing/DisplayList/RegisteredImageFrames.h>
 #include <LibCompositing/DisplayList/RegisteredTypefaces.h>

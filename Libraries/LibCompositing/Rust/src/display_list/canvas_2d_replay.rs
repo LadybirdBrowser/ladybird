@@ -7,21 +7,23 @@
 use super::builder::read_command;
 use super::canvas_2d::for_each_canvas_2d_command;
 use super::commands::{
-    Canvas2DClearRect, Canvas2DClipPath, Canvas2DCompositing, Canvas2DDrawGlyphRuns, Canvas2DFillPath,
-    Canvas2DGlyphRun, Canvas2DPaint, Canvas2DPaintKind, Canvas2DPatternRepetition, Canvas2DSetTransform,
-    Canvas2DStrokePath, ClipMode, DisplayListCommandType, DisplayListDataSpan, DisplayListGlyph, OptionalColor, Repeat,
-    ReplayClip, ReplayLayer,
+    Canvas2DClearCanvas, Canvas2DClearRect, Canvas2DClipPath, Canvas2DColorSpace, Canvas2DCompositing,
+    Canvas2DDrawCanvas, Canvas2DDrawGlyphRuns, Canvas2DDrawImageFrame, Canvas2DDrawVideoFrame, Canvas2DFillPath,
+    Canvas2DGlyphRun, Canvas2DPaint, Canvas2DPaintKind, Canvas2DPatternRepetition, Canvas2DPutImageFrame,
+    Canvas2DPutPixels, Canvas2DSetTransform, Canvas2DStrokePath, ClipMode, DisplayListCommandType, DisplayListDataSpan,
+    DisplayListGlyph, ImageFrameResourceId, OptionalColor, OptionalFloatRect, Repeat, ReplayClip, ReplayLayer,
+    VideoSinkHandle,
 };
 use super::nested_records::span_bytes;
 use super::placement::is_finite_rect;
-use super::replay::{Paint, PaintSource, ReplayPainter, Shape, ValueOfAnyBits, rotation_about};
-use crate::host::{GlyphRunDraw, Gradient, GradientKind, ImagePattern, Stroke};
+use super::replay::{ImageSource, Paint, PaintSource, ReplayPainter, Shape, ValueOfAnyBits, rotation_about};
+use crate::host::{GlyphRunDraw, Gradient, GradientKind, ImageDraw, ImageFrameSource, ImagePattern, Stroke};
 use ak::Span;
 use libgfx_rust::CompositingAndBlendingOperator as Operator;
 use libgfx_rust::path::Path;
 use libgfx_rust::{
-    AffineTransform, CapStyle, Color, CornerRadii, FloatPoint, FloatRect, JoinStyle, ScalingMode, WindingRule,
-    affine_to_matrix,
+    AffineTransform, CapStyle, Color, CornerRadii, FloatPoint, FloatRect, IntPoint, IntSize, JoinStyle, ScalingMode,
+    WindingRule, affine_to_matrix,
 };
 use std::borrow::Cow;
 
@@ -33,6 +35,18 @@ const LARGEST_SIGMA_OF_BLURRED_GEOMETRY: f32 = 128.0;
 pub struct Canvas2DState {
     matrix: AffineTransform,
     saved_matrices: Vec<AffineTransform>,
+}
+
+/// What a canvas writes to its pixels directly, whatever its matrix, clip and compositing.
+pub enum Canvas2DPixelWrite<'a> {
+    Clear(Color),
+    PutImageFrame(ImageFrameResourceId, IntPoint),
+    PutPixels {
+        pixels: &'a [u32],
+        position: IntPoint,
+        size: IntSize,
+        color_space: Canvas2DColorSpace,
+    },
 }
 
 /// A draw, and how to find the bounds of what it covers before it is filtered, in the coordinates of the matrix, for the
@@ -85,12 +99,12 @@ fn draw_of_path<'a, P: ?Sized>(
 }
 
 impl Canvas2DState {
-    /// Plays a tape that passed `validate_canvas_2d_tape`, and hands what the painter does not draw to `play_elsewhere`.
+    /// Plays a tape that passed `validate_canvas_2d_tape`.
     pub fn play_tape<P: ReplayPainter + ?Sized>(
         &mut self,
         tape: &[u8],
         painter: &mut P,
-        mut play_elsewhere: impl FnMut(DisplayListCommandType, &[u8]),
+        mut write_pixels: impl FnMut(Canvas2DPixelWrite<'_>),
     ) {
         for_each_canvas_2d_command(tape, |command_type, payload| {
             if self.saved_matrices.is_empty() {
@@ -132,7 +146,47 @@ impl Canvas2DState {
                     }
                     *self = Self::default();
                 }
-                _ => play_elsewhere(command_type, payload),
+                DisplayListCommandType::Canvas2DDrawImageFrame => {
+                    let command: Canvas2DDrawImageFrame = read_command(payload);
+                    let source = ImageSource::ImageFrame(ImageFrameSource {
+                        id: command.frame_id,
+                        ..Default::default()
+                    });
+                    let draw = canvas_image_draw(command.dst_rect, command.src_rect, command.scaling_mode);
+                    self.draw_image(painter, payload, &source, draw, &command.compositing);
+                }
+                DisplayListCommandType::Canvas2DDrawCanvas => {
+                    let command: Canvas2DDrawCanvas = read_command(payload);
+                    let source = ImageSource::Canvas(command.source_canvas_id);
+                    let draw = canvas_image_draw(command.dst_rect, command.src_rect, command.scaling_mode);
+                    self.draw_image(painter, payload, &source, draw, &command.compositing);
+                }
+                DisplayListCommandType::Canvas2DDrawVideoFrame => {
+                    let command: Canvas2DDrawVideoFrame = read_command(payload);
+                    let source = ImageSource::HeldVideoFrame {
+                        sink_handle: VideoSinkHandle(command.video_sink_handle),
+                        generation: command.generation,
+                    };
+                    let draw = canvas_image_draw(command.dst_rect, command.src_rect, command.scaling_mode);
+                    self.draw_image(painter, payload, &source, draw, &command.compositing);
+                }
+                DisplayListCommandType::Canvas2DClearCanvas => write_pixels(Canvas2DPixelWrite::Clear(
+                    read_command::<Canvas2DClearCanvas>(payload).color,
+                )),
+                DisplayListCommandType::Canvas2DPutImageFrame => {
+                    let command: Canvas2DPutImageFrame = read_command(payload);
+                    write_pixels(Canvas2DPixelWrite::PutImageFrame(command.frame_id, command.position));
+                }
+                DisplayListCommandType::Canvas2DPutPixels => {
+                    let command: Canvas2DPutPixels = read_command(payload);
+                    write_pixels(Canvas2DPixelWrite::PutPixels {
+                        pixels: &values_of_span(payload, command.pixels),
+                        position: command.position,
+                        size: command.size,
+                        color_space: command.color_space,
+                    });
+                }
+                _ => {}
             }
         });
     }
@@ -223,6 +277,34 @@ impl Canvas2DState {
                 for run in glyph_runs() {
                     painter.draw_glyph_run(&run, paint);
                 }
+            });
+        });
+    }
+
+    fn draw_image<P: ReplayPainter + ?Sized>(
+        &self,
+        painter: &mut P,
+        payload: &[u8],
+        source: &ImageSource,
+        image_draw: ImageDraw<'_>,
+        compositing: &Canvas2DCompositing,
+    ) {
+        let draw = Draw::new(payload, compositing, |_: &mut P| image_draw.dst_rect);
+        // NB: Only the opacity, the operator and the filter of the paint reach the image.
+        let paint = Paint {
+            opacity: compositing.global_alpha,
+            ..Paint::new(PaintSource::Color(Color::TRANSPARENT))
+        };
+        // NB: A canvas can be drawn onto itself, and its shadow must not show up in the image drawn after it.
+        painter.with_image(source, &mut |painter, image| {
+            self.draw_with_compositing(painter, &draw, paint, |painter, paint| {
+                let image_draw = ImageDraw {
+                    compositing_and_blending_operator: paint.compositing_and_blending_operator,
+                    opacity: paint.opacity,
+                    filter_bytes: Span::new(paint.filter_bytes),
+                    ..image_draw
+                };
+                painter.draw_image(image, &image_draw);
             });
         });
     }
@@ -376,6 +458,16 @@ impl Canvas2DState {
     }
 }
 
+fn canvas_image_draw(dst_rect: FloatRect, src_rect: FloatRect, scaling_mode: ScalingMode) -> ImageDraw<'static> {
+    ImageDraw {
+        src_rect: OptionalFloatRect::some(src_rect),
+        dst_rect,
+        scaling_mode,
+        anti_aliased: false,
+        ..Default::default()
+    }
+}
+
 fn set_matrix<P: ReplayPainter + ?Sized>(painter: &mut P, matrix: AffineTransform) {
     painter.set_matrix(&affine_to_matrix(matrix));
 }
@@ -493,6 +585,7 @@ fn with_paint<R>(
 }
 
 impl ValueOfAnyBits for Canvas2DGlyphRun {}
+impl ValueOfAnyBits for u32 {}
 
 /// The values of an array span, which a tape may hold unaligned.
 fn values_of_span<T: ValueOfAnyBits + Copy>(payload: &[u8], span: DisplayListDataSpan) -> Cow<'_, [T]> {

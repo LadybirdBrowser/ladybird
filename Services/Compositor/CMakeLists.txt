@@ -2,7 +2,6 @@ set(SOURCES
     AnimatedImage.cpp
     BackingStoreFactory.cpp
     BitmapExport.cpp
-    Canvas2DCommandPlayer.cpp
     CanvasHost.cpp
     ColorSpaceSkia.cpp
     CompositorState.cpp

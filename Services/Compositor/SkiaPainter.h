@@ -46,9 +46,10 @@ public:
     virtual Gfx::Font const* font(Compositing::FontResourceId) const = 0;
     virtual Compositing::RegisteredImageFrame const* image_frame(Compositing::ImageFrameResourceId) const = 0;
     virtual sk_sp<SkImage> image_of_image_frame(Compositing::RegisteredImageFrame const&, Compositing::ImageFrameResourceId) const = 0;
-    virtual Gfx::PaintingSurface const* canvas_surface(Compositing::CanvasId) const { return nullptr; }
+    virtual sk_sp<SkImage> image_of_canvas(Compositing::CanvasId) const = 0;
     // The image of the frame that the video sink shows now, which can be larger than the frame, whose size it gives.
     virtual sk_sp<SkImage> image_of_current_video_frame(Media::VideoSinkHandle, Gfx::IntSize& visible_size) const;
+    virtual sk_sp<SkImage> image_of_held_video_frame(Media::VideoSinkHandle, u64 generation, Gfx::IntSize& visible_size) const;
     virtual DisplayListRasterCache* raster_cache() const { return nullptr; }
 
 protected:
@@ -64,7 +65,7 @@ public:
     Gfx::Font const* font(Compositing::FontResourceId) const override;
     Compositing::RegisteredImageFrame const* image_frame(Compositing::ImageFrameResourceId) const override;
     sk_sp<SkImage> image_of_image_frame(Compositing::RegisteredImageFrame const&, Compositing::ImageFrameResourceId) const override;
-    Gfx::PaintingSurface const* canvas_surface(Compositing::CanvasId) const override;
+    sk_sp<SkImage> image_of_canvas(Compositing::CanvasId) const override;
     sk_sp<SkImage> image_of_current_video_frame(Media::VideoSinkHandle, Gfx::IntSize& visible_size) const override;
     DisplayListRasterCache* raster_cache() const override { return &m_raster_cache; }
 
@@ -114,7 +115,13 @@ private:
 
     void draw_glyph_run(Compositing::RustFFI::GlyphRunDraw const&, Compositing::RustFFI::FfiPaint const&);
     void bounds_of_glyph_run(Compositing::RustFFI::GlyphRunDraw const&, Gfx::FloatRect&);
-    void draw_image(Compositing::RustFFI::FfiImageSource const&, Compositing::RustFFI::ImageDraw const&);
+    struct FoundImage;
+    struct ImageUse {
+        void (*use_image)(void* context, void const* image);
+        void* context;
+    };
+    void with_image(Compositing::RustFFI::FfiImageSource const&, ImageUse);
+    void draw_image(FoundImage const&, Compositing::RustFFI::ImageDraw const&);
 
     void set_matrix(Gfx::FloatMatrix4x4 const&);
     void push_clip(Compositing::ReplayClip const&);

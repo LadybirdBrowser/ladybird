@@ -19,5 +19,13 @@
         println(`right half received the pre-draw left half (blue): ${right[0] === 0 && right[1] === 0 && right[2] === 255}`);
         const left = ctx.getImageData(25, 50, 1, 1).data;
         println(`left half is untouched (blue): ${left[0] === 0 && left[1] === 0 && left[2] === 255}`);
+
+        // The shadow is drawn first, and must not be part of the image that is drawn after it.
+        ctx.clearRect(0, 0, 100, 100);
+        ctx.fillRect(0, 0, 10, 10);
+        ctx.shadowColor = "red";
+        ctx.shadowOffsetX = 20;
+        ctx.drawImage(c, 30, 0);
+        println(`image, shadow, shadow drawn again: ${[35, 55, 85].map(x => ctx.getImageData(x, 5, 1, 1).data.join(",")).join(" ")}`);
     });
 </script>
