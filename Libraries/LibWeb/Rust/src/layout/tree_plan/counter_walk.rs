@@ -827,52 +827,33 @@ impl OwnStep<'_, '_> {
     }
 
     // https://drafts.csswg.org/css-lists-3/#propdef-counter-increment
-    fn increment(&mut self, name: &CssString, amount: i32) {
-        if let Some(id) = self.innermost(name.units()).map(|counter| counter.id) {
-            self.record(TapeEntry::Change {
-                id,
-                shift: ClampShift::increment(amount),
-            });
-            return;
-        }
-        // If there is not currently a counter of the given name on the element, the element instantiates
-        // a new counter of the given name with a starting value of 0 before setting or incrementing its value.
-        // https://drafts.csswg.org/css-lists-3/#valdef-counter-set-counter-name-integer
-        self.instantiate(name, false, ClampShift::increment(amount).apply(0));
-    }
-
-    /// Instantiates a new counter named `name` where the owner increments or sets it inside the sub-tree of an element
-    /// with style containment, and the innermost counter of that name comes from outside of it.
-    fn scope_to_style_containment(
+    // https://drafts.csswg.org/css-lists-3/#propdef-counter-set
+    fn change(
         &mut self,
         engine: &RetainedState,
         name: &CssString,
         boundary: &mut Option<Option<StyleNodeID>>,
+        shift: impl FnOnce(bool) -> ClampShift,
     ) {
-        let Some(creator) = self.innermost(name.units()).map(|counter| counter.creator) else {
+        // A missing counter starts at zero. Inside style containment, so does a new
+        // counter that shadows the one from outside the subtree.
+        let Some(counter) = self.innermost(name.units()) else {
+            self.instantiate(name, false, shift(false).apply(0));
             return;
         };
-        if style_containment_scopes_out(engine, self.owner, creator, boundary) {
-            self.instantiate(name, false, 0);
-            if let Some(counter) = self.counters.as_mut().and_then(|counters| counters.last_mut()) {
-                counter.scoped = true;
-            }
-        }
-    }
-
-    // https://drafts.csswg.org/css-lists-3/#propdef-counter-set
-    fn set(&mut self, name: &CssString, value: i32) {
-        if let Some(id) = self.innermost(name.units()).map(|counter| counter.id) {
+        if !style_containment_scopes_out(engine, self.owner, counter.creator, boundary) {
             self.record(TapeEntry::Change {
-                id,
-                shift: ClampShift::set(value),
+                id: counter.id,
+                shift: shift(counter.reversed),
             });
             return;
         }
-        // If there is not currently a counter of the given name on the element, the element instantiates
-        // a new counter of the given name with a starting value of 0 before setting or incrementing its value.
-        // https://drafts.csswg.org/css-lists-3/#valdef-counter-set-counter-name-integer
-        self.instantiate(name, false, value);
+        self.instantiate(name, false, shift(false).apply(0));
+        self.counters
+            .as_mut()
+            .and_then(|counters| counters.last_mut())
+            .expect("a counter was just instantiated")
+            .scoped = true;
     }
 
     // https://drafts.csswg.org/css-lists-3/#auto-numbering
@@ -899,21 +880,25 @@ impl OwnStep<'_, '_> {
 
             // 3. Counter values are incremented (counter-increment).
             for counter in style.counter_increment() {
-                self.scope_to_style_containment(engine, counter.name(), &mut containment_boundary);
-                self.increment(counter.name(), counter.integer().expect("an increment has a value"));
+                let amount = counter.integer().expect("an increment has a value");
+                self.change(engine, counter.name(), &mut containment_boundary, |_| {
+                    ClampShift::increment(amount)
+                });
             }
 
             if style_has_implicit_list_item_increment(style) {
                 let name = list_item_counter_name();
-                self.scope_to_style_containment(engine, name, &mut containment_boundary);
-                let reversed = self.innermost(name.units()).is_some_and(|counter| counter.reversed);
-                self.increment(name, if reversed { -1 } else { 1 });
+                self.change(engine, name, &mut containment_boundary, |reversed| {
+                    ClampShift::increment(if reversed { -1 } else { 1 })
+                });
             }
 
             // 4. Counter values are explicitly set (counter-set).
             for counter in style.counter_set() {
-                self.scope_to_style_containment(engine, counter.name(), &mut containment_boundary);
-                self.set(counter.name(), counter.integer().expect("a counter-set has a value"));
+                let amount = counter.integer().expect("a counter-set has a value");
+                self.change(engine, counter.name(), &mut containment_boundary, |_| {
+                    ClampShift::set(amount)
+                });
             }
 
             // 5. Counter values are used (counter()/counters()).
