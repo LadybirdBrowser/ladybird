@@ -17,7 +17,7 @@ use libweb_rust::dom::cssom_view::border_box_transform_to_viewport;
 use libweb_rust::dom::node_class::node_classes;
 use libweb_rust::dom::view_transition_tree::{
     ViewTransitionGroupEntry, clear_view_transition_tree, set_up_view_transition_tree,
-    set_view_transition_new_natural_size, view_transition_tree_has_active_animations,
+    set_view_transition_new_natural_sizes, view_transition_tree_has_active_animations,
 };
 use libweb_rust::property_id;
 use libweb_rust::scope_sheets::replace_view_transition_sheet_rules;
@@ -1140,14 +1140,14 @@ impl ViewTransition {
             }
         }
 
-        for (transition_name, new_image) in new_images {
-            set_view_transition_new_natural_size(
-                on_main_thread(vm),
-                self.document.cell(),
-                &transition_name,
-                (new_image.natural_size.width, new_image.natural_size.height),
-            );
-        }
+        let natural_sizes: Vec<_> = new_images
+            .into_iter()
+            .map(|(transition_name, new_image)| {
+                let Size { width, height } = new_image.natural_size;
+                (transition_name, (width, height))
+            })
+            .collect();
+        set_view_transition_new_natural_sizes(on_main_thread(vm), self.document.cell(), &natural_sizes);
 
         if !self.dynamic_style_sheet_is_current.replace(true) {
             self.write_the_dynamic_style_sheet(vm);
