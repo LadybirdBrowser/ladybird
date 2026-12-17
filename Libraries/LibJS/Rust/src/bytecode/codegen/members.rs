@@ -16,121 +16,85 @@ use crate::bytecode::operand::*;
 
 use super::context::Generator;
 
-/// Emit a read of a property of the super base by name, with `this` as the receiver.
-pub(super) fn emit_get_by_id_with_this(generator: &mut Generator<'_>, dst: Operand, base: Operand, name: Name) {
-    let key = generator.intern_property_key(name);
-    emit_get_by_key_with_this(generator, dst, base, key);
+#[derive(Clone, Copy, Debug)]
+pub enum PropertyKey {
+    Named(PropertyKeyTableIndex),
+    Computed(Operand),
 }
 
-fn emit_get_by_key_with_this(generator: &mut Generator<'_>, dst: Operand, base: Operand, key: PropertyKeyTableIndex) {
-    let cache = generator.next_property_lookup_cache();
-    generator.put(op::GetByIdWithThis {
-        dst,
-        base,
-        property: key,
-        this_value: Operand::register(Register::THIS_VALUE),
-        cache,
-    });
-}
-
-/// Emit a read of a property of the super base by value, with `this` as the receiver, optimizing constant string
-/// properties.
-pub(super) fn emit_get_by_value_with_this(
-    generator: &mut Generator<'_>,
-    dst: Operand,
-    base: Operand,
-    property: Operand,
-) {
-    if let Some(key) = generator.try_constant_string_to_property_key(property) {
-        emit_get_by_key_with_this(generator, dst, base, key);
-        return;
+pub(super) fn emit_get_with_this(generator: &mut Generator<'_>, dst: Operand, base: Operand, key: PropertyKey) {
+    let this_value = Operand::register(Register::THIS_VALUE);
+    match key {
+        PropertyKey::Named(property) => {
+            let cache = generator.next_property_lookup_cache();
+            generator.put(op::GetByIdWithThis {
+                dst,
+                base,
+                property,
+                this_value,
+                cache,
+            });
+        }
+        PropertyKey::Computed(property) => {
+            let value_feedback = generator.next_value_feedback();
+            generator.put(op::GetByValueWithThis {
+                value_feedback,
+                dst,
+                base,
+                property,
+                this_value,
+            });
+        }
     }
-    let value_feedback = generator.next_value_feedback();
-    generator.put(op::GetByValueWithThis {
-        value_feedback,
-        dst,
-        base,
-        property,
-        this_value: Operand::register(Register::THIS_VALUE),
-    });
 }
 
-/// Emit a write of a property of the super base by name, with `this` as the receiver.
-pub(super) fn emit_put_by_id_with_this(generator: &mut Generator<'_>, base: Operand, name: Name, src: Operand) {
-    let key = generator.intern_property_key(name);
-    emit_put_by_key_with_this(generator, base, key, src);
-}
-
-fn emit_put_by_key_with_this(generator: &mut Generator<'_>, base: Operand, key: PropertyKeyTableIndex, src: Operand) {
-    let cache = generator.next_property_lookup_cache();
-    generator.put(op::PutByIdWithThis {
-        base,
-        this_value: Operand::register(Register::THIS_VALUE),
-        property: key,
-        src,
-        cache,
-    });
-}
-
-/// Emit a write of a property of the super base by value, with `this` as the receiver, optimizing constant string
-/// properties.
-pub(super) fn emit_put_by_value_with_this(
-    generator: &mut Generator<'_>,
-    base: Operand,
-    property: Operand,
-    src: Operand,
-) {
-    if let Some(key) = generator.try_constant_string_to_property_key(property) {
-        emit_put_by_key_with_this(generator, base, key, src);
-        return;
+pub(super) fn emit_put_with_this(generator: &mut Generator<'_>, base: Operand, key: PropertyKey, src: Operand) {
+    let this_value = Operand::register(Register::THIS_VALUE);
+    match key {
+        PropertyKey::Named(property) => {
+            let cache = generator.next_property_lookup_cache();
+            generator.put(op::PutByIdWithThis {
+                base,
+                this_value,
+                property,
+                src,
+                cache,
+            });
+        }
+        PropertyKey::Computed(property) => generator.put(op::PutByValueWithThis {
+            base,
+            property,
+            this_value,
+            src,
+        }),
     }
-    generator.put(op::PutByValueWithThis {
-        base,
-        property,
-        this_value: Operand::register(Register::THIS_VALUE),
-        src,
-    });
 }
 
-pub(super) fn emit_put_by_id(
-    generator: &mut Generator<'_>,
-    base: Operand,
-    property: PropertyKeyTableIndex,
-    src: Operand,
-    kind: PutKind,
-) {
-    let cache = generator.next_property_lookup_cache();
-    generator.put(op::PutById {
-        base,
-        property,
-        src,
-        cache,
-        kind: kind as u8,
-    });
-}
-
-/// Emit a property write by value, optimizing constant string properties to the ById variant.
-pub(super) fn emit_put_by_value(
-    generator: &mut Generator<'_>,
-    base: Operand,
-    property: Operand,
-    src: Operand,
-    kind: PutKind,
-) {
-    if let Some(key) = generator.try_constant_string_to_property_key(property) {
-        emit_put_by_id(generator, base, key, src, kind);
-        return;
+pub(super) fn emit_put(generator: &mut Generator<'_>, base: Operand, key: PropertyKey, src: Operand, kind: PutKind) {
+    match key {
+        PropertyKey::Named(property) => {
+            let cache = generator.next_property_lookup_cache();
+            generator.put(op::PutById {
+                base,
+                property,
+                src,
+                cache,
+                kind: kind as u8,
+            });
+        }
+        PropertyKey::Computed(property) => {
+            let keyed_feedback = generator.next_keyed_feedback();
+            let cache = generator.next_property_lookup_cache();
+            generator.put(op::PutByValue {
+                keyed_feedback,
+                base,
+                property,
+                src,
+                kind: kind as u8,
+                cache,
+            });
+        }
     }
-    let keyed_feedback = generator.next_keyed_feedback();
-    let cache = generator.next_property_lookup_cache();
-    generator.put(op::PutByValue {
-        keyed_feedback,
-        base,
-        property,
-        src,
-        kind: kind as u8,
-        cache,
-    });
 }
 
 /// A private name as the tables hold it, with its `#`.

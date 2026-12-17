@@ -28,6 +28,7 @@ use super::constants::ConstantTable;
 use super::environment::BindingLocation;
 use super::environment::EnclosingEnvironmentScope;
 use super::environment::EnvironmentCoordinateScope;
+use super::members::PropertyKey;
 use super::names::NameClass;
 use super::names::NameTables;
 
@@ -245,18 +246,17 @@ impl<'t> Generator<'t> {
         (&raw const marker as usize) < self.stack_limit
     }
 
-    /// If `operand` is a constant string that is not an array index, intern it as a property key and return the index.
-    pub(super) fn try_constant_string_to_property_key(&mut self, operand: Operand) -> Option<PropertyKeyTableIndex> {
+    pub(super) fn property_key_of_operand(&mut self, operand: Operand) -> PropertyKey {
         let context = &mut *self.context;
-        let ConstantValue::String(string) = context.constants.get(operand)? else {
-            return None;
+        let Some(ConstantValue::String(string)) = context.constants.get(operand) else {
+            return PropertyKey::Computed(operand);
         };
         // NB: An array-index string is a number as a property key, so it can't be accessed by name.
         let text = Utf16View::of_string(string);
         if text.as_array_index().is_some() {
-            return None;
+            return PropertyKey::Computed(operand);
         }
-        Some(context.names.intern_property_key_text(self.tree, text))
+        PropertyKey::Named(context.names.intern_property_key_text(self.tree, text))
     }
 
     // --- Instruction emission ---
