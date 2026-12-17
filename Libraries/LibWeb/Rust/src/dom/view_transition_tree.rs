@@ -14,7 +14,7 @@
 //! the pseudo-element the element stands for. Each element keeps that pseudo-element, with its view transition name and
 //! its originating element, after it has left the tree.
 
-use core::cell::OnceCell;
+use core::cell::{Cell, OnceCell};
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
@@ -23,6 +23,7 @@ use libgc_api::Trace;
 
 use super::bindings::OnMainThread;
 use super::cssom_view::document_element;
+use super::element_core::ELEMENT_EXTRA_RENDERED_IN_TOP_LAYER;
 use super::element_factory::{CreatedElementName, create_html_element};
 use super::hooks::{self, ShadowHostPseudoElement};
 use super::links::change_associated_animation_count;
@@ -86,6 +87,9 @@ struct ViewTransitionExtras {
     pseudo_element: Option<ViewTransitionPseudoElement>,
     /// The view transition name of the named view transition pseudo-element an element stands for.
     name: Option<Utf16FlyString>,
+    /// The natural width and height in CSS pixels of the replaced content of a ::view-transition-old() or a
+    /// ::view-transition-new(), which is that of its captured image, once it has one.
+    natural_size: Cell<Option<(f64, f64)>>,
 }
 
 /// The field of the rarer extras of a document or an element that holds its ViewTransitionExtras.
@@ -149,7 +153,8 @@ pub(crate) fn view_transition_name<'a>(element: NodeRef) -> Option<&'a Utf16FlyS
 /// https://drafts.csswg.org/css-view-transitions-1/#setup-transition-pseudo-elements
 pub struct ViewTransitionGroupEntry<'a> {
     pub name: &'a Utf16FlyString,
-    pub has_old: bool,
+    /// The natural width and height in CSS pixels of the old image, where there is one.
+    pub old_image_natural_size: Option<(f64, f64)>,
     pub has_new: bool,
 }
 
@@ -181,35 +186,40 @@ pub fn set_up_view_transition_tree(
                 originating_element: NodeMember::null(),
                 pseudo_element: None,
                 name: None,
+                natural_size: Cell::new(None),
             })
         });
     extras.tree_root.set(Some(root.pointer()));
     arrival_walk::record_view_transition_tree_connected(root);
 
-    let mut append =
-        |parent, pseudo_element, name| append_element(&mut main_thread, parent, host, pseudo_element, name);
-    let view_transition = append(root, ViewTransitionPseudoElement::ViewTransition, None);
+    let mut append = |parent, pseudo_element, name, natural_size| {
+        append_element(&mut main_thread, parent, host, pseudo_element, name, natural_size)
+    };
+    let view_transition = append(root, ViewTransitionPseudoElement::ViewTransition, None, None);
     for group_entry in groups {
         let name = Some(group_entry.name);
-        let group = append(view_transition, ViewTransitionPseudoElement::Group, name);
-        let image_pair = append(group, ViewTransitionPseudoElement::ImagePair, name);
-        if group_entry.has_old {
-            append(image_pair, ViewTransitionPseudoElement::Old, name);
+        let group = append(view_transition, ViewTransitionPseudoElement::Group, name, None);
+        let image_pair = append(group, ViewTransitionPseudoElement::ImagePair, name, None);
+        if let Some(natural_size) = group_entry.old_image_natural_size {
+            append(image_pair, ViewTransitionPseudoElement::Old, name, Some(natural_size));
         }
         if group_entry.has_new {
-            append(image_pair, ViewTransitionPseudoElement::New, name);
+            append(image_pair, ViewTransitionPseudoElement::New, name, None);
         }
     }
+    // NB: The ::view-transition renders in the top layer, after its other elements.
+    arrival_walk::record_top_layer_changed(document);
 }
 
-/// Appends a new element standing for `pseudo_element` of `originating_element`, with the view transition name `name`,
-/// to `parent`, and returns it.
+/// Appends a new element standing for `pseudo_element` of `originating_element`, with the view transition name `name`
+/// and the natural size of the replaced content `natural_size`, to `parent`, and returns it.
 fn append_element(
     main_thread: &mut MainThread<'_>,
     parent: NodeRef,
     originating_element: NodeRef,
     pseudo_element: ViewTransitionPseudoElement,
     name: Option<&Utf16FlyString>,
+    natural_size: Option<(f64, f64)>,
 ) -> NodeRef {
     let element = create_html_element(main_thread, parent.document(), CreatedElementName::Div);
     let created = ensure_rare_extras(main_thread, element)
@@ -221,8 +231,13 @@ fn append_element(
             originating_element: NodeMember::new(originating_element.pointer()),
             pseudo_element: Some(pseudo_element),
             name: name.cloned(),
+            natural_size: Cell::new(natural_size),
         }));
     debug_assert!(created.is_ok(), "a new element stands for no pseudo-element yet");
+    if pseudo_element == ViewTransitionPseudoElement::ViewTransition {
+        let core = element.element_core().expect("the element is an element");
+        core.set_extra_flags(core.extra_flags() | ELEMENT_EXTRA_RENDERED_IN_TOP_LAYER);
+    }
     hooks::set_associated_shadow_host_pseudo_element(main_thread, element, pseudo_element.shadow_host_pseudo_element());
     let validity = pre_insert(main_thread, element, parent, None, &[element]);
     debug_assert!(validity == PreInsertValidity::Valid, "the tree takes the element");
@@ -254,6 +269,42 @@ pub fn clear_view_transition_tree(cx: impl OnMainThread, document: &NodeCell) {
         .expect("a document with a view transition tree keeps it")
         .tree_root
         .set(None);
+    arrival_walk::record_top_layer_changed(document);
+}
+
+/// The element of the view transition tree of `document` that stands for its ::view-transition, if it has one, which
+/// renders in the top layer, after its other elements.
+#[must_use]
+pub(crate) fn view_transition_layer_element(document: NodeRef) -> Option<NodeRef> {
+    view_transition_tree_root(document)?.first_child()
+}
+
+/// The natural width and height in CSS pixels of the replaced content of `element`, where it stands for a
+/// ::view-transition-old() or a ::view-transition-new() that has a captured image.
+#[must_use]
+pub(crate) fn view_transition_image_natural_size(element: NodeRef) -> Option<(f64, f64)> {
+    view_transition_extras(element)?.natural_size.get()
+}
+
+/// Sets the natural width and height in CSS pixels of the replaced content of the ::view-transition-new() of the
+/// document element of `document` whose view transition name is `name`.
+pub fn set_view_transition_new_natural_size(
+    cx: impl OnMainThread,
+    document: &NodeCell,
+    name: &Utf16FlyString,
+    natural_size: (f64, f64),
+) {
+    let document = super::bindings::node(cx, document);
+    let Some(host) = document_element(document) else {
+        return;
+    };
+    let Some(new) = view_transition_tree_element(host, ViewTransitionPseudoElement::New, name.raw_identity()) else {
+        return;
+    };
+    let extras = view_transition_extras(new).expect("the element stands for a ::view-transition-new()");
+    if extras.natural_size.replace(Some(natural_size)) != Some(natural_size) {
+        arrival_walk::record_view_transition_image_natural_size_changed(new, natural_size);
+    }
 }
 
 /// Whether an animation of an element of the view transition tree of `document` keeps the transition going: one whose

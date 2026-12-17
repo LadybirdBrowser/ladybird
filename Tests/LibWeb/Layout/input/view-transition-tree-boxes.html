@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html class="test-wait">
+<style>
+    :root { view-transition-name: none; }
+    body { margin: 0; }
+    #a { width: 40px; height: 20px; view-transition-name: a; }
+    #b { width: 30px; height: 10px; view-transition-name: b; }
+    #c { width: 20px; height: 40px; }
+    dialog { position: fixed; inset: 0; margin: 0; padding: 0; border: none; width: 50px; height: 50px; }
+    ::backdrop { background: red; }
+    ::view-transition-group(*) { width: 100px; height: 100px; animation-play-state: paused; }
+</style>
+<div id="a"></div>
+<div id="b"></div>
+<div id="c"></div>
+<dialog id="dialog"></dialog>
+<script>
+    dialog.showModal();
+    const transition = document.startViewTransition(() => {
+        b.style.viewTransitionName = "none";
+        c.style.viewTransitionName = "c";
+    });
+    transition.ready.then(() => {
+        requestAnimationFrame(() => document.documentElement.classList.remove("test-wait"));
+    });
+</script>
+</html>

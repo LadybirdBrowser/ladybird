@@ -16,13 +16,22 @@ impl RetainedState {
         mut kinds: u64,
         marker_is_live: bool,
     ) -> u64 {
-        if self.projection.adjustment_facts(node) & bridge::element_adjustment_fact::RENDERED_IN_TOP_LAYER == 0 {
+        if !self.generates_backdrop(node) {
             kinds &= !(1 << pseudo_kind::BACKDROP);
         }
         if !marker_is_live {
             kinds &= !(1 << pseudo_kind::MARKER);
         }
         kinds
+    }
+
+    /// Whether `node` generates a ::backdrop box, as an element rendered in the top layer does.
+    /// https://drafts.csswg.org/css-position-4/#backdrop
+    /// NB: The element standing for the ::view-transition renders in the top layer, but stands for a pseudo-element,
+    ///     which has no ::backdrop.
+    pub(in crate::css::style) fn generates_backdrop(&self, node: StyleNodeID) -> bool {
+        self.projection.adjustment_facts(node) & bridge::element_adjustment_fact::RENDERED_IN_TOP_LAYER != 0
+            && self.projection.associated_pseudo_kind(node).is_none()
     }
 
     /// The pseudo-element an element stands for (the element a `::placeholder`, a slider part or a

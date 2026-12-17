@@ -25,7 +25,9 @@ use crate::css::css_tokenizer::TokenizerInput;
 use crate::css::declaration_block::prefetch;
 use crate::css::element_states;
 use crate::css::ffi_support::{FfiUtf16View, ascii_lowercase};
-use crate::dom::element_core::{ELEMENT_EXTRA_IN_TOP_LAYER, ELEMENT_INITIAL_STYLE_FEATURES_PENDING};
+use crate::dom::element_core::{
+    ELEMENT_EXTRA_IN_TOP_LAYER, ELEMENT_EXTRA_RENDERED_IN_TOP_LAYER, ELEMENT_INITIAL_STYLE_FEATURES_PENDING,
+};
 use crate::dom::hooks::DIRECTIONALITY_RTL;
 use crate::dom::language;
 use crate::dom::node::NodeCell;
@@ -81,6 +83,8 @@ pub const ARRIVAL_ANSWERS_HAS_INLINE_STYLE: u16 = 1 << 3;
 pub const BESIDE_ROW_HINTS: u8 = 1 << 0;
 pub const BESIDE_ROW_REPLACED_CONTENT: u8 = 1 << 1;
 pub const BESIDE_ROW_PARTS_AND_INLINE_STYLE: u8 = 1 << 2;
+/// The natural size of the captured image of a ::view-transition-old() or a ::view-transition-new(), which Rust publishes.
+const BESIDE_ROW_VIEW_TRANSITION_IMAGE: u8 = 1 << 3;
 
 /// The facts of an arriving element that C++ answers.
 #[repr(C)]
@@ -689,8 +693,15 @@ impl<'r, 'a, 'b, 'c> ElementPublication<'r, 'a, 'b, 'c> {
         } else {
             0
         };
+        // NB: A ::view-transition-old() or a ::view-transition-new() is a replaced element showing its captured image.
+        let is_view_transition_image = facts
+            .associated_pseudo_kind_plus_one
+            .checked_sub(1)
+            .is_some_and(super::publication::pseudo_kind::is_view_transition_image);
         let box_kind = if facts.answers & ARRIVAL_ANSWERS_NOSCRIPT_WITHOUT_BOX != 0 {
             super::bridge::ElementBoxKind::NoBox
+        } else if is_view_transition_image {
+            super::bridge::ElementBoxKind::Image
         } else {
             crate::dom::element_steps::element_box_kind(main_thread, element)
         };
@@ -707,6 +718,9 @@ impl<'r, 'a, 'b, 'c> ElementPublication<'r, 'a, 'b, 'c> {
         }
         if element_facts::has_replaced_content(element) {
             beside_row |= BESIDE_ROW_REPLACED_CONTENT;
+        }
+        if is_view_transition_image {
+            beside_row |= BESIDE_ROW_VIEW_TRANSITION_IMAGE;
         }
         if facts.answers & ARRIVAL_ANSWERS_HAS_INLINE_STYLE != 0
             || !super::element_parts::with_part_names(element, <[ak::Utf16FlyString]>::is_empty)
@@ -765,6 +779,11 @@ impl<'r, 'a, 'b, 'c> ElementPublication<'r, 'a, 'b, 'c> {
             {
                 super::element_parts::record_element_parts_changed(main_thread, element);
             }
+            if beside_row & BESIDE_ROW_VIEW_TRANSITION_IMAGE != 0 {
+                let natural_size = crate::dom::view_transition_tree::view_transition_image_natural_size(element);
+                set_view_transition_image_natural_size(self.host, element, natural_size);
+            }
+            let beside_row = beside_row & !BESIDE_ROW_VIEW_TRANSITION_IMAGE;
             if beside_row != 0 {
                 // SAFETY: The element is live, and the list roots it.
                 unsafe { web_css_publish_element_beside_row(element.cell(), beside_row) };
@@ -884,6 +903,50 @@ pub(crate) fn record_element_assigned_slot_changed(
     dom_inputs::stage_element_relinked(host, element, assigned_slot, old_assigned_slot, None);
 }
 
+/// Publishes `natural_size`, a width and a height in CSS pixels, or none before it has a captured image, as the natural
+/// size of the replaced content of `element`, which stands for a ::view-transition-old() or a ::view-transition-new()
+/// and has an identity.
+fn set_view_transition_image_natural_size(host: &DocumentHost, element: NodeRef, natural_size: Option<(f64, f64)>) {
+    use super::bridge::{FfiReplacedContentInputKind, FfiReplacedContentInputPresent as Present};
+    use crate::css::css_pixels::CssPixels;
+    let Some(node) = element.style_node_id() else {
+        return;
+    };
+    let (width, height) = natural_size.map_or((0, 0), |(width, height)| {
+        (
+            CssPixels::nearest_value_for(width).raw_value(),
+            CssPixels::nearest_value_for(height).raw_value(),
+        )
+    });
+    let mut present = 0;
+    if natural_size.is_some() {
+        present |= Present::First as u8 | Present::Second as u8;
+    }
+    if width > 0 && height > 0 {
+        present |= Present::ThirdAndFourth as u8;
+    }
+    host.queue_change(ArenaChange::Style(StyleChange::SetElementReplacedContentInput {
+        node: Some(node),
+        kind: FfiReplacedContentInputKind::NaturalSize as u8,
+        present,
+        values: [width, height, width, height].map(i32::cast_unsigned),
+    }));
+}
+
+/// Publishes `natural_size`, a width and a height in CSS pixels, as the natural size of the replaced content of
+/// `element`, which stands for a ::view-transition-new(), and has its box lay out again.
+pub(crate) fn record_view_transition_image_natural_size_changed(element: NodeRef, natural_size: (f64, f64)) {
+    let (Some(host), Some(node)) = (element.document_core().style_engine_host(), element.style_node_id()) else {
+        return;
+    };
+    set_view_transition_image_natural_size(host, element, Some(natural_size));
+    let marks = crate::layout::tree_update_marks::FfiBoxMarks {
+        image_data_changed: true,
+        ..Default::default()
+    };
+    crate::layout::tree_update_marks::render_state_mark_node_box(host, node.raw(), marks);
+}
+
 /// Only a connected element in a fully active document enters the top layer. A member still waiting to arrive has no
 /// identity yet, and its arrival publishes the top layer again.
 pub(crate) fn record_top_layer_changed(document: NodeRef) {
@@ -899,6 +962,13 @@ pub(crate) fn record_top_layer_changed(document: NodeRef) {
             identities.push(style_node);
         } else if member.is_connected() {
             members_waiting_to_arrive.push(member);
+        }
+    }
+    // NB: The ::view-transition of the document element renders after every member.
+    if let Some(layer) = crate::dom::view_transition_tree::view_transition_layer_element(document) {
+        match layer.style_node_id() {
+            Some(style_node) => identities.push(style_node),
+            None => members_waiting_to_arrive.push(layer),
         }
     }
     // A member is rendered whatever display:none subtree it is in, so the children it waits with arrive.
@@ -1182,10 +1252,14 @@ fn record_subtree_arrivals_with(
                     }
 
                     // The top layer is published whole, naming only the members that have arrived.
-                    if top_layer::top_layer_len(document) != 0
+                    // NB: The ::view-transition of the document element renders in the top layer without being in it.
+                    if (top_layer::top_layer_len(document) != 0
+                        || crate::dom::view_transition_tree::view_transition_tree_root(document).is_some())
                         && arrival_list.as_slice().iter().any(|node| {
-                            node.element_core()
-                                .is_some_and(|core| core.extra_flags() & ELEMENT_EXTRA_IN_TOP_LAYER != 0)
+                            node.element_core().is_some_and(|core| {
+                                core.extra_flags() & (ELEMENT_EXTRA_IN_TOP_LAYER | ELEMENT_EXTRA_RENDERED_IN_TOP_LAYER)
+                                    != 0
+                            })
                         })
                     {
                         record_top_layer_changed(document);

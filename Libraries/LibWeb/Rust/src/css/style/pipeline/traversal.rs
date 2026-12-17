@@ -1434,10 +1434,7 @@ impl<'a> Scratch<'a> {
         }
         // https://drafts.csswg.org/css-position-4/#backdrop
         // Only an element rendered in the top layer generates a ::backdrop box.
-        if generating
-            && kind == pseudo_kind::BACKDROP
-            && state.projection.adjustment_facts(node) & bridge::element_adjustment_fact::RENDERED_IN_TOP_LAYER == 0
-        {
+        if generating && kind == pseudo_kind::BACKDROP && !state.generates_backdrop(node) {
             return PseudoElementOutcome::Unstyled;
         }
         // https://drafts.csswg.org/css-pseudo-4/#highlight-cascade
