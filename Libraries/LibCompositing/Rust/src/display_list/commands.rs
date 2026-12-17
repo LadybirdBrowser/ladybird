@@ -117,15 +117,6 @@ impl DisplayListCommandType {
     }
 }
 
-macro_rules! command_types_played_as_recorded {
-    () => {
-        DisplayListCommandType::DrawScaledDecodedImageFrame
-            | DisplayListCommandType::DrawCanvas
-            | DisplayListCommandType::DrawVideoFrame
-    };
-}
-pub(crate) use command_types_played_as_recorded;
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Encode, Decode)]
 #[repr(transparent)]
 pub struct SpatialNodeIndex(pub u32);

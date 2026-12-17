@@ -14,7 +14,6 @@
 #include <Compositor/DrawnResources.h>
 #include <Compositor/Forward.h>
 #include <Compositor/VideoFrameView.h>
-#include <LibCompositing/DisplayList/DisplayListCommand.h>
 #include <LibCompositing/DisplayList/DisplayListResources.h>
 #include <LibCompositing/RustFFI.h>
 #include <LibGfx/Forward.h>
@@ -84,12 +83,8 @@ private:
     Compositing::RegisteredImageFrame const& image_frame(Compositing::ImageFrameResourceId id) const { return m_resources.image_frames->image_frame(id); }
     DisplayListRasterCache& raster_cache() const { return m_resources.raster_cache; }
 
-    void play_command_bytes(Compositing::DisplayListCommandType, ReadonlyBytes payload);
     void draw_glyph_run(Compositing::RustFFI::GlyphRunDraw const&);
-#define DECLARE_PLAY_COMMAND(command_type) \
-    void play_command(Compositing::command_type const&);
-    ENUMERATE_DISPLAY_LIST_COMMANDS_PLAYED_AS_RECORDED(DECLARE_PLAY_COMMAND)
-#undef DECLARE_PLAY_COMMAND
+    void draw_image(Compositing::RustFFI::FfiImageSource const&, Compositing::RustFFI::ImageDraw const&);
 
     void set_matrix(Gfx::FloatMatrix4x4 const&);
     void push_clip(Compositing::ReplayClip const&);
@@ -99,7 +94,6 @@ private:
     void push_layer(Compositing::ReplayLayer const&);
     void pop();
     void push_device_space_plane_clip(ReadonlySpan<Gfx::FloatVector3> polygon_vertices);
-    void draw_composited_context(Compositing::RustFFI::CompositedContextDraw const&);
     // Has the Rust replay paint a raster, through the painter that is made for the raster.
     struct RasterContent {
         void (*paint)(void* context, Compositing::RustFFI::FfiRasterPainter*);

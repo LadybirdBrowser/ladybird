@@ -42,7 +42,6 @@
 #include <Compositor/SkiaBackendContext.h>
 #include <Compositor/SkiaPainter.h>
 #include <Compositor/SkiaUtils.h>
-#include <LibCompositing/DisplayList/DisplayListCommand.h>
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/ColorSpace.h>
 #include <LibGfx/DecodedImageFrame.h>
@@ -117,9 +116,8 @@ struct SkiaPainter::PainterCallbacks {
             .push_device_space_plane_clip = [](void* context, Gfx::FloatVector3 const* vertices, size_t vertex_count) { PainterCallbacks::painter(context).push_device_space_plane_clip({ vertices, vertex_count }); },
             .push_transform = [](void* context, Gfx::AffineTransform const* transform) { PainterCallbacks::painter(context).push_transform(*transform); },
             .push_clip_path_bytes = [](void* context, u8 const* path_bytes, size_t path_bytes_size, Gfx::WindingRule winding_rule, Compositing::ClipMode mode) { PainterCallbacks::painter(context).push_clip_path_bytes({ path_bytes, path_bytes_size }, winding_rule, mode); },
-            .play_command = [](void* context, DisplayListCommandType command_type, u8 const* payload, size_t payload_size) { PainterCallbacks::painter(context).play_command_bytes(command_type, { payload, payload_size }); },
             .draw_glyph_run = [](void* context, RustFFI::GlyphRunDraw const* draw) { PainterCallbacks::painter(context).draw_glyph_run(*draw); },
-            .draw_composited_context = [](void* context, RustFFI::CompositedContextDraw const* draw) { PainterCallbacks::painter(context).draw_composited_context(*draw); },
+            .draw_image = [](void* context, RustFFI::FfiImageSource const* source, RustFFI::ImageDraw const* draw) { PainterCallbacks::painter(context).draw_image(*source, *draw); },
             .make_raster = [](void* context, Gfx::IntSize size, RustFFI::CanvasAtStart const* canvas_at_start, void (*paint)(void*, RustFFI::FfiRasterPainter*), void* paint_context) -> void* { return PainterCallbacks::painter(context).make_raster(size, *canvas_at_start, { paint, paint_context }).release(); },
             .draw_raster = [](void* context, void* raster, RustFFI::RasterDraw const* draw) { PainterCallbacks::painter(context).draw_raster(*static_cast<SkImage*>(raster), *draw); },
             .fill = [](void* context, RustFFI::FfiShape const* shape, RustFFI::FfiPaint const* paint) { PainterCallbacks::painter(context).fill(*shape, *paint); },
@@ -133,22 +131,6 @@ struct SkiaPainter::PainterCallbacks {
 RustFFI::FfiRasterPainter SkiaPainter::raster_painter()
 {
     return PainterCallbacks::for_painter(*this);
-}
-
-void SkiaPainter::play_command_bytes(DisplayListCommandType command_type, ReadonlyBytes payload)
-{
-    switch (command_type) {
-#define PLAY_DISPLAY_LIST_COMMAND(command_type)                        \
-    case DisplayListCommandType::command_type:                         \
-        play_command(read_display_list_object<command_type>(payload)); \
-        break;
-        ENUMERATE_DISPLAY_LIST_COMMANDS_PLAYED_AS_RECORDED(PLAY_DISPLAY_LIST_COMMAND)
-#undef PLAY_DISPLAY_LIST_COMMAND
-    default:
-        // NB: The replay resolves every other command of a display list itself, and validation rejects a command of
-        //     the canvas 2D stream in one.
-        VERIFY_NOT_REACHED();
-    }
 }
 
 static SkRRect to_skia_rrect(auto const& rect, Gfx::CornerRadii const& corner_radii)
@@ -202,20 +184,6 @@ static void set_blended_shader(SkPaint& paint, sk_sp<SkShader> shader, auto cons
     paint.setShader(move(shader));
 }
 
-void SkiaPainter::draw_composited_context(RustFFI::CompositedContextDraw const& command)
-{
-    auto image = static_cast<Gfx::PaintingSurface*>(command.surface)->sk_image_snapshot<sk_sp<SkImage>>();
-    if (!image)
-        return;
-
-    auto dst_rect = to_skia_rect(command.dst_rect);
-    auto src_rect = to_skia_rect(command.src_rect);
-    auto& canvas = surface().canvas();
-    SkPaint paint;
-    paint.setAntiAlias(true);
-    canvas.drawImageRect(image.get(), src_rect, dst_rect, to_skia_sampling_options(command.scaling_mode), &paint, SkCanvas::kStrict_SrcRectConstraint);
-}
-
 // Default sampling lands a tile's pixels unchanged where both rects have one size, as when the compositor copies them
 // outside the replay.
 void SkiaPainter::draw_surface(RustFFI::SurfaceDraw const& draw)
@@ -224,60 +192,6 @@ void SkiaPainter::draw_surface(RustFFI::SurfaceDraw const& draw)
     SkPaint paint;
     paint.setBlendMode(SkBlendMode::kSrcOver);
     source.draw_into(surface().canvas(), draw.source_rect, draw.target_rect, draw.filtered, paint);
-}
-
-void SkiaPainter::play_command(DrawCanvas const& command)
-{
-    auto const* surfaces = m_resources.canvas_surfaces;
-    if (!surfaces)
-        return;
-
-    auto* canvas_surface = surfaces->canvas_surface(command.canvas_id);
-    if (!canvas_surface)
-        return;
-
-    sk_sp<SkImage> image;
-    RefPtr<Gfx::Bitmap> read_back_bitmap;
-    if (!m_resources.skia_backend_context && canvas_surface->skia_backend_context()) {
-        auto bitmap = Gfx::Bitmap::create(Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, canvas_surface->size());
-        if (bitmap.is_error())
-            return;
-        read_back_bitmap = bitmap.release_value();
-        canvas_surface->read_into_bitmap(*read_back_bitmap);
-        image = Gfx::sk_image_from_bitmap(*read_back_bitmap, {});
-    } else {
-        image = canvas_surface->sk_image_snapshot<sk_sp<SkImage>>();
-    }
-    if (!image)
-        return;
-
-    auto dst_rect = to_skia_rect(command.dst_rect);
-    SkRect src_rect = SkRect::MakeIWH(image->width(), image->height());
-    auto& canvas = surface().canvas();
-    SkPaint paint;
-    paint.setAntiAlias(true);
-    canvas.drawImageRect(image.get(), src_rect, dst_rect, to_skia_sampling_options(command.scaling_mode), &paint, SkCanvas::kStrict_SrcRectConstraint);
-}
-
-void SkiaPainter::play_command(DrawVideoFrame const& command)
-{
-    if (!m_resources.current_video_frame)
-        return;
-    auto frame = m_resources.current_video_frame(command.video_sink_handle);
-    if (!frame.has_value())
-        return;
-
-    Gfx::IntSize visible_size;
-    auto image = raster_cache().image_for_video_sink(command.video_sink_handle, frame.value(), m_resources.skia_backend_context, visible_size);
-    if (!image)
-        return;
-
-    auto dst_rect = to_skia_rect(command.dst_rect);
-    SkRect src_rect = SkRect::MakeIWH(min(visible_size.width(), image->width()), min(visible_size.height(), image->height()));
-    auto& canvas = surface().canvas();
-    SkPaint paint;
-    paint.setAntiAlias(true);
-    canvas.drawImageRect(image.get(), src_rect, dst_rect, to_skia_sampling_options(command.scaling_mode), &paint, SkCanvas::kStrict_SrcRectConstraint);
 }
 
 // Images invert lightness in Oklab, same as solid colors. Skia's high-contrast filter inverts through HSL, which sends
@@ -352,18 +266,56 @@ sk_sp<SkColorFilter> force_dark_image_color_filter()
     return sk_ref_sp(filter);
 }
 
-void SkiaPainter::play_command(DrawScaledDecodedImageFrame const& command)
+void SkiaPainter::draw_image(RustFFI::FfiImageSource const& source, RustFFI::ImageDraw const& draw)
 {
-    auto const& registered_frame = image_frame(command.frame_id);
-    auto const& frame = registered_frame.frame();
-    auto image = raster_cache().image_for_image_frame(frame, command.frame_id, m_resources.skia_backend_context);
+    sk_sp<SkImage> image;
+    RegisteredImageFrame const* registered_frame = nullptr;
+    RefPtr<Gfx::Bitmap> read_back_bitmap;
+    Gfx::IntSize visible_size_of_video;
+    switch (source.kind) {
+    case RustFFI::ImageSourceKind::ImageFrame:
+        registered_frame = &image_frame(source.image_frame.id);
+        image = raster_cache().image_for_image_frame(registered_frame->frame(), source.image_frame.id, m_resources.skia_backend_context);
+        break;
+    case RustFFI::ImageSourceKind::Canvas: {
+        auto* canvas_surface = m_resources.canvas_surfaces ? m_resources.canvas_surfaces->canvas_surface(source.canvas_id) : nullptr;
+        if (!canvas_surface)
+            return;
+        if (!m_resources.skia_backend_context && canvas_surface->skia_backend_context()) {
+            auto bitmap = Gfx::Bitmap::create(Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, canvas_surface->size());
+            if (bitmap.is_error())
+                return;
+            read_back_bitmap = bitmap.release_value();
+            canvas_surface->read_into_bitmap(*read_back_bitmap);
+            image = Gfx::sk_image_from_bitmap(*read_back_bitmap, {});
+        } else {
+            image = canvas_surface->sk_image_snapshot<sk_sp<SkImage>>();
+        }
+        break;
+    }
+    case RustFFI::ImageSourceKind::VideoSink: {
+        if (!m_resources.current_video_frame)
+            return;
+        auto frame = m_resources.current_video_frame(source.video_sink_handle);
+        if (!frame.has_value())
+            return;
+        image = raster_cache().image_for_video_sink(source.video_sink_handle, frame.value(), m_resources.skia_backend_context, visible_size_of_video);
+        break;
+    }
+    case RustFFI::ImageSourceKind::Surface:
+        image = static_cast<Gfx::PaintingSurface*>(source.surface)->sk_image_snapshot<sk_sp<SkImage>>();
+        break;
+    }
     if (!image)
         return;
 
-    auto dst_rect = to_skia_rect(command.dst_rect);
+    Gfx::IntSize whole_picture_size { image->width(), image->height() };
+    if (source.kind == RustFFI::ImageSourceKind::VideoSink)
+        whole_picture_size = { min(visible_size_of_video.width(), image->width()), min(visible_size_of_video.height(), image->height()) };
+    auto dst_rect = to_skia_rect(draw.dst_rect);
     auto& canvas = surface().canvas();
-    auto sampling = to_skia_sampling_options(command.scaling_mode);
-    if (command.scaling_mode == Gfx::ScalingMode::Bilinear && !command.src_rect.has_value()) {
+    auto sampling = to_skia_sampling_options(draw.scaling_mode);
+    if (registered_frame && draw.scaling_mode == Gfx::ScalingMode::Bilinear && !draw.src_rect.has_value()) {
         auto transform = canvas.getLocalToDeviceAs3x3();
         if (!transform.isTranslate()) {
             transform.preScale(dst_rect.width() / image->width(), dst_rect.height() / image->height());
@@ -372,16 +324,17 @@ void SkiaPainter::play_command(DrawScaledDecodedImageFrame const& command)
                 sampling = to_skia_sampling_options(Gfx::ScalingMode::BilinearMipmap);
         }
     }
-    auto should_force_dark = command.apply_force_dark && registered_frame.should_force_dark(command.force_dark_as_fill);
-    auto src_rect = command.src_rect.value_or(Gfx::FloatRect { 0, 0, static_cast<float>(image->width()), static_cast<float>(image->height()) });
+    auto should_force_dark = registered_frame && source.image_frame.apply_force_dark && registered_frame->should_force_dark(source.image_frame.force_dark_as_fill);
+    auto src_rect = draw.src_rect.value_or(Gfx::FloatRect { {}, whole_picture_size.to_type<float>() });
     auto gain_map_shader = [&]() -> sk_sp<SkShader> {
-        if (m_options.gain_map_headroom <= 1.f || should_force_dark || surface().pixel_range() != Gfx::PixelRange::Extended)
+        if (!registered_frame || m_options.gain_map_headroom <= 1.f || should_force_dark || surface().pixel_range() != Gfx::PixelRange::Extended)
             return nullptr;
+        auto const& frame = registered_frame->frame();
         auto const* gain_map = frame.gain_map();
         if (!gain_map || gain_map->metadata.base_hdr_headroom >= gain_map->metadata.alternate_hdr_headroom
             || m_options.gain_map_headroom <= AK::exp2(gain_map->metadata.base_hdr_headroom))
             return nullptr;
-        auto gain_map_image = raster_cache().image_for_image_frame(frame, command.frame_id, m_resources.skia_backend_context, DisplayListRasterCache::ImageRendition::GainMap);
+        auto gain_map_image = raster_cache().image_for_image_frame(frame, source.image_frame.id, m_resources.skia_backend_context, DisplayListRasterCache::ImageRendition::GainMap);
         if (!gain_map_image)
             return nullptr;
 
@@ -393,7 +346,7 @@ void SkiaPainter::play_command(DrawScaledDecodedImageFrame const& command)
 
     SkPaint paint;
     paint.setAntiAlias(true);
-    if (command.isolated_backdrop_color.has_value()) {
+    if (draw.isolated_backdrop_color.has_value()) {
         auto image_shader = move(gain_map_shader);
         if (!image_shader) {
             SkMatrix matrix;
@@ -405,22 +358,21 @@ void SkiaPainter::play_command(DrawScaledDecodedImageFrame const& command)
         // blended result would run the backdrop through the image transform on top of its own.
         if (should_force_dark)
             image_shader = image_shader->makeWithColorFilter(force_dark_image_color_filter());
-        set_blended_shader(paint, move(image_shader), command);
+        set_blended_shader(paint, move(image_shader), draw);
         canvas.drawRect(dst_rect, paint);
         return;
     }
 
     if (should_force_dark)
         paint.setColorFilter(force_dark_image_color_filter());
-    if (command.compositing_and_blending_operator != Gfx::CompositingAndBlendingOperator::Normal)
-        paint.setBlender(Gfx::to_skia_blender(command.compositing_and_blending_operator));
+    apply_compositing_and_blending_operator(paint, draw.compositing_and_blending_operator);
     if (gain_map_shader) {
         paint.setShader(move(gain_map_shader));
         canvas.drawRect(dst_rect, paint);
-    } else if (command.src_rect.has_value()) {
-        canvas.drawImageRect(image.get(), to_skia_rect(src_rect), dst_rect, sampling, &paint, SkCanvas::kStrict_SrcRectConstraint);
     } else {
-        canvas.drawImageRect(image.get(), dst_rect, sampling, &paint);
+        // NB: The strict constraint turns mipmaps off, so an image frame drawn whole keeps the fast one.
+        auto constraint = registered_frame && !draw.src_rect.has_value() ? SkCanvas::kFast_SrcRectConstraint : SkCanvas::kStrict_SrcRectConstraint;
+        canvas.drawImageRect(image.get(), to_skia_rect(src_rect), dst_rect, sampling, &paint, constraint);
     }
 }
 
