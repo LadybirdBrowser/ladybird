@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<style>
+    :root { view-transition-name: none; }
+    body { margin: 0; }
+    #a { position: absolute; left: 20px; top: 30px; width: 40px; height: 10px; view-transition-name: a; }
+    .moved #a { left: 100px; width: 80px; }
+    ::view-transition-group(*) { animation-play-state: paused; }
+</style>
+<div id="a"></div>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const root = document.documentElement;
+        const transition = document.startViewTransition(() => root.classList.add("moved"));
+        await transition.ready;
+        const style = getComputedStyle(root, "::view-transition-group(a)");
+        println(`paused at the start: ${style.animationName}, ${style.width} x ${style.height}, transform ${style.transform}`);
+        transition.skipTransition();
+        await transition.finished;
+        done();
+    });
+</script>
