@@ -3888,24 +3888,6 @@ impl<'pass> BlockFormattingContext<'pass> {
         adjustment
     }
 
-    /// Whether margins collapse through the box `sized_child` sizes, a box without a formatting context of its own that
-    /// this flow laid out, where `introduced_clearance` says if placing it introduced clearance, and `children` sums up
-    /// the children laid out in its flow.
-    fn margins_collapse_through(
-        &self,
-        sized_child: ChildSizedHere<'_>,
-        introduced_clearance: bool,
-        children: Option<&ChildrenSummary>,
-    ) -> bool {
-        let node = sized_child.node;
-        // AD-HOC: The "and no in-flow children" of the margin collapsing rules is wrong, so margins collapse through a
-        //         box with in-flow children where they collapse through each of them.
-        //         (see https://github.com/w3c/csswg-drafts/pull/13699 )
-        margins_can_collapse_through_box_itself(self.facts(node), introduced_clearance, || {
-            self.cells_laid_out_here(sized_child).border_box_block_size(false)
-        }) && children.is_none_or(|children| !children.has_child_whose_margins_do_not_collapse_through)
-    }
-
     pub(crate) fn commit_pending_margin_before_inline_content(&self) -> CssPixels {
         let mut margin_state = self.margin_state_mut();
         let has_open = margin_state.has_open_top_margin_group();
@@ -5159,7 +5141,9 @@ impl<'pass> BlockFormattingContext<'pass> {
                 self.sizing().resolve_percentage_block_size_dependency(node),
             );
             return Some(LaidOutBlockLevelBox {
-                collapses_through: self.margins_collapse_through(sized_child, introduced_clearance, None),
+                collapses_through: margins_can_collapse_through_box_itself(facts, introduced_clearance, || {
+                    self.cells_laid_out_here(sized_child).border_box_block_size(false)
+                }),
                 ..LaidOutBlockLevelBox::of_box(
                     Self::laid_out_box_of_box_laid_out_here(sized_child, DerivedBaselines::default()),
                     fragment_facts,
@@ -5878,15 +5862,22 @@ impl<'pass> BlockFormattingContext<'pass> {
         } = unplaced;
         let node = sized_child.node;
         let has_independent_formatting_context = laid_out_box_handed_back_by_its_run.is_some();
-        let margins_collapse_through_without_clearance = !has_independent_formatting_context
-            && self.margins_collapse_through(sized_child, false, summary_of_children_laid_out_in_this_flow.as_ref());
-        // NB: Clearance separates the margins of a box, whatever its contents left of theirs.
-        let collapses_through = !introduced_clearance && margins_collapse_through_without_clearance;
         // NB: A child its own run laid out has the metrics that run handed back, and any other those of its cells here.
         let metrics = match &laid_out_box_handed_back_by_its_run {
             Some(handed_back) => handed_back.cells,
             None => self.metrics_of(sized_child),
         };
+        // https://drafts.csswg.org/css2/#adjoining-margins
+        // We already know whether the child established an independent formatting context. Only a block container
+        // laid out in this flow can collapse through, and then only if its border box has zero block size and
+        // margins collapse through every in-flow child. (See https://github.com/w3c/csswg-drafts/pull/13699.)
+        let margins_collapse_through_without_clearance = !has_independent_formatting_context
+            && metrics.border_box_block_size(false) == CssPixels::default()
+            && summary_of_children_laid_out_in_this_flow
+                .as_ref()
+                .is_none_or(|children| !children.has_child_whose_margins_do_not_collapse_through);
+        // NB: Clearance separates the margins of a box, whatever its contents left of theirs.
+        let collapses_through = !introduced_clearance && margins_collapse_through_without_clearance;
         // NB: Clearance goes above the block-start margin of a box, so the margins of a box that would collapse
         //     through it without the clearance still collapse with each other.
         let margins_after_clearance = margins_after_clearance.filter(|_| margins_collapse_through_without_clearance);
