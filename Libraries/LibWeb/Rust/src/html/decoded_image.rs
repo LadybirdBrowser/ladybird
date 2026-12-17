@@ -58,17 +58,14 @@ pub struct DecodedImageDataFacts {
     pub vector_content_identity: Cell<u64>,
 }
 
-/// The sizing of an SVG image, from the style of its root element and its viewBox, in raw CSS pixels.
+/// The sizing of an SVG image, from the style of its root element, in raw CSS pixels.
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct VectorSizing {
     pub has_width: bool,
     pub has_height: bool,
-    pub has_view_box: bool,
     pub width: i32,
     pub height: i32,
-    pub view_box_width: f64,
-    pub view_box_height: f64,
 }
 
 /// The natural size of an SVG image, in raw CSS pixels.

@@ -7,7 +7,7 @@ interface SVGSVGElement : SVGGraphicsElement {
     [ImplementedIn=Rust] readonly attribute SVGAnimatedLength height;
 
     [ImplementedIn=Rust] attribute float currentScale;
-    [SameObject, ImplementedIn=Rust, CppGetter] readonly attribute DOMPointReadOnly currentTranslate;
+    [SameObject, ImplementedIn=Rust] readonly attribute DOMPointReadOnly currentTranslate;
 
     [ImplementedIn=Rust] NodeList getIntersectionList(DOMRectReadOnly rect, SVGElement? referenceElement);
     [ImplementedIn=Rust] NodeList getEnclosureList(DOMRectReadOnly rect, SVGElement? referenceElement);

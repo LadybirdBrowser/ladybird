@@ -817,9 +817,11 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     (
         NodeClassId::SVGSVGElement,
         ElementSteps::box_kind(ElementBoxKind::SvgSvg)
+            .with_attribute_change_steps_before_cxx(svg::svg_svg_element::attribute_change_steps)
             .with_insertion_steps(svg::animation::svg_insertion_steps)
             .with_moving_steps(svg::animation::svg_moving_steps)
-            .with_adopting_steps(svg::animation::svg_adopting_steps),
+            .with_adopting_steps(svg::animation::svg_adopting_steps)
+            .with_children_changed_steps(svg::svg_svg_element::children_changed_steps),
     ),
     (
         NodeClassId::SVGSwitchElement,

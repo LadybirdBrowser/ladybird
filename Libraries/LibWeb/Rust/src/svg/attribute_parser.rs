@@ -543,7 +543,7 @@ fn trim_ascii_whitespace(mut units: &[u16]) -> &[u16] {
 /// all when it doesn't follow the grammar, names an attribute more than once, or holds an attribute value that doesn't
 /// parse.
 /// https://svgwg.org/svg2-draft/linking.html#SVGFragmentIdentifiersDefinitions
-fn parse_view_specification(fragment: &[u16]) -> Option<Option<[f64; 4]>> {
+pub(crate) fn parse_view_specification(fragment: &[u16]) -> Option<Option<[f64; 4]>> {
     // "SVGViewSpec ::= 'svgView(' SVGViewAttributes ')'"
     let prefix = b"svgView(";
     if fragment.len() <= prefix.len()
@@ -592,31 +592,6 @@ fn parse_view_specification(fragment: &[u16]) -> Option<Option<[f64; 4]>> {
         seen[index] = true;
     }
     Some(view_box)
-}
-
-/// Whether `fragment` is an SVG view specification, and the view box it gives, if it gives one.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_parse_svg_view_specification(
-    fragment: FfiUtf16View<'_>,
-    has_view_box: &mut bool,
-    min_x: &mut f64,
-    min_y: &mut f64,
-    width: &mut f64,
-    height: &mut f64,
-) -> bool {
-    let fragment: Vec<u16> = match fragment.units() {
-        Some(crate::css::css_tokenizer::TokenizerInput::Latin1(units)) => {
-            units.iter().copied().map(u16::from).collect()
-        }
-        Some(crate::css::css_tokenizer::TokenizerInput::Utf16(units)) => units.to_vec(),
-        None => Vec::new(),
-    };
-    let Some(parsed_view_box) = parse_view_specification(&fragment) else {
-        return false;
-    };
-    *has_view_box = parsed_view_box.is_some();
-    [*min_x, *min_y, *width, *height] = parsed_view_box.unwrap_or_default();
-    true
 }
 
 /// The length of a <clock-value> in milliseconds, as SVG parses it.

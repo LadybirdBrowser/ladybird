@@ -40,6 +40,7 @@ use crate::stage::MainThread;
 use crate::svg::referrers::{
     DocumentReferrers, LayoutTreeRebuild, MarkerIds, set_referenced_marker_ids, web_svg_request_layout_tree_rebuild,
 };
+use crate::svg::svg_svg_element::ActiveSvgView;
 use ak::Utf16StringUnits;
 use core::cell::{Cell, OnceCell, RefCell};
 use core::ffi::c_void;
@@ -103,17 +104,19 @@ impl Dimension {
 }
 
 /// The field of the rarer extras of a node that holds what an SVG element keeps of its element instances, the state of
-/// a use element, or the use elements and the other SVG referrers of a document.
+/// a use element, the active SVG view of an svg element, or the use elements and the other SVG referrers of a
+/// document.
 #[derive(Default)]
 pub(crate) struct SvgUseField(OnceCell<Box<SvgUse>>);
 
 enum SvgUse {
     Element(InstanceLinks),
     UseElement(UseElementState),
+    SvgElement(InstanceLinks, ActiveSvgView),
     Document(DocumentUseElements),
 }
 
-struct InstanceLinks {
+pub(crate) struct InstanceLinks {
     /// https://svgwg.org/svg2-draft/struct.html#TermCorrespondingElement
     corresponding_element: NodeMember,
     /// https://svgwg.org/svg2-draft/struct.html#TermElementInstance
@@ -161,6 +164,10 @@ unsafe impl Trace for SvgUseField {
     fn trace<'c>(&'c self, visitor: &mut libgc_api::Visitor<'c>) {
         match self.0.get().map(|state| &**state) {
             Some(SvgUse::Element(links)) => links.corresponding_element.trace(visitor),
+            Some(SvgUse::SvgElement(links, view)) => {
+                links.corresponding_element.trace(visitor);
+                view.view_element.trace(visitor);
+            }
             Some(SvgUse::UseElement(state)) => {
                 state.links.corresponding_element.trace(visitor);
                 state.resource_document.trace(visitor);
@@ -192,15 +199,38 @@ fn links<'a>(element: NodeRef) -> Option<&'a InstanceLinks> {
     match svg_use(element)? {
         SvgUse::Element(links) => Some(links),
         SvgUse::UseElement(state) => Some(&state.links),
+        SvgUse::SvgElement(links, _) => Some(links),
         SvgUse::Document(_) => None,
     }
 }
 
 fn ensure_links<'a>(main_thread: &mut MainThread<'_>, element: NodeRef) -> &'a InstanceLinks {
-    match ensure_svg_use(main_thread, element, || SvgUse::Element(InstanceLinks::default())) {
-        SvgUse::Element(links) => links,
+    match ensure_svg_use(main_thread, element, || new_element_state(element)) {
+        SvgUse::Element(links) | SvgUse::SvgElement(links, _) => links,
         SvgUse::UseElement(state) => &state.links,
         SvgUse::Document(_) => unreachable!("an element keeps no list of use elements"),
+    }
+}
+
+fn new_element_state(element: NodeRef) -> SvgUse {
+    if element.class_id() == NodeClassId::SVGSVGElement {
+        return SvgUse::SvgElement(InstanceLinks::default(), ActiveSvgView::default());
+    }
+    SvgUse::Element(InstanceLinks::default())
+}
+
+/// The active SVG view of the svg element `svg`, if it has had one.
+pub(crate) fn svg_svg_state<'a>(svg: NodeRef) -> Option<&'a ActiveSvgView> {
+    match svg_use(svg)? {
+        SvgUse::SvgElement(_, view) => Some(view),
+        _ => None,
+    }
+}
+
+pub(crate) fn ensure_svg_svg_state<'a>(main_thread: &mut MainThread<'_>, svg: NodeRef) -> &'a ActiveSvgView {
+    match ensure_svg_use(main_thread, svg, || new_element_state(svg)) {
+        SvgUse::SvgElement(_, view) => view,
+        _ => unreachable!("an svg element keeps its active SVG view with its element instances"),
     }
 }
 
@@ -600,7 +630,7 @@ fn svg_element_removed(main_thread: &mut MainThread<'_>, use_element: NodeRef, s
 }
 
 /// The decoded fragment identifier `fragment`, as the URL serializes it.
-fn decode_fragment_identifier(fragment: &str) -> Vec<u16> {
+pub(crate) fn decode_fragment_identifier(fragment: &str) -> Vec<u16> {
     String::from_utf8_lossy(&percent_decode_bytes(fragment.as_bytes()))
         .encode_utf16()
         .collect()

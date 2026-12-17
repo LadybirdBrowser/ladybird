@@ -14,6 +14,14 @@ namespace Web::DOM {
 
 GC_DEFINE_ALLOCATOR(StaticNodeList);
 
+// NB: The getIntersectionList() and getEnclosureList() of SVGSVGElement return this, see
+//     Bindings/Rust/src/svg/svgsvg_element.rs.
+extern "C" NodeList* web_dom_create_empty_static_node_list();
+NodeList* web_dom_create_empty_static_node_list()
+{
+    return StaticNodeList::create(ReadonlySpan<GC::Ref<Node>> {}).ptr();
+}
+
 GC::Ref<NodeList> StaticNodeList::create(ReadonlySpan<GC::Ref<Node>> nodes)
 {
     return GC::Heap::the().allocate<StaticNodeList>(nodes);

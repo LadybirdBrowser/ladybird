@@ -28,6 +28,8 @@ use libgc_api::WeakImpl;
 use libgc_api::capi::GCWeakImpl;
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, ExternalMemorySize, Gc, Trace, Visitor, Vm};
+use libweb_rust::dom::bindings::{OnMainThreadByContract, svg_element_has_active_view_box, svg_element_view_box_size};
+use libweb_rust::dom::node::NodeCell;
 use libweb_rust::html::bitmap_image::{self, BitmapImage};
 use libweb_rust::html::decoded_image::{
     AnimatedImageFactsForTesting, DECODED_IMAGE_DATA_FACTS_OFFSET, DecodedImageDataFacts, DecodedImageKind,
@@ -61,10 +63,8 @@ unsafe extern "C" {
         image_decoder_client_generation: u64,
     );
 
-    /// The sizing of the SVG image whose root element is `root`, from its style and its viewBox.
+    /// The sizing of the SVG image whose root element is `root`, from its style.
     fn web_svg_image_sizing(root: NonNull<c_void>, sizing: &mut VectorSizing);
-    /// Whether the root element of the SVG image has an active viewBox.
-    fn web_svg_image_has_active_view_box(root: NonNull<c_void>) -> bool;
     /// The host of the document of the SVG image, if it keeps a rendering of the image for the key already.
     fn web_svg_image_kept_rendering(
         root: NonNull<c_void>,
@@ -319,9 +319,14 @@ impl Vector {
             natural_size.has_aspect_ratio = true;
             natural_size.aspect_ratio_numerator = sizing.width;
             natural_size.aspect_ratio_denominator = sizing.height;
-        } else if sizing.has_view_box {
-            let view_box_width = CssPixels::nearest_value_for(sizing.view_box_width);
-            let view_box_height = CssPixels::nearest_value_for(sizing.view_box_height);
+        } else if let Some((view_box_width, view_box_height)) =
+            // SAFETY: The root element is live, and the image is sized on the main thread.
+            unsafe {
+                svg_element_view_box_size(OnMainThreadByContract::new(), self.root().cast::<NodeCell>().as_ref())
+            }
+        {
+            let view_box_width = CssPixels::nearest_value_for(view_box_width);
+            let view_box_height = CssPixels::nearest_value_for(view_box_height);
             if view_box_width.raw_value() != 0 && view_box_height.raw_value() != 0 {
                 natural_size.has_aspect_ratio = true;
                 natural_size.aspect_ratio_numerator = view_box_width.raw_value();
@@ -494,8 +499,11 @@ impl Vector {
         // raster size and its recorded coordinates land on the raster's pixel grid exactly. Without one, the layout
         // viewport determines the content's proportions, so layout happens at the local size and only the raster
         // resolution follows the scale.
-        // SAFETY: The root element is live.
-        let (key, list_size) = if unsafe { web_svg_image_has_active_view_box(self.root()) } {
+        // SAFETY: The root element is live, and the image paints on the main thread.
+        let has_active_view_box = unsafe {
+            svg_element_has_active_view_box(OnMainThreadByContract::new(), self.root().cast::<NodeCell>().as_ref())
+        };
+        let (key, list_size) = if has_active_view_box {
             let key = VectorImageKey {
                 css_width: CssPixels::from_integer(i64::from(raster_size.0)),
                 css_height: CssPixels::from_integer(i64::from(raster_size.1)),

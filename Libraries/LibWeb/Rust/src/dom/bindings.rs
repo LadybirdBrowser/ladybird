@@ -2919,6 +2919,21 @@ pub unsafe fn svg_reflected_object(
     reflected_objects::reflected_object(&mut main_thread, element, attribute, slot, synchronize, create)
 }
 
+/// The width and height of the ‘viewBox’ of the SVG element `svg`, where it is present and valid.
+#[inline(always)]
+pub fn svg_element_view_box_size(cx: impl OnMainThread, svg: &NodeCell) -> Option<(f64, f64)> {
+    let (main_thread, svg) = main_thread_and_node(cx, svg);
+    crate::svg::view_box::view_box_attribute(crate::dom::element::as_element(&main_thread, svg))
+        .map(|view_box| (view_box.width, view_box.height))
+}
+
+/// Whether the svg element `svg` has a view box that its active SVG view, or else its ‘viewBox’, gives.
+#[inline(always)]
+pub fn svg_element_has_active_view_box(cx: impl OnMainThread, svg: &NodeCell) -> bool {
+    let (main_thread, svg) = main_thread_and_node(cx, svg);
+    crate::svg::svg_svg_element::active_view_box(&main_thread, svg).is_some()
+}
+
 /// https://html.spec.whatwg.org/multipage/text-level-semantics.html#dom-a-text
 #[inline(always)]
 pub fn anchor_element_text(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {

@@ -185,6 +185,7 @@ ffi_entry!(crate::dom::svg_graphics_element::MainThreadFfiEntry);
 ffi_entry!(crate::svg::style_references::MainThreadFfiEntry);
 ffi_entry!(crate::svg::use_element::MainThreadFfiEntry);
 ffi_entry!(crate::svg::referrers::MainThreadFfiEntry);
+ffi_entry!(crate::svg::svg_svg_element::MainThreadFfiEntry);
 ffi_entry!(crate::dom::user_select::MainThreadFfiEntry);
 ffi_entry!(crate::dom::highlight_states::MainThreadFfiEntry);
 ffi_entry!(crate::dom::box_description::MainThreadFfiEntry);

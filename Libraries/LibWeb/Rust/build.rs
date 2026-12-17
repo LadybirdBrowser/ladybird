@@ -4385,6 +4385,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/svg/resources.rs"),
             manifest_dir.join("src/svg/style_references.rs"),
             manifest_dir.join("src/svg/view_box.rs"),
+            manifest_dir.join("src/svg/svg_svg_element.rs"),
         ],
         out_dir,
         Path::new("Layout/LayoutRustFFI.h"),

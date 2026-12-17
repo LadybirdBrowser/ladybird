@@ -466,7 +466,6 @@ set(SOURCES
     SVG/SVGLengthValue.cpp
     SVG/SVGResourceDocument.cpp
     SVG/SVGStyleElement.cpp
-    SVG/SVGSVGElement.cpp
     SVG/SVGTextContentElement.cpp
     SVG/SVGTextPositioningElement.cpp
     SVG/TagNames.cpp
@@ -738,6 +737,7 @@ generate_rust_ffi_headers(
         SVG/SVGPolylineElement.h
         SVG/SVGRadialGradientElement.h
         SVG/SVGRectElement.h
+        SVG/SVGSVGElement.h
         SVG/SVGScriptElement.h
         SVG/SVGSetElement.h
         SVG/SVGStopElement.h

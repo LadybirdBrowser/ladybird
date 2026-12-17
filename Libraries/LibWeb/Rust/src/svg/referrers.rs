@@ -17,9 +17,8 @@ use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::rooted_nodes::with_rooted_nodes;
 use crate::dom::strings::{BorrowedString, units_equal, units_equal_ascii};
 use crate::editing::document_editing::WeakNode;
-use crate::layout::svg_formatting_context::FfiSvgViewportFacts;
 use crate::stage::MainThread;
-use crate::svg::geometry::publish_attribute_facts;
+use crate::svg::geometry::republish_attribute_facts;
 use crate::svg::paint_servers::referenced_id;
 use crate::svg::use_element::{document_references, ensure_document_references};
 use ak::{Utf16FlyString, Utf16StringUnits};
@@ -38,8 +37,6 @@ pub(crate) enum LayoutTreeRebuild {
 unsafe extern "C" {
     /// Has the layout tree of `element` rebuilt for `reason`.
     pub(crate) fn web_svg_request_layout_tree_rebuild(element: RawNodeRef, reason: LayoutTreeRebuild);
-    /// Republishes what the attributes of the SVG element `element` parse to.
-    fn web_svg_publish_attribute_facts(element: RawNodeRef);
 }
 
 /// The marker IDs that the ‘marker-start’, ‘marker-mid’ and ‘marker-end’ of an element name.
@@ -191,13 +188,7 @@ fn republish_patterns_of_chain(
         if !links_to_id || !republished.insert(pattern.pointer()) {
             continue;
         }
-        // NB: An element that has not been named by the style tree yet publishes when it is: its style node is what the
-        //     publication is keyed by.
-        if pattern.style_node_id().is_some()
-            && let Some(host) = pattern.document_core().style_engine_host()
-        {
-            publish_attribute_facts(main_thread, host, pattern, &FfiSvgViewportFacts::default());
-        }
+        republish_attribute_facts(main_thread, pattern);
         if let Some(pattern_id) = id_of(main_thread, pattern) {
             republish_patterns_of_chain(main_thread, patterns, pattern_id.as_units(), republished);
         }
@@ -216,15 +207,14 @@ pub(crate) fn view_attribute_change_steps(
     if !units_equal_ascii(name.local_name().units(), "viewBox") {
         return;
     }
-    with_rooted_nodes(main_thread, |_, svg_elements| {
+    with_rooted_nodes(main_thread, |main_thread, svg_elements| {
         for node in view.document().descendants() {
             if node.class_id() == NodeClassId::SVGSVGElement {
                 svg_elements.push(node);
             }
         }
         for &svg_element in svg_elements.as_slice() {
-            // SAFETY: The element is live.
-            unsafe { web_svg_publish_attribute_facts(svg_element) };
+            republish_attribute_facts(main_thread, svg_element);
         }
     });
 }

@@ -1432,7 +1432,7 @@ fn build_counter_style_cache(scope: NodeRef, read: &BegunRead) {
     set_flag(scope, STYLE_SCOPE_NEEDS_COUNTER_STYLE_CACHE_UPDATE, false);
 }
 
-fn with_document_length_resolution_context(
+pub(crate) fn with_document_length_resolution_context(
     document: NodeRef,
     visit: &mut dyn FnMut(Option<&crate::css::style_compute::FfiLengthResolutionContext>),
 ) {

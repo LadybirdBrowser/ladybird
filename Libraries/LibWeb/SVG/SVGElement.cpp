@@ -657,8 +657,8 @@ Gfx::Size<double> SVGElement::viewport_size_for_percentage_resolution(Layout::Be
         return {};
     if (auto geometry = committed_geometry(*viewport_element); geometry.has_value() && geometry->establishes_viewport)
         return geometry->established_viewport_user_rect.size().to_type<double>();
-    if (auto view_box = viewport_element->active_view_box(); view_box.has_value() && view_box->width > 0 && view_box->height > 0)
-        return { view_box->width, view_box->height };
+    if (Layout::RustFFI::FfiSvgViewBox view_box; Layout::RustFFI::rust_svg_active_view_box(viewport_element.ptr(), &view_box) && view_box.width > 0 && view_box.height > 0)
+        return { view_box.width, view_box.height };
     return {};
 }
 
@@ -673,9 +673,4 @@ void Web::DOM::RustFFI::web_svg_request_layout_tree_rebuild(Node* element, Layou
         return element->set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::SVGResourceContentChange);
     }
     VERIFY_NOT_REACHED();
-}
-
-void Web::DOM::RustFFI::web_svg_publish_attribute_facts(Node* element)
-{
-    as<Web::SVG::SVGElement>(*element).publish_svg_attribute_facts();
 }
