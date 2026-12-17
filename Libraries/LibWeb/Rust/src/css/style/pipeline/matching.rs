@@ -138,11 +138,22 @@ impl MatchCounters {
     }
 }
 
+/// Which sheet segments supply a family of buckets. A group of shadow trees shares its own
+/// segments. Whether it draws on the author's document sheets as well can differ per tree.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SheetSources {
+    Document,
+    Shadow {
+        group: Option<ScopeGroupID>,
+        non_author: bool,
+    },
+}
+
 /// The sources of the family matched last. Elements in the same scope draw from the same
 /// sheet segments for the entire pass.
 #[derive(Default)]
 struct FamilySources<'a> {
-    key: Option<(TreeScopeID, Family)>,
+    key: Option<(TreeScopeID, Family, SheetSources)>,
     sources: SmallVec<[BucketSource<'a>; 4]>,
     key_bits: u64,
 }
@@ -475,10 +486,32 @@ impl<'a> Matcher<'a> {
         Ok(())
     }
 
-    fn gather_sources(&mut self, scope: TreeScopeID, family: Family) {
+    fn gather_sources(&mut self, scope: TreeScopeID, family: Family) -> SheetSources {
         let index = self.buckets;
         let held = &mut self.family_sources;
-        held.key = Some((scope, family));
+        if let Some((previous_scope, previous_family, sheets)) = held.key
+            && previous_scope == scope
+            && previous_family == family
+        {
+            return sheets;
+        }
+        // https://drafts.csswg.org/css-scoping-1/#shadow-cascading
+        // NB: A shadow tree decides with the document's user agent and user sheets, and with its
+        //     author sheets as well where it is built from the document's styles. Those sheets
+        //     do not name the host of such a tree.
+        let sheets = match scope {
+            TreeScopeID::DOCUMENT => SheetSources::Document,
+            _ => SheetSources::Shadow {
+                group: index.group_of(scope),
+                non_author: family == Family::Host || !self.state.rules.scope_uses_document_sheets(scope),
+            },
+        };
+        if let Some((_, previous_family, previous_sheets)) = held.key.replace((scope, family, sheets))
+            && previous_family == family
+            && previous_sheets == sheets
+        {
+            return sheets;
+        }
         held.sources.clear();
         held.key_bits = 0;
         let mut add_source = |source: BucketSource<'a>| {
@@ -488,20 +521,14 @@ impl<'a> Matcher<'a> {
                 held.key_bits |= bits;
             }
         };
-        // https://drafts.csswg.org/css-scoping-1/#shadow-cascading
-        // NB: A shadow tree decides with the document's user agent and user sheets, and with its
-        //     author sheets as well where it is built from the document's styles.
-        match scope {
-            TreeScopeID::DOCUMENT => index
+        match sheets {
+            SheetSources::Document => index
                 .bucket_sources(ScopeGroupID::DOCUMENT, false)
                 .for_each(&mut add_source),
-            _ => {
-                if let Some(group) = index.group_of(scope) {
+            SheetSources::Shadow { group, non_author } => {
+                if let Some(group) = group {
                     index.bucket_sources(group, false).for_each(&mut add_source);
                 }
-                // NB: A tree built from the document's styles stands in for what they were written for, whose host they do
-                //     not name.
-                let non_author = family == Family::Host || !self.state.rules.scope_uses_document_sheets(scope);
                 index
                     .bucket_sources(ScopeGroupID::DOCUMENT, non_author)
                     .for_each(&mut add_source);
@@ -510,6 +537,7 @@ impl<'a> Matcher<'a> {
         if let Some(source) = index.user_agent_buckets() {
             add_source(source);
         }
+        sheets
     }
 
     /// Append the element's matches among the entries of one bucket family of `scope` to `out`:
@@ -522,9 +550,7 @@ impl<'a> Matcher<'a> {
         out: &mut Vec<ElementMatch>,
     ) -> Result<(), Incomplete> {
         let (scope, family) = (reach.scope, reach.family);
-        if self.family_sources.key != Some((scope, family)) {
-            self.gather_sources(scope, family);
-        }
+        self.gather_sources(scope, family);
         let projection = self.projection;
         let is_document_root = projection.parent(node).is_none();
         // OPTIMIZATION: The element already summarizes every key for_each_dispatch_probe will visit.
