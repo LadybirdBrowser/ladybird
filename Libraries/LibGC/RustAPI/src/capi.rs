@@ -86,7 +86,6 @@ pub struct GCLayout {
     pub block_size: u32,
     pub block_foreign_type_offset: u32,
     pub heap_region_offset_mask: u64,
-    pub primitive_storage_cage_offset_mask: u64,
     pub visitor_marker_offset: u32,
     pub identity_hash_state_offset: u32,
     pub identity_hash_hashed: u8,
@@ -113,6 +112,7 @@ unsafe extern "C" {
     pub safe fn gc_get_layout(layout: &mut GCLayout, layout_size: usize);
     pub safe fn gc_heap_region_base() -> usize;
     pub safe fn gc_primitive_storage_cage_base() -> usize;
+    pub safe fn gc_primitive_storage_cage_offset_mask() -> usize;
 
     pub fn gc_heap_create(
         gather_roots: GCGatherRootsCallback,

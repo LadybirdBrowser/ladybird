@@ -836,6 +836,8 @@ impl Vm {
         // NB: Initializes the region cell pointers are relative to.
         let heap_region_base = capi::gc_heap_region_base();
         let primitive_storage_cage_base = crate::runtime::array_buffer::primitive_storage_cage_base();
+        // NB: Hands the interpreter the mask of the cage before it runs any code.
+        crate::gc::primitive_storage::cage_offset_mask();
         let interpreter_stack_memory = InterpreterStackMemory::allocate();
         let native_function_table = NativeFunctionTableMemory::allocate();
         #[cfg_attr(

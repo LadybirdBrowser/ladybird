@@ -15,7 +15,7 @@ use libgc_api::capi::{self, GCAllocator, GCGatherRootsCallback, GCHeap, GCLayout
 use super::class::{BLOCK_CLASS_OFFSET, BLOCK_CLASS_TAIL_TAG, BLOCK_SIZE, CellTypeInfo, Class, GcCell, MIN_CELL_SIZE};
 use super::class_id::{CLASS_COUNT, ClassId};
 use super::defer_gc::DeferGc;
-use crate::build_configuration::{HEAP_REGION_OFFSET_MASK, PRIMITIVE_STORAGE_CAGE_OFFSET_MASK};
+use crate::build_configuration::HEAP_REGION_OFFSET_MASK;
 use crate::layout::cell::{CellHeader, Gc};
 
 /// A LibGC heap, with one allocator per class of cell.
@@ -987,11 +987,6 @@ fn check_layout() -> GCLayout {
         "heap region offset mask",
         layout.heap_region_offset_mask,
         HEAP_REGION_OFFSET_MASK,
-    );
-    expect(
-        "primitive storage cage offset mask",
-        layout.primitive_storage_cage_offset_mask,
-        PRIMITIVE_STORAGE_CAGE_OFFSET_MASK,
     );
     layout
 }

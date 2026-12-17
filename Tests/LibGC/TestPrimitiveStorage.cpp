@@ -6,6 +6,7 @@
 
 #include <LibGC/PrimitiveStorage.h>
 #include <LibTest/TestCase.h>
+#include <stdlib.h>
 
 #if !defined(AK_OS_WINDOWS)
 #    include <AK/Platform.h>
@@ -273,6 +274,17 @@ TEST_CASE(invalid_handle)
     EXPECT_EQ(storage.capacity(handle), 0u);
 }
 
+// TestLibGCSmallPrimitiveStorageCage runs the cage tests with LIBGC_PRIMITIVE_STORAGE_CAGE_GIB, which caps the size.
+static void expect_valid_cage_size(size_t cage_size)
+{
+    size_t largest = GC::PrimitiveStorage::default_cage_size;
+    if (char const* env = getenv("LIBGC_PRIMITIVE_STORAGE_CAGE_GIB"); env && *env)
+        largest = clamp<u64>(strtoull(env, nullptr, 10), GC::PrimitiveStorage::minimum_cage_size / GiB, GC::PrimitiveStorage::default_cage_size / GiB) * GiB;
+    EXPECT(is_power_of_two(cage_size));
+    EXPECT(cage_size >= GC::PrimitiveStorage::minimum_cage_size);
+    EXPECT(cage_size <= largest);
+}
+
 TEST_CASE(cage_has_tail_guard_outside_logical_size)
 {
     auto& storage = GC::PrimitiveStorage::the();
@@ -280,9 +292,24 @@ TEST_CASE(cage_has_tail_guard_outside_logical_size)
     auto* cage_base = storage.cage_base();
     VERIFY(cage_base);
 
-    EXPECT_EQ(storage.cage_size(), GC::PrimitiveStorage::default_cage_size);
-    EXPECT(storage.contains(cage_base + GC::PrimitiveStorage::default_cage_size - 1, 1));
-    EXPECT(!storage.contains(cage_base + GC::PrimitiveStorage::default_cage_size, 1));
+    auto cage_size = storage.cage_size();
+    expect_valid_cage_size(cage_size);
+    EXPECT(storage.contains(cage_base + cage_size - 1, 1));
+    EXPECT(!storage.contains(cage_base + cage_size, 1));
+
+    storage.free(handle);
+}
+
+TEST_CASE(cage_offsets_wrap_within_cage)
+{
+    auto& storage = GC::PrimitiveStorage::the();
+    auto handle = MUST(storage.try_allocate(32));
+    auto cage_size = storage.cage_size();
+    expect_valid_cage_size(cage_size);
+
+    EXPECT_EQ(storage.data(handle, cage_size), storage.data(handle, 0));
+    EXPECT_EQ(storage.data(handle, cage_size + 31), storage.data(handle, 31));
+    EXPECT_EQ(storage.data(handle, GC::PrimitiveStorage::default_cage_size + 7), storage.data(handle, 7));
 
     storage.free(handle);
 }

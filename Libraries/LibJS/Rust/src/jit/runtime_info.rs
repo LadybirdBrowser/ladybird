@@ -23,7 +23,7 @@ use libjs_runtime_macros::jit_function_address;
 use super::allocation::{AllocationInfos, FUNCTION_ENVIRONMENT_FREE_LIST_COUNT};
 use super::entry_table::{JIT_ENTRY_SLOT_MASK, JIT_ENTRY_TABLE_OWNERS_OFFSET};
 use super::offset;
-use crate::build_configuration::{HEAP_REGION_OFFSET_MASK, PRIMITIVE_STORAGE_CAGE_OFFSET_MASK};
+use crate::build_configuration::HEAP_REGION_OFFSET_MASK;
 use crate::bytecode::executable::{
     MAX_MEGAMORPHIC_VM_CACHE_LESSONS, MAX_NUMBER_OF_SHAPES_TO_REMEMBER, MEGAMORPHIC_DATA_TAG,
     MEGAMORPHIC_HASH_MULTIPLIER, MEGAMORPHIC_INDEX_BITS, MEGAMORPHIC_PRIMARY_ENTRIES_OFFSET,
@@ -238,7 +238,7 @@ fn runtime_layout() -> RuntimeLayout {
         typed_array_kind_int32: typed_array_kind::INT32,
         typed_array_kind_float32: typed_array_kind::FLOAT32,
         typed_array_kind_float64: typed_array_kind::FLOAT64,
-        primitive_storage_cage_offset_mask: PRIMITIVE_STORAGE_CAGE_OFFSET_MASK,
+        primitive_storage_cage_offset_mask: crate::gc::primitive_storage::cage_offset_mask() as u64,
         primitive_string_length: offset(offset_of!(PrimitiveString, length_in_utf16_code_units)),
         primitive_string_storage: offset(offset_of!(PrimitiveString, utf16_string)),
         primitive_string_is_interned: offset(offset_of!(PrimitiveString, deferred_kind_and_flags)),

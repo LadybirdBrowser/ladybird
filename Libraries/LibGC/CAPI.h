@@ -101,7 +101,6 @@ typedef struct GCLayout {
     uint32_t block_size;
     uint32_t block_foreign_type_offset;
     uint64_t heap_region_offset_mask;
-    uint64_t primitive_storage_cage_offset_mask;
     // Where a GCVisitor keeps a pointer to the marker it marks for, which is null in visitors that do not mark. Code that
     // visits can hand cells to the marker directly, with gc_marker_visit_cell() and gc_marker_visit_values().
     uint32_t visitor_marker_offset;
@@ -119,6 +118,8 @@ GC_API void gc_get_layout(GCLayout*, size_t layout_size);
 // region on first use.
 GC_API uintptr_t gc_heap_region_base(void);
 GC_API uintptr_t gc_primitive_storage_cage_base(void);
+// The size of the cage less one. The size is a power of two, and depends on the address space the cage is reserved in.
+GC_API uintptr_t gc_primitive_storage_cage_offset_mask(void);
 
 GC_API GCHeap* gc_heap_create(GCGatherRootsCallback, void* context, bool become_thread_default);
 // Finalizes and destroys every remaining cell. Roots created with gc_root_create() must be destroyed first. The final
@@ -303,8 +304,8 @@ GC_API void gc_marker_pin_cell(GCMarker*, GCCell const*);
 GC_API void gc_marker_visit_ephemeron_without_pinning(GCMarker*, GCCell* key, GCCell* value);
 
 // Primitive storage holds byte buffers inside the cage that starts at gc_primitive_storage_cage_base(), so that the
-// interpreter can reach any of their bytes as a cage offset masked with primitive_storage_cage_offset_mask. Like the
-// heap, primitive storage is not thread-safe, and every call must come from the thread that uses the heap.
+// interpreter can reach any of their bytes as a cage offset masked with gc_primitive_storage_cage_offset_mask(). Like
+// the heap, primitive storage is not thread-safe, and every call must come from the thread that uses the heap.
 //
 // A handle crosses this interface as one 64-bit word: the generation of its table entry in the high 32 bits and the
 // index of that entry in the low 32 bits. Generations start at 1, so GC_PRIMITIVE_STORAGE_NULL_HANDLE never names
