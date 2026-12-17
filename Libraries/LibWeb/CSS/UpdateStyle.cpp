@@ -313,11 +313,13 @@ void StyleEngineFFI::web_css_install_styles(StyleReactionApplication* applicatio
     bool const may_have_later_passes = document.is_in_style_stabilization_epoch() || document.is_in_style_stabilization_feedback_epoch();
     size_t next_swap = 0;
     // Swaps in the styles up to the swap `end`, each element's at once.
-    auto swap_in_styles_until = [&](size_t end) {
+    auto swap_in_styles_until = [&](size_t end, DOM::Element* first_element = nullptr) {
         VERIFY(end <= all_swaps.size());
         while (next_swap < end) {
             auto const style_node = all_swaps[next_swap].style_node;
-            auto* element = element_for(style_node);
+            // An element's effects already found it to read the style it is moving from.
+            auto* element = first_element && first_element->style_node_id().value() == style_node ? first_element : element_for(style_node);
+            first_element = nullptr;
             auto const held_before = may_have_later_passes && element ? element->installed_style() : InstalledStyle {};
             for (; next_swap < end && all_swaps[next_swap].style_node == style_node; ++next_swap) {
                 if (!element)
@@ -402,7 +404,7 @@ void StyleEngineFFI::web_css_install_styles(StyleReactionApplication* applicatio
         // The effects compare the record the element moves to with the one it moves from, which the installation pins
         // while the host applies it.
         InstalledStyle const old_style { element_effects.old_record };
-        swap_in_styles_until(element_effects.swaps_end);
+        swap_in_styles_until(element_effects.swaps_end, element);
 
         if (!element || !element->has_style())
             continue;
