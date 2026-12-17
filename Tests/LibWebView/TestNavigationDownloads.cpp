@@ -776,6 +776,24 @@ void expect_sandboxed_frame_does_not_download_hyperlink(Core::AnonymousBuffer co
     EXPECT_EQ(server.request_count(), 0uz);
 }
 
+void expect_sandboxed_frame_does_not_download_navigation_response(Core::AnonymousBuffer const& theme)
+{
+    TestHttpServer server { "Content-Disposition: attachment; filename=\"sandboxed.bin\"\r\n"sv, make_body(100), {} };
+    auto view = WebView::HeadlessWebView::create(theme, { 800, 600 });
+    load_page(*view, server.page_url());
+
+    FinishedDownloadRecorder recorder;
+    view->run_javascript(MUST(String::formatted(R"({{
+        const frame = document.createElement("iframe");
+        frame.sandbox = "";
+        frame.src = "{}";
+        document.body.append(frame);
+    }})",
+        server.url())));
+    expect_nothing_downloads("an attachment in a frame sandboxed without allow-downloads"sv, recorder);
+    EXPECT_EQ(server.request_count(), 1uz);
+}
+
 // The settings of the document as its process would serialize them, but with an id and origin of its own choosing.
 Web::HTML::SerializedEnvironmentSettingsObject claimed_settings(Web::HTML::EnvironmentId id, URL::Origin const& claimed_origin)
 {
@@ -900,6 +918,7 @@ TEST_CASE(navigation_downloads)
 
     // The host of a response with an opaque origin adopts it through its client without a site.
     expect_cross_site_navigation_downloads_body(theme, "a cross-site sandboxed response"sv, "Content-Security-Policy: sandbox allow-downloads\r\nContent-Type: application/octet-stream\r\n"sv, body, false);
+    expect_cross_site_navigation_downloads_body(theme, "a cross-site attachment sandboxed without allow-downloads"sv, "Content-Security-Policy: sandbox\r\nContent-Disposition: attachment; filename=\"sandboxed.bin\"\r\n"sv, body, true);
 
     for (bool redirect : { false, true }) {
         expect_cross_site_navigation_downloads_body(theme, "a cross-site attachment"sv, "Content-Disposition: attachment; filename=\"cross-site.bin\"\r\n"sv, body, redirect);
@@ -923,6 +942,7 @@ TEST_CASE(navigation_downloads)
     expect_hyperlink_download_of_a_null_body_status_downloads_nothing(theme);
     expect_hyperlink_downloads_local_bodies(theme);
     expect_sandboxed_frame_does_not_download_hyperlink(theme);
+    expect_sandboxed_frame_does_not_download_navigation_response(theme);
     expect_ui_process_decides_what_a_hyperlink_download_is(theme);
     expect_ui_process_enforces_the_source_documents_embedder_policy(theme);
 

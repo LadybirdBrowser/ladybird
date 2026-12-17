@@ -160,13 +160,13 @@ WebView::NavigationPopulationResult result_with_response_body_of(int request_ser
     };
 }
 
-Web::HTML::NavigationPopulationRequest population_request_for(WebView::HeadlessWebView& view, URL::URL const& url, Utf16String const& navigation_id)
+Web::HTML::NavigationPopulationRequest population_request_for(WebView::HeadlessWebView& view, URL::URL const& url, Utf16String const& navigation_id, Web::HTML::SandboxingFlagSet target_sandboxing_flags)
 {
     Web::HTML::NavigationPopulationRequest request {
         .navigable_id = view.traversable().id(),
         .history_entry = {},
         .source_snapshot_params = Web::HTML::create_navigation_source_snapshot_without_a_source_document(),
-        .target_snapshot_params = {},
+        .target_snapshot_params = { .sandboxing_flags = target_sandboxing_flags },
         .csp_navigation_type = Web::ContentSecurityPolicy::Directives::NavigationType::Other,
         .history_handling = Web::HTML::HistoryHandlingBehavior::Push,
         .user_involvement = Web::HTML::UserNavigationInvolvement::None,
@@ -216,11 +216,11 @@ void load_page(WebView::HeadlessWebView& view, URL::URL const& url)
 // A navigation of the view in which the test acts for the processes running it.
 class TestPopulation {
 public:
-    TestPopulation(WebView::HeadlessWebView& view, URL::URL url)
+    TestPopulation(WebView::HeadlessWebView& view, URL::URL url, Web::HTML::SandboxingFlagSet target_sandboxing_flags = {})
         : m_view(view)
         , m_url(move(url))
         , m_navigation_id(Utf16String::from_utf8(generate_random_uuid()))
-        , m_loader(WebView::NavigationLoader::create(population_request_for(view, m_url, m_navigation_id)))
+        , m_loader(WebView::NavigationLoader::create(population_request_for(view, m_url, m_navigation_id, target_sandboxing_flags)))
     {
         view.traversable().set_ongoing_navigation({
             .url = m_url,
@@ -552,11 +552,10 @@ TEST_CASE(sandboxed_navigable_does_not_download_an_attachment)
     TestResponseServer server;
     auto view = fixture.create_view();
 
-    TestPopulation population { *view, server.unique_url() };
+    TestPopulation population { *view, server.unique_url(), Web::HTML::SandboxingFlagSet::SandboxedDownloads };
     EXPECT(population.try_fetch_response_through(*connect_navigation_client(), {}, [](WebView::NavigationPopulationResult& result) {
-        auto& navigation_params = result.navigation_params.get<WebView::NavigationParams>();
-        navigation_params.response->header_list()->append({ "Content-Disposition"sv, "attachment"sv });
-        navigation_params.final_sandboxing_flag_set = Web::HTML::SandboxingFlagSet::SandboxedDownloads;
+        auto& response = result.navigation_params.get<WebView::NavigationParams>().response;
+        response->header_list()->append({ "Content-Disposition"sv, "attachment"sv });
     }));
 
     view->page().handle_navigation_response_as_a_download(population.loader());
