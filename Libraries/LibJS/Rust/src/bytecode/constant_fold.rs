@@ -143,68 +143,21 @@ fn try_constant_loosely_equals(lhs: &ConstantValue, rhs: &ConstantValue) -> Opti
     }
 }
 
-/// Constant-fold a binary operation on two BigInt operands.
-fn try_constant_fold_bigint_binary(
-    constants: &mut ConstantTable,
-    op: BinaryOp,
-    a: BigInt,
-    b: BigInt,
-) -> Option<Operand> {
+/// Folds an operator whose result is a BigInt.
+fn try_constant_fold_bigint_binary(op: BinaryOp, a: &BigInt, b: &BigInt) -> Option<BigInt> {
     match op {
-        // Arithmetic operations: produce a BigInt result.
-        BinaryOp::Addition => Some(constants.add_bigint(&a + &b)),
-        BinaryOp::Subtraction => Some(constants.add_bigint(&a - &b)),
-        BinaryOp::Multiplication => Some(constants.add_bigint(&a * &b)),
-        BinaryOp::Division => {
-            if b.is_zero() {
-                return None; // Division by zero throws at runtime.
-            }
-            use num_integer::Integer;
-            let (quotient, _) = a.div_rem(&b);
-            Some(constants.add_bigint(quotient))
-        }
-        BinaryOp::Modulo => {
-            if b.is_zero() {
-                return None; // Modulo by zero throws at runtime.
-            }
-            // JS BigInt remainder has the sign of the dividend (truncated division).
-            Some(constants.add_bigint(&a % &b))
-        }
-        BinaryOp::Exponentiation => {
-            // Only fold small exponents to avoid huge results.
-            if b > BigInt::from(1000) {
-                return None;
-            }
-            let result = crate::host::bigint_exponentiate(&a, &b)?;
-            Some(constants.add_bigint(result))
-        }
-        // Comparison operations: produce a Boolean result.
-        BinaryOp::StrictlyEquals | BinaryOp::LooselyEquals => Some(constants.add_boolean(a == b)),
-        BinaryOp::StrictlyInequals | BinaryOp::LooselyInequals => Some(constants.add_boolean(a != b)),
-        BinaryOp::LessThan => Some(constants.add_boolean(a < b)),
-        BinaryOp::LessThanEquals => Some(constants.add_boolean(a <= b)),
-        BinaryOp::GreaterThan => Some(constants.add_boolean(a > b)),
-        BinaryOp::GreaterThanEquals => Some(constants.add_boolean(a >= b)),
-        // Bitwise operations on BigInt.
-        BinaryOp::BitwiseAnd => Some(constants.add_bigint(&a & &b)),
-        BinaryOp::BitwiseOr => Some(constants.add_bigint(&a | &b)),
-        BinaryOp::BitwiseXor => Some(constants.add_bigint(&a ^ &b)),
-        // Only fold shifts that grow the value a little, to avoid huge results.
-        BinaryOp::LeftShift => {
-            if b > BigInt::from(512) {
-                return None;
-            }
-            let result = crate::host::bigint_left_shift(&a, &b)?;
-            Some(constants.add_bigint(result))
-        }
-        BinaryOp::RightShift => {
-            if b < BigInt::from(-512) {
-                return None;
-            }
-            let result = crate::host::bigint_signed_right_shift(&a, &b)?;
-            Some(constants.add_bigint(result))
-        }
-        // UnsignedRightShift throws TypeError for BigInt.
+        BinaryOp::Addition => Some(a + b),
+        BinaryOp::Subtraction => Some(a - b),
+        BinaryOp::Multiplication => Some(a * b),
+        BinaryOp::Division if !b.is_zero() => Some(a / b),
+        BinaryOp::Modulo if !b.is_zero() => Some(a % b),
+        BinaryOp::BitwiseAnd => Some(a & b),
+        BinaryOp::BitwiseOr => Some(a | b),
+        BinaryOp::BitwiseXor => Some(a ^ b),
+        // NB: Limit how much a power or shift can grow the constant pool.
+        BinaryOp::Exponentiation if b <= &BigInt::from(1000) => crate::host::bigint_exponentiate(a, b),
+        BinaryOp::LeftShift if b <= &BigInt::from(512) => crate::host::bigint_left_shift(a, b),
+        BinaryOp::RightShift if b >= &BigInt::from(-512) => crate::host::bigint_signed_right_shift(a, b),
         _ => None,
     }
 }
@@ -253,6 +206,7 @@ fn compare_constants(lhs: &ConstantValue, rhs: &ConstantValue) -> Option<Option<
     Some(match (lhs, rhs) {
         // String-string comparison is lexicographic (by UTF-16 code units).
         (ConstantValue::String(a), ConstantValue::String(b)) => Some(a.to_utf16().cmp(&b.to_utf16())),
+        (ConstantValue::BigInt(a), ConstantValue::BigInt(b)) => Some(a.cmp(b)),
         (ConstantValue::BigInt(b), ConstantValue::Number(n)) => compare_bigint_and_number(b, *n),
         (ConstantValue::Number(n), ConstantValue::BigInt(b)) => compare_bigint_and_number(b, *n).map(Ordering::reverse),
         // BigInt vs String: per spec, parse the string as a BigInt
@@ -298,12 +252,6 @@ pub(super) fn try_constant_fold_binary(
     let lhs_const = constants.get(lhs)?;
     let rhs_const = constants.get(rhs)?;
 
-    // BigInt constant folding: if both operands are BigInt, handle separately.
-    if let (ConstantValue::BigInt(a), ConstantValue::BigInt(b)) = (lhs_const, rhs_const) {
-        let (a, b) = (BigInt::clone(a), BigInt::clone(b));
-        return try_constant_fold_bigint_binary(constants, op, a, b);
-    }
-
     match op {
         // If either operand is a string, do string concatenation using ToString.
         BinaryOp::Addition
@@ -319,6 +267,7 @@ pub(super) fn try_constant_fold_binary(
         BinaryOp::StrictlyEquals | BinaryOp::StrictlyInequals => {
             let equal = match (lhs_const, rhs_const) {
                 (ConstantValue::Number(a), ConstantValue::Number(b)) => a == b,
+                (ConstantValue::BigInt(a), ConstantValue::BigInt(b)) => a == b,
                 (ConstantValue::String(a), ConstantValue::String(b)) => a == b,
                 (ConstantValue::Boolean(a), ConstantValue::Boolean(b)) => a == b,
                 (ConstantValue::Null, ConstantValue::Null) => true,
@@ -354,6 +303,11 @@ pub(super) fn try_constant_fold_binary(
             return Some(constants.add_boolean(!result));
         }
         _ => {}
+    }
+
+    if let (ConstantValue::BigInt(a), ConstantValue::BigInt(b)) = (lhs_const, rhs_const) {
+        let result = try_constant_fold_bigint_binary(op, a, b)?;
+        return Some(constants.add_bigint(result));
     }
 
     // Every other operator converts both operands to numbers.
