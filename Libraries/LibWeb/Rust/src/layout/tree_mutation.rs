@@ -9,7 +9,6 @@ use crate::layout::layout_node_arena::FreedSubtree;
 use crate::layout::layout_node_arena::SubtreeRemoval;
 use crate::layout::node_data::{NodeKind, NodeSlotId};
 use crate::painting::paint_read::GeometryRead;
-use crate::painting::paintable_rows::PaintableRowReset;
 use crate::stage::MainThread;
 use std::cell::RefCell;
 
@@ -26,24 +25,14 @@ pub(crate) struct HostCalls<'a>(pub(crate) &'a OwedHostWork);
 enum OwedHostCall {
     /// A row left the layout tree: the style images it holds are dropped, and the image
     /// provider it owns is told.
-    RowDetached {
-        row: NodeSlotId,
-        kind: NodeKind,
-    },
+    RowDetached { row: NodeSlotId, kind: NodeKind },
     /// What a freed subtree's rows held that the host owns the memory of.
     Freed(FreedSubtree),
-    PaintableRowReset(PaintableRowReset),
     /// A kept box, whose row's style changed. Its layout node, if something made one, hears the
     /// style the row has once the walk is over, and nothing if the row has gone by then.
-    ShellStyleChanged {
-        row: NodeSlotId,
-        attach_resources: bool,
-    },
+    ShellStyleChanged { row: NodeSlotId, attach_resources: bool },
     /// A kept box, whose row took a style the arena derived.
-    ShellStyleDamaged {
-        row: NodeSlotId,
-        damage: u32,
-    },
+    ShellStyleDamaged { row: NodeSlotId, damage: u32 },
 }
 
 /// What a tree build or a layout write owes the host, gathered while it runs and resolved as it ends (see
@@ -72,7 +61,6 @@ impl OwedHostWork {
                 Some(match call {
                     OwedHostCall::RowDetached { row, kind } => DueHostCall::RowDetached { row, kind },
                     OwedHostCall::Freed(freed) => DueHostCall::Freed(freed),
-                    OwedHostCall::PaintableRowReset(reset) => DueHostCall::PaintableRowReset(reset),
                     OwedHostCall::ShellStyleChanged { row, attach_resources } => {
                         let kind = arena.node_kind_if_live(row)?;
                         DueHostCall::ShellStyleChanged {
@@ -104,7 +92,6 @@ enum DueHostCall {
         kind: NodeKind,
     },
     Freed(FreedSubtree),
-    PaintableRowReset(PaintableRowReset),
     /// The layout node of the row, if something made one, hears the row's style record and payloads, and whether the
     /// arena derived the record.
     ShellStyleChanged {
@@ -197,7 +184,6 @@ impl HostWorkDue {
                     crate::layout::layout_node_arena::tell_host_of_row_detach(main_thread, row, kind);
                 }
                 DueHostCall::Freed(freed) => freed.destroy_shells_and_invoke_callbacks(main_thread),
-                DueHostCall::PaintableRowReset(reset) => reset.tell(main_thread),
                 DueHostCall::ShellStyleChanged {
                     facts,
                     record,
@@ -282,7 +268,7 @@ impl HostCalls<'_> {
 
     pub(super) fn retire_pseudo_element_subtree(self, arena: &mut LayoutNodeArena, root: NodeSlotId) {
         self.0.owe(OwedHostCall::Freed(
-            arena.remove_subtree(root, SubtreeRemoval::DetachPseudoElement(self)),
+            arena.remove_subtree(root, SubtreeRemoval::DetachPseudoElement),
         ));
     }
 
@@ -290,11 +276,6 @@ impl HostCalls<'_> {
     /// memory of.
     pub(crate) fn free_subtree(self, arena: &mut LayoutNodeArena, root: NodeSlotId) {
         self.0.owe(OwedHostCall::Freed(arena.free_subtree(root)));
-    }
-
-    /// Owes the document's chrome state the news that a row's paint state was reset.
-    pub(crate) fn paintable_row_reset(self, reset: PaintableRowReset) {
-        self.0.owe(OwedHostCall::PaintableRowReset(reset));
     }
 
     /// Owes dropping the style images a row leaving the layout tree holds, and telling the image provider it owns.

@@ -9,7 +9,6 @@ use crate::css::style::tree::StyleNodeID;
 use crate::layout::node_data::DomPaintFact;
 use crate::painting::node_painting;
 use crate::painting::paint_read::PaintRead;
-use crate::painting::paintable_rows::PaintableRowReset;
 use crate::painting::record::change_ticks::RowPaintChange;
 use crate::painting::visual_context::dirty::VisualContextBoxDirtyKind;
 
@@ -70,7 +69,7 @@ impl FfiCommitMessage {
 /// Host notifications contain no arena borrows. Dispatch them only after the
 /// mutation phase returns, since C++ can reenter Rust to read or update paint state.
 pub(crate) struct CommitNotifications {
-    row_resets: Vec<PaintableRowReset>,
+    viewport_recommitted: bool,
     messages: Vec<FfiCommitMessage>,
 }
 
@@ -99,7 +98,7 @@ impl CommitNotifications {
             .any(|message| message.kind == FfiCommitMessageKind::ContainerQueryEvaluationNeededAfterLayout)
     }
 
-    /// Tells the host of the resets and messages of the commit, which it answers synchronously, while no mutable arena
+    /// Tells the host of a viewport reset and the commit's messages, which it answers synchronously, while no mutable arena
     /// borrow is active.
     pub(crate) fn notify_host(
         self,
@@ -107,8 +106,11 @@ impl CommitNotifications {
         read: &crate::render_state::BegunRead,
         host: &FfiLayoutHostCallbacks,
     ) {
-        for reset in self.row_resets {
-            reset.tell(main_thread);
+        if self.viewport_recommitted
+            && let Some(document) = main_thread.host()
+            && document.host_tables().has_layout_arena()
+        {
+            crate::painting::ffi::viewport_row_was_reset(document);
         }
         host.deliver_commit_messages(main_thread, read, &self.messages);
     }
@@ -255,7 +257,7 @@ struct RecommittedBox {
 struct Commit<'arena, 'tree> {
     arena: &'arena mut LayoutNodeArena,
     messages: Vec<FfiCommitMessage>,
-    row_reset_notifications: Vec<PaintableRowReset>,
+    viewport_recommitted: bool,
     committed_navigable_container_viewports: Vec<Node>,
     /// The number of this commit, which tells the links it met from those it did not.
     number: u32,
@@ -688,19 +690,6 @@ impl<'tree> Commit<'_, 'tree> {
         }
     }
 
-    /// Clears the committed link and row of a box the commit left without them.
-    fn clear_node(&mut self, node: formatting_context::Node) {
-        self.arena_mut().clear_committed_fragment_link(node);
-        if self.arena().paintable_rows().paintable_row_is_populated(node) {
-            let reset = self
-                .arena()
-                .prepare_paintable_row_cleared_reset(node)
-                .expect("live row for node could not be cleared");
-            self.row_reset_notifications.push(reset);
-            self.arena_mut().paintable_row_cleared(reset);
-        }
-    }
-
     fn prepare_node(
         &mut self,
         node: formatting_context::Node,
@@ -718,14 +707,14 @@ impl<'tree> Commit<'_, 'tree> {
                 data.kind.get(),
             )
         };
-        let row_existed_before_this_commit = self.arena().paintable_rows().paintable_row_is_populated(node);
         if !wants_paintable {
-            self.clear_node(node);
+            self.arena_mut().clear_committed_box(node);
             return PreparedRow::None;
         }
         if node_kind == NodeKind::NavigableContainerViewport {
             self.committed_navigable_container_viewports.push(node);
         }
+        let row_existed_before_this_commit = self.arena().paintable_rows().paintable_row_is_populated(node);
         if reuses_committed_subtree {
             assert!(
                 row_existed_before_this_commit,
@@ -746,32 +735,23 @@ impl<'tree> Commit<'_, 'tree> {
                     .note_visual_context_box_dirty(node, VisualContextBoxDirtyKind::InlineGeometryChanged);
             }
         }
-        if row_existed_before_this_commit {
-            let notification = self
-                .arena()
-                .paintable_rows()
-                .prepare_paintable_row_recommit_notification(node);
-            self.row_reset_notifications.push(notification);
-        }
         let arena = self.arena_mut();
         if row_existed_before_this_commit {
             arena.paintable_rows_mut().begin_paintable_row_recommit(node);
             if node_kind == NodeKind::Viewport {
-                // A recommitted viewport row starts its paint state over: the scroll registry is
-                // dropped here and rebuilt by the next tree update, while the host resets its
-                // snapshot from the row reset notification.
+                // Rebuild the scroll registry on the next tree update. The host cannot
+                // read the rows during the pass, so have it reset its snapshot at the end.
                 arena.paint_state_mut().visual_context.clear_scroll_state();
+                let is_bound_viewport = node == arena.bound_viewport_row();
+                self.viewport_recommitted |= is_bound_viewport;
             }
+            PreparedRow::ExistedBeforeThisCommit
         } else {
             arena.populate_paintable_row(node);
             if node_kind == NodeKind::Viewport {
                 arena.paint_state_mut().reset_visual_context_state();
             }
             arena.note_visual_context_box_dirty(node, VisualContextBoxDirtyKind::NewRow);
-        }
-        if row_existed_before_this_commit {
-            PreparedRow::ExistedBeforeThisCommit
-        } else {
             PreparedRow::PopulatedByThisCommit
         }
     }
@@ -1342,7 +1322,7 @@ impl<'tree> Commit<'_, 'tree> {
                 continue;
             }
             self.arena_mut().forget_committed_out_of_flow_facts(node);
-            self.clear_node(node);
+            self.arena_mut().clear_committed_box(node);
             self.arena_mut().gather_layout_style_snapshot_geometry(node);
         }
     }
@@ -1389,7 +1369,7 @@ impl<'tree> Commit<'_, 'tree> {
         }
         self.arena_mut().publish_layout_style_snapshot_commit();
         CommitNotifications {
-            row_resets: self.row_reset_notifications,
+            viewport_recommitted: self.viewport_recommitted,
             messages: self.messages,
         }
     }
@@ -1427,7 +1407,7 @@ pub(crate) fn commit_replacing(
     Commit {
         arena,
         messages: Vec::new(),
-        row_reset_notifications: Vec::new(),
+        viewport_recommitted: false,
         committed_navigable_container_viewports: Vec::new(),
         number,
         root,
