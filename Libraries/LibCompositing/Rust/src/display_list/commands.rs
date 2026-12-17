@@ -127,9 +127,6 @@ macro_rules! command_types_played_as_recorded {
             | DisplayListCommandType::PaintPathBoxShadow
             | DisplayListCommandType::PaintTextShadow
             | DisplayListCommandType::FillRoundedRectRing
-            | DisplayListCommandType::DrawEllipse
-            | DisplayListCommandType::DrawLine
-            | DisplayListCommandType::DrawRect
     };
 }
 pub(crate) use command_types_played_as_recorded;

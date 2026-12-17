@@ -125,7 +125,9 @@ private:
     };
     sk_sp<SkImage> make_raster(Gfx::IntSize, Compositing::RustFFI::CanvasAtStart const&, RasterContent);
     void draw_raster(SkImage&, Compositing::RustFFI::RasterDraw const&);
+    Optional<SkPaint> skia_paint_of(Compositing::RustFFI::FfiPaint const&);
     void fill(Compositing::RustFFI::FfiShape const&, Compositing::RustFFI::FfiPaint const&);
+    void stroke(Compositing::RustFFI::FfiShape const&, Compositing::RustFFI::Stroke const&, Compositing::RustFFI::FfiPaint const&);
     void draw_surface(Compositing::RustFFI::SurfaceDraw const&);
 
     void clip_path(SkPath, Gfx::WindingRule, bool anti_aliased);

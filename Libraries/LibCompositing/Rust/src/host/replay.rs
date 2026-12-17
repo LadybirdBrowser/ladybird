@@ -144,7 +144,8 @@ pub enum ShapeKind {
     EverythingInsideClip,
     Rect,
     Path,
-    StrokedPath,
+    Line,
+    Ellipse,
 }
 
 #[derive(Default)]
@@ -154,7 +155,8 @@ pub struct FfiShape<'a> {
     pub rect: FloatRect,
     pub path_bytes: Span<'a, u8>,
     pub winding_rule: WindingRule,
-    pub stroke: Stroke<'a>,
+    pub from: FloatPoint,
+    pub to: FloatPoint,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -238,6 +240,7 @@ pub struct FfiRasterPainter {
     ) -> *mut c_void,
     pub draw_raster: unsafe extern "C" fn(*mut c_void, *mut c_void, *const RasterDraw),
     pub fill: unsafe extern "C" fn(*mut c_void, *const FfiShape, *const FfiPaint),
+    pub stroke: unsafe extern "C" fn(*mut c_void, *const FfiShape, *const Stroke, *const FfiPaint),
     pub release_raster: unsafe extern "C" fn(*mut c_void),
     pub draw_surface: unsafe extern "C" fn(*mut c_void, *const SurfaceDraw),
 }
@@ -365,62 +368,80 @@ impl ReplayPainter for FfiRasterPainter {
     }
 
     fn fill(&mut self, shape: &Shape<'_>, paint: &Paint<'_, FfiRaster>) {
-        let shape = match *shape {
-            Shape::EverythingInsideClip => FfiShape::default(),
-            Shape::Rect(rect) => FfiShape {
-                kind: ShapeKind::Rect,
-                rect,
-                ..Default::default()
-            },
-            Shape::Path { bytes, winding_rule } => FfiShape {
-                kind: ShapeKind::Path,
-                path_bytes: Span::new(bytes),
-                winding_rule,
-                ..Default::default()
-            },
-            Shape::StrokedPath { bytes, stroke } => FfiShape {
-                kind: ShapeKind::StrokedPath,
-                path_bytes: Span::new(bytes),
-                stroke,
-                ..Default::default()
-            },
-        };
-        let source = match paint.source {
-            PaintSource::Color(color) => FfiPaint {
-                color,
-                ..Default::default()
-            },
-            PaintSource::Gradient(gradient) => FfiPaint {
-                source_kind: PaintSourceKind::Gradient,
-                gradient,
-                ..Default::default()
-            },
-            PaintSource::ImageFramePattern(image_frame_id, pattern) => FfiPaint {
-                source_kind: PaintSourceKind::ImageFramePattern,
-                image_frame_id,
-                pattern,
-                ..Default::default()
-            },
-            PaintSource::RasterPattern(raster, pattern) => FfiPaint {
-                source_kind: PaintSourceKind::RasterPattern,
-                raster: Some(raster.raster),
-                pattern,
-                ..Default::default()
-            },
-        };
-        let paint = FfiPaint {
-            opacity: paint.opacity,
-            compositing_and_blending_operator: paint.compositing_and_blending_operator,
-            isolated_backdrop_color: paint.isolated_backdrop_color,
-            anti_aliased: paint.anti_aliased,
-            ..source
-        };
+        let (shape, paint) = (ffi_shape(shape), ffi_paint(paint));
         // SAFETY: The raster of the paint is live, and the C++ painter reads the shape and the paint synchronously.
         unsafe { (self.fill)(self.context, &raw const shape, &raw const paint) };
+    }
+
+    fn stroke(&mut self, shape: &Shape<'_>, stroke: &Stroke<'_>, paint: &Paint<'_, FfiRaster>) {
+        let (shape, paint) = (ffi_shape(shape), ffi_paint(paint));
+        // SAFETY: The raster of the paint is live, and the C++ painter reads its arguments synchronously.
+        unsafe { (self.stroke)(self.context, &raw const shape, stroke, &raw const paint) };
     }
 
     fn draw_surface(&mut self, draw: &SurfaceDraw) {
         // SAFETY: The caller keeps the surface alive, and the C++ painter draws it synchronously.
         unsafe { (self.draw_surface)(self.context, draw) };
+    }
+}
+
+fn ffi_shape<'a>(shape: &Shape<'a>) -> FfiShape<'a> {
+    match *shape {
+        Shape::EverythingInsideClip => FfiShape::default(),
+        Shape::Rect(rect) => FfiShape {
+            kind: ShapeKind::Rect,
+            rect,
+            ..Default::default()
+        },
+        Shape::Path { bytes, winding_rule } => FfiShape {
+            kind: ShapeKind::Path,
+            path_bytes: Span::new(bytes),
+            winding_rule,
+            ..Default::default()
+        },
+        Shape::Line { from, to } => FfiShape {
+            kind: ShapeKind::Line,
+            from,
+            to,
+            ..Default::default()
+        },
+        Shape::Ellipse(rect) => FfiShape {
+            kind: ShapeKind::Ellipse,
+            rect,
+            ..Default::default()
+        },
+    }
+}
+
+fn ffi_paint<'a>(paint: &Paint<'a, FfiRaster>) -> FfiPaint<'a> {
+    let source = match paint.source {
+        PaintSource::Color(color) => FfiPaint {
+            color,
+            ..Default::default()
+        },
+        PaintSource::Gradient(gradient) => FfiPaint {
+            source_kind: PaintSourceKind::Gradient,
+            gradient,
+            ..Default::default()
+        },
+        PaintSource::ImageFramePattern(image_frame_id, pattern) => FfiPaint {
+            source_kind: PaintSourceKind::ImageFramePattern,
+            image_frame_id,
+            pattern,
+            ..Default::default()
+        },
+        PaintSource::RasterPattern(raster, pattern) => FfiPaint {
+            source_kind: PaintSourceKind::RasterPattern,
+            raster: Some(raster.raster),
+            pattern,
+            ..Default::default()
+        },
+    };
+    FfiPaint {
+        opacity: paint.opacity,
+        compositing_and_blending_operator: paint.compositing_and_blending_operator,
+        isolated_backdrop_color: paint.isolated_backdrop_color,
+        anti_aliased: paint.anti_aliased,
+        ..source
     }
 }
