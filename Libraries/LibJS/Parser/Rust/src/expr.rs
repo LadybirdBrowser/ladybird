@@ -63,6 +63,7 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
         let mark = self.scratch.len();
         self.scratch.push(first);
         while self.eat(T::Comma) {
+            self.mark(tag::MARK_DISCARD, 0);
             let next = self.parse_assign(no_in, cover_ok);
             self.scratch.push(next);
         }
@@ -1338,6 +1339,7 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
                     last_is_comma = true;
                     break;
                 }
+                self.mark(tag::MARK_DISCARD, 0);
             }
             first = false;
             if self.tok == T::Ellipsis {
