@@ -3150,7 +3150,6 @@ impl<'pass> BlockFormattingContext<'pass> {
                     self.metrics_of(sized_child)
                         .available_inner_space_or_constraints_from(available_space),
                     constraints,
-                    None,
                     children,
                 );
                 automatic_block_size.set(Some(block_size));
@@ -4105,7 +4104,6 @@ impl<'pass> BlockFormattingContext<'pass> {
                 self.cells_laid_out_here(sized_child)
                     .available_inner_space_or_constraints_from(available_space),
                 constraints,
-                None,
                 children,
             );
             automatic_block_size = Some(content_block_size);
@@ -5644,7 +5642,6 @@ impl<'pass> BlockFormattingContext<'pass> {
                 self.metrics_of(sized_child)
                     .available_inner_space_or_constraints_from(available_space_for_block_size_resolution),
                 input.containing_block_constraints,
-                None,
                 summary_of_children_laid_out_in_this_flow.as_ref(),
             );
             let resolved = sizing_context::ResolvedBlockSize {
@@ -7886,7 +7883,6 @@ impl<'pass> BlockFormattingContext<'pass> {
             sized_child,
             used.available_inner_space_or_constraints_from(available_space),
             constraints,
-            None,
             false,
             children,
         );
@@ -9573,7 +9569,6 @@ impl<'pass> BlockFormattingContext<'pass> {
         sized_child: ChildSizedHere<'_>,
         available_space: AvailableSpace,
         constraints: ContainingBlockConstraints,
-        automatic_content_block_size_of_completed_run: Option<CssPixels>,
         children: Option<&ChildrenSummary>,
     ) -> CssPixels {
         let node = sized_child.node;
@@ -9581,7 +9576,6 @@ impl<'pass> BlockFormattingContext<'pass> {
             sized_child,
             available_space,
             constraints,
-            automatic_content_block_size_of_completed_run,
             true,
             children,
         );
@@ -9598,7 +9592,6 @@ impl<'pass> BlockFormattingContext<'pass> {
         sized_child: ChildSizedHere<'_>,
         available_space: AvailableSpace,
         constraints: ContainingBlockConstraints,
-        automatic_content_block_size_of_completed_run: Option<CssPixels>,
         applies_editing_host_floor: bool,
         children: Option<&ChildrenSummary>,
     ) -> CssPixels {
@@ -9634,12 +9627,7 @@ impl<'pass> BlockFormattingContext<'pass> {
                 sizing_context::SizedBox::new(node, &self.metrics_of(sized_child)),
                 available_space,
                 constraints,
-                automatic_content_block_size_of_completed_run,
             );
-        }
-
-        if let Some(automatic_content_block_size) = automatic_content_block_size_of_completed_run {
-            return automatic_content_block_size;
         }
 
         // https://www.w3.org/TR/CSS22/visudet.html#normal-block
@@ -10078,7 +10066,7 @@ pub(crate) fn automatic_block_size_of_independent_root_ahead_of_its_contents(
         || display.is_grid_inside()
         || display.is_table_inside()
     {
-        formatting_context::independent_root_automatic_block_size(sizing, sized, available_space, constraints, None)
+        formatting_context::independent_root_automatic_block_size(sizing, sized, available_space, constraints)
     } else if facts.is_editing_host() {
         style.line_height()
     } else {
