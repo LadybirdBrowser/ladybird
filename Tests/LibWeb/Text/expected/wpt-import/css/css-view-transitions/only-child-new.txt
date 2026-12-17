@@ -1,0 +1,11 @@
+Harness status: OK
+
+Found 6 tests
+
+6 Pass
+Pass	:only-child should match because ::view-transition-old is not generated (none to root)
+Pass	:only-child should not match because ::view-transition-old is generated (root to root)
+Pass	:only-child should not match because ::view-transition-old is generated (element to root)
+Pass	:only-child should match because ::view-transition-old is not generated (none to element)
+Pass	:only-child should not match because ::view-transition-old is generated (root to element)
+Pass	:only-child should not match because ::view-transition-old is generated (element to element)

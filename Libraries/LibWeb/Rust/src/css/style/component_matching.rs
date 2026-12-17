@@ -98,6 +98,9 @@ impl<S: SelectorSubject> SelectorEvaluator<S> {
                         }
                     }
                 }
+                // NB: The `:only-child` of a view transition pseudo-element describes the element of the view transition
+                //     tree that stands for it, which its cascade tests.
+                CompoundTarget::Transparent if selector.targets_only_child_view_transition_pseudo_element() => {}
                 // NB: The parser restricts these suffixes to logical combinations of empty lists,
                 //     so their result is independent of the originating element.
                 CompoundTarget::Transparent
