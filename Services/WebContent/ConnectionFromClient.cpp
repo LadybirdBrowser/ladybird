@@ -29,8 +29,6 @@
 #include <LibGC/Internals.h>
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/Color.h>
-#include <LibGfx/Font/Font.h>
-#include <LibGfx/FourCC.h>
 #include <LibGfx/Palette.h>
 #include <LibIPC/Transport.h>
 #include <LibUnicode/TimeZone.h>
@@ -41,7 +39,6 @@
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleScope.h>
 #include <LibWeb/CSS/StyleSheetState.h>
-#include <LibWeb/CSS/VisualViewport.h>
 #include <LibWeb/Compositor/CompositorConnection.h>
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/CookieStore/CookieStore.h>
@@ -3211,101 +3208,10 @@ void ConnectionFromClient::generate_text_fragment_url(Web::PageId page_id, u64 r
     async_did_generate_text_fragment_url(page_id, request_id, move(generated_url));
 }
 
-static WebView::DictionaryLookupTextStyle dictionary_lookup_text_style_from_layout_node(Web::Layout::Node const& layout_node, double scale)
-{
-    auto const& font = layout_node.first_available_font();
-    return {
-        .font_family = MUST(font.family().view().to_utf8()),
-        .ui_point_size = font.pixel_size() * static_cast<float>(scale),
-        .optical_size = font.variation_settings().axes.get(Gfx::FourCC("opsz")),
-        .weight = font.weight(),
-        .slope = font.slope(),
-    };
-}
-
-static Web::Layout::Node const* layout_node_for_dictionary_lookup(Web::DOM::Node const& node)
-{
-    Web::Layout::ForcedReadScope read { node.document() };
-    for (auto const* current = &node; current; current = current->parent_or_shadow_host_node()) {
-        auto const* layout_node = current->layout_node(read);
-        if (layout_node && layout_node->has_style_or_parent_with_style())
-            return layout_node;
-    }
-
-    return nullptr;
-}
-
-static Optional<Gfx::IntPoint> dictionary_lookup_baseline_origin_for_range(Web::DOM::Range& range, Web::Page& page, Web::Layout::Node const& layout_node)
-{
-    auto& document = range.start_container()->document();
-    auto navigable = document.navigable();
-    if (!navigable)
-        return {};
-
-    auto rect = range.bounding_client_rect();
-    if (rect.width() <= 0 || rect.height() <= 0)
-        return {};
-
-    auto const& font = layout_node.first_available_font();
-    Web::CSSPixelPoint baseline_origin {
-        Web::CSSPixels::nearest_value_for(rect.x()),
-        Web::CSSPixels::nearest_value_for(rect.y() + font.pixel_metrics().ascent),
-    };
-    return page.css_to_device_point(navigable->to_page_position(baseline_origin)).to_type<int>();
-}
-
-void ConnectionFromClient::get_selected_text_for_lookup(Web::PageId page_id, u64 request_id)
+void ConnectionFromClient::get_dictionary_lookup(Web::PageId page_id, u64 request_id, Optional<Web::DevicePixelPoint> position)
 {
     auto page = this->page(page_id);
-    if (!page.has_value()) {
-        async_did_get_selected_text_for_lookup(page_id, request_id, {});
-        return;
-    }
-
-    auto navigable = page->page().hosted_focused_navigable();
-    auto text = navigable ? navigable->selected_text() : Utf16String {};
-    if (text.is_empty()) {
-        async_did_get_selected_text_for_lookup(page_id, request_id, {});
-        return;
-    }
-
-    auto document = navigable->active_document();
-    auto range = document ? document->get_selection()->range() : nullptr;
-    auto const* layout_node = range ? layout_node_for_dictionary_lookup(range->start_container()) : nullptr;
-    if (!layout_node && document) {
-        if (auto active_element = document->active_element())
-            layout_node = layout_node_for_dictionary_lookup(*active_element);
-    }
-
-    Optional<WebView::DictionaryLookupTextStyle> style;
-    Optional<Gfx::IntPoint> baseline_origin;
-    if (layout_node) {
-        // The word is drawn over the page as the user sees it, which the local root's visual viewport may magnify.
-        auto scale = navigable->page().client().zoom_level();
-        if (auto local_root_document = navigable->local_root()->active_document())
-            scale *= local_root_document->visual_viewport()->scale();
-        style = dictionary_lookup_text_style_from_layout_node(*layout_node, scale);
-        if (range)
-            baseline_origin = dictionary_lookup_baseline_origin_for_range(*range, page->page(), *layout_node);
-    }
-
-    async_did_get_selected_text_for_lookup(page_id, request_id, WebView::DictionaryLookup {
-                                                                    .text = text.to_utf8(),
-                                                                    .style = move(style),
-                                                                    .baseline_origin = baseline_origin,
-                                                                });
-}
-
-void ConnectionFromClient::select_word_for_dictionary_lookup(Web::PageId page_id, u64 request_id, Web::DevicePixelPoint position)
-{
-    bool selected = false;
-#if defined(AK_OS_MACOS)
-    if (auto page = this->page(page_id); page.has_value())
-        selected = page->page().select_word_for_dictionary_lookup(position);
-#else
-    (void)position;
-#endif
-    async_did_select_word_for_dictionary_lookup(page_id, request_id, selected);
+    async_did_get_dictionary_lookup(page_id, request_id, page.has_value() ? page->page().dictionary_lookup(position) : Optional<WebView::DictionaryLookup> {});
 }
 
 void ConnectionFromClient::copy_selection(Web::PageId page_id)

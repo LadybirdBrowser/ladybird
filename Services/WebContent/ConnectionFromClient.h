@@ -374,8 +374,7 @@ private:
 
     virtual void get_selected_text(Web::PageId page_id, u64 request_id) override;
     virtual void generate_text_fragment_url(Web::PageId page_id, u64 request_id, u64 generation_id) override;
-    virtual void get_selected_text_for_lookup(Web::PageId page_id, u64 request_id) override;
-    virtual void select_word_for_dictionary_lookup(Web::PageId page_id, u64 request_id, Web::DevicePixelPoint position) override;
+    virtual void get_dictionary_lookup(Web::PageId page_id, u64 request_id, Optional<Web::DevicePixelPoint> position) override;
     virtual void copy_selection(Web::PageId page_id) override;
     virtual void cut_selection(Web::PageId page_id) override;
     virtual void select_all(Web::PageId page_id) override;

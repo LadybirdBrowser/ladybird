@@ -2927,39 +2927,40 @@ DOM::RustFFI::MouseSelectionOutcome EventHandler::run_mouse_selection_step(DOM::
     return outcome;
 }
 
-bool EventHandler::select_word_for_dictionary_lookup(CSSPixelPoint visual_viewport_position)
+GC::Ptr<DOM::Range> EventHandler::dictionary_lookup_range_at(CSSPixelPoint visual_viewport_position)
 {
     auto document = m_navigable->active_document();
     if (!document)
-        return false;
+        return {};
 
     Layout::ForcedReadScope read { *document };
     document->update_layout(DOM::UpdateLayoutReason::EventHandlerHandleMouseDown);
     if (!has_committed_root_box())
-        return false;
+        return {};
 
     auto result = target_for_mouse_position(visual_viewport_position);
     if (!result.has_value())
-        return false;
+        return {};
 
     auto* target_layout_node = result->layout_node(read);
     if (!target_layout_node)
-        return false;
+        return {};
 
-    if (auto dispatch_result = dispatch_event_to_nested_navigable(*this, *target_layout_node, result->dom_node(), visual_viewport_position, nullptr, [](EventHandler& event_handler, CSSPixelPoint position) -> EventResult {
-            return event_handler.select_word_for_dictionary_lookup(position) ? EventResult::Handled : EventResult::Dropped;
-        });
-        dispatch_result.has_value()) {
-        return *dispatch_result == EventResult::Handled;
+    if (auto nested = nested_navigable_at(*target_layout_node, result->dom_node())) {
+        auto* local = as_if<HTML::LocalNavigable>(*nested);
+        if (!local)
+            return {};
+        auto position = Painting::point_to_local(*target_layout_node, visual_viewport_position, Layout::RustFFI::ViewportSpace::VisualViewport) - Painting::absolute_rect(*target_layout_node).location();
+        return local->event_handler().dictionary_lookup_range_at(position);
     }
 
     if (auto hit_node = result->dom_node(); hit_node && !DOM::RustFFI::rust_html_press_target_query(hit_node.ptr(), DOM::RustFFI::PressTargetQuery::HasWordsToLookUp))
-        return false;
+        return {};
 
     DOM::RustFFI::MouseSelectionInput input {};
     input.point = visual_viewport_position;
     input.viewport_point = document->visual_viewport()->map_to_layout_viewport(visual_viewport_position);
-    return run_mouse_selection_step(*document, DOM::RustFFI::MouseSelectionStep::SelectWord, input).answer;
+    return run_mouse_selection_step(*document, DOM::RustFFI::MouseSelectionStep::DictionaryLookup, input).lookup_range;
 }
 
 void EventHandler::run_activation_behavior(DOM::Node const& node, unsigned button, unsigned modifiers)

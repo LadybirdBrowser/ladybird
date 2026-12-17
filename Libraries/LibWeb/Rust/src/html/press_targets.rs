@@ -68,7 +68,7 @@ fn is_inside_non_editable_draggable_element(main_thread: &MainThread<'_>, node: 
         .is_some_and(|draggable_element| !is_editable_or_editing_host(main_thread, draggable_element))
 }
 
-/// Whether the text at `node` has words that a dictionary lookup can select: whether `node` is outside buttons and file
+/// Whether the text at `node` has words that a dictionary lookup can find: whether `node` is outside buttons and file
 /// upload controls, which have only labels.
 fn has_words_to_look_up(node: NodeRef) -> bool {
     !shadow_including_inclusive_ancestors(node).any(|node| {

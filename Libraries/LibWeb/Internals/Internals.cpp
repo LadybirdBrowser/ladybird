@@ -4352,10 +4352,13 @@ static StringView context_menu_kind_to_string(Page::ContextMenuRequest::Kind kin
     VERIFY_NOT_REACHED();
 }
 
-bool Internals::select_word_for_dictionary_lookup(double x, double y)
+Optional<Utf16String> Internals::dictionary_lookup_at(double x, double y)
 {
     auto& page = this->page();
-    return page.select_word_for_dictionary_lookup(page.css_to_device_point({ x, y }));
+    auto lookup = page.dictionary_lookup(page.css_to_device_point({ x, y }));
+    if (!lookup.has_value())
+        return {};
+    return Utf16String::from_utf8(lookup->text);
 }
 
 // NB: Lends the report while the request keeps its target alive.

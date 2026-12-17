@@ -97,7 +97,7 @@ public:
     void set_pending_pointer_capture_target_override(Badge<DOM::Element>, i32 pointer_id, DOM::Element&);
     void clear_pending_pointer_capture_target_override(Badge<DOM::Element>, i32 pointer_id);
     EventResult insert_replacement_text(Utf16String const&);
-    bool select_word_for_dictionary_lookup(CSSPixelPoint visual_viewport_position);
+    GC::Ptr<DOM::Range> dictionary_lookup_range_at(CSSPixelPoint visual_viewport_position);
     void update_hover_at_last_known_mouse_position(Optional<i64> visual_animation_sample_time_nanoseconds = {});
     void update_hover_from_embedder(Optional<CSSPixelPoint> position, CSSPixelPoint screen_position, unsigned buttons, unsigned modifiers);
     void did_change_browser_zoom(double previous_device_pixels_per_css_pixel);

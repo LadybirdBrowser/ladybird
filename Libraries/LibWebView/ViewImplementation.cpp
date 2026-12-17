@@ -2428,14 +2428,14 @@ NonnullRefPtr<Core::Promise<Optional<String>>> ViewImplementation::selected_text
     });
 }
 
-NonnullRefPtr<Core::Promise<Optional<DictionaryLookup>>> ViewImplementation::selected_text_for_dictionary_lookup()
+NonnullRefPtr<Core::Promise<Optional<DictionaryLookup>>> ViewImplementation::request_dictionary_lookup(Optional<Web::DevicePixelPoint> position)
 {
     auto promise = Core::Promise<Optional<DictionaryLookup>>::construct();
     auto request_id = m_next_selection_request_id++;
-    m_pending_selected_text_for_lookup_requests.set(request_id, promise);
+    m_pending_dictionary_lookup_requests.set(request_id, promise);
     auto& host = focused_navigable_host();
     m_selection_request_pages.set(request_id, host.id());
-    host.async_get_selected_text_for_lookup(request_id);
+    host.async_get_dictionary_lookup(request_id, position);
 
     return promise->map<Optional<DictionaryLookup>>([](auto& lookup) -> Optional<DictionaryLookup> {
         if (!lookup.has_value())
@@ -2451,36 +2451,15 @@ NonnullRefPtr<Core::Promise<Optional<DictionaryLookup>>> ViewImplementation::sel
     });
 }
 
-void ViewImplementation::did_receive_selected_text_for_lookup(Badge<WebContentPage>, WebContentPage const& answering_page, u64 request_id, Optional<DictionaryLookup> lookup)
+void ViewImplementation::did_receive_dictionary_lookup(Badge<WebContentPage>, WebContentPage const& answering_page, u64 request_id, Optional<DictionaryLookup> lookup)
 {
     if (m_selection_request_pages.get(request_id) != answering_page.id())
         return;
     m_selection_request_pages.remove(request_id);
-    auto promise = m_pending_selected_text_for_lookup_requests.take(request_id);
+    auto promise = m_pending_dictionary_lookup_requests.take(request_id);
     if (!promise.has_value())
         return;
     promise.value()->resolve(move(lookup));
-}
-
-NonnullRefPtr<Core::Promise<bool>> ViewImplementation::select_word_for_dictionary_lookup(Gfx::IntPoint widget_position)
-{
-    auto promise = Core::Promise<bool>::construct();
-    auto request_id = m_next_selection_request_id++;
-    m_pending_select_word_for_dictionary_lookup_requests.set(request_id, promise);
-
-    // The word is selected in the page the lookup then asks for the selection, in the viewport of its local root.
-    auto& host = focused_navigable_host();
-    auto position = to_content_position(widget_position).to_type<Web::DevicePixels>() - traversable().focused_navigable_host_offset();
-    host.async_select_word_for_dictionary_lookup(request_id, position);
-    return promise;
-}
-
-void ViewImplementation::did_select_word_for_dictionary_lookup(Badge<WebContentPage>, u64 request_id, bool selected)
-{
-    auto promise = m_pending_select_word_for_dictionary_lookup_requests.take(request_id);
-    if (!promise.has_value())
-        return;
-    promise.value()->resolve(selected);
 }
 
 bool ViewImplementation::look_up_selected_text_at(Gfx::IntPoint widget_position)
@@ -2488,29 +2467,12 @@ bool ViewImplementation::look_up_selected_text_at(Gfx::IntPoint widget_position)
     if (!on_request_dictionary_lookup)
         return false;
 
-    auto weak_this = make_weak_ptr();
-    selected_text_for_dictionary_lookup()->when_resolved([weak_this, widget_position](auto& lookup) {
-        if (!weak_this)
+    auto position = to_content_position(widget_position).to_type<Web::DevicePixels>() - traversable().focused_navigable_host_offset();
+    request_dictionary_lookup(position)->when_resolved([weak_this = make_weak_ptr(), widget_position](auto& lookup) {
+        if (!weak_this || !lookup.has_value())
             return;
-
-        if (lookup.has_value()) {
-            auto lookup_position = lookup->baseline_origin.has_value() ? weak_this->to_widget_position(*lookup->baseline_origin) : widget_position;
-            weak_this->on_request_dictionary_lookup(*lookup, lookup_position);
-            return;
-        }
-
-        weak_this->select_word_for_dictionary_lookup(widget_position)->when_resolved([weak_this, widget_position](bool& selected) {
-            if (!weak_this || !selected)
-                return;
-
-            weak_this->selected_text_for_dictionary_lookup()->when_resolved([weak_this, widget_position](auto& lookup) {
-                if (!weak_this || !lookup.has_value())
-                    return;
-
-                auto lookup_position = lookup->baseline_origin.has_value() ? weak_this->to_widget_position(*lookup->baseline_origin) : widget_position;
-                weak_this->on_request_dictionary_lookup(*lookup, lookup_position);
-            });
-        });
+        auto lookup_position = lookup->baseline_origin.has_value() ? weak_this->to_widget_position(*lookup->baseline_origin) : widget_position;
+        weak_this->on_request_dictionary_lookup(*lookup, lookup_position);
     });
     return true;
 }
@@ -6319,7 +6281,7 @@ void ViewImplementation::request_context_menu_dictionary_lookup(Function<void(Op
         return;
     }
 
-    selected_text_for_dictionary_lookup()->when_resolved([on_complete = move(on_complete)](auto& lookup) mutable {
+    request_dictionary_lookup({})->when_resolved([on_complete = move(on_complete)](auto& lookup) mutable {
         on_complete(lookup);
     });
 }
@@ -6335,9 +6297,8 @@ void ViewImplementation::reject_pending_selection_requests()
     };
 
     reject_requests(m_pending_selected_text_requests);
-    reject_requests(m_pending_selected_text_for_lookup_requests);
+    reject_requests(m_pending_dictionary_lookup_requests);
     m_selection_request_pages.clear();
-    reject_requests(m_pending_select_word_for_dictionary_lookup_requests);
 }
 
 SpellChecker::DocumentTag ViewImplementation::spell_document_tag()

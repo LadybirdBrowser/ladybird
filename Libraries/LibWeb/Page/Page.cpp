@@ -16,6 +16,8 @@
 #include <LibGC/Heap.h>
 #include <LibGC/HeapVector.h>
 #include <LibGfx/Bitmap.h>
+#include <LibGfx/Font/Font.h>
+#include <LibGfx/FourCC.h>
 #include <LibGfx/ImageFormats/PNGWriter.h>
 #include <LibIPC/Decoder.h>
 #include <LibIPC/Encoder.h>
@@ -23,6 +25,7 @@
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
+#include <LibWeb/CSS/VisualViewport.h>
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
@@ -677,12 +680,88 @@ EventResult Page::handle_mousecancel()
     return handle_mousecancel(local_traversable());
 }
 
-bool Page::select_word_for_dictionary_lookup(DevicePixelPoint position)
+static WebView::DictionaryLookupTextStyle dictionary_lookup_text_style_from_layout_node(Layout::Node const& layout_node, double scale)
+{
+    auto const& font = layout_node.first_available_font();
+    return {
+        .font_family = MUST(font.family().view().to_utf8()),
+        .ui_point_size = font.pixel_size() * static_cast<float>(scale),
+        .optical_size = font.variation_settings().axes.get(Gfx::FourCC("opsz")),
+        .weight = font.weight(),
+        .slope = font.slope(),
+    };
+}
+
+static Layout::Node const* layout_node_for_dictionary_lookup(DOM::Node const& node)
+{
+    Layout::ForcedReadScope read { node.document() };
+    for (auto const* current = &node; current; current = current->parent_or_shadow_host_node()) {
+        auto const* layout_node = current->layout_node(read);
+        if (layout_node && layout_node->has_style_or_parent_with_style())
+            return layout_node;
+    }
+
+    return nullptr;
+}
+
+static Optional<Gfx::IntPoint> dictionary_lookup_baseline_origin(DOM::Range const& range, Gfx::DoubleRect const& rect, Page& page, Layout::Node const& layout_node)
+{
+    auto navigable = range.start_container()->document().navigable();
+    if (!navigable || rect.width() <= 0 || rect.height() <= 0)
+        return {};
+
+    auto const& font = layout_node.first_available_font();
+    CSSPixelPoint baseline_origin {
+        CSSPixels::nearest_value_for(rect.x()),
+        CSSPixels::nearest_value_for(rect.y() + font.pixel_metrics().ascent),
+    };
+    return page.css_to_device_point(navigable->to_page_position(baseline_origin)).to_type<int>();
+}
+
+Optional<WebView::DictionaryLookup> Page::dictionary_lookup(Optional<DevicePixelPoint> position)
 {
     auto navigable = hosted_focused_navigable();
     if (!navigable)
-        return false;
-    return navigable->local_root()->event_handler().select_word_for_dictionary_lookup(device_to_css_point(position));
+        return {};
+
+    GC::Ptr<DOM::Range> range;
+    Utf16String text;
+    if (position.has_value()) {
+        range = navigable->local_root()->event_handler().dictionary_lookup_range_at(device_to_css_point(*position));
+        if (!range)
+            return {};
+        text = Utf16String::adopt_raw(DOM::RustFFI::rust_editing_serialize_range_as_plain_text_for_clipboard(range.ptr()));
+    } else {
+        text = navigable->selected_text();
+        if (auto document = navigable->active_document())
+            range = document->get_selection()->range();
+    }
+    if (text.is_empty())
+        return {};
+
+    // Computing the range's rect can update layout, which can replace the layout node found below.
+    Optional<Gfx::DoubleRect> range_rect;
+    if (range)
+        range_rect = range->bounding_client_rect();
+
+    auto const* layout_node = range ? layout_node_for_dictionary_lookup(range->start_container()) : nullptr;
+    if (!layout_node) {
+        if (auto document = navigable->active_document(); document && document->active_element())
+            layout_node = layout_node_for_dictionary_lookup(*document->active_element());
+    }
+
+    WebView::DictionaryLookup lookup;
+    lookup.text = text.to_utf8();
+    if (layout_node) {
+        // The word is drawn over the page as the user sees it, which the local root's visual viewport may magnify.
+        auto scale = client().zoom_level();
+        if (auto local_root_document = navigable->local_root()->active_document())
+            scale *= local_root_document->visual_viewport()->scale();
+        lookup.style = dictionary_lookup_text_style_from_layout_node(*layout_node, scale);
+        if (range)
+            lookup.baseline_origin = dictionary_lookup_baseline_origin(*range, *range_rect, *this, *layout_node);
+    }
+    return lookup;
 }
 
 UniqueNodeID Page::node_id_at_position(DevicePixelPoint position)

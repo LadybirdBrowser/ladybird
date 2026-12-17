@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    div, input, textarea {
+        display: block;
+        font: 20px monospace;
+        padding: 0;
+        border: 0;
+        width: 20ch;
+    }
+</style>
+<div id="plain">quick brown fox</div>
+<div id="editable" contenteditable>quick brown fox</div>
+<input value="quick brown fox">
+<textarea>quick brown fox</textarea>
+<input type="password" id="password" value="quick brown fox">
+<div id="split">quick br<b>ow</b>n fox</div>
+<script>
+    promiseTest(async () => {
+        const selection = getSelection();
+        const events = [];
+        for (const type of ["selectstart", "selectionchange"])
+            document.addEventListener(type, event => events.push(event.type), true);
+
+        function snapshot(element) {
+            return [
+                document.activeElement,
+                selection.rangeCount,
+                selection.anchorNode,
+                selection.anchorOffset,
+                selection.focusNode,
+                selection.focusOffset,
+                element.selectionStart,
+                element.selectionEnd,
+                element.selectionDirection,
+            ];
+        }
+
+        async function check(element, label, column) {
+            await timeout(0);
+            events.length = 0;
+            const before = snapshot(element);
+            const rect = element.getBoundingClientRect();
+            const x = rect.left + (column + 0.5) * rect.width / 20;
+            const result = internals.dictionaryLookupAt(x, rect.top + 10);
+            await timeout(0);
+            const after = snapshot(element);
+            const unchanged = before.every((value, i) => value === after[i]);
+            println(`${label}: ${JSON.stringify(result)}, unchanged=${unchanged}, events=${JSON.stringify(events)}`);
+        }
+
+        selection.removeAllRanges();
+        await check(plain, "empty", 8);
+        selection.collapse(plain.firstChild, 2);
+        await check(plain, "collapsed", 8);
+        selection.setBaseAndExtent(plain.firstChild, 11, plain.firstChild, 0);
+        await check(plain, "inside selection", 8);
+        await check(plain, "outside selection", 13);
+
+        editable.focus();
+        selection.collapse(editable.firstChild, 2);
+        await check(editable, "contenteditable caret", 8);
+        selection.setBaseAndExtent(editable.firstChild, 5, editable.firstChild, 0);
+        await check(editable, "contenteditable selection", 8);
+
+        for (const control of document.querySelectorAll("input:not([type=password]), textarea")) {
+            await check(control, control.localName + " unfocused", 8);
+            control.focus();
+            control.setSelectionRange(2, 2);
+            await check(control, control.localName + " caret", 8);
+            control.setSelectionRange(0, 5, "backward");
+            await check(control, control.localName + " selection", 8);
+            control.setSelectionRange(0, 11, "backward");
+            await check(control, control.localName + " inside selection", 8);
+        }
+        await check(password, "password", 8);
+        await check(split, "split word", 8);
+    });
+</script>
