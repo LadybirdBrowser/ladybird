@@ -345,7 +345,10 @@ impl RetainedState {
                 .and_then(|parent| records.assigned_style_record(parent))
                 .and_then(|record| records.style_record_custom_property_environment(record.raw()))
                 .unwrap_or(0);
-            let parent_record = parent
+            // Only a store of the element's own needs comparison with the one its parent hands down.
+            let parent_record = record
+                .custom_properties()
+                .and(parent)
                 .and_then(|parent| live.demanded_record(parent))
                 .map(|record| &**record);
             let environment =
@@ -361,8 +364,9 @@ impl RetainedState {
             // The host clears the styles of the descendants of a display:none element, so an element
             // below one may hold no style on the main thread, as may one below an element that left
             // display:none in an earlier transaction of the style update.
-            let below_display_none = !self.held_style_records.contains(node)
-                || parent.is_some_and(|parent| self.hidden_before(parent, scratch));
+            let has_held_style = self.held_style_records.contains(node);
+            let below_display_none =
+                !has_held_style || parent.is_some_and(|parent| self.hidden_before(parent, scratch));
             scratch.note_hidden_before(node, below_display_none || self.record_is_display_none(old));
             let new_record = self.install_record(record, &mut scratch.installed);
             // NB: Where the element installs a copy of the record, as in another custom property environment, the element
@@ -381,7 +385,8 @@ impl RetainedState {
             //     composes again over it. Where the overlay lies over this very record, the pass
             //     computed the element's children and pseudo-elements from the overlay, not from
             //     the record: what the host's composition moves is told from the overlay.
-            if self.computed_group_sets.composition_over_record(node, record).is_some()
+            if old_record.is_animation_overlay()
+                && self.computed_group_sets.composition_over_record(node, record).is_some()
                 && let Some(held) = self.hold_composition(node)
             {
                 scratch.released_compositions.push((node, held));
@@ -416,7 +421,8 @@ impl RetainedState {
             let new = new_record.raw();
             // The main thread swaps in the record where it holds another one, or none, as below an element that was
             // display:none.
-            let main_holds_new = self.held_style_record(node) == Some(new) && !self.cleared_by_ancestor(node, scratch);
+            let main_holds_new =
+                has_held_style && self.held_style_record(node) == Some(new) && !self.cleared_by_ancestor(node, scratch);
             if !main_holds_new {
                 // The element assignment holds this record until the host takes the swap.
                 debug_assert_eq!(
