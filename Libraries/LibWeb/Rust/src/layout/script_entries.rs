@@ -20,7 +20,7 @@ use crate::layout::text_queries::FfiDomTextRange;
 use crate::painting::ffi::FfiBoxModelMetrics;
 use crate::painting::host::FfiCaretPaintKind;
 use crate::painting::paint_read::{GeometryRead, PaintRead, PaintSource};
-use crate::painting::viewport_mapping::{FfiViewportMapping, ViewportSpace};
+use crate::painting::viewport_mapping::{FfiViewportMapping, ResolvedViewportMapping, ViewportSpace};
 use crate::render_state::{DocumentHost, ScriptForcedRead};
 use std::ffi::c_void;
 
@@ -591,24 +591,20 @@ pub struct FfiAutoScrollStep {
 }
 
 /// Works out what an auto scroll of a selection drag does with the pointer at `mouse`, in the coordinates of the
-/// viewport, which is `viewport_size` large, over the scroll container whose box is in `slot`. Answers false where the
+/// viewport, which is `viewport_size` large, over the scroll container whose box is in `slot`. Answers none where the
 /// scroll container has no scrollport the pointer can be constrained to.
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_script_auto_scroll_step(
+pub(crate) fn auto_scroll_step(
     host: &DocumentHost,
     slot: NodeSlotId,
-    viewport_mapping: FfiViewportMapping<'_>,
+    viewport_mapping: &ResolvedViewportMapping,
     viewport_size: &FfiCssPixelSize,
-    mouse: &FfiCssPixelPoint,
-    out: &mut FfiAutoScrollStep,
-) -> bool {
-    let viewport_mapping = viewport_mapping.resolve();
+    mouse: CssPixelPoint,
+) -> Option<FfiAutoScrollStep> {
     let auto_scroll_edge_threshold = CssPixels::from_integer(7);
     let viewport_edge_inset = CssPixels::from_integer(25);
     let zero = CssPixels::from_raw(0);
-    let mouse = CssPixelPoint::from(*mouse);
 
-    let Some(scrollport) = read_rows(host, |rows| {
+    let scrollport = read_rows(host, |rows| {
         if !rows.paintable_row_is_populated(slot) {
             return None;
         }
@@ -625,9 +621,7 @@ pub extern "C" fn layout_script_auto_scroll_step(
         // A scrollport smaller than a pixel has no point the mouse can be constrained to.
         let one = CssPixels::from_integer(1);
         (scrollport.width >= one && scrollport.height >= one).then_some(scrollport)
-    }) else {
-        return false;
-    };
+    })?;
 
     // The scrollport shrunk by per-side effective auto scroll edge thresholds. Sides close to a viewport edge get a
     // larger inset so the distance-based speed ramp works predictably, even if the user's mouse is limited in reach (e.g.
@@ -659,15 +653,14 @@ pub extern "C" fn layout_script_auto_scroll_step(
         zero
     };
 
-    *out = FfiAutoScrollStep {
+    Some(FfiAutoScrollStep {
         scrollport: scrollport.into(),
         scrolls,
         speed: FfiCssPixelPoint {
             x: axis_speed(mouse.x, edge.x, edge.x + edge.width),
             y: axis_speed(mouse.y, edge.y, edge.y + edge.height),
         },
-    };
-    true
+    })
 }
 
 /// The width and height that resizing the element whose box is in `slot` by its resizer sets in its style, as the

@@ -3381,7 +3381,8 @@ void web_navigable_scrolling_note_wheel_event(GC::ForeignCell&, FfiNavigableFact
 
 // Called by Bindings/Rust/src/html/navigable_scrolling.
 void web_navigable_scrolling_facts(LocalNavigable&, FfiNavigableFacts*);
-void web_navigable_scrolling_request_frame(LocalNavigable&, DOM::Document* document_needing_repaint, bool wants_frame);
+void web_navigable_scrolling_request_frame(LocalNavigable&, DOM::Document* document_needing_repaint, bool wants_frame, bool marks_document_box);
+GC::ForeignCell* web_navigable_scrolling_of_document(DOM::Document&);
 bool web_navigable_scrolling_store_viewport_scroll_offset(LocalNavigable&, DOM::Document&, CSSPixelPoint);
 void web_navigable_scrolling_update_hover(LocalNavigable&);
 void web_navigable_scrolling_decode_images_of_shown_documents_at_sizes_drawn(LocalNavigable&);
@@ -3418,12 +3419,20 @@ void web_navigable_scrolling_facts(LocalNavigable& navigable, FfiNavigableFacts*
     *facts = scroll_facts(navigable);
 }
 
-void web_navigable_scrolling_request_frame(LocalNavigable& navigable, DOM::Document* document_needing_repaint, bool wants_frame)
+void web_navigable_scrolling_request_frame(LocalNavigable& navigable, DOM::Document* document_needing_repaint, bool wants_frame, bool marks_document_box)
 {
-    if (document_needing_repaint)
+    if (document_needing_repaint && marks_document_box)
+        static_cast<DOM::Node&>(*document_needing_repaint).set_needs_repaint(InvalidateDisplayList::PaintCommands);
+    else if (document_needing_repaint)
         document_needing_repaint->set_needs_repaint(NavigableScrollingHooks::badge(), InvalidateDisplayList::No);
     if (wants_frame)
         navigable.page().client().request_frame();
+}
+
+GC::ForeignCell* web_navigable_scrolling_of_document(DOM::Document& document)
+{
+    auto navigable = document.navigable();
+    return navigable ? &navigable->scrolling() : nullptr;
 }
 
 bool web_navigable_scrolling_store_viewport_scroll_offset(LocalNavigable& navigable, DOM::Document& document, CSSPixelPoint scroll_offset)

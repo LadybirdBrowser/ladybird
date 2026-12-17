@@ -62,9 +62,7 @@
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/Layout/LayoutRustFFI.h>
 #include <LibWeb/Layout/Node.h>
-#include <LibWeb/Page/AutoScrollHandler.h>
 #include <LibWeb/Page/EventHandler.h>
-#include <LibWeb/Page/MiddleButtonScrollHandler.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Painting/ScrollSnap.h>
@@ -161,10 +159,6 @@ void EventHandler::visit_edges(GC::Cell::Visitor& visitor) const
         visitor.visit(entry.value->state.touch);
     visitor.visit(m_drag_and_drop_operation);
     visitor.visit(m_resize_capture_document);
-    if (m_auto_scroll_handler)
-        m_auto_scroll_handler->visit_edges(visitor);
-    if (m_middle_button_scroll_handler)
-        m_middle_button_scroll_handler->visit_edges(visitor);
 }
 
 // An event over content another process hosts is that process's to handle, at the position in the content's viewport.
@@ -764,14 +758,16 @@ EventResult EventHandler::handle_mousemove(CSSPixelPoint visual_viewport_positio
     // https://w3c.github.io/uievents/#event-type-mousemove
     // NB: The event has no default action, so a page that cancels it leaves a drag going.
     DOM::RustFFI::MouseSelectionInput input {};
-    input.point = m_auto_scroll_handler ? m_auto_scroll_handler->process(visual_viewport_position) : visual_viewport_position;
+    input.point = visual_viewport_position;
+    if (m_navigable->has_scrolling_work(HTML::ScrollingWork::HasAutoScroll))
+        HTML::web_navigable_scrolling_move_auto_scroll_pointer(m_navigable->scrolling(), &input.point);
     (void)run_mouse_selection_step(*document, DOM::RustFFI::MouseSelectionStep::Extend, input);
     return result_of_move(EventResult::Handled);
 }
 
 EventResult EventHandler::handle_mouseup(CSSPixelPoint visual_viewport_position, CSSPixelPoint screen_position, u32 button, u32 buttons, u32 modifiers, Optional<RemoteInputEventTarget>* remote_target)
 {
-    auto middle_button_autoscrolled = m_middle_button_scroll_handler && m_middle_button_scroll_handler->mouse_has_moved_beyond_dead_zone();
+    auto middle_button_autoscrolled = m_navigable->has_scrolling_work(HTML::ScrollingWork::MiddleButtonScrollLeftDeadZone);
 
     ArmedScopeGuard clear_mousedown_tracking_and_stop_selection([&] {
         // NB: A release while another button stays pressed leaves the press going, whose last release ends it. A
@@ -2436,10 +2432,11 @@ void EventHandler::handle_gamepad_disconnected(Gamepad::GamepadHandle handle)
 
 void EventHandler::process_auto_scroll(double frame_timestamp)
 {
-    if (m_auto_scroll_handler)
-        m_auto_scroll_handler->perform_tick();
-    if (m_middle_button_scroll_handler)
-        m_middle_button_scroll_handler->perform_tick(frame_timestamp);
+    if (!m_navigable->has_scrolling_work(HTML::ScrollingWork::HasAutoScroll) && !m_navigable->has_scrolling_work(HTML::ScrollingWork::HasMiddleButtonScroll))
+        return;
+    DOM::RustFFI::MouseSelectionInput input {};
+    if (HTML::web_navigable_scrolling_run_auto_scrolls(m_navigable->scrolling(), frame_timestamp, is_handling_mouse_selection(), &input.point))
+        (void)run_mouse_selection_step(*m_navigable->active_document(), DOM::RustFFI::MouseSelectionStep::Extend, input);
 }
 
 void EventHandler::cancel_keyboard_activation()
@@ -2465,7 +2462,7 @@ DOM::RustFFI::EventResult EventHandler::key_input_step(EventHandler* handler, DO
         handler->m_navigable->page().client().page_did_request_fully_exit_fullscreen();
         return DOM::RustFFI::EventResult::Handled;
     case Step::IsMiddleButtonScrolling:
-        return handler->m_middle_button_scroll_handler ? DOM::RustFFI::EventResult::Handled : DOM::RustFFI::EventResult::Accepted;
+        return handler->m_navigable->has_scrolling_work(HTML::ScrollingWork::HasMiddleButtonScroll) ? DOM::RustFFI::EventResult::Handled : DOM::RustFFI::EventResult::Accepted;
     case Step::StopMiddleButtonScroll:
         handler->stop_middle_button_scroll();
         return DOM::RustFFI::EventResult::Handled;
@@ -2679,7 +2676,7 @@ GC::Ptr<DOM::Node> EventHandler::target_node_for_mouse_position(CSSPixelPoint po
 void EventHandler::run_mousedown_default_actions(Layout::BegunRead const& read, DOM::Document& document, DOM::Node& pressed_node, CSSPixelPoint visual_viewport_position, CSSPixelPoint screen_position, unsigned button, unsigned modifiers, int click_count, bool press_is_locked)
 {
     // NB: A press that ends a middle button scroll has no default actions, whichever document gets it.
-    if (m_middle_button_scroll_handler) {
+    if (m_navigable->has_scrolling_work(HTML::ScrollingWork::HasMiddleButtonScroll)) {
         stop_middle_button_scroll();
         return;
     }
@@ -2702,10 +2699,8 @@ void EventHandler::run_mousedown_default_actions(Layout::BegunRead const& read, 
             return;
 
         if (auto* hit_layout_node = hit->layout_node(read)) {
-            if (auto scrollers = MiddleButtonScrollHandler::find_scrollers(document, *hit_layout_node); scrollers.has_value()) {
-                m_middle_button_scroll_handler = make<MiddleButtonScrollHandler>(document, *scrollers, visual_viewport_position, screen_position);
+            if (HTML::web_navigable_scrolling_start_middle_button_scroll(m_navigable->scrolling(), document, Painting::committed_row_slot(*hit_layout_node).index, &visual_viewport_position, &screen_position))
                 m_navigable->page().set_middle_button_scrolling_navigable({}, m_navigable);
-            }
         }
 
         return;
@@ -2742,15 +2737,10 @@ DOM::RustFFI::MouseSelectionOutcome EventHandler::run_mouse_selection_step(DOM::
 {
     DOM::RustFFI::MouseSelectionOutcome outcome {};
     DOM::RustFFI::rust_html_mouse_selection_step(&m_mouse_selection, &document, step, &input, &outcome);
-    if (outcome.stopped)
-        m_auto_scroll_handler = nullptr;
-    if (outcome.caret_paintable.index != Compositing::RustFFI::INVALID_NODE_SLOT_INDEX) {
-        Layout::ForcedReadScope read { document };
-        if (auto* caret_layout_node = Painting::layout_node_for_committed_slot(read, document.layout_node_arena(), outcome.caret_paintable)) {
-            if (auto container = AutoScrollHandler::find_scrollable_ancestor(*caret_layout_node))
-                m_auto_scroll_handler = make<AutoScrollHandler>(m_navigable, *container);
-        }
-    }
+    if (outcome.stopped && m_navigable->has_scrolling_work(HTML::ScrollingWork::HasAutoScroll))
+        HTML::web_navigable_scrolling_tear_down(m_navigable->scrolling(), HTML::ScrollingTeardown::AutoScroll);
+    if (outcome.caret_paintable.index != Compositing::RustFFI::INVALID_NODE_SLOT_INDEX)
+        HTML::web_navigable_scrolling_start_auto_scroll(m_navigable->scrolling(), document, outcome.caret_paintable.index);
     return outcome;
 }
 
@@ -3108,7 +3098,7 @@ static CSS::StyleNodeID style_node_of_text_or_element(DOM::Node const& node)
     return {};
 }
 
-Optional<EventHandler::SelectionDragForLanes> EventHandler::selection_drag_for_lanes(Layout::BegunRead const& read) const
+Optional<EventHandler::SelectionDragForLanes> EventHandler::selection_drag_for_lanes() const
 {
     if (m_mouse_selection.mode != DOM::RustFFI::MOUSE_SELECTION_MODE_CHARACTER || m_mouse_selection.target)
         return {};
@@ -3131,8 +3121,8 @@ Optional<EventHandler::SelectionDragForLanes> EventHandler::selection_drag_for_l
     SelectionDragForLanes drag { .anchor = anchor_style_node, .anchor_offset = selection->anchor_offset(), .anchor_child = {}, .scrollport = {} };
     for (auto* child = anchor->child_at_index(selection->anchor_offset()); child && !drag.anchor_child; child = child->next_sibling())
         drag.anchor_child = style_node_of_text_or_element(*child);
-    if (m_auto_scroll_handler)
-        drag.scrollport = m_auto_scroll_handler->scrollport_in_viewport(read);
+    if (CSSPixelRect scrollport; m_navigable->has_scrolling_work(HTML::ScrollingWork::HasAutoScroll) && HTML::web_navigable_scrolling_auto_scroll_scrollport(m_navigable->scrolling(), &scrollport))
+        drag.scrollport = scrollport;
     return drag;
 }
 
@@ -3158,7 +3148,8 @@ void EventHandler::stop_updating_selection()
     m_mouse_selection.origin = nullptr;
     m_mouse_selection.target = nullptr;
 
-    m_auto_scroll_handler = nullptr;
+    if (m_navigable->has_scrolling_work(HTML::ScrollingWork::HasAutoScroll))
+        HTML::web_navigable_scrolling_tear_down(m_navigable->scrolling(), HTML::ScrollingTeardown::AutoScroll);
 }
 
 GC::Ref<DOM::Event> EventHandler::create_pointer_event(PointerState& pointer, DOM::Node& target, Utf16FlyString const& name, MouseEventCoordinates const& coordinates, CSSPixelPoint screen_position, i16 button, CSSPixelPoint movement) const
@@ -4605,18 +4596,17 @@ bool EventHandler::has_committed_root_box() const
 
 void EventHandler::stop_middle_button_scroll()
 {
-    if (!m_middle_button_scroll_handler)
+    if (!m_navigable->has_scrolling_work(HTML::ScrollingWork::HasMiddleButtonScroll))
         return;
-    m_middle_button_scroll_handler->request_indicator_repaint();
-    m_middle_button_scroll_handler = nullptr;
+    HTML::web_navigable_scrolling_tear_down(m_navigable->scrolling(), HTML::ScrollingTeardown::MiddleButtonScroll);
     if (m_navigable->page().middle_button_scrolling_navigable().ptr() == m_navigable.ptr())
         m_navigable->page().set_middle_button_scrolling_navigable({}, nullptr);
 }
 
 void EventHandler::update_middle_button_scroll(Badge<Page>, CSSPixelPoint screen_position)
 {
-    if (m_middle_button_scroll_handler)
-        m_middle_button_scroll_handler->update_mouse_screen_position(screen_position);
+    if (m_navigable->has_scrolling_work(HTML::ScrollingWork::HasMiddleButtonScroll))
+        HTML::web_navigable_scrolling_move_middle_button_scroll_pointer(m_navigable->scrolling(), &screen_position);
 }
 
 // A press anywhere ends a middle button scroll.
@@ -4628,7 +4618,7 @@ void EventHandler::end_middle_button_scroll_for_press(Badge<Page>)
 // So does the release of the middle button that a scroll was dragged with.
 void EventHandler::end_middle_button_scroll_after_release_elsewhere(Badge<Page>, u32 button)
 {
-    if (button == UIEvents::MouseButton::Middle && m_middle_button_scroll_handler && m_middle_button_scroll_handler->mouse_has_moved_beyond_dead_zone())
+    if (button == UIEvents::MouseButton::Middle && m_navigable->has_scrolling_work(HTML::ScrollingWork::MiddleButtonScrollLeftDeadZone))
         stop_middle_button_scroll();
 }
 

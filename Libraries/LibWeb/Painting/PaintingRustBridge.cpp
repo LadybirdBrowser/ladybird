@@ -36,7 +36,6 @@
 #include <LibWeb/Layout/LayoutRustFFI.h>
 #include <LibWeb/Layout/Node.h>
 #include <LibWeb/Page/EventHandler.h>
-#include <LibWeb/Page/MiddleButtonScrollHandler.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Painting/ChromeMetrics.h>
@@ -517,9 +516,9 @@ static void fill_recording_inputs(RecordingInputsStorage& storage, Layout::Begun
     inputs.chrome_metrics = document.page().chrome_metrics();
     inputs.paint_viewport_scrollbars = should_paint_viewport_scrollbars();
     if (auto navigable = document.navigable()) {
-        if (auto handler = navigable->event_handler().middle_button_scroll_handler(); handler.has_value()) {
+        if (auto origin = navigable->middle_button_scroll_origin(); origin.has_value()) {
             inputs.middle_button_scroll_active = true;
-            inputs.middle_button_scroll_origin = handler->origin();
+            inputs.middle_button_scroll_origin = *origin;
         }
     }
     inputs.publishes_recording = cache_mode == PaintCommandCacheMode::ReadWrite;

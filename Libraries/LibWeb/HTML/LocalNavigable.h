@@ -76,7 +76,7 @@ class PendingDocument;
 // What the scrolls of a navigable have to do, which the cell of them keeps current. Laid out as ScrollingWork in
 // Bindings/Rust/src/html/navigable_scrolling/mod.rs.
 struct ScrollingWork {
-    enum Flag : u8 {
+    enum Flag : u16 {
         RunsScrollsForRenderingUpdate = 1 << 0,
         AdoptsEveryUpdate = 1 << 1,
         SnapsGesturesAfterLayout = 1 << 2,
@@ -85,12 +85,16 @@ struct ScrollingWork {
         HasUserScrollInFlight = 1 << 5,
         HasWheelUserScrollGestureHold = 1 << 6,
         HasHeldScrollKey = 1 << 7,
+        HasAutoScroll = 1 << 8,
+        HasMiddleButtonScroll = 1 << 9,
+        MiddleButtonScrollLeftDeadZone = 1 << 10,
     };
-    u8 flags;
+    u16 flags;
     u32 held_scroll_key;
     u64 compositor_user_input_scroll_count;
     bool has_wheel_latched_scroller;
     Web::AsyncScrollNodeStableID wheel_latched_scroller;
+    CSSPixelPoint middle_button_scroll_origin;
 };
 
 class WEB_API LocalNavigable : public Navigable {
@@ -284,6 +288,12 @@ public:
     bool has_scrolling_work(ScrollingWork::Flag flag) const { return m_scrolling_work && (m_scrolling_work->flags & flag); }
     bool holds_scroll_key(u32 key) const { return has_scrolling_work(ScrollingWork::HasHeldScrollKey) && m_scrolling_work->held_scroll_key == key; }
     void release_held_scroll_key();
+    Optional<CSSPixelPoint> middle_button_scroll_origin() const
+    {
+        if (!has_scrolling_work(ScrollingWork::HasMiddleButtonScroll))
+            return {};
+        return m_scrolling_work->middle_button_scroll_origin;
+    }
     u64 compositor_user_input_scroll_count() const { return m_scrolling_work ? m_scrolling_work->compositor_user_input_scroll_count : 0; }
     Optional<Web::AsyncScrollNodeStableID> wheel_latched_scroller() const
     {
@@ -607,6 +617,8 @@ enum class ScrollingTeardown : u8 {
     DocumentReplaced,
     CompositorProcessReconnected,
     HeldScrollKey,
+    AutoScroll,
+    MiddleButtonScroll,
 };
 void web_navigable_scrolling_tear_down(GC::ForeignCell&, ScrollingTeardown);
 void web_navigable_scrolling_take_unsent_scroll_requests(GC::ForeignCell&, u8 const** bytes, size_t* size);
@@ -616,7 +628,15 @@ WebIDL::Promise* web_navigable_scrolling_perform_a_scroll(GC::ForeignCell&, DOM:
 // The default action of a key that scrolls, a DOM::RustFFI::KeyScroll, from the scroll target.
 void web_navigable_scrolling_scroll_for_key(GC::ForeignCell&, DOM::Document&, DOM::Node const* scroll_target, u32 key, u8 scroll);
 void web_navigable_scrolling_scroll_by_wheel_step(GC::ForeignCell&, DOM::Document&, u32 slot, double delta_x, double delta_y, bool& performed_default_action);
-bool web_navigable_scrolling_scroll_box_by_user_input(GC::ForeignCell&, UserScrollGestureHold*, DOM::Document&, u32 slot, double delta_x, double delta_y);
+void web_navigable_scrolling_start_auto_scroll(GC::ForeignCell&, DOM::Document&, u32 caret_slot);
+// Moves `mouse` to where the pointer of the selection the auto scroll scrolls for goes.
+void web_navigable_scrolling_move_auto_scroll_pointer(GC::ForeignCell&, CSSPixelPoint* mouse);
+bool web_navigable_scrolling_auto_scroll_scrollport(GC::ForeignCell&, CSSPixelRect*);
+// Runs a tick of the auto scroll and the middle button scroll, and answers whether to extend the selection to
+// `selection_point` after the auto scroll scrolled.
+bool web_navigable_scrolling_run_auto_scrolls(GC::ForeignCell&, double frame_timestamp, bool is_handling_mouse_selection, CSSPixelPoint* selection_point);
+bool web_navigable_scrolling_start_middle_button_scroll(GC::ForeignCell&, DOM::Document&, u32 hit_slot, CSSPixelPoint const* origin, CSSPixelPoint const* screen_origin);
+void web_navigable_scrolling_move_middle_button_scroll_pointer(GC::ForeignCell&, CSSPixelPoint const* screen_position);
 enum class VisualViewportZoom : u8 {
     Reset,
     ByPinch,

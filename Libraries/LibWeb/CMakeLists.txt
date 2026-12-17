@@ -415,9 +415,7 @@ set(SOURCES
     Namespace.cpp
     NavigationTiming/PerformanceNavigationTiming.cpp
     NotificationsAPI/Notification.cpp
-    Page/AutoScrollHandler.cpp
     Page/EventHandler.cpp
-    Page/MiddleButtonScrollHandler.cpp
     Page/Page.cpp
     Page/PageCursor.cpp
     Page/PageHoverLink.cpp

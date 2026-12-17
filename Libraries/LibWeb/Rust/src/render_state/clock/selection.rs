@@ -69,7 +69,7 @@ impl SelectionDrag {
         })
     }
 
-    /// `point`, in CSS pixels of the viewport, as the host's `AutoScrollHandler::process` keeps it in the scrollport.
+    /// `point`, in CSS pixels of the viewport, as the auto scroll keeps it in the scrollport.
     fn constrained(self, x: f32, y: f32) -> (f32, f32) {
         let Some(scrollport) = self.scrollport else {
             return (x, y);

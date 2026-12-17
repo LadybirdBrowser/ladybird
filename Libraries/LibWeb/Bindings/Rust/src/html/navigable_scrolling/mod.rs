@@ -11,6 +11,7 @@
 //! its viewport's scroll offset, which much else reads; everything else about its scrolls lives here.
 
 mod adopt;
+mod auto_scrolls;
 mod exports;
 mod gestures;
 mod perform;
@@ -100,22 +101,26 @@ pub(crate) struct NavigableFacts {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub(crate) struct ScrollingWork {
-    flags: u8,
+    flags: u16,
     held_scroll_key: u32,
     compositor_user_input_scroll_count: u64,
     has_wheel_latched_scroller: bool,
     wheel_latched_scroller: StableId,
+    middle_button_scroll_origin: FfiCssPixelPoint,
 }
 
 impl ScrollingWork {
-    const RUNS_SCROLLS_FOR_RENDERING_UPDATE: u8 = 1 << 0;
-    const ADOPTS_EVERY_UPDATE: u8 = 1 << 1;
-    const SNAPS_GESTURES_AFTER_LAYOUT: u8 = 1 << 2;
-    const HAS_UNSENT_SCROLL_REQUESTS: u8 = 1 << 3;
-    const HAS_USER_SCROLL_GESTURE: u8 = 1 << 4;
-    const HAS_USER_SCROLL_IN_FLIGHT: u8 = 1 << 5;
-    const HAS_WHEEL_USER_SCROLL_GESTURE_HOLD: u8 = 1 << 6;
-    const HAS_HELD_SCROLL_KEY: u8 = 1 << 7;
+    const RUNS_SCROLLS_FOR_RENDERING_UPDATE: u16 = 1 << 0;
+    const ADOPTS_EVERY_UPDATE: u16 = 1 << 1;
+    const SNAPS_GESTURES_AFTER_LAYOUT: u16 = 1 << 2;
+    const HAS_UNSENT_SCROLL_REQUESTS: u16 = 1 << 3;
+    const HAS_USER_SCROLL_GESTURE: u16 = 1 << 4;
+    const HAS_USER_SCROLL_IN_FLIGHT: u16 = 1 << 5;
+    const HAS_WHEEL_USER_SCROLL_GESTURE_HOLD: u16 = 1 << 6;
+    const HAS_HELD_SCROLL_KEY: u16 = 1 << 7;
+    const HAS_AUTO_SCROLL: u16 = 1 << 8;
+    const HAS_MIDDLE_BUTTON_SCROLL: u16 = 1 << 9;
+    const MIDDLE_BUTTON_SCROLL_LEFT_DEAD_ZONE: u16 = 1 << 10;
 }
 
 /// The user input being handled.
@@ -128,11 +133,13 @@ pub(crate) struct UserScrollInput {
 
 unsafe extern "C" {
     fn web_navigable_scrolling_facts(navigable: *mut c_void, facts: &mut NavigableFacts);
-    /// Asks for a frame of the navigable, and for a repaint of the document if it is not null.
+    /// Asks for a frame of the navigable, and for a repaint of the document if it is not null, which marks the box of
+    /// the document for one with `marks_document_box`.
     fn web_navigable_scrolling_request_frame(
         navigable: *mut c_void,
         document_needing_repaint: *mut c_void,
         wants_frame: bool,
+        marks_document_box: bool,
     );
     /// The viewport's part of storing a scroll offset, which answers whether it moved the viewport.
     fn web_navigable_scrolling_store_viewport_scroll_offset(
@@ -370,6 +377,9 @@ struct State {
     /// The key that scrolled last while it is held, which holds the boxes it scrolls.
     held_scroll_key: Option<u32>,
     scroll_key_gesture_hold: Option<Box<UserScrollGestureHold>>,
+    auto_scroll_gesture_hold: Option<Box<UserScrollGestureHold>>,
+    /// One hold for each axis's scroller, since the two can be in different documents.
+    middle_button_scroll_gesture_holds: [Option<Box<UserScrollGestureHold>>; 2],
     user_scroll_gesture_hold_counts: HashMap<StableId, usize>,
     compositor_wheel_latched_scroller: Option<StableId>,
     scroll_sequences_may_have_completed: bool,
@@ -400,6 +410,8 @@ pub(crate) struct NavigableScrolling {
     main_thread_smooth_scrolls: GcRefCell<Vec<MainThreadSmoothScroll>>,
     timer: GcRefCell<Option<CppTimer>>,
     active_document: GcRefCell<Option<Document>>,
+    auto_scroll: GcRefCell<Option<auto_scrolls::AutoScroll>>,
+    middle_button_scroll: GcRefCell<Option<auto_scrolls::MiddleButtonScroll>>,
     #[gc(untraced = "C++ reads it")]
     work: core::cell::Cell<ScrollingWork>,
     #[gc(untraced = "it holds no GC cells")]
@@ -442,7 +454,12 @@ impl Drop for CallIn<'_> {
         if wants_frame || !document_needing_repaint.is_null() {
             // SAFETY: The navigable is live, and so is its active document.
             unsafe {
-                web_navigable_scrolling_request_frame(scrolling.navigable(), document_needing_repaint, wants_frame);
+                web_navigable_scrolling_request_frame(
+                    scrolling.navigable(),
+                    document_needing_repaint,
+                    wants_frame,
+                    false,
+                );
             }
         }
         scrolling.publish_work();
@@ -458,12 +475,15 @@ fn create(vm: &Vm, navigable: CppCell, active_document: Option<Document>) -> Scr
         main_thread_smooth_scrolls: GcRefCell::new(Vec::new()),
         timer: GcRefCell::new(None),
         active_document: GcRefCell::new(active_document),
+        auto_scroll: GcRefCell::new(None),
+        middle_button_scroll: GcRefCell::new(None),
         work: core::cell::Cell::new(ScrollingWork {
             flags: 0,
             held_scroll_key: 0,
             compositor_user_input_scroll_count: 0,
             has_wheel_latched_scroller: false,
             wheel_latched_scroller: StableId::of(0, NodeKind::Viewport),
+            middle_button_scroll_origin: FfiCssPixelPoint::default(),
         }),
         input: core::cell::Cell::default(),
         state: RefCell::new(State {
@@ -695,7 +715,14 @@ impl NavigableScrolling {
         drop(state);
         let document = document_needing_repaint.map_or(core::ptr::null_mut(), Document::ptr);
         // SAFETY: The navigable is live, and so is the document.
-        unsafe { web_navigable_scrolling_request_frame(self.navigable(), document, document_needing_repaint.is_none()) }
+        unsafe {
+            web_navigable_scrolling_request_frame(
+                self.navigable(),
+                document,
+                document_needing_repaint.is_none(),
+                false,
+            );
+        }
     }
 
     fn device_scroll_offset(&self, offset: CssPixelPoint) -> libgfx_rust::FloatPoint {
@@ -779,7 +806,7 @@ impl NavigableScrolling {
         let state = self.state.borrow();
         let sequences = self.sequences.borrow();
         let mut flags = 0;
-        let mut note = |condition: bool, flag: u8| {
+        let mut note = |condition: bool, flag: u16| {
             if condition {
                 flags |= flag;
             }
@@ -826,6 +853,15 @@ impl NavigableScrolling {
             ScrollingWork::HAS_WHEEL_USER_SCROLL_GESTURE_HOLD,
         );
         note(state.held_scroll_key.is_some(), ScrollingWork::HAS_HELD_SCROLL_KEY);
+        note(self.auto_scroll.borrow().is_some(), ScrollingWork::HAS_AUTO_SCROLL);
+        let middle_button_scroll = self.middle_button_scroll.borrow();
+        note(middle_button_scroll.is_some(), ScrollingWork::HAS_MIDDLE_BUTTON_SCROLL);
+        note(
+            middle_button_scroll
+                .as_ref()
+                .is_some_and(|scroll| scroll.mouse_has_moved_beyond_dead_zone),
+            ScrollingWork::MIDDLE_BUTTON_SCROLL_LEFT_DEAD_ZONE,
+        );
         let latched_scroller = state.compositor_wheel_latched_scroller;
         self.work.set(ScrollingWork {
             flags,
@@ -833,6 +869,9 @@ impl NavigableScrolling {
             compositor_user_input_scroll_count: state.compositor_context_user_input_scroll_count,
             has_wheel_latched_scroller: latched_scroller.is_some(),
             wheel_latched_scroller: latched_scroller.unwrap_or(self.work.get().wheel_latched_scroller),
+            middle_button_scroll_origin: middle_button_scroll
+                .as_ref()
+                .map_or_else(FfiCssPixelPoint::default, |scroll| scroll.origin.into()),
         });
     }
 
