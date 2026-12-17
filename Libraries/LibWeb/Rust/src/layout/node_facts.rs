@@ -7,6 +7,7 @@
 use super::formatting_context::{PixelFraction, ReplacedIntrinsicSize};
 use super::*;
 use crate::css::style::{NaturalSize, ReplacedContentInput};
+use crate::painting::paint_read::{GeometryRead as _, PaintRead, PaintRow as _};
 
 #[inline]
 pub(crate) fn node_may_have_replaced_content_facts(data: &NodeData) -> bool {
@@ -2120,19 +2121,111 @@ mod node_facts_tests {
     }
 }
 
-/// Writes the inline size that the document's content asks for, as the last full layout measured it, in raw CSS pixels
-/// to `size` and returns true, or returns false if no layout measured it.
+/// The bottom edge of the margin box of the absolutely positioned box `id`, where no ancestor that clips its overflow cuts
+/// it off. Only the chain of containing blocks from its own up to `root` or the viewport counts, as an ancestor that clips
+/// its overflow clips no box whose containing block is outside it, and the root's overflow and that of the viewport are
+/// those of the page itself.
+fn bottom_edge_of_positioned_box(rows: &impl PaintRead, id: NodeSlotId, root: NodeSlotId) -> CssPixels {
+    let border_box = crate::painting::paintable_geometry::first_fragment_border_box_rect(rows, id);
+    let (margin, _, _) = crate::painting::paintable_geometry::unbroken_box_model(rows, id);
+    let mut bottom = border_box.bottom() + margin.bottom;
+    let mut ancestor = rows.node_containing_block_if_live(id);
+    while let Some(containing_block) = ancestor {
+        if containing_block == root || rows.node_kind_if_live(containing_block) == Some(NodeKind::Viewport) {
+            break;
+        }
+        if rows.paintable_row_is_populated(containing_block)
+            && rows
+                .node_style_if_live(containing_block)
+                .is_some_and(|style| style.overflow_y() != crate::css::css_enums::overflow::VISIBLE)
+        {
+            let padding_box =
+                crate::painting::paintable_geometry::first_fragment_padding_box_rect(rows, containing_block);
+            bottom = bottom.min(padding_box.bottom());
+        }
+        ancestor = rows.node_containing_block_if_live(containing_block);
+    }
+    bottom
+}
+
+/// The position of the box `id`, which is static for a text node.
+fn position_of(rows: &impl PaintRead, id: NodeSlotId) -> Option<u8> {
+    let row = rows.node(id)?;
+    (!kind_is_text(row.kind())).then(|| node_position(row.style()))
+}
+
+/// Whether the box `id` is a fixed box that the viewport contains, or is in one.
+fn is_in_viewport_fixed_box(rows: &impl PaintRead, id: NodeSlotId, root: NodeSlotId) -> bool {
+    let mut ancestor = Some(id);
+    while let Some(box_id) = ancestor.filter(|&box_id| box_id != root) {
+        let containing_block = rows.node_containing_block_if_live(box_id);
+        if position_of(rows, box_id) == Some(crate::css::css_enums::positioning::FIXED)
+            && containing_block.is_some_and(|block| rows.node_kind_if_live(block) == Some(NodeKind::Viewport))
+        {
+            return true;
+        }
+        ancestor = containing_block;
+    }
+    false
+}
+
+/// Writes the size that the document's content asks for to `size` and returns true, or returns false if no layout
+/// measured it or the document element, whose style node is `document_element`, has no committed box. The width is the
+/// inline size the last full layout measured.
 #[unsafe(no_mangle)]
-pub extern "C" fn render_state_content_inline_size(
+pub extern "C" fn render_state_size_of_content(
     host: &crate::render_state::DocumentHost,
     read: &crate::render_state::BegunRead,
-    size: &mut i32,
+    document_element: u32,
+    size: &mut crate::layout::FfiCssPixelSize,
 ) -> bool {
-    let measured = super::shell_reads::read_arena(host, read, (), |arena, ()| arena.content_inline_size());
-    let Some(measured) = measured else {
+    let Some(width) = super::shell_reads::read_arena(host, read, (), |arena, ()| arena.content_inline_size()) else {
         return false;
     };
-    *size = measured.raw_value();
+    let identities = host.row_identities(read);
+    let Some(root) = crate::css::style::tree::StyleNodeID::from_raw(document_element)
+        .and_then(|style_node| identities.bound_row(style_node))
+        .filter(|&row| identities.shell_facts(row).is_some())
+    else {
+        return false;
+    };
+    let height = host.read_rows(read, true, |rows| {
+        if !rows.paintable_row_is_populated(root) {
+            return None;
+        }
+
+        // NB: The content's height is that of the document element's margin box, and of what overflows it, which is in
+        //     the coordinates of the document as well. The viewport is not part of it, so that a page whose content
+        //     shrinks asks for less.
+        let border_box = crate::painting::paintable_geometry::first_fragment_border_box_rect(rows, root);
+        let (margin, _, _) = crate::painting::paintable_geometry::unbroken_box_model(rows, root);
+        let mut bottom = border_box.bottom() + margin.bottom;
+        if let Some(overflow) = crate::painting::paintable_geometry::scrollable_overflow_rect(rows, root) {
+            bottom = bottom.max(overflow.bottom());
+        }
+
+        // The overflow leaves out some absolutely positioned boxes, so the content reaches at least as far down as their
+        // margin boxes do in the document, as far as they show. The width that layout measured has them already.
+        rows.for_each_node_in_layout_subtree_in_pre_order_with_pruning(root, |id| {
+            let position = position_of(rows, id);
+            let is_absolutely_positioned = position == Some(crate::css::css_enums::positioning::ABSOLUTE)
+                || position == Some(crate::css::css_enums::positioning::FIXED);
+            // NB: A fixed box that the viewport contains is placed in the viewport, whose size this is to give, so
+            //     neither it nor what it contains is part of the content, as in the document's scrollable overflow.
+            if is_absolutely_positioned
+                && rows.paintable_row_is_populated(id)
+                && !is_in_viewport_fixed_box(rows, id, root)
+            {
+                bottom = bottom.max(bottom_edge_of_positioned_box(rows, id, root));
+            }
+            true
+        });
+        Some(bottom)
+    });
+    let Some(height) = height else {
+        return false;
+    };
+    *size = crate::layout::FfiCssPixelSize { width, height };
     true
 }
 
