@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<style>
+    @keyframes slide { from { translate: 0px; } to { translate: 100px; } }
+    .scroller { overflow: scroll; width: 100px; height: 100px; }
+    .content { height: 300px; }
+    .named { scroll-timeline: --slide; }
+    .other { scroll-timeline: --other; }
+    #target { animation: slide 1s linear; animation-timeline: --slide; }
+</style>
+<div id="first" class="scroller named"><div class="content"></div></div>
+<div id="second" class="scroller named"><div class="content"></div></div>
+<div id="target"></div>
+<script>
+    promiseTest(async () => {
+        // Both scrollers start with the same style. Changing only the second declaration
+        // changes which timeline the animation should follow.
+        const second = document.getElementById("second");
+        const target = document.getElementById("target");
+        async function printSource() {
+            await animationFrame();
+            await animationFrame();
+            println(target.getAnimations()[0].timeline.source.id);
+        }
+        await printSource();
+        second.classList.replace("named", "other");
+        await printSource();
+        second.classList.replace("other", "named");
+        await printSource();
+        second.classList.remove("named");
+        await printSource();
+    });
+</script>
