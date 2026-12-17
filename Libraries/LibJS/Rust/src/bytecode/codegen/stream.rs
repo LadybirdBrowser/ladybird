@@ -14,7 +14,7 @@
 //! A local that sits on the stack can be overwritten before it gets consumed, as in `x + (x = 1)`. Locals are never
 //! captured, so that only a write in the code being generated can do that: a write takes a copy for what holds the local
 //! on the stack right before it happens. A copy made in one arm of a branch would not happen in the other arm, so
-//! before a branch inside an expression every local on the stack gets copied.
+//! before a branch inside an expression the locals on the stack that both arms need get copied.
 
 use crate::ast::BinaryOp;
 use crate::ast::DeclarationKind;
@@ -1533,21 +1533,24 @@ impl Generator<'_> {
     #[inline(always)]
     fn before_write_to_local(&mut self, local: Operand) {
         if !self.context.stream.values.is_empty() {
-            self.copy_from_stack(|operand| operand == local);
+            self.copy_from_stack(0, |operand| operand == local);
         }
     }
 
-    /// Copies each operand on the stack that `needs_copy`.
-    fn copy_from_stack(&mut self, needs_copy: impl Fn(Operand) -> bool) {
+    /// Copies each operand that `needs_copy` below the top `exempt_count` values on the stack.
+    fn copy_from_stack(&mut self, exempt_count: usize, needs_copy: impl Fn(Operand) -> bool) {
         let mut copies = core::mem::take(&mut self.context.stream.spare_local_copies);
         copies.clear();
-        for index in 0..self.context.stream.values.len() {
+        let value_count = self.context.stream.values.len();
+        for index in 0..value_count {
             let mut value = self.context.stream.values[index];
-            value.for_each_read_operand(|operand| {
-                if needs_copy(*operand) {
-                    *operand = self.copy_once(*operand, &mut copies);
-                }
-            });
+            if index + exempt_count < value_count {
+                value.for_each_read_operand(|operand| {
+                    if needs_copy(*operand) {
+                        *operand = self.copy_once(*operand, &mut copies);
+                    }
+                });
+            }
             if !copies.is_empty() {
                 value.copies_end = self.next_temporary();
             }
@@ -1568,7 +1571,11 @@ impl Generator<'_> {
 
     /// Whatever is about to happen happens in only some of the ways through the code, so copies have to come first.
     pub(super) fn copy_locals_on_stack(&mut self) {
-        self.copy_from_stack(|operand| operand.is_local() || operand.is_argument());
+        self.copy_locals_below(0);
+    }
+
+    fn copy_locals_below(&mut self, exempt_count: usize) {
+        self.copy_from_stack(exempt_count, |operand| operand.is_local() || operand.is_argument());
     }
 
     /// Makes `dst` hold `value`, which is either in a temporary that the last instruction wrote or takes a move.
@@ -2363,7 +2370,7 @@ impl Generator<'_> {
 
     /// `?.`, after the value on top of the stack: what follows only happens if that is neither `null` nor `undefined`.
     pub(super) fn optional_link(&mut self, is_first_of_chain: bool) {
-        self.copy_locals_on_stack();
+        self.copy_locals_below(1);
         if is_first_of_chain {
             let stream = &mut self.context.stream;
             let (base, around) = stream.values.split_last().expect("a chain has a base");
