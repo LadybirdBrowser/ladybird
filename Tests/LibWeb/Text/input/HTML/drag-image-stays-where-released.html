@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<style>
+    body {
+        margin: 0;
+    }
+    #source {
+        width: 60px;
+        height: 40px;
+        background: green;
+    }
+</style>
+<div id="source" draggable="true"></div>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        await internals.mouseEventThroughUIProcess("mousedown", 30, 20);
+        await internals.mouseEventThroughUIProcess("mousemove", 30, 30, { buttons: 1 });
+        await internals.mouseEventThroughUIProcess("mousemove", 130, 120, { buttons: 1 });
+        println(`Dragged: ${internals.dragImageRect()}`);
+
+        // The page is busy as the button is released, so the drag goes on for it while the pointer moves away, also with
+        // the button pressed again.
+        const events = [
+            internals.mouseEventThroughUIProcess("mousemove", 230, 220, { buttons: 1 }),
+            internals.mouseEventThroughUIProcess("mouseup", 230, 220),
+            internals.mouseEventThroughUIProcess("mousemove", 430, 320),
+            internals.mouseEventThroughUIProcess("mousedown", 430, 320),
+            internals.mouseEventThroughUIProcess("mousemove", 530, 420, { buttons: 1 }),
+            internals.mouseEventThroughUIProcess("mouseup", 530, 420),
+        ];
+        const start = performance.now();
+        let rect;
+        do {
+            rect = internals.dragImageRect();
+        } while (rect !== "[200,200 60x40]" && performance.now() - start < 10000);
+        println(`Released while the page is busy: ${rect}`);
+
+        // The moves after the release leave the image there.
+        const released = performance.now();
+        while (rect === "[200,200 60x40]" && performance.now() - released < 200) rect = internals.dragImageRect();
+        println(`Moved away while the page is busy: ${rect}`);
+
+        await Promise.all(events);
+        println(`After the drop: ${internals.dragImageRect()}`);
+    });
+</script>

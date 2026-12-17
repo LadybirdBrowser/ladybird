@@ -95,6 +95,7 @@ struct DragAndDropInput {
     u32 button;
     u32 buttons;
     u32 modifiers;
+    u64 input_event_id;
 };
 
 struct DraggedFile {
@@ -1998,6 +1999,7 @@ EventResult EventHandler::handle_drag_and_drop_event(DragEvent::Type type, CSSPi
         .button = button,
         .buttons = buttons,
         .modifiers = modifiers,
+        .input_event_id = m_handling_input_event_id,
     };
 
     auto was_dragging = should_ignore_device_input_event();
@@ -2087,6 +2089,7 @@ EventResult EventHandler::cancel_drag_and_drop_event(CSSPixelPoint visual_viewpo
             .button = button,
             .buttons = buttons,
             .modifiers = modifiers,
+            .input_event_id = m_handling_input_event_id,
         };
         auto drag_and_drop_result = web_html_end_drag_and_drop(*operation, *document, false, input);
         // NB: A cancelation that arrives while an iteration of the operation is running ends it after that iteration,

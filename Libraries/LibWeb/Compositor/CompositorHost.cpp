@@ -255,11 +255,11 @@ OwnPtr<Snapshot> CompositorHost::snapshot_element(DOM::Document const& document,
     return connection->snapshot_element(document, document_host, read, viewport, inputs, text_fragment_ranges, element, publish, maximum_size, point_in_viewport, size, point_in_raster);
 }
 
-void CompositorHost::show_drag_image(Web::CompositorContextId context_id, Snapshot const& snapshot, Gfx::FloatSize size, Gfx::FloatPoint hot_spot, Gfx::FloatPoint position)
+void CompositorHost::show_drag_image(Web::CompositorContextId context_id, Snapshot const& snapshot, Gfx::FloatSize size, Gfx::FloatPoint hot_spot, Gfx::FloatPoint position, u64 input_event_id)
 {
     // A compositor that took the place of the one that made the snapshot does not know it.
     if (auto* connection = compositor_connection(); connection && connection == snapshot.connection())
-        connection->show_drag_image(context_id, snapshot.token(), size, hot_spot, position);
+        connection->show_drag_image(context_id, snapshot.token(), size, hot_spot, position, input_event_id);
 }
 
 void CompositorHost::hide_drag_image(Web::CompositorContextId context_id)

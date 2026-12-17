@@ -41,8 +41,10 @@ impl CompositorCore {
     }
 
     /// Shows the snapshot over the outermost context that the context is nested in, with its hot spot at the position,
-    /// which is in device pixels of the context. A position that cannot be placed in the outermost context leaves the
-    /// image where it was.
+    /// which is in device pixels of the context. Where the outermost context saw the pointer dragged to, as of the input
+    /// event with the ID or after it, takes the place of the position. A position that cannot be placed in the outermost
+    /// context leaves the image where it was.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn show_drag_image(
         &self,
         client: WebContentClientId,
@@ -51,6 +53,7 @@ impl CompositorCore {
         size: FloatSize,
         hot_spot: FloatPoint,
         position: FloatPoint,
+        input_event_id: u64,
     ) {
         let snapshot = self
             .snapshots
@@ -67,7 +70,10 @@ impl CompositorCore {
             .context_if_present(outermost_context_id)
             .expect("the outermost context exists");
         let shows_image_of_context = |image: &DragImage| image.client == client && image.source_context == context_id;
-        let pointer = pointer.or_else(|| {
+        let pointer_seen_by_compositor = outermost_context
+            .borrow()
+            .position_of_pointer_drag_as_of(input_event_id);
+        let pointer = pointer_seen_by_compositor.or(pointer).or_else(|| {
             outermost_context
                 .borrow()
                 .drag_image()
@@ -83,9 +89,33 @@ impl CompositorCore {
             size,
             hot_spot,
             pointer,
+            input_event_id,
         };
         if outermost_context.borrow_mut().set_drag_image(Some(drag_image)) {
             self.request_present_at_presented_viewport_rect(outermost_context_id);
+        }
+    }
+
+    /// A drag image over the context moves with the pointer that the context sees dragged.
+    pub(super) fn move_drag_image_with_pointer(
+        &self,
+        context_id: CompositorContextId,
+        context: &RefCell<ContextState>,
+        pointer: FloatPoint,
+    ) {
+        let drag_image = context.borrow().drag_image().cloned();
+        // The image of a drag that WebContent has yet to end stays where that drag was released.
+        let Some(drag_image) =
+            drag_image.filter(|image| context.borrow().is_of_latest_pointer_drag(image.input_event_id))
+        else {
+            return;
+        };
+        let drag_image = DragImage {
+            pointer: Some(pointer),
+            ..drag_image
+        };
+        if context.borrow_mut().set_drag_image(Some(drag_image)) {
+            self.request_present_at_presented_viewport_rect(context_id);
         }
     }
 

@@ -390,6 +390,15 @@ impl InputTraceRecorder {
     }
 }
 
+/// The latest drag of the pointer with the primary button held, as the mouse events from the UI tell of it.
+#[derive(Default)]
+struct PointerDrag {
+    /// The input event that pressed the button.
+    press: u64,
+    /// The latest input event that moved the pointer, and where to.
+    latest_move: Option<(u64, FloatPoint)>,
+}
+
 pub struct ContextState {
     host: Rc<Host>,
     web_content_client_id: WebContentClientId,
@@ -440,6 +449,7 @@ pub struct ContextState {
     scrollbar_paging_timer_is_armed: bool,
     pointer_in_nested_contexts: PointerInNestedContexts,
     pointer_position: Option<FloatPoint>,
+    pointer_drag: PointerDrag,
     animated_content_was_under_pointer: bool,
     reported_raster_scale_of_embedding: Option<f64>,
     scroll_fling_controller: ScrollFlingController,
@@ -548,6 +558,7 @@ impl ContextState {
             scrollbar_paging_timer_is_armed: Default::default(),
             pointer_in_nested_contexts: Default::default(),
             pointer_position: Default::default(),
+            pointer_drag: Default::default(),
             animated_content_was_under_pointer: Default::default(),
             reported_raster_scale_of_embedding: None,
             scroll_fling_controller: Default::default(),

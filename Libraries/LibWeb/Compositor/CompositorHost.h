@@ -183,8 +183,8 @@ public:
     OwnPtr<Snapshot> snapshot_element(DOM::Document const&, Layout::RustFFI::DocumentHost const&, Layout::BegunRead const&, Compositing::RustFFI::NodeSlotId viewport, Layout::RustFFI::FfiRecordingInputs const&, ReadonlySpan<GC::Ref<DOM::Range>> text_fragment_ranges, Compositing::RustFFI::NodeSlotId element, Layout::RustFFI::FfiRecordingPublishCallbacks const&, Optional<CSSPixelSize> maximum_size, Optional<CSSPixelPoint> point_in_viewport, CSSPixelSize& size, CSSPixelPoint& point_in_raster) const;
     // Has the compositor show the snapshot as the image of a drag that started in a document of the context, with the
     // hot spot of the snapshot under the pointer. The size, the hot spot and the position of the pointer are in device
-    // pixels.
-    void show_drag_image(Web::CompositorContextId, Snapshot const&, Gfx::FloatSize, Gfx::FloatPoint hot_spot, Gfx::FloatPoint position);
+    // pixels, and the position is that of the input event with the ID.
+    void show_drag_image(Web::CompositorContextId, Snapshot const&, Gfx::FloatSize, Gfx::FloatPoint hot_spot, Gfx::FloatPoint position, u64 input_event_id);
     void hide_drag_image(Web::CompositorContextId);
     // The rect of the drag image shown over the outermost context that the context is nested in, in device pixels, and
     // the color of a pixel of its snapshot.

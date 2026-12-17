@@ -49,7 +49,8 @@ unsafe extern "C" {
         hot_spot_y: &mut f64,
     ) -> *mut NativeDragImage;
     /// Has the compositor show the image over the page as the image of a drag that started in the document, with the
-    /// hot spot at the point in the viewport, or show none if the image is null.
+    /// hot spot at the point in the viewport, which the input event with the ID moved the pointer to, or show none if
+    /// the image is null.
     fn web_drag_data_store_show_drag_image(
         document: *mut c_void,
         image: *const NativeDragImage,
@@ -57,6 +58,7 @@ unsafe extern "C" {
         hot_spot_y: f64,
         x: f64,
         y: f64,
+        input_event_id: u64,
     );
 }
 
@@ -82,6 +84,8 @@ pub(crate) struct DragAndDropInput {
     button: u32,
     buttons: u32,
     modifiers: u32,
+    /// The input event the iteration runs for, or 0 for input that did not come through the compositor.
+    input_event_id: u64,
 }
 
 impl DragAndDropInput {
@@ -343,6 +347,7 @@ impl DragAndDropOperation {
                     feedback.hot_spot.1,
                     input.client_x,
                     input.client_y,
+                    input.input_event_id,
                 );
             }
         });
@@ -365,7 +370,7 @@ impl DragAndDropOperation {
         if let Some(document) = self.feedback_document {
             // SAFETY: The document is live.
             unsafe {
-                web_drag_data_store_show_drag_image(document.as_ptr(), core::ptr::null(), 0.0, 0.0, 0.0, 0.0);
+                web_drag_data_store_show_drag_image(document.as_ptr(), core::ptr::null(), 0.0, 0.0, 0.0, 0.0, 0);
             }
         }
     }

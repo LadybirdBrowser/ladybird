@@ -481,10 +481,10 @@ void CompositorConnection::release_snapshot(u64 token)
         async_release_snapshot(token);
 }
 
-void CompositorConnection::show_drag_image(Web::CompositorContextId context_id, u64 snapshot_token, Gfx::FloatSize size, Gfx::FloatPoint hot_spot, Gfx::FloatPoint position)
+void CompositorConnection::show_drag_image(Web::CompositorContextId context_id, u64 snapshot_token, Gfx::FloatSize size, Gfx::FloatPoint hot_spot, Gfx::FloatPoint position, u64 input_event_id)
 {
     if (can_send_message_to_compositor())
-        async_show_drag_image(context_id, snapshot_token, size, hot_spot, position);
+        async_show_drag_image(context_id, snapshot_token, size, hot_spot, position, input_event_id);
 }
 
 void CompositorConnection::hide_drag_image(Web::CompositorContextId context_id)

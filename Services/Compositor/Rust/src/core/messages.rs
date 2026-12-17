@@ -846,6 +846,7 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
             message.size,
             message.hot_spot,
             message.position,
+            message.input_event_id,
         );
         Ok(())
     }
