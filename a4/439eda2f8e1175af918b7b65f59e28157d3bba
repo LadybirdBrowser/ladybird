@@ -1,0 +1,12 @@
+Ladybird uses the min-content contribution for a grid item’s fit-content
+minimum when its width depends on its grid area. With one or two equal
+flexible columns in a 400px grid, the item took 400px or 200px in Chrome
+159.0.8154.59, Firefox 151.0 and WebKit 26.5. All three also agreed
+on spanning items, a percentage width, a narrow grid, padding with
+border-box sizing and an empty item.
+
+Blink’s CalculateIntrinsicMinimumContribution() resolves the minimum
+with ResolveMinInlineLength(). Gecko’s EnsureContributions() uses
+nsLayoutUtils::MinSizeContributionForAxis() with MinISize. WebKit’s
+GridTrackSizingAlgorithmStrategy::minLogicalSizeForGridItem() uses
+computeLogicalWidthUsing() with zero for missing space.
