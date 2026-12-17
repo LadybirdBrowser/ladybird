@@ -1487,8 +1487,7 @@ impl Generator<'_> {
             (tag::OBJECT_PATTERN, _) => self.bind_object_pattern(target, first_row, value, mode),
             (_, PatternMode::Assigns) => {
                 let (reference, _) = self.pop_target();
-                self.check_target_is_initialized(reference);
-                self.store_to_target(reference, value);
+                self.assign_to_target(reference, value);
                 Ok(())
             }
             (_, PatternMode::Declares(kind)) => {

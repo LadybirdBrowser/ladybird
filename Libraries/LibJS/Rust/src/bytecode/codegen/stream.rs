@@ -142,6 +142,16 @@ pub(super) enum TargetBinding {
     Initialize,
 }
 
+impl TargetBinding {
+    fn of_declaration(kind: DeclarationKind) -> Self {
+        if kind == DeclarationKind::Var {
+            Self::Declared
+        } else {
+            Self::Initialize
+        }
+    }
+}
+
 /// An entry of the stack of evaluated expressions.
 #[derive(Clone, Copy)]
 pub struct Val {
@@ -2827,6 +2837,11 @@ impl Generator<'_> {
     /// `ident` as a reference that gets written.
     pub(super) fn target_of_identifier(&mut self, ident: Identifier, binding: TargetBinding) {
         let first_temporary = self.next_temporary();
+        let target = self.reference_to_identifier(ident, binding);
+        self.push(ValKind::Target(target), first_temporary);
+    }
+
+    fn reference_to_identifier(&mut self, ident: Identifier, binding: TargetBinding) -> Target {
         let (name, mut kind) = match ident {
             Identifier::Local {
                 name,
@@ -2834,14 +2849,12 @@ impl Generator<'_> {
                 is_const,
                 initialized,
             } => {
-                let target = Target::Local {
+                return Target::Local {
                     local,
                     is_const: is_const && !matches!(binding, TargetBinding::Declared | TargetBinding::Initialize),
                     known_initialized: initialized,
                     initializes: (binding == TargetBinding::Initialize).then_some(name),
                 };
-                self.push(ValKind::Target(target), first_temporary);
-                return;
             }
             Identifier::Global(name) => (name, NameTargetKind::Global),
             Identifier::Environment { name, initialized } => (
@@ -2882,11 +2895,11 @@ impl Generator<'_> {
                 }
             }
         }
-        self.push(ValKind::Target(Target::Name { name, kind }), first_temporary);
+        Target::Name { name, kind }
     }
 
     /// Stores `value` to `target`.
-    pub(super) fn store_to_target(&mut self, target: Target, value: Operand) {
+    fn store_to_target(&mut self, target: Target, value: Operand) {
         match target {
             Target::Local { local, is_const, .. } => self.store_to_local(local, value, is_const),
             Target::Name { name, kind } => {
@@ -2951,7 +2964,12 @@ impl Generator<'_> {
         self.move_value_to(local, value);
     }
 
-    pub(super) fn check_target_is_initialized(&mut self, target: Target) {
+    pub(super) fn assign_to_target(&mut self, target: Target, value: Operand) {
+        self.check_target_is_initialized(target);
+        self.store_to_target(target, value);
+    }
+
+    fn check_target_is_initialized(&mut self, target: Target) {
         if let Target::Local {
             local,
             known_initialized,
@@ -2964,8 +2982,7 @@ impl Generator<'_> {
 
     /// A binding that a declaration declared gets `value`, in a way that depends on the `kind` of declaration.
     pub(super) fn store_declared(&mut self, ident: Identifier, value: Operand, kind: DeclarationKind) {
-        self.target_of_declaration(ident, kind);
-        let (target, _) = self.pop_target();
+        let target = self.reference_to_identifier(ident, TargetBinding::of_declaration(kind));
         self.store_to_target(target, value);
     }
 
@@ -2973,8 +2990,7 @@ impl Generator<'_> {
     pub(super) fn assign(&mut self) {
         let (value, _) = self.pop_operand();
         let (target, first_temporary) = self.pop_target();
-        self.check_target_is_initialized(target);
-        self.store_to_target(target, value);
+        self.assign_to_target(target, value);
         let result = target.writable_local().unwrap_or(value);
         // NB: A value in a temporary stays where it is, and the registers above it stay taken with it.
         if result.is_register() && result.index() >= first_temporary {
@@ -2985,9 +3001,19 @@ impl Generator<'_> {
         self.push_value(result, first_temporary);
     }
 
-    /// Reads what is on top of the stack for a compound assignment or an update, keeping the target on the stack.
-    pub(super) fn read_target(&mut self) {
-        let (mut target, target_first_temporary) = self.pop_target();
+    pub(super) fn read_target_of_identifier(&mut self, ident: Identifier) {
+        let first_temporary = self.next_temporary();
+        let target = self.reference_to_identifier(ident, TargetBinding::Read);
+        self.read_target(target, first_temporary);
+    }
+
+    pub(super) fn read_target_of_property(&mut self, property: Property) {
+        let (target, first_temporary) = self.pop_property(property);
+        self.read_target(target, first_temporary);
+    }
+
+    /// Leaves `target` on the stack below its value.
+    fn read_target(&mut self, mut target: Target, first_temporary: u32) {
         // NB: The key gets converted once, for both the read and the write.
         if let Target::Property {
             base,
@@ -3001,7 +3027,7 @@ impl Generator<'_> {
             *key = self.read_modify_write_key(*base, *key);
         }
         self.check_target_is_initialized(target);
-        let first_temporary = self.next_temporary();
+        let value_first_temporary = self.next_temporary();
         let value = if let Target::Local { local, .. } = target {
             // NB: Whatever the right side does to the local, the old value is what counts.
             local
@@ -3019,8 +3045,8 @@ impl Generator<'_> {
             // A successful read proves the binding is initialized for the following write.
             *known_initialized = true;
         }
-        self.push(ValKind::Target(target), target_first_temporary);
-        self.push_value(value, first_temporary);
+        self.push(ValKind::Target(target), first_temporary);
+        self.push_value(value, value_first_temporary);
     }
 
     fn put_get_of_target(&mut self, dst: Operand, target: Target) {
@@ -3684,12 +3710,7 @@ impl Generator<'_> {
     }
 
     pub(super) fn target_of_declaration(&mut self, ident: Identifier, kind: DeclarationKind) {
-        let binding = if kind == DeclarationKind::Var {
-            TargetBinding::Declared
-        } else {
-            TargetBinding::Initialize
-        };
-        self.target_of_identifier(ident, binding);
+        self.target_of_identifier(ident, TargetBinding::of_declaration(kind));
     }
 
     /// Ends the code, so that nothing comes after this but assembling it.

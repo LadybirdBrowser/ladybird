@@ -165,8 +165,7 @@ impl Generator<'_> {
                 }
                 tag::IDENT_READ_TARGET => {
                     let ident = self.identifier_of(Name(a));
-                    self.target_of_identifier(ident, TargetBinding::Read);
-                    self.read_target();
+                    self.read_target_of_identifier(ident);
                 }
                 tag::IDENT_DECLARATION => {
                     declaration_kind = declaration_kind_of_mark(b);
@@ -214,10 +213,7 @@ impl Generator<'_> {
                 | tag::INDEX_READ_TARGET
                 | tag::SUPER_MEMBER_READ_TARGET
                 | tag::SUPER_INDEX_READ_TARGET
-                | tag::PRIVATE_MEMBER_READ_TARGET => {
-                    self.target_of_property(property_of_row(row_tag, b));
-                    self.read_target();
-                }
+                | tag::PRIVATE_MEMBER_READ_TARGET => self.read_target_of_property(property_of_row(row_tag, b)),
                 tag::NUM => self.value_of_number(tree.number_value(node)),
                 tag::STR => {
                     let operand = match tree.string_literal_text(node.0) {
