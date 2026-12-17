@@ -140,7 +140,7 @@ impl Operand {
     const INDEX_MASK: u32 = 0x1FFF_FFFF;
     pub const INVALID: u32 = 0xFFFF_FFFF;
 
-    pub fn register(reg: Register) -> Self {
+    pub const fn register(reg: Register) -> Self {
         Self((0 << Self::TYPE_SHIFT) | reg.0)
     }
 

@@ -30,23 +30,6 @@ use crate::runtime::native_javascript_backed_function::NativeJavaScriptBackedFun
 use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, ObjectMethods};
 use crate::runtime::shared_function_instance_data::FunctionKind;
 
-/// The completion that a generator is resumed with, which its code reads with GetCompletionFields.
-#[derive(Trace)]
-pub struct PendingCompletion {
-    pub(crate) value: Cell<Value>,
-    #[gc(untraced)]
-    pub(crate) completion_type: Cell<CompletionType>,
-}
-
-impl Default for PendingCompletion {
-    fn default() -> Self {
-        Self {
-            value: Cell::new(Value::UNDEFINED),
-            completion_type: Cell::new(CompletionType::Normal),
-        }
-    }
-}
-
 /// Variant<GC::Ref<ECMAScriptFunctionObject>, GC::Ref<NativeJavaScriptBackedFunction>>: the function whose body a
 /// generator or an async generator runs.
 #[derive(Clone, Copy)]
@@ -114,7 +97,6 @@ pub struct GeneratorObject {
     execution_context: GcRefCell<Option<OwnedExecutionContext>>,
     generator_state: Cell<GeneratorState>,
     generator_brand: Option<&'static str>,
-    pub(crate) pending_completion: PendingCompletion,
     #[gc(untraced)]
     execute: GeneratorExecuteFunction,
 }
@@ -191,13 +173,8 @@ impl GeneratorObject {
             execution_context: GcRefCell::new(Some(execution_context)),
             generator_state: Cell::new(GeneratorState::SuspendedStart),
             generator_brand,
-            pending_completion: PendingCompletion::default(),
             execute,
         }
-    }
-
-    pub fn as_gc(&self) -> Gc<GeneratorObject> {
-        Gc::from_ref(self)
     }
 
     fn as_builtin_iterator_if_next_is_not_redefined(_: &Object, next_method: Value) -> Option<BuiltinIteratorNext> {
@@ -266,10 +243,6 @@ impl GeneratorObject {
         self.generator_state.set(generator_state);
     }
 
-    pub fn pending_completion(&self) -> &PendingCompletion {
-        &self.pending_completion
-    }
-
     // 27.5.3.2 GeneratorValidate ( generator, generatorBrand ), https://tc39.es/ecma262/#sec-generatorvalidate
     fn validate(&self, vm: &Vm, generator_brand: Option<&str>) -> ThrowCompletionOr<GeneratorState> {
         // 1. Perform ? RequireInternalSlot(generator, [[GeneratorState]]).
@@ -306,7 +279,7 @@ impl GeneratorObject {
     fn execute(&self, vm: &Vm, completion: Completion) -> ThrowCompletionOr<IterationResult> {
         // Loosely based on step 4 of https://tc39.es/ecma262/#sec-generatorstart mixed with https://tc39.es/ecma262/#sec-generatoryield at the end.
 
-        let result_value = vm.resume_generator(Value::from_object(self.as_gc()), &self.pending_completion, completion);
+        let result_value = vm.resume_suspended_bytecode(completion);
 
         vm.pop_execution_context();
 

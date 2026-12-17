@@ -154,10 +154,6 @@ pub enum BranchCondition {
     /// The input is the `Repr::Pointer` of an object: is it an array
     /// iterator over values, like `%Array.prototype.values%` makes?
     ArrayIterator,
-    /// The input is the `Repr::Pointer` of an object: is it the generator
-    /// object of a generator or of an async function (and no async
-    /// generator)?
-    GeneratorObject,
     /// The input is the `Repr::Pointer` of an object: is it a Proxy exotic
     /// object?
     ProxyObject,
@@ -1308,13 +1304,6 @@ define_ops! {
         /// Sets the `[[IteratedArrayLike]]` of the array iterator at the
         /// `Repr::Pointer` input 0 to `undefined`, which makes it done.
         FinishArrayIterator,
-        /// The type of the completion the generator object at the
-        /// `Repr::Pointer` input 0 resumed with, as the `Repr::Int32` that
-        /// `GetCompletionFields` writes.
-        LoadGeneratorCompletionType,
-        /// The value of the completion the generator object at the
-        /// `Repr::Pointer` input 0 resumed with, as a tagged value.
-        LoadGeneratorCompletionValue,
 
         // For-in loops.
         /// The unsigned number of keys of the property iterator cache at input 0, as a `Repr::Int32`.

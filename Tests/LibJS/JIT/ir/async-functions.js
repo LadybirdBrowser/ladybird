@@ -1,8 +1,7 @@
 // An async function runs from its start into its body, which has no initial suspension. It suspends at an await in
 // compiled code like the interpreter's Await: it writes the slots live at the continuation to its frame, records the
 // continuation and that the value is awaited, and returns the value. It resumes at an entry block of the continuation,
-// which loads those slots from the frame like a generator's resume entry, and reads the completion it resumed with
-// from its generator object.
+// which loads the completion type from r0, the value from r3 and the other live slots from the frame.
 
 async function sum(values) {
     let total = 0;
@@ -15,6 +14,10 @@ for (let i = 0; i < 10; ++i) warm_up.push(sum([1, 2, 3]));
 
 // CHECK-FUNCTION: sum
 // CHECK-PASS: graph building
+// CHECK: Jump {{b[0-9]+}}
+// CHECK-NEXT: [[RESUME:b[0-9]+]]:
+// CHECK-NEXT: [[TYPE:v[0-9]+]] = LoadSlot r0
+// CHECK: [[RECEIVED:v[0-9]+]] = LoadSlot r3
 // CHECK: LoadSlot r6
 // CHECK-NEXT: LoadSlot r7
 // CHECK-NEXT: LoadSlot r8
@@ -25,11 +28,12 @@ for (let i = 0; i < 10; ++i) warm_up.push(sum([1, 2, 3]));
 // CHECK: [[VALUE:v[0-9]+]] = EmptyToUndefined
 // CHECK-NEXT: Suspend pc [[NEXT:[0-9]+]] await
 // CHECK-NEXT: Return ([[VALUE]])
-// CHECK: [[CONTINUATION]] (pc [[NEXT]]) <- [[RESUME:b[0-9]+]]:
-// CHECK: [[GENERATOR:v[0-9]+]]:pointer = RefineGeneratorObject
-// CHECK-NEXT: LoadGeneratorCompletionType ([[GENERATOR]])
-// CHECK-NEXT: BoxInt32
-// CHECK-NEXT: LoadGeneratorCompletionValue ([[GENERATOR]])
+// CHECK: [[CONTINUATION]] (pc [[NEXT]]) <- [[RESUME]]:
+// CHECK-NEXT: CheckInt32 ([[TYPE]])
+// CHECK-NEXT: Int32StrictlyEquals
+// CHECK-NEXT: BranchBool
+// CHECK: CallSlowPath Throw @{{[0-9]+}} ([[RECEIVED]])
+// CHECK: CheckInt32 ([[RECEIVED]])
 // CHECK-NOT: Exit NoFeedback
 // CHECK-NOT: Suspend
 // CHECK: Return

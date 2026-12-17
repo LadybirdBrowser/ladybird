@@ -18,51 +18,49 @@ block0:
   [  2f] End value:reg5
 
 
-f$212e5d61 generator-yield-call.js:6:5
-  Registers: 8
+f$e07d611d generator-yield-call.js:6:5
+  Registers: 6
   Blocks:    12
   Constants:
     [0] = Undefined
 
 block0:
   [   0] Enter
-  [   1] Yield continuation_label:block1, value:Undefined
+  [   1] Yield value:Undefined
 
 block1:
-  [   7] GetById dst:reg5, base:arg0, `x`
-  [   e] Yield continuation_label:block2, value:reg5
+  [   3] GetById dst:reg5, base:arg0, `x`
+  [   a] Yield value:reg5
 
 block2:
-  [  14] GetCompletionFields type_dst:reg6, value_dst:reg7, completion:reg0
-  [  18] JumpStrictlyEqualsRhsInt32 arith_feedback:0, lhs:reg6, rhs:1, true_target:block6, false_target:block3
+  [   c] JumpStrictlyEqualsRhsInt32 arith_feedback:0, lhs:reg0, rhs:1, true_target:block6, false_target:block3
 
 block3:
-  [  28] JumpStrictlyEqualsRhsInt32 arith_feedback:1, lhs:reg6, rhs:5, true_target:block4, false_target:block5
+  [  1c] JumpStrictlyEqualsRhsInt32 arith_feedback:1, lhs:reg0, rhs:5, true_target:block4, false_target:block5
 
 block4:
-  [  38] Throw src:reg7
+  [  2c] Throw src:reg3
 
 block5:
-  [  3a] Return value:reg7
+  [  2e] Return value:reg3
 
 block6:
-  [  3c] Mov dst:reg5, src:reg7
-  [  3f] GetById dst:reg5, base:arg1, `y`
-  [  46] Yield continuation_label:block7, value:reg5
+  [  30] Mov dst:reg5, src:reg3
+  [  33] GetById dst:reg5, base:arg1, `y`
+  [  3a] Yield value:reg5
 
 block7:
-  [  4c] GetCompletionFields type_dst:reg6, value_dst:reg7, completion:reg0
-  [  50] JumpStrictlyEqualsRhsInt32 arith_feedback:2, lhs:reg6, rhs:1, true_target:block11, false_target:block8
+  [  3c] JumpStrictlyEqualsRhsInt32 arith_feedback:2, lhs:reg0, rhs:1, true_target:block11, false_target:block8
 
 block8:
-  [  60] JumpStrictlyEqualsRhsInt32 arith_feedback:3, lhs:reg6, rhs:5, true_target:block9, false_target:block10
+  [  4c] JumpStrictlyEqualsRhsInt32 arith_feedback:3, lhs:reg0, rhs:5, true_target:block9, false_target:block10
 
 block9:
-  [  70] Throw src:reg7
+  [  5c] Throw src:reg3
 
 block10:
-  [  72] Return value:reg7
+  [  5e] Return value:reg3
 
 block11:
-  [  74] Mov dst:reg5, src:reg7
-  [  77] End value:Undefined
+  [  60] Mov dst:reg5, src:reg3
+  [  63] End value:Undefined

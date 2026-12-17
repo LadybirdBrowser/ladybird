@@ -12,8 +12,8 @@ block0:
   [  13] End value:reg5
 
 
-f$5cfc6910 async-await.js:7:5
-  Registers: 8
+f$de5e6198 async-await.js:7:5
+  Registers: 7
   Blocks:    4
   Constants:
     [0] = Int32(42)
@@ -23,15 +23,14 @@ block0:
   [   1] GetGlobal value_feedback:0, dst:reg5, `Promise`
   [   9] GetById dst:reg6, base:reg5, `resolve`
   [  10] Call call_feedback:0, dst:reg5, callee:reg6, this_value:reg5, arguments:[Int32(42)]
-  [  18] Await continuation_label:block1, argument:reg5
+  [  18] Await argument:reg5
 
 block1:
-  [  1e] GetCompletionFields type_dst:reg6, value_dst:reg7, completion:reg0
-  [  22] JumpStrictlyEqualsRhsInt32 arith_feedback:0, lhs:reg6, rhs:1, true_target:block3, false_target:block2
+  [  1a] JumpStrictlyEqualsRhsInt32 arith_feedback:0, lhs:reg0, rhs:1, true_target:block3, false_target:block2
 
 block2:
-  [  32] Throw src:reg7
+  [  2a] Throw src:reg3
 
 block3:
-  [  34] Mov dst:reg5, src:reg7
-  [  37] Return value:reg5
+  [  2c] Mov dst:reg5, src:reg3
+  [  2f] Return value:reg5

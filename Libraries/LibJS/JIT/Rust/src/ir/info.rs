@@ -622,10 +622,7 @@ impl Op<'_> {
                 allocates: true,
                 ..P::PURE
             }),
-            Op::LoadArrayIteratorArray
-            | Op::LoadArrayIteratorIndex
-            | Op::LoadGeneratorCompletionType
-            | Op::LoadGeneratorCompletionValue => {
+            Op::LoadArrayIteratorArray | Op::LoadArrayIteratorIndex => {
                 OpInfo::pure(I::POINTER).with_properties(P::reading(Locations::ITERATORS))
             }
             Op::StoreArrayIteratorIndex => {
@@ -720,7 +717,6 @@ impl BranchCondition {
             | BranchCondition::HtmlDdaObject
             | BranchCondition::HoleFillableArray
             | BranchCondition::ArrayIterator
-            | BranchCondition::GeneratorObject
             | BranchCondition::ProxyObject
             | BranchCondition::PlainArrayPrototypeChain
             | BranchCondition::ArrayWithRealmArrayPrototypeAndNoNamedProperties

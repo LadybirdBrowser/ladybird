@@ -76,13 +76,8 @@ pub(super) fn sweep_function_body(generator: &mut Generator<'_>, function: NodeI
     let last_row = function.0 as usize;
     if generator.is_in_generator_function() {
         // NB: The code of a generator starts when something asks for its first value.
-        let start = generator.new_label();
         let undefined = generator.context.constants.add_undefined();
-        generator.put(op::Yield {
-            continuation_label: start,
-            value: undefined,
-        });
-        generator.bind_label(start);
+        generator.suspend(op::Yield { value: undefined });
     }
     generator.sweep_rows(first_row, last_row)?;
     generator.end_disposal();

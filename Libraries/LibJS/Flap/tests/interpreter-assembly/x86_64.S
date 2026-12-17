@@ -188,7 +188,6 @@ asm_dispatch_table:
     .quad asm_handler_AddDisposableResource
     .quad asm_handler_DisposeResources
     .quad asm_handler_AsyncDisposeResourcesStep
-    .quad asm_handler_GetCompletionFields
     .quad asm_handler_GetTemplateObject
     .quad asm_handler_NewFunction
     .quad asm_handler_NewFunctionWide
@@ -236,6 +235,7 @@ asm_dispatch_table:
     .quad asm_handler_JumpStrictlyInequalsLoopRhsInt32
     .quad asm_handler_JumpLooselyEqualsLoopRhsInt32
     .quad asm_handler_JumpLooselyInequalsLoopRhsInt32
+    .quad asm_handler_fallback
     .quad asm_handler_fallback
     .quad asm_handler_fallback
     .quad asm_handler_fallback
@@ -1230,10 +1230,6 @@ CSYM(js_interpreter_handler_ranges):
     .quad asm_handler_AsyncDisposeResourcesStep_hot_end
     .quad asm_handler_AsyncDisposeResourcesStep_cold
     .quad asm_handler_AsyncDisposeResourcesStep_cold_end
-    .quad asm_handler_GetCompletionFields
-    .quad asm_handler_GetCompletionFields_hot_end
-    .quad asm_handler_GetCompletionFields_cold
-    .quad asm_handler_GetCompletionFields_cold_end
     .quad asm_handler_GetTemplateObject
     .quad asm_handler_GetTemplateObject_hot_end
     .quad asm_handler_GetTemplateObject_cold
@@ -1422,6 +1418,10 @@ CSYM(js_interpreter_handler_ranges):
     .quad asm_handler_JumpLooselyInequalsLoopRhsInt32_hot_end
     .quad asm_handler_JumpLooselyInequalsLoopRhsInt32_cold
     .quad asm_handler_JumpLooselyInequalsLoopRhsInt32_cold_end
+    .quad asm_handler_fallback
+    .quad asm_handler_fallback_hot_end
+    .quad asm_handler_fallback_cold
+    .quad asm_handler_fallback_cold_end
     .quad asm_handler_fallback
     .quad asm_handler_fallback_hot_end
     .quad asm_handler_fallback_cold
@@ -12460,7 +12460,7 @@ asm_handler_Debugger_cold_end:
 asm_handler_Await:
     mov DWORD PTR [rbx + -72], r13d
     lea r11, [r14 + r13]
-    movzx r10d, BYTE PTR [r11 + 5]
+    movzx r10d, BYTE PTR [r11 + 1]
     mov rax, QWORD PTR [rbx + r10 * 8]
 .Lasm_Await.scalar_value_ready_0:
     mov rcx, rax
@@ -12500,7 +12500,7 @@ asm_handler_Await_cold_end:
 asm_handler_Yield:
     mov DWORD PTR [rbx + -72], r13d
     lea r11, [r14 + r13]
-    movzx r10d, BYTE PTR [r11 + 5]
+    movzx r10d, BYTE PTR [r11 + 1]
     mov rax, QWORD PTR [rbx + r10 * 8]
 .Lasm_Yield.scalar_value_ready_0:
     mov rcx, rax
@@ -12540,7 +12540,7 @@ asm_handler_Yield_cold_end:
 asm_handler_YieldIteratorResult:
     mov DWORD PTR [rbx + -72], r13d
     lea r11, [r14 + r13]
-    movzx r10d, BYTE PTR [r11 + 5]
+    movzx r10d, BYTE PTR [r11 + 1]
     mov rax, QWORD PTR [rbx + r10 * 8]
 .Lasm_YieldIteratorResult.scalar_value_ready_0:
     mov rcx, rax
@@ -17478,61 +17478,6 @@ asm_handler_AsyncDisposeResourcesStep:
 asm_handler_AsyncDisposeResourcesStep_hot_end:
 asm_handler_AsyncDisposeResourcesStep_cold:
 asm_handler_AsyncDisposeResourcesStep_cold_end:
-
-.p2align 4
-asm_handler_GetCompletionFields:
-    mov DWORD PTR [rbx + -72], r13d
-    lea rcx, [r14 + r13]
-    sub rsp, 32
-    movzx r10d, BYTE PTR [rcx + 3]
-    mov rax, QWORD PTR [rbx + r10 * 8]
-.Lasm_GetCompletionFields.value_ready_1:
-    mov r8, rax
-    mov rdi, QWORD PTR [rbp - 48]
-    mov esi, r13d
-    lea rdx, [r14 + r13]
-    lea rcx, [rsp]
-    call CSYM(asm_slow_path_get_completion_fields)
-    test rax, rax
-    js .Lasm_GetCompletionFields.values_exceptional_outputs_3
-    bt rax, 32
-    jnc .Lasm_GetCompletionFields.values_exceptional_outputs_3
-    lea rcx, [r14 + r13]
-    movzx r10d, BYTE PTR [rcx + 1]
-    mov r11, QWORD PTR [rsp]
-    mov QWORD PTR [rbx + r10 * 8], r11
-.Lasm_GetCompletionFields.skip_output_value_4:
-    movzx r10d, BYTE PTR [rcx + 2]
-    mov r11, QWORD PTR [rsp + 8]
-    mov QWORD PTR [rbx + r10 * 8], r11
-.Lasm_GetCompletionFields.skip_output_value_5:
-    add rsp, 32
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_GetCompletionFields.values_exceptional_outputs_3:
-.Lasm_GetCompletionFields.values_restore_stack_2:
-    add rsp, 32
-.Lasm_GetCompletionFields.values_call_done_0:
-    test rax, rax
-    js .Lexit
-    bt rax, 32
-    jnc .Lasm_GetCompletionFields.slow_path_transfer_6
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_GetCompletionFields.slow_path_transfer_6:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-asm_handler_GetCompletionFields_hot_end:
-asm_handler_GetCompletionFields_cold:
-asm_handler_GetCompletionFields_cold_end:
 
 .p2align 4
 asm_handler_GetTemplateObject:

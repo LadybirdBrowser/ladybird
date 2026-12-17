@@ -44,7 +44,7 @@ pub(crate) use calls::{
 pub(crate) use control::{
     add_disposable_resource, array_append, async_dispose_resources_step, r#await,
     create_async_from_sync_iterator_slow_path as create_async_from_sync_iterator, debugger, debugger_check_breakpoint,
-    dispose_resources, fallback_handler, get_argument_count, get_completion_fields, get_iterator, get_template_object,
+    dispose_resources, fallback_handler, get_argument_count, get_iterator, get_template_object,
     iterator_close_slow_path as iterator_close, iterator_next_unpack, iterator_step_slow_path as iterator_step,
     iterator_to_array, new_array, new_array_with_length, new_disposable_resource_stack, new_primitive_array,
     new_reference_error, new_regexp, new_type_error, throw, throw_const_assignment, throw_if_not_object,

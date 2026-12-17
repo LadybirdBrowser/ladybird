@@ -115,6 +115,41 @@ describe("generators in compiled code", () => {
         expect(result).toEqual({ value: [1, 2, 3], done: true });
     });
 
+    test("yield* forwards next, throw and return completions and the exact iterator result", () => {
+        const delegate = prepared("iterator", "return yield* iterator;");
+        const result = { done: false };
+        const iterator = {
+            [Symbol.iterator]() {
+                return this;
+            },
+            next(value) {
+                result.value = value;
+                return result;
+            },
+            throw(value) {
+                result.value = "throw " + value;
+                return result;
+            },
+            return(value) {
+                result.value = "return " + value;
+                return result;
+            },
+        };
+        const check = () => {
+            const generator = delegate(iterator);
+            expect(generator.next("ignored")).toBe(result);
+            expect(result.value).toBeUndefined();
+            expect(generator.throw("a")).toBe(result);
+            expect(result.value).toBe("throw a");
+            expect(generator.return("b")).toBe(result);
+            expect(result.value).toBe("return b");
+            expect(generator.next("c")).toBe(result);
+            expect(result.value).toBe("c");
+        };
+        compile(delegate, check);
+        check();
+    });
+
     test("run in for-of loops and spreads", () => {
         const range = prepared("count", "for (let i = 0; i < count; ++i) yield i * i;");
         compile(range, () => [...range(3)]);

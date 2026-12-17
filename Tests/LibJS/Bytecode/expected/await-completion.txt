@@ -16,28 +16,27 @@ block0:
   [  24] End value:reg5
 
 
-awaitValue$5aad97b9 await-completion.js:2:5
-  Registers: 7
+awaitValue$d687ae21 await-completion.js:2:5
+  Registers: 6
   Blocks:    4
 
 block0:
   [   0] Enter
-  [   1] Await continuation_label:block1, argument:arg0
+  [   1] Await argument:arg0
 
 block1:
-  [   7] GetCompletionFields type_dst:reg5, value_dst:reg6, completion:reg0
-  [   b] JumpStrictlyEqualsRhsInt32 arith_feedback:0, lhs:reg5, rhs:1, true_target:block3, false_target:block2
+  [   3] JumpStrictlyEqualsRhsInt32 arith_feedback:0, lhs:reg0, rhs:1, true_target:block3, false_target:block2
 
 block2:
-  [  1b] Throw src:reg6
+  [  13] Throw src:reg3
 
 block3:
-  [  1d] Mov dst:reg5, src:reg6
-  [  20] Return value:reg5
+  [  15] Mov dst:reg5, src:reg3
+  [  18] Return value:reg5
 
 
-disposeResource$eb22efd2 await-completion.js:6:5
-  Registers: 12
+disposeResource$6f48d96a await-completion.js:6:5
+  Registers: 10
   Blocks:    8
   Locals:    resource~0
   Constants:
@@ -60,22 +59,21 @@ block2:
   [  19] Mov dst:reg6, src:Int32(1)
 
 block3:
-  [  1c] Mov dst:reg8, src:Int32(1)
-  [  1f] Mov dst:reg9, src:Undefined
+  [  1c] Mov dst:reg0, src:Int32(1)
+  [  1f] Mov dst:reg3, src:Undefined
 
 block4:
-  [  22] AsyncDisposeResourcesStep done:reg10, awaited_value:reg11, stack:reg5, completion_type:reg6, completion_value:reg7, await_completion_type:reg8, await_completion_value:reg9
-  [  2a] JumpTrue condition:reg10, target:block7
+  [  22] AsyncDisposeResourcesStep done:reg8, awaited_value:reg9, stack:reg5, completion_type:reg6, completion_value:reg7, await_completion_type:reg0, await_completion_value:reg3
+  [  2a] JumpTrue condition:reg8, target:block7
 
 block5:
-  [  30] Await continuation_label:block6, argument:reg11
+  [  30] Await argument:reg9
 
 block6:
-  [  36] GetCompletionFields type_dst:reg8, value_dst:reg9, completion:reg0
-  [  3a] JumpLoop target:block4
+  [  32] JumpLoop target:block4
 
 block7:
-  [  3f] End value:Undefined
+  [  37] End value:Undefined
 
 Exception handlers:
   [   3 ..   15] => handler block2

@@ -55,10 +55,8 @@ use super::emitter::FIRST_WIDE_SLOT;
 use super::emitter::FrameLayout;
 use super::emitter::OperandPosition;
 use super::environment::location_for_instructions;
-use super::generators::CompletionRegisters;
 use super::generators::emit_dispose_resources;
 use super::generators::generate_await_of_value;
-use super::generators::generate_await_with_completions;
 use super::generators::generate_yield_of_value;
 use super::members::*;
 use super::names::NameClass;
@@ -744,6 +742,13 @@ impl Stream {
         self.has_resolved_this = self.has_resolved_this_for_good;
     }
 
+    fn begin_block(&mut self) {
+        self.last_jump = None;
+        self.last_comparison = None;
+        self.current.last_destination = None;
+        self.note_control_flow();
+    }
+
     #[inline(always)]
     fn reference_label(&mut self, label: Label) {
         self.label_is_referenced[label.0 as usize] = true;
@@ -1042,10 +1047,7 @@ impl Generator<'_> {
             _ => stream.handler_changes.push((offset, handler)),
         }
         // NB: The offset has to stay where it is, and whatever is in the handler's range may never run.
-        stream.last_jump = None;
-        stream.last_comparison = None;
-        stream.current.last_destination = None;
-        stream.note_control_flow();
+        stream.begin_block();
     }
 
     /// Binds a label that something gets to, whatever comes before it: an exception, say.
@@ -1296,12 +1298,7 @@ impl Generator<'_> {
         self.bind_label(call);
         let result = self.held_register();
         self.put_call(result, method, iterator.object, &[]);
-        // NB: The method is dead after the call, and the result once the await takes it.
-        let received = CompletionRegisters {
-            completion_type: method,
-            value: result,
-        };
-        generate_await_with_completions(self, result, received)
+        generate_await_of_value(self, result)
     }
 
     /// Reads the method `name` of `object` into `dst` and jumps by whether there is one.
@@ -1578,7 +1575,7 @@ impl Generator<'_> {
     pub(super) fn bind_label(&mut self, label: Label) {
         let stream = &mut self.context.stream;
         let segment = &mut stream.current;
-        if let Some(jump) = stream.last_jump.take()
+        if let Some(jump) = stream.last_jump
             && jump.target == label
             && jump.end as usize == segment.bytes.len()
         {
@@ -1592,9 +1589,7 @@ impl Generator<'_> {
             segment.dead = false;
         }
         stream.labels[label.0 as usize] = u32_from_usize(segment.bytes.len());
-        stream.last_comparison = None;
-        stream.current.last_destination = None;
-        stream.note_control_flow();
+        stream.begin_block();
     }
 
     #[inline(always)]
@@ -2744,12 +2739,17 @@ impl Generator<'_> {
 
     // --- Suspending ---
 
+    /// A yield or await resumes at the next instruction, which starts a block of its own.
+    pub(super) fn suspend(&mut self, instruction: impl TypedInstruction) {
+        self.put(instruction);
+        self.context.stream.begin_block();
+    }
+
     /// Awaits the value on top of the stack.
     pub(super) fn await_value(&mut self) {
         let (value, first_temporary) = self.pop_operand();
-        let held = self.hold_registers();
-        let result = generate_await_of_value(self, value);
-        self.take_result_of_held_registers(result, held, first_temporary);
+        let src = generate_await_of_value(self, value);
+        self.push_result_of(first_temporary, |dst| op::Mov { dst, src });
     }
 
     /// Yields the value on top of the stack if there is one, or what it iterates over if `is_yield_from`.
@@ -2760,13 +2760,7 @@ impl Generator<'_> {
             (self.context.constants.add_undefined(), self.next_temporary())
         };
         let held = self.hold_registers();
-        let received = CompletionRegisters::allocate(self);
-        let result = generate_yield_of_value(self, value, is_yield_from, received);
-        self.take_result_of_held_registers(result, held, first_temporary);
-    }
-
-    /// Makes `result` the value of an expression whose code took the registers since `held`.
-    fn take_result_of_held_registers(&mut self, result: Operand, held: HeldRegisters, first_temporary: u32) {
+        let result = generate_yield_of_value(self, value, is_yield_from);
         self.release_held_registers(held);
         self.push_result(first_temporary, |generator, dst| generator.emit_mov(dst, result));
     }

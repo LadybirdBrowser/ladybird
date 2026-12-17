@@ -127,8 +127,8 @@ block8:
   [  7c] End value:Undefined
 
 
-forAwait$2079cb31 loop-source-registers.js:18:22
-  Registers: 17
+forAwait$2601ad51 loop-source-registers.js:18:22
+  Registers: 16
   Blocks:    31
   Locals:    row~0, cell~1
   Constants:
@@ -143,119 +143,115 @@ block0:
 
 block1:
   [   f] Call call_feedback:0, dst:reg9, callee:reg7, this_value:reg6
-  [  16] Await continuation_label:block2, argument:reg9
+  [  16] Await argument:reg9
 
 block2:
-  [  1c] GetCompletionFields type_dst:reg10, value_dst:reg11, completion:reg0
-  [  20] JumpStrictlyEqualsRhsInt32 arith_feedback:0, lhs:reg10, rhs:1, true_target:block4, false_target:block3
+  [  18] JumpStrictlyEqualsRhsInt32 arith_feedback:0, lhs:reg0, rhs:1, true_target:block4, false_target:block3
 
 block3:
-  [  30] Throw src:reg11
+  [  28] Throw src:reg3
 
 block4:
-  [  32] ThrowIfNotObject src:reg11
-  [  34] GetById dst:reg12, base:reg11, `done`
-  [  3b] JumpTrue condition:reg12, target:block30
+  [  2a] ThrowIfNotObject src:reg3
+  [  2c] GetById dst:reg10, base:reg3, `done`
+  [  33] JumpTrue condition:reg10, target:block30
 
 block5:
-  [  41] GetById dst:reg5, base:reg11, `value`
+  [  39] GetById dst:reg5, base:reg3, `value`
 
 block6:
-  [  48] Mov dst:row~0, src:reg5
-  [  4b] Mov dst:cell~1, src:<Empty>
-  [  4e] Mov dst:reg9, src:row~0
-  [  51] GetIterator dst_iterator_object:reg10, dst_iterator_next:reg11, dst_iterator_done:reg12, iterable:reg9, mode:Async
+  [  40] Mov dst:row~0, src:reg5
+  [  43] Mov dst:cell~1, src:<Empty>
+  [  46] Mov dst:reg9, src:row~0
+  [  49] GetIterator dst_iterator_object:reg10, dst_iterator_next:reg11, dst_iterator_done:reg12, iterable:reg9, mode:Async
 
 block7:
-  [  59] Call call_feedback:1, dst:reg13, callee:reg11, this_value:reg10
-  [  60] Await continuation_label:block8, argument:reg13
+  [  51] Call call_feedback:1, dst:reg13, callee:reg11, this_value:reg10
+  [  58] Await argument:reg13
 
 block8:
-  [  66] GetCompletionFields type_dst:reg14, value_dst:reg15, completion:reg0
-  [  6a] JumpStrictlyEqualsRhsInt32 arith_feedback:1, lhs:reg14, rhs:1, true_target:block10, false_target:block9
+  [  5a] JumpStrictlyEqualsRhsInt32 arith_feedback:1, lhs:reg0, rhs:1, true_target:block10, false_target:block9
 
 block9:
-  [  7a] Throw src:reg15
+  [  6a] Throw src:reg3
 
 block10:
-  [  7c] ThrowIfNotObject src:reg15
-  [  7e] GetById dst:reg16, base:reg15, `done`
-  [  85] JumpTrue condition:reg16, target:block21
+  [  6c] ThrowIfNotObject src:reg3
+  [  6e] GetById dst:reg14, base:reg3, `done`
+  [  75] JumpTrue condition:reg14, target:block21
 
 block11:
-  [  8b] GetById dst:reg9, base:reg15, `value`
+  [  7b] GetById dst:reg9, base:reg3, `value`
 
 block12:
-  [  92] Mov dst:cell~1, src:reg9
-  [  95] GetGlobal value_feedback:0, dst:reg13, `console`
-  [  9d] GetById dst:reg14, base:reg13, `log`
-  [  a4] Call call_feedback:2, dst:reg13, callee:reg14, this_value:reg13, arguments:[cell~1]
-  [  ac] JumpLoop target:block7
+  [  82] Mov dst:cell~1, src:reg9
+  [  85] GetGlobal value_feedback:0, dst:reg13, `console`
+  [  8d] GetById dst:reg14, base:reg13, `log`
+  [  94] Call call_feedback:2, dst:reg13, callee:reg14, this_value:reg13, arguments:[cell~1]
+  [  9c] JumpLoop target:block7
 
 block13:
-  [  b1] Catch value_feedback:1, dst:reg13
+  [  a1] Catch value_feedback:1, dst:reg13
 
 block14:
-  [  b5] GetMethod dst:reg14, object:reg10, `return`
-  [  bc] JumpUndefined condition:reg14, true_target:block20, false_target:block15
+  [  a5] GetMethod dst:reg14, object:reg10, `return`
+  [  ac] JumpUndefined condition:reg14, true_target:block20, false_target:block15
 
 block15:
-  [  c6] Call call_feedback:3, dst:reg15, callee:reg14, this_value:reg10
-  [  cd] Await continuation_label:block16, argument:reg15
+  [  b6] Call call_feedback:3, dst:reg15, callee:reg14, this_value:reg10
+  [  bd] Await argument:reg15
 
 block16:
-  [  d3] GetCompletionFields type_dst:reg14, value_dst:reg15, completion:reg0
-  [  d7] JumpStrictlyEqualsRhsInt32 arith_feedback:2, lhs:reg14, rhs:1, true_target:block18, false_target:block17
+  [  bf] JumpStrictlyEqualsRhsInt32 arith_feedback:2, lhs:reg0, rhs:1, true_target:block18, false_target:block17
 
 block17:
-  [  e7] Throw src:reg15
+  [  cf] Throw src:reg3
 
 block18:
-  [  e9] Jump target:block20
+  [  d1] Jump target:block20
 
 block19:
-  [  ee] Catch value_feedback:2, dst:reg14
+  [  d6] Catch value_feedback:2, dst:reg14
 
 block20:
-  [  f2] Throw src:reg13
+  [  da] Throw src:reg13
 
 block21:
-  [  f4] JumpLoop target:block1
+  [  dc] JumpLoop target:block1
 
 block22:
-  [  f9] Catch value_feedback:3, dst:reg9
+  [  e1] Catch value_feedback:3, dst:reg9
 
 block23:
-  [  fd] GetMethod dst:reg10, object:reg6, `return`
-  [ 104] JumpUndefined condition:reg10, true_target:block29, false_target:block24
+  [  e5] GetMethod dst:reg10, object:reg6, `return`
+  [  ec] JumpUndefined condition:reg10, true_target:block29, false_target:block24
 
 block24:
-  [ 10e] Call call_feedback:4, dst:reg11, callee:reg10, this_value:reg6
-  [ 115] Await continuation_label:block25, argument:reg11
+  [  f6] Call call_feedback:4, dst:reg11, callee:reg10, this_value:reg6
+  [  fd] Await argument:reg11
 
 block25:
-  [ 11b] GetCompletionFields type_dst:reg10, value_dst:reg11, completion:reg0
-  [ 11f] JumpStrictlyEqualsRhsInt32 arith_feedback:3, lhs:reg10, rhs:1, true_target:block27, false_target:block26
+  [  ff] JumpStrictlyEqualsRhsInt32 arith_feedback:3, lhs:reg0, rhs:1, true_target:block27, false_target:block26
 
 block26:
-  [ 12f] Throw src:reg11
+  [ 10f] Throw src:reg3
 
 block27:
-  [ 131] Jump target:block29
+  [ 111] Jump target:block29
 
 block28:
-  [ 136] Catch value_feedback:4, dst:reg10
+  [ 116] Catch value_feedback:4, dst:reg10
 
 block29:
-  [ 13a] Throw src:reg9
+  [ 11a] Throw src:reg9
 
 block30:
-  [ 13c] End value:Undefined
+  [ 11c] End value:Undefined
 
 Exception handlers:
-  [  48 ..   92] => handler block22
-  [  92 ..   b1] => handler block13
-  [  b1 ..   b5] => handler block22
-  [  b5 ..   ee] => handler block19
-  [  ee ..   f9] => handler block22
-  [  fd ..  136] => handler block28
+  [  40 ..   82] => handler block22
+  [  82 ..   a1] => handler block13
+  [  a1 ..   a5] => handler block22
+  [  a5 ..   d6] => handler block19
+  [  d6 ..   e1] => handler block22
+  [  e5 ..  116] => handler block28

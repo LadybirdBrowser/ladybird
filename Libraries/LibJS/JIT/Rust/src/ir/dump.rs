@@ -121,7 +121,6 @@ impl fmt::Display for ConditionText {
             BranchCondition::HtmlDdaObject => "HtmlDdaObject",
             BranchCondition::HoleFillableArray => "HoleFillableArray",
             BranchCondition::ArrayIterator => "ArrayIterator",
-            BranchCondition::GeneratorObject => "GeneratorObject",
             BranchCondition::ProxyObject => "ProxyObject",
             BranchCondition::PlainArrayPrototypeChain => "PlainArrayPrototypeChain",
             BranchCondition::ArrayWithRealmArrayPrototypeAndNoNamedProperties => {
@@ -480,8 +479,6 @@ fn write_op(f: &mut fmt::Formatter<'_>, layout: &FrameLayout, op: &Op, inputs: &
         | Op::LoadArrayIteratorIndex
         | Op::StoreArrayIteratorIndex
         | Op::FinishArrayIterator
-        | Op::LoadGeneratorCompletionType
-        | Op::LoadGeneratorCompletionValue
         | Op::LoadPropertyIteratorKeyCount
         | Op::LoadPropertyIteratorKey => inputs.after(f, format_args!("{name}")),
         Op::CheckBounds

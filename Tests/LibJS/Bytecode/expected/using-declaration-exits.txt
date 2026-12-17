@@ -171,8 +171,8 @@ Exception handlers:
   [   3 ..    f] => handler block2
 
 
-asyncReturnOnly$1aa31c9f using-declaration-exits.js:31:17
-  Registers: 12
+asyncReturnOnly$a18cf747 using-declaration-exits.js:31:17
+  Registers: 10
   Blocks:    8
   Locals:    r~0
   Constants:
@@ -196,22 +196,21 @@ block2:
   [  1c] Mov dst:reg6, src:Int32(1)
 
 block3:
-  [  1f] Mov dst:reg8, src:Int32(1)
-  [  22] Mov dst:reg9, src:Undefined
+  [  1f] Mov dst:reg0, src:Int32(1)
+  [  22] Mov dst:reg3, src:Undefined
 
 block4:
-  [  25] AsyncDisposeResourcesStep done:reg10, awaited_value:reg11, stack:reg5, completion_type:reg6, completion_value:reg7, await_completion_type:reg8, await_completion_value:reg9
-  [  2d] JumpTrue condition:reg10, target:block7
+  [  25] AsyncDisposeResourcesStep done:reg8, awaited_value:reg9, stack:reg5, completion_type:reg6, completion_value:reg7, await_completion_type:reg0, await_completion_value:reg3
+  [  2d] JumpTrue condition:reg8, target:block7
 
 block5:
-  [  33] Await continuation_label:block6, argument:reg11
+  [  33] Await argument:reg9
 
 block6:
-  [  39] GetCompletionFields type_dst:reg8, value_dst:reg9, completion:reg0
-  [  3d] JumpLoop target:block4
+  [  35] JumpLoop target:block4
 
 block7:
-  [  42] Return value:reg7
+  [  3a] Return value:reg7
 
 Exception handlers:
   [   3 ..   18] => handler block2
