@@ -288,6 +288,9 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
                     if kind == T::KTypeof {
                         self.mark_at(tag::MARK_TYPEOF, 0, start);
                     }
+                    if kind == T::KVoid {
+                        self.note_result_use(argument, result_use::NONE);
+                    }
                     if kind == T::KDelete {
                         self.note_arguments_property_called_or_deleted(argument);
                         self.mark_at(tag::MARK_DELETE, 0, start);
