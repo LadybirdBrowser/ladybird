@@ -2845,38 +2845,12 @@ void Element::rust_prepare_geometry_read(Node* node, RustFFI::GeometryRead read,
     facts->viewport_height = viewport.height().raw_value();
 }
 
-bool Element::rust_scroll_step(Node* node, RustFFI::ScrollStep step, RustFFI::ScrollStepArguments const* arguments, void* promise_pointer)
+bool Element::rust_does_not_snap(Node* node)
 {
     auto& element = as<Element>(*node);
-    auto& document = element.document();
-    GC::Ptr<WebIDL::Promise> promise = static_cast<WebIDL::Promise*>(promise_pointer);
-    Optional<CSSPixelPoint> relative_displacement;
-    if (arguments->has_relative_displacement)
-        relative_displacement = CSSPixelPoint { CSSPixels::from_raw(arguments->relative_displacement_x), CSSPixels::from_raw(arguments->relative_displacement_y) };
-    switch (step) {
-    case RustFFI::ScrollStep::ResolvePromise:
-        WebIDL::resolve_promise(*promise);
-        return true;
-    case RustFFI::ScrollStep::ScrollElement: {
-        auto navigable = document.navigable();
-        if (!navigable) {
-            if (promise)
-                WebIDL::resolve_promise(*promise);
-            return true;
-        }
-        CSSPixelPoint position { CSSPixels::from_raw(arguments->position_x), CSSPixels::from_raw(arguments->position_y) };
-        auto* scroll_promise = HTML::web_navigable_scrolling_perform_a_scroll(navigable->scrolling(), &element, element.unique_id().value(), position, static_cast<Bindings::ScrollBehavior>(arguments->behavior), relative_displacement.has_value(), relative_displacement.value_or({}));
-        if (promise)
-            WebIDL::resolve_promise(*promise, *scroll_promise);
-        return true;
-    }
-    case RustFFI::ScrollStep::DoesNotSnap: {
-        document.update_style();
-        auto const* misc_interaction_values = element.style_group<CSS::ComputedValues::MiscInteractionValues>();
-        return !misc_interaction_values || misc_interaction_values->scroll_snap_strictness_value() == CSS::ScrollSnapStrictness::None;
-    }
-    }
-    VERIFY_NOT_REACHED();
+    element.document().update_style();
+    auto const* misc_interaction_values = element.style_group<CSS::ComputedValues::MiscInteractionValues>();
+    return !misc_interaction_values || misc_interaction_values->scroll_snap_strictness_value() == CSS::ScrollSnapStrictness::None;
 }
 
 // https://html.spec.whatwg.org/multipage/semantics-other.html#concept-element-disabled
