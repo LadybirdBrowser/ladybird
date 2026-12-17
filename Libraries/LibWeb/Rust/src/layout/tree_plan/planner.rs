@@ -864,6 +864,7 @@ enum PrecedingBox {
 }
 
 pub(crate) struct Planner<'a> {
+    summaries: StyleSummaries,
     engine: &'a RetainedState,
     arena: &'a LayoutNodeArena,
     shared: &'a JobShared<'a>,
@@ -960,7 +961,7 @@ fn child_list_child_may_change_counters(engine: &RetainedState, arena: &LayoutNo
     {
         return false;
     }
-    let prepared = prepare_element(engine, arena, child, false, false);
+    let prepared = prepare_element(engine, arena, child, false, false, None);
     let has = |fact: u32| prepared.type_facts & fact != 0;
     // NB: See plan_element(): a top layer member is skipped at its place, and an SVG element outside an `<svg>` gets no
     //     box.
@@ -1012,6 +1013,7 @@ impl<'a> Planner<'a> {
             arena,
             shared,
             tree: PlanTree::new(shared.claims.clone()),
+            summaries: StyleSummaries::default(),
             events: Vec::new(),
             stale_subtrees: Vec::new(),
             answered_marks: Vec::new(),
@@ -1964,7 +1966,7 @@ impl<'a> Planner<'a> {
         if child.text_index().is_some() {
             return false;
         }
-        let prepared = prepare_element(self.engine, self.arena, child, false, false);
+        let prepared = prepare_element(self.engine, self.arena, child, false, false, None);
         if prepared.type_facts
             & (element_adjustment_fact::RENDERED_IN_TOP_LAYER
                 | element_adjustment_fact::IS_SVG_CONTAINER
@@ -2005,9 +2007,11 @@ impl<'a> Planner<'a> {
         for window in children.chunks(splits.prepared_children_per_window) {
             let tasks: Vec<&[StyleNodeID]> = window.chunks(splits.prepared_children_per_task).collect();
             let prepared = run_tree_build_jobs(arena, engine, &self.shared.progress, tasks, |task| {
+                let mut summaries = StyleSummaries::default();
                 task.iter()
                     .map(|&child| {
-                        (child.text_index().is_none()).then(|| prepare_element(engine, arena, child, false, false))
+                        (child.text_index().is_none())
+                            .then(|| prepare_element(engine, arena, child, false, false, Some(&mut summaries)))
                     })
                     .collect::<Vec<_>>()
             });
@@ -2121,6 +2125,7 @@ impl<'a> Planner<'a> {
                 element,
                 self.layout_svg_resource_with_forced_root,
                 self.layout_svg_pattern,
+                None,
             );
             let Some(style) = prepared.style else {
                 return false;
@@ -2234,6 +2239,7 @@ impl<'a> Planner<'a> {
             element,
             self.layout_svg_resource_with_forced_root,
             self.layout_svg_pattern,
+            None,
         );
         assert_eq!(
             fresh.style.as_ref().and_then(fresh_box_shape),
@@ -2277,6 +2283,7 @@ impl<'a> Planner<'a> {
                 element,
                 self.layout_svg_resource_with_forced_root,
                 self.layout_svg_pattern,
+                Some(&mut self.summaries),
             )
         });
         let type_facts = prepared.type_facts;
@@ -3980,7 +3987,7 @@ impl<'a> Planner<'a> {
     fn layout_parent_holds_no_children(&self, element: StyleNodeID) -> bool {
         let mut ancestor = self.arena.flat_tree_parent(element);
         while let Some(current) = ancestor {
-            let prepared = prepare_element(self.engine, self.arena, current, false, false);
+            let prepared = prepare_element(self.engine, self.arena, current, false, false, None);
             let Some(style) = prepared.style else {
                 return false;
             };
@@ -4133,6 +4140,14 @@ pub(crate) struct PreparedElement {
     style: Option<PreparedStyle>,
 }
 
+/// Published records are immutable throughout the walk. Reuse their box facts
+/// across elements of a list, keeping the facts of each element and box separate.
+/// Each job has its own entries, indexed by slot and checked by full identity.
+#[derive(Default)]
+struct StyleSummaries {
+    entries: [Option<(u64, super::style_summary::StyleBoxSummary)>; 16],
+}
+
 #[derive(Clone, Copy)]
 struct PreparedStyle {
     record: u64,
@@ -4215,6 +4230,7 @@ fn prepare_element(
     element: StyleNodeID,
     layout_svg_resource_with_forced_root: bool,
     layout_svg_pattern: bool,
+    summaries: Option<&mut StyleSummaries>,
 ) -> PreparedElement {
     let inputs = engine.element_layout_inputs(element);
     let type_facts = inputs.adjustment_facts;
@@ -4224,8 +4240,20 @@ fn prepare_element(
             style: None,
         };
     };
-    let summary = published.summary();
     let record = published.raw;
+    let summary = if let Some(summaries) = summaries {
+        let slot = &mut summaries.entries[record as usize % 16];
+        match *slot {
+            Some((key, summary)) if key == record => summary,
+            _ => {
+                let summary = published.summary();
+                *slot = Some((record, summary));
+                summary
+            }
+        }
+    } else {
+        published.summary()
+    };
     let box_kind = inputs.box_kind;
     let mut published_display = summary.display;
 
