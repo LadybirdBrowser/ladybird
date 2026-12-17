@@ -1,0 +1,7 @@
+Ladybird uses the path from side_panel and the presentation from
+sidebar_action when both are present. Chromium’s SidePanelInfo::
+GetDefaultPath() reads the former. Gecko’s sidebarAction reads only
+the latter in onManifestEntry(). WebKit prefers the sidebar action
+in WebExtension::populateSidebarPropertiesIfNeeded().
+
+These comparisons come from reading the engines’ sources only.
