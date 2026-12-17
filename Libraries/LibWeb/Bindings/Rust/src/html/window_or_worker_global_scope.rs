@@ -12,8 +12,9 @@
 
 use core::ffi::c_void;
 use core::ptr::NonNull;
+use std::borrow::Cow;
 
-use ak::{Utf16String, Utf16StringUnits};
+use ak::{Base64Alphabet, LastChunkHandling, Utf16String, Utf16StringUnits, decode_base64, encode_base64};
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, MarkedVec, Object, Trace, Value, Vm};
 use libweb_rust::dom::bindings::{self as dom_bindings, HookException};
 
@@ -213,20 +214,6 @@ unsafe extern "C" {
         handle: u32,
     ) -> bool;
     fn web_html_global_scope_relevant_settings_object(global_scope: *mut c_void, is_window: bool) -> *mut c_void;
-    fn web_html_global_scope_btoa(
-        exception: *mut HookException,
-        global_scope: *mut c_void,
-        is_window: bool,
-        data: usize,
-        result: *mut usize,
-    ) -> bool;
-    fn web_html_global_scope_atob(
-        exception: *mut HookException,
-        global_scope: *mut c_void,
-        is_window: bool,
-        data: usize,
-        result: *mut usize,
-    ) -> bool;
     fn web_html_global_scope_set_timer(
         exception: *mut HookException,
         global_scope: *mut c_void,
@@ -338,15 +325,6 @@ pub(crate) fn global_scope_boolean(
     unsafe { web_html_global_scope_boolean(global_scope, is_window, which) }
 }
 
-/// An owned string that LibWeb wrote, once the call that wrote it completed normally.
-fn string_result(vm: &Vm, completed: bool, exception: &mut HookException, string: usize) -> WebIdlResult<Utf16String> {
-    if !completed {
-        return Err(hook_exception(vm, exception));
-    }
-    // SAFETY: LibWeb wrote an owned string where the call completed normally.
-    Ok(unsafe { Utf16String::from_raw_owned(string) })
-}
-
 /// https://html.spec.whatwg.org/multipage/webappapis.html#dom-origin
 pub(crate) fn origin(this: &DomEventTarget, cx: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
     // NB: The serialization of an origin is ASCII.
@@ -383,45 +361,50 @@ pub(crate) fn report_error<'w>(
 }
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#dom-btoa
-pub(crate) fn btoa(this: &DomEventTarget, cx: &BrandedCallContext<'_>, data: Utf16String) -> WebIdlResult<Utf16String> {
-    let (global_scope, is_window) = window_or_worker(this, cx);
-    let mut exception = HookException::new();
-    let mut string = 0;
-    // SAFETY: The slot holds no exception, the global scope is live, and the data is lent for the call.
-    let completed = unsafe {
-        web_html_global_scope_btoa(
-            &raw mut exception,
-            global_scope,
-            is_window,
-            data.raw_identity(),
-            &raw mut string,
-        )
+pub(crate) fn btoa(
+    _this: &DomEventTarget,
+    _cx: &BrandedCallContext<'_>,
+    data: Utf16String,
+) -> WebIdlResult<Utf16String> {
+    // The btoa(data) method must throw an "InvalidCharacterError" DOMException if data contains any character whose code point is greater than U+00FF.
+    // NB: A code point above U+00FF is either a code unit above 0xFF or a surrogate pair, whose code units are too.
+    let byte_string: Cow<'_, [u8]> = match data.as_units() {
+        Utf16StringUnits::Ascii(bytes) | Utf16StringUnits::Latin1(bytes) => Cow::Borrowed(bytes),
+        Utf16StringUnits::Utf16(units) => {
+            if units.iter().any(|&unit| unit > 0xff) {
+                return Err(Exception::Dom(
+                    "InvalidCharacterError",
+                    Utf16String::from_ascii(b"Data contains characters outside the range U+0000 and U+00FF"),
+                ));
+            }
+            Cow::Owned(units.iter().map(|&unit| unit as u8).collect())
+        }
     };
-    string_result(cx.vm(), completed, &mut exception, string)
+
+    // Otherwise, the user agent must convert data to a byte sequence whose nth byte is the eight-bit representation of the nth code point of data,
+    // and then must apply forgiving-base64 encode to that byte sequence and return the result.
+    Ok(encode_base64(&byte_string, Base64Alphabet::Base64, false))
 }
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#dom-atob
-pub(crate) fn atob(this: &DomEventTarget, cx: &BrandedCallContext<'_>, data: Utf16String) -> WebIdlResult<ByteString> {
-    let (global_scope, is_window) = window_or_worker(this, cx);
-    let mut exception = HookException::new();
-    let mut string = 0;
-    // SAFETY: The slot holds no exception, the global scope is live, and the data is lent for the call.
-    let completed = unsafe {
-        web_html_global_scope_atob(
-            &raw mut exception,
-            global_scope,
-            is_window,
-            data.raw_identity(),
-            &raw mut string,
-        )
-    };
-    let decoded = string_result(cx.vm(), completed, &mut exception, string)?;
-    // NB: LibWeb returns the decoded bytes as the code units of the string.
-    let bytes = match decoded.as_units() {
-        Utf16StringUnits::Ascii(bytes) | Utf16StringUnits::Latin1(bytes) => bytes.to_vec(),
-        Utf16StringUnits::Utf16(units) => units.iter().map(|&unit| unit as u8).collect(),
-    };
-    Ok(ByteString::from_bytes(bytes))
+pub(crate) fn atob(
+    _this: &DomEventTarget,
+    _cx: &BrandedCallContext<'_>,
+    data: Utf16String,
+) -> WebIdlResult<ByteString> {
+    // 1. Let decodedData be the result of running forgiving-base64 decode on data.
+    let decoded_data = decode_base64(data.as_units(), Base64Alphabet::Base64, LastChunkHandling::Loose, None);
+
+    // 2. If decodedData is failure, then throw an "InvalidCharacterError" DOMException.
+    if decoded_data.error.is_some() {
+        return Err(Exception::Dom(
+            "InvalidCharacterError",
+            Utf16String::from_ascii(b"Input string is not valid base64 data"),
+        ));
+    }
+
+    // 3. Return decodedData.
+    Ok(ByteString::from_bytes(decoded_data.bytes))
 }
 
 /// The arguments of a timer whose handler is a Function, which the timer initialization steps keep in the task that

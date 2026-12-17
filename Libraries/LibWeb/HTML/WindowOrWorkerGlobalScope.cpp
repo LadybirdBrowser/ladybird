@@ -7,7 +7,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/Base64.h>
 #include <AK/NumericLimits.h>
 #include <AK/StdLibExtras.h>
 #include <AK/String.h>
@@ -125,42 +124,6 @@ bool WindowOrWorkerGlobalScopeMixin::cross_origin_isolated() const
 {
     // The crossOriginIsolated getter steps are to return this's relevant settings object's cross-origin isolated capability.
     return relevant_settings_object(*this).cross_origin_isolated_capability() == CanUseCrossOriginIsolatedAPIs::Yes;
-}
-
-// https://html.spec.whatwg.org/multipage/webappapis.html#dom-btoa
-WebIDL::ExceptionOr<Utf16String> WindowOrWorkerGlobalScopeMixin::btoa(Utf16View data) const
-{
-    // The btoa(data) method must throw an "InvalidCharacterError" DOMException if data contains any character whose code point is greater than U+00FF.
-    Vector<u8> byte_string;
-    byte_string.ensure_capacity(data.length_in_code_units());
-    for (u32 code_point : data) {
-        if (code_point > 0xff)
-            return WebIDL::InvalidCharacterError::create("Data contains characters outside the range U+0000 and U+00FF"_utf16);
-        byte_string.append(code_point);
-    }
-
-    // Otherwise, the user agent must convert data to a byte sequence whose nth byte is the eight-bit representation of the nth code point of data,
-    // and then must apply forgiving-base64 encode to that byte sequence and return the result.
-    return MUST(encode_base64_to_utf16(byte_string.span()));
-}
-
-// https://html.spec.whatwg.org/multipage/webappapis.html#dom-atob
-WebIDL::ExceptionOr<Utf16String> WindowOrWorkerGlobalScopeMixin::atob(Utf16View data) const
-{
-    // 1. Let decodedData be the result of running forgiving-base64 decode on data.
-    ByteBuffer decoded_data;
-    decoded_data.resize(size_required_to_decode_base64(data));
-    auto decode_result = decode_base64_into(data, decoded_data);
-
-    // 2. If decodedData is failure, then throw an "InvalidCharacterError" DOMException.
-    if (decode_result.is_error())
-        return WebIDL::InvalidCharacterError::create("Input string is not valid base64 data"_utf16);
-
-    // 3. Return decodedData.
-    Utf16StringBuilder builder { decoded_data.size() };
-    for (auto byte : decoded_data.bytes())
-        builder.append_code_unit(byte);
-    return builder.to_string();
 }
 
 extern "C" {
