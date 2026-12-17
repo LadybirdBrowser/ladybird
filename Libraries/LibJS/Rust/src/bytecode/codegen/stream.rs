@@ -3011,7 +3011,6 @@ impl Generator<'_> {
         } else {
             let dst = self.temporary();
             self.put_get_of_target(dst, target);
-            self.context.stream.current.last_destination = None;
             dst
         };
         if let Target::Name {
