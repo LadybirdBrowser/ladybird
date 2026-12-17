@@ -934,6 +934,9 @@ void NavigationParamsCreation::finish()
         .about_base_url = m_population_request.history_entry.document_state.about_base_url,
     };
 
+    if (auto const& entry = m_fetch_controller->blob_url_entry(); entry.has_value())
+        m_result.blob_content_script_origin = entry->origin.is_opaque() ? m_fetch_controller->blob_content_script_precursor() : entry->origin.serialize();
+
     // NB: A response with no body in RequestServer holds its body here, which the process creating the document gets
     //     with the navigation params.
     auto& descriptor = m_result.navigation_params.get<NavigationParams>();

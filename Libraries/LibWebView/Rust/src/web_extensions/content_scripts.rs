@@ -67,12 +67,17 @@ impl ContentScripts {
         content_scripts: &'a [ContentScript],
         url: &str,
         principal_url: Option<&str>,
+        fallback_url: Option<&str>,
         is_top_level: bool,
         mut on_file: impl FnMut(ContentScriptInjection, ContentScriptWorld, &'a ContentScriptFile),
     ) {
         let matching = self.matching_entries(url, principal_url, is_top_level);
-        for (script, matches) in content_scripts.iter().zip(matching) {
-            if !matches {
+        let matching_fallback =
+            fallback_url.map(|fallback_url| self.matching_entries(fallback_url, None, is_top_level));
+        for (index, (script, matches)) in content_scripts.iter().zip(matching).enumerate() {
+            let matches_fallback = script.entry.match_origin_as_fallback
+                && matching_fallback.as_ref().is_some_and(|matching| matching[index]);
+            if !matches && !matches_fallback {
                 continue;
             }
             for file in &script.css {
@@ -132,6 +137,7 @@ mod tests {
             scripts,
             url,
             principal_url,
+            None,
             is_top_level,
             |kind, world, file| match world {
                 ContentScriptWorld::Isolated => files.push(format!("{kind:?} {}", file.path)),
@@ -212,6 +218,30 @@ mod tests {
         ] {
             assert!(files_of(&scripts(), url, None, true).is_empty(), "{url}");
         }
+    }
+
+    #[test]
+    fn an_origin_to_fall_back_on_takes_no_blank_matching_away() {
+        let scripts = scripts();
+        let files = |principal_url, fallback_url, is_top_level| {
+            let mut files = Vec::new();
+            ContentScripts::new(scripts.iter().map(|script| &script.entry)).for_each_file_of_document(
+                &scripts,
+                "about:blank",
+                principal_url,
+                fallback_url,
+                is_top_level,
+                |_, _, file| files.push(file.path.as_str()),
+            );
+            files
+        };
+        assert_eq!(files(None, None, true), ["all.js"]);
+        assert_eq!(files(None, Some("https://b.example/"), true), ["all.js"]);
+        assert_eq!(files(Some("https://a.example/page"), None, false), ["all.js"]);
+        assert_eq!(
+            files(Some("https://a.example/page"), Some("https://a.example/"), false),
+            ["all.js"]
+        );
     }
 
     #[test]

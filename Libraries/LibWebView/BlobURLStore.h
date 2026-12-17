@@ -30,12 +30,12 @@ class WEBVIEW_API BlobURLStore : public Weakable<BlobURLStore> {
 public:
     AK_ALLOC_WITH_KMALLOC;
 
-    URL::BlobURLEntry::Token add_entry(Utf16String url, Web::FileAPI::SerializedBlobURLEntry, BlobURLEntryOwner added_by, AddedByLocalFileContent = AddedByLocalFileContent::No);
+    URL::BlobURLEntry::Token add_entry(Utf16String url, Web::FileAPI::SerializedBlobURLEntry, BlobURLEntryOwner added_by, AddedByLocalFileContent = AddedByLocalFileContent::No, String content_script_precursor = {});
     void remove_entries(Vector<Utf16String> const& urls, URL::Origin const& environment_origin, BlobURLEntryOwner const& removed_by);
     void remove_entries_added_by(BlobURLEntryOwner const&);
     void remove_entries_added_by(Vector<Utf16String> const& urls, BlobURLEntryOwner const&);
 
-    Optional<Web::FileAPI::SerializedBlobURLEntry> resolve(Utf16String const& url, Optional<URL::BlobURLEntry::Token>) const;
+    Optional<Web::FileAPI::SerializedBlobURLEntry> resolve(Utf16String const& url, Optional<URL::BlobURLEntry::Token>, String* content_script_precursor = nullptr) const;
 
     bool is_entry_of_local_file_content(Utf16String const& url, URL::Origin const&) const;
 
@@ -49,6 +49,7 @@ private:
         Web::FileAPI::SerializedBlobURLEntry entry;
         BlobURLEntryOwner added_by;
         AddedByLocalFileContent added_by_local_file_content { AddedByLocalFileContent::No };
+        String content_script_precursor;
         bool revoked { false };
         size_t handles { 0 };
     };

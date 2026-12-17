@@ -86,6 +86,10 @@ public:
     void cancel();
     // The origin of the document that started the navigation, if any.
     Optional<URL::Origin> const& source_origin() const { return m_source_origin; }
+    // The origin of the document that created the history entry, which stays the same however often the entry is
+    // populated, and the origin that content scripts match in place of an opaque one.
+    Optional<URL::Origin> const& creator_origin() const { return m_creator_origin; }
+    String const& creator_content_script_precursor() const { return m_creator_content_script_precursor; }
 
     // Building the response's descriptor left the end of its WebDriver BiDi events, in the context given, to the
     // process that takes the result. The loader reports that end as a fetch error if it lets go of the response first.
@@ -185,6 +189,8 @@ private:
     RefPtr<WebContentPage> m_population_page;
     RefPtr<WebContentPage> m_source_page;
     Optional<URL::Origin> m_source_origin;
+    Optional<URL::Origin> m_creator_origin;
+    String m_creator_content_script_precursor;
     RefPtr<CanonicalDocumentState> m_document_state;
     RefPtr<CanonicalDocument> m_populated_document;
     RefPtr<WebContentPage> m_page_to_populate;

@@ -1,0 +1,226 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    async function probe() {
+        if (location.search === "?popup") {
+            onload = () => opener.postMessage("ready", "*");
+            return;
+        }
+        if (new URL(location.href).searchParams.has("away")) {
+            onmessage = event => {
+                if (event.data === "back") history.back();
+            };
+            addEventListener("load", () => setTimeout(() => parent.postMessage("away", "*"), 0));
+            return;
+        }
+        const markers = doc => Object.keys(doc.documentElement.dataset).sort().join(" ") || "none";
+        const results = { page: markers(document) };
+        const child = async (kind, sandbox = false, nested = "") => {
+            const frame = document.createElement("iframe");
+            if (kind === "blank") {
+                frame.srcdoc = "initial";
+                await new Promise(resolve => {
+                    frame.onload = resolve;
+                    document.body.append(frame);
+                });
+                await new Promise(resolve => {
+                    frame.onload = resolve;
+                    frame.src = "about:blank";
+                    frame.removeAttribute("srcdoc");
+                });
+                const value = markers(frame.contentDocument);
+                frame.remove();
+                return value;
+            }
+            if (sandbox) frame.sandbox = "allow-scripts";
+            const reply = new Promise(resolve => {
+                addEventListener("message", function receive(event) {
+                    if (event.source !== frame.contentWindow) return;
+                    removeEventListener("message", receive);
+                    resolve(event.data);
+                });
+            });
+            const html = `<!doctype html><body><script>
+                const markers = ${markers};
+                const child = ${child};
+                ${nested ? `child("${nested}").then(value => parent.postMessage(value, "*"))` : 'parent.postMessage(markers(document), "*")'}
+            <\/script>`;
+            if (kind === "network" || kind === "crossHost") {
+                const url = new URL(location.href);
+                if (kind === "crossHost") {
+                    const labels = url.hostname.split(".");
+                    labels[1] = labels[1] === "matching" ? "other" : "matching";
+                    url.hostname = labels.join(".");
+                }
+                url.searchParams.set("nested", nested);
+                frame.src = url.href;
+            }
+            if (kind === "srcdoc") frame.srcdoc = html;
+            if (kind === "data") frame.src = "data:text/html," + encodeURIComponent(html);
+            if (kind === "blob") frame.src = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+            document.body.append(frame);
+            const value = await reply;
+            if (kind === "blob") URL.revokeObjectURL(frame.src);
+            frame.remove();
+            return value;
+        };
+        const back = async kind => {
+            const frame = document.createElement("iframe");
+            const next = () =>
+                new Promise(resolve => {
+                    addEventListener("message", function receive(event) {
+                        if (event.source !== frame.contentWindow) return;
+                        removeEventListener("message", receive);
+                        resolve(event.data);
+                    });
+                });
+            const html = `<!doctype html><body><script>onload = () => setTimeout(() => parent.postMessage((${markers})(document), "*"), 0)<\/script>`;
+            const away = new URL(location.href);
+            const labels = away.hostname.split(".");
+            labels[1] = labels[1] === "matching" ? "other" : "matching";
+            away.hostname = labels.join(".");
+            away.search = "?away";
+            let reply = next();
+            frame.src =
+                kind === "data"
+                    ? "data:text/html," + encodeURIComponent(html)
+                    : URL.createObjectURL(new Blob([html], { type: "text/html" }));
+            document.body.append(frame);
+            const created = await reply;
+            reply = next();
+            frame.src = away.href;
+            await reply;
+            reply = next();
+            frame.contentWindow.postMessage("back", "*");
+            const value = `${created} / ${await reply}`;
+            frame.remove();
+            return value;
+        };
+        const nested = new URL(location.href).searchParams.get("nested");
+        if (nested) {
+            parent.postMessage(await (nested.endsWith("Back") ? back(nested.slice(0, -4)) : child(nested)), "*");
+            return;
+        }
+        const blank = document.createElement("iframe");
+        blank.srcdoc = "initial";
+        await new Promise(resolve => {
+            blank.onload = resolve;
+            document.body.append(blank);
+        });
+        await new Promise(resolve => {
+            blank.onload = resolve;
+            blank.src = "about:blank";
+            blank.removeAttribute("srcdoc");
+        });
+        results.blank = markers(blank.contentDocument);
+        for (const kind of ["srcdoc", "data", "blob"]) results[kind] = await child(kind);
+        results.sandbox = await child("srcdoc", true);
+        results.dataInSandbox = await child("network", true, "data");
+        results.blobInSandbox = await child("network", true, "blob");
+        results.dataAcrossHosts = await child("crossHost", true, "data");
+        results.blobAcrossHosts = await child("crossHost", true, "blob");
+        results.srcdocInData = await child("data", false, "srcdoc");
+        results.dataInData = await child("data", false, "data");
+        results.dataInBlob = await child("blob", false, "data");
+        results.blobInData = await child("data", false, "blob");
+        results.blankInBlob = await child("blob", false, "blank");
+        results.srcdocInBlob = await child("blob", false, "srcdoc");
+        results.blankInData = await child("data", false, "blank");
+        results.dataBack = await back("data");
+        results.blobBack = await back("blob");
+        results.dataBackInSandbox = await child("network", true, "dataBack");
+        blank.remove();
+
+        const target = document.createElement("iframe");
+        const source = document.createElement("iframe");
+        source.id = "source";
+        target.srcdoc = `<script>onbeforeunload = () => { parent.document.getElementById("source").remove(); };<\/script>`;
+        await new Promise(resolve => {
+            target.onload = resolve;
+            document.body.append(target);
+        });
+        const destination = `<script>parent.postMessage((${markers})(document), "*")<\/script>`;
+        const navigate = `<script>parent[0].location.replace("data:text/html,${encodeURIComponent(destination)}");<\/script>`;
+        source.src = "data:text/html," + encodeURIComponent(navigate);
+        results.removedSource = await new Promise(resolve => {
+            addEventListener("message", function receive(event) {
+                if (event.source !== target.contentWindow) return;
+                removeEventListener("message", receive);
+                resolve(source.isConnected ? "source still present" : event.data);
+            });
+            document.body.append(source);
+        });
+        for (const name of ["popupLocation", "popupLink"]) {
+            const targetName = crypto.randomUUID();
+            const popup = window.open("?popup", targetName);
+            if (!popup) {
+                results[name] = "blocked";
+                continue;
+            }
+            try {
+                await new Promise(resolve => {
+                    addEventListener("message", function receive(event) {
+                        if (event.source !== popup) return;
+                        removeEventListener("message", receive);
+                        resolve();
+                    });
+                });
+                if (name === "popupLocation") {
+                    popup.location = "about:blank";
+                } else {
+                    const link = document.createElement("a");
+                    link.href = "about:blank";
+                    link.target = targetName;
+                    document.body.append(link);
+                    link.click();
+                    link.remove();
+                }
+                while (popup.location.href !== "about:blank" || popup.document.readyState !== "complete")
+                    await new Promise(resolve => setTimeout(resolve, 0));
+                results[name] = markers(popup.document);
+            } finally {
+                popup.close();
+            }
+        }
+        parent.postMessage(results, "*");
+    }
+
+    promiseTest(async () => {
+        const copy = crypto.randomUUID();
+        const host = `${copy}.matching.executescript.localhost`;
+        const frame = src => {
+            const iframe = document.createElement("iframe");
+            iframe.src = src;
+            document.body.append(iframe);
+            return iframe;
+        };
+        const message = iframe =>
+            new Promise(resolve => {
+                addEventListener("message", function receive(event) {
+                    if (event.source !== iframe.contentWindow) return;
+                    removeEventListener("message", receive);
+                    resolve(event.data);
+                });
+            });
+        const extension = frame("moz-extension://c0ffee00-0000-4000-8000-000000000001/war/frame-matching.html");
+        extension.onload = () => extension.contentWindow.postMessage(host, "*");
+        println(await message(extension));
+        const url = new URL(
+            await httpTestServer().createEcho("GET", `/frame-matching-${copy}`, {
+                status: 200,
+                headers: { "Content-Type": "text/html", "Cache-Control": "no-store" },
+                body: `<!doctype html><body><script>(${probe})()<\/script>`,
+            })
+        );
+        for (const hostname of [host, `${copy}.other.executescript.localhost`]) {
+            url.hostname = hostname;
+            const page = frame(url.href);
+            const results = await message(page);
+            for (const [name, value] of Object.entries(results))
+                println(`${hostname === host ? "matching" : "other"} ${name}: ${value}`);
+            page.remove();
+        }
+        extension.contentWindow.postMessage("unregister", "*");
+        println(await message(extension));
+    });
+</script>

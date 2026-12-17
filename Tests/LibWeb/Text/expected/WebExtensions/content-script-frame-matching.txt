@@ -1,0 +1,48 @@
+ready
+matching page: blank manifest ordinary origin registered
+matching blank: blank manifest origin registered
+matching srcdoc: blank manifest origin registered
+matching data: manifest origin registered
+matching blob: manifest origin registered
+matching sandbox: manifest origin registered
+matching dataInSandbox: manifest origin registered
+matching blobInSandbox: manifest origin registered
+matching dataAcrossHosts: none
+matching blobAcrossHosts: none
+matching srcdocInData: manifest origin registered
+matching dataInData: manifest origin registered
+matching dataInBlob: manifest origin registered
+matching blobInData: manifest origin registered
+matching blankInBlob: manifest origin registered
+matching srcdocInBlob: manifest origin registered
+matching blankInData: manifest origin registered
+matching dataBack: manifest origin registered / manifest origin registered
+matching blobBack: manifest origin registered / manifest origin registered
+matching dataBackInSandbox: manifest origin registered / manifest origin registered
+matching removedSource: manifest origin registered
+matching popupLocation: blank manifest origin registered
+matching popupLink: blank manifest origin registered
+other page: none
+other blank: none
+other srcdoc: none
+other data: none
+other blob: none
+other sandbox: none
+other dataInSandbox: none
+other blobInSandbox: none
+other dataAcrossHosts: manifest origin registered
+other blobAcrossHosts: manifest origin registered
+other srcdocInData: none
+other dataInData: none
+other dataInBlob: none
+other blobInData: none
+other blankInBlob: none
+other srcdocInBlob: none
+other blankInData: none
+other dataBack: none / none
+other blobBack: none / none
+other dataBackInSandbox: none / none
+other removedSource: none
+other popupLocation: none
+other popupLink: none
+done

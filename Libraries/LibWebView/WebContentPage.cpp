@@ -4305,6 +4305,7 @@ Optional<WebContentPage::SourceOfNavigation> WebContentPage::source_of_navigatio
     return SourceOfNavigation {
         .page = page,
         .client_context = navigation_source_client_context(navigable, fetch_client),
+        .content_script_precursor = navigable.active_document().content_script_precursor(),
         .allows_downloading = navigable.active_document().allows_downloading(),
         .embedder_policy = navigable.active_document().embedder_policy(),
     };
@@ -4545,7 +4546,7 @@ void WebContentPage::did_complete_navigation_unload_check(Web::HTML::CrossProces
             //    run these steps:
             // NB: The UI process ran the task's checks, and the page to host the document runs the rest.
             auto population = weak_loader->take_population();
-            ExtensionContentScripts::add_to_population(*host, weak_loader->populated_document(), population);
+            ExtensionContentScripts::add_to_population(*host, *weak_loader, weak_loader->populated_document(), population);
             host->async_populate_navigation(move(population));
         });
 
@@ -6001,14 +6002,14 @@ Messages::WebContentClient::DidRequestFileSystemOperationResponse WebContentPage
 Messages::WebContentClient::DidAddBlobUrlEntryResponse WebContentPage::did_add_blob_url_entry(Web::HTML::EnvironmentId environment_id, Utf16String url, Web::FileAPI::SerializedBlobURLEntry entry)
 {
     // 3. Let entry be a new blob URL entry consisting of object and the current settings object.
-    auto environment = hosted_environment(environment_id);
-    if (!environment.has_value())
+    auto document = document_with_hosted_environment(environment_id);
+    if (!document.has_value())
         return URL::BlobURLEntry::Token { 0 };
-    entry.origin = environment->origin();
+    entry.origin = document->origin();
 
     // 4. Set store[url] to entry.
     auto added_by_local_file_content = client().may_read_local_files() ? AddedByLocalFileContent::Yes : AddedByLocalFileContent::No;
-    return client().session().blob_url_store->add_entry(move(url), move(entry), WeakPtr<WebContentClient> { client() }, added_by_local_file_content);
+    return client().session().blob_url_store->add_entry(move(url), move(entry), WeakPtr<WebContentClient> { client() }, added_by_local_file_content, document->content_script_precursor());
 }
 
 // https://w3c.github.io/FileAPI/#dfn-revokeObjectURL
