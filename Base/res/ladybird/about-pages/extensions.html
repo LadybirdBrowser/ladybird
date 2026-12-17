@@ -51,6 +51,10 @@
                 gap: 6px;
             }
 
+            .extension-private {
+                margin-top: 6px;
+            }
+
             .extension-permissions {
                 margin-top: 6px;
                 font-size: 12px;
@@ -82,8 +86,8 @@
             <div id="empty" class="hidden">No extensions installed.</div>
         </div>
         <p class="description">
-            Extensions do not run in private windows. Only install extensions from files that you trust: an extension
-            may read and change the pages it has access to.
+            Extensions run in private windows only if you allow it. Only install extensions from files that you trust:
+            an extension may read and change the pages it has access to.
         </p>
 
         <template id="extension-template">
@@ -92,6 +96,15 @@
                     <div class="extension-name"></div>
                     <div class="extension-detail"></div>
                     <div class="extension-detail extension-state"></div>
+                    <div class="extension-private">
+                        <label class="extension-enabled-label">
+                            <input type="checkbox" class="extension-private-allowed" />
+                            Run in private windows
+                        </label>
+                        <div class="extension-detail">
+                            Allows the extension to see and change what you do in private windows.
+                        </div>
+                    </div>
                     <details class="extension-permissions">
                         <summary class="extension-permissions-summary">Permissions</summary>
                     </details>
@@ -215,6 +228,17 @@
                     enabled.disabled = extension.removed;
                     enabled.addEventListener("change", () =>
                         ladybird.sendMessage("setEnabled", { id: extension.id, enabled: enabled.checked })
+                    );
+
+                    const privateAllowed = row.querySelector(".extension-private-allowed");
+                    privateAllowed.checked = extension.privateBrowsingAllowed;
+                    // NB: An extension whose manifest keeps it out of private windows cannot be let in.
+                    privateAllowed.disabled = extension.removed || extension.privateBrowsingRefused;
+                    privateAllowed.addEventListener("change", () =>
+                        ladybird.sendMessage("setPrivateBrowsingAllowed", {
+                            id: extension.id,
+                            allowed: privateAllowed.checked,
+                        })
                     );
 
                     const options = row.querySelector(".extension-options");

@@ -60,6 +60,13 @@ void ExtensionsUI::register_interfaces()
             return;
         Application::the().set_installed_extension_enabled(*id, *enabled);
     });
+    register_interface("setPrivateBrowsingAllowed"sv, [](auto const& data) {
+        auto id = id_of(data);
+        auto allowed = data.is_object() ? data.as_object().get_bool("allowed"sv) : Optional<bool> {};
+        if (!id.has_value() || !allowed.has_value())
+            return;
+        (void)Application::the().set_extension_private_browsing_allowed(*id, *allowed);
+    });
     register_interface("review"sv, [](auto const& data) {
         if (auto id = id_of(data); id.has_value())
             Application::the().begin_extension_install(*id, Application::ExtensionInstallSource::Installed);
@@ -110,6 +117,8 @@ void ExtensionsUI::load_extensions()
         object.set("updatePending"sv, extension.is_update_pending);
         object.set("removed"sv, extension.removed);
         object.set("removalPending"sv, extension.is_removal_pending);
+        object.set("privateBrowsingAllowed"sv, extension.private_browsing_allowed);
+        object.set("privateBrowsingRefused"sv, extension.private_browsing_refused);
         object.set("hasOptions"sv, extension_with_options_page(extension.id) != nullptr);
         // NB: What the extension may do is in the Hub's words, which the page shows as plain text.
         if (auto groups = Application::extension_registry().installed_permissions(extension.id); groups.is_error()) {
