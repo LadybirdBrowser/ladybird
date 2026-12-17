@@ -2021,17 +2021,12 @@ impl AbsposEngine<'_> {
     /// The absolute positioning equation of the box along an axis, whose percentage margins resolve against
     /// `margin_basis`.
     fn axis_equation(
-        &self,
-        sized: OutOfFlowBox<'_>,
-        inputs: &abspos_inputs::AbsposLayoutInputs,
+        used: &Cell<used_values::RootInputCells>,
+        style: StyleValues<'_>,
         axis: SizingAxis,
         containing_block_size: CssPixels,
         margin_basis: CssPixels,
     ) -> AxisEquation {
-        let style = self
-            .style_of(sized)
-            .with_resolved_insets(inputs.resolved_anchor_insets.as_ref());
-        let used = sized.cells;
         let (start, end, margin_start, margin_end, borders_and_paddings) = axis.select(
             (
                 style.inset_left(),
@@ -2157,9 +2152,9 @@ impl AbsposEngine<'_> {
             return false;
         }
         let containing_block_inline_size = available_space.inline_size.to_px_or_zero();
-        let inline_equation = self.axis_equation(
-            sized,
-            inputs,
+        let inline_equation = Self::axis_equation(
+            sized.cells,
+            style.with_resolved_insets(inputs.resolved_anchor_insets.as_ref()),
             SizingAxis::Inline,
             containing_block_inline_size,
             containing_block_inline_size,
@@ -2180,9 +2175,9 @@ impl AbsposEngine<'_> {
         if !style.height().is_auto() {
             return None;
         }
-        let equation = self.axis_equation(
-            sized,
-            inputs,
+        let equation = Self::axis_equation(
+            sized.cells,
+            style.with_resolved_insets(inputs.resolved_anchor_insets.as_ref()),
             SizingAxis::Block,
             available_space.block_size.to_px_or_zero(),
             available_space.inline_size.to_px_or_zero(),
@@ -2373,11 +2368,12 @@ impl AbsposEngine<'_> {
         constraints: ContainingBlockConstraints,
         inputs: &abspos_inputs::AbsposLayoutInputs,
     ) {
+        let style = self.style_of(sized);
         let content_sizes_asked_for_before = self.state.content_sizes_asked_for();
         let containing_block_inline_size = available_space.inline_size.to_px_or_zero();
-        let equation = self.axis_equation(
-            sized,
-            inputs,
+        let equation = Self::axis_equation(
+            sized.cells,
+            style.with_resolved_insets(inputs.resolved_anchor_insets.as_ref()),
             SizingAxis::Inline,
             containing_block_inline_size,
             containing_block_inline_size,
@@ -2390,7 +2386,7 @@ impl AbsposEngine<'_> {
         let inline_size = if uses_replaced_size {
             // NB: A stretch inline size fills the inset-modified containing block, which replaced element sizing does
             //     not know about.
-            let width = self.style_of(sized).width();
+            let width = style.width();
             if width.is_stretch() {
                 self.calculate_inner_size(sized, SizingAxis::Inline, width, available_space, constraints, inputs)
             } else if self.uses_ratio_only_replaced_size(sized) {
@@ -2744,15 +2740,16 @@ impl AbsposEngine<'_> {
         inputs: &abspos_inputs::AbsposLayoutInputs,
         pass: BlockSizePass,
     ) {
+        let style = self.style_of(sized);
         let content_sizes_asked_for_before = self.state.content_sizes_asked_for();
         let sizing = self.sizing();
         let is_replaced = sizing.box_is_sized_as_replaced_element(sized.sized_box(), available_space, constraints);
         let containing_block_block_size = available_space.block_size.to_px_or_zero();
         // https://drafts.csswg.org/css-box-4/#margin-physical
         // Percentages refer to the logical width of the containing block.
-        let equation = self.axis_equation(
-            sized,
-            inputs,
+        let equation = Self::axis_equation(
+            sized.cells,
+            style.with_resolved_insets(inputs.resolved_anchor_insets.as_ref()),
             SizingAxis::Block,
             containing_block_block_size,
             available_space.inline_size.to_px_or_zero(),
@@ -2768,7 +2765,7 @@ impl AbsposEngine<'_> {
         let block_size = resolved_block_size.map_or_else(|minimum| minimum, Some);
         let used = sized.cells;
         used.set_content_block_size(auto_px_value(block_size));
-        let height = self.style_of(sized).height();
+        let height = style.height();
         if height.is_auto() && matches!(pass, BlockSizePass::BeforeInsideLayout { .. }) {
             // https://drafts.csswg.org/css-sizing-4/#aspect-ratio-automatic
             // A block size transferred through the preferred aspect ratio from a definite inline size is definite, so
@@ -2792,7 +2789,7 @@ impl AbsposEngine<'_> {
             used.update_cells(|cells| cells.has_definite_block_size = true);
         }
         self.solve_block_margins_and_insets(sized, inputs, equation, resolved_block_size.ok());
-        let style = *self.style_of(sized);
+        let style = *style;
         let (min_height, max_height) = (style.min_height(), style.max_height());
         let fits_content = height.is_auto() && self.sizes_to_fit_content(sized, equation, false);
         // NB: The run of the box gives it a block size that fits its contents without a size being asked for here.
@@ -2992,7 +2989,7 @@ impl<'pass> AbsposEngine<'pass> {
             constraints,
         );
         used.set_content_inline_size(inline_size);
-        let equation = self.axis_equation(sized, inputs, SizingAxis::Inline, inline_basis, inline_basis);
+        let equation = Self::axis_equation(used, style, SizingAxis::Inline, inline_basis, inline_basis);
         self.solve_inline_margins_and_insets(sized, inputs, equation, inline_size);
 
         let block_size =
@@ -3003,7 +3000,7 @@ impl<'pass> AbsposEngine<'pass> {
             cells.note_size_follows_layout_input(SizeHeld::INLINE.with(SizeHeld::BLOCK), true);
             cells.note_size_follows_layout_input(SizeHeld::TAKES_IN_BLOCK_SIZE_OF_CONTAINING_BLOCK, false);
         });
-        let equation = self.axis_equation(sized, inputs, SizingAxis::Block, block_basis, inline_basis);
+        let equation = Self::axis_equation(used, style, SizingAxis::Block, block_basis, inline_basis);
         self.solve_block_margins_and_insets(sized, inputs, equation, Some(block_size));
     }
 
