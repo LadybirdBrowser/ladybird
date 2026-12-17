@@ -13,6 +13,9 @@ use indexmap::IndexMap;
 use libjs_rust::api::{Gc, GcRefCell, MarkedVec, Realm, Trace, Vm, utf16_formatted};
 use libweb_rust::dom::bindings::{self as dom_bindings, TreeLink};
 use libweb_rust::dom::node_class::node_classes;
+use libweb_rust::dom::view_transition_tree::{
+    ViewTransitionGroupEntry, clear_view_transition_tree, set_up_view_transition_tree,
+};
 use libweb_rust::typed_om::serialize_an_identifier;
 
 use super::services::Size;
@@ -53,57 +56,6 @@ fn capture_the_class_list(capture: &mut CapturedElement, element: &CppElement) {
     // 3. Otherwise, set capture's class list to an empty list.
     // FIXME: Check the root computedClasses is associated with.
     capture.class_list = computed_classes;
-}
-
-// https://drafts.csswg.org/css-view-transitions-1/#view-transition-pseudo-elements
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum PseudoElementType {
-    Root,
-    Group,
-    ImagePair,
-    Old,
-    New,
-}
-
-// https://drafts.csswg.org/css-view-transitions-1/#named-view-transition-pseudo
-struct ViewTransitionPseudoElement {
-    r#type: PseudoElementType,
-    view_transition_name: Option<Utf16FlyString>,
-    replaced_content: Option<CapturedImage>,
-    children: Vec<ViewTransitionPseudoElement>,
-}
-
-impl ViewTransitionPseudoElement {
-    fn new(
-        r#type: PseudoElementType,
-        view_transition_name: Option<&Utf16FlyString>,
-        replaced_content: Option<CapturedImage>,
-    ) -> Self {
-        Self {
-            r#type,
-            view_transition_name: view_transition_name.cloned(),
-            replaced_content,
-            children: Vec::new(),
-        }
-    }
-
-    fn append_child(&mut self, child: Self) -> &mut Self {
-        self.children.push(child);
-        self.children.last_mut().expect("a child was appended")
-    }
-
-    fn find_inclusive_descendant(
-        &mut self,
-        r#type: PseudoElementType,
-        view_transition_name: &Utf16FlyString,
-    ) -> Option<&mut Self> {
-        if self.r#type == r#type && self.view_transition_name.as_ref() == Some(view_transition_name) {
-            return Some(self);
-        }
-        self.children
-            .iter_mut()
-            .find_map(|child| child.find_inclusive_descendant(r#type, view_transition_name))
-    }
 }
 
 // https://drafts.csswg.org/css-view-transitions-1/#captured-element
@@ -171,10 +123,6 @@ pub(crate) struct ViewTransition {
     // https://drafts.csswg.org/css-view-transitions-1/#viewtransition-finished-promise
     finished_promise: StoredPromise,
 
-    // https://drafts.csswg.org/css-view-transitions-1/#viewtransition-transition-root-pseudo-element
-    #[gc(untraced)]
-    transition_root_pseudo_element: RefCell<ViewTransitionPseudoElement>,
-
     // https://drafts.csswg.org/css-view-transitions-1/#viewtransition-initial-snapshot-containing-block-size
     #[gc(untraced)]
     initial_snapshot_containing_block_size: Cell<Option<Size>>,
@@ -210,11 +158,6 @@ impl ViewTransition {
             ready_promise,
             update_callback_done_promise,
             finished_promise,
-            transition_root_pseudo_element: RefCell::new(ViewTransitionPseudoElement::new(
-                PseudoElementType::Root,
-                None,
-                None,
-            )),
             initial_snapshot_containing_block_size: Cell::new(None),
             setup_rules: RefCell::default(),
             dynamic_style_sheet_is_current: Cell::new(true),
@@ -621,16 +564,17 @@ impl ViewTransition {
         let document = &self.document;
 
         // 2. Set document’s show view transition tree to true.
-        document.set_show_view_transition_tree(vm, true);
-
-        let mut transition_root_pseudo_element = self.transition_root_pseudo_element.borrow_mut();
+        // NB: The document shows the tree built below for as long as it holds it. The elements of the tree stand for
+        //     the pseudo-elements, and transition's transition root pseudo-element is its ::view-transition.
+        let mut groups = Vec::new();
 
         // OPTIMIZATION: Appending a rule to a style sheet makes the style engine go over all of its rules, so the rules
         //               of all captured elements are written at once, as the pseudo-element styles are updated.
         let mut rules = RuleText::default();
 
         // 3. For each transitionName → capturedElement of transition’s named elements:
-        for (transition_name, captured_element) in self.named_elements.borrow().iter() {
+        let named_elements = self.named_elements.borrow();
+        for (transition_name, captured_element) in named_elements.iter() {
             // NB: The name is an arbitrary identifier, which must be escaped where it goes into CSS text.
             let serialized_transition_name = serialize_an_identifier(&utf16_formatted("{}", &[transition_name]));
             let serialized_keyframes_name = serialize_an_identifier(&utf16_formatted(
@@ -639,42 +583,24 @@ impl ViewTransition {
             ));
 
             // 1. Let group be a new ::view-transition-group(), with its view transition name set to transitionName.
-            let group = ViewTransitionPseudoElement::new(PseudoElementType::Group, Some(transition_name), None);
-
             // 2. Append group to transition’s transition root pseudo-element.
-            let group = transition_root_pseudo_element.append_child(group);
-
             // 3. Let imagePair be a new ::view-transition-image-pair(), with its view transition name set to
             //    transitionName.
-            let image_pair =
-                ViewTransitionPseudoElement::new(PseudoElementType::ImagePair, Some(transition_name), None);
-
             // 4. Append imagePair to group.
-            let image_pair = group.append_child(image_pair);
-
             // 5. If capturedElement’s old image is not null, then:
-            if captured_element.old_image.is_some() {
-                // 1. Let old be a new ::view-transition-old(), with its view transition name set to transitionName,
-                //    displaying capturedElement’s old image as its replaced content.
-                let old = ViewTransitionPseudoElement::new(
-                    PseudoElementType::Old,
-                    Some(transition_name),
-                    captured_element.old_image,
-                );
-
-                // 2. Append old to imagePair.
-                image_pair.append_child(old);
-            }
-
+            //     1. Let old be a new ::view-transition-old(), with its view transition name set to transitionName,
+            //        displaying capturedElement’s old image as its replaced content.
+            //     2. Append old to imagePair.
             // 6. If capturedElement’s new element is not null, then:
-            if captured_element.new_element.is_some() {
-                // 1. Let new be a new ::view-transition-new(), with its view transition name set to transitionName.
-                // NOTE: The styling of this pseudo is handled in update pseudo-element styles.
-                let new = ViewTransitionPseudoElement::new(PseudoElementType::New, Some(transition_name), None);
-
-                // 2. Append new to imagePair.
-                image_pair.append_child(new);
-            }
+            //     1. Let new be a new ::view-transition-new(), with its view transition name set to transitionName.
+            //     NOTE: The styling of this pseudo is handled in update pseudo-element styles.
+            //     2. Append new to imagePair.
+            // NB: The elements standing for these are built below, with the tree.
+            groups.push(ViewTransitionGroupEntry {
+                name: transition_name,
+                has_old: captured_element.old_image.is_some(),
+                has_new: captured_element.new_element.is_some(),
+            });
 
             // 7. If capturedElement’s old image is null, then:
             if captured_element.old_image.is_none() {
@@ -811,6 +737,8 @@ impl ViewTransition {
                 ));
             }
         }
+
+        set_up_view_transition_tree(on_main_thread(vm), document.cell(), &groups);
 
         self.setup_rules.replace(rules.finish());
         self.dynamic_style_sheet_is_current.set(false);
@@ -1031,7 +959,7 @@ impl ViewTransition {
         // To update pseudo-element styles for a ViewTransition transition:
 
         // 1. For each transitionName → capturedElement of transition’s named elements:
-        for (transition_name, captured_element) in self.named_elements.borrow_mut(vm).iter_mut() {
+        for (_, captured_element) in self.named_elements.borrow_mut(vm).iter_mut() {
             // 1. Let width, height, transform, writingMode, direction, textOrientation, mixBlendMode, backdropFilter and
             //    colorScheme be null.
             // FIXME: Add all of them but the width and the height.
@@ -1137,19 +1065,10 @@ impl ViewTransition {
                 self.dynamic_style_sheet_is_current.set(false);
             }
 
-            // 5. If capturedElement’s new element is not null, then:
-            if let Some(new_element) = &captured_element.new_element {
-                // 1. Let new be the ::view-transition-new() with the view transition name transitionName.
-                let mut transition_root_pseudo_element = self.transition_root_pseudo_element.borrow_mut();
-                let new =
-                    transition_root_pseudo_element.find_inclusive_descendant(PseudoElementType::New, transition_name);
-
-                // 2. Set new’s replaced element content to the result of capturing the image of capturedElement’s new
-                //    element.
-                if let Some(new) = new {
-                    new.replaced_content = Some(capture_the_image(new_element));
-                }
-            }
+            // FIXME: 5. If capturedElement’s new element is not null, then:
+            // FIXME:    1. Let new be the ::view-transition-new() with the view transition name transitionName.
+            // FIXME:    2. Set new’s replaced element content to the result of capturing the image of capturedElement’s
+            //              new element.
         }
 
         if !self.dynamic_style_sheet_is_current.replace(true) {
@@ -1192,7 +1111,8 @@ impl ViewTransition {
         document.set_view_transition_captured_classes(&[]);
 
         // 4. Set document’s show view transition tree to false.
-        document.set_show_view_transition_tree(vm, false);
+        // NB: The document shows the tree for as long as it holds it.
+        clear_view_transition_tree(on_main_thread(vm), document.cell());
 
         // 5. Set document’s active view transition to null.
         document.set_active_view_transition(vm, None);

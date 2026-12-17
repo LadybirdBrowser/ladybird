@@ -149,6 +149,8 @@ pub(crate) struct HostPublication {
     /// The elements published standing for an element-backed pseudo-element of their shadow host, which the render
     /// owner finds them by.
     backing_elements: Box<[StyleNodeID]>,
+    /// The elements published standing for a named view transition pseudo-element, with its view transition name.
+    view_transition_names: Box<[(StyleNodeID, StyleAtomID)]>,
     declarations: Box<[FfiElementDeclarationDelta]>,
 }
 
@@ -163,6 +165,7 @@ impl HostPublication {
 #[derive(Default)]
 pub(crate) struct UnpublishedInputs {
     backing_elements: Vec<StyleNodeID>,
+    view_transition_names: Vec<(StyleNodeID, StyleAtomID)>,
     declarations: Vec<FfiElementDeclarationDelta>,
     /// The inline declarations staged for each element, by element, as the host last wrote them.
     pub(super) inline_declarations: HashMap<StyleNodeID, Option<crate::css::declaration_block::DeclarationBlock>>,
@@ -232,9 +235,10 @@ impl EngineWrite {
                 let HostPublication {
                     projection,
                     backing_elements,
+                    view_transition_names,
                     declarations,
                 } = *publication;
-                engine.adopt_host_publication(projection, &backing_elements, &declarations);
+                engine.adopt_host_publication(projection, &backing_elements, &view_transition_names, &declarations);
             }
             Self::MoveHover(target) => engine.set_hover(target),
             Self::ShadowRoot { host, attached } => engine.note_shadow_root(host, attached),
@@ -756,6 +760,7 @@ impl EngineMemo {
             + self.baselines.borrow().heap_size()
             + self.atoms.borrow().heap_size()
             + vec_bytes(&unpublished.backing_elements)
+            + vec_bytes(&unpublished.view_transition_names)
             + vec_bytes(&unpublished.declarations)
             + map_bytes(&unpublished.inline_declarations);
         report.add(super::memory_report::MemoryOwner::HostMemo, bytes);
@@ -767,11 +772,17 @@ impl EngineMemo {
         self.unpublished.borrow_mut().backing_elements.push(node);
     }
 
+    /// Note that `node` stands for the named view transition pseudo-element whose view transition name is `name`.
+    pub(crate) fn note_view_transition_name(&self, node: StyleNodeID, name: StyleAtomID) {
+        self.unpublished.borrow_mut().view_transition_names.push((node, name));
+    }
+
     /// Whether the host wrote anything of its elements since its last barrier.
     pub(super) fn has_unpublished_element_writes(&self) -> bool {
         let unpublished = self.unpublished.borrow();
         self.projection.borrow().has_unpublished_element_writes()
             || !unpublished.backing_elements.is_empty()
+            || !unpublished.view_transition_names.is_empty()
             || !unpublished.declarations.is_empty()
             || !unpublished.inline_declarations.is_empty()
     }
@@ -798,6 +809,7 @@ impl EngineMemo {
         Some(HostPublication {
             projection: projection.publish(),
             backing_elements: unpublished.backing_elements.into(),
+            view_transition_names: unpublished.view_transition_names.into(),
             declarations: unpublished.declarations.into(),
         })
     }
@@ -1173,7 +1185,7 @@ pub unsafe extern "C" fn style_engine_unpublished_writes_may_affect_chain(
     }
     let memo = host.engine_memo();
     let unpublished = memo.unpublished.borrow();
-    if !unpublished.backing_elements.is_empty() {
+    if !unpublished.backing_elements.is_empty() || !unpublished.view_transition_names.is_empty() {
         return true;
     }
     // SAFETY: Guaranteed by the caller.

@@ -2416,6 +2416,11 @@ impl RuleIndex {
         self.selector_of_entry(entry).targets_view_transition(name, classes)
     }
 
+    /// The view transition name the selector of entry `entry` names its pseudo-element by, or none where it names none.
+    pub(super) fn entry_view_transition_name(&self, entry: u32) -> Option<StyleAtomID> {
+        self.selector_of_entry(entry).target_view_transition_name()
+    }
+
     /// The arena holding the selector of entry `entry`.
     pub(super) fn arena_of_entry(&self, entry: u32) -> &crate::css::selector::SelectorListRef {
         let space = self.space_of_entry(entry);

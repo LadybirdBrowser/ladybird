@@ -1,0 +1,309 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! The view transition tree of a document: the elements that stand for the view transition pseudo-elements of its
+//! document element while its active view transition shows them.
+//! https://drafts.csswg.org/css-view-transitions-1/#view-transition-pseudo-elements
+//!
+//! The elements hang below a closed shadow root that is user agent internal and whose host is the document element, but
+//! which is not the shadow root of the document element. Nothing that reaches a shadow tree through its host reaches
+//! this one, and script reaches none of its nodes. The style engine styles each element from the rules of the host for
+//! the pseudo-element the element stands for. Each element keeps that pseudo-element, with its view transition name and
+//! its originating element, after it has left the tree.
+
+use core::cell::OnceCell;
+
+use ak::Utf16FlyString;
+use libgc_api::Trace;
+
+use super::bindings::OnMainThread;
+use super::cssom_view::document_element;
+use super::element_factory::{CreatedElementName, create_html_element};
+use super::hooks::{self, ShadowHostPseudoElement};
+use super::links::change_associated_animation_count;
+use super::node::NodeCell;
+use super::node_core::NodeMember;
+use super::node_ref::{NodeRef, RawNullableNodeRef};
+use super::pre_insert::{PreInsertValidity, pre_insert};
+use super::rare_extras::{ensure_rare_extras, rare_extras};
+use super::remove::remove_all_children;
+use crate::css::style::{arrival_walk, departure_walk};
+use crate::stage::MainThread;
+
+crate::stage::main_thread_ffi_entries!(without_host);
+
+/// A view transition pseudo-element.
+/// https://drafts.csswg.org/css-view-transitions-1/#view-transition-pseudo-elements
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ViewTransitionPseudoElement {
+    ViewTransition,
+    Group,
+    ImagePair,
+    Old,
+    New,
+}
+
+impl ViewTransitionPseudoElement {
+    fn shadow_host_pseudo_element(self) -> ShadowHostPseudoElement {
+        match self {
+            Self::ViewTransition => ShadowHostPseudoElement::ViewTransition,
+            Self::Group => ShadowHostPseudoElement::ViewTransitionGroup,
+            Self::ImagePair => ShadowHostPseudoElement::ViewTransitionImagePair,
+            Self::Old => ShadowHostPseudoElement::ViewTransitionOld,
+            Self::New => ShadowHostPseudoElement::ViewTransitionNew,
+        }
+    }
+
+    /// The name of the pseudo-element, without its argument.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::ViewTransition => "view-transition",
+            Self::Group => "view-transition-group",
+            Self::ImagePair => "view-transition-image-pair",
+            Self::Old => "view-transition-old",
+            Self::New => "view-transition-new",
+        }
+    }
+}
+
+/// What a document keeps of its view transition tree, or what an element of such a tree keeps of the pseudo-element it
+/// stands for.
+struct ViewTransitionExtras {
+    /// The root of the view transition tree of a document, while it has one.
+    tree_root: NodeMember,
+    /// The element whose pseudo-element an element of a view transition tree stands for.
+    originating_element: NodeMember,
+    pseudo_element: Option<ViewTransitionPseudoElement>,
+    /// The view transition name of the named view transition pseudo-element an element stands for.
+    name: Option<Utf16FlyString>,
+}
+
+/// The field of the rarer extras of a document or an element that holds its ViewTransitionExtras.
+#[derive(Default)]
+pub(crate) struct ViewTransitionField(OnceCell<Box<ViewTransitionExtras>>);
+
+// SAFETY: Visits the nodes in place, in memory that the node owns, which only the algorithms here write while it lives,
+//         never a finalizer or sweep callback.
+unsafe impl Trace for ViewTransitionField {
+    #[inline(always)]
+    fn trace<'c>(&'c self, visitor: &mut libgc_api::Visitor<'c>) {
+        let Some(extras) = self.0.get() else {
+            return;
+        };
+        // SAFETY: See above.
+        unsafe {
+            visitor.visit_owned_slots(&extras.tree_root);
+            visitor.visit_owned_slots(&extras.originating_element);
+        }
+    }
+}
+
+fn view_transition_extras<'a>(node: NodeRef) -> Option<&'a ViewTransitionExtras> {
+    rare_extras(node)?
+        .rarer()?
+        .view_transition
+        .0
+        .get()
+        .map(|extras| &**extras)
+}
+
+/// The root of the view transition tree of `document`, if it has one.
+#[must_use]
+pub(crate) fn view_transition_tree_root(document: NodeRef) -> Option<NodeRef> {
+    // SAFETY: The document traces the root.
+    view_transition_extras(document).and_then(|extras| unsafe { NodeRef::from_member(&extras.tree_root) })
+}
+
+/// The pseudo-element `element` stands for in a view transition tree, with its view transition name where it is a named
+/// one, and its originating element, whether or not the element is still in the tree.
+#[must_use]
+pub(crate) fn view_transition_pseudo_element_of<'a>(
+    element: NodeRef,
+) -> Option<(ViewTransitionPseudoElement, Option<&'a Utf16FlyString>, NodeRef)> {
+    let extras = view_transition_extras(element)?;
+    let pseudo_element = extras.pseudo_element?;
+    // SAFETY: The element traces its originating element.
+    let originating_element = unsafe { NodeRef::from_member(&extras.originating_element) }?;
+    Some((pseudo_element, extras.name.as_ref(), originating_element))
+}
+
+/// The view transition name of the named view transition pseudo-element `element` stands for.
+#[must_use]
+pub(crate) fn view_transition_name<'a>(element: NodeRef) -> Option<&'a Utf16FlyString> {
+    view_transition_extras(element)?.name.as_ref()
+}
+
+/// What setup transition pseudo-elements appends below the ::view-transition for a captured element: its
+/// ::view-transition-group(), which holds its ::view-transition-image-pair(), which holds its ::view-transition-old()
+/// where it has an old image, and its ::view-transition-new() where it has a new element.
+/// https://drafts.csswg.org/css-view-transitions-1/#setup-transition-pseudo-elements
+pub struct ViewTransitionGroupEntry<'a> {
+    pub name: &'a Utf16FlyString,
+    pub has_old: bool,
+    pub has_new: bool,
+}
+
+/// Builds the view transition tree of `document`, which has none: the element standing for the ::view-transition of its
+/// document element, with the elements standing for the pseudo-elements of `groups` below it, in order. A document
+/// without a document element gets none.
+pub fn set_up_view_transition_tree(
+    cx: impl OnMainThread,
+    document: &NodeCell,
+    groups: &[ViewTransitionGroupEntry<'_>],
+) {
+    let (mut main_thread, document) = super::bindings::main_thread_and_node(cx, document);
+    debug_assert!(view_transition_tree_root(document).is_none());
+    let Some(host) = document_element(document) else {
+        return;
+    };
+    let root = hooks::create_view_transition_tree_root(&mut main_thread, host);
+    root.document_fragment_core()
+        .expect("a shadow root is a DocumentFragment")
+        .set_host(Some(host.pointer()));
+    root.core().set_is_connected(host.is_connected());
+    let extras = ensure_rare_extras(&mut main_thread, document)
+        .ensure_rarer()
+        .view_transition
+        .0
+        .get_or_init(|| {
+            Box::new(ViewTransitionExtras {
+                tree_root: NodeMember::null(),
+                originating_element: NodeMember::null(),
+                pseudo_element: None,
+                name: None,
+            })
+        });
+    extras.tree_root.set(Some(root.pointer()));
+    arrival_walk::record_view_transition_tree_connected(root);
+
+    let mut append =
+        |parent, pseudo_element, name| append_element(&mut main_thread, parent, host, pseudo_element, name);
+    let view_transition = append(root, ViewTransitionPseudoElement::ViewTransition, None);
+    for group_entry in groups {
+        let name = Some(group_entry.name);
+        let group = append(view_transition, ViewTransitionPseudoElement::Group, name);
+        let image_pair = append(group, ViewTransitionPseudoElement::ImagePair, name);
+        if group_entry.has_old {
+            append(image_pair, ViewTransitionPseudoElement::Old, name);
+        }
+        if group_entry.has_new {
+            append(image_pair, ViewTransitionPseudoElement::New, name);
+        }
+    }
+}
+
+/// Appends a new element standing for `pseudo_element` of `originating_element`, with the view transition name `name`,
+/// to `parent`, and returns it.
+fn append_element(
+    main_thread: &mut MainThread<'_>,
+    parent: NodeRef,
+    originating_element: NodeRef,
+    pseudo_element: ViewTransitionPseudoElement,
+    name: Option<&Utf16FlyString>,
+) -> NodeRef {
+    let element = create_html_element(main_thread, parent.document(), CreatedElementName::Div);
+    let created = ensure_rare_extras(main_thread, element)
+        .ensure_rarer()
+        .view_transition
+        .0
+        .set(Box::new(ViewTransitionExtras {
+            tree_root: NodeMember::null(),
+            originating_element: NodeMember::new(originating_element.pointer()),
+            pseudo_element: Some(pseudo_element),
+            name: name.cloned(),
+        }));
+    debug_assert!(created.is_ok(), "a new element stands for no pseudo-element yet");
+    hooks::set_associated_shadow_host_pseudo_element(main_thread, element, pseudo_element.shadow_host_pseudo_element());
+    let validity = pre_insert(main_thread, element, parent, None, &[element]);
+    debug_assert!(validity == PreInsertValidity::Valid, "the tree takes the element");
+    element
+}
+
+/// Removes the view transition tree of `document`, if it has one.
+pub fn clear_view_transition_tree(cx: impl OnMainThread, document: &NodeCell) {
+    let (mut main_thread, document) = super::bindings::main_thread_and_node(cx, document);
+    let Some(root) = view_transition_tree_root(document) else {
+        return;
+    };
+    remove_all_children(&mut main_thread, root, true);
+    if let Some(host) = root.host() {
+        arrival_walk::record_view_transition_tree_unlinking(host);
+        let count = root.associated_animation_count_in_subtree().get();
+        if count != 0 {
+            change_associated_animation_count(host, -(count as i32));
+        }
+    }
+    if root.is_connected() {
+        departure_walk::record_view_transition_tree_disconnecting(&mut main_thread, root);
+    }
+    root.document_fragment_core()
+        .expect("a shadow root is a DocumentFragment")
+        .set_host(None);
+    root.core().set_is_connected(false);
+    view_transition_extras(document)
+        .expect("a document with a view transition tree keeps it")
+        .tree_root
+        .set(None);
+}
+
+/// The element of the view transition tree of `originating_element` that stands for its view transition pseudo-element
+/// of `kind`, a `CSS::PseudoElement`, with the view transition name whose raw identity is `name`, or null where the tree
+/// has none, or where `originating_element` has no tree.
+///
+/// # Safety
+///
+/// The element must be live, `name` the raw identity of a live `AK::Utf16FlyString` or zero, and the call must be made
+/// on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_view_transition_tree_element(
+    originating_element: &NodeCell,
+    kind: u8,
+    name: usize,
+) -> RawNullableNodeRef {
+    use crate::css::selector::PseudoElementType;
+    // SAFETY: Guaranteed by the caller.
+    let (_, originating_element) = unsafe { main_thread_and_node(originating_element) };
+    let pseudo_element = match kind {
+        kind if kind == PseudoElementType::ViewTransition as u8 => ViewTransitionPseudoElement::ViewTransition,
+        kind if kind == PseudoElementType::ViewTransitionGroup as u8 => ViewTransitionPseudoElement::Group,
+        kind if kind == PseudoElementType::ViewTransitionImagePair as u8 => ViewTransitionPseudoElement::ImagePair,
+        kind if kind == PseudoElementType::ViewTransitionOld as u8 => ViewTransitionPseudoElement::Old,
+        kind if kind == PseudoElementType::ViewTransitionNew as u8 => ViewTransitionPseudoElement::New,
+        _ => return None.into(),
+    };
+    view_transition_tree_element(originating_element, pseudo_element, name).into()
+}
+
+/// The element of the view transition tree of `originating_element` that stands for `pseudo_element` with the view
+/// transition name whose raw identity is `name`.
+fn view_transition_tree_element(
+    originating_element: NodeRef,
+    pseudo_element: ViewTransitionPseudoElement,
+    name: usize,
+) -> Option<NodeRef> {
+    let root = view_transition_tree_root(originating_element.document())?;
+    if root.host() != Some(originating_element) {
+        return None;
+    }
+    let view_transition = root.first_child()?;
+    if pseudo_element == ViewTransitionPseudoElement::ViewTransition {
+        return Some(view_transition);
+    }
+    let group = core::iter::successors(view_transition.first_child(), |group| group.next_sibling())
+        .find(|&group| view_transition_name(group).is_some_and(|group_name| group_name.raw_identity() == name))?;
+    if pseudo_element == ViewTransitionPseudoElement::Group {
+        return Some(group);
+    }
+    let image_pair = group.first_child()?;
+    if pseudo_element == ViewTransitionPseudoElement::ImagePair {
+        return Some(image_pair);
+    }
+    core::iter::successors(image_pair.first_child(), |image| image.next_sibling()).find(|&image| {
+        view_transition_pseudo_element_of(image)
+            .is_some_and(|(image_pseudo_element, _, _)| image_pseudo_element == pseudo_element)
+    })
+}

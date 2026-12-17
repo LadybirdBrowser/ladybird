@@ -13,11 +13,14 @@ use core::ptr::NonNull;
 
 use hashbrown::HashMap;
 
+use super::cssom_view::document_element;
 use super::node::NodeCell;
 use super::node_directory::unique_id;
 use super::node_ref::NodeRef;
 use super::queries::{DOCUMENT_POSITION_FOLLOWING, DOCUMENT_POSITION_PRECEDING, compare_document_position};
+use super::view_transition_tree::view_transition_tree_root;
 use crate::animations::rendering_trace::note_rendering_trace_event;
+use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
@@ -105,10 +108,24 @@ pub(crate) unsafe fn compare_elements_in_tree_order_for_composite_order(
             if first.document() != second.document() {
                 return less_if(address(first.document()) < address(second.document()));
             }
-            if first_root == document || second_root == document {
-                return less_if(first_root == document);
-            }
-            return less_if(address(first_root) < address(second_root));
+            // NB: The elements standing for the view transition pseudo-elements of the document element sort with the
+            //     document's, after the document element and before every other element, as the tree positions below
+            //     number them.
+            let view_transition_root = view_transition_tree_root(document);
+            let sorts_with_document = |root| root == document || Some(root) == view_transition_root;
+            return match (sorts_with_document(first_root), sorts_with_document(second_root)) {
+                (true, true) => {
+                    let document_element = view_transition_root.and_then(NodeRef::host);
+                    if first_root == document {
+                        less_if(Some(first) == document_element)
+                    } else {
+                        less_if(Some(second) != document_element)
+                    }
+                }
+                (true, false) => Ordering::Less,
+                (false, true) => Ordering::Greater,
+                (false, false) => less_if(address(first_root) < address(second_root)),
+            };
         }
         let position = compare_document_position(first, second);
         if position & DOCUMENT_POSITION_FOLLOWING != 0 {
@@ -132,13 +149,28 @@ pub(crate) unsafe fn compare_elements_in_tree_order_for_composite_order(
             return compare_in_tree();
         }
         let mut position = 0;
+        let mut number = |main_thread: &mut MainThread<'_>, element: NodeRef| {
+            positions.by_unique_id.insert(unique_id(main_thread, element), position);
+            position += 1;
+        };
+        // NB: The elements standing for the view transition pseudo-elements of the document element come after it, and
+        //     before its children, as pseudo-elements come after their originating element. The document element is
+        //     the first element of the document.
         let mut node = document.next_in_subtree(document);
+        if let Some(document_element) = document_element(document) {
+            number(&mut main_thread, document_element);
+            if let Some(root) = view_transition_tree_root(document) {
+                let mut tree_node = root.next_in_subtree(root);
+                while let Some(current) = tree_node {
+                    number(&mut main_thread, current);
+                    tree_node = current.next_in_subtree(root);
+                }
+            }
+            node = document_element.next_in_subtree(document);
+        }
         while let Some(current) = node {
             if current.is_element() {
-                positions
-                    .by_unique_id
-                    .insert(unique_id(&mut main_thread, current), position);
-                position += 1;
+                number(&mut main_thread, current);
             }
             node = current.next_in_subtree(document);
         }

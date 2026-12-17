@@ -217,8 +217,8 @@ impl Cascade {
         );
     }
 
-    /// Cascade an element standing for its shadow host's pseudo-element of `kind`, such as the
-    /// element a `::placeholder` is: the host's matches for that pseudo-element, of which it takes
+    /// Cascade an element standing for its host's pseudo-element `target`, such as the element a
+    /// `::placeholder` is: the host's matches for that pseudo-element, of which it takes
     /// only the properties the pseudo-element supports, with the element's own declarations.
     pub(super) fn cascade_backing_element(
         &mut self,
@@ -226,16 +226,10 @@ impl Cascade {
         index: &RuleIndex,
         node: StyleNodeID,
         host_matches: &[ElementMatch],
-        kind: u8,
+        target: super::PseudoElementTarget,
     ) {
-        self.backed_kind = kind;
-        self.cascade(
-            state,
-            index,
-            node,
-            host_matches,
-            super::PseudoElementTarget::of_kind(kind),
-        );
+        self.backed_kind = target.kind;
+        self.cascade(state, index, node, host_matches, target);
     }
 
     /// Whether a declaration of `property` by `source` takes part in the cascade: a rule's for a

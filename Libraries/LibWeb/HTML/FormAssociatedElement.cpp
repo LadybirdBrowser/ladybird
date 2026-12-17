@@ -410,6 +410,16 @@ void set_associated_shadow_host_pseudo_element(DOM::Node* element, DOM::RustFFI:
             return CSS::PseudoElement::FileSelectorButton;
         case DOM::RustFFI::ShadowHostPseudoElement::DetailsContent:
             return CSS::PseudoElement::DetailsContent;
+        case DOM::RustFFI::ShadowHostPseudoElement::ViewTransition:
+            return CSS::PseudoElement::ViewTransition;
+        case DOM::RustFFI::ShadowHostPseudoElement::ViewTransitionGroup:
+            return CSS::PseudoElement::ViewTransitionGroup;
+        case DOM::RustFFI::ShadowHostPseudoElement::ViewTransitionImagePair:
+            return CSS::PseudoElement::ViewTransitionImagePair;
+        case DOM::RustFFI::ShadowHostPseudoElement::ViewTransitionOld:
+            return CSS::PseudoElement::ViewTransitionOld;
+        case DOM::RustFFI::ShadowHostPseudoElement::ViewTransitionNew:
+            return CSS::PseudoElement::ViewTransitionNew;
         }
         VERIFY_NOT_REACHED();
     }();

@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html class="test-wait">
+<body>
+<script>
+    // The document of a transition that shows its pseudo-elements goes away in each of these ways.
+    const source = `<style>
+        div { width: 10px; height: 10px; view-transition-name: a; }
+        ::view-transition-group(*) { animation-duration: 100s; }
+    </style><div></div>`;
+
+    const loaded = () => new Promise(resolve => {
+        const iframe = document.createElement("iframe");
+        iframe.srcdoc = source;
+        iframe.onload = () => resolve(iframe);
+        document.body.appendChild(iframe);
+    });
+
+    const ready = async iframe => {
+        const transition = iframe.contentDocument.startViewTransition();
+        await transition.ready.catch(() => {});
+        return transition;
+    };
+
+    const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+
+    (async () => {
+        let iframe = await loaded();
+        await ready(iframe);
+        iframe.remove();
+
+        iframe = await loaded();
+        await ready(iframe);
+        iframe.contentDocument.open();
+        iframe.contentDocument.write("<p>written</p>");
+        iframe.contentDocument.close();
+
+        iframe = await loaded();
+        await ready(iframe);
+        await new Promise(resolve => {
+            iframe.onload = resolve;
+            iframe.srcdoc = "<p>navigated</p>";
+        });
+
+        await frame();
+        await frame();
+        document.documentElement.classList.remove("test-wait");
+    })();
+</script>
+</body>
+</html>

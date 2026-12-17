@@ -1407,6 +1407,17 @@ impl<'a> Selector<'a> {
         Some((argument, selector.identifier_identities))
     }
 
+    /// The process style atom of the view transition name the named view transition pseudo-element this selector ends
+    /// in gives, or none where it gives `*` or no name, or ends in no such pseudo-element.
+    #[must_use]
+    pub fn target_view_transition_name(self) -> Option<StyleAtomID> {
+        let (argument, identities) = self.target_view_transition_argument()?;
+        match argument.name? {
+            TransitionNameSelector::Name(_) => identities.first().copied(),
+            TransitionNameSelector::Universal => None,
+        }
+    }
+
     /// Whether the named view transition pseudo-element this selector ends in is one whose view transition name is
     /// `name`, and whose captured element has the class list `classes`.
     #[must_use]

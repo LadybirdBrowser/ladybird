@@ -194,11 +194,48 @@ pub(crate) fn identity_of_shadow_root(host: &DocumentHost, shadow_root: NodeRef)
         }));
     }
     if let Some(shadow_host) = shadow_root.host()
-        && let Some(shadow_host) = shadow_host.style_node_id()
+        && let Some(shadow_host_node) = shadow_host.style_node_id()
     {
-        set_shadow_root(host, shadow_host, root);
+        // NB: A root that is not its host's shadow root is the root of the host's view transition tree.
+        match shadow_host.shadow_root() == Some(shadow_root) {
+            true => set_shadow_root(host, shadow_host_node, root),
+            false => set_view_transition_root(host, shadow_host_node, Some(root)),
+        }
     }
     root.raw()
+}
+
+fn set_view_transition_root(host: &DocumentHost, shadow_host: StyleNodeID, root: Option<StyleNodeID>) {
+    host.engine_memo()
+        .projection
+        .borrow_mut()
+        .writes()
+        .set_view_transition_root(shadow_host, root);
+}
+
+/// Records that `root`, the root of the view transition tree of a document element, which it has just been linked to,
+/// is connected, as a shadow root that is attached is.
+pub(crate) fn record_view_transition_tree_connected(root: NodeRef) {
+    if !root.is_connected() {
+        return;
+    }
+    let Some(host) = root.document_core().style_engine_host() else {
+        return;
+    };
+    if let Some(shadow_host) = root.host() {
+        arrivals::record_shadow_host_connected(host, shadow_host);
+    }
+    identity_of_shadow_root(host, root);
+}
+
+/// Records that the view transition tree of `shadow_host`, whose root has no children left, is about to be unlinked.
+pub(crate) fn record_view_transition_tree_unlinking(shadow_host: NodeRef) {
+    if let (Some(host), Some(shadow_host)) = (
+        shadow_host.document_core().style_engine_host(),
+        shadow_host.style_node_id(),
+    ) {
+        set_view_transition_root(host, shadow_host, None);
+    }
 }
 
 fn set_shadow_root(host: &DocumentHost, shadow_host: StyleNodeID, shadow_root: StyleNodeID) {

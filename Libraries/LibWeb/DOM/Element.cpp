@@ -3254,15 +3254,19 @@ void Element::refresh_computed_style(Layout::BegunRead const& read, Optional<CSS
 
 void Element::set_associated_shadow_host_pseudo_element(CSS::PseudoElement type)
 {
-    VERIFY(CSS::is_element_reference_pseudo_element(type));
+    // NB: An element of a view transition tree stands for a view transition pseudo-element of its originating element,
+    //     which has many of one kind, and takes it before it joins the tree. See Rust/src/dom/view_transition_tree.rs.
+    if (!first_is_one_of(type, CSS::PseudoElement::ViewTransition, CSS::PseudoElement::ViewTransitionGroup, CSS::PseudoElement::ViewTransitionImagePair, CSS::PseudoElement::ViewTransitionOld, CSS::PseudoElement::ViewTransitionNew)) {
+        VERIFY(CSS::is_element_reference_pseudo_element(type));
 
-    auto& root = this->root();
-    VERIFY(is<ShadowRoot>(root));
+        auto& root = this->root();
+        VERIFY(is<ShadowRoot>(root));
 
-    auto& shadow_root = as<ShadowRoot>(root);
-    VERIFY(shadow_root.host());
+        auto& shadow_root = as<ShadowRoot>(root);
+        VERIFY(shadow_root.host());
 
-    shadow_root.host()->register_element_reference_pseudo_element(type, *this);
+        shadow_root.host()->register_element_reference_pseudo_element(type, *this);
+    }
 
     ensure_element_rare_data().associated_shadow_host_pseudo_element = type;
     CSS::StyleEngineFFI::style_engine_record_element_facts(this, CSS::StyleEngineFFI::ELEMENT_FACTS_ALL);

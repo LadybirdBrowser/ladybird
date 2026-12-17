@@ -93,6 +93,7 @@ pub(crate) fn stage_element_arrival_rows(
 
     let memo = host.engine_memo();
     let mut backing_elements = Vec::new();
+    let mut named_view_transition_elements = Vec::new();
     let mut ids = Vec::new();
     let mut id_names = Vec::new();
     if rows.first().is_some_and(|row| row.has_relations) {
@@ -128,8 +129,12 @@ pub(crate) fn stage_element_arrival_rows(
                 relations_of(element, PreviousSiblings::Arrived, row.assigned_slot).decode()
             });
             writes.record_element_arrival(node, arrival, &facts, row_custom_states, relations);
-            if arrival.associated_pseudo_kind_plus_one != 0 {
-                backing_elements.push(node);
+            match arrival.associated_pseudo_kind_plus_one.checked_sub(1) {
+                Some(kind) if super::publication::pseudo_kind::is_named_view_transition(kind) => {
+                    named_view_transition_elements.push((node, row.element));
+                }
+                Some(kind) if !super::publication::pseudo_kind::is_view_transition(kind) => backing_elements.push(node),
+                _ => {}
             }
             if let Some(name) = names.id_name {
                 id_names.push((node, name));
@@ -138,6 +143,13 @@ pub(crate) fn stage_element_arrival_rows(
     }
     for node in backing_elements {
         memo.note_backing_element(node);
+    }
+    for (node, element) in named_view_transition_elements {
+        let name = crate::dom::view_transition_tree::view_transition_name(element)
+            .expect("an element standing for a named view transition pseudo-element has a name");
+        // SAFETY: The element holds the name.
+        let name = unsafe { super::host_atoms::intern(host, name.raw_identity()) };
+        memo.note_view_transition_name(node, name);
     }
 
     if !ids.is_empty() {

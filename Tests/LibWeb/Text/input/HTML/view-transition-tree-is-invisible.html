@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<style>
+    #a { width: 100px; height: 50px; view-transition-name: a; }
+    #b { width: 100px; height: 50px; view-transition-name: b; }
+</style>
+<div id="a"></div>
+<div id="b"></div>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const root = document.documentElement;
+        const snapshot = () => {
+            const walker = document.createTreeWalker(document, NodeFilter.SHOW_ALL);
+            let walked = 0;
+            while (walker.nextNode())
+                ++walked;
+            return [
+                `childNodes ${root.childNodes.length}`,
+                `children ${root.children.length}`,
+                `querySelectorAll ${document.querySelectorAll("*").length}`,
+                `getElementsByTagName ${document.getElementsByTagName("div").length}`,
+                `TreeWalker ${walked}`,
+                `shadowRoot ${root.shadowRoot}`,
+                `getElementById(a) ${document.getElementById("a") === document.querySelector("body > #a")}`,
+                `:last-child ${document.querySelector("html > :last-child").localName}`,
+                `:has(div div) ${document.querySelectorAll(":has(div div)").length}`,
+                `outerHTML length ${root.outerHTML.length}`,
+                `innerText ${JSON.stringify(root.innerText)}`,
+            ].join(", ");
+        };
+
+        let records = [];
+        new MutationObserver(list => records.push(...list)).observe(root, { subtree: true, childList: true, attributes: true });
+        const before = snapshot();
+
+        const transition = document.startViewTransition();
+        await transition.ready;
+        const during = snapshot();
+        await transition.finished;
+        const after = snapshot();
+        await new Promise(resolve => setTimeout(resolve));
+        const recordCount = records.length;
+
+        println(`same during the transition: ${during === before}`);
+        if (during !== before) {
+            println(`before: ${before}`);
+            println(`during: ${during}`);
+        }
+        println(`same after the transition: ${after === before}`);
+        println(`mutation records: ${recordCount}`);
+        done();
+    });
+</script>
