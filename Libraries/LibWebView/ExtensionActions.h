@@ -10,6 +10,7 @@
 #include <AK/Optional.h>
 #include <AK/String.h>
 #include <AK/StringView.h>
+#include <LibWebCommon/Forward.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
 #include <LibWebView/Export.h>
 #include <LibWebView/Forward.h>
@@ -27,6 +28,9 @@ ErrorOr<Optional<String>, String> handle_sidebar_request(Extension&, Optional<u6
 // Runs the function of the action API that the document of the extension called, with its arguments as a JSON array,
 // and answers the page.
 void handle_request(WebContentPage&, Extension&, Web::HTML::CrossProcessId document_id, u64 request_id, StringView namespace_name, StringView function_name, StringView arguments_json);
+
+WEBVIEW_API String command_shortcut(Web::KeyEvent const&);
+WEBVIEW_API bool dispatch_command(ViewImplementation&, StringView shortcut, bool repeat = false);
 
 WEBVIEW_API ErrorOr<void, String> toggle_sidebar(ViewImplementation&, StringView extension_id);
 

@@ -38,6 +38,7 @@
 #include <LibWebView/ExtensionActions.h>
 #include <LibWebView/ExtensionIdentity.h>
 #include <LibWebView/ExtensionMenus.h>
+#include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/ExtensionTabs.h>
 #include <LibWebView/ExtensionWebNavigation.h>
 #include <LibWebView/HelperProcess.h>
@@ -1936,6 +1937,15 @@ Web::UIEvents::KeyModifier ViewImplementation::history_traversal_key_modifier()
 #endif
 }
 
+static bool dispatch_extension_command(ViewImplementation& view, Web::KeyEvent const& event)
+{
+    using namespace Web::UIEvents;
+    if (event.type != Web::KeyEvent::Type::KeyDown || !Application::has_extension_registry() || Application::extension_registry().extensions().is_empty())
+        return false;
+    auto shortcut = ExtensionActions::command_shortcut(event);
+    return !shortcut.is_empty() && ExtensionActions::dispatch_command(view, shortcut, event.repeat);
+}
+
 static bool is_history_traversal_key_event(Web::KeyEvent const& event)
 {
     if (event.type != Web::KeyEvent::Type::KeyDown)
@@ -2050,6 +2060,9 @@ void ViewImplementation::did_finish_handling_input_event(Badge<WebContentPage>, 
         traverse_the_history_by_delta(key_event->key == Web::UIEvents::KeyCode::Key_Left ? -1 : 1);
         return;
     }
+
+    if (auto const* key = event.get_pointer<Web::KeyEvent>(); key && dispatch_extension_command(*this, *key))
+        return;
 
     // Here we handle events that were not consumed by the WebContent. Propagate the event back
     // to the concrete view implementation.

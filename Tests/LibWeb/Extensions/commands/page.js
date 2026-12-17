@@ -1,5 +1,6 @@
 (async () => {
     const send = data => parent.postMessage(data, "*");
+    if (location.search === "?dispatch") return testDispatch(send);
     const { commands } = browser;
     const lines = [];
     const changes = [];
@@ -42,3 +43,27 @@
         send({ lines: [error.message] });
     }
 })();
+
+async function testDispatch(send) {
+    const current = await browser.tabs.getCurrent();
+    const key = String.fromCharCode(65 + (current.id % 26));
+    const events = [];
+    const commandsForClick = async () => {
+        await browser.commands.update({ name: "toggle", shortcut: "" });
+        await browser.commands.update({ name: "_execute_action", shortcut: `Alt+Shift+${key}` });
+    };
+    browser.commands.onCommand.addListener(async (name, tab) => {
+        events.push([name, tab.id === current.id, tab.active, !!tab.url]);
+        try {
+            await browser.sidePanel.open({ windowId: tab.windowId });
+            await commandsForClick();
+            send({ command: true, gesture: true });
+        } catch {
+            send({ command: true, gesture: false });
+        }
+    });
+    browser.action.onClicked.addListener(tab => send({ clicked: tab.id === current.id, events }));
+    await browser.commands.update({ name: "toggle", shortcut: `Alt+Shift+${key}` });
+    await browser.commands.update({ name: "_execute_page_action", shortcut: `Alt+${key}` });
+    send({ key, visible: !!current.url });
+}

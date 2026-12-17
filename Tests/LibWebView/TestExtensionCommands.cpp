@@ -1,0 +1,139 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+#include "HeadlessTest.h"
+#include <AK/LexicalPath.h>
+#include <LibCore/EventLoop.h>
+#include <LibFileSystem/FileSystem.h>
+#include <LibGfx/SystemTheme.h>
+#include <LibTest/TestCase.h>
+#include <LibWebCommon/Page/InputEvent.h>
+#include <LibWebView/Application.h>
+#include <LibWebView/Extension.h>
+#include <LibWebView/ExtensionActions.h>
+#include <LibWebView/ExtensionPopup.h>
+#include <LibWebView/ExtensionSidebar.h>
+#include <LibWebView/ExtensionTabs.h>
+#include <LibWebView/HeadlessWebView.h>
+#include <LibWebView/Utilities.h>
+
+namespace {
+
+class CommandApplication final : public Test::HeadlessApplication {
+    WEB_VIEW_APPLICATION(CommandApplication)
+
+public:
+    using Test::HeadlessApplication::HeadlessApplication;
+    virtual bool ui_places_tabs_in_windows() const override { return true; }
+    virtual OwnPtr<WebView::ExtensionSidebar> create_extension_sidebar(WebView::ViewImplementation& tab, u64 window_id, String id) override
+    {
+        auto panel = Application::create_extension_sidebar(tab, window_id, move(id));
+        if (panel)
+            panel_id = panel->view().view_id();
+        return panel;
+    }
+    u64 panel_id { 0 };
+};
+
+bool press(WebView::ViewImplementation& view, Web::UIEvents::KeyCode key, bool repeat = false)
+{
+    bool released = false;
+    bool unhandled_keydown = false;
+    auto previous = move(view.on_finish_handling_key_event);
+    view.on_finish_handling_key_event = [&](auto const& event) {
+        if (event.type == Web::KeyEvent::Type::KeyDown)
+            unhandled_keydown = true;
+        if (event.type == Web::KeyEvent::Type::KeyUp)
+            released = true;
+    };
+    for (auto type : { Web::KeyEvent::Type::KeyDown, Web::KeyEvent::Type::KeyUp }) {
+        view.enqueue_input_event(Web::KeyEvent {
+            .type = type,
+            .key = key,
+            .modifiers = Web::UIEvents::Mod_Alt | Web::UIEvents::Mod_Shift,
+            .repeat = repeat,
+        });
+    }
+    Core::EventLoop::current().spin_until([&] { return released; });
+    view.on_finish_handling_key_event = move(previous);
+    return !unhandled_keydown;
+}
+
+}
+
+TEST_CASE(extension_command_shortcuts_follow_the_keyboard_layout)
+{
+    using namespace Web::UIEvents;
+    auto check = [](KeyModifier modifiers, KeyCode key, KeyCode physical_key, KeyCode unmodified_key, StringView expected) {
+        for (auto base : { Key_Invalid, unmodified_key }) {
+            Web::KeyEvent event {
+                .type = Web::KeyEvent::Type::KeyDown,
+                .key = key,
+                .modifiers = modifiers,
+                .physical_key = physical_key,
+                .unmodified_key = base,
+            };
+            EXPECT_EQ(WebView::ExtensionActions::command_shortcut(event), expected);
+        }
+    };
+    check(Mod_PlatformCtrl | Mod_Shift, Key_ExclamationPoint, Key_1, Key_1, "Ctrl+Shift+1"sv);
+    check(Mod_PlatformCtrl | Mod_Shift, Key_LessThan, Key_Comma, Key_Comma, "Ctrl+Shift+Comma"sv);
+    check(Mod_Alt | Mod_Shift, Key_GreaterThan, Key_Period, Key_Period, "Alt+Shift+Period"sv);
+    check(Mod_PlatformCtrl, Key_Ampersand, Key_1, Key_Ampersand, "Ctrl+1"sv);
+    check(Mod_PlatformCtrl | Mod_Shift, Key_1, Key_1, Key_Ampersand, "Ctrl+Shift+1"sv);
+    check(Mod_PlatformCtrl, Key_A, Key_Q, Key_A, "Ctrl+A"sv);
+    check(Mod_None, Key_F19, Key_Invalid, Key_F19, "F19"sv);
+    check(Mod_Alt, Key_Comma, Key_M, Key_Comma, "Alt+Comma"sv);
+    check(Mod_Alt | Mod_Shift, Key_Z, Key_Period, Key_Z, "Alt+Shift+Z"sv);
+    check(Mod_Alt | Mod_Shift, Key_Period, Key_Comma, Key_Period, "Alt+Shift+Period"sv);
+    check(Mod_Alt | Mod_Shift, Key_Colon, Key_Period, Key_Period, "Alt+Shift+Period"sv);
+}
+
+TEST_CASE(extension_commands_use_the_active_tab_and_check_private_access)
+{
+    Test::HeadlessTestEnvironment environment { "TestExtensionCommands"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<CommandApplication>());
+    auto path = TRY_OR_FAIL(FileSystem::real_path("../LibWeb/Extensions/commands-popup"sv));
+    auto extension = MUST(app->load_extension(path));
+    auto theme_path = LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
+    auto theme = TRY_OR_FAIL(Gfx::load_system_theme(theme_path.string()));
+    auto first = WebView::HeadlessWebView::create(theme, { 800, 600 });
+    auto active = WebView::HeadlessWebView::create(theme, { 800, 600 });
+    auto private_tab = WebView::HeadlessWebView::create(theme, { 800, 600 }, WebView::IsPrivate::Yes);
+    VERIFY(WebView::ExtensionTabs::window_did_report({ .window_key = 42, .bounds = {}, .view_ids = { first->view_id(), active->view_id() }, .current_index = 1, .moved_view_id = {} }));
+    VERIFY(WebView::ExtensionTabs::window_did_report({ .window_key = 43, .bounds = {}, .view_ids = { private_tab->view_id() }, .current_index = 0, .moved_view_id = {}, .is_private = true }));
+    Core::EventLoop::current().spin_until([&] { return WebView::ExtensionTabs::window_id_of(*active).has_value() && WebView::ExtensionTabs::window_id_of(*private_tab).has_value(); });
+
+    EXPECT(!press(*active, Web::UIEvents::Key_Z, true));
+    EXPECT(press(*active, Web::UIEvents::Key_P, true));
+    EXPECT(!app->extension_popup_of_tab(active->view_id()));
+    press(*active, Web::UIEvents::Key_S);
+    EXPECT(app->panel_id);
+    if (app->panel_id) {
+        app->extension_sidebar_opened(app->panel_id);
+        auto panel = WebView::ViewImplementation::find_view_by_id(app->panel_id);
+        VERIFY(panel.has_value());
+        press(*panel, Web::UIEvents::Key_P);
+        EXPECT(!app->extension_popup_of_tab(first->view_id()));
+        auto* popup = app->extension_popup_of_tab(active->view_id());
+        EXPECT(popup);
+        if (popup) {
+            press(popup->view(), Web::UIEvents::Key_S);
+            EXPECT(!app->extension_sidebar_is_open(WebView::ExtensionTabs::window_id_of(*active).value(), extension->id()));
+        }
+    }
+    EXPECT(!press(*private_tab, Web::UIEvents::Key_P, true));
+    press(*private_tab, Web::UIEvents::Key_P);
+    EXPECT(!app->extension_popup_of_tab(private_tab->view_id()));
+    MUST(app->set_extension_private_browsing_allowed(extension->id(), true));
+    press(*private_tab, Web::UIEvents::Key_P);
+    auto* popup = app->extension_popup_of_tab(private_tab->view_id());
+    EXPECT(popup);
+    if (popup) {
+        Core::EventLoop::current().spin_until([&] { auto* current = app->extension_popup_of_tab(private_tab->view_id()); return !current || (current->view().url().scheme() == "moz-extension"sv && !current->view().is_loading()); });
+        app->close_extension_popup(private_tab->view_id());
+    }
+}

@@ -1542,6 +1542,10 @@
             dispatchEvent(onStartup, []);
             return;
         }
+        if (text === "commands.onCommand") {
+            dispatchClick(id, onCommand, JSONParse(json));
+            return;
+        }
         if (text === "commands.onChanged") {
             dispatchEvent(onCommandChanged, JSONParse(json));
             return;
