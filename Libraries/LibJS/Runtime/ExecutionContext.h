@@ -61,10 +61,9 @@ struct JS_API ExecutionContext {
     static constexpr u32 no_yield_continuation = NumericLimits<u32>::max();
     u32 yield_continuation { no_yield_continuation };
 
-    bool yield_is_await { false };
-    bool yield_value_is_iterator_result { false };
     bool caller_is_construct { false };
     bool frame_initialized { false };
+    u8 suspend_kind { 0 }; // libjs_abi::SuspendKind
 
     Optional<Value> this_value;
 
@@ -136,10 +135,9 @@ JS_ASSERT_EXECUTION_CONTEXT_FIELD_LAYOUT(private_environment_in_frame, PRIVATE_E
 JS_ASSERT_EXECUTION_CONTEXT_FIELD_LAYOUT(frame_id, FRAME_ID)
 JS_ASSERT_EXECUTION_CONTEXT_FIELD_LAYOUT(program_counter, PROGRAM_COUNTER)
 JS_ASSERT_EXECUTION_CONTEXT_FIELD_LAYOUT(yield_continuation, YIELD_CONTINUATION)
-JS_ASSERT_EXECUTION_CONTEXT_FIELD_LAYOUT(yield_is_await, YIELD_IS_AWAIT)
-JS_ASSERT_EXECUTION_CONTEXT_FIELD_LAYOUT(yield_value_is_iterator_result, YIELD_VALUE_IS_ITERATOR_RESULT)
 JS_ASSERT_EXECUTION_CONTEXT_FIELD_LAYOUT(caller_is_construct, CALLER_IS_CONSTRUCT)
 JS_ASSERT_EXECUTION_CONTEXT_FIELD_LAYOUT(frame_initialized, FRAME_INITIALIZED)
+JS_ASSERT_EXECUTION_CONTEXT_FIELD_LAYOUT(suspend_kind, SUSPEND_KIND)
 JS_ASSERT_EXECUTION_CONTEXT_FIELD_LAYOUT(this_value, THIS_VALUE)
 JS_ASSERT_EXECUTION_CONTEXT_FIELD_LAYOUT(executable, EXECUTABLE)
 JS_ASSERT_EXECUTION_CONTEXT_FIELD_LAYOUT(caller_frame, CALLER_FRAME)

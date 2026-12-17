@@ -27,6 +27,7 @@ pub use info::OpInfo;
 
 pub use dump::dump;
 pub use dump::node_text;
+pub use libjs_abi::SuspendKind;
 
 use ak::Zone;
 use ak::ZoneMap;
@@ -221,20 +222,6 @@ pub enum TypeofKind {
     Boolean,
     Bigint,
     Function,
-}
-
-/// Which bytecode a `Suspend` suspends the frame for, which tells the code
-/// resuming it what the returned value is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SuspendKind {
-    /// A generator's `Yield`.
-    Yield,
-    /// A generator's `YieldIteratorResult`, whose value is an iterator
-    /// result already.
-    YieldIteratorResult,
-    /// An `Await` of an async function or async generator, whose value is
-    /// the awaited one.
-    Await,
 }
 
 /// Which function of an accessor property an access calls.

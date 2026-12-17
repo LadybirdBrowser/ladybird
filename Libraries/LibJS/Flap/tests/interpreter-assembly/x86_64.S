@@ -1673,7 +1673,7 @@ asm_handler_Enter:
     cmp rax, rcx
     jb .Lasm_Enter.ssa_block_10
 .Lasm_Enter.ssa_block_9:
-    mov BYTE PTR [rbx - 57], 1
+    mov BYTE PTR [rbx - 59], 1
     add r13d, 1
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -1745,7 +1745,7 @@ asm_handler_EnterCoercingThis:
     cmp rax, rcx
     jb .Lasm_EnterCoercingThis.ssa_block_15
 .Lasm_EnterCoercingThis.ssa_block_14:
-    mov BYTE PTR [rbx - 57], 1
+    mov BYTE PTR [rbx - 59], 1
     add r13d, 1
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -1828,7 +1828,7 @@ asm_handler_EnterWithOwnEnvironments:
     cmp rax, rcx
     jb .Lasm_EnterWithOwnEnvironments.ssa_block_22
 .Lasm_EnterWithOwnEnvironments.ssa_block_21:
-    mov BYTE PTR [rbx - 57], 1
+    mov BYTE PTR [rbx - 59], 1
     add r13d, 1
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -3364,7 +3364,7 @@ asm_handler_Return:
     mov rcx, QWORD PTR [rbx - 40]
     test rcx, rcx
     jz .Lasm_Return.ssa_block_1
-    cmp BYTE PTR [rbx - 58], 0
+    cmp BYTE PTR [rbx - 60], 0
     jz .Lasm_Return.ssa_block_6
     mov r11, rax
     shr r11, 48
@@ -3421,7 +3421,7 @@ asm_handler_End:
     mov rcx, QWORD PTR [rbx - 40]
     test rcx, rcx
     jz .Lasm_End.ssa_block_1
-    cmp BYTE PTR [rbx - 58], 0
+    cmp BYTE PTR [rbx - 60], 0
     jz .Lasm_End.ssa_block_4
     mov r11, rax
     shr r11, 48
@@ -6295,8 +6295,8 @@ asm_handler_Call:
     mov QWORD PTR [rax + 168], rdx
     mov DWORD PTR [rax + 64], 0
     mov QWORD PTR [rax + 56], 0
-    mov BYTE PTR [rax + 78], 0
-    mov BYTE PTR [rax + 79], 0
+    mov BYTE PTR [rax + 76], 0
+    mov BYTE PTR [rax + 77], 0
     mov BYTE PTR [rax + 124], 0
     mov BYTE PTR [rax + 125], 0
     mov BYTE PTR [rax + 126], 0
@@ -6387,8 +6387,8 @@ asm_handler_Call:
     mov QWORD PTR [rax + 88], r9
     mov DWORD PTR [rax + 64], 0
     mov QWORD PTR [rax + 56], 0
-    mov BYTE PTR [rax + 78], 0
-    mov BYTE PTR [rax + 79], 0
+    mov BYTE PTR [rax + 76], 0
+    mov BYTE PTR [rax + 77], 0
     mov BYTE PTR [rax + 124], 0
     mov BYTE PTR [rax + 125], 0
     mov BYTE PTR [rax + 126], 0
@@ -13999,8 +13999,8 @@ asm_handler_GetById_cold:
     mov QWORD PTR [rax + 88], r8
     mov DWORD PTR [rax + 64], 0
     mov QWORD PTR [rax + 56], 0
-    mov BYTE PTR [rax + 78], 0
-    mov BYTE PTR [rax + 79], 0
+    mov BYTE PTR [rax + 76], 0
+    mov BYTE PTR [rax + 77], 0
     mov BYTE PTR [rax + 124], 0
     mov BYTE PTR [rax + 125], 0
     mov BYTE PTR [rax + 126], 0

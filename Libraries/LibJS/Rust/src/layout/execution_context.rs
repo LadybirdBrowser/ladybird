@@ -7,6 +7,8 @@
 use core::cell::Cell;
 use core::ptr::NonNull;
 
+use libjs_abi::SuspendKind;
+
 use super::cell::Gc;
 use super::environment::{Environment, PrivateEnvironment};
 use super::executable::ExecutableHead;
@@ -93,12 +95,12 @@ pub struct ExecutionContext {
     /// Vm::frame_id_of()).
     pub frame_id: Cell<u64>,
     pub program_counter: Cell<u32>,
-    /// The yield fields are only valid in frames of code that can yield or await, which the runtime makes.
+    /// Only valid in frames of code that can yield or await.
     pub yield_continuation: Cell<u32>,
-    pub yield_is_await: Cell<bool>,
-    pub yield_value_is_iterator_result: Cell<bool>,
     pub caller_is_construct: Cell<bool>,
     pub frame_initialized: Cell<bool>,
+    /// Only valid while `is_suspended()` is true.
+    pub suspend_kind: Cell<SuspendKind>,
     /// The empty value means the frame has no this value.
     pub this_value: Cell<Value>,
     pub executable: Cell<Option<Gc<ExecutableHead>>>,

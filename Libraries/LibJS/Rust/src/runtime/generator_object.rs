@@ -9,6 +9,7 @@ use core::ops::Deref;
 use core::ptr::NonNull;
 
 use libgc_api::Trace;
+use libjs_abi::SuspendKind;
 
 use crate::gc::class::{Class, Finalize, GcCell, define_cell};
 use crate::gc::gc_ref_cell::GcRefCell;
@@ -261,7 +262,8 @@ impl GeneratorObject {
         // SAFETY: The generator still owns its context until it completes below.
         let execution_context = unsafe { self.generator_context().as_ref() };
         let done = !execution_context.is_suspended();
-        let value_is_iterator_result = !done && execution_context.yield_value_is_iterator_result.get();
+        let value_is_iterator_result =
+            !done && execution_context.suspend_kind.get() == SuspendKind::YieldIteratorResult;
 
         self.generator_state.set(if done {
             GeneratorState::Completed

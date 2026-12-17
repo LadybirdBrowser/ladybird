@@ -59,9 +59,8 @@ fn offsets() -> RuntimeOffsets {
         execution_context_variable_environment: 96,
         execution_context_frame_id: 104,
         execution_context_yield_continuation: 112,
-        execution_context_yield_is_await: 116,
-        execution_context_yield_value_is_iterator_result: 117,
-        execution_context_caller_is_construct: 118,
+        execution_context_suspend_kind: 118,
+        execution_context_caller_is_construct: 116,
         execution_context_this_value: 120,
         execution_context_caller_frame: (8 * FRAME_CALLER_WORD) as u32,
         execution_context_passed_argument_count: 136,
@@ -3911,7 +3910,7 @@ mod direct_calls {
             assert_eq!(word(8), FUNCTION_WORDS[0], "lexical environment");
             assert_eq!(word(104), 0, "no frame id yet");
             assert_eq!(half(0), 0, "program counter");
-            assert_eq!((byte(118), byte(24)), (0, 0), "not a construct call, not initialized");
+            assert_eq!((byte(116), byte(24)), (0, 0), "not a construct call, not initialized");
             assert_eq!(word(120), value::EMPTY, "no this value");
             assert_eq!(word(32), callee.executable.as_ptr() as u64);
             assert_eq!(word(8 * FRAME_CALLER_WORD), machine.frame.as_ptr() as u64);

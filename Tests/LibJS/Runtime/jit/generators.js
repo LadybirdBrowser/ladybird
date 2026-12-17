@@ -115,6 +115,15 @@ describe("generators in compiled code", () => {
         expect(result).toEqual({ value: [1, 2, 3], done: true });
     });
 
+    test("wrap ordinary yielded values again after yield*", () => {
+        const mixed = prepared("yield* [1]; yield 2; return 3;");
+        compile(mixed, () => [...mixed()]);
+        const generator = mixed();
+        expect(generator.next()).toEqual({ value: 1, done: false });
+        expect(generator.next()).toEqual({ value: 2, done: false });
+        expect(generator.next()).toEqual({ value: 3, done: true });
+    });
+
     test("yield* forwards next, throw and return completions and the exact iterator result", () => {
         const delegate = prepared("iterator", "return yield* iterator;");
         const result = { done: false };

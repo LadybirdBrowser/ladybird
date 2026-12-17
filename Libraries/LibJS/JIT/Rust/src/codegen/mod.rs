@@ -100,7 +100,6 @@ use crate::ir::Graph;
 use crate::ir::NodeId;
 use crate::ir::Op;
 use crate::ir::ShapeCheck;
-use crate::ir::SuspendKind;
 use crate::ir::value;
 use crate::regalloc::Allocation;
 use crate::regalloc::Location;
@@ -1669,24 +1668,12 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             }
             Op::Suspend { continuation, kind } => {
                 let offsets = self.runtime.offsets;
-                let mut fields = [
-                    (
-                        offsets.execution_context_yield_continuation,
-                        4,
-                        Field::Bits(u64::from(*continuation)),
-                    ),
-                    (
-                        offsets.execution_context_yield_is_await,
-                        1,
-                        Field::Bits(u64::from(*kind == SuspendKind::Await)),
-                    ),
-                    (
-                        offsets.execution_context_yield_value_is_iterator_result,
-                        1,
-                        Field::Bits(u64::from(*kind == SuspendKind::YieldIteratorResult)),
-                    ),
-                ];
-                self.emit_constant_fields(self.pinned.frame, self.pinned.scratch, &mut fields)?;
+                self.masm.store_imm32(
+                    &self.frame_field(offsets.execution_context_yield_continuation),
+                    *continuation,
+                );
+                self.masm
+                    .store_imm8(&self.frame_field(offsets.execution_context_suspend_kind), *kind as u8);
             }
             Op::KeepOwnEnvironments => {
                 let (scratch, function, without_function) =

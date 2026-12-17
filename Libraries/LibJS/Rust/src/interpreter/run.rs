@@ -244,7 +244,7 @@ impl Vm {
                 self,
                 realm,
                 function,
-                context.copy(),
+                context.copy_for_suspension(),
             )));
         }
         debug_assert!(kind == FunctionKind::Generator);
@@ -252,7 +252,7 @@ impl Vm {
             self,
             realm,
             function,
-            context.copy(),
+            context.copy_for_suspension(),
         )))
     }
 
