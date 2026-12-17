@@ -29,6 +29,7 @@
 #include <QKeyEvent>
 #include <QKeySequence>
 #include <QLabel>
+#include <QLineEdit>
 #include <QMenu>
 #include <QMessageBox>
 #include <QMouseEvent>
@@ -78,7 +79,15 @@ TEST_CASE(new_tab_from_tab_menu_focuses_the_address_bar)
 
 TEST_CASE(web_content_does_not_override_tab_selection_shortcuts)
 {
-    BrowserWindow window({ URL::about_blank() });
+    auto& window = Application::the().new_window({ URL::about_blank() });
+    VERIFY(QTest::qWaitFor([&] { return QApplication::activeWindow() == &window; }));
+    window.view().setFocus();
+    VERIFY(window.view().hasFocus());
+
+    QKeyEvent escape(QEvent::ShortcutOverride, Qt::Key_Escape, Qt::NoModifier);
+    QApplication::sendEvent(&window.view(), &escape);
+    EXPECT(escape.isAccepted());
+
     auto check_shortcuts = [&](Qt::KeyboardModifier modifier) {
         for (int key = Qt::Key_1; key <= Qt::Key_9; ++key) {
             QKeyEvent shortcut(QEvent::ShortcutOverride, key, modifier);
@@ -91,6 +100,62 @@ TEST_CASE(web_content_does_not_override_tab_selection_shortcuts)
 #if !defined(AK_OS_MACOS) && !defined(AK_OS_WINDOWS)
     check_shortcuts(Qt::AltModifier);
 #endif
+}
+
+static void press_key_in_focused_widget(Qt::Key key)
+{
+    QKeyEvent press(QEvent::KeyPress, key, Qt::NoModifier);
+    auto* focus = QApplication::focusWidget();
+    VERIFY(focus);
+    QApplication::sendEvent(focus, &press);
+}
+
+TEST_CASE(escape_dismisses_javascript_dialogs_and_returns_to_the_page)
+{
+    auto& window = Application::the().new_window({ URL::about_blank() });
+    auto& view = window.view();
+    view.load_html(R"~~~(
+        <script>
+            const confirmed = confirm("Continue?");
+            const answer = prompt("Name?", "default");
+            document.title = confirmed + ":" + answer;
+            addEventListener("keydown", event => document.title = event.key);
+        </script>
+    )~~~"sv);
+
+    auto* buttons = view.findChild<QDialogButtonBox*>("LadybirdJavaScriptDialogButtons");
+    auto* prompt = view.findChild<QLineEdit*>("LadybirdJavaScriptDialogPrompt");
+    VERIFY(buttons && prompt);
+    VERIFY(QTest::qWaitFor([&] { return buttons->isVisible(); }));
+    EXPECT_EQ(QApplication::focusWidget(), buttons->button(QDialogButtonBox::Ok));
+    press_key_in_focused_widget(Qt::Key_Escape);
+    if (!QTest::qWaitFor([&] { return prompt->hasFocus(); })) {
+        FAIL("Expected the prompt after pressing Escape in the confirmation dialog");
+        return;
+    }
+
+    press_key_in_focused_widget(Qt::Key_Escape);
+    EXPECT(QTest::qWaitFor([&] { return view.title() == "false:null"_utf16 && !view.is_loading(); }));
+
+    view.setFocus();
+    EXPECT(view.hasFocus());
+    press_key_in_focused_widget(Qt::Key_Escape);
+    EXPECT(QTest::qWaitFor([&] { return view.title() == "Escape"_utf16; }));
+}
+
+TEST_CASE(return_clicks_reload_on_the_crash_screen)
+{
+    auto& window = Application::the().new_window({ URL::about_blank() });
+    VERIFY(QTest::qWaitFor([&] { return QApplication::activeWindow() == &window; }));
+    window.view().on_crash_overlay_state_change(true);
+    auto* reload = qobject_cast<QPushButton*>(QApplication::focusWidget());
+    VERIFY(reload && window.view().isAncestorOf(reload));
+    EXPECT(reload->text() == "Reload");
+    bool clicked = false;
+    auto connection = QObject::connect(reload, &QPushButton::clicked, [&] { clicked = true; });
+    press_key_in_focused_widget(Qt::Key_Return);
+    QObject::disconnect(connection);
+    EXPECT(clicked);
 }
 
 TEST_CASE(middle_click_opens_a_bookmark_in_the_clicked_window)
@@ -498,7 +563,7 @@ TEST_CASE(extension_window_shows_the_dialogs_of_its_page)
     // The title changes only once the page goes on, after the user closed its dialog.
     window->view().load_html("<script>alert('Hello'); document.title = 'Done';</script>"sv);
     EXPECT(QTest::qWaitFor([&] { return dialog.type() == JavaScriptDialog::Type::Alert; }));
-    dialog.accept();
+    press_key_in_focused_widget(Qt::Key_Escape);
     EXPECT(QTest::qWaitFor([&] { return window->windowTitle() == "Done - Extension"; }));
 
     window->close();
@@ -543,7 +608,7 @@ TEST_CASE(extension_window_waits_for_the_user_to_let_its_page_go)
     EXPECT(window->isVisible());
     VERIFY(is_asking());
 
-    dialog.dismiss();
+    press_key_in_focused_widget(Qt::Key_Escape);
     EXPECT(!is_asking());
     EXPECT(window->isVisible());
 

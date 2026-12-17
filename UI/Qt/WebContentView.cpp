@@ -3271,7 +3271,7 @@ bool WebContentView::event(QEvent* event)
 
     if (event->type() == QEvent::ShortcutOverride) {
         auto* key_event = static_cast<QKeyEvent*>(event);
-        if (is_browser_reserved_shortcut(*key_event, *window())) {
+        if (!hasFocus() || is_browser_reserved_shortcut(*key_event, *window())) {
             event->ignore();
             return false;
         }
