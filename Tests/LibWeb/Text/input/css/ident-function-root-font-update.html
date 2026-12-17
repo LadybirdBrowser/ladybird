@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<style>
+html {
+    font-size: 16px;
+}
+#wrapper {
+    font-size: 10px;
+}
+#target {
+    --name: ident("x" calc(1rem / 1px));
+}
+#longhand {
+    view-transition-name: ident("x" calc(1rem / 1px));
+}
+</style>
+<div id="wrapper"><div id="target"></div><div id="longhand"></div></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        // An ident() built from a root-relative length follows the root element's font.
+        const show = label => {
+            const name = getComputedStyle(document.getElementById("target")).getPropertyValue("--name");
+            const longhand = getComputedStyle(document.getElementById("longhand")).viewTransitionName;
+            println(`${label}: --name: ${name}, view-transition-name: ${longhand}`);
+        };
+        show("before");
+        document.documentElement.style.fontSize = "32px";
+        show("after the root font changed");
+    });
+</script>

@@ -597,12 +597,13 @@ fn substitution_marks_of(written: &StyleValueData) -> u8 {
     };
     let unresolved_payload: &UnresolvedPayload = unresolved_payload;
     let presence_var = &unresolved_payload.presence().var;
+    let presence_ident = &unresolved_payload.presence().ident;
     let presence_attr = &unresolved_payload.presence().attr;
     let presence_if = &unresolved_payload.presence().if_;
     let presence_inherit = &unresolved_payload.presence().inherit;
     let presence_dashed_function = &unresolved_payload.presence().dashed_function;
     [
-        (*presence_var, SUBSTITUTION_MARK_VAR),
+        (*presence_var || *presence_ident, SUBSTITUTION_MARK_VAR),
         (*presence_attr, SUBSTITUTION_MARK_ATTR),
         (*presence_if, SUBSTITUTION_MARK_IF),
         (*presence_inherit, SUBSTITUTION_MARK_INHERIT),

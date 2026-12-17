@@ -1643,6 +1643,11 @@ pub enum FfiNodeRecordReads {
     /// properties either declares: a change of the media features, of the element's environment
     /// or of the `@function` definitions reaches the records.
     CustomFunction = 1 << 4,
+    /// An `ident()` or a `random-item()` substitution, in the element's winners, its pseudo-elements'
+    /// or the custom properties either declares: the numbers it computes can resolve against the
+    /// element's place among its siblings, the viewport or the root element's font, which what it
+    /// substitutes to no longer shows.
+    ElementNumbers = 1 << 5,
 }
 
 /// Interns the UTF-16 name `units` in `engine` as a native style atom.

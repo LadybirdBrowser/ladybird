@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<style>
+.item {
+    --name: ident("item-" sibling-index());
+    view-transition-name: ident("vt-" sibling-index());
+}
+</style>
+<div id="list"><div class="item" id="first"></div><div class="item" id="target"></div></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        // An ident() built from sibling-index() follows the element's place among its siblings.
+        const target = document.getElementById("target");
+        const show = label => {
+            const style = getComputedStyle(target);
+            println(`${label}: --name: ${style.getPropertyValue("--name")}, view-transition-name: ${style.viewTransitionName}`);
+        };
+        show("before");
+        const inserted = document.createElement("div");
+        inserted.className = "item";
+        document.getElementById("list").insertBefore(inserted, document.getElementById("first"));
+        show("after an insertion");
+        inserted.remove();
+        document.getElementById("first").remove();
+        show("after two removals");
+    });
+</script>

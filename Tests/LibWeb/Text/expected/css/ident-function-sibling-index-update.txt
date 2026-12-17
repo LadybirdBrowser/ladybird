@@ -1,0 +1,3 @@
+before: --name: item-2, view-transition-name: vt-2
+after an insertion: --name: item-3, view-transition-name: vt-3
+after two removals: --name: item-1, view-transition-name: vt-1

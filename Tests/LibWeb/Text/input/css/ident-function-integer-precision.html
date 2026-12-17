@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<style>
+#target {
+    --big: ident("x" calc(4503599627370497));
+    --half: ident("x" calc(2.5));
+    --negative-half: ident("x" calc(-2.5));
+}
+</style>
+<div id="target"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        // An integer an ident() computes keeps its value, and a .5 fraction rounds toward +infinity.
+        const style = getComputedStyle(document.getElementById("target"));
+        for (const name of ["--big", "--half", "--negative-half"])
+            println(`${name}: ${style.getPropertyValue(name)}`);
+    });
+</script>

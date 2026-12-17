@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<style>
+@property --literal {
+    syntax: "<number>";
+    inherits: false;
+    initial-value: 1;
+    initial-value: var(--foo);
+}
+@property --constructed {
+    syntax: "<number>";
+    inherits: false;
+    initial-value: 1;
+    initial-value: var(ident("--" foo));
+}
+</style>
+<div id="target"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        // An initial-value that reads a var() makes the registration invalid, whether the name is written out or
+        // ident() builds it.
+        const style = getComputedStyle(document.getElementById("target"));
+        println(`--literal: "${style.getPropertyValue("--literal")}"`);
+        println(`--constructed: "${style.getPropertyValue("--constructed")}"`);
+    });
+</script>

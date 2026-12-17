@@ -2162,6 +2162,14 @@ impl<'a> Scratch<'a> {
             computed.reads.environment_reads |= crate::css::style::input_types::StyleEnvironment::MEDIA_FEATURES
                 | crate::css::style::input_types::StyleEnvironment::VIEWPORT;
         }
+        if reads & FfiNodeRecordReads::ElementNumbers as u8 != 0 {
+            computed
+                .facts
+                .add_dependency_flags(crate::css::computed_longhand_table::DEPENDS_ON_VIEWPORT_METRICS);
+            computed.reads.environment_reads |= crate::css::style::input_types::StyleEnvironment::VIEWPORT;
+            computed.reads.reads_sibling_position = true;
+            computed.reads.reads_root_font = RootFontReads::Metrics;
+        }
         reads & FfiNodeRecordReads::Attributes as u8 != 0
     }
 

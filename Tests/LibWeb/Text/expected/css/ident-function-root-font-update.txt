@@ -1,0 +1,2 @@
+before: --name: x16, view-transition-name: x16
+after the root font changed: --name: x32, view-transition-name: x32

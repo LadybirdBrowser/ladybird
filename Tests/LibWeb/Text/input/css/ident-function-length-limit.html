@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<div id="target"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        // Each ident() doubles the identifier the one before it built, which stays one token. Past a length limit,
+        // the identifier is guaranteed-invalid.
+        const target = document.getElementById("target");
+        target.style.setProperty("--a0", 'ident("x")');
+        for (let i = 1; i <= 24; ++i)
+            target.style.setProperty(`--a${i}`, `ident(var(--a${i - 1}) var(--a${i - 1}))`);
+        // So is one built from a single piece past the limit.
+        target.style.setProperty("--at-limit", `ident("${"x".repeat(65536)}")`);
+        target.style.setProperty("--past-limit", `ident("${"x".repeat(65537)}")`);
+        const style = getComputedStyle(target);
+        for (const name of ["--a1", "--a16", "--a17", "--a24", "--at-limit", "--past-limit"])
+            println(`${name} length: ${style.getPropertyValue(name).length}`);
+    });
+</script>

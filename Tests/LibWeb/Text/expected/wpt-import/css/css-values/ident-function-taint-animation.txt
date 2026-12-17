@@ -1,0 +1,9 @@
+Harness status: OK
+
+Found 3 tests
+
+2 Pass
+1 Fail
+Pass	An animated custom property is inherited
+Pass	ident() constructs an identifier from an animation-tainted custom property
+Fail	ident() preserves animation taint so animation-name uses its fallback
