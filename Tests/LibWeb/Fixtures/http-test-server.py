@@ -44,9 +44,9 @@ Endpoints:
       which read the request's body that many bytes at a time, waiting that long before each read.
       Each named token holds the response after the corresponding chunk until GET /unblock/<token>.
     - GET /lock/<name> answers once no other request holds the named lock, which it then holds until
-      GET /unlock/<name>?token=<token>, with the token that the answer gave. Tests that change state of the whole
-      browser take one, so that their copies run one at a time. A lock that is not given back within a minute, as by a
-      test that crashed, is free again.
+      GET /unlock/<name>?token=<token>, with the token that the answer gave. Requests get the lock in the order that
+      they arrived. Tests that change state of the whole browser take one, so that their copies run one at a time. A
+      lock that is not given back within 150 seconds, as by a test that crashed, is free again.
     - An echo response's body may contain $BODY, which the server replaces with the request's body.
     - An echo with status 200 answers a Range request with 206 and the requested part of its body, or with 416 if the
       range starts past its end. Its Content-Length header, if any, gives the length of the resource, even where the
@@ -132,6 +132,8 @@ unblock_events: Dict[str, threading.Event] = {}
 # The named locks that tests hold, with the time that each was taken and the token of its holder, see GET /lock/<name>.
 held_locks: Dict[str, tuple[float, str]] = {}
 held_locks_condition = threading.Condition()
+# The tokens of the requests that wait for each named lock, in the order that they arrived and get it in.
+lock_waiters: Dict[str, list[str]] = defaultdict(list)
 # NB: Longer than the longest per-test timeout that CI uses, so a lock stays held for as long as its test may run.
 LOCK_LEASE_SECONDS = 150
 stalled_tls_port = 0
@@ -651,13 +653,21 @@ class TestHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
     def _serve_lock(self, name):
         token = secrets.token_hex(16)
         with held_locks_condition:
-            while name in held_locks and time.monotonic() - held_locks[name][0] < LOCK_LEASE_SECONDS:
+            waiters = lock_waiters[name]
+            waiters.append(token)
+            try:
+                while waiters[0] != token or (
+                    name in held_locks and time.monotonic() - held_locks[name][0] < LOCK_LEASE_SECONDS
+                ):
+                    if self._client_is_gone():
+                        return
+                    held_locks_condition.wait(timeout=1)
                 if self._client_is_gone():
                     return
-                held_locks_condition.wait(timeout=1)
-            if self._client_is_gone():
-                return
-            held_locks[name] = (time.monotonic(), token)
+                held_locks[name] = (time.monotonic(), token)
+            finally:
+                waiters.remove(token)
+                held_locks_condition.notify_all()
         body = token.encode("utf-8")
         self.send_response(200)
         self.send_header("Access-Control-Allow-Origin", "*")
