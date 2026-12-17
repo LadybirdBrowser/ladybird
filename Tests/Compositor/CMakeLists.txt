@@ -1,6 +1,7 @@
 ladybird_test_suite(Compositor)
 
 set(TEST_SOURCES
+    TestAnimatedImage.cpp
     TestBitmapExport.cpp
     TestCanvas2DDrawImage.cpp
     TestCanvasSurfaceRegistry.cpp
