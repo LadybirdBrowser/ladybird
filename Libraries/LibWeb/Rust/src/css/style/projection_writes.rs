@@ -177,6 +177,11 @@ impl ProjectionWrites<'_> {
     /// Record that `host` hosts `shadow_root`, answering whether the host takes a root it did not have.
     pub(in crate::css::style) fn set_shadow_root(&mut self, host: StyleNodeID, shadow_root: StyleNodeID) -> bool {
         let attached = self.projection.shadow_root_of(host) != Some(shadow_root);
+        // Each child of the shadow root can report the same pairing on arrival.
+        // Leave both rows shared when neither end of the link needs updating.
+        if !attached && self.projection.host_of(shadow_root) == Some(host) {
+            return false;
+        }
         self.projection.set_shadow_root(host, shadow_root);
         attached
     }
