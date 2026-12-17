@@ -644,6 +644,8 @@ impl SubtreePlan {
 /// What planning the descendants of an element's box reads of the element, besides its box.
 #[derive(Clone, Copy)]
 struct DescendantFacts {
+    /// See `bridge::element_adjustment_fact`.
+    type_facts: u32,
     /// See `bridge::element_construction_fact`.
     construction_facts: u32,
     content_visibility: u8,
@@ -1428,6 +1430,7 @@ impl<'a> Planner<'a> {
                     let inputs = engine.element_layout_inputs(identity);
                     let summary = inputs.record.map(|record| record.summary());
                     let descendant_facts = DescendantFacts {
+                        type_facts: inputs.adjustment_facts,
                         construction_facts: inputs.construction_facts,
                         content_visibility: summary.map_or(0, |summary| summary.content_visibility),
                         publishes_no_pseudo_element_records: engine.publishes_no_pseudo_element_records(identity),
@@ -1888,6 +1891,7 @@ impl<'a> Planner<'a> {
                     element_boxes_above,
                     element: parent,
                     descendant_facts: DescendantFacts {
+                        type_facts: 0,
                         construction_facts: 0,
                         content_visibility: 0,
                         publishes_no_pseudo_element_records: true,
@@ -2341,7 +2345,9 @@ impl<'a> Planner<'a> {
         } = prepared_style;
         // https://html.spec.whatwg.org/multipage/rendering.html#frames-and-framesets
         // A frameset's grid holds only the frame and frameset elements that are its children.
-        let frameset_refuses_element = self.tree.node(self.current_parent()).kind() == NodeKind::FrameSetBox
+        let parent = self.current_parent();
+        let parent_kind = self.tree.node(parent).kind();
+        let frameset_refuses_element = parent_kind == NodeKind::FrameSetBox
             && !matches!(box_kind, ElementBoxKind::Frame | ElementBoxKind::FrameSet);
         if display.is_none() || frameset_refuses_element {
             self.stale_subtrees.push((element, StaleSubtreeScope::Inclusive));
@@ -2379,11 +2385,9 @@ impl<'a> Planner<'a> {
         // A clipPath's content is shape elements, text and use elements. Any other child, a container such as g
         // included, gets no box and draws nothing into the clipping path. The clipPath that clips a clipPath has its
         // box there too.
-        if self.tree.node(self.current_parent()).kind() == NodeKind::SVGClipBox
+        if parent_kind == NodeKind::SVGClipBox
             && type_facts & element_adjustment_fact::IS_SVG_CLIP_PATH_ELEMENT == 0
-            && self.engine.element_construction_facts(element)
-                & element_construction_fact::IS_SVG_CLIP_PATH_CONTENT_ELEMENT
-                == 0
+            && construction_facts & element_construction_fact::IS_SVG_CLIP_PATH_CONTENT_ELEMENT == 0
         {
             self.stale_subtrees.push((element, StaleSubtreeScope::Inclusive));
             return;
@@ -2393,7 +2397,6 @@ impl<'a> Planner<'a> {
             self.stale_subtrees.push((element, StaleSubtreeScope::Inclusive));
             return;
         }
-        let parent = self.current_parent();
         // https://html.spec.whatwg.org/multipage/rendering.html#rendered-legend
         // If the element's box has a child box that matches the conditions in the list below, then the first such
         // child box is the 'fieldset' element's rendered legend:
@@ -2403,7 +2406,7 @@ impl<'a> Planner<'a> {
         if box_kind == ElementBoxKind::Legend
             && layout_kind == ElementLayoutKind::Normal
             && box_facts & (box_fact::FLOATING | box_fact::ABSOLUTELY_POSITIONED) == 0
-            && self.tree.node(parent).kind() == NodeKind::FieldSetBox
+            && parent_kind == NodeKind::FieldSetBox
             && !self.tree.node(parent).has_fact(box_fact::HAS_RENDERED_LEGEND)
         {
             *self.tree.facts_mut(parent) |= box_fact::HAS_RENDERED_LEGEND;
@@ -2469,6 +2472,7 @@ impl<'a> Planner<'a> {
         }
 
         let descendant_facts = DescendantFacts {
+            type_facts,
             construction_facts,
             content_visibility,
             publishes_no_pseudo_element_records,
@@ -2534,6 +2538,7 @@ impl<'a> Planner<'a> {
         counters: OwnerCounters,
     ) {
         let DescendantFacts {
+            type_facts,
             construction_facts,
             content_visibility,
             publishes_no_pseudo_element_records,
@@ -2554,7 +2559,7 @@ impl<'a> Planner<'a> {
         // content-visibility applies to elements for which layout containment can apply, which an inline box is not. An
         // inline fieldset is one, as it behaves as an inline-block, and so is any replaced box.
         let content_visibility_hidden = content_visibility == crate::css::css_enums::content_visibility::HIDDEN
-            && self.tree.style_of(node).is_none_or(|style| {
+            && planned.style().is_none_or(|style| {
                 crate::layout::node_facts::kind_is_replaced_box(kind)
                     || crate::css::computed_value_views::containment_applies_to_principal_box(
                         crate::layout::tree_builder::used_display_of_box(kind, flags, style.display()),
@@ -2566,7 +2571,7 @@ impl<'a> Planner<'a> {
         //     1. Children of a table-column.
         //     2. Children of a table-column-group which are not a table-column.
         let table_display = (facts & box_fact::TABLE_NON_ROOT != 0)
-            .then(|| self.tree.style_of(node).map(|style| style.display()))
+            .then(|| planned.style().map(|style| style.display()))
             .flatten();
         let is_table_column = table_display.is_some_and(|display| display.is_table_column());
         let is_table_column_group = table_display.is_some_and(|display| display.is_table_column_group());
@@ -2583,6 +2588,15 @@ impl<'a> Planner<'a> {
         // NB: Its children therefore generate no boxes.
         let can_have_children = kind_can_have_children(kind, flags)
             && MathLayoutKind::from_construction_facts(construction_facts) != MathLayoutKind::Mspace;
+        // FIXME: Clip fragmented inline boxes, table boxes and replaced boxes with a clipPath element too.
+        let may_reference_clip_path = can_have_children
+            && kind != NodeKind::InlineNode
+            && facts & (box_fact::TABLE_INSIDE | box_fact::TABLE_NON_ROOT) == 0
+            && type_facts & element_adjustment_fact::IS_SVG_ELEMENT == 0
+            && planned
+                .style()
+                .is_some_and(|style| crate::painting::style_queries::clip_path_is_url(style.mask()));
+
         let may_have_pseudo_elements =
             can_have_children && !children_are_discarded && !self.has_svg_root && !publishes_no_pseudo_element_records;
         let can_have_generated_children =
@@ -2643,16 +2657,6 @@ impl<'a> Planner<'a> {
                 .push((element, StaleSubtreeScope::DescendantsBoundedToRoot));
         }
 
-        // FIXME: Clip fragmented inline boxes, table boxes and replaced boxes with a clipPath element too.
-        let may_reference_clip_path = can_have_children
-            && kind != NodeKind::InlineNode
-            && facts & (box_fact::TABLE_INSIDE | box_fact::TABLE_NON_ROOT) == 0
-            && engine.element_adjustment_facts(element) & element_adjustment_fact::IS_SVG_ELEMENT == 0
-            && self
-                .tree
-                .style_of(node)
-                .is_some_and(|style| crate::painting::style_queries::clip_path_is_url(style.mask()));
-
         let lays_out_dom_children = !has_assigned_nodes && engine.first_dom_child(element).is_some();
         if (shadow_root.is_some() || lays_out_dom_children) && can_have_children && !children_are_discarded {
             self.tree.open_parent(node);
@@ -2675,7 +2679,7 @@ impl<'a> Planner<'a> {
                 if is_replaced_box_with_children {
                     self.tree.close_parent();
                 }
-            } else if engine.element_adjustment_facts(element) & element_adjustment_fact::IS_SVG_SWITCH_ELEMENT != 0 {
+            } else if type_facts & element_adjustment_fact::IS_SVG_SWITCH_ELEMENT != 0 {
                 self.plan_svg_switch_children(element);
             } else {
                 // NB: Only the box's ::after and the box of a clip path it references go after its children here, and
@@ -2721,7 +2725,7 @@ impl<'a> Planner<'a> {
             self.plan_svg_resources(element, node, *svg_attributes);
             self.in_unit_list = in_unit_list;
         } else if plans_svg_resources
-            && self.engine.element_adjustment_facts(element) & element_adjustment_fact::IS_SVG_CLIP_PATH_ELEMENT != 0
+            && type_facts & element_adjustment_fact::IS_SVG_CLIP_PATH_ELEMENT != 0
             && let Some(clip_path) = self
                 .arena
                 .element_by_svg_reference(element, svg_attributes.clip_path_reference_atom)
