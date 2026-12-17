@@ -1,0 +1,47 @@
+Ladybird hosts an extension’s sidebar in the window, as a separate
+kind of extension view. Gecko’s sidebarAction.updateWindow() applies
+the selected tab’s settings to its window’s sidebar. In WebKit,
+WebExtensionContext::openSidebar() asks the window’s delegate to
+show it. And Chromium’s SidePanelService also targets a window, in
+OpenSidePanelForWindow().
+
+When a sidebar’s page opens a new view, Ladybird makes it a tab of
+the sidebar’s window. Chromium routes a new tab through its browser
+delegate, from ExtensionViewHost::OpenURLFromTab(). Gecko hosts the
+extension in a content browser in webext-panels.js, and opens new
+tabs through BrowserDOMWindow. WebKit calls openNewTab() in its
+sidebar navigation delegate.
+
+Ladybird puts the panel beside the page, below the toolbar and the
+bookmarks bar, with the extension’s icon and title in a header above
+the panel’s page. The page stack and the panel each have a page host,
+so a frame of either page stays within that page as the user drags
+the handle — and the Hub leaves the sidebar’s view out of the page
+host that the window’s tabs share. The window remembers the width
+in the profile, and limits the panel to half the window, even when
+the window itself shrinks.
+
+Where the panel goes is a browser-UI choice. Gecko updates the
+selected tab’s sidebar in sidebarAction.updateWindow(). WebKit
+leaves the presentation to the delegate, in WebExtensionContext::
+openSidebar(). Chromium shows an icon and a title above the page too,
+from SidePanelHeaderController::GetIconImage() and GetTitleText().
+
+Ladybird retries a panel navigation after the user chooses Stay. It
+reuses the document once the requested URL loads. Chromium checks
+the host’s last committed URL in ExtensionSidePanelCoordinator::
+NavigateIfNecessary(). The Hub denies a sidebar’s fullscreen request,
+as the UI does for an extension window.
+
+Ladybird sends each panel the position and size of its window, including
+hidden panels, just as it does for tabs. Chromium sends the top-level
+bounds in RenderWidgetHostImpl::SendScreenRects() and waits for a hidden
+widget to become visible before sending an update.
+
+A click on the resize handle leaves the preferred width alone. A drag
+saves the width only if the panel ends up wider or narrower. In
+Chromium, ResizeArea::OnMouseReleased() reports a resize only after a
+drag, and SidePanel::OnResize() checks for a change in width before it
+updates the saved preference.
+
+These comparisons come from reading the engines’ sources only.
