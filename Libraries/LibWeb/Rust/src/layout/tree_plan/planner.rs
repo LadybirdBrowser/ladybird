@@ -1175,11 +1175,10 @@ impl<'a> Planner<'a> {
         }
     }
 
-    /// Whether the commit gives the row of `node`, just placed, what the lists do not one by one for its place in the
+    /// Whether the commit gives the `planned` row, just placed, what the lists do not one by one for its place in the
     /// tree: it is derived as the commit attaches it, or attached to the root of the build, which notes what it changes
     /// for the boxes above.
-    fn placed_row_is_committed_one_by_one(&self, node: NodeSlotId) -> bool {
-        let planned = self.tree.node(node);
+    fn placed_row_is_committed_one_by_one(&self, planned: PlannedBox<'_>) -> bool {
         let parent = planned.parent();
         // NB: The parent of a row placed in a child list planned again may be an anonymous box the list had before.
         planned.has_fact(box_fact::DERIVED_ON_COMMIT) || parent == self.shared.root_row || self.in_unit_list
@@ -1205,7 +1204,7 @@ impl<'a> Planner<'a> {
                     && facts & box_fact::OWNS_CONTENT_REPLACEMENT_IMAGE != 0,
             },
         ));
-        let mut one_by_one = self.placed_row_is_committed_one_by_one(node)
+        let mut one_by_one = self.placed_row_is_committed_one_by_one(planned)
             || stamped_by_builder
             || facts & box_fact::HOLDS_HIGHLIGHT_STYLE != 0
             // NB: An element whose box is built again loses the pseudo-element boxes it held.
@@ -1239,8 +1238,8 @@ impl<'a> Planner<'a> {
         }
         self.commit_lists.bindings.push((text, node));
         self.commit_lists.text_rows.push(node);
-        if self.placed_row_is_committed_one_by_one(node)
-            || self.tree.node(node).has_fact(box_fact::PARENT_HOLDS_HIGHLIGHT_STYLE)
+        let planned = self.tree.node(node);
+        if self.placed_row_is_committed_one_by_one(planned) || planned.has_fact(box_fact::PARENT_HOLDS_HIGHLIGHT_STYLE)
         {
             self.commit_one_by_one(node, OneByOneRowSource::Text(text));
         }
@@ -1248,10 +1247,10 @@ impl<'a> Planner<'a> {
 
     /// Lists `node`, a row the walk just placed, for the commit to give it what the lists do not one by one.
     fn commit_one_by_one(&mut self, node: NodeSlotId, source: OneByOneRowSource) {
-        let facts = self.tree.node(node).facts();
         self.tree.rows_committed_one_by_one.push(RowCommittedOneByOne {
             slot: node,
-            facts,
+            // The walk can still change these. into_plan reads the final facts.
+            facts: 0,
             source,
         });
     }

@@ -1509,7 +1509,8 @@ impl PlanTree {
     pub(crate) fn refresh_facts_of_rows_committed_one_by_one(&mut self) {
         for index in 0..self.rows_committed_one_by_one.len() {
             let slot = self.rows_committed_one_by_one[index].slot;
-            self.rows_committed_one_by_one[index].facts = self.node(slot).facts();
+            let (position, offset) = self.locate(slot);
+            self.rows_committed_one_by_one[index].facts = self.chunks[position].facts(offset);
         }
     }
 
