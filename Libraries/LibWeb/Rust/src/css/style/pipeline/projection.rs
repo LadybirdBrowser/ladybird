@@ -2003,6 +2003,16 @@ impl Projection {
         }
     }
 
+    pub(in crate::css::style) fn shadow_root_and_assigned_nodes(
+        &self,
+        node: StyleNodeID,
+    ) -> (Option<StyleNodeID>, &[StyleNodeID]) {
+        let Some(shadow) = self.shadow(node) else {
+            return (None, &[]);
+        };
+        (shadow.shadow_root, shadow.assigned_nodes.as_slice())
+    }
+
     #[must_use]
     pub(in crate::css::style) fn assigned_nodes_of(&self, slot: StyleNodeID) -> &[StyleNodeID] {
         self.shadow(slot).map_or(&[], |shadow| shadow.assigned_nodes.as_slice())
