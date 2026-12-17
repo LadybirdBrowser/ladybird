@@ -452,14 +452,28 @@ fn paint_background_layers<O: Observer>(
 
         let layer_erases_uncovered_destination =
             operator_erases_destination_outside_the_drawn_geometry(compositing_and_blending_operator);
-        if layer_erases_uncovered_destination {
+        if layer_erases_uncovered_destination || layer.mask_luminance {
             // https://drafts.fxtf.org/css-masking-1/#the-mask-composite
             // The composite must erase the accumulated mask outside the drawn geometry, but only
             // within the layer's clip: the layer plays as an isolated group composited with the
             // operator, and the command's own clip bounds the erase. The group takes the layer's
             // inline clips as its own, so a rounded clip bounds the erase to the box's curve.
             recorder.record_with_inline_clips(&layer_inline_clips, |recorder| {
-                let group = recorder.recorder.begin_isolated_group();
+                let mut group = recorder.recorder.begin_isolated_group();
+                // https://drafts.fxtf.org/css-masking-1/#the-mask-mode
+                // luminance: The luminance values of the mask layer image should be used as the mask values.
+                // NB: The layer then masks an opaque fill of its clip, which leaves the luminance of the layer as the
+                //     alpha of the group.
+                if layer.mask_luminance {
+                    recorder.recorder.fill_rect(
+                        unshrunken_clip_rect,
+                        libgfx_rust::Color::from_rgb(0, 0, 0),
+                        ForceDarkRole::Background,
+                    );
+                    recorder.recorder.begin_group_mask(&mut group);
+                    // NB: A layer image that draws nothing still masks the fill away.
+                    recorder.recorder.fill_rect_transparent(unshrunken_clip_rect);
+                }
                 recorder.trace_paint(Operation::Named(Some(paintable), "mask-layer"), |recorder| {
                     if layer.image.is_some() {
                         paint_image_layer(
@@ -478,7 +492,11 @@ fn paint_background_layers<O: Observer>(
                     group,
                     unshrunken_clip_rect.to_float(),
                     compositing_and_blending_operator,
-                    MaskKind::Alpha,
+                    if layer.mask_luminance {
+                        MaskKind::Luminance
+                    } else {
+                        MaskKind::Alpha
+                    },
                 );
             });
             continue;

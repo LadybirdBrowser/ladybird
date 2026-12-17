@@ -62,6 +62,8 @@ struct ComputedLayer<'a> {
     size: ComputedLayerSize<'a>,
     blend_mode: u8,
     mask_composite: u8,
+    // Whether a mask layer's image masks by its luminance rather than its alpha.
+    mask_luminance: bool,
 }
 
 pub(crate) struct ResolvedBackgroundLayer<'a> {
@@ -77,6 +79,7 @@ pub(crate) struct ResolvedBackgroundLayer<'a> {
     pub repeat_y: u8,
     pub compositing_and_blending_operator: CompositingAndBlendingOperator,
     pub mask_composite: Option<CompositingAndBlendingOperator>,
+    pub mask_luminance: bool,
 }
 
 pub(crate) struct ResolvedBackground<'a> {
@@ -533,6 +536,7 @@ fn computed_background_layers(style: ComputedValuesView<'_>, facts_owner: NodeSl
             repeat_y: *repeat_y,
             size: computed_layer_size(cycled(&size_items, index)),
             mask_composite: css_enums::compositing_operator::ADD,
+            mask_luminance: false,
         });
     }
     layers
@@ -577,6 +581,7 @@ fn computed_mask_layers(style: ComputedValuesView<'_>, facts_owner: NodeSlotId) 
     let position_items = items(&mask.mask_position);
     let repeat_items = items(&mask.mask_repeat);
     let size_items = items(&mask.mask_size);
+    let mode_items = items(&mask.mask_mode);
 
     let mut layers = Vec::with_capacity(image_items.len());
     for (index, image_item) in image_items.iter().enumerate() {
@@ -605,6 +610,10 @@ fn computed_mask_layers(style: ComputedValuesView<'_>, facts_owner: NodeSlotId) 
             size: computed_layer_size(cycled(&size_items, index)),
             mask_composite: css_enums::keyword_to_compositing_operator(keyword_of(cycled(&composite_items, index)))
                 .expect("computed mask-composite holds a compositing keyword"),
+            // https://drafts.fxtf.org/css-masking-1/#the-mask-mode
+            // match-source: If the <mask-reference> of the mask-image property is of type <image>, the alpha values
+            // of the mask layer image should be used as the mask values.
+            mask_luminance: keyword_of(cycled(&mode_items, index)) == css_enums::keyword::LUMINANCE,
         });
     }
     layers
@@ -672,6 +681,7 @@ fn resolve_layers<'a, O: Observer>(
                 repeat_y: repetition::NO_REPEAT,
                 compositing_and_blending_operator: blend_mode,
                 mask_composite,
+                mask_luminance: false,
             });
         };
 
@@ -874,6 +884,7 @@ fn resolve_layers<'a, O: Observer>(
             repeat_y: layer.repeat_y,
             compositing_and_blending_operator: blend_mode,
             mask_composite,
+            mask_luminance: layer.mask_luminance,
         });
     }
 
