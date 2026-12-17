@@ -110,6 +110,7 @@ private:
     struct PainterCallbacks;
 
     Gfx::PaintingSurface& surface() const { return *m_surface; }
+    SkCanvas& canvas_for_drawing();
     // What only the painter of a display list draws with.
     DisplayListRasterCache& raster_cache() const { return *m_resources.raster_cache(); }
 

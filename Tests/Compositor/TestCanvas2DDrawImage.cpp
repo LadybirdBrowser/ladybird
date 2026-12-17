@@ -17,6 +17,7 @@
 #include <core/SkBitmap.h>
 #include <core/SkCanvas.h>
 #include <core/SkImage.h>
+#include <gpu/ganesh/GrDirectContext.h>
 
 namespace {
 
@@ -94,6 +95,41 @@ TEST_CASE(drawing_strips_of_one_image_reuses_its_gpu_texture)
     auto after_first_strip = cache_bytes_after_drawing_strip(0);
     EXPECT(after_first_strip > before);
     EXPECT(cache_bytes_after_drawing_strip(1) < after_first_strip + frame.size_in_bytes());
+}
+
+TEST_CASE(a_long_canvas_recording_releases_gpu_resources_as_it_draws)
+{
+    auto context = Gfx::SkiaBackendContext::create_independent_gpu_backend();
+    if (!context) {
+        warnln("No GPU backend available, skipping");
+        return;
+    }
+
+    constexpr size_t cache_limit = 4 * MiB;
+    context->sk_context()->setResourceCacheLimit(cache_limit);
+    Resources resources;
+    resources.skia_backend_context_of_canvas = context;
+    resources.video_frame_picture_size = { 256, 256 };
+    CanvasPainting painting(resources, { 64, 1 });
+    Compositing::RustFFI::FfiImageSource source {};
+    source.kind = Compositing::RustFFI::ImageSourceKind::HeldVideoFrame;
+
+    // Give each draw a different texture that only the pending GPU work still needs.
+    for (int x = 0; x < 64; ++x) {
+        SkBitmap pixels;
+        VERIFY(pixels.tryAllocPixels(SkImageInfo::Make(256, 256, kBGRA_8888_SkColorType, kPremul_SkAlphaType)));
+        pixels.eraseColor(x % 2 ? SK_ColorRED : SK_ColorBLUE);
+        pixels.setImmutable();
+        resources.video_frame_image = pixels.asImage();
+        draw_image(painting.painter, source, { 0, 0, 256, 256 }, { static_cast<float>(x), 0, 1, 1 }, Gfx::ScalingMode::NearestNeighbor);
+    }
+
+    // Reading the pixels would itself flush all the draws.
+    EXPECT(context->resource_cache_bytes() < 3 * cache_limit);
+    auto bitmap = MUST(Gfx::Bitmap::create(Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, painting.surface->size()));
+    painting.surface->read_into_bitmap(*bitmap);
+    for (int x = 0; x < 64; ++x)
+        EXPECT_EQ(bitmap->get_pixel(x, 0), Gfx::Color(x % 2 ? Gfx::Color::Red : Gfx::Color::Blue));
 }
 
 TEST_CASE(a_video_frame_is_drawn_from_its_picture_alone)

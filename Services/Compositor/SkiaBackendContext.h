@@ -68,6 +68,7 @@ public:
     void flush_and_submit_async(PaintingSurface&, Function<void()>&&);
     // Flushes the work drawn into every surface.
     void flush_and_submit_async(Function<void()>&&);
+    void submit_if_resource_cache_is_over_budget();
     void check_async_work_completion();
     // Purges the resources nothing uses once no work was flushed for a while, as after a flush.
     void purge_unused_resources_once_idle();
@@ -85,6 +86,7 @@ private:
     void perform_post_flush_cleanup();
 
     RefPtr<Core::Timer> m_idle_cleanup_timer;
+    size_t m_lowest_cache_usage_since_pressure_flush { 0 };
 };
 
 }
