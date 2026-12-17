@@ -5060,23 +5060,30 @@ impl<'pass> BlockFormattingContext<'pass> {
             });
         }
 
-        if let Some(placed_child) = self.place_column_layout_if_it_stands(
-            node,
-            block_container,
-            containing_block_position_in_root,
-            fragment_facts,
-            containing_line_box_fragment,
-            continuation.is_some(),
-        ) {
-            return Some(placed_child);
+        let mut in_flow_reuse = None;
+        if !has_independent_formatting_context
+            && (self.run.fragmentainer.is_some() || self.position_is_final_for_floats())
+            && Self::in_flow_child_may_keep_layout(&facts, containing_line_box_fragment, continuation.is_some())
+        {
+            if let Some(column) = self
+                .run
+                .fragmentainer
+                .as_ref()
+                .filter(|column| !column.keeps_box_layouts)
+            {
+                if let Some(placed_child) = self.place_column_layout_if_it_stands(
+                    column,
+                    node,
+                    block_container,
+                    containing_block_position_in_root,
+                    fragment_facts,
+                ) {
+                    return Some(placed_child);
+                }
+            } else {
+                in_flow_reuse = self.probe_in_flow_reuse(node, block_container.node, containing_block_position_in_root);
+            }
         }
-        let mut in_flow_reuse = self.probe_in_flow_reuse(
-            node,
-            block_container.node,
-            containing_line_box_fragment,
-            containing_block_position_in_root,
-            continuation.is_some(),
-        );
 
         let is_in_flow_candidate = self.run.fragmentainer.is_some() && self.is_first_or_last_in_flow_candidate(node);
         let discards_block_start_margin =
@@ -6083,19 +6090,15 @@ impl<'pass> BlockFormattingContext<'pass> {
         }
     }
 
-    /// Whether the layout of `node`, an in-flow child of a walk that keeps the layouts of its children, reads nothing
-    /// from outside its subtree but what its container hands it and the floats placed before it: only a block container
-    /// laid out in this flow, not in a line box, in one piece.
+    /// Whether this flow's child reads only what its container hands it and the floats placed before it. This
+    /// holds for block containers outside line boxes, laid out in one piece.
     fn in_flow_child_may_keep_layout(
-        &self,
-        node: Node,
+        facts: &NodeFacts<'_>,
         containing_line_box_fragment: Option<used_values::LineBoxFragmentCoordinate>,
         continues_from_previous_fragment: bool,
     ) -> bool {
-        let facts = self.facts(node);
         containing_line_box_fragment.is_none()
             && !continues_from_previous_fragment
-            && formatting_context::formatting_context_type_created_by_box(facts).is_none()
             && facts.is_block_container()
             && !facts.is_anonymous_button_content_wrapper()
             && !facts.has_preferred_aspect_ratio()
@@ -6591,19 +6594,8 @@ impl<'pass> BlockFormattingContext<'pass> {
         &self,
         node: Node,
         block_container: Node,
-        containing_line_box_fragment: Option<used_values::LineBoxFragmentCoordinate>,
         containing_block_position_in_root: FfiCssPixelPoint,
-        continues_from_previous_fragment: bool,
     ) -> Option<MemoToKeep> {
-        let may_keep = match self.run.fragmentainer.as_ref() {
-            Some(fragmentainer) => fragmentainer.keeps_box_layouts,
-            None => self.position_is_final_for_floats(),
-        };
-        if !may_keep
-            || !self.in_flow_child_may_keep_layout(node, containing_line_box_fragment, continues_from_previous_fragment)
-        {
-            return None;
-        }
         Some(MemoToKeep {
             key: self.in_flow_block_key_of(block_container, self.margin_state().ignores_quirky_margins())?,
             validity: fc_run_cache::run_root_validity(&self.run.pass, node),
@@ -6620,19 +6612,12 @@ impl<'pass> BlockFormattingContext<'pass> {
     /// Places a child from the layout the column kept while measuring the contents of the multicol container.
     fn place_column_layout_if_it_stands(
         &self,
+        fragmentainer: &fragmentation::Fragmentainer<'_>,
         node: Node,
         block_container: BlockContainer,
         containing_block_position_in_root: FfiCssPixelPoint,
         fragment_facts: run_state::FragmentFactsDecidedByParent,
-        containing_line_box_fragment: Option<used_values::LineBoxFragmentCoordinate>,
-        continues_from_previous_fragment: bool,
     ) -> Option<LaidOutBlockLevelBox> {
-        let fragmentainer = self.run.fragmentainer.as_ref()?;
-        if fragmentainer.keeps_box_layouts
-            || !self.in_flow_child_may_keep_layout(node, containing_line_box_fragment, continues_from_previous_fragment)
-        {
-            return None;
-        }
         let layout = fragmentainer.box_layouts.layout_of(node)?;
         let (content_offset, fold) = self.place_uncommitted_layout_if_it_stands(
             UncommittedChildLayout {
@@ -7230,7 +7215,8 @@ impl<'pass> BlockFormattingContext<'pass> {
         facts.is_box()
             && !facts.is_floating_or_absolutely_positioned()
             && !facts.is_list_item_marker_box()
-            && self.in_flow_child_may_keep_layout(child, None, false)
+            && formatting_context::formatting_context_type_created_by_box(facts).is_none()
+            && Self::in_flow_child_may_keep_layout(&facts, None, false)
     }
 
     fn plan_of_child_ahead(
