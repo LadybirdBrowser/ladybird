@@ -74,8 +74,6 @@ pub struct ExecutableSnapshot {
     /// Whether frames of the executable (of the compiled one, for index 0) get their private environment from their
     /// function rather than from the frame field, which holds an old value in them.
     pub frames_read_private_environment_from_function: bool,
-    /// The same, for the variable environment, which is the function's `[[Environment]]`.
-    pub frames_read_variable_environment_from_function: bool,
     /// Whether the code makes no array for its rest parameter, which only its one `CallWithRestArguments` reads, to
     /// pass the arguments of its frame on (see `ExecutableData::rest_parameter_is_only_forwarded` in the runtime).
     pub rest_parameter_is_only_forwarded: bool,

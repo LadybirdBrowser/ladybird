@@ -34,7 +34,7 @@ block0:
   [   0] Enter
   [   1] InitializeLexicalBinding `a`, src:arg0
   [   6] NewFunction dst:reg5, shared_function_data_index:0 (callee)
-  [   b] SetVariableBinding `callee`, src:reg5
+  [   b] SetInitializedBinding `callee`, src:reg5
   [  10] GetInitializedBinding value_feedback:0, dst:reg5, `a`
   [  17] InitializeLexicalBinding `b`, src:reg5
   [  1c] NewFunction dst:reg6, shared_function_data_index:1

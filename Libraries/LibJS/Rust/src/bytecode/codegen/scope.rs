@@ -910,7 +910,8 @@ impl Generator<'_> {
                 self.in_head(|generator| {
                     let first_temporary = generator.next_temporary();
                     let value = initial_value(generator);
-                    emit_set_variable_binding(generator, identifier, value);
+                    let inner_depth = generator.context.scope.scope_environment_depth;
+                    generator.emit_set_variable(identifier, value, inner_depth);
                     generator.release_temporaries_from(first_temporary);
                 });
             }
@@ -1521,7 +1522,8 @@ impl Generator<'_> {
                 let function = generator.temporary();
                 generator.put_new_function(function, index, None);
                 let identifier = generator.intern_identifier(name);
-                emit_set_variable_binding(generator, identifier, function);
+                let inner_depth = generator.context.scope.scope_environment_depth;
+                generator.emit_set_variable(identifier, function, inner_depth);
             }
         });
     }
@@ -1786,7 +1788,7 @@ impl Generator<'_> {
             self.store_declared(outer_ident, value, DeclarationKind::Var);
         } else {
             let identifier = self.intern_identifier(name);
-            emit_set_variable_binding(self, identifier, value);
+            self.emit_set_variable(identifier, value, 0);
         }
         self.end_of_statement();
     }

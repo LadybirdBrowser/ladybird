@@ -104,11 +104,6 @@ fn running_lexical_environment(vm: &Vm) -> Gc<Environment> {
         .expect("the running execution context has its environments")
 }
 
-fn running_variable_environment(vm: &Vm) -> Gc<Environment> {
-    vm.variable_environment()
-        .expect("the running execution context has its environments")
-}
-
 /// VM::get_identifier(), copied out of the executable's identifier table.
 fn get_identifier(vm: &Vm, index: &IdentifierTableIndex) -> Utf16FlyString {
     vm.current_executable().get_identifier(index).clone()
@@ -315,13 +310,13 @@ fn update_dynamic_global_variable_cache(
 #[allow(clippy::too_many_arguments)]
 fn initialize_or_set_dynamic_binding(
     vm: &Vm,
-    environment: Gc<Environment>,
     initialization_mode: BindingInitializationMode,
     identifier_index: &IdentifierTableIndex,
     strict: Strict,
     value: Value,
     cache: &EnvironmentCoordinateCacheSlot,
 ) -> ThrowCompletionOr<()> {
+    let environment = running_lexical_environment(vm);
     if let Some(cached_environment) = get_cached_environment(environment, cache.get()) {
         let index = cache.get().get().index as usize;
         match initialization_mode {
@@ -697,7 +692,6 @@ pub fn dynamic_initialize_lexical_binding(
         pc,
         initialize_or_set_dynamic_binding(
             vm,
-            running_lexical_environment(vm),
             BindingInitializationMode::Initialize,
             &instruction.identifier,
             strict_at(vm, pc),
@@ -740,7 +734,6 @@ pub fn dynamic_set_lexical_binding(
         pc,
         initialize_or_set_dynamic_binding(
             vm,
-            running_lexical_environment(vm),
             BindingInitializationMode::Set,
             &instruction.identifier,
             strict_at(vm, pc),
@@ -749,28 +742,6 @@ pub fn dynamic_set_lexical_binding(
         )
     );
     SlowPathControl::continue_at(pc + op::DynamicSetLexicalBinding::LENGTH)
-}
-
-pub fn dynamic_set_variable_binding(
-    vm: &Vm,
-    pc: u32,
-    instruction: &op::DynamicSetVariableBinding,
-    values: &mut op::DynamicSetVariableBindingValues,
-) -> SlowPathControl {
-    asm_try!(
-        vm,
-        pc,
-        initialize_or_set_dynamic_binding(
-            vm,
-            running_variable_environment(vm),
-            BindingInitializationMode::Set,
-            &instruction.identifier,
-            strict_at(vm, pc),
-            values.src,
-            &EnvironmentCoordinateCacheSlot::of_running_executable(vm, instruction.cache.into()),
-        )
-    );
-    SlowPathControl::continue_at(pc + op::DynamicSetVariableBinding::LENGTH)
 }
 
 /// What evaluating a block function in non-strict program code does in place of FunctionDeclaration Evaluation:

@@ -232,11 +232,9 @@ pub fn handling(opcode: OpCode) -> Handling {
         O::GetById | O::PutById => EXPANDED,
 
         // Bindings at static environment coordinates.
-        O::GetInitializedBinding
-        | O::GetImmutableBinding
-        | O::InitializeLexicalBinding
-        | O::SetInitializedBinding
-        | O::SetVariableBinding => Handling::Native,
+        O::GetInitializedBinding | O::GetImmutableBinding | O::InitializeLexicalBinding | O::SetInitializedBinding => {
+            Handling::Native
+        }
         O::GetBinding | O::SetLexicalBinding => EXPANDED,
 
         // Global variables through the interpreter's global variable caches.
@@ -274,7 +272,6 @@ pub fn handling(opcode: OpCode) -> Handling {
         | O::DynamicGetBinding
         | O::DynamicInitializeLexicalBinding
         | O::DynamicSetLexicalBinding
-        | O::DynamicSetVariableBinding
         | O::ResolveBinding
         | O::ResolveGlobalBinding
         | O::ResolveSuperBase

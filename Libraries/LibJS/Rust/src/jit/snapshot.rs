@@ -1411,25 +1411,17 @@ impl SnapshotBuilder<'_> {
         self.environment_templates.clear();
 
         let intrinsics = realm.intrinsics();
-        // NB: The same rules as ExecutionContext::keeps_private_environment() and keeps_variable_environment().
+        // NB: The same rule as ExecutionContext::keeps_private_environment().
         let frame_function = match entry.function {
             Some(InlinedFunction::Ecmascript(function)) => Some(function),
             Some(InlinedFunction::Builtin(_)) => None,
             None => self.target.function(),
         };
-        let keeps_own_environments = executable.keeps_own_environments();
-        let (frames_read_private_environment_from_function, frames_read_variable_environment_from_function) =
-            match frame_function {
-                Some(function) => (
-                    !keeps_own_environments,
-                    !keeps_own_environments && !function.function_environment_needed(),
-                ),
-                None => (false, false),
-            };
+        let frames_read_private_environment_from_function =
+            frame_function.is_some() && !executable.keeps_own_environments();
         let (imports, namespace_exports) = self.imports(entry);
         ExecutableSnapshot {
             frames_read_private_environment_from_function,
-            frames_read_variable_environment_from_function,
             rest_parameter_is_only_forwarded: executable.rest_parameter_is_only_forwarded(),
             bytecode: self.snapshot.add(bytecode),
             bytecode_address: bytecode.as_ptr() as u64,

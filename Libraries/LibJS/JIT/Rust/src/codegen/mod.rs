@@ -2352,7 +2352,6 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         let output = self.output(node_id);
         let offset = match field {
             FrameField::LexicalEnvironment => offsets.execution_context_lexical_environment,
-            FrameField::VariableEnvironment => offsets.execution_context_variable_environment,
             FrameField::PrivateEnvironment => offsets.execution_context_private_environment,
             FrameField::Function => offsets.execution_context_function,
             // NB: The running frame runs in the current realm.

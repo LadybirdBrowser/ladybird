@@ -28,10 +28,10 @@ use crate::utf16::Utf16Display;
 pub(crate) use bindings::{
     create_lexical_environment, create_private_environment, create_variable_environment, delete_variable,
     dynamic_get_binding, dynamic_get_callee_and_this, dynamic_initialize_lexical_binding, dynamic_set_lexical_binding,
-    dynamic_set_variable_binding, dynamic_typeof_binding, enter_object_environment, get_binding, get_global,
-    get_import, get_import_meta, get_new_target, get_resolved_binding, import_call, resolve_binding,
-    resolve_global_binding, resolve_super_base, resolve_this_binding, set_global, set_lexical_binding,
-    set_resolved_binding, set_variable_binding_of_block_function, typeof_global,
+    dynamic_typeof_binding, enter_object_environment, get_binding, get_global, get_import, get_import_meta,
+    get_new_target, get_resolved_binding, import_call, resolve_binding, resolve_global_binding, resolve_super_base,
+    resolve_this_binding, set_global, set_lexical_binding, set_resolved_binding,
+    set_variable_binding_of_block_function, typeof_global,
 };
 pub(crate) use calls::{
     bind_this_from_super_call, call, call_construct, call_construct_with_argument_array, call_direct_eval,
