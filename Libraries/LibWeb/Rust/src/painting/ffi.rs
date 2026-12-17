@@ -483,8 +483,7 @@ pub extern "C" fn render_state_inline_paintable_first_piece_position(
 }
 
 /// Whether a line holds rendered text of the DOM text whose layout node is `primary`.
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_text_has_rendered_text(host: &DocumentHost, primary: NodeSlotId) -> bool {
+pub(crate) fn render_state_text_has_rendered_text(host: &DocumentHost, primary: NodeSlotId) -> bool {
     read_arena(host, node_read(), primary, |arena, primary| {
         InlineCursor::new(&arena.paintable_rows())
             .lines_of_text(primary)

@@ -8,7 +8,6 @@
 
 // NB: The shell HTMLOptionElement.h, which Rust/build.rs generates, ends by including this.
 
-#include <AK/Utf16String.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/Export.h>
@@ -23,18 +22,6 @@ static_assert(sizeof(HTMLOptionElement) == sizeof(DOM::RustFFI::HTMLElementPrefi
 inline bool option_selectedness(HTMLOptionElement const& option)
 {
     return option.class_state() & DOM::RustFFI::OPTION_SELECTEDNESS;
-}
-
-// https://html.spec.whatwg.org/multipage/form-elements.html#dom-option-text
-inline Utf16String option_text(HTMLOptionElement const& option)
-{
-    return Utf16String::adopt_raw(DOM::RustFFI::rust_html_option_string(&option, DOM::RustFFI::OptionString::Text));
-}
-
-// https://html.spec.whatwg.org/multipage/form-elements.html#dom-option-label
-inline Utf16String option_idl_label(HTMLOptionElement const& option)
-{
-    return Utf16String::adopt_raw(DOM::RustFFI::rust_html_option_string(&option, DOM::RustFFI::OptionString::IdlLabel));
 }
 
 // https://html.spec.whatwg.org/multipage/form-elements.html#dom-option-selected

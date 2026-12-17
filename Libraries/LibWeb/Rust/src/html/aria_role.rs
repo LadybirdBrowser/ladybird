@@ -309,7 +309,9 @@ fn ancestor_elements(element: NodeRef) -> impl Iterator<Item = NodeRef> {
     })
 }
 
-fn role_or_default(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<AriaRole> {
+/// The role of `element`, as C++'s ARIA::ARIAMixin::role_or_default() works it out.
+/// https://w3c.github.io/core-aam/#roleMappingComputedRole
+pub(crate) fn role_or_default(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<AriaRole> {
     role_from_raw(hooks::aria_step(main_thread, element, AriaStep::RoleOrDefault))
 }
 
@@ -860,6 +862,12 @@ const ROLE_NAMES: [&str; 102] = [
     "window",
 ];
 
+/// The name of `role`.
+/// https://w3c.github.io/aria/#role_definitions
+pub(crate) fn role_name(role: AriaRole) -> &'static str {
+    ROLE_NAMES[role as usize]
+}
+
 /// The role whose name `role_name` is, matched ASCII case-insensitively, as C++'s ARIA::role_from_string() matches.
 fn role_from_string(role_name: Utf16StringUnits<'_>) -> Option<AriaRole> {
     let index = ROLE_NAMES
@@ -870,7 +878,7 @@ fn role_from_string(role_name: Utf16StringUnits<'_>) -> Option<AriaRole> {
 }
 
 /// https://www.w3.org/TR/wai-aria-1.2/#abstract_roles
-fn is_abstract_role(role: AriaRole) -> bool {
+pub(crate) fn is_abstract_role(role: AriaRole) -> bool {
     use AriaRole as Role;
     matches!(
         role,

@@ -118,56 +118,6 @@ pub unsafe extern "C" fn layout_script_intersection_observer_intersection_rect(
     intersection_rect.is_some()
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_script_can_compute_client_rects_without_visual_context_update(
-    host: &DocumentHost,
-    layout_node: NodeSlotId,
-    viewport_scroll_offset_is_zero: bool,
-) -> bool {
-    read_rows(host, |arena| {
-        crate::painting::client_rects::can_compute_client_rects_without_visual_context_update(
-            arena,
-            layout_node,
-            viewport_scroll_offset_is_zero,
-        )
-    })
-}
-
-/// # Safety
-///
-/// The callback must be sound to call with `context`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn layout_script_text_range_rects(
-    host: &DocumentHost,
-    primary: NodeSlotId,
-    selection_state: u8,
-    range_start_offset: usize,
-    range_end_offset: usize,
-    filter_dom_start: usize,
-    filter_dom_end: usize,
-    viewport_mapping: FfiViewportMapping<'_>,
-    context: *mut c_void,
-    push_rect: unsafe extern "C" fn(*mut c_void, FfiCssPixelRect),
-) {
-    let viewport_mapping = viewport_mapping.resolve();
-    read_rows(host, |arena| {
-        text_range_rects(
-            arena,
-            primary,
-            TextRange {
-                selection_state,
-                range_start_offset,
-                range_end_offset,
-                filter_dom_start,
-                filter_dom_end,
-            },
-            &viewport_mapping.mapping(),
-            // SAFETY: The consumer copies the plain-data rect synchronously.
-            |rect| unsafe { push_rect(context, rect.into()) },
-        );
-    });
-}
-
 /// The part of a text node that a range selects, see [`text_range_rects`].
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct TextRange {
@@ -263,49 +213,38 @@ pub(crate) fn text_range_rects(
 }
 
 /// Calls `push_source` with what the character geometry of the text node `primary` is computed from: for each of its
-/// layout nodes, a retained reference to its containing block's line content, and the raw document-absolute position
-/// of that block. The same references at the same positions mean the same geometry. The consumer owns every reference
-/// pushed, and releases each one with layout_release_inline_content(). Returns false when the geometry depends on more
-/// than this: when a block is fragmented, or holds no line content.
-///
-/// # Safety
-///
-/// The callback must be sound to call with `context`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn layout_script_text_geometry_sources(
-    host: &DocumentHost,
+/// layout nodes, a reference to its containing block's line content, and the raw document-absolute position of that
+/// block. The same line content at the same positions means the same geometry. Returns false when the geometry depends
+/// on more than this: when a block is fragmented, or holds no line content.
+pub(crate) fn text_geometry_sources(
+    arena: &PaintSource<'_>,
     primary: NodeSlotId,
-    context: *mut c_void,
-    push_source: unsafe extern "C" fn(*mut c_void, *const crate::layout::inline_content::InlineContent, i32, i32),
+    mut push_source: impl FnMut(std::sync::Arc<crate::layout::inline_content::InlineContent>, i32, i32),
 ) -> bool {
-    read_rows(host, |arena| {
-        let fragments = arena.text_fragments(primary);
-        let node_slots = fragments.as_slice();
-        if node_slots.is_empty() {
+    let fragments = arena.text_fragments(primary);
+    let node_slots = fragments.as_slice();
+    if node_slots.is_empty() {
+        return false;
+    }
+    for &node in node_slots {
+        let Some(block) = crate::painting::text_fragment::containing_block_paintable_of_node(arena, node) else {
+            return false;
+        };
+        let side_data = arena.committed_side_data(block);
+        let Some(content) = side_data.inline_content.as_ref() else {
+            return false;
+        };
+        // Lines in different fragments of a block can each move on their own.
+        if side_data.box_fragments().len() > 1 {
             return false;
         }
-        for &node in node_slots {
-            let Some(block) = crate::painting::text_fragment::containing_block_paintable_of_node(arena, node) else {
-                return false;
-            };
-            let side_data = arena.committed_side_data(block);
-            let Some(content) = side_data.inline_content.as_ref() else {
-                return false;
-            };
-            // Lines in different fragments of a block can each move on their own.
-            if side_data.box_fragments().len() > 1 {
-                return false;
-            }
-            let position = crate::painting::paintable_geometry::absolute_line_root_position(arena, block, 0);
-            let retained = std::sync::Arc::into_raw(content.clone());
-            // SAFETY: The consumer takes ownership of the reference, and copies the position synchronously.
-            unsafe { push_source(context, retained, position.x.raw_value(), position.y.raw_value()) };
-        }
-        true
-    })
+        let position = crate::painting::paintable_geometry::absolute_line_root_position(arena, block, 0);
+        push_source(content.clone(), position.x.raw_value(), position.y.raw_value());
+    }
+    true
 }
 
-/// Releases a reference to line content that layout_script_text_geometry_sources() handed out.
+/// Releases a reference to line content that the accessibility tree kept with the character geometry of a text node.
 #[unsafe(no_mangle)]
 pub extern "C" fn layout_release_inline_content(
     content: crate::css::ffi_support::OwnedArc<crate::layout::inline_content::InlineContent>,
@@ -317,69 +256,46 @@ pub extern "C" fn layout_release_inline_content(
 /// horizontal fragments renders, along with the document-absolute x coordinate where that offset's character starts,
 /// read from the fragment's shaped glyph run. `is_fragment_end` marks the offset one past a fragment's last character,
 /// whose x is where that fragment's text ends.
-///
-/// # Safety
-///
-/// The callback must be sound to call with `context`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn layout_script_text_character_x_positions(
-    host: &DocumentHost,
+pub(crate) fn text_character_x_positions(
+    arena: &PaintSource<'_>,
     primary: NodeSlotId,
-    context: *mut c_void,
-    push_position: unsafe extern "C" fn(*mut c_void, usize, f32, bool),
+    mut push_position: impl FnMut(usize, f32, bool),
 ) {
-    read_rows(host, |arena| {
-        let fragments = arena.text_fragments(primary);
-        crate::painting::text_fragment::for_each_fragment_of_nodes(arena, fragments.as_slice(), |_, _, fragment| {
-            let end = fragment.dom_end_offset_in_node;
-            crate::painting::text_fragment::for_each_dom_offset_x(arena, fragment, |dom_offset, x| {
-                // SAFETY: The consumer copies the plain-data position synchronously.
-                unsafe { push_position(context, dom_offset, x, dom_offset == end) };
-            });
-            true
+    let fragments = arena.text_fragments(primary);
+    crate::painting::text_fragment::for_each_fragment_of_nodes(arena, fragments.as_slice(), |_, _, fragment| {
+        let end = fragment.dom_end_offset_in_node;
+        crate::painting::text_fragment::for_each_dom_offset_x(arena, fragment, |dom_offset, x| {
+            push_position(dom_offset, x, dom_offset == end);
         });
+        true
     });
 }
 
 /// The DOM offsets a line renders of a DOM text, and the document-absolute rect of the caret in front of the first.
-#[repr(C)]
-pub struct FfiVisualLine {
-    pub start_offset: usize,
-    pub end_offset: usize,
-    pub start_caret_rect: FfiCssPixelRect,
+pub(crate) struct VisualLine {
+    pub(crate) start_offset: usize,
+    pub(crate) end_offset: usize,
+    pub(crate) start_caret_rect: CssPixelRect,
 }
 
-/// Pushes the lines that hold rendered text of the DOM text whose layout node is `primary`, in DOM order, but for a
-/// line with no caret in front of its first offset.
-///
-/// # Safety
-///
-/// The callback must be sound to call with `context`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn layout_script_text_visual_lines(
-    host: &DocumentHost,
-    primary: NodeSlotId,
-    context: *mut c_void,
-    push: unsafe extern "C" fn(*mut c_void, FfiVisualLine),
-) {
-    read_rows(host, |arena| {
-        let cursor = InlineCursor::new(arena);
-        let mut lines = cursor.lines_of_text(primary);
-        lines.retain(|line| line.has_fragments);
-        let caret_rects = cursor.caret_rects_at_line_starts(primary, &lines);
-        for (line, caret_rect) in lines.iter().zip(caret_rects) {
-            let Some(caret_rect) = caret_rect else {
-                continue;
-            };
-            let line = FfiVisualLine {
+/// The lines that hold rendered text of the DOM text whose layout node is `primary`, in DOM order, but for a line with
+/// no caret in front of its first offset.
+pub(crate) fn text_visual_lines(arena: &PaintSource<'_>, primary: NodeSlotId) -> Vec<VisualLine> {
+    let cursor = InlineCursor::new(arena);
+    let mut lines = cursor.lines_of_text(primary);
+    lines.retain(|line| line.has_fragments);
+    let caret_rects = cursor.caret_rects_at_line_starts(primary, &lines);
+    lines
+        .iter()
+        .zip(caret_rects)
+        .filter_map(|(line, caret_rect)| {
+            Some(VisualLine {
                 start_offset: line.start_offset,
                 end_offset: line.end_offset,
-                start_caret_rect: caret_rect.into(),
-            };
-            // SAFETY: The consumer copies the POD line synchronously.
-            unsafe { push(context, line) };
-        }
-    });
+                start_caret_rect: caret_rect?,
+            })
+        })
+        .collect()
 }
 
 /// A caret position as the host names it: `offset` in the DOM text whose layout node is `node`, or, where `node` is the

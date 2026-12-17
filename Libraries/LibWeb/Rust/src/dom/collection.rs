@@ -1193,22 +1193,6 @@ pub(crate) fn cached_collection(
     make_cached_collection(main_thread, root, filter)
 }
 
-/// The collection rooted at `root` with the filter `filter`, which `root` keeps, for the C++ code that reads one.
-///
-/// # Safety
-///
-/// The node must be live, the filter one that a collection that the node keeps can have, and the call must be made on
-/// the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_kept_collection(
-    root: &NodeCell,
-    filter: CollectionFilter,
-) -> NonNull<CollectionCell> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, root) = unsafe { main_thread_and_node(root) };
-    cached_collection(&mut main_thread, root, filter)
-}
-
 #[cold]
 #[inline(never)]
 fn make_cached_collection(

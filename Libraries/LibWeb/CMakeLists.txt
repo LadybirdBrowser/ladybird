@@ -113,7 +113,7 @@ set(SOURCES
     DOM/AbstractElement.cpp
     DOM/AbstractRange.cpp
     DOM/AccessibilityChangeTracker.cpp
-    DOM/AccessibilityTreeNode.cpp
+    DOM/AccessibilityTree.cpp
     DOM/AdoptedStyleSheets.cpp
     DOM/AnchorNameMap.cpp
     DOM/Attr.cpp

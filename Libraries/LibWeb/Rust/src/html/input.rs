@@ -1505,27 +1505,3 @@ pub unsafe extern "C" fn rust_html_input_allowed_value_step(input: &NodeCell) ->
     let (main_thread, input) = unsafe { main_thread_and_node(input) };
     allowed_value_step(&main_thread, input).into()
 }
-
-/// Whether the valueAsNumber attribute applies to `input`, an input element, for C++.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_input_value_as_number_applies(input: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (_, input) = unsafe { main_thread_and_node(input) };
-    value_as_number_applies(type_state(input))
-}
-
-/// The valueAsNumber of `input`, an input element, which is NaN where it does not apply, for C++.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_input_value_as_number(input: &NodeCell) -> f64 {
-    // SAFETY: Guaranteed by the caller.
-    let (_, input) = unsafe { main_thread_and_node(input) };
-    value_as_number(input)
-}

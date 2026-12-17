@@ -174,7 +174,7 @@ class WhitespaceTextTests(AccessibilityBridgeTestCase):
 
     inline_whitespace.html puts a space between two links and between two styled words. The paragraph's text keeps each
     space — it's what tells Orca the words apart, as it does in Gecko and Blink — while the tree carries no whitespace
-    that renders nothing, such as a line's leading or trailing whitespace (Node::build_accessibility_tree)."""
+    that renders nothing, such as a line's leading or trailing whitespace (build_node() in accessibility_tree.rs)."""
 
     FIXTURE = "inline_whitespace.html"
 

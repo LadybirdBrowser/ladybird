@@ -76,7 +76,7 @@
 #include <LibWeb/ContentSecurityPolicy/Directives/HTMLIntegration.h>
 #include <LibWeb/Crypto/Crypto.h>
 #include <LibWeb/DOM/AbstractElement.h>
-#include <LibWeb/DOM/AccessibilityTreeNode.h>
+#include <LibWeb/DOM/AccessibilityTree.h>
 #include <LibWeb/DOM/AdoptedStyleSheets.h>
 #include <LibWeb/DOM/Attr.h>
 #include <LibWeb/DOM/BindingsGlue.h>
@@ -6516,23 +6516,7 @@ GC::Ref<DOM::Document> Document::appropriate_template_contents_owner_document()
 
 Utf16String Document::dump_accessibility_tree_as_json()
 {
-    update_layout(UpdateLayoutReason::InspectAccessibilityTree);
-
-    Utf16StringBuilder builder;
-    auto accessibility_tree = AccessibilityTreeNode::create(nullptr);
-    build_accessibility_tree(*&accessibility_tree);
-    auto json = MUST(JsonObjectSerializer<>::try_create(builder));
-
-    // Empty document
-    if (!accessibility_tree->value()) {
-        MUST(json.add("type"sv, "element"sv));
-        MUST(json.add("role"sv, "document"sv));
-    } else {
-        accessibility_tree->serialize_tree_as_json(json, *this);
-    }
-
-    MUST(json.finish());
-    return builder.to_string();
+    return accessibility_tree_as_json(*this);
 }
 
 ReadonlySpan<GC::Weak<HTML::HTMLLabelElement>> Document::label_elements() const
@@ -6559,19 +6543,7 @@ AccessibilityChangeTracker::Change Document::build_accessibility_tree_change(Acc
     AccessibilityChangeTracker::Change change;
     change.is_whole_tree = whole_tree || tracker.needs_whole_tree(document_id);
     tracker.begin(document_id, change.is_whole_tree);
-    auto accessibility_tree = AccessibilityTreeNode::create(nullptr);
-    build_accessibility_tree(*&accessibility_tree);
-    if (accessibility_tree->value()) {
-        // The tree reads what renders, as the caller's own read of the render state.
-        Layout::ForcedReadScope read { *this };
-        accessibility_tree->serialize_tree_as_node_data(change.nodes, *this, read, -1, &tracker);
-    } else {
-        WebView::AccessibilityNodeData root;
-        root.id = static_cast<i64>(unique_id().value());
-        root.role = "document"_utf16_fly_string;
-        if (tracker.note(root, 0, 0))
-            change.nodes.append(move(root));
-    }
+    DOM::build_accessibility_node_data(*this, change.nodes, &tracker);
     change.removed_ids = tracker.end();
     return change;
 }
@@ -6579,21 +6551,7 @@ AccessibilityChangeTracker::Change Document::build_accessibility_tree_change(Acc
 Vector<WebView::AccessibilityNodeData> Document::build_accessibility_node_data()
 {
     Vector<WebView::AccessibilityNodeData> nodes;
-    auto accessibility_tree = AccessibilityTreeNode::create(nullptr);
-    build_accessibility_tree(*&accessibility_tree);
-
-    if (accessibility_tree->value()) {
-        // The tree reads what renders, as the caller's own read of the render state.
-        Layout::ForcedReadScope read { *this };
-        accessibility_tree->serialize_tree_as_node_data(nodes, *this, read);
-    } else {
-        // Empty document: synthesize a root document node.
-        WebView::AccessibilityNodeData root;
-        root.id = static_cast<i64>(unique_id().value());
-        root.role = "document"_utf16_fly_string;
-        nodes.append(move(root));
-    }
-
+    DOM::build_accessibility_node_data(*this, nodes, nullptr);
     return nodes;
 }
 
@@ -6957,7 +6915,7 @@ Vector<String> Document::cached_accessible_text_mismatches()
             mismatches.append(MUST(String::formatted("node {} is gone, but its text is still cached", id.value())));
             continue;
         }
-        auto computed = AccessibilityTreeNode::compute_accessible_text(*element, *this);
+        auto computed = compute_accessible_text(*element, *this);
         if (computed.name != cached.name || computed.description != cached.description) {
             mismatches.append(MUST(String::formatted("<{}{}>: cached \"{}\" / \"{}\", but computed \"{}\" / \"{}\"",
                 element->local_name(), element->id().has_value() ? MUST(String::formatted(" id={}", *element->id())) : String {},

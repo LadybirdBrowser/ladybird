@@ -14,16 +14,6 @@
 
 namespace Web::ARIA {
 
-// https://www.w3.org/TR/wai-aria-1.2/#aria-live
-enum class AriaLive {
-    // Indicates that updates to the region have the highest priority and should be presented the user immediately.
-    Assertive,
-    // Indicates that updates to the region should not be presented to the user unless the user is currently focused on that region.
-    Off,
-    // Indicates that updates to the region should be presented at the next graceful opportunity, such as at the end of speaking the current sentence or when the user pauses typing.
-    Polite
-};
-
 #define ENUMERATE_ARIA_ROLES                                     \
     __ENUMERATE_ARIA_ROLE(alert, "alert")                        \
     __ENUMERATE_ARIA_ROLE(alertdialog, "alertdialog")            \
@@ -135,10 +125,5 @@ enum class Role {
 };
 
 WEB_API Utf16String const& role_name(Role);
-
-bool is_abstract_role(Role);
-// The aria-live value a live-region role carries when the element sets none: assertive for alert, polite for log and
-// status, off for marquee and timer.
-Optional<AriaLive> implicit_aria_live_for_role(Role);
 
 }

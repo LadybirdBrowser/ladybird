@@ -653,13 +653,7 @@ public:
     // defines one.
     virtual Optional<Utf16String> default_aria_state_or_property_value(Utf16FlyString const&) const { return {}; }
 
-    // https://www.w3.org/TR/wai-aria-1.2/#tree_exclusion
-    bool exclude_from_accessibility_tree() const;
     bool has_display_contents() const;
-    bool is_aria_hidden() const;
-
-    // https://www.w3.org/TR/wai-aria-1.2/#tree_inclusion
-    bool include_in_accessibility_tree() const;
 
     bool is_hidden(Layout::BegunRead const& read) const;
     bool has_hidden_ancestor(Layout::BegunRead const& read) const;

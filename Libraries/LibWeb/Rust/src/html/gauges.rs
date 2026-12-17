@@ -372,10 +372,8 @@ fn update_meter_value_element(main_thread: &mut MainThread<'_>, meter: NodeRef) 
     hooks::set_slider_fill_width(main_thread, fill, Some(position));
 }
 
-/// The values of a meter element that C++ reads, to match the pseudo-classes of its gauge and to describe it to
-/// assistive technology.
-#[repr(C)]
-pub struct MeterValues {
+/// The values of a meter element, which match the pseudo-classes of its gauge and describe it to assistive technology.
+pub(crate) struct MeterValues {
     /// https://html.spec.whatwg.org/multipage/form-elements.html#concept-meter-actual
     pub actual: f64,
     /// https://html.spec.whatwg.org/multipage/form-elements.html#concept-meter-minimum
@@ -388,18 +386,6 @@ pub struct MeterValues {
     pub high: f64,
     /// The region of the gauge the actual value was in when the element last worked it out.
     pub value_state: MeterValueState,
-}
-
-/// The values of `meter`, a meter element.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_meter_values(meter: &NodeCell) -> MeterValues {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, meter) = unsafe { main_thread_and_node(meter) };
-    meter_values(&main_thread, meter)
 }
 
 /// The values of `meter`, a meter element.
@@ -580,10 +566,8 @@ fn update_progress_value_element(main_thread: &mut MainThread<'_>, progress: Nod
     hooks::set_slider_fill_width(main_thread, fill, width);
 }
 
-/// The current value and the maximum value of `progress`, a progress element, which C++ describes it to assistive
-/// technology with.
-#[repr(C)]
-pub struct ProgressValues {
+/// The current value and the maximum value of a progress element, which describe it to assistive technology.
+pub(crate) struct ProgressValues {
     /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-progress-value
     pub value: f64,
     /// https://html.spec.whatwg.org/multipage/form-elements.html#concept-progress-maximum
@@ -591,15 +575,8 @@ pub struct ProgressValues {
 }
 
 /// The values of `progress`, a progress element.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_progress_values(progress: &NodeCell) -> ProgressValues {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, progress) = unsafe { main_thread_and_node(progress) };
-    let element = as_element(&main_thread, progress);
+pub(crate) fn progress_values(main_thread: &MainThread<'_>, progress: NodeRef) -> ProgressValues {
+    let element = as_element(main_thread, progress);
     ProgressValues {
         value: progress_value(element),
         maximum: progress_maximum_value(element),

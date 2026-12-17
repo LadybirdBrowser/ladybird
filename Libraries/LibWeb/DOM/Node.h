@@ -545,8 +545,7 @@ public:
         return nullptr;
     }
 
-    ErrorOr<Utf16String> accessible_name(Document const&, ShouldComputeRole = ShouldComputeRole::Yes, bool* used_title = nullptr) const;
-    ErrorOr<Utf16String> accessible_description(Document const&, bool name_used_title) const;
+    ErrorOr<Utf16String> accessible_name(Document const&, ShouldComputeRole = ShouldComputeRole::Yes) const;
 
     Optional<Utf16String> locate_a_namespace(Optional<Utf16View> prefix) const;
     bool is_default_namespace(Optional<Utf16View> namespace_) const;
@@ -637,8 +636,6 @@ protected:
     // The slot of the node directory that names the node by its unique id, or 0 before anything asked for the id.
     // NB: libweb_rust keeps the directory and the slot, see Rust/src/dom/node_directory.rs.
     u32 m_node_directory_slot { 0 };
-
-    void build_accessibility_tree(AccessibilityTreeNode& parent);
 
     // The first ID token of an aria-labelledby or aria-describedby value that names an element in the document.
 
