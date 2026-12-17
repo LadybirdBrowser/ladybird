@@ -481,6 +481,9 @@ impl<S: SelectorSubject> SelectorEvaluator<S> {
         {
             return Ok(Walk::RestartFromLaterSibling);
         }
+        if compound.combinator == Combinator::None && leading.is_none() {
+            return Ok(Walk::Matched);
+        }
         self.walk_left_of(compound.left(), leading, node, context)
     }
 
