@@ -265,6 +265,7 @@ private:
     // Whether the engine keeps a before-change style the current stabilization epoch recorded.
     mutable bool m_transition_baselines_recorded { false };
     mutable HashMap<u64, InstalledStyle> m_first_pass_transition_baselines;
+    mutable Vector<u64> m_first_pass_targets_without_style;
 
     CSSPixelRect m_viewport_rect;
 

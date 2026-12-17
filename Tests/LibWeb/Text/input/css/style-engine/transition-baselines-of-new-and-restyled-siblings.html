@@ -1,0 +1,33 @@
+<!doctype html>
+<script src="../../include.js"></script>
+<style>
+    #container { container-type: inline-size; width: 300px; }
+    .item { opacity: 0.25; }
+    .item::before { content: "before"; opacity: 0.5; }
+    @container (width < 200px) {
+        .item, .item::before { opacity: 1; transition: opacity 100s linear; }
+        @starting-style {
+            .item { opacity: 0; }
+            .item::before { opacity: 0.75; }
+        }
+    }
+</style>
+<div id="container"><div class="item" id="old"></div></div>
+<script>
+    test(() => {
+        container.offsetWidth;
+        const fresh = document.createElement("div");
+        fresh.className = "item";
+        container.prepend(fresh);
+        container.style.width = "100px";
+        container.offsetWidth;
+
+        for (const target of [old, fresh]) {
+            const starts = target.getAnimations()
+                .filter(animation => animation instanceof CSSTransition)
+                .map(transition => transition.effect.getKeyframes()[0].opacity)
+                .sort();
+            println(starts.join(", "));
+        }
+    });
+</script>

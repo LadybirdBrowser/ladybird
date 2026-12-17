@@ -259,6 +259,12 @@ void StyleComputer::record_transition_stabilization_baseline(DOM::AbstractElemen
     // Few epochs record a baseline, so only one that does asks for or releases them.
     m_transition_baselines_recorded = true;
 
+    // A transition needs its baseline before the end of the first pass. Index the targets we deferred so we
+    // can look it up. A deferred target held no style before any record the map has since kept for it.
+    for (auto key : m_first_pass_targets_without_style)
+        m_first_pass_transition_baselines.set(key, InstalledStyle {});
+    m_first_pass_targets_without_style.clear();
+
     // The first record named for a target is its baseline, so a record kept from the first pass takes precedence.
     auto const kept = m_first_pass_transition_baselines.take(first_pass_transition_baseline_key(style_node_id, pseudo_kind));
     auto const& baseline = kept.has_value() ? *kept : before_change_style;
@@ -279,11 +285,25 @@ void StyleComputer::record_transition_baseline_for_later_passes(DOM::AbstractEle
     auto const style_node = abstract_element.element().style_node_id();
     if (style_node == 0 || !document().is_in_style_stabilization_epoch())
         return;
-    m_first_pass_transition_baselines.ensure(first_pass_transition_baseline_key(style_node, pseudo_element_to_ffi(abstract_element.pseudo_element())), [&] { return before_change_style; });
+    auto const key = first_pass_transition_baseline_key(style_node, pseudo_element_to_ffi(abstract_element.pseudo_element()));
+    // A new target has no before-change style. Keep just its key until another pass or a transition actually
+    // needs a baseline. A key on this list must precede any style we keep for the same target in the map.
+    if (!before_change_style) {
+        if (!m_first_pass_transition_baselines.contains(key))
+            m_first_pass_targets_without_style.append(key);
+        return;
+    }
+    m_first_pass_transition_baselines.ensure(key, [&] { return before_change_style; });
 }
 
 void StyleComputer::record_first_pass_transition_baselines() const
 {
+    // The first baseline wins. Send the deferred keys ahead of the map in case both name a target.
+    if (!m_first_pass_targets_without_style.is_empty()) {
+        StyleEngineFFI::style_engine_record_empty_transition_baselines(m_style_engine.host(), m_first_pass_targets_without_style.span());
+        m_transition_baselines_recorded = true;
+        m_first_pass_targets_without_style.clear();
+    }
     for (auto const& [key, before_change_style] : m_first_pass_transition_baselines)
         StyleEngineFFI::style_engine_record_transition_baseline(m_style_engine.host(), StyleNodeID { static_cast<u32>(key >> 8) }, static_cast<u8>(key), before_change_style.record_pointer());
     if (!m_first_pass_transition_baselines.is_empty())
@@ -293,6 +313,7 @@ void StyleComputer::record_first_pass_transition_baselines() const
 
 void StyleComputer::commit_transition_stabilization_epoch()
 {
+    m_first_pass_targets_without_style.clear();
     m_first_pass_transition_baselines.clear();
     Animations::RustFFI::animations_document_animations_commit_provisional_transitions(&document().document_animations(), Animations::in_execution_context_of_animation, nullptr, Animations::web_animation_perform_host_effect);
     if (exchange(m_transition_baselines_recorded, false))
