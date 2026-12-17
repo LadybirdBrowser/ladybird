@@ -251,6 +251,27 @@ struct RecommittedBox {
     previous_inline_content: Option<std::sync::Arc<inline_content::InlineContent>>,
 }
 
+impl RecommittedBox {
+    fn of(arena: &LayoutNodeArena, node: Node, link: &FragmentLink) -> Self {
+        let mut previous_fragments = smallvec::smallvec![link.fragment.clone()];
+        let mut previous_inline_content = None;
+        if arena.paintable_row_is_populated(node) {
+            let side = arena.committed_side_data(node);
+            previous_fragments.extend(
+                side.box_fragments()
+                    .iter()
+                    .map(|fragment| fragment.link.fragment.clone()),
+            );
+            previous_inline_content = side.inline_content.clone();
+        }
+        Self {
+            node,
+            previous_fragments,
+            previous_inline_content,
+        }
+    }
+}
+
 /// A commit of the fragments of a layout pass, which walks them from the top of the pass and commits each link that
 /// changed. The fragment of a box whose committed link it meets again unchanged, in geometry still current, holds the
 /// links its subtree committed, so the walk leaves that subtree as it is.
@@ -492,31 +513,13 @@ impl<'tree> Commit<'_, 'tree> {
         };
         let has_more_fragments = fragments.len() > 1;
         let keeps_committed_subtree = !has_more_fragments && self.keeps_committed_subtree(node, link);
-        let previous = (!keeps_committed_subtree)
-            .then(|| {
-                let arena = self.arena();
-                let previous_link = arena.with_committed_fragment_link(node, |link| link.cloned());
-                previous_link.map(|previous_link| {
-                    let row_is_populated = arena.paintable_row_is_populated(node);
-                    let mut previous_fragments = smallvec::smallvec![previous_link.fragment];
-                    let mut previous_inline_content = None;
-                    if row_is_populated {
-                        let side = arena.committed_side_data(node);
-                        previous_fragments.extend(
-                            side.box_fragments()
-                                .iter()
-                                .map(|fragment| fragment.link.fragment.clone()),
-                        );
-                        previous_inline_content = side.inline_content.clone();
-                    }
-                    RecommittedBox {
-                        node,
-                        previous_fragments,
-                        previous_inline_content,
-                    }
-                })
-            })
-            .flatten();
+        let arena = self.arena();
+        let (previous, link_change) = arena.with_committed_fragment_link(node, |previous_link| {
+            let previous = previous_link
+                .filter(|_| !keeps_committed_subtree)
+                .map(|link| RecommittedBox::of(arena, node, link));
+            (previous, link.change_from(previous_link))
+        });
         if let Some(shift) = link.placement.default_scroll_shift() {
             self.arena_mut().set_default_scroll_shift(
                 node,
@@ -557,9 +560,10 @@ impl<'tree> Commit<'_, 'tree> {
             "committed path-like fragment carries no computed SVG path"
         );
         let row_existed_before_this_commit = prepared_row == PreparedRow::ExistedBeforeThisCommit;
-        let link_change = self.replace_committed_fragment_link(
+        self.replace_committed_fragment_link(
             node,
             link,
+            link_change,
             row_existed_before_this_commit,
             enclosing_line_root_changes,
         );
@@ -764,13 +768,11 @@ impl<'tree> Commit<'_, 'tree> {
         &mut self,
         node: formatting_context::Node,
         link: &fragment_tree::FragmentLink,
+        change: fragment_tree::LinkChange,
         row_existed_before_this_commit: bool,
         enclosing_line_root_changes: LineRootChanges,
-    ) -> fragment_tree::LinkChange {
+    ) {
         let fragment = &link.fragment;
-        let change = self
-            .arena()
-            .with_committed_fragment_link(node, |previous_link| link.change_from(previous_link));
         // NB: A box that position-visibility hides or shows again leaves or joins the paint tree while its row lives,
         //     which the incremental update of the visual contexts does not follow.
         if change.hidden_by_position_visibility_changed {
@@ -873,7 +875,6 @@ impl<'tree> Commit<'_, 'tree> {
         let epoch_of_laid_out_geometry = self.arena().data(node).fragment_cache_epoch;
         self.arena_mut()
             .set_committed_fragment_link(node, link.clone(), Some(epoch_of_laid_out_geometry));
-        change
     }
 
     fn set_box_fragments(&mut self, slot: NodeSlotId, fragments: &[fragment_tree::SlotFragment<'_>]) {
