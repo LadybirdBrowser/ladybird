@@ -830,8 +830,8 @@ impl<'tree> Commit<'_, 'tree> {
             fragment_content_changed |= enclosing_line_root_changes.fragment_changed;
         } else if offset_changed {
             // A new box starts with no containing block. Where its parent is its containing
-            // block and already committed, record it now. PLACE below will invalidate the
-            // parent's ink overflow along with the box's. This saves revisiting the link and
+            // block and already committed, record it now. Reporting the new placement
+            // below will invalidate the parent's ink overflow. This saves revisiting the link and
             // sending the same change again at the end of the commit.
             if !row_existed_before_this_commit {
                 let block = link.placement.containing_block;
@@ -858,7 +858,16 @@ impl<'tree> Commit<'_, 'tree> {
             self.arena_mut()
                 .note_visual_context_box_dirty(node, VisualContextBoxDirtyKind::RecommittedInPlace);
         }
-        if change.scrollable_overflow_changed {
+        if !row_existed_before_this_commit && !painted_geometry_lives_in_enclosing_line_root {
+            self.arena_mut().note_new_box_placement(node);
+            if change.scrollable_overflow_changed {
+                self.arena_mut().update_viewport_background_and_scroll_state(
+                    node,
+                    change.had_scrollable_overflow,
+                    fragment.scrollable_overflow.has_scrollable_overflow,
+                );
+            }
+        } else if change.scrollable_overflow_changed {
             self.arena_mut().note_scrollable_overflow_change(
                 node,
                 change.had_scrollable_overflow,

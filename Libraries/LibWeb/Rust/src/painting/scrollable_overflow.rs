@@ -117,6 +117,16 @@ impl LayoutNodeArena {
         other_paint_changes: RowPaintChange,
     ) {
         self.note_paint_change(node, RowPaintChange::EVERYTHING_IT_PAINTS | other_paint_changes);
+        self.update_viewport_background_and_scroll_state(node, had_scrollable_overflow, has_scrollable_overflow);
+    }
+
+    /// The caller has already invalidated the paint of the box itself.
+    pub(crate) fn update_viewport_background_and_scroll_state(
+        &mut self,
+        node: NodeSlotId,
+        had_scrollable_overflow: bool,
+        has_scrollable_overflow: bool,
+    ) {
         // The root background covers the viewport united with the overflow of the viewport box.
         if self.node_kind_if_live(node) == Some(NodeKind::Viewport)
             && let Some(source) = self.paint_state().root_background_source
