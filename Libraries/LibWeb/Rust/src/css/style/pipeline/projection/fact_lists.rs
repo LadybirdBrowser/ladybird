@@ -4,8 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The facts of an element beside its tag and states: its id, namespace, language,
-//! directionality, tree scope and assigned slot, and its lists of classes, attributes, parts and
+//! The facts of an element beside its states and tree scope: its tag, id, namespace, language,
+//! directionality and assigned slot, and its lists of classes, attributes, parts and
 //! custom states. They are packed into one allocation behind one pointer, which holds only what the
 //! element has and which a row holding none of them leaves null. The process interns them by
 //! content: siblings and cousins published alike point at one allocation, in every generation of
@@ -13,7 +13,7 @@
 
 use super::super::super::index::AttributeFact;
 use super::super::super::index::StyleAtomID;
-use crate::css::style::tree::{StyleNodeID, TreeScopeID};
+use crate::css::style::tree::StyleNodeID;
 use smallvec::SmallVec;
 use std::alloc::Layout;
 use std::ptr::NonNull;
@@ -32,7 +32,7 @@ impl Present {
     const ID: u16 = 1 << 3;
     const LANGUAGE: u16 = 1 << 4;
     const DIRECTIONALITY: u16 = 1 << 5;
-    const TREE_SCOPE: u16 = 1 << 6;
+    const LARGE_TAG: u16 = 1 << 6;
     const ASSIGNED_SLOT: u16 = 1 << 7;
     const ATOMS: u16 = 0xff;
     // Lists, whose counts follow the atoms' words, in this order, and whose payloads follow the counts.
@@ -66,8 +66,8 @@ impl Present {
 struct Header {
     references: AtomicU32,
     present: Present,
-    // NB: Two bytes stay free here.
-    _free: u16,
+    /// Most tags have small atom IDs. A larger ID is stored with the optional atoms instead.
+    tag: u16,
     /// The Bloom summary of the dispatch keys the lists carry, low half first.
     bloom: [u32; 2],
 }
@@ -125,7 +125,14 @@ impl FactLists {
             (Present::ID, edit.id.0),
             (Present::LANGUAGE, edit.language.0),
             (Present::DIRECTIONALITY, edit.directionality.0),
-            (Present::TREE_SCOPE, edit.tree_scope.0),
+            (
+                Present::LARGE_TAG,
+                if edit.tag.0 > u32::from(u16::MAX) {
+                    edit.tag.0
+                } else {
+                    0
+                },
+            ),
             (Present::ASSIGNED_SLOT, edit.assigned_slot.map_or(0, StyleNodeID::raw)),
         ];
         let mut present = Present::default();
@@ -150,7 +157,7 @@ impl FactLists {
             header.write(Header {
                 references: AtomicU32::new(1),
                 present,
-                _free: 0,
+                tag: u16::try_from(edit.tag.0).unwrap_or(0),
                 bloom: [edit.bloom as u32, (edit.bloom >> 32) as u32],
             });
             let mut cursor = header.as_ptr().add(1).cast::<u32>();
@@ -286,9 +293,14 @@ impl FactLists {
         StyleAtomID(self.atom(Present::DIRECTIONALITY).unwrap_or(0))
     }
 
-    pub(super) fn tree_scope(&self) -> TreeScopeID {
-        self.atom(Present::TREE_SCOPE)
-            .map_or(TreeScopeID::DOCUMENT, TreeScopeID)
+    pub(super) fn tag(&self) -> StyleAtomID {
+        let Some(header) = self.header() else {
+            return StyleAtomID::NONE;
+        };
+        if header.tag != 0 {
+            return StyleAtomID(u32::from(header.tag));
+        }
+        StyleAtomID(self.atom(Present::LARGE_TAG).unwrap_or(0))
     }
 
     pub(super) fn assigned_slot(&self) -> Option<StyleNodeID> {
@@ -320,7 +332,7 @@ impl FactLists {
             language: self.language(),
             directionality: self.directionality(),
             bloom: self.bloom(),
-            tree_scope: self.tree_scope(),
+            tag: self.tag(),
             assigned_slot: self.assigned_slot(),
         }
     }
@@ -337,12 +349,11 @@ impl FactLists {
             && self.language() == other.language()
             && self.directionality() == other.directionality()
             && self.bloom() == other.bloom()
-            && self.tree_scope() == other.tree_scope()
+            && self.tag() == other.tag()
             && self.assigned_slot() == other.assigned_slot()
     }
 
-    /// Whether the two hold the same facts of their elements, leaving aside their tree scopes and assigned slots, which
-    /// are their elements' links.
+    /// Whether the two hold the same facts, leaving aside the assigned slot, which is a link.
     pub(super) fn says_the_same_as(&self, other: &Self) -> bool {
         self.0 == other.0
             || (self.classes() == other.classes()
@@ -354,7 +365,8 @@ impl FactLists {
                 && self.namespace() == other.namespace()
                 && self.id() == other.id()
                 && self.language() == other.language()
-                && self.directionality() == other.directionality())
+                && self.directionality() == other.directionality()
+                && self.tag() == other.tag())
     }
 
     /// Whether these are the facts `edit` holds.
@@ -370,7 +382,7 @@ impl FactLists {
             && self.language() == edit.language
             && self.directionality() == edit.directionality
             && self.bloom() == edit.bloom
-            && self.tree_scope() == edit.tree_scope
+            && self.tag() == edit.tag
             && self.assigned_slot() == edit.assigned_slot
     }
 
@@ -473,7 +485,7 @@ pub(super) struct FactListsEdit<'a> {
     pub(super) directionality: StyleAtomID,
     /// The Bloom summary of the dispatch keys the lists carry, which the writer computes before it makes them.
     pub(super) bloom: u64,
-    pub(super) tree_scope: TreeScopeID,
+    pub(super) tag: StyleAtomID,
     pub(super) assigned_slot: Option<StyleNodeID>,
 }
 
@@ -489,7 +501,7 @@ impl FactListsEdit<'_> {
             && self.id.is_none()
             && self.language.is_none()
             && self.directionality.is_none()
-            && self.tree_scope == TreeScopeID::DOCUMENT
+            && self.tag.is_none()
             && self.assigned_slot.is_none()
     }
 
@@ -510,7 +522,7 @@ impl FactListsEdit<'_> {
             self.language,
             self.directionality,
             self.bloom,
-            self.tree_scope,
+            self.tag,
             self.assigned_slot,
         )
             .hash(&mut hasher);
@@ -621,7 +633,7 @@ mod tests {
             language: StyleAtomID(11),
             directionality: StyleAtomID(12),
             bloom: 0x1234_5678_9abc_def0,
-            tree_scope: TreeScopeID(13),
+            tag: StyleAtomID(13),
             assigned_slot: StyleNodeID::from_raw(14),
         };
         let lists = FactLists::new(&edit);
@@ -641,7 +653,7 @@ mod tests {
             edit.id = StyleAtomID(atom(3, 14));
             edit.language = StyleAtomID(atom(4, 15));
             edit.directionality = StyleAtomID(atom(5, 16));
-            edit.tree_scope = TreeScopeID(atom(6, 17));
+            edit.tag = StyleAtomID(atom(6, 70_000));
             edit.assigned_slot = StyleNodeID::from_raw(atom(7, 18));
             edit.classes = EditedList::Changed(SmallVec::from_slice(&[StyleAtomID(20 + mask)]));
             edit.parts = EditedList::Held(&[StyleAtomID(21), StyleAtomID(22)]);
