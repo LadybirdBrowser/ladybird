@@ -305,8 +305,7 @@ static bool fill_text_geometry(WebView::AccessibilityNodeData& node_data, DOM::T
     // Compute per-character (x, y) offsets and line-break positions. Visual lines give the DOM offsets
     // of each rendered line of this text node; the caret rect at a line's first offset gives that line's
     // origin and height. Text that renders no lines falls back to a single-line font-metrics computation.
-    auto utf8 = node_data.name.bytes_as_string_view();
-    Utf8View view { utf8 };
+    Utf8View view { node_data.name.bytes_as_string_view() };
     Vector<Gfx::IntPoint> character_offsets;
     Vector<i32> line_break_character_offsets;
     Vector<i32> line_tops;
@@ -390,6 +389,8 @@ static bool fill_text_geometry(WebView::AccessibilityNodeData& node_data, DOM::T
 
         // Where the rendered text last reached: the position of the characters no line renders.
         Optional<Gfx::IntPoint> rendered_end;
+        size_t line_character_start = 0;
+        size_t previous_line_start_offset = 0;
         for (auto const& [line, line_rect] : rendered_lines) {
             auto line_top_y = static_cast<i32>(line_rect.y().to_int() - text_origin.y().to_int());
             auto line_left_x = static_cast<i32>(line_rect.x().to_int() - text_origin.x().to_int());
@@ -397,8 +398,9 @@ static bool fill_text_geometry(WebView::AccessibilityNodeData& node_data, DOM::T
             // A visual line's offsets index the DOM data(), which is what node_data.name and text_utf16
             // hold. Collapsed whitespace renders on no line: a line starts past any leading run, and its
             // end_offset excludes the run hanging at a soft wrap.
-            auto line_character_start = text_utf16.code_point_offset_of(line.start_offset);
-            auto line_character_end = text_utf16.code_point_offset_of(line.end_offset);
+            // Lines come in the order of their start offsets, so each one counts on from the line before it.
+            line_character_start += text_utf16.substring_view(previous_line_start_offset, line.start_offset - previous_line_start_offset).length_in_code_points();
+            previous_line_start_offset = line.start_offset;
             // Entry N is character N's position, so the characters no line renders take the position the
             // rendered text last reached (a leading run: the first line's start), and the first line starts
             // at character 0, leading run included.
@@ -412,13 +414,10 @@ static bool fill_text_geometry(WebView::AccessibilityNodeData& node_data, DOM::T
             // to (whitespace that collapsed away) takes no width: It sits where the next positioned character
             // on the line starts, or where the line ends. Only a line layout positions nothing on (e.g. vertical
             // text) falls back to advancing each character by its own width, shaped on its own.
-            auto utf8_start = view.byte_offset_of(line_character_start);
-            auto utf8_end = view.byte_offset_of(line_character_end);
-            Utf8View line_view { utf8.substring_view(utf8_start, utf8_end - utf8_start) };
             Vector<u32> line_code_points;
             Vector<Optional<float>> line_x;
             size_t code_unit_offset = line.start_offset;
-            for (u32 code_point : line_view) {
+            for (u32 code_point : text_utf16.substring_view(line.start_offset, line.end_offset - line.start_offset)) {
                 line_code_points.append(code_point);
                 line_x.append(known_x(x_positions.start_x, code_unit_offset));
                 code_unit_offset += code_point > 0xFFFF ? 2 : 1;
