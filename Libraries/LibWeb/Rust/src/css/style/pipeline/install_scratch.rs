@@ -47,7 +47,6 @@ pub(super) struct InstallScratch {
     pub(super) ordered: Vec<(StyleNodeID, Option<StyleNodeID>)>,
     /// The ancestors of an element whose answer to whether it was hidden before is not known yet.
     pub(super) chain: Vec<StyleNodeID>,
-    pub(super) document_damage: Vec<u32>,
     pub(super) minted: MintedEnvironments,
     pub(super) installed: HashMap<PointerKey<std::sync::Arc<super::Record>>, computed::FinalStyleRecordID>,
     /// The elements the installation let go of the animation overlay of, with its view.
@@ -66,7 +65,6 @@ impl InstallScratch {
             + vec_bytes(&self.stack)
             + vec_bytes(&self.ordered)
             + vec_bytes(&self.chain)
-            + vec_bytes(&self.document_damage)
             + map_bytes(&self.minted)
             + map_bytes(&self.installed)
             + vec_bytes(&self.released_compositions)
@@ -222,7 +220,6 @@ impl InstallScratch {
         recycle(&mut self.stack);
         recycle(&mut self.ordered);
         recycle(&mut self.chain);
-        recycle(&mut self.document_damage);
         recycle(&mut self.adopted);
         self.minted.clear();
         if self.minted.capacity() > KEPT_SCRATCH_CAPACITY {
