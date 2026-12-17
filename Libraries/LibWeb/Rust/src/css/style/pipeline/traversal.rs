@@ -1359,7 +1359,7 @@ impl<'a> Scratch<'a> {
         // supply content before the cascade can possibly generate this one.
         let needs_content = generating && matches!(kind, pseudo_kind::BEFORE | pseudo_kind::AFTER);
         let has_rules = matches.iter().any(|matched| {
-            matched.styles(context.index, target)
+            matched.styles(state, context.index, target)
                 && (!needs_content
                     || state
                         .rules

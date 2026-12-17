@@ -50,14 +50,16 @@ impl ElementMatch {
         )
     }
 
-    pub(super) fn styles(&self, index: &RuleIndex, target: super::PseudoElementTarget) -> bool {
+    pub(super) fn styles(&self, state: &RetainedState, index: &RuleIndex, target: super::PseudoElementTarget) -> bool {
         use super::super::publication::pseudo_kind;
         self.pseudo_kind == target.kind
             && match target.kind {
                 pseudo_kind::HIGHLIGHT => index.entry_styles_custom_highlight(self.entry, target.name),
-                kind if pseudo_kind::is_named_view_transition(kind) => {
-                    index.entry_styles_view_transition_name(self.entry, target.name)
-                }
+                kind if pseudo_kind::is_named_view_transition(kind) => index.entry_styles_view_transition(
+                    self.entry,
+                    target.name,
+                    state.view_transition_classes(target.name),
+                ),
                 _ => true,
             }
     }

@@ -293,6 +293,14 @@ impl RetainedState {
         self.html_element_namespace = namespace;
     }
 
+    /// The class list of the captured element of the view transition name `name`, or none where no element of that
+    /// name is captured.
+    pub(super) fn view_transition_classes(&self, name: StyleAtomID) -> &[StyleAtomID] {
+        self.view_transition_classes
+            .get(&name)
+            .map_or(&[], |classes| classes.as_slice())
+    }
+
     #[must_use]
     pub fn tree(&self) -> &HostTree {
         &self.tree
@@ -1748,6 +1756,7 @@ impl StyleEngine {
                 demand_records: Default::default(),
 
                 html_element_namespace: StyleAtomID::NONE,
+                view_transition_classes: HashMap::default(),
                 sibling_positions: crate::fork::ForkReset::default(),
                 containers_counted_by_style_queries: Default::default(),
                 containers_whose_attributes_style_queries_read: Default::default(),
@@ -2101,6 +2110,31 @@ impl StyleEngine {
         for node in moved {
             self.record_derived_element_style_input(
                 node,
+                input_types::STYLE_REACTION_PSEUDO_INPUTS_MAY_HAVE_CHANGED,
+                0,
+            );
+        }
+    }
+
+    /// Make each of `classes` a class of the captured element of the view transition name beside it in `names`. The
+    /// named view transition pseudo-elements of `document_element` restyle.
+    pub fn set_view_transition_classes(
+        &mut self,
+        document_element: Option<StyleNodeID>,
+        names: &[StyleAtomID],
+        classes: &[StyleAtomID],
+    ) {
+        let mut class_lists: HashMap<StyleAtomID, SmallVec<[StyleAtomID; 2]>> = HashMap::default();
+        for (&name, &class) in names.iter().zip(classes) {
+            class_lists.entry(name).or_default().push(class);
+        }
+        if class_lists == self.retained.view_transition_classes {
+            return;
+        }
+        self.retained.view_transition_classes = class_lists;
+        if let Some(document_element) = document_element {
+            self.record_derived_element_style_input(
+                document_element,
                 input_types::STYLE_REACTION_PSEUDO_INPUTS_MAY_HAVE_CHANGED,
                 0,
             );
@@ -2677,6 +2711,7 @@ impl RetainedState {
             scope_by_root: _,
             atoms: _,
             html_element_namespace: _,
+            view_transition_classes: _,
             fold_id_and_class_name_case: _,
         } = self;
         hover.retire(node);

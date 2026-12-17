@@ -285,7 +285,7 @@ impl Cascade {
         // target's; its greatest specificity decides for the rule.
         let mut targeted = matches
             .iter()
-            .filter(|matched| matched.styles(index, target))
+            .filter(|matched| matched.styles(state, index, target))
             .peekable();
         while let Some(first) = targeted.next() {
             let mut specificity: Specificity = first.specificity;

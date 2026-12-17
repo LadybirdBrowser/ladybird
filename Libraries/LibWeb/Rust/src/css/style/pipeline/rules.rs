@@ -2411,8 +2411,8 @@ impl RuleIndex {
         self.selector_of_entry(entry).targets_custom_highlight(name)
     }
 
-    pub(super) fn entry_styles_view_transition_name(&self, entry: u32, name: StyleAtomID) -> bool {
-        self.selector_of_entry(entry).targets_view_transition_name(name)
+    pub(super) fn entry_styles_view_transition(&self, entry: u32, name: StyleAtomID, classes: &[StyleAtomID]) -> bool {
+        self.selector_of_entry(entry).targets_view_transition(name, classes)
     }
 
     /// The arena holding the selector of entry `entry`.

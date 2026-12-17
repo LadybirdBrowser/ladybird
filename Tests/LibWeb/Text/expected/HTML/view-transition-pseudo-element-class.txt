@@ -1,0 +1,9 @@
+without a transition
+  a: color rgb(0, 0, 0), background-color rgba(0, 0, 0, 0), opacity 1
+  b: color rgb(0, 0, 0), background-color rgba(0, 0, 0, 0), opacity 1
+during a transition
+  a: color rgb(1, 1, 1), background-color rgb(2, 2, 2), opacity 1
+  b: color rgb(0, 0, 0), background-color rgba(0, 0, 0, 0), opacity 1
+after the transition
+  a: color rgb(0, 0, 0), background-color rgba(0, 0, 0, 0), opacity 1
+  b: color rgb(0, 0, 0), background-color rgba(0, 0, 0, 0), opacity 1

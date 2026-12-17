@@ -42,6 +42,21 @@ fn capture_the_image(_element: &CppElement) -> CapturedImage {
     CapturedImage
 }
 
+// https://drafts.csswg.org/css-view-transitions-2/#vt-class-algorithms
+fn capture_the_class_list(capture: &mut CapturedElement, element: &CppElement) {
+    // When capturing the old or new state for an element, perform the following steps given a captured element capture
+    // and an element element:
+
+    // 1. Let computedClasses be the computed value of element's view-transition-class.
+    let computed_classes = element.view_transition_classes();
+
+    // 2. If computedClasses is not none and is associated with a root in transition's participating tree roots, set
+    //    capture's class list to the list of identifier strings in computedClasses (without their associated root).
+    // 3. Otherwise, set capture's class list to an empty list.
+    // FIXME: Check the root computedClasses is associated with.
+    capture.class_list = computed_classes;
+}
+
 // https://drafts.csswg.org/css-view-transitions-1/#view-transition-pseudo-elements
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum PseudoElementType {
@@ -105,6 +120,8 @@ struct CapturedElement {
     #[gc(untraced)]
     old_height: f64,
     new_element: Option<CppElement>,
+    #[gc(untraced)]
+    class_list: Vec<Utf16FlyString>,
 
     group_keyframes: Option<Ref<CSSKeyframesRule>>,
     group_animation_name_rule: Option<Ref<CSSStyleRule>>,
@@ -498,6 +515,9 @@ impl ViewTransition {
 
             // FIXME: 12. Set capture’s old color-scheme to the computed value of color-scheme on element.
 
+            // NB: Level 2 captures the class list along with the rest of the old state.
+            capture_the_class_list(&mut capture, element);
+
             // 13. Let transitionName be the computed value of view-transition-name for element.
             let transition_name = element
                 .document_scoped_view_transition_name()
@@ -513,6 +533,7 @@ impl ViewTransition {
             element.set_captured_in_a_view_transition(false);
         }
 
+        self.publish_class_lists();
         Ok(())
     }
 
@@ -571,13 +592,19 @@ impl ViewTransition {
             // 8. Set namedElements[transitionName]'s new element to element.
             captured_element.new_element = Some(element.clone());
 
+            // NB: Level 2 captures the class list along with the rest of the new state.
+            capture_the_class_list(captured_element, element);
+
             // 1. If any flat tree ancestor of this element skips its contents, then continue.
             if element.skips_its_contents() {
                 return Ok(TraversalDecision::SkipChildrenAndContinue);
             }
 
             Ok(TraversalDecision::Continue)
-        })
+        })?;
+
+        self.publish_class_lists();
+        Ok(())
     }
 
     // https://drafts.csswg.org/css-view-transitions-1/#setup-transition-pseudo-elements
@@ -1214,11 +1241,26 @@ impl ViewTransition {
             }
         }
 
+        // NB: With no captured element, the classes of a named view transition pseudo-element selector match nothing.
+        document.set_view_transition_captured_classes(&[]);
+
         // 4. Set document’s show view transition tree to false.
         document.set_show_view_transition_tree(vm, false);
 
         // 5. Set document’s active view transition to null.
         document.set_active_view_transition(vm, None);
+    }
+
+    /// Has the selectors of the named view transition pseudo-elements match their classes against the class lists of
+    /// the captured elements.
+    /// https://drafts.csswg.org/css-view-transitions-2/#pseudo-element-class-additions
+    fn publish_class_lists(&self) {
+        let named_elements = self.named_elements.borrow();
+        let classes: Vec<_> = named_elements
+            .iter()
+            .flat_map(|(name, captured_element)| captured_element.class_list.iter().map(move |class| (name, class)))
+            .collect();
+        self.document.set_view_transition_captured_classes(&classes);
     }
 
     /// https://drafts.csswg.org/css-view-transitions-1/#snapshot-containing-block-size
