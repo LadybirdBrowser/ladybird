@@ -93,6 +93,11 @@ pub(crate) fn stage_element_arrival_rows(
 
     let memo = host.engine_memo();
     let mut backing_elements = Vec::new();
+    let mut ids = Vec::new();
+    let mut id_names = Vec::new();
+    if rows.first().is_some_and(|row| row.has_relations) {
+        ids.reserve_exact(rows.len());
+    }
     {
         let mut projection = memo.projection.borrow_mut();
         let mut writes = projection.writes();
@@ -114,6 +119,7 @@ pub(crate) fn stage_element_arrival_rows(
                 attributes: &arriving_names.attributes[names.attributes.clone()],
             };
             let relations = row.has_relations.then(|| {
+                ids.push((node, row.unique_node_id.cast_signed()));
                 let element = row
                     .element
                     .read(main_thread)
@@ -125,32 +131,23 @@ pub(crate) fn stage_element_arrival_rows(
             if arrival.associated_pseudo_kind_plus_one != 0 {
                 backing_elements.push(node);
             }
+            if let Some(name) = names.id_name {
+                id_names.push((node, name));
+            }
         }
     }
     for node in backing_elements {
         memo.note_backing_element(node);
     }
 
-    let ids: Box<[(StyleNodeID, i64)]> = rows
-        .iter()
-        .filter(|row| row.has_relations)
-        .filter_map(|row| {
-            Some((
-                StyleNodeID::from_raw(row.arrival.node)?,
-                row.unique_node_id.cast_signed(),
-            ))
-        })
-        .collect();
     if !ids.is_empty() {
-        host.queue_change(ArenaChange::Engine(EngineWrite::ElementUniqueNodeIds(ids)));
+        host.queue_change(ArenaChange::Engine(EngineWrite::ElementUniqueNodeIds(
+            ids.into_boxed_slice(),
+        )));
     }
     // NB: The engine finds an element by its ID as it is written, in every mode.
-    for (row, names) in rows.iter().zip(&elements) {
-        if let Some(name) = names.id_name
-            && let Some(node) = StyleNodeID::from_raw(row.arrival.node)
-        {
-            host.queue_change(ArenaChange::Engine(EngineWrite::ElementIdName { node, name }));
-        }
+    for (node, name) in id_names {
+        host.queue_change(ArenaChange::Engine(EngineWrite::ElementIdName { node, name }));
     }
 }
 
