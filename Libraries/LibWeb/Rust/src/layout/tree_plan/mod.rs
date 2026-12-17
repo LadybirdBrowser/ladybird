@@ -1625,6 +1625,18 @@ impl PlanTree {
     /// gives it what it takes from `parent` (see [`Self::derive_attached_row`]) and its pre-order position, unless it has
     /// one: a row moved keeps its place in pre-order.
     pub(crate) fn attach(&mut self, parent: NodeSlotId, child: NodeSlotId, before: NodeSlotId) {
+        self.attach_for_layout(parent, child, before, None);
+    }
+
+    /// When inserting an inline or block child, also update the parent's inline layout flag while
+    /// both rows are at hand. Linking wrappers or moving existing children leaves it to the caller.
+    fn attach_for_layout(
+        &mut self,
+        parent: NodeSlotId,
+        child: NodeSlotId,
+        before: NodeSlotId,
+        inline_outside: Option<bool>,
+    ) {
         let top = self.open_parents.last().copied().filter(|&(open, ..)| open == parent);
         let child_at = self.locate(child);
         let parent_at = match top {
@@ -1673,12 +1685,20 @@ impl PlanTree {
         let is_inline = child_box.has_fact(box_fact::INLINE_OUTSIDE);
         let is_out_of_flow = child_box.is_out_of_flow();
         let is_text = crate::layout::node_facts::kind_is_text(child_box.kind());
+        let children_are_inline = inline_outside.and_then(|inline| {
+            let parent = self.box_at(parent_at);
+            parent
+                .children_inline_after_insertion(&child_box, inline)
+                .filter(|&value| parent.has_flag(NodeFlag::ChildrenAreInline) != value)
+        });
         if child_box.has_fact(box_fact::TABLE_PART) {
             self.note_table_part_child(parent_at);
         }
         let parent_chunk = &mut self.chunks[parent_at.0];
         let parent_facts = parent_chunk.facts_mut(parent_at.1);
-        if is_inline || !is_out_of_flow {
+        // NB: An absolutely positioned child can belong to a line even after blockification.
+        // A following block needs to know where that child gets its static position.
+        if is_inline || !is_out_of_flow || inline_outside == Some(true) {
             *parent_facts |= box_fact::HAS_INLINE_OR_IN_FLOW_CHILDREN;
         }
         if !is_inline && !is_out_of_flow {
@@ -1699,6 +1719,9 @@ impl PlanTree {
                 NodeFlag::IsGridItem
             };
             *parent_chunk.row_mut(parent_at.1).flags.get_mut() |= item_flag as u32;
+        }
+        if let Some(inline) = children_are_inline {
+            self.set_flag(parent, NodeFlag::ChildrenAreInline, inline);
         }
     }
 

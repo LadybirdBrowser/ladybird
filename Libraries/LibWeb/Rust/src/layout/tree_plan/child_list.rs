@@ -37,6 +37,22 @@ impl PlannedBox<'_> {
         self.has_fact(box_fact::INLINE_OUTSIDE) && self.has_fact(box_fact::FLOW_INSIDE)
     }
 
+    pub(super) fn children_inline_after_insertion(
+        &self,
+        child: &PlannedBox<'_>,
+        is_inline_outside: bool,
+    ) -> Option<bool> {
+        if is_inline_outside {
+            // After inserting an inline-level box into a parent, mark the parent as having inline children.
+            Some(true)
+        } else if !child.is_out_of_flow_child_of(self) && !self.is_inline_flow() {
+            // Inline-flow parents keep their inline children flag; their IFC may contain interrupting blocks.
+            Some(false)
+        } else {
+            None
+        }
+    }
+
     fn lays_out_each_child_as_its_own_box(&self) -> bool {
         // NB: Flex, grid and MathML layout lay out each of their children as its own box.
         self.has_fact(box_fact::FLEX_OR_GRID_INSIDE | box_fact::MATH_INSIDE)
@@ -401,29 +417,7 @@ impl PlanTree {
             ChildPosition::Append => NodeSlotId::INVALID,
             ChildPosition::Prepend => self.node(insertion_point).first_child(),
         };
-        self.attach(insertion_point, node, before);
-        if is_inline_outside {
-            // NB: An absolutely positioned box that would be inline-level in flow is blockified, so attaching it
-            //     doesn't count it as an inline-level child. A following block still needs to know that
-            //     it belongs to a line, where it gets its static position.
-            *self.facts_mut(insertion_point) |= box_fact::HAS_INLINE_OR_IN_FLOW_CHILDREN;
-        }
-
-        let point_box = self.node(insertion_point);
-        let children_are_inline = if is_inline_outside {
-            // After inserting an inline-level box into a parent, mark the parent as having inline children.
-            Some(true)
-        } else if !self.node(node).is_out_of_flow_child_of(&point_box) && !point_box.is_inline_flow() {
-            // Inline-flow parents keep their inline children flag; their IFC may contain interrupting blocks.
-            Some(false)
-        } else {
-            None
-        };
-        if let Some(children_are_inline) = children_are_inline
-            && point_box.has_flag(NodeFlag::ChildrenAreInline) != children_are_inline
-        {
-            self.set_flag(insertion_point, NodeFlag::ChildrenAreInline, children_are_inline);
-        }
+        self.attach_for_layout(insertion_point, node, before, Some(is_inline_outside));
         insertion_point
     }
 }
