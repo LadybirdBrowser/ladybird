@@ -145,6 +145,18 @@ Bitmap::Bitmap(BitmapFormat format, AlphaType alpha_type, IntSize size, Core::IO
 {
 }
 
+void Bitmap::finish_iosurface_writes() const
+{
+    if (m_iosurface_write_locked.exchange(false))
+        m_iosurface->unlock_after_writing();
+}
+
+Core::IOSurfaceHandle const* Bitmap::iosurface_for_sharing() const
+{
+    finish_iosurface_writes();
+    return m_iosurface.has_value() ? &m_iosurface.value() : nullptr;
+}
+
 static ErrorOr<NonnullRefPtr<Bitmap>> create_over_new_iosurface(BitmapFormat format, AlphaType alpha_type, IntSize size)
 {
     if (size.is_empty() || Bitmap::size_would_overflow(format, size))
@@ -164,8 +176,10 @@ static ErrorOr<NonnullRefPtr<Bitmap>> create_over_new_iosurface(BitmapFormat for
 ErrorOr<NonnullRefPtr<Bitmap>> Bitmap::create_shareable_with_gpu_access(BitmapFormat format, AlphaType alpha_type, IntSize size)
 {
 #ifdef AK_OS_MACOS
-    if (auto bitmap = create_over_new_iosurface(format, alpha_type, size); !bitmap.is_error())
+    if (auto bitmap = create_over_new_iosurface(format, alpha_type, size); !bitmap.is_error() && bitmap.value()->m_iosurface->lock_for_writing()) {
+        bitmap.value()->m_iosurface_write_locked.store(true);
         return bitmap.release_value();
+    }
 #endif
     return create_shareable(format, alpha_type, size);
 }
@@ -300,6 +314,9 @@ ErrorOr<NonnullRefPtr<Bitmap>> Bitmap::to_bitmap_shareable_with_gpu_access() con
 
 Bitmap::~Bitmap()
 {
+#ifdef AK_OS_MACOS
+    finish_iosurface_writes();
+#endif
     if (m_destruction_callback)
         m_destruction_callback();
     m_data = nullptr;

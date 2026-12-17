@@ -62,6 +62,9 @@ public:
     bool lock_read_only() const;
     void unlock_read_only() const;
 
+    [[nodiscard]] bool lock_for_writing() const;
+    void unlock_after_writing() const;
+
     void* core_foundation_pointer() const;
 
     ~IOSurfaceHandle();

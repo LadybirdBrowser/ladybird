@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include <AK/Atomic.h>
 #include <AK/AtomicRefCounted.h>
 #include <AK/Function.h>
 #include <LibCore/AnonymousBuffer.h>
@@ -120,7 +121,7 @@ public:
     [[nodiscard]] Core::AnonymousBuffer const& anonymous_buffer() const { return m_buffer; }
 
 #ifdef AK_OS_MACOS
-    [[nodiscard]] Core::IOSurfaceHandle const* iosurface() const { return m_iosurface.has_value() ? &m_iosurface.value() : nullptr; }
+    [[nodiscard]] Core::IOSurfaceHandle const* iosurface_for_sharing() const;
 #endif
 
     [[nodiscard]] bool is_in_shareable_memory() const
@@ -164,6 +165,7 @@ private:
     Bitmap(BitmapFormat, AlphaType, Core::AnonymousBuffer, IntSize);
 #ifdef AK_OS_MACOS
     Bitmap(BitmapFormat, AlphaType, IntSize, Core::IOSurfaceHandle);
+    void finish_iosurface_writes() const;
 #endif
 
     enum class InitializeBackingStore {
@@ -181,6 +183,7 @@ private:
     Function<void()> m_destruction_callback;
 #ifdef AK_OS_MACOS
     Optional<Core::IOSurfaceHandle> m_iosurface;
+    mutable Atomic<bool> m_iosurface_write_locked { false };
 #endif
 };
 

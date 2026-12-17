@@ -86,7 +86,7 @@ ErrorOr<DecodedImageFrame> DecodedImageFrame::create_over_iosurface(Core::IOSurf
 ErrorOr<DecodedImageFrame> DecodedImageFrame::create_base_frame(Bitmap const& bitmap, ColorSpace color_space)
 {
 #ifdef AK_OS_MACOS
-    if (auto const* iosurface = bitmap.iosurface())
+    if (auto const* iosurface = bitmap.iosurface_for_sharing())
         return create_over_iosurface(Core::IOSurfaceHandle::from_ref(iosurface->core_foundation_pointer()), bitmap.size(), bitmap.format(), bitmap.alpha_type(), move(color_space));
 #endif
     if (bitmap.anonymous_buffer().is_valid())
