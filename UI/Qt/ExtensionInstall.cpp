@@ -31,7 +31,7 @@ static QWidget* dialog_parent()
 
 void choose_extension_to_install()
 {
-    auto path = QFileDialog::getOpenFileName(dialog_parent(), "Install Extension", QDir::homePath(), "Extensions (*.xpi *.zip)");
+    auto path = QFileDialog::getOpenFileName(dialog_parent(), "Install Extension", QDir::homePath(), "Extensions (*.xpi *.zip);;All Files (*)");
     if (path.isEmpty())
         return;
     if (auto* hub = HubConnection::the_if_connected())
