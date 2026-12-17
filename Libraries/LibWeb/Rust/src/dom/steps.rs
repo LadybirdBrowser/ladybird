@@ -63,6 +63,7 @@ use super::node_ref::NodeRef;
 use super::prefix::CONTENT_EDITABLE_STATE_INHERIT;
 use super::prefix::CUSTOM_ELEMENT_STATE_UNCUSTOMIZED;
 use super::qualified_name::LOCAL_NAME_IS_READ_BY_CONNECTING_ELEMENT;
+use crate::html::custom_element_registry::look_up_a_custom_element_registry;
 use crate::html::directionality::has_auto_directionality;
 use crate::html::inertness::nearest_html_element_is_inert;
 use crate::html::radio_button_group;
@@ -151,9 +152,9 @@ pub(super) struct ConnectingSubtreeFacts {
     document_lets_nodes_arrive_with_parent_elements: bool,
     /// Whether an element with auto directionality has ever been connected in the document.
     document_has_element_with_auto_directionality: bool,
-    /// Whether the root of the subtree was recorded as waiting to arrive as it connected, see
-    /// RustDOMHooks::inserted_into_connected_children() in DOM/Node.cpp. The walk reads it before it calls into C++.
-    subtree_root_waits_to_arrive: bool,
+    /// Whether the document has no style engine or the subtree root was already recorded as waiting to arrive.
+    /// See RustDOMHooks::inserted_into_connected_children() in DOM/Node.cpp.
+    subtree_root_needs_no_arrival: bool,
 }
 
 impl ConnectingSubtreeFacts {
@@ -166,12 +167,15 @@ impl ConnectingSubtreeFacts {
         subtree_root_waits_to_arrive: bool,
     ) -> Self {
         let document = node.document_core();
+        // NB: In a document without a style engine even the root has no arrival to record.
+        //     See tracking_host() in css/style/arrivals.rs.
+        let no_arrivals = document.style_engine_host().is_none();
         Self {
             content_blocker_has_cosmetic_rules,
             document_lets_nodes_arrive_with_parent_elements: !document.may_have_blocking_wheel_event_listener()
-                && document.arrivals_wait_with_parent_elements(),
+                && (no_arrivals || document.arrivals_wait_with_parent_elements()),
             document_has_element_with_auto_directionality: document.has_element_with_auto_directionality(),
-            subtree_root_waits_to_arrive,
+            subtree_root_needs_no_arrival: no_arrivals || subtree_root_waits_to_arrive,
         }
     }
 }
@@ -187,7 +191,7 @@ impl ConnectingSubtreeFacts {
 /// - The callback already told the page about the root, even where this node is the root.
 /// - The editable flag is recomputed where the node or its parent is in an editable subtree, and the blocking wheel
 ///   event handler state is only worked out in a document that may have such a handler.
-/// - Text without an identity in the style engine records its arrival, unless it waits to arrive with its parent, an
+/// - In a document with a style engine, text without an identity records its arrival unless it waits with its parent, an
 ///   element without an identity, while the style engine notes arrivals, has no deferred geometry transaction, and has
 ///   no children waiting in a display:none subtree, which the document's core tells.
 /// - Only text can affect whether the parent matches :empty or change the direction of a dir=auto ancestor.
@@ -258,7 +262,7 @@ fn is_unowned_control_outside_radio_group(node: NodeRef) -> bool {
 /// - The editable flag is recomputed where the element or its parent is in an editable subtree, or the element's
 ///   contenteditable attribute is in a state other than "inherit", and the blocking wheel event handler state is only
 ///   worked out in a document that may have such a handler.
-/// - An element without an identity in the style engine records its arrival, unless it waits to arrive with its parent,
+/// - In a document with a style engine, an element without an identity records its arrival unless it waits with its parent,
 ///   an element without an identity, or it is the root and was recorded as waiting to arrive as it connected, while the
 ///   style engine notes arrivals, has no deferred geometry transaction, and has no children waiting in a display:none
 ///   subtree, which the document's core tells. A slot also has its parent's style invalidated.
@@ -274,8 +278,8 @@ fn is_unowned_control_outside_radio_group(node: NodeRef) -> bool {
 /// - It acts on the nonce and autofocus attributes.
 /// - It makes the subtree inert where the nearest HTML element of the parent is inert, and runs the insertion steps of a
 ///   form-associated element, whose class has the bits of them, or of a form-associated custom element.
-/// - The steps of custom elements do nothing for an uncustomized element that uses its document's effective global
-///   custom element registry.
+/// - An uncustomized element tries no upgrade. If it has no registry or uses its document's effective global
+///   custom element registry, it has no scoped document set to update either.
 ///
 /// https://dom.spec.whatwg.org/#concept-node-insert-ext
 pub(super) fn connecting_element_insertion_steps_do_nothing(
@@ -308,7 +312,8 @@ pub(super) fn connecting_element_insertion_steps_do_nothing(
         return false;
     };
     let element_flags = core.flags();
-    if element_flags & ELEMENT_USES_DOCUMENT_GLOBAL_CUSTOM_ELEMENT_REGISTRY == 0
+    if (element_flags & ELEMENT_USES_DOCUMENT_GLOBAL_CUSTOM_ELEMENT_REGISTRY == 0
+        && look_up_a_custom_element_registry(node).is_some())
         || element_flags & ELEMENT_IS_FORM_ASSOCIATED_CUSTOM != 0
         || prefix.element.custom_element_state.get() != CUSTOM_ELEMENT_STATE_UNCUSTOMIZED
         || prefix.content_editable_state() != CONTENT_EDITABLE_STATE_INHERIT
@@ -334,11 +339,11 @@ pub(super) fn connecting_element_insertion_steps_do_nothing(
     let Some(parent) = node.parent() else {
         return false;
     };
-    let arrival_is_recorded = match is_subtree_root {
-        true => facts.subtree_root_waits_to_arrive,
+    let needs_no_arrival = match is_subtree_root {
+        true => facts.subtree_root_needs_no_arrival,
         false => parent.element_core().is_some() && parent.core().style_node_id().is_none(),
     };
-    if !arrival_is_recorded || parent.core().is_in_editable_subtree() {
+    if !needs_no_arrival || parent.core().is_in_editable_subtree() {
         return false;
     }
     !nearest_html_element_is_inert(parent)
