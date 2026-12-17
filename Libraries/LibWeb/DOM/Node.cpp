@@ -4366,6 +4366,12 @@ void web_html_invoke_custom_element_form_disabled_callback(Node* element, void* 
 // Defined in Bindings/Rust/src/html/speculative_html_parser.rs.
 extern "C" void web_html_issue_speculative_fetch(Node* document, RustFFI::SpeculativeFetch const*);
 
+// NB: What the Rust bindings do for the scrolls of libweb_rust, which it calls through its DOM hooks. Defined in
+//     Libraries/LibWeb/Bindings/Rust/src.
+extern "C" {
+void web_html_window_scroll(EventTarget*, double x, double y, CSSPixelPoint const* relative_displacement, void* promise);
+}
+
 static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .insertion = s_rust_insertion_hooks<RustFFI::InsertionKind::Dom>,
     .parser_insertion = s_rust_insertion_hooks<RustFFI::InsertionKind::Parser>,
@@ -4531,6 +4537,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .directionality_step = RustDOMHooks::directionality_step,
         .cached_text_segmenter = RustDOMHooks::cached_text_segmenter,
         .scroll_into_view = web_dom_scroll_into_view,
+        .scroll_window = web_html_window_scroll,
     },
     .editing = {
         .dispatch_history_input_event = Editing::RustEditingHooks::dispatch_history_input_event,

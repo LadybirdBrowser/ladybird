@@ -113,7 +113,6 @@
 #include <LibWeb/HTML/Parser/HTMLParser.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
-#include <LibWeb/HTML/ScrollOptions.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/XMLSerializer.h>
 #include <LibWeb/Layout/LayoutRustBridge.h>
@@ -2812,6 +2811,9 @@ void Element::rust_prepare_geometry_read(Node* node, RustFFI::GeometryRead read,
     case RustFFI::GeometryRead::ElementScrollIntoView:
         document.update_layout(UpdateLayoutReason::ElementScrollIntoView);
         break;
+    case RustFFI::GeometryRead::WindowScroll:
+        document.update_layout(UpdateLayoutReason::WindowScroll);
+        break;
     case RustFFI::GeometryRead::LayoutIsUsable:
         facts->layout_is_usable = document.layout_is_up_to_date() && !document.is_running_update_layout();
         break;
@@ -2854,9 +2856,6 @@ bool Element::rust_scroll_step(Node* node, RustFFI::ScrollStep step, RustFFI::Sc
     switch (step) {
     case RustFFI::ScrollStep::ResolvePromise:
         WebIDL::resolve_promise(*promise);
-        return true;
-    case RustFFI::ScrollStep::ScrollWindow:
-        document.window()->scroll(arguments->x, arguments->y, promise, relative_displacement);
         return true;
     case RustFFI::ScrollStep::ScrollElement: {
         auto navigable = document.navigable();

@@ -553,7 +553,7 @@ fn offset_position(main_thread: &mut MainThread<'_>, element: NodeRef, metric: L
 }
 
 /// https://drafts.csswg.org/cssom-view/#normalize-non-finite-values
-fn normalize_non_finite_values(value: f64) -> f64 {
+pub fn normalize_non_finite_values(value: f64) -> f64 {
     // When asked to normalize non-finite values for a value x, if x is one of the three special floating point literal
     // values (Infinity, -Infinity or NaN), then x must be changed to the value 0. [WEBIDL]
     if value.is_finite() { value } else { 0.0 }
@@ -593,12 +593,8 @@ fn scroll_window(
     relative_displacement: Option<CssPixelPoint>,
     promise: *mut core::ffi::c_void,
 ) {
-    let arguments = ScrollStepArguments {
-        x,
-        y,
-        ..scroll_step_arguments(relative_displacement)
-    };
-    hooks::scroll_step(main_thread, element, ScrollStep::ScrollWindow, &arguments, promise);
+    let window = element.document().window().expect("a scrolled document has a window");
+    hooks::scroll_window(main_thread, window, x, y, relative_displacement, promise);
 }
 
 /// The element whose box scrolls for the scrolling members of `element`.
@@ -2116,6 +2112,22 @@ impl<'a> ScrollBox<'a> {
         render_state_has_paintable_row(self.host(), self.slot) && self.has_scrollable_overflow_ignoring_committed_box()
     }
 
+    /// The scrolling area of the box, which has scrollable overflow, and whether it overflows rightward and downward.
+    pub fn scrolling_area(self) -> (CssPixelRect, bool, bool) {
+        let mut overflow = crate::painting::ffi::FfiOptionalOverflowData::default();
+        crate::painting::ffi::render_state_paintable_scrollable_overflow(self.host(), self.slot, &mut overflow);
+        assert!(
+            overflow.has_value,
+            "a box with a scrolling area has scrollable overflow"
+        );
+        let directions = crate::painting::ffi::physical_overflow_directions(self.host(), self.slot);
+        (
+            overflow.value.rect.into(),
+            directions.horizontal_axis_is_positive,
+            directions.vertical_axis_is_positive,
+        )
+    }
+
     /// `offset` clamped to the scroll range of the box, if it has scrollable overflow.
     pub fn clamp_scroll_offset(self, offset: CssPixelPoint) -> CssPixelPoint {
         if !self.has_scrollable_overflow_ignoring_committed_box() {
@@ -2385,6 +2397,7 @@ pub enum ScrollLayoutUpdate {
     AutoScroll,
     MiddleButtonPress,
     ScrollIntoView,
+    WindowScroll,
 }
 
 /// Brings the layout of `document` up to date for a scroll of one of its boxes.
@@ -2397,6 +2410,7 @@ pub fn update_layout_for_scroll(cx: impl OnMainThread, document: &NodeCell, upda
         ScrollLayoutUpdate::AutoScroll => GeometryRead::AutoScroll,
         ScrollLayoutUpdate::MiddleButtonPress => GeometryRead::MouseSelection,
         ScrollLayoutUpdate::ScrollIntoView => GeometryRead::ElementScrollIntoView,
+        ScrollLayoutUpdate::WindowScroll => GeometryRead::WindowScroll,
     };
     hooks::prepare_geometry_read(&mut main_thread, document, read);
 }

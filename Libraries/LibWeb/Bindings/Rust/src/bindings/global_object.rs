@@ -26,7 +26,7 @@ use crate::html::window_or_worker_global_scope::CppWindowOrWorkerGlobalScope;
 
 unsafe extern "C" {
     fn web_bindings_for_each_active_window(ctx: *mut c_void, on_window: unsafe extern "C" fn(*mut c_void, *mut c_void));
-    fn web_bindings_window_associated_document(window: *mut c_void) -> *mut c_void;
+    pub(crate) fn web_bindings_window_associated_document(window: *mut c_void) -> *mut c_void;
     fn web_bindings_window_page_id(window: *mut c_void) -> u64;
     fn web_bindings_window_pdf_viewer_supported(window: *mut c_void) -> bool;
     fn web_bindings_window_has_sticky_activation(window: *mut c_void) -> bool;
