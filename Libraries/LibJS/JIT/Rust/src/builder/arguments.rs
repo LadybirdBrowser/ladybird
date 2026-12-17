@@ -72,9 +72,7 @@ pub(super) fn may_write_parameter_bindings(opcode: OpCode) -> bool {
             | O::DynamicInitializeLexicalBinding
             | O::SetLexicalBinding
             | O::SetInitializedBinding
-            | O::SetVariableBinding
             | O::DynamicSetLexicalBinding
-            | O::DynamicSetVariableBinding
             | O::SetResolvedBinding
             | O::DeleteVariable
             | O::EnterObjectEnvironment

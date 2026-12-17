@@ -50,7 +50,6 @@ impl GraphBuilder<'_, '_> {
             let executable = self.function.executable;
             let from_function = match field {
                 FrameField::PrivateEnvironment => executable.frames_read_private_environment_from_function,
-                FrameField::VariableEnvironment => executable.frames_read_variable_environment_from_function,
                 _ => false,
             };
             let value = if from_function {
@@ -72,7 +71,7 @@ impl GraphBuilder<'_, '_> {
         //     was created with.
         if let Some(closure) = self.function.inline.as_ref().and_then(|call| call.closure) {
             let private = match field {
-                FrameField::LexicalEnvironment | FrameField::VariableEnvironment => Some(false),
+                FrameField::LexicalEnvironment => Some(false),
                 FrameField::PrivateEnvironment => Some(true),
                 FrameField::Realm | FrameField::Executable | FrameField::Function => None,
             };
@@ -100,7 +99,7 @@ impl GraphBuilder<'_, '_> {
             reason: "inlined executable without a function",
         };
         let cell = match field {
-            FrameField::LexicalEnvironment | FrameField::VariableEnvironment => executable.environment,
+            FrameField::LexicalEnvironment => executable.environment,
             FrameField::Realm => executable.function.map(|function| function.realm),
             FrameField::Executable => Some(executable.cell),
             FrameField::Function => executable.function.map(|function| function.function),
@@ -115,12 +114,8 @@ impl GraphBuilder<'_, '_> {
 
     /// Only static coordinates reach these instructions. Dynamic binding
     /// accesses have separate opcodes and resolve their coordinates at runtime.
-    fn coordinate_environment(
-        &mut self,
-        field: FrameField,
-        coordinate: EnvironmentCoordinate,
-    ) -> Result<NodeId, CompileFailure> {
-        let mut environment = self.frame_field(field)?;
+    fn coordinate_environment(&mut self, coordinate: EnvironmentCoordinate) -> Result<NodeId, CompileFailure> {
+        let mut environment = self.frame_field(FrameField::LexicalEnvironment)?;
         for _ in 0..coordinate.hops {
             environment = self.emit(Op::LoadOuterEnvironment, &[environment], Some(Repr::Pointer));
         }
@@ -135,7 +130,7 @@ impl GraphBuilder<'_, '_> {
         coordinate: EnvironmentCoordinate,
         read: BindingRead,
     ) -> Result<Flow, CompileFailure> {
-        let environment = self.coordinate_environment(FrameField::LexicalEnvironment, coordinate)?;
+        let environment = self.coordinate_environment(coordinate)?;
         let index = coordinate.index;
         let load = match read {
             BindingRead::Immutable => Op::LoadImmutableEnvironmentBinding { index },
@@ -164,12 +159,11 @@ impl GraphBuilder<'_, '_> {
 
     pub(super) fn build_store_binding(
         &mut self,
-        field: FrameField,
         src: Operand,
         coordinate: EnvironmentCoordinate,
         check: InitializationCheck,
     ) -> Result<Flow, CompileFailure> {
-        let environment = self.coordinate_environment(field, coordinate)?;
+        let environment = self.coordinate_environment(coordinate)?;
         let value = self.read(src)?;
         if check == InitializationCheck::Required {
             let binding = self.emit(

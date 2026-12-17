@@ -2133,16 +2133,10 @@ fn bindings() {
     assert_eq!(get(2, 1, true, &[]), returned(value::UNDEFINED));
 
     // A direct store needs only the slot value, even with no binding flags.
-    let set = |environment_kind: crate::ir::FrameField, hops, index| {
-        let set = match environment_kind {
-            crate::ir::FrameField::LexicalEnvironment => Instruction::SetLexicalBinding {
-                src: argument(0),
-                cache: coordinate(hops, index),
-            },
-            _ => Instruction::SetVariableBinding {
-                src: argument(0),
-                cache: coordinate(hops, index),
-            },
+    let set = |hops, index| {
+        let set = Instruction::SetLexicalBinding {
+            src: argument(0),
+            cache: coordinate(hops, index),
         };
         run_with_environments(
             vec![Instruction::Enter, set, Instruction::Return { value: c(0) }],
@@ -2152,14 +2146,13 @@ fn bindings() {
             &[],
         )
     };
-    use crate::ir::FrameField::{LexicalEnvironment, VariableEnvironment};
-    assert_eq!(set(LexicalEnvironment, 0, 0), returned(value::int32(0)));
+    assert_eq!(set(0, 0), returned(value::int32(0)));
     assert_eq!(inner.values[0], value::int32(77));
-    assert_eq!(set(VariableEnvironment, 0, 3), returned(value::int32(0)));
+    assert_eq!(set(2, 3), returned(value::int32(0)));
     assert_eq!(outer.values[3], value::int32(77));
-    assert_eq!(set(LexicalEnvironment, 2, 0), returned(value::int32(0)));
+    assert_eq!(set(2, 0), returned(value::int32(0)));
     assert_eq!(outer.values[0], value::int32(77));
-    assert_eq!(set(LexicalEnvironment, 2, 1).status, EXIT_INTERPRETER);
+    assert_eq!(set(2, 1).status, EXIT_INTERPRETER);
     assert_eq!(outer.values[1], value::EMPTY);
 
     // Initialization stores unconditionally.

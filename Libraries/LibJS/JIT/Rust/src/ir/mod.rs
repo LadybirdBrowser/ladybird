@@ -90,7 +90,6 @@ impl FrameStateId {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FrameField {
     LexicalEnvironment,
-    VariableEnvironment,
     PrivateEnvironment,
     Realm,
     Executable,
@@ -98,9 +97,8 @@ pub enum FrameField {
 }
 
 impl FrameField {
-    pub const ALL: [FrameField; 6] = [
+    pub const ALL: [FrameField; 5] = [
         FrameField::LexicalEnvironment,
-        FrameField::VariableEnvironment,
         FrameField::PrivateEnvironment,
         FrameField::Realm,
         FrameField::Executable,
@@ -110,10 +108,7 @@ impl FrameField {
     /// Whether instructions of the frame's function can change the field:
     /// the environments change, the realm and the executable do not.
     pub fn is_environment(self) -> bool {
-        matches!(
-            self,
-            FrameField::LexicalEnvironment | FrameField::VariableEnvironment | FrameField::PrivateEnvironment
-        )
+        matches!(self, FrameField::LexicalEnvironment | FrameField::PrivateEnvironment)
     }
 }
 

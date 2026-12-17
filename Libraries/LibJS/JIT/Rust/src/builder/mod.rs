@@ -1678,12 +1678,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             Instruction::InitializeLexicalBinding { src, cache }
             | Instruction::SetInitializedBinding { src, cache } => {
                 return self
-                    .build_store_binding(FrameField::LexicalEnvironment, src, cache, InitializationCheck::Elided)
-                    .map(Some);
-            }
-            Instruction::SetVariableBinding { src, cache } => {
-                return self
-                    .build_store_binding(FrameField::VariableEnvironment, src, cache, InitializationCheck::Elided)
+                    .build_store_binding(src, cache, InitializationCheck::Elided)
                     .map(Some);
             }
             Instruction::GetLexicalEnvironment { dst } => {

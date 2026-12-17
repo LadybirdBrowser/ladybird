@@ -216,7 +216,6 @@ impl GraphBuilder<'_, '_> {
         if let Some(shape) = template.shape {
             self.embed(shape);
         }
-        let set_variable_environment = parent.is_none();
         let (parent, install) = match parent {
             Some(parent) => (self.read(parent)?, Op::SetLexicalEnvironment),
             None => {
@@ -228,9 +227,6 @@ impl GraphBuilder<'_, '_> {
         let environment = self.emit(Op::AllocateEnvironment { layout }, &[parent], Some(Repr::Tagged));
         let address = self.emit(install, &[environment], Some(Repr::Pointer));
         self.frame.set_field(FrameField::LexicalEnvironment, address);
-        if set_variable_environment {
-            self.frame.set_field(FrameField::VariableEnvironment, address);
-        }
         self.write(dst, environment)?;
         Ok(true)
     }

@@ -270,24 +270,12 @@ impl Generator<'_> {
     /// the var of the same name. The new record already has a slot for that var, so a
     /// lookup by name must start in the parameter record itself.
     pub(super) fn emit_get_parameter(&mut self, dst: Operand, identifier: IdentifierTableIndex, inner_depth: u32) {
-        let name = self.context.names.identifier_fly_string(self.tree, identifier);
         let variable = self.variable_environment_coordinate_scope_index.unwrap();
-        let scopes = &self.context.environment_coordinate_scope_stack;
         // A separate variable record is immediately inside the parameter record.
         // Without one, the parameter is in the function record.
         let parameter = variable.saturating_sub(1);
-        let scope = &scopes[parameter];
-        let index = scope
-            .layout
-            .names
-            .get_index_of(&name)
-            .expect("a captured parameter has a slot");
         // The copy runs at body entry, outside any blocks around the var declaration.
-        let hops = u32_from_usize(scopes.len() - 1 - parameter) - inner_depth;
-        let coordinate = EnvironmentCoordinate {
-            hops,
-            index: u32_from_usize(index),
-        };
+        let coordinate = self.coordinate_in_scope(identifier, parameter, inner_depth);
         if coordinate.fits_in_instruction() {
             super::bindings::emit_get_binding_at(
                 self,
@@ -299,11 +287,51 @@ impl Generator<'_> {
         } else if variable != parameter {
             self.put(op::GetResolvedBinding {
                 dst,
-                environment: scope.environment,
+                environment: self.context.environment_coordinate_scope_stack[parameter].environment,
                 identifier,
             });
         } else {
             super::bindings::emit_get_binding_at(self, dst, identifier, None, true);
+        }
+    }
+
+    /// Writes to a `var` of the function, from code that runs outside the innermost `inner_depth` environments.
+    pub(super) fn emit_set_variable(&mut self, identifier: IdentifierTableIndex, src: Operand, inner_depth: u32) {
+        let variable = self.variable_environment_coordinate_scope_index.unwrap();
+        let coordinate = self.coordinate_in_scope(identifier, variable, inner_depth);
+        if coordinate.fits_in_instruction() {
+            self.note_binding_name(identifier);
+            self.put(op::SetInitializedBinding { cache: coordinate, src });
+        } else if coordinate.hops == 0 {
+            let cache = self.next_environment_coordinate_cache();
+            self.put(op::DynamicSetLexicalBinding { identifier, src, cache });
+        } else {
+            // NB: An environment in between can have a binding of the same name.
+            self.put(op::SetResolvedBinding {
+                environment: self.context.environment_coordinate_scope_stack[variable].environment,
+                identifier,
+                src,
+            });
+        }
+    }
+
+    /// Where a captured binding of the environment at `scope` is for code outside the innermost `inner_depth` ones.
+    fn coordinate_in_scope(
+        &mut self,
+        identifier: IdentifierTableIndex,
+        scope: usize,
+        inner_depth: u32,
+    ) -> EnvironmentCoordinate {
+        let name = self.context.names.identifier_fly_string(self.tree, identifier);
+        let scopes = &self.context.environment_coordinate_scope_stack;
+        let index = scopes[scope]
+            .layout
+            .names
+            .get_index_of(&name)
+            .expect("a captured binding has a slot");
+        EnvironmentCoordinate {
+            hops: u32_from_usize(scopes.len() - 1 - scope) - inner_depth,
+            index: u32_from_usize(index),
         }
     }
 
@@ -329,11 +357,9 @@ impl Generator<'_> {
         scope.layout.add_binding(name, flags);
     }
 
-    /// Finds the binding of `name` as seen from the innermost of the first `scope_count` scopes.
-    fn binding_location_from_scopes(&self, name: &Utf16FlyString, scope_count: usize) -> Option<BindingLocation> {
-        let local_scopes = &self.context.environment_coordinate_scope_stack[..scope_count];
+    fn find_binding_location(&self, name: &Utf16FlyString) -> Option<BindingLocation> {
         let mut hops = 0;
-        for scope in local_scopes.iter().rev() {
+        for scope in self.context.environment_coordinate_scope_stack.iter().rev() {
             match look_up_in_scope(name, hops, Some(&scope.layout), scope.stops_unresolved_lookups) {
                 ScopeLookup::Found(location) => return Some(location),
                 ScopeLookup::NotFound => hops += 1,
@@ -394,8 +420,7 @@ impl Generator<'_> {
 
     fn look_up_binding_location(&mut self, identifier: IdentifierTableIndex) -> Option<BindingLocation> {
         let name = &self.context.names.identifier_fly_string(self.tree, identifier);
-        let scope_count = self.context.environment_coordinate_scope_stack.len();
-        let location = self.binding_location_from_scopes(name, scope_count);
+        let location = self.find_binding_location(name);
         let index = identifier.0 as usize;
         let generation = self.context.environment_generation;
         let memo = &mut self.context.binding_locations;
@@ -404,15 +429,5 @@ impl Generator<'_> {
         }
         memo[index] = (generation, location);
         location
-    }
-
-    pub(super) fn variable_binding_location_for_identifier(
-        &mut self,
-        identifier: IdentifierTableIndex,
-    ) -> Option<BindingLocation> {
-        let name = &self.context.names.identifier_fly_string(self.tree, identifier);
-        let scope_count = self.variable_environment_coordinate_scope_index? + 1;
-        self.binding_location_from_scopes(name, scope_count)
-            .filter(BindingLocation::fits_in_instruction)
     }
 }

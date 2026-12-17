@@ -66,7 +66,7 @@ block0:
   [   4] GetLexicalEnvironment dst:reg4
   [   6] CreateLexicalEnvironment dst:reg5, parent:reg4, layout:0
   [   d] NewFunction dst:reg6, shared_function_data_index:0 (inner)
-  [  12] SetVariableBinding `inner`, src:reg6
+  [  12] SetInitializedBinding `inner`, src:reg6
   [  17] DynamicGetCalleeAndThisFromEnvironment value_feedback:0, callee:reg6, this_value:reg7, `eval`
   [  20] CallDirectEval call_feedback:0, dst:reg6, callee:reg6, this_value:reg7, arguments:[String("")]
   [  28] GetInitializedBinding value_feedback:1, dst:reg7, `inner`
