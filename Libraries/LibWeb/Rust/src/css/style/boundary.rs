@@ -14,6 +14,7 @@
 
 use super::ReplacedContentInput;
 use super::StyleEngine;
+use super::TransitionBaselines;
 use super::bridge::{ElementBoxKind, borrow};
 use super::bridge::{FfiFrameSetBorder, FfiFrameSetDimension};
 use super::engine_calls::with_engine;
@@ -87,6 +88,8 @@ carried! {
     Box<[CssString]>: FfiSpan<usize> as "ReadonlySpan<FlatPtr>" =
         |span| unsafe { borrow(span.data, span.size) }.iter().map(|&raw| unsafe { CssString::from_borrowed_raw(raw) }).collect();
     Box<[u32]>: FfiSpan<u32> as "ReadonlySpan<u32>" = |span| unsafe { borrow(span.data, span.size) }.into();
+    TransitionBaselines: FfiSpan<u64> as "ReadonlySpan<u64>" =
+        |span| TransitionBaselines::for_targets_without_style(unsafe { borrow(span.data, span.size) });
     Box<[u64]>: FfiSpan<u64> as "ReadonlySpan<u64>" = |span| unsafe { borrow(span.data, span.size) }.into();
     Box<[StyleAtomID]>: FfiSpan<u32> as "ReadonlySpan<StyleAtomID>" =
         |span| unsafe { borrow(span.data, span.size) }.iter().copied().map(StyleAtomID).collect();
@@ -339,6 +342,8 @@ style_boundary! {
         record_transition_baseline => RecordTransitionBaseline {
             node: StyleNodeID, pseudo_kind: u8, style_record: HeldHostRecord
         } => engine.record_transition_baseline(node, pseudo_kind, style_record.0);
+        record_empty_transition_baselines => RecordEmptyTransitionBaselines { targets: TransitionBaselines } =>
+            engine.record_empty_transition_baselines(&targets);
         release_transition_baselines => ReleaseTransitionBaselines;
         release_starting_style => ReleaseStartingStyle { node: StyleNodeID };
         begin_style_record_view_epoch => BeginStyleRecordViewEpoch;

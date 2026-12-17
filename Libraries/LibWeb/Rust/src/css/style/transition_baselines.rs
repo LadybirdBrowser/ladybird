@@ -37,6 +37,32 @@ impl TransitionBaselines {
         self.baselines.heap_size() + self.baselines.values().map(small_vec_bytes).sum::<usize>()
     }
 
+    /// The targets that had no style on the first pass. See first_pass_transition_baseline_key()
+    /// in StyleComputer.cpp. An empty baseline is distinct from an unrecorded target.
+    pub(crate) fn for_targets_without_style(targets: &[u64]) -> Self {
+        let mut baselines = Self::default();
+        for &target in targets {
+            if let Some(node) = StyleNodeID::from_raw((target >> 8) as u32) {
+                baselines.insert(node, target as u8, None);
+            }
+        }
+        baselines
+    }
+
+    /// The host and the render state can usually share the first pass's map. Where a transition
+    /// already recorded a baseline during that pass, keep it in preference to any later one.
+    fn extend(&mut self, first_pass: &Self) {
+        if self.baselines.is_empty() {
+            *self = first_pass.clone();
+            return;
+        }
+        for (&node, targets) in first_pass.baselines.iter() {
+            for (kind, record) in targets {
+                self.insert(node, *kind, record.as_ref());
+            }
+        }
+    }
+
     /// Keeps `record` as the target's baseline where it has none.
     fn insert(&mut self, node: StyleNodeID, pseudo_kind: u8, record: Option<&Arc<Record>>) {
         if self.get(node, pseudo_kind).is_some() {
@@ -72,6 +98,7 @@ impl TransitionBaselines {
                 pseudo_kind,
                 ref style_record,
             } => self.insert(node, pseudo_kind, style_record.record()),
+            StyleChange::RecordEmptyTransitionBaselines { ref targets } => self.extend(targets),
             StyleChange::ReleaseTransitionBaselines if !self.baselines.is_empty() => {
                 self.baselines = Default::default();
             }
@@ -108,6 +135,10 @@ impl RetainedState {
         record: Option<Arc<Record>>,
     ) {
         self.transition_baselines.insert(node, pseudo_kind, record.as_ref());
+    }
+
+    pub(crate) fn record_empty_transition_baselines(&mut self, targets: &TransitionBaselines) {
+        self.transition_baselines.extend(targets);
     }
 
     /// The baseline of `node`'s element or pseudo-element of kind `pseudo_kind`, which holds no record where the
