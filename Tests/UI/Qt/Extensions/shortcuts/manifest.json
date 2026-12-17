@@ -1,0 +1,17 @@
+{
+    "manifest_version": 3,
+    "name": "Shortcuts",
+    "version": "1",
+    "commands": {
+        "tab": { "suggested_key": "Ctrl+9" },
+        "bookmark": { "suggested_key": "Ctrl+D" },
+        "history": { "suggested_key": { "mac": "Ctrl+Y", "default": "Ctrl+H" } },
+        "minimize": { "suggested_key": { "mac": "Ctrl+M" } },
+        "hide": { "suggested_key": { "mac": "Ctrl+H" } },
+        "manage": { "suggested_key": { "mac": "Ctrl+Alt+B", "default": "Ctrl+Shift+O" } },
+        "clear": { "suggested_key": { "windows": "Ctrl+Shift+Delete", "linux": "Ctrl+Shift+Delete" } },
+        "first": { "suggested_key": "Alt+Shift+P" },
+        "second": { "suggested_key": "Alt+Shift+S" },
+        "third": { "suggested_key": "Alt+Shift+Z" }
+    }
+}

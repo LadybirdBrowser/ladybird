@@ -63,16 +63,26 @@ void Bookmarks::tab_settings_changed()
     update_show_bookmarks_bar_actions();
 }
 
+#if defined(AK_OS_MACOS)
+static constexpr auto manage_bookmarks_shortcut = Qt::CTRL | Qt::ALT | Qt::Key_B;
+#else
+static constexpr auto manage_bookmarks_shortcut = Qt::CTRL | Qt::SHIFT | Qt::Key_O;
+#endif
+static constexpr auto toggle_bookmark_shortcut = Qt::CTRL | Qt::Key_D;
+static constexpr auto bookmark_all_tabs_shortcut = Qt::CTRL | Qt::SHIFT | Qt::Key_D;
+static constexpr auto toggle_bookmark_bar_shortcut = Qt::CTRL | Qt::SHIFT | Qt::Key_B;
+
+QList<QKeySequence> Bookmarks::shortcuts()
+{
+    return { manage_bookmarks_shortcut, toggle_bookmark_shortcut, bookmark_all_tabs_shortcut, toggle_bookmark_bar_shortcut };
+}
+
 void Bookmarks::create_actions()
 {
     m_manage_bookmarks_action = create_action(m_action_owner, "Manage Bookmarks"sv, []() {
         Application::the().activate_or_open_tab_with_url(URL::about_bookmarks());
     });
-#if defined(AK_OS_MACOS)
-    m_manage_bookmarks_action->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_B));
-#else
-    m_manage_bookmarks_action->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_O));
-#endif
+    m_manage_bookmarks_action->setShortcut(manage_bookmarks_shortcut);
 
     auto* show_bookmarks_bar_group = new QActionGroup(&m_action_owner);
 
@@ -96,7 +106,7 @@ void Bookmarks::create_actions()
     m_toggle_bookmark_action = create_action(m_action_owner, "Toggle Bookmark"sv, []() {
         Application::the().show_bookmark_popover();
     });
-    m_toggle_bookmark_action->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_D));
+    m_toggle_bookmark_action->setShortcut(toggle_bookmark_shortcut);
     update_toggle_bookmark_action();
 
     m_bookmark_all_tabs_action = create_action(m_action_owner, "Bookmark All Tabs…"sv, [this]() {
@@ -113,7 +123,7 @@ void Bookmarks::create_actions()
                 add_bookmark(move(bookmark), folder_id);
         });
     });
-    m_bookmark_all_tabs_action->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_D));
+    m_bookmark_all_tabs_action->setShortcut(bookmark_all_tabs_shortcut);
 
     m_toggle_bookmark_bar_action = create_action(m_action_owner, "Show Bookmarks Bar"sv, [this]() {
         if (Application::settings().appearance().show_bookmarks_bar == WebView::ShowBookmarksBar::Always)
@@ -121,7 +131,7 @@ void Bookmarks::create_actions()
         else
             m_show_bookmarks_bar_always_action->trigger();
     });
-    m_toggle_bookmark_bar_action->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_B));
+    m_toggle_bookmark_bar_action->setShortcut(toggle_bookmark_bar_shortcut);
 
     m_bookmarks_separator = new QAction(&m_action_owner);
     m_bookmarks_separator->setSeparator(true);

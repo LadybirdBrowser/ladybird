@@ -14,6 +14,7 @@
 #include <LibWebView/Settings.h>
 #include <UI/Qt/BookmarkStore.h>
 
+#include <QKeySequence>
 #include <QObject>
 #include <QPointer>
 
@@ -38,6 +39,7 @@ public:
     void add_bookmark(BookmarkItem::Bookmark, Optional<String const&> target_folder_id = {});
     Vector<WebView::AutocompleteSuggestion> suggestions_for(StringView query, size_t max_suggestions) const;
 
+    static QList<QKeySequence> shortcuts();
     QMenu& create_menu(QWidget& parent);
     QAction& create_bookmark_action(QWidget& parent, BookmarkItem const&, Optional<String const&> parent_folder_id = {});
     QMenu& create_folder_menu(QWidget& parent, BookmarkItem const&, Optional<String const&> parent_folder_id = {});

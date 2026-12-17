@@ -556,6 +556,8 @@ ErrorOr<ByteString> Application::hub_executable_path()
 Hub::UIInfo Application::current_ui_info() const
 {
     Hub::UIInfo info;
+    if (m_application)
+        info.browser_shortcuts = browser_shortcuts();
     info.ui_font_family = ui_font_family();
     info.system_font_family = system_font_family();
     info.interface_color_scheme = interface_color_scheme();

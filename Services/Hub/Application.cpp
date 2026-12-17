@@ -146,11 +146,29 @@ void Application::ui_did_start()
     if (m_openssl_mismatch_awaiting_ui.has_value())
         display_openssl_mismatch(m_openssl_mismatch_awaiting_ui.release_value());
     send_extension_actions_to_ui();
+    send_extension_shortcuts_to_ui();
+}
+
+Vector<String> Application::browser_shortcuts() const
+{
+    if (auto* info = ui_info())
+        return info->browser_shortcuts;
+    return {};
+}
+
+void Application::send_extension_shortcuts_to_ui()
+{
+    auto* ui = ConnectionFromUI::the();
+    if (!ui || !m_ui_did_start)
+        return;
+    auto shortcuts = extension_registry().shortcuts();
+    ui->async_extension_shortcuts_changed(move(shortcuts.normal), move(shortcuts.private_windows));
 }
 
 void Application::extensions_did_change()
 {
     send_extension_actions_to_ui();
+    send_extension_shortcuts_to_ui();
 }
 
 void Application::show_extension_install_prompt(WebView::ExtensionInstallPrompt const& prompt)

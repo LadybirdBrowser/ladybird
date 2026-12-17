@@ -27,6 +27,8 @@ public:
     explicit HubConnection(NonnullOwnPtr<IPC::Transport>);
     virtual ~HubConnection() override;
 
+    Vector<String> const& extension_shortcuts(bool is_private) const { return is_private ? m_private_extension_shortcuts : m_extension_shortcuts; }
+
     static HubConnection& the();
     static HubConnection* the_if_connected();
 
@@ -92,6 +94,9 @@ private:
     virtual void pip_hide(u64 view_id) override;
     virtual void pip_set_video_size(u64 view_id, Gfx::IntSize video_size) override;
     virtual void pip_close(u64 view_id) override;
+    Vector<String> m_extension_shortcuts;
+    Vector<String> m_private_extension_shortcuts;
+    virtual void extension_shortcuts_changed(Vector<String>, Vector<String>) override;
     virtual void extension_actions_changed(Vector<Hub::ExtensionAction> actions, bool has_loaded_extensions) override;
     virtual void extension_sidebar_open(u64 view_id, u64 window_key, String extension_id) override;
     virtual void extension_sidebar_visibility(u64 view_id, bool visible) override;

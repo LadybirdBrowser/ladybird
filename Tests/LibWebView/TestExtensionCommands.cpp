@@ -5,6 +5,8 @@
  */
 
 #include "HeadlessTest.h"
+#include <AK/JsonArray.h>
+#include <AK/JsonObject.h>
 #include <AK/LexicalPath.h>
 #include <LibCore/EventLoop.h>
 #include <LibFileSystem/FileSystem.h>
@@ -15,6 +17,7 @@
 #include <LibWebView/Extension.h>
 #include <LibWebView/ExtensionActions.h>
 #include <LibWebView/ExtensionPopup.h>
+#include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/ExtensionSidebar.h>
 #include <LibWebView/ExtensionTabs.h>
 #include <LibWebView/HeadlessWebView.h>
@@ -28,6 +31,7 @@ class CommandApplication final : public Test::HeadlessApplication {
 public:
     using Test::HeadlessApplication::HeadlessApplication;
     virtual bool ui_places_tabs_in_windows() const override { return true; }
+    virtual Vector<String> browser_shortcuts() const override { return { "Ctrl+T"_string }; }
     virtual OwnPtr<WebView::ExtensionSidebar> create_extension_sidebar(WebView::ViewImplementation& tab, u64 window_id, String id) override
     {
         auto panel = Application::create_extension_sidebar(tab, window_id, move(id));
@@ -136,4 +140,30 @@ TEST_CASE(extension_commands_use_the_active_tab_and_check_private_access)
         Core::EventLoop::current().spin_until([&] { auto* current = app->extension_popup_of_tab(private_tab->view_id()); return !current || (current->view().url().scheme() == "moz-extension"sv && !current->view().is_loading()); });
         app->close_extension_popup(private_tab->view_id());
     }
+}
+
+TEST_CASE(extension_defaults_yield_to_the_browser_but_updates_still_show)
+{
+    Test::HeadlessTestEnvironment environment { "TestExtensionShortcutConflicts"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<CommandApplication>());
+    auto path = TRY_OR_FAIL(FileSystem::real_path("../LibWeb/Extensions/commands-popup"sv));
+    auto extension = MUST(app->load_extension(path));
+    auto& registry = app->extension_registry();
+    auto shortcut = [&] {
+        auto response = MUST(registry.command_request(extension->id(), "getAll"sv, "[]"sv));
+        auto list = MUST(JsonValue::from_string(response.result));
+        return list.as_array().at(2).as_object().get_string("shortcut"sv).value();
+    };
+    EXPECT(shortcut().is_empty());
+    MUST(registry.command_request(extension->id(), "update"sv, R"([{"name":"browser","shortcut":"Ctrl+T"}])"sv));
+    EXPECT_EQ(shortcut(), "Ctrl+T"sv);
+    EXPECT(!registry.command_target("Ctrl+T"sv).has_value());
+    auto shortcuts = registry.shortcuts();
+    EXPECT(!shortcuts.normal.contains_slow("Ctrl+T"sv));
+    EXPECT(shortcuts.normal.contains_slow("Alt+Shift+P"sv));
+    EXPECT(shortcuts.private_windows.is_empty());
+    MUST(app->set_extension_private_browsing_allowed(extension->id(), true));
+    EXPECT(registry.shortcuts().private_windows.contains_slow("Alt+Shift+P"sv));
+    MUST(registry.command_request(extension->id(), "reset"sv, R"(["browser"])"sv));
+    EXPECT(shortcut().is_empty());
 }

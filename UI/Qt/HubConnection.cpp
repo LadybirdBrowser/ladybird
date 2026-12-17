@@ -556,6 +556,18 @@ void HubConnection::pip_close(u64 view_id)
     Application::the().close_picture_in_picture_window(view_id);
 }
 
+void HubConnection::extension_shortcuts_changed(Vector<String> shortcuts, Vector<String> private_shortcuts)
+{
+    if (shortcuts == m_extension_shortcuts && private_shortcuts == m_private_extension_shortcuts)
+        return;
+    m_extension_shortcuts = move(shortcuts);
+    m_private_extension_shortcuts = move(private_shortcuts);
+    for (auto* widget : QApplication::topLevelWidgets()) {
+        if (auto* window = as_if<BrowserWindow>(widget))
+            window->update_extension_shortcuts();
+    }
+}
+
 void HubConnection::extension_actions_changed(Vector<Hub::ExtensionAction> actions, bool has_loaded_extensions)
 {
     set_extension_actions(move(actions), has_loaded_extensions);

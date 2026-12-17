@@ -27,6 +27,7 @@
 #include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/DevToolsBanner.h>
 #include <UI/Qt/ExtensionPopover.h>
+#include <UI/Qt/ExtensionShortcut.h>
 #include <UI/Qt/ExtensionSidePanel.h>
 #include <UI/Qt/HubConnection.h>
 #include <UI/Qt/Icon.h>
@@ -487,6 +488,7 @@ BrowserWindow::BrowserWindow(Vector<URL::URL> const& initial_urls, IsPopupWindow
     initialize_application_menu();
     initialize_ladybird_menu();
     initialize_window_context_menu();
+    update_extension_shortcuts();
     update_chrome_style();
 
     m_toast = new ExclusiveAccessToast { this };
@@ -585,13 +587,12 @@ BrowserWindow::~BrowserWindow()
     }
 }
 
-void BrowserWindow::initialize_application_actions()
+#if defined(AK_OS_MACOS)
+static constexpr auto minimize_shortcut = Qt::CTRL | Qt::Key_M;
+#endif
+
+static void for_each_tab_shortcut(Function<void(QKeySequence const&, Optional<int>)> const& visit)
 {
-    auto& application = Application::the();
-
-    // Add all actions to the window itself. This allows shortcuts to activate when the system menu bar is not visible.
-    application.add_global_application_actions(*this);
-
     // On Linux, Alt+number is the conventional shortcut for selecting a tab.
     Vector<Qt::KeyboardModifier, 2> tab_selection_modifiers { Qt::ControlModifier };
 #if !defined(AK_OS_MACOS) && !defined(AK_OS_WINDOWS)
@@ -599,18 +600,67 @@ void BrowserWindow::initialize_application_actions()
 #endif
 
     for (auto modifier : tab_selection_modifiers) {
-        for (int i = 0; i < 8; ++i) {
-            new QShortcut(QKeySequence(modifier | static_cast<Qt::Key>(Qt::Key_1 + i)), this, [this, i]() {
-                if (m_tabs_container->count() > 1)
-                    m_tabs_container->set_current_index(min(i, m_tabs_container->count() - 1));
-            });
-        }
-
-        new QShortcut(QKeySequence(modifier | Qt::Key_9), this, [this]() {
-            if (m_tabs_container->count() > 1)
-                m_tabs_container->set_current_index(m_tabs_container->count() - 1);
-        });
+        for (int i = 0; i < 8; ++i)
+            visit(QKeySequence(modifier | static_cast<Qt::Key>(Qt::Key_1 + i)), i);
+        visit(QKeySequence(modifier | Qt::Key_9), {});
     }
+}
+
+QList<QKeySequence> BrowserWindow::window_shortcuts()
+{
+    QList<QKeySequence> shortcuts;
+    for_each_tab_shortcut([&](auto const& key, auto) { shortcuts.append(key); });
+#if defined(AK_OS_MACOS)
+    shortcuts.append(minimize_shortcut);
+#endif
+    return shortcuts;
+}
+
+void BrowserWindow::initialize_application_actions()
+{
+    // The window needs its own shortcuts when the system menu bar is hidden.
+    Application::the().add_global_application_actions(*this);
+
+    for_each_tab_shortcut([this](auto const& key, Optional<int> index) {
+        new QShortcut(key, this, [this, index] {
+            int last = m_tabs_container->count() - 1;
+            if (last > 0)
+                m_tabs_container->set_current_index(min(index.value_or(last), last));
+        });
+    });
+}
+
+void BrowserWindow::update_extension_shortcuts()
+{
+    for (auto* shortcut : m_extension_shortcuts)
+        delete shortcut;
+    m_extension_shortcuts.clear();
+    m_extension_digit_shortcuts.clear();
+    auto* hub = HubConnection::the_if_connected();
+    if (!hub)
+        return;
+    auto const& keys = hub->extension_shortcuts(is_private() == WebView::IsPrivate::Yes);
+    if (keys.is_empty())
+        return;
+    auto reserved = Application::the().shortcuts_for_window(*this);
+    for (auto const& key : keys) {
+        auto sequence = key_sequence_for_extension_shortcut(qstring_from_ak_string(key));
+        if (sequence.isEmpty() || reserved.contains(sequence))
+            continue;
+        if (sequence[0].key() >= Qt::Key_0 && sequence[0].key() <= Qt::Key_9) {
+            m_extension_digit_shortcuts.set(key);
+            continue;
+        }
+        auto* shortcut = new QShortcut(sequence, this, [this, key] { activate_extension_command(key); });
+        shortcut->setAutoRepeat(false);
+        m_extension_shortcuts.append(shortcut);
+    }
+}
+
+void BrowserWindow::activate_extension_command(String const& key)
+{
+    if (m_current_tab && m_current_tab->is_loaded())
+        HubConnection::the().async_extension_command_activated(view().view_id(), key);
 }
 
 void BrowserWindow::initialize_application_menu()
@@ -624,7 +674,7 @@ void BrowserWindow::initialize_application_menu()
     menuBar()->insertMenu(Application::the().help_menu()->menuAction(), window_menu);
 
     auto* minimize_action = window_menu->addAction("Minimize");
-    minimize_action->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_M));
+    minimize_action->setShortcut(minimize_shortcut);
     connect(minimize_action, &QAction::triggered, this, [this] { showMinimized(); });
 
     auto* zoom_action = window_menu->addAction("Zoom");
@@ -2284,6 +2334,17 @@ bool BrowserWindow::eventFilter(QObject* object, QEvent* event)
         return QMainWindow::eventFilter(object, event);
     if constexpr (show_menu_bar_option_available())
         handle_menu_bar_event(*widget, *event);
+    if (!m_extension_digit_shortcuts.is_empty() && (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress)
+        && widget == QApplication::focusWidget() && !qobject_cast<WebContentView*>(widget)) {
+        auto const& key_event = static_cast<QKeyEvent const&>(*event);
+        auto shortcut = extension_digit_shortcut(key_event);
+        if (m_extension_digit_shortcuts.contains(shortcut)) {
+            event->accept();
+            if (event->type() == QEvent::KeyPress && !key_event.isAutoRepeat())
+                activate_extension_command(shortcut);
+            return true;
+        }
+    }
     if (!has_chrome_in_titlebar())
         return QMainWindow::eventFilter(object, event);
 

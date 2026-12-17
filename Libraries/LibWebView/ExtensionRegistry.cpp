@@ -58,6 +58,31 @@ ErrorOr<void, String> ExtensionRegistry::forget(StringView id)
     return {};
 }
 
+void ExtensionRegistry::reserve_browser_shortcuts(Vector<String> const& shortcuts)
+{
+    for (auto const& shortcut : shortcuts)
+        FFI::web_extensions_registry_reserve_shortcut(m_registry, bytes_of(shortcut));
+}
+
+ExtensionRegistry::Shortcuts ExtensionRegistry::shortcuts() const
+{
+    struct Context {
+        ExtensionRegistry const& registry;
+        Shortcuts shortcuts;
+    } context { *this, {} };
+    FFI::web_extensions_registry_shortcuts(m_registry, &context, [](void* data, FFI::FfiBytes key, FFI::FfiBytes id) {
+        auto& context = *static_cast<Context*>(data);
+        auto extension = context.registry.find_by_id({ reinterpret_cast<char const*>(id.data), id.length });
+        if (!extension || !extension->is_loaded())
+            return;
+        auto shortcut = String::from_utf8_with_replacement_character({ reinterpret_cast<char const*>(key.data), key.length });
+        context.shortcuts.normal.append(shortcut);
+        if (extension->may_run_in(IsPrivate::Yes))
+            context.shortcuts.private_windows.append(shortcut);
+    });
+    return move(context.shortcuts);
+}
+
 Optional<ExtensionRegistry::CommandTarget> ExtensionRegistry::command_target(StringView shortcut) const
 {
     CommandTarget target;

@@ -237,6 +237,7 @@ struct Hub::ExtensionPermissionPrompt {
 
 // What only the UI can tell, which the Hub needs from the start.
 struct Hub::UIInfo {
+    Vector<String> browser_shortcuts;
     Optional<String> ui_font_family;
     Optional<String> system_font_family;
     Web::CSS::PreferredColorScheme interface_color_scheme;
@@ -400,6 +401,7 @@ endpoint HubClient
     pip_hide(u64 view_id) =|
     pip_set_video_size(u64 view_id, Gfx::IntSize video_size) =|
     pip_close(u64 view_id) =|
+    extension_shortcuts_changed(Vector<String> shortcuts, Vector<String> private_shortcuts) =|
     extension_actions_changed(Vector<Hub::ExtensionAction> actions, bool has_loaded_extensions) =|
     extension_sidebar_open(u64 view_id, u64 window_key, String extension_id) =|
     extension_sidebar_visibility(u64 view_id, bool visible) =|
