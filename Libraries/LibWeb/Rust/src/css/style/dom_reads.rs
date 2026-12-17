@@ -95,6 +95,11 @@ impl RetainedState {
         self.projection.assigned_slot_of(node)
     }
 
+    /// The two ways shadow DOM can supply an element's children, from the same row.
+    pub(crate) fn shadow_root_and_assigned_nodes(&self, node: StyleNodeID) -> (Option<StyleNodeID>, &[StyleNodeID]) {
+        self.projection.shadow_root_and_assigned_nodes(node)
+    }
+
     /// How many nodes are assigned to the slot.
     #[must_use]
     pub fn assigned_node_count(&self, slot: StyleNodeID) -> usize {

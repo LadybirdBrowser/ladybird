@@ -1396,7 +1396,7 @@ impl<'a> Planner<'a> {
                     // NB: The viewport's list is the document element's box and the top layer members' boxes.
                     planner.in_unit_list = unit.is_some();
                     planner.counters.start_root(&CounterFrame::default());
-                    planner.plan_dom_children(identity);
+                    planner.plan_dom_children(identity, engine.first_dom_child(identity));
                     // Elements in the top layer do not lay out normally based on their position in the document; instead they
                     // generate boxes as if they were siblings of the root element.
                     planner.layout_top_layer = true;
@@ -1723,7 +1723,7 @@ impl<'a> Planner<'a> {
         (roots, plan)
     }
 
-    fn plan_dom_children(&mut self, parent: StyleNodeID) {
+    fn plan_dom_children(&mut self, parent: StyleNodeID, first_dom_child: Option<StyleNodeID>) {
         let may_split = std::mem::take(&mut self.child_list_may_split);
         let enclosing_batch = self.batch.take();
         let first_job = self.jobs.len();
@@ -1743,9 +1743,7 @@ impl<'a> Planner<'a> {
                     start,
                 ));
         }
-        let first_child = window
-            .and_then(|window| window.start)
-            .or_else(|| self.engine.first_dom_child(parent));
+        let first_child = window.and_then(|window| window.start).or(first_dom_child);
         // NB: A window that ends at a child the list keeps plans no child after it.
         let last_child = window.and_then(|window| window.end);
         let engine = self.engine;
@@ -2525,8 +2523,8 @@ impl<'a> Planner<'a> {
             &mut self.in_unit_list,
             self.unit.is_some() && node == self.shared.root_row,
         );
-        let has_assigned_nodes = engine.assigned_node_count(element) != 0;
-        let shadow_root = engine.shadow_root_of(element);
+        let (shadow_root, assigned_nodes) = engine.shadow_root_and_assigned_nodes(element);
+        let has_assigned_nodes = !assigned_nodes.is_empty();
         let planned = self.tree.node(node);
         let (kind, flags, facts) = (planned.kind(), planned.flags(), planned.facts());
         // https://drafts.csswg.org/css-contain-2/#content-visibility
@@ -2631,8 +2629,12 @@ impl<'a> Planner<'a> {
                 .push((element, StaleSubtreeScope::DescendantsBoundedToRoot));
         }
 
-        let lays_out_dom_children = !has_assigned_nodes && engine.first_dom_child(element).is_some();
-        if (shadow_root.is_some() || lays_out_dom_children) && can_have_children && !children_are_discarded {
+        let first_child = if has_assigned_nodes && shadow_root.is_none() {
+            None
+        } else {
+            engine.first_dom_child(shadow_root.unwrap_or(element))
+        };
+        if (shadow_root.is_some() || first_child.is_some()) && can_have_children && !children_are_discarded {
             self.tree.open_parent(node);
             if let Some(shadow_root) = shadow_root {
                 // For replaced elements with shadow DOM children, wrap the children in an anonymous BlockContainer so
@@ -2648,7 +2650,7 @@ impl<'a> Planner<'a> {
                         };
                     self.tree.open_parent(wrapper);
                 }
-                self.plan_dom_children(shadow_root);
+                self.plan_dom_children(shadow_root, first_child);
                 self.answer_marks_of_flattened_node(shadow_root);
                 if is_replaced_box_with_children {
                     self.tree.close_parent();
@@ -2677,17 +2679,17 @@ impl<'a> Planner<'a> {
                         || engine
                             .pseudo_published_style_record(element, pseudo_kind_of(GENERATED_FOR_AFTER))
                             .is_none());
-                self.plan_dom_children(element);
+                self.plan_dom_children(element, first_child);
             }
             self.tree.close_parent();
         }
 
         if has_assigned_nodes {
             if children_are_discarded {
-                self.clear_assigned_slottables(element);
+                self.clear_assigned_slottables(assigned_nodes);
             } else {
                 self.tree.open_parent(node);
-                self.plan_assigned_slottables(element);
+                self.plan_assigned_slottables(assigned_nodes);
                 self.tree.close_parent();
             }
         }
@@ -2863,8 +2865,13 @@ impl<'a> Planner<'a> {
 
     fn plan_display_contents(&mut self, element: StyleNodeID) {
         let engine = self.engine;
-        let has_assigned_nodes = engine.assigned_node_count(element) != 0;
-        let lays_out_dom_children = !has_assigned_nodes && engine.first_dom_child(element).is_some();
+        let (shadow_root, assigned_nodes) = engine.shadow_root_and_assigned_nodes(element);
+        let has_assigned_nodes = !assigned_nodes.is_empty();
+        let first_child = if has_assigned_nodes && shadow_root.is_none() {
+            None
+        } else {
+            engine.first_dom_child(shadow_root.unwrap_or(element))
+        };
         let (content_visibility_hidden, may_change_counters) =
             engine
                 .element_layout_inputs(element)
@@ -2895,18 +2902,18 @@ impl<'a> Planner<'a> {
         let parent = self.current_parent();
         if !content_visibility_hidden {
             self.plan_pseudo_element(element, GENERATED_FOR_BEFORE, parent, ChildPosition::Append, None);
-            if let Some(shadow_root) = engine.shadow_root_of(element) {
-                self.plan_dom_children(shadow_root);
+            if let Some(shadow_root) = shadow_root {
+                self.plan_dom_children(shadow_root, first_child);
                 self.answer_marks_of_flattened_node(shadow_root);
-            } else if lays_out_dom_children {
-                self.plan_dom_children(element);
+            } else if first_child.is_some() {
+                self.plan_dom_children(element, first_child);
             }
         }
         if has_assigned_nodes {
             if content_visibility_hidden {
-                self.clear_assigned_slottables(element);
+                self.clear_assigned_slottables(assigned_nodes);
             } else {
-                self.plan_assigned_slottables(element);
+                self.plan_assigned_slottables(assigned_nodes);
             }
         }
         if !content_visibility_hidden {
@@ -3109,17 +3116,16 @@ impl<'a> Planner<'a> {
         }
     }
 
-    /// Plans the nodes assigned to the slot `slot`, in flat tree order.
-    fn plan_assigned_slottables(&mut self, slot: StyleNodeID) {
-        for index in 0..self.engine.assigned_node_count(slot) {
-            self.plan_node(self.engine.assigned_node(slot, index));
+    /// Plans the nodes assigned to a slot, in flat tree order.
+    fn plan_assigned_slottables(&mut self, nodes: &[StyleNodeID]) {
+        for &node in nodes {
+            self.plan_node(node);
         }
     }
 
-    /// Clears what the nodes assigned to the slot `slot` held, for a slot whose own box hides its content.
-    fn clear_assigned_slottables(&mut self, slot: StyleNodeID) {
-        for index in 0..self.engine.assigned_node_count(slot) {
-            let node = self.engine.assigned_node(slot, index);
+    /// Clears what the nodes assigned to a slot held, for a slot whose own box hides its content.
+    fn clear_assigned_slottables(&mut self, nodes: &[StyleNodeID]) {
+        for &node in nodes {
             self.stale_subtrees
                 .push((node, StaleSubtreeScope::InclusiveBoundedToRoot));
         }
