@@ -191,7 +191,7 @@ impl RetainedState {
             parent: None,
             facts: 0,
         };
-        let store = WinnerStore::new(Vec::new());
+        let store = WinnerStore::new(self, Vec::new());
         let inputs = self.document_style_computation_inputs;
         let mut suspended_font = None;
         // The initial values compute from nothing: from the default groups, which hold no values.
@@ -269,7 +269,7 @@ impl RetainedState {
             parent: None,
             facts: 0,
         };
-        let store = WinnerStore::new(Vec::new());
+        let store = WinnerStore::new(self, Vec::new());
         let inputs = self.document_style_computation_inputs;
         let mut suspended_font = None;
         let held = shared.values();
@@ -861,6 +861,7 @@ impl RetainedState {
         let mut container_units = 0;
         let (length, font, author_disables_native_appearance) = if runs_drive {
             let store = WinnerStore::new(
+                self,
                 winners
                     .iter()
                     .zip(&substituted)
@@ -893,7 +894,7 @@ impl RetainedState {
                     )
                     .collect(),
             );
-            container_units = store.container_unit_mask(self);
+            container_units = store.container_unit_mask;
             // https://drafts.csswg.org/css-values-5/#random-caching
             // A random function computes against the base value its random caching key draws
             // once. The keys not drawn yet are drawn between passes, and the element waits.
