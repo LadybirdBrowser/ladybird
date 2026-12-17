@@ -940,16 +940,23 @@ impl<S: SelectorSubject> SelectorEvaluator<S> {
             }
         }
         for component in &deferred {
-            let simple = &component.decode();
-            match decided(simple) {
-                DecodedTest::Run => {}
-                DecodedTest::Holds => continue,
-                DecodedTest::Unknown => {
-                    known = false;
-                    continue;
+            // Attribute tests neither name the scope nor contain a relative selector, so
+            // both matching and invalidation can test them directly.
+            let answer = if let Some(attribute) = component.attribute() {
+                self.matches_attribute_component(&attribute, node, context)
+            } else {
+                let simple = &component.decode();
+                match decided(simple) {
+                    DecodedTest::Run => {}
+                    DecodedTest::Holds => continue,
+                    DecodedTest::Unknown => {
+                        known = false;
+                        continue;
+                    }
                 }
-            }
-            match self.matches_simple_component(simple, node, context) {
+                self.matches_simple_component(simple, node, context)
+            };
+            match answer {
                 Ok(true) => {}
                 Ok(false) => return Ok(Some(false)),
                 Err(incomplete) if !goes_on_unknown => return Err(incomplete),
