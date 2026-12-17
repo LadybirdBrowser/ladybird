@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<style>
+    body { margin: 0; }
+</style>
+<svg id="outer" width="200" height="200">
+    <defs><svg id="referenced"></svg></defs>
+    <use id="use" href="#referenced"></use>
+</svg>
+<script src="../include.js"></script>
+<script>
+    asyncTest(done => {
+        println(`before: ${document.elementFromPoint(10, 10).id}`);
+        const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+        rect.setAttribute("width", "30");
+        rect.setAttribute("height", "20");
+        document.getElementById("referenced").appendChild(rect);
+        requestAnimationFrame(() => {
+            println(`after: ${document.elementFromPoint(10, 10).id}`);
+            done();
+        });
+    });
+</script>
