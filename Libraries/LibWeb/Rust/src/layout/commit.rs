@@ -319,19 +319,20 @@ impl<'tree> Commit<'_, 'tree> {
             link.fragment.outer_links != fragment_tree::OuterLinks::AwaitingContainingBlockSize,
             "{node:?} reaches commit with links that await the size of their containing block"
         );
-        // NB: A partial relayout's root keeps the fragment of its parent as its holder, which the commit does not walk.
-        let keeps_its_holder = holder.node.is_invalid() && !self.is_full_commit && node == self.root;
+        let at_pass_level = holder.node.is_invalid();
+        let partial_pass_level = at_pass_level && !self.is_full_commit;
+        let previous_holder = if partial_pass_level {
+            self.arena().committed_link_holder(node).map(|(holder, _)| holder)
+        } else {
+            None
+        };
+        // NB: A partial relayout does not visit the parent fragment holding its root.
+        let keeps_its_holder = partial_pass_level && node == self.root;
         let recorded_holder = if keeps_its_holder {
-            self.arena()
-                .committed_link_holder(node)
-                .map_or(Node::INVALID, |(holder, _)| holder)
+            previous_holder.unwrap_or(Node::INVALID)
         } else {
             holder.node
         };
-        let was_at_pass_level = self
-            .arena()
-            .committed_link_holder(node)
-            .is_some_and(|(previous_holder, _)| previous_holder.is_invalid());
         let number = self.number;
         self.arena_mut()
             .note_committed_link_holder(node, recorded_holder, number);
@@ -349,7 +350,8 @@ impl<'tree> Commit<'_, 'tree> {
                     !held_by_containing_block,
                 );
         }
-        if holder.node.is_invalid() && !keeps_its_holder && (self.is_full_commit || !was_at_pass_level) {
+        let was_at_pass_level = previous_holder.is_some_and(|holder| holder.is_invalid());
+        if at_pass_level && !keeps_its_holder && !was_at_pass_level {
             self.pass_level_links.push(node);
         }
         if let Some(inputs) = link.placement.abspos_layout_inputs() {
