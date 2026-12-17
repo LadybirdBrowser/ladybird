@@ -1,0 +1,41 @@
+Ladybird lets a document that loses focus to another navigable
+refocus an element during blur or focusout. The element becomes
+active in that document, but the next keystroke still goes to the
+destination. A focus handler there can redirect it, and a later
+task can move focus back. A blur handler can still move focus to
+another element in the same document.
+
+In a mouse press over a frame, Chrome 159.0.8154.59 followed the
+link and left it active for both origins. The span stayed active
+inside the frame. Firefox 151.0 followed the link too, but left
+the frame active when its window blur handler refocused the span.
+WebKit 26.5 needed a click to focus the cross-origin span first.
+It followed the link without focusing it. With a timer, all three
+let the frame reclaim focus before or after the click. Only Chrome
+and Ladybird missed the link in that case.
+
+Blink’s FocusController::SetFocusedElement clears the old document
+before SetFocusedFrame switches frames. WebKit’s FocusController::
+setFocusedElement does the same. Both guard against another frame
+switch during window blur. Gecko’s nsFocusManager::SetFocusInner
+calls Blur before Focus when switching browsing contexts.
+
+With inputs on both sides, all three sent the next key into the
+frame when the parent refocused itself on blur. Chrome and WebKit
+still reported the parent input as active. Ladybird designates the
+iframe in the parent, as Firefox does, so the focus chain still
+leads to the keyboard target. All three let the parent input’s
+focus handler send focus back into the frame.
+
+When the departing document's blur handler focuses an iframe in its
+own frames, at any depth, Ladybird makes the iframe its document's
+focused area, fires focus and focusin at the iframe element, and
+doesn't give the iframe's document focus, whichever process hosts it.
+Chrome 159.0.8154.59 and WebKit 26.5 end the same way, and fire the
+same element events: The destination keeps focus, and hasFocus() is
+false in every frame. For a same-origin iframe, both also fire focus
+and then blur at its window on the way, and for a cross-site one,
+they differ in which of those they fire. Firefox 151.0 moves focus
+into the iframe. And an object element with no content navigable is
+just an element there: A blur handler's focus() on another element in
+the same document wins, in all three engines.
