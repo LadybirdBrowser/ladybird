@@ -48,7 +48,7 @@ use libcompositing_rust::display_list::placement::{
 };
 use libcompositing_rust::display_list::reach::Reach;
 use libcompositing_rust::display_list::replay::{
-    CompositeClipsOfRaster, CompositedInto, CompositingInsideEffects, EffectGeometrySharedAmongReplays, ReplaySelection,
+    CompositeClipsOfRaster, CompositedInto, CompositingInsideEffects, GeometrySharedAmongReplays, ReplaySelection,
 };
 use libcompositing_rust::display_list::storage::ListSpan;
 use libcompositing_rust::display_list::tile_keys::{
@@ -2059,7 +2059,7 @@ impl ContextPresenting {
         let rect_of_raster_shown = frame
             .rect_of_raster_shown_in(viewport_rect)
             .intersected(extent_of_viewport_space);
-        let effect_geometry_by_raster_space: Vec<EffectGeometrySharedAmongReplays> =
+        let shared_replay_geometry_by_raster_space: Vec<GeometrySharedAmongReplays> =
             stack.spaces.iter().map(|_| Default::default()).collect();
         let mut rects_painted_straight = Vec::new();
         for compositing in &layer_update.layers.compositing_of_layers {
@@ -2097,7 +2097,7 @@ impl ContextPresenting {
                     gain_map_headroom,
                     raster_root: stack.spaces[raster_space_index.0].raster_root(),
                     records_are_of_one_plane: stack.spaces[raster_space_index.0].is_of_a_plane(),
-                    effect_geometry_shared_among_replays: Some(&effect_geometry_by_raster_space[raster_space_index.0]),
+                    geometry_shared_among_replays: Some(&shared_replay_geometry_by_raster_space[raster_space_index.0]),
                     scrollbar_part,
                     ..ReplaySelection::default()
                 };

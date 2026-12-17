@@ -41,7 +41,7 @@ use crate::visual_context::queries::TreeCullingScratch;
 use crate::visual_context::world_transforms::bounds_of_projected_rect_if_corners_in_front_of_eye;
 use crate::visual_context::{
     ClipNodeData, ContextRef, EffectNodeData, EntriesWorkedOutAsRead, RasterRoot, RectMapping, SpatialNodeTransforms,
-    VisualContextTree, WorldTransformsWorkedOutAsRead, device_offset_for_index,
+    VisualContextTree, WorldTransforms, WorldTransformsWorkedOutAsRead, device_offset_for_index,
     matrix_translates_by_whole_device_pixels, resolve_leaf_to_context_matrices,
 };
 use ak::Span;
@@ -2067,17 +2067,17 @@ pub struct ReplaySelection<'a> {
     pub composites_nothing_left_out: bool,
     /// The part of each scrollbar the replay draws, or none for all of it.
     pub scrollbar_part: Option<ScrollbarPart>,
-    /// The effect geometry of the list for the replays of one frame that share the scroll offsets and the raster root
+    /// The geometry of the list for the replays of one frame that share the scroll offsets and the raster root
     /// of this one, which the first of them to need it works out for them all.
-    pub effect_geometry_shared_among_replays: Option<&'a EffectGeometrySharedAmongReplays>,
+    pub geometry_shared_among_replays: Option<&'a GeometrySharedAmongReplays>,
 }
 
-/// The effect geometry of a list as the replay that first needed it worked it out. The geometry of an effect is in
-/// the effect's own space, so the matrix of the canvas a replay starts with, which is all that sets the replays that
-/// share it apart, does not change it but for rounding.
+/// Geometry shared by the tiles of one raster space in a frame. Effect bounds are in the effect's own
+/// space. The depth sort is in raster space, before the translation to a particular tile.
 #[derive(Default)]
-pub struct EffectGeometrySharedAmongReplays {
+pub struct GeometrySharedAmongReplays {
     effect_geometry_by_effect_index: OnceCell<Vec<EffectGeometry>>,
+    depth_sorted_plan: OnceCell<DepthSortedReplayPlan>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -2347,7 +2347,7 @@ impl<Painter: ReplayPainter + ?Sized> ReplayDriver<'_, Painter> {
     }
 
     fn effect_geometry(&mut self, effect: EffectNodeIndex) -> EffectGeometry {
-        if let Some(shared) = self.selection.effect_geometry_shared_among_replays {
+        if let Some(shared) = self.selection.geometry_shared_among_replays {
             let effect_geometry_by_effect_index = shared.effect_geometry_by_effect_index.get_or_init(|| {
                 let mut effect_geometry_by_effect_index = Vec::new();
                 compute_effect_geometry(
@@ -2828,16 +2828,16 @@ impl<Painter: ReplayPainter + ?Sized> ReplayDriver<'_, Painter> {
         }
     }
 
-    /// The plan that sorts the planes `runs` are drawn in by depth, under the matrices of the replay.
+    /// The plan that sorts the planes `runs` are drawn in by depth, under the matrices of `world`.
     fn depth_sorted_plan_of<'r>(
         &self,
         runs: impl IntoIterator<Item = &'r DisplayListCommandRun>,
+        world: &impl SpatialNodeTransforms,
     ) -> DepthSortedReplayPlan {
         let tree = self.tree;
         let spatial_dependency_order = tree.spatial_dependency_order();
         let sorting_contexts = tree.resolve_sorting_contexts_in_order(&spatial_dependency_order);
         let parent_by_spatial_node: Vec<SpatialNodeIndex> = tree.spatial_nodes.iter().map(|node| node.parent).collect();
-        let world = &self.world;
         let spatial_nodes = || (0..tree.spatial_nodes.len() as u32).map(SpatialNodeIndex);
         let leaf_to_context_palette = resolve_leaf_to_context_matrices(
             &sorting_contexts,
@@ -2876,8 +2876,72 @@ impl<Painter: ReplayPainter + ?Sized> ReplayDriver<'_, Painter> {
         })
     }
 
-    fn execute(&mut self) {
+    fn execute_depth_sorted_plan(&mut self, plan: &DepthSortedReplayPlan, translation: FloatVector3) {
         let tree = self.tree;
+        let root_isolation_effect = tree.root_isolation_effect;
+        let canvas_stack_length_below_plane_clips = usize::from(root_isolation_effect.is_some());
+        let mut translated_vertices = Vec::new();
+        // A split plane can itself contain a 3D rendering context. Skip everything within an empty
+        // plane clip, including any nested clips, without building paths on the painter.
+        let mut skipped_plane_clip_depth = 0usize;
+        for &step in &plan.steps {
+            if skipped_plane_clip_depth > 0 {
+                match step {
+                    DepthSortedReplayStep::PushPlaneClip { .. } => skipped_plane_clip_depth += 1,
+                    DepthSortedReplayStep::PopPlaneClip => skipped_plane_clip_depth -= 1,
+                    DepthSortedReplayStep::RunSpan { .. } => {}
+                }
+                continue;
+            }
+            match step {
+                DepthSortedReplayStep::RunSpan { first_run, run_count } => {
+                    let first_run_index = first_run as usize;
+                    for run_index in first_run_index..first_run_index + run_count as usize {
+                        self.execute_selected_records_of_run(run_index);
+                    }
+                }
+                DepthSortedReplayStep::PushPlaneClip {
+                    vertex_offset,
+                    vertex_count,
+                } => {
+                    // The root isolation effect is the root of the effect tree under no clip, so the plane clip
+                    // sits right above it.
+                    if let Some(root_isolation_effect) = root_isolation_effect {
+                        self.switch_to_context(
+                            ContextRef {
+                                spatial: tree.effect_nodes[root_isolation_effect.0 as usize].spatial,
+                                clip: ClipNodeIndex::NONE,
+                                effect: root_isolation_effect,
+                            },
+                            None,
+                        );
+                    }
+                    self.restore_canvas_stack_to_length(canvas_stack_length_below_plane_clips);
+                    let vertex_offset = vertex_offset as usize;
+                    let vertices = &plan.vertices[vertex_offset..vertex_offset + vertex_count as usize];
+                    let vertices = if translation == FloatVector3::default() {
+                        vertices
+                    } else {
+                        translated_vertices.clear();
+                        translated_vertices.extend(vertices.iter().map(|vertex| *vertex + translation));
+                        &translated_vertices
+                    };
+                    let clip_bounds = self.canvas.bounds_with_plane_clip(vertices);
+                    if clip_bounds.is_some_and(FloatRect::is_empty) {
+                        skipped_plane_clip_depth = 1;
+                        continue;
+                    }
+                    self.canvas.push_device_space_plane_clip(vertices, clip_bounds);
+                }
+                DepthSortedReplayStep::PopPlaneClip => {
+                    self.restore_canvas_stack_to_length(canvas_stack_length_below_plane_clips);
+                    self.canvas.pop();
+                }
+            }
+        }
+    }
+
+    fn execute(&mut self) {
         if let Some(record_spans) = self.selection.record_spans
             && !(self.tree_sorts_planes_by_depth && self.spans_hold_records_sorted_by_depth(record_spans))
         {
@@ -2886,62 +2950,28 @@ impl<Painter: ReplayPainter + ?Sized> ReplayDriver<'_, Painter> {
             }
         } else if !self.tree_sorts_planes_by_depth {
             self.execute_record_span(self.display_list.whole_span());
+        } else if let Some(shared) = self.selection.geometry_shared_among_replays
+            && !self.selection.composites_nothing_left_out
+            && matrix_translates_by_whole_device_pixels(&self.replay_base_matrix)
+        {
+            // The plane order and splits are the same in every tile. Sort once in raster space, then
+            // translate the projected clips to the tile. A replay that omits clips or effects from
+            // culling needs its own plan, since a different set of planes may take part in the sort.
+            let plan = shared.depth_sorted_plan.get_or_init(|| {
+                let world =
+                    WorldTransforms::new(self.tree, self.frame.scroll_offsets, Some(FloatMatrix4x4::identity()));
+                self.depth_sorted_plan_of(self.display_list.runs(), &world)
+            });
+            let translation = self.replay_base_matrix.extract_2d_affine();
+            let offset = FloatVector3 {
+                x: translation.e(),
+                y: translation.f(),
+                z: 0.0,
+            };
+            self.execute_depth_sorted_plan(plan, offset);
         } else {
-            let root_isolation_effect = tree.root_isolation_effect;
-            let canvas_stack_length_below_plane_clips = usize::from(root_isolation_effect.is_some());
-            let depth_sorted_plan = self.depth_sorted_plan_of(self.display_list.runs());
-            // A split plane can itself contain a 3D rendering context. Skip everything within an empty
-            // plane clip, including any nested clips, without building paths on the painter.
-            let mut skipped_plane_clip_depth = 0usize;
-            for &step in &depth_sorted_plan.steps {
-                if skipped_plane_clip_depth > 0 {
-                    match step {
-                        DepthSortedReplayStep::PushPlaneClip { .. } => skipped_plane_clip_depth += 1,
-                        DepthSortedReplayStep::PopPlaneClip => skipped_plane_clip_depth -= 1,
-                        DepthSortedReplayStep::RunSpan { .. } => {}
-                    }
-                    continue;
-                }
-                match step {
-                    DepthSortedReplayStep::RunSpan { first_run, run_count } => {
-                        let first_run_index = first_run as usize;
-                        for run_index in first_run_index..first_run_index + run_count as usize {
-                            self.execute_selected_records_of_run(run_index);
-                        }
-                    }
-                    DepthSortedReplayStep::PushPlaneClip {
-                        vertex_offset,
-                        vertex_count,
-                    } => {
-                        // The root isolation effect is the root of the effect tree under no clip, so the plane clip
-                        // sits right above it.
-                        if let Some(root_isolation_effect) = root_isolation_effect {
-                            self.switch_to_context(
-                                ContextRef {
-                                    spatial: tree.effect_nodes[root_isolation_effect.0 as usize].spatial,
-                                    clip: ClipNodeIndex::NONE,
-                                    effect: root_isolation_effect,
-                                },
-                                None,
-                            );
-                        }
-                        self.restore_canvas_stack_to_length(canvas_stack_length_below_plane_clips);
-                        let vertex_offset = vertex_offset as usize;
-                        let vertices =
-                            &depth_sorted_plan.vertices[vertex_offset..vertex_offset + vertex_count as usize];
-                        let clip_bounds = self.canvas.bounds_with_plane_clip(vertices);
-                        if clip_bounds.is_some_and(FloatRect::is_empty) {
-                            skipped_plane_clip_depth = 1;
-                            continue;
-                        }
-                        self.canvas.push_device_space_plane_clip(vertices, clip_bounds);
-                    }
-                    DepthSortedReplayStep::PopPlaneClip => {
-                        self.restore_canvas_stack_to_length(canvas_stack_length_below_plane_clips);
-                        self.canvas.pop();
-                    }
-                }
-            }
+            let plan = self.depth_sorted_plan_of(self.display_list.runs(), &self.world);
+            self.execute_depth_sorted_plan(&plan, FloatVector3::default());
         }
 
         self.restore_canvas_stack_to_length(0);
@@ -3195,7 +3225,7 @@ impl<Painter: ReplayPainter + ?Sized> CompositingInsideEffects<'_, '_, Painter> 
                 ..Default::default()
             })
             .collect();
-        self.driver.depth_sorted_plan_of(&runs)
+        self.driver.depth_sorted_plan_of(&runs, &self.driver.world)
     }
 
     pub fn bounds_in_node_of_rect_of_raster_pixels(&self, node: SpatialNodeIndex, rect: IntRect) -> Option<FloatRect> {
@@ -3299,7 +3329,7 @@ mod tests {
     use crate::visual_context::test_nodes::effects;
     use crate::visual_context::{
         BackdropFilterData, BackfaceVisibilityData, ClipMode, EffectsData, MaskData, MaskLayerOrigin, SpatialData,
-        TransformData, WorldTransforms,
+        TransformData,
     };
     use ak::math;
     use libgfx_rust::{
@@ -3391,7 +3421,7 @@ mod tests {
         PushClip(FloatRect),
         PushLayer(f32),
         Pop,
-        PushPlaneClip(usize),
+        PushPlaneClip(Vec<FloatVector3>),
         Run(usize),
     }
 
@@ -3465,7 +3495,7 @@ mod tests {
             self.events.push(PainterEvent::Pop);
         }
         fn push_device_space_plane_clip(&mut self, vertices: &[FloatVector3]) {
-            self.events.push(PainterEvent::PushPlaneClip(vertices.len()));
+            self.events.push(PainterEvent::PushPlaneClip(vertices.to_vec()));
         }
         fn push_transform(&mut self, _transform: &AffineTransform) {}
 
@@ -4863,6 +4893,50 @@ mod tests {
         let (order, plane_clip_count) = order_and_plane_clip_count(&[(near, bounds), (turned, bounds)]);
         assert!(plane_clip_count > 0);
         assert!(order.len() > 2);
+    }
+
+    #[test]
+    fn tiles_share_depth_sorting_but_clip_in_their_own_device_space() {
+        let mut tree = identity_tree();
+        let context_root = tree.append_spatial(transform(FloatMatrix4x4::identity(), None), VISUAL_VIEWPORT_NODE_INDEX);
+        let first = tree.append_spatial(transform(rotate_y(45.0), Some(context_root)), context_root);
+        let second = tree.append_spatial(transform(rotate_y(-45.0), Some(context_root)), context_root);
+        let list = list_of_runs(
+            &[first, second].map(|plane| run(plane, ContextRef::default(), IntRect::new(-50, -50, 100, 100))),
+        );
+        let shared = GeometrySharedAmongReplays::default();
+        // The two tiles see opposite halves of the split plane. A scaled target needs its own plan.
+        for base_matrix in [
+            translation_matrix(-20.0, 0.0, 0.0),
+            translation_matrix(20.0, 0.0, 0.0),
+            scale_matrix(2.0, 2.0, 1.0),
+        ] {
+            let paint = |geometry| {
+                let mut painter = RecordingPainter::new();
+                painter.clip_bounds = visible_bounds();
+                painter.base_matrix = base_matrix;
+                replay_display_list(
+                    &tree,
+                    &list,
+                    Color::TRANSPARENT,
+                    &ReplayFrame::unscrolled(0),
+                    ReplaySelection {
+                        geometry_shared_among_replays: geometry,
+                        ..Default::default()
+                    },
+                    ReplayCanvas::new(painter.start(), &mut painter, &mut RasterCaches::default()),
+                );
+                painter.events
+            };
+            let events = paint(Some(&shared));
+            assert!(shared.depth_sorted_plan.get().is_some());
+            assert!(
+                events
+                    .iter()
+                    .any(|event| matches!(event, PainterEvent::PushPlaneClip(_)))
+            );
+            assert_eq!(events, paint(None));
+        }
     }
 
     #[test]
