@@ -194,8 +194,11 @@ impl TextBuilder {
 
     fn flush_pending_breaks(&mut self) {
         if !self.text.is_empty() {
-            self.text
-                .extend(core::iter::repeat_n(LINE_FEED, self.pending_line_breaks));
+            let mut count = self.pending_line_breaks;
+            if count != 0 && !self.pending_break_is_explicit && self.text.last() == Some(&LINE_FEED) {
+                count -= 1;
+            }
+            self.text.extend(core::iter::repeat_n(LINE_FEED, count));
         } else if self.pending_break_is_explicit {
             self.text.push(LINE_FEED);
         }
