@@ -84,7 +84,7 @@ GC::Ref<CSSStyleProperties> CSSStyleProperties::create_element_inline_style(DOM:
 CSSStyleProperties::CSSStyleProperties(Computed computed, RustDeclarationBlock declarations, Optional<DOM::AbstractElement> owner_node)
     : CSSStyleDeclaration(computed)
     , m_declarations(move(declarations))
-    , m_owner_highlight_name(owner_node.has_value() ? owner_node->highlight_name() : Utf16FlyString {})
+    , m_owner_name_argument(owner_node.has_value() ? owner_node->name_argument() : Utf16FlyString {})
 {
     set_owner_node(move(owner_node));
 }
@@ -774,9 +774,9 @@ Optional<StyleProperty> CSSStyleProperties::get_direct_property(PropertyNameAndI
                 // it would have for this read alone; a read it answers with none has no value.
                 auto& style_computer = abstract_element.document().style_computer();
                 if (auto pseudo_element = abstract_element.pseudo_element(); pseudo_element.has_value()) {
-                    auto highlight_name = abstract_element.is_custom_highlight() ? style_computer.style_engine().intern_atom(abstract_element.highlight_name()) : StyleAtomID {};
+                    auto name_argument = abstract_element.is_custom_highlight() ? style_computer.style_engine().intern_atom(abstract_element.name_argument()) : StyleAtomID {};
                     if (auto demanded_pseudo_element = StyleEngine::demanded_pseudo_element(*pseudo_element); demanded_pseudo_element.has_value())
-                        transient_style = style_computer.engine_transient_pseudo_element_style(read, abstract_element.element(), *demanded_pseudo_element, highlight_name);
+                        transient_style = style_computer.engine_transient_pseudo_element_style(read, abstract_element.element(), *demanded_pseudo_element, name_argument);
                     auto originating_record = abstract_element.element().installed_style().record().value();
                     if (originating_record != 0) {
                         m_cached_transient_pseudo_style = transient_style;

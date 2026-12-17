@@ -790,7 +790,7 @@ impl PseudoComputedRow {
     fn new(target: super::pipeline::PseudoElementTarget) -> Self {
         Self {
             kind: target.kind,
-            highlight_name: target.highlight_name,
+            highlight_name: target.name,
             published: false,
             installed: None,
             installed_overlay_slot: None,
@@ -804,7 +804,7 @@ impl PseudoComputedRow {
     fn target(&self) -> super::pipeline::PseudoElementTarget {
         super::pipeline::PseudoElementTarget {
             kind: self.kind,
-            highlight_name: self.highlight_name,
+            name: self.highlight_name,
         }
     }
 }
@@ -846,7 +846,7 @@ impl ComputedStyleTarget {
         Self {
             node,
             pseudo_kind: target.kind,
-            highlight_name: target.highlight_name,
+            highlight_name: target.name,
         }
     }
 
@@ -854,7 +854,7 @@ impl ComputedStyleTarget {
     pub(super) fn pseudo_element(self) -> super::pipeline::PseudoElementTarget {
         super::pipeline::PseudoElementTarget {
             kind: self.pseudo_kind,
-            highlight_name: self.highlight_name,
+            name: self.highlight_name,
         }
     }
 

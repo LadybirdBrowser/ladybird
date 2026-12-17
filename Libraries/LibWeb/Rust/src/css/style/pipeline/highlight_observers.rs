@@ -66,7 +66,7 @@ impl HighlightObservers {
 
     pub(in crate::css::style) fn observes_target(&self, node: StyleNodeID, target: super::PseudoElementTarget) -> bool {
         match target.is_custom_highlight() {
-            true => self.custom_highlights_of(node).contains(&target.highlight_name),
+            true => self.custom_highlights_of(node).contains(&target.name),
             false => self.observes(node, target.kind),
         }
     }

@@ -33,16 +33,16 @@ namespace Web::DOM {
 // FIXME: Figure out const-correctness for the Element.
 class WEB_API AbstractElement {
 public:
-    AbstractElement(GC::Ref<Element>, Optional<CSS::PseudoElement> = {}, Utf16FlyString highlight_name = {});
-    AbstractElement(Element const&, Optional<CSS::PseudoElement> = {}, Utf16FlyString highlight_name = {});
+    AbstractElement(GC::Ref<Element>, Optional<CSS::PseudoElement> = {}, Utf16FlyString name_argument = {});
+    AbstractElement(Element const&, Optional<CSS::PseudoElement> = {}, Utf16FlyString name_argument = {});
 
     Document& document() const;
 
     Element& element() { return m_element; }
     Element const& element() const { return m_element; }
     Optional<CSS::PseudoElement> pseudo_element() const { return m_pseudo_element; }
-    Utf16FlyString const& highlight_name() const { return m_highlight_name; }
-    bool is_custom_highlight() const { return m_pseudo_element == CSS::PseudoElement::Highlight && !m_highlight_name.is_empty(); }
+    Utf16FlyString const& name_argument() const { return m_name_argument; }
+    bool is_custom_highlight() const { return m_pseudo_element == CSS::PseudoElement::Highlight && !m_name_argument.is_empty(); }
 
     Layout::NodeWithStyle* layout_node(Layout::BegunRead const& read);
     Layout::NodeWithStyle const* layout_node(Layout::BegunRead const& read) const { return const_cast<AbstractElement*>(this)->layout_node(read); }
@@ -97,7 +97,7 @@ public:
 private:
     GC::Ref<Element> m_element;
     Optional<CSS::PseudoElement> m_pseudo_element;
-    Utf16FlyString m_highlight_name;
+    Utf16FlyString m_name_argument;
 };
 
 }
@@ -106,6 +106,6 @@ template<>
 struct AK::Traits<Web::DOM::AbstractElement> : public DefaultTraits<Web::DOM::AbstractElement> {
     static unsigned hash(Web::DOM::AbstractElement const& key)
     {
-        return pair_int_hash(pair_int_hash(ptr_hash(&key.element()), key.pseudo_element().has_value() ? to_underlying(key.pseudo_element().value()) : -1), key.highlight_name().hash());
+        return pair_int_hash(pair_int_hash(ptr_hash(&key.element()), key.pseudo_element().has_value() ? to_underlying(key.pseudo_element().value()) : -1), key.name_argument().hash());
     }
 };

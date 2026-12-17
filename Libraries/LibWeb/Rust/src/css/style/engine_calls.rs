@@ -660,7 +660,7 @@ pub extern "C" fn style_engine_answer_record_demand(
     ask_record_demand(host, read, node, RecordDemand::Element(demand))
 }
 
-/// Answer a read of one of an element's pseudo-elements the host makes before the next style update. `highlight_name`
+/// Answer a read of one of an element's pseudo-elements the host makes before the next style update. `name_argument`
 /// is the atom of the custom highlight name of a `::highlight()`, and zero for any other pseudo-element.
 ///
 /// NB: The demand and the pseudo-element arrive as `u32`s, as the one of an element does.
@@ -671,7 +671,7 @@ pub extern "C" fn style_engine_answer_pseudo_element_record_demand(
     node: u32,
     demand: u32,
     pseudo_element: u32,
-    highlight_name: u32,
+    name_argument: u32,
 ) -> FfiRecordDemandAnswer {
     let demand = FfiPseudoElementRecordDemand::from_raw(demand).expect("the host demands a record it names");
     let pseudo_element =
@@ -680,7 +680,7 @@ pub extern "C" fn style_engine_answer_pseudo_element_record_demand(
         host,
         read,
         node,
-        RecordDemand::PseudoElement(demand, pseudo_element, StyleAtomID(highlight_name)),
+        RecordDemand::PseudoElement(demand, pseudo_element, StyleAtomID(name_argument)),
     )
 }
 

@@ -49,10 +49,10 @@ public:
         {
         }
 
-        PseudoElementSelector(PseudoElement type, Utf16String serialized, Utf16FlyString highlight_name = {})
+        PseudoElementSelector(PseudoElement type, Utf16String serialized, Utf16FlyString name_argument = {})
             : m_type(type)
             , m_serialized(move(serialized))
-            , m_highlight_name(move(highlight_name))
+            , m_name_argument(move(name_argument))
         {
         }
 
@@ -68,12 +68,12 @@ public:
         Utf16String serialize() const;
         PseudoElement type() const { return m_type; }
 
-        Utf16FlyString const& highlight_name() const { return m_highlight_name; }
+        Utf16FlyString const& name_argument() const { return m_name_argument; }
 
     private:
         PseudoElement m_type;
         Utf16String m_serialized;
-        Utf16FlyString m_highlight_name;
+        Utf16FlyString m_name_argument;
     };
 
     static NonnullRefPtr<Selector> create(SelectorFFI::RustSelector*);

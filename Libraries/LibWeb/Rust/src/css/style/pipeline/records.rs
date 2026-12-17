@@ -138,30 +138,30 @@ impl RecordHeader {
     }
 }
 
-/// The pseudo-element of a kind, or the `::highlight()` of a custom highlight name.
+/// The pseudo-element of a kind, with the name its argument gives, as the `::highlight()` of a custom highlight name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(in super::super) struct PseudoElementTarget {
     pub(in super::super) kind: u8,
-    pub(in super::super) highlight_name: StyleAtomID,
+    pub(in super::super) name: StyleAtomID,
 }
 
 impl PseudoElementTarget {
     pub(in super::super) const fn of_kind(kind: u8) -> Self {
         Self {
             kind,
-            highlight_name: StyleAtomID::NONE,
+            name: StyleAtomID::NONE,
         }
     }
 
     pub(in super::super) const fn custom_highlight(name: StyleAtomID) -> Self {
         Self {
             kind: super::super::publication::pseudo_kind::HIGHLIGHT,
-            highlight_name: name,
+            name,
         }
     }
 
     pub(in super::super) fn is_custom_highlight(self) -> bool {
-        !self.highlight_name.is_none()
+        !self.name.is_none()
     }
 }
 

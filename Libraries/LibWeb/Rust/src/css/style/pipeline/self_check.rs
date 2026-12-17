@@ -130,7 +130,7 @@ pub(super) fn pseudo_element_name(kind: u8) -> String {
 
 pub(super) fn pseudo_element_target_name(target: super::PseudoElementTarget) -> String {
     match target.is_custom_highlight() {
-        true => format!("::highlight() of atom {}", target.highlight_name.0),
+        true => format!("::highlight() of atom {}", target.name.0),
         false => pseudo_element_name(target.kind),
     }
 }
