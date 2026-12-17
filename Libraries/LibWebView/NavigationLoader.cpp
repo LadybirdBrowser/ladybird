@@ -237,6 +237,16 @@ bool NavigationLoader::attempt_to_populate_the_history_entrys_document(Canonical
         m_source_origin = source->client_context->origin;
     else if (m_request.source_snapshot_params.fetch_client.has_value())
         m_source_origin = m_request.history_entry.document_state.initiator_origin;
+    // NB: A traversal's source is the document that started the traversal, or the one it leaves, so only the source
+    //     that has the entry's initiator origin tells what stands for that origin when it is opaque.
+    m_creator_origin = m_request.history_entry.document_state.initiator_origin;
+    if (m_creator_origin.has_value() && m_creator_origin->is_opaque()) {
+        auto& precursor = entry.document_state->initiator_content_script_precursor;
+        if (source.has_value() && source->client_context->origin.is_same_origin(*m_creator_origin))
+            precursor = CanonicalDocumentState::InitiatorContentScriptPrecursor { *m_creator_origin, source->content_script_precursor };
+        if (precursor.has_value() && precursor->initiator_origin.is_same_origin(*m_creator_origin))
+            m_creator_content_script_precursor = precursor->precursor;
+    }
     m_population_completion_steps = move(completion_steps);
     m_navigation_params_creation = population_page.start_creating_navigation_params(navigable, m_request, m_expected_ongoing_navigation, source, allow_POST, may_read_local_file, started_in_browser_ui, entry.document_state->held_extension_uuid, [weak_this = make_weak_ptr()](NavigationPopulationResult result) {
         if (weak_this)

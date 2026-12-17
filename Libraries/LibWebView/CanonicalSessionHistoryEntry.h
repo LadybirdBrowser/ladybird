@@ -57,6 +57,12 @@ public:
     Web::Fetch::Infrastructure::RequestReferrerType request_referrer { Web::Fetch::Infrastructure::RequestReferrer::Client };
     Web::ReferrerPolicy::ReferrerPolicy request_referrer_policy { Web::ReferrerPolicy::DEFAULT_REFERRER_POLICY };
     Optional<URL::Origin> initiator_origin;
+    // The origin that content scripts match for an opaque initiator origin, kept with the origin it stands for.
+    struct InitiatorContentScriptPrecursor {
+        URL::Origin initiator_origin;
+        String precursor;
+    };
+    Optional<InitiatorContentScriptPrecursor> initiator_content_script_precursor;
     Optional<URL::Origin> origin;
     Optional<URL::URL> about_base_url;
     Web::HTML::DocumentResource resource;

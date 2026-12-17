@@ -45,6 +45,13 @@
     },
     "content_scripts": [
         {
+            "matches": ["http://*.matching.executescript.localhost/*"],
+            "js": ["content/frame-origin.js"],
+            "run_at": "document_start",
+            "all_frames": true,
+            "match_origin_as_fallback": true
+        },
+        {
             "matches": ["*://*.contentscript.localhost/*"],
             "exclude_globs": ["*excluded*"],
             "js": ["content/start.js"],

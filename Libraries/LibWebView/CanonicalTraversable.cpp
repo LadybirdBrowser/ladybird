@@ -1542,7 +1542,7 @@ void CanonicalTraversable::continue_history_navigation_population(Web::HTML::Cro
         changing_navigable->populated_document = move(document);
 
     auto population = loader->take_population();
-    ExtensionContentScripts::add_to_population(*host, changing_navigable->populated_document.ptr(), population);
+    ExtensionContentScripts::add_to_population(*host, *loader, changing_navigable->populated_document.ptr(), population);
     host->owe_reply({ OwedReply::Kind::ChangingJob, operation_id, navigable_id });
     if (host == &job_page) {
         host->async_continue_history_navigation_population(operation_id, move(population));

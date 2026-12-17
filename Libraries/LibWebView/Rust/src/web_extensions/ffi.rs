@@ -3990,6 +3990,7 @@ pub unsafe extern "C" fn web_extensions_extension_content_scripts_of_document(
     extension: &FfiExtension,
     url: FfiBytes,
     principal_url: FfiBytes,
+    fallback_url: FfiBytes,
     is_top_level: bool,
     ctx: *mut c_void,
     on_file: unsafe extern "C" fn(
@@ -4004,8 +4005,15 @@ pub unsafe extern "C" fn web_extensions_extension_content_scripts_of_document(
 ) {
     abort_on_panic(|| {
         // SAFETY: The caller lends the bytes.
-        let (url, principal_url) = unsafe { (url.to_string_lossy(), principal_url.to_string_lossy()) };
+        let (url, principal_url, fallback_url) = unsafe {
+            (
+                url.to_string_lossy(),
+                principal_url.to_string_lossy(),
+                fallback_url.to_string_lossy(),
+            )
+        };
         let principal_url = (!principal_url.is_empty()).then_some(principal_url.as_str());
+        let fallback_url = (!fallback_url.is_empty()).then_some(fallback_url.as_str());
         let has_user_scripts = core::cell::Cell::new(false);
         // NB: The files of a user script come one after another, and only the first one has its metadata, so that it
         //     is sent once.
@@ -4047,6 +4055,7 @@ pub unsafe extern "C" fn web_extensions_extension_content_scripts_of_document(
             &extension.extension.content_scripts,
             &url,
             principal_url,
+            fallback_url,
             is_top_level,
             |injection, world, file| report_file(injection, world, None, file),
         );
@@ -4054,7 +4063,7 @@ pub unsafe extern "C" fn web_extensions_extension_content_scripts_of_document(
             registered.for_each_file_of_document(
                 &url,
                 principal_url,
-                None,
+                fallback_url,
                 is_top_level,
                 |effective_url, match_about_blank| {
                     extension
