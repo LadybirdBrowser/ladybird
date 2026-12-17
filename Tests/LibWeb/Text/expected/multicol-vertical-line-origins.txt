@@ -1,0 +1,9 @@
+vertical-rl 40,60: true
+vertical-rl 60,40: true
+vertical-rl 40,60: true
+sideways-rl 40,60: true
+sideways-rl 60,40: true
+sideways-rl 40,60: true
+vertical-lr 40,60: true
+vertical-lr 60,40: true
+vertical-lr 40,60: true
