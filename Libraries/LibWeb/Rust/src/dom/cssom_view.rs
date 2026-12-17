@@ -35,6 +35,7 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::range::{RangeCell, range_boundary_points, range_contains_node};
 use crate::dom::rare_extras::{ensure_rare_extras, rare_extras};
 use crate::html::input_shadow_tree;
+pub use crate::html::key_input::KeyScroll;
 use crate::layout::FfiCssPixelRect;
 use crate::layout::layout_changes::set_element_scroll_offset;
 use crate::layout::node_data::{NodeKind, NodeSlotId};
@@ -2189,6 +2190,56 @@ impl<'a> ScrollBox<'a> {
         );
         (position, re_snapped_to_same_areas)
     }
+
+    /// The box of the layout node of `node`, a node of `document` or `document` itself, whose box is the viewport.
+    pub fn of_node(cx: OnMainThreadByContract, document: &'a NodeCell, node: &NodeCell) -> Option<Self> {
+        let (main_thread, document_ref) = crate::dom::bindings::main_thread_and_node(cx, document);
+        let host = document_and_host(&main_thread, document_ref)?;
+        // SAFETY: The node is live, as the caller holds it.
+        let node = unsafe { NodeRef::from_cell(node, &main_thread) };
+        let slot = if node == document_ref {
+            host.row_identities(forced_read()).bound_viewport_row()?
+        } else {
+            layout_node(&main_thread, host, node)?
+        };
+        Some(Self { cx, document, slot })
+    }
+
+    fn with_slot(self, slot: NodeSlotId) -> Option<Self> {
+        (slot != NodeSlotId::INVALID).then_some(Self { slot, ..self })
+    }
+
+    pub fn containing_block(self) -> Option<Self> {
+        self.with_slot(crate::layout::shell_reads::layout_row_containing_block_if_live(
+            self.host(),
+            self.slot,
+        ))
+    }
+
+    /// The nearest box in the containing block chain, this one included, that keeps a scroll step by the delta to
+    /// itself instead of passing it on to a scroller around it.
+    pub fn box_ending_scroll_chain(self, delta_x: f64, delta_y: f64) -> Option<Self> {
+        let host = self.host();
+        self.with_slot(crate::painting::ffi::render_state_box_ending_scroll_chain(
+            host, self.slot, delta_x, delta_y,
+        ))
+    }
+
+    pub fn is_viewport(self) -> bool {
+        self.host()
+            .read_rows(forced_read(), false, |rows| rows.node_kind_if_live(self.slot))
+            == Some(NodeKind::Viewport)
+    }
+
+    pub fn absolute_padding_box_rect(self) -> CssPixelRect {
+        let mut rect = FfiCssPixelRect::default();
+        crate::layout::script_entries::layout_script_paintable_absolute_padding_box_rect(
+            self.host(),
+            self.slot,
+            &mut rect,
+        );
+        rect.into()
+    }
 }
 
 // https://drafts.csswg.org/css-scroll-snap-1/#re-snap
@@ -2261,13 +2312,23 @@ pub fn scrolls_smoothly(cx: impl OnMainThread, behavior: u8, element: Option<&No
     behavior == SMOOTH
 }
 
-/// Brings the layout of `document` up to date for a scroll of one of its elements, or of its viewport.
-pub fn update_layout_for_scroll(cx: impl OnMainThread, document: &NodeCell, of_an_element: bool) {
+/// How a scroll of a box of a document brings its layout up to date.
+#[derive(Clone, Copy)]
+pub enum ScrollLayoutUpdate {
+    ElementScroll,
+    ViewportScroll,
+    KeyScroll,
+    AutoScroll,
+}
+
+/// Brings the layout of `document` up to date for a scroll of one of its boxes.
+pub fn update_layout_for_scroll(cx: impl OnMainThread, document: &NodeCell, update: ScrollLayoutUpdate) {
     let (mut main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
-    let read = if of_an_element {
-        GeometryRead::ElementScroll
-    } else {
-        GeometryRead::NavigableViewportScroll
+    let read = match update {
+        ScrollLayoutUpdate::ElementScroll => GeometryRead::ElementScroll,
+        ScrollLayoutUpdate::ViewportScroll => GeometryRead::NavigableViewportScroll,
+        ScrollLayoutUpdate::KeyScroll => GeometryRead::KeyScroll,
+        ScrollLayoutUpdate::AutoScroll => GeometryRead::AutoScroll,
     };
     hooks::prepare_geometry_read(&mut main_thread, document, read);
 }

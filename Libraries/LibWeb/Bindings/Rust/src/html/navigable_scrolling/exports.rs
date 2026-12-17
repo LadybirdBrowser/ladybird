@@ -15,6 +15,7 @@ use libcompositing_rust::scrolling::USER_SCROLL_SETTLE_DELAY;
 use libcompositing_rust::scrolling::{ScrollAnimationKind, ScrollRequest};
 use libipc_rust::wire::{Decoder, Encoder};
 use libjs_rust::api::EmbedderCell;
+use libweb_rust::dom::cssom_view::KeyScroll;
 
 use super::adopt::FfiAsyncScrollUpdates;
 use super::gestures::ScrollGesturePhase;
@@ -22,8 +23,7 @@ use super::perform::ScrollOfScrollingBox;
 use super::{
     CompositorScrollRequest, Deadline, NavigableFacts, NavigableScrolling, NodeCell, NodeKind, NodeSlotId,
     ScrollBehavior, ScrollBox, ScrollKind, ScrollRequestState, ScrollTrigger, ScrollingWork, SnapPositionSelection,
-    SnapSelectionStrategyType, StableId, UserScrollGestureHold, UserScrollInput, create, point, queue_resolution_of,
-    subtract,
+    SnapSelectionStrategyType, StableId, UserScrollGestureHold, create, point, queue_resolution_of, subtract,
 };
 use crate::bindings::cpp_cell::{CppCell, vm_of_cell};
 use crate::bindings::world::StoredPromise;
@@ -51,7 +51,7 @@ unsafe fn document(document: *mut c_void, visual_viewport: *mut c_void) -> Optio
     })
 }
 
-/// Makes the cell of the scrolls of the navigable, which the navigable traces. `work` and `input` live as long as it.
+/// Makes the cell of the scrolls of the navigable, which the navigable traces. `work` lives as long as it.
 ///
 /// # Safety
 ///
@@ -63,7 +63,6 @@ pub unsafe extern "C" fn web_navigable_scrolling_create(
     active_document: *mut c_void,
     visual_viewport: *mut c_void,
     work: &mut *const ScrollingWork,
-    input: &mut *mut UserScrollInput,
 ) -> NonNull<c_void> {
     // SAFETY: Guaranteed by the caller.
     let (vm, navigable, active_document) = unsafe {
@@ -75,7 +74,6 @@ pub unsafe extern "C" fn web_navigable_scrolling_create(
     };
     let scrolling = create(vm, navigable, active_document);
     *work = scrolling.work.as_ptr();
-    *input = scrolling.input.as_ptr();
     scrolling.as_non_null().cast()
 }
 
@@ -391,6 +389,8 @@ pub enum ScrollingTeardown {
     RemovedFromAllLocalNavigables,
     DocumentReplaced,
     CompositorProcessReconnected,
+    /// Only the key that scrolled last is let go of, as it is released.
+    HeldScrollKey,
 }
 
 #[unsafe(no_mangle)]
@@ -409,6 +409,7 @@ pub extern "C" fn web_navigable_scrolling_tear_down(scrolling: &Scrolling, teard
             scrolling.cancel_hover_update_after_async_scroll();
             scrolling.cancel_scroll_sequences();
         }
+        ScrollingTeardown::HeldScrollKey => scrolling.release_held_scroll_key(),
         ScrollingTeardown::CompositorProcessReconnected => {
             scrolling.resolve_all_pending_async_scroll_operations();
             // A new compositor process has applied none of the scrolls this navigable asked the old one for.
@@ -533,94 +534,39 @@ pub unsafe extern "C" fn web_navigable_scrolling_perform_a_scroll(
     promise.raw().as_non_null().cast()
 }
 
-/// # Safety
-///
-/// `slots` must hold `count` rows.
+/// The default action of a key that scrolls `document`, the active document, from `scroll_target`, which keeps the
+/// gesture of each box it scrolls in progress until it is released.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_navigable_scrolling_first_box_a_continued_scroll_step_moves(
+pub extern "C" fn web_navigable_scrolling_scroll_for_key(
     scrolling: &Scrolling,
     document: &NodeCell,
-    slots: *const u32,
-    count: usize,
-    delta: FfiCssPixelPoint,
-    animation_kind: ScrollAnimationKind,
-) -> usize {
+    scroll_target: Option<&NodeCell>,
+    key: u32,
+    scroll: KeyScroll,
+) {
     let _call_in = scrolling.call_in(None);
-    // SAFETY: Guaranteed by the caller.
-    let slots = unsafe { ak::slice_from_raw_parts(slots, count) };
-    slots
-        .iter()
-        .position(|slot| {
-            scrolling.continued_scroll_step_moves(layout_box(document, *slot), delta.into(), animation_kind)
-        })
-        .unwrap_or(count)
+    scrolling.scroll_for_key(document, scroll_target, key, scroll);
 }
 
+/// Scrolls by a wheel step from the box in the row `slot` that the compositor knows no scroller for.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_navigable_scrolling_scroll_scrolling_box_by_delta(
+pub extern "C" fn web_navigable_scrolling_scroll_by_wheel_step(
     scrolling: &Scrolling,
     document: &NodeCell,
     slot: u32,
-    delta: FfiCssPixelPoint,
-    scroll_kind: ScrollKind,
-    animation_kind: ScrollAnimationKind,
-) -> bool {
+    delta_x: f64,
+    delta_y: f64,
+    performed_default_action: &mut bool,
+) {
     let _call_in = scrolling.call_in(None);
-    scrolling.scroll_scrolling_box_by_delta(layout_box(document, slot), delta.into(), scroll_kind, animation_kind)
-}
-
-/// The navigable must have an active document.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_navigable_scrolling_scroll_viewport_by_delta(
-    scrolling: &Scrolling,
-    delta: FfiCssPixelPoint,
-    scroll_kind: ScrollKind,
-    animation_kind: ScrollAnimationKind,
-) -> bool {
-    let _call_in = scrolling.call_in(None);
-    scrolling.scroll_viewport_by_delta(delta.into(), ScrollBehavior::Smooth, scroll_kind, animation_kind)
-}
-
-/// # Safety
-///
-/// `slots` must point at `count` slots.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_navigable_scrolling_perform_a_scroll_step_for_key_input(
-    scrolling: &Scrolling,
-    document: &NodeCell,
-    slots: *const u32,
-    count: usize,
-    delta: FfiCssPixelPoint,
-    strategy_type: SnapSelectionStrategyType,
-) -> bool {
-    let _call_in = scrolling.call_in(None);
-    // SAFETY: Guaranteed by the caller.
-    let slots = unsafe { ak::slice_from_raw_parts(slots, count) };
-    let delta = delta.into();
-    let Some(slot) = slots.iter().find(|slot| {
-        scrolling.continued_scroll_step_moves(layout_box(document, **slot), delta, ScrollAnimationKind::Keyboard)
-    }) else {
-        return false;
-    };
-    scrolling.perform_a_scroll_step_for_key_input(layout_box(document, *slot), delta, strategy_type)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_navigable_scrolling_perform_a_snapped_scroll_for_key_input(
-    scrolling: &Scrolling,
-    document: &NodeCell,
-    slot: u32,
-    delta: FfiCssPixelPoint,
-    strategy_type: SnapSelectionStrategyType,
-    scroll_kind: ScrollKind,
-) -> bool {
-    let _call_in = scrolling.call_in(None);
-    scrolling.perform_a_snapped_scroll_for_key_input(
+    let viewport = ScrollBox::of_node(super::on_main_thread(), document, document);
+    scrolling.scroll_by_wheel_step(
         layout_box(document, slot),
-        delta.into(),
-        strategy_type,
-        scroll_kind,
-    )
+        viewport,
+        delta_x,
+        delta_y,
+        performed_default_action,
+    );
 }
 
 /// The caller destroys the hold with web_navigable_scrolling_destroy_user_scroll_gesture_hold().

@@ -881,8 +881,14 @@ bool LocalNavigable::store_scroll_offset(Web::AsyncScrollNodeStableID stable_nod
 GC::ForeignCell& LocalNavigable::scrolling()
 {
     if (!m_scrolling)
-        m_scrolling = web_navigable_scrolling_create(*this, m_active_document.ptr(), m_active_document ? m_active_document->visual_viewport().ptr() : nullptr, &m_scrolling_work, &m_user_scroll_input);
+        m_scrolling = web_navigable_scrolling_create(*this, m_active_document.ptr(), m_active_document ? m_active_document->visual_viewport().ptr() : nullptr, &m_scrolling_work);
     return *m_scrolling;
+}
+
+void LocalNavigable::release_held_scroll_key()
+{
+    if (has_scrolling_work(ScrollingWork::HasHeldScrollKey))
+        web_navigable_scrolling_tear_down(*m_scrolling, ScrollingTeardown::HeldScrollKey);
 }
 
 // https://html.spec.whatwg.org/multipage/document-sequences.html#nav-document

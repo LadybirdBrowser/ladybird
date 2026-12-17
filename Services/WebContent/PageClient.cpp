@@ -276,7 +276,7 @@ void PageClient::set_has_focus(bool has_focus)
     // document the page hosts records again, which records the output that read the focus state again.
     for (auto const& navigable : page().hosted_navigables()) {
         if (!has_focus)
-            navigable->event_handler().release_held_scroll_key();
+            navigable->release_held_scroll_key();
         auto document = navigable->active_document();
         if (!document)
             continue;

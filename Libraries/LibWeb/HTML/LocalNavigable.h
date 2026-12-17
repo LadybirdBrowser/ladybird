@@ -84,19 +84,13 @@ struct ScrollingWork {
         HasUserScrollGesture = 1 << 4,
         HasUserScrollInFlight = 1 << 5,
         HasWheelUserScrollGestureHold = 1 << 6,
+        HasHeldScrollKey = 1 << 7,
     };
     u8 flags;
+    u32 held_scroll_key;
     u64 compositor_user_input_scroll_count;
     bool has_wheel_latched_scroller;
     Web::AsyncScrollNodeStableID wheel_latched_scroller;
-};
-
-// The user input being handled, which the scrolls of a navigable scroll by. Laid out as UserScrollInput in
-// Bindings/Rust/src/html/navigable_scrolling/mod.rs.
-struct UserScrollInput {
-    // The hold that the input holds the boxes it scrolls with, which its handler lends for as long as it is set.
-    UserScrollGestureHold* hold;
-    Compositing::SnapSelectionStrategy::Type intent;
 };
 
 class WEB_API LocalNavigable : public Navigable {
@@ -287,12 +281,9 @@ public:
     bool store_scroll_offset(Web::AsyncScrollNodeStableID, CSSPixelPoint, Painting::CompositorScrollRequest);
     // The scrolls of the boxes of this navigable, a cell of Bindings/Rust/src/html/navigable_scrolling.
     GC::ForeignCell& scrolling();
-    UserScrollInput& user_scroll_input()
-    {
-        scrolling();
-        return *m_user_scroll_input;
-    }
     bool has_scrolling_work(ScrollingWork::Flag flag) const { return m_scrolling_work && (m_scrolling_work->flags & flag); }
+    bool holds_scroll_key(u32 key) const { return has_scrolling_work(ScrollingWork::HasHeldScrollKey) && m_scrolling_work->held_scroll_key == key; }
+    void release_held_scroll_key();
     u64 compositor_user_input_scroll_count() const { return m_scrolling_work ? m_scrolling_work->compositor_user_input_scroll_count : 0; }
     Optional<Web::AsyncScrollNodeStableID> wheel_latched_scroller() const
     {
@@ -589,14 +580,13 @@ private:
     Optional<double> m_raster_scale_of_embedding;
     GC::Ptr<GC::ForeignCell> m_scrolling;
     ScrollingWork const* m_scrolling_work { nullptr };
-    UserScrollInput* m_user_scroll_input { nullptr };
     bool m_is_re_snapping_scroll_containers { false };
 };
 
 extern "C" {
 
 // Defined in Bindings/Rust/src/html/navigable_scrolling/exports.rs.
-GC::ForeignCell* web_navigable_scrolling_create(LocalNavigable&, DOM::Document* active_document, GC::ForeignCell* visual_viewport, ScrollingWork const** work, UserScrollInput** input);
+GC::ForeignCell* web_navigable_scrolling_create(LocalNavigable&, DOM::Document* active_document, GC::ForeignCell* visual_viewport, ScrollingWork const** work);
 void web_navigable_scrolling_set_active_document(GC::ForeignCell&, DOM::Document*, GC::ForeignCell* visual_viewport);
 bool web_navigable_scrolling_store_scroll_offset(GC::ForeignCell&, Web::AsyncScrollNodeStableID, CSSPixelPoint, Painting::CompositorScrollRequest);
 void web_navigable_scrolling_did_store_viewport_scroll_offset(GC::ForeignCell&, Web::AsyncScrollNodeStableID, Painting::CompositorScrollRequest, bool moved);
@@ -616,17 +606,16 @@ enum class ScrollingTeardown : u8 {
     RemovedFromAllLocalNavigables,
     DocumentReplaced,
     CompositorProcessReconnected,
+    HeldScrollKey,
 };
 void web_navigable_scrolling_tear_down(GC::ForeignCell&, ScrollingTeardown);
 void web_navigable_scrolling_take_unsent_scroll_requests(GC::ForeignCell&, u8 const** bytes, size_t* size);
 void web_navigable_scrolling_give_back_unsent_scroll_requests(GC::ForeignCell&, u8 const*, size_t);
 // Performs a scroll of the element, or of the viewport for none.
 WebIDL::Promise* web_navigable_scrolling_perform_a_scroll(GC::ForeignCell&, DOM::Element*, i64 element_id, CSSPixelPoint position, Bindings::ScrollBehavior, bool has_relative_displacement, CSSPixelPoint relative_displacement);
-size_t web_navigable_scrolling_first_box_a_continued_scroll_step_moves(GC::ForeignCell&, DOM::Document&, u32 const* slots, size_t count, CSSPixelPoint delta, Compositing::ScrollAnimationKind);
-bool web_navigable_scrolling_scroll_scrolling_box_by_delta(GC::ForeignCell&, DOM::Document&, u32 slot, CSSPixelPoint delta, Painting::ScrollKind, Compositing::ScrollAnimationKind);
-bool web_navigable_scrolling_scroll_viewport_by_delta(GC::ForeignCell&, CSSPixelPoint delta, Painting::ScrollKind, Compositing::ScrollAnimationKind);
-bool web_navigable_scrolling_perform_a_scroll_step_for_key_input(GC::ForeignCell&, DOM::Document&, u32 const* slots, size_t count, CSSPixelPoint delta, Compositing::SnapSelectionStrategy::Type);
-bool web_navigable_scrolling_perform_a_snapped_scroll_for_key_input(GC::ForeignCell&, DOM::Document&, u32 slot, CSSPixelPoint delta, Compositing::SnapSelectionStrategy::Type, Painting::ScrollKind);
+// The default action of a key that scrolls, a DOM::RustFFI::KeyScroll, from the scroll target.
+void web_navigable_scrolling_scroll_for_key(GC::ForeignCell&, DOM::Document&, DOM::Node const* scroll_target, u32 key, u8 scroll);
+void web_navigable_scrolling_scroll_by_wheel_step(GC::ForeignCell&, DOM::Document&, u32 slot, double delta_x, double delta_y, bool& performed_default_action);
 bool web_navigable_scrolling_scroll_box_by_user_input(GC::ForeignCell&, UserScrollGestureHold*, DOM::Document&, u32 slot, double delta_x, double delta_y);
 enum class VisualViewportZoom : u8 {
     Reset,

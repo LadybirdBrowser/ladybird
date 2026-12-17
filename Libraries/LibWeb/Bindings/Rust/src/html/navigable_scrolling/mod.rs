@@ -15,6 +15,7 @@ mod exports;
 mod gestures;
 mod perform;
 mod requests;
+mod user_input;
 
 use core::cell::RefCell;
 use core::ffi::c_void;
@@ -32,7 +33,7 @@ use libcompositing_rust::scrolling::{ScrollAnimationKind, ScrollRequest};
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, GcWeak, MarkedVec, Trace, Vm};
 use libweb_rust::dom::bindings::OnMainThreadByContract;
 use libweb_rust::dom::box_description::FfiAsyncScrollNodeStableId as StableId;
-use libweb_rust::dom::cssom_view::{self, ScrollBox, ScrollBoxLookup};
+use libweb_rust::dom::cssom_view::{self, ScrollBox, ScrollBoxLookup, ScrollLayoutUpdate};
 use libweb_rust::dom::node::NodeCell;
 
 use crate::bindings::cpp_cell::{CppCell, vm_of_cell};
@@ -100,6 +101,7 @@ pub(crate) struct NavigableFacts {
 #[derive(Clone, Copy)]
 pub(crate) struct ScrollingWork {
     flags: u8,
+    held_scroll_key: u32,
     compositor_user_input_scroll_count: u64,
     has_wheel_latched_scroller: bool,
     wheel_latched_scroller: StableId,
@@ -113,13 +115,13 @@ impl ScrollingWork {
     const HAS_USER_SCROLL_GESTURE: u8 = 1 << 4;
     const HAS_USER_SCROLL_IN_FLIGHT: u8 = 1 << 5;
     const HAS_WHEEL_USER_SCROLL_GESTURE_HOLD: u8 = 1 << 6;
+    const HAS_HELD_SCROLL_KEY: u8 = 1 << 7;
 }
 
-/// The user input being handled, which C++ sets without calling in. Laid out as HTML::UserScrollInput.
-#[repr(C)]
+/// The user input being handled.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct UserScrollInput {
-    /// The hold that the input holds the boxes it scrolls with, which its handler lends for as long as it is set.
+    /// The hold that the input holds the boxes it scrolls with, which is lent for as long as it is set.
     hold: Option<NonNull<UserScrollGestureHold>>,
     intent: SnapSelectionStrategyType,
 }
@@ -365,6 +367,9 @@ struct State {
     last_scroll_move_ordinal: u64,
     compositor_user_scroll_gesture_hold: Option<Box<UserScrollGestureHold>>,
     wheel_user_scroll_gesture_hold: Option<Box<UserScrollGestureHold>>,
+    /// The key that scrolled last while it is held, which holds the boxes it scrolls.
+    held_scroll_key: Option<u32>,
+    scroll_key_gesture_hold: Option<Box<UserScrollGestureHold>>,
     user_scroll_gesture_hold_counts: HashMap<StableId, usize>,
     compositor_wheel_latched_scroller: Option<StableId>,
     scroll_sequences_may_have_completed: bool,
@@ -397,7 +402,7 @@ pub(crate) struct NavigableScrolling {
     active_document: GcRefCell<Option<Document>>,
     #[gc(untraced = "C++ reads it")]
     work: core::cell::Cell<ScrollingWork>,
-    #[gc(untraced = "C++ writes it")]
+    #[gc(untraced = "it holds no GC cells")]
     input: core::cell::Cell<UserScrollInput>,
     #[gc(untraced = "the bookkeeping holds no GC cells")]
     state: RefCell<State>,
@@ -455,6 +460,7 @@ fn create(vm: &Vm, navigable: CppCell, active_document: Option<Document>) -> Scr
         active_document: GcRefCell::new(active_document),
         work: core::cell::Cell::new(ScrollingWork {
             flags: 0,
+            held_scroll_key: 0,
             compositor_user_input_scroll_count: 0,
             has_wheel_latched_scroller: false,
             wheel_latched_scroller: StableId::of(0, NodeKind::Viewport),
@@ -705,8 +711,8 @@ impl NavigableScrolling {
         point(rect.x, rect.y)
     }
 
-    fn update_layout_for_scroll(&self, document: &Document, of_an_element: bool) {
-        cssom_view::update_layout_for_scroll(on_main_thread(), document.node(), of_an_element);
+    fn update_layout_for_scroll(&self, document: &Document, update: ScrollLayoutUpdate) {
+        cssom_view::update_layout_for_scroll(on_main_thread(), document.node(), update);
         self.forget_facts();
     }
 
@@ -819,9 +825,11 @@ impl NavigableScrolling {
             state.wheel_user_scroll_gesture_hold.is_some(),
             ScrollingWork::HAS_WHEEL_USER_SCROLL_GESTURE_HOLD,
         );
+        note(state.held_scroll_key.is_some(), ScrollingWork::HAS_HELD_SCROLL_KEY);
         let latched_scroller = state.compositor_wheel_latched_scroller;
         self.work.set(ScrollingWork {
             flags,
+            held_scroll_key: state.held_scroll_key.unwrap_or(0),
             compositor_user_input_scroll_count: state.compositor_context_user_input_scroll_count,
             has_wheel_latched_scroller: latched_scroller.is_some(),
             wheel_latched_scroller: latched_scroller.unwrap_or(self.work.get().wheel_latched_scroller),
@@ -930,7 +938,7 @@ impl NavigableScrolling {
         if !document.scroll_event_target(id).is_some() {
             return false;
         }
-        self.update_layout_for_scroll(&document, true);
+        self.update_layout_for_scroll(&document, ScrollLayoutUpdate::ElementScroll);
         document
             .scroll_box(id, ScrollBoxLookup::Layout)
             .is_some_and(|scrolling_box| self.set_scroll_offset(scrolling_box, offset, request))
