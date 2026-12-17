@@ -127,7 +127,6 @@ impl Generator<'_> {
         let mut declaration_kind = DeclarationKind::Var;
         let mut declared_resource = None;
 
-        let mut pending_logical = None;
         let mut row = first_row;
         while row < end_row {
             // SAFETY: All columns have a row for every node of the tree, and `end_row` is at most one past the last.
@@ -333,15 +332,11 @@ impl Generator<'_> {
                     self.update(operator, row_tag == tag::PREFIX_UPDATE, value_is_used);
                 }
                 tag::CONDITIONAL => self.end_branch_expression(),
-                tag::MARK_CONDITIONAL_TEST => self.conditional_after_test(pending_logical.take(), self.result_use(b)),
+                tag::MARK_CONDITIONAL_TEST => self.conditional_after_test(self.result_use(b)),
                 tag::MARK_CONDITIONAL_ELSE => self.conditional_after_consequent(),
                 tag::MARK_LOGICAL => {
                     let result_use = self.result_use(b);
-                    self.logical_after_left(
-                        logical_operator_of_mark(a),
-                        result_use,
-                        pending_logical.take().is_some(),
-                    );
+                    self.logical_after_left(logical_operator_of_mark(a), result_use);
                 }
                 tag::MARK_DISCARD => self.discard_value(),
                 tag::SEQUENCE => {}
@@ -379,7 +374,7 @@ impl Generator<'_> {
                 tag::VAR | tag::LET | tag::CONST | tag::USING | tag::AWAIT_USING | tag::EMPTY => {}
                 tag::MARK_IF_TEST => {
                     self.reset_completion();
-                    self.if_after_test(pending_logical.take());
+                    self.if_after_test();
                 }
                 tag::MARK_ELSE => self.if_else(),
                 tag::IF => self.if_end(),
@@ -452,7 +447,7 @@ impl Generator<'_> {
                                     && tags[row + 1] == tag::MARK_LOGICAL
                                     && a_column[row + 1] == u32::from(other) =>
                         {
-                            pending_logical = Some(operator);
+                            self.share_branches(operator);
                         }
                         BinaryOrLogical::Logical(_) => self.end_branch_expression(),
                     }

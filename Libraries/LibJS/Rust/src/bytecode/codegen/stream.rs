@@ -714,6 +714,8 @@ pub(super) struct BranchExpression {
     result: BranchResult,
     pending: Label,
     first_temporary: u32,
+    /// The operator, once the expression is complete and what comes next takes over its branches.
+    shared: Option<LogicalOp>,
 }
 
 /// What is going on around the code being emitted, innermost last.
@@ -2724,9 +2726,9 @@ impl Generator<'_> {
 
     /// When a test ends in `&&` or `||`, its left operand already branched. Send that
     /// branch directly to its arm and test only the right operand here.
-    fn branch_on_test(&mut self, logical: Option<LogicalOp>, expression: bool) -> (Label, u32) {
+    fn branch_on_test(&mut self, expression: bool) -> (Label, u32) {
         let (test, first_temporary) = self.pop_operand();
-        let (else_label, then_label, first_temporary) = if let Some(operator) = logical {
+        let (else_label, then_label, first_temporary) = if let Some(operator) = self.shared_branches() {
             // logical_after_left already copied the locals on the stack.
             let BranchExpression {
                 pending,
@@ -2752,14 +2754,15 @@ impl Generator<'_> {
     }
 
     /// The value on top of the stack is the test of a conditional expression.
-    pub(super) fn conditional_after_test(&mut self, logical: Option<LogicalOp>, result_use: ResultUse) {
-        let (else_label, first_temporary) = self.branch_on_test(logical, true);
+    pub(super) fn conditional_after_test(&mut self, result_use: ResultUse) {
+        let (else_label, first_temporary) = self.branch_on_test(true);
         self.release_temporaries_from(first_temporary);
         let result = self.branch_result(result_use);
         self.push_branch_expression(BranchExpression {
             result,
             pending: else_label,
             first_temporary,
+            shared: None,
         });
     }
 
@@ -2779,10 +2782,13 @@ impl Generator<'_> {
     }
 
     /// The value on top of the stack is the left side of `&&`, `||` or `??`.
-    pub(super) fn logical_after_left(&mut self, operator: LogicalOp, result_use: ResultUse, continuing: bool) {
+    pub(super) fn logical_after_left(&mut self, operator: LogicalOp, result_use: ResultUse) {
         let (left, first_temporary) = self.pop_operand();
-        let expression = if continuing {
-            self.pop_branch_expression()
+        let expression = if self.shared_branches().is_some() {
+            BranchExpression {
+                shared: None,
+                ..self.pop_branch_expression()
+            }
         } else {
             self.copy_locals_on_stack();
             self.release_temporaries_from(first_temporary);
@@ -2790,6 +2796,7 @@ impl Generator<'_> {
                 result: self.branch_result(result_use),
                 pending: self.new_label(),
                 first_temporary,
+                shared: None,
             }
         };
         match expression.result {
@@ -2832,6 +2839,20 @@ impl Generator<'_> {
                 ..
             }))
         )
+    }
+
+    pub(super) fn share_branches(&mut self, operator: LogicalOp) {
+        let Some(Control::BranchExpression(expression)) = self.context.stream.controls.last_mut() else {
+            unreachable!("a logical expression is what is going on")
+        };
+        expression.shared = Some(operator);
+    }
+
+    fn shared_branches(&self) -> Option<LogicalOp> {
+        match self.context.stream.controls.last() {
+            Some(Control::BranchExpression(expression)) => expression.shared,
+            _ => None,
+        }
     }
 
     fn branch_result(&mut self, result_use: ResultUse) -> BranchResult {
@@ -3564,8 +3585,8 @@ impl Generator<'_> {
         self.end_of_statement();
     }
 
-    pub(super) fn if_after_test(&mut self, logical: Option<LogicalOp>) {
-        let (else_label, _) = self.branch_on_test(logical, false);
+    pub(super) fn if_after_test(&mut self) {
+        let (else_label, _) = self.branch_on_test(false);
         self.end_of_statement();
         self.context.stream.controls.push(Control::If { pending: else_label });
     }
