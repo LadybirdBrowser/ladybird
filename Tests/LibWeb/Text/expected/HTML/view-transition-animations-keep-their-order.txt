@@ -1,0 +1,2 @@
+html::view-transition-group(a), html::view-transition-old(a), html::view-transition-old(a), html::view-transition-new(a), html::view-transition-new(a), b
+changes: 0

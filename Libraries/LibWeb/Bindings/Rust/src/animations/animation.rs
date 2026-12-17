@@ -1142,14 +1142,26 @@ fn dispatch_pending_css_event(
 ) {
     use crate::css::animation_event::{AnimationEvent, AnimationEventInit, EventAnimation};
     use crate::css::transition_event::{TransitionEvent, TransitionEventInit};
+    use libweb_rust::dom::bindings::OnMainThreadByContract;
+    use libweb_rust::dom::view_transition_tree::view_transition_pseudo_element_target;
     use libweb_rust::web_animations::{CssEventType, pseudo_element_name};
 
     let (owning_element, pseudo_element) = animation
         .owning_element()
         .expect("a CSS animation or transition with events has an owning element");
-    let pseudo_element = pseudo_element.map_or_else(Utf16String::default, |pseudo_element| {
-        Utf16String::from_utf8(&format!("::{}", pseudo_element_name(pseudo_element)))
-    });
+    // NB: The event of an animation of an element of a view transition tree is the event of the view transition
+    //     pseudo-element that element stands for.
+    // SAFETY: Events are dispatched on the main thread.
+    let cx = unsafe { OnMainThreadByContract::new() };
+    let (owning_element, pseudo_element) = match view_transition_pseudo_element_target(cx, owning_element) {
+        Some((originating_element, pseudo_element)) => (originating_element, pseudo_element),
+        None => (
+            owning_element,
+            pseudo_element.map_or_else(Utf16String::default, |pseudo_element| {
+                Utf16String::from_utf8(&format!("::{}", pseudo_element_name(pseudo_element)))
+            }),
+        ),
+    };
     let event_name = Utf16String::from_utf8(match event.css_event_type {
         CssEventType::AnimationStart => "animationstart",
         CssEventType::AnimationEnd => "animationend",

@@ -357,16 +357,10 @@ pub unsafe extern "C" fn rust_dom_view_transition_tree_element(
     kind: u8,
     name: usize,
 ) -> RawNullableNodeRef {
-    use crate::css::selector::PseudoElementType;
     // SAFETY: Guaranteed by the caller.
     let (_, originating_element) = unsafe { main_thread_and_node(originating_element) };
-    let pseudo_element = match kind {
-        kind if kind == PseudoElementType::ViewTransition as u8 => ViewTransitionPseudoElement::ViewTransition,
-        kind if kind == PseudoElementType::ViewTransitionGroup as u8 => ViewTransitionPseudoElement::Group,
-        kind if kind == PseudoElementType::ViewTransitionImagePair as u8 => ViewTransitionPseudoElement::ImagePair,
-        kind if kind == PseudoElementType::ViewTransitionOld as u8 => ViewTransitionPseudoElement::Old,
-        kind if kind == PseudoElementType::ViewTransitionNew as u8 => ViewTransitionPseudoElement::New,
-        _ => return None.into(),
+    let Some(pseudo_element) = view_transition_pseudo_element_of_kind(kind) else {
+        return None.into();
     };
     view_transition_tree_element(originating_element, pseudo_element, name).into()
 }
@@ -399,4 +393,78 @@ fn view_transition_tree_element(
         view_transition_pseudo_element_of(image)
             .is_some_and(|(image_pseudo_element, _, _)| image_pseudo_element == pseudo_element)
     })
+}
+
+/// The element and the pseudo-element that script sees as the target of an animation effect that targets the host's
+/// `DOM::Element` `element`: the originating element and the serialization of the view transition pseudo-element that
+/// `element` stands for, where it is an element of a view transition tree, and none otherwise. It stands for it after
+/// it has left the tree too.
+pub fn view_transition_pseudo_element_target(
+    cx: impl OnMainThread,
+    element: NonNull<c_void>,
+) -> Option<(NonNull<c_void>, ak::Utf16String)> {
+    // SAFETY: The caller hands over a live element.
+    let element = super::bindings::node(cx, unsafe { element.cast::<NodeCell>().as_ref() });
+    let (pseudo_element, name, originating_element) = view_transition_pseudo_element_of(element)?;
+    let mut serialization: Vec<u16> = "::"
+        .encode_utf16()
+        .chain(pseudo_element.name().encode_utf16())
+        .collect();
+    if let Some(name) = name {
+        let name = crate::css::typed_om::serialize_an_identifier(&ak::Utf16String::from_utf16(&name.to_utf16()));
+        serialization.push(u16::from(b'('));
+        serialization.extend_from_slice(&name.to_utf16());
+        serialization.push(u16::from(b')'));
+    }
+    Some((
+        NonNull::from(originating_element.cell()).cast(),
+        ak::Utf16String::from_utf16(&serialization),
+    ))
+}
+
+/// The element of the view transition tree of the host's `DOM::Element` `originating_element` that stands for its
+/// view transition pseudo-element `pseudo_element`, as a `<pseudo-element-selector>` that parsed as one names it, if
+/// the tree has one.
+pub fn view_transition_tree_element_for(
+    cx: impl OnMainThread,
+    originating_element: NonNull<c_void>,
+    pseudo_element: &crate::animations::bindings_api::ParsedPseudoElement,
+) -> Option<NonNull<c_void>> {
+    // SAFETY: The caller hands over a live element.
+    let originating_element = super::bindings::node(cx, unsafe { originating_element.cast::<NodeCell>().as_ref() });
+    let name = pseudo_element.name_argument();
+    let pseudo_element = view_transition_pseudo_element_of_kind(pseudo_element.kind())?;
+    let name = name.map_or(0, |name| name.raw_identity());
+    view_transition_tree_element(originating_element, pseudo_element, name)
+        .map(|element| NonNull::from(element.cell()).cast())
+}
+
+/// The view transition pseudo-element whose `CSS::PseudoElement` is `kind`.
+fn view_transition_pseudo_element_of_kind(kind: u8) -> Option<ViewTransitionPseudoElement> {
+    use crate::css::selector::PseudoElementType;
+    Some(match kind {
+        kind if kind == PseudoElementType::ViewTransition as u8 => ViewTransitionPseudoElement::ViewTransition,
+        kind if kind == PseudoElementType::ViewTransitionGroup as u8 => ViewTransitionPseudoElement::Group,
+        kind if kind == PseudoElementType::ViewTransitionImagePair as u8 => ViewTransitionPseudoElement::ImagePair,
+        kind if kind == PseudoElementType::ViewTransitionOld as u8 => ViewTransitionPseudoElement::Old,
+        kind if kind == PseudoElementType::ViewTransitionNew as u8 => ViewTransitionPseudoElement::New,
+        _ => return None,
+    })
+}
+
+/// Has `visit` visit each element of the view transition tree of the document element `element`, in tree order.
+pub(crate) fn for_each_view_transition_tree_element(element: NodeRef, mut visit: impl FnMut(NodeRef)) {
+    let Some(root) = view_transition_tree_of(element) else {
+        return;
+    };
+    let mut node = root.next_in_subtree(root);
+    while let Some(current) = node {
+        visit(current);
+        node = current.next_in_subtree(root);
+    }
+}
+
+/// The root of the view transition tree whose host is `element`, if it is a document element with one.
+fn view_transition_tree_of(element: NodeRef) -> Option<NodeRef> {
+    view_transition_tree_root(element.document()).filter(|root| root.host() == Some(element))
 }

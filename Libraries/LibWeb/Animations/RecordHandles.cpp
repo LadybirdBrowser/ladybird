@@ -548,8 +548,10 @@ extern "C" WEB_API CommitStylesResult web_animation_commit_styles(RustFFI::Anima
     //    1. If target is not an element capable of having a style attribute (for example, it is a pseudo-element or is
     //       an element in a document format for which style attributes are not defined) throw a
     //       "NoModificationAllowedError" DOMException and abort these steps.
+    // NB: An element that stands for a pseudo-element of another element, as the elements of a view transition tree
+    //     do, is that pseudo-element.
     auto const& namespace_uri = target->namespace_uri();
-    if (effect->pseudo_element_type().has_value() || (namespace_uri != Namespace::HTML && namespace_uri != Namespace::SVG && namespace_uri != Namespace::MathML))
+    if (effect->pseudo_element_type().has_value() || target->associated_shadow_host_pseudo_element().has_value() || (namespace_uri != Namespace::HTML && namespace_uri != Namespace::SVG && namespace_uri != Namespace::MathML))
         return CommitStylesResult::TargetCannotHaveInlineStyle;
 
     OrderedHashMap<CSS::PropertyNameAndID, NonnullRefPtr<CSS::StyleValue const>> declarations;
