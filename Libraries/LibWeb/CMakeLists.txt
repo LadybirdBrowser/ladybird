@@ -166,7 +166,6 @@ set(SOURCES
     DOM/Slottable.cpp
     DOM/StaticRange.cpp
     DOM/SubtreeInsertionScope.cpp
-    DOM/StyleElementBase.cpp
     DOM/Text.cpp
     DOM/Utils.cpp
     DOM/XMLDocument.cpp
@@ -272,7 +271,6 @@ set(SOURCES
     HTML/HTMLObjectElement.cpp
     HTML/HTMLOrSVGOrMathMLElement.cpp
     HTML/HTMLScriptElement.cpp
-    HTML/HTMLStyleElement.cpp
     HTML/HTMLTextAreaElement.cpp
     HTML/HTMLTrackElement.cpp
     HTML/HTMLVideoElement.cpp
@@ -460,7 +458,6 @@ set(SOURCES
     SVG/SVGLength.cpp
     SVG/SVGLengthValue.cpp
     SVG/SVGResourceDocument.cpp
-    SVG/SVGStyleElement.cpp
     SVG/SVGTextContentElement.cpp
     SVG/SVGTextPositioningElement.cpp
     SVG/TagNames.cpp
@@ -670,6 +667,7 @@ generate_rust_ffi_headers(
         HTML/HTMLSlotElement.h
         HTML/HTMLSourceElement.h
         HTML/HTMLSpanElement.h
+        HTML/HTMLStyleElement.h
         HTML/HTMLSummaryElement.h
         HTML/HTMLTableCaptionElement.h
         HTML/HTMLTableCellElement.h
@@ -736,6 +734,7 @@ generate_rust_ffi_headers(
         SVG/SVGScriptElement.h
         SVG/SVGSetElement.h
         SVG/SVGStopElement.h
+        SVG/SVGStyleElement.h
         SVG/SVGSwitchElement.h
         SVG/SVGSymbolElement.h
         SVG/SVGTSpanElement.h

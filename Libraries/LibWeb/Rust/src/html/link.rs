@@ -97,10 +97,16 @@ pub struct SheetSlot(Cell<*const c_void>);
 
 /// A sheet an element holds, as an `Rc` or as a [`ScopeSheet`], which also keeps the state of the sheet alive.
 #[repr(transparent)]
-struct HeldSheet<T: RawSheet>(Cell<*const NativeStyleSheet>, PhantomData<T>);
+pub(crate) struct HeldSheet<T: RawSheet>(Cell<*const NativeStyleSheet>, PhantomData<T>);
+
+impl<T: RawSheet> Default for HeldSheet<T> {
+    fn default() -> Self {
+        Self(Cell::new(core::ptr::null()), PhantomData)
+    }
+}
 
 impl<T: RawSheet> HeldSheet<T> {
-    fn get(&self) -> Option<Rc<NativeStyleSheet>> {
+    pub(crate) fn get(&self) -> Option<Rc<NativeStyleSheet>> {
         let sheet = self.0.get();
         // SAFETY: A held sheet is a live sheet that an Rc owns.
         (!sheet.is_null()).then(|| unsafe { NativeStyleSheet::retained_from_raw(sheet) })
@@ -110,13 +116,13 @@ impl<T: RawSheet> HeldSheet<T> {
         !self.0.get().is_null()
     }
 
-    fn take(&self) -> Option<T> {
+    pub(crate) fn take(&self) -> Option<T> {
         let sheet = self.0.replace(std::ptr::null());
         // SAFETY: The field owned what into_raw() left.
         (!sheet.is_null()).then(|| unsafe { T::from_raw(sheet) })
     }
 
-    fn set(&self, sheet: Option<T>) {
+    pub(crate) fn set(&self, sheet: Option<T>) {
         drop(self.take());
         if let Some(sheet) = sheet {
             self.0.set(sheet.into_raw());

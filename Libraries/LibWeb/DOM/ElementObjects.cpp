@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibWeb/CSS/CSSStyleProperties.h>
 #include <LibWeb/DOM/ElementLayout.h>
 #include <LibWeb/DOM/NodeClassHeadersGenerated.h>
 

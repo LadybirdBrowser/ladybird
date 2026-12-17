@@ -21,9 +21,9 @@
 #include <LibWeb/CSS/StyleScope.h>
 #include <LibWeb/CSS/StyleSheetImport.h>
 #include <LibWeb/CSS/StyleSheetState.h>
+#include <LibWeb/ContentSecurityPolicy/BlockingAlgorithms.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/RustFFI.h>
-#include <LibWeb/DOM/StyleElementBase.h>
 #include <LibWeb/DOMURL/DOMURL.h>
 #include <LibWeb/HTML/HTMLLinkElement.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
@@ -608,8 +608,8 @@ void StyleSheetState::check_if_loading_completed()
     auto state = loading_state();
     if (state == LoadingState::Loaded || state == LoadingState::Error) {
         // We're finished loading, so propagate that to our owner.
-        if (auto* style_element = as_if<DOM::StyleElementBase>(owner_node())) {
-            style_element->finished_loading_critical_subresources(state == LoadingState::Error ? DOM::StyleElementBase::AnyFailed::Yes : DOM::StyleElementBase::AnyFailed::No);
+        if (auto* owner = owner_node(); owner && (owner->is_html_style_element() || owner->is_svg_style_element())) {
+            DOM::RustFFI::rust_html_style_element_finished_loading_critical_subresources(owner, state == LoadingState::Error);
         } else if (auto* link_element = as_if<HTML::HTMLLinkElement>(owner_node())) {
             link_element->finished_loading_critical_style_subresources(state == LoadingState::Error ? HTML::HTMLLinkElement::AnyFailed::Yes : HTML::HTMLLinkElement::AnyFailed::No);
         } else if (auto* import_rule = owner_import()) {
@@ -717,6 +717,43 @@ void StyleSheetState::set_parent_css_style_sheet(StyleSheetState* parent)
     m_parent_style_sheet = parent;
     if (m_cssom_sheet)
         m_cssom_sheet->update_owner_chain();
+}
+
+}
+
+namespace Web {
+
+// NB: What the style elements ask of C++, see Rust/src/html/style_element.rs.
+bool DOM::RustFFI::web_html_style_element_document_is_temporary_for_fragment_parsing(DOM::Node* element)
+{
+    return element->document().is_temporary_document_for_fragment_parsing();
+}
+
+bool DOM::RustFFI::web_html_style_element_inline_behavior_is_blocked_by_csp(DOM::Node* element, size_t source_text)
+{
+    using ContentSecurityPolicy::Directives::Directive;
+    auto source = Utf16String::from_raw(source_text);
+    return ContentSecurityPolicy::should_elements_inline_type_behavior_be_blocked_by_content_security_policy(as<DOM::Element>(*element), Directive::InlineType::Style, source.utf16_view()) == Directive::Result::Blocked;
+}
+
+void* DOM::RustFFI::web_html_style_element_parse_a_style_sheet(DOM::Node* element, size_t text)
+{
+    auto source = Utf16String::from_raw(text);
+    auto sheet = parse_css_stylesheet(CSS::Parser::ParsingParams { element->document() }, source.utf16_view(), {});
+    return const_cast<CSS::Parser::ValueParserFFI::NativeStyleSheet*>(sheet.leak_ref().native_sheet().handle());
+}
+
+u8 DOM::RustFFI::web_html_style_element_sheet_loading_state(void const* companion)
+{
+    return to_underlying(static_cast<CSS::StyleSheetState const*>(companion)->loading_state());
+}
+
+void DOM::RustFFI::web_html_style_element_queue_critical_subresources_task(DOM::Node* node, bool success, u64 generation)
+{
+    auto& element = as<DOM::Element>(*node);
+    element.queue_an_element_task(HTML::Task::Source::Networking, GC::create_function<void()>(GC::Heap::the(), GC::captures(element, success, generation), [](DOM::Element& element, auto& success, auto& generation) {
+        DOM::RustFFI::rust_html_style_element_critical_subresources_task(&element, success, generation);
+    }));
 }
 
 }

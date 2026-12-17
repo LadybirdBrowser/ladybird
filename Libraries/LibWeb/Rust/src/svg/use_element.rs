@@ -36,6 +36,7 @@ use crate::html::microsyntaxes::code_units;
 use crate::html::presentational_hints::{attribute, attribute_in_no_namespace, in_quirks_mode};
 use crate::html::script::DocumentLoadEventDelayer;
 use crate::html::speculative_html_parser::{document_base_url, document_url};
+use crate::html::style_element::StyleCore;
 use crate::stage::MainThread;
 use crate::svg::referrers::{
     DocumentReferrers, LayoutTreeRebuild, MarkerIds, set_referenced_marker_ids, web_svg_request_layout_tree_rebuild,
@@ -104,8 +105,8 @@ impl Dimension {
 }
 
 /// The field of the rarer extras of a node that holds what an SVG element keeps of its element instances, the state of
-/// a use element, the active SVG view of an svg element, or the use elements and the other SVG referrers of a
-/// document.
+/// a use element, the active SVG view of an svg element, the state of an SVG style element, or the use elements and the
+/// other SVG referrers of a document.
 #[derive(Default)]
 pub(crate) struct SvgUseField(OnceCell<Box<SvgUse>>);
 
@@ -113,6 +114,7 @@ enum SvgUse {
     Element(InstanceLinks),
     UseElement(UseElementState),
     SvgElement(InstanceLinks, ActiveSvgView),
+    StyleElement(InstanceLinks, StyleCore),
     Document(DocumentUseElements),
 }
 
@@ -168,6 +170,10 @@ unsafe impl Trace for SvgUseField {
                 links.corresponding_element.trace(visitor);
                 view.view_element.trace(visitor);
             }
+            Some(SvgUse::StyleElement(links, core)) => {
+                links.corresponding_element.trace(visitor);
+                core.trace(visitor);
+            }
             Some(SvgUse::UseElement(state)) => {
                 state.links.corresponding_element.trace(visitor);
                 state.resource_document.trace(visitor);
@@ -199,14 +205,14 @@ fn links<'a>(element: NodeRef) -> Option<&'a InstanceLinks> {
     match svg_use(element)? {
         SvgUse::Element(links) => Some(links),
         SvgUse::UseElement(state) => Some(&state.links),
-        SvgUse::SvgElement(links, _) => Some(links),
+        SvgUse::SvgElement(links, _) | SvgUse::StyleElement(links, _) => Some(links),
         SvgUse::Document(_) => None,
     }
 }
 
 fn ensure_links<'a>(main_thread: &mut MainThread<'_>, element: NodeRef) -> &'a InstanceLinks {
     match ensure_svg_use(main_thread, element, || new_element_state(element)) {
-        SvgUse::Element(links) | SvgUse::SvgElement(links, _) => links,
+        SvgUse::Element(links) | SvgUse::SvgElement(links, _) | SvgUse::StyleElement(links, _) => links,
         SvgUse::UseElement(state) => &state.links,
         SvgUse::Document(_) => unreachable!("an element keeps no list of use elements"),
     }
@@ -216,7 +222,25 @@ fn new_element_state(element: NodeRef) -> SvgUse {
     if element.class_id() == NodeClassId::SVGSVGElement {
         return SvgUse::SvgElement(InstanceLinks::default(), ActiveSvgView::default());
     }
+    if element.class_id() == NodeClassId::SVGStyleElement {
+        return SvgUse::StyleElement(InstanceLinks::default(), StyleCore::default());
+    }
     SvgUse::Element(InstanceLinks::default())
+}
+
+/// The state of the SVG style element `style`, if it has some.
+pub(crate) fn svg_style_state<'a>(style: NodeRef) -> Option<&'a StyleCore> {
+    match svg_use(style)? {
+        SvgUse::StyleElement(_, core) => Some(core),
+        _ => None,
+    }
+}
+
+pub(crate) fn ensure_svg_style_state<'a>(main_thread: &mut MainThread<'_>, style: NodeRef) -> &'a StyleCore {
+    match ensure_svg_use(main_thread, style, || new_element_state(style)) {
+        SvgUse::StyleElement(_, core) => core,
+        _ => unreachable!("an SVG style element keeps its state with its element instances"),
+    }
 }
 
 /// The active SVG view of the svg element `svg`, if it has had one.
