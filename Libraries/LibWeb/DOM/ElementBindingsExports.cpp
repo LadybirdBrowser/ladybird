@@ -16,7 +16,6 @@
 #include <LibWeb/HTML/HTMLElement.h>
 #include <LibWeb/MathML/MathMLElement.h>
 #include <LibWeb/SVG/SVGElement.h>
-#include <LibWeb/SVG/SVGSVGElement.h>
 #include <LibWeb/WebIDL/Promise.h>
 
 // NB: The engine functions that the Rust bindings of the members of Element and HTMLElement that query the layout
@@ -59,8 +58,6 @@ enum class HTMLOrSVGObject : u8 {
     Dataset,
     Style,
     AttributeStyleMap,
-    OwnerSVGElement,
-    ViewportElement,
 };
 
 // The focus steps of an HTML, SVG or MathML element that web_html_or_svg_element_focus() runs.
@@ -239,10 +236,6 @@ void* web_html_or_svg_element_object(Element* element, HTMLOrSVGObject which)
         return &element->style()->ensure_owner();
     case HTMLOrSVGObject::AttributeStyleMap:
         return element->attribute_style_map().ptr();
-    case HTMLOrSVGObject::OwnerSVGElement:
-        return static_cast<Element*>(as<SVG::SVGElement>(*element).owner_svg_element().ptr());
-    case HTMLOrSVGObject::ViewportElement:
-        return static_cast<Element*>(as<SVG::SVGElement>(*element).viewport_element().ptr());
     }
     VERIFY_NOT_REACHED();
 }

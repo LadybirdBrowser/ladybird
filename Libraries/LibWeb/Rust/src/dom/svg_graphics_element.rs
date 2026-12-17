@@ -70,6 +70,19 @@ pub(crate) fn owner_svg_element(element: NodeRef) -> Option<NodeRef> {
     .find(|element| element.class_id().is_a(NodeClassId::SVGSVGElement))
 }
 
+/// The nearest ancestor svg element of the SVG element `element`, see owner_svg_element(), for C++.
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_svg_owner_svg_element(element: &NodeCell) -> Option<&NodeCell> {
+    // SAFETY: Guaranteed by the caller.
+    let (_, element) = unsafe { main_thread_and_node(element) };
+    // SAFETY: The ancestor is live as long as the element is.
+    owner_svg_element(element).map(|owner| unsafe { &*core::ptr::from_ref(owner.cell()) })
+}
+
 /// https://svgwg.org/svg2-draft/struct.html#TermOutermostSVGElement
 pub(crate) fn outermost_svg_element(element: NodeRef) -> Option<NodeRef> {
     // The furthest ‘svg’ ancestor element that remains in the current SVG document fragment.
@@ -80,7 +93,7 @@ pub(crate) fn outermost_svg_element(element: NodeRef) -> Option<NodeRef> {
 }
 
 /// https://svgwg.org/svg2-draft/types.html#__svg__SVGElement__viewportElement
-fn viewport_element(element: NodeRef) -> Option<NodeRef> {
+pub(crate) fn viewport_element(element: NodeRef) -> Option<NodeRef> {
     core::iter::successors(element.parent(), |&node| node.parent_or_shadow_host()).find(|node| {
         // https://svgwg.org/svg2-draft/coords.html#EstablishingANewSVGViewport
         // The following elements establish new SVG viewports:

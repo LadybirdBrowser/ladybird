@@ -2919,6 +2919,29 @@ pub unsafe fn svg_reflected_object(
     reflected_objects::reflected_object(&mut main_thread, element, attribute, slot, synchronize, create)
 }
 
+/// https://svgwg.org/svg2-draft/types.html#__svg__SVGElement__ownerSVGElement
+///
+/// # Safety
+///
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
+#[inline(always)]
+pub unsafe fn svg_owner_svg_element(cx: impl OnMainThread, this: &NodeCell) -> Option<&NodeCell> {
+    let element = node(cx, this);
+    crate::dom::svg_graphics_element::owner_svg_element(element).map(|owner| cell_of(this, owner))
+}
+
+/// https://svgwg.org/svg2-draft/types.html#__svg__SVGElement__viewportElement
+///
+/// # Safety
+///
+/// As for svg_owner_svg_element().
+#[inline(always)]
+pub unsafe fn svg_viewport_element(cx: impl OnMainThread, this: &NodeCell) -> Option<&NodeCell> {
+    let element = node(cx, this);
+    crate::dom::svg_graphics_element::viewport_element(element).map(|viewport| cell_of(this, viewport))
+}
+
 /// The width and height of the ‘viewBox’ of the SVG element `svg`, where it is present and valid.
 #[inline(always)]
 pub fn svg_element_view_box_size(cx: impl OnMainThread, svg: &NodeCell) -> Option<(f64, f64)> {

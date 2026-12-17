@@ -15,7 +15,6 @@
 #include <LibWeb/CSS/StyleValues/NumberStyleValue.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/ElementRareData.h>
-#include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/HTML/AttributeNames.h>
 #include <LibWeb/Layout/LayoutRustBridge.h>
 #include <LibWeb/Layout/Node.h>
@@ -25,13 +24,10 @@
 #include <LibWeb/SVG/SVGDescElement.h>
 #include <LibWeb/SVG/SVGElement.h>
 #include <LibWeb/SVG/SVGFilterElement.h>
-#include <LibWeb/SVG/SVGForeignObjectElement.h>
 #include <LibWeb/SVG/SVGGradientElement.h>
 #include <LibWeb/SVG/SVGGraphicsElement.h>
 #include <LibWeb/SVG/SVGMaskElement.h>
 #include <LibWeb/SVG/SVGPatternElement.h>
-#include <LibWeb/SVG/SVGSVGElement.h>
-#include <LibWeb/SVG/SVGSymbolElement.h>
 #include <LibWeb/SVG/SVGTitleElement.h>
 #include <LibWeb/SVG/SVGUseElement.h>
 #include <LibWeb/SVG/TagNames.h>
@@ -578,64 +574,6 @@ void SVGElement::publish_svg_attribute_facts()
         Layout::publish_svg_attribute_facts(*this);
 }
 
-// https://svgwg.org/svg2-draft/types.html#__svg__SVGElement__ownerSVGElement
-GC::Ptr<SVGSVGElement> SVGElement::owner_svg_element()
-{
-    // The ownerSVGElement IDL attribute represents the nearest ancestor ‘svg’ element.
-    // On getting ownerSVGElement, the nearest ancestor ‘svg’ element is returned;
-    // if the current element is the outermost svg element, then null is returned.
-    if (is_svg_svg_element()) {
-        auto const* parent = this->parent();
-
-        if (!parent)
-            return nullptr;
-
-        if (is<SVGForeignObjectElement>(parent))
-            return nullptr;
-
-        // NB: A shadow root belonging to a use element is the only non-SVG parent node for which we are not the
-        //     outermost svg element.
-        if (auto const* shadow_root = as_if<DOM::ShadowRoot>(parent)) {
-            if (!is<SVGUseElement>(shadow_root->host()))
-                return nullptr;
-        } else if (!is<SVGElement>(parent)) {
-            return nullptr;
-        }
-    }
-
-    for (auto* element = parent_or_shadow_host_element(); element; element = element->parent_or_shadow_host_element()) {
-        if (auto* svg_element = as_if<SVGSVGElement>(element))
-            return svg_element;
-    }
-
-    return nullptr;
-}
-
-// https://svgwg.org/svg2-draft/struct.html#TermOutermostSVGElement
-GC::Ptr<SVGSVGElement> SVGElement::outermost_svg_element()
-{
-    // The furthest ‘svg’ ancestor element that remains in the current SVG document fragment.
-    GC::Ptr<SVGSVGElement> outermost_svg_element = as_if<SVGSVGElement>(*this);
-    for (auto ancestor = owner_svg_element(); ancestor; ancestor = ancestor->owner_svg_element())
-        outermost_svg_element = ancestor;
-    return outermost_svg_element;
-}
-
-// https://svgwg.org/svg2-draft/types.html#__svg__SVGElement__viewportElement
-GC::Ptr<SVGElement> SVGElement::viewport_element()
-{
-    for (auto* node = parent(); node; node = node->parent_or_shadow_host()) {
-        // https://svgwg.org/svg2-draft/coords.html#EstablishingANewSVGViewport
-        // The following elements establish new SVG viewports:
-        // - The ‘svg’ element
-        // - A ‘symbol’ element that is instanced by a ‘use’ element.
-        if (is<SVGSVGElement>(*node) || is<SVGSymbolElement>(*node)) {
-            return static_cast<SVGElement*>(node);
-        }
-    }
-    return nullptr;
-}
-
 Gfx::Size<double> SVGElement::viewport_size_for_percentage_resolution(Layout::BegunRead const& read)
 {
     auto committed_geometry = [&](SVGElement const& element) -> Optional<Layout::RustFFI::SvgGeometry> {
@@ -652,12 +590,12 @@ Gfx::Size<double> SVGElement::viewport_size_for_percentage_resolution(Layout::Be
         return geometry->viewport_user_rect.size().to_type<double>();
 
     // An element without geometry resolves against the SVG viewport that its nearest svg ancestor establishes.
-    auto viewport_element = owner_svg_element();
+    auto* viewport_element = static_cast<SVGElement*>(const_cast<DOM::Node*>(Layout::RustFFI::rust_svg_owner_svg_element(this)));
     if (!viewport_element)
         return {};
     if (auto geometry = committed_geometry(*viewport_element); geometry.has_value() && geometry->establishes_viewport)
         return geometry->established_viewport_user_rect.size().to_type<double>();
-    if (Layout::RustFFI::FfiSvgViewBox view_box; Layout::RustFFI::rust_svg_active_view_box(viewport_element.ptr(), &view_box) && view_box.width > 0 && view_box.height > 0)
+    if (Layout::RustFFI::FfiSvgViewBox view_box; Layout::RustFFI::rust_svg_active_view_box(viewport_element, &view_box) && view_box.width > 0 && view_box.height > 0)
         return { view_box.width, view_box.height };
     return {};
 }
