@@ -548,7 +548,6 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
         }
         Op::LoadArrayIteratorArray | Op::LoadArrayIteratorIndex => plain,
         Op::StoreArrayIteratorIndex | Op::FinishArrayIterator => plain,
-        Op::LoadGeneratorCompletionType | Op::LoadGeneratorCompletionValue => plain,
         Op::LoadPropertyIteratorKeyCount | Op::LoadPropertyIteratorKey => plain,
         // NB: The output comes from where the slow path call left it.
         Op::SlowPathOutput { .. } => LoweringInfo {
@@ -592,7 +591,6 @@ fn branch_lowering_info(condition: BranchCondition, plain: LoweringInfo) -> Lowe
         | BranchCondition::MagicalLength
         | BranchCondition::Extensible
         | BranchCondition::ArrayIterator
-        | BranchCondition::GeneratorObject
         | BranchCondition::ProxyObject
         | BranchCondition::HoldsValidWatchpointSet
         | BranchCondition::Shape(_)

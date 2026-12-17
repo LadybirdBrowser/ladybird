@@ -296,7 +296,6 @@ fn constant_condition(graph: &Graph, condition: BranchCondition, input: NodeId, 
         | BranchCondition::HtmlDdaObject
         | BranchCondition::HoleFillableArray
         | BranchCondition::ArrayIterator
-        | BranchCondition::GeneratorObject
         | BranchCondition::ProxyObject
         | BranchCondition::PlainArrayPrototypeChain
         | BranchCondition::ArrayWithRealmArrayPrototypeAndNoNamedProperties

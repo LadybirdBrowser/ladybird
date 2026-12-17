@@ -20,11 +20,10 @@ use crate::layout::execution_context::{ExecutionContext, ScriptOrModule};
 use crate::layout::function_object::EcmascriptFunctionObject;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
-use crate::runtime::completion::{Completion, CompletionType, Throw, ThrowCompletionOr};
+use crate::runtime::completion::{Completion, Throw, ThrowCompletionOr};
 use crate::runtime::environment::Environment;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
-use crate::runtime::generator_object::PendingCompletion;
 use crate::runtime::native_javascript_backed_function::NativeJavaScriptBackedFunction;
 use crate::runtime::promise::Promise;
 use crate::runtime::source_text_module::SourceTextModule;
@@ -215,38 +214,25 @@ impl Vm {
         }
     }
 
-    /// Resumes the code of `generator`, whose context is running, with `completion`, which the code reads from
-    /// `pending_completion`. Returns what the code yields or returns, or what it throws.
-    pub fn resume_generator(
-        &self,
-        generator: Value,
-        pending_completion: &PendingCompletion,
-        completion: Completion,
-    ) -> Result<Value, Value> {
-        pending_completion.value.set(completion.value());
-        pending_completion.completion_type.set(completion.completion_type());
-        let result = self.resume_generator_bytecode(generator);
-        pending_completion.value.set(Value::UNDEFINED);
-        pending_completion.completion_type.set(CompletionType::Normal);
-        result.map(|value| if value.is_empty() { Value::UNDEFINED } else { value })
-    }
-
-    fn resume_generator_bytecode(&self, generator: Value) -> Result<Value, Value> {
-        let context = self
-            .running_execution_context()
-            .expect("the generator's context is running");
-        // SAFETY: The suspended generator frame has been pushed onto the execution context stack.
-        let frame = unsafe { context.as_ref() };
-        let executable = Executable::from_head(frame.executable.get().expect("a suspended generator ran bytecode"));
-        // Clear the continuation so that a return without another yield completes the generator.
+    /// Resumes the running context of a generator or async function after a yield or await.
+    pub(crate) fn resume_suspended_bytecode(&self, completion: Completion) -> Result<Value, Value> {
+        let frame = self.running_execution_context_ref();
+        let executable = Executable::from_head(frame.executable.get().expect("a suspended function ran bytecode"));
+        // Clear the continuation so that a return without another suspension completes the function.
         let entry_point = frame
             .yield_continuation
             .replace(ExecutionContext::NO_YIELD_CONTINUATION);
         assert!(entry_point != ExecutionContext::NO_YIELD_CONTINUATION);
-        frame.register(register::ACCUMULATOR).set(generator);
+        // NB: The continuation reads both fields directly from the frame, in the interpreter and in compiled code.
+        //     The next suspension or return overwrites the return value.
+        frame
+            .register(register::ACCUMULATOR)
+            .set(Value::from_i32(completion.completion_type() as i32));
+        frame.register(register::RETURN_VALUE).set(completion.value());
         // NB: A resumed frame continues after its Enter, so the resume counts as entering the executable.
         executable.head.idle_collection_count.set(0);
-        self.run_executable(context, executable, entry_point)
+        self.run_executable(NonNull::from(frame), executable, entry_point)
+            .map(|value| if value.is_empty() { Value::UNDEFINED } else { value })
     }
 
     // 16.1.6 ScriptEvaluation ( scriptRecord ), https://tc39.es/ecma262/#sec-runtime-semantics-scriptevaluation

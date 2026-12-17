@@ -2691,20 +2691,18 @@ handler Throw(
 
 handler Debugger() @cold = call_slow_path(debugger);
 
+# Suspension ends the current block. The following instruction starts a new block on resumption.
 handler Await(
-    continuation_label: BytecodeOffset,
     argument: Operand
-) @terminator @cold = call_slow_path(await);
+) @terminator @fallthrough @cold = call_slow_path(await);
 
 handler Yield(
-    continuation_label: BytecodeOffset,
     value: Operand
-) @terminator @cold = call_slow_path(yield);
+) @terminator @fallthrough @cold = call_slow_path(yield);
 
 handler YieldIteratorResult(
-    continuation_label: BytecodeOffset,
     value: Operand
-) @terminator @cold = call_slow_path(yield_iterator_result);
+) @terminator @fallthrough @cold = call_slow_path(yield_iterator_result);
 
 handler ToString(
     dst: out Operand,
@@ -4712,12 +4710,6 @@ handler AsyncDisposeResourcesStep(
     await_completion_type: Operand,
     await_completion_value: Operand
 ) @cold = call_slow_path(async_dispose_resources_step);
-
-handler GetCompletionFields(
-    type_dst: out Operand,
-    value_dst: out Operand,
-    completion: Operand
-) @cold = call_slow_path(get_completion_fields);
 
 handler GetTemplateObject(
     dst: out Operand,

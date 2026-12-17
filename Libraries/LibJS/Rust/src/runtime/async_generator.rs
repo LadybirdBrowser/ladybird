@@ -22,7 +22,7 @@ use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{call_function_object, get_prototype_from_constructor};
 use crate::runtime::async_generator_request::AsyncGeneratorRequest;
 use crate::runtime::completion::{Completion, CompletionType, Must, ThrowCompletionOr};
-use crate::runtime::generator_object::{GeneratingFunction, PendingCompletion};
+use crate::runtime::generator_object::GeneratingFunction;
 use crate::runtime::iterator::create_iterator_result_object;
 use crate::runtime::native_function::NativeFunction;
 use crate::runtime::object::MayInterfereWithIndexedPropertyAccess;
@@ -48,8 +48,6 @@ pub struct AsyncGenerator {
     async_generator_context: GcRefCell<Option<OwnedExecutionContext>>, // [[AsyncGeneratorContext]]
     async_generator_queue: GcRefCell<VecDeque<AsyncGeneratorRequest>>, // [[AsyncGeneratorQueue]]
     generator_brand: Option<&'static str>,            // [[GeneratorBrand]]
-
-    pending_completion: PendingCompletion,
 }
 
 define_cell!(AsyncGenerator, Object, extends: [Object], finalize: finalize);
@@ -96,7 +94,6 @@ impl AsyncGenerator {
             async_generator_context: GcRefCell::new(Some(execution_context)),
             async_generator_queue: GcRefCell::new(VecDeque::new()),
             generator_brand: None,
-            pending_completion: PendingCompletion::default(),
         })
     }
 
@@ -138,10 +135,6 @@ impl AsyncGenerator {
 
     pub fn generator_brand(&self) -> Option<&'static str> {
         self.generator_brand
-    }
-
-    pub fn pending_completion(&self) -> &PendingCompletion {
-        &self.pending_completion
     }
 
     // 27.6.3.4 AsyncGeneratorEnqueue ( generator, completion, promiseCapability ), https://tc39.es/ecma262/#sec-asyncgeneratorenqueue
@@ -245,8 +238,7 @@ impl AsyncGenerator {
 
     fn execute(&self, vm: &Vm, mut completion: Completion) {
         let result = loop {
-            let result_value =
-                vm.resume_generator(Value::from_object(self.as_gc()), &self.pending_completion, completion);
+            let result_value = vm.resume_suspended_bytecode(completion);
 
             let context = self.async_generator_context_ref();
             let value = match result_value {

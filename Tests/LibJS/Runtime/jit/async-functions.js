@@ -51,6 +51,11 @@ describe("async functions in compiled code", () => {
     });
 
     test("receive the values of the promises they await", () => {
+        const sum = prepared(AsyncFunction, "x", "y", "return (await x) + (await y);");
+        compile(sum, () => sum(2, 3));
+        expect(settle(sum(Promise.resolve(2), Promise.resolve(3)))).toEqual({ value: 5 });
+        expect(settle(sum("left", "right"))).toEqual({ value: "leftright" });
+
         const add = prepared(
             AsyncFunction,
             "a",
@@ -230,6 +235,48 @@ describe("async functions run in their call until they first await", () => {
 });
 
 describe("async generators in compiled code", () => {
+    test("keep a pending return across the await of an iterator close", () => {
+        let closed = 0;
+        const iterable = {
+            [Symbol.asyncIterator]() {
+                return this;
+            },
+            next() {
+                return { value: 17, done: false };
+            },
+            async return() {
+                await 0;
+                ++closed;
+                return { value: "closed", done: true };
+            },
+        };
+        const delegate = {
+            [Symbol.asyncIterator]: iterable[Symbol.asyncIterator],
+            next: iterable.next,
+        };
+        for (const body of ["yield x;", "return yield* delegate;"]) {
+            const values = prepared(
+                AsyncGeneratorFunction,
+                "iterable",
+                "delegate",
+                `for await (const x of iterable) ${body}`
+            );
+            compile(values, () => {
+                const generator = values(iterable, delegate);
+                generator.next();
+                generator.return(1);
+            });
+            closed = 0;
+            const generator = values(iterable, delegate);
+            expect(settle(generator.next()).value).toEqual({ value: 17, done: false });
+            const token = {};
+            const { value } = settle(generator.return(Promise.resolve(token)));
+            expect(closed).toBe(1);
+            expect(value.done).toBeTrue();
+            expect(value.value).toBe(token);
+        }
+    });
+
     test("yield and await with the values live across both", () => {
         const values = prepared(
             AsyncGeneratorFunction,

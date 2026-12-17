@@ -13,8 +13,8 @@ block0:
   [  14] End value:reg5
 
 
-f$61704c48 async-generator-yield-await.js:4:5
-  Registers: 8
+f$577ceb9b async-generator-yield-await.js:4:5
+  Registers: 7
   Blocks:    17
   Constants:
     [0] = Undefined
@@ -22,58 +22,55 @@ f$61704c48 async-generator-yield-await.js:4:5
 
 block0:
   [   0] Enter
-  [   1] Yield continuation_label:block1, value:Undefined
+  [   1] Yield value:Undefined
 
 block1:
-  [   7] Await continuation_label:block2, argument:arg0
+  [   3] Await argument:arg0
 
 block2:
-  [   d] GetCompletionFields type_dst:reg5, value_dst:reg6, completion:reg0
-  [  11] JumpStrictlyEqualsRhsInt32 arith_feedback:0, lhs:reg5, rhs:1, true_target:block4, false_target:block3
+  [   5] JumpStrictlyEqualsRhsInt32 arith_feedback:0, lhs:reg0, rhs:1, true_target:block4, false_target:block3
 
 block3:
-  [  21] Throw src:reg6
+  [  15] Throw src:reg3
 
 block4:
-  [  23] Mov dst:reg5, src:reg6
-  [  26] Await continuation_label:block5, argument:reg5
+  [  17] Mov dst:reg5, src:reg3
+  [  1a] Await argument:reg5
 
 block5:
-  [  2c] GetCompletionFields type_dst:reg6, value_dst:reg7, completion:reg0
-  [  30] JumpStrictlyEqualsRhsInt32 arith_feedback:1, lhs:reg6, rhs:1, true_target:block7, false_target:block6
+  [  1c] JumpStrictlyEqualsRhsInt32 arith_feedback:1, lhs:reg0, rhs:1, true_target:block7, false_target:block6
 
 block6:
-  [  40] Throw src:reg7
+  [  2c] Throw src:reg3
 
 block7:
-  [  42] Yield continuation_label:block8, value:reg7
+  [  2e] Yield value:reg3
 
 block8:
-  [  48] GetCompletionFields type_dst:reg6, value_dst:reg7, completion:reg0
-  [  4c] JumpStrictlyEqualsRhsInt32 arith_feedback:2, lhs:reg6, rhs:4, true_target:block9, false_target:block12
+  [  30] JumpStrictlyEqualsRhsInt32 arith_feedback:2, lhs:reg0, rhs:4, true_target:block9, false_target:block12
 
 block9:
-  [  5c] Await continuation_label:block10, argument:reg7
+  [  40] Await argument:reg3
 
 block10:
-  [  62] GetCompletionFields type_dst:reg6, value_dst:reg7, completion:reg0
-  [  66] JumpStrictlyEqualsRhsInt32 arith_feedback:3, lhs:reg6, rhs:5, true_target:block12, false_target:block11
+  [  42] JumpStrictlyEqualsRhsInt32 arith_feedback:3, lhs:reg0, rhs:5, true_target:block12, false_target:block11
 
 block11:
-  [  76] Mov dst:reg6, src:Int32(4)
+  [  52] Mov dst:reg0, src:Int32(4)
 
 block12:
-  [  79] JumpStrictlyEqualsRhsInt32 arith_feedback:4, lhs:reg6, rhs:1, true_target:block16, false_target:block13
+  [  55] JumpStrictlyEqualsRhsInt32 arith_feedback:4, lhs:reg0, rhs:1, true_target:block16, false_target:block13
 
 block13:
-  [  89] JumpStrictlyEqualsRhsInt32 arith_feedback:5, lhs:reg6, rhs:5, true_target:block14, false_target:block15
+  [  65] JumpStrictlyEqualsRhsInt32 arith_feedback:5, lhs:reg0, rhs:5, true_target:block14, false_target:block15
 
 block14:
-  [  99] Throw src:reg7
+  [  75] Throw src:reg3
 
 block15:
-  [  9b] Return value:reg7
+  [  77] Mov dst:reg6, src:reg3
+  [  7a] Return value:reg6
 
 block16:
-  [  9d] Mov dst:reg5, src:reg7
-  [  a0] End value:Undefined
+  [  7c] Mov dst:reg5, src:reg3
+  [  7f] End value:Undefined

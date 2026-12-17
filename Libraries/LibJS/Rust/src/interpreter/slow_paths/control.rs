@@ -26,13 +26,11 @@ use crate::runtime::array_iterator::{
     ArrayIterator, iterated_array_like_element, iterated_array_like_length, packed_array_iteration_is_unobservable,
 };
 use crate::runtime::async_from_sync_iterator_prototype::create_async_from_sync_iterator;
-use crate::runtime::async_generator::AsyncGenerator;
 use crate::runtime::completion::{Completion, CompletionType, Must, ThrowCompletionOr, completion_type_from_bytecode};
 use crate::runtime::disposable_resource_stack::{AsyncDisposeResourcesStep, DisposableResourceStack};
 use crate::runtime::environment::InitializeBindingHint;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
-use crate::runtime::generator_object::{GeneratorObject, PendingCompletion};
 use crate::runtime::iterator::{
     IteratorHint, IteratorRecord, IteratorRecordImpl, get_iterator_from_method_impl, get_iterator_impl_with_cache,
     get_iterator_values, get_sync_iterator_method, iterator_close_with_cache, iterator_step, iterator_step_value,
@@ -698,25 +696,6 @@ pub fn async_dispose_resources_step(
     SlowPathControl::continue_at(pc + op::AsyncDisposeResourcesStep::LENGTH)
 }
 
-pub fn get_completion_fields(_vm: &Vm, pc: u32, values: &mut op::GetCompletionFieldsValues) -> SlowPathControl {
-    let completion_source = values.completion.as_object();
-    let read = |pending_completion: &PendingCompletion| {
-        (pending_completion.value.get(), pending_completion.completion_type.get())
-    };
-    let (value, completion_type) = match completion_source.downcast::<GeneratorObject>() {
-        Some(generator) => read(generator.pending_completion()),
-        None => read(
-            completion_source
-                .downcast::<AsyncGenerator>()
-                .expect("a completion source is a generator or an async generator")
-                .pending_completion(),
-        ),
-    };
-    values.value_dst = value;
-    values.type_dst = Value::from_i32(completion_type as i32);
-    SlowPathControl::continue_at(pc + op::GetCompletionFields::LENGTH)
-}
-
 pub fn debugger(vm: &Vm, pc: u32) -> SlowPathControl {
     // NB: Don't pause twice if the debugger trampoline already paused before this instruction.
     if let Some(debugger) = vm.debugger()
@@ -791,32 +770,27 @@ pub fn throw_const_assignment(vm: &Vm, pc: u32) -> SlowPathControl {
     throw_error(vm, pc, ErrorKind::TypeError, ErrorType::InvalidAssignToConst, &[])
 }
 
-pub fn r#await(vm: &Vm, _pc: u32, instruction: &op::Await, values: &op::AwaitValues) -> SlowPathControl {
+pub fn r#await(vm: &Vm, pc: u32, values: &op::AwaitValues) -> SlowPathControl {
     let context = vm.running_execution_context_ref();
-    context.yield_continuation.set(instruction.continuation_label.0);
+    context.yield_continuation.set(pc + op::Await::LENGTH);
     context.yield_is_await.set(true);
     context.yield_value_is_iterator_result.set(false);
     vm.do_return(values.argument);
     SlowPathControl::EXIT
 }
 
-pub fn r#yield(vm: &Vm, _pc: u32, instruction: &op::Yield, values: &op::YieldValues) -> SlowPathControl {
+pub fn r#yield(vm: &Vm, pc: u32, values: &op::YieldValues) -> SlowPathControl {
     let context = vm.running_execution_context_ref();
-    context.yield_continuation.set(instruction.continuation_label.0);
+    context.yield_continuation.set(pc + op::Yield::LENGTH);
     context.yield_is_await.set(false);
     context.yield_value_is_iterator_result.set(false);
     vm.do_return(values.value);
     SlowPathControl::EXIT
 }
 
-pub fn yield_iterator_result(
-    vm: &Vm,
-    _pc: u32,
-    instruction: &op::YieldIteratorResult,
-    values: &op::YieldIteratorResultValues,
-) -> SlowPathControl {
+pub fn yield_iterator_result(vm: &Vm, pc: u32, values: &op::YieldIteratorResultValues) -> SlowPathControl {
     let context = vm.running_execution_context_ref();
-    context.yield_continuation.set(instruction.continuation_label.0);
+    context.yield_continuation.set(pc + op::YieldIteratorResult::LENGTH);
     context.yield_is_await.set(false);
     context.yield_value_is_iterator_result.set(true);
     vm.do_return(values.value);

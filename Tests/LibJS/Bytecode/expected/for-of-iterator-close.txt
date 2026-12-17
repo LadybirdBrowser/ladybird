@@ -94,8 +94,8 @@ Exception handlers:
   [  35 ..   38] => handler block3
 
 
-forAwaitOfBreak$7c8de454 for-of-iterator-close.js:16:22
-  Registers: 13
+forAwaitOfBreak$0377befc for-of-iterator-close.js:16:22
+  Registers: 12
   Blocks:    23
   Locals:    x~0
   Constants:
@@ -110,82 +110,79 @@ block0:
 
 block1:
   [   f] Call call_feedback:0, dst:reg9, callee:reg7, this_value:reg6
-  [  16] Await continuation_label:block2, argument:reg9
+  [  16] Await argument:reg9
 
 block2:
-  [  1c] GetCompletionFields type_dst:reg10, value_dst:reg11, completion:reg0
-  [  20] JumpStrictlyEqualsRhsInt32 arith_feedback:0, lhs:reg10, rhs:1, true_target:block4, false_target:block3
+  [  18] JumpStrictlyEqualsRhsInt32 arith_feedback:0, lhs:reg0, rhs:1, true_target:block4, false_target:block3
 
 block3:
-  [  30] Throw src:reg11
+  [  28] Throw src:reg3
 
 block4:
-  [  32] ThrowIfNotObject src:reg11
-  [  34] GetById dst:reg12, base:reg11, `done`
-  [  3b] JumpTrue condition:reg12, target:block22
+  [  2a] ThrowIfNotObject src:reg3
+  [  2c] GetById dst:reg10, base:reg3, `done`
+  [  33] JumpTrue condition:reg10, target:block22
 
 block5:
-  [  41] GetById dst:reg5, base:reg11, `value`
+  [  39] GetById dst:reg5, base:reg3, `value`
 
 block6:
-  [  48] Mov dst:x~0, src:reg5
-  [  4b] JumpStrictlyEqualsRhsInt32 arith_feedback:1, lhs:x~0, rhs:2, true_target:block7, false_target:block13
+  [  40] Mov dst:x~0, src:reg5
+  [  43] JumpStrictlyEqualsRhsInt32 arith_feedback:1, lhs:x~0, rhs:2, true_target:block7, false_target:block13
 
 block7:
-  [  5b] GetMethod dst:reg9, object:reg6, `return`
-  [  62] JumpUndefined condition:reg9, true_target:block12, false_target:block8
+  [  53] GetMethod dst:reg9, object:reg6, `return`
+  [  5a] JumpUndefined condition:reg9, true_target:block12, false_target:block8
 
 block8:
-  [  6c] Call call_feedback:1, dst:reg10, callee:reg9, this_value:reg6
-  [  73] Await continuation_label:block9, argument:reg10
+  [  64] Call call_feedback:1, dst:reg10, callee:reg9, this_value:reg6
+  [  6b] Await argument:reg10
 
 block9:
-  [  79] GetCompletionFields type_dst:reg9, value_dst:reg10, completion:reg0
-  [  7d] JumpStrictlyEqualsRhsInt32 arith_feedback:2, lhs:reg9, rhs:1, true_target:block11, false_target:block10
+  [  6d] JumpStrictlyEqualsRhsInt32 arith_feedback:2, lhs:reg0, rhs:1, true_target:block11, false_target:block10
 
 block10:
-  [  8d] Throw src:reg10
+  [  7d] Throw src:reg3
 
 block11:
-  [  8f] ThrowIfNotObject src:reg10
+  [  7f] ThrowIfNotObject src:reg3
 
 block12:
-  [  91] Jump target:block22
+  [  81] Jump target:block22
 
 block13:
-  [  96] JumpLoop target:block1
+  [  86] JumpLoop target:block1
 
 block14:
-  [  9b] Catch value_feedback:0, dst:reg9
+  [  8b] Catch value_feedback:0, dst:reg9
 
 block15:
-  [  9f] GetMethod dst:reg10, object:reg6, `return`
-  [  a6] JumpUndefined condition:reg10, true_target:block21, false_target:block16
+  [  8f] GetMethod dst:reg10, object:reg6, `return`
+  [  96] JumpUndefined condition:reg10, true_target:block21, false_target:block16
 
 block16:
-  [  b0] Call call_feedback:2, dst:reg11, callee:reg10, this_value:reg6
-  [  b7] Await continuation_label:block17, argument:reg11
+  [  a0] Call call_feedback:2, dst:reg11, callee:reg10, this_value:reg6
+  [  a7] Await argument:reg11
 
 block17:
-  [  bd] GetCompletionFields type_dst:reg10, value_dst:reg11, completion:reg0
-  [  c1] JumpStrictlyEqualsRhsInt32 arith_feedback:3, lhs:reg10, rhs:1, true_target:block19, false_target:block18
+  [  a9] JumpStrictlyEqualsRhsInt32 arith_feedback:3, lhs:reg0, rhs:1, true_target:block19, false_target:block18
 
 block18:
-  [  d1] Throw src:reg11
+  [  b9] Throw src:reg3
 
 block19:
-  [  d3] Jump target:block21
+  [  bb] Jump target:block21
 
 block20:
-  [  d8] Catch value_feedback:1, dst:reg10
+  [  c0] Catch value_feedback:1, dst:reg10
 
 block21:
-  [  dc] Throw src:reg9
+  [  c4] Throw src:reg9
 
 block22:
-  [  de] End value:Undefined
+  [  c6] End value:Undefined
 
 Exception handlers:
-  [  48 ..   5b] => handler block14
-  [  96 ..   9b] => handler block14
-  [  9f ..   d8] => handler block20
+  [  40 ..   53] => handler block14
+  [  86 ..   8b] => handler block14
+  [  8f ..   c0] => handler block20

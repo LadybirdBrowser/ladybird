@@ -2422,14 +2422,6 @@ pub struct RuntimeLayout {
     pub array_iterator_kind: u32,
     /// The `[[ArrayLikeIterationKind]]` of iterators over values.
     pub array_iterator_kind_value: u8,
-    /// The class (pointer) of `GeneratorObject`s, which starts their cells.
-    pub generator_object_class: u64,
-    /// `GeneratorObject::pending_completion_value` (value): the value of
-    /// the completion a generator resumes with.
-    pub generator_object_pending_completion_value: u32,
-    /// `GeneratorObject::pending_completion_type` (u32): the type of that
-    /// completion, as `GetCompletionFields` writes it.
-    pub generator_object_pending_completion_type: u32,
     /// The class (pointer) of `ProxyObject`s, which has no subclasses.
     pub proxy_object_class: u64,
     /// `DeclarativeEnvironment::binding_values`, the pointer to the first `Value`.

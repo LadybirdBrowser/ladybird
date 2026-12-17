@@ -211,7 +211,6 @@ Exits: E = eager, L = lazy. Every node that can exit has a frame state. "Call" m
 | OpenArrayIteration | `GetIterator` in fast array mode, through a runtime call that preserves every register: the iterable, if it is an array that iterates with `%Array.prototype.values%` and whose array iterators have the builtin `next`, or the empty value. The iteration then keeps the index of the next element in the iterator operand and the array in the next operand, and makes no iterator. | | Any | | |
 | LoadArrayIteratorArray, LoadArrayIteratorIndex | The iterated array (`undefined` once done) and the low 32 bits of the next index of an array iterator (a `Repr::Pointer` that `BranchCondition::ArrayIterator` established is one). | | Iterators | | |
 | StoreArrayIteratorIndex, FinishArrayIterator | Sets the next index of an array iterator, or makes it done. | | | Iterators | |
-| LoadGeneratorCompletionType, LoadGeneratorCompletionValue | The type (as an int32) and the value of the completion a generator object (which a branch on `GeneratorObject` established it is) resumed with. | | Iterators | | |
 | LoadGlobalBinding | A binding of the global declarative environment; exits while uninitialized. | E | Global | | cse |
 | StoreGlobalBinding | Stores a mutable global binding; exits while uninitialized. | E | Global | Global | |
 | **Allocation** | | | | | |
@@ -343,29 +342,20 @@ without such a node after them keep the objects among legacy arguments allocated
 
 ### 4.1 Generators and async functions
 
-A generator runs in its own frame, which it keeps while it is suspended. Compiled code suspends it
-like the interpreter's `Yield` and `YieldIteratorResult` do: `StoreSlot`s put every slot live at
-the continuation in frame memory, `Suspend` records the continuation in the frame, and `Return`
-returns the yielded value to the runtime. So a suspended generator's frame is the frame the
-interpreter would have left, whichever of the two ran it.
+Generators and async functions keep their frame while suspended. Each `Yield`, `YieldIteratorResult`
+or `Await` ends a block. Its continuation starts at the next instruction. Compiled code puts the
+slots live at the continuation in frame memory with `StoreSlot`s. `Suspend` records the next pc
+and the kind of suspension in the frame, then `Return` returns the value to the runtime.
 
-Async functions and async generators are generators to the runtime: `AsyncFunctionDriverWrapper`
-and `AsyncGenerator` resume them the same way, and their `Await` suspends them like a `Yield`, except
-that `Suspend` marks the value as awaited (`yield_is_await`), which tells an async generator to
-await it rather than yield it.
+Each continuation gets a resume entry (`builder/osr.rs`), like an on-stack replacement entry.
+This block has no predecessors, loads the slots live there from the frame and jumps to the
+continuation's block. Both kinds of entry are listed in `Graph::osr_entries` by pc.
+`Vm::resume_suspended_bytecode()` puts the completion type in the accumulator and its value in
+the return value slot. `run_executable()` enters compiled code at the resume entry if the
+executable has code with one there, and interprets the continuation otherwise.
 
-Each continuation then gets a resume entry (`builder/osr.rs`), like an on-stack replacement entry:
-a block without predecessors that loads the slots live there from the frame (the accumulator the
-runtime resumes with among them) and jumps to the
-continuation's block, which nothing else in compiled code reaches. Both kinds of entry are listed in
-`Graph::osr_entries` by pc, since both continue a frame whose memory holds every value at that pc.
-`GeneratorObject::execute()` runs the generator from its continuation through `run_executable()`,
-which enters compiled code at the resume entry if the executable has code with one there, and
-interprets it otherwise. A continuation starts by reading the completion the generator resumed
-with (`GetCompletionFields`), which compiled code loads from the generator object; an async
-generator's completion comes from its `AsyncGenerator` through the slow path. The function's start
-is compiled like any function's: its `Enter`, and for generators and async generators the initial
-`Yield`. Async functions have no initial `Yield`; their call runs the body until it first awaits.
+Generators and async generators suspend at an initial `Yield` before the body runs. An async
+function runs in its call's frame until it first awaits.
 
 ### 4.2 Exception handlers
 

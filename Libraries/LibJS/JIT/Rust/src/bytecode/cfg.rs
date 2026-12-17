@@ -535,18 +535,19 @@ mod tests {
 
     #[test]
     fn generator_continuations_are_successors() {
-        let program = assemble(|label| {
+        let program = assemble(|_| {
             vec![
-                Instruction::Yield {
-                    continuation_label: label(1),
-                    value: r(5),
-                },
+                Instruction::Yield { value: r(5) },
+                Instruction::YieldIteratorResult { value: r(5) },
+                Instruction::Await { argument: r(5) },
                 Instruction::Return { value: r(5) },
             ]
         });
         let cfg = program.cfg();
-        assert_eq!(cfg.blocks.len(), 2);
+        assert_eq!(cfg.blocks.len(), 4);
         assert_eq!(cfg.blocks[0].successors, [1]);
+        assert_eq!(cfg.blocks[1].successors, [2]);
+        assert_eq!(cfg.blocks[2].successors, [3]);
     }
 
     #[test]

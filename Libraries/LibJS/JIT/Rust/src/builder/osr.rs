@@ -156,23 +156,15 @@ impl<'a> GraphBuilder<'a, '_> {
     pub(super) fn build_resume_entries(&mut self) -> Result<(), CompileFailure> {
         debug_assert!(!self.function.is_virtual());
         for index in 0..self.function.instructions.len() {
-            let (Instruction::Yield {
-                continuation_label: continuation,
-                ..
-            }
-            | Instruction::YieldIteratorResult {
-                continuation_label: continuation,
-                ..
-            }
-            | Instruction::Await {
-                continuation_label: continuation,
-                ..
-            }) = self.function.instructions[index].instruction
-            else {
+            let instruction = &self.function.instructions[index];
+            if !matches!(
+                instruction.instruction,
+                Instruction::Yield { .. } | Instruction::YieldIteratorResult { .. } | Instruction::Await { .. }
+            ) {
                 continue;
-            };
-            let pc = continuation.0;
-            let target = self.block_for_label(continuation)?;
+            }
+            let pc = instruction.next_pc();
+            let target = self.block_for_label(Label(pc))?;
             let target_block = &self.function.cfg.blocks[target];
             if target_block.start_pc != pc {
                 return Err(CompileFailure::InvalidBytecode {

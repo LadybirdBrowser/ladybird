@@ -511,10 +511,7 @@ mod tests {
                 dst: operand(5),
                 src: operand(6),
             },
-            Instruction::Yield {
-                continuation_label: Label(0),
-                value: operand(5),
-            },
+            Instruction::Yield { value: operand(5) },
             Instruction::Return { value: operand(5) },
         ];
         let mut bytes = Vec::new();
@@ -549,7 +546,10 @@ mod tests {
             operands_with_roles(&decoded[7].instruction),
             [(5, OperandRole::Out), (6, OperandRole::InOut)]
         );
-        assert_eq!(jump_targets(&decoded[8].instruction), [0]);
+        assert!(jump_targets(&decoded[8].instruction).is_empty());
+        assert!(decoded[8].instruction.opcode().is_terminator());
+        assert!(decoded[8].instruction.opcode().can_fall_through());
+        assert_eq!(decoded[8].next_pc(), decoded[9].pc);
         assert!(jump_targets(&decoded[9].instruction).is_empty());
         assert!(decoded[9].instruction.opcode().is_terminator());
     }
