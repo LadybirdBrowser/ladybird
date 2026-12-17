@@ -969,14 +969,6 @@ fn record_subtree_arrivals_with(
                         element_count,
                     } = collected;
 
-                    // NB: An arrival reads its language through its parent, which may arrive after it, and whose
-                    //     answer an earlier read left cached from where the subtree stood.
-                    for index in 0..arrival_list.len() {
-                        let node = arrival_list.get(index);
-                        if node.is_element() {
-                            language::invalidate(main_thread, node);
-                        }
-                    }
                     if let Some(publication) = publication.as_deref_mut() {
                         publication.begin();
                     }
@@ -1019,6 +1011,9 @@ fn record_subtree_arrivals_with(
                                 let style_node = StyleNodeID::from_raw(identities[next_element_identity])
                                     .expect("a minted identity");
                                 next_element_identity += 1;
+                                // Clear every cached language before publishing the first arrival. Its parent
+                                // may arrive later with a language cached from where the subtree stood.
+                                language::invalidate(main_thread, node);
                                 let size_container_facts = set_element_style_node_id(node, style_node);
                                 register(host, style_node, node);
                                 let class = node.class_id();
