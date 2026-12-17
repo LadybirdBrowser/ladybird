@@ -3485,8 +3485,19 @@ handler PutById(
     # A cached write to an inherited property needs to call the setter, which only the slow path does.
     guard property_cache.prototype == 0 else slow;
     guard property_cache.shape_dictionary_generation == shape.dictionary_generation else try_cache;
+    let add_property = |property_cache: PropertyLookupCache| @cold {
+        guard property_cache.entry_type == PROPERTY_LOOKUP_CACHE_ENTRY_TYPE_ADD_OWN_PROPERTY else try_cache;
+        # The helper installs the new shape and grows storage if necessary. Neither can collect garbage.
+        let entry: u64 = alias(property_cache);
+        let added: u64 = call_helper_with_two_arguments(asm_try_add_own_property, load(base), entry);
+        guard added != 0 else try_cache;
+        let slot: PropertyStorage = alias(added);
+        slot[0] = load(src);
+        dispatch_next;
+    };
+
     # NB: Addition entries have no slot at their offset.
-    guard property_cache.writes_data_property != 0 else try_cache;
+    guard property_cache.writes_data_property != 0 else add_property(property_cache);
     guard object.named_properties[property_cache.property_offset] is not Value<Accessor> else try_cache;
     object.named_properties[property_cache.property_offset] = load(src);
     dispatch_next;
