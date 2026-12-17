@@ -27,6 +27,7 @@ pub enum PreparedWebContentMessage {
     DisplayList(Box<PreparedDisplayListUpdate>),
     VisualContextTree(Box<PreparedVisualContextUpdate>),
     RasterizeDisplayList(Box<PreparedRasterization>),
+    RasterizeDisplayListWithoutReply(Box<PreparedRasterization>),
     CreateSnapshot(Box<PreparedSnapshot>),
     Canvas2dStream(UpdateCanvas2dStream),
 }
@@ -64,6 +65,19 @@ impl PreparedWebContentMessage {
                     None,
                     mapper,
                 ))))
+            },
+            RasterizeDisplayListWithoutReply::MESSAGE_ID => |decoder, _, _, mapper| {
+                let message: RasterizeDisplayListWithoutReply = decoder.decode()?;
+                Ok(Self::RasterizeDisplayListWithoutReply(Box::new(
+                    PreparedRasterization::new(
+                        message.token,
+                        message.display_list,
+                        message.visual_context_tree,
+                        message.scroll_offsets,
+                        None,
+                        mapper,
+                    ),
+                )))
             },
             CreateSnapshot::MESSAGE_ID => |decoder, _, _, mapper| {
                 let message: CreateSnapshot = decoder.decode()?;

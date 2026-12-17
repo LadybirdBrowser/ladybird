@@ -46,16 +46,17 @@ use libcompositing_rust::ipc_types::compositor_web_content_server::messages::{
     CreateWebglContext, CreateWebglContextResponse, DestroyCanvas2dContext, DestroyWebglContext, HideDragImage,
     HurryRenderingOpportunity, InvalidateKeyboardScrollState, InvalidateKeyboardScrollStateResponse,
     InvalidateWheelEventListenerState, PresentFrame, RasterizeDisplayList, RasterizeDisplayListResponse,
-    ReadBackCanvas2dPixels, ReadBackCanvas2dPixelsResponse, ReleaseSnapshot, RequestRenderingOpportunity,
-    ReserveCanvasIds, ReserveCanvasIdsResponse, RouteFirstWheelStepForTesting, RouteFirstWheelStepForTestingResponse,
-    ScrollStateForTesting, ScrollStateForTestingResponse, SetParentContext, ShowDragImage, StopPresentingToClient,
-    TakeInputTraceForTesting, TakeInputTraceForTestingResponse, TakePendingAsyncScrollUpdates,
-    TakePendingAsyncScrollUpdatesResponse, TakeWheelEventFromMainThread, TakeWheelEventFromMainThreadResponse,
-    UpdateCanvas2dStream, UpdateDisplayList, UpdateScrollState, UpdateVisualContextTree, WebglClearDrawingBuffer,
-    WebglCommands, WebglCommandsFromSharedBuffer, WebglDrainCommandBuffer, WebglDrainCommandBufferResponse,
-    WebglPresentCanvas, WebglReadBackDrawingBuffer, WebglReadBackDrawingBufferResponse, WebglReadBufferSubData,
-    WebglReadBufferSubDataResponse, WebglReadPixels, WebglReadPixelsResponse, WebglSetCommandBuffer, WebglSyncCall,
-    WebglSyncCallResponse, WheelEventCanceled, WheelEventLetThrough, WheelEventLetThroughResponse,
+    RasterizeDisplayListWithoutReply, ReadBackCanvas2dPixels, ReadBackCanvas2dPixelsResponse, ReleaseSnapshot,
+    RequestRenderingOpportunity, ReserveCanvasIds, ReserveCanvasIdsResponse, RouteFirstWheelStepForTesting,
+    RouteFirstWheelStepForTestingResponse, ScrollStateForTesting, ScrollStateForTestingResponse, SetParentContext,
+    ShowDragImage, StopPresentingToClient, TakeInputTraceForTesting, TakeInputTraceForTestingResponse,
+    TakePendingAsyncScrollUpdates, TakePendingAsyncScrollUpdatesResponse, TakeWheelEventFromMainThread,
+    TakeWheelEventFromMainThreadResponse, UpdateCanvas2dStream, UpdateDisplayList, UpdateScrollState,
+    UpdateVisualContextTree, WebglClearDrawingBuffer, WebglCommands, WebglCommandsFromSharedBuffer,
+    WebglDrainCommandBuffer, WebglDrainCommandBufferResponse, WebglPresentCanvas, WebglReadBackDrawingBuffer,
+    WebglReadBackDrawingBufferResponse, WebglReadBufferSubData, WebglReadBufferSubDataResponse, WebglReadPixels,
+    WebglReadPixelsResponse, WebglSetCommandBuffer, WebglSyncCall, WebglSyncCallResponse, WheelEventCanceled,
+    WheelEventLetThrough, WheelEventLetThroughResponse,
 };
 use libcompositing_rust::ipc_types::render_clock_client::messages::WorkerDisplayTickRefused;
 use libcompositing_rust::ipc_types::render_clock_server::messages::{RequestClockTick, RequestWorkerDisplayTick};
@@ -250,6 +251,9 @@ impl MessagesFromWebContent<'_> {
                     success: self.commit_staged_rasterization(*message, None)?,
                 };
                 return Ok(Some(response.encode_message()?));
+            }
+            PreparedWebContentMessage::RasterizeDisplayListWithoutReply(message) => {
+                self.commit_staged_rasterization(*message, None)?;
             }
             PreparedWebContentMessage::CreateSnapshot(message) => self.commit_snapshot(*message)?,
             PreparedWebContentMessage::Canvas2dStream(message) => {
@@ -812,6 +816,10 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
     }
 
     fn rasterize_display_list(&mut self, _: RasterizeDisplayList) -> Result<RasterizeDisplayListResponse, Misbehavior> {
+        unreachable!("this message is prepared on the client work queue")
+    }
+
+    fn rasterize_display_list_without_reply(&mut self, _: RasterizeDisplayListWithoutReply) -> Result<(), Misbehavior> {
         unreachable!("this message is prepared on the client work queue")
     }
 

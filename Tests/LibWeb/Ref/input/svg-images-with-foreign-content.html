@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/svg-images-with-foreign-content-ref.html" />
+<style>
+    body {
+        margin: 0;
+    }
+    img,
+    div {
+        display: block;
+        width: 100px;
+        height: 50px;
+    }
+</style>
+<body></body>
+<script>
+    const url = svg => `data:image/svg+xml,${encodeURIComponent(svg)}`;
+    const withForeignContent = color => url(`
+        <svg xmlns="http://www.w3.org/2000/svg" width="100" height="50">
+            <foreignObject width="100" height="50">
+                <div xmlns="http://www.w3.org/1999/xhtml" style="height: 50px; background: ${color}">
+                    <div style="width: 20px; height: 20px; background: white; transform: translate(10px, 10px)"></div>
+                </div>
+            </foreignObject>
+        </svg>`);
+    const addImage = async source => {
+        const image = document.createElement("img");
+        image.src = source;
+        document.body.append(image);
+        await image.decode();
+        return image;
+    };
+
+    (async () => {
+        // Each image is drawn from a raster of its own, requested right before the page that draws it.
+        for (const color of ["red", "green", "blue"])
+            await addImage(withForeignContent(color));
+
+        const background = document.createElement("div");
+        background.style.backgroundImage = `url("${withForeignContent("orange")}")`;
+        document.body.append(background);
+
+        await addImage(url(`
+            <svg xmlns="http://www.w3.org/2000/svg" width="100" height="50">
+                <image width="100" height="50" href="${withForeignContent("purple")}" />
+            </svg>`));
+
+        // An image that is drawn at another size is rasterized again.
+        const resized = await addImage(withForeignContent("teal"));
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+            resized.style.width = "200px";
+            resized.style.height = "100px";
+            requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.remove("reftest-wait")));
+        }));
+    })();
+</script>
+</html>

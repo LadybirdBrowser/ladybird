@@ -310,7 +310,8 @@ Layout::RustFFI::DocumentHost const* web_svg_image_render(SVGSVGElement& root, i
     }
 
     // The recording names the document's visual contexts, which the tape of a page that draws the image cannot take
-    // in, so the page draws a raster of it instead.
+    // in, so the page draws a raster of it instead. Only the compositor reads the bitmap, which it fills before it gets
+    // anything that draws it.
     auto* compositor_host = host_compositor_of(document);
     if (!compositor_host)
         return nullptr;

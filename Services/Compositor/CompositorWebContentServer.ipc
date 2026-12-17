@@ -76,9 +76,11 @@ endpoint CompositorWebContentServer
     get_placeholder_canvas_pixels(Compositing::CanvasId canvas_id, Gfx::IntRect rect) => (Gfx::ShareableBitmap pixels, bool origin_clean)
 
     // A display list is rasterized with the fonts and the registered image frames staged for it under a token that the
-    // next rasterize_display_list or create_snapshot names. rasterize_display_list rasterizes it into the target bitmap.
+    // next rasterize_display_list, rasterize_display_list_without_reply or create_snapshot names. The first two rasterize
+    // it into the target bitmap. The bitmap holds the raster for every message that comes after them.
     stage_rasterization(u64 token, Vector<Compositing::DisplayListFontDescription> fonts, Vector<Compositing::ImageFrameResourceId> image_frame_ids, Optional<Gfx::ShareableBitmap> target_bitmap) =|
     [RustReceiver, RustSender] rasterize_display_list(u64 token, Compositing::DisplayList display_list, Compositing::VisualContextTree visual_context_tree, Vector<Gfx::FloatPoint> scroll_offsets) => (bool success)
+    [RustReceiver, RustSender] rasterize_display_list_without_reply(u64 token, Compositing::DisplayList display_list, Compositing::VisualContextTree visual_context_tree, Vector<Gfx::FloatPoint> scroll_offsets) =|
     // The compositor rasterizes the display list into a snapshot of the size as this message arrives, and keeps it until
     // release_snapshot names the token. Given `inside_context`, only what the list draws inside that context is
     // rasterized, without the transforms, effects and clips around it.
