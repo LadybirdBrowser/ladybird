@@ -29,6 +29,7 @@ public:
     // The parsed document, once the fetch has finished; null until then, and after a failed fetch or parse.
     GC::Ptr<DOM::Document> document() const { return m_resource_document; }
 
+    URL::URL const& url() const { return m_url; }
     bool needs_fetching() const { return m_state == State::New; }
     void fetch(NonnullRefPtr<Fetch::Infrastructure::Request>);
 

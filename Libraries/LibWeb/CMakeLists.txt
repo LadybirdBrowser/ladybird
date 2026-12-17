@@ -470,7 +470,6 @@ set(SOURCES
     SVG/SVGSVGElement.cpp
     SVG/SVGTextContentElement.cpp
     SVG/SVGTextPositioningElement.cpp
-    SVG/SVGUseElement.cpp
     SVG/SVGViewElement.cpp
     SVG/TagNames.cpp
     TrustedTypes/InjectionSink.cpp
@@ -749,6 +748,7 @@ generate_rust_ffi_headers(
         SVG/SVGTextElement.h
         SVG/SVGTextPathElement.h
         SVG/SVGTitleElement.h
+        SVG/SVGUseElement.h
 )
 add_dependencies(LibWeb libweb_rust_ffi_headers-ffi-headers)
 target_link_libraries(libweb_bindings_rust INTERFACE LibGfx LibGC LibUnicode)

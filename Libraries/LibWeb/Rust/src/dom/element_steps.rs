@@ -843,7 +843,12 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     ),
     (
         NodeClassId::SVGUseElement,
-        ElementSteps::box_kind(ElementBoxKind::SvgGraphics),
+        ElementSteps::box_kind(ElementBoxKind::SvgGraphics)
+            .with_attribute_change_steps(svg::use_element::attribute_change_steps)
+            .with_insertion_steps(svg::use_element::insertion_steps)
+            .with_removing_steps(svg::use_element::removing_steps)
+            .with_moving_steps(svg::use_element::moving_steps)
+            .with_adopting_steps(svg::use_element::adopting_steps),
     ),
     (
         NodeClassId::SVGMPathElement,

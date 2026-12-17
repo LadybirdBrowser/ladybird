@@ -13,6 +13,7 @@
 #include <LibWeb/Fetch/Infrastructure/FetchController.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/Bodies.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>
+#include <LibWeb/HTML/PotentialCORSRequest.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/Loader/ResourceLoader.h>
 #include <LibWeb/SVG/SVGResourceDocument.h>
@@ -168,6 +169,50 @@ void SVGResourceDocument::stop()
     if (auto it = resource_documents.find(m_url); it != resource_documents.end() && it->value.ptr() == this)
         resource_documents.remove(it);
     finish(nullptr);
+}
+
+}
+
+namespace Web::DOM::RustFFI {
+
+void* web_svg_use_element_resource_document(Node* use_element, void const* raw_url)
+{
+    // AD-HOC: An element in a temporary document for fragment parsing does not fetch anything, so that markup parsed
+    //         into such a document, for example by the Sanitizer API, causes no network requests for elements that
+    //         are never inserted anywhere. The document is fetched once the element is inserted into another document.
+    auto& document = use_element->document();
+    if (document.is_temporary_document_for_fragment_parsing())
+        return nullptr;
+    URL::URL url;
+    url.set_from_rust(*static_cast<URL::FFI::RustUrl const*>(raw_url));
+    return SVG::SVGResourceDocument::get_or_create(document, url).ptr();
+}
+
+u64 web_svg_resource_document_add_callback_and_fetch(void* raw_resource_document, Node* use_element)
+{
+    auto& resource_document = *static_cast<SVG::SVGResourceDocument*>(raw_resource_document);
+    auto callback_id = resource_document.add_callback(GC::create_function(GC::Heap::the(), GC::captures(*use_element), [](Node& use_element) {
+        rust_svg_use_element_resource_document_done(&use_element);
+    }));
+    if (resource_document.needs_fetching()) {
+        // For all other references, the "no-cors" state.
+        // AD-HOC: Set the same-origin fallback flag, as HTML does for track elements, so that Fetch enforces the ‘use’
+        //         origin restriction before sending a request and across redirects.
+        auto request = HTML::create_potential_CORS_request(resource_document.url(), Fetch::Infrastructure::Request::Destination::Image, HTML::CORSSettingAttribute::NoCORS, HTML::SameOriginFallbackFlag::Yes);
+        request->set_client(use_element->document().relevant_settings_object().address());
+        resource_document.fetch(request);
+    }
+    return callback_id.value_or(0);
+}
+
+void web_svg_resource_document_remove_callback(void* resource_document, u64 callback_id)
+{
+    static_cast<SVG::SVGResourceDocument*>(resource_document)->remove_callback(callback_id);
+}
+
+Node* web_svg_resource_document_document(void* resource_document)
+{
+    return static_cast<SVG::SVGResourceDocument*>(resource_document)->document().ptr();
 }
 
 }

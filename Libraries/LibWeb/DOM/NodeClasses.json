@@ -166,7 +166,7 @@
                                 "SVG::SVGTextElement": "shell"
                             }
                         },
-                        "SVG::SVGUseElement": {},
+                        "SVG::SVGUseElement": ["shell", "insertion steps", "removing steps", "moving steps", "adopting steps"],
                         "SVG::SVGViewElement": {}
                     },
                     "SVG::SVGMPathElement": ["shell", "insertion steps", "removing steps", "moving steps"],
