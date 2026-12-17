@@ -1,0 +1,6 @@
+A non-replaced grid item with height: 50%; max-height: min-content;
+aspect-ratio: 1, over a 20x300 child in a 200px row, is now 100x100 in
+Ladybird, since its intrinsic height limit is measured at the width that
+its preferred height transfers to. Chrome 159 and Firefox 151 make it
+100x100 as well. WebKit 26.5 makes it 0x100; before this change,
+Ladybird made it 0x0 (and 20x20 before 9762e560f82).
