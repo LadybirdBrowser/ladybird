@@ -2,9 +2,7 @@
 <script src="../../include.js"></script>
 <script src="frame-in-flight.js"></script>
 <style>
-    @keyframes fade-a { from { opacity: 1; } to { opacity: 0; } }
-    @keyframes fade-b { from { opacity: 1; } to { opacity: 0; } }
-    #fading { width: 10px; height: 10px; background: blue; animation: fade-a 10s linear; }
+    #fading { width: 10px; height: 10px; background: blue; }
 </style>
 <div id="fading"></div>
 <div id="box" style="width: 10px; height: 0px; background: green"></div>
@@ -12,12 +10,12 @@
     // The lane ticks an animation beside one whose play is pending, which holds still until the host makes it ready.
     asyncTest(async done => {
         let restarting = true;
-        let name = "fade-a";
+        let fade = null;
         const restart = () => {
             if (!restarting)
                 return;
-            name = name === "fade-a" ? "fade-b" : "fade-a";
-            fading.style.animationName = name;
+            fade?.cancel();
+            fade = fading.animate([{ opacity: 1 }, { opacity: 0 }], 10000);
             requestAnimationFrame(restart);
         };
         const result = await whileLaneAnimates(() => {

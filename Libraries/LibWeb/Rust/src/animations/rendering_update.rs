@@ -371,7 +371,9 @@ pub unsafe extern "C" fn animations_document_animations_frame_pump(
 }
 
 /// Whether `animation` is a CSS animation or transition that the style of a rendering update began, which the update
-/// makes ready once its style and layout are done.
+/// makes ready once its style and layout are done. A transition the compositor may run is left out: the compositor runs
+/// it while its play is pending, from the time of its style change event, which it also starts at once it is ready.
+/// So is an animation on a scroll timeline, whose next update aligns its start time before its play runs.
 fn rendering_update_makes_ready(animation: &AnimationCell) -> bool {
     let record = animation.borrow();
     let Some(effect) = record.effect() else {
@@ -379,11 +381,12 @@ fn rendering_update_makes_ready(animation: &AnimationCell) -> bool {
     };
     let playback = record.playback();
     (playback.has_pending_play_task || playback.has_pending_pause_task)
-        && matches!(
-            record.ffi_kind(),
-            FfiAnimationKind::CssAnimation | FfiAnimationKind::CssTransition
-        )
-        && !effect.borrow().may_run_on_the_compositor()
+        && record.has_monotonically_increasing_timeline()
+        && match record.ffi_kind() {
+            FfiAnimationKind::CssAnimation => true,
+            FfiAnimationKind::CssTransition => !effect.borrow().may_run_on_the_compositor(),
+            _ => false,
+        }
 }
 
 /// Runs the pending play tasks of the CSS animations and transitions associated with the timelines of a document whose

@@ -1,0 +1,2 @@
+paused: 0%
+unpaused: 50%
