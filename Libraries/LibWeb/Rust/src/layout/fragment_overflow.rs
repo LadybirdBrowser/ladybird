@@ -583,8 +583,14 @@ pub(crate) fn scrollable_overflow_of<'link>(
         ));
     }
 
-    let mut has_scrollable_overflow =
-        box_is_scroll_container && !own.padding_box.contains_rect(scrollable_overflow_rect);
+    // The padding box starts at the origin. If no content expanded it, no edge can
+    // extend into an unreachable region or need rounding back to the scrollport.
+    if scrollable_overflow_rect == own.padding_box {
+        return FragmentScrollableOverflow {
+            rect_relative_to_padding_box: own.padding_box,
+            has_scrollable_overflow: false,
+        };
+    }
 
     // Additionally, due to Web-compatibility constraints (caused by authors exploiting legacy bugs to surreptitiously
     // hide content from visual readers but not search engines and/or speech output), UAs must clip any content in the
@@ -621,7 +627,6 @@ pub(crate) fn scrollable_overflow_of<'link>(
     {
         let zero = CssPixels::from_raw(0);
         scrollable_overflow_rect = CssPixelRect::new(left, top, (right - left).max(zero), (bottom - top).max(zero));
-        has_scrollable_overflow = !own.padding_box.contains_rect(scrollable_overflow_rect) && box_is_scroll_container;
     }
 
     if box_is_scroll_container {
@@ -630,12 +635,11 @@ pub(crate) fn scrollable_overflow_of<'link>(
             own.padding_box,
             style.map_or(1.0, |style| f64::from(style.effective_zoom())),
         );
-        has_scrollable_overflow = !own.padding_box.contains_rect(scrollable_overflow_rect);
     }
 
     FragmentScrollableOverflow {
         rect_relative_to_padding_box: scrollable_overflow_rect,
-        has_scrollable_overflow,
+        has_scrollable_overflow: box_is_scroll_container && !own.padding_box.contains_rect(scrollable_overflow_rect),
     }
 }
 
