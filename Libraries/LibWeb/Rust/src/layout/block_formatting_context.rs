@@ -1127,9 +1127,8 @@ struct InFlowChildJob {
     validity: fc_run_cache::FcRunCacheValidity,
 }
 
-/// What laying out an in-flow child ahead of the walk over its siblings leaves for that walk, as if no float were
-/// placed before the child.
-struct InFlowChildLaidOutAhead {
+/// The layout of an in-flow child before placing it in the walk over its siblings.
+struct UncommittedChildLayout {
     node: Node,
     kept: KeptLayout,
     root: fragment_tree::RunRootFragment,
@@ -1151,7 +1150,7 @@ impl ChildJobAhead {
         }
     }
 
-    fn lay_out(self, pass: LayoutPass<'_>) -> Option<InFlowChildLaidOutAhead> {
+    fn lay_out(self, pass: LayoutPass<'_>) -> Option<UncommittedChildLayout> {
         match self {
             Self::Run(shape) => {
                 formatting_context::lay_out_shape_for_its_result(pass, shape);
@@ -1164,7 +1163,7 @@ impl ChildJobAhead {
 
 /// Lays out an in-flow child in a flow of its own with no floats, at its true inline position and the block position
 /// zero, and leaves it unplaced.
-fn lay_out_in_flow_child_ahead(pass: LayoutPass<'_>, job: InFlowChildJob) -> Option<InFlowChildLaidOutAhead> {
+fn lay_out_in_flow_child_ahead(pass: LayoutPass<'_>, job: InFlowChildJob) -> Option<UncommittedChildLayout> {
     let InFlowChildJob {
         child,
         run_root,
@@ -1260,7 +1259,7 @@ fn lay_out_in_flow_child_ahead(pass: LayoutPass<'_>, job: InFlowChildJob) -> Opt
                 ),
                 outgoing_outside_marker_line: outcome.outgoing_outside_marker_line,
             });
-            Some(InFlowChildLaidOutAhead {
+            Some(UncommittedChildLayout {
                 node: child,
                 kept: KeptLayout {
                     memo,
@@ -1485,7 +1484,7 @@ pub(crate) struct BlockFormattingContext<'pass> {
     /// Whether this walk can still lay out children of this flow ahead of their placement.
     can_start_in_flow_jobs: Cell<bool>,
     /// The in-flow children laid out ahead of the walks over them that are in progress, by slot.
-    in_flow_children_laid_out_ahead: RefCell<HashMap<u32, InFlowChildLaidOutAhead>>,
+    in_flow_children_laid_out_ahead: RefCell<HashMap<u32, UncommittedChildLayout>>,
     /// Whether the flow takes back the placement of each clean child it places from its kept layout, lays the child out
     /// and places it again, and checks that both gave the same (see [`Self::take_back_placement_to_check`]): debug
     /// builds always do, and tests can ask for it.
@@ -4989,8 +4988,8 @@ impl<'pass> BlockFormattingContext<'pass> {
             });
         }
 
-        if let Some(placed_child) = self.place_layout_made_elsewhere_if_it_stands(
-            sized_child,
+        if let Some(placed_child) = self.place_column_layout_if_it_stands(
+            node,
             block_container,
             containing_block_position_in_root,
             fragment_facts,
@@ -6541,51 +6540,96 @@ impl<'pass> BlockFormattingContext<'pass> {
         })
     }
 
-    /// Places `sized_child`, a child of the walk over the children of `block_container`, from a layout of it that no
-    /// box committed yet, where that layout stands at the next position in this flow: a layout made ahead of the walk,
-    /// or one a column keeps from the pass that measured the contents of its multicol container, where the box stays
-    /// in this column.
-    #[allow(clippy::too_many_arguments)]
-    fn place_layout_made_elsewhere_if_it_stands(
+    /// Places a child from the layout the column kept while measuring the contents of the multicol container.
+    fn place_column_layout_if_it_stands(
         &self,
-        sized_child: ChildSizedHere<'_>,
+        node: Node,
         block_container: BlockContainer,
         containing_block_position_in_root: FfiCssPixelPoint,
         fragment_facts: run_state::FragmentFactsDecidedByParent,
         containing_line_box_fragment: Option<used_values::LineBoxFragmentCoordinate>,
         continues_from_previous_fragment: bool,
     ) -> Option<LaidOutBlockLevelBox> {
-        let node = sized_child.node;
-        let fragmentainer = self.run.fragmentainer.as_ref();
-        let (kept, root, host_findings, column_box_layout) = match fragmentainer {
-            Some(fragmentainer) => {
-                if fragmentainer.keeps_box_layouts
-                    || !self.in_flow_child_may_keep_layout(
-                        node,
-                        containing_line_box_fragment,
-                        continues_from_previous_fragment,
-                    )
-                {
-                    return None;
-                }
-                let layout = fragmentainer.box_layouts.layout_of(node)?;
-                let root = fragment_tree::RunRootFragment::propagating_nothing(layout.fragment.clone());
-                (layout.kept.clone(), root, None, Some(layout))
+        let fragmentainer = self.run.fragmentainer.as_ref()?;
+        if fragmentainer.keeps_box_layouts
+            || !self.in_flow_child_may_keep_layout(node, containing_line_box_fragment, continues_from_previous_fragment)
+        {
+            return None;
+        }
+        let layout = fragmentainer.box_layouts.layout_of(node)?;
+        let (content_offset, fold) = self.place_uncommitted_layout_if_it_stands(
+            UncommittedChildLayout {
+                node,
+                kept: layout.kept.clone(),
+                root: fragment_tree::RunRootFragment::propagating_nothing(layout.fragment.clone()),
+                host_findings: None,
+            },
+            block_container,
+            containing_block_position_in_root,
+            Some(layout.block_size_that_stays_unbroken),
+        )?;
+        Some(LaidOutBlockLevelBox {
+            content_offset: Some(content_offset),
+            margin_box_block_end: Some(fold.border_box_block_end + fold.margin_bottom),
+            collapses_through: fold.collapses_through,
+            collapsed_margin_after_clearance: None,
+            ..LaidOutBlockLevelBox::of_box(
+                LaidOutBox {
+                    cells: layout.kept.cells,
+                    baselines: layout.kept.baselines,
+                },
+                fragment_facts,
+            )
+        })
+    }
+
+    /// An in-flow child laid out ahead of this walk already has its box metrics and knows what its container
+    /// takes from it. Check its position in the flow before doing any sizing in this walk.
+    fn place_child_laid_out_ahead(
+        &self,
+        node: Node,
+        block_container: BlockContainer,
+        containing_block_position_in_root: FfiCssPixelPoint,
+    ) -> Option<ChildFold> {
+        let layout = {
+            let mut ahead = self.in_flow_children_laid_out_ahead.borrow_mut();
+            if ahead.is_empty() || self.run.fragmentainer.is_some() {
+                return None;
             }
-            None => {
-                let mut laid_out_ahead = self.in_flow_children_laid_out_ahead.borrow_mut();
-                if laid_out_ahead.is_empty() {
-                    return None;
-                }
-                let laid_out_ahead = laid_out_ahead.remove(&node.slot_index())?;
-                (
-                    laid_out_ahead.kept,
-                    laid_out_ahead.root,
-                    laid_out_ahead.host_findings,
-                    None,
-                )
-            }
+            ahead.remove(&node.slot_index())?
         };
+        let _percentage_block_size_dependency_tracking = self
+            .run
+            .state
+            .track_percentage_block_size_dependency_while_laying_out(node);
+        let (_, mut fold) = self.place_uncommitted_layout_if_it_stands(
+            layout,
+            block_container,
+            containing_block_position_in_root,
+            None,
+        )?;
+        if fold.baselines_in_containing_block.first.is_some() {
+            self.outside_marker_line.set(None);
+        }
+        fold.is_invisible_for_line_clamp = self.laying_out_invisible_line_clamp_content.get();
+        Some(fold)
+    }
+
+    /// Places a layout that no box committed yet, where it stands at the next position in this flow.
+    fn place_uncommitted_layout_if_it_stands(
+        &self,
+        layout: UncommittedChildLayout,
+        block_container: BlockContainer,
+        containing_block_position_in_root: FfiCssPixelPoint,
+        block_size_that_stays_unbroken: Option<CssPixels>,
+    ) -> Option<(FfiCssPixelPoint, ChildFold)> {
+        let UncommittedChildLayout {
+            node,
+            kept,
+            root,
+            host_findings,
+        } = layout;
+        let fragmentainer = self.run.fragmentainer.as_ref();
         let clean = CleanFlowChild {
             memo: kept.memo,
             committed: None,
@@ -6598,13 +6642,13 @@ impl<'pass> BlockFormattingContext<'pass> {
         {
             return None;
         }
-        if let (Some(fragmentainer), Some(layout)) = (fragmentainer, column_box_layout) {
+        if let (Some(fragmentainer), Some(block_size)) = (fragmentainer, block_size_that_stays_unbroken) {
             let block_end = self.border_box_block_start_of_stored_layout_in_root(
                 block_container.node,
                 node,
                 &clean,
                 containing_block_position_in_root,
-            ) + layout.block_size_that_stays_unbroken;
+            ) + block_size;
             if fragmentainer.exceeds(block_end) {
                 return None;
             }
@@ -6612,7 +6656,8 @@ impl<'pass> BlockFormattingContext<'pass> {
             //     here.
             fragmentainer.note_content_block_end(block_end);
         }
-        self.cells_laid_out_here(sized_child).set(kept.cells);
+        let cells = Cell::new(kept.cells);
+        let sized_child = ChildSizedHere::laid_out_in(node, &cells);
         // NB: The placement of a layout made ahead is taken back, and the child laid out and placed again. That layout
         //     has the host hear what it finds, so the host does not hear what the layout made ahead found.
         let before = (self.verifies_reused_layouts && fragmentainer.is_none()).then(|| self.flow_state());
@@ -6649,16 +6694,7 @@ impl<'pass> BlockFormattingContext<'pass> {
                 None => self.forget_memo(node),
             }
         }
-        Some(LaidOutBlockLevelBox {
-            content_offset: Some(content_offset),
-            margin_box_block_end: Some(fold.border_box_block_end + fold.margin_bottom),
-            collapses_through: fold.collapses_through,
-            collapsed_margin_after_clearance: None,
-            ..LaidOutBlockLevelBox::of_box(
-                Self::laid_out_box_of_box_laid_out_here(sized_child, kept.baselines),
-                fragment_facts,
-            )
-        })
+        Some((content_offset, fold))
     }
 
     pub(crate) fn keeps_column_box_layouts(&self) -> bool {
@@ -7408,6 +7444,12 @@ impl<'pass> BlockFormattingContext<'pass> {
                     &child_input,
                     containing_block_position_in_root,
                 );
+            }
+            if let Some(fold) =
+                self.place_child_laid_out_ahead(child, block_container, containing_block_position_in_root)
+            {
+                self.fold_in(&mut summary, block_container.node, child, Some(fold));
+                continue;
             }
             let invisible = self.line_clamp_reached() && !self.facts(child).is_absolutely_positioned();
             if invisible {
