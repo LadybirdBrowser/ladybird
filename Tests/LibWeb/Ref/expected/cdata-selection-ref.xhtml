@@ -1,0 +1,19 @@
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<style>
+    ::selection { background: green; color: white; }
+    ::highlight(mark) { background: blue; color: white; }
+</style>
+</head>
+<body>
+<p>abwordcd</p>
+<p>word</p>
+<script>
+    const [mixed, section] = document.querySelectorAll("p");
+    getSelection().setBaseAndExtent(mixed.firstChild, 1, mixed.firstChild, 7);
+    const range = new Range();
+    range.selectNodeContents(section.firstChild);
+    CSS.highlights.set("mark", new Highlight(range));
+</script>
+</body>
+</html>

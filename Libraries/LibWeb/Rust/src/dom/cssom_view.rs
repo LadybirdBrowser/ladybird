@@ -1318,7 +1318,7 @@ fn range_client_rects(main_thread: &mut MainThread<'_>, range: &RangeCell) -> Ve
                 //     against the layout it reads.
                 viewport_mapping = None;
             }
-        } else if current.node_type() == NodeType::TEXT_NODE {
+        } else if current.class_id().is_a(NodeClassId::Text) {
             // 2. For each Text node selected or partially selected by the range (including when the boundary-points
             //    are identical), include scaled DOMRect object (for the part that is selected, not the whole line box).
             // A text node without a box renders nothing, so it has no rects.

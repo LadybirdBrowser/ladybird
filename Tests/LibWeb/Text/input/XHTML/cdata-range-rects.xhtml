@@ -1,0 +1,37 @@
+<html xmlns="http://www.w3.org/1999/xhtml">
+<body>
+<p>word</p>
+<p><![CDATA[word]]></p>
+<p>ab<![CDATA[word]]>cd</p>
+<script src="../include.js"></script>
+<script><![CDATA[
+    test(() => {
+        const [plain, section, mixed] = document.querySelectorAll("p");
+        const text = section.firstChild;
+        println(text.nodeName);
+
+        const reference = new Range();
+        const range = new Range();
+        for (const [start, end] of [[0, 4], [1, 3], [2, 2]]) {
+            reference.setStart(plain.firstChild, start);
+            reference.setEnd(plain.firstChild, end);
+            range.setStart(text, start);
+            range.setEnd(text, end);
+            const expected = reference.getBoundingClientRect();
+            const matches = rect => rect.x === expected.x && rect.width === expected.width && rect.height === expected.height;
+            const rects = range.getClientRects();
+            println(`${start}..${end}: rects=${rects.length}, matches text: ${matches(rects[0] ?? {})}`);
+            println(`bounds match text: ${matches(range.getBoundingClientRect())}`);
+        }
+
+        const box = section.getBoundingClientRect();
+        const caret = document.caretPositionFromPoint(box.left + 5, box.top + box.height / 2);
+        println(`caret in CDATA: ${caret.offsetNode === text}, has height: ${caret.getClientRect().height > 0}`);
+
+        const selection = getSelection();
+        selection.setBaseAndExtent(mixed.firstChild, 1, mixed.lastChild, 1);
+        println(`across CDATA: ${selection}, ${selection.getRangeAt(0).getClientRects().length} rects`);
+    });
+]]></script>
+</body>
+</html>
