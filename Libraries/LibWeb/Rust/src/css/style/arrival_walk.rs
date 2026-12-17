@@ -1118,10 +1118,12 @@ fn record_subtree_arrivals_with(
                     }
 
                     // The top layer is published whole, naming only the members that have arrived.
-                    if arrival_list.as_slice().iter().any(|node| {
-                        node.element_core()
-                            .is_some_and(|core| core.extra_flags() & ELEMENT_EXTRA_IN_TOP_LAYER != 0)
-                    }) {
+                    if top_layer::top_layer_len(document) != 0
+                        && arrival_list.as_slice().iter().any(|node| {
+                            node.element_core()
+                                .is_some_and(|core| core.extra_flags() & ELEMENT_EXTRA_IN_TOP_LAYER != 0)
+                        })
+                    {
                         record_top_layer_changed(document);
                     }
                     true
