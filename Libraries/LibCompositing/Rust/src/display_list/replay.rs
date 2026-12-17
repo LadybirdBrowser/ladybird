@@ -392,25 +392,34 @@ impl<'p, Painter: ReplayPainter + ?Sized> ReplayCanvas<'p, Painter> {
         })
     }
 
+    fn bounds_with_plane_clip(&self, vertices: &[FloatVector3]) -> Option<FloatRect> {
+        let Some(first) = vertices.first() else {
+            return self.level.clip_bounds;
+        };
+        let (left, top, right, bottom) = vertices.iter().fold(
+            (first.x, first.y, first.x, first.y),
+            |(left, top, right, bottom), vertex| {
+                (
+                    left.min(vertex.x),
+                    top.min(vertex.y),
+                    right.max(vertex.x),
+                    bottom.max(vertex.y),
+                )
+            },
+        );
+        let bounds = FloatRect::new(left, top, right - left, bottom - top);
+        if !is_finite_rect(bounds) {
+            return self.level.clip_bounds;
+        }
+        Some(self.level.clip_bounds.map_or(bounds, |clip| clip.intersected(bounds)))
+    }
+
     /// The vertices are in pixels of the canvas, which the matrix leaves as they are until the clip is popped.
-    fn push_device_space_plane_clip(&mut self, vertices: &[FloatVector3]) {
+    fn push_device_space_plane_clip(&mut self, vertices: &[FloatVector3], clip_bounds: Option<FloatRect>) {
         self.save();
         self.level.matrix = FloatMatrix4x4::identity();
         self.level.draw_space = None;
-        if let Some(first) = vertices.first() {
-            let (left, top, right, bottom) = vertices.iter().fold(
-                (first.x, first.y, first.x, first.y),
-                |(left, top, right, bottom), vertex| {
-                    (
-                        left.min(vertex.x),
-                        top.min(vertex.y),
-                        right.max(vertex.x),
-                        bottom.max(vertex.y),
-                    )
-                },
-            );
-            self.clip_to(FloatRect::new(left, top, right - left, bottom - top));
-        }
+        self.level.clip_bounds = clip_bounds;
         self.painter.push_device_space_plane_clip(vertices);
     }
 
@@ -2881,7 +2890,18 @@ impl<Painter: ReplayPainter + ?Sized> ReplayDriver<'_, Painter> {
             let root_isolation_effect = tree.root_isolation_effect;
             let canvas_stack_length_below_plane_clips = usize::from(root_isolation_effect.is_some());
             let depth_sorted_plan = self.depth_sorted_plan_of(self.display_list.runs());
+            // A split plane can itself contain a 3D rendering context. Skip everything within an empty
+            // plane clip, including any nested clips, without building paths on the painter.
+            let mut skipped_plane_clip_depth = 0usize;
             for &step in &depth_sorted_plan.steps {
+                if skipped_plane_clip_depth > 0 {
+                    match step {
+                        DepthSortedReplayStep::PushPlaneClip { .. } => skipped_plane_clip_depth += 1,
+                        DepthSortedReplayStep::PopPlaneClip => skipped_plane_clip_depth -= 1,
+                        DepthSortedReplayStep::RunSpan { .. } => {}
+                    }
+                    continue;
+                }
                 match step {
                     DepthSortedReplayStep::RunSpan { first_run, run_count } => {
                         let first_run_index = first_run as usize;
@@ -2907,9 +2927,14 @@ impl<Painter: ReplayPainter + ?Sized> ReplayDriver<'_, Painter> {
                         }
                         self.restore_canvas_stack_to_length(canvas_stack_length_below_plane_clips);
                         let vertex_offset = vertex_offset as usize;
-                        self.canvas.push_device_space_plane_clip(
-                            &depth_sorted_plan.vertices[vertex_offset..vertex_offset + vertex_count as usize],
-                        );
+                        let vertices =
+                            &depth_sorted_plan.vertices[vertex_offset..vertex_offset + vertex_count as usize];
+                        let clip_bounds = self.canvas.bounds_with_plane_clip(vertices);
+                        if clip_bounds.is_some_and(FloatRect::is_empty) {
+                            skipped_plane_clip_depth = 1;
+                            continue;
+                        }
+                        self.canvas.push_device_space_plane_clip(vertices, clip_bounds);
                     }
                     DepthSortedReplayStep::PopPlaneClip => {
                         self.restore_canvas_stack_to_length(canvas_stack_length_below_plane_clips);
@@ -3182,7 +3207,8 @@ impl<Painter: ReplayPainter + ?Sized> CompositingInsideEffects<'_, '_, Painter> 
     /// `pop_plane_clip`, inside the innermost effect entered, which is left only after that.
     pub fn push_plane_clip(&mut self, vertices: &[FloatVector3]) {
         self.return_to_innermost_entered_effect();
-        self.driver.canvas.push_device_space_plane_clip(vertices);
+        let clip_bounds = self.driver.canvas.bounds_with_plane_clip(vertices);
+        self.driver.canvas.push_device_space_plane_clip(vertices, clip_bounds);
     }
 
     pub fn pop_plane_clip(&mut self) {
@@ -4769,6 +4795,15 @@ mod tests {
         assert_eq!(pops, plane_clip_pushes);
         assert!(executed_runs >= runs.len());
         assert_eq!(painter.events.last(), Some(&PainterEvent::SetMatrix(base)));
+
+        // A tile to the right of the intersection sees the uncut plane and just one half of the split plane.
+        let mut tile = RecordingPainter::new();
+        tile.clip_bounds = IntRect::new(110, 200, 10, 10);
+        replay(&tree, &runs, &mut tile);
+        let count = |predicate: fn(&PainterEvent) -> bool| tile.events.iter().filter(|event| predicate(event)).count();
+        assert_eq!(count(|event| matches!(event, PainterEvent::PushPlaneClip(_))), 1);
+        assert_eq!(count(|event| matches!(event, PainterEvent::Pop)), 1);
+        assert_eq!(count(|event| matches!(event, PainterEvent::Run(_))), 2);
     }
 
     #[test]
