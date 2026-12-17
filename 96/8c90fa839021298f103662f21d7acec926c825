@@ -1,0 +1,12 @@
+Ladybird clips round dots to the decorated segment and includes the
+part of the next dot that falls inside it. That keeps the spacing
+and the position of the first dot. Gecko’s PaintDecorationLine()
+also clips round dots and extends the stroke. Blink fits whole
+round dots between the ends in DrawLineAsStroke(). WebKit clips
+the last rectangular dot in its GraphicsContext method named
+computeRectsAndStrokeColorForLinesForText().
+
+On a 65px run with a 4px dotted underline, Chrome 159.0.8154.59,
+Firefox 151.0 and WebKit 26.5 all kept the dots inside the run at
+DPR 1 and 2. At DPR 1, the last dot occupied 4 device pixels along
+the line in Chrome, 3 in Firefox and 1 in WebKit.
