@@ -520,6 +520,10 @@ CanonicalNavigable::InitializedDocument CanonicalNavigable::create_and_initializ
     // 2. Let permissionsPolicy be the result of creating a permissions policy from a response given navigationParams's
     //    navigable's container, navigationParams's origin, and navigationParams's response.
     auto header_list = navigation_params.response->header_list();
+    auto inherited_origin = navigation_params.inherited_origin;
+    if (inherited_origin && !inherited_origin->value().is_same_origin(navigation_params.origin))
+        inherited_origin = nullptr;
+    auto const& origin = inherited_origin ? inherited_origin->value() : navigation_params.origin;
     auto permissions_policy = create_a_permissions_policy_from_a_response(navigation_params.origin, *header_list);
 
     // 3. Let creationURL be navigationParams's response's URL.
@@ -539,7 +543,7 @@ CanonicalNavigable::InitializedDocument CanonicalNavigable::create_and_initializ
     // AD-HOC: The window must still exist in the process that will create the document.
     auto active_document = browsing_context->active_document();
     if (reuse_initial_window == ReuseInitialWindow::Yes && active_document->is_initial_about_blank()
-        && active_document->origin().is_same_origin_domain(navigation_params.origin)) {
+        && active_document->origin().is_same_origin_domain(origin)) {
         window = browsing_context->active_window();
         window_initialization = Web::HTML::ReusedWindow { .document_id = active_document->id() };
     }
@@ -676,7 +680,7 @@ CanonicalNavigable::InitializedDocument CanonicalNavigable::create_and_initializ
     Web::HTML::DocumentInitialization initialization {
         .document_id = document_id,
         .creation_url = *creation_url,
-        .origin = navigation_params.origin,
+        .origin = origin,
         .sandboxing_flags = navigation_params.final_sandboxing_flag_set,
         .opener_policy = navigation_params.opener_policy,
         .permissions_policy = move(permissions_policy),
@@ -704,6 +708,10 @@ CanonicalNavigable::InitializedDocument CanonicalNavigable::create_and_initializ
     //    URL: creationURL
     // NB: The Hub holds the policy container's embedder policy. The document's agent initializes the remaining fields.
     auto document = CanonicalDocument::create(initialization.document_id, initialization.creation_url, initialization.origin, browsing_context, window.release_nonnull(), initialization.sandboxing_flags, CanonicalDocument::IsInitialAboutBlank::No);
+    if (inherited_origin) {
+        document->inherit_origin_from(*inherited_origin);
+        initialization.inherited_origin_id = inherited_origin->id();
+    }
     document->set_opener_policy(initialization.opener_policy);
     document->set_embedder_policy(navigation_params.policy_container->embedder_policy);
     document->set_permissions_policy(initialization.permissions_policy);

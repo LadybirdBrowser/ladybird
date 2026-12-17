@@ -195,7 +195,10 @@ BrowsingContext::BrowsingContextAndDocument BrowsingContext::create_a_new_browsi
     document->set_quirks_mode(DOM::QuirksMode::Yes);
 
     // origin: origin
-    document->set_origin(origin);
+    if (creator && origin.is_same_origin(*creator_origin))
+        document->inherit_origin_from(*creator);
+    else
+        document->set_origin(origin);
 
     // browsing context: browsingContext
     document->set_browsing_context(browsing_context);

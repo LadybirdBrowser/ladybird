@@ -16,6 +16,7 @@
 #include <LibURL/URL.h>
 #include <LibWebCommon/HTML/CrossOrigin/OpenerPolicy.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
+#include <LibWebCommon/HTML/DocumentOrigin.h>
 #include <LibWebCommon/HTML/EmbedderPolicy.h>
 #include <LibWebCommon/HTML/SandboxingFlagSet.h>
 #include <LibWebCommon/PermissionsPolicy/PermissionsPolicy.h>
@@ -48,8 +49,10 @@ public:
     void set_favicon_redirect_sources(Vector<URL::URL> sources) { m_favicon_redirect_sources = move(sources); }
 
     // https://dom.spec.whatwg.org/#concept-document-origin
-    URL::Origin const& origin() const { return m_origin; }
-    void set_origin_for_testing(URL::Origin origin) { m_origin = move(origin); }
+    URL::Origin const& origin() const { return m_origin->value(); }
+    Web::HTML::DocumentOrigin& document_origin() const { return m_origin; }
+    void inherit_origin_from(Web::HTML::DocumentOrigin& origin) { m_origin = origin; }
+    void set_origin_for_testing(URL::Origin origin) { m_origin = Web::HTML::DocumentOrigin::create(move(origin), m_id); }
 
     // https://html.spec.whatwg.org/multipage/document-sequences.html#concept-document-bc
     CanonicalBrowsingContext& browsing_context() const { return m_browsing_context; }
@@ -174,7 +177,7 @@ private:
     Web::HTML::CrossProcessId m_id;
     URL::URL m_creation_url;
     Vector<URL::URL> m_favicon_redirect_sources;
-    URL::Origin m_origin;
+    NonnullRefPtr<Web::HTML::DocumentOrigin> m_origin;
     NonnullRefPtr<CanonicalBrowsingContext> m_browsing_context;
     NonnullRefPtr<CanonicalWindow> m_relevant_global_object;
     Web::HTML::SandboxingFlagSet m_active_sandboxing_flag_set {};

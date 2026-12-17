@@ -344,10 +344,12 @@ TEST_CASE(clearing_a_navigation_abandons_only_the_document_populated_for_it)
     auto navigation_id = Utf16String::from_utf8("navigation"sv);
     auto navigation_document_state = WebView::CanonicalDocumentState::create({});
     traversable.set_ongoing_navigation(navigation_for_testing(navigation_id, 0, WebView::CanonicalSessionHistoryEntry::create(navigation_document_state)));
-    auto navigation_document = make_document();
+    auto navigation_document = WebView::CanonicalBrowsingContext::create_a_new_top_level_browsing_context_and_document({ 1, 2 }).document;
     traversable.populate_document(traversable.uncommitted_navigation()->history_entry->document_state, navigation_document);
+    EXPECT_EQ(traversable.document_with_id(navigation_document->id()).ptr(), navigation_document.ptr());
     EXPECT_EQ(navigation_document_state->populated_document.ptr(), navigation_document.ptr());
     traversable.clear_ongoing_navigation();
+    EXPECT(!traversable.document_with_id(navigation_document->id()));
     EXPECT(!navigation_document_state->populated_document);
     EXPECT_EQ(job_document_state->populated_document.ptr(), job_document.ptr());
 }

@@ -2177,6 +2177,11 @@ void PageClient::page_did_consume_user_activation(Web::HTML::UserActivationConsu
     client().async_did_consume_user_activation(m_id, consumption);
 }
 
+void PageClient::page_did_set_document_domain(Web::HTML::CrossProcessId document_id, Utf16String domain)
+{
+    client().async_did_set_document_domain(m_id, document_id, move(domain));
+}
+
 void PageClient::page_did_notify_about_user_activation(Web::HTML::CrossProcessId document_id)
 {
     client().async_did_notify_about_user_activation(m_id, document_id);

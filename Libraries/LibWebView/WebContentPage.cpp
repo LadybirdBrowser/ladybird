@@ -19,10 +19,12 @@
 #include <LibHTTP/ContentDisposition.h>
 #include <LibHTTP/Cookie/ParsedCookie.h>
 #include <LibHTTP/Method.h>
+#include <LibURL/Parser.h>
 #include <LibWakeLock/SystemSleepInhibitor.h>
 #include <LibWebCommon/Geolocation/GeolocationPositionErrorCode.h>
 #include <LibWebCommon/HTML/BrowsingContext.h>
 #include <LibWebCommon/HTML/PolicyContainers.h>
+#include <LibWebCommon/HTML/RegistrableDomainSuffix.h>
 #include <LibWebCommon/HTML/URLRewriting.h>
 #include <LibWebCommon/Loader/DownloadFilename.h>
 #include <LibWebCommon/Page/InputEvent.h>
@@ -1701,6 +1703,21 @@ void WebContentPage::did_consume_user_activation(Web::HTML::UserActivationConsum
 // https://html.spec.whatwg.org/multipage/interaction.html#activation-notification
 // NB: The renderer ran the steps for input in the document with the given ID, and notified the windows this page hosts.
 //     The windows of the steps that other pages host are notified here.
+void WebContentPage::did_set_document_domain(Web::HTML::CrossProcessId document_id, Utf16String domain)
+{
+    auto document = hosted_document_with_id(document_id);
+    if (!document || document->origin().is_opaque() || has_flag(document->active_sandboxing_flag_set(), Web::HTML::SandboxingFlagSet::SandboxedDocumentDomain))
+        return;
+    auto const& agent = document->relevant_global_object().agent();
+    if (agent.agent_cluster_is_origin_keyed() || agent.agent_cluster_cross_origin_isolation_mode() != Web::HTML::CrossOriginIsolationMode::None)
+        return;
+
+    auto host = URL::Parser::parse_host(domain.utf16_view());
+    if (!host.has_value() || !Web::DOM::is_a_registrable_domain_suffix_of_or_is_equal_to(*host, *document->origin().effective_domain()))
+        return;
+    document->document_origin().set_domain(host.release_value());
+}
+
 void WebContentPage::did_notify_about_user_activation(Web::HTML::CrossProcessId document_id)
 {
     // NB: The renderer runs the steps for input the view is delivering to it, and it sends this before it reports that
@@ -4336,6 +4353,7 @@ Optional<WebContentPage::SourceOfNavigation> WebContentPage::source_of_navigatio
         return {};
     return SourceOfNavigation {
         .page = page,
+        .origin = navigable.active_document().document_origin(),
         .client_context = navigation_source_client_context(navigable, fetch_client),
         .allows_downloading = navigable.active_document().allows_downloading(),
         .embedder_policy = navigable.active_document().embedder_policy(),
@@ -4471,6 +4489,7 @@ RefPtr<NavigationParamsCreation> WebContentPage::start_creating_navigation_param
     network_loader->set_extension_access(move(extension_access));
     NavigationParamsCreation::OtherProcessSteps other_process_steps;
     if (source.has_value()) {
+        other_process_steps.source_origin = source->origin;
         other_process_steps.report_source_violation = [source_page = source->page, environment_id = fetch_client->id](auto directive, u64 policy_index, URL::URL const& url) {
             if (!source_page->is_open() || !source_page->hosted_environment(environment_id).has_value())
                 return;

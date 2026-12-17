@@ -95,7 +95,7 @@ void SVGResourceDocument::fetch(NonnullRefPtr<Fetch::Infrastructure::Request> re
             auto resource_document = DOM::Document::create(document.page(), document.relevant_global_event_target(), url);
             resource_document->set_content_type("image/svg+xml"_utf16_fly_string);
             resource_document->set_document_type(DOM::Document::Type::XML);
-            resource_document->set_origin(document.origin());
+            resource_document->inherit_origin_from(document);
             resource_document->set_svg_resource_document_owner(document);
 
             if (XMLParser::parse_document(*resource_document, StringView { data.bytes() }, XMLScriptingSupport::Disabled, PreserveXMLComments::No).has_value()) {

@@ -20,6 +20,7 @@
 #include <LibWebCommon/ContentSecurityPolicy/RemoteViolationDirective.h>
 #include <LibWebCommon/HTML/CrossOrigin/OpenerPolicy.h>
 #include <LibWebCommon/HTML/CrossOrigin/OpenerPolicyEnforcementResult.h>
+#include <LibWebCommon/HTML/DocumentOrigin.h>
 #include <LibWebCommon/HTML/NavigationPopulationRequest.h>
 #include <LibWebCommon/HTML/PolicyContainers.h>
 #include <LibWebCommon/HTML/Scripting/EnvironmentId.h>
@@ -54,6 +55,7 @@ public:
     using ViolationReporter = Function<void(Web::ContentSecurityPolicy::RemoteViolationDirective, u64 policy_index, URL::URL const&)>;
     // The steps that run in the processes of the source document and of the navigable's container document.
     struct OtherProcessSteps {
+        RefPtr<Web::HTML::DocumentOrigin> source_origin {};
         ViolationReporter report_source_violation;
         ViolationReporter report_container_document_violation;
         // Sets the pending resource-timing start time of the navigable's container, an iframe, to null, if it is for the

@@ -261,9 +261,9 @@ NonnullRefPtr<WebView::CanonicalSessionHistoryEntry> initial_history_entry()
     return MUST(WebView::CanonicalSessionHistoryEntry::create_from_descriptor(Web::HTML::create_initial_session_history_entry_descriptor({}, {}, {})));
 }
 
-WebView::CanonicalBrowsingContext::BrowsingContextAndDocument give_active_document(WebView::CanonicalTraversable& traversable, URL::Origin origin)
+WebView::CanonicalBrowsingContext::BrowsingContextAndDocument give_active_document(WebView::CanonicalTraversable& traversable, URL::Origin origin, Web::HTML::CrossProcessId document_id = {})
 {
-    auto top_level = WebView::CanonicalBrowsingContext::create_a_new_top_level_browsing_context_and_document({});
+    auto top_level = WebView::CanonicalBrowsingContext::create_a_new_top_level_browsing_context_and_document(document_id);
     top_level.document->set_origin_for_testing(move(origin));
     traversable.set_active_session_history_entry(WebView::CanonicalSessionHistoryEntry::create(WebView::CanonicalDocumentState::create({}, top_level.document)));
     return top_level;
@@ -487,6 +487,34 @@ TEST_CASE(a_navigation_upgraded_by_hsts_obtains_its_responses_opener_policy)
     EXPECT(params->opener_policy.value == Web::HTML::OpenerPolicyValue::SameOrigin);
     VERIFY(params->reserved_environment.has_value());
     EXPECT_EQ(params->reserved_environment->creation_url.scheme(), "https"sv);
+}
+
+TEST_CASE(a_same_origin_http_response_does_not_inherit_the_sources_domain)
+{
+    Test::HeadlessTestEnvironment environment { "TestNavigationResponseOrigin"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+
+    WebView::CanonicalTraversable traversable { { 1, 1 }, initial_history_entry() };
+    auto source = give_active_document(traversable, origin_of("http://a.example.com/"sv), { 1, 3 });
+    source.document->document_origin().set_domain(URL::Parser::parse_host("example.com"sv).release_value());
+    auto& frame = append_iframe(traversable, source);
+
+    Clients clients;
+    Vector<WebView::NavigationPopulationResult> results;
+    WebView::NavigationParamsCreation::OtherProcessSteps steps;
+    steps.source_origin = source.document->document_origin();
+    auto creation = fetch_navigation_params(frame, "http://a.example.com/page"sv, clients, results, {}, {}, move(steps));
+    auto& request_server = clients.wait_for_request_server(0);
+    request_server.send_headers(request_server.wait_for_request("GET"sv), 200);
+    spin_until([&] { return results.size() == 1; });
+
+    auto const& params = results[0].navigation_params.get<WebView::NavigationParams>();
+    EXPECT(!params.inherited_origin);
+    auto [document, initialization] = frame.create_and_initialize_a_document(params, { 1, 2 });
+    EXPECT(document->origin().is_same_origin(source.document->origin()));
+    EXPECT(!document->origin().domain().has_value());
+    EXPECT(!initialization.inherited_origin_id.has_value());
+    EXPECT(!initialization.origin.domain().has_value());
 }
 
 TEST_CASE(the_window_of_a_fetched_document_takes_the_navigations_reserved_environment_id)
@@ -830,18 +858,18 @@ TEST_CASE(a_srcdoc_navigation_gets_its_resource_and_its_container_documents_poli
     EXPECT(clients.sites.is_empty());
 }
 
-TEST_CASE(a_srcdoc_documents_window_id_is_given_without_a_reserved_environment)
+TEST_CASE(a_srcdoc_document_inherits_the_live_origin_without_a_reserved_environment)
 {
     Test::HeadlessTestEnvironment environment { "TestNavigationParamsSrcdocWindow"sv };
     auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
 
     WebView::CanonicalTraversable traversable { { 1, 1 }, initial_history_entry() };
-    auto top_level = give_active_document(traversable, origin_of("http://a.test/"sv));
+    auto top_level = give_active_document(traversable, origin_of("http://a.example.com/"sv), { 1, 3 });
     auto& frame = append_iframe(traversable, top_level);
 
     auto request = population_request(frame, "about:srcdoc"sv);
     request.history_entry.document_state.resource = "<p>srcdoc</p>"_utf16;
-    request.history_entry.document_state.origin = origin_of("http://a.test/"sv);
+    request.history_entry.document_state.origin = top_level.document->origin();
     Clients clients;
     Vector<WebView::NavigationPopulationResult> results;
     auto fetch = WebView::NavigationParamsCreation::start(WebView::Application::default_session(), frame, request, expected_ongoing_navigation(request), nullptr, WebView::AllowPOST::Yes, {}, clients.loader(), [&results](auto result) { results.append(move(result)); });
@@ -850,11 +878,17 @@ TEST_CASE(a_srcdoc_documents_window_id_is_given_without_a_reserved_environment)
     auto loader = WebView::NavigationLoader::create(request);
     loader->did_finish_navigation_params_creation(move(results[0]), {});
     auto const& navigation_params = loader->choose_the_document(Web::HTML::NavigationResponseLoadsADocument { Web::HTML::DocumentLoadingAlgorithm::HTML, "text/html"_string }, WebView::NavigationLoader::IsNavigationFailure::No).navigation_params;
+    auto domain = URL::Parser::parse_host("example.com"sv).release_value();
+    top_level.document->document_origin().set_domain(domain);
     auto [document, initialization] = frame.create_and_initialize_a_document(navigation_params, { 1, 2 });
     loader->did_place_document(*document, move(initialization));
 
     auto population = loader->take_population();
     VERIFY(population.document.has_value());
+    EXPECT_EQ(&document->document_origin(), &top_level.document->document_origin());
+    EXPECT(document->origin().domain() == domain);
+    EXPECT(population.document->initialization.inherited_origin_id == top_level.document->id());
+    EXPECT(population.document->initialization.origin.domain() == domain);
     EXPECT(!has_reserved_environment(population.document->initialization));
     EXPECT(population.document->initialization.environment_id == document->relevant_global_object().relevant_settings_object().id());
 }

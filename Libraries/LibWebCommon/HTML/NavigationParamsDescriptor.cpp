@@ -140,6 +140,7 @@ ErrorOr<void> encode(Encoder& encoder, Web::HTML::DocumentInitialization const& 
     TRY(encoder.encode(initialization.document_id));
     TRY(encoder.encode(initialization.creation_url));
     TRY(encoder.encode(initialization.origin));
+    TRY(encoder.encode(initialization.inherited_origin_id));
     TRY(encoder.encode(initialization.sandboxing_flags));
     TRY(encoder.encode(initialization.opener_policy));
     TRY(encoder.encode(initialization.permissions_policy));
@@ -197,6 +198,7 @@ ErrorOr<Web::HTML::DocumentInitialization> decode(Decoder& decoder)
         .document_id = TRY(decoder.decode<Web::HTML::CrossProcessId>()),
         .creation_url = TRY(decoder.decode<URL::URL>()),
         .origin = TRY(decoder.decode<URL::Origin>()),
+        .inherited_origin_id = TRY(decoder.decode<Optional<Web::HTML::CrossProcessId>>()),
         .sandboxing_flags = TRY(decoder.decode<Web::HTML::SandboxingFlagSet>()),
         .opener_policy = TRY(decoder.decode<Web::HTML::OpenerPolicy>()),
         .permissions_policy = TRY(decoder.decode<Web::PermissionsPolicy::PermissionsPolicy>()),

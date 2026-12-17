@@ -106,7 +106,7 @@ unsafe extern "C" {
         configuration: Option<Box<SanitizerConfiguration>>,
     );
     fn web_dom_document_set_content_type(document: *mut c_void, content_type: usize);
-    fn web_dom_document_set_origin(document: *mut c_void, origin: *const FfiOrigin);
+    fn web_dom_document_inherit_origin(document: *mut c_void, source: *const c_void);
     fn web_bindings_is_a_registrable_domain_suffix_of_or_is_equal_to(
         host_suffix_string: usize,
         original_host: *const FfiUrlHost,
@@ -270,11 +270,9 @@ impl CppDocument {
     }
 
     /// https://dom.spec.whatwg.org/#concept-document-origin
-    pub(crate) fn set_origin(&self, origin: &Origin) {
-        // SAFETY: The Document is live, and the origin is lent for the call.
-        FfiOrigin::with_origin(origin, |origin| unsafe {
-            web_dom_document_set_origin(self.0.as_ptr(), origin);
-        });
+    pub(crate) fn inherit_origin_from(&self, source: &Self) {
+        // SAFETY: Both documents are live for the call.
+        unsafe { web_dom_document_inherit_origin(self.as_ptr(), source.as_ptr()) };
     }
 
     /// https://dom.spec.whatwg.org/#concept-document-content-type

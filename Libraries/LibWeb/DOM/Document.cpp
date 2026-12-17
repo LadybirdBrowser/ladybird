@@ -600,7 +600,18 @@ WebIDL::ExceptionOr<GC::Ref<Document>> Document::create_and_initialize(Type type
     document->set_window(*window);
     document->set_document_type(type);
     document->m_content_type = move(content_type);
-    document->set_origin(initialization.origin);
+    document->set_id(initialization.document_id);
+    if (initialization.inherited_origin_id.has_value()) {
+        auto sources = HTML::main_thread_event_loop().documents_in_this_event_loop_matching([&](Document& candidate) {
+            return candidate.m_origin->id() == *initialization.inherited_origin_id && candidate.origin().is_same_origin(initialization.origin);
+        });
+        if (!sources.is_empty())
+            document->inherit_origin_from(*sources.first());
+        else
+            document->m_origin = HTML::DocumentOrigin::create(initialization.origin, *initialization.inherited_origin_id);
+    } else {
+        document->set_origin(initialization.origin);
+    }
     document->set_browsing_context(browsing_context);
     document->m_navigable_awaiting_activation = navigation_params.navigable.ptr();
     document->m_policy_container = navigation_params.policy_container;
@@ -617,7 +628,6 @@ WebIDL::ExceptionOr<GC::Ref<Document>> Document::create_and_initialize(Type type
     document->m_was_created_via_cross_origin_redirects = navigation_params.response->redirect_taint() != Fetch::Infrastructure::RedirectTaint::SameOrigin;
     document->m_about_base_url = navigation_params.about_base_url;
     document->set_url(creation_url);
-    document->set_id(initialization.document_id);
 
     // AD-HOC: Record when the readiness becomes "loading" for PerformanceTiming's domLoading. The window is not yet
     //         associated with document, so relate the time to loadTimingInfo directly.
@@ -830,7 +840,7 @@ GC::Ref<Document> Document::create(Page& page, GC::Ref<EventTarget> relevant_glo
 GC::Ref<Document> Document::create_for_constructor(HTML::Window& window)
 {
     auto document = DOM::Document::create(window.page(), window);
-    document->set_origin(window.associated_document().origin());
+    document->inherit_origin_from(window.associated_document());
     return document;
 }
 
@@ -1612,12 +1622,12 @@ GC::Ptr<HTML::WindowProxy const> Document::default_view() const
 
 URL::Origin const& Document::origin() const
 {
-    return m_origin;
+    return m_origin->value();
 }
 
 void Document::set_origin(URL::Origin const& origin)
 {
-    m_origin = origin;
+    m_origin = HTML::DocumentOrigin::create(origin, m_id.value_or({}));
     if (m_style_computer) {
         style_scope().invalidate_user_style_sheet();
         CSS::record_non_author_stylesheets(*this);
@@ -10580,7 +10590,7 @@ void web_dom_document_set_origin_for_parse_html(Document* document, HTML::Enviro
     // AD-HOC: Setting the origin to match that of the associated document matches the behavior of existing browsers.
     auto* window = as_if<HTML::Window>(settings->global_object_impl());
     VERIFY(window);
-    document->set_origin(window->associated_document().origin());
+    document->inherit_origin_from(window->associated_document());
 }
 
 void web_dom_document_parse_html_from_a_string(Document* document, FlatPtr html, void* configuration)

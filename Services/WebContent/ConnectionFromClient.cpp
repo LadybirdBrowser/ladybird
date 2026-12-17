@@ -1955,7 +1955,7 @@ static void append_grid_layouts_for_node_and_frame_descendants(Web::DOM::Node& r
         if (!content_document)
             return Web::TraversalDecision::Continue;
 
-        if (!content_document->origin().is_same_origin_domain(navigable_container->document().origin()))
+        if (!content_document->origin().is_same_origin(navigable_container->document().origin()))
             return Web::TraversalDecision::Continue;
 
         content_document->update_layout(Web::DOM::UpdateLayoutReason::Debugging);

@@ -23,6 +23,7 @@
 #include <LibGfx/Rect.h>
 #include <LibGfx/SharedImage.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
+#include <LibWebCommon/HTML/DocumentOrigin.h>
 #include <LibWebCommon/Page/InputEvent.h>
 #include <LibWebCommon/Page/PageId.h>
 #include <LibWebCommon/PermissionsPolicy/PermissionsPolicy.h>
@@ -107,6 +108,7 @@ public:
     // and what the UI process records of it.
     struct SourceOfNavigation {
         NonnullRefPtr<WebContentPage> page;
+        NonnullRefPtr<Web::HTML::DocumentOrigin> origin;
         NonnullRefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> client_context;
         bool allows_downloading;
         Web::HTML::EmbedderPolicy embedder_policy;
@@ -356,6 +358,7 @@ private:
     virtual void did_save_session_history_entry_state(Web::HTML::CrossProcessId navigable_id, Web::HTML::SessionHistoryEntryPersistedState persisted_state) override;
     virtual void did_save_session_history_entry_states() override;
     virtual void did_consume_user_activation(Web::HTML::UserActivationConsumption consumption) override;
+    virtual void did_set_document_domain(Web::HTML::CrossProcessId document_id, Utf16String domain) override;
     virtual void did_notify_about_user_activation(Web::HTML::CrossProcessId document_id) override;
     virtual void webdriver_user_prompt_handling_complete(u64 request_id, Web::WebDriver::Response response) override;
     virtual void webdriver_did_set_current_browsing_context(u64 command_id, Web::HTML::CrossProcessId navigable_id) override;

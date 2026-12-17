@@ -149,7 +149,7 @@ impl DOMParser {
         // AD-HOC: Setting the origin to match that of the associated document matches the behavior of existing browsers
         //         and avoids a crash, since we expect the origin to always be set.
         // Spec issue: https://github.com/whatwg/html/issues/11429
-        document.set_origin(&associated_document.origin());
+        document.inherit_origin_from(&associated_document);
 
         // 4. Return document.
         Ok(document.node())

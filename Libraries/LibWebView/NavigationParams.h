@@ -9,6 +9,7 @@
 #include <LibFetch/Fetch/Infrastructure/FetchTimingInfo.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Responses.h>
+#include <LibWebCommon/HTML/DocumentOrigin.h>
 #include <LibWebCommon/HTML/NavigationPopulationRequest.h>
 #include <LibWebCommon/HTML/PolicyContainers.h>
 #include <LibWebView/NavigationRequest.h>
@@ -29,6 +30,7 @@ struct NavigationParams {
     RefPtr<ReservedClientLifetime const> reserved_environment_lifetime {};
     RefPtr<ServiceWorkerNavigationBody> service_worker_response_body {};
     URL::Origin origin;
+    RefPtr<Web::HTML::DocumentOrigin> inherited_origin {};
     NonnullRefPtr<Web::HTML::PolicyContainer const> policy_container;
     Web::HTML::SandboxingFlagSet final_sandboxing_flag_set {};
     Web::ReferrerPolicy::ReferrerPolicy iframe_element_referrer_policy { Web::ReferrerPolicy::ReferrerPolicy::EmptyString };

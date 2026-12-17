@@ -1161,6 +1161,7 @@ public:
     virtual void page_did_change_needs_beforeunload_check([[maybe_unused]] bool needs_beforeunload_check) { }
     virtual void page_did_change_had_user_edits([[maybe_unused]] bool had_user_edits) { }
     virtual void page_did_consume_user_activation([[maybe_unused]] HTML::UserActivationConsumption consumption) { }
+    virtual void page_did_set_document_domain(HTML::CrossProcessId, Utf16String) { }
     virtual void page_did_notify_about_user_activation([[maybe_unused]] HTML::CrossProcessId document_id) { }
 
     virtual void request_file(FileRequest) = 0;

@@ -32,7 +32,7 @@ AutoplayDecision AutoplaySettings::decision_for_origin(DOM::Document const& docu
     auto has_site_policy = false;
 
     for (auto const& site_policy : m_site_policies) {
-        if (site_policy.origin.is_same_origin_domain(origin)) {
+        if (site_policy.origin.is_same_origin(origin)) {
             policy = site_policy.policy;
             has_site_policy = true;
             break;

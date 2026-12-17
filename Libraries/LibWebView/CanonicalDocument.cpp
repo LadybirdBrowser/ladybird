@@ -40,7 +40,7 @@ NonnullRefPtr<CanonicalDocument> CanonicalDocument::create(Web::HTML::CrossProce
 CanonicalDocument::CanonicalDocument(Web::HTML::CrossProcessId id, URL::URL creation_url, URL::Origin origin, NonnullRefPtr<CanonicalBrowsingContext> browsing_context, NonnullRefPtr<CanonicalWindow> relevant_global_object, Web::HTML::SandboxingFlagSet active_sandboxing_flag_set, IsInitialAboutBlank is_initial_about_blank)
     : m_id(id)
     , m_creation_url(move(creation_url))
-    , m_origin(move(origin))
+    , m_origin(Web::HTML::DocumentOrigin::create(move(origin), id))
     , m_browsing_context(move(browsing_context))
     , m_relevant_global_object(move(relevant_global_object))
     , m_active_sandboxing_flag_set(active_sandboxing_flag_set)
@@ -51,15 +51,15 @@ CanonicalDocument::CanonicalDocument(Web::HTML::CrossProcessId id, URL::URL crea
         if (auto page = WebUI::page_for_host(m_creation_url.path_segments().first()); page.has_value() && page->type != WebUI::PageType::Static)
             m_web_ui_host = MUST(String::from_utf8(page->host));
     }
-    if (!m_origin.is_opaque() && URL::is_extension_scheme(m_origin.scheme().value_or({})))
-        m_extension_uuid = m_origin.host().serialize();
+    if (!this->origin().is_opaque() && URL::is_extension_scheme(this->origin().scheme().value_or({})))
+        m_extension_uuid = this->origin().host().serialize();
 }
 
 CanonicalDocument::~CanonicalDocument() = default;
 
 bool CanonicalDocument::is_allowed_to_use(Web::PermissionsPolicy::PolicyControlledFeature feature) const
 {
-    return Web::PermissionsPolicy::check_permissions_policy(m_permissions_policy, feature, m_origin, m_origin) == Web::PermissionsPolicy::FeatureValue::Enabled;
+    return Web::PermissionsPolicy::check_permissions_policy(m_permissions_policy, feature, origin(), origin()) == Web::PermissionsPolicy::FeatureValue::Enabled;
 }
 
 Optional<URL::Origin> CanonicalDocument::top_level_origin() const
@@ -68,7 +68,7 @@ Optional<URL::Origin> CanonicalDocument::top_level_origin() const
 
     // NB: A top-level document is not yet its browsing context's active document when it is placed in a process.
     if (&top_level_browsing_context == m_browsing_context.ptr())
-        return m_origin;
+        return origin();
     if (top_level_browsing_context.has_been_discarded())
         return {};
     return top_level_browsing_context.active_document()->origin();
@@ -81,10 +81,10 @@ bool CanonicalDocument::is_top_level() const
 
 bool CanonicalDocument::may_share_a_process_with_tabs_of_its_origin() const
 {
-    if (!is_top_level() || m_origin.is_opaque() || m_web_ui_host.has_value() || m_is_local_file_content)
+    if (!is_top_level() || origin().is_opaque() || m_web_ui_host.has_value() || m_is_local_file_content)
         return false;
 
-    auto const& scheme = m_origin.scheme();
+    auto const& scheme = origin().scheme();
     if (!scheme.has_value() || !scheme->is_one_of("http"sv, "https"sv))
         return false;
 
@@ -100,7 +100,7 @@ void CanonicalDocument::set_host(RefPtr<WebContentPage> host)
         m_relevant_global_object->agent().set_hosting_process_if_unset(m_host->client());
         // The process makes the document's requests through the RequestServer of the document's top-level site.
         m_host->client().request_server_site_bindings().bind_sites_of(*this);
-        if (auto site = URL::Site::serialize_for_partitioning(m_origin); site.has_value())
+        if (auto site = URL::Site::serialize_for_partitioning(origin()); site.has_value())
             m_host->client().did_host_document_of_site(site.release_value());
         m_host->client().note_hosted_document(*this);
     } else {

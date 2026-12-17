@@ -144,6 +144,7 @@ struct DocumentInitialization {
     CrossProcessId document_id;
     URL::URL creation_url;
     URL::Origin origin;
+    Optional<CrossProcessId> inherited_origin_id {};
     SandboxingFlagSet sandboxing_flags {};
     OpenerPolicy opener_policy;
     PermissionsPolicy::PermissionsPolicy permissions_policy;

@@ -84,7 +84,7 @@ static GC::RootVector<IndexedDatabaseDocument> indexed_database_documents_for_in
         if (!content_document)
             return TraversalDecision::Continue;
 
-        if (!content_document->origin().is_same_origin_domain(navigable_container.document().origin()))
+        if (!content_document->origin().is_same_origin(navigable_container.document().origin()))
             return TraversalDecision::Continue;
 
         append_document(*content_document);

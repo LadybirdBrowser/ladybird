@@ -62,13 +62,8 @@ CanonicalBrowsingContext::BrowsingContextAndDocument CanonicalBrowsingContext::c
     auto about_blank = URL::about_blank();
     auto is_a_new_opaque_origin = has_flag(sandbox_flags, Web::HTML::SandboxingFlagSet::SandboxedOrigin) || !creator_origin.has_value();
     auto origin = Web::HTML::determine_the_origin(about_blank, sandbox_flags, move(creator_origin));
-    if (given_origin.has_value()) {
-        auto could_be_determined = is_a_new_opaque_origin
-            ? given_origin->is_opaque() && !CanonicalTraversable::is_origin_held_by_a_document(*given_origin)
-            : given_origin->is_same_origin(origin);
-        if (could_be_determined)
-            origin = given_origin.release_value();
-    }
+    if (is_a_new_opaque_origin && given_origin.has_value() && given_origin->is_opaque() && !CanonicalTraversable::is_origin_held_by_a_document(*given_origin))
+        origin = given_origin.release_value();
 
     // 8. Let permissionsPolicy be the result of creating a permissions policy given embedder and origin.
     // NB: embedder's node document is creator, and the process holding embedder reports its container policy.
@@ -112,6 +107,8 @@ CanonicalBrowsingContext::BrowsingContextAndDocument CanonicalBrowsingContext::c
     //     active sandboxing flag set: sandboxFlags
     //     is initial about:blank: true
     auto document = CanonicalDocument::create(document_id, URL::about_blank(), origin, browsing_context, window, sandbox_flags, CanonicalDocument::IsInitialAboutBlank::Yes);
+    if (creator && !is_a_new_opaque_origin)
+        document->inherit_origin_from(creator->document_origin());
     document->set_permissions_policy(move(permissions_policy));
 
     // 16. Let iframeReferrerPolicy be the result of determining the iframe element referrer policy given embedder.

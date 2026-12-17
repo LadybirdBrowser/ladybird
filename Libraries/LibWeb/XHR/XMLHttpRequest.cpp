@@ -376,7 +376,10 @@ DOM::Document* web_xhr_create_document_response(HTML::EnvironmentSettingsObject&
     document->set_url(response->url().value_or({}));
 
     // 11. Set document’s origin to xhr’s relevant settings object’s origin.
-    document->set_origin(relevant_settings_object.origin());
+    if (auto* window = as_if<HTML::Window>(&global_scope))
+        document->inherit_origin_from(window->associated_document());
+    else
+        document->set_origin(relevant_settings_object.origin());
 
     return document.ptr();
 }

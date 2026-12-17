@@ -78,6 +78,7 @@
 #include <LibWebCommon/Fullscreen/FullscreenRequestType.h>
 #include <LibWebCommon/HTML/CrossOrigin/OpenerPolicy.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
+#include <LibWebCommon/HTML/DocumentOrigin.h>
 #include <LibWebCommon/HTML/FaviconChangeCause.h>
 #include <LibWebCommon/HTML/FocusTrigger.h>
 #include <LibWebCommon/HTML/RegistrableDomainSuffix.h>
@@ -454,6 +455,7 @@ public:
 
     URL::Origin const& origin() const;
     void set_origin(URL::Origin const& origin);
+    void inherit_origin_from(Document const& source) { m_origin = source.m_origin; }
 
     HTML::OpenerPolicy const& opener_policy() const { return m_opener_policy; }
     void set_opener_policy(HTML::OpenerPolicy policy) { m_opener_policy = move(policy); }
@@ -2169,7 +2171,7 @@ private:
     Utf16String m_referrer;
 
     // https://dom.spec.whatwg.org/#concept-document-origin
-    URL::Origin m_origin { URL::Origin::create_opaque() };
+    NonnullRefPtr<HTML::DocumentOrigin> m_origin { HTML::DocumentOrigin::create(URL::Origin::create_opaque()) };
 
     GC::Ptr<HTML::HTMLAllCollection> m_all;
 

@@ -5,7 +5,6 @@
  */
 
 #include <AK/Utf16String.h>
-#include <LibURL/RustIntegration.h>
 #include <LibWeb/CSS/FontFaceSet.h>
 #include <LibWeb/DOM/BindingsGlue.h>
 #include <LibWeb/DOM/DOMImplementation.h>
@@ -92,7 +91,7 @@ void web_dom_document_run(Document*, DocumentSteps);
 void web_dom_document_exit_fullscreen(Document*, WebIDL::Promise*);
 void web_dom_document_exit_picture_in_picture(Document*, WebIDL::Promise*);
 void web_dom_document_set_content_type(Document*, FlatPtr content_type);
-void web_dom_document_set_origin(Document*, URL::FFI::FfiOrigin const*);
+void web_dom_document_inherit_origin(Document*, Document const*);
 
 FlatPtr web_dom_document_string(Document* document, DocumentString which)
 {
@@ -234,9 +233,9 @@ void web_dom_document_set_content_type(Document* document, FlatPtr content_type)
     document->set_content_type(Utf16FlyString { Utf16String::from_raw(content_type) });
 }
 
-void web_dom_document_set_origin(Document* document, URL::FFI::FfiOrigin const* origin)
+void web_dom_document_inherit_origin(Document* document, Document const* source)
 {
-    document->set_origin(URL::RustIntegration::origin_from_ffi(*origin));
+    document->inherit_origin_from(*source);
 }
 }
 
