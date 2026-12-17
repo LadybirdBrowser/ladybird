@@ -36,6 +36,7 @@ use libjs_parser::token::N_ARGUMENTS;
 use super::context::Generator;
 use super::nodes::*;
 use super::stream::TargetBinding;
+use super::stream::TargetKind;
 use super::stream::ValKind;
 
 /// The operator of an assignment that also computes something.
@@ -323,7 +324,7 @@ impl Generator<'_> {
                     }
                 }
                 tag::PREFIX_UPDATE | tag::POSTFIX_UPDATE => {
-                    if self.top_value_kind() == ValKind::InvalidTarget {
+                    if self.top_value_kind() == ValKind::Target(TargetKind::Invalid) {
                         self.result_of_invalid_target();
                         row += 1;
                         continue;

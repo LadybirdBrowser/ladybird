@@ -80,38 +80,51 @@ pub enum ValKind {
     ArrayList {
         position: SourceOffset,
     },
-    /// A local that is about to be written: `a`.
-    LocalTarget {
+    Target(TargetKind),
+    /// `this`, on its way to being what a property of `super` gets looked up for.
+    SuperThis,
+    BuiltinCallee(Name),
+    /// `arguments`, about to be the base of `arguments.length` or `arguments[key]`.
+    FrameArguments(ArgumentsKind),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TargetKind {
+    /// The local `a`.
+    Local {
         name: Name,
         is_const: bool,
         known_initialized: bool,
         /// Whether this write of a declaration gives the local its first value.
         initializes: bool,
     },
-    /// A global or a binding of an environment that is about to be written. `a` is what it resolved to, if it had to be
-    /// resolved first, and `cache` is the one that did that for a global.
-    NameTarget {
-        name: Name,
+    /// A global or a binding of an environment.
+    Name { name: Name, kind: NameTargetKind },
+    /// The property of `a` with this name.
+    Member(Name),
+    /// `a[b]`.
+    Index,
+    /// A property of `super`. `a` is the base, and `b` the key if there is no name.
+    Super(Option<Name>),
+    /// The private member of `a` with this name.
+    Private(Name),
+    /// Not something that can be written, for which the code has already thrown.
+    Invalid,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum NameTargetKind {
+    Global,
+    /// A global that got resolved through `cache` first. `a` is whether there is one.
+    ResolvedGlobal {
         cache: u32,
-        is_global: bool,
-        known_initialized: bool,
-        initializes: bool,
     },
-    /// The property of `a` with this name, about to be written.
-    MemberTarget(Name),
-    /// `a[b]`, about to be written.
-    IndexTarget,
-    /// A property of `super`, about to be written. `a` is the base, and `b` the key if there is no name.
-    SuperTarget(Option<Name>),
-    /// The private member of `a` with this name, about to be written.
-    PrivateTarget(Name),
-    /// `this`, on its way to being what a property of `super` gets looked up for.
-    SuperThis,
-    /// What code got to the point of writing to something that it cannot write to, which it does not get past.
-    InvalidTarget,
-    BuiltinCallee(Name),
-    /// `arguments`, about to be the base of `arguments.length` or `arguments[key]`.
-    FrameArguments(ArgumentsKind),
+    /// A binding of the environment `a`, which got resolved first.
+    Resolved,
+    Lexical {
+        known_initialized: bool,
+    },
+    Declaration,
 }
 
 /// Whether the binding of an identifier that gets written can come into being after the reference to it is made.
@@ -138,21 +151,31 @@ pub struct Val {
 
 impl Val {
     #[inline(always)]
-    fn is_target(&self) -> bool {
-        matches!(
-            self.kind,
-            ValKind::LocalTarget { .. }
-                | ValKind::NameTarget { .. }
-                | ValKind::MemberTarget(_)
-                | ValKind::IndexTarget
-                | ValKind::SuperTarget(_)
-                | ValKind::PrivateTarget(_)
-        )
+    fn target(self) -> Target {
+        let ValKind::Target(kind) = self.kind else {
+            unreachable!("this is no target")
+        };
+        Target {
+            kind,
+            first_temporary: self.first_temporary,
+            a: self.a,
+            b: self.b,
+        }
     }
+}
 
+#[derive(Clone, Copy)]
+pub(super) struct Target {
+    kind: TargetKind,
+    first_temporary: u32,
+    a: Operand,
+    b: Operand,
+}
+
+impl Target {
     #[inline(always)]
     fn is_writable_local(&self) -> bool {
-        matches!(self.kind, ValKind::LocalTarget { is_const: false, .. })
+        matches!(self.kind, TargetKind::Local { is_const: false, .. })
     }
 }
 
@@ -1423,6 +1446,21 @@ impl Generator<'_> {
         self.context.stream.values.pop().expect("something was evaluated")
     }
 
+    #[inline(always)]
+    fn push_target(&mut self, kind: TargetKind, first_temporary: u32, a: Operand, b: Operand) {
+        self.context.stream.values.push(Val {
+            kind: ValKind::Target(kind),
+            first_temporary,
+            a,
+            b,
+        });
+    }
+
+    #[inline(always)]
+    pub(super) fn pop_target(&mut self) -> Target {
+        self.pop_value().target()
+    }
+
     /// The operand of the value on the stack that a consumer takes as is.
     #[inline(always)]
     pub(super) fn pop_operand(&mut self) -> (Operand, u32) {
@@ -1482,7 +1520,7 @@ impl Generator<'_> {
         copies.clear();
         for index in 0..self.context.stream.values.len() {
             let value = self.context.stream.values[index];
-            if matches!(value.kind, ValKind::LocalTarget { .. }) {
+            if matches!(value.kind, ValKind::Target(TargetKind::Local { .. })) {
                 continue;
             }
             if needs_copy(value.a) {
@@ -1764,10 +1802,9 @@ impl Generator<'_> {
             }
         } else if !initialized && self.context.scope.is_local_lexical(local.index()) {
             // NB: The initializer of a local sees it in its dead zone, whatever the iteration before left in there.
-            let is_being_initialized =
-                self.context.stream.values.iter().any(|value| {
-                    matches!(value.kind, ValKind::LocalTarget { initializes: true, .. }) && value.a == local
-                });
+            let is_being_initialized = self.context.stream.values.iter().any(|value| {
+                matches!(value.kind, ValKind::Target(TargetKind::Local { initializes: true, .. })) && value.a == local
+            });
             if is_being_initialized {
                 let empty = self.context.constants.add_empty();
                 self.emit_mov(local, empty);
@@ -1993,12 +2030,7 @@ impl Generator<'_> {
     /// `super.name`, or `super[key]` with the key on top of the stack, about to be written.
     pub(super) fn target_of_super_property(&mut self, name: Option<Name>) {
         let (base, key, first_temporary) = self.pop_super_reference(name);
-        self.context.stream.values.push(Val {
-            kind: ValKind::SuperTarget(name),
-            first_temporary,
-            a: base,
-            b: key,
-        });
+        self.push_target(TargetKind::Super(name), first_temporary, base, key);
     }
 
     /// `super` as what gets called, whose constructor comes before the arguments.
@@ -2084,7 +2116,7 @@ impl Generator<'_> {
 
     pub(super) fn target_of_private_member(&mut self, name: Name) {
         let value = self.context.stream.values.last_mut().expect("something was evaluated");
-        value.kind = ValKind::PrivateTarget(name);
+        value.kind = ValKind::Target(TargetKind::Private(name));
     }
 
     pub(super) fn value_of_new_target(&mut self) {
@@ -2640,19 +2672,19 @@ impl Generator<'_> {
 
     /// `delete` of the target on top of the stack.
     pub(super) fn delete_target(&mut self) {
-        let target = self.pop_value();
+        let target = self.pop_target();
         let base = target.a;
         match target.kind {
-            ValKind::MemberTarget(name) => {
+            TargetKind::Member(name) => {
                 let property = self.intern_property_key(name);
                 self.push_result_of(target.first_temporary, |dst| op::DeleteById { dst, base, property });
             }
-            ValKind::IndexTarget => self.push_result_of(target.first_temporary, |dst| op::DeleteByValue {
+            TargetKind::Index => self.push_result_of(target.first_temporary, |dst| op::DeleteByValue {
                 dst,
                 base,
                 property: target.b,
             }),
-            ValKind::SuperTarget(_) => {
+            TargetKind::Super(_) => {
                 let error_string = self.intern_string_text(utf16!("Can't delete a property on 'super'").into());
                 self.push_result(target.first_temporary, |generator, dst| {
                     generator.put(op::NewReferenceError { dst, error_string });
@@ -2671,19 +2703,14 @@ impl Generator<'_> {
         let error_string = self.intern_string_text(utf16!("Invalid left-hand side in assignment").into());
         self.put(op::NewReferenceError { dst, error_string });
         self.put(op::Throw { src: dst });
-        self.context.stream.values.push(Val {
-            kind: ValKind::InvalidTarget,
-            first_temporary,
-            a: dst,
-            b: Operand::invalid(),
-        });
+        self.push_target(TargetKind::Invalid, first_temporary, dst, Operand::invalid());
     }
 
     /// A write to the invalid target on top of the stack is an expression like any other for what comes after it, which is
     /// code that never runs.
     pub(super) fn result_of_invalid_target(&mut self) {
         let value = self.context.stream.values.last_mut().expect("something was evaluated");
-        debug_assert!(value.kind == ValKind::InvalidTarget);
+        debug_assert!(value.kind == ValKind::Target(TargetKind::Invalid));
         value.kind = ValKind::Value;
     }
 
@@ -2857,24 +2884,30 @@ impl Generator<'_> {
         let first_temporary = self.next_temporary();
         if ident.is_local() {
             let local = self.local_operand(&ident);
-            self.context.stream.values.push(Val {
-                kind: ValKind::LocalTarget {
+            self.push_target(
+                TargetKind::Local {
                     name: ident.name,
                     is_const: ident.declaration_kind == Some(DeclarationKind::Const),
                     known_initialized: ident.initialized,
                     initializes: false,
                 },
                 first_temporary,
-                a: local,
-                b: Operand::invalid(),
-            });
+                local,
+                Operand::invalid(),
+            );
             return;
         }
         // NB: Unless it is known where the binding is, the reference is what it is before the value gets evaluated.
         //     A global that is read first is resolved by that read, which throws if it is unresolvable, so SetGlobal
         //     finds it, or throws in strict mode code if it went away since.
         let mut resolved = Operand::invalid();
-        let mut cache = u32::MAX;
+        let mut kind = if ident.is_global {
+            NameTargetKind::Global
+        } else {
+            NameTargetKind::Lexical {
+                known_initialized: ident.is_known_initialized(),
+            }
+        };
         if !ident.is_global
             || binding == TargetBinding::MightAppear
             || (self.strict && binding == TargetBinding::Declared)
@@ -2883,13 +2916,15 @@ impl Generator<'_> {
             if self.environment_coordinate_for_identifier(identifier).is_none() {
                 resolved = self.temporary();
                 if ident.is_global {
-                    cache = self.next_global_variable_cache();
+                    let cache = self.next_global_variable_cache();
+                    kind = NameTargetKind::ResolvedGlobal { cache };
                     self.put(op::ResolveGlobalBinding {
                         dst: resolved,
                         identifier,
                         cache,
                     });
                 } else {
+                    kind = NameTargetKind::Resolved;
                     self.put(op::ResolveBinding {
                         dst: resolved,
                         identifier,
@@ -2897,79 +2932,67 @@ impl Generator<'_> {
                 }
             }
         }
-        self.context.stream.values.push(Val {
-            kind: ValKind::NameTarget {
-                name: ident.name,
-                cache,
-                is_global: ident.is_global,
-                known_initialized: ident.is_known_initialized(),
-                initializes: false,
-            },
+        self.push_target(
+            TargetKind::Name { name: ident.name, kind },
             first_temporary,
-            a: resolved,
-            b: Operand::invalid(),
-        });
+            resolved,
+            Operand::invalid(),
+        );
     }
 
     /// `value.name` is what gets written, with the value on top of the stack.
     #[inline(always)]
     pub(super) fn target_of_member(&mut self, name: Name) {
         let value = self.context.stream.values.last_mut().expect("something was evaluated");
-        value.kind = ValKind::MemberTarget(name);
+        value.kind = ValKind::Target(TargetKind::Member(name));
     }
 
     pub(super) fn target_of_index(&mut self) {
         let (key, _) = self.pop_operand();
         let value = self.context.stream.values.last_mut().expect("something was evaluated");
-        value.kind = ValKind::IndexTarget;
+        value.kind = ValKind::Target(TargetKind::Index);
         value.b = key;
     }
 
     /// Stores `value` to `target`.
-    pub(super) fn store_to_target(&mut self, target: Val, value: Operand) {
+    pub(super) fn store_to_target(&mut self, target: Target, value: Operand) {
         match target.kind {
-            ValKind::LocalTarget { is_const, .. } => self.store_to_local(target.a, value, is_const),
-            ValKind::NameTarget {
-                name,
-                cache,
-                is_global,
-                known_initialized,
-                initializes,
-            } => {
+            TargetKind::Local { is_const, .. } => self.store_to_local(target.a, value, is_const),
+            TargetKind::Name { name, kind } => {
                 let identifier = self.intern_identifier(name);
-                if target.a != Operand::invalid() {
-                    if is_global {
-                        emit_set_resolved_global(self, identifier, target.a, cache, value);
-                    } else {
-                        self.put(op::SetResolvedBinding {
-                            environment: target.a,
+                match kind {
+                    NameTargetKind::Global => {
+                        let cache = self.next_global_variable_cache();
+                        self.put(op::SetGlobal {
                             identifier,
                             src: value,
+                            cache,
                         });
                     }
-                } else if is_global {
-                    let cache = self.next_global_variable_cache();
-                    self.put(op::SetGlobal {
+                    NameTargetKind::ResolvedGlobal { cache } => {
+                        emit_set_resolved_global(self, identifier, target.a, cache, value);
+                    }
+                    NameTargetKind::Resolved => self.put(op::SetResolvedBinding {
+                        environment: target.a,
                         identifier,
                         src: value,
-                        cache,
-                    });
-                } else if initializes {
-                    emit_initialize_lexical_binding(self, identifier, value);
-                } else {
-                    emit_set_lexical_binding(self, identifier, value, known_initialized);
+                    }),
+                    NameTargetKind::Lexical { known_initialized } => {
+                        emit_set_lexical_binding(self, identifier, value, known_initialized);
+                    }
+                    NameTargetKind::Declaration => emit_initialize_lexical_binding(self, identifier, value),
                 }
             }
-            ValKind::MemberTarget(name) => {
+            TargetKind::Member(name) => {
                 let key = self.intern_property_key(name);
                 emit_put_by_id(self, target.a, key, value, libjs_abi::PutKind::Normal);
             }
-            ValKind::IndexTarget => {
+            TargetKind::Index => {
                 emit_put_by_value(self, target.a, target.b, value, libjs_abi::PutKind::Normal);
             }
-            ValKind::SuperTarget(Some(name)) => emit_put_by_id_with_this(self, target.a, name, value),
-            ValKind::SuperTarget(None) => emit_put_by_value_with_this(self, target.a, target.b, value),
-            ValKind::PrivateTarget(name) => {
+            TargetKind::Super(Some(name)) => emit_put_by_id_with_this(self, target.a, name, value),
+            TargetKind::Super(None) => emit_put_by_value_with_this(self, target.a, target.b, value),
+            TargetKind::Private(name) => {
                 let property = intern_private_name(self, name);
                 let cache = self.next_property_lookup_cache();
                 self.put(op::PutPrivateById {
@@ -2979,26 +3002,16 @@ impl Generator<'_> {
                     cache,
                 });
             }
-            ValKind::InvalidTarget => {}
-            ValKind::Value
-            | ValKind::Callee
-            | ValKind::ObjectLiteral { .. }
-            | ValKind::ArrayList { .. }
-            | ValKind::SuperThis
-            | ValKind::BuiltinCallee(_)
-            | ValKind::FrameArguments(_) => {
-                unreachable!("this is no target")
-            }
+            TargetKind::Invalid => {}
         }
-        if let ValKind::LocalTarget {
+        if let TargetKind::Local {
             name,
             initializes: true,
             ..
         }
-        | ValKind::NameTarget {
+        | TargetKind::Name {
             name,
-            initializes: true,
-            ..
+            kind: NameTargetKind::Declaration,
         } = target.kind
         {
             self.context.scope.mark_initialized(name);
@@ -3015,8 +3028,8 @@ impl Generator<'_> {
         self.move_value_to(local, value);
     }
 
-    pub(super) fn check_target_is_initialized(&mut self, target: Val) {
-        if let ValKind::LocalTarget { known_initialized, .. } = target.kind {
+    pub(super) fn check_target_is_initialized(&mut self, target: Target) {
+        if let TargetKind::Local { known_initialized, .. } = target.kind {
             self.check_local_is_initialized(target.a, known_initialized);
         }
     }
@@ -3024,14 +3037,14 @@ impl Generator<'_> {
     /// A binding that a declaration declared gets `value`, in a way that depends on the `kind` of declaration.
     pub(super) fn store_declared(&mut self, ident: Identifier, value: Operand, kind: DeclarationKind) {
         self.target_of_declaration(ident, kind);
-        let target = self.pop_value();
+        let target = self.pop_target();
         self.store_to_target(target, value);
     }
 
     /// `target = value`, for the two on top of the stack.
     pub(super) fn assign(&mut self) {
         let (value, _) = self.pop_operand();
-        let target = self.pop_value();
+        let target = self.pop_target();
         self.check_target_is_initialized(target);
         self.store_to_target(target, value);
         let result = if target.is_writable_local() { target.a } else { value };
@@ -3046,55 +3059,57 @@ impl Generator<'_> {
 
     /// Reads what is on top of the stack for a compound assignment or an update, keeping the target on the stack.
     pub(super) fn read_target(&mut self) {
-        let target = *self.context.stream.values.last().expect("a target was evaluated");
+        let target = self
+            .context
+            .stream
+            .values
+            .last()
+            .expect("a target was evaluated")
+            .target();
         let first_temporary = self.next_temporary();
         match target.kind {
-            ValKind::LocalTarget { known_initialized, .. } => {
+            TargetKind::Local { known_initialized, .. } => {
                 self.check_local_is_initialized(target.a, known_initialized);
                 // NB: Whatever the right side does to the local, the old value is what counts.
                 self.push_value(target.a, first_temporary);
             }
-            ValKind::NameTarget {
-                name,
-                is_global,
-                known_initialized,
-                ..
-            } => self.push_result(first_temporary, |generator, dst| {
+            TargetKind::Name { name, kind } => self.push_result(first_temporary, |generator, dst| {
                 let identifier = generator.intern_identifier(name);
-                if is_global {
-                    let cache = generator.next_global_variable_cache();
-                    let value_feedback = generator.next_value_feedback();
-                    generator.put(op::GetGlobal {
-                        value_feedback,
-                        dst,
-                        identifier,
-                        cache,
-                    });
-                } else if target.a != Operand::invalid() {
-                    generator.put(op::GetResolvedBinding {
+                match kind {
+                    NameTargetKind::Global | NameTargetKind::ResolvedGlobal { .. } => {
+                        let cache = generator.next_global_variable_cache();
+                        let value_feedback = generator.next_value_feedback();
+                        generator.put(op::GetGlobal {
+                            value_feedback,
+                            dst,
+                            identifier,
+                            cache,
+                        });
+                    }
+                    NameTargetKind::Resolved => generator.put(op::GetResolvedBinding {
                         dst,
                         environment: target.a,
                         identifier,
-                    });
-                } else {
-                    emit_get_binding(generator, dst, identifier, known_initialized);
-                    // A successful read proves the binding is initialized for the following write.
-                    let target = generator
-                        .context
-                        .stream
-                        .values
-                        .last_mut()
-                        .expect("a target was evaluated");
-                    if let ValKind::NameTarget { known_initialized, .. } = &mut target.kind {
-                        *known_initialized = true;
+                    }),
+                    NameTargetKind::Lexical { known_initialized } => {
+                        emit_get_binding(generator, dst, identifier, known_initialized);
+                        // A successful read proves the binding is initialized for the following write.
+                        let values = &mut generator.context.stream.values;
+                        values.last_mut().expect("a target was evaluated").kind = ValKind::Target(TargetKind::Name {
+                            name,
+                            kind: NameTargetKind::Lexical {
+                                known_initialized: true,
+                            },
+                        });
                     }
+                    NameTargetKind::Declaration => unreachable!("a declaration does not read its binding"),
                 }
             }),
-            ValKind::MemberTarget(name) => self.push_result(first_temporary, |generator, dst| {
+            TargetKind::Member(name) => self.push_result(first_temporary, |generator, dst| {
                 generator.put_get_by_id(dst, target.a, name);
                 generator.context.stream.current.last_destination = None;
             }),
-            ValKind::IndexTarget => {
+            TargetKind::Index => {
                 let key = self.read_modify_write_key(target.a, target.b);
                 self.context.stream.values.last_mut().expect("a target was evaluated").b = key;
                 let first_temporary = self.next_temporary();
@@ -3102,7 +3117,7 @@ impl Generator<'_> {
                     generator.put_get_by_value(dst, target.a, key);
                 });
             }
-            ValKind::SuperTarget(name) => {
+            TargetKind::Super(name) => {
                 let dst = self.temporary();
                 let mut key = target.b;
                 if name.is_none() {
@@ -3112,20 +3127,11 @@ impl Generator<'_> {
                 self.put_get_of_super(dst, target.a, name, key);
                 self.push_value(dst, first_temporary);
             }
-            ValKind::PrivateTarget(name) => self.push_result(first_temporary, |generator, dst| {
+            TargetKind::Private(name) => self.push_result(first_temporary, |generator, dst| {
                 generator.put_get_private(dst, target.a, name);
                 generator.context.stream.current.last_destination = None;
             }),
-            ValKind::InvalidTarget
-            | ValKind::Value
-            | ValKind::Callee
-            | ValKind::ObjectLiteral { .. }
-            | ValKind::ArrayList { .. }
-            | ValKind::SuperThis
-            | ValKind::BuiltinCallee(_)
-            | ValKind::FrameArguments(_) => {
-                unreachable!("this is no target")
-            }
+            TargetKind::Invalid => unreachable!("code does not get to reading this"),
         }
     }
 
@@ -3163,7 +3169,7 @@ impl Generator<'_> {
         };
         let (value, _) = self.pop_operand();
         self.move_value_to(dst, value);
-        let target = self.pop_value();
+        let target = self.pop_target();
         self.store_to_target(target, dst);
         self.bind_label(end_label);
         self.release_temporaries_from(dst.index() + 1);
@@ -3173,7 +3179,7 @@ impl Generator<'_> {
     /// `target op= value`, for the target, the old value and the new one on top of the stack.
     pub(super) fn compound_assign(&mut self, operator: BinaryOp) {
         let target_index = self.context.stream.values.len() - 3;
-        let target = self.context.stream.values[target_index];
+        let target = self.context.stream.values[target_index].target();
         let (rhs, _) = self.pop_operand();
         let (lhs, _) = self.pop_operand();
         let dst = if target.is_writable_local() {
@@ -3183,7 +3189,7 @@ impl Generator<'_> {
             self.temporary()
         };
         emit_binary_op(self, operator, dst, lhs, rhs);
-        let target = self.pop_value();
+        let target = self.pop_target();
         if !target.is_writable_local() {
             self.store_to_target(target, dst);
         }
@@ -3199,8 +3205,8 @@ impl Generator<'_> {
     /// value of the expression.
     pub(super) fn update(&mut self, operator: UpdateOp, prefixed: bool, value_is_used: bool) {
         let (old_value, _) = self.pop_operand();
-        let target = self.pop_value();
-        if let ValKind::LocalTarget { is_const, .. } = target.kind {
+        let target = self.pop_target();
+        if let TargetKind::Local { is_const, .. } = target.kind {
             let local = target.a;
             if is_const {
                 // NB: The value gets converted to a number before the write fails, and stays what it is.
@@ -3550,10 +3556,10 @@ impl Generator<'_> {
             if let Some(hint) = resource {
                 self.add_disposable_resource(value, hint);
             }
-            let target = self.pop_value();
+            let target = self.pop_target();
             self.store_to_target(target, value);
         } else if kind != DeclarationKind::Var {
-            let target = self.pop_value();
+            let target = self.pop_target();
             let undefined = self.context.constants.add_undefined();
             self.store_to_target(target, undefined);
         }
@@ -3734,7 +3740,11 @@ impl Generator<'_> {
 
     /// Whether the value on top of the stack is something to write to.
     pub(super) fn is_top_value_target(&self) -> bool {
-        self.context.stream.values.last().is_some_and(Val::is_target)
+        self.context
+            .stream
+            .values
+            .last()
+            .is_some_and(|value| matches!(value.kind, ValKind::Target(_)))
     }
 
     #[inline(always)]
@@ -3758,7 +3768,7 @@ impl Generator<'_> {
     /// Whether what the value on top of the stack gets assigned to is nothing that can be written.
     pub(super) fn is_invalid_target_below_top(&self) -> bool {
         let values = &self.context.stream.values;
-        values.len() >= 2 && values[values.len() - 2].kind == ValKind::InvalidTarget
+        values.len() >= 2 && values[values.len() - 2].kind == ValKind::Target(TargetKind::Invalid)
     }
 
     pub(super) fn target_of_declaration(&mut self, ident: Identifier, kind: DeclarationKind) {
@@ -3775,7 +3785,7 @@ impl Generator<'_> {
         let known_initialized = ident.is_known_initialized();
         let initializes = kind != DeclarationKind::Var;
         let (kind, a) = if ident.is_local() {
-            let kind = ValKind::LocalTarget {
+            let kind = TargetKind::Local {
                 name,
                 is_const: false,
                 known_initialized,
@@ -3783,21 +3793,16 @@ impl Generator<'_> {
             };
             (kind, self.local_operand(&ident))
         } else {
-            let kind = ValKind::NameTarget {
-                name,
-                cache: u32::MAX,
-                is_global: ident.is_global,
-                known_initialized,
-                initializes,
+            let kind = if initializes {
+                NameTargetKind::Declaration
+            } else if ident.is_global {
+                NameTargetKind::Global
+            } else {
+                NameTargetKind::Lexical { known_initialized }
             };
-            (kind, Operand::invalid())
+            (TargetKind::Name { name, kind }, Operand::invalid())
         };
-        self.context.stream.values.push(Val {
-            kind,
-            first_temporary,
-            a,
-            b: Operand::invalid(),
-        });
+        self.push_target(kind, first_temporary, a, Operand::invalid());
     }
 
     /// Ends the code, so that nothing comes after this but assembling it.
