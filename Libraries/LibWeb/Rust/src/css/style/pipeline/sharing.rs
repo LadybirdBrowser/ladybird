@@ -119,12 +119,15 @@ fn parents_of(
 ) -> Option<Parents> {
     let parent = state.projection.parent(node)?;
     let inheritance_parent_composes = records.composition(inheritance_parent).is_some();
-    if let Some(parent) = records.sharing_identity(parent) {
+    if let Some(identity) = records.sharing_identity(parent) {
         return Some(Parents::Elements {
-            parent,
-            inheritance_parent: match inheritance_parent_composes {
-                true => inheritance_parent,
-                false => records.sharing_identity(inheritance_parent)?,
+            parent: identity,
+            inheritance_parent: if inheritance_parent_composes {
+                inheritance_parent
+            } else if inheritance_parent == parent {
+                identity
+            } else {
+                records.sharing_identity(inheritance_parent)?
             },
             inheritance_parent_composes,
         });
