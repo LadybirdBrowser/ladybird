@@ -1754,43 +1754,29 @@ impl<'a> Planner<'a> {
                 .then(|| engine.next_sibling_in_dom_order(child))
                 .flatten()
         };
-        let mut child_count = 0;
-        // OPTIMIZATION: The walk goes along a long list once, into the list its runs or windows are cut from.
-        let mut long_list = Vec::new();
+        let siblings = std::iter::successors(first_child, |&child| next_child(child));
         if let Some(budget) = &self.shared.fork_budget {
-            let siblings = || std::iter::successors(first_child, |&child| next_child(child));
-            let children_of_a_long_list = budget.splits.children_of_a_long_list();
-            child_count = siblings().take(children_of_a_long_list).count();
-            if child_count == children_of_a_long_list {
-                long_list = siblings().collect::<Vec<_>>();
-                child_count = long_list.len();
+            // Counting children to split the work already visits every sibling. Keep the
+            // identities for the walk, with short lists on the stack.
+            let children = siblings.collect::<smallvec::SmallVec<[StyleNodeID; 8]>>();
+            let splits = budget.splits;
+            self.start_child_list_batch(children.len());
+            if may_split
+                && children.len() >= splits.children_to_plan_in_runs
+                && self.plan_dom_children_in_runs(parent, &children)
+            {
+                // NB: The runs after the first are jobs.
+            } else if children.len() >= splits.children_of_a_long_list()
+                && !self.layout_svg_resource_with_forced_root
+                && !self.layout_svg_pattern
+                && !self.in_unit_list
+            {
+                self.plan_prepared_dom_children(&children);
+            } else {
+                self.plan_siblings(children.iter().copied());
             }
-            if child_count >= budget.splits.children_to_split {
-                let capacity = child_count.div_ceil(budget.threads * ForkBudget::CHILD_LIST_JOBS_PER_THREAD);
-                self.batch = Some(ChildListBatch {
-                    job: None,
-                    roots_left: 0,
-                    capacity: capacity.clamp(budget.splits.minimum_roots_per_job, ForkBudget::MAXIMUM_ROOTS_PER_JOB),
-                });
-            }
-        }
-        if may_split
-            && self
-                .shared
-                .fork_budget
-                .as_ref()
-                .is_some_and(|budget| child_count >= budget.splits.children_to_plan_in_runs)
-            && self.plan_dom_children_in_runs(parent, &long_list)
-        {
-            // NB: The runs after the first are jobs.
-        } else if !long_list.is_empty()
-            && !self.layout_svg_resource_with_forced_root
-            && !self.layout_svg_pattern
-            && !self.in_unit_list
-        {
-            self.plan_prepared_dom_children(&long_list);
         } else {
-            self.plan_siblings(std::iter::successors(first_child, |&child| next_child(child)));
+            self.plan_siblings(siblings);
         }
         // NB: The jobs of the list run once the walk is past it, as its boxes are then final.
         self.seal_jobs_from(first_job);
@@ -1801,21 +1787,23 @@ impl<'a> Planner<'a> {
     fn plan_children(&mut self, children: &[StyleNodeID]) {
         let enclosing_batch = self.batch.take();
         let first_job = self.jobs.len();
+        self.start_child_list_batch(children.len());
+        self.plan_siblings(children.iter().copied());
+        self.seal_jobs_from(first_job);
+        self.batch = enclosing_batch;
+    }
+
+    fn start_child_list_batch(&mut self, child_count: usize) {
         if let Some(budget) = &self.shared.fork_budget
-            && children.len() >= budget.splits.children_to_split
+            && child_count >= budget.splits.children_to_split
         {
-            let capacity = children
-                .len()
-                .div_ceil(budget.threads * ForkBudget::CHILD_LIST_JOBS_PER_THREAD);
+            let capacity = child_count.div_ceil(budget.threads * ForkBudget::CHILD_LIST_JOBS_PER_THREAD);
             self.batch = Some(ChildListBatch {
                 job: None,
                 roots_left: 0,
                 capacity: capacity.clamp(budget.splits.minimum_roots_per_job, ForkBudget::MAXIMUM_ROOTS_PER_JOB),
             });
         }
-        self.plan_siblings(children.iter().copied());
-        self.seal_jobs_from(first_job);
-        self.batch = enclosing_batch;
     }
 
     /// Read the child list once. On long lists overlap the cache misses of reading the
