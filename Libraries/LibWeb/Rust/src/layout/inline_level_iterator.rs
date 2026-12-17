@@ -767,11 +767,18 @@ impl Item {
 
     #[inline]
     pub(crate) fn has_soft_wraps(&self, prepared: &PreparedInlineContent) -> bool {
-        if prepared.soft_wraps.is_empty()
-            || self.type_ != ItemType::Text
-            || !self.prepared_item(prepared).has(PreparedItem::SOFT_WRAPS)
-        {
+        if self.type_ != ItemType::Text {
             return false;
+        }
+        let item = self.prepared_item(prepared);
+        if !item.has(PreparedItem::SOFT_WRAPS) {
+            return false;
+        }
+        // Preparation only marks a word when it has a break inside. Search for a break in the
+        // remaining text only after we have taken part of the word onto another line.
+        if self.offset_in_node == item.offset_in_node() && self.length_in_node == item.length_in_node() {
+            debug_assert!(self.soft_wrap_offsets(prepared).next().is_some());
+            return true;
         }
         self.soft_wrap_offsets(prepared).next().is_some()
     }
