@@ -926,9 +926,13 @@ pub(in crate::css::style) struct ArrivalFacts<'a> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::css::style) enum ElementChange {
     /// The element's relations, before and now, none on a side where it stood in no tree.
-    Relations(Option<TreeRelations>, Option<TreeRelations>),
-    /// The element arrived with facts, which its arrival says all of.
-    ArrivingFacts,
+    Relations {
+        old: Option<TreeRelations>,
+        new: Option<TreeRelations>,
+        /// The row gained facts as it arrived, which can require keeping its style even below
+        /// display:none. The arrival itself already restyles the element and its descendants.
+        arriving_facts: bool,
+    },
     /// One local fact of an element that stood where it was.
     Feature(LocalFeatureKey),
     /// The element's id, before and now.
@@ -1067,8 +1071,8 @@ impl Projection {
     /// The transaction that flushes a geometry read's seal publishes the sealed rows instead, and
     /// the elements written after the seal stay written for the transaction after it.
     ///
-    /// What a transaction changed is three scans over every written row, for the live style to read. `note_changes`
-    /// says whether anything will.
+    /// Where the live style reads changes, report relations first, then facts and states of
+    /// the elements that did not arrive or leave.
     pub(in crate::css::style) fn commit_noting(&mut self, note_changes: NoteChanges) {
         let committed = match self.flushing_seal {
             true => self.sealed.clone().expect("a flushed seal holds its rows"),
@@ -1085,27 +1089,34 @@ impl Projection {
         };
         let hovered = HoveredFacts::of(chain, &self.committed);
         self.hover.before = std::mem::replace(&mut self.hover.committed, hovered);
-        let written = match note_changes {
+        let mut written = match note_changes {
             NoteChanges::Yes => self.written.take_sorted(),
             NoteChanges::No => self.written.take(),
         };
         self.pending_change_scan.clear();
         self.changes.clear();
+        self.note_watched_key_writes(&written);
         if note_changes == NoteChanges::Yes {
-            for pass in ChangePass::ALL {
+            let mut note = |pass: ChangePass, node: StyleNodeID| {
+                let slot = node.element_slot();
+                let before = self.before.get(slot);
+                let after = self.committed.get(slot);
+                let hovered = match pass {
+                    ChangePass::States => (self.hover.before.contains(node), self.hover.committed.contains(node)),
+                    _ => (false, false),
+                };
+                self::note_changes(pass, node, (before, after), hovered, &mut self.changes);
+                before.is_some_and(Row::has_relations) == after.is_some_and(Row::has_relations)
+            };
+            // Arrivals and departures say everything in the relations pass. Only the remaining
+            // elements can change individual facts or states. Keep them in element order.
+            written.retain(|&node| note(ChangePass::Relations, node));
+            for pass in [ChangePass::Facts, ChangePass::States] {
                 for &node in &written {
-                    let slot = node.element_slot();
-                    let before = self.before.get(slot);
-                    let after = self.committed.get(slot);
-                    let hovered = match pass {
-                        ChangePass::States => (self.hover.before.contains(node), self.hover.committed.contains(node)),
-                        _ => (false, false),
-                    };
-                    self::note_changes(pass, node, (before, after), hovered, &mut self.changes);
+                    note(pass, node);
                 }
             }
         }
-        self.note_watched_key_writes(&written);
         self.written.reuse(written);
         if self.flushing_seal {
             for index in 0..self.written_since_seal.nodes.len() {
@@ -1400,7 +1411,7 @@ impl Projection {
         &self,
     ) -> impl Iterator<Item = (StyleNodeID, Option<TreeRelations>, Option<TreeRelations>)> + '_ {
         self.changes.iter().map_while(|&(node, change)| match change {
-            ElementChange::Relations(old, new) => Some((node, old, new)),
+            ElementChange::Relations { old, new, .. } => Some((node, old, new)),
             _ => None,
         })
     }
@@ -2260,17 +2271,15 @@ fn note_changes(
         ChangePass::Relations => {
             let (old, new) = (before.and_then(relations_of), after.and_then(relations_of));
             if old != new {
-                note(ElementChange::Relations(old, new));
+                note(ElementChange::Relations {
+                    old,
+                    new,
+                    arriving_facts: !was_connected && is_connected && !was.says_the_same_as(is),
+                });
             }
         }
-        // NB: An element that leaves says every fact it had by leaving, and the host forgets them as it publishes that.
-        ChangePass::Facts | ChangePass::States if was_connected && !is_connected => {}
-        // NB: Every fact of an element arriving is said by its arrival.
-        ChangePass::Facts if !was_connected && is_connected => {
-            if !was.says_the_same_as(is) {
-                note(ElementChange::ArrivingFacts);
-            }
-        }
+        // NB: An arrival or departure says every fact of the element.
+        ChangePass::Facts | ChangePass::States if was_connected != is_connected => {}
         ChangePass::Facts => {
             if was.tag() != is.tag() {
                 note(ElementChange::Feature(LocalFeatureKey::TagName));
@@ -2321,9 +2330,6 @@ fn note_changes(
             }
         }
         ChangePass::States => {
-            if !was_connected && is_connected {
-                return;
-            }
             let hovered = |hovered: bool| match hovered {
                 true => 1_u64 << StateFact::Hover as u32,
                 false => 0,

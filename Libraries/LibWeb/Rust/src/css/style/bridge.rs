@@ -1732,11 +1732,17 @@ mod tests {
     use crate::css::style::pipeline::projection::ElementChange;
 
     fn arrived(engine: &StyleEngine, node: StyleNodeID) -> bool {
-        engine
-            .projection
-            .changes()
-            .iter()
-            .any(|&(changed, change)| changed == node && matches!(change, ElementChange::Relations(None, Some(_))))
+        engine.projection.changes().iter().any(|&(changed, change)| {
+            changed == node
+                && matches!(
+                    change,
+                    ElementChange::Relations {
+                        old: None,
+                        new: Some(_),
+                        ..
+                    }
+                )
+        })
     }
 
     fn no_relations() -> FfiTreeRelations {
@@ -1974,6 +1980,20 @@ mod tests {
         assert_eq!(child_facts.folded_tag(), StyleAtomID::NONE);
         assert!(child_facts.classes().is_empty());
         assert!(child_facts.has_text_content());
+        // The class, attribute and state arrive with the element's relations.
+        let changes = engine.projection.changes();
+        assert_eq!(changes.len(), 2);
+        for (&(node, change), expected) in changes.iter().zip([root, child]) {
+            assert_eq!(node, expected);
+            assert!(matches!(
+                change,
+                ElementChange::Relations {
+                    old: None,
+                    new: Some(_),
+                    arriving_facts: true
+                }
+            ));
+        }
         engine.release_transaction(transaction);
     }
 
@@ -2102,17 +2122,17 @@ mod tests {
         assert!(
             changes
                 .iter()
-                .any(|(_, change)| matches!(change, ElementChange::Relations(..)))
+                .any(|(_, change)| matches!(change, ElementChange::Relations { .. }))
         );
         assert!(
             changes
                 .iter()
-                .any(|(_, change)| matches!(change, ElementChange::Feature(_) | ElementChange::ArrivingFacts))
+                .any(|(_, change)| matches!(change, ElementChange::Feature(_)))
         );
         assert!(
             changes
                 .iter()
-                .any(|(_, change)| matches!(change, ElementChange::State(_) | ElementChange::ArrivingFacts))
+                .any(|(_, change)| matches!(change, ElementChange::State(_)))
         );
         assert_eq!(transaction.declarations, vec![node1]);
         assert_eq!(
