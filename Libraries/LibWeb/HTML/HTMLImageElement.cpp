@@ -21,6 +21,7 @@
 #include <LibWeb/DOM/DocumentObserver.h>
 #include <LibWeb/DOM/ElementFactory.h>
 #include <LibWeb/DOM/Event.h>
+#include <LibWeb/DOM/IDLEventListener.h>
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/DOMURL/DOMURL.h>
@@ -33,6 +34,7 @@
 #include <LibWeb/HTML/HTMLLinkElement.h>
 #include <LibWeb/HTML/HTMLPictureElement.h>
 #include <LibWeb/HTML/HTMLSourceElement.h>
+#include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/Parser/HTMLParser.h>
 #include <LibWeb/HTML/PotentialCORSRequest.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
@@ -50,6 +52,9 @@
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/Platform/ImageCodecPlugin.h>
 #include <LibWeb/SVG/SVGDecodedImageData.h>
+#include <LibWeb/UIEvents/EventNames.h>
+#include <LibWeb/UIEvents/MouseEvent.h>
+#include <LibWeb/WebIDL/CallbackType.h>
 
 namespace Web::HTML {
 
@@ -58,6 +63,7 @@ static_assert(sizeof(HTMLImageElement) == 400);
 #endif
 
 extern "C" {
+void web_html_window_scroll(DOM::EventTarget*, double x, double y, CSSPixelPoint const* relative_displacement, void* promise);
 void web_rust_html_image_element_settle_decode(GC::Cell* waiter, bool resumed);
 void web_html_image_element_when_fully_active(HTMLImageElement&, GC::Cell*, void (*steps)(void*));
 void web_html_image_element_queue_microtask(HTMLImageElement&, GC::Cell*, void (*steps)(void*));
@@ -84,6 +90,8 @@ void HTMLImageElement::set_needs_layout_update_or_repaint_after_image_data_chang
 {
     CSS::record_element_replaced_content_input(*this);
     update_alt_text_shadow_tree();
+    if (m_image_document_zoom_level.has_value())
+        update_image_document_zoom();
     Painting::push_replaced_image_paint_facts(*this);
     // What the new data changes of the image's box, the render state finds as it applies the mark: the data may arrive
     // in a task beside a frame in flight, which holds the boxes.
@@ -198,6 +206,44 @@ void HTMLImageElement::set_resource_from_navigation_response(GC::Ref<SharedResou
 {
     m_resource_from_navigation_response = resource;
     update_image_document_zoom();
+
+    auto callback = WebIDL::create_native_callback(relevant_settings_object(*this), GC::create_function(GC::Heap::the(), GC::captures(*this), [](HTMLImageElement& image, DOM::Event* event) {
+        if (!event)
+            return;
+        if (auto mouse = UIEvents::mouse_event_attributes(*event); mouse.has_value())
+            image.toggle_image_document_zoom(mouse->offset_x, mouse->offset_y);
+    }));
+    add_event_listener(UIEvents::EventNames::click, DOM::IDLEventListener::create(callback), {});
+}
+
+double HTMLImageElement::image_document_zoom_factor() const
+{
+    auto navigable = document().navigable();
+    if (!m_image_document_zoom_level.has_value() || !navigable || !navigable->is_top_level_traversable() || !current_request_is_available())
+        return 1;
+
+    auto viewport = document().viewport_rect().size().to_type<double>();
+    if (viewport.is_empty())
+        return 1;
+
+    auto natural = density_corrected_natural_width_and_height().to_type<double>();
+    return max(natural.width() / viewport.width(), natural.height() / viewport.height()) / m_image_document_zoom_level.value();
+}
+
+void HTMLImageElement::toggle_image_document_zoom(double offset_x, double offset_y)
+{
+    auto factor = image_document_zoom_factor();
+    if (factor <= 1 || !document().is_fully_active())
+        return;
+
+    m_show_image_at_natural_size = !m_show_image_at_natural_size;
+    update_image_document_zoom();
+
+    auto viewport = document().viewport_rect().size().to_type<double>();
+    if (m_show_image_at_natural_size)
+        web_html_window_scroll(document().window().ptr(), offset_x * factor - viewport.width() / 2, offset_y * factor - viewport.height() / 2, nullptr, nullptr);
+    else
+        web_html_window_scroll(document().window().ptr(), 0, 0, nullptr, nullptr);
 }
 
 void HTMLImageElement::update_image_document_zoom()
@@ -207,6 +253,14 @@ void HTMLImageElement::update_image_document_zoom()
 
     // Fit against the viewport at 100% page zoom. Viewport units keep the fit responsive to window resizing.
     auto style = this->style();
+    auto cursor = m_show_image_at_natural_size ? u"zoom-out"sv : u"zoom-in"sv;
+    MUST(style->set_property(CSS::PropertyID::Cursor, image_document_zoom_factor() > 1 ? cursor : u"auto"sv));
+    if (m_show_image_at_natural_size) {
+        MUST(style->set_property(CSS::PropertyID::MaxWidth, u"none"sv));
+        MUST(style->set_property(CSS::PropertyID::MaxHeight, u"none"sv));
+        return;
+    }
+
     auto max_width = Utf16String::formatted("{}vw", 100 * zoom_level);
     auto max_height = Utf16String::formatted("{}vh", 100 * zoom_level);
     MUST(style->set_property(CSS::PropertyID::MaxWidth, max_width.utf16_view()));
@@ -705,10 +759,11 @@ size_t HTMLImageElement::rust_image_request_step(DOM::Node* node, DOM::RustFFI::
 
 void HTMLImageElement::did_set_viewport_rect(CSSPixelRect const& viewport_rect)
 {
-    if (m_image_document_zoom_level.has_value() && m_image_document_zoom_level.value() != document().page().client().zoom_level())
+    bool size_changed = viewport_rect.size() != m_last_seen_viewport_size;
+    if (m_image_document_zoom_level.has_value() && (size_changed || m_image_document_zoom_level.value() != document().page().client().zoom_level()))
         update_image_document_zoom();
 
-    if (viewport_rect.size() == m_last_seen_viewport_size)
+    if (!size_changed)
         return;
     m_last_seen_viewport_size = viewport_rect.size();
     update_dimension_attribute_source(*this);

@@ -163,6 +163,8 @@ private:
     NonnullRefPtr<Fetch::Infrastructure::Request> create_image_fetch_request(Utf16String const& selected_source, u8 flags, bool for_environment);
     CORSSettingAttribute cors_setting() const { return static_cast<CORSSettingAttribute>(m_image_core.cors_setting); }
     void update_image_document_zoom();
+    double image_document_zoom_factor() const;
+    void toggle_image_document_zoom(double offset_x, double offset_y);
 
     void create_alt_text_shadow_tree();
     void remove_alt_text_shadow_tree();
@@ -189,6 +191,7 @@ private:
     CSSPixelSize m_last_seen_viewport_size;
     Optional<double> m_image_document_zoom_level;
 
+    bool m_show_image_at_natural_size { false };
     bool m_is_child_of_picture { false };
 
     // https://html.spec.whatwg.org/multipage/embedded-content.html#the-img-element:dimension-attribute-source
