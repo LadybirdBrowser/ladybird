@@ -257,6 +257,11 @@ impl StyleJobAnswer {
     /// styles in `arena`, the layout arena the host installs the records into.
     pub(crate) fn note_host_styled_boxes(&mut self, arena: &crate::layout::LayoutNodeArena) {
         for row in &mut self.installation_for_host.effects {
+            // On the first style note_styled asks the host to install it in any box
+            // there is, so we need not check what kind of box that is here.
+            if !row.moves_from_a_record() {
+                continue;
+            }
             let slot = arena.bound_row(row.node());
             if !slot.is_invalid() && arena.box_is_styled_by_host(slot) {
                 row.effects |= super::bridge::MainEffects::HOST_BOX_FACTS;
@@ -327,11 +332,12 @@ impl StyleJobAnswer {
             }
             // The host installs the records in the boxes of the elements the render side left to it, and of those the
             // main thread held no style for.
-            let installed = styled
-                .elements
-                .binary_search_by_key(&node, |element| element.node)
-                .is_ok();
-            if !installed || !row.moves_from_a_record() {
+            if !row.moves_from_a_record()
+                || styled
+                    .elements
+                    .binary_search_by_key(&node, |element| element.node)
+                    .is_err()
+            {
                 row.effects |= MainEffects::HOST_BOX_FACTS;
             }
         }
