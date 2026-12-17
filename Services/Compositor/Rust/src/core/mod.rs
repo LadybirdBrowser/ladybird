@@ -29,7 +29,7 @@ use crate::raster_host::{FfiDrawnResources, RasterHost};
 use crate::remote_layers::RemoteLayers;
 use crate::surfaces::painting_surface::PaintingSurface;
 use crate::wheel_gesture_routing::WheelGestureIdAllocator;
-use ak::time::MonotonicTime;
+use ak::time::{Duration, MonotonicTime};
 use libcompositing_rust::display_list::commands::CanvasId;
 use libcompositing_rust::display_list::summary::DisplayListSummary;
 use libcompositing_rust::ipc_types::Compositing_ContextVisibility as ContextVisibility;
@@ -1006,7 +1006,9 @@ impl CompositorCore {
                 let event = context.borrow_mut().take_scroll_fling_step(frame_time);
                 self.dispatch_scroll_fling_step(context_id, context, event, frame_time);
             }
-            let animation_frame = context.borrow_mut().advance_smooth_scroll_animations(frame_time);
+            let (_, display_refresh_rate) = self.display_of(context_id);
+            let next_refresh_time = frame_time + Duration::from_seconds_f64(1.0 / display_refresh_rate);
+            let animation_frame = context.borrow_mut().advance_smooth_scroll_animations(next_refresh_time);
             if animation_frame.is_some() {
                 present_with_this_tick(animation_frame);
             }

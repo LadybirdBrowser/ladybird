@@ -215,7 +215,7 @@ impl ContextState {
             {
                 continue;
             }
-            self.retarget_user_scroll(index, destination, now);
+            self.retarget_user_scroll(index, destination);
             self.smooth_scroll_animations[index].heads_to_end_of_scroll_range = scrolls_to_extent;
             let operation_id = self.smooth_scroll_animations[index].operation_id;
             self.report_started_user_scroll(
@@ -235,6 +235,7 @@ impl ContextState {
             operation_id,
             animation: self.user_scroll_animation(current_offset.unwrap(), destination, ScrollAnimationKind::Keyboard),
             started_at: now,
+            last_sampled_at: now,
             is_user_scroll: true,
             heads_to_end_of_scroll_range: scrolls_to_extent,
         });

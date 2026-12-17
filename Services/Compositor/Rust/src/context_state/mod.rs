@@ -43,7 +43,7 @@ use libcompositing_rust::ipc_types::{
     Web_InputTraceRecord as InputTraceRecord, Web_InputTraceStage as InputTraceStage, compositor_web_content_client,
     render_clock_client,
 };
-use libcompositing_rust::scrolling::smooth_scroll_animation::SmoothScrollAnimation;
+use libcompositing_rust::scrolling::smooth_scroll_animation::{Sample, SmoothScrollAnimation};
 use libcompositing_rust::scrolling::wheel_gesture_identity::TouchpadGestureEnd;
 use libcompositing_rust::scrolling::*;
 use libcompositing_rust::visual_context::{ClipNodeData, EffectNodeData};
@@ -290,8 +290,21 @@ struct ActiveSmoothScrollAnimation {
     operation_id: AsyncScrollOperationID,
     animation: SmoothScrollAnimation,
     started_at: MonotonicTime,
+    last_sampled_at: MonotonicTime,
     is_user_scroll: bool,
     heads_to_end_of_scroll_range: bool,
+}
+
+impl ActiveSmoothScrollAnimation {
+    fn sample(&mut self, frame_time: MonotonicTime) -> Sample {
+        self.last_sampled_at = frame_time;
+        self.animation.sample(frame_time - self.started_at)
+    }
+
+    fn retarget_from_last_sample(&mut self, destination_offset: FloatPoint) {
+        self.animation
+            .retarget(destination_offset, self.last_sampled_at - self.started_at);
+    }
 }
 
 struct KeyScroll {

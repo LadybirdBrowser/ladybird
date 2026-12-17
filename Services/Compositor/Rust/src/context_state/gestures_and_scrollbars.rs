@@ -270,6 +270,7 @@ impl ContextState {
             operation_id,
             animation: self.user_scroll_animation(old_scroll_offset, destination, ScrollAnimationKind::SmoothScroll),
             started_at: now,
+            last_sampled_at: now,
             is_user_scroll: true,
             heads_to_end_of_scroll_range: false,
         });
@@ -351,7 +352,7 @@ impl ContextState {
             return None;
         }
         if let Some(index) = running_animation {
-            self.retarget_user_scroll(index, destination, now);
+            self.retarget_user_scroll(index, destination);
             let operation_id = self.smooth_scroll_animations[index].operation_id;
             self.report_started_user_scroll(
                 operation_id,
@@ -410,7 +411,7 @@ impl ContextState {
             if self.smooth_scroll_animations[index].animation.destination_offset() == destination {
                 return None;
             }
-            self.retarget_user_scroll(index, destination, now);
+            self.retarget_user_scroll(index, destination);
             let operation_id = self.smooth_scroll_animations[index].operation_id;
             self.report_started_user_scroll(
                 operation_id,
