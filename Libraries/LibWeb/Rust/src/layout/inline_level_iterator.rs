@@ -848,6 +848,24 @@ impl Item {
     ) -> Option<(usize, CssPixels)> {
         let end = self.soft_wrap_offsets(prepared).next()?;
         let text_content = context.pass.text_content(self.node);
+        // We keep short Latin words together even when their letters shape independently.
+        // If a single letter makes up both the prefix and the first glyph, its advance
+        // is the width we'd get shaping the prefix alone.
+        let item = self.prepared_item(prepared);
+        if end == self.offset_in_node + 1
+            && self.offset_in_node == item.offset_in_node()
+            && item.text_type() == line_box_fragment::GLYPH_TEXT_TYPE_LTR
+            && !item.has(PreparedItem::TAB_STOP | PreparedItem::UPRIGHT)
+            && !item.shape().requires_context_for_breaks()
+            && style.letter_spacing() == CssPixels::default()
+            && let Ok(letter) = u8::try_from(text_content.text[self.offset_in_node])
+            && letter.is_ascii_alphabetic()
+            && let [first, next, ..] = &item.shape().glyphs()[..]
+            && first.length_in_code_units() == 1
+            && next.length_in_code_units() != 0
+        {
+            return Some((end, CssPixels::nearest_value_for_f32(first.advance)));
+        }
         let width = self.soft_wrap_segment_width(
             prepared,
             &text_content.text,
