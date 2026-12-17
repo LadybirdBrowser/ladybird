@@ -363,14 +363,14 @@ impl<'tree> Commit<'_, 'tree> {
         if self.is_unchanged(node, link, containing_block_fragment, holder) {
             return;
         }
-        let fragments: fragment_tree::SlotFragments<'tree> = smallvec::smallvec![fragment_tree::SlotFragment {
+        let fragments = [fragment_tree::SlotFragment {
             link,
             containing_block_fragment,
             containing_block_line_index_offset: line_index_offset,
         }];
         let Some(children_holder) = self.commit_box(
             node,
-            fragments,
+            &fragments,
             holder.line_root_changes,
             holder.new_row.then_some(holder.node),
         ) else {
@@ -466,7 +466,7 @@ impl<'tree> Commit<'_, 'tree> {
                 .broken_boxes
                 .remove(&node.slot_index())
                 .expect("a met broken box is listed");
-            if let Some(holder) = self.commit_box(node, broken.fragments, broken.enclosing_line_root_changes, None) {
+            if let Some(holder) = self.commit_box(node, &broken.fragments, broken.enclosing_line_root_changes, None) {
                 self.finish_box(node, holder.line_root_changes);
             }
         }
@@ -492,7 +492,7 @@ impl<'tree> Commit<'_, 'tree> {
     fn commit_box(
         &mut self,
         node: Node,
-        fragments: fragment_tree::SlotFragments<'tree>,
+        fragments: &[fragment_tree::SlotFragment<'tree>],
         enclosing_line_root_changes: LineRootChanges,
         new_holder: Option<Node>,
     ) -> Option<Holder> {
@@ -600,7 +600,7 @@ impl<'tree> Commit<'_, 'tree> {
                 first.containing_block_fragment.unwrap_or_default() != 0
             };
         if needs_box_fragments {
-            self.set_box_fragments(node, &fragments);
+            self.set_box_fragments(node, fragments);
         }
         let mut line_root_changes_for_children = enclosing_line_root_changes;
         if fragment.line_data.is_some() {
