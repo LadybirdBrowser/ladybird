@@ -528,22 +528,25 @@ pub(crate) fn place_child(
             .computed_values_view_if_styled()
             .is_some_and(|style| crate::painting::style_queries::clip_path_is_url(style.mask()));
     let is_anchor_candidate = node_facts.is_box() && node_facts.is_anchor_candidate();
+    let committed_offset = point_add(
+        offset,
+        committed_offset_delta_at_placement(
+            &node_facts,
+            facts_decided_by_parent.used_insets,
+            offset_from_relatively_positioned_inline_ancestors,
+        ),
+    );
+    let line_box_index = containing_line_box_fragment.and_then(|coordinate| {
+        node_facts
+            .is_non_fragmented_box()
+            .then(|| u32::try_from(coordinate.line_box_index).expect("a line box index fits in 32 bits"))
+    });
     if physical_contents_shift == FfiCssPixelPoint::default()
         && !has_url_clip_path
         && !is_anchor_candidate
         && fragments.can_place_directly(node, fragment_arrival.as_ref())
     {
-        let committed_offset = point_add(
-            offset,
-            committed_offset_delta_at_placement(
-                pass,
-                node,
-                facts_decided_by_parent.used_insets,
-                offset_from_relatively_positioned_inline_ancestors,
-            ),
-        );
         let cells_for_abspos = cells_kept_for_contained_abspos(run, node, || geometry.cells);
-        let line_box_index = resolve_containing_line_box_index(pass, node, containing_line_box_fragment);
         return Some(fragments.place_directly(
             pass,
             node,
@@ -566,9 +569,8 @@ pub(crate) fn place_child(
         geometry,
         facts_decided_by_parent,
         abspos_layout_inputs,
-        offset_from_relatively_positioned_inline_ancestors,
-        offset,
-        containing_line_box_fragment,
+        committed_offset,
+        line_box_index,
         fragment_arrival,
         physical_contents_shift,
         has_url_clip_path,
@@ -586,9 +588,8 @@ fn place_child_slow(
     mut geometry: fragment_tree::FragmentGeometry,
     facts_decided_by_parent: run_state::FactsDecidedByParent,
     abspos_layout_inputs: Option<std::sync::Arc<abspos_inputs::AbsposLayoutInputs>>,
-    offset_from_relatively_positioned_inline_ancestors: FfiCssPixelPoint,
-    offset: FfiCssPixelPoint,
-    containing_line_box_fragment: Option<used_values::LineBoxFragmentCoordinate>,
+    committed_offset: FfiCssPixelPoint,
+    line_box_index: Option<u32>,
     fragment_arrival: Option<fragment_tree::RunRootFragment>,
     physical_contents_shift: FfiCssPixelPoint,
     has_url_clip_path: bool,
@@ -643,15 +644,6 @@ fn place_child_slow(
             ),
         );
     }
-    let committed_offset = point_add(
-        offset,
-        committed_offset_delta_at_placement(
-            pass,
-            node,
-            facts_decided_by_parent.used_insets,
-            offset_from_relatively_positioned_inline_ancestors,
-        ),
-    );
     let own_anchor_candidate_border_box_rect = is_anchor_candidate.then(|| {
         let metrics = &geometry.cells;
         let collapsed = metrics.uses_collapsing_borders_model();
@@ -669,7 +661,7 @@ fn place_child_slow(
         geometry,
         facts_decided_by_parent,
         abspos_layout_inputs,
-        resolve_containing_line_box_index(pass, node, containing_line_box_fragment),
+        line_box_index,
         committed_offset,
         own_anchor_candidate_border_box_rect,
         physical_contents_shift,
@@ -700,28 +692,12 @@ fn cells_kept_for_contained_abspos(
     })
 }
 
-/// The index of the line box that `node` is placed on. Both callers that place a box on a line name one that exists:
-/// atomic inlines are placed while walking the laid-out lines, and an interrupting block gets its line before it is
-/// laid out.
-fn resolve_containing_line_box_index(
-    pass: &LayoutPass<'_>,
-    node: Node,
-    coordinate: Option<used_values::LineBoxFragmentCoordinate>,
-) -> Option<u32> {
-    let coordinate = coordinate?;
-    NodeFacts::new(pass, node)
-        .is_non_fragmented_box()
-        .then(|| u32::try_from(coordinate.line_box_index).expect("a line box index fits in 32 bits"))
-}
-
 pub(super) fn committed_offset_delta_at_placement(
-    pass: &LayoutPass<'_>,
-    node: Node,
+    facts: &NodeFacts<'_>,
     used_insets: run_state::UsedInsets,
     offset_from_relatively_positioned_inline_ancestors: FfiCssPixelPoint,
 ) -> FfiCssPixelPoint {
     let mut delta = FfiCssPixelPoint::default();
-    let facts = NodeFacts::new(pass, node);
     if !facts.is_non_fragmented_box() {
         return delta;
     }
