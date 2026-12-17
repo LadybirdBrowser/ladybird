@@ -1,0 +1,19 @@
+On macOS, Ladybird uses the native virtual key code to identify
+numeric-keypad events. The standalone arrows get location 0 and
+the keypad digits and Enter get 3, even without a keypad flag.
+
+In Chromium, WebKeyboardEventBuilder::Build() gets the physical
+key from DomCodeFromNSEvent(). DomCodeToWebInputEventModifiers()
+uses KeycodeConverter::DomCodeToLocation() to set kIsKeyPad, and
+Blink’s GetKeyLocationCode() returns 3 for a keypad key. Gecko’s
+TISInputSourceWrapper::InitKeyEvent() sets the event’s mLocation
+from the native key code. Both give the standalone arrows and the
+Mac keypad’s Clear key location 0. The latter occupies the NumLock
+position, which has the standard location in Ladybird too.
+
+WebKit’s WebEventFactory::createWebKeyboardEvent() calls WebCore’s
+isKeypadEvent(), which accepts the numeric-pad flag even on arrows.
+So, keyLocationCode() returns 3 for a flagged arrow. WebKit’s Mac
+WebDriver path can override that result with AutomationKeyIdentity.
+Ladybird follows Chromium and Gecko here so pages can tell the
+standalone arrows apart from keypad navigation.
