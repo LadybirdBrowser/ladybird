@@ -29,6 +29,12 @@ namespace Web::CSS {
 
 class InstalledStyle;
 
+namespace StyleEngineFFI {
+
+struct FfiAnimationInvalidation;
+
+}
+
 }
 
 namespace Web::Layout {
@@ -307,6 +313,7 @@ public:
     bool is_sticky_position() const;
 
     void apply_style(CSS::StyleRecordID);
+    void apply_animated_style(CSS::StyleRecordID, CSS::StyleEngineFFI::FfiAnimationInvalidation const&);
     void attach_style_resources();
     // Like attach_style_resources(), where the style engine answered whether `style_record` holds image values.
     void attach_style_resources(CSS::StyleRecordID style_record, Painting::StyleHoldsImageValues);
@@ -330,6 +337,12 @@ public:
     void release_pinned_style_record();
 
 private:
+    enum class StyleImages {
+        Update,
+        Unchanged,
+    };
+    void apply_style(CSS::StyleRecordID, StyleImages);
+
     // NB: These take the style of the record where the caller holds it, which spares asking the engine for it.
     bool keeps_style_until_rebuilt(CSS::StyleRecordID, CSS::InstalledStyle const* = nullptr);
     virtual bool is_node_with_style() const final { return true; }

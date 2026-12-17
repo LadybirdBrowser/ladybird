@@ -192,6 +192,22 @@ static Painting::StyleHoldsImageValues style_holds_image_values(CSS::InstalledSt
 
 void NodeWithStyle::apply_style(CSS::StyleRecordID style_record_identity)
 {
+    apply_style(style_record_identity, StyleImages::Update);
+}
+
+// NB: refresh_computed_style() already published the composition to a box that follows its element. An inherited
+//     property like color still has to reach anonymous descendants before the next animation frame. A box that
+//     derives its own style also needs to derive it again.
+void NodeWithStyle::apply_animated_style(CSS::StyleRecordID style_record_identity, CSS::StyleEngineFFI::FfiAnimationInvalidation const& invalidation)
+{
+    if (invalidation.requires_layout_node_style_application || has_layout_derived_style())
+        apply_style(style_record_identity, invalidation.requires_style_resource_update ? StyleImages::Update : StyleImages::Unchanged);
+    else if (invalidation.requires_style_resource_update)
+        attach_style_resources();
+}
+
+void NodeWithStyle::apply_style(CSS::StyleRecordID style_record_identity, StyleImages images)
+{
     // The render side installed the record in this node's row ahead of the host, with everything below that follows
     // from it in the layout tree: the node adopts it as its own.
     bool const installed_by_render_state = style_record_installed_by_render_state(*this, style_record_identity);
@@ -222,7 +238,9 @@ void NodeWithStyle::apply_style(CSS::StyleRecordID style_record_identity)
         RustFFI::render_state_reinherit_anonymous_descendants(document_host(), slot_id(this), display().is_table_inside());
     // A box following its element can read the image flag from the record the element already holds.
     // Viewport propagation and anonymous box inheritance can give the box a different record.
-    if (auto const* style = element ? &element->installed_style() : nullptr; style && style->groups() == m_style_record)
+    if (images == StyleImages::Unchanged && !changes_published_record && !m_has_layout_derived_style && (!element || !element->is_viewport_propagation_source()))
+        Painting::push_paint_facts_after_style_attach(*this);
+    else if (auto const* style = element ? &element->installed_style() : nullptr; style && style->groups() == m_style_record)
         attach_style_resources(m_style_record_identity, style_holds_image_values(*style));
     else
         attach_style_resources();

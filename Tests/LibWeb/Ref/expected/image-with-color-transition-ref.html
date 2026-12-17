@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<style>
+    div {
+        width: 40px;
+        height: 40px;
+        border-left: 40px solid transparent;
+        background: url("../data/smiley.png") left / 40px 40px no-repeat border-box;
+    }
+    div::before { display: block; content: ""; height: 40px; background: currentcolor; }
+</style>
+<div style="color: rgb(0, 50, 0)"></div>
+<div style="color: rgb(0, 100, 0)"></div>
+<div style="color: rgb(0, 150, 0); background: none"></div>
+<div style="color: rgb(0, 150, 0)"></div>
