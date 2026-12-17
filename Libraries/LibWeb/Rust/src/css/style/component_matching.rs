@@ -81,14 +81,14 @@ impl<S: SelectorSubject> SelectorEvaluator<S> {
             return self.matches_from(selector, None, node, context);
         }
         let target = selector.first_compound();
-        if targets_a_pseudo_element(&target) {
+        if let Some(pseudo_element) = targeted_pseudo_element(&target) {
             let Some(left) = left_of(target) else {
                 return Ok(false);
             };
             // The pseudo-classes written after an element-backed pseudo-element describe the element backing it,
             // which stands in the originating element's shadow tree.
-            match backed_pseudo_element_kind(&target) {
-                Some(kind) => {
+            match pseudo_element {
+                CompoundTarget::Backed { kind } => {
                     let Some(backing) = self.subject.tree().backing_element_of(node, kind) else {
                         return Ok(false);
                     };
@@ -100,7 +100,7 @@ impl<S: SelectorSubject> SelectorEvaluator<S> {
                 }
                 // FIXME: The pseudo-classes written after a pseudo-element no element backs, which describe the
                 //        pseudo-element itself, but for the search text filters, which pick the entry.
-                None if target
+                _ if target
                     .simple_selectors
                     .after_first()
                     .iter()
@@ -108,7 +108,7 @@ impl<S: SelectorSubject> SelectorEvaluator<S> {
                 {
                     return Ok(false);
                 }
-                None => {}
+                _ => {}
             }
             return self.matches_chain_from(left, node, context);
         }
@@ -424,7 +424,7 @@ impl<S: SelectorSubject> SelectorEvaluator<S> {
                 if self.matches_from(selector, None, node, context)? {
                     return Ok(true);
                 }
-            } else if !targets_a_pseudo_element(&selector.first_compound())
+            } else if targeted_pseudo_element(&selector.first_compound()).is_none()
                 && self.matches_selector(selector, node, context)?
             {
                 return Ok(true);
@@ -1583,14 +1583,15 @@ fn left_of(compound: CompoundRef<'_>) -> Option<Selector<'_>> {
         .filter(|left| !left.is_relative_anchor())
 }
 
-/// Whether a selector whose first compound in matching order, the one it ends in, is `last` targets a
-/// pseudo-element: that compound is one after a pseudo-element combinator, other than `::part()` or `::slotted()`.
-fn targets_a_pseudo_element(last: &CompoundRef<'_>) -> bool {
-    last.combinator == Combinator::PseudoElement
-        && matches!(
-            compound_target(last),
-            CompoundTarget::Transparent | CompoundTarget::Backed { .. }
-        )
+/// The pseudo-element targeted by the selector ending in `last`, other than `::part()` or `::slotted()`.
+fn targeted_pseudo_element<'a>(last: &CompoundRef<'a>) -> Option<CompoundTarget<'a>> {
+    if last.combinator != Combinator::PseudoElement {
+        return None;
+    }
+    match compound_target(last) {
+        target @ (CompoundTarget::Transparent | CompoundTarget::Backed { .. }) => Some(target),
+        _ => None,
+    }
 }
 
 /// What the pseudo-element a compound starts with, if any, makes the compound describe.
