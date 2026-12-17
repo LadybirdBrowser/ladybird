@@ -2847,7 +2847,11 @@ impl<'pass> AbsposEngine<'pass> {
                     || self.style_of(sized).inset_left().contains_anchor_function()),
             "an out-of-flow root with anchor() insets must arrive with their resolutions"
         );
-        let style = self.style_of(sized).with_resolved_insets(resolved);
+        let facts = self.facts(node);
+        let style = facts
+            .style()
+            .with_anchor_resolved_values(sized.anchor_resolved_values)
+            .with_resolved_insets(resolved);
         sized.cells.update_cells(|cells| {
             cells.border_left = style.border_left_width();
             cells.border_right = style.border_right_width();
@@ -2860,12 +2864,17 @@ impl<'pass> AbsposEngine<'pass> {
         });
 
         self.compute_inline_size(sized, available_space, constraints, inputs);
-        let fc_type = formatting_context::formatting_context_type_created_by_box(self.facts(node));
+        // Only a child about to lay out its contents can resolve its own auto height.
+        let fc_type = if inside_layout_follows && sizing_context::is_plain_auto(style.height()) {
+            formatting_context::formatting_context_type_created_by_box(facts)
+        } else {
+            None
+        };
         let flex_self_resolution_space = AvailableSpace {
             inline_size: AvailableSize::definite(sized.cells.content_inline_size()),
             block_size: AvailableSize::Indefinite,
         };
-        let inside_layout_resolves_automatic_block_size = inside_layout_follows
+        let inside_layout_resolves_automatic_block_size = fc_type.is_some()
             && self.inside_layout_resolves_automatic_block_size(
                 sized,
                 style,
@@ -2884,8 +2893,8 @@ impl<'pass> AbsposEngine<'pass> {
             },
         );
 
-        if self.sizing().establishes_orthogonal_flow(node)
-            && style.width().is_auto()
+        if style.width().is_auto()
+            && geometry::Frame::of(style.writing_mode()).is_orthogonal_to(self.pass.frame)
             && !self
                 .sizing()
                 .box_is_sized_as_replaced_element(sized.sized_box(), available_space, constraints)
@@ -2901,9 +2910,9 @@ impl<'pass> AbsposEngine<'pass> {
                 used.update_cells(|cells| cells.has_definite_inline_size = true);
             }
         }
-        if !self.facts(node).creates_block_formatting_context() {
+        if !facts.creates_block_formatting_context() {
             let block_size_resolved_from_aspect_ratio = style.height().is_auto()
-                && self.facts(node).has_preferred_aspect_ratio()
+                && facts.has_preferred_aspect_ratio()
                 && sized.cells.has_definite_inline_size();
             let used = sized.cells;
             used.update_cells(|cells| cells.has_definite_inline_size = true);
@@ -2933,8 +2942,7 @@ impl<'pass> AbsposEngine<'pass> {
         let node = sized.node;
         let sizing = self.sizing();
         let facts = self.facts(node);
-        if !crate::layout::sizing_context::is_plain_auto(style.height())
-            || (!style.inset_top().is_auto() && !style.inset_bottom().is_auto())
+        if (!style.inset_top().is_auto() && !style.inset_bottom().is_auto())
             || sizing.establishes_orthogonal_flow(node)
             || facts.has_preferred_aspect_ratio()
             || facts.node_has_size_containment()
