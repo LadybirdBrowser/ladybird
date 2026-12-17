@@ -146,6 +146,7 @@ HTML::WorkerGlobalScope* web_bindings_wrappable_as_worker_global_scope(Wrappable
 HTML::EnvironmentSettingsObject* web_bindings_principal_realm_settings_object(HostDefined*);
 double web_bindings_environment_settings_object_time_origin(HTML::EnvironmentSettingsObject*);
 bool web_bindings_environment_settings_object_is_secure_context(HTML::EnvironmentSettingsObject*);
+bool web_bindings_environment_settings_object_cross_origin_isolated_capability(HTML::EnvironmentSettingsObject*);
 bool web_bindings_environment_settings_object_agent_cluster(HTML::EnvironmentSettingsObject*, u64* agent_cluster);
 void web_bindings_environment_settings_object_id(HTML::EnvironmentSettingsObject*, void* ctx, void (*on_id)(void*, ReadonlyBytes));
 bool web_bindings_worker_global_scope_is_closing(HTML::WorkerGlobalScope*);
@@ -481,6 +482,11 @@ double web_bindings_environment_settings_object_time_origin(HTML::EnvironmentSet
 bool web_bindings_environment_settings_object_is_secure_context(HTML::EnvironmentSettingsObject* settings_object)
 {
     return HTML::is_secure_context(*settings_object);
+}
+
+bool web_bindings_environment_settings_object_cross_origin_isolated_capability(HTML::EnvironmentSettingsObject* settings_object)
+{
+    return settings_object->cross_origin_isolated_capability() == HTML::CanUseCrossOriginIsolatedAPIs::Yes;
 }
 
 void web_bindings_environment_settings_object_id(HTML::EnvironmentSettingsObject* settings_object, void* ctx, void (*on_id)(void*, ReadonlyBytes))

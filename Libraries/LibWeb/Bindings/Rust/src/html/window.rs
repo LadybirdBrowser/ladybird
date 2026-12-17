@@ -51,8 +51,7 @@ use crate::html::structured_serialize::{
     TransferListEntry, structured_deserialize_with_transfer, structured_serialize_with_transfer,
 };
 use crate::html::window_or_worker_global_scope::{
-    GlobalScopeBoolean, GlobalScopeObject, GlobalScopeString, global_scope_boolean, global_scope_object,
-    global_scope_string,
+    GlobalScopeObject, GlobalScopeString, global_scope_object, global_scope_string,
 };
 use crate::request_idle_callback::idle_callbacks;
 use crate::request_idle_callback::idle_request::IdleRequestOptions;
@@ -530,6 +529,7 @@ unsafe extern "C" {
     fn web_html_global_scope_set_string(window: *mut c_void, which: GlobalScopeString, value: usize);
     fn web_html_window_stop(window: *mut c_void);
     fn web_html_window_print(window: *mut c_void);
+    fn web_html_window_origin_agent_cluster(window: *mut c_void) -> bool;
     fn web_html_window_associated_document_is_sandboxed_from_modals(window: *mut c_void) -> bool;
     fn web_html_event_loop_termination_nesting_level() -> usize;
     fn web_html_window_page_did_request_alert(window: *mut c_void, message: usize);
@@ -649,8 +649,9 @@ pub(crate) fn set_status(this: &DomEventTarget, _: &BrandedCallContext<'_>, valu
 }
 
 /// https://html.spec.whatwg.org/multipage/browsers.html#dom-originagentcluster
-pub(crate) fn origin_agent_cluster(this: &DomEventTarget, cx: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
-    Ok(global_scope_boolean(this, cx, GlobalScopeBoolean::OriginAgentCluster))
+pub(crate) fn origin_agent_cluster(this: &DomEventTarget, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
+    // SAFETY: The Window is live.
+    Ok(unsafe { web_html_window_origin_agent_cluster(window_cell(this)) })
 }
 
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-stop

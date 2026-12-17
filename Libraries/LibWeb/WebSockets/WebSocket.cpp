@@ -255,7 +255,7 @@ ErrorOr<void> WebSocketConnection::connect(NonnullRefPtr<Fetch::Infrastructure::
 
     auto* window_or_worker = HTML::global_window_or_worker_global_scope_if_any(client);
     VERIFY(window_or_worker);
-    auto origin_string = window_or_worker->origin().to_byte_string();
+    auto origin_string = HTML::relevant_settings_object(*window_or_worker).origin().serialize().to_byte_string();
 
     Vector<ByteString> protocol_byte_strings;
     for (auto const& protocol : protocols)
