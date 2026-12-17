@@ -281,60 +281,42 @@ impl GeneratorObject {
         ))
     }
 
-    // 27.5.3.3 GeneratorResume ( generator, value, generatorBrand ), https://tc39.es/ecma262/#sec-generatorresume
+    // 27.5.3.3 GeneratorResume ( gen, value, genBrand ), https://tc39.es/ecma262/#sec-generatorresume
     pub fn resume(&self, vm: &Vm, value: Value, generator_brand: Option<&str>) -> ThrowCompletionOr<IterationResult> {
-        // 1. Let state be ? GeneratorValidate(generator, generatorBrand).
+        // 1. Let state be ? GeneratorValidate(gen, genBrand).
         let state = self.validate(vm, generator_brand)?;
 
-        // 2. If state is completed, return CreateIterResultObject(undefined, true).
+        // 2. If state is completed, return CreateIteratorResultObject(undefined, true).
         if state == GeneratorState::Completed {
             return Ok(IterationResult::new(Value::UNDEFINED, true));
         }
 
-        // 3. Assert: state is either suspendedStart or suspendedYield.
+        // 3. Assert: state is either suspended-start or suspended-yield.
         assert!(state == GeneratorState::SuspendedStart || state == GeneratorState::SuspendedYield);
 
-        // 4. Let genContext be generator.[[GeneratorContext]].
-        let generator_context = self.generator_context();
-
-        // 5. Let methodContext be the running execution context.
-        let method_context = vm.running_execution_context();
-
-        // 6. Suspend methodContext.
-        // 8. Push genContext onto the execution context stack; genContext is now the running execution context.
-        // NOTE: This is done out of order as to not permanently disable the generator if push_execution_context throws,
-        //       as `resume` will immediately throw when [[GeneratorState]] is "executing", never allowing the state to change.
-        vm.push_resumed_execution_context_checking_stack_space(generator_context)?;
-
-        // 7. Set generator.[[GeneratorState]] to executing.
-        self.generator_state.set(GeneratorState::Executing);
-
-        // 9. Resume the suspended evaluation of genContext using NormalCompletion(value) as the result of the operation that suspended it. Let result be the value returned by the resumed computation.
-        let result = (self.execute)(self, vm, Completion::normal(value));
-
-        // 10. Assert: When we return here, genContext has already been removed from the execution context stack and methodContext is the currently running execution context.
-        assert!(vm.running_execution_context() == method_context);
-
-        // 11. Return ? result.
-        result
+        // 4. Let genContext be gen.[[GeneratorContext]].
+        // 5. Set gen.[[GeneratorState]] to executing.
+        // 6. Return ? RunSuspendedContext(genContext, NormalCompletion(value)).
+        self.run_suspended_context(vm, Completion::normal(value))
     }
 
-    // 27.5.3.4 GeneratorResumeAbrupt ( generator, abruptCompletion, generatorBrand ), https://tc39.es/ecma262/#sec-generatorresumeabrupt
+    // 27.5.3.4 GeneratorResumeAbrupt ( gen, abruptCompletion, genBrand ), https://tc39.es/ecma262/#sec-generatorresumeabrupt
     pub fn resume_abrupt(
         &self,
         vm: &Vm,
         abrupt_completion: Completion,
         generator_brand: Option<&str>,
     ) -> ThrowCompletionOr<IterationResult> {
-        // 1. Let state be ? GeneratorValidate(generator, generatorBrand).
+        // 1. Let state be ? GeneratorValidate(gen, genBrand).
         let mut state = self.validate(vm, generator_brand)?;
 
-        // 2. If state is suspendedStart, then
+        // 2. If state is suspended-start, then
         if state == GeneratorState::SuspendedStart {
-            // a. Set generator.[[GeneratorState]] to completed.
+            // a. Set gen.[[GeneratorState]] to completed.
             self.generator_state.set(GeneratorState::Completed);
 
-            // b. Once a generator enters the completed state it never leaves it and its associated execution context is never resumed. Any execution state associated with generator can be discarded at this point.
+            // b. NOTE: Once a generator enters the completed state it never leaves it and its associated execution
+            //    context is never resumed. Any execution state associated with gen can be discarded at this point.
             self.discard_execution_context();
 
             // c. Set state to completed.
@@ -343,9 +325,9 @@ impl GeneratorObject {
 
         // 3. If state is completed, then
         if state == GeneratorState::Completed {
-            // a. If abruptCompletion.[[Type]] is return, then
+            // a. If abruptCompletion is a return completion, then
             if abrupt_completion.completion_type() == CompletionType::Return {
-                // i. Return CreateIterResultObject(abruptCompletion.[[Value]], true).
+                // i. Return CreateIteratorResultObject(abruptCompletion.[[Value]], true).
                 return Ok(IterationResult::new(abrupt_completion.value(), true));
             }
 
@@ -353,31 +335,38 @@ impl GeneratorObject {
             return Err(abrupt_completion.release_error());
         }
 
-        // 4. Assert: state is suspendedYield.
+        // 4. Assert: state is suspended-yield.
         assert!(state == GeneratorState::SuspendedYield);
 
-        // 5. Let genContext be generator.[[GeneratorContext]].
-        let generator_context = self.generator_context();
+        // 5. Let genContext be gen.[[GeneratorContext]].
+        // 6. Set gen.[[GeneratorState]] to executing.
+        // 7. Return ? RunSuspendedContext(genContext, abruptCompletion).
+        self.run_suspended_context(vm, abrupt_completion)
+    }
 
-        // 6. Let methodContext be the running execution context.
-        let method_context = vm.running_execution_context();
+    // 9.4.7 RunSuspendedContext ( context, completionRecord ), https://tc39.es/ecma262/#sec-runsuspendedcontext
+    fn run_suspended_context(&self, vm: &Vm, completion: Completion) -> ThrowCompletionOr<IterationResult> {
+        let context = self.generator_context();
 
-        // 7. Suspend methodContext.
-        // 9. Push genContext onto the execution context stack; genContext is now the running execution context.
-        // NOTE: This is done out of order as to not permanently disable the generator if push_execution_context throws,
-        //       as `resume_abrupt` will immediately throw when [[GeneratorState]] is "executing", never allowing the state to change.
-        vm.push_resumed_execution_context_checking_stack_space(generator_context)?;
+        // 1. Let callerContext be the running execution context.
+        let caller_context = vm.running_execution_context();
 
-        // 8. Set generator.[[GeneratorState]] to executing.
+        // 2. Suspend callerContext.
+        // 3. Push context onto the execution context stack; context is now the running execution context.
+        vm.push_resumed_execution_context_checking_stack_space(context)?;
+
+        // NB: Set only after the stack check, so that a stack overflow leaves the generator resumable.
         self.generator_state.set(GeneratorState::Executing);
 
-        // 10. Resume the suspended evaluation of genContext using abruptCompletion as the result of the operation that suspended it. Let result be the Completion Record returned by the resumed computation.
-        let result = (self.execute)(self, vm, abrupt_completion);
+        // 4. Resume the suspended evaluation of context passing completionRecord as the result of the operation that
+        //    suspended it. Let result be the Completion Record passed by the resumed computation.
+        let result = (self.execute)(self, vm, completion);
 
-        // 11. Assert: When we return here, genContext has already been removed from the execution context stack and methodContext is the currently running execution context.
-        assert!(vm.running_execution_context() == method_context);
+        // 5. Assert: When we reach this step, context has already been removed from the execution context stack and
+        //    callerContext is the running execution context again.
+        assert!(vm.running_execution_context() == caller_context);
 
-        // 12. Return ? result.
+        // 6. Return Completion(result).
         result
     }
 }
