@@ -344,16 +344,21 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
     }
 
     #[inline]
-    pub(super) fn facts(&self, node: Node) -> NodeFacts<'_> {
+    pub(super) fn facts(&self, node: Node) -> NodeFacts<'pass> {
         NodeFacts::new(&self.pass, node)
     }
 
     pub(super) fn style(&self, node: Node) -> StyleValues<'pass> {
-        let style = StyleValues::for_node(&self.pass, node);
-        if !style.is_absolutely_positioned() {
-            return style;
+        self.with_anchor_sizes(node, StyleValues::for_node(&self.pass, node))
+    }
+
+    fn with_anchor_sizes(&self, node: Node, style: StyleValues<'pass>) -> StyleValues<'pass> {
+        let resolved = self.state.anchor_resolved_values_of(node);
+        if resolved.is_some() && style.is_absolutely_positioned() {
+            style.with_anchor_resolved_values(resolved)
+        } else {
+            style
         }
-        style.with_anchor_resolved_values(self.state.anchor_resolved_values_of(node))
     }
 
     fn first_child(&self, node: Node) -> Node {
@@ -416,7 +421,7 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
 
     fn transfers_its_block_size_to_its_inline_size(&self, node: Node) -> bool {
         let facts = self.facts(node);
-        let style = self.style(node);
+        let style = self.with_anchor_sizes(node, facts.style());
         let lays_out_its_lines_against_its_block_size = style.display().is_flex_inside()
             && matches!(
                 style.effective_flex_direction(),
@@ -1403,7 +1408,7 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         constraints: ContainingBlockConstraints,
     ) -> ContainingBlockConstraints {
         let facts = self.facts(containing_block);
-        let style = self.style(containing_block);
+        let style = self.with_anchor_sizes(containing_block, facts.style());
         // Anonymous boxes are invisible to percentage resolution: their children resolve percentages
         // against the closest non-anonymous ancestor, so an anonymous containing block without a
         // definite size of its own passes the constraints it was given through. Anonymous table
@@ -1548,7 +1553,7 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         if facts.is_text_node() {
             return false;
         }
-        let style = self.style(node);
+        let style = self.with_anchor_sizes(node, facts.style());
         let size_reads_block_axis_input = |size: &ComputedSize| size.contains_percentage() || size.is_fit_content();
         let quirks_fill_viewport_rule_reads_block_basis = facts.document_in_quirks_mode()
             && style.height().is_auto()
@@ -2383,7 +2388,7 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
     ) -> bool {
         let node = sized.node;
         let facts = self.facts(node);
-        let style = self.style(node);
+        let style = self.with_anchor_sizes(node, facts.style());
         facts.is_native_form_control_box()
             && !style.height().is_intrinsic_sizing_constraint()
             && facts.auto_content_size().height.is_some_and(|natural_height| {
@@ -2427,8 +2432,8 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         if !self.should_treat_block_size_as_auto(sized, available_space, constraints) {
             return None;
         }
-        let style = self.style(node);
         let facts = self.facts(node);
+        let style = self.with_anchor_sizes(node, facts.style());
         let box_is_sized_as_replaced_element =
             self.box_is_sized_as_replaced_element(sized, available_space, constraints);
         // NB: A slider's block size follows from its intrinsic size, with no layout of its content, so its internal
@@ -3056,7 +3061,7 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         // https://drafts.csswg.org/css-sizing-3/#intrinsic-sizes
         // "size constraints in the opposite dimension will transfer through and can affect the auto size in the considered one"
         let facts = self.facts(node);
-        let style = self.style(node);
+        let style = self.with_anchor_sizes(node, facts.style());
         // https://drafts.csswg.org/css2/#inline-replaced-width
         // "'width' has a computed value of 'auto', 'height' has some other computed value, and the element does have an intrinsic ratio"
         // https://drafts.csswg.org/css-sizing-4/#aspect-ratio-automatic
@@ -3101,8 +3106,8 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         constraints: ContainingBlockConstraints,
     ) -> Option<CssPixels> {
         let node = sized.node;
-        let style = self.style(node);
         let facts = self.facts(node);
+        let style = self.with_anchor_sizes(node, facts.style());
         if facts.has_preferred_aspect_ratio()
             && style.width().is_intrinsic_sizing_constraint()
             && (facts.is_replaced_box() || node_facts::has_flag(facts.data(), NodeFlag::IsGridItem))
@@ -3514,7 +3519,7 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
     ) -> Option<ContentInlineSizeAnswer> {
         let node = sized.node;
         let facts = self.facts(node);
-        let style = self.style(node);
+        let style = self.with_anchor_sizes(node, facts.style());
         let answered_from_style = |size| Some(self.content_inline_size_answered_from_style(node, block_size, size));
         // https://drafts.csswg.org/css-sizing-3/#min-content-zero
         // input with any type that is not "button-like"; this can vary depending on the UA.
@@ -3601,7 +3606,7 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
     ) -> Option<ContentInlineSizeAnswer> {
         let node = sized.node;
         let facts = self.facts(node);
-        let style = self.style(node);
+        let style = self.with_anchor_sizes(node, facts.style());
         let answered_from_style = |size| Some(self.content_inline_size_answered_from_style(node, block_size, size));
         let mut auto_size = self.auto_content_size(node);
         if let Some(transferred) = self.calculate_transferred_inline_size(sized, constraints) {
