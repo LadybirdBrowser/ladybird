@@ -1,0 +1,37 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    body { margin: 0; }
+    main { width: 100px; height: 100px; position: relative; z-index: 0; }
+    #behind, #parent, #child { width: 100px; height: 100px; }
+    #behind { position: absolute; z-index: 1; background: red; }
+    #child { position: relative; z-index: 2; background: green; }
+</style>
+<main><div id="behind"></div></main>
+<script>
+    test(() => {
+        const hits = [];
+        function recordHit() {
+            internals.recordDisplayListForTesting(true, false);
+            hits.push(document.elementFromPoint(10, 10).id);
+        }
+
+        recordHit();
+        // Give the parent and child their first paintable rows in the same commit.
+        const parentBox = document.createElement("div");
+        parentBox.id = "parent";
+        const child = document.createElement("div");
+        child.id = "child";
+        parentBox.append(child);
+        document.querySelector("main").append(parentBox);
+        recordHit();
+        child.style.zIndex = "0";
+        recordHit();
+        child.style.zIndex = "2";
+        recordHit();
+        parentBox.remove();
+        recordHit();
+
+        println(hits.join(" "));
+    });
+</script>
