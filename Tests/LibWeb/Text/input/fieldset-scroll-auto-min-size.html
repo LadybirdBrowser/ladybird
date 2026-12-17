@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    .grid { display: grid; grid-template-columns: 1fr min-content; }
+    .flex { display: flex; }
+    .grid, .flex { width: 100px; }
+    .vertical { writing-mode: vertical-rl; width: auto; height: 100px; }
+    .vertical fieldset { min-inline-size: auto; overflow: auto; }
+    .vertical fieldset > div { height: 80px; }
+    fieldset {
+        grid-column: 1;
+        display: flex;
+        overflow-x: auto;
+        min-width: auto;
+        margin: 0;
+        border: 0;
+        padding: 0;
+    }
+    fieldset.grid-content { display: grid; grid-auto-flow: column; }
+    fieldset > div { flex: none; width: 80px; height: 10px; }
+</style>
+<div class="grid">
+    <fieldset id="legend"><legend>L</legend><div></div><div></div></fieldset>
+</div>
+<div class="grid">
+    <fieldset id="flex-in-grid"><div></div><div></div></fieldset>
+</div>
+<div class="grid">
+    <fieldset id="grid-in-grid" class="grid-content"><div></div><div></div></fieldset>
+</div>
+<div class="flex">
+    <fieldset id="flex-in-flex"><div></div><div></div></fieldset>
+</div>
+<div class="flex">
+    <fieldset id="grid-in-flex" class="grid-content"><div></div><div></div></fieldset>
+</div>
+<div class="grid">
+    <fieldset id="block" style="display: block"><legend>L</legend><div style="width: 160px"></div></fieldset>
+</div>
+<div class="grid">
+    <fieldset id="visible" style="overflow: visible"><div></div><div></div></fieldset>
+</div>
+<div class="flex">
+    <fieldset id="min-content" style="min-width: min-content"><div></div><div></div></fieldset>
+</div>
+<div class="grid vertical">
+    <fieldset id="vertical"><div></div><div></div></fieldset>
+</div>
+<script>
+    test(() => {
+        for (const fieldset of document.querySelectorAll(".grid:not(.vertical) > fieldset, .flex > fieldset"))
+            println(`${fieldset.id}: ${fieldset.offsetWidth} / ${fieldset.scrollWidth}`);
+
+        const vertical = document.getElementById("vertical");
+        println(`vertical: ${vertical.offsetHeight} / ${vertical.scrollHeight}`);
+
+        const fieldset = document.getElementById("legend");
+        const legend = fieldset.firstElementChild;
+        const item = fieldset.lastElementChild;
+        const left = element => element.getBoundingClientRect().left;
+        const legendLeft = left(legend);
+        const itemLeft = left(item);
+        fieldset.scrollLeft = 50;
+        println(`scrolled: ${fieldset.scrollLeft}, item: ${itemLeft - left(item)}, legend: ${legendLeft - left(legend)}`);
+        item.style.width = "30px";
+        println(`resized: ${fieldset.scrollLeft}, item: ${itemLeft - left(item)}`);
+    });
+</script>

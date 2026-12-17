@@ -1667,7 +1667,7 @@ impl<'pass> GridFormattingContext<'pass> {
             keeps_replaced_size_under_normal_alignment: facts.is_replaced_box()
                 && (!facts.is_replaced_box_with_children() || facts.is_svg_svg_box()),
             is_table_wrapper,
-            is_scroll_container: facts.is_scroll_container(),
+            is_scroll_container: facts.has_scrollable_overflow_for_sizing(),
             children_are_inline: facts.children_are_inline(),
             uses_button_layout: facts.uses_button_layout(),
             is_text_input: facts.is_text_input(),

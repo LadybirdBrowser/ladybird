@@ -1207,7 +1207,7 @@ impl<'pass> FlexFormattingContext<'pass> {
             flex_shrink_factor,
             is_replaced_box: facts.is_replaced_box(),
             is_table_wrapper,
-            is_scroll_container: facts.is_scroll_container(),
+            is_scroll_container: facts.has_scrollable_overflow_for_sizing(),
             preferred_aspect_ratio: facts.preferred_aspect_ratio(),
             auto_content_size: facts.auto_content_size(),
             inline_axis_is_horizontal: !geometry::Frame::of(style.writing_mode()).is_orthogonal_to(self.run.pass.frame),
