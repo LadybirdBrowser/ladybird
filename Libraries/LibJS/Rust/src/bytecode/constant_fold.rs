@@ -239,11 +239,41 @@ pub fn constant_to_string(val: &ConstantValue) -> Option<Utf16String> {
     }
 }
 
+/// Returns None if the order is not known, and Some(None) for values without an order, like NaN.
+fn compare_constants(lhs: &ConstantValue, rhs: &ConstantValue) -> Option<Option<Ordering>> {
+    // Per spec, Booleans are converted to Number first.
+    let lhs = match lhs {
+        ConstantValue::Boolean(b) => &ConstantValue::Number(if *b { 1.0 } else { 0.0 }),
+        other => other,
+    };
+    let rhs = match rhs {
+        ConstantValue::Boolean(b) => &ConstantValue::Number(if *b { 1.0 } else { 0.0 }),
+        other => other,
+    };
+    Some(match (lhs, rhs) {
+        // String-string comparison is lexicographic (by UTF-16 code units).
+        (ConstantValue::String(a), ConstantValue::String(b)) => Some(a.to_utf16().cmp(&b.to_utf16())),
+        (ConstantValue::BigInt(b), ConstantValue::Number(n)) => compare_bigint_and_number(b, *n),
+        (ConstantValue::Number(n), ConstantValue::BigInt(b)) => compare_bigint_and_number(b, *n).map(Ordering::reverse),
+        // BigInt vs String: per spec, parse the string as a BigInt
+        // using StringToBigInt, then compare the two BigInts.
+        // If the string is not a valid StringIntegerLiteral,
+        // the result is undefined (= false for all comparisons).
+        (ConstantValue::BigInt(b), ConstantValue::String(s)) => {
+            crate::host::string_to_bigint(&s.to_utf16()).map(|rhs_bi| (**b).cmp(&rhs_bi))
+        }
+        (ConstantValue::String(s), ConstantValue::BigInt(b)) => {
+            crate::host::string_to_bigint(&s.to_utf16()).map(|lhs_bi| lhs_bi.cmp(b))
+        }
+        _ => constant_to_number(lhs)?.partial_cmp(&constant_to_number(rhs)?),
+    })
+}
+
 /// Compare a BigInt and a Number using Abstract Relational Comparison semantics.
 /// Returns None for NaN (undefined result - all comparisons return false).
 fn compare_bigint_and_number(bigint: &BigInt, number: f64) -> Option<Ordering> {
     if number.is_nan() {
-        return None; // Comparisons with NaN return undefined → false.
+        return None;
     }
     if number == f64::INFINITY {
         return Some(Ordering::Less); // Any BigInt < +Infinity
@@ -305,68 +335,14 @@ pub(super) fn try_constant_fold_binary(
             return Some(constants.add_boolean(result));
         }
         BinaryOp::GreaterThan | BinaryOp::GreaterThanEquals | BinaryOp::LessThan | BinaryOp::LessThanEquals => {
-            // String-string comparison is lexicographic (by UTF-16 code units).
-            if let (ConstantValue::String(a), ConstantValue::String(b)) = (lhs_const, rhs_const) {
-                let result = match op {
-                    BinaryOp::GreaterThan => a.to_utf16() > b.to_utf16(),
-                    BinaryOp::GreaterThanEquals => a.to_utf16() >= b.to_utf16(),
-                    BinaryOp::LessThan => a.to_utf16() < b.to_utf16(),
-                    BinaryOp::LessThanEquals => a.to_utf16() <= b.to_utf16(),
-                    _ => unreachable!("outer match arm only matches comparison operators"),
-                };
-                return Some(constants.add_boolean(result));
-            }
-            // BigInt-Number/Boolean cross-type comparison.
-            // Per spec, Booleans are converted to Number first.
-            let lhs_for_cmp = match lhs_const {
-                ConstantValue::Boolean(b) => &ConstantValue::Number(if *b { 1.0 } else { 0.0 }),
-                other => other,
-            };
-            let rhs_for_cmp = match rhs_const {
-                ConstantValue::Boolean(b) => &ConstantValue::Number(if *b { 1.0 } else { 0.0 }),
-                other => other,
-            };
-            // BigInt vs Number comparison using Abstract Relational Comparison.
-            let bigint_ord = match (lhs_for_cmp, rhs_for_cmp) {
-                (ConstantValue::BigInt(b), ConstantValue::Number(n)) => Some(compare_bigint_and_number(b, *n)),
-                (ConstantValue::Number(n), ConstantValue::BigInt(b)) => {
-                    Some(compare_bigint_and_number(b, *n).map(Ordering::reverse))
-                }
-                // BigInt vs String: per spec, parse the string as a BigInt
-                // using StringToBigInt, then compare the two BigInts.
-                // If the string is not a valid StringIntegerLiteral,
-                // the result is undefined (= false for all comparisons).
-                (ConstantValue::BigInt(b), ConstantValue::String(s)) => {
-                    Some(crate::host::string_to_bigint(&s.to_utf16()).map(|rhs_bi| (**b).cmp(&rhs_bi)))
-                }
-                (ConstantValue::String(s), ConstantValue::BigInt(b)) => {
-                    Some(crate::host::string_to_bigint(&s.to_utf16()).map(|lhs_bi| lhs_bi.cmp(b)))
-                }
-                _ => None,
-            };
-            if let Some(ord) = bigint_ord {
-                let result = match op {
-                    BinaryOp::GreaterThan => matches!(ord, Some(Ordering::Greater)),
-                    BinaryOp::GreaterThanEquals => {
-                        matches!(ord, Some(Ordering::Greater | Ordering::Equal))
-                    }
-                    BinaryOp::LessThan => matches!(ord, Some(Ordering::Less)),
-                    BinaryOp::LessThanEquals => {
-                        matches!(ord, Some(Ordering::Less | Ordering::Equal))
-                    }
-                    _ => unreachable!("outer match arm only matches comparison operators"),
-                };
-                return Some(constants.add_boolean(result));
-            }
-            let a = constant_to_number(lhs_for_cmp)?;
-            let b = constant_to_number(rhs_for_cmp)?;
-            let result = match op {
-                BinaryOp::GreaterThan => a > b,
-                BinaryOp::GreaterThanEquals => a >= b,
-                BinaryOp::LessThan => a < b,
-                BinaryOp::LessThanEquals => a <= b,
+            let ordering = compare_constants(lhs_const, rhs_const)?;
+            let result = ordering.is_some_and(|ordering| match op {
+                BinaryOp::GreaterThan => ordering.is_gt(),
+                BinaryOp::GreaterThanEquals => ordering.is_ge(),
+                BinaryOp::LessThan => ordering.is_lt(),
+                BinaryOp::LessThanEquals => ordering.is_le(),
                 _ => unreachable!("outer match arm only matches comparison operators"),
-            };
+            });
             return Some(constants.add_boolean(result));
         }
         BinaryOp::LooselyEquals => {
