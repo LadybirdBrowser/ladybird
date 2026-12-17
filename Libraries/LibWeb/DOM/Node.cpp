@@ -142,7 +142,6 @@
 #include <LibWeb/SVG/TagNames.h>
 #include <LibWeb/Selection/Selection.h>
 #include <LibWeb/StyleEngineRustFFI.h>
-#include <LibWeb/Translation/DocumentTranslator.h>
 #include <LibWeb/TrustedTypes/RequireTrustedTypesForDirective.h>
 #include <LibWeb/UIEvents/EventNames.h>
 #include <LibWeb/UIEvents/InputTypes.h>
@@ -1961,20 +1960,6 @@ void Node::replace_all(GC::Ptr<Node> node)
     RustFFI::rust_dom_replace_all(this, node.ptr(), &nodes.core());
 }
 
-void Node::string_replace_all(Utf16View string)
-{
-    string_replace_all(Utf16String::from_utf16(string));
-}
-
-// https://dom.spec.whatwg.org/#string-replace-all
-void Node::string_replace_all(Utf16String string)
-{
-    // NB: libweb_rust runs the algorithm, see Rust/src/dom/node_interface.rs, with the nodes that replacing all collects
-    //     rooted by the list.
-    RootedNodeList nodes;
-    RustFFI::rust_dom_string_replace_all(this, string.raw_identity(), &nodes.core());
-}
-
 extern "C" {
 // Defined in Bindings/Rust/src/html/html_insertion.rs.
 bool web_rust_fragment_serializing_algorithm_steps(Node const*, bool require_well_formed, bool outer, FlatPtr* result);
@@ -2936,15 +2921,6 @@ public:
         if (page.accessibility_interested()) {
             document.invalidate_cached_accessibility_data(*target, attribute_name, added_nodes, removed_nodes);
             page.client().page_did_change_accessibility_tree();
-        }
-
-        // AD-HOC: A translated document translates the text the page adds or changes, which it learns of here, whether
-        //         or not any MutationObserver is registered.
-        if (auto* translator = document.document_translator_if_exists()) {
-            Optional<Utf16String> old_value;
-            if (!facts->old_value_is_null)
-                old_value = Utf16String::from_raw(facts->old_value);
-            translator->did_mutate(*target, type, attribute_name, old_value);
         }
 
         // AD-HOC: Notify the UI if it is interested in DOM mutations (i.e. for DevTools).

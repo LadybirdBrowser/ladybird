@@ -4328,12 +4328,6 @@ bool Element::store_scroll_offset(Badge<HTML::LocalNavigable>, Optional<CSS::Pse
     return true;
 }
 
-// https://html.spec.whatwg.org/multipage/dom.html#translation-mode
-Element::TranslationMode Element::translation_mode() const
-{
-    return RustFFI::rust_html_translation_mode(this);
-}
-
 // https://html.spec.whatwg.org/multipage/dom.html#the-directionality
 // NB: libweb_rust computes the directionality, see Rust/src/html/directionality.rs.
 Element::Directionality Element::directionality() const

@@ -3379,6 +3379,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/html/text_control_editing.rs"),
             manifest_dir.join("src/html/date_time_fields.rs"),
             manifest_dir.join("src/html/title.rs"),
+            manifest_dir.join("src/translation.rs"),
             manifest_dir.join("src/mathml/mod.rs"),
             manifest_dir.join("src/selection/caret_navigation.rs"),
             manifest_dir.join("src/selection/modifier.rs"),

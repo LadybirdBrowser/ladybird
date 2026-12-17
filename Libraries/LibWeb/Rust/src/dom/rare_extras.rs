@@ -60,6 +60,7 @@ use crate::html::speculative_html_parser::SpeculativeFetchUrlsField;
 use crate::stage::MainThread;
 use crate::svg::animation::SmilField;
 use crate::svg::reflected_objects::ReflectedObjectsField;
+use crate::translation::DocumentTranslatorField;
 
 /// Where Node::RareData keeps its RareExtrasField, in bytes from its start, right after the registered observer list,
 /// which Node.cpp asserts.
@@ -144,6 +145,8 @@ pub(crate) struct RarerExtras {
     pub(crate) element_scroll: OnceCell<Box<ElementScrollState>>,
     /// The pending scroll events, the snapped areas and the scroll-state() query containers of a document.
     pub(crate) document_scroll_state: DocumentScrollStateField,
+    /// The translator of a document.
+    pub(crate) document_translator: DocumentTranslatorField,
 }
 
 impl RareExtras {
@@ -186,6 +189,7 @@ unsafe impl Trace for RareExtrasField {
                 rarer.document_scripts.trace(visitor);
                 rarer.document_focus.trace(visitor);
                 rarer.document_scroll_state.trace(visitor);
+                rarer.document_translator.trace(visitor);
             }
         }
     }

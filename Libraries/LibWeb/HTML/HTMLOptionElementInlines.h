@@ -31,12 +31,6 @@ inline Utf16String option_text(HTMLOptionElement const& option)
     return Utf16String::adopt_raw(DOM::RustFFI::rust_html_option_string(&option, DOM::RustFFI::OptionString::Text));
 }
 
-// https://html.spec.whatwg.org/multipage/form-elements.html#dom-option-text
-inline void option_set_text(HTMLOptionElement& option, Utf16String const& text)
-{
-    DOM::RustFFI::rust_html_option_set_text(&option, text.raw_identity());
-}
-
 // https://html.spec.whatwg.org/multipage/form-elements.html#dom-option-label
 inline Utf16String option_idl_label(HTMLOptionElement const& option)
 {

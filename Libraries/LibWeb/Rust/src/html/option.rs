@@ -792,20 +792,3 @@ pub unsafe extern "C" fn rust_html_option_string(option: &NodeCell, string: Opti
     };
     string.into_raw()
 }
-
-/// Sets the text of `option` to the string whose raw word is `value`.
-/// https://html.spec.whatwg.org/multipage/form-elements.html#dom-option-text
-///
-/// # Safety
-///
-/// The element must be a live option element, `value` the raw word of a live string, and the call must be made on the
-/// main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_option_set_text(option: &NodeCell, value: usize) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, option) = unsafe { main_thread_and_node(option) };
-    // SAFETY: The string is live for the call.
-    let value = unsafe { BorrowedString::from_raw(value) };
-    // SAFETY: The list lives for the call.
-    unsafe { with_rooted_node_list(|list| string_replace_all(&mut main_thread, option, value, list)) };
-}

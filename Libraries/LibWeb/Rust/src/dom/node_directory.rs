@@ -78,6 +78,12 @@ fn unique_id_of_slot(directory: &Directory, index: u32) -> i64 {
     (i64::from(directory.slots[index as usize].generation) << 32) | i64::from(index)
 }
 
+/// The unique ID of `node`, if it was asked for before.
+pub(crate) fn unique_id_if_named(main_thread: &mut MainThread<'_>, node: NodeRef) -> Option<i64> {
+    let slot = node.node_directory_slot().get();
+    (slot != 0).then(|| unique_id_of_slot(directory(main_thread), slot))
+}
+
 /// The unique ID of `node`, which takes a slot of the directory the first time it is asked for.
 pub(crate) fn unique_id(main_thread: &mut MainThread<'_>, node: NodeRef) -> i64 {
     let directory = directory(main_thread);
