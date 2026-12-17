@@ -279,12 +279,12 @@ impl InstalledRecords {
             .then_some(id)
     }
 
-    pub(super) fn hold(&mut self, id: InstalledRecordID) {
-        self.hold_times(id, 1);
+    pub(super) fn hold(&mut self, id: InstalledRecordID) -> &InstalledRecord {
+        self.hold_times(id, 1)
     }
 
     /// Holds the record `times` times, as many calls of [`Self::hold`] would.
-    pub(super) fn hold_times(&mut self, id: InstalledRecordID, times: u32) {
+    pub(super) fn hold_times(&mut self, id: InstalledRecordID, times: u32) -> &InstalledRecord {
         let entry = self.slots[id.slot.index()]
             .as_mut()
             .filter(|_| self.generations[id.slot.index()] == id.generation)
@@ -296,6 +296,7 @@ impl InstalledRecords {
             .holders
             .checked_add(times)
             .expect("installed style record holder overflow");
+        entry
     }
 
     pub(super) fn release(&mut self, id: InstalledRecordID) {
