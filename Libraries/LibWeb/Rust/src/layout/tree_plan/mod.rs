@@ -428,8 +428,8 @@ impl ChunkClaims {
             .push(chunk);
     }
 
-    /// Up to a claim's worth of free slots, each named for its next row.
-    fn claim_free_slots(&self, at_most: usize) -> Vec<NodeSlotId> {
+    /// Append up to a claim's worth of free slots, each named for its next row.
+    fn claim_free_slots(&self, at_most: usize, slots: &mut Vec<NodeSlotId>) {
         let mut free_slots = self
             .0
             .free_slots
@@ -438,13 +438,11 @@ impl ChunkClaims {
         let (free_slots, unclaimed) = &mut *free_slots;
         let count = free_slots.len().min(at_most);
         *unclaimed = (*unclaimed).min(free_slots.len() - count);
-        (0..count)
-            .map(|_| {
-                crate::layout::layout_node_arena::free_slot_for_next_row(
-                    free_slots.pop().expect("the free slots counted are there"),
-                )
-            })
-            .collect()
+        slots.extend((0..count).map(|_| {
+            crate::layout::layout_node_arena::free_slot_for_next_row(
+                free_slots.pop().expect("the free slots counted are there"),
+            )
+        }));
     }
 
     fn give_back_free_slots(&self, slots: &[NodeSlotId]) {
@@ -1058,12 +1056,13 @@ impl PlanTree {
     }
 
     fn claim_chunk(&mut self) {
-        let free_slots = self.claims.claim_free_slots(self.free_slots_to_claim);
+        let reused = &mut self.chunks[REUSED_ROWS];
+        let slots = reused.free_slots.as_mut().expect("the reused rows go in free slots");
+        let start = slots.len();
+        self.claims.claim_free_slots(self.free_slots_to_claim, slots);
         self.free_slots_to_claim = (self.free_slots_to_claim * 2).min(FREE_SLOTS_PER_CLAIM);
-        if !free_slots.is_empty() {
-            let reused = &mut self.chunks[REUSED_ROWS];
-            let reused_slots = reused.free_slots.as_mut().expect("the reused rows go in free slots");
-            for &slot in &free_slots {
+        if slots.len() != start {
+            for (position, &slot) in slots.iter().enumerate().skip(start) {
                 let index = slot.slot_index() as usize;
                 let (chunk, offset) = (index / SLOTS_PER_CHUNK, index % SLOTS_PER_CHUNK);
                 if self.reused_row_tables.len() <= chunk {
@@ -1073,8 +1072,7 @@ impl PlanTree {
                     self.reused_row_tables[chunk] = self.reused_row_offsets.len() as u32;
                     self.reused_row_offsets.push([u32::MAX; SLOTS_PER_CHUNK]);
                 }
-                self.reused_row_offsets[self.reused_row_tables[chunk] as usize][offset] = reused_slots.len() as u32;
-                reused_slots.push(slot);
+                self.reused_row_offsets[self.reused_row_tables[chunk] as usize][offset] = position as u32;
             }
             self.current_chunk = REUSED_ROWS;
             return;
