@@ -1,0 +1,44 @@
+<!doctype html>
+<script src="../../include.js"></script>
+<body>
+<script>
+    test(() => {
+        function sheet(offset) {
+            const result = new CSSStyleSheet();
+            result.replaceSync(`
+                input { outline-offset: ${offset}px }
+                :host(.active) input:first-child { outline-offset: 3px }
+                input:checked { outline-offset: 4px }
+                input:checked + input { outline-offset: 5px }
+            `);
+            return result;
+        }
+
+        function inputs(sheet, active) {
+            const host = document.createElement("div");
+            host.classList.toggle("active", active);
+            const root = host.attachShadow({ mode: "open" });
+            root.adoptedStyleSheets = [sheet];
+            root.innerHTML = '<input type="checkbox"><input type="checkbox"><input type="checkbox">';
+            document.body.appendChild(host);
+            return Array.from(root.children);
+        }
+
+        const shared = sheet(1);
+        const first = inputs(shared, true);
+        const second = inputs(shared, false);
+        const third = inputs(sheet(2), false);
+        const dump = () => {
+            const elements = [...first, ...second, ...third];
+            println(elements.map(element => getComputedStyle(element).outlineOffset).join(" "));
+        };
+
+        first[1].checked = true;
+        second[0].checked = true;
+        dump();
+        first[1].checked = false;
+        second[0].checked = false;
+        third[1].checked = true;
+        dump();
+    });
+</script>
