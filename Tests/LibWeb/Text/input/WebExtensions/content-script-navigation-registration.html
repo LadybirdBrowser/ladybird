@@ -1,0 +1,63 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const { id } = JSON.parse(await internals.loadTestExtension("navigation-registration"));
+        const read = win => [win.mainRan === true, win.document.documentElement.dataset.isolated === "yes"];
+        const data = `<script nonce="first">parent.postMessage((${read})(window), "*")<\/script>`;
+        const body = `<!doctype html><body><script nonce="first">
+            const read = ${read};
+            const first = read(window);
+            const blank = document.createElement("iframe");
+            blank.srcdoc = "initial";
+            blank.onload = () => {
+                blank.onload = () => {
+                    const data = document.createElement("iframe");
+                    addEventListener("message", event => {
+                        if (event.source === data.contentWindow)
+                            (opener ?? parent).postMessage({ first, blank: read(blank.contentWindow), data: event.data }, "*");
+                    });
+                    data.src = "data:text/html,${encodeURIComponent(data)}";
+                    document.body.append(data);
+                };
+                blank.src = "about:blank";
+                blank.removeAttribute("srcdoc");
+            };
+            document.body.append(blank);
+        <\/script>`;
+        for (const kind of ["frame", "popup"]) {
+            const copy = crypto.randomUUID();
+            const url = new URL(
+                await httpTestServer().createEcho("GET", `/registration-${copy}`, {
+                    status: 200,
+                    headers: {
+                        "Content-Type": "text/html",
+                        "Content-Security-Policy": "script-src 'nonce-first'",
+                        "Cache-Control": "no-store",
+                    },
+                    body,
+                })
+            );
+            url.hostname = `${copy}.registration.localhost`;
+            url.searchParams.set("id", id);
+            const frame = document.createElement("iframe");
+            let target;
+            const report = new Promise(resolve => {
+                addEventListener("message", function receive(event) {
+                    if (event.source !== target) return;
+                    removeEventListener("message", receive);
+                    resolve(event.data);
+                });
+            });
+            if (kind === "frame") {
+                frame.src = url.href;
+                document.body.append(frame);
+                target = frame.contentWindow;
+            } else target = window.open(url.href);
+            println(`${kind}: ${JSON.stringify(await report)}`);
+            if (kind === "frame") frame.remove();
+            else target.close();
+        }
+        await internals.unloadExtension(id);
+    });
+</script>
