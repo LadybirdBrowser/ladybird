@@ -19,6 +19,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16FlyString;
+use hashbrown::HashMap;
 use libgc_api::Trace;
 
 use super::bindings::OnMainThread;
@@ -286,24 +287,38 @@ pub(crate) fn view_transition_image_natural_size(element: NodeRef) -> Option<(f6
     view_transition_extras(element)?.natural_size.get()
 }
 
-/// Sets the natural width and height in CSS pixels of the replaced content of the ::view-transition-new() of the
-/// document element of `document` whose view transition name is `name`.
-pub fn set_view_transition_new_natural_size(
+/// Sets the natural width and height in CSS pixels of the replaced content of the ::view-transition-new() of each view
+/// transition name of `natural_sizes` in the view transition tree of `document`.
+pub fn set_view_transition_new_natural_sizes(
     cx: impl OnMainThread,
     document: &NodeCell,
-    name: &Utf16FlyString,
-    natural_size: (f64, f64),
+    natural_sizes: &[(Utf16FlyString, (f64, f64))],
 ) {
     let document = super::bindings::node(cx, document);
-    let Some(host) = document_element(document) else {
+    let Some(view_transition) = view_transition_layer_element(document) else {
         return;
     };
-    let Some(new) = view_transition_tree_element(host, ViewTransitionPseudoElement::New, name.raw_identity()) else {
-        return;
-    };
-    let extras = view_transition_extras(new).expect("the element stands for a ::view-transition-new()");
-    if extras.natural_size.replace(Some(natural_size)) != Some(natural_size) {
-        arrival_walk::record_view_transition_image_natural_size_changed(new, natural_size);
+    let natural_sizes: HashMap<usize, (f64, f64)> = natural_sizes
+        .iter()
+        .map(|(name, natural_size)| (name.raw_identity(), *natural_size))
+        .collect();
+    for group in core::iter::successors(view_transition.first_child(), |group| group.next_sibling()) {
+        let Some(&natural_size) = view_transition_name(group).and_then(|name| natural_sizes.get(&name.raw_identity()))
+        else {
+            continue;
+        };
+        let images = core::iter::successors(group.first_child().and_then(|pair| pair.first_child()), |image| {
+            image.next_sibling()
+        });
+        for image in images {
+            let extras =
+                view_transition_extras(image).expect("the element stands for a view transition pseudo-element");
+            if extras.pseudo_element == Some(ViewTransitionPseudoElement::New)
+                && extras.natural_size.replace(Some(natural_size)) != Some(natural_size)
+            {
+                arrival_walk::record_view_transition_image_natural_size_changed(image, natural_size);
+            }
+        }
     }
 }
 

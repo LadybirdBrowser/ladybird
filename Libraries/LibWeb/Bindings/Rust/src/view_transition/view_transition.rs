@@ -16,11 +16,11 @@ use libweb_rust::dom::cssom_view::border_box_transform_to_viewport;
 use libweb_rust::dom::node_class::node_classes;
 use libweb_rust::dom::view_transition_tree::{
     ViewTransitionGroupEntry, clear_view_transition_tree, set_up_view_transition_tree,
-    set_view_transition_new_natural_size, view_transition_tree_has_active_animations,
+    set_view_transition_new_natural_sizes, view_transition_tree_has_active_animations,
 };
 use libweb_rust::typed_om::serialize_an_identifier;
 
-use super::services::{CapturedProperty, Size};
+use super::services::Size;
 use crate::bindings::WebIdlResult;
 use crate::bindings::callback::PromiseCallbackFunction;
 use crate::bindings::dom_node::{DomNode, dom_exception};
@@ -84,16 +84,24 @@ impl GroupValues {
     /// The values of `element`, the size of whose rect is `size`: the snapshot containing block for the document element,
     /// and its border box otherwise.
     fn of(vm: &Vm, element: &CppElement, size: Size) -> Self {
+        let [
+            writing_mode,
+            direction,
+            text_orientation,
+            mix_blend_mode,
+            backdrop_filter,
+            color_scheme,
+        ] = element.captured_computed_values();
         Self {
             width: size.width,
             height: size.height,
             transform: transform_from_the_snapshot_containing_block_origin(vm, element, size),
-            writing_mode: element.computed_value(CapturedProperty::WritingMode),
-            direction: element.computed_value(CapturedProperty::Direction),
-            text_orientation: element.computed_value(CapturedProperty::TextOrientation),
-            mix_blend_mode: element.computed_value(CapturedProperty::MixBlendMode),
-            backdrop_filter: element.computed_value(CapturedProperty::BackdropFilter),
-            color_scheme: element.computed_value(CapturedProperty::ColorScheme),
+            writing_mode,
+            direction,
+            text_orientation,
+            mix_blend_mode,
+            backdrop_filter,
+            color_scheme,
         }
     }
 }
@@ -1130,14 +1138,14 @@ impl ViewTransition {
             }
         }
 
-        for (transition_name, new_image) in new_images {
-            set_view_transition_new_natural_size(
-                on_main_thread(vm),
-                self.document.cell(),
-                &transition_name,
-                (new_image.natural_size.width, new_image.natural_size.height),
-            );
-        }
+        let natural_sizes: Vec<_> = new_images
+            .into_iter()
+            .map(|(transition_name, new_image)| {
+                let Size { width, height } = new_image.natural_size;
+                (transition_name, (width, height))
+            })
+            .collect();
+        set_view_transition_new_natural_sizes(on_main_thread(vm), self.document.cell(), &natural_sizes);
 
         if !self.dynamic_style_sheet_is_current.replace(true) {
             self.write_the_dynamic_style_sheet();

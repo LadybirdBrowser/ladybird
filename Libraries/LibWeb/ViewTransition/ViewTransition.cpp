@@ -44,7 +44,7 @@ void web_view_transition_element_view_transition_classes(DOM::Element*, void* cl
 bool web_view_transition_element_skips_its_contents(DOM::Element*);
 DOM::Element* web_view_transition_element_flat_tree_parent_element(DOM::Element*);
 void web_view_transition_element_set_captured_in_a_view_transition(DOM::Element*, bool);
-FlatPtr web_view_transition_element_computed_value(DOM::Element*, u8 property);
+void web_view_transition_element_computed_values(DOM::Element*, FlatPtr* values);
 }
 
 GC::ForeignCell* web_dom_document_view_transitions(DOM::Document* document)
@@ -180,9 +180,9 @@ void web_view_transition_element_set_captured_in_a_view_transition(DOM::Element*
     element->set_captured_in_a_view_transition(value);
 }
 
-// Hands over the serialization of the computed value for the element of the property that `property` names, as
-// Bindings/Rust/src/view_transition/services.rs numbers them.
-FlatPtr web_view_transition_element_computed_value(DOM::Element* element, u8 property)
+// Hands over the serializations of the computed values for the element of writing-mode, direction, text-orientation,
+// mix-blend-mode, backdrop-filter and color-scheme, in that order.
+void web_view_transition_element_computed_values(DOM::Element* element, FlatPtr* values)
 {
     static constexpr Array properties {
         CSS::PropertyID::WritingMode,
@@ -194,9 +194,11 @@ FlatPtr web_view_transition_element_computed_value(DOM::Element* element, u8 pro
     };
     auto style = element->computed_style();
     VERIFY(style);
-    auto value = style->computed_style_value(properties[property]);
-    VERIFY(value);
-    return Utf16String::from_utf8(value->to_string(CSS::SerializationMode::Normal)).into_raw();
+    for (size_t i = 0; i < properties.size(); ++i) {
+        auto value = style->computed_style_value(properties[i]);
+        VERIFY(value);
+        values[i] = Utf16String::from_utf8(value->to_string(CSS::SerializationMode::Normal)).into_raw();
+    }
 }
 
 }

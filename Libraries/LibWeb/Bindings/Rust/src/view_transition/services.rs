@@ -39,19 +39,7 @@ unsafe extern "C" {
     fn web_view_transition_element_skips_its_contents(element: *mut c_void) -> bool;
     fn web_view_transition_element_flat_tree_parent_element(element: *mut c_void) -> *mut c_void;
     fn web_view_transition_element_set_captured_in_a_view_transition(element: *mut c_void, value: bool);
-    fn web_view_transition_element_computed_value(element: *mut c_void, property: CapturedProperty) -> usize;
-}
-
-/// A property whose computed value a view transition captures, numbered as ViewTransition.cpp expects.
-#[derive(Clone, Copy)]
-#[repr(u8)]
-pub(super) enum CapturedProperty {
-    WritingMode,
-    Direction,
-    TextOrientation,
-    MixBlendMode,
-    BackdropFilter,
-    ColorScheme,
+    fn web_view_transition_element_computed_values(element: *mut c_void, values: *mut [usize; 6]);
 }
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -126,10 +114,14 @@ impl CppNavigable {
 }
 
 impl CppElement {
-    /// The serialization of the computed value of `property` for the element, which has a computed style.
-    pub(super) fn computed_value(&self, property: CapturedProperty) -> Utf16String {
-        // SAFETY: The element is live, and LibWeb hands over the text.
-        unsafe { Utf16String::from_raw_owned(web_view_transition_element_computed_value(self.as_ptr(), property)) }
+    /// The serializations of the computed values for the element, which has a computed style, of writing-mode,
+    /// direction, text-orientation, mix-blend-mode, backdrop-filter and color-scheme.
+    pub(super) fn captured_computed_values(&self) -> [Utf16String; 6] {
+        let mut values = [0; 6];
+        // SAFETY: The element is live, and LibWeb writes the values.
+        unsafe { web_view_transition_element_computed_values(self.as_ptr(), &raw mut values) };
+        // SAFETY: LibWeb hands over the text of each value.
+        values.map(|value| unsafe { Utf16String::from_raw_owned(value) })
     }
 
     /// https://drafts.csswg.org/css-images-4/#element-not-rendered
