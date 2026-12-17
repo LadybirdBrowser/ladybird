@@ -826,12 +826,7 @@ fn unresolved_contains_arbitrary_substitution_function(value: &StyleValueData) -
     matches!(
         value,
         StyleValueData::Unresolved(unresolved)
-            if unresolved.presence().attr
-                || unresolved.presence().dashed_function
-                || unresolved.presence().env
-                || unresolved.presence().if_
-                || unresolved.presence().inherit
-                || unresolved.presence().var
+            if unresolved.presence().has_any()
     )
 }
 
@@ -951,15 +946,10 @@ fn initial_value_contains_variable_reference(values: &[ComponentValue]) -> Optio
         let nested_values = match &value.kind {
             ComponentKind::Function { name, values } => {
                 match arbitrary_substitution_function(name.as_ref()) {
-                    Some(ArbitrarySubstitutionFunction::Var) => {
-                        let (name, _) = crate::css::style_value::split_var_arguments(values)?;
-                        if name.len() < 3 {
-                            return None;
-                        }
-                        contains_reference = true;
-                    }
-                    // NB: Other substitutions retain their descriptor handling, but cannot hide a var() reference.
                     Some(function) if !arguments_are_valid(function, values) => return None,
+                    // NB: The name a var() reads can be one that ident() builds.
+                    Some(ArbitrarySubstitutionFunction::Var) => contains_reference = true,
+                    // NB: Other substitutions retain their descriptor handling, but cannot hide a var() reference.
                     Some(_) | None => {}
                 }
                 values.as_ref()

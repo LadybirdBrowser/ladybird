@@ -2356,12 +2356,12 @@ pub struct ColorSchemePayload {
 }
 
 /// What an unresolved value's text holds, found once when the value is made from the components it
-/// tokenizes to: which substitution functions it uses (bits 0-5, in the order of
-/// `SubstitutionFunctionsPresence`'s fields), whether it is a lone CSS-wide keyword (bit 6), whether
-/// it calls a tree-counting function (bit 7), whether it references a custom property by name (bit
-/// 8), whether a reference names its property by anything but a plain identifier (bit 9), whether
-/// the engine serialized the text from tokens, so that its comments only keep tokens apart (bit 10),
-/// and whether an `attr()` may substitute what its attribute's value holds (bit 11).
+/// tokenizes to: which substitution functions it uses (bits 0-6, in the order of
+/// `SubstitutionFunctionsPresence`'s fields), whether it is a lone CSS-wide keyword (bit 7), whether
+/// it calls a tree-counting function (bit 8), whether it references a custom property by name (bit
+/// 9), whether a reference names its property by anything but a plain identifier (bit 10), whether
+/// the engine serialized the text from tokens, so that its comments only keep tokens apart (bit 11),
+/// and whether an `attr()` may substitute what its attribute's value holds (bit 12).
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(transparent)]
 pub struct UnresolvedFacts(u16);
@@ -2369,12 +2369,12 @@ pub struct UnresolvedFacts(u16);
 const _: () = assert!(size_of::<UnresolvedFacts>() == 2);
 
 impl UnresolvedFacts {
-    const LONE_CSS_WIDE_KEYWORD: u16 = 1 << 6;
-    const CALLS_TREE_COUNTING_FUNCTION: u16 = 1 << 7;
-    const NAMES_CUSTOM_PROPERTIES: u16 = 1 << 8;
-    const HIDES_A_REFERENCE: u16 = 1 << 9;
-    const SERIALIZED_BY_THE_ENGINE: u16 = 1 << 10;
-    const SUBSTITUTES_AN_ATTRIBUTE_VALUE: u16 = 1 << 11;
+    const LONE_CSS_WIDE_KEYWORD: u16 = 1 << 7;
+    const CALLS_TREE_COUNTING_FUNCTION: u16 = 1 << 8;
+    const NAMES_CUSTOM_PROPERTIES: u16 = 1 << 9;
+    const HIDES_A_REFERENCE: u16 = 1 << 10;
+    const SERIALIZED_BY_THE_ENGINE: u16 = 1 << 11;
+    const SUBSTITUTES_AN_ATTRIBUTE_VALUE: u16 = 1 << 12;
 
     /// The facts of a value whose text tokenizes to `values` and uses the substitution functions
     /// `presence` says, beside those of the custom properties it references.
@@ -2383,6 +2383,7 @@ impl UnresolvedFacts {
             presence.attr,
             presence.dashed_function,
             presence.env,
+            presence.ident,
             presence.if_,
             presence.inherit,
             presence.var,
@@ -2421,9 +2422,10 @@ impl UnresolvedFacts {
             attr: bit(0),
             dashed_function: bit(1),
             env: bit(2),
-            if_: bit(3),
-            inherit: bit(4),
-            var: bit(5),
+            ident: bit(3),
+            if_: bit(4),
+            inherit: bit(5),
+            var: bit(6),
         }
     }
 
@@ -3807,19 +3809,15 @@ impl StyleValueData {
                     ..
                 } = unresolved_payload;
                 let source_text = unresolved_payload.source_text();
-                let presence_attr = &unresolved_payload.presence().attr;
-                let presence_dashed_function = &unresolved_payload.presence().dashed_function;
-                let presence_env = &unresolved_payload.presence().env;
-                let presence_if = &unresolved_payload.presence().if_;
-                let presence_inherit = &unresolved_payload.presence().inherit;
-                let presence_var = &unresolved_payload.presence().var;
+                let presence = unresolved_payload.presence();
                 source_text.hash(hasher);
-                write_bool(hasher, *presence_attr);
-                write_bool(hasher, *presence_dashed_function);
-                write_bool(hasher, *presence_env);
-                write_bool(hasher, *presence_if);
-                write_bool(hasher, *presence_inherit);
-                write_bool(hasher, *presence_var);
+                write_bool(hasher, presence.attr);
+                write_bool(hasher, presence.dashed_function);
+                write_bool(hasher, presence.env);
+                write_bool(hasher, presence.ident);
+                write_bool(hasher, presence.if_);
+                write_bool(hasher, presence.inherit);
+                write_bool(hasher, presence.var);
                 write_bool(hasher, *contains_attr_tainted_values);
             }
             StyleValueData::Url(url_payload) => {

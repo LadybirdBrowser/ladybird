@@ -547,6 +547,15 @@ pub(super) fn value_reads_conditions(value: &StyleValueData) -> bool {
     )
 }
 
+/// Whether a written value builds an identifier with `ident()`, whose `<integer>` parts can be
+/// tree-counting functions that resolve against the element's place among its siblings.
+pub(super) fn value_builds_identifiers(value: &StyleValueData) -> bool {
+    matches!(
+        substituted_tokens(value),
+        StyleValueData::Unresolved(unresolved) if unresolved.presence().ident
+    )
+}
+
 /// Whether a written value calls a custom function, whose result depends on the `@function`
 /// definitions its scope sees and on the conditions inside them.
 pub(super) fn value_calls_custom_functions(value: &StyleValueData) -> bool {
@@ -571,6 +580,9 @@ pub(super) fn substitution_reads(value: &StyleValueData) -> u8 {
     }
     if value_reads_inherited_values(value) {
         reads |= bridge::FfiNodeRecordReads::InheritFunction as u8;
+    }
+    if value_builds_identifiers(value) {
+        reads |= bridge::FfiNodeRecordReads::ElementNumbers as u8;
     }
     reads
 }
@@ -638,7 +650,10 @@ impl<'a> SubstitutionAttributes<'a> {
 /// Whether a value substitutes something of the element itself beyond its custom properties:
 /// its attributes, conditions on its style and the document's media, or custom functions.
 pub(super) fn value_reads_substitution_subject(value: &StyleValueData) -> bool {
-    value_calls_custom_functions(value) || value_reads_attributes(value) || value_reads_conditions(value)
+    value_calls_custom_functions(value)
+        || value_reads_attributes(value)
+        || value_reads_conditions(value)
+        || value_builds_identifiers(value)
 }
 
 impl RetainedState {
@@ -902,7 +917,10 @@ impl RetainedState {
         let attribute_element = self.substitution_attribute_element(node, pseudo);
         let attributes = reads_attributes
             .then(|| SubstitutionAttributes::of(&self.projection, attribute_element, self.html_element_namespace));
-        let reads_conditions = functions.is_some() || written.iter().any(|(_, value)| value_reads_conditions(value));
+        let reads_conditions = functions.is_some()
+            || written
+                .iter()
+                .any(|(_, value)| value_reads_conditions(value) || value_builds_identifiers(value));
         let style_query = reads_conditions
             .then(|| self.style_query_inputs(computed::ComputedStyleTarget::new(node, pseudo.unwrap_or(u8::MAX))))
             .flatten();
@@ -1083,8 +1101,10 @@ impl RetainedState {
         let attribute_element = self.substitution_attribute_element(node, pseudo);
         let attributes = reads_attributes
             .then(|| SubstitutionAttributes::of(&self.projection, attribute_element, self.html_element_namespace));
-        let reads_conditions =
-            functions.is_some() || readers.iter().any(|(_, _, value)| value_reads_conditions(value.data()));
+        let reads_conditions = functions.is_some()
+            || readers
+                .iter()
+                .any(|(_, _, value)| value_reads_conditions(value.data()) || value_builds_identifiers(value.data()));
         let style_query = reads_conditions
             .then(|| self.style_query_inputs(computed::ComputedStyleTarget::new(node, pseudo.unwrap_or(u8::MAX))))
             .flatten();
@@ -1160,9 +1180,10 @@ impl RetainedState {
     }
 
     /// Whether what `written` substitutes to on an element depends only on the custom-property stores the element
-    /// holds and inherits from, and the registrations: whether it reads no attribute, condition or custom function.
+    /// holds and inherits from, and the registrations: whether it reads no attribute, condition, custom function or
+    /// place among siblings.
     pub(crate) fn keyframe_substitution_reads_only_stores(written: &StyleValueData) -> bool {
-        !value_reads_attributes(written) && !value_reads_conditions(written) && !value_calls_custom_functions(written)
+        !value_reads_substitution_subject(written)
     }
 
     /// What a keyframe's written value substitutes to on the element being sampled, against the
@@ -1198,7 +1219,9 @@ impl RetainedState {
                 self.html_element_namespace,
             )
         });
-        let style_query = (calls_functions || value_reads_conditions(written.data()))
+        let reads_style_query_inputs =
+            calls_functions || value_reads_conditions(written.data()) || value_builds_identifiers(written.data());
+        let style_query = reads_style_query_inputs
             .then(|| self.style_query_inputs(computed::ComputedStyleTarget::new(node, pseudo_kind.unwrap_or(u8::MAX))))
             .flatten();
         let inputs = SubstitutionInputs {

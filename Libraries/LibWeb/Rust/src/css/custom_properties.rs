@@ -1265,6 +1265,8 @@ impl CustomPropertyStore {
 
 const MAX_SUBSTITUTED_TOKEN_COUNT: usize = 16384;
 const MAX_SUBSTITUTION_RECURSION_DEPTH: u32 = 64;
+// NB: An ident() makes a single token of any number of pieces, so its length is not bounded by the token count.
+const MAX_IDENT_FUNCTION_LENGTH: usize = 65536;
 
 pub(crate) enum NativeVarResolution {
     Resolved {
@@ -1528,21 +1530,11 @@ fn cached_tokens(
 fn tokens_for_function_value(data: &StyleValueData) -> (ComponentValueList, bool, bool) {
     if let StyleValueData::Unresolved(unresolved_payload) = data {
         let presence_attr = &unresolved_payload.presence().attr;
-        let presence_dashed_function = &unresolved_payload.presence().dashed_function;
-        let presence_env = &unresolved_payload.presence().env;
-        let presence_if = &unresolved_payload.presence().if_;
-        let presence_inherit = &unresolved_payload.presence().inherit;
-        let presence_var = &unresolved_payload.presence().var;
         return (
             ComponentValueSlice::from(&unresolved_payload.components())
                 .trim_whitespace()
                 .to_owned(),
-            *presence_var
-                || *presence_attr
-                || *presence_dashed_function
-                || *presence_env
-                || *presence_if
-                || *presence_inherit,
+            unresolved_payload.presence().has_any(),
             *presence_attr,
         );
     }
@@ -3373,6 +3365,89 @@ fn replace_a_dashed_function(
     )
 }
 
+fn replace_ident_function(
+    store: Option<&CustomPropertyStore>,
+    registry: Option<&CustomPropertyRegistry>,
+    arguments: &[ComponentValue],
+    context: &mut ASFResolutionContext,
+    recursion_depth: u32,
+) -> TokenResolution {
+    // https://drafts.csswg.org/css-values-5/#replace-an-ident-function
+    // 1. Let arg be the first item of arguments.
+    // NOTE: ident() only takes a single argument.
+    // 2. Substitute arbitrary substitution functions in arg, then parse it as <ident-arg>+. If that returns failure,
+    //    return the guaranteed-invalid value. Otherwise, let pieces be the result.
+    let pieces = match substitute_tokens(store, registry, arguments, context, recursion_depth + 1) {
+        TokenResolution::Resolved(pieces) => pieces,
+        result => return result,
+    };
+    // 3. Replace each item in pieces with its computed value. If any item does not, at this point, become a string,
+    //    integer, or ident, return the guaranteed-invalid value.
+    // 4. Serialize each item in pieces, then concatenate the list.
+    // NB: A string or an ident contributes its value, and an integer its digits.
+    let mut identifier = Vec::new();
+    for piece in pieces.iter().filter(|piece| !piece.is_whitespace()) {
+        let text: Cow<'_, [u16]> = match &piece.kind {
+            ComponentKind::Token(ParserTokenKind::Ident(value) | ParserTokenKind::String(value)) => {
+                Cow::Borrowed(value.as_ref())
+            }
+            ComponentKind::Token(ParserTokenKind::Number {
+                value,
+                number_type: CssNumberType::Integer | CssNumberType::IntegerWithExplicitSign,
+            }) => Cow::Owned(format!("{}", *value as i64).encode_utf16().collect()),
+            ComponentKind::Function { .. } => {
+                let Some(value) = computed_integer(std::slice::from_ref(piece), registry, context) else {
+                    return TokenResolution::Invalid;
+                };
+                Cow::Owned(format!("{value}").encode_utf16().collect())
+            }
+            _ => return TokenResolution::Invalid,
+        };
+        if identifier.len() + text.len() > MAX_IDENT_FUNCTION_LENGTH {
+            context.substitution_limit_hits += 1;
+            return TokenResolution::Invalid;
+        }
+        identifier.extend_from_slice(&text);
+    }
+    //    Return an ident whose value is the result. If the result can't be represented as an ident (for example, the
+    //    empty string), instead return the guaranteed-invalid value.
+    if identifier.is_empty() {
+        return TokenResolution::Invalid;
+    }
+    let mut sink = crate::css::serialize::TextSink::new();
+    crate::css::serialize::serialize_an_identifier(&mut sink, &crate::css::serialize::StringUnits::Utf16(&identifier));
+    TokenResolution::from_source(sink.into_utf16().as_slice())
+}
+
+/// The computed value of a function that parses as an `<integer>`, such as a math or tree-counting function.
+fn computed_integer(
+    values: &[ComponentValue],
+    registry: Option<&CustomPropertyRegistry>,
+    context: &mut ASFResolutionContext,
+) -> Option<i64> {
+    let random_function_index = RandomFunctionIndex::default();
+    let registry_parse_context;
+    let parse_context = match (context.parse_context, registry) {
+        (Some(parse_context), _) => parse_context,
+        (None, Some(registry)) => {
+            registry_parse_context = registry.parse_context(&random_function_index);
+            &registry_parse_context
+        }
+        (None, None) => return None,
+    };
+    let value =
+        parse_with_syntax_component_values(parse_context, values, &SyntaxNode::Type(SyntaxType::Integer), None)?;
+    let value = StyleRangeValue::of(&value, context)?;
+    if value.kind != CanonicalNumericType::Number {
+        return None;
+    }
+    // NB: As for an integer calculation, a .5 fraction rounds toward +∞. Adding 0.5 would round an integer past
+    //     2^52 to the next even one.
+    let floor = value.value.floor();
+    let rounded = if value.value - floor >= 0.5 { floor + 1.0 } else { floor };
+    Some(rounded as i64)
+}
+
 fn replace_if_function(
     store: Option<&CustomPropertyStore>,
     registry: Option<&CustomPropertyRegistry>,
@@ -3694,6 +3769,7 @@ fn is_substitution_function(name: &[u16]) -> bool {
         || name.eq_ignore_ascii_case("var")
         || name.eq_ignore_ascii_case("attr")
         || name.eq_ignore_ascii_case("env")
+        || name.eq_ignore_ascii_case("ident")
         || name.eq_ignore_ascii_case("if")
         || name.eq_ignore_ascii_case("inherit")
 }
@@ -3765,6 +3841,9 @@ fn substitute_tokens<'a>(
             }
             Some(name) if name.eq_ignore_ascii_case("env") => {
                 replace_env_function(store, registry, contents, context, recursion_depth)
+            }
+            Some(name) if name.eq_ignore_ascii_case("ident") => {
+                replace_ident_function(store, registry, contents, context, recursion_depth)
             }
             Some(name) if name.eq_ignore_ascii_case("if") => {
                 replace_if_function(store, registry, contents, context, recursion_depth)

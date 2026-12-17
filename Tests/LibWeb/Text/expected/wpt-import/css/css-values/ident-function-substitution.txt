@@ -1,0 +1,19 @@
+Harness status: OK
+
+Found 14 tests
+
+14 Pass
+Pass	var() in the ident() argument
+Pass	attr() in the ident() argument
+Pass	ident() in the ident() argument
+Pass	ident() building the var() name argument from an attribute
+Pass	sibling-index() in the ident() argument
+Pass	a math function over sibling-index() in the ident() argument
+Pass	an unresolvable argument makes ident() invalid at computed-value time
+Pass	an argument that is not <ident-arg>+ makes ident() invalid at computed-value time
+Pass	a cycle through the ident() argument
+Pass	an ident() built from an attribute taints the property it names
+Pass	the taint survives the ident() being held in a custom property
+Pass	an ident() with no attr() involved does not taint the property it names
+Pass	ident() substituting a value the property does not accept
+Pass	ident('') valid, but generating IACVT value, fallback when used as var() name

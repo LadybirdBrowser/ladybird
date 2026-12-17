@@ -1,0 +1,2 @@
+before: --name: w200, view-transition-name: w200
+after a resize: --name: w300, view-transition-name: w300

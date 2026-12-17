@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    asyncTest(done => {
+        // An ident() built from a viewport length follows the viewport.
+        const frame = document.createElement("iframe");
+        frame.style.width = "200px";
+        frame.style.height = "100px";
+        frame.srcdoc = `<style>#target { --name: ident("w" calc(100vw / 1px)); } #longhand { view-transition-name: ident("w" calc(100vw / 1px)); }</style><div id="target"></div><div id="longhand"></div>`;
+        frame.onload = () => {
+            const style = id => frame.contentWindow.getComputedStyle(frame.contentDocument.getElementById(id));
+            const show = label => {
+                println(`${label}: --name: ${style("target").getPropertyValue("--name")}, view-transition-name: ${style("longhand").viewTransitionName}`);
+            };
+            show("before");
+            frame.style.width = "300px";
+            show("after a resize");
+            done();
+        };
+        document.body.appendChild(frame);
+    });
+</script>

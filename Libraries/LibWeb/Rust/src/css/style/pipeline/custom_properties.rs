@@ -9,8 +9,8 @@
 
 use super::super::custom_property_cascade::{
     PreparedCustomFunctions, StyleQueryReferences, SubstitutionAttributes, SubstitutionInputs,
-    engine_resolution_context, substitute_against_stores, value_calls_custom_functions, value_reads_attributes,
-    value_reads_conditions, value_reads_inherited_values, value_reads_substitution_subject,
+    engine_resolution_context, substitute_against_stores, value_builds_identifiers, value_calls_custom_functions,
+    value_reads_attributes, value_reads_conditions, value_reads_inherited_values, value_reads_substitution_subject,
 };
 use super::super::*;
 use crate::css::cascaded_properties::resolve_declared_custom_properties;
@@ -539,7 +539,9 @@ impl RetainedState {
                 self.html_element_namespace,
             )
         });
-        let style_query = (functions.is_some() || value_reads_conditions(written.data()))
+        let reads_style_query_inputs =
+            functions.is_some() || value_reads_conditions(written.data()) || value_builds_identifiers(written.data());
+        let style_query = reads_style_query_inputs
             .then(|| stores.subject.style_query_inputs())
             .flatten();
         let inputs = SubstitutionInputs {

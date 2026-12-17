@@ -1,0 +1,20 @@
+Harness status: OK
+
+Found 15 tests
+
+15 Pass
+Pass	Property view-transition-name value 'ident(myident)'
+Pass	Property view-transition-name value 'ident("myident")'
+Pass	Property view-transition-name value 'ident("myident" 3)'
+Pass	Property view-transition-name value 'ident(3 "myident")'
+Pass	Property view-transition-name value 'ident("my" "ident")'
+Pass	Property view-transition-name value 'ident(my "ident")'
+Pass	Property view-transition-name value 'ident("my" ident)'
+Pass	Property view-transition-name value 'ident(my ident)'
+Pass	Property view-transition-name value 'ident(-- myident)'
+Pass	Property view-transition-name value 'ident(my 3 3 3 3 ident)'
+Pass	Property view-transition-name value 'ident("--prop" calc(1 + 2))'
+Pass	Property view-transition-name value 'ident(5px)'
+Pass	Property view-transition-name value 'ident(rgb(1, 2, 3))'
+Pass	Property view-transition-name value 'ident("")'
+Pass	Property view-transition-name value 'ident("myident" 42)'
