@@ -1910,13 +1910,8 @@ pub(crate) fn independent_root_automatic_block_size(
     sized: sizing_context::SizedBox<'_>,
     available_inner_space: AvailableSpace,
     constraints: ContainingBlockConstraints,
-    automatic_content_block_size_of_completed_run: Option<CssPixels>,
 ) -> CssPixels {
     let node = sized.node;
-    if let Some(automatic_content_block_size_reported_by_completed_run) = automatic_content_block_size_of_completed_run
-    {
-        return automatic_content_block_size_reported_by_completed_run;
-    }
     let pass = sizing.pass();
     if NodeFacts::new(pass, node).creates_block_formatting_context() {
         return CssPixels::default();
@@ -2006,7 +2001,6 @@ fn eagerly_resolve_atomic_flex_root_auto_block_size(
                     .cells
                     .available_inner_space_or_constraints_from(inline_definite_space),
                 input.containing_block_constraints,
-                None,
             )
         },
     );
