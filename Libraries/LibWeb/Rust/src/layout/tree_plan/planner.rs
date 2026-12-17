@@ -4329,17 +4329,24 @@ fn prepare_element(
     let display = used_display_of_box(kind, flags, published_display);
     box_facts = (box_facts & !box_fact::OF_DISPLAY) | box_facts_of_display(display);
     box_facts |= item_context_facts(kind, flags, display);
-    // NB: A row of a kind its element asks for itself, or whose display the build adjusts, is made by the builder's
-    //     own steps, which the planned row's facts do not cover.
-    if box_kind != ElementBoxKind::FromDisplay
-        || layout_kind != ElementLayoutKind::Normal
-        || display != published_display
-        || flags & NodeFlag::IsReplacedElement as u32 != 0
-    {
+    // Leave display adjustments and special construction steps to the builder.
+    // Checkboxes and radio buttons take their widget kind and replaced-element
+    // flags from construction. The plan already writes these and enrolls the
+    // row for replaced content sync, including when appearance hides the widget.
+    let can_stamp_kind = match box_kind {
+        ElementBoxKind::FromDisplay => flags & NodeFlag::IsReplacedElement as u32 == 0,
+        ElementBoxKind::InputCheckBox | ElementBoxKind::InputRadioButton => {
+            matches!(
+                kind,
+                NodeKind::CheckBox | NodeKind::RadioButton | NodeKind::BlockContainer
+            )
+        }
+        _ => false,
+    };
+    if !can_stamp_kind || layout_kind != ElementLayoutKind::Normal || display != published_display {
         box_facts |= box_fact::STAMPED_BY_BUILDER;
     }
-    // NB: The builder's own steps adjust a replaced element's display, which its children are derived from.
-    if box_facts & box_fact::STAMPED_BY_BUILDER != 0 && flags & NodeFlag::IsReplacedElement as u32 != 0 {
+    if flags & NodeFlag::IsReplacedElement as u32 != 0 {
         box_facts |= box_fact::OWN_CHILDREN_DERIVED_ON_COMMIT;
     }
     if has_content_replacement {

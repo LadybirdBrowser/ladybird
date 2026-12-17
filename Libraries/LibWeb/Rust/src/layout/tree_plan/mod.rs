@@ -74,7 +74,7 @@ pub(crate) mod box_fact {
     /// The row is derived as the commit attaches it, and its parent is not: the commit derives its subtree from it.
     pub(crate) const SUBTREE_DERIVED_ON_COMMIT: u32 = 1 << 22;
     /// The children of the row are derived as the commit attaches them whatever its parent: it is a `display: contents`
-    /// text's style wrapper, or a replaced element's box the builder's own steps stamp.
+    /// text's style wrapper, or a replaced element's box.
     pub(crate) const OWN_CHILDREN_DERIVED_ON_COMMIT: u32 = 1 << 23;
     /// An anonymous box among the items of a flex container, which is a flex item once it holds a box that is not text.
     pub(crate) const FLEX_ITEM_UNLESS_ONLY_TEXT: u32 = 1 << 24;

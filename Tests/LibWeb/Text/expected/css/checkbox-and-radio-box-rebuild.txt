@@ -1,0 +1,8 @@
+checkbox at 5, 30x24, hit true
+radio at 42, 20x24, hit true
+checkbox at 5, 30x24, hit true
+radio at 42, 30x24, hit true
+radio at 5, 20x24, hit true
+checkbox at 32, 30x24, hit true
+radio at 5, 20x24, hit true
+checkbox at 32, 30x24, hit true

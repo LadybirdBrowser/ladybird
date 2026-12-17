@@ -1,0 +1,35 @@
+<!doctype html>
+<style>
+    body { margin: 0 }
+    main { display: flex; padding: 5px; gap: 7px; }
+    input { width: 20px; height: 24px; margin: 0; box-sizing: border-box; }
+    input:checked { width: 30px; }
+    .custom input { appearance: none; }
+    .custom input::before { content: ''; display: block; width: 4px; height: 4px; }
+</style>
+<main><input type="checkbox" checked><input type="radio"></main>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const container = document.querySelector("main");
+        const [first, second] = container.children;
+        function printBoxes() {
+            for (const input of container.children) {
+                const rect = input.getBoundingClientRect();
+                const target = document.elementFromPoint(rect.x + 8, rect.y + 8);
+                println(`${input.type} at ${rect.x}, ${rect.width}x${rect.height}, hit ${target === input}`);
+            }
+        }
+
+        printBoxes();
+        container.className = "custom";
+        second.checked = true;
+        printBoxes();
+        first.type = "radio";
+        second.type = "checkbox";
+        first.checked = false;
+        printBoxes();
+        container.className = "";
+        printBoxes();
+    });
+</script>
