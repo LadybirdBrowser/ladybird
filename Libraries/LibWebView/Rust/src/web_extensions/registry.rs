@@ -944,6 +944,7 @@ fn html_escape_attribute(text: &str) -> String {
 /// The extensions that are loaded, the UUIDs of the profile's extensions, and those that the user installed.
 #[derive(Debug)]
 pub struct ExtensionRegistry {
+    pub commands: super::commands::Commands,
     allow_unsigned: bool,
     // NB: If the file of UUIDs cannot be read, no extension loads, so that nothing is written over what it holds.
     uuids: Result<ExtensionUuids, String>,
@@ -1148,6 +1149,7 @@ impl ExtensionRegistry {
         let (installed, installed_warnings) = InstalledExtensions::open(extensions_directory);
         Self {
             uuids: ExtensionUuids::load(uuids_path),
+            commands: super::commands::Commands::default(),
             loaded_versions: HashMap::new(),
             loaded_installed: HashMap::new(),
             installed_load_errors: HashMap::new(),
@@ -1252,6 +1254,15 @@ impl ExtensionRegistry {
             }
         }
         browser_settings::did_load(&extension.id);
+        let path = self
+            .storage_directory(&extension.uuid)
+            .map(|directory| directory.join("commands.json"));
+        self.commands.load(
+            &extension.id,
+            &extension.manifest.commands,
+            path,
+            super::commands::PLATFORM,
+        );
         let mut extension = extension;
         if extension.manifest.incognito_not_allowed {
             self.private_browsing_refused.insert(extension.id.clone());
@@ -1403,6 +1414,7 @@ impl ExtensionRegistry {
             *url = None;
         }
         browser_settings::did_unload(id);
+        self.commands.unload(id);
         self.private_browsing_refused.remove(id);
         self.loaded_versions.remove(id);
         self.loaded_installed.remove(id);
@@ -1421,6 +1433,7 @@ impl ExtensionRegistry {
         self.session_grants.remove(id);
         self.session_private_browsing.remove(id);
         self.new_tab_pages.retain(|(key, _)| key != id);
+        self.commands.forget(id);
         forget_with(
             &mut self.uuids,
             self.storage_root.as_ref(),
@@ -2300,6 +2313,27 @@ mod tests {
         );
         registry.did_unload("test@example.com");
         registry.load(&directory.path).unwrap();
+    }
+
+    #[test]
+    fn command_changes_last_until_the_extension_is_forgotten() {
+        let profile = TemporaryDirectory::new("commands");
+        for mut registry in [profile_registry(&profile), ExtensionRegistry::new(None, "en-US")] {
+            let directory = extension_directory(
+                r#"{"manifest_version":2,"name":"Commands","version":"1","commands":{"run":{"suggested_key":"Alt+X"}}}"#,
+            );
+            let extension = registry.load(&directory.path).unwrap();
+            let id = &extension.id;
+            registry.commands.update(id, "run", None, Some("Alt+Y")).unwrap();
+            registry.did_unload(id);
+            assert!(registry.commands.target("Alt+Y").is_none());
+            registry.load_again(id).unwrap();
+            assert_eq!(registry.commands.all(id)[0]["shortcut"], "Alt+Y");
+            registry.did_unload(id);
+            registry.forget(id).unwrap();
+            registry.load_again(id).unwrap();
+            assert_eq!(registry.commands.all(id)[0]["shortcut"], "Alt+X");
+        }
     }
 
     #[test]
