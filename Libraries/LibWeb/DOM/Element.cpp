@@ -1104,14 +1104,14 @@ void Element::set_needs_layout_tree_rebuild(Layout::BegunRead const& read, SetNe
     // The element's box is built again as an entry of the child list of its layout parent, which the layout tree build
     // plans again around it: the viewport's for a member of the top layer.
     // NB: Called outside layout tree construction.
-    auto* layout_node = unsafe_layout_node(read);
     // A newly inserted element already has its entire subtree scheduled for construction. Its
     // initial style computation cannot require rebuilding an existing principal box, so keep
     // the insertion-specific invalidation on its parent instead of widening it to StyleChange.
     // An existing display:none element can have the same marker after a child insertion; its box
     // presence change must still schedule the new box for insertion into the retained parent.
-    if (!layout_node && may_reuse_layout_node_for_child_list_insertion()
-        && rebuild_root != CSS::LayoutTreeRebuildRoot::BoxPresenceChange)
+    if (may_reuse_layout_node_for_child_list_insertion()
+        && rebuild_root != CSS::LayoutTreeRebuildRoot::BoxPresenceChange
+        && !unsafe_layout_node(read))
         return;
     if (rebuild_root == CSS::LayoutTreeRebuildRoot::PseudoElements) {
         set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::PseudoElementChange);
@@ -1147,17 +1147,17 @@ static void apply_display_contents_style_to_text_boxes(Element& element, CSS::Re
 
 void Element::apply_computed_style_to_layout_node_if_needed(Layout::BegunRead const& read, CSS::RequiredInvalidationAfterStyleChange const& invalidation)
 {
-    auto* layout_node = unsafe_layout_node(read);
     if (invalidation.needs_layout_tree_rebuild()) {
         // NB: A build of only the pseudo-elements of a `display: contents` element keeps the boxes of its texts, which
         //     take its new style as they do where nothing is built again.
-        if (!layout_node && invalidation.layout_tree_rebuild_root() == CSS::LayoutTreeRebuildRoot::PseudoElements) {
+        if (invalidation.layout_tree_rebuild_root() == CSS::LayoutTreeRebuildRoot::PseudoElements && !unsafe_layout_node(read)) {
             if (auto style = computed_style(); style && style->display().is_contents())
                 apply_display_contents_style_to_text_boxes(*this, invalidation);
         }
         return;
     }
 
+    auto* layout_node = unsafe_layout_node(read);
     if (!layout_node) {
         if (auto style = computed_style(); style && style->display().is_contents())
             apply_display_contents_style_to_text_boxes(*this, invalidation);
