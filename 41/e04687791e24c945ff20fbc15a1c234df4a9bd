@@ -1,0 +1,7 @@
+Ladybird enumerates both form fields when a proxy supplies the keys and
+property descriptors. All three engines agreed. V8 collects the
+keys in KeyAccumulator::CollectOwnJSProxyKeys(), JavaScriptCore in
+ProxyObject::performGetOwnPropertyNames(), and SpiderMonkey in
+ScriptedProxyHandler::ownPropertyKeys().
+
+Compared in Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5.
