@@ -61,7 +61,7 @@ pub(crate) enum EngineWrite {
     TextArrivals(Box<[TextArrival]>),
     /// Elements and text nodes take their places in their parents' child sequences, as (node, parent, previous
     /// sibling) triples in tree order, each previous sibling taking its place first.
-    DomOrderLinks(Box<[u32]>),
+    DomOrderLinks(Box<[[u32; 3]]>),
     /// The host ended the style update it took last: the engine lets go of the records it pinned for the host's
     /// layout, and releases the identities no reader can name any more, which the job that applies it pays the host
     /// to mint again.

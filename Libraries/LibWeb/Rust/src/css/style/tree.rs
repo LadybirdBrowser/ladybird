@@ -543,9 +543,19 @@ impl HostTree {
 
     #[must_use]
     pub fn is_live(&self, node: StyleNodeID) -> bool {
+        Self::is_live_in(node, &self.live, &self.text.flags)
+    }
+
+    fn is_live_in(
+        node: StyleNodeID,
+        live: &BitColumn,
+        text_flags: &CowColumn<TextFlags, TEXT_FLAGS_PER_CHUNK>,
+    ) -> bool {
         match node.text_index() {
-            Some(index) => self.text.flag(index, TextFlags::LIVE),
-            None => self.live.contains(node.element_slot()),
+            Some(index) => text_flags
+                .get(index as usize)
+                .is_some_and(|flags| flags.0 & TextFlags::LIVE != 0),
+            None => live.contains(node.element_slot()),
         }
     }
 
@@ -914,43 +924,72 @@ impl HostTree {
 
     // -- DOM child sequence ------------------------------------------------------------------
 
-    /// Splice `node` into `parent`'s child sequence right after `previous`, or first when there is
-    /// none. A node with no parent is left unlinked: the document's own children are not a
-    /// sequence anything reads.
-    pub fn link_in_dom_order(&mut self, node: StyleNodeID, parent: Option<StyleNodeID>, previous: Option<StyleNodeID>) {
-        self.dom_order_version += 1;
-        if !self.is_live(node) {
-            return;
-        }
-        let previous = previous.filter(|&previous| self.is_live(previous));
-        let Some(parent_index) = parent
-            .filter(|&parent| self.is_live(parent))
-            .and_then(StyleNodeID::element_index)
-        else {
-            self.set_next_sibling(node, None);
-            self.set_previous_sibling(node, None);
-            if let Some(index) = node.text_index() {
-                self.text.edit_links(index, |links| links.parent = None);
+    /// Splice the nodes into their parents' child sequences, in tree order, each after its previous sibling or
+    /// first where it has none. Keep a writer on each column as a subtree usually writes adjacent rows.
+    pub(super) fn link_nodes_in_dom_order(&mut self, links: &[[u32; 3]]) {
+        let is_live = |&node: &StyleNodeID| Self::is_live_in(node, &self.live, &self.text.flags);
+        let mut elements = self.elements.writer();
+        let mut texts = self.text.links.writer();
+        for &[node, parent, previous] in links {
+            let Some(node) = StyleNodeID::from_raw(node) else {
+                continue;
+            };
+            self.dom_order_version += 1;
+            if !is_live(&node) {
+                continue;
             }
-            return;
-        };
-        let parent_index = parent_index as usize;
-        let next = match previous {
-            Some(previous) => self.next_sibling_in_dom_order(previous),
-            None => self.element_row(parent_index).first_child,
-        };
-        self.set_previous_sibling(node, previous);
-        self.set_next_sibling(node, next);
-        match previous {
-            Some(previous) => self.set_next_sibling(previous, Some(node)),
-            None => self.update_element_row(parent_index, |row| row.first_child = Some(node)),
+            // A node with no live parent stays unlinked.
+            let parent =
+                StyleNodeID::from_raw(parent).filter(|parent| parent.element_index().is_some() && is_live(parent));
+            let previous = parent.and_then(|_| StyleNodeID::from_raw(previous).filter(is_live));
+
+            // The link that used to point to our next sibling now points to us.
+            let next = parent.and_then(|parent| {
+                let link = match previous {
+                    Some(previous) => match previous.text_index() {
+                        Some(index) => &mut texts.row_mut(index as usize).next_sibling,
+                        None => &mut elements.row_mut(previous.element_slot()).next_sibling,
+                    },
+                    None => &mut elements.row_mut(parent.element_slot()).first_child,
+                };
+                link.replace(node)
+            });
+            match node.text_index() {
+                Some(index) => texts.set(
+                    index as usize,
+                    TextLinks {
+                        parent,
+                        next_sibling: next,
+                        previous_sibling: previous,
+                    },
+                ),
+                None => {
+                    let row = elements.row_mut(node.element_slot());
+                    row.previous_sibling = previous;
+                    row.next_sibling = next;
+                }
+            }
+            if let Some(next) = next {
+                match next.text_index() {
+                    Some(index) => texts.row_mut(index as usize).previous_sibling = Some(node),
+                    None => elements.row_mut(next.element_slot()).previous_sibling = Some(node),
+                }
+            }
         }
-        if let Some(next) = next {
-            self.set_previous_sibling(next, Some(node));
-        }
-        if let Some(index) = node.text_index() {
-            self.text.edit_links(index, |links| links.parent = parent);
-        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn link_in_dom_order(
+        &mut self,
+        node: StyleNodeID,
+        parent: Option<StyleNodeID>,
+        previous: Option<StyleNodeID>,
+    ) {
+        self.link_nodes_in_dom_order(&[[
+            node.raw(),
+            parent.map_or(0, StyleNodeID::raw),
+            previous.map_or(0, StyleNodeID::raw),
+        ]]);
     }
 
     /// Take `node` out of the child sequence of `parent`, the parent it was linked under.
@@ -1740,6 +1779,39 @@ mod tests {
         assert_eq!(fixture.tree.allocate_text(), text);
         assert_eq!(fixture.tree.dom_paint_facts(element), 0);
         assert_eq!(fixture.tree.dom_paint_facts(text), 0);
+    }
+
+    #[test]
+    fn linking_a_subtree_preserves_the_child_sequence_of_a_fork() {
+        let mut fixture = TreeFixture::new();
+        let parent = fixture.element();
+        let last = fixture.tree.allocate_text();
+        fixture.tree.link_in_dom_order(last, Some(parent), None);
+        let mut children = Vec::new();
+        // Exercise both kinds of rows and step into a new chunk of each.
+        for _ in 0..=TEXT_LINKS_PER_CHUNK.max(ELEMENT_ROWS_PER_CHUNK) {
+            children.push(fixture.element());
+            children.push(fixture.tree.allocate_text());
+        }
+        let fork = fixture.tree.clone();
+        let mut previous = 0;
+        let mut links = Vec::new();
+        for &child in &children {
+            links.push([child.raw(), parent.raw(), previous]);
+            previous = child.raw();
+        }
+        fixture.tree.link_nodes_in_dom_order(&links);
+        children.push(last);
+        assert!(fixture.tree.dom_children(parent).eq(children.iter().copied()));
+        for pair in children.windows(2) {
+            assert_eq!(fixture.tree.previous_sibling_in_dom_order(pair[1]), Some(pair[0]));
+            if pair[0].text_index().is_some() {
+                assert_eq!(fixture.tree.text_parent(pair[0]), Some(parent));
+                assert_eq!(fork.text_parent(pair[0]), None);
+            }
+        }
+        assert!(fork.dom_children(parent).eq([last]));
+        assert_eq!(fork.previous_sibling_in_dom_order(last), None);
     }
 
     #[test]
