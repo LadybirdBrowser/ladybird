@@ -1,0 +1,27 @@
+Ladybird starts a fresh session with just the persistent cookies.
+It restores session cookies when “Restore previous windows and tabs”
+is on. With it off, even an unexpected exit starts a fresh cookie
+session on the next launch.
+
+In headless restart tests, Chrome 159.0.8154.59, Firefox 151.0 and
+WebKit 26.5 all dropped session cookies on a fresh launch. Chrome
+kept them when it restored the last session. Firefox 162.0 kept
+them when it restored a tab after an interrupted run.
+
+From source, Chromium’s network stack for Blink saves session cookies
+through CookieMonster::ShouldUpdatePersistentStore(). On desktop,
+Chrome’s ProfileImpl::ShouldRestoreOldSessionCookies() returns true
+after a crash or for session restore. Otherwise the SQLite store
+calls DeleteSessionCookiesOnStartup() and LoadCookiesForDomains()
+reads only persistent rows, even if the deletion failed.
+
+From source, Gecko keeps session cookies out of the database in
+CookiePersistentStorage::StoreCookie(). Firefox saves them separately
+with SessionCookies.collect() and calls SessionCookies.restore()
+before loading the tabs. SessionStartup.sessionType allows recovery
+after a crash when that preference is on.
+
+From source, WebKit’s Cocoa port marks session cookies for discard
+with NSHTTPCookieDiscard in Cookie::createNSHTTPCookie(). The curl
+port writes the session flag in CookieJarDB::setCookie() and drops
+those rows in CookieJarDB::openDatabase() on every reopen.
