@@ -43,7 +43,7 @@ impl PlannedBox<'_> {
     }
 
     /// Whether the box is out of flow among the children of `parent`.
-    fn is_out_of_flow_child_of(&self, parent: &PlannedBox<'_>) -> bool {
+    pub(super) fn is_out_of_flow_child_of(&self, parent: &PlannedBox<'_>) -> bool {
         if !self.is_out_of_flow() {
             return false;
         }

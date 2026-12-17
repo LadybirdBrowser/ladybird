@@ -16,7 +16,8 @@ use super::child_list::ChildPosition;
 use super::content_items::{ContentCounters, ContentPlan, PendingContent, PendingKind, QuoteStep, RetainedQuotes};
 use super::counter_walk::{CounterFrame, CounterPlan, CounterWalk, PlacedOwner, ResolvedCounters};
 use super::{
-    OneByOneRowSource, PlanNode, PlanTree, RowCommittedOneByOne, box_fact, box_facts_of_display, box_facts_of_style,
+    OneByOneRowSource, PlanNode, PlanTree, PlannedBox, RowCommittedOneByOne, box_fact, box_facts_of_display,
+    box_facts_of_style,
 };
 use crate::css::style::RetainedState;
 use crate::css::style::bridge::{ElementBoxKind, element_adjustment_fact, element_construction_fact};
@@ -3843,15 +3844,20 @@ impl<'a> Planner<'a> {
     fn plan_text(&mut self, text: StyleNodeID) {
         let engine = self.engine;
         let parent = self.current_parent();
-        // NB: See plan_element_box_descendants(): a table-column-group keeps only its table-column children.
-        if self.tree.node(parent).kind() == NodeKind::FrameSetBox || self.in_column_group_list {
-            self.note_text_without_box(text);
-            self.note_stale_text(text);
-            return;
-        }
+        let parent_box = self.tree.node(parent);
         let text_is_ascii_whitespace = engine.text_is_ascii_whitespace(text);
-        if text_is_ascii_whitespace && !self.whitespace_text_needs_box(parent, text) {
-            self.note_text_without_box(text);
+        let collapses = text_is_ascii_whitespace && engine.text_collapses_white_space(text) == Some(true);
+        // NB: See plan_element_box_descendants(): a table-column-group keeps only its table-column children.
+        if parent_box.kind() == NodeKind::FrameSetBox
+            || self.in_column_group_list
+            || (text_is_ascii_whitespace && !self.whitespace_text_needs_box(parent_box, text, collapses))
+        {
+            // Even without a box, nonempty collapsing white space affects the next text.
+            if collapses && !engine.text_data_ends(text).0 {
+                self.preceding_content.push(PrecedingContent::Text {
+                    ends_in_collapsible_white_space: true,
+                });
+            }
             self.note_stale_text(text);
             return;
         }
@@ -4011,26 +4017,6 @@ impl<'a> Planner<'a> {
         false
     }
 
-    /// A text's contribution to what comes before later white space texts among its layout parent's boxes.
-    fn text_preceding_content(&self, text: StyleNodeID, has_box: bool) -> Option<PrecedingContent> {
-        let engine = self.engine;
-        let (is_empty, ends_in_white_space) = engine.text_data_ends(text);
-        let is_collapsing_whitespace =
-            engine.text_is_ascii_whitespace(text) && !is_empty && engine.text_collapses_white_space(text) == Some(true);
-        if is_collapsing_whitespace {
-            return Some(PrecedingContent::Text {
-                ends_in_collapsible_white_space: true,
-            });
-        }
-        if !has_box {
-            return None;
-        }
-        Some(PrecedingContent::Text {
-            ends_in_collapsible_white_space: ends_in_white_space
-                && engine.text_collapses_white_space(text) == Some(true),
-        })
-    }
-
     /// Notes that the text node `text` gets no box, which clears what it held. A text that holds no box and no layout
     /// tree update mark holds nothing to clear.
     fn note_stale_text(&mut self, text: StyleNodeID) {
@@ -4040,19 +4026,15 @@ impl<'a> Planner<'a> {
     }
 
     fn note_text_with_box(&mut self, text: StyleNodeID) {
-        if let Some(content) = self.text_preceding_content(text, true) {
-            self.preceding_content.push(content);
-        }
+        let (_, ends_in_white_space) = self.engine.text_data_ends(text);
+        self.preceding_content.push(PrecedingContent::Text {
+            ends_in_collapsible_white_space: ends_in_white_space
+                && self.engine.text_collapses_white_space(text) == Some(true),
+        });
     }
 
-    fn note_text_without_box(&mut self, text: StyleNodeID) {
-        if let Some(content) = self.text_preceding_content(text, false) {
-            self.preceding_content.push(content);
-        }
-    }
-
-    /// The nearest box before a text among the boxes of `layout_parent`.
-    fn preceding_box(&self, layout_parent: NodeSlotId) -> PrecedingBox {
+    /// The nearest box before a text among the boxes of `parent`.
+    fn preceding_box(&self, parent: PlannedBox<'_>) -> PrecedingBox {
         for content in self.preceding_content[self.preceding_content_start..].iter().rev() {
             match *content {
                 PrecedingContent::Text {
@@ -4065,7 +4047,7 @@ impl<'a> Planner<'a> {
                 PrecedingContent::Box(node) => {
                     let data = self.tree.node(node);
                     if crate::layout::tree_builder::node_kind_is_node_with_style(data.kind())
-                        && self.tree.is_out_of_flow_child_of(layout_parent, node)
+                        && data.is_out_of_flow_child_of(&parent)
                     {
                         continue;
                     }
@@ -4085,16 +4067,13 @@ impl<'a> Planner<'a> {
         PrecedingBox::Nothing
     }
 
-    /// Whether the text node `text`, which holds nothing but white space, gets a box among the children of
-    /// `layout_parent`.
-    fn whitespace_text_needs_box(&self, layout_parent: NodeSlotId, text: StyleNodeID) -> bool {
+    /// Whether the text node `text`, which holds nothing but white space, gets a box among the children of `parent`.
+    fn whitespace_text_needs_box(&self, parent: PlannedBox<'_>, text: StyleNodeID, collapses: bool) -> bool {
         let engine = self.engine;
-        let parent = self.tree.node(layout_parent);
         if parent.is_svg_content() {
             // SVG renders text only inside a text content element.
-            let mut ancestor = layout_parent;
+            let mut node = parent;
             loop {
-                let node = self.tree.node(ancestor);
                 match node.kind() {
                     NodeKind::SVGTextBox | NodeKind::SVGTextPathBox => return true,
                     NodeKind::SVGSVGBox => return false,
@@ -4103,7 +4082,7 @@ impl<'a> Planner<'a> {
                 if node.parent().is_invalid() {
                     break;
                 }
-                ancestor = node.parent();
+                node = self.tree.node(node.parent());
             }
             // Above the plan's root, the ancestors are rows of the tree.
             let mut row = self.arena.data(self.shared.root_row).parent.get();
@@ -4116,7 +4095,7 @@ impl<'a> Planner<'a> {
             }
             return false;
         }
-        if engine.text_collapses_white_space(text) != Some(true)
+        if !collapses
             || crate::layout::tree_builder::text_produces_line_box_fragment_when_empty(
                 engine,
                 text,
@@ -4125,7 +4104,7 @@ impl<'a> Planner<'a> {
         {
             return true;
         }
-        let preceding = self.preceding_box(layout_parent);
+        let preceding = self.preceding_box(parent);
         if parent.has_fact(box_fact::FLEX_OR_GRID_INSIDE | box_fact::MATH_INSIDE) {
             // Only white space that continues a run of text joins an item; a run of nothing but white space is none.
             return preceding
