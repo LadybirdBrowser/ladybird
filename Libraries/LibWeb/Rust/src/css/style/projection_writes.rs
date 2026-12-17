@@ -136,6 +136,7 @@ impl ProjectionWrites<'_> {
     }
 
     // A neighbor stays connected. Only its link to the element on one side can change.
+    #[inline]
     fn connected_neighbor(&self, node: StyleNodeID) -> Option<TreeRelations> {
         let Some(old) = self.projection.written_relations(node) else {
             debug_assert!(
