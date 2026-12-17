@@ -1,0 +1,24 @@
+element:
+  --plain: x32
+  --by-length: yes
+  --by-color: yes
+  view-transition-name: w32
+  width: 1px
+  height: 1px
+pseudo-element:
+  --plain: x32
+  --by-length: yes
+  --by-color: yes
+  view-transition-name: w32
+  width: 1px
+  height: 1px
+custom function: yes
+font-size against the parent's font: 32px
+shorthands: 24px 1px
+against the parent's style: 32px 40px rgb(0, 0, 255) vertical-rl
+color-scheme against the parent's: dark
+chained: 40px rgb(0, 0, 255) 1px yes
+font-size with a registered random value: 32px 32px
+after the element's font changes: x20 w20
+after the parent's font changes: x30 w30
+after an inherited custom property changes: x30

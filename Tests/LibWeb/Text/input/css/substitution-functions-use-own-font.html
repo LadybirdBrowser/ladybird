@@ -1,0 +1,157 @@
+<!doctype html>
+<style>
+    @property --len {
+        syntax: "<length>";
+        inherits: false;
+        initial-value: 0px;
+    }
+
+    @property --color {
+        syntax: "<color>";
+        inherits: false;
+        initial-value: black;
+    }
+
+    @property --random {
+        syntax: "<length>";
+        inherits: false;
+        initial-value: 0px;
+    }
+
+    @function --own-font() {
+        result: if(style(1em = 32px): yes; else: no);
+    }
+
+    #outer {
+        font-size: 16px;
+        line-height: 20px;
+        color: rgb(255, 0, 0);
+        color-scheme: light;
+    }
+
+    .target,
+    #pseudo::before {
+        content: "";
+        font-size: 32px;
+        color: rgb(0, 128, 0);
+        --plain: ident("x" calc(1em / 1px));
+        --len: calc(1em + 4px);
+        --want: 36px;
+        --color: currentcolor;
+        --by-length: if(style(--want: var(--len)): yes; else: no);
+        --by-color: if(style(--color: rgb(0, 128, 0)): yes; else: no);
+        view-transition-name: ident("w" calc(1em / 1px));
+        width: if(style(--len: calc(1em + 4px)): 1px; else: 2px);
+        height: if(style(1em = 32px): 1px; else: 2px);
+    }
+
+    #function {
+        --by-function: --own-font();
+    }
+
+    #shorthand {
+        --plain: none;
+        font: if(style(1em = 16px): 24px monospace; else: 8px monospace);
+        margin: if(style(1em = 24px): 1px; else: 2px);
+    }
+
+    #font {
+        --plain: none;
+        font-size: if(style(1em = 16px): 32px; else: 8px);
+    }
+
+    #cycles {
+        --plain: none;
+        --size: if(style(1em = 16px): 32px; else: 8px);
+        --color: currentcolor;
+        font-size: var(--size);
+        line-height: if(style(1lh = 20px): 40px; else: 10px);
+        color: if(style(--color: rgb(255, 0, 0)): rgb(0, 0, 255) ; else: rgb(0, 0, 0));
+        writing-mode: if(style(1vi = 1vw): vertical-rl; else: horizontal-tb);
+    }
+
+    #scheme {
+        --plain: none;
+        --color: light-dark(rgb(1, 1, 1), rgb(2, 2, 2));
+        color-scheme: if(style(--color: rgb(1, 1, 1)): dark; else: light);
+    }
+
+    #chain {
+        --plain: none;
+        --color: currentcolor;
+        --by-chained-color: if(style(--color: rgb(0, 0, 255)): yes; else: no);
+        font-size: 32px;
+        line-height: if(style(1em = 32px): 40px; else: 10px);
+        color: if(style(1lh = 40px): rgb(0, 0, 255) ; else: rgb(0, 0, 0));
+        width: if(style(1lh = 40px): 1px; else: 2px);
+    }
+
+    #random,
+    #random-pseudo::before {
+        content: "";
+        --plain: none;
+        --size: if(style(1em = 16px): 32px; else: 8px);
+        --random: random(1px, 2px);
+        font-size: var(--size);
+    }
+</style>
+<div id="outer">
+    <div id="element" class="target"></div>
+    <div id="pseudo"></div>
+    <div id="function" class="target"></div>
+    <div id="font"></div>
+    <div id="shorthand"></div>
+    <div id="cycles"></div>
+    <div id="scheme"></div>
+    <div id="chain"></div>
+    <div id="random"></div>
+    <div id="random-pseudo"></div>
+</div>
+<script src="../include.js"></script>
+<script>
+    function dump(label, style) {
+        println(`${label}:`);
+        for (const property of ["--plain", "--by-length", "--by-color", "view-transition-name", "width", "height"])
+            println(`  ${property}: ${style.getPropertyValue(property)}`);
+    }
+
+    test(() => {
+        const elementStyle = getComputedStyle(element);
+        dump("element", elementStyle);
+        dump("pseudo-element", getComputedStyle(pseudo, "::before"));
+        println(
+            `custom function: ${getComputedStyle(document.getElementById("function")).getPropertyValue("--by-function")}`
+        );
+        println(`font-size against the parent's font: ${getComputedStyle(font).fontSize}`);
+
+        const shorthandStyle = getComputedStyle(shorthand);
+        println(`shorthands: ${shorthandStyle.fontSize} ${shorthandStyle.marginLeft}`);
+
+        const cycles = getComputedStyle(document.getElementById("cycles"));
+        println(
+            `against the parent's style: ${cycles.fontSize} ${cycles.lineHeight} ${cycles.color} ${cycles.writingMode}`
+        );
+        println(`color-scheme against the parent's: ${getComputedStyle(scheme).colorScheme}`);
+        const chain = getComputedStyle(document.getElementById("chain"));
+        println(
+            `chained: ${chain.lineHeight} ${chain.color} ${chain.width} ${chain.getPropertyValue("--by-chained-color")}`
+        );
+        println(
+            `font-size with a registered random value: ${getComputedStyle(random).fontSize} ${getComputedStyle(document.getElementById("random-pseudo"), "::before").fontSize}`
+        );
+
+        element.style.fontSize = "20px";
+        println(
+            `after the element's font changes: ${elementStyle.getPropertyValue("--plain")} ${elementStyle.viewTransitionName}`
+        );
+
+        element.style.fontSize = "1.5em";
+        outer.style.fontSize = "20px";
+        println(
+            `after the parent's font changes: ${elementStyle.getPropertyValue("--plain")} ${elementStyle.viewTransitionName}`
+        );
+
+        outer.style.setProperty("--inherited", "1");
+        println(`after an inherited custom property changes: ${elementStyle.getPropertyValue("--plain")}`);
+    });
+</script>
