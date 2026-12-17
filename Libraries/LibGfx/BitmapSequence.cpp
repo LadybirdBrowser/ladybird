@@ -77,7 +77,7 @@ ErrorOr<void> encode(Encoder& encoder, Gfx::BitmapSequence const& bitmap_sequenc
         if (!bitmap)
             continue;
 #ifdef AK_OS_MACOS
-        if (auto const* iosurface = bitmap->iosurface()) {
+        if (auto const* iosurface = bitmap->iosurface_for_sharing()) {
             TRY(encoder.encode(to_underlying(Gfx::BitmapBacking::IOSurface)));
             TRY(encoder.append_attachment(Attachment::from_mach_port(iosurface->create_mach_port(), Core::MachPort::MessageRight::MoveSend)));
             continue;

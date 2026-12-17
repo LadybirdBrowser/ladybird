@@ -238,6 +238,16 @@ void* IOSurfaceHandle::data_of_plane(size_t plane) const
     return IOSurfaceGetBaseAddressOfPlane(m_ref_wrapper->ref, plane);
 }
 
+bool IOSurfaceHandle::lock_for_writing() const
+{
+    return IOSurfaceLock(m_ref_wrapper->ref, 0, nullptr) == kIOReturnSuccess;
+}
+
+void IOSurfaceHandle::unlock_after_writing() const
+{
+    VERIFY(IOSurfaceUnlock(m_ref_wrapper->ref, 0, nullptr) == kIOReturnSuccess);
+}
+
 bool IOSurfaceHandle::lock_read_only() const
 {
     return IOSurfaceLock(m_ref_wrapper->ref, kIOSurfaceLockReadOnly, nullptr) == kIOReturnSuccess;
