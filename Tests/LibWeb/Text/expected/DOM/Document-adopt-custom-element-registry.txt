@@ -1,0 +1,6 @@
+Used document registry true
+Kept scoped registry true
+Child of scoped element kept null registry true
+Adopted attribute true
+Left global registry true
+Rejoined global registry true
