@@ -3397,6 +3397,30 @@ mod tests {
     }
 
     #[test]
+    fn the_same_attribute_can_gain_a_dispatch_key() {
+        let mut projection = document();
+        let before = projection.facts(element(3)).unwrap().dispatch_bloom(false);
+        let local = (22..200)
+            .map(StyleAtomID)
+            .find(|&name| before & dispatch_bloom_bit(DispatchKey::AttributeName(name)) == 0)
+            .unwrap();
+
+        // The first .item now has exactly the same inputs as its sibling,
+        // but the catalog has since supplied the local name of the attribute.
+        projection.note_attribute_name_forms(
+            HREF,
+            AttributeNameForms {
+                local,
+                ..Default::default()
+            },
+        );
+        projection.set_attribute(element(2), HREF, HREF_VALUE, true);
+        projection.commit();
+        let after = projection.facts(element(2)).unwrap().dispatch_bloom(false);
+        assert_ne!(after & dispatch_bloom_bit(DispatchKey::AttributeName(local)), 0);
+    }
+
+    #[test]
     fn the_dispatch_bloom_follows_the_facts() {
         let mut projection = document();
         projection.note_attribute_name_forms(
