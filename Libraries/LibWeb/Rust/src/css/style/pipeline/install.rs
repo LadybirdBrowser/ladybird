@@ -448,10 +448,9 @@ impl RetainedState {
             // with no record.
             // A style read may have left the host holding a pseudo-element that generates no box.
             // Check all three sources before skipping the per-kind lookups.
-            if !pseudo_element_records.is_empty()
-                || !self.computed_group_sets.has_no_pseudo_rows(node)
-                || self.held_pseudo_style_records.contains_key(&node)
-            {
+            let had_pseudo_elements = !self.computed_group_sets.has_no_pseudo_rows(node)
+                || self.held_pseudo_style_records.contains_key(&node);
+            if !pseudo_element_records.is_empty() || had_pseudo_elements {
                 let main_holds_pseudo = |state: &Self, target: super::PseudoElementTarget| {
                     state
                         .held_pseudo_style_records
@@ -459,7 +458,13 @@ impl RetainedState {
                         .and_then(|held| held.iter().find(|&&(held_target, _)| held_target == target))
                         .map_or(0, |&(_, record)| record)
                 };
+                // On the first installation only the incoming kinds can have work. A later
+                // installation must also handle old or host-held styles that went away.
+                let incoming = record.pseudo_element_styles().bits();
                 for kind in super::PSEUDO_ELEMENT_KINDS {
+                    if !had_pseudo_elements && incoming & (1 << kind) == 0 {
+                        continue;
+                    }
                     let old_pseudo_record = self
                         .computed_group_sets
                         .pseudo_style_record(node, kind)
