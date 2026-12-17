@@ -5,8 +5,8 @@
  */
 
 use crate::display_list::commands::{
-    ClipMode, DisplayListCommandType, DisplayListGradientSpreadMethod, ImageFrameResourceId, OptionalAffineTransform,
-    OptionalColor, OptionalFloatRect, Repeat, ReplayClip, ReplayLayer,
+    ClipMode, DisplayListCommandType, DisplayListGlyph, DisplayListGradientSpreadMethod, FontResourceId,
+    ImageFrameResourceId, OptionalAffineTransform, OptionalColor, OptionalFloatRect, Repeat, ReplayClip, ReplayLayer,
 };
 use crate::display_list::replay::{Paint, PaintRaster, PaintSource, ReplayPainter, Shape};
 use ak::Span;
@@ -103,6 +103,21 @@ pub struct Stroke<'a> {
     pub miter_limit: f32,
     pub dash_array: Span<'a, f32>,
     pub dash_offset: f32,
+}
+
+#[derive(Clone, Copy, Default)]
+#[repr(C)]
+pub struct GlyphRunDraw<'a> {
+    pub font_id: FontResourceId,
+    pub glyphs: Span<'a, DisplayListGlyph>,
+    pub baseline_start: FloatPoint,
+    pub scale: f32,
+    pub font_smoothing: u8,
+    pub lcd_antialiased: bool,
+    pub color: Color,
+    pub stroke_width: f32,
+    pub blur_sigma: f32,
+    pub color_glyphs_as_silhouettes: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -210,7 +225,7 @@ pub struct FfiRasterPainter {
     pub push_clip_path_bytes: unsafe extern "C" fn(*mut c_void, *const u8, usize, WindingRule, ClipMode),
     // Arguments: the command type, and the payload that starts with the command struct, with its size.
     pub play_command: unsafe extern "C" fn(*mut c_void, DisplayListCommandType, *const u8, usize),
-    pub draw_glyph_run: unsafe extern "C" fn(*mut c_void, *const u8, usize, bool),
+    pub draw_glyph_run: unsafe extern "C" fn(*mut c_void, *const GlyphRunDraw),
     pub draw_composited_context: unsafe extern "C" fn(*mut c_void, *const CompositedContextDraw),
     pub make_raster: unsafe extern "C" fn(
         *mut c_void,
@@ -292,9 +307,9 @@ impl ReplayPainter for FfiRasterPainter {
         unsafe { (self.play_command)(self.context, command_type, payload.as_ptr(), payload.len()) };
     }
 
-    fn draw_glyph_run(&mut self, payload: &[u8], lcd_antialiased: bool) {
-        // SAFETY: The C++ painter reads the payload synchronously.
-        unsafe { (self.draw_glyph_run)(self.context, payload.as_ptr(), payload.len(), lcd_antialiased) };
+    fn draw_glyph_run(&mut self, draw: &GlyphRunDraw<'_>) {
+        // SAFETY: The C++ painter reads the draw and its glyphs synchronously.
+        unsafe { (self.draw_glyph_run)(self.context, draw) };
     }
 
     fn draw_composited_context(&mut self, draw: &CompositedContextDraw) {
