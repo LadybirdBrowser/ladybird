@@ -375,12 +375,8 @@ impl RetainedState {
                 .computed_group_sets
                 .installed_record(new_record)
                 .expect("a newly installed record is live");
-            let installed_pointer = Arc::as_ptr(installed);
-            if !Arc::ptr_eq(installed, computed_record) {
-                scratch
-                    .adopted
-                    .push((node, Arc::as_ptr(computed_record) as usize, installed.clone()));
-            }
+            let adopted = (!Arc::ptr_eq(installed, computed_record)).then(|| installed.clone());
+            let installed = adopted.as_ref().unwrap_or(computed_record);
             // NB: Installing the record lets go of the element's animation overlay, which the host
             //     composes again over it. Where the overlay lies over this very record, the pass
             //     computed the element's children and pseudo-elements from the overlay, not from
@@ -427,13 +423,13 @@ impl RetainedState {
                 // The element assignment holds this record until the host takes the swap.
                 debug_assert_eq!(
                     self.computed_group_sets.host_record(new).map(Arc::as_ptr),
-                    Some(installed_pointer)
+                    Some(Arc::as_ptr(installed))
                 );
                 installation.swaps.push(StyleSwap {
                     style_node: node.raw(),
                     slot: PseudoSlot::ELEMENT,
                     highlight_name: StyleAtomID::NONE.0,
-                    record: installed_pointer,
+                    record: Arc::as_ptr(installed),
                 });
             }
             let record_damage = match old != 0 && old != new {
@@ -713,7 +709,7 @@ impl RetainedState {
                     true => None,
                     false => sets.style_record_view(old),
                 };
-                let new_view = sets.style_record_view(new).expect("an installed record is live");
+                let new_view = computed::StyleRecordView::of_host_record(installed);
                 let facts = super::main_effects::InstallationFacts {
                     composed_by_the_host,
                     owes_an_animation_plan,
@@ -746,6 +742,11 @@ impl RetainedState {
                 }
             }
             installation.end_element(node, first_swap);
+            if let Some(adopted) = adopted {
+                scratch
+                    .adopted
+                    .push((node, Arc::as_ptr(computed_record) as usize, adopted));
+            }
         }
         let pending = &mut self.size_container_queries.invalidated_starting_styles;
         if !pending.is_empty() {
