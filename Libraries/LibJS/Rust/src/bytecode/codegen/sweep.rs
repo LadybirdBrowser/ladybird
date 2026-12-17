@@ -333,7 +333,7 @@ impl Generator<'_> {
                     self.update(operator, row_tag == tag::PREFIX_UPDATE, value_is_used);
                 }
                 tag::CONDITIONAL => self.end_branch_expression(),
-                tag::MARK_CONDITIONAL_TEST => self.conditional_after_test(pending_logical.take()),
+                tag::MARK_CONDITIONAL_TEST => self.conditional_after_test(pending_logical.take(), self.result_use(b)),
                 tag::MARK_CONDITIONAL_ELSE => self.conditional_after_consequent(),
                 tag::MARK_LOGICAL => {
                     let result_use = self.result_use(b);

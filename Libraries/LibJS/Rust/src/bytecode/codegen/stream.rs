@@ -701,11 +701,17 @@ pub(super) struct Disposal {
     kind: DisposableResourceKind,
 }
 
+#[derive(Clone, Copy)]
+enum BranchResult {
+    Value(Operand),
+    Discard,
+    Test,
+}
+
 /// A logical or conditional expression. The pending branch leads to the alternative or the end.
 #[derive(Clone, Copy)]
 pub(super) struct BranchExpression {
-    dst: Operand,
-    result_use: ResultUse,
+    result: BranchResult,
     pending: Label,
     first_temporary: u32,
 }
@@ -2731,13 +2737,12 @@ impl Generator<'_> {
     }
 
     /// The value on top of the stack is the test of a conditional expression.
-    pub(super) fn conditional_after_test(&mut self, logical: Option<LogicalOp>) {
+    pub(super) fn conditional_after_test(&mut self, logical: Option<LogicalOp>, result_use: ResultUse) {
         let (else_label, first_temporary) = self.branch_on_test(logical, true);
         self.release_temporaries_from(first_temporary);
-        let dst = self.temporary();
+        let result = self.branch_result(result_use);
         self.push_branch_expression(BranchExpression {
-            dst,
-            result_use: ResultUse::Value,
+            result,
             pending: else_label,
             first_temporary,
         });
@@ -2746,7 +2751,10 @@ impl Generator<'_> {
     pub(super) fn conditional_after_consequent(&mut self) {
         let end_label = self.new_label();
         let expression = self.pop_branch_expression();
-        self.finish_branch_value(expression.dst);
+        match expression.result {
+            BranchResult::Value(dst) => self.finish_branch_value(dst),
+            BranchResult::Discard | BranchResult::Test => self.discard_value(),
+        }
         self.jump(end_label);
         self.bind_branch_label(expression.pending);
         self.push_branch_expression(BranchExpression {
@@ -2764,18 +2772,24 @@ impl Generator<'_> {
             self.copy_locals_on_stack();
             self.release_temporaries_from(first_temporary);
             BranchExpression {
-                dst: self.temporary(),
-                result_use,
+                result: self.branch_result(result_use),
                 pending: self.new_label(),
                 first_temporary,
             }
         };
-        let dst = expression.dst;
-        self.move_value_to(dst, left);
-        self.release_temporaries_from(dst.index() + 1);
-        // NB: The value of a comparison is what the expression gives if it short-circuits.
-        self.context.stream.last_comparison = None;
-        self.jump_if_short_circuited(operator, dst, expression.pending);
+        match expression.result {
+            BranchResult::Value(dst) => {
+                self.move_value_to(dst, left);
+                self.release_temporaries_from(dst.index() + 1);
+                // NB: The value of a comparison is what the expression gives if it short-circuits.
+                self.context.stream.last_comparison = None;
+                self.jump_if_short_circuited(operator, dst, expression.pending);
+            }
+            BranchResult::Discard | BranchResult::Test => {
+                self.jump_if_short_circuited(operator, left, expression.pending);
+                self.release_temporaries_from(expression.first_temporary);
+            }
+        }
         self.push_branch_expression(expression);
     }
 
@@ -2799,10 +2813,18 @@ impl Generator<'_> {
         matches!(
             self.context.stream.controls.last(),
             Some(Control::BranchExpression(BranchExpression {
-                result_use: ResultUse::Test,
+                result: BranchResult::Test,
                 ..
             }))
         )
+    }
+
+    fn branch_result(&mut self, result_use: ResultUse) -> BranchResult {
+        match result_use {
+            ResultUse::Value => BranchResult::Value(self.temporary()),
+            ResultUse::Discard => BranchResult::Discard,
+            ResultUse::Test => BranchResult::Test,
+        }
     }
 
     fn push_branch_expression(&mut self, expression: BranchExpression) {
@@ -2824,9 +2846,16 @@ impl Generator<'_> {
 
     pub(super) fn end_branch_expression(&mut self) {
         let expression = self.pop_branch_expression();
-        self.finish_branch_value(expression.dst);
+        let BranchResult::Value(dst) = expression.result else {
+            // NB: Nothing looks at this value.
+            let value = self.pop_value();
+            self.bind_branch_label(expression.pending);
+            self.push(value.kind, expression.first_temporary);
+            return;
+        };
+        self.finish_branch_value(dst);
         self.bind_branch_label(expression.pending);
-        self.push_value(expression.dst, expression.first_temporary);
+        self.push_value(dst, expression.first_temporary);
     }
 
     pub(super) fn discard_value(&mut self) {

@@ -476,6 +476,7 @@ pub fn stack_limit_for_budget(bytes: usize) -> usize {
     ak::stack::limit_for_budget(bytes)
 }
 
+const NULLISH: u8 = tag::BINARY_BASE;
 const LOGICAL_AND: u8 = tag::BINARY_BASE + (T::LogAnd as u8 - T::Nullish as u8);
 const LOGICAL_OR: u8 = tag::BINARY_BASE + (T::LogOr as u8 - T::Nullish as u8);
 
@@ -1163,7 +1164,14 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
     pub(crate) fn note_result_use(&mut self, node: u32, result_use: u32) {
         let is_noted = matches!(
             self.ast.tag[node as usize],
-            tag::PAREN | tag::PREFIX_UPDATE | tag::POSTFIX_UPDATE | LOGICAL_AND | LOGICAL_OR
+            tag::PAREN
+                | tag::SEQUENCE
+                | tag::CONDITIONAL
+                | tag::PREFIX_UPDATE
+                | tag::POSTFIX_UPDATE
+                | NULLISH
+                | LOGICAL_AND
+                | LOGICAL_OR
         );
         if self.marks && is_noted {
             self.note_result_use_of(node, result_use);
@@ -1174,9 +1182,26 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
         let row = node as usize;
         let is_test = matches!(result_use, result_use::TEST | result_use::IF_TEST);
         match self.ast.tag[row] {
-            tag::PAREN if !is_test => self.note_result_use(self.ast.a[row], result_use),
-            tag::PREFIX_UPDATE | tag::POSTFIX_UPDATE if !is_test => self.ast.b[row] |= result_use << result_use::SHIFT,
+            tag::PAREN => self.note_result_use(self.ast.a[row], result_use),
+            tag::SEQUENCE => {
+                let last = *self.list(self.ast.a[row]).last().expect("a sequence has expressions");
+                self.note_result_use(last, result_use);
+            }
             LOGICAL_AND | LOGICAL_OR if is_test => self.note_result_use_of_logical(row, result_use),
+            _ if is_test => {}
+            LOGICAL_AND | LOGICAL_OR | NULLISH => {
+                self.note_result_use_of_logical(row, result_use);
+                self.note_result_use(self.ast.b[row], result_use);
+            }
+            tag::CONDITIONAL => {
+                let mark = self.ast.a[row] as usize + 1;
+                debug_assert!(self.ast.tag[mark] == tag::MARK_CONDITIONAL_TEST);
+                self.ast.b[mark] = result_use;
+                let arms = self.ast.b[row] as usize;
+                self.note_result_use(self.ast.extra[arms], result_use);
+                self.note_result_use(self.ast.extra[arms + 1], result_use);
+            }
+            tag::PREFIX_UPDATE | tag::POSTFIX_UPDATE => self.ast.b[row] |= result_use << result_use::SHIFT,
             _ => {}
         }
     }
