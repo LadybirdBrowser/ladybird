@@ -13,7 +13,6 @@ use libjs_abi::{ClassElementKind, GetIteratorMode};
 use crate::ast::BinaryOp;
 use crate::ast::DeclarationKind;
 use crate::ast::FunctionKind;
-use crate::ast::LocalType;
 use crate::ast::Name;
 use crate::ast::SyntaxTree;
 use crate::ast::UnaryOp;
@@ -35,6 +34,7 @@ use super::generators::generate_await_of_value;
 use super::members::*;
 use super::nodes::*;
 use super::operators::emit_to_primitive_property_key;
+use super::scope::Identifier;
 use super::scope::ParameterShape;
 use super::scope::ScopeBindings;
 use super::stream::ClassPrivateEnvironment;
@@ -1286,11 +1286,9 @@ impl Generator<'_> {
     /// The functions that a block declares exist from its start. `function` is the first one, and each knows the next.
     pub(super) fn instantiate_functions_of_block(&mut self, mut function: NodeId) {
         let tree = self.tree;
-        let mut names: Vec<Name> = Vec::new();
         while function.0 != 0 {
             let name = Name(tree.node_b(NodeId(function.0 + 1)));
-            self.instantiate_function_of_block(name, tree.node_b(function), !names.contains(&name));
-            names.push(name);
+            self.instantiate_function_of_block(name, tree.node_b(function));
             function = NodeId(tree.node_a(function));
         }
     }
@@ -1329,16 +1327,16 @@ impl Generator<'_> {
                 _ => parameter,
             };
             if tree.node_tag(target) == tag::IDENT {
-                let ident = self.identifier_of(Name(tree.node_a(target)));
-                if ident.is_local() {
+                let name = Name(tree.node_a(target));
+                if matches!(self.identifier_of(name), Identifier::Local { .. }) {
                     // NB: A generator leaves its frame, and with it the arguments that the frame was called with.
                     if tree.node_tag(parameter) == tag::REST && self.enclosing_function_kind == FunctionKind::Normal {
                         self.context.stream.rest_parameter = Some(index);
                     }
                 } else {
-                    let identifier = self.intern_identifier(ident.name);
+                    let identifier = self.intern_identifier(name);
                     emit_initialize_lexical_binding(self, identifier, argument);
-                    self.context.scope.mark_initialized(ident.name);
+                    self.context.scope.mark_initialized(name);
                 }
             } else {
                 self.bind_target(target, first_row, argument, PatternMode::Declares(DeclarationKind::Let))?;
@@ -1481,9 +1479,11 @@ impl Generator<'_> {
 
     /// Puts a lexical binding that lives in a register back in its dead zone.
     fn put_in_dead_zone(&mut self, ident: Identifier) {
-        if ident.local_type == Some(LocalType::Variable) {
+        if let Identifier::Local { slot, .. } = ident
+            && slot.is_local()
+        {
             let empty = self.context.constants.add_empty();
-            self.emit_mov(Operand::local(ident.local_index), empty);
+            self.emit_mov(slot, empty);
         }
     }
 

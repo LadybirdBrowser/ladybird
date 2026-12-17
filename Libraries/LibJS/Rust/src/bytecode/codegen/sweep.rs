@@ -15,7 +15,6 @@ use crate::ast::AssignmentOp;
 use crate::ast::BinaryOp;
 use crate::ast::BinaryOrLogical;
 use crate::ast::DeclarationKind;
-use crate::ast::LocalType;
 use crate::ast::LogicalOp;
 use crate::ast::Name;
 use crate::ast::SyntaxTree;
@@ -35,6 +34,7 @@ use libjs_parser::token::N_ARGUMENTS;
 
 use super::context::Generator;
 use super::nodes::*;
+use super::scope::Identifier;
 use super::stream::TargetBinding;
 use super::stream::TargetKind;
 use super::stream::ValKind;
@@ -104,9 +104,10 @@ impl Generator<'_> {
         if name.0 == N_ARGUMENTS {
             return None;
         }
-        let ident = self.identifier_of(name);
-        (ident.local_type == Some(LocalType::Argument) && ident.local_index == rest_index)
-            .then(|| (Operand::argument(rest_index), rest_index))
+        let Identifier::Local { slot, .. } = self.identifier_of(name) else {
+            return None;
+        };
+        (slot == Operand::argument(rest_index)).then_some((slot, rest_index))
     }
 
     /// Goes through the rows from `first_row` up to `end_row`, which are all of some piece of code.
@@ -145,10 +146,10 @@ impl Generator<'_> {
                 tag::IDENT_CALLEE => {
                     let ident = self.identifier_of(Name(a));
                     if self.builtin_abstract_operations_enabled
-                        && ident.is_global
-                        && self.is_builtin_operation(ident.name)
+                        && let Identifier::Global(name) = ident
+                        && self.is_builtin_operation(name)
                     {
-                        self.callee_of_builtin_operation(ident.name);
+                        self.callee_of_builtin_operation(name);
                     } else {
                         self.callee_of_identifier(ident, SourceOffset(b));
                     }

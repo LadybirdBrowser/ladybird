@@ -25,5 +25,16 @@ function blockFunctions() {
     }
 }
 
+function capturedReads(x) {
+    const y = 2;
+    return function read() {
+        let a = x;
+        let b = y;
+        let c = typeof x;
+        return [a, b, c];
+    };
+}
+
 outer(1)()();
 blockFunctions();
+capturedReads(1)();

@@ -1,4 +1,4 @@
-$ce7cc493 enclosing-function-bindings.js:1:1
+$51864a98 enclosing-function-bindings.js:1:1
   Registers: 7
   Blocks:    1
   Constants:
@@ -16,7 +16,10 @@ block0:
   [  1e] Call call_feedback:2, dst:reg5, callee:reg6, this_value:Undefined
   [  25] GetGlobal value_feedback:1, dst:reg6, `blockFunctions`
   [  2d] Call call_feedback:3, dst:reg5, callee:reg6, this_value:Undefined
-  [  34] End value:reg5
+  [  34] GetGlobal value_feedback:2, dst:reg6, `capturedReads`
+  [  3c] Call call_feedback:4, dst:reg6, callee:reg6, this_value:Undefined, arguments:[Int32(1)]
+  [  44] Call call_feedback:5, dst:reg5, callee:reg6, this_value:Undefined
+  [  4b] End value:reg5
 
 
 outer$dc95af52 enclosing-function-bindings.js:4:9
@@ -112,3 +115,38 @@ block0:
   [   f] Typeof dst:reg6, src:reg6
   [  12] Add arith_feedback:0, dst:reg5, lhs:reg5, rhs:reg6
   [  18] Return value:reg5
+
+
+capturedReads$f5f7b4e0 enclosing-function-bindings.js:29:11
+  Registers: 6
+  Blocks:    1
+  Function environment:
+    [0] `x` Mutable = <Empty>
+    [1] `y` StrictImmutable = <Empty>
+  Constants:
+    [0] = Int32(2)
+
+block0:
+  [   0] Enter
+  [   1] InitializeLexicalBinding `x`, src:arg0
+  [   6] InitializeLexicalBinding `y`, src:Int32(2)
+  [   b] NewFunction dst:reg5, shared_function_data_index:0 (read)
+  [  10] Return value:reg5
+
+
+read$0e3babf7 enclosing-function-bindings.js:31:13
+  Registers: 6
+  Blocks:    1
+  Locals:    a~0, b~1, c~2
+
+block0:
+  [   0] Enter
+  [   1] GetInitializedBinding value_feedback:0, dst:reg5, `x`
+  [   8] Mov dst:a~0, src:reg5
+  [   b] GetImmutableBinding value_feedback:1, dst:reg5, `y`
+  [  12] Mov dst:b~1, src:reg5
+  [  15] GetInitializedBinding value_feedback:2, dst:reg5, `x`
+  [  1c] Typeof dst:reg5, src:reg5
+  [  1f] Mov dst:c~2, src:reg5
+  [  22] NewArray dst:reg5, elements:[a~0, b~1, c~2]
+  [  28] Return value:reg5

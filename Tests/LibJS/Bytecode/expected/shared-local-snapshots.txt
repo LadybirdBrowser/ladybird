@@ -46,9 +46,9 @@ beforeBranch$861fa17b shared-local-snapshots.js:10:5
   Registers: 9
   Blocks:    4
   Constants:
-    [0] = Undefined
-    [1] = Int32(2)
-    [2] = Int32(3)
+    [0] = Int32(2)
+    [1] = Int32(3)
+    [2] = Undefined
 
 block0:
   [   0] Enter

@@ -18,7 +18,6 @@
 
 use crate::ast::BinaryOp;
 use crate::ast::DeclarationKind;
-use crate::ast::LocalType;
 use crate::ast::LogicalOp;
 use crate::ast::Name;
 use crate::ast::UnaryOp;
@@ -59,8 +58,8 @@ use super::generators::generate_await_of_value;
 use super::generators::generate_yield_of_value;
 use super::members::*;
 use super::names::NameClass;
-use super::nodes::Identifier;
 use super::operators::emit_binary_op;
+use super::scope::Identifier;
 
 const UNBOUND: u32 = u32::MAX;
 
@@ -127,7 +126,7 @@ pub enum NameTargetKind {
     Declaration,
 }
 
-/// Whether the binding of an identifier that gets written can come into being after the reference to it is made.
+/// What writes the binding of an identifier, which determines when to resolve it.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum TargetBinding {
     /// Code that can make one runs in between, as for `x = value`.
@@ -137,6 +136,7 @@ pub(super) enum TargetBinding {
     /// It is declared, as for `var x = value`. In strict mode code, a global that was already a configurable property
     /// of the global object can be missing all the same, and must not be written if the value makes it appear.
     Declared,
+    Initialize,
 }
 
 /// An entry of the stack of evaluated expressions.
@@ -1780,14 +1780,6 @@ impl Generator<'_> {
     }
 
     #[inline(always)]
-    fn local_operand(&mut self, ident: &Identifier) -> Operand {
-        match ident.local_type {
-            Some(LocalType::Argument) => Operand::argument(ident.local_index),
-            _ => Operand::local(ident.local_index),
-        }
-    }
-
-    #[inline(always)]
     fn check_local_is_initialized(&mut self, local: Operand, initialized: bool) {
         if local.is_argument() {
             if self
@@ -1817,51 +1809,38 @@ impl Generator<'_> {
     #[inline(always)]
     pub(super) fn value_of_identifier(&mut self, ident: Identifier) {
         let first_temporary = self.next_temporary();
-        if ident.is_local() {
-            let local = self.local_operand(&ident);
-            self.check_local_is_initialized(local, ident.initialized);
-            self.push_value(local, first_temporary);
-            return;
-        }
-        if ident.is_global {
-            match self.name_class(ident.name) {
-                NameClass::Undefined => {
-                    let operand = self.context.constants.add_undefined();
-                    self.push_value(operand, first_temporary);
-                    return;
-                }
-                NameClass::NaN => {
-                    let operand = self.context.constants.add_number(f64::NAN);
-                    self.push_value(operand, first_temporary);
-                    return;
-                }
-                NameClass::Infinity => {
-                    let operand = self.context.constants.add_number(f64::INFINITY);
-                    self.push_value(operand, first_temporary);
-                    return;
-                }
-                _ => {
-                    if let Some(constant) = self.builtin_constant(ident.name) {
-                        self.push_value(constant, first_temporary);
-                        return;
-                    }
-                }
+        match ident {
+            Identifier::Local { slot, initialized, .. } => {
+                self.check_local_is_initialized(slot, initialized);
+                self.push_value(slot, first_temporary);
             }
-        }
-        let identifier = self.intern_identifier(ident.name);
-        if ident.is_global {
-            let cache = self.next_global_variable_cache();
-            let value_feedback = self.next_value_feedback();
-            self.push_result_of(first_temporary, |dst| op::GetGlobal {
-                value_feedback,
-                dst,
-                identifier,
-                cache,
-            });
-        } else {
-            self.push_result(first_temporary, |generator, dst| {
-                emit_get_binding(generator, dst, identifier, ident.is_known_initialized());
-            });
+            Identifier::Global(name) => {
+                let constant = match self.name_class(name) {
+                    NameClass::Undefined => Some(self.context.constants.add_undefined()),
+                    NameClass::NaN => Some(self.context.constants.add_number(f64::NAN)),
+                    NameClass::Infinity => Some(self.context.constants.add_number(f64::INFINITY)),
+                    _ => self.builtin_constant(name),
+                };
+                if let Some(constant) = constant {
+                    self.push_value(constant, first_temporary);
+                    return;
+                }
+                let identifier = self.intern_identifier(name);
+                let cache = self.next_global_variable_cache();
+                let value_feedback = self.next_value_feedback();
+                self.push_result_of(first_temporary, |dst| op::GetGlobal {
+                    value_feedback,
+                    dst,
+                    identifier,
+                    cache,
+                });
+            }
+            Identifier::Environment { name, initialized } => {
+                let identifier = self.intern_identifier(name);
+                self.push_result(first_temporary, |generator, dst| {
+                    emit_get_binding(generator, dst, identifier, initialized);
+                });
+            }
         }
     }
 
@@ -1869,21 +1848,24 @@ impl Generator<'_> {
     /// The keyword is at `position`.
     pub(super) fn value_of_typeof_identifier(&mut self, ident: Identifier, position: SourceOffset) {
         let first_temporary = self.next_temporary();
-        if ident.is_local() {
-            let src = self.local_operand(&ident);
-            self.check_local_is_initialized(src, ident.initialized);
-            self.push_result_of(first_temporary, |dst| op::Typeof { dst, src });
-            return;
-        }
-        self.current_source_offset = position;
-        let identifier = self.intern_identifier(ident.name);
-        if ident.is_global {
-            let cache = self.next_global_variable_cache();
-            self.push_result_of(first_temporary, |dst| op::TypeofGlobal { dst, identifier, cache });
-        } else {
-            self.push_result(first_temporary, |generator, dst| {
-                emit_typeof_binding(generator, dst, identifier, ident.is_known_initialized());
-            });
+        match ident {
+            Identifier::Local { slot, initialized, .. } => {
+                self.check_local_is_initialized(slot, initialized);
+                self.push_result_of(first_temporary, |dst| op::Typeof { dst, src: slot });
+            }
+            Identifier::Global(name) => {
+                self.current_source_offset = position;
+                let identifier = self.intern_identifier(name);
+                let cache = self.next_global_variable_cache();
+                self.push_result_of(first_temporary, |dst| op::TypeofGlobal { dst, identifier, cache });
+            }
+            Identifier::Environment { name, initialized } => {
+                self.current_source_offset = position;
+                let identifier = self.intern_identifier(name);
+                self.push_result(first_temporary, |generator, dst| {
+                    emit_typeof_binding(generator, dst, identifier, initialized);
+                });
+            }
         }
     }
 
@@ -2125,30 +2107,25 @@ impl Generator<'_> {
 
     // --- Callees ---
 
-    /// The value on top of the stack, as something that gets called on nothing, by a call at `position`.
     pub(super) fn callee_of_identifier(&mut self, ident: Identifier, position: SourceOffset) {
+        let Identifier::Environment { name, initialized } = ident else {
+            self.value_of_identifier(ident);
+            return;
+        };
+        self.current_source_offset = position;
         let first_temporary = self.next_temporary();
-        if !ident.is_local() && !ident.is_global {
-            self.current_source_offset = position;
-            let callee = self.temporary();
-            let identifier = self.intern_identifier(ident.name);
-            let location = self.binding_location_for_identifier(identifier);
-            if location.is_some() {
-                emit_get_binding_at(self, callee, identifier, location, ident.is_known_initialized());
-                let undefined = self.context.constants.add_undefined();
-                self.push_callee(callee, undefined, first_temporary);
-                return;
-            }
+        let callee = self.temporary();
+        let identifier = self.intern_identifier(name);
+        let location = self.binding_location_for_identifier(identifier);
+        if location.is_some() {
+            emit_get_binding_at(self, callee, identifier, location, initialized);
+            self.push_value(callee, first_temporary);
+        } else {
             // NB: Inside `with`, the object that the binding is found in is the this value.
             let this_value = self.temporary();
             emit_dynamic_get_callee_and_this_from_environment(self, callee, this_value, identifier);
             self.push_callee(callee, this_value, first_temporary);
-            return;
         }
-        self.value_of_identifier(ident);
-        let (callee, _) = self.pop_operand();
-        let undefined = self.context.constants.add_undefined();
-        self.push_callee(callee, undefined, first_temporary);
     }
 
     /// A call of the abstract operation `name` comes up, whose arguments come next.
@@ -2634,12 +2611,15 @@ impl Generator<'_> {
     /// `delete ident`.
     pub(super) fn value_of_delete_identifier(&mut self, ident: Identifier) {
         let first_temporary = self.next_temporary();
-        if ident.is_local() {
-            let no = self.context.constants.add_boolean(false);
-            self.push_value(no, first_temporary);
-            return;
-        }
-        let identifier = self.intern_identifier(ident.name);
+        let name = match ident {
+            Identifier::Local { .. } => {
+                let no = self.context.constants.add_boolean(false);
+                self.push_value(no, first_temporary);
+                return;
+            }
+            Identifier::Global(name) | Identifier::Environment { name, .. } => name,
+        };
+        let identifier = self.intern_identifier(name);
         self.push_result_of(first_temporary, |dst| op::DeleteVariable { dst, identifier });
     }
 
@@ -2882,40 +2862,57 @@ impl Generator<'_> {
     /// `ident` as a reference that gets written.
     pub(super) fn target_of_identifier(&mut self, ident: Identifier, binding: TargetBinding) {
         let first_temporary = self.next_temporary();
-        if ident.is_local() {
-            let local = self.local_operand(&ident);
-            self.push_target(
-                TargetKind::Local {
-                    name: ident.name,
-                    is_const: ident.declaration_kind == Some(DeclarationKind::Const),
-                    known_initialized: ident.initialized,
-                    initializes: false,
+        let (name, mut kind) = match ident {
+            Identifier::Local {
+                name,
+                slot,
+                is_const,
+                initialized,
+            } => {
+                self.push_target(
+                    TargetKind::Local {
+                        name,
+                        is_const: is_const && !matches!(binding, TargetBinding::Declared | TargetBinding::Initialize),
+                        known_initialized: initialized,
+                        initializes: binding == TargetBinding::Initialize,
+                    },
+                    first_temporary,
+                    slot,
+                    Operand::invalid(),
+                );
+                return;
+            }
+            Identifier::Global(name) => (name, NameTargetKind::Global),
+            Identifier::Environment { name, initialized } => (
+                name,
+                NameTargetKind::Lexical {
+                    known_initialized: initialized,
                 },
-                first_temporary,
-                local,
-                Operand::invalid(),
-            );
-            return;
-        }
+            ),
+        };
+
         // NB: Unless it is known where the binding is, the reference is what it is before the value gets evaluated.
         //     A global that is read first is resolved by that read, which throws if it is unresolvable, so SetGlobal
         //     finds it, or throws in strict mode code if it went away since.
-        let mut resolved = Operand::invalid();
-        let mut kind = if ident.is_global {
-            NameTargetKind::Global
-        } else {
-            NameTargetKind::Lexical {
-                known_initialized: ident.is_known_initialized(),
+        let is_global = kind == NameTargetKind::Global;
+        let resolve = match binding {
+            TargetBinding::MightAppear => true,
+            TargetBinding::Read => !is_global,
+            TargetBinding::Declared => {
+                // NB: The initializer of such a `var` can change what its name means, so this resolves it first.
+                (!is_global || self.strict) && (self.context.scope.is_in_with() || self.context.scope.is_program())
+            }
+            TargetBinding::Initialize => {
+                kind = NameTargetKind::Declaration;
+                false
             }
         };
-        if !ident.is_global
-            || binding == TargetBinding::MightAppear
-            || (self.strict && binding == TargetBinding::Declared)
-        {
-            let identifier = self.intern_identifier(ident.name);
+        let mut resolved = Operand::invalid();
+        if resolve {
+            let identifier = self.intern_identifier(name);
             if self.environment_coordinate_for_identifier(identifier).is_none() {
                 resolved = self.temporary();
-                if ident.is_global {
+                if is_global {
                     let cache = self.next_global_variable_cache();
                     kind = NameTargetKind::ResolvedGlobal { cache };
                     self.put(op::ResolveGlobalBinding {
@@ -2933,7 +2930,7 @@ impl Generator<'_> {
             }
         }
         self.push_target(
-            TargetKind::Name { name: ident.name, kind },
+            TargetKind::Name { name, kind },
             first_temporary,
             resolved,
             Operand::invalid(),
@@ -3772,37 +3769,12 @@ impl Generator<'_> {
     }
 
     pub(super) fn target_of_declaration(&mut self, ident: Identifier, kind: DeclarationKind) {
-        // NB: The initializer of such a `var` can change what its name means, so this resolves it first.
-        if kind == DeclarationKind::Var
-            && !ident.is_local()
-            && (self.context.scope.is_in_with() || self.context.scope.is_program())
-        {
-            self.target_of_identifier(ident, TargetBinding::Declared);
-            return;
-        }
-        let first_temporary = self.next_temporary();
-        let name = ident.name;
-        let known_initialized = ident.is_known_initialized();
-        let initializes = kind != DeclarationKind::Var;
-        let (kind, a) = if ident.is_local() {
-            let kind = TargetKind::Local {
-                name,
-                is_const: false,
-                known_initialized,
-                initializes,
-            };
-            (kind, self.local_operand(&ident))
+        let binding = if kind == DeclarationKind::Var {
+            TargetBinding::Declared
         } else {
-            let kind = if initializes {
-                NameTargetKind::Declaration
-            } else if ident.is_global {
-                NameTargetKind::Global
-            } else {
-                NameTargetKind::Lexical { known_initialized }
-            };
-            (TargetKind::Name { name, kind }, Operand::invalid())
+            TargetBinding::Initialize
         };
-        self.push_target(kind, first_temporary, a, Operand::invalid());
+        self.target_of_identifier(ident, binding);
     }
 
     /// Ends the code, so that nothing comes after this but assembling it.
