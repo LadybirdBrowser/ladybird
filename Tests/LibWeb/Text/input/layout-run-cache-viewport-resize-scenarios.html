@@ -77,6 +77,7 @@
                 if (testCase.dependency === "absolute" || testCase.dependency === "fixed") {
                     target = makeElement("position: fixed; right: 0; top: 0; width: 10px; height: 10px");
                     target.style.position = testCase.dependency;
+                    target.textContent = "x";
                     contentDocument.body.appendChild(makeCacheChain(testCase.format, testCase.depth, target));
                 } else {
                     const stable = makeElement("width: 10px; height: 10px");
