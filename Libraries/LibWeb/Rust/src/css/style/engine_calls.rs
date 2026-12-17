@@ -432,14 +432,15 @@ pub extern "C" fn style_engine_mint_style_nodes(host: &DocumentHost, text: bool,
     mint_style_nodes(host, text, nodes.into_slice());
 }
 
-pub(crate) fn mint_style_nodes(host: &DocumentHost, text: bool, nodes: &mut [u32]) {
-    host.engine_memo().identities.borrow_mut().mint(text, nodes);
+pub(crate) fn mint_style_nodes(host: &DocumentHost, text: bool, nodes: &mut [u32]) -> usize {
+    let reused = host.engine_memo().identities.borrow_mut().mint(text, nodes);
     host.engine_memo()
         .projection
         .borrow_mut()
         .writes()
         .mint(nodes.iter().copied().filter_map(StyleNodeID::from_raw));
     host.queue_change(ArenaChange::Engine(EngineWrite::MintStyleNodes((&*nodes).into())));
+    reused
 }
 
 /// Whether the host's projection row of `node` holds the attribute `name`.

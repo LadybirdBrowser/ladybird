@@ -146,16 +146,16 @@ pub(super) fn identified_host(element: &NodeRef) -> Option<&DocumentHost> {
 fn mint_elements(host: &DocumentHost, count: usize) -> Vec<u32> {
     let mut nodes = vec![0; count];
     if count != 0 {
-        super::engine_calls::mint_style_nodes(host, false, &mut nodes);
+        let reused = super::engine_calls::mint_style_nodes(host, false, &mut nodes);
+        // The layout tree keys marks by identity alone. Clear the previous holders' marks
+        // before any element or shadow root takes one of their identities.
+        if reused != 0 && host.host_tables().has_layout_arena() {
+            for &node in &nodes[..reused] {
+                crate::layout::tree_update_marks::render_state_clear_layout_tree_update_marks(host, node);
+            }
+        }
     }
     nodes
-}
-
-fn set_shadow_root_style_node_id(host: &DocumentHost, shadow_root: NodeRef, style_node: StyleNodeID) {
-    shadow_root.set_style_node_id(Some(style_node));
-    if host.host_tables().has_layout_arena() {
-        crate::layout::tree_update_marks::render_state_clear_layout_tree_update_marks(host, style_node.raw());
-    }
 }
 
 fn set_element_style_node_id(element: NodeRef, style_node: StyleNodeID) -> u8 {
@@ -180,7 +180,7 @@ pub(crate) fn identity_of_shadow_root(host: &DocumentHost, shadow_root: NodeRef)
     let tree_scope = || host.engine_memo().style_nodes.tree_scope_of(shadow_root);
     if shadow_root.style_node_id().is_none() {
         let style_node = StyleNodeID::from_raw(mint_elements(host, 1)[0]).expect("a minted identity");
-        set_shadow_root_style_node_id(host, shadow_root, style_node);
+        shadow_root.set_style_node_id(Some(style_node));
         register(host, style_node, shadow_root);
         set_tree_scope_root(host, tree_scope(), style_node);
     }
@@ -1044,7 +1044,7 @@ fn record_subtree_arrivals_with(
                                 let style_node = StyleNodeID::from_raw(identities[next_shadow_root_identity])
                                     .expect("a minted identity");
                                 next_shadow_root_identity += 1;
-                                set_shadow_root_style_node_id(host, node, style_node);
+                                node.set_style_node_id(Some(style_node));
                                 register(host, style_node, node);
                                 set_tree_scope_root(host, tree_scope, style_node);
                             }

@@ -2403,7 +2403,10 @@ void Element::set_style_node_id(CSS::StyleNodeID style_node_id)
     forget_published_effect_descriptions();
     auto old_style_node_id = m_core.style_node_id;
     m_core.style_node_id = style_node_id;
-    Layout::Node::dom_node_style_node_changed(*this, old_style_node_id);
+    // The arrival walk clears marks on reused identities when it mints them. Only an element that
+    // already had an identity may have bindings to update or box presence to commit.
+    if (old_style_node_id != 0)
+        Layout::Node::dom_node_style_node_changed(*this, old_style_node_id);
     if (auto* rare_data = element_rare_data()) {
         if (rare_data->implicit_anchor_element)
             publish_implicit_anchor_element();
