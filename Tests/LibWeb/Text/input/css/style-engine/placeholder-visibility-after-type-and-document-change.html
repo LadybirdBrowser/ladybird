@@ -1,0 +1,36 @@
+<!doctype html>
+<script src="../../include.js"></script>
+<input placeholder="placeholder">
+<iframe></iframe>
+<script>
+    test(() => {
+        const input = document.querySelector("input");
+        const frame = document.querySelector("iframe");
+        function dump() {
+            const window = input.ownerDocument.defaultView;
+            const display = window.getComputedStyle(input, "::placeholder").display;
+            println([input.type, input.matches(":placeholder-shown"), display].join(" "));
+        }
+
+        dump();
+        input.value = "hidden";
+        frame.contentDocument.body.append(input);
+        dump();
+        input.value = "";
+        document.body.append(input);
+        dump();
+
+        input.value = "hidden";
+        input.type = "checkbox";
+        input.type = "search";
+        input.value = "";
+        dump();
+        input.value = "abc";
+        dump();
+        input.type = "number";
+        input.value = "42";
+        dump();
+        input.value = "";
+        dump();
+    });
+</script>

@@ -1,0 +1,37 @@
+<!doctype html>
+<script src="../../include.js"></script>
+<style>
+    input:placeholder-shown + span { outline-offset: 1px }
+</style>
+<input placeholder="placeholder"><span></span>
+<script>
+    test(() => {
+        const input = document.querySelector("input");
+        const sibling = input.nextElementSibling;
+        input.offsetWidth;
+        const placeholder = internals.getShadowRoot(input).firstElementChild.children[1];
+        function dump() {
+            const display = getComputedStyle(placeholder).display;
+            println([input.matches(":placeholder-shown"), display, placeholder.offsetHeight > 0,
+                     getComputedStyle(sibling).outlineOffset, input.selectionStart].join(" "));
+        }
+
+        dump();
+        input.value = "a";
+        input.value = "";
+        input.value = "abc";
+        dump();
+        input.value = "";
+        println(placeholder.offsetHeight > 0);
+        dump();
+        input.value = "def";
+        input.remove();
+        sibling.before(input);
+        dump();
+        input.value = "";
+        input.removeAttribute("placeholder");
+        dump();
+        input.placeholder = "again";
+        dump();
+    });
+</script>
