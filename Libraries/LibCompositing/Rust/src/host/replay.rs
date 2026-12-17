@@ -5,10 +5,10 @@
  */
 
 use crate::display_list::commands::{
-    ClipMode, DisplayListCommandType, DisplayListGlyph, DisplayListGradientSpreadMethod, FontResourceId,
-    ImageFrameResourceId, OptionalAffineTransform, OptionalColor, OptionalFloatRect, Repeat, ReplayClip, ReplayLayer,
+    CanvasId, ClipMode, DisplayListGlyph, DisplayListGradientSpreadMethod, FontResourceId, ImageFrameResourceId,
+    OptionalAffineTransform, OptionalColor, OptionalFloatRect, Repeat, ReplayClip, ReplayLayer, VideoSinkHandle,
 };
-use crate::display_list::replay::{Paint, PaintRaster, PaintSource, ReplayPainter, Shape};
+use crate::display_list::replay::{ImageSource, Paint, PaintRaster, PaintSource, ReplayPainter, Shape};
 use ak::Span;
 use libgfx_rust::path::Path;
 use libgfx_rust::path::ffi::PathGeometryData;
@@ -18,17 +18,6 @@ use libgfx_rust::{
 };
 use std::ffi::c_void;
 use std::ptr::NonNull;
-
-/// The frame of another context drawn from the surface that holds it: the part of the surface the frame is in, and
-/// where it goes, with its origin already snapped where it lands on whole pixels.
-#[derive(Clone, Copy, Debug, PartialEq)]
-#[repr(C)]
-pub struct CompositedContextDraw {
-    pub surface: *mut c_void,
-    pub src_rect: FloatRect,
-    pub dst_rect: FloatRect,
-    pub scaling_mode: ScalingMode,
-}
 
 /// Pixels of a surface of the compositor, such as a tile of a layer, drawn without resampling where the two rects have
 /// one size and the painter's matrix only translates by whole pixels: those of `source_rect`, over `target_rect`.
@@ -167,6 +156,45 @@ pub enum PaintSourceKind {
     RasterPattern,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[repr(C)]
+pub struct ImageDraw {
+    /// The part of the picture to draw, or none for the whole picture.
+    pub src_rect: OptionalFloatRect,
+    pub dst_rect: FloatRect,
+    pub scaling_mode: ScalingMode,
+    pub compositing_and_blending_operator: CompositingAndBlendingOperator,
+    pub isolated_backdrop_color: OptionalColor,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[repr(C)]
+pub struct ImageFrameSource {
+    pub id: ImageFrameResourceId,
+    pub apply_force_dark: bool,
+    pub force_dark_as_fill: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u8)]
+pub enum ImageSourceKind {
+    #[default]
+    ImageFrame,
+    Canvas,
+    VideoSink,
+    Surface,
+}
+
+#[derive(Default)]
+#[repr(C)]
+pub struct FfiImageSource {
+    pub kind: ImageSourceKind,
+    pub image_frame: ImageFrameSource,
+    pub canvas_id: CanvasId,
+    pub video_sink_handle: VideoSinkHandle,
+    pub surface: Option<NonNull<c_void>>,
+}
+
 #[derive(Default)]
 #[repr(C)]
 pub struct FfiPaint<'a> {
@@ -223,10 +251,8 @@ pub struct FfiRasterPainter {
     pub push_device_space_plane_clip: unsafe extern "C" fn(*mut c_void, *const FloatVector3, usize),
     pub push_transform: unsafe extern "C" fn(*mut c_void, *const AffineTransform),
     pub push_clip_path_bytes: unsafe extern "C" fn(*mut c_void, *const u8, usize, WindingRule, ClipMode),
-    // Arguments: the command type, and the payload that starts with the command struct, with its size.
-    pub play_command: unsafe extern "C" fn(*mut c_void, DisplayListCommandType, *const u8, usize),
     pub draw_glyph_run: unsafe extern "C" fn(*mut c_void, *const GlyphRunDraw),
-    pub draw_composited_context: unsafe extern "C" fn(*mut c_void, *const CompositedContextDraw),
+    pub draw_image: unsafe extern "C" fn(*mut c_void, *const FfiImageSource, *const ImageDraw),
     pub make_raster: unsafe extern "C" fn(
         *mut c_void,
         IntSize,
@@ -302,19 +328,15 @@ impl ReplayPainter for FfiRasterPainter {
         unsafe { (self.push_clip_path_bytes)(self.context, path_bytes.as_ptr(), path_bytes.len(), winding_rule, mode) };
     }
 
-    fn play_command(&mut self, command_type: DisplayListCommandType, payload: &[u8]) {
-        // SAFETY: The C++ painter reads the payload synchronously.
-        unsafe { (self.play_command)(self.context, command_type, payload.as_ptr(), payload.len()) };
-    }
-
     fn draw_glyph_run(&mut self, draw: &GlyphRunDraw<'_>) {
         // SAFETY: The C++ painter reads the draw and its glyphs synchronously.
         unsafe { (self.draw_glyph_run)(self.context, draw) };
     }
 
-    fn draw_composited_context(&mut self, draw: &CompositedContextDraw) {
-        // SAFETY: The C++ painter reads the draw synchronously.
-        unsafe { (self.draw_composited_context)(self.context, draw) };
+    fn draw_image(&mut self, source: &ImageSource, draw: &ImageDraw) {
+        let source = ffi_image_source(source);
+        // SAFETY: The C++ painter reads the source and the draw synchronously.
+        unsafe { (self.draw_image)(self.context, &raw const source, draw) };
     }
 
     fn paints_on_gpu(&self) -> bool {
@@ -411,6 +433,30 @@ fn ffi_shape<'a>(shape: &Shape<'a>) -> FfiShape<'a> {
             path_bytes: Span::new(bytes),
             spread,
             cut_out_of: cut_out_of.into(),
+            ..Default::default()
+        },
+    }
+}
+
+fn ffi_image_source(source: &ImageSource) -> FfiImageSource {
+    match *source {
+        ImageSource::ImageFrame(image_frame) => FfiImageSource {
+            image_frame,
+            ..Default::default()
+        },
+        ImageSource::Canvas(canvas_id) => FfiImageSource {
+            kind: ImageSourceKind::Canvas,
+            canvas_id,
+            ..Default::default()
+        },
+        ImageSource::VideoSink(video_sink_handle) => FfiImageSource {
+            kind: ImageSourceKind::VideoSink,
+            video_sink_handle,
+            ..Default::default()
+        },
+        ImageSource::Surface(surface) => FfiImageSource {
+            kind: ImageSourceKind::Surface,
+            surface: NonNull::new(surface),
             ..Default::default()
         },
     }

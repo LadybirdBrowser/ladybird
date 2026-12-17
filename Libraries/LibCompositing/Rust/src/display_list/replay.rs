@@ -8,15 +8,16 @@ use crate::display_list::builder::{
     bounding_rect_computed_from_payload, for_each_command, inline_clips_of, inline_transform_of, read_command,
 };
 use crate::display_list::commands::{
-    ClipMode, ClipNodeIndex, DisplayListCommandHeader, DisplayListCommandRun, DisplayListCommandType,
+    CanvasId, ClipMode, ClipNodeIndex, DisplayListCommandHeader, DisplayListCommandRun, DisplayListCommandType,
     DisplayListDataSpan, DisplayListGlyph, DisplayListGradientColorStops, DisplayListGradientSpreadMethod,
-    DisplayListPaintStyle, DisplayListPaintStyleType, DrawCompositedContext, DrawEllipse, DrawGlyphRun,
-    DrawIsolatedGroup, DrawLine, DrawRect, DrawRepeatedDecodedImageFrame, DrawRepeatedTile, DrawTiledDecodedImageFrame,
-    EffectNodeIndex, FillPath, FillRect, FillRectWithRoundedCorners, FillRoundedRectRing, ImageFrameResourceId,
-    InlineClipKind, LayerColorFilter, OptionalAffineTransform, OptionalColor, OptionalFloatRect, PaintCaret,
-    PaintConicGradient, PaintInnerBoxShadow, PaintLinearGradient, PaintOuterBoxShadow, PaintPathBoxShadow,
-    PaintRadialGradient, PaintScrollBar, PaintTextShadow, PaintVectorImage, PathPaintKind, Repeat, ReplayClip,
-    ReplayLayer, SpatialNodeIndex, StrokePath, TextShadowLayer, command_types_played_as_recorded,
+    DisplayListPaintStyle, DisplayListPaintStyleType, DrawCanvas, DrawCompositedContext, DrawEllipse, DrawGlyphRun,
+    DrawIsolatedGroup, DrawLine, DrawRect, DrawRepeatedDecodedImageFrame, DrawRepeatedTile,
+    DrawScaledDecodedImageFrame, DrawTiledDecodedImageFrame, DrawVideoFrame, EffectNodeIndex, FillPath, FillRect,
+    FillRectWithRoundedCorners, FillRoundedRectRing, ImageFrameResourceId, InlineClipKind, LayerColorFilter,
+    OptionalAffineTransform, OptionalColor, OptionalFloatRect, PaintCaret, PaintConicGradient, PaintInnerBoxShadow,
+    PaintLinearGradient, PaintOuterBoxShadow, PaintPathBoxShadow, PaintRadialGradient, PaintScrollBar, PaintTextShadow,
+    PaintVectorImage, PathPaintKind, Repeat, ReplayClip, ReplayLayer, SpatialNodeIndex, StrokePath, TextShadowLayer,
+    VideoSinkHandle,
 };
 use crate::display_list::depth_sorted_plan::{
     DepthSortedReplayPlan, DepthSortedReplayStep, build_depth_sorted_replay_plan,
@@ -32,8 +33,8 @@ use crate::display_list::placement::{
 use crate::display_list::raster_caches::{RasterCaches, byte_size_of_raster};
 use crate::display_list::storage::{ChunkIndexInList, DisplayListStorage, ListSpan};
 use crate::host::{
-    CanvasAtStart, CompositedContextDraw, GlyphRunDraw, Gradient, GradientKind, ImagePattern, RasterDraw, RoundedRect,
-    Stroke, SurfaceDraw,
+    CanvasAtStart, GlyphRunDraw, Gradient, GradientKind, ImageDraw, ImageFrameSource, ImagePattern, RasterDraw,
+    RoundedRect, Stroke, SurfaceDraw,
 };
 use crate::visual_context::queries::TreeCullingScratch;
 use crate::visual_context::world_transforms::bounds_of_projected_rect_if_corners_in_front_of_eye;
@@ -53,6 +54,7 @@ use libgfx_rust::{
     affine_to_matrix, enclosed_int_rect, enclosing_int_rect, translated_then_multiplied,
 };
 use std::cell::{OnceCell, RefCell};
+use std::ffi::c_void;
 use std::hash::Hasher;
 use std::rc::Rc;
 
@@ -93,6 +95,14 @@ pub enum PaintSource<'a, Raster> {
     RasterPattern(&'a Raster, ImagePattern),
 }
 
+pub enum ImageSource {
+    ImageFrame(ImageFrameSource),
+    Canvas(CanvasId),
+    VideoSink(VideoSinkHandle),
+    /// A surface that holds the frame of another context.
+    Surface(*mut c_void),
+}
+
 pub struct Paint<'a, Raster> {
     pub source: PaintSource<'a, Raster>,
     pub opacity: f32,
@@ -117,10 +127,8 @@ pub trait ReplayPainter {
     fn push_device_space_plane_clip(&mut self, vertices: &[FloatVector3]);
     fn push_transform(&mut self, transform: &AffineTransform);
     fn push_clip_path_bytes(&mut self, path_bytes: &[u8], winding_rule: WindingRule, mode: ClipMode);
-    /// Plays one command as it was recorded. `payload` starts with the command struct, whose spans point into it.
-    fn play_command(&mut self, command_type: DisplayListCommandType, payload: &[u8]);
     fn draw_glyph_run(&mut self, draw: &GlyphRunDraw<'_>);
-    fn draw_composited_context(&mut self, draw: &CompositedContextDraw);
+    fn draw_image(&mut self, source: &ImageSource, draw: &ImageDraw);
     fn paints_on_gpu(&self) -> bool;
     fn make_raster(
         &mut self,
@@ -1535,12 +1543,50 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
                 held_rect.width * horizontal_scale,
                 held_rect.height * vertical_scale,
             );
-            canvas.painter.draw_composited_context(&CompositedContextDraw {
-                surface: resolved_context.surface,
-                src_rect: held_rect,
+            let draw = ImageDraw {
+                src_rect: OptionalFloatRect::some(held_rect),
                 dst_rect: held_dst_rect,
                 scaling_mode: command.scaling_mode,
+                ..Default::default()
+            };
+            let source = ImageSource::Surface(resolved_context.surface);
+            canvas.painter.draw_image(&source, &draw);
+        }
+        DisplayListCommandType::DrawScaledDecodedImageFrame => {
+            let command = read_command::<DrawScaledDecodedImageFrame>(payload);
+            let source = ImageSource::ImageFrame(ImageFrameSource {
+                id: command.frame_id,
+                apply_force_dark: command.apply_force_dark,
+                force_dark_as_fill: command.force_dark_as_fill,
             });
+            let draw = ImageDraw {
+                src_rect: command.src_rect,
+                dst_rect: command.dst_rect,
+                scaling_mode: command.scaling_mode,
+                compositing_and_blending_operator: command.compositing_and_blending_operator,
+                isolated_backdrop_color: command.isolated_backdrop_color,
+            };
+            canvas.painter.draw_image(&source, &draw);
+        }
+        DisplayListCommandType::DrawCanvas => {
+            let command = read_command::<DrawCanvas>(payload);
+            let draw = ImageDraw {
+                dst_rect: command.dst_rect.to_float(),
+                scaling_mode: command.scaling_mode,
+                ..Default::default()
+            };
+            let source = ImageSource::Canvas(command.canvas_id);
+            canvas.painter.draw_image(&source, &draw);
+        }
+        DisplayListCommandType::DrawVideoFrame => {
+            let command = read_command::<DrawVideoFrame>(payload);
+            let draw = ImageDraw {
+                dst_rect: command.dst_rect.to_float(),
+                scaling_mode: command.scaling_mode,
+                ..Default::default()
+            };
+            let source = ImageSource::VideoSink(command.video_sink_handle);
+            canvas.painter.draw_image(&source, &draw);
         }
         DisplayListCommandType::DrawIsolatedGroup => {
             let command = read_command::<DrawIsolatedGroup>(payload);
@@ -1858,7 +1904,6 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
             let paint = color_paint(command.color, 1.0, ShouldAntiAlias::Yes);
             canvas.painter.stroke(&shape, &stroke, &paint);
         }
-        command_type @ command_types_played_as_recorded!() => canvas.painter.play_command(command_type, payload),
         DisplayListCommandType::DeclareMaskContent
         | DisplayListCommandType::CompositorWheelHitTestTarget
         | DisplayListCommandType::CompositorWheelHitTestTargetWithCornerRadii
@@ -3369,9 +3414,8 @@ mod tests {
 
         fn push_clip_path_bytes(&mut self, _path_bytes: &[u8], _winding_rule: WindingRule, _mode: ClipMode) {}
 
-        fn play_command(&mut self, _command_type: DisplayListCommandType, _payload: &[u8]) {}
         fn draw_glyph_run(&mut self, _draw: &GlyphRunDraw<'_>) {}
-        fn draw_composited_context(&mut self, _draw: &CompositedContextDraw) {}
+        fn draw_image(&mut self, _source: &ImageSource, _draw: &ImageDraw) {}
         fn paints_on_gpu(&self) -> bool {
             false
         }
