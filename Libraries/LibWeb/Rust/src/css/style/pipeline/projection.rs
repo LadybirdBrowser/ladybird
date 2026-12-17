@@ -115,6 +115,32 @@ impl WrittenRows {
         true
     }
 
+    /// The writer already listed each node of a publication once. If this is the first
+    /// publication, take its list intact and set bits a word at a time for nearby elements.
+    fn extend_from_publication(&mut self, nodes: Vec<StyleNodeID>) {
+        if nodes.is_empty() {
+            return;
+        }
+        if !self.nodes.is_empty() {
+            for node in nodes {
+                self.insert(node, node.element_slot());
+            }
+            return;
+        }
+        let word_of = |node: &StyleNodeID| node.element_slot() / 64;
+        for run in nodes.chunk_by(|a, b| word_of(a) == word_of(b)) {
+            let word = word_of(&run[0]);
+            if word >= self.bits.len() {
+                self.bits.resize_with_default(word + 1);
+            }
+            let mask = run
+                .iter()
+                .fold(0, |bits, node| bits | (1_u64 << (node.element_slot() % 64)));
+            self.bits[word] |= mask;
+        }
+        self.nodes = nodes;
+    }
+
     fn contains(&self, slot: usize) -> bool {
         self.bits
             .get(slot / 64)
@@ -1477,16 +1503,27 @@ impl Projection {
         self.catalogs = catalogs;
         self.host_fact_sets = host_fact_sets;
         self.text_assigned_slots = text_assigned_slots;
-        for node in written {
-            self.note_written(node, node.element_slot());
-            self.pending_change_scan.writes.push(node);
+        self.pending_change_scan.writes.extend_from_slice(&written);
+        if self.tracking_writes_since_seal {
+            for &node in &written {
+                self.written_since_seal.insert(node, node.element_slot());
+            }
         }
-        for node in links_written {
-            self.note_links_written(node);
+        self.written.extend_from_publication(written);
+        if self.links_written.nodes.is_empty() && !links_written.is_empty() {
+            // Every incoming link is new. Publish the entire contribution to the host's
+            // tree depth bound before indexing the rows.
+            self.link_rows_written.store(
+                u32::try_from(links_written.len()).unwrap_or(u32::MAX),
+                Ordering::Relaxed,
+            );
+            self.links_written.extend_from_publication(links_written);
+        } else {
+            for node in links_written {
+                self.note_links_written(node);
+            }
         }
-        for node in relations_written {
-            self.relations_written.insert(node, node.element_slot());
-        }
+        self.relations_written.extend_from_publication(relations_written);
         counts
     }
 
@@ -3142,6 +3179,26 @@ mod tests {
         assert!(!projection.has_sealed_changes());
         projection.set_class(element(2), ITEM, false);
         assert!(changed(&projection, element(2)));
+    }
+
+    #[test]
+    fn merging_publications_keeps_the_first_write_of_each_element() {
+        let mut rows = WrittenRows::default();
+        rows.extend_from_publication(vec![element(1), element(2), element(8192), element(63)]);
+        let fork = rows.clone();
+        rows.extend_from_publication(vec![element(63), element(3), element(1)]);
+        for index in [1, 2, 8192, 63, 3] {
+            assert!(rows.contains(index));
+            assert_eq!(fork.contains(index), index != 3);
+        }
+        assert_eq!(
+            rows.take(),
+            [element(1), element(2), element(8192), element(63), element(3)]
+        );
+        rows.extend_from_publication(vec![element(2), element(3)]);
+        assert!(!rows.contains(1));
+        assert!(!rows.contains(8192));
+        assert_eq!(rows.take(), [element(2), element(3)]);
     }
 
     #[test]
