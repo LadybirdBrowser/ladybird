@@ -1,0 +1,15 @@
+Ladybird checks webRequest filters and options when the extension
+registers a listener. A mixed list keeps its known request types.
+The error text matches Gecko because scripts can compare it.
+
+Gecko’s web_request.json marks unknown types as warnings. ArrayType
+in Schemas.sys.mjs drops them before checking the minimum length.
+Ladybird keeps accepting an explicitly empty list that matches no
+requests and known options that apply to other events.
+
+Chromium’s WebRequestEventImpl.addListener() validates the signature
+against the event schema, which accepts extraHeaders. WebKit checks
+the filter with _WKWebExtensionWebRequestFilter before adding the
+listener in WebExtensionAPIWebRequestEvent::addListener().
+
+The comparison comes from reading the engine sources only.
