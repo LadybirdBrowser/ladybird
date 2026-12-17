@@ -1,0 +1,10 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/image-http-error-ref.html">
+<div style="width: 120px; height: 120px; background-image: url('../../Assets/120.png?bg&pipe=status(404)')"></div>
+<ul><li style="list-style: inside url('../../Assets/120.png?marker&pipe=status(404)')"></li></ul>
+<picture>
+    <source srcset="../../Assets/120.png?picture&pipe=status(404)">
+    <img alt="fallback">
+</picture>
+<input type="image" src="../../Assets/120.png?input&pipe=status(404)">
+<svg width="120" height="120"><image width="120" height="120" href="../../Assets/120.png?svg&pipe=status(404)"/></svg>

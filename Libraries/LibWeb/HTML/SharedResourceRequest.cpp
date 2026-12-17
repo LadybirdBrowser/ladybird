@@ -30,7 +30,6 @@
 #include <LibWeb/Platform/ImageCodecPlugin.h>
 #include <LibWeb/SVG/SVGDecodedImageData.h>
 #include <LibWebCommon/Fetch/Infrastructure/HTTP/MIME.h>
-#include <LibWebCommon/Fetch/Infrastructure/HTTP/Statuses.h>
 #include <LibWebCommon/MimeSniff/Resource.h>
 
 namespace Web::HTML {
@@ -177,19 +176,7 @@ void SharedResourceRequest::fetch_resource(NonnullRefPtr<Fetch::Infrastructure::
             self->handle_failed_fetch();
         });
 
-        // Check for failed fetch response
         if (!response->body()) {
-            self->handle_failed_fetch();
-            return;
-        }
-
-        if (!Fetch::Infrastructure::is_ok_status(response->status())) {
-            // NB: Fetch only reports the response's timing once its body has been fully read, so read it without
-            //     holding back the failure.
-            auto ignore_chunk = GC::create_function(GC::Heap::the(), [](ByteBuffer) { });
-            auto ignore_end_of_body = GC::create_function(GC::Heap::the(), [] { });
-            auto ignore_body_error = GC::create_function(GC::Heap::the(), [](Streams::StreamError) { });
-            (void)response->body()->incrementally_read(settings_object, ignore_chunk, ignore_end_of_body, ignore_body_error, GC::Ref { settings_object });
             self->handle_failed_fetch();
             return;
         }
