@@ -4653,15 +4653,12 @@ impl<'context> InlineFormattingContext<'context> {
     /// Lay out the markers on an otherwise empty first line, with the usual alignment,
     /// indentation and avoidance of floats. Return the first child after them.
     pub(super) fn place_leading_static_position_markers(self, mut child: Node) -> Node {
-        let mut line_builder = line_builder::LineBuilder::new(&self);
         let mut boxes = smallvec::SmallVec::<[Node; 2]>::new();
         while !child.is_invalid() && self.facts(child).is_leading_static_position_marker() {
-            line_builder.append_static_position_marker(child, false);
             boxes.push(child);
             child = self.pass.next_sibling(child);
         }
-        line_builder.update_last_line(false);
-        self.register_contained_abspos_children(&boxes, false, None);
+        self.place_markers_on_empty_line(&boxes);
         child
     }
 
@@ -4758,12 +4755,18 @@ impl<'context> InlineFormattingContext<'context> {
             return false;
         }
 
+        self.place_markers_on_empty_line(&boxes);
+        true
+    }
+
+    fn place_markers_on_empty_line(&self, boxes: &[Node]) {
         // With only the strut of the block container the first line is also
         // the last, and the indent is its entire advance. Every marker sits
         // there. Record the float read even if no float reaches the line.
         if !self.text_box_trim_sides.start
             && !self.text_box_trim_sides.end
             && !self.facts(self.containing_block).document_in_line_height_quirks_mode()
+            && self.parent.pending_outside_marker_line().is_none()
         {
             let style = self.style(self.containing_block);
             let floats = self.intrusion_by_floats_into_containing_block(
@@ -4788,18 +4791,17 @@ impl<'context> InlineFormattingContext<'context> {
             } else {
                 start + indent
             };
-            self.register_contained_abspos_children(&boxes, false, Some(offset));
-            return true;
+            self.register_contained_abspos_children(boxes, false, Some(offset));
+            return;
         }
 
         let mut builder = line_builder::LineBuilder::new(self);
-        for &box_ in &boxes {
+        for &box_ in boxes {
             builder.append_static_position_marker(box_, false);
         }
         builder.update_last_line(false);
-        self.register_contained_abspos_children(&boxes, false, None);
+        self.register_contained_abspos_children(boxes, false, None);
         builder.remove_last_line_if_empty();
-        true
     }
 
     pub(crate) fn run(&mut self) -> block_formatting_context::ChildrenSummary {
