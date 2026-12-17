@@ -322,6 +322,35 @@ impl<'a> ViewportMapping<'a> {
         }))
     }
 
+    /// The matrix that takes where the box `node` paints on the page into the viewport, both in CSS pixels, or the
+    /// identity where the mapping leaves every rect as it is.
+    pub(crate) fn css_matrix_to_viewport(
+        &self,
+        arena: &impl PaintRead,
+        node: NodeSlotId,
+        space: ViewportSpace,
+    ) -> FloatMatrix4x4 {
+        let Some(transforms) = &self.transforms else {
+            return FloatMatrix4x4::identity();
+        };
+        if !arena.paintable_row_is_populated(node) {
+            return FloatMatrix4x4::identity();
+        }
+        let scale = |factor: f32| {
+            let mut matrix = FloatMatrix4x4::identity();
+            matrix.elements[0][0] = factor;
+            matrix.elements[1][1] = factor;
+            matrix.elements[2][2] = factor;
+            matrix
+        };
+        let spatial = arena.paintable_data(node).accumulated_visual_context.spatial;
+        let pixel_ratio = transforms.device_pixels_per_css_pixel;
+        scale(1.0 / pixel_ratio)
+            .multiplied(self.matrix_to_viewport(spatial, space))
+            .multiplied(scale(pixel_ratio))
+            .multiplied(Space::inside(arena, node).matrix_from_page())
+    }
+
     /// The matrix that takes the local space of `spatial` into the viewport, both in device pixels, or the identity for
     /// a document that has no visual context tree.
     pub(crate) fn matrix_to_viewport(&self, spatial: SpatialNodeIndex, space: ViewportSpace) -> FloatMatrix4x4 {

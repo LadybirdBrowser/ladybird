@@ -1167,10 +1167,12 @@ pub unsafe extern "C" fn rust_dom_element_layout_metric(element: &NodeCell, metr
 
 /// Answers `query` of the boxes of `element` that getClientRects() reads, with the mapping of the viewport it reads them
 /// through and the scroll offset of the viewport to move the rects it answers back by, or `R::default()` for an
-/// element without a box or outside a navigable.
+/// element without a box or outside a navigable. A query that `maps_svg_transforms_itself` can get a mapping that leaves
+/// out the transforms of SVG boxes.
 fn query_client_rects<R: Default>(
     main_thread: &mut MainThread<'_>,
     element: NodeRef,
+    maps_svg_transforms_itself: bool,
     query: impl Fn(&crate::painting::paint_read::PaintSource<'_>, NodeSlotId, &ViewportMapping<'_>, CssPixelPoint) -> R,
 ) -> R {
     let document = element.document();
@@ -1178,7 +1180,12 @@ fn query_client_rects<R: Default>(
         return R::default();
     }
     // NOTE: Ensure that layout is up-to-date before looking at metrics.
-    let committed = box_whose_committed_rect_answers_read(main_thread, element);
+    let committed = if maps_svg_transforms_itself {
+        box_whose_committed_rect_answers_read(main_thread, element)
+    } else {
+        update_layout_if_needed_for_node(main_thread, element, UpdateLayoutReason::ElementGetClientRects);
+        None
+    };
     let Some(host) = host_of(main_thread, element) else {
         return R::default();
     };
@@ -1205,7 +1212,8 @@ fn query_client_rects<R: Default>(
     let principal = match host.read_rows(forced_read(), false, |rows| {
         let principal = principal_box(rows, element_box);
         if !document.cpp_flags().is_rendered()
-            || (visual_contexts_need_update
+            || (maps_svg_transforms_itself
+                && visual_contexts_need_update
                 && client_rects::can_compute_client_rects_without_visual_context_update(
                     rows,
                     principal,
@@ -1235,7 +1243,7 @@ fn query_client_rects<R: Default>(
 
 /// https://drafts.csswg.org/cssom-view/#dom-element-getclientrects
 pub(crate) fn client_rects_of(main_thread: &mut MainThread<'_>, element: NodeRef) -> Vec<CssPixelRect> {
-    query_client_rects(main_thread, element, |rows, slot, viewport_mapping, take_off| {
+    query_client_rects(main_thread, element, true, |rows, slot, viewport_mapping, take_off| {
         let mut rects = Vec::new();
         client_rects::for_each_client_rect(rows, slot, viewport_mapping, |rect| {
             rects.push(rect.translated(-take_off.x, -take_off.y));
@@ -1247,7 +1255,7 @@ pub(crate) fn client_rects_of(main_thread: &mut MainThread<'_>, element: NodeRef
 /// https://drafts.csswg.org/cssom-view/#dom-element-getboundingclientrect
 pub(crate) fn bounding_client_rect_of(main_thread: &mut MainThread<'_>, element: NodeRef) -> CssPixelRect {
     // 1. Let list be the result of invoking getClientRects() on element.
-    query_client_rects(main_thread, element, |rows, slot, viewport_mapping, take_off| {
+    query_client_rects(main_thread, element, true, |rows, slot, viewport_mapping, take_off| {
         client_rects::bounding_client_rect(rows, slot, viewport_mapping).translated(-take_off.x, -take_off.y)
     })
 }
@@ -1265,6 +1273,26 @@ pub(crate) fn bounding_client_rect_as_last_laid_out(main_thread: &MainThread<'_>
     host.read_rows(forced_read(), false, |rows| {
         client_rects::bounding_client_rect(rows, principal_box(rows, slot), &viewport_mapping.mapping())
     })
+}
+
+/// The matrix that maps the border box of `element` from the origin of the viewport to where the element shows in the
+/// viewport, with the transforms that apply to it and its ancestors, in CSS pixels, row by row, or none where the
+/// element has no box.
+pub fn border_box_transform_to_viewport(cx: impl OnMainThread, element: &NodeCell) -> Option<[[f32; 4]; 4]> {
+    let (mut main_thread, element) = crate::dom::bindings::main_thread_and_node(cx, element);
+    query_client_rects(
+        &mut main_thread,
+        element,
+        false,
+        |rows, slot, viewport_mapping, take_off| {
+            let border_box = paintable_geometry::page_border_box_rect(rows, slot).on_page();
+            let mut translation = libgfx_rust::FloatMatrix4x4::identity();
+            translation.elements[0][3] = (border_box.x - take_off.x).to_float();
+            translation.elements[1][3] = (border_box.y - take_off.y).to_float();
+            let to_viewport = viewport_mapping.css_matrix_to_viewport(rows, slot, ViewportSpace::LayoutViewport);
+            Some(to_viewport.multiplied(translation).elements)
+        },
+    )
 }
 
 /// The rects that getClientRects() answers for `element`.
