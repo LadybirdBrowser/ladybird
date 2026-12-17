@@ -114,11 +114,6 @@ OwnPtr<Canvas2DCommandPlayer> CanvasHost::create_2d_command_player(Gfx::IntSize 
             .is_drawn_outside_skia = true,
         };
     };
-    auto font_resolver = [this](u64 font_id) -> Gfx::Font const* {
-        if (!m_described_canvas_2d_fonts.contains(Compositing::FontResourceId { font_id }))
-            return nullptr;
-        return &m_described_canvas_2d_fonts.font(Compositing::FontResourceId { font_id });
-    };
     auto image_frame_resolver = [this](u64 frame_id) -> Gfx::DecodedImageFrame const* {
         if (!m_image_frames_registered_while_painting)
             return nullptr;
@@ -133,7 +128,6 @@ OwnPtr<Canvas2DCommandPlayer> CanvasHost::create_2d_command_player(Gfx::IntSize 
     auto player_or_error = Canvas2DCommandPlayer::create(skia_backend_context_of_canvas, size, format, Gfx::AlphaType::Premultiplied, color_space,
         Canvas2DCommandPlayer::Resolvers {
             .canvas_surface = move(canvas_surface_resolver),
-            .font = move(font_resolver),
             .image_frame = move(image_frame_resolver),
             .video_frame_image = move(video_frame_image_resolver),
         });
@@ -172,7 +166,7 @@ bool CanvasHost::create_2d_context(Compositing::CanvasId canvas_id, Gfx::IntSize
     auto& painter_resources = will_read_frequently ? m_painter_resources_in_memory : m_painter_resources_on_gpu;
     Canvas2DContext context {
         .command_player = command_player.release_nonnull(),
-        .painter = make<SkiaPainter>(*draw_surface, whole_canvas, painter_resources, PainterOptions { .colors_are_in_surface_color_space = true }),
+        .painter = make<SkiaPainter>(*draw_surface, whole_canvas, painter_resources, PainterOptions { .colors_are_in_surface_color_space = true, .draws_text_unhinted_and_uncached = true }),
         .presented_surfaces = {},
         .presented_surface = draw_surface,
     };

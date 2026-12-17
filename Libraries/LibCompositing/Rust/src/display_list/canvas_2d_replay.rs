@@ -7,14 +7,15 @@
 use super::builder::read_command;
 use super::canvas_2d::for_each_canvas_2d_command;
 use super::commands::{
-    Canvas2DClearRect, Canvas2DClipPath, Canvas2DCompositing, Canvas2DFillPath, Canvas2DPaint, Canvas2DPaintKind,
-    Canvas2DPatternRepetition, Canvas2DSetTransform, Canvas2DStrokePath, ClipMode, DisplayListCommandType,
-    DisplayListDataSpan, OptionalColor, Repeat, ReplayClip, ReplayLayer,
+    Canvas2DClearRect, Canvas2DClipPath, Canvas2DCompositing, Canvas2DDrawGlyphRuns, Canvas2DFillPath,
+    Canvas2DGlyphRun, Canvas2DPaint, Canvas2DPaintKind, Canvas2DPatternRepetition, Canvas2DSetTransform,
+    Canvas2DStrokePath, ClipMode, DisplayListCommandType, DisplayListDataSpan, DisplayListGlyph, OptionalColor, Repeat,
+    ReplayClip, ReplayLayer,
 };
 use super::nested_records::span_bytes;
 use super::placement::is_finite_rect;
 use super::replay::{Paint, PaintSource, ReplayPainter, Shape, ValueOfAnyBits, rotation_about};
-use crate::host::{Gradient, GradientKind, ImagePattern, Stroke};
+use crate::host::{GlyphRunDraw, Gradient, GradientKind, ImagePattern, Stroke};
 use ak::Span;
 use libgfx_rust::CompositingAndBlendingOperator as Operator;
 use libgfx_rust::path::Path;
@@ -43,9 +44,21 @@ struct Draw<'a, Bounds> {
     bounds: Bounds,
     is_one_path: bool,
     is_one_glyph: bool,
+    is_several_painter_calls: bool,
 }
 
-impl<Bounds> Draw<'_, Bounds> {
+impl<'a, Bounds> Draw<'a, Bounds> {
+    fn new(payload: &'a [u8], compositing: &'a Canvas2DCompositing, bounds: Bounds) -> Self {
+        Self {
+            compositing,
+            filter: span_bytes(payload, compositing.filter),
+            bounds,
+            is_one_path: false,
+            is_one_glyph: false,
+            is_several_painter_calls: false,
+        }
+    }
+
     fn bounds_for_layer<P: ?Sized>(&self, painter: &mut P) -> Option<FloatRect>
     where
         Bounds: Fn(&mut P) -> FloatRect,
@@ -63,14 +76,11 @@ fn draw_of_path<'a, P: ?Sized>(
     outset: f32,
 ) -> Draw<'a, impl Fn(&mut P) -> FloatRect + 'a> {
     Draw {
-        compositing,
-        filter: span_bytes(payload, compositing.filter),
-        bounds: move |_: &mut P| {
+        is_one_path: true,
+        ..Draw::new(payload, compositing, move |_: &mut P| {
             let [x, y, width, height] = Path::from_serialized_bytes(path_bytes).bounding_box();
             FloatRect::new(x, y, width, height).inflated(outset * 2.0, outset * 2.0)
-        },
-        is_one_path: true,
-        is_one_glyph: false,
+        })
     }
 }
 
@@ -90,6 +100,9 @@ impl Canvas2DState {
             match command_type {
                 DisplayListCommandType::Canvas2DFillPath => self.fill_path(painter, read_command(payload), payload),
                 DisplayListCommandType::Canvas2DStrokePath => self.stroke_path(painter, read_command(payload), payload),
+                DisplayListCommandType::Canvas2DDrawGlyphRuns => {
+                    self.draw_glyph_runs(painter, read_command(payload), payload);
+                }
                 DisplayListCommandType::Canvas2DClearRect => {
                     let command: Canvas2DClearRect = read_command(payload);
                     clear_rect(painter, command.rect, command.color);
@@ -166,6 +179,50 @@ impl Canvas2DState {
         with_paint(payload, &command.paint, &command.compositing, |paint| {
             self.draw_with_compositing(painter, &draw, paint, |painter, paint| {
                 painter.stroke(&shape, &stroke, paint);
+            });
+        });
+    }
+
+    fn draw_glyph_runs<P: ReplayPainter + ?Sized>(
+        &self,
+        painter: &mut P,
+        command: Canvas2DDrawGlyphRuns,
+        payload: &[u8],
+    ) {
+        let glyphs = values_of_span::<DisplayListGlyph>(payload, command.glyphs);
+        let runs = values_of_span::<Canvas2DGlyphRun>(payload, command.runs);
+        let glyph_runs = || {
+            let mut glyphs_after_run = &glyphs[..];
+            runs.iter()
+                .map_while(move |run| {
+                    let (run_glyphs, rest) = glyphs_after_run.split_at_checked(run.glyph_count as usize)?;
+                    glyphs_after_run = rest;
+                    Some(GlyphRunDraw {
+                        font_id: run.font_id,
+                        glyphs: Span::new(run_glyphs),
+                        baseline_start: command.translation,
+                        scale: 1.0,
+                        horizontal_scale: command.horizontal_scale,
+                        ..Default::default()
+                    })
+                })
+                .filter(|run| !run.glyphs.as_slice().is_empty())
+        };
+        let draw = Draw {
+            is_one_glyph: glyph_runs().map(|run| run.glyphs.as_slice().len()).sum::<usize>() == 1,
+            // NB: The text is one draw, so a filter of the context takes all of its runs at once.
+            is_several_painter_calls: glyph_runs().nth(1).is_some(),
+            ..Draw::new(payload, &command.compositing, |painter: &mut P| {
+                glyph_runs()
+                    .map(|run| painter.bounds_of_glyph_run(&run))
+                    .fold(FloatRect::default(), FloatRect::united)
+            })
+        };
+        with_paint(payload, &command.paint, &command.compositing, |paint| {
+            self.draw_with_compositing(painter, &draw, paint, |painter, paint| {
+                for run in glyph_runs() {
+                    painter.draw_glyph_run(&run, paint);
+                }
             });
         });
     }
@@ -287,15 +344,20 @@ impl Canvas2DState {
         }
         // https://html.spec.whatwg.org/multipage/canvas.html#filters
         // Filter coordinates are not affected by the current transformation matrix.
-        if !draw.compositing.filter_in_bitmap_space {
+        let in_bitmap_space = draw.compositing.filter_in_bitmap_space;
+        if !in_bitmap_space && !draw.is_several_painter_calls {
             let filtered_paint = Paint {
                 filter_bytes: draw.filter,
                 ..*paint
             };
             return draw_source(painter, &filtered_paint);
         }
-        set_matrix(painter, AffineTransform::identity());
-        let content_bounds = bounds_in_canvas_pixels(self.matrix, draw.bounds_for_layer(painter));
+        let content_bounds = if in_bitmap_space {
+            set_matrix(painter, AffineTransform::identity());
+            bounds_in_canvas_pixels(self.matrix, draw.bounds_for_layer(painter))
+        } else {
+            draw.bounds_for_layer(painter).filter(|bounds| is_finite_rect(*bounds))
+        };
         painter.push_layer(&ReplayLayer {
             blend_mode: paint.compositing_and_blending_operator,
             filter_bytes: draw.filter.as_ptr(),
@@ -429,6 +491,8 @@ fn with_paint<R>(
         ..Paint::new(source)
     });
 }
+
+impl ValueOfAnyBits for Canvas2DGlyphRun {}
 
 /// The values of an array span, which a tape may hold unaligned.
 fn values_of_span<T: ValueOfAnyBits + Copy>(payload: &[u8], span: DisplayListDataSpan) -> Cow<'_, [T]> {

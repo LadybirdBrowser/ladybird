@@ -13,7 +13,6 @@
 #include <AK/Math.h>
 #include <Compositor/Canvas2DCommandPlayer.h>
 #include <Compositor/CanvasHost.h>
-#include <Compositor/FontSkia.h>
 #include <Compositor/PaintingSurface.h>
 #include <Compositor/SkiaBackendContext.h>
 #include <Compositor/SkiaUtils.h>
@@ -27,7 +26,6 @@
 #include <core/SkCanvas.h>
 #include <core/SkColorFilter.h>
 #include <core/SkColorSpace.h>
-#include <core/SkFont.h>
 #include <core/SkImage.h>
 #include <core/SkMaskFilter.h>
 #include <core/SkPaint.h>
@@ -77,7 +75,6 @@ void Canvas2DCommandPlayer::play_command(DisplayListCommandType command_type, Re
     case DisplayListCommandType::command_type:                                      \
         play_command(read_display_list_object<Compositing::command_type>(payload)); \
         break;
-        PLAY_CANVAS_2D_COMMAND(Canvas2DDrawGlyphRuns)
         PLAY_CANVAS_2D_COMMAND(Canvas2DDrawImageFrame)
         PLAY_CANVAS_2D_COMMAND(Canvas2DDrawCanvas)
         PLAY_CANVAS_2D_COMMAND(Canvas2DDrawVideoFrame)
@@ -388,103 +385,6 @@ static void draw_with_compositing(SkCanvas& canvas, SkPaint& paint, Canvas2DComp
     canvas.saveLayer(nullptr, &layer_paint);
     draw_filtered(canvas, paint);
     canvas.restore();
-}
-
-void Canvas2DCommandPlayer::play_command(Canvas2DDrawGlyphRuns const& command)
-{
-    if (!m_resolvers.font)
-        return;
-    auto paint = paint_from(command.paint, command.compositing);
-    if (!paint.has_value())
-        return;
-
-    struct SkiaGlyphRun {
-        SkFont font;
-        Vector<SkGlyphID, 32> glyph_ids;
-        Vector<SkPoint, 32> glyph_positions;
-    };
-
-    auto tape_glyphs = inline_objects<DisplayListGlyph>(inline_data(command.glyphs));
-    auto tape_runs = inline_objects<Canvas2DGlyphRun>(inline_data(command.runs));
-    Vector<SkiaGlyphRun, 2> skia_runs;
-    skia_runs.ensure_capacity(tape_runs.size());
-    size_t first_glyph = 0;
-    for (auto const& run : tape_runs) {
-        // NB: The tape validation guarantees that the runs split the glyphs exactly.
-        auto run_glyphs = tape_glyphs.span().slice(first_glyph, run.glyph_count);
-        first_glyph += run.glyph_count;
-        auto const* font = m_resolvers.font(run.font_id.value());
-        if (!font || run_glyphs.is_empty() || font->is_invisible())
-            continue;
-
-        auto sk_font = skia_font(*font, 1);
-        if (!sk_font.has_value())
-            continue;
-
-        SkiaGlyphRun skia_run { .font = sk_font.release_value(), .glyph_ids = {}, .glyph_positions = {} };
-
-        // NB: Preserve canvas text's fractional baseline and unhinted outline geometry.
-        skia_run.font.setHinting(SkFontHinting::kNone);
-        skia_run.font.setForceAutoHinting(false);
-        skia_run.font.setBaselineSnap(false);
-
-        // NB: The scale goes on the font rather than the canvas, as it must not scale the paint of the text.
-        skia_run.font.setScaleX(skia_run.font.getScaleX() * command.horizontal_scale);
-
-        skia_run.glyph_ids.ensure_capacity(run_glyphs.size());
-        skia_run.glyph_positions.ensure_capacity(run_glyphs.size());
-        auto font_ascent = font->pixel_metrics().ascent;
-        for (auto const& glyph : run_glyphs) {
-            skia_run.glyph_ids.unchecked_append(static_cast<SkGlyphID>(glyph.glyph_id));
-            skia_run.glyph_positions.unchecked_append({ glyph.position.x() * command.horizontal_scale, glyph.position.y() + font_ascent });
-        }
-        skia_runs.unchecked_append(move(skia_run));
-    }
-
-    size_t glyph_count = 0;
-    for (auto const& run : skia_runs)
-        glyph_count += run.glyph_ids.size();
-
-    // NB: Only the layer of a shadow uses the bounds of the glyphs.
-    Optional<SkRect> glyph_bounds;
-    if (command.compositing.has_shadow) {
-        auto bounds = SkRect::MakeEmpty();
-        Vector<SkRect, 32> bounds_of_glyphs;
-        for (auto const& run : skia_runs) {
-            bounds_of_glyphs.resize(run.glyph_ids.size());
-            run.font.getBounds({ run.glyph_ids.data(), run.glyph_ids.size() }, { bounds_of_glyphs.data(), bounds_of_glyphs.size() }, nullptr);
-            for (size_t i = 0; i < bounds_of_glyphs.size(); ++i)
-                bounds.join(bounds_of_glyphs[i].makeOffset(run.glyph_positions[i]));
-        }
-        glyph_bounds = bounds.makeOffset(Gfx::to_skia_point(command.translation));
-    }
-
-    // NB: Not drawTextBlob(). Skia caches a drawn SkTextBlob once per subpixel origin, and finds a cached entry by
-    //     scanning every entry of that blob. Canvas text is often redrawn at moving fractional positions, which
-    //     piles up thousands of entries per blob and makes each draw scan all of them.
-    draw_with_compositing(m_surface->canvas(), *paint, command.compositing, { .bounds = glyph_bounds, .is_one_glyph = glyph_count == 1 }, [&](SkCanvas& canvas, SkPaint const& paint) {
-        auto draw_runs = [&](SkPaint const& run_paint) {
-            for (auto const& run : skia_runs)
-                canvas.drawGlyphs({ run.glyph_ids.data(), run.glyph_ids.size() }, { run.glyph_positions.data(), run.glyph_positions.size() }, Gfx::to_skia_point(command.translation), run.font, run_paint);
-        };
-
-        if (skia_runs.size() <= 1 || !paint.getImageFilter()) {
-            draw_runs(paint);
-            return;
-        }
-
-        // NB: The filter of the context applies to the text as a whole, so it goes on a layer that holds all runs.
-        //     Otherwise, what the filter makes of one run would land on top of the other runs.
-        SkPaint layer_paint;
-        layer_paint.setImageFilter(paint.refImageFilter());
-        layer_paint.setBlender(paint.refBlender());
-        SkPaint run_paint = paint;
-        run_paint.setImageFilter(nullptr);
-        run_paint.setBlender(nullptr);
-        canvas.saveLayer(nullptr, &layer_paint);
-        draw_runs(run_paint);
-        canvas.restore();
-    });
 }
 
 void Canvas2DCommandPlayer::clear_rect(Gfx::FloatRect const& rect, Gfx::Color color)

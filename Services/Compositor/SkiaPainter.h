@@ -82,6 +82,7 @@ struct PainterOptions {
     float gain_map_headroom { 1.f };
     // A canvas gives its colors in the color space of its surface, where a display list gives them in sRGB.
     bool colors_are_in_surface_color_space { false };
+    bool draws_text_unhinted_and_uncached { false };
 };
 
 // Paints with Skia whatever a Rust replay draws through the raster painter it is handed. It knows nothing of the
@@ -111,7 +112,8 @@ private:
     // What only the painter of a display list draws with.
     DisplayListRasterCache& raster_cache() const { return *m_resources.raster_cache(); }
 
-    void draw_glyph_run(Compositing::RustFFI::GlyphRunDraw const&);
+    void draw_glyph_run(Compositing::RustFFI::GlyphRunDraw const&, Compositing::RustFFI::FfiPaint const&);
+    void bounds_of_glyph_run(Compositing::RustFFI::GlyphRunDraw const&, Gfx::FloatRect&);
     void draw_image(Compositing::RustFFI::FfiImageSource const&, Compositing::RustFFI::ImageDraw const&);
 
     void set_matrix(Gfx::FloatMatrix4x4 const&);

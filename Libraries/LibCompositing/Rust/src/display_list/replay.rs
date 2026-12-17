@@ -165,7 +165,9 @@ pub trait ReplayPainter {
     /// Saves the matrix and the clip, which the next `pop` brings back.
     fn push(&mut self);
     fn clip_path_bytes(&mut self, path_bytes: &[u8], winding_rule: WindingRule, mode: ClipMode);
-    fn draw_glyph_run(&mut self, draw: &GlyphRunDraw<'_>);
+    fn draw_glyph_run(&mut self, draw: &GlyphRunDraw<'_>, paint: &Paint<'_, Self::Raster>);
+    /// The bounds of the glyphs as they are drawn, in the coordinates of the matrix.
+    fn bounds_of_glyph_run(&mut self, draw: &GlyphRunDraw<'_>) -> FloatRect;
     fn draw_image(&mut self, source: &ImageSource, draw: &ImageDraw);
     fn paints_on_gpu(&self) -> bool;
     fn make_raster(
@@ -1268,6 +1270,7 @@ fn paint_path_box_shadow<Painter: ReplayPainter + ?Sized>(
 fn draw_glyph_run_along_orientation<Painter: ReplayPainter + ?Sized>(
     canvas: &mut ReplayCanvas<'_, Painter>,
     draw: &GlyphRunDraw<'_>,
+    paint: &Paint<'_, Painter::Raster>,
     rect: IntRect,
     orientation: GlyphRunOrientation,
 ) {
@@ -1276,7 +1279,7 @@ fn draw_glyph_run_along_orientation<Painter: ReplayPainter + ?Sized>(
     // left.
     let rect = rect.to_float();
     let (degrees, shift) = match orientation {
-        GlyphRunOrientation::Horizontal => return canvas.painter.draw_glyph_run(draw),
+        GlyphRunOrientation::Horizontal => return canvas.painter.draw_glyph_run(draw, paint),
         GlyphRunOrientation::VerticalCounterclockwise => (-90.0, FloatPoint { x: 0.0, y: rect.height }),
         GlyphRunOrientation::Vertical => (90.0, FloatPoint { x: rect.width, y: 0.0 }),
     };
@@ -1284,7 +1287,7 @@ fn draw_glyph_run_along_orientation<Painter: ReplayPainter + ?Sized>(
         shift,
         rotation_about(rect.top_left(), degrees).value,
     ));
-    canvas.painter.draw_glyph_run(draw);
+    canvas.painter.draw_glyph_run(draw, paint);
     canvas.pop();
 }
 
@@ -1495,13 +1498,13 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
                 glyphs: span_of_validated_values(payload, command.glyphs),
                 baseline_start: command.translation,
                 scale: command.scale,
+                horizontal_scale: 1.0,
                 font_smoothing: command.font_smoothing,
                 lcd_antialiased: canvas.draws_glyph_run_with_lcd_antialiasing(&command),
-                color: command.color,
                 stroke_width: command.stroke_width,
-                ..Default::default()
             };
-            draw_glyph_run_along_orientation(canvas, &draw, command.rect, command.orientation);
+            let paint = Paint::new(PaintSource::Color(command.color));
+            draw_glyph_run_along_orientation(canvas, &draw, &paint, command.rect, command.orientation);
         }
         DisplayListCommandType::PaintTextShadow => {
             let command = read_command::<PaintTextShadow>(payload);
@@ -1513,13 +1516,16 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
                     glyphs: span_of_validated_values(payload, command.glyphs),
                     baseline_start: command.translation,
                     scale: command.scale,
+                    horizontal_scale: 1.0,
                     font_smoothing: command.font_smoothing,
-                    color: layer.color,
-                    blur_sigma: (layer.blur_radius / 2) as f32,
-                    color_glyphs_as_silhouettes: true,
                     ..Default::default()
                 };
-                draw_glyph_run_along_orientation(canvas, &draw, command.rect, command.orientation);
+                let paint = Paint {
+                    blur_sigma: (layer.blur_radius / 2) as f32,
+                    color_glyphs_as_silhouettes: true,
+                    ..Paint::new(PaintSource::Color(layer.color))
+                };
+                draw_glyph_run_along_orientation(canvas, &draw, &paint, command.rect, command.orientation);
                 canvas.pop();
             }
         }
@@ -3497,7 +3503,10 @@ mod tests {
         fn push(&mut self) {}
         fn clip_path_bytes(&mut self, _path_bytes: &[u8], _winding_rule: WindingRule, _mode: ClipMode) {}
 
-        fn draw_glyph_run(&mut self, _draw: &GlyphRunDraw<'_>) {}
+        fn draw_glyph_run(&mut self, _draw: &GlyphRunDraw<'_>, _paint: &Paint<'_, ()>) {}
+        fn bounds_of_glyph_run(&mut self, _draw: &GlyphRunDraw<'_>) -> FloatRect {
+            FloatRect::default()
+        }
         fn draw_image(&mut self, _source: &ImageSource, _draw: &ImageDraw) {}
         fn paints_on_gpu(&self) -> bool {
             false
