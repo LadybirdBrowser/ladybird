@@ -1194,14 +1194,24 @@ pub(crate) fn baselines_laid_out_child_gives_container(
     child: LaidOutChild<'_, impl BoxMetricCells>,
 ) -> DerivedBaselines {
     let baseline = |baseline_set, purpose| {
-        baseline_of_laid_out_child_for_purpose(
+        let position = baseline_of_laid_out_child_for_purpose(
             pass,
             child,
             baseline_set,
             ChildBaselineSource::Own,
             purpose,
             SynthesizedBaseline::default(),
-        )
+        );
+        let mirror_shift = mirror_shift_of_child_baseline_for_purpose(
+            pass,
+            child.node,
+            child.metrics,
+            child.content_baselines,
+            baseline_set,
+            ChildBaselineSource::Own,
+            purpose,
+        );
+        (position, mirror_shift)
     };
     let auto_block_baseline = |facts: &NodeFacts<'_>| {
         let display = facts.display();
@@ -1210,20 +1220,12 @@ pub(crate) fn baselines_laid_out_child_gives_container(
             && !facts.uses_button_layout()
             && facts.style().baseline_source() == crate::css::css_enums::baseline_source::AUTO
     };
-    let mut baselines = DerivedBaselines {
-        first: baseline(BaselineSet::First, BaselinePurpose::Container),
-        first_mirror_shift: mirror_shift_of_child_baseline(
-            pass,
-            child.node,
-            child.metrics,
-            child.content_baselines,
-            BaselineSet::First,
-            ChildBaselineSource::Own,
-        ),
-        ..Default::default()
-    };
-    if child.content_baselines.last.is_none() {
-        let facts = NodeFacts::new(pass, child.node);
+    let mut baselines = DerivedBaselines::default();
+    let first = baseline(BaselineSet::First, BaselinePurpose::Container);
+    (baselines.first, baselines.first_mirror_shift) = first;
+    let facts = NodeFacts::new(pass, child.node);
+    let content = child.content_baselines;
+    if content.last.is_none() {
         if facts.is_scroll_container() && !facts.is_in_user_agent_shadow_tree() && auto_block_baseline(&facts) {
             // https://drafts.csswg.org/css-align-3/#baseline-export
             // However, for legacy reasons if its baseline-source is auto (the initial value) a block-level or
@@ -1241,34 +1243,32 @@ pub(crate) fn baselines_laid_out_child_gives_container(
         return baselines;
     }
 
-    baselines.last = baseline(BaselineSet::Last, BaselinePurpose::Container);
-    baselines.last_mirror_shift = mirror_shift_of_child_baseline(
-        pass,
-        child.node,
-        child.metrics,
-        child.content_baselines,
-        BaselineSet::Last,
-        ChildBaselineSource::Own,
-    );
-    if pass.node_data(child.node).kind.get() == NodeKind::TableWrapper {
+    // The first and last sets use the same calculation unless a scroll
+    // container takes the last one from its block-end margin edge.
+    let same_set = content.first == content.last
+        && content.first_mirror_shift == content.last_mirror_shift
+        && !facts.is_scroll_container();
+    (baselines.last, baselines.last_mirror_shift) = if same_set {
+        first
+    } else {
+        baseline(BaselineSet::Last, BaselinePurpose::Container)
+    };
+    if facts.is_table_wrapper() {
         return baselines;
     }
-    if child.content_baselines.inline_alignment.is_none() {
-        let facts = NodeFacts::new(pass, child.node);
-        if !facts.is_scroll_container() && auto_block_baseline(&facts) {
-            return baselines;
-        }
+    if content.inline_alignment.is_none() && !facts.is_scroll_container() && auto_block_baseline(&facts) {
+        return baselines;
     }
-    baselines.inline_alignment = baseline(BaselineSet::Last, BaselinePurpose::InlineAlignment);
-    baselines.inline_alignment_mirror_shift = mirror_shift_of_child_baseline_for_purpose(
-        pass,
-        child.node,
-        child.metrics,
-        child.content_baselines,
-        BaselineSet::Last,
-        ChildBaselineSource::Own,
-        BaselinePurpose::InlineAlignment,
-    );
+    // Inline alignment chooses the first set, the last set or the inline
+    // baseline of the contents. Often a single line supplied all three.
+    (baselines.inline_alignment, baselines.inline_alignment_mirror_shift) = if same_set
+        && content.inline_alignment == content.first
+        && content.inline_alignment_mirror_shift == content.first_mirror_shift
+    {
+        first
+    } else {
+        baseline(BaselineSet::Last, BaselinePurpose::InlineAlignment)
+    };
     baselines
 }
 
