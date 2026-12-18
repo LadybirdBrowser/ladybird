@@ -160,7 +160,6 @@ bool web_canvas_2d_create_transport(EnvironmentSettingsObject&, Compositor::Comp
 EnvironmentSettingsObject* web_canvas_2d_canvas_relevant_settings_object(void* canvas_host);
 u64 web_canvas_2d_canvas_font_environment_generation(void* canvas_host, EnvironmentSettingsObject* offscreen_settings_object);
 void web_canvas_2d_canvas_update_style_for_font(void* canvas);
-bool web_canvas_2d_canvas_directionality_is_rtl(void* canvas);
 void web_canvas_2d_canvas_with_font_environment(void* canvas, EnvironmentSettingsObject* offscreen_settings_object, CanvasFontSteps, void* steps_context);
 void web_canvas_2d_canvas_environment(void* canvas_host, bool with_color_style, double* out_viewport_width, double* out_viewport_height, CSS::StyleValueFFI::FfiColorResolutionStyle* out_color_style);
 void web_canvas_2d_default_font_metrics(float* out_metrics);
@@ -311,12 +310,6 @@ void web_canvas_2d_canvas_update_style_for_font(void* canvas)
         return;
     Layout::ForcedReadScope read { document };
     document.update_style_for_element(DOM::AbstractElement { canvas_element }, DOM::Document::StyleUpdateMode::OnlyIfNeeded);
-}
-
-bool web_canvas_2d_canvas_directionality_is_rtl(void* canvas)
-{
-    auto& canvas_element = *static_cast<HTMLCanvasElement*>(static_cast<GC::Cell*>(canvas));
-    return canvas_element.directionality() == DOM::Element::Directionality::Rtl;
 }
 
 // Runs the steps with what the font of a context resolves against: the font source of its canvas, what the font

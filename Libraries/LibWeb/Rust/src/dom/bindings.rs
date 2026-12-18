@@ -3637,6 +3637,13 @@ pub fn tab_index(cx: impl OnMainThread, this: &NodeCell) -> i32 {
     html_focus::tab_index(&main_thread, element)
 }
 
+/// Whether the directionality of `this`, an element, is 'rtl'.
+/// https://html.spec.whatwg.org/multipage/dom.html#the-directionality
+pub fn element_directionality_is_rtl(cx: impl OnMainThread, this: &NodeCell) -> bool {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    crate::html::directionality::directionality(&mut main_thread, element) == crate::dom::hooks::DIRECTIONALITY_RTL
+}
+
 /// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-complete
 pub fn image_complete(cx: impl OnMainThread, this: &NodeCell) -> bool {
     let (mut main_thread, img) = main_thread_and_node(cx, this);
