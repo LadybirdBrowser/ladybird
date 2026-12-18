@@ -99,6 +99,11 @@ IN_ONE_LIBRARY = {
         "a dependency of libweb_bindings_rust and of libweb_rust, which is one library with it, whose archive LibWeb's "
         "library links, and which WebContent's processes reach the media server through",
     ),
+    "libscreencapture_rust": (
+        {"libweb_bindings_rust"},
+        "a dependency of libweb_bindings_rust alone, whose archive LibWeb's library links, and which WebContent's "
+        "processes reach their ScreenCaptureServer through",
+    ),
     "videodecoderserver_service": (
         {"mediaserver_service"},
         "the crate of the VideoDecoderServer process alone, whose archive only that program links; the unit tests of "

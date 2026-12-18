@@ -30,6 +30,7 @@ members = [
     "Libraries/LibMediaCodecs/Rust",
     "Libraries/LibRegex/Compiler/Rust",
     "Libraries/LibRegex/Rust",
+    "Libraries/LibScreenCapture/Rust",
     "Libraries/LibTest/Rust",
     "Libraries/LibTextCodec/Rust",
     "Libraries/LibUnicode/Rust",
