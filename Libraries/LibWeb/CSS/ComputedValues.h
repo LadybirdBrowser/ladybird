@@ -52,17 +52,6 @@ class ComputedStyleRecordView;
 class StyleComputer;
 class StyleScope;
 
-// https://drafts.csswg.org/css-contain-2/#containment-types
-struct Containment {
-    bool size_containment : 1 { false };
-    bool inline_size_containment : 1 { false };
-    bool layout_containment : 1 { false };
-    bool style_containment : 1 { false };
-    bool paint_containment : 1 { false };
-
-    bool operator==(Containment const&) const = default;
-};
-
 struct ContainerType {
     bool is_size_container : 1 { false };
     bool is_inline_size_container : 1 { false };
