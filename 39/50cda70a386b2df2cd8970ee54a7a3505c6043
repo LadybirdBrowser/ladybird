@@ -1,0 +1,9 @@
+Ladybird aligns overflowing display math to the inline start edge.
+Blink’s InlineOffsetForDisplayMathCentering() likewise returns zero
+when the content is wider than the formula. Gecko’s mathml.css
+uses -moz-center. WebKit’s RenderMathMLMath::layoutBlock() calls
+centerChildren() when the formula has room to spare.
+
+Chrome 159.0.8154.59 passed the scrolling checks in both directions.
+Firefox 151.0 placed the content at the start but scrollLeft stayed
+at zero. WebKit 26.5 widened the box to fit the content.
