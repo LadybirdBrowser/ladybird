@@ -8,7 +8,8 @@ use std::sync::{Arc, OnceLock};
 
 struct PathData {
     parsed: crate::svg::ParsedPath,
-    serialized: OnceLock<Vec<u16>>,
+    // NB: Boxed rather than a Vec, as the serialization never grows, which keeps the shared allocation within 64 bytes.
+    serialized: OnceLock<Box<[u16]>>,
 }
 
 /// Shared parsed path instructions, with serialization produced only when requested.
@@ -49,7 +50,8 @@ impl CssPath {
             return &[];
         }
         let data = self.data();
-        data.serialized.get_or_init(|| data.parsed.serialize_utf16())
+        data.serialized
+            .get_or_init(|| data.parsed.serialize_utf16().into_boxed_slice())
     }
 
     /// Hash the path consistently with `PartialEq`, without serializing it.
