@@ -1,0 +1,8 @@
+When the user installs an extension again after removing it, Ladybird
+records the time of that install. Firefox’s AddonInstall keeps an
+add-on’s installDate only when it updates an existing add-on, and a
+removed add-on is no longer one, so the install gets the current time.
+Chromium’s ExtensionPrefs keeps first_install_time only while the
+extension’s prefs exist, and DeleteExtensionPrefs() removes them at
+uninstall. WebKit’s extension support records no install time. All
+three are from reading the sources only.
