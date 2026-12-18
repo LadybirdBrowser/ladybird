@@ -36,8 +36,10 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QMouseEvent>
+#include <QMoveEvent>
 #include <QPointer>
 #include <QPushButton>
+#include <QResizeEvent>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QToolButton>
@@ -530,6 +532,40 @@ TEST_CASE(extension_popup_that_is_not_shown_yet_closes_once_the_user_goes_on)
 static QPointer<ExtensionWindow> open_extension_window()
 {
     return as_if<ExtensionWindow>(open_popup_window(request_for_popup_window("moz-extension://4b1d5a0e-5a3c-4a52-8e4c-1d1f0f3f8a11/page.html"sv)));
+}
+
+// Qt can move a window while it's being made: On macOS, making its view creates its native window, and when that
+// lands on another screen, the move arrives before the window has its view.
+TEST_CASE(an_extension_window_moved_before_it_has_its_view_opens)
+{
+    class MoveWhileMakingWindow final : public QObject {
+    public:
+        bool eventFilter(QObject* object, QEvent* event) override
+        {
+            auto* window = as_if<ExtensionWindow>(object);
+            if (!window || event->type() != QEvent::ChildAdded || m_has_moved)
+                return false;
+            m_has_moved = true;
+            QMoveEvent move_event({ 40, 40 }, window->pos());
+            QApplication::sendEvent(window, &move_event);
+            QResizeEvent resize_event({ 500, 400 }, window->size());
+            QApplication::sendEvent(window, &resize_event);
+            return false;
+        }
+
+        bool m_has_moved { false };
+    };
+
+    MoveWhileMakingWindow filter;
+    qApp->installEventFilter(&filter);
+    auto window = open_extension_window();
+    qApp->removeEventFilter(&filter);
+    EXPECT(filter.m_has_moved);
+    VERIFY(window);
+    EXPECT(window->isVisible());
+
+    window->close();
+    EXPECT(QTest::qWaitFor([&] { return !window; }));
 }
 
 TEST_CASE(only_the_popup_of_an_extension_page_opens_without_a_browser_window)
