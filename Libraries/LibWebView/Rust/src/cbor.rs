@@ -126,15 +126,17 @@ fn encode_head(buffer: &mut Vec<u8>, major_type: u8, argument: u64) {
     }
 }
 
+pub(crate) fn encode_bytes_into(buffer: &mut Vec<u8>, bytes: &[u8]) {
+    encode_head(buffer, 2, bytes.len() as u64);
+    buffer.extend_from_slice(bytes);
+}
+
 fn encode_into(buffer: &mut Vec<u8>, value: &Value) {
     match value {
         Value::Integer(integer) if *integer >= 0 => encode_head(buffer, 0, integer.unsigned_abs()),
         // NB: The argument of a negative integer n is -1 - n.
         Value::Integer(integer) => encode_head(buffer, 1, integer.unsigned_abs() - 1),
-        Value::Bytes(bytes) => {
-            encode_head(buffer, 2, bytes.len() as u64);
-            buffer.extend_from_slice(bytes);
-        }
+        Value::Bytes(bytes) => encode_bytes_into(buffer, bytes),
         Value::Text(text) => {
             encode_head(buffer, 3, text.len() as u64);
             buffer.extend_from_slice(text.as_bytes());
@@ -168,6 +170,7 @@ pub fn encode(value: &Value) -> Vec<u8> {
 pub enum DecodeError {
     CutOff,
     NestedTooDeep,
+    TooManyItems,
     /// A simple value other than false, true and null, or a floating-point number.
     UnsupportedSimpleValue,
     IntegerOutOfRange,
@@ -182,6 +185,7 @@ pub enum DecodeError {
 struct Decoder<'a> {
     input: &'a [u8],
     offset: usize,
+    items_left: usize,
 }
 
 impl<'a> Decoder<'a> {
@@ -221,6 +225,7 @@ impl<'a> Decoder<'a> {
     }
 
     fn decode_item(&mut self, depth: usize) -> Result<Value, DecodeError> {
+        self.items_left = self.items_left.checked_sub(1).ok_or(DecodeError::TooManyItems)?;
         if depth > MAXIMUM_NESTING_DEPTH {
             return Err(DecodeError::NestedTooDeep);
         }
@@ -292,14 +297,44 @@ impl<'a> Decoder<'a> {
 /// Decodes the one data item that the input starts with, and says how many bytes of the input the item took. Input
 /// from an authenticator is not trusted.
 pub fn decode(input: &[u8]) -> Result<(Value, usize), DecodeError> {
-    let mut decoder = Decoder { input, offset: 0 };
+    let mut decoder = Decoder {
+        input,
+        offset: 0,
+        items_left: usize::MAX,
+    };
     let value = decoder.decode_item(0)?;
     Ok((value, decoder.offset))
+}
+
+pub(crate) fn decode_exact(input: &[u8], tag: Option<u64>, max_items: usize) -> Option<Value> {
+    let mut decoder = Decoder {
+        input,
+        offset: 0,
+        items_left: max_items,
+    };
+    if let Some(tag) = tag {
+        let head = decoder.read_byte().ok()?;
+        if head >> 5 != 6 || decoder.read_argument(head & 31).ok()? != tag {
+            return None;
+        }
+    }
+    let value = decoder.decode_item(0).ok()?;
+    (decoder.remaining() == 0).then_some(value)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tagged_items_have_a_shared_budget() {
+        let input = &[0xd8, 98, 0x81, 0x81, 0xf6];
+        assert!(decode_exact(input, Some(98), 3).is_some());
+        assert!(decode_exact(input, Some(98), 2).is_none());
+        assert!(decode_exact(input, Some(97), 3).is_none());
+        assert!(decode_exact(input, None, 3).is_none());
+        assert!(decode_exact(&[0xf6, 0], None, 2).is_none());
+    }
 
     fn round_trip(value: &Value, encoded: &[u8]) {
         assert_eq!(encode(value), encoded);
