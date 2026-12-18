@@ -21,7 +21,7 @@ use crate::trusted_types::trusted_type_policy::{TrustedTypeName, get_trusted_typ
 pub(crate) use crate::html::navigable_container::{content_document, content_window, get_svg_document};
 
 fn srcdoc_attribute() -> ReflectedAttribute {
-    ReflectedAttribute::short("srcdoc").expect("srcdoc is a short string")
+    const { ReflectedAttribute::new("srcdoc") }
 }
 
 /// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#dom-iframe-srcdoc

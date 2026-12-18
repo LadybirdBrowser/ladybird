@@ -267,7 +267,7 @@ pub(crate) fn sanitizer_config_allows_attribute(
 
     // 10. If elementNamespace is the MathML namespace, localName is "href", namespace is null or the XLink namespace,
     //     and value contains a javascript: URL, then return false.
-    if element_namespace == Some(&*namespace::MATHML)
+    if element_namespace == Some(&namespace::MATHML)
         && attribute_name.name == "href"
         && attribute_name
             .namespace_

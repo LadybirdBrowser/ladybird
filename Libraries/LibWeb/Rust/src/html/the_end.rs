@@ -19,7 +19,6 @@ use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 use std::rc::Rc;
-use std::sync::LazyLock;
 
 use libgc_api::Trace;
 use libgc_api::Visitor;
@@ -68,13 +67,11 @@ enum Query {
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
-/// The interned string "DOMContentLoaded", which is too long to be a short string. Only the main thread reads it.
-static DOM_CONTENT_LOADED: LazyLock<ak::Utf16FlyString> =
-    LazyLock::new(|| ak::Utf16FlyString::from_utf8("DOMContentLoaded"));
+/// The raw word of the interned string "DOMContentLoaded".
+const DOM_CONTENT_LOADED: usize = ak::fly_string_raw!("DOMContentLoaded");
 
-/// The interned string "readystatechange", which is too long to be a short string. Only the main thread reads it.
-static READY_STATE_CHANGE: LazyLock<ak::Utf16FlyString> =
-    LazyLock::new(|| ak::Utf16FlyString::from_utf8("readystatechange"));
+/// The raw word of the interned string "readystatechange".
+const READY_STATE_CHANGE: usize = ak::fly_string_raw!("readystatechange");
 
 /// The operations C++ runs on the Document, see web_html_the_end_run().
 /// NB: Laid out as C++'s TheEndOperation.
@@ -279,7 +276,7 @@ pub(crate) fn update_the_current_document_readiness(document: &NodeCell, readine
     }
 
     // 4. Fire an event named readystatechange at document.
-    dispatch::fire_an_event(&mut main_thread, document_ref, READY_STATE_CHANGE.raw_identity(), 0);
+    dispatch::fire_an_event(&mut main_thread, document_ref, READY_STATE_CHANGE, 0);
 
     if readiness == DocumentReadyState::Complete {
         run(document, Operation::ReportFinishedLoading);
@@ -559,12 +556,7 @@ impl EndState {
         //    true.
         // SAFETY: The document is live.
         let document_ref = unsafe { NodeRef::from_cell(document, main_thread) };
-        dispatch::fire_an_event(
-            main_thread,
-            document_ref,
-            DOM_CONTENT_LOADED.raw_identity(),
-            EVENT_INIT_BUBBLES,
-        );
+        dispatch::fire_an_event(main_thread, document_ref, DOM_CONTENT_LOADED, EVENT_INIT_BUBBLES);
 
         // https://wicg.github.io/scroll-to-text-fragment/#invoking-text-directives
         // If the document has no parser, or its parser has stopped parsing, then:

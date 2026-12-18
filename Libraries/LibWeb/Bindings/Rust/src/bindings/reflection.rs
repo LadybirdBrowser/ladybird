@@ -17,7 +17,6 @@
 
 use core::ffi::c_void;
 use core::ptr::NonNull;
-use core::sync::atomic::{AtomicUsize, Ordering};
 
 use ak::{Utf16FlyString, Utf16String, Utf16StringUnits};
 use libjs_rust::api::{
@@ -440,27 +439,11 @@ macro_rules! reflected_attributes {
 }
 pub(crate) use reflected_attributes;
 
-/// The raw words of the interned local names of the content attributes whose names are not short strings, by the
-/// numbers of the attributes, which web_rust_define_reflected_attribute() interns before it defines the attribute.
-static INTERNED_CONTENT_ATTRIBUTES: [AtomicUsize; REFLECTED_ATTRIBUTES.len()] =
-    [const { AtomicUsize::new(0) }; REFLECTED_ATTRIBUTES.len()];
-
 /// The content attribute that the attribute of the number reflects.
 #[inline(always)]
 fn content_attribute<const NUMBER: usize>() -> ContentAttribute {
-    match const { ContentAttribute::short(REFLECTED_ATTRIBUTES[NUMBER].content_attribute) } {
-        Some(content_attribute) => content_attribute,
-        None => {
-            let raw = INTERNED_CONTENT_ATTRIBUTES[NUMBER].load(Ordering::Relaxed);
-            debug_assert_ne!(
-                raw, 0,
-                "the content attribute is interned before the attribute is defined"
-            );
-            // SAFETY: The raw word is that of an interned string that is never released, see
-            //         web_rust_define_reflected_attribute().
-            unsafe { ContentAttribute::from_raw(raw) }
-        }
-    }
+    // NB: Every content attribute is a short string or a static string, so its interned string is a constant.
+    const { ContentAttribute::new(REFLECTED_ATTRIBUTES[NUMBER].content_attribute) }
 }
 
 /// The element that the getter or the setter of the attribute of the number runs on.
@@ -1301,16 +1284,6 @@ fn is_ascii_digit(unit: u16) -> bool {
 /// Defines the reflected attribute of the number on an interface prototype object.
 pub(crate) fn define_reflected_attribute(vm: &Vm, realm: Gc<Realm>, prototype: Gc<Object>, number: usize) {
     let attribute = &REFLECTED_ATTRIBUTES[number];
-    if ContentAttribute::short(attribute.content_attribute).is_none() {
-        let interned = &INTERNED_CONTENT_ATTRIBUTES[number];
-        if interned.load(Ordering::Relaxed) == 0 {
-            // NB: The interned string lives for as long as the program does, as its raw word is never released.
-            interned.store(
-                ContentAttribute::leak(Utf16FlyString::from_utf8(attribute.content_attribute)).raw(),
-                Ordering::Relaxed,
-            );
-        }
-    }
     let [getter, setter]: [RawNativeFunctionPointer; 2] = REFLECTED_ATTRIBUTE_ACCESSORS[number];
     define_attribute(vm, realm, prototype, attribute.name, getter, setter);
 }

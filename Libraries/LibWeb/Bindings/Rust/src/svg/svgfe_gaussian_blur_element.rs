@@ -8,9 +8,8 @@
 //! https://drafts.csswg.org/filter-effects-1/#InterfaceSVGFEGaussianBlurElement
 
 use std::fmt::Write;
-use std::sync::LazyLock;
 
-use ak::{Utf16FlyString, Utf16String};
+use ak::Utf16String;
 use libweb_rust::dom::attributes::element_set_attribute_value;
 
 use crate::ak_format::{AsciiBuffer, write_ak_formatted};
@@ -69,7 +68,6 @@ pub(crate) fn edge_mode(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlRes
 /// Sets the stdDeviation attribute of the element to the two numbers, as the setStdDeviation() methods of
 /// feGaussianBlur and feDropShadow do.
 pub(crate) fn set_std_deviation_attribute(element: &DomNode, std_deviation_x: f32, std_deviation_y: f32) {
-    static STD_DEVIATION: LazyLock<Utf16FlyString> = LazyLock::new(|| Utf16FlyString::from_utf8("stdDeviation"));
     // NB: A float is written in at most 22 characters, as in "-123456790000000000000".
     let mut value = AsciiBuffer::<48>::new();
     write_ak_formatted(&mut value, std_deviation_x).expect("a float fits in the buffer");
@@ -79,7 +77,7 @@ pub(crate) fn set_std_deviation_attribute(element: &DomNode, std_deviation_x: f3
     unsafe {
         element_set_attribute_value(
             element.cell(),
-            &STD_DEVIATION,
+            &ak::fly_string!("stdDeviation"),
             Utf16String::from_ascii(value.as_bytes()),
         );
     }

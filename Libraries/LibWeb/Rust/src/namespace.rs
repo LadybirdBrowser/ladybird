@@ -6,14 +6,9 @@
 
 //! The namespaces of https://infra.spec.whatwg.org/#namespaces as interned strings, as LibWeb/Namespace.h has them.
 
-use std::sync::LazyLock;
-
 /// https://infra.spec.whatwg.org/#html-namespace
-pub(crate) static HTML: LazyLock<ak::Utf16FlyString> =
-    LazyLock::new(|| ak::Utf16FlyString::from_utf8("http://www.w3.org/1999/xhtml"));
+pub(crate) static HTML: ak::Utf16FlyString = ak::fly_string!("http://www.w3.org/1999/xhtml");
 /// https://infra.spec.whatwg.org/#mathml-namespace
-pub(crate) static MATHML: LazyLock<ak::Utf16FlyString> =
-    LazyLock::new(|| ak::Utf16FlyString::from_utf8("http://www.w3.org/1998/Math/MathML"));
+pub(crate) static MATHML: ak::Utf16FlyString = ak::fly_string!("http://www.w3.org/1998/Math/MathML");
 /// https://infra.spec.whatwg.org/#svg-namespace
-pub(crate) static SVG: LazyLock<ak::Utf16FlyString> =
-    LazyLock::new(|| ak::Utf16FlyString::from_utf8("http://www.w3.org/2000/svg"));
+pub(crate) static SVG: ak::Utf16FlyString = ak::fly_string!("http://www.w3.org/2000/svg");
