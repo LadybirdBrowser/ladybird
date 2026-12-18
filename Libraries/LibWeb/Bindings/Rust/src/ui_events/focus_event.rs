@@ -10,9 +10,7 @@ use core::ffi::c_void;
 use core::mem::offset_of;
 use core::ptr::NonNull;
 
-use std::sync::LazyLock;
-
-use ak::{Utf16FlyString, Utf16String};
+use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 use libweb_rust::dom::bindings::event_target_of_node;
 use libweb_rust::dom::dispatch::FocusEventType;
@@ -86,14 +84,14 @@ impl FocusEvent {
     }
 }
 
-/// The raw word of the interned string "focus", which is short.
-const FOCUS: usize = ak::utf16_short_string_raw("focus").expect("focus is a short string");
-/// The raw word of the interned string "blur", which is short.
-const BLUR: usize = ak::utf16_short_string_raw("blur").expect("blur is a short string");
-/// The raw word of the interned string "focusin", which is short.
-const FOCUSIN: usize = ak::utf16_short_string_raw("focusin").expect("focusin is a short string");
-/// The interned string "focusout", which is too long to be short.
-static FOCUSOUT: LazyLock<Utf16FlyString> = LazyLock::new(|| Utf16FlyString::from_utf8("focusout"));
+/// The raw word of the interned string "focus".
+const FOCUS: usize = ak::fly_string_raw!("focus");
+/// The raw word of the interned string "blur".
+const BLUR: usize = ak::fly_string_raw!("blur");
+/// The raw word of the interned string "focusin".
+const FOCUSIN: usize = ak::fly_string_raw!("focusin");
+/// The raw word of the interned string "focusout".
+const FOCUSOUT: usize = ak::fly_string_raw!("focusout");
 
 /// Creates the trusted FocusEvent of the type `event_type` that is to be fired at `target` or at the relevant global
 /// object of its node document, a Window, which it writes to `window`, and which the dispatch in libweb_rust calls
@@ -116,7 +114,7 @@ pub(crate) extern "C" fn web_dom_create_focus_event(
         FocusEventType::Focus => (FOCUS, false),
         FocusEventType::Blur => (BLUR, false),
         FocusEventType::Focusin => (FOCUSIN, true),
-        FocusEventType::Focusout => (FOCUSOUT.raw_identity(), true),
+        FocusEventType::Focusout => (FOCUSOUT, true),
     };
     let event = UIEventData {
         r#type,

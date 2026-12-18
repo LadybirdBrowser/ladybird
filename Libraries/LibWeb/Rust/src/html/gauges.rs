@@ -40,12 +40,6 @@ use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
-/// The raw word of the short string `name`, the name of an attribute of a progress or meter element.
-const fn short_string(name: &str) -> usize {
-    ak::utf16_short_string_raw(name)
-        .expect("the names of the attributes of a progress or meter element are short strings")
-}
-
 /// The result of parsing the attribute `name` of `element` with the rules for parsing floating-point number values,
 /// where it has the attribute and parsing it does not result in an error.
 /// https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#rules-for-parsing-floating-point-number-values
@@ -250,19 +244,13 @@ pub enum MeterMember {
 impl MeterMember {
     /// The content attribute that the IDL attribute sets.
     fn content_attribute(self) -> usize {
-        const VALUE: usize = short_string("value");
-        const MIN: usize = short_string("min");
-        const MAX: usize = short_string("max");
-        const LOW: usize = short_string("low");
-        const HIGH: usize = short_string("high");
-        const OPTIMUM: usize = short_string("optimum");
         match self {
-            Self::Value => VALUE,
-            Self::Min => MIN,
-            Self::Max => MAX,
-            Self::Low => LOW,
-            Self::High => HIGH,
-            Self::Optimum => OPTIMUM,
+            Self::Value => ak::fly_string_raw!("value"),
+            Self::Min => ak::fly_string_raw!("min"),
+            Self::Max => ak::fly_string_raw!("max"),
+            Self::Low => ak::fly_string_raw!("low"),
+            Self::High => ak::fly_string_raw!("high"),
+            Self::Optimum => ak::fly_string_raw!("optimum"),
         }
     }
 }
@@ -540,18 +528,16 @@ pub(crate) fn set_progress_member(
     value: f64,
     serialize: impl FnOnce(f64) -> ak::Utf16String,
 ) {
-    const VALUE: usize = short_string("value");
-    const MAX: usize = short_string("max");
     let (name, value) = match member {
         // INTEROP: Like other browsers, a negative value sets the value content attribute to zero.
-        ProgressMember::Value => (VALUE, if value < 0.0 { 0.0 } else { value }),
+        ProgressMember::Value => (ak::fly_string_raw!("value"), if value < 0.0 { 0.0 } else { value }),
         ProgressMember::Max => {
             // https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#xattr-reflectpositive
             // NB: A max that is not positive is ignored.
             if value <= 0.0 {
                 return;
             }
-            (MAX, value)
+            (ak::fly_string_raw!("max"), value)
         }
         ProgressMember::Position => unreachable!("the position IDL attribute is read-only"),
     };

@@ -17,8 +17,8 @@ use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
-/// The open attribute of details elements, a short string, which is its own interned string.
-const OPEN: usize = ak::utf16_short_string_raw("open").expect("open is a short string");
+/// The raw word of the interned string of the open attribute of details elements.
+const OPEN: usize = ak::fly_string_raw!("open");
 
 fn is_details_element(node: NodeRef) -> bool {
     node.class_id().is_a(NodeClassId::HTMLDetailsElement)
