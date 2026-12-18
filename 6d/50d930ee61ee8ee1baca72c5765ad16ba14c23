@@ -1,0 +1,42 @@
+Ladybird uses CanvasText over the translucent Highlight and #141414
+over the opaque SelectedItem in both schemes. The tint follows the
+brightness of the canvas underneath it. The opaque blue doesn’t.
+
+CSS Color 4 recommends WCAG AA for browser-supplied matching pairs,
+subject to user preferences. The CSSWG distinguished selected text
+from selected items and listed both pairs. It set no fixed alpha.
+https://drafts.csswg.org/css-color-4/#css-system-colors
+https://github.com/w3c/csswg-drafts/issues/4883
+https://github.com/w3c/csswg-drafts/issues/6008
+https://github.com/w3c/csswg-drafts/issues/6583
+
+The CSSWG also agreed to respect author colors on ::selection. So,
+the keywords resolve to legible pairs without changing how LibWeb
+paints selections or adjusting any colors the author specifies.
+https://github.com/w3c/csswg-drafts/issues/6150
+https://github.com/w3c/csswg-drafts/issues/6853
+
+These WCAG ratios use each scheme’s Canvas, rounding the composite
+sRGB channels to bytes before computing relative luminance. Each
+pair of columns gives light and dark, in that order. The other
+engines’ computed colors come from headless runs.
+
+                              Highlight         SelectedItem
+Ladybird before               1.57     2.90      2.49     7.39
+Ladybird after               13.38     6.35      7.39     7.39
+Chrome 159.0.8154.59         14.07     9.36     15.91     6.43
+Firefox 151.0                 2.94     2.55      2.94     8.63
+WebKit 26.5 (Playwright)     14.07     7.71     11.54    11.54
+
+Blink’s LayoutTheme::SystemColorFromColorProvider handles Highlight
+and HighlightText. DefaultSystemColor uses the active list box colors
+for selected items. WebKit’s RenderThemeMac::systemColor chooses the
+tint and selectedTextColor. RenderTheme::systemColor supplies the
+item pair. Ladybird matches the foreground choices of WebKit for
+selected text, keeping its own blue for both backgrounds.
+
+Gecko’s nsXPLookAndFeel::GetStandinForNativeColor uses the same blue
+and white for both light pairs. GenericDarkColor gives HighlightText
+a sentinel that SystemColor::compute resolves to currentColor. The
+probe got black. Both light pairs and the dark Highlight pair fall
+short of 4.5:1, so Ladybird differs there to keep the text legible.
