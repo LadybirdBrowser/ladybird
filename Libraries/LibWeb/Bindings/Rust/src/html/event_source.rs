@@ -13,10 +13,12 @@ use core::ptr::NonNull;
 use std::time::{Duration, Instant};
 
 use ak::Utf16String;
+use libhttp_rust::cache::CacheMode;
+use libhttp_rust::header::Header;
 use libjs_rust::api::{EmbedderCell, Gc, GcRefCell, GcWeak, MarkedVec, PrimitiveString, Realm, Trace, Value, Vm};
+use liburl_rust::Url;
 use liburl_rust::origin::Origin;
 use liburl_rust::url::ExcludeFragment;
-use liburl_rust::{RustUrl, Url};
 use libwebcommon_rust::fetch::mime::extract_mime_type;
 
 use crate::bindings::conversions::UsvString;
@@ -29,17 +31,15 @@ use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::event::Event;
 use crate::fetch::body::{ProcessBodyIncrementally, incrementally_read};
 use crate::fetch::infrastructure::fetch_controller::CppFetchController;
-use crate::fetch::infrastructure::http::requests::CppRequest;
+use crate::fetch::infrastructure::http::requests::{CppRequest, InitiatorType, materialize};
 use crate::fetch::infrastructure::http::response_view::CppResponseView;
+use crate::html::cors_setting_attribute::CORSSettingAttribute;
+use crate::html::fetch_client::FetchClient;
+use crate::html::fetching::create_a_potential_cors_request;
 use crate::html::message_event::{MessageEvent, MessageEventInit};
 use crate::platform::timer::CppTimer;
 
 unsafe extern "C" {
-    fn web_html_event_source_create_request(
-        settings: *mut c_void,
-        url: *const RustUrl,
-        use_credentials: bool,
-    ) -> *mut c_void;
     fn web_html_event_source_fetch(
         settings_object: *mut c_void,
         request: *mut c_void,
@@ -260,26 +260,34 @@ impl EventSource {
         let url_record = ev.url.get_or_init(|| url_record);
 
         // 6. Let corsAttributeState be Anonymous.
-        let mut use_credentials = false;
+        let mut cors_attribute_state = CORSSettingAttribute::Anonymous;
 
         // 7. If the value of eventSourceInitDict's withCredentials member is true, then set corsAttributeState to Use Credentials
         //    and set ev's withCredentials attribute to true.
         if event_source_init_dict.with_credentials {
-            use_credentials = true;
+            cors_attribute_state = CORSSettingAttribute::UseCredentials;
             ev.with_credentials.set(true);
         }
 
-        // Steps 8-12.
-        let rust_url = RustUrl::from_url(url_record);
-        // SAFETY: The settings object is live, the URL is lent for the call, and LibWeb hands over a reference to the
-        //         request.
-        let request = unsafe {
-            CppRequest::adopt(web_html_event_source_create_request(
-                settings.as_ptr(),
-                &raw const rust_url,
-                use_credentials,
-            ))
-        };
+        // 8. Let request be the result of creating a potential-CORS request given urlRecord, the empty string, and
+        //    corsAttributeState.
+        let mut request = create_a_potential_cors_request(url_record, None, cors_attribute_state);
+
+        // 9. Set request's client to settings.
+        request.client = Some(FetchClient::SettingsObject(settings));
+
+        // 10. User agents may set (`Accept`, `text/event-stream`) in request's header list.
+        request
+            .header_list
+            .borrow_mut()
+            .set(Header::new(b"Accept".as_slice(), b"text/event-stream".as_slice()));
+
+        // 11. Set request's cache mode to "no-store".
+        request.cache_mode = CacheMode::NoStore;
+
+        // 12. Set request's initiator type to "other".
+        request.initiator_type = Some(InitiatorType::Other);
+        let request = materialize(&request);
 
         // 13. Set ev's request to request.
         let request = ev.request.get_or_init(|| request);
