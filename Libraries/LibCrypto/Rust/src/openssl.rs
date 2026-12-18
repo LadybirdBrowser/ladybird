@@ -1492,74 +1492,118 @@ unsafe extern "C" fn verify_xpi_certificate(ok: c_int, ctx: *mut sys::X509_STORE
     }
 }
 
-/// Verify detached XPI CMS SignedData with one SHA-256 signer under the given DER trust anchor.
-/// The signer's validity dates are ignored. The rest of the chain is checked at the current time.
-/// Returns the code signing certificate's sole common name as UTF-8.
-pub fn verify_detached_xpi_signature(signature: &[u8], content: &[u8], root: &[u8]) -> Result<String, CryptoError> {
-    const CMS_BINARY: u32 = 0x80;
-    const X509_PURPOSE_ANY: c_int = 7;
+owned!(CertificateContext, X509_STORE_CTX, X509_STORE_CTX_free);
+owned!(CertificateStack, OPENSSL_STACK, OPENSSL_sk_free);
+
+impl Certificate {
+    fn from_der(der: &[u8]) -> Result<Self, CryptoError> {
+        let mut input = der.as_ptr();
+        let length = c_long::try_from(der.len()).map_err(|_| CryptoError::Backend)?;
+        // SAFETY: The decoder gets the length of the slice and allocates a fresh certificate.
+        let cert = Self::new(unsafe { sys::d2i_X509(ptr::null_mut(), &raw mut input, length) })?;
+        if input != der.as_ptr_range().end {
+            return failed();
+        }
+        Ok(cert)
+    }
+}
+
+struct XpiCertificates {
+    store: CertificateStore,
+    untrusted: CertificateStack,
+    issuers: Vec<Certificate>,
+}
+
+impl XpiCertificates {
+    fn new(root: &[u8], issuers: &[&[u8]]) -> Result<Self, CryptoError> {
+        const X509_PURPOSE_ANY: c_int = 7;
+        let root = Certificate::from_der(root)?;
+        // FIXME: Ladybird has no revocation or distrust data for add-on signing certificates.
+        // SAFETY: The store takes its own reference to the root. The stack borrows the issuers until both are dropped.
+        unsafe {
+            let store = CertificateStore::new(sys::X509_STORE_new())?;
+            check(sys::X509_STORE_add_cert(store.as_ptr(), root.as_ptr()))?;
+            sys::X509_STORE_set_verify_cb(store.as_ptr(), verify_xpi_certificate);
+            check(sys::X509_STORE_set_purpose(store.as_ptr(), X509_PURPOSE_ANY))?;
+            let untrusted = CertificateStack::new(sys::OPENSSL_sk_new_null())?;
+            let mut certificates = Self {
+                store,
+                untrusted,
+                issuers: Vec::new(),
+            };
+            for der in issuers {
+                let cert = Certificate::from_der(der)?;
+                check(sys::OPENSSL_sk_push(
+                    certificates.untrusted.as_ptr(),
+                    cert.as_ptr().cast(),
+                ))?;
+                certificates.issuers.push(cert);
+            }
+            Ok(certificates)
+        }
+    }
+
+    /// Verifies the chain of the leaf to the root, through the issuers and the certificates that came with the leaf.
+    ///
+    /// # Safety
+    /// The leaf and the certificates of the stack, which may be null, have to stay alive for the call.
+    unsafe fn verify_chain(
+        &self,
+        leaf: *mut sys::X509,
+        came_with_leaf: *mut sys::OPENSSL_STACK,
+    ) -> Result<(), CryptoError> {
+        // SAFETY: The context borrows the store, the leaf and the stack, which borrows its certificates, for its
+        // lifetime.
+        unsafe {
+            let untrusted = CertificateStack::new(sys::OPENSSL_sk_new_null())?;
+            for issuer in &self.issuers {
+                check(sys::OPENSSL_sk_push(untrusted.as_ptr(), issuer.as_ptr().cast()))?;
+            }
+            for index in 0..sys::OPENSSL_sk_num(came_with_leaf).max(0) {
+                check(sys::OPENSSL_sk_push(
+                    untrusted.as_ptr(),
+                    sys::OPENSSL_sk_value(came_with_leaf, index),
+                ))?;
+            }
+            let context = CertificateContext::new(sys::X509_STORE_CTX_new())?;
+            check(sys::X509_STORE_CTX_init(
+                context.as_ptr(),
+                self.store.as_ptr(),
+                leaf,
+                untrusted.as_ptr(),
+            ))?;
+            check(sys::X509_verify_cert(context.as_ptr()))
+        }
+    }
+}
+
+/// The certificates of a CMS signature, each of which the stack owns a reference to.
+struct CmsCertificates(*mut sys::OPENSSL_STACK);
+
+impl Drop for CmsCertificates {
+    fn drop(&mut self) {
+        // SAFETY: The stack and the references are owned, and are freed only here. A signature without certificates
+        // has a null stack, which has no entries.
+        unsafe {
+            for index in 0..sys::OPENSSL_sk_num(self.0).max(0) {
+                sys::X509_free(sys::OPENSSL_sk_value(self.0, index).cast());
+            }
+            sys::OPENSSL_sk_free(self.0);
+        }
+    }
+}
+
+unsafe fn xpi_signer_name(signer: *mut sys::X509) -> Result<String, CryptoError> {
     const KU_DIGITAL_SIGNATURE: u32 = 0x80;
     const XKU_CODE_SIGN: u32 = 8;
-    const NID_SHA256: c_int = 672;
     const NID_COMMON_NAME: c_int = 13;
-    let length = |bytes: &[u8]| c_long::try_from(bytes.len()).map_err(|_| CryptoError::Backend);
-    let mut input = signature.as_ptr();
-    let mut anchor = root.as_ptr();
-    // SAFETY: Each decoder has the length of its input and allocates a fresh object. The read-only BIO
-    // borrows content for this call. The store takes its own reference to the certificate.
-    let cms = unsafe {
-        let cms = Cms::new(sys::d2i_CMS_ContentInfo(
-            ptr::null_mut(),
-            &raw mut input,
-            length(signature)?,
-        ))?;
-        if input != signature.as_ptr_range().end || sys::CMS_is_detached(cms.as_ptr()) != 1 {
-            return failed();
-        }
-        let cert = Certificate::new(sys::d2i_X509(ptr::null_mut(), &raw mut anchor, length(root)?))?;
-        let store = CertificateStore::new(sys::X509_STORE_new())?;
-        check(sys::X509_STORE_add_cert(store.as_ptr(), cert.as_ptr()))?;
-        // CMS_verify defaults to S/MIME. Check code signing usage below instead.
-        sys::X509_STORE_set_verify_cb(store.as_ptr(), verify_xpi_certificate);
-        check(sys::X509_STORE_set_purpose(store.as_ptr(), X509_PURPOSE_ANY))?;
-        let data = Bio::new(sys::BIO_new_mem_buf(
-            content.as_ptr().cast(),
-            int_length(content.len())?,
-        ))?;
-        check(sys::CMS_verify(
-            cms.as_ptr(),
-            ptr::null_mut(),
-            store.as_ptr(),
-            data.as_ptr(),
-            ptr::null_mut(),
-            CMS_BINARY,
-        ))?;
-        cms
-    };
-
-    // SAFETY: After verification the signer info borrows the certificate and algorithms from the live CMS.
-    // The subject owns its entries. Copy the name using its explicit length, including any embedded NUL.
+    // SAFETY: The caller keeps the certificate alive. The subject owns its entries, and the name is copied by length.
     unsafe {
-        let infos = sys::CMS_get0_SignerInfos(cms.as_ptr());
-        if infos.is_null() || sys::OPENSSL_sk_num(infos) != 1 {
-            return failed();
-        }
-        let info = sys::OPENSSL_sk_value(infos, 0).cast();
-        let mut signer = ptr::null_mut();
-        let mut digest = ptr::null_mut();
-        sys::CMS_SignerInfo_get0_algs(info, ptr::null_mut(), &raw mut signer, &raw mut digest, ptr::null_mut());
-        if signer.is_null()
-            || digest.is_null()
-            || sys::X509_check_ca(signer) != 0
+        if sys::X509_check_ca(signer) != 0
             // OpenSSL returns all bits set when KeyUsage is absent.
             || sys::X509_get_key_usage(signer) & KU_DIGITAL_SIGNATURE == 0
             || sys::X509_get_extended_key_usage(signer) != XKU_CODE_SIGN
         {
-            return failed();
-        }
-        let mut object = ptr::null();
-        sys::X509_ALGOR_get0(&raw mut object, ptr::null_mut(), ptr::null_mut(), digest);
-        if sys::OBJ_obj2nid(object) != NID_SHA256 {
             return failed();
         }
         let subject = sys::X509_get_subject_name(signer);
@@ -1577,4 +1621,113 @@ pub fn verify_detached_xpi_signature(signature: &[u8], content: &[u8], root: &[u
         sys::CRYPTO_free(utf8.cast(), ptr::null(), 0);
         String::from_utf8(bytes).map_err(|_| CryptoError::Backend)
     }
+}
+
+#[derive(Clone, Copy)]
+pub enum XpiDigest {
+    Sha1,
+    Sha256,
+}
+
+pub fn verify_detached_xpi_signature(
+    signature: &[u8],
+    content: &[u8],
+    root: &[u8],
+    issuers: &[&[u8]],
+) -> Result<(String, XpiDigest), CryptoError> {
+    const CMS_NO_SIGNER_CERT_VERIFY: u32 = 0x20;
+    const CMS_BINARY: u32 = 0x80;
+    const NID_SHA1: c_int = 64;
+    const NID_SHA256: c_int = 672;
+    let certificates = XpiCertificates::new(root, issuers)?;
+    let mut input = signature.as_ptr();
+    // SAFETY: The decoder gets the input length and allocates a fresh object. The BIO borrows content, and the store
+    // and untrusted certificates outlive verification. The signer info and its certificate belong to the live CMS.
+    unsafe {
+        let cms = Cms::new(sys::d2i_CMS_ContentInfo(
+            ptr::null_mut(),
+            &raw mut input,
+            c_long::try_from(signature.len()).map_err(|_| CryptoError::Backend)?,
+        ))?;
+        let infos = sys::CMS_get0_SignerInfos(cms.as_ptr());
+        if input != signature.as_ptr_range().end
+            || sys::CMS_is_detached(cms.as_ptr()) != 1
+            || infos.is_null()
+            || sys::OPENSSL_sk_num(infos) != 1
+        {
+            return failed();
+        }
+        let data = Bio::new(sys::BIO_new_mem_buf(
+            content.as_ptr().cast(),
+            int_length(content.len())?,
+        ))?;
+        check(sys::CMS_verify(
+            cms.as_ptr(),
+            certificates.untrusted.as_ptr(),
+            certificates.store.as_ptr(),
+            data.as_ptr(),
+            ptr::null_mut(),
+            CMS_BINARY | CMS_NO_SIGNER_CERT_VERIFY,
+        ))?;
+        let info = sys::OPENSSL_sk_value(infos, 0).cast();
+        let mut signer = ptr::null_mut();
+        let mut digest = ptr::null_mut();
+        sys::CMS_SignerInfo_get0_algs(info, ptr::null_mut(), &raw mut signer, &raw mut digest, ptr::null_mut());
+        if signer.is_null() || digest.is_null() {
+            return failed();
+        }
+        // NB: Not every OpenSSL that Ladybird builds against lets CMS_verify build the chain of the signer through
+        //     certificates that are not in the signature, so the chain is verified here, as that of a COSE signature is.
+        let embedded = CmsCertificates(sys::CMS_get1_certs(cms.as_ptr()));
+        certificates.verify_chain(signer, embedded.0)?;
+        let mut object = ptr::null();
+        sys::X509_ALGOR_get0(&raw mut object, ptr::null_mut(), ptr::null_mut(), digest);
+        let digest = match sys::OBJ_obj2nid(object) {
+            NID_SHA1 => XpiDigest::Sha1,
+            NID_SHA256 => XpiDigest::Sha256,
+            _ => return failed(),
+        };
+        Ok((xpi_signer_name(signer)?, digest))
+    }
+}
+
+pub fn verify_xpi_ecdsa_signature(
+    signature: &[u8],
+    digest: &[u8],
+    leaf: &[u8],
+    root: &[u8],
+    issuers: &[&[u8]],
+) -> Result<String, CryptoError> {
+    let certificates = XpiCertificates::new(root, issuers)?;
+    let leaf = Certificate::from_der(leaf)?;
+    // SAFETY: The context borrows the store, leaf and issuer stack for its lifetime. X509_get_pubkey returns an owned
+    // reference, and the group name buffer has the capacity passed to OpenSSL.
+    let (signer, key) = unsafe {
+        certificates.verify_chain(leaf.as_ptr(), ptr::null_mut())?;
+        let signer = xpi_signer_name(leaf.as_ptr())?;
+        let key = Pkey::new(sys::X509_get_pubkey(leaf.as_ptr()))?;
+        check(sys::EVP_PKEY_is_a(key.as_ptr(), c"EC".as_ptr()))?;
+        let mut group = [0u8; 32];
+        let mut length = 0;
+        check(sys::EVP_PKEY_get_group_name(
+            key.as_ptr(),
+            group.as_mut_ptr().cast(),
+            group.len(),
+            &raw mut length,
+        ))?;
+        let width = match group.get(..length) {
+            Some(b"prime256v1") => 32,
+            Some(b"secp384r1") => 48,
+            Some(b"secp521r1") => 66,
+            _ => return failed(),
+        };
+        if signature.len() != width * 2 {
+            return failed();
+        }
+        (signer, key)
+    };
+    if !ecdsa_verify(&key, digest, signature)? {
+        return failed();
+    }
+    Ok(signer)
 }

@@ -8,10 +8,12 @@
 //! which in turn authenticates the uncompressed bytes of every other file (including COSE metadata).
 //! https://github.com/mozilla-services/autograph/blob/main/signer/xpi/README.md
 
+mod cose;
+
 use std::collections::HashSet;
 
 use base64::{Engine, engine::general_purpose::STANDARD};
-use libcrypto_rust::{ShaHashKind, sha_digest, verify_detached_xpi_signature};
+use libcrypto_rust::{ShaHashKind, XpiDigest, sha_digest, verify_detached_xpi_signature};
 
 use super::manifest;
 use super::registry::LoadError;
@@ -19,6 +21,14 @@ use super::zip_archive::ZipArchive;
 
 // DER from https://github.com/mozilla-firefox/firefox/blob/main/security/manager/ssl/addons-public.pem
 const ROOT: &[u8] = include_bytes!("addons-public.der");
+const ISSUERS: &[&[u8]] = &[
+    include_bytes!("addons-public-intermediate.der"),
+    include_bytes!("addons-public-2018-intermediate.der"),
+];
+const COSE_SIGNATURE: &str = "META-INF/cose.sig";
+const COSE_MANIFEST: &str = "META-INF/cose.manifest";
+const MAX_SIGNATURE: u64 = 256 * 1024;
+const MAX_MANIFEST: u64 = 32 * 1024 * 1024;
 const SIGNATURE: &str = "META-INF/mozilla.rsa";
 const SIGNED_FILE: &str = "META-INF/mozilla.sf";
 const MANIFEST: &str = "META-INF/manifest.mf";
@@ -39,31 +49,83 @@ pub(super) fn verify<'a>(
     let root = TEST_TRUST_ANCHOR.get();
     #[cfg(not(test))]
     let root = ROOT;
-    verify_with_root(archive, declared_id, root, known_ids)
+    verify_with_root(archive, declared_id, root, ISSUERS, known_ids)
 }
 
 fn verify_with_root<'a>(
     archive: &ZipArchive,
     declared_id: Option<&str>,
     root: &[u8],
+    issuers: &[&[u8]],
     known_ids: impl Iterator<Item = &'a str>,
 ) -> Result<Option<String>, LoadError> {
-    if !archive.file_names().any(|name| {
-        let Some((directory, file)) = name.split_once('/') else {
-            return false;
-        };
-        directory.eq_ignore_ascii_case("META-INF")
-            && matches!(
-                file.to_ascii_lowercase().as_str(),
-                "mozilla.rsa" | "mozilla.sf" | "manifest.mf" | "cose.manifest" | "cose.sig"
-            )
-    }) {
+    let mut signed = false;
+    let mut has_cose = false;
+    for name in archive.file_names() {
+        if name.eq_ignore_ascii_case(COSE_SIGNATURE) || name.eq_ignore_ascii_case(COSE_MANIFEST) {
+            if !matches!(name, COSE_SIGNATURE | COSE_MANIFEST) {
+                return Err(LoadError::InvalidSignature);
+            }
+            has_cose = true;
+        } else if [SIGNATURE, SIGNED_FILE, MANIFEST]
+            .iter()
+            .any(|file| name.eq_ignore_ascii_case(file))
+        {
+            signed = true;
+        }
+    }
+    if !signed && !has_cose {
         return Ok(None);
     }
-    let (signer, signed_file) = signed_metadata(archive, root).ok_or(LoadError::InvalidSignature)?;
+    let read = |name: &str, limit| {
+        if archive.file_length(name).is_none_or(|size| size > limit) {
+            return Err(LoadError::InvalidSignature);
+        }
+        archive
+            .read(name)
+            .and_then(Result::ok)
+            .ok_or(LoadError::InvalidSignature)
+    };
+    let cose = if has_cose {
+        let bytes = read(COSE_SIGNATURE, MAX_SIGNATURE)?;
+        let signature = cose::SignedManifest::parse(&bytes).ok_or(LoadError::InvalidSignature)?;
+        Some((signature, read(COSE_MANIFEST, MAX_MANIFEST)?))
+    } else {
+        None
+    };
+    let signature = read(SIGNATURE, MAX_SIGNATURE)?;
+    let signed_file = read(SIGNED_FILE, 4096)?;
+    let (signer, algorithm) = verify_detached_xpi_signature(&signature, &signed_file, root, issuers)
+        .map_err(|_| LoadError::InvalidSignature)?;
+    if matches!(algorithm, XpiDigest::Sha1) && cose.is_none() {
+        return Err(LoadError::InvalidSignature);
+    }
     let id = signer_id(&signer, declared_id, known_ids)?;
-    // Reject unrelated signers before inflating and hashing the package contents.
-    verify_contents(archive, &signed_file).ok_or(LoadError::InvalidSignature)?;
+    let manifest = read(MANIFEST, MAX_MANIFEST)?;
+    let signed_file = str::from_utf8(&signed_file).map_err(|_| LoadError::InvalidSignature)?;
+    let manifest_field = match algorithm {
+        XpiDigest::Sha1 => "SHA1-Digest-Manifest: ",
+        XpiDigest::Sha256 => "SHA256-Digest-Manifest: ",
+    };
+    if signed_file.lines().next() != Some("Signature-Version: 1.0")
+        || field(signed_file, manifest_field) != Some(manifest_digest(algorithm, &manifest)?.as_str())
+    {
+        return Err(LoadError::InvalidSignature);
+    }
+    verify_contents(archive, &manifest, algorithm, &[SIGNATURE, SIGNED_FILE, MANIFEST])
+        .ok_or(LoadError::InvalidSignature)?;
+    if let Some((signature, manifest)) = cose {
+        signature
+            .verify(&manifest, &signer, root, issuers)
+            .ok_or(LoadError::InvalidSignature)?;
+        verify_contents(
+            archive,
+            &manifest,
+            XpiDigest::Sha256,
+            &[SIGNATURE, SIGNED_FILE, MANIFEST, COSE_SIGNATURE, COSE_MANIFEST],
+        )
+        .ok_or(LoadError::InvalidSignature)?;
+    }
     Ok(Some(id))
 }
 
@@ -98,30 +160,20 @@ fn signer_id<'a>(
     Err(LoadError::InvalidSignature)
 }
 
-fn signed_metadata(archive: &ZipArchive, root: &[u8]) -> Option<(String, Vec<u8>)> {
-    let read = |name, limit| {
-        if archive.file_length(name)? > limit {
-            return None;
-        }
-        archive.read(name)?.ok()
-    };
-    let signature = read(SIGNATURE, 256 * 1024)?;
-    let signed_file = read(SIGNED_FILE, 4096)?;
-    let signer = verify_detached_xpi_signature(&signature, &signed_file, root).ok()?;
-    Some((signer, signed_file))
+fn manifest_digest(algorithm: XpiDigest, bytes: &[u8]) -> Result<String, LoadError> {
+    match algorithm {
+        XpiDigest::Sha1 => sha_digest(ShaHashKind::Sha1, bytes)
+            .map(|hash| STANDARD.encode(hash))
+            .map_err(|_| LoadError::InvalidSignature),
+        XpiDigest::Sha256 => digest(bytes),
+    }
 }
 
-fn verify_contents(archive: &ZipArchive, signed_file: &[u8]) -> Option<()> {
-    if archive.file_length(MANIFEST)? > 32 * 1024 * 1024 {
-        return None;
-    }
-    let manifest = archive.read(MANIFEST)?.ok()?;
-    let signed_file = str::from_utf8(signed_file).ok()?;
-    if signed_file.lines().next()? != "Signature-Version: 1.0"
-        || field(signed_file, "SHA256-Digest-Manifest: ")? != digest(&manifest).ok()?
-    {
-        return None;
-    }
+fn verify_contents(archive: &ZipArchive, manifest: &[u8], algorithm: XpiDigest, excluded: &[&str]) -> Option<()> {
+    let digest_field = match algorithm {
+        XpiDigest::Sha1 => "SHA1-Digest: ",
+        XpiDigest::Sha256 => "SHA256-Digest: ",
+    };
     // JAR names can wrap in the middle of a UTF-8 character. Unfold before decoding.
     let mut unfolded = Vec::with_capacity(manifest.len());
     for line in manifest.split(|byte| *byte == b'\n') {
@@ -139,13 +191,12 @@ fn verify_contents(archive: &ZipArchive, signed_file: &[u8]) -> Option<()> {
     if sections.next()? != "Manifest-Version: 1.0" {
         return None;
     }
-    let mut remaining: HashSet<_> = archive
-        .file_names()
-        .filter(|name| !matches!(*name, SIGNATURE | SIGNED_FILE | MANIFEST))
-        .collect();
+    let mut remaining: HashSet<_> = archive.file_names().filter(|name| !excluded.contains(name)).collect();
     for section in sections {
         let name = field(section, "Name: ")?;
-        if !remaining.remove(name) || field(section, "SHA256-Digest: ")? != digest(&archive.read(name)?.ok()?).ok()? {
+        if !remaining.remove(name)
+            || field(section, digest_field)? != manifest_digest(algorithm, &archive.read(name)?.ok()?).ok()?
+        {
             return None;
         }
     }
@@ -206,20 +257,21 @@ mod tests {
                 &archive,
                 None,
                 include_bytes!("testdata/expired-root.der"),
+                &[],
                 std::iter::empty()
             ),
             Err(LoadError::InvalidSignature)
         );
         for declared in [None, Some("test@example.com")] {
             assert_eq!(
-                verify_with_root(&archive, declared, TEST_ROOT, std::iter::empty())
+                verify_with_root(&archive, declared, TEST_ROOT, &[], std::iter::empty())
                     .unwrap()
                     .as_deref(),
                 Some("test@example.com")
             );
         }
         assert_eq!(
-            verify_with_root(&archive, Some("other@example.com"), TEST_ROOT, std::iter::empty()),
+            verify_with_root(&archive, Some("other@example.com"), TEST_ROOT, &[], std::iter::empty()),
             Err(LoadError::InvalidSignature)
         );
     }
@@ -230,7 +282,7 @@ mod tests {
         let check = |entries: &[TestEntry]| {
             let modified = ZipArchive::new(archive_of(entries)).unwrap();
             assert_eq!(
-                verify_with_root(&modified, None, TEST_ROOT, std::iter::empty()),
+                verify_with_root(&modified, None, TEST_ROOT, &[], std::iter::empty()),
                 Err(LoadError::InvalidSignature)
             );
         };
@@ -248,5 +300,83 @@ mod tests {
         }
         entries.push(TestEntry::new("extra.js", b"unexpected", false));
         check(&entries);
+    }
+
+    const COSE_ROOT: &[u8] = include_bytes!("testdata/cose/root.der");
+    const REPLACEMENT: &[u8] = include_bytes!("testdata/cose/issuer.der");
+
+    const INVALID: Result<Option<String>, LoadError> = Err(LoadError::InvalidSignature);
+
+    macro_rules! check_package {
+        ($test:ident, $package:literal, $expected:expr) => {
+            #[test]
+            fn $test() {
+                let archive =
+                    ZipArchive::new(include_bytes!(concat!("testdata/cose/", $package, ".xpi")).to_vec()).unwrap();
+                assert_eq!(
+                    verify_with_root(&archive, None, COSE_ROOT, &[], std::iter::empty()),
+                    $expected
+                );
+            }
+        };
+    }
+
+    check_package!(sha1_with_cose, "sha1-valid", Ok(Some("test@example.com".to_owned())));
+    check_package!(
+        sha1_ignores_unselected_sha256_fields,
+        "sha1-wrong-sha256",
+        Ok(Some("test@example.com".to_owned()))
+    );
+    check_package!(
+        all_three_ecdsa_algorithms,
+        "sha256-multiple",
+        Ok(Some("test@example.com".to_owned()))
+    );
+    check_package!(sha1_alone, "sha1-alone", INVALID);
+    check_package!(sha1_requires_valid_cose, "sha1-bad-cose", INVALID);
+    check_package!(sha1_checks_sf, "sha1-bad-sf", INVALID);
+    check_package!(sha1_checks_entries, "sha1-bad-entry", INVALID);
+    check_package!(sha256_checks_cose, "sha256-bad-cose", INVALID);
+    check_package!(every_cose_signature_must_verify, "sha256-bad-second", INVALID);
+    check_package!(invalid_pkcs7, "sha256-bad-cms", INVALID);
+    check_package!(missing_pkcs7, "sha256-no-cms", INVALID);
+    check_package!(missing_cose_manifest, "sha256-sig-only", INVALID);
+    check_package!(missing_cose_signature, "sha256-manifest-only", INVALID);
+    check_package!(unsigned_cose_entry, "sha256-missing", INVALID);
+    check_package!(unknown_cose_entry, "sha256-extra", INVALID);
+    check_package!(wrong_cose_digest, "sha256-digest", INVALID);
+    check_package!(different_signers, "sha256-different-id", INVALID);
+    check_package!(untrusted_cose_issuer, "sha256-untrusted", INVALID);
+    check_package!(unsupported_algorithm, "sha256-algorithm", INVALID);
+    check_package!(malformed_cbor, "sha256-malformed", INVALID);
+    check_package!(oversized_header, "sha256-oversized", INVALID);
+    check_package!(trailing_data, "sha256-trailing", INVALID);
+    check_package!(expired_issuer, "sha256-expired", INVALID);
+
+    #[test]
+    fn replacement_issuer_for_both_signatures() {
+        let archive = ZipArchive::new(include_bytes!("testdata/cose/sha256-expired.xpi").to_vec()).unwrap();
+        assert_eq!(
+            verify_with_root(&archive, None, COSE_ROOT, &[REPLACEMENT], std::iter::empty()),
+            Ok(Some("test@example.com".to_owned()))
+        );
+    }
+
+    #[test]
+    fn replacement_issuers_are_not_trust_anchors() {
+        let archive = ZipArchive::new(include_bytes!("testdata/cose/sha256-expired.xpi").to_vec()).unwrap();
+        assert_eq!(
+            verify_with_root(&archive, None, TEST_ROOT, &[REPLACEMENT], std::iter::empty()),
+            INVALID
+        );
+    }
+
+    #[test]
+    fn dual_signatures_must_match_the_declared_id() {
+        let archive = ZipArchive::new(include_bytes!("testdata/cose/sha1-valid.xpi").to_vec()).unwrap();
+        assert_eq!(
+            verify_with_root(&archive, Some("other@example.com"), COSE_ROOT, &[], std::iter::empty()),
+            INVALID
+        );
     }
 }

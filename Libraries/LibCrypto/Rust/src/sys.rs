@@ -354,6 +354,13 @@ unsafe extern "C" {
         length: usize,
     ) -> *mut EVP_PKEY;
     pub(crate) fn EVP_PKEY_get_size(key: *const EVP_PKEY) -> c_int;
+    pub(crate) fn EVP_PKEY_is_a(key: *const EVP_PKEY, name: *const c_char) -> c_int;
+    pub(crate) fn EVP_PKEY_get_group_name(
+        key: *const EVP_PKEY,
+        name: *mut c_char,
+        size: usize,
+        length: *mut usize,
+    ) -> c_int;
     pub(crate) fn EVP_PKEY_get_bits(key: *const EVP_PKEY) -> c_int;
     pub(crate) fn EVP_PKEY_public_check(context: *mut EVP_PKEY_CTX) -> c_int;
     pub(crate) fn EVP_PKEY_private_check(context: *mut EVP_PKEY_CTX) -> c_int;
@@ -491,6 +498,10 @@ unsafe extern "C" {
         flags: c_uint,
     ) -> c_int;
     pub(crate) fn CMS_get0_SignerInfos(cms: *mut CMS_ContentInfo) -> *mut OPENSSL_STACK;
+    pub(crate) fn CMS_get1_certs(cms: *mut CMS_ContentInfo) -> *mut OPENSSL_STACK;
+    pub(crate) fn OPENSSL_sk_new_null() -> *mut OPENSSL_STACK;
+    pub(crate) fn OPENSSL_sk_free(stack: *mut OPENSSL_STACK);
+    pub(crate) fn OPENSSL_sk_push(stack: *mut OPENSSL_STACK, data: *const c_void) -> c_int;
     pub(crate) fn OPENSSL_sk_num(stack: *const OPENSSL_STACK) -> c_int;
     pub(crate) fn OPENSSL_sk_value(stack: *const OPENSSL_STACK, index: c_int) -> *mut c_void;
     pub(crate) fn CMS_SignerInfo_get0_algs(
@@ -510,6 +521,16 @@ unsafe extern "C" {
         store: *mut X509_STORE,
         callback: unsafe extern "C" fn(c_int, *mut X509_STORE_CTX) -> c_int,
     );
+    pub(crate) fn X509_STORE_CTX_new() -> *mut X509_STORE_CTX;
+    pub(crate) fn X509_STORE_CTX_free(ctx: *mut X509_STORE_CTX);
+    pub(crate) fn X509_STORE_CTX_init(
+        ctx: *mut X509_STORE_CTX,
+        store: *mut X509_STORE,
+        leaf: *mut X509,
+        untrusted: *mut OPENSSL_STACK,
+    ) -> c_int;
+    pub(crate) fn X509_verify_cert(ctx: *mut X509_STORE_CTX) -> c_int;
+    pub(crate) fn X509_get_pubkey(cert: *mut X509) -> *mut EVP_PKEY;
     pub(crate) fn X509_STORE_CTX_get_error(ctx: *const X509_STORE_CTX) -> c_int;
     pub(crate) fn X509_STORE_CTX_get_error_depth(ctx: *const X509_STORE_CTX) -> c_int;
     pub(crate) fn X509_STORE_set_purpose(store: *mut X509_STORE, purpose: c_int) -> c_int;
