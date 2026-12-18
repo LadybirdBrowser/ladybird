@@ -10,6 +10,7 @@
 #include <LibWeb/CSS/Parser/Parser.h>
 #include <LibWeb/CSS/Parser/SyntaxParsing.h>
 #include <LibWeb/CSS/PresentationalHint.h>
+#include <LibWeb/CSS/PropertyID.h>
 #include <LibWeb/CSS/RustDeclarationBlock.h>
 #include <LibWeb/CSS/RustPageSelectors.h>
 #include <LibWeb/CSS/RustRule.h>

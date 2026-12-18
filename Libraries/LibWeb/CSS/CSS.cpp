@@ -53,7 +53,7 @@ bool web_css_namespace_is_registered(void* document, FlatPtr name)
 StyleValueData const* web_css_namespace_parse_initial_value_descriptor(void* document, FlatPtr value)
 {
     Parser::ParsingParams parsing_params { document_from_abi(document) };
-    return into_rust(parse_css_descriptor(parsing_params, AtRuleID::Property, DescriptorNameAndID::from_id(DescriptorID::InitialValue), Utf16String::adopt_raw(value)));
+    return into_rust(parse_css_descriptor(parsing_params, AtRuleID::Property, DescriptorID::InitialValue, Utf16String::adopt_raw(value)));
 }
 
 StyleValueData const* web_css_namespace_parse_with_a_syntax(void* document, FlatPtr value, void const* syntax)

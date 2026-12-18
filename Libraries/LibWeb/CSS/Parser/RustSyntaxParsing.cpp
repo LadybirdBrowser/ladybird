@@ -258,10 +258,10 @@ Vector<DevToolsStyleDeclaration> Parser::parse_as_devtools_property_declaration_
     return result;
 }
 
-RefPtr<StyleValue const> Parser::parse_as_descriptor_value(Utf16View source, AtRuleID at_rule_id, DescriptorNameAndID const& descriptor)
+RefPtr<StyleValue const> Parser::parse_as_descriptor_value(Utf16View source, AtRuleID at_rule_id, DescriptorID descriptor_id)
 {
     auto context = make_parse_context(ParseContextMode::Syntax);
-    auto* value = rust_parse_css_descriptor(&context.context, to_underlying(at_rule_id), ffi_utf16_view(descriptor.name()), ffi_utf16_view(source));
+    auto* value = rust_parse_css_descriptor(&context.context, to_underlying(at_rule_id), ffi_utf16_view(CSS::to_string(descriptor_id)), ffi_utf16_view(source));
     if (!value)
         return nullptr;
     return StyleValue::adopt_rust_style_value_data(static_cast<StyleValueFFI::StyleValueData const*>(value));

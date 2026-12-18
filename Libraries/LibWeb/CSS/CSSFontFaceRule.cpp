@@ -23,8 +23,8 @@ bool CSSFontFaceRule::is_valid() const
     // must not be considered when performing the font matching algorithm.
     // https://drafts.csswg.org/css-fonts-4/#font-face-rule
     RustDescriptorBlock descriptors { Parser::ValueParserFFI::rust_descriptor_block_retain(native_rule().payload().descriptors) };
-    return !descriptors.descriptor(DescriptorNameAndID::from_id(DescriptorID::FontFamily)).is_null()
-        && !descriptors.descriptor(DescriptorNameAndID::from_id(DescriptorID::Src)).is_null();
+    return !descriptors.descriptor(DescriptorID::FontFamily).is_null()
+        && !descriptors.descriptor(DescriptorID::Src).is_null();
 }
 
 RefPtr<FontFaceState> CSSFontFaceRule::css_connected_font_face() const
