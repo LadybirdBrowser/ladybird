@@ -255,7 +255,7 @@ void HistoryExecutor::finalize_same_document_navigation(GC::Ref<LocalNavigable> 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#checking-if-unloading-is-canceled
 // NB: The UI process has each page hosting documents to check run this for them. The traversable's host is also given
 //     the target entry, and runs step 4 for the traversable.
-void HistoryExecutor::run_ui_beforeunload_check(Vector<CrossProcessId> navigable_ids, Optional<SessionHistoryEntryDescriptor> target_entry_descriptor, Optional<UserNavigationInvolvement> user_involvement_for_navigate_event, UnloadPromptShown unload_prompt_shown, GC::Ref<GC::Function<void(CheckIfUnloadingIsCanceledResult, UnloadPromptShown)>> on_complete)
+void HistoryExecutor::run_ui_beforeunload_check(Vector<CrossProcessId> navigable_ids, Optional<Utf16String> navigation_id, Optional<SessionHistoryEntryDescriptor> target_entry_descriptor, Optional<UserNavigationInvolvement> user_involvement_for_navigate_event, UnloadPromptShown unload_prompt_shown, GC::Ref<GC::Function<void(CheckIfUnloadingIsCanceledResult, UnloadPromptShown)>> on_complete)
 {
     GC::Ptr<LocalTraversableNavigable> traversable;
     RefPtr<SessionHistoryEntry> target_entry;
@@ -275,7 +275,34 @@ void HistoryExecutor::run_ui_beforeunload_check(Vector<CrossProcessId> navigable
         if (auto navigable = local_navigable_with_id(navigable_id); navigable && !navigable->has_been_destroyed() && navigable->active_document())
             navigables.append(*navigable);
     }
-    check_if_unloading_is_canceled(*m_page, move(navigables), traversable, traversable, move(target_entry), user_involvement_for_navigate_event, unload_prompt_shown, on_complete);
+
+    // https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate
+    // NB: Only the last page, hosting the navigating document, can continue the navigation.
+    auto owner = traversable;
+    if (navigation_id.has_value()) {
+        if (navigables.is_empty() || navigables.first()->id() != navigable_ids.first() || !navigables.first()->has_navigation_parked_for_population(*navigation_id)) {
+            on_complete->function()(CheckIfUnloadingIsCanceledResult::CanceledByNavigate, unload_prompt_shown);
+            return;
+        }
+        auto& navigable = *navigables.first();
+        owner = as_if<LocalTraversableNavigable>(navigable);
+        on_complete = GC::create_function(navigable.heap(), GC::captures(navigable, *navigable.active_document(), navigation_id.release_value(), on_complete), [](auto& navigable, auto& document, auto& navigation_id, auto& on_complete, CheckIfUnloadingIsCanceledResult result, UnloadPromptShown shown) {
+            // 25.2. If unloadPromptCanceled is not "continue", or navigable's ongoing navigation is no longer navigationId:
+            if (result != CheckIfUnloadingIsCanceledResult::Continue || navigable.has_been_destroyed() || navigable.active_document().ptr() != &document || !navigable.active_window() || navigable.ongoing_navigation() != navigation_id) {
+                on_complete->function()(result == CheckIfUnloadingIsCanceledResult::Continue ? CheckIfUnloadingIsCanceledResult::CanceledByNavigate : result, shown);
+                return;
+            }
+
+            // 25.3. Queue a global task on the navigation and traversal task source given navigable's active
+            //       window to abort a document and its descendants given navigable's active document.
+            queue_global_task(Task::Source::NavigationAndTraversal, relevant_settings_object(*navigable.active_window()), GC::create_function(navigable.heap(), GC::captures(document), [](auto& document) {
+                document.abort_a_document_and_its_descendants();
+            }));
+            on_complete->function()(result, shown);
+        });
+    }
+
+    check_if_unloading_is_canceled(*m_page, move(navigables), owner, traversable, move(target_entry), user_involvement_for_navigate_event, unload_prompt_shown, on_complete);
 }
 
 static bool is_same_document_push_or_replace(Optional<Bindings::NavigationType> navigation_type, SessionHistoryEntry const& target_entry, DOM::Document const& displayed_document)
@@ -392,7 +419,7 @@ NonnullRefPtr<SessionHistoryEntry> HistoryExecutor::claim_ui_target_entry(LocalN
     if (ongoing_navigation_is_traversal) {
         navigable.set_ongoing_navigation_without_informing_navigation_api(HTML::LocalNavigable::Traversal::Tag);
 
-        // AD-HOC: Only step 11 of navigate stops an iframe's lazy loading, but the update for a navigable's creation
+        // AD-HOC: Only step 12 of navigate stops an iframe's lazy loading, but the update for a navigable's creation
         //         also traverses a child that a repopulated document created, to the entry its restored nested history
         //         holds. That entry's document takes the place of the one the iframe's src would load, so the iframe
         //         stops lazy loading here too — or its lazy load resumption steps would navigate the restored

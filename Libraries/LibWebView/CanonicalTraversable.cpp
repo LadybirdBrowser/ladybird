@@ -1312,20 +1312,6 @@ RefPtr<WebContentPage> CanonicalTraversable::page_hosting(CanonicalNavigable con
     return {};
 }
 
-bool CanonicalTraversable::is_checking_if_unloading_is_canceled() const
-{
-    if (!m_pending_beforeunload_checks.is_empty())
-        return true;
-    // NB: A navigation runs the part of its population page after the Hub's part is over.
-    return for_each_in_inclusive_subtree([](CanonicalNavigable const& navigable) {
-        auto navigation_id = navigable.ongoing_navigation_id();
-        auto navigation = navigation_id.has_value() ? navigable.navigation_with_id(*navigation_id) : nullptr;
-        if (navigation && navigation->state.has<CanonicalNavigation::CheckingIfUnloadingIsCanceled>())
-            return IterationDecision::Break;
-        return IterationDecision::Continue;
-    }) == IterationDecision::Break;
-}
-
 void CanonicalTraversable::did_lose_page(WebContentPage& page, WebContentProcessLost process_lost)
 {
     // NB: A dialog goes away with the page that opened it.
@@ -1345,6 +1331,8 @@ void CanonicalTraversable::did_not_receive_reply(OwedReply const& owed)
         auto check = m_pending_beforeunload_checks.find(owed.id);
         if (check == m_pending_beforeunload_checks.end() || (check->value.target_entry && awaits_crash_recovery))
             return;
+        if (check->value.navigation_id.has_value() && check->value.groups.is_empty())
+            check->value.final_status = Web::HTML::CheckIfUnloadingIsCanceledResult::CanceledByNavigate;
         dispatch_next_beforeunload_group(owed.id);
         return;
     }
@@ -1954,14 +1942,17 @@ void CanonicalTraversable::end_history_jobs(CanonicalNavigable const& navigable,
 void CanonicalTraversable::check_if_unloading_is_canceled(ApplyHistoryStep& run, Vector<Web::HTML::CrossProcessId> navigables_that_need_before_unload, NonnullRefPtr<CanonicalSessionHistoryEntry> target_entry, Web::HTML::UserNavigationInvolvement user_involvement_for_navigate_event, Function<void(Web::HTML::CheckIfUnloadingIsCanceledResult)> on_complete)
 {
     auto& operation = run.operation();
-    auto check_id = check_if_unloading_is_canceled(move(navigables_that_need_before_unload), move(target_entry), user_involvement_for_navigate_event, {}, Web::HTML::UnloadPromptShown::No,
-        [this, operation_id = operation.operation_id, on_complete = move(on_complete)](Web::HTML::CheckIfUnloadingIsCanceledResult result, Web::HTML::UnloadPromptShown) {
-            auto* operation = find_history_operation(operation_id);
-            if (!operation)
-                return;
-            operation->beforeunload_check_id.clear();
-            on_complete(result);
-        });
+    PendingBeforeunloadCheck check;
+    check.target_entry = move(target_entry);
+    check.user_involvement_for_navigate_event = user_involvement_for_navigate_event;
+    check.on_complete = [this, operation_id = operation.operation_id, on_complete = move(on_complete)](Web::HTML::CheckIfUnloadingIsCanceledResult result) {
+        auto* operation = find_history_operation(operation_id);
+        if (!operation)
+            return;
+        operation->beforeunload_check_id.clear();
+        on_complete(result);
+    };
+    auto check_id = check_if_unloading_is_canceled(move(navigables_that_need_before_unload), move(check));
     // NB: A check that finishes before it returns has no ID left to record. The operation it may have finished is not
     //     destroyed until later.
     operation.beforeunload_check_id = check_id;
@@ -2897,20 +2888,30 @@ void CanonicalTraversable::abandon_history_operations()
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#checking-if-unloading-is-canceled
-// NB: The steps run in the pages hosting the documents, one page at a time. A skipped endpoint has run its part already.
-Optional<Web::HTML::CrossProcessId> CanonicalTraversable::check_if_unloading_is_canceled(Vector<Web::HTML::CrossProcessId> navigables_that_need_before_unload, RefPtr<CanonicalSessionHistoryEntry> target_entry, Optional<Web::HTML::UserNavigationInvolvement> user_involvement_for_navigate_event, RefPtr<WebContentPage> skipped_endpoint, Web::HTML::UnloadPromptShown unload_prompt_shown, Function<void(Web::HTML::CheckIfUnloadingIsCanceledResult, Web::HTML::UnloadPromptShown)> on_complete)
+Optional<Web::HTML::CrossProcessId> CanonicalTraversable::check_if_unloading_is_canceled(CanonicalNavigable& root, Function<void(Web::HTML::CheckIfUnloadingIsCanceledResult)> on_complete, Optional<Utf16String> navigation_id)
 {
-    PendingBeforeunloadCheck check;
-    check.target_entry = target_entry;
-    check.user_involvement_for_navigate_event = user_involvement_for_navigate_event;
+    Vector<Web::HTML::CrossProcessId> inclusive_descendants;
+    root.for_each_in_inclusive_subtree([&](CanonicalNavigable const& navigable) {
+        inclusive_descendants.append(navigable.id());
+        return IterationDecision::Continue;
+    });
 
+    PendingBeforeunloadCheck check;
+    check.navigation_id = move(navigation_id);
+    check.on_complete = move(on_complete);
+    return check_if_unloading_is_canceled(move(inclusive_descendants), move(check));
+}
+
+// https://html.spec.whatwg.org/multipage/browsing-the-web.html#checking-if-unloading-is-canceled
+Optional<Web::HTML::CrossProcessId> CanonicalTraversable::check_if_unloading_is_canceled(Vector<Web::HTML::CrossProcessId> navigables_that_need_before_unload, PendingBeforeunloadCheck check)
+{
     // 1. Let documentsToFireBeforeunload be the active document of each item in navigablesThatNeedBeforeUnload.
     for (auto navigable_id : navigables_that_need_before_unload) {
         auto navigable = find(navigable_id);
         if (!navigable.has_value())
             continue;
         auto endpoint = page_hosting(*navigable);
-        if (!endpoint || endpoint == skipped_endpoint)
+        if (!endpoint)
             continue;
         auto group = check.groups.find_if([&](auto const& group) {
             return group.endpoint == endpoint;
@@ -2922,15 +2923,22 @@ Optional<Web::HTML::CrossProcessId> CanonicalTraversable::check_if_unloading_is_
     }
 
     // 2. Let unloadPromptShown be false.
-    // NB: A check continuing a navigation's own starts from whether that one showed a prompt.
-    check.unload_prompt_shown = unload_prompt_shown;
-
     // 3. Let finalStatus be "continue".
-    check.final_status = Web::HTML::CheckIfUnloadingIsCanceledResult::Continue;
+    // NB: Both are initialized in PendingBeforeunloadCheck.
+
+    // Navigate, steps 25.2-3. The navigating page runs last so it can check the ongoing navigation and
+    // queue the abort only if all pages agreed. The first ID in its group is the navigable being navigated.
+    if (check.navigation_id.has_value()) {
+        if (check.groups.is_empty() || check.groups.first().navigable_ids.first() != navigables_that_need_before_unload.first()) {
+            check.on_complete(Web::HTML::CheckIfUnloadingIsCanceledResult::CanceledByNavigate);
+            return {};
+        }
+        check.groups.append(check.groups.take_first());
+    }
 
     // 4. If traversable was given:
     // NB: The traversable's host runs this step before any page fires beforeunload for the other documents.
-    if (auto traversable_host = target_entry ? page_hosting(*this) : nullptr) {
+    if (auto traversable_host = check.target_entry ? page_hosting(*this) : nullptr) {
         BeforeunloadGroup traversable_group { *traversable_host, {}, true };
         auto group = check.groups.find_if([&](auto const& group) {
             return group.endpoint == traversable_host;
@@ -2945,11 +2953,10 @@ Optional<Web::HTML::CrossProcessId> CanonicalTraversable::check_if_unloading_is_
     }
 
     if (check.groups.is_empty()) {
-        on_complete(Web::HTML::CheckIfUnloadingIsCanceledResult::Continue, unload_prompt_shown);
+        check.on_complete(Web::HTML::CheckIfUnloadingIsCanceledResult::Continue);
         return {};
     }
 
-    check.on_complete = move(on_complete);
     auto check_id = Application::the().allocate_ui_process_cross_process_id();
     m_pending_beforeunload_checks.set(check_id, move(check));
     dispatch_next_beforeunload_group(check_id);
@@ -2969,22 +2976,28 @@ void CanonicalTraversable::dispatch_next_beforeunload_group(Web::HTML::CrossProc
     // NB: Each page runs these for the documents it hosts, and the next page is asked once it has replied.
     while (!check->value.groups.is_empty()) {
         auto group = check->value.groups.take_first();
-        // A missing endpoint's documents are already gone. They contribute "proceed".
-        if (!group.endpoint->is_open())
+        // A refusal suppresses the navigation continuation, but every remaining document still fires beforeunload.
+        Optional<Utf16String> navigation_id;
+        if (check->value.groups.is_empty() && check->value.final_status == Web::HTML::CheckIfUnloadingIsCanceledResult::Continue)
+            navigation_id = check->value.navigation_id;
+        if (!group.endpoint->is_open()) {
+            if (navigation_id.has_value())
+                check->value.final_status = Web::HTML::CheckIfUnloadingIsCanceledResult::CanceledByNavigate;
             continue;
+        }
         group.endpoint->owe_reply({ OwedReply::Kind::BeforeunloadCheck, check_id, {} });
         check->value.awaits_traversable_host = group.is_traversable_host;
         Optional<Web::HTML::SessionHistoryEntryDescriptor> target_entry;
         if (group.is_traversable_host)
             target_entry = check->value.target_entry->descriptor();
-        group.endpoint->async_run_beforeunload_check(check_id, move(group.navigable_ids), move(target_entry), check->value.user_involvement_for_navigate_event, check->value.unload_prompt_shown);
+        group.endpoint->async_run_beforeunload_check(check_id, move(group.navigable_ids), move(navigation_id), move(target_entry), check->value.user_involvement_for_navigate_event, check->value.unload_prompt_shown);
         return;
     }
 
     // 8. Wait for completedTasks to be totalTasks.
     // 9. Return finalStatus.
     auto completed_check = m_pending_beforeunload_checks.take(check_id);
-    completed_check->on_complete(completed_check->final_status, completed_check->unload_prompt_shown);
+    completed_check->on_complete(completed_check->final_status);
 }
 
 void CanonicalTraversable::did_receive_beforeunload_check_result(WebContentPage& source_page, Web::HTML::CrossProcessId check_id, Web::HTML::CheckIfUnloadingIsCanceledResult result, Web::HTML::UnloadPromptShown unload_prompt_shown)
@@ -3000,13 +3013,13 @@ void CanonicalTraversable::did_receive_beforeunload_check_result(WebContentPage&
     // 4.3.6. If finalStatus is not "continue", then return finalStatus.
     if (check->value.awaits_traversable_host && result != Web::HTML::CheckIfUnloadingIsCanceledResult::Continue) {
         auto completed_check = m_pending_beforeunload_checks.take(check_id);
-        completed_check->on_complete(result, completed_check->unload_prompt_shown);
+        completed_check->on_complete(result);
         return;
     }
 
     // 7.3. If unloadPromptCanceledByThisDocument is true, then set finalStatus to "canceled-by-beforeunload".
     if (result != Web::HTML::CheckIfUnloadingIsCanceledResult::Continue)
-        check->value.final_status = Web::HTML::CheckIfUnloadingIsCanceledResult::CanceledByBeforeUnload;
+        check->value.final_status = result;
     dispatch_next_beforeunload_group(check_id);
 }
 

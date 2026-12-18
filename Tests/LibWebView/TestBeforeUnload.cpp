@@ -5,15 +5,18 @@
  */
 
 #include "HeadlessTest.h"
+#include "PageServer.h"
 #include <AK/LexicalPath.h>
 #include <LibCore/EventLoop.h>
 #include <LibGfx/SystemTheme.h>
 #include <LibTest/TestCase.h>
 #include <LibURL/Parser.h>
 #include <LibWeb/UIEvents/InputEvent.h>
+#include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/ExtensionSidebar.h>
 #include <LibWebView/HeadlessWebView.h>
 #include <LibWebView/Utilities.h>
+#include <LibWebView/WebContentPage.h>
 #include <stdlib.h>
 
 namespace {
@@ -162,6 +165,72 @@ TEST_CASE(before_unload)
     Core::EventLoop::current().spin_until([&] { return closed; });
 
     outln("PASS: beforeunload prompt handling");
+}
+
+TEST_CASE(before_unload_in_remote_frame)
+{
+    Test::HeadlessTestEnvironment environment { "TestBeforeUnloadInRemoteFrame"sv };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    auto theme_path = LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
+    auto theme = TRY_OR_FAIL(Gfx::load_system_theme(theme_path.string()));
+
+    String parent_page;
+    Test::PageServer server { [&](StringView path) {
+        if (path == "/parent"sv)
+            return Test::PageResponse { .body = parent_page };
+        return Test::PageResponse { .body = R"html(<!DOCTYPE html>
+            <script>
+                let count = 0;
+                onclick = () => parent.postMessage("activated", "*");
+                onbeforeunload = event => {
+                    ++count;
+                    event.preventDefault();
+                };
+                onmessage = () => parent.postMessage(count, "*");
+            </script>)html"sv };
+    } };
+    parent_page = MUST(String::formatted(R"html(<!DOCTYPE html>
+        <iframe style="position:fixed;inset:0;border:0" src="{}"></iframe>
+        <script>
+            let count = 0;
+            onmessage = event => document.title = event.data === "activated" ? "activated" : count + "/" + event.data;
+            onbeforeunload = event => {{
+                ++count;
+                event.preventDefault();
+            }};
+        </script>)html",
+        server.url("localhost"sv, "/child"sv)));
+
+    auto view = WebView::HeadlessWebView::create(move(theme), { 800, 600 });
+    auto parent_url = server.url("127.0.0.1"sv, "/parent"sv);
+    bool finished = false;
+    view->on_load_finish = [&](auto const&) { finished = true; };
+    Core::EventLoop::current().spin_until([&] { return finished; });
+    finished = false;
+    view->load_from_browser_ui(parent_url);
+    Core::EventLoop::current().spin_until([&] { return finished; });
+    VERIFY(view->traversable().children().size() == 1);
+    VERIFY(!view->page().hosts_active_document_of(*view->traversable().children().first()));
+
+    Utf16String title;
+    view->on_title_change = [&](auto const& new_title) { title = new_title; };
+    click(*view);
+    Core::EventLoop::current().spin_until([&] { return title == "activated"sv; });
+
+    // The remote child refuses first. The parent must still fire beforeunload without a second prompt.
+    size_t prompts = 0;
+    view->on_request_before_unload = [&](auto const&, auto respond) {
+        ++prompts;
+        respond(false);
+    };
+    finished = false;
+    view->load_from_browser_ui(server.url("127.0.0.1"sv, "/next"sv));
+    Core::EventLoop::current().spin_until([&] { return finished; });
+    VERIFY(view->url() == parent_url);
+    VERIFY(prompts == 1);
+    view->run_javascript("frames[0].postMessage('counts', '*')"_string);
+    Core::EventLoop::current().spin_until([&] { return title != "activated"sv; });
+    VERIFY(title == "1/1"sv);
 }
 
 TEST_CASE(sidebar_denies_fullscreen_and_retries_a_canceled_navigation)

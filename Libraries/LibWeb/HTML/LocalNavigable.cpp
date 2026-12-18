@@ -439,7 +439,7 @@ void LocalNavigable::continue_navigation_at_population(NavigationPopulation popu
     navigable->set_ongoing_navigation(navigation_id);
 
     // https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate
-    // 15. If navigable's parent is non-null, then set navigable's is delaying load events to true.
+    // 17. If navigable's parent is non-null, then set navigable's is delaying load events to true.
     // NB: A navigable whose document was hosted by another page when navigate started ran the earlier steps there. A
     //     local root's container waits on the flag through the replicated state, and a provisional navigable's takes
     //     it over with the navigable, so set it where the population happens.
@@ -1845,7 +1845,7 @@ ErrorOr<GC::Ptr<PendingDocument>> LocalNavigable::prepare_navigation_population(
 WebIDL::ExceptionOr<void> LocalNavigable::continue_navigation_in_active_document_agent(PreparedNavigation navigation)
 {
     // NB: A WebContent process has one main-thread similar-origin window agent, so a local navigable's active
-    //     document always shares the surrounding agent and step 8 continues here. A navigation the UI process
+    //     document always shares the surrounding agent and step 9 continues here. A navigation the UI process
     //     requested was delivered by IPC to this agent.
 
     // AD-HOC: Not in the spec but subsequent steps will fail if the navigable doesn't have an active window.
@@ -1876,15 +1876,16 @@ void LocalNavigable::adopt_navigation_held_in_ui_process(Utf16String navigation_
     adopt_navigation_started_in_ui_process(move(navigation_id));
 }
 
+// https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate
 void LocalNavigable::adopt_navigation_started_in_ui_process(Utf16String navigation_id)
 {
     if (has_been_destroyed() || !active_window())
         return;
 
-    // 10. Let container be navigable's container.
+    // 11. Let container be navigable's container.
     auto container = this->container();
 
-    // 11. If container is an iframe element and will lazy load element steps given container returns true,
+    // 12. If container is an iframe element and will lazy load element steps given container returns true,
     //     then stop intersection-observing a lazy loading element container and set container's lazy load resumption steps to null.
     if (container && container->is_html_iframe_element()) {
         auto& iframe_element = static_cast<HTMLIFrameElement&>(*container);
@@ -1892,18 +1893,18 @@ void LocalNavigable::adopt_navigation_started_in_ui_process(Utf16String navigati
             iframe_element.stop_lazy_loading();
     }
 
-    // 15. If navigable's parent is non-null, then set navigable's is delaying load events to true.
+    // 17. If navigable's parent is non-null, then set navigable's is delaying load events to true.
     if (parent())
         set_delaying_load_events(true);
 
-    // 19. Set the ongoing navigation for navigable to navigationId.
+    // 21. Set the ongoing navigation for navigable to navigationId.
     set_ongoing_navigation(navigation_id);
 
     park_navigation_for_population(navigation_id);
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate
-// NB: The UI process ran the steps of a navigation from the browser's UI to a javascript: URL before step 19.
+// NB: The UI process ran the steps of a navigation from the browser's UI to a javascript: URL before step 21.
 void LocalNavigable::navigate_to_a_javascript_url_from_ui_process(URL::URL const& url, HistoryHandlingBehavior history_handling, URL::Origin const& initiator_origin, NavigationSourceSnapshot const& source_snapshot, UserNavigationInvolvement user_involvement, ContentSecurityPolicy::Directives::Directive::NavigationType csp_navigation_type, Utf16String navigation_id)
 {
     auto window = active_window();
@@ -1912,24 +1913,25 @@ void LocalNavigable::navigate_to_a_javascript_url_from_ui_process(URL::URL const
         return;
     }
 
-    // 19. Set the ongoing navigation for navigable to navigationId.
+    // 21. Set the ongoing navigation for navigable to navigationId.
     set_ongoing_navigation(navigation_id);
 
-    // 20. If url's scheme is "javascript", then:
-    //     1. Let request be a new request whose URL is url and whose policy container is sourceSnapshotParams's source
-    //        policy container.
+    // 22. If url's scheme is "javascript":
+    //     1. Let request be a new request, with
+    //        URL: url
+    //        client: sourceSnapshotParams's fetch client
+    //        policy container: sourceSnapshotParams's source policy container
     auto source_snapshot_params = create_source_snapshot_params_from_navigation_source_snapshot(source_snapshot);
     auto request = Fetch::Infrastructure::Request::create();
     request->set_url(url);
     request->set_policy_container(source_snapshot_params->source_policy_container);
 
-    // AD-HOC: See https://github.com/whatwg/html/issues/4651, requires some investigation to figure out what we should be setting here.
     if (source_snapshot_params->fetch_client.has_value())
         request->set_client(Fetch::Fetching::request_client(*source_snapshot_params->fetch_client));
 
-    //     2. Queue a global task on the navigation and traversal task source given navigable's active window to
-    //        navigate to a javascript: URL given navigable, request, historyHandling, initiatorOriginSnapshot,
-    //        userInvolvement, cspNavigationType, initialInsertion, and navigationId.
+    //     2. Queue a global task on the navigation and traversal task source given navigable's active window to navigate
+    //        to a javascript: URL given navigable, request, historyHandling, initiatorOriginSnapshot, userInvolvement,
+    //        cspNavigationType, initialInsertion, and navigationId.
     // NB: initialInsertion is false for a navigation the UI process runs: it never inserts a container.
     // NB: sourceSnapshotParams holds request's client until the task runs.
     m_queued_javascript_url_navigations.append(navigation_id);
@@ -1958,7 +1960,7 @@ void LocalNavigable::deliver_posted_message_from_another_process(MessageDescript
     window->queue_posted_message(move(message.serialize_with_transfer_result), message.target_origin, message.source_origin, source);
 }
 
-// Continue the navigate algorithm at step 9 with the values prepared by steps 1-7 in navigate().
+// https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate
 void LocalNavigable::begin_navigation(PreparedNavigation navigation)
 {
     // AD-HOC: Not in the spec but we should not navigate a navigable that has been destroyed.
@@ -1998,22 +2000,21 @@ void LocalNavigable::begin_navigation(PreparedNavigation navigation)
     auto initiator_origin_snapshot = navigation.initiator_origin_snapshot;
     auto initiator_base_url_snapshot = navigation.initiator_base_url_snapshot;
 
-    // Keep the ID in the prepared navigation in case step 18 defers it behind an ongoing traversal.
     auto navigation_id = navigation.navigation_id;
 
-    // 9. If navigable's active document's unload counter is greater than 0,
-    //    then invoke WebDriver BiDi navigation failed with navigable and a WebDriver BiDi navigation status whose id
-    //    is navigationId, status is "canceled", and url is url, and return.
+    // 10. If navigable's active document's unload counter is greater than 0,
+    //     then invoke WebDriver BiDi navigation failed with navigable and a WebDriver BiDi navigation status whose id
+    //     is navigationId, status is "canceled", and url is url, and return.
     if (active_document.unload_counter() > 0) {
         if (WebDriver::BiDi::is_active())
             WebDriver::BiDi::navigation_event(*this, "browsingContext.navigationFailed"sv, navigation_id, url);
         return;
     }
 
-    // 10. Let container be navigable's container.
+    // 11. Let container be navigable's container.
     auto container = this->container();
 
-    // 11. If container is an iframe element and will lazy load element steps given container returns true,
+    // 12. If container is an iframe element and will lazy load element steps given container returns true,
     //     then stop intersection-observing a lazy loading element container and set container's lazy load resumption steps to null.
     if (container && container->is_html_iframe_element()) {
         auto& iframe_element = static_cast<HTMLIFrameElement&>(*container);
@@ -2021,7 +2022,11 @@ void LocalNavigable::begin_navigation(PreparedNavigation navigation)
             iframe_element.stop_lazy_loading();
     }
 
-    // 12. If historyHandling is "auto", then:
+    // FIXME: 13. If navigable's allowed to perform a navigation or history update returns blocked, then invoke
+    //            WebDriver BiDi navigation failed with navigable and a WebDriver BiDi navigation status whose
+    //            id is navigationId, status is "canceled", and url is url, and return.
+
+    // 14. If historyHandling is "auto":
     if (history_handling == Bindings::NavigationHistoryBehavior::Auto) {
         // 1. If url equals navigable's active document's URL, and either userInvolvement is "browser UI" or
         //    initiatorOriginSnapshot is same origin with navigable's active document's origin, then set
@@ -2037,12 +2042,12 @@ void LocalNavigable::begin_navigation(PreparedNavigation navigation)
         }
     }
 
-    // 13. If the navigation must be a replace given url and navigable's active document, then set historyHandling to
+    // 15. If the navigation must be a replace given url and navigable's active document, then set historyHandling to
     //     "replace".
     if (navigation_must_be_a_replace(url, active_document))
         history_handling = Bindings::NavigationHistoryBehavior::Replace;
 
-    // 14. If all of the following are true:
+    // 16. If all of the following are true:
     //     - documentResource is null;
     //     - response is null;
     //     - url equals navigable's active session history entry's URL with exclude fragments set to true; and
@@ -2052,28 +2057,29 @@ void LocalNavigable::begin_navigation(PreparedNavigation navigation)
         && !response
         && url.equals(active_session_history_entry()->url(), URL::ExcludeFragment::Yes)
         && url.fragment().has_value()) {
-        // 1. Navigate to a fragment given navigable, url, historyHandling, userInvolvement, sourceElement, navigationAPIState, and navigationId.
-        // AD-HOC: The spec does not pass apiMethodTracker along here, which would leave a navigation.navigate() to a
-        //         fragment without an ongoing API method tracker, so its promises would never settle.
+        // 1. Navigate to a fragment given navigable, url, historyHandling, userInvolvement, sourceElement,
+        //    navigationAPIState, and navigationId.
+        // AD-HOC: Pass the prepared navigation's API method tracker to the navigate event so the promises of
+        //         navigation.navigate() to a fragment settle.
         navigate_to_a_fragment(url, to_history_handling_behavior(history_handling), user_involvement, source_element, navigation_api_state, navigation_id, api_method_tracker, initiator_origin_snapshot);
 
         // 2. Return.
         return;
     }
 
-    // 15. If navigable's parent is non-null, then set navigable's is delaying load events to true.
+    // 17. If navigable's parent is non-null, then set navigable's is delaying load events to true.
     if (parent() != nullptr)
         set_delaying_load_events(true);
 
-    // 16. Let targetSnapshotParams be the result of snapshotting target snapshot params given navigable.
+    // 18. Let targetSnapshotParams be the result of snapshotting target snapshot params given navigable.
     auto target_snapshot_params = snapshot_target_snapshot_params(*this);
 
-    // 17. Invoke WebDriver BiDi navigation started with navigable and a new WebDriver BiDi navigation status whose id is
+    // 19. Invoke WebDriver BiDi navigation started with navigable and a new WebDriver BiDi navigation status whose id is
     //     navigationId, status is "pending", and url is url.
     if (WebDriver::BiDi::is_active())
         WebDriver::BiDi::navigation_event(*this, "browsingContext.navigationStarted"sv, navigation_id, url);
 
-    // 18. If navigable's ongoing navigation is "traversal", then:
+    // 20. If navigable's ongoing navigation is "traversal":
     if (ongoing_navigation().has<Traversal>()) {
         // 1. Invoke WebDriver BiDi navigation failed with navigable and a new WebDriver BiDi navigation status whose id
         //    is navigationId, status is "canceled", and url is url.
@@ -2084,10 +2090,10 @@ void LocalNavigable::begin_navigation(PreparedNavigation navigation)
         return;
     }
 
-    // 19. Set the ongoing navigation for navigable to navigationId.
+    // 21. Set the ongoing navigation for navigable to navigationId.
     set_ongoing_navigation(navigation_id);
 
-    // 20. If url's scheme is "javascript", then:
+    // 22. If url's scheme is "javascript":
     if (url.scheme() == "javascript"sv) {
         auto target = is_top_level_traversable() ? NavigationTarget::TopLevel : NavigationTarget::IFrame;
         active_browsing_context()->page().client().request_navigation_start(*this, target, url, navigation_id, {});
@@ -2104,7 +2110,9 @@ void LocalNavigable::begin_navigation(PreparedNavigation navigation)
             request->set_client(Fetch::Fetching::request_client(*source_snapshot_params->fetch_client));
         request->set_policy_container(source_snapshot_params->source_policy_container);
 
-        // 2. Queue a global task on the navigation and traversal task source given navigable's active window to navigate to a javascript: URL given navigable, request, historyHandling, initiatorOriginSnapshot, userInvolvement, cspNavigationType, initialInsertion, and navigationId.
+        // 2. Queue a global task on the navigation and traversal task source given navigable's active window to navigate
+        //    to a javascript: URL given navigable, request, historyHandling, initiatorOriginSnapshot, userInvolvement,
+        //    cspNavigationType, initialInsertion, and navigationId.
         // NB: sourceSnapshotParams holds request's client until the task runs.
         VERIFY(active_window());
         m_queued_javascript_url_navigations.append(navigation_id);
@@ -2116,13 +2124,12 @@ void LocalNavigable::begin_navigation(PreparedNavigation navigation)
         return;
     }
 
-    // 21. If all of the following are true:
+    // 23. If all of the following are true:
     //     - userInvolvement is not "browser UI";
     //     - navigable's active document's origin is same origin-domain with sourceDocument's origin;
     //     - navigable's active document's is initial about:blank is false; and
-    //     - url's scheme is a fetch scheme
+    //     - url's scheme is a fetch scheme,
     //     then:
-    // NB: initiatorOriginSnapshot is sourceDocument's origin, which step 6 took in this same task.
     if (user_involvement != UserNavigationInvolvement::BrowserUI && active_document.origin().is_same_origin_domain(initiator_origin_snapshot) && !active_document.is_initial_about_blank() && Fetch::Infrastructure::is_fetch_scheme(url.scheme())) {
         // 1. Let navigation be navigable's active window's navigation API.
         VERIFY(active_window());
@@ -2135,14 +2142,14 @@ void LocalNavigable::begin_navigation(PreparedNavigation navigation)
             return {};
         }();
 
-        // 3. Let navigationAPIStateForFiring be navigationAPIState if navigationAPIState is not null;
-        //    otherwise, StructuredSerializeForStorage(undefined).
+        // 3. Let navigationAPIStateForFiring be navigationAPIState if navigationAPIState is not null; otherwise,
+        //    StructuredSerializeForStorage(undefined).
         // NB: StructuredSerializeForStorage(undefined) is the record of undefined, which needs no VM.
         auto navigation_api_state_for_firing = navigation_api_state.value_or(storage_serialization_record_for_undefined());
 
-        // 4. Let continue be the result of firing a push/replace/reload navigate event at navigation
-        //    with navigationType set to historyHandling, isSameDocument set to false, userInvolvement set to userInvolvement,
-        //    sourceElement set to sourceElement, formDataEntryList set to entryListForFiring, destinationURL set to url,
+        // 4. Let continue be the result of firing a push/replace/reload navigate event at navigation with navigationType
+        //    set to historyHandling, isSameDocument set to false, userInvolvement set to userInvolvement, sourceElement
+        //    set to sourceElement, formDataEntryList set to entryListForFiring, destinationURL set to url,
         //    navigationAPIState set to navigationAPIStateForFiring, and apiMethodTracker set to apiMethodTracker.
         auto navigation_type = [](Bindings::NavigationHistoryBehavior history_handling) {
             switch (history_handling) {
@@ -2173,9 +2180,10 @@ void LocalNavigable::begin_navigation(PreparedNavigation navigation)
         }
     }
 
-    // FIXME: 22. If sourceDocument is navigable's container document, then reserve deferred fetch quota for navigable's container given url's origin.
+    // FIXME: 24. If sourceDocument is navigable's container document, then reserve deferred fetch quota for navigable's
+    //            container given url's origin.
 
-    // 23. In parallel, run these steps:
+    // 25. In parallel, run these steps:
     auto source_snapshot = create_navigation_source_snapshot(source_snapshot_params);
     source_snapshot.browsing_context_group_has_multiple_contexts = active_document.browsing_context_group_has_multiple_contexts();
     source_snapshot.browsing_context_group_has_remote_contexts = active_document.browsing_context_group_has_remote_contexts();
@@ -2214,66 +2222,6 @@ bool LocalNavigable::take_text_directive_user_activation()
     auto text_directive_user_activation = document->text_directive_user_activation();
     document->set_text_directive_user_activation(false);
     return text_directive_user_activation;
-}
-
-void LocalNavigable::run_navigation_unload_check(Utf16String const& navigation_id, UnloadPromptShown unload_prompt_shown, GC::Ref<GC::Function<void(bool)>> completion_steps)
-{
-    if (has_been_destroyed() || !active_window() || !has_navigation_parked_for_population(navigation_id)) {
-        completion_steps->function()(false);
-        return;
-    }
-
-    // 1. Let unloadPromptCanceled be the result of checking if unloading is user-canceled for navigable's active document's inclusive descendant navigables.
-    // NB: This page checks the documents it hosts, last: the UI process, which requested the check, ran it in the
-    //     pages hosting the others first, and whether one of them showed the prompt comes with the request.
-    check_if_unloading_is_canceled(page(), hosted_inclusive_descendant_navigables(), as_if<LocalTraversableNavigable>(this), {}, {}, {}, unload_prompt_shown,
-        GC::create_function(heap(), GC::captures(*this, navigation_id, completion_steps), [](auto& self, auto& navigation_id, auto& completion_steps, CheckIfUnloadingIsCanceledResult unload_prompt_canceled, UnloadPromptShown) {
-            if (self.has_been_destroyed() || !self.active_window()) {
-                completion_steps->function()(false);
-                return;
-            }
-
-            // 2. If unloadPromptCanceled is not "continue", or navigable's ongoing navigation is no longer navigationId:
-            // NB: The UI process runs these steps once this process reports the result.
-            if (unload_prompt_canceled != CheckIfUnloadingIsCanceledResult::Continue) {
-                self.stop_delaying_load_events_for_navigation(navigation_id);
-                // AD-HOC: Step 2 ends with 'Abort these steps.', which leaves navigable's ongoing navigation as
-                //         navigationId: step 24 of navigate set it ('Set the ongoing navigation for navigable to
-                //         navigationId.'), and the canceled navigation runs nothing further that would reset it. 'Each
-                //         navigable has an ongoing navigation, which is a navigation ID, "traversal", or null,
-                //         initially null. It is used to track navigation aborting and to prevent any navigations from
-                //         taking place during traversal.' So, with the id left in place, WebDriver's 'wait for
-                //         navigation to complete' would wait on the canceled navigation until the page load timeout,
-                //         after an Element Click, or a Back, that the prompt canceled: 'If there is an ongoing attempt
-                //         to navigate session's current browsing context that has not yet matured, wait for navigation
-                //         to mature.'
-                //         https://html.spec.whatwg.org/multipage/browsing-the-web.html#ongoing-navigation
-                //         https://w3c.github.io/webdriver/#dfn-wait-for-navigation-to-complete
-                //         Chromium, WebKit and Gecko drop the navigation outright when their beforeunload check says no
-                //         (Navigator::BeforeUnloadCompleted() cancels the NavigationRequest, FrameLoader::
-                //         continueLoadAfterNavigationPolicy() stops on shouldClose(), and nsDocShell::InternalLoad()
-                //         returns on PermitUnload()), so no state of the canceled attempt outlives it there either, and
-                //         none does here once the ongoing navigation is reset.
-                if (self.ongoing_navigation() == navigation_id)
-                    self.set_ongoing_navigation({});
-                completion_steps->function()(false);
-                return;
-            }
-
-            if (self.ongoing_navigation() != navigation_id) {
-                self.stop_delaying_load_events_for_navigation(navigation_id);
-                completion_steps->function()(false);
-                return;
-            }
-
-            // 3. Queue a global task on the navigation and traversal task source given navigable's active window to abort a document and its descendants given navigable's active document.
-            queue_global_task(Task::Source::NavigationAndTraversal, relevant_settings_object(*self.active_window()), GC::create_function(self.heap(), GC::captures(self), [](auto& self) {
-                if (auto document = self.active_document())
-                    document->abort_a_document_and_its_descendants();
-            }));
-
-            completion_steps->function()(true);
-        }));
 }
 
 void LocalNavigable::navigation_ended(Utf16String const& navigation_id)

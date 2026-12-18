@@ -240,7 +240,7 @@ GC::Ptr<DOM::Node> RemoteNavigable::currently_focused_area()
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate
 WebIDL::ExceptionOr<void> RemoteNavigable::continue_navigation_in_active_document_agent(PreparedNavigation navigation)
 {
-    // 8. If the surrounding agent is equal to navigable's active document's relevant agent, then continue these
+    // 9. If the surrounding agent is equal to navigable's active document's relevant agent, then continue these
     //    steps. Otherwise, queue a global task on the navigation and traversal task source given navigable's active
     //    window to continue these steps.
     // NB: The active window lives in the process hosting the active document, so the task is a request to the UI

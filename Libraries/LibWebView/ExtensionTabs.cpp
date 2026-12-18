@@ -1447,13 +1447,8 @@ private:
         m_check_id = {};
         m_responsiveness_watches.clear();
         traversable.for_each_hosting_page([&](WebContentPage& page) { watch(page); });
-        Vector<Web::HTML::CrossProcessId> navigables;
-        traversable.for_each_in_inclusive_subtree([&](CanonicalNavigable const& navigable) {
-            navigables.append(navigable.id());
-            return IterationDecision::Continue;
-        });
-        auto check_id = traversable.check_if_unloading_is_canceled(move(navigables), {}, {}, {}, Web::HTML::UnloadPromptShown::No,
-            [self = NonnullRefPtr { *this }](Web::HTML::CheckIfUnloadingIsCanceledResult result, Web::HTML::UnloadPromptShown) {
+        auto check_id = traversable.check_if_unloading_is_canceled(traversable,
+            [self = NonnullRefPtr { *this }](Web::HTML::CheckIfUnloadingIsCanceledResult result) {
                 // NB: A check that a process which stopped responding answered meanwhile is over.
                 if (running_checks().get(self->m_view_id) != self.ptr())
                     return;

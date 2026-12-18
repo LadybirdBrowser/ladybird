@@ -323,7 +323,7 @@ private:
         Web::HTML::CrossProcessId operation_id;
         // The document replacing the active one was activated, or the job ended without it.
         bool is_over { false };
-        // Navigations that reached step 8 of navigate during the handoff, in arrival order.
+        // Navigations that reached step 9 of navigate during the handoff, in arrival order.
         Vector<WaitingNavigation> waiting_navigations;
     };
     Optional<Handoff> m_handoff;
