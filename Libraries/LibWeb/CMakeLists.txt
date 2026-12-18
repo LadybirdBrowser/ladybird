@@ -479,7 +479,6 @@ set(SOURCES
     ViewTransition/ViewTransition.cpp
     WebLocks/AbstractOperations.cpp
     WebLocks/LockManager.cpp
-    WebAssembly/WebAssembly.cpp
     WebAuthentication/Ceremony.cpp
     WebAudio/AnalyserNode.cpp
     WebAudio/AudioWorkletGlobalScope.cpp

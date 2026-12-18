@@ -17,7 +17,7 @@ use libjs_rust::api::{ArrayBuffer, ArrayBufferShared, Gc, MarkedVec, Realm, Trac
 use libwasm_engine::module::{ExternalKind, ImportDescription};
 
 use crate::bindings::conversions::{BufferSource, UsvString};
-use crate::bindings::environment_settings_object::settings_object_of_realm;
+use crate::bindings::environment_settings_object::{current_settings_object, settings_object_of_realm};
 use crate::bindings::interface::{Ref, Wrappable};
 use crate::bindings::structured_data::{Serializable, SerializationReader, SerializationWriter};
 use crate::bindings::world::BrandedCallContext;
@@ -30,16 +30,9 @@ use crate::web_assembly::{
     stable_bytes_of,
 };
 
-unsafe extern "C" {
-    /// The current Realm's corresponding agent cluster, as the ID it has if it has one.
-    fn web_bindings_current_agent_cluster(agent_cluster: *mut u64) -> bool;
-
-}
-
+/// The current Realm's corresponding agent cluster, as the ID it has if it has one.
 fn current_agent_cluster() -> Option<u64> {
-    let mut agent_cluster = 0;
-    // SAFETY: The agent cluster is written if there is one.
-    unsafe { web_bindings_current_agent_cluster(&raw mut agent_cluster) }.then_some(agent_cluster)
+    current_settings_object(Vm::of_this_thread()).agent_cluster()
 }
 
 fn agent_cluster_of_realm(realm: Gc<Realm>) -> Option<u64> {
