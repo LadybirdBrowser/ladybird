@@ -12,23 +12,6 @@
 
 namespace Threading {
 
-ErrorOr<void> Thread::set_priority(int priority)
-{
-    if (!m_handle.is_valid())
-        return Error::from_errno(ESRCH);
-    if (priority < THREAD_PRIORITY_IDLE || priority > THREAD_PRIORITY_TIME_CRITICAL)
-        return Error::from_errno(EINVAL);
-
-    if (priority > THREAD_PRIORITY_IDLE && priority < THREAD_PRIORITY_LOWEST)
-        priority = THREAD_PRIORITY_LOWEST;
-    else if (priority > THREAD_PRIORITY_HIGHEST && priority < THREAD_PRIORITY_TIME_CRITICAL)
-        priority = THREAD_PRIORITY_HIGHEST;
-
-    if (!SetThreadPriority(m_handle.native(), priority))
-        return Error::from_windows_error();
-    return {};
-}
-
 ErrorOr<void> Thread::try_start()
 {
     VERIFY(!is_started());
