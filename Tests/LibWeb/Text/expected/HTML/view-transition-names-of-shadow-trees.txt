@@ -1,0 +1,2 @@
+animated: ::view-transition-group(light) ::view-transition-new(light) ::view-transition-old(light)
+same name as in the shadow tree: ready
