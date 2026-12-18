@@ -29,7 +29,6 @@ namespace Web::HTML {
 // The UI process uses these to create the pending history entry after the unload check.
 struct NavigationStartRequest {
     DocumentResource document_resource;
-    Fetch::Infrastructure::RequestReferrerType request_referrer;
     ReferrerPolicy::ReferrerPolicy request_referrer_policy;
     URL::Origin initiator_origin;
     Optional<URL::URL> initiator_base_url;

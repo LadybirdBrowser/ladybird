@@ -58,19 +58,19 @@ static Utf16String generate_a_random_uuid()
     return Utf16String::from_ascii_without_validation(uuid.bytes());
 }
 
+// https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate
 NavigationPopulationRequest create_navigation_population_request(CrossProcessId navigable_id, URL::URL url, Utf16String navigation_id, NavigationStartRequest start_request, CrossProcessId document_state_id, Utf16String navigable_target_name)
 {
     auto directive_state_value = remove_the_fragment_directive(url);
 
-    // 4. Let documentState be a new document state with
-    //    request referrer policy: referrerPolicy
-    //    initiator origin: initiatorOriginSnapshot
-    //    resource: documentResource
-    //    navigable target name: navigable's target name
+    // 25.4. Let documentState be a new document state with
+    //       request referrer policy: referrerPolicy
+    //       initiator origin: initiatorOriginSnapshot
+    //       resource: documentResource
+    //       navigable target name: navigable's target name
     SessionHistoryDocumentStateDescriptor document_state {
         .id = document_state_id,
         .history_policy_container = DocumentStateClient::Tag,
-        .request_referrer = move(start_request.request_referrer),
         .request_referrer_policy = start_request.request_referrer_policy,
         .initiator_origin = start_request.initiator_origin,
         .origin = {},
@@ -86,7 +86,7 @@ NavigationPopulationRequest create_navigation_population_request(CrossProcessId 
         .nested_histories = {},
     };
 
-    // 5. If url matches about:blank or is about:srcdoc, then:
+    // 25.5. If url matches about:blank or is about:srcdoc:
     // FIXME: Is calling url_matches_about_srcdoc() correct? https://github.com/whatwg/html/issues/10900
     if (url_matches_about_blank(url) || url_matches_about_srcdoc(url)) {
         // 1. Set documentState's origin to initiatorOriginSnapshot.
@@ -96,7 +96,8 @@ NavigationPopulationRequest create_navigation_population_request(CrossProcessId 
         document_state.about_base_url = move(start_request.initiator_base_url);
     }
 
-    // 6. Let historyEntry be a new session history entry, with its URL set to url and its document state set to documentState.
+    // 25.6. Let historyEntry be a new session history entry, with its URL set to url and its document state set to
+    //       documentState.
     PendingSessionHistoryEntryDescriptor history_entry {
         .url = move(url),
         .document_state = move(document_state),
@@ -131,7 +132,6 @@ template<>
 ErrorOr<void> encode(Encoder& encoder, Web::HTML::NavigationStartRequest const& request)
 {
     TRY(encoder.encode(request.document_resource));
-    TRY(encoder.encode(request.request_referrer));
     TRY(encoder.encode(request.request_referrer_policy));
     TRY(encoder.encode(request.initiator_origin));
     TRY(encoder.encode(request.initiator_base_url));
@@ -149,7 +149,6 @@ ErrorOr<Web::HTML::NavigationStartRequest> decode(Decoder& decoder)
 {
     return Web::HTML::NavigationStartRequest {
         .document_resource = TRY(decoder.decode<Web::HTML::DocumentResource>()),
-        .request_referrer = TRY(decoder.decode<Web::Fetch::Infrastructure::RequestReferrerType>()),
         .request_referrer_policy = TRY(decoder.decode<Web::ReferrerPolicy::ReferrerPolicy>()),
         .initiator_origin = TRY(decoder.decode<URL::Origin>()),
         .initiator_base_url = TRY(decoder.decode<Optional<URL::URL>>()),

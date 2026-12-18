@@ -90,7 +90,6 @@ TEST_CASE(renderer_origin_claims)
         auto navigation_id = Utf16String::from_utf8_without_validation(uuid.bytes());
         Web::HTML::NavigationStartRequest request {
             .document_resource = {},
-            .request_referrer = Web::Fetch::Infrastructure::RequestReferrer::Client,
             .request_referrer_policy = Web::ReferrerPolicy::ReferrerPolicy::EmptyString,
             .initiator_origin = move(initiator_origin),
             .initiator_base_url = {},
@@ -149,7 +148,6 @@ TEST_CASE(renderer_download_permission_claims)
     auto url = URL::Parser::basic_parse("http://a.test/"sv).release_value();
     Web::HTML::NavigationStartRequest request {
         .document_resource = {},
-        .request_referrer = Web::Fetch::Infrastructure::RequestReferrer::Client,
         .request_referrer_policy = Web::ReferrerPolicy::ReferrerPolicy::EmptyString,
         .initiator_origin = document.origin(),
         .initiator_base_url = {},
