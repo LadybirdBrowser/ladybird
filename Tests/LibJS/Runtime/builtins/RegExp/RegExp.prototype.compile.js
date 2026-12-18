@@ -30,3 +30,19 @@ test("reentrant initialization does not retain a stale matcher", () => {
     expect(regexp.source).toBe("^ALLOW$");
     expect(regexp.test("BLOCKED")).toBeFalse();
 });
+
+test("pattern, flags and matcher survive garbage collection and recompilation", () => {
+    const regexp = new RegExp("a+", "i");
+    expect(regexp.test("AA")).toBeTrue();
+    gc();
+    expect(regexp.source).toBe("a+");
+    expect(regexp.flags).toBe("i");
+    expect(regexp.test("AA")).toBeTrue();
+
+    regexp.compile("b+", "g");
+    gc();
+    expect(regexp.source).toBe("b+");
+    expect(regexp.flags).toBe("g");
+    expect(regexp.test("AA")).toBeFalse();
+    expect(regexp.exec("bbb")[0]).toBe("bbb");
+});
