@@ -186,6 +186,13 @@ impl JSHostClass {
             self.class_name(),
             self.flags
         );
+        if kind == JS_HOST_CLASS_OBJECT {
+            assert!(
+                self.host_object_hooks().preserve_identity.is_none() || self.has_flag(JS_HOST_CLASS_IS_PLATFORM_OBJECT),
+                "the host class {} has a preserve_identity hook, but is not for platform objects",
+                self.class_name()
+            );
+        }
         if kind == JS_HOST_CLASS_FUNCTION {
             let hooks = self.host_function_hooks();
             assert!(hooks.call.is_some(), "a host function class has a call hook");
