@@ -45,8 +45,6 @@ unsafe extern "C" {
         range_has_contents: bool,
         text: &mut usize,
     ) -> bool;
-    /// Steps 5 to 11 of modify(), which need the directionality of the focus and caret navigation.
-    fn web_selection_modify(selection: *mut c_void, move_selection: bool, direction: u8, granularity: u8);
 }
 
 /// What a method of a selection that the C++ callers call answers: none, or the exception it throws.
@@ -419,8 +417,13 @@ impl Selection {
             libweb_rust::selection::modifier::modify_character_visually(cx, &this.core, alteration, direction == 2);
             return Ok(());
         }
-        // SAFETY: The selection is live.
-        unsafe { web_selection_modify(cell_into_abi(*this), alter == 1, direction as u8, granularity as u8) };
+        libweb_rust::selection::modifier::modify_by_granularity(
+            cx,
+            &this.core,
+            alter == 1,
+            direction as u8,
+            granularity as u8,
+        );
         Ok(())
     }
 
@@ -634,12 +637,4 @@ pub extern "C" fn web_selection_to_string(selection: &InterfaceCell) -> usize {
 #[unsafe(no_mangle)]
 pub extern "C" fn web_selection_focus_affinity(selection: &InterfaceCell) -> u8 {
     selection.implementation::<Selection>().core.focus_affinity()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_selection_set_focus_affinity(selection: &InterfaceCell, affinity: u8) {
-    selection
-        .implementation::<Selection>()
-        .core
-        .set_focus_affinity(affinity);
 }

@@ -161,7 +161,7 @@ pub(crate) fn is_auto_directionality_form_associated_element(element: NodeRef) -
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#text-node-directionality
-fn text_node_directionality(main_thread: &mut MainThread<'_>, text: NodeRef) -> Option<Directionality> {
+pub(crate) fn text_node_directionality(main_thread: &mut MainThread<'_>, text: NodeRef) -> Option<Directionality> {
     from_raw(hooks::directionality_step(
         main_thread,
         text,
