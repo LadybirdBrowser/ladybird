@@ -159,7 +159,6 @@ PermissionState permission_state(Web::Permissions::PermissionName name, Optional
 }
 
 extern "C" {
-Permissions* web_rust_permissions_api_create_permissions();
 u8 web_permissions_api_permission_state(HTML::EnvironmentSettingsObject*, u8 name);
 void web_permissions_api_request_permission_to_use(HTML::EnvironmentSettingsObject*, u8 name, GC::Cell* cell, void (*steps)(void*, u8));
 }
@@ -171,11 +170,6 @@ static_assert(to_underlying(Web::Permissions::PermissionName::Notifications) == 
 static_assert(to_underlying(PermissionState::Granted) == 0);
 static_assert(to_underlying(PermissionState::Denied) == 1);
 static_assert(to_underlying(PermissionState::Prompt) == 2);
-
-GC::Ref<Permissions> Permissions::create()
-{
-    return *web_rust_permissions_api_create_permissions();
-}
 
 u8 web_permissions_api_permission_state(HTML::EnvironmentSettingsObject* settings, u8 name)
 {

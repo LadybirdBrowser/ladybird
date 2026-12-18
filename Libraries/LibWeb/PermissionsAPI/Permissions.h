@@ -36,11 +36,4 @@ enum class DeviceIsNamed : u8 {
 };
 void request_permission_with_user_prompt(Web::Permissions::PermissionName, HTML::EnvironmentSettingsObject&, PermissionDecisionCallback, DeviceIsNamed = DeviceIsNamed::No);
 
-class Permissions : public Bindings::RustInterfaceCell {
-    WEB_RUST_INTERFACE(Permissions, permissions)
-
-public:
-    [[nodiscard]] static GC::Ref<Permissions> create();
-};
-
 }

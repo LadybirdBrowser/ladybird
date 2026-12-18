@@ -31,7 +31,6 @@ struct EmulatedPositionDataAbi {
 
 extern "C" {
 // Defined in Bindings/Rust/src/geolocation/geolocation.rs.
-Geolocation* web_rust_geolocation_create_geolocation(HTML::Window*);
 void web_rust_geolocation_receive_position(GC::Cell* request, GeolocationPositionResultAbi const&);
 void web_rust_geolocation_emulated_position_data_changed(Geolocation*, u32 watch_id);
 void web_rust_geolocation_document_visibility_changed(GC::Cell* wait, bool is_visible);
@@ -43,11 +42,6 @@ u64 web_geolocation_register_emulated_position_data_observer(HTML::Window*, Geol
 void web_geolocation_unregister_emulated_position_data_observer(HTML::Window*, u64 observer_id);
 DOM::DocumentObserver* web_geolocation_observe_document_visibility(DOM::Document*, GC::Cell* wait);
 void web_geolocation_stop_observing_document_visibility(DOM::DocumentObserver*);
-}
-
-GC::Ref<Geolocation> Geolocation::create(HTML::Window& window)
-{
-    return *web_rust_geolocation_create_geolocation(&window);
 }
 
 u64 web_geolocation_request_position(HTML::Window* window, GC::Cell* request, bool is_watch)

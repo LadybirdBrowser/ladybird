@@ -24,9 +24,8 @@ use crate::service_worker::service_worker::{
     ServiceWorker, ServiceWorkerState, get_the_service_worker_object, service_worker_state_changed,
 };
 use crate::service_worker::service_worker_container::{
-    ServiceWorkerContainer, ServiceWorkerJobResult, add_client_message, enable_client_message_queue,
-    notify_controller_change, service_worker_job_settled, service_worker_ready,
-    service_worker_registration_lookup_finished,
+    ServiceWorkerJobResult, add_client_message, enable_client_message_queue, notify_controller_change,
+    service_worker_job_settled, service_worker_ready, service_worker_registration_lookup_finished,
 };
 use crate::service_worker::service_worker_registration::get_the_service_worker_registration_object;
 use crate::service_worker::service_worker_registration::{
@@ -113,17 +112,6 @@ fn snapshot_from_abi(snapshot: &FfiServiceWorkerRegistrationSnapshot<'_>) -> Ser
         waiting_worker: descriptor_from_abi(&snapshot.waiting_worker),
         active_worker: descriptor_from_abi(&snapshot.active_worker),
     }
-}
-
-/// # Safety
-///
-/// The settings object must be live.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_service_worker_container_of_service_worker_client(
-    settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
-) -> *mut c_void {
-    let (vm, realm) = settings_object_argument(settings_object);
-    cell_into_abi(ServiceWorkerContainer::of_service_worker_client(vm, realm))
 }
 
 /// The job of a request of this process settled. `kind` is 0 for a registration, which `registration` lends, 1 for

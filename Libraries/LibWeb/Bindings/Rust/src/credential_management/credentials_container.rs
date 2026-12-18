@@ -7,8 +7,6 @@
 
 //! CredentialsContainer, https://w3c.github.io/webappsec-credential-management/#credentialscontainer
 
-use core::ffi::c_void;
-
 use ak::Utf16String;
 use libjs_rust::api::{ErrorKind, ErrorType, Trace, Vm};
 
@@ -17,7 +15,7 @@ use super::federated_credential::{FederatedCredentialInit, FederatedCredentialRe
 use super::password_credential::PasswordCredentialInit;
 use crate::bindings::environment_settings_object::current_settings_object;
 use crate::bindings::global_object::window_from_global_object;
-use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::interface::{Ref, Wrappable};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::{self, StoredPromise};
 use crate::bindings::{Exception, WebIdlResult};
@@ -290,10 +288,4 @@ impl CredentialsContainer {
         reject_not_implemented_promise(cx.vm(), promise, "prevent silent access");
         Ok(())
     }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_credentials_container_create() -> *mut c_void {
-    let vm = Vm::of_this_thread();
-    cell_into_abi(allocate(vm, |_| CredentialsContainer))
 }

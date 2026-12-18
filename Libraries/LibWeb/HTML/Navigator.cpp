@@ -11,10 +11,8 @@
 #include <LibFetch/Loader/LoaderConfig.h>
 #include <LibGC/Heap.h>
 #include <LibWeb/Bindings/Wrappable.h>
-#include <LibWeb/Clipboard/Clipboard.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/Fetch/Fetching/ClientContextSnapshots.h>
-#include <LibWeb/Geolocation/Geolocation.h>
 #include <LibWeb/HTML/Navigator.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
@@ -22,8 +20,6 @@
 #include <LibWeb/MediaCapture/MediaDevices.h>
 #include <LibWeb/MediaSession/MediaSession.h>
 #include <LibWeb/Page/Page.h>
-#include <LibWeb/PermissionsAPI/Permissions.h>
-#include <LibWeb/ServiceWorker/ServiceWorkerContainer.h>
 #include <LibWeb/WebIDL/AbstractOperations.h>
 #include <LibWeb/WebIDL/CallbackType.h>
 #include <LibWeb/WebIDL/Promise.h>
@@ -35,18 +31,8 @@ extern "C" {
 
 // The objects of a Navigator that web_html_navigator_object() reads.
 enum class NavigatorObject : u8 {
-    Clipboard,
-    Geolocation,
-    UserActivation,
-    ServiceWorker,
-    MediaCapabilities,
     MediaSession,
     MediaDevices,
-    Credentials,
-    Permissions,
-    Plugins,
-    MimeTypes,
-    BatteryPromise,
 };
 
 // The booleans of a Navigator that web_html_navigator_boolean() reads.
@@ -63,7 +49,6 @@ Window* web_html_navigator_window(Navigator&);
 Window* web_html_navigator_window_and_current_window(Navigator&, Window** current_window);
 void* web_html_navigator_object(Navigator&, NavigatorObject);
 bool web_html_navigator_boolean(Navigator&, NavigatorBoolean);
-void web_html_navigator_set_battery_promise(Navigator&, WebIDL::Promise*);
 
 // Called by Bindings/Rust/src/html/navigator_mixins.rs.
 void web_html_environment_default_user_agent_value(EnvironmentSettingsObject*, void* context, void (*on_value)(void*, ReadonlyBytes));
@@ -74,11 +59,6 @@ u32 web_html_hardware_concurrency();
 u64 web_html_physical_memory_bytes();
 StorageAPI::StorageManager* web_html_environment_settings_object_storage_manager(EnvironmentSettingsObject*);
 WebLocks::LockManager* web_html_environment_settings_object_lock_manager(EnvironmentSettingsObject*);
-
-// Defined in Bindings/Rust/src/credential_management/credentials_container.rs.
-Bindings::RustInterfaceCell* web_rust_credentials_container_create();
-// Defined in Bindings/Rust/src/media_capabilities_api/media_capabilities.rs.
-Bindings::RustInterfaceCell* web_rust_media_capabilities_create();
 }
 
 GC_DEFINE_ALLOCATOR(Navigator);
@@ -117,74 +97,8 @@ void Navigator::visit_edges(GC::Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
     visitor.visit(m_window);
-    visitor.visit(m_battery_promise);
-    visitor.visit(m_mime_type_array);
-    visitor.visit(m_plugin_array);
-    visitor.visit(m_clipboard);
-    visitor.visit(m_geolocation);
-    visitor.visit(m_user_activation);
-    visitor.visit(m_service_worker_container);
-    visitor.visit(m_media_capabilities);
     visitor.visit(m_media_session);
     visitor.visit(m_media_devices);
-    visitor.visit(m_credentials);
-    visitor.visit(m_permissions);
-}
-
-GC::Ref<MimeTypeArray> Navigator::mime_types()
-{
-    if (!m_mime_type_array)
-        m_mime_type_array = MimeTypeArray::create(*m_window);
-    return *m_mime_type_array;
-}
-
-GC::Ref<PluginArray> Navigator::plugins()
-{
-    if (!m_plugin_array)
-        m_plugin_array = PluginArray::create(*m_window);
-    return *m_plugin_array;
-}
-
-GC::Ref<Clipboard::Clipboard> Navigator::clipboard()
-{
-    if (!m_clipboard)
-        m_clipboard = Clipboard::Clipboard::create(m_window->relevant_settings_object());
-    return *m_clipboard;
-}
-
-GC::Ref<Geolocation::Geolocation> Navigator::geolocation()
-{
-    if (!m_geolocation)
-        m_geolocation = Geolocation::Geolocation::create(*m_window);
-    return *m_geolocation;
-}
-
-GC::Ref<UserActivation> Navigator::user_activation()
-{
-    if (!m_user_activation)
-        m_user_activation = UserActivation::create(*m_window);
-    return *m_user_activation;
-}
-
-GC::Ref<Bindings::RustInterfaceCell> Navigator::credentials()
-{
-    if (!m_credentials)
-        m_credentials = web_rust_credentials_container_create();
-    return *m_credentials;
-}
-
-GC::Ref<ServiceWorker::ServiceWorkerContainer> Navigator::service_worker()
-{
-    if (!m_service_worker_container)
-        m_service_worker_container = ServiceWorker::ServiceWorkerContainer::of_service_worker_client(relevant_settings_object(*m_window));
-    return *m_service_worker_container;
-}
-
-GC::Ref<Bindings::RustInterfaceCell> Navigator::media_capabilities()
-{
-    if (!m_media_capabilities)
-        m_media_capabilities = web_rust_media_capabilities_create();
-    return *m_media_capabilities;
 }
 
 // https://w3c.github.io/mediasession/#dom-navigator-mediasession
@@ -223,13 +137,6 @@ void Navigator::webkit_get_user_media(MediaCapture::MediaStreamConstraints const
     web_webidl_react_to_promise_with_callbacks(*promise, *success_callback, *error_callback);
 }
 
-GC::Ref<PermissionsAPI::Permissions> Navigator::permissions()
-{
-    if (!m_permissions)
-        m_permissions = PermissionsAPI::Permissions::create();
-    return *m_permissions;
-}
-
 Window* web_html_navigator_window(Navigator& navigator)
 {
     return &navigator.window();
@@ -244,38 +151,12 @@ Window* web_html_navigator_window_and_current_window(Navigator& navigator, Windo
 void* web_html_navigator_object(Navigator& navigator, NavigatorObject which)
 {
     switch (which) {
-    case NavigatorObject::Clipboard:
-        return navigator.clipboard().ptr();
-    case NavigatorObject::Geolocation:
-        return navigator.geolocation().ptr();
-    case NavigatorObject::UserActivation:
-        return navigator.user_activation().ptr();
-    case NavigatorObject::ServiceWorker:
-        return navigator.service_worker().ptr();
-    case NavigatorObject::MediaCapabilities:
-        return navigator.media_capabilities().ptr();
     case NavigatorObject::MediaSession:
         return navigator.media_session().ptr();
     case NavigatorObject::MediaDevices:
         return navigator.media_devices().ptr();
-    case NavigatorObject::Credentials:
-        return navigator.credentials().ptr();
-    case NavigatorObject::Permissions:
-        return navigator.permissions().ptr();
-    case NavigatorObject::Plugins:
-        return navigator.plugins().ptr();
-    case NavigatorObject::MimeTypes:
-        return navigator.mime_types().ptr();
-    case NavigatorObject::BatteryPromise:
-        // NB: This is null until getBattery() sets it.
-        return navigator.battery_promise().ptr();
     }
     VERIFY_NOT_REACHED();
-}
-
-void web_html_navigator_set_battery_promise(Navigator& navigator, WebIDL::Promise* promise)
-{
-    navigator.set_battery_promise(*promise);
 }
 
 bool web_html_navigator_boolean(Navigator& navigator, NavigatorBoolean which)

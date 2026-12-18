@@ -13,6 +13,7 @@
 //! The members of the mixins that Navigator includes run the steps of crate::html::navigator_mixins, which
 //! WorkerNavigator shares.
 
+use core::cell::Cell;
 use core::ffi::c_void;
 
 use ak::Utf16String;
@@ -24,8 +25,10 @@ use crate::bindings::conversions::{CppInterface, UsvString};
 use crate::bindings::dom_node::{dom_exception, wrapped_cpp_object};
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
 use crate::bindings::global_object::CppWindow;
-use crate::bindings::interface::{Interface, Ref, cell_from_abi, with_temporary_execution_context_and_callbacks};
-use crate::bindings::promise::{deferred_invoke, promise_from_abi};
+use crate::bindings::interface::{
+    Interface, Ref, allocate, cell_from_abi, with_temporary_execution_context_and_callbacks,
+};
+use crate::bindings::promise::deferred_invoke;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::clipboard::clipboard::Clipboard;
@@ -46,7 +49,8 @@ use crate::html::mime_type_array::MimeTypeArray;
 use crate::html::navigator_mixins;
 use crate::html::plugin_array::PluginArray;
 use crate::html::user_activation::UserActivation;
-use crate::media_capabilities_api::media_capabilities::MediaCapabilities;
+use crate::html::window_or_worker_global_scope::{GlobalScopeObjects, global_scope_object_in, global_scope_objects};
+use crate::media_capabilities_api::media_capabilities::{self, MediaCapabilities};
 use crate::media_session::media_session::MediaSession;
 use crate::permissions_api::permissions::Permissions;
 use crate::permissions_policy::permissions_policy::PolicyControlledFeature;
@@ -58,18 +62,8 @@ use crate::web_locks::lock_manager::LockManager;
 #[derive(Clone, Copy)]
 #[repr(u8)]
 enum NavigatorObject {
-    Clipboard = 0,
-    Geolocation = 1,
-    UserActivation = 2,
-    ServiceWorker = 3,
-    MediaCapabilities = 4,
-    MediaSession = 5,
-    MediaDevices = 6,
-    Credentials = 7,
-    Permissions = 8,
-    Plugins = 9,
-    MimeTypes = 10,
-    BatteryPromise = 11,
+    MediaSession = 0,
+    MediaDevices = 1,
 }
 
 /// The booleans of a Navigator that web_html_navigator_boolean() reads.
@@ -88,7 +82,6 @@ unsafe extern "C" {
     ) -> *mut c_void;
     fn web_html_navigator_object(navigator: *mut c_void, which: NavigatorObject) -> *mut c_void;
     fn web_html_navigator_boolean(navigator: *mut c_void, which: NavigatorBoolean) -> bool;
-    fn web_html_navigator_set_battery_promise(navigator: *mut c_void, promise: *mut c_void);
     fn web_html_beacon_keepalive_maximum_size() -> u64;
     fn web_html_beacon_fetch(
         relevant_settings_object: *mut c_void,
@@ -331,10 +324,17 @@ fn navigator_object(this: &CppInterface, which: NavigatorObject) -> *mut c_void 
     unsafe { web_html_navigator_object(this.cell_ptr().as_ptr(), which) }
 }
 
-/// The object of the Navigator that is implemented in Rust.
-fn navigator_rust_object<T: Interface>(this: &CppInterface, which: NavigatorObject) -> Ref<T> {
-    // SAFETY: LibWeb returns the live cell of an object of the interface.
-    unsafe { cell_from_abi::<T>(navigator_object(this, which)) }
+/// The object in the slot of the objects of the Navigator's Window, which `create` creates on first use.
+// NB: A Window has one Navigator, so the objects of the Navigator are kept with those of its Window.
+fn navigator_rust_object<T: Interface>(
+    this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    slot: fn(&GlobalScopeObjects) -> &Cell<Option<Ref<T>>>,
+    create: impl FnOnce(&Vm, CppWindow, Gc<Realm>) -> Ref<T>,
+) -> Ref<T> {
+    let window = window_of(this);
+    let realm = window.realm();
+    global_scope_object_in(cx.vm(), realm, slot, || create(cx.vm(), window, realm))
 }
 
 fn navigator_boolean(this: &CppInterface, which: NavigatorBoolean) -> bool {
@@ -343,13 +343,23 @@ fn navigator_boolean(this: &CppInterface, which: NavigatorBoolean) -> bool {
 }
 
 /// https://w3c.github.io/clipboard-apis/#dom-navigator-clipboard
-pub(crate) fn clipboard(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<Clipboard>> {
-    Ok(navigator_rust_object(this, NavigatorObject::Clipboard))
+pub(crate) fn clipboard(this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<Clipboard>> {
+    Ok(navigator_rust_object(
+        this,
+        cx,
+        |objects| &objects.clipboard,
+        |vm, _, realm| Clipboard::create(vm, realm),
+    ))
 }
 
 /// https://w3c.github.io/geolocation/#navigator_interface
-pub(crate) fn geolocation(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<Geolocation>> {
-    Ok(navigator_rust_object(this, NavigatorObject::Geolocation))
+pub(crate) fn geolocation(this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<Geolocation>> {
+    Ok(navigator_rust_object(
+        this,
+        cx,
+        |objects| &objects.geolocation,
+        |vm, window, _| Geolocation::create(vm, window),
+    ))
 }
 
 /// https://w3c.github.io/pointerevents/#dom-navigator-maxtouchpoints
@@ -364,29 +374,43 @@ pub(crate) fn maximum_touch_points() -> i32 {
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#dom-navigator-useractivation
-pub(crate) fn user_activation(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<UserActivation>> {
-    Ok(navigator_rust_object(this, NavigatorObject::UserActivation))
+pub(crate) fn user_activation(this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<UserActivation>> {
+    Ok(navigator_rust_object(
+        this,
+        cx,
+        |objects| &objects.user_activation,
+        |vm, window, _| UserActivation::create(vm, window),
+    ))
 }
 
 /// https://w3c.github.io/ServiceWorker/#navigator-serviceworker
 pub(crate) fn service_worker(
     this: &CppInterface,
-    _: &BrandedCallContext<'_>,
+    cx: &BrandedCallContext<'_>,
 ) -> WebIdlResult<Ref<ServiceWorkerContainer>> {
-    Ok(navigator_rust_object(this, NavigatorObject::ServiceWorker))
+    Ok(ServiceWorkerContainer::of_service_worker_client(
+        cx.vm(),
+        window_of(this).realm(),
+    ))
 }
 
 /// https://w3c.github.io/media-capabilities/#dom-navigator-mediacapabilities
 pub(crate) fn media_capabilities(
     this: &CppInterface,
-    _: &BrandedCallContext<'_>,
+    cx: &BrandedCallContext<'_>,
 ) -> WebIdlResult<Ref<MediaCapabilities>> {
-    Ok(navigator_rust_object(this, NavigatorObject::MediaCapabilities))
+    Ok(navigator_rust_object(
+        this,
+        cx,
+        |objects| &objects.media_capabilities,
+        |vm, _, _| media_capabilities::create(vm),
+    ))
 }
 
 /// https://w3c.github.io/mediasession/#dom-navigator-mediasession
 pub(crate) fn media_session(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<MediaSession>> {
-    Ok(navigator_rust_object(this, NavigatorObject::MediaSession))
+    // SAFETY: LibWeb returns the live MediaSession of the Navigator.
+    Ok(unsafe { cell_from_abi::<MediaSession>(navigator_object(this, NavigatorObject::MediaSession)) })
 }
 
 /// https://w3c.github.io/mediacapture-main/#dom-navigator-mediadevices
@@ -399,8 +423,13 @@ pub(crate) fn media_devices(this: &CppInterface, cx: &BrandedCallContext<'_>) ->
 }
 
 /// https://w3c.github.io/webappsec-credential-management/#framework-credential-management
-pub(crate) fn credentials(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<CredentialsContainer>> {
-    Ok(navigator_rust_object(this, NavigatorObject::Credentials))
+pub(crate) fn credentials(this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<CredentialsContainer>> {
+    Ok(navigator_rust_object(
+        this,
+        cx,
+        |objects| &objects.credentials,
+        |vm, _, _| allocate(vm, |_| CredentialsContainer),
+    ))
 }
 
 /// https://w3c.github.io/battery/#the-getbattery-method
@@ -408,14 +437,14 @@ pub(crate) fn get_battery<'w>(
     this: &CppInterface,
     cx: &mut BrandedCallContext<'w>,
 ) -> WebIdlResult<world::Promise<'w>> {
-    let battery_promise = navigator_object(this, NavigatorObject::BatteryPromise);
+    let realm = window_of(this).realm();
+    let objects = global_scope_objects(cx.vm(), realm);
 
     // 1. If this.[[BatteryPromise]] is null, then set it to a new promise in this's relevant realm.
     // NB: Steps 2 and 3 only run when the promise is new, as a promise that is rejected stays rejected.
-    if battery_promise.is_null() {
-        let promise = StoredPromise::create(cx.vm(), window_of(this).realm());
-        // SAFETY: The Navigator is live, which keeps the promise alive from now on.
-        unsafe { web_html_navigator_set_battery_promise(this.cell_ptr().as_ptr(), promise.as_ptr()) };
+    let Some(promise) = objects.battery_promise.get() else {
+        let promise = StoredPromise::create(cx.vm(), realm);
+        objects.battery_promise.set(Some(promise));
 
         // 2. If this's relevant global object's associated Document is not allowed to use the "battery"
         //    policy-controlled feature, then reject this.[[BatteryPromise]] with a "NotAllowedError" DOMException.
@@ -431,17 +460,20 @@ pub(crate) fn get_battery<'w>(
 
         // 4. Return this.[[BatteryPromise]].
         return Ok(promise.load(cx));
-    }
+    };
 
     // 4. Return this.[[BatteryPromise]].
-    // SAFETY: LibWeb returns a live promise.
-    let promise = unsafe { promise_from_abi(battery_promise) };
-    Ok(StoredPromise::from(promise).load(cx))
+    Ok(promise.load(cx))
 }
 
 /// https://w3c.github.io/permissions/#navigator-and-workernavigator-extension
-pub(crate) fn permissions(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<Permissions>> {
-    Ok(navigator_rust_object(this, NavigatorObject::Permissions))
+pub(crate) fn permissions(this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<Permissions>> {
+    Ok(navigator_rust_object(
+        this,
+        cx,
+        |objects| &objects.permissions,
+        |vm, _, _| allocate(vm, |_| Permissions),
+    ))
 }
 
 /// https://html.spec.whatwg.org/multipage/system-state.html#dom-navigator-cookieenabled
@@ -451,13 +483,23 @@ pub(crate) fn cookie_enabled(_: &CppInterface, _: &BrandedCallContext<'_>) -> We
 }
 
 /// https://html.spec.whatwg.org/multipage/system-state.html#dom-navigator-plugins
-pub(crate) fn plugins(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<PluginArray>> {
-    Ok(navigator_rust_object(this, NavigatorObject::Plugins))
+pub(crate) fn plugins(this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<PluginArray>> {
+    Ok(navigator_rust_object(
+        this,
+        cx,
+        |objects| &objects.plugins,
+        |vm, window, _| PluginArray::create(vm, window),
+    ))
 }
 
 /// https://html.spec.whatwg.org/multipage/system-state.html#dom-navigator-mimetypes
-pub(crate) fn mime_types(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<MimeTypeArray>> {
-    Ok(navigator_rust_object(this, NavigatorObject::MimeTypes))
+pub(crate) fn mime_types(this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<MimeTypeArray>> {
+    Ok(navigator_rust_object(
+        this,
+        cx,
+        |objects| &objects.mime_types,
+        |vm, window, _| MimeTypeArray::create(vm, window),
+    ))
 }
 
 /// https://html.spec.whatwg.org/multipage/system-state.html#dom-navigator-javaenabled
