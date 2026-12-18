@@ -15,6 +15,7 @@ use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
+use crate::layout_forward::RawNativeFunctionPointer;
 use crate::runtime::abstract_operations::{
     SYMBOL_SPECIES_GETTER, call, call_function_object, ordinary_create_from_constructor_of, species_constructor,
 };
@@ -39,6 +40,9 @@ use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_descriptor::PropertyDescriptor;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
+use crate::runtime::regexp_constructor::is_raw_native_function_running;
+
+static RESOLVE_FUNCTION: RawNativeFunctionPointer = raw_native!(PromiseConstructor::resolve);
 
 // 27.2.4.1.1 GetPromiseResolve ( promiseConstructor ), https://tc39.es/ecma262/#sec-getpromiseresolve
 fn get_promise_resolve(vm: &Vm, constructor: Value) -> ThrowCompletionOr<Value> {
@@ -54,6 +58,20 @@ fn get_promise_resolve(vm: &Vm, constructor: Value) -> ThrowCompletionOr<Value> 
 
     // 3. Return promiseResolve.
     Ok(promise_resolve)
+}
+
+fn call_promise_resolve(
+    vm: &Vm,
+    promise_resolve_function: Value,
+    constructor: Value,
+    next: Value,
+) -> ThrowCompletionOr<Value> {
+    // OPTIMIZATION: %Promise.resolve% only performs PromiseResolve, which needs no call.
+    let function = promise_resolve_function.as_function();
+    if function.realm() == vm.current_realm() && is_raw_native_function_running(vm, function, RESOLVE_FUNCTION) {
+        return Ok(Value::from_object(promise_resolve(vm, constructor.as_object(), next)?));
+    }
+    call(vm, promise_resolve_function, constructor, &[next])
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -298,7 +316,7 @@ fn perform_promise_common(
         values.append(vm, Value::UNDEFINED);
 
         // d. Let nextPromise be ? Call(promiseResolve, constructor, « next »).
-        let next_promise = call(vm, promise_resolve, constructor, &[next])?;
+        let next_promise = call_promise_resolve(vm, promise_resolve, constructor, next)?;
 
         // e-l. are handled in `invoke_element_function`
 
@@ -670,15 +688,7 @@ impl PromiseConstructor {
             attr,
             None,
         );
-        object.define_native_function(
-            vm,
-            realm,
-            &names.resolve,
-            raw_native!(PromiseConstructor::resolve),
-            1,
-            attr,
-            None,
-        );
+        object.define_native_function(vm, realm, &names.resolve, RESOLVE_FUNCTION, 1, attr, None);
         object.define_native_function(
             vm,
             realm,

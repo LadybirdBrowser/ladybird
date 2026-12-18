@@ -135,3 +135,76 @@ describe("lookups of await after many awaits", () => {
         expect(result).toBe(1);
     });
 });
+
+describe("lookups of the combinators after many calls", () => {
+    const combinators = ["all", "allSettled", "any", "race"];
+
+    function callCombinatorsManyTimes(promise) {
+        for (let i = 0; i < 100; ++i) {
+            for (const combinator of combinators) Promise[combinator]([promise, 1]);
+        }
+        runQueuedPromiseJobs();
+    }
+
+    test("a replaced Promise.resolve is called with each element", () => {
+        const promise = Promise.resolve(1);
+        callCombinatorsManyTimes(promise);
+
+        const originalResolve = Promise.resolve;
+        for (const combinator of combinators) {
+            const calls = [];
+            withReplacedProperty(
+                Promise,
+                "resolve",
+                {
+                    value: function (value) {
+                        calls.push([this, value]);
+                        return originalResolve.call(this, value);
+                    },
+                },
+                () => {
+                    Promise[combinator]([promise, 2]);
+                }
+            );
+            expect(calls).toEqual([
+                [Promise, promise],
+                [Promise, 2],
+            ]);
+        }
+        runQueuedPromiseJobs();
+    });
+
+    test("the resolve of a subclass is called with each element", () => {
+        callCombinatorsManyTimes(Promise.resolve(1));
+
+        const calls = [];
+        class Subclass extends Promise {
+            static resolve(value) {
+                calls.push(value);
+                return super.resolve(value);
+            }
+        }
+        for (const combinator of combinators) {
+            calls.length = 0;
+            const result = Subclass[combinator]([1, 2]);
+            expect(result).toBeInstanceOf(Subclass);
+            expect(calls).toEqual([1, 2]);
+        }
+        runQueuedPromiseJobs();
+    });
+
+    test("a Promise.resolve that is not a function rejects the result", () => {
+        callCombinatorsManyTimes(Promise.resolve(1));
+
+        for (const combinator of combinators) {
+            let reason;
+            withReplacedProperty(Promise, "resolve", { value: 1 }, () => {
+                Promise[combinator]([1]).catch(error => {
+                    reason = error;
+                });
+            });
+            runQueuedPromiseJobs();
+            expect(reason).toBeInstanceOf(TypeError);
+        }
+    });
+});
