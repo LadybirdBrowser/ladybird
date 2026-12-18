@@ -1,4 +1,5 @@
 URL before: false
+command request: true
 user gesture: true
 clicked: true
 commands: [["toggle",true,true,true]]

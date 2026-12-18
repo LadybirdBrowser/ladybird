@@ -18,6 +18,7 @@ click Box: ""
 onclick: none
 pageUrl is this page: true, tab: true
 onClicked: {"menuItemId":"box","viewType":"tab","editable":true,"frameId":0,"selectionText":"  hello world  ","wasChecked":false,"checked":true,"modifiers":[],"button":0}
+menu request: true
 without host access: Everywhere
 selection after the click: Open hello, Box (checked), ---
 without host access: Everywhere
@@ -26,6 +27,9 @@ click Page item: ""
 onclick: page
 pageUrl is this page: true, tab: true
 onClicked: {"menuItemId":"page","viewType":"tab","editable":false,"frameId":0,"modifiers":[],"button":0}
+item request: true
+same click: error: permissions.request may only be called from a user input handler
+browser action request: true
 update: undefined
 without host access: Everywhere
 page after update: Renamed (disabled)

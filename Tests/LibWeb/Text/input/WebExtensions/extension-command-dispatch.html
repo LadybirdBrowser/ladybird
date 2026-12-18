@@ -11,12 +11,14 @@
             document.body.appendChild(frame);
             const { key, visible } = await nextMessage(message => message.key);
             println(`URL before: ${visible}`);
+            await internals.answerNextExtensionPermissionPrompt(id, "allow");
             const send = modifiers => internals.sendKeyThroughUIProcess(key, modifiers);
             addEventListener("keydown", event => event.preventDefault(), { once: true });
             send(internals.MOD_ALT | internals.MOD_SHIFT);
             send(internals.MOD_ALT);
             send(internals.MOD_ALT | internals.MOD_SHIFT);
-            const { gesture } = await nextMessage(message => message.command);
+            const { gesture, permission } = await nextMessage(message => message.command);
+            println(`command request: ${permission}`);
             println(`user gesture: ${gesture}`);
             if (!gesture) return;
             send(internals.MOD_ALT | internals.MOD_SHIFT);

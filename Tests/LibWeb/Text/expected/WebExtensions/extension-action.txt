@@ -8,8 +8,11 @@ user settings: {"isOnToolbar":true}
 enabled: false, true
 state: {"title":"Tab","badgeText":"7","badgeBackgroundColor":[255,0,0,255],"badgeTextColor":[1,2,3,255],"enabled":false,"hasOptionsPage":true,"popup":null}
 click while disabled: ""
+without a click: error: permissions.request may only be called from a user input handler
 click: ""
 onClicked: tab true, button 0
+request: true, error: permissions.request may only be called from a user input handler
+other document: error: permissions.request may only be called from a user input handler
 set: undefined
 with image data: {"title":"Tab","badgeText":"7","badgeBackgroundColor":[255,0,0,255],"badgeTextColor":[1,2,3,255],"enabled":true,"hasOptionsPage":true,"popup":null,"icon":"2x2","iconFirstPixel":[0,255,0,255]}
 set: undefined
@@ -38,6 +41,7 @@ popup opened: ?popup
 popup: ""
 click: ""
 onClicked: tab true, button 0
+request: error: permissions.request may only be called from a user input handler
 other tab: "<base>/war/action-page.html?other"
 after navigation: ""
 after close: error: No tab with ID <id>
@@ -49,5 +53,6 @@ badge: undefined
 shown: false
 shown after show(): true
 title: "Page action"
+page action request: true
 page action: true
 page action has an options page: false

@@ -18,7 +18,9 @@
         };
         const click = async () => {
             println(`click: "${await internals.clickExtensionAction(id)}"`);
-            println(`onClicked: ${(await nextMessage(message => message.clicked !== undefined)).clicked}`);
+            const { clicked, permission } = await nextMessage(message => message.clicked !== undefined);
+            println(`onClicked: ${clicked}`);
+            println(`request: ${permission}`);
         };
 
         const printState = async label => {
@@ -35,7 +37,13 @@
             println(`click while disabled: "${await internals.clickExtensionAction(id)}"`);
             await run("enable");
             await run("listen");
+            await internals.answerNextExtensionPermissionPrompt(id, "allow");
             await click();
+            const other = document.createElement("iframe");
+            other.src = `moz-extension://${uuid}/war/action-page.html?after-click`;
+            document.body.appendChild(other);
+            println(`other document: ${(await nextMessage(message => message.otherDocument)).otherDocument}`);
+            other.remove();
             await run("image data icon");
             await printState("with image data");
             await run("path icon");
@@ -68,6 +76,9 @@
                 message => message.lines !== undefined && message.command === undefined
             );
             for (const line of pageActionReport.lines) println(line);
+            await internals.answerNextExtensionPermissionPrompt(pageAction.id, "allow");
+            await internals.clickExtensionAction(pageAction.id);
+            println(`page action request: ${(await nextMessage(message => message.permission)).permission}`);
             println(`page action: ${JSON.parse(await internals.extensionActionState(pageAction.id)).enabled}`);
             println(`page action has an options page: ${JSON.parse(await internals.extensionActionState(pageAction.id)).hasOptionsPage}`);
         } finally {

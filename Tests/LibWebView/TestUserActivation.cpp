@@ -260,16 +260,28 @@ TEST_CASE(extension_click_activation_lasts_until_delivery_finishes)
     auto document = view->traversable().active_document().id();
     Web::HTML::CrossProcessId other { .namespace_id = 0xfeed0000, .local_id = 1 };
     EXPECT(!page.has_extension_user_activation(document));
-    page.note_extension_click(document, 1, MonotonicTime::now() - AK::Duration::from_seconds(6));
+    EXPECT(!page.consume_extension_user_activation(document));
+    auto click = make_ref_counted<WebView::WebContentPage::ExtensionClick>(1, MonotonicTime::now() - AK::Duration::from_seconds(6));
+    page.note_extension_click(document, click);
     EXPECT(page.has_extension_user_activation(document));
     EXPECT(!page.has_extension_user_activation(other));
+    EXPECT(!page.consume_extension_user_activation(other));
+    page.note_extension_click(other, click);
+    EXPECT(page.consume_extension_user_activation(document));
+    EXPECT(!page.consume_extension_user_activation(document));
+    EXPECT(!page.consume_extension_user_activation(other));
     auto& client = static_cast<WebContentClientPageStub&>(page);
-    page.note_extension_click(document, 2);
+    page.note_extension_click(document, make_ref_counted<WebView::WebContentPage::ExtensionClick>(2));
     client.did_reply_to_extension_event(document, {}, 1, true, false, {}, {});
     EXPECT(page.has_extension_user_activation(document));
     client.did_reply_to_extension_event(document, {}, 2, true, false, {}, {});
     EXPECT(!page.has_extension_user_activation(document));
     EXPECT(!page.has_transient_user_activation());
+    page.give_user_activation();
+    page.note_extension_click(document, make_ref_counted<WebView::WebContentPage::ExtensionClick>(3));
+    EXPECT(page.consume_extension_user_activation(document));
+    EXPECT(!page.has_transient_user_activation());
+    EXPECT(!page.consume_extension_user_activation(document));
 }
 
 TEST_CASE(extension_click_activation_expires_and_ends_on_navigation)
@@ -284,9 +296,10 @@ TEST_CASE(extension_click_activation_expires_and_ends_on_navigation)
     Core::EventLoop::current().spin_until([&] { return loads == 1; });
     auto& page = view->page();
     auto document = view->traversable().active_document().id();
-    page.note_extension_click(document, 1, MonotonicTime::now() - AK::Duration::from_seconds(30));
+    page.note_extension_click(document, make_ref_counted<WebView::WebContentPage::ExtensionClick>(1, MonotonicTime::now() - AK::Duration::from_seconds(30)));
+    EXPECT(!page.consume_extension_user_activation(document));
     EXPECT(!page.has_extension_user_activation(document));
-    page.note_extension_click(document, 2);
+    page.note_extension_click(document, make_ref_counted<WebView::WebContentPage::ExtensionClick>(2));
     EXPECT(page.has_extension_user_activation(document));
     view->load_html("<!doctype html><title>Next document</title>"sv);
     Core::EventLoop::current().spin_until([&] { return loads >= 2; });

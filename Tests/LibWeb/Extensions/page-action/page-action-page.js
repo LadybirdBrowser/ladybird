@@ -15,5 +15,9 @@
     await browser.pageAction.show(tabId);
     lines.push(`shown after show(): ${await describe(browser.pageAction.isShown({ tabId }))}`);
     lines.push(`title: ${await describe(browser.pageAction.getTitle({ tabId }))}`);
+    browser.pageAction.onClicked.addListener(async () => {
+        const permission = await describe(browser.permissions.request({ permissions: ["cookies"] }));
+        parent.postMessage({ permission }, "*");
+    });
     parent.postMessage({ lines }, "*");
 })();

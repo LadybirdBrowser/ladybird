@@ -1,6 +1,7 @@
 {
     "manifest_version": 3,
     "name": "Commands",
+    "optional_permissions": ["cookies"],
     "version": "1",
     "permissions": ["activeTab", "sidePanel"],
     "action": {},
