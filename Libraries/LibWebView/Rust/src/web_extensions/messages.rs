@@ -29,6 +29,9 @@ pub const MESSAGE_PREFIX: &str = "__MSG_";
 #[derive(Debug, Default)]
 pub struct MessageCatalog {
     messages: HashMap<String, String>,
+    /// The messages that have a "$", as they are with no substitutions. A manifest or a style sheet can name a message
+    /// any number of times, and gets each from here.
+    without_substitutions: HashMap<String, String>,
 }
 
 impl MessageCatalog {
@@ -42,6 +45,7 @@ impl MessageCatalog {
         };
 
         let mut messages = HashMap::new();
+        let mut without_substitutions = HashMap::new();
         let mut catalog_length = 0usize;
         for (name, entry) in entries {
             if name.starts_with("@@") {
@@ -69,9 +73,18 @@ impl MessageCatalog {
             if catalog_length > MAX_CATALOG_LENGTH {
                 return Err(format!("The messages are longer than {MAX_CATALOG_LENGTH} bytes"));
             }
-            messages.insert(name.to_lowercase(), message);
+            let name = name.to_lowercase();
+            if message.contains('$')
+                && let Some(text) = replace_substitutions(&message, &[])
+            {
+                without_substitutions.insert(name.clone(), text);
+            }
+            messages.insert(name, message);
         }
-        Ok(Self { messages })
+        Ok(Self {
+            messages,
+            without_substitutions,
+        })
     }
 
     fn get(&self, name: &str) -> Option<&str> {
@@ -217,9 +230,16 @@ impl LocalizedMessages {
     /// without regard to case. Nothing if the message would be longer than MAX_LOCALIZED_LENGTH.
     pub fn get_message(&self, name: &str, substitutions: &[String]) -> Option<String> {
         let name = name.to_lowercase();
-        if let Some(text) = self.catalogs.iter().find_map(|(_, catalog)| catalog.get(&name)) {
+        let message = self
+            .catalogs
+            .iter()
+            .find_map(|(_, catalog)| Some((catalog, catalog.get(&name)?)));
+        if let Some((catalog, text)) = message {
             if !text.contains('$') {
                 return Some(text.to_owned());
+            }
+            if substitutions.is_empty() {
+                return catalog.without_substitutions.get(&name).cloned();
             }
             return replace_substitutions(text, substitutions);
         }
