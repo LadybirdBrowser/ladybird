@@ -124,8 +124,7 @@ pub(crate) trait Wrappable {
 ///
 /// The cell keeps that wrapper alive, and the wrapper keeps the cell alive through its host data, so the two live and
 /// die together: the object has the same wrapper in the main world for as long as it lives. A C++ implementation
-/// object holds its wrapper weakly until script makes the wrapper observable, which the wrapper of an interface
-/// implemented in Rust has no hooks to tell.
+/// object holds its wrapper weakly until script makes the wrapper observable.
 #[derive(Trace)]
 #[repr(C)]
 pub(crate) struct Wrapped<T: Trace> {

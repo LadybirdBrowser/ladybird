@@ -153,8 +153,8 @@ impl LegacyPlatformObjectInfo {
 // SAFETY: The information is constant data that lives as long as the process, which no thread writes.
 unsafe impl Sync for LegacyPlatformObjectInfo {}
 
-/// The engine flags of every platform object's host class, but those of the interfaces implemented in Rust without
-/// special operations, whose implementation is no Bindings::Wrappable.
+/// The engine flags of every platform object's host class, but those of the interfaces implemented in Rust that have no
+/// special operations and inherit from no interface implemented in C++.
 pub(crate) const PLATFORM_OBJECT_HOST_CLASS_FLAGS: u32 = JS_HOST_CLASS_IS_PLATFORM_OBJECT
     | JS_HOST_CLASS_REQUIRES_SLOW_ADD_OWN_PROPERTY
     | JS_HOST_CLASS_NOT_ELIGIBLE_FOR_OWN_PROPERTY_ENUMERATION_FAST_PATH;

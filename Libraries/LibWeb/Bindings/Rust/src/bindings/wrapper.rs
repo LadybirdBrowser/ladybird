@@ -290,17 +290,17 @@ pub(crate) fn remember_global_object_wrapper(vm: &Vm, realm: Gc<Realm>) {
 
 /// Preserves the wrapper: script gave it state of its own, so it lives as long as its wrappable does from now on, and
 /// is not dropped and recreated anymore. A wrapper in the main world of an object of an interface implemented in Rust,
-/// whose object keeps that wrapper alive itself, and an object without a wrappable or outside a realm of LibWeb, are
+/// whose object keeps that wrapper alive itself, and an object that wraps nothing or is outside a realm of LibWeb, are
 /// left as they are.
 pub(crate) fn preserve_wrapper(vm: &Vm, wrapper: Gc<Object>) {
     let realm = wrapper.shape().realm();
     let Some(wrapper_world) = wrapper_world_if_set_up(vm, realm) else {
         return;
     };
-    let Some(wrappable) = wrappable_of(&wrapper) else {
-        return;
-    };
     if wrapper_world.is_main_world() {
+        let Some(wrappable) = wrappable_of(&wrapper) else {
+            return;
+        };
         // NB: No other world keeps a wrapper of an object of an interface implemented in Rust alive, so only the main
         //     world leaves such a wrapper to its object.
         // SAFETY: The wrapper keeps its wrappable alive.
@@ -318,9 +318,20 @@ pub(crate) fn preserve_wrapper(vm: &Vm, wrapper: Gc<Object>) {
         unsafe { dom_bindings::preserve_wrappable_main_world_wrapper(wrappable) };
         return;
     }
-    // SAFETY: As above.
-    let cell = unsafe { cell_header(wrappable) };
-    world_data(vm, realm).wrappers.preserve_wrapper(vm, cell, wrapper);
+    if let Some(cell) = wrapped_cell(wrapper) {
+        world_data(vm, realm).wrappers.preserve_wrapper(vm, cell, wrapper);
+    }
+}
+
+/// The cell that keeps the wrapper alive once the wrapper is preserved.
+fn wrapped_cell(wrapper: Gc<Object>) -> Option<Gc<CellHeader>> {
+    let cell = wrappable_of(&wrapper).or_else(|| {
+        is_host_instance_of(&wrapper, &web_bindings_rust_interface_wrapper_host_class)
+            .then(|| host_data_of(&wrapper))
+            .flatten()
+    })?;
+    // SAFETY: The wrapper keeps the cell alive.
+    Some(unsafe { cell_header(cell) })
 }
 
 /// Whether the wrapper is preserved, see preserve_wrapper().
@@ -331,10 +342,10 @@ pub(crate) fn wrapper_is_preserved(vm: &Vm, wrapper: Gc<Object>) -> bool {
     if is_in_main_world && is_host_instance_of(&wrapper, &web_bindings_rust_interface_wrapper_host_class) {
         return true;
     }
-    let Some(wrappable) = wrappable_of(&wrapper) else {
-        return false;
-    };
     if is_in_main_world {
+        let Some(wrappable) = wrappable_of(&wrapper) else {
+            return false;
+        };
         // NB: The wrappers of a Rust object that inherits from a C++ interface hold the C++ object it owns as their
         //     wrappable.
         // SAFETY: The wrapper keeps its wrappable alive.
@@ -347,9 +358,7 @@ pub(crate) fn wrapper_is_preserved(vm: &Vm, wrapper: Gc<Object>) -> bool {
                 && dom_bindings::wrappable_main_world_wrapper(wrappable) == Some(wrapper.as_non_null().cast())
         };
     }
-    // SAFETY: As above.
-    let cell = unsafe { cell_header(wrappable) };
-    world_data(vm, realm).wrappers.wrapper_is_preserved(cell, wrapper)
+    wrapped_cell(wrapper).is_some_and(|cell| world_data(vm, realm).wrappers.wrapper_is_preserved(cell, wrapper))
 }
 
 /// Whether an object of an interface implemented in Rust owns the wrappable, whose wrappers are then the owner's.
@@ -518,9 +527,10 @@ pub(crate) unsafe extern "C" fn web_bindings_preserve_identity_of_platform_objec
     preserve_wrapper(vm, wrapper);
 }
 
-/// Preserves the wrapper so that an own property that script added to it stays alive as long as the wrappable does.
+/// Preserves the wrapper so that an own property that script added to it stays alive as long as the object it wraps
+/// does.
 pub(crate) fn preserve_wrapper_after_adding_an_own_property(vm: &Vm, wrapper: Gc<Object>) {
-    if wrapper_world_if_set_up(vm, wrapper.shape().realm()).is_none() || wrappable_of(&wrapper).is_none() {
+    if wrapper_world_if_set_up(vm, wrapper.shape().realm()).is_none() || wrapped_cell(wrapper).is_none() {
         return;
     }
     preserve_wrapper(vm, wrapper);

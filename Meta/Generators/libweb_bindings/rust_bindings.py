@@ -410,8 +410,6 @@ def write_rust_wrapper_host_class(out: TextIO, context: GenerationContext, inter
         ]
 
     info_fields: Optional[List[Tuple[str, str]]] = None
-    hooks = "core::ptr::null()"
-    flags = "JS_HOST_CLASS_IS_PLATFORM_OBJECT"
     documentation = ""
     # NB: The hooks of a legacy platform object with indexed properties keep the C++ object that a wrapper owns as its
     #     wrappable alive, so an interface that inherits from one implemented in C++ can have its own indexed
@@ -505,10 +503,11 @@ def write_rust_wrapper_host_class(out: TextIO, context: GenerationContext, inter
         if interface.name == "HTMLAllCollection":
             flags += " | JS_HOST_CLASS_IS_HTMLDDA"
     elif not supports_indexed_properties:
-        documentation = """/// The wrappers are platform objects with ordinary internal methods: their implementation is a cell in their host
-/// data, not an implementation object in their wrappable slot, so they need none of the hooks and flags through which
-/// a wrapper keeps its implementation object alive, and the engine's own property caches apply to them.
+        documentation = """/// The wrappers are platform objects with ordinary internal methods, whose implementation is a cell in their host data.
+/// The hooks preserve the wrappers outside the main world, which their implementation does not keep alive.
 """
+        hooks = "(&raw const web_bindings_platform_object_hooks).cast()"
+        flags = "JS_HOST_CLASS_IS_PLATFORM_OBJECT | JS_HOST_CLASS_REQUIRES_SLOW_ADD_OWN_PROPERTY"
     else:
         if has_cpp_ancestor and has_indexed_property_setter:
             raise UnsupportedByRustBindings(
