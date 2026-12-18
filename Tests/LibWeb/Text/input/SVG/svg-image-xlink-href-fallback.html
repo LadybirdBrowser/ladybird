@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<svg width="100" height="100"><image id="target"></image></svg>
+<script>
+    const XLINK_NS = "http://www.w3.org/1999/xlink";
+    const target = document.getElementById("target");
+    const imageOfWidth = width =>
+        `data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="10"></svg>`;
+
+    function report(event) {
+        const { width } = target.getBoundingClientRect();
+        println(`${event.type}, width: ${width}, trusted: ${event.isTrusted}, bubbles: ${event.bubbles}, cancelable: ${event.cancelable}`);
+    }
+
+    async function change(description, steps) {
+        println(description);
+        const event = new Promise(resolve => {
+            target.onload = resolve;
+            target.onerror = resolve;
+        });
+        steps();
+        report(await event);
+    }
+
+    promiseTest(async () => {
+        await change("xlink:href set", () => target.setAttributeNS(XLINK_NS, "xlink:href", imageOfWidth(10)));
+        await change("href set", () => target.setAttribute("href", imageOfWidth(20)));
+
+        target.onload = () => println("FAIL: xlink:href was used while there was an href");
+        target.setAttributeNS(XLINK_NS, "xlink:href", imageOfWidth(30));
+        target.removeAttributeNS(XLINK_NS, "href");
+        target.setAttributeNS(XLINK_NS, "xlink:href", imageOfWidth(40));
+        println(`xlink:href changed beside href, width: ${target.getBoundingClientRect().width}`);
+
+        await change("href removed", () => target.removeAttribute("href"));
+        await change("broken xlink:href set", () => target.setAttributeNS(XLINK_NS, "xlink:href", "data:image/png,broken"));
+
+        target.removeAttributeNS(XLINK_NS, "href");
+        println(`xlink:href removed, width: ${target.getBoundingClientRect().width}`);
+    });
+</script>

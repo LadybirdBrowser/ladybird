@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<svg><image id="kept"></image></svg>
+<script>
+    promiseTest(async () => {
+        const url = "../wpt-import/images/anim-gr.gif";
+        const clientCount = () => internals.imageAnimationStateForURL(url).clientCount;
+        const load = image => new Promise(resolve => {
+            image.addEventListener("load", resolve, { once: true });
+            image.setAttribute("href", url);
+        });
+
+        await load(document.getElementById("kept"));
+        println(`Clients with one image: ${clientCount()}`);
+
+        await Promise.all(Array.from({ length: 50 }, () => load(document.createElementNS("http://www.w3.org/2000/svg", "image"))));
+        println(`Clients with detached images: ${clientCount()}`);
+
+        // NB: The collector may still find a few of the images on the stack.
+        await timeout(0);
+        internals.gc();
+        println(`Collected images are no clients anymore: ${clientCount() < 25}`);
+    });
+</script>

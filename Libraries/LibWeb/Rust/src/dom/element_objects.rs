@@ -436,6 +436,22 @@ unsafe extern "C" fn finalize(cell: *mut c_void) {
     }
 }
 
+/// Finalizes an element of a class with a finalizer in Rust, which runs after finalize().
+///
+/// # Safety
+///
+/// Only LibGC calls it, with a dead element of a class whose objects Rust defines, on the main thread.
+unsafe extern "C" fn finalize_with_finalizer(cell: *mut c_void) {
+    // SAFETY: Guaranteed by the caller. The element stays intact until the collector destroys it.
+    let element = unsafe {
+        finalize(cell);
+        NodeRef::from_cell_unchecked(NonNull::new_unchecked(cell.cast()))
+    };
+    if let Some(finalizer) = element_steps::finalizer(element.class_id()) {
+        finalizer(element);
+    }
+}
+
 /// The size of the memory outside the heap that the element at `cell` holds: that of its attributes, which Rust
 /// measures, unless C++ holds memory in its opaque slots or in its payload, or the element has declarations in its
 /// style attribute, which C++ measures with the rest.
@@ -508,7 +524,15 @@ fn type_info_of_class(class_id: NodeClassId, layout: NodeClassId) -> CellTypeInf
         cell_size >= type_info.cell_size && cell_size.is_multiple_of(type_info.alignment),
         "an element of a class is at least an object of its layout class"
     );
-    CellTypeInfo { cell_size, ..type_info }
+    let finalize = match element_steps::finalizer(class_id) {
+        Some(_) => Some(finalize_with_finalizer as unsafe extern "C" fn(*mut c_void)),
+        None => type_info.finalize,
+    };
+    CellTypeInfo {
+        cell_size,
+        finalize,
+        ..type_info
+    }
 }
 
 /// The type info of each class, by its index in RUST_OWNED_ELEMENT_CLASSES, which rust_dom_register_element_objects()

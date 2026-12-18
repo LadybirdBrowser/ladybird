@@ -25,6 +25,7 @@ use crate::html::decoded_image::{
 };
 use crate::layout::used_values::OptionalCssPixels;
 use crate::painting::host::{FfiImageContent, FfiImageContentKind, FfiNaturalSize};
+use crate::svg::svg_image_element;
 use crate::svg::svg_svg_element::active_view_box;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -33,8 +34,8 @@ unsafe extern "C" {
     fn web_html_shared_resource_request_for_url(document: RawNodeRef, url: *const c_void) -> NonNull<c_void>;
 }
 
-/// The image of an element that shows the image of a shared resource request, which C++ embeds in SVGImageElement,
-/// HTMLObjectElement and HTMLEmbedElement, and at the start of the type specific state of HTMLInputElement.
+/// The image of an element that shows the image of a shared resource request, which C++ embeds in HTMLObjectElement
+/// and HTMLEmbedElement, and at the start of the type specific state of HTMLInputElement.
 #[repr(C)]
 pub struct ImageProviderCore {
     /// The C++ HTML::SharedResourceRequest whose image the element shows, or null. The element traces it.
@@ -43,8 +44,6 @@ pub struct ImageProviderCore {
     pub registered_image_data: Cell<usize>,
 }
 
-/// Where SVGImageElement holds its ImageProviderCore, which SVG/SVGImageElement.cpp asserts.
-pub const SVG_IMAGE_ELEMENT_IMAGE_PROVIDER_CORE_OFFSET: usize = 264;
 /// Where HTMLObjectElement holds its ImageProviderCore, which HTML/HTMLObjectElement.cpp asserts.
 pub const HTML_OBJECT_ELEMENT_IMAGE_PROVIDER_CORE_OFFSET: usize = 240;
 /// Where HTMLEmbedElement holds its ImageProviderCore, which HTML/HTMLEmbedElement.cpp asserts.
@@ -53,15 +52,21 @@ pub const HTML_EMBED_ELEMENT_IMAGE_PROVIDER_CORE_OFFSET: usize = 240;
 /// HTML/HTMLInputElement.cpp asserts.
 pub const HTML_INPUT_ELEMENT_TYPE_SPECIFIC_STATE_OFFSET: usize = 248;
 
-/// Whether `element` shows the image of a shared resource request in its image box, and its ImageProviderCore if it has
-/// one: only an input element allocates it later, with its type specific state.
+/// Whether `element` shows the image of a shared resource request in its image box, and the C++
+/// HTML::SharedResourceRequest if it has one.
+fn shown_resource_request(element: NodeRef) -> Option<Option<NonNull<c_void>>> {
+    if element.class_id() == NodeClassId::SVGImageElement {
+        return Some(svg_image_element::resource_request(element));
+    }
+    let core = image_provider_core(element)?;
+    Some(core.and_then(|core| NonNull::new(core.resource_request.get().cast_mut())))
+}
+
+/// Whether `element` has an ImageProviderCore, and the core if it has one already: only an input element allocates it
+/// later, with its type specific state.
 fn image_provider_core(element: NodeRef) -> Option<Option<&'static ImageProviderCore>> {
     let cell = NonNull::from(element.cell()).cast::<u8>();
     let core = match element.class_id() {
-        NodeClassId::SVGImageElement => {
-            // SAFETY: SVGImageElement holds an ImageProviderCore at the offset, which lives as long as the element.
-            unsafe { cell.add(SVG_IMAGE_ELEMENT_IMAGE_PROVIDER_CORE_OFFSET) }
-        }
         NodeClassId::HTMLObjectElement => {
             // SAFETY: HTMLObjectElement holds an ImageProviderCore at the offset, which lives as long as the element.
             unsafe { cell.add(HTML_OBJECT_ELEMENT_IMAGE_PROVIDER_CORE_OFFSET) }
@@ -145,9 +150,8 @@ pub(crate) fn shown_image_data(element: NodeRef) -> Option<(Option<NonNull<c_voi
     if element.class_id() == NodeClassId::HTMLImageElement {
         return Some(crate::html::image::current_image_data(element));
     }
-    let image_data = image_provider_core(element)?
-        .and_then(|core| NonNull::new(core.resource_request.get().cast_mut()))
-        // SAFETY: The element traces its shared resource request, which lives as long as the core names it.
+    let image_data = shown_resource_request(element)?
+        // SAFETY: The element keeps its shared resource request alive.
         .and_then(|request| unsafe { image_data_of_shared_resource_request(request) });
     Some((image_data, 1.0))
 }
@@ -155,10 +159,7 @@ pub(crate) fn shown_image_data(element: NodeRef) -> Option<(Option<NonNull<c_voi
 /// Whether `element` shows the image of a shared resource request that has not finished fetching yet, as a freshly
 /// created request that has not started fetching counts too.
 pub(crate) fn shared_resource_request_is_pending(element: NodeRef) -> bool {
-    let Some(request) = image_provider_core(element)
-        .flatten()
-        .and_then(|core| NonNull::new(core.resource_request.get().cast_mut()))
-    else {
+    let Some(request) = shown_resource_request(element).flatten() else {
         return false;
     };
     // SAFETY: The element traces its shared resource request.
