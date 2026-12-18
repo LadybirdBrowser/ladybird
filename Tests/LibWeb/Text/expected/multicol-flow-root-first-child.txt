@@ -1,0 +1,29 @@
+image: 176,0
+line: 176
+nested: 176,0
+preceded-image: 176,0
+preceded-line: 176
+preceded-balanced: 176,0
+preceded-balanced-line: 176
+preceded-exact: 176,8
+preceded-block: 176,0
+preceded-nested: 176,0
+preceded-inner-fits: 176,8
+preceded-vertical: 0,176
+preceded-clone: 176,8
+preceded-cloned-parent: 176,8
+preceded-cloned-line: 176
+oversized: 0,8
+cloned-root: 0,8
+cloned-parent: 0,16
+fits-after-clone: 176,8
+margin: 176,0 root 0,10/176,0
+margin-exact: 176,16 root 176,0
+margin-nested: 176,0 root 0,10/176,0
+margin-negative: 176,0 root 176,0
+margin-clone: 176,8 root 0,10/176,0
+margin-vertical: 8,176 root 0,0/8,176
+collapse: box 176,0,150 img 176,0,150
+collapse-exact: box 176,0,160 img 176,0,160
+collapse-nested: box 176,0,150 img 176,0,150
+collapse-root: box 0,10,150/176,0,150 img 176,0,150

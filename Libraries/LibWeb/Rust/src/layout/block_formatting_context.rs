@@ -1571,6 +1571,7 @@ pub(crate) struct BlockFormattingContext<'pass> {
     multicol_layout_data: Cell<Option<std::sync::Arc<fragmentation::MulticolLayoutData>>>,
     discard_block_start_margin_of_next_child: Cell<bool>,
     fragmentainer_has_content: Cell<bool>,
+    fresh_column_block_size: Cell<Option<CssPixels>>,
     propagated_break_values: RefCell<HashMap<(Node, bool), u8>>,
     pending_continuation_token: RefCell<Option<std::rc::Rc<fragmentation::BlockBreakToken>>>,
     incoming_container_token: RefCell<Option<std::rc::Rc<fragmentation::BlockBreakToken>>>,
@@ -1586,7 +1587,7 @@ struct ColumnEarlyBreaks {
 #[derive(Clone)]
 struct ColumnEarlyBreak {
     incoming: Option<std::rc::Rc<fragmentation::BlockBreakToken>>,
-    early_break_before: Option<Node>,
+    early_break_before: Option<fragmentation::EarlyBreak>,
     allows_early_break_requests: bool,
 }
 
@@ -1596,7 +1597,7 @@ impl ColumnEarlyBreaks {
         block_size: Option<CssPixels>,
         column_index: usize,
         incoming: Option<&fragmentation::BlockBreakToken>,
-    ) -> Option<(Option<Node>, bool)> {
+    ) -> Option<(Option<fragmentation::EarlyBreak>, bool)> {
         if self.block_size != block_size {
             return None;
         }
@@ -1610,7 +1611,7 @@ impl ColumnEarlyBreaks {
         block_size: Option<CssPixels>,
         column_index: usize,
         incoming: Option<std::rc::Rc<fragmentation::BlockBreakToken>>,
-        seed: (Option<Node>, bool),
+        seed: (Option<fragmentation::EarlyBreak>, bool),
     ) {
         if self.block_size != block_size {
             self.block_size = block_size;
@@ -1813,6 +1814,7 @@ impl<'pass> BlockFormattingContext<'pass> {
             multicol_layout_data: Cell::new(None),
             discard_block_start_margin_of_next_child: Cell::new(false),
             fragmentainer_has_content: Cell::new(run.fragmentainer.is_some_and(|space| space.has_content)),
+            fresh_column_block_size: Cell::new(run.fragmentainer.and_then(|space| space.fresh_column_block_size)),
             propagated_break_values: RefCell::new(HashMap::default()),
             pending_continuation_token: RefCell::new(None),
             incoming_container_token: RefCell::new(None),
@@ -5042,11 +5044,16 @@ impl<'pass> BlockFormattingContext<'pass> {
             && self.fragmentainer_has_content.get();
         let mut continuation_padding_top = CssPixels::default();
         if continuation.is_some() {
-            continuation_padding_top = self.metrics_of(sized_child).padding_top();
+            let clone = sizing_context::is_plain_auto(facts.style().height())
+                && facts.style().misc_layout().box_decoration_break
+                    == crate::css::css_enums::box_decoration_break::CLONE;
             self.update_cells_of(sized_child, |cells| {
                 cells.margin_top = CssPixels::default();
-                cells.border_top = CssPixels::default();
-                cells.padding_top = CssPixels::default();
+                if !clone {
+                    continuation_padding_top = cells.padding_top;
+                    cells.border_top = CssPixels::default();
+                    cells.padding_top = CssPixels::default();
+                }
             });
             fragment_facts.breaks.continues_from_previous = true;
         }
@@ -5290,6 +5297,7 @@ impl<'pass> BlockFormattingContext<'pass> {
             let (layout, outcome) = if let Some(column) = column {
                 let space = fragmentation::FragmentainerSpace {
                     block_size: column.block_size.map(|size| size - offset),
+                    fresh_column_block_size: self.fresh_column_block_size.get(),
                     has_content: self.fragmentainer_has_content.get(),
                     break_before_is_avoided: self.break_before_child_is_avoided.get() == Some(node),
                     incoming: continuation.cloned(),
@@ -5366,7 +5374,7 @@ impl<'pass> BlockFormattingContext<'pass> {
         let broken_inside = column.zip(outcome).and_then(|(column, outcome)| {
             column.include_child(&outcome, offset);
             if outcome.overflows && self.fragmentainer_has_content.get() && continuation.is_none() {
-                column.request_early_break_before(node);
+                column.request_early_break_before(node, None);
             }
             outcome.outgoing.map(|token| BrokenInside {
                 token,
@@ -5549,6 +5557,14 @@ impl<'pass> BlockFormattingContext<'pass> {
             }
         }
 
+        let fresh_column_block_size = self.fresh_column_block_size.get();
+        if let Some(size) = fresh_column_block_size
+            && is_in_flow_candidate
+            && style.misc_layout().box_decoration_break == crate::css::css_enums::box_decoration_break::CLONE
+        {
+            self.fresh_column_block_size
+                .set(Some(size - self.metrics_of(sized_child).border_box_top(false)));
+        }
         let break_mode_outside = self.break_mode.get();
         if suppresses_fragmentation_inside {
             self.break_mode.set(BreakMode::NoBreaks);
@@ -5843,6 +5859,7 @@ impl<'pass> BlockFormattingContext<'pass> {
         }
 
         self.break_mode.set(break_mode_outside);
+        self.fresh_column_block_size.set(fresh_column_block_size);
 
         // Now that our children are formatted we place the ListItemBox with the left space we remembered.
         if let Some((outside_marker, _)) = outside_marker_laid_out_before_contents {
@@ -7541,7 +7558,7 @@ impl<'pass> BlockFormattingContext<'pass> {
             .filter(|&child| self.facts(child).is_box())
         {
             if let (Some(fragmentainer), Some(state)) = (fragmentainer.as_ref(), fragmentation_state.as_mut()) {
-                match self.fragmentation_step_before_child(fragmentainer, state, block_container.node, child) {
+                match self.fragmentation_step_before_child(fragmentainer, state, &block_container, child) {
                     FragmentationStep::Stop => break,
                     FragmentationStep::LayOut => {}
                 }
@@ -7688,7 +7705,7 @@ impl<'pass> BlockFormattingContext<'pass> {
         &self,
         fragmentainer: &fragmentation::Fragmentainer<'_>,
         state: &mut FragmentationState,
-        block_container: Node,
+        block_container: &BlockContainer,
         child: Node,
     ) -> FragmentationStep {
         match &state.resume {
@@ -7712,19 +7729,29 @@ impl<'pass> BlockFormattingContext<'pass> {
         if !self.is_first_or_last_in_flow_candidate(child) {
             return FragmentationStep::LayOut;
         }
-        if block_container == self.run.box_ && self.is_multicol_container() && self.is_column_spanner(child) {
+        if block_container.node == self.run.box_ && self.is_multicol_container() && self.is_column_spanner(child) {
             return FragmentationStep::Stop;
         }
-        if fragmentainer.early_break_before == Some(child) {
+        if let Some(target) = fragmentainer.early_break_before.filter(|target| target.node == child) {
             if self.break_between_is_avoided(state, child) {
                 if let Some(node) = state.last_child_allowing_break_before
-                    && fragmentainer.request_early_break_before(node)
+                    && fragmentainer.request_early_break_before(node, None)
                 {
                     return FragmentationStep::Stop;
                 }
                 fragmentainer.outcome_mut().violates_break_avoidance = true;
             }
-            self.break_before_child(fragmentainer, state, block_container, child, false);
+            if state.previous_in_flow_child_avoids_break_after.is_none()
+                && state.fragmentainer_had_content_before_container
+                && self.request_break_before_container(
+                    block_container,
+                    state.container_content_box_block_start_in_root,
+                    target.space_shortage,
+                )
+            {
+                return FragmentationStep::Stop;
+            }
+            self.break_before_child(fragmentainer, state, block_container.node, child, false);
             return FragmentationStep::Stop;
         }
         let forced = fragmentainer.honors_forced_breaks
@@ -7732,7 +7759,7 @@ impl<'pass> BlockFormattingContext<'pass> {
                 || (fragmentation::is_forced_column_break(self.propagated_break_before(child))
                     && self.fragmentainer_has_content.get()));
         if forced {
-            self.break_before_child(fragmentainer, state, block_container, child, true);
+            self.break_before_child(fragmentainer, state, block_container.node, child, true);
             return FragmentationStep::Stop;
         }
         if state.truncate_next_block_start_margin {
@@ -7772,7 +7799,7 @@ impl<'pass> BlockFormattingContext<'pass> {
                     fragmentainer.note_space_shortage(content_block_end);
                     if state.fragmentainer_had_content_before_child
                         && fragmentation::avoids_column_break_inside(self.style(child).break_inside())
-                        && fragmentainer.request_early_break_before(child)
+                        && fragmentainer.request_early_break_before(child, None)
                     {
                         return FragmentationStep::Stop;
                     }
@@ -7806,15 +7833,19 @@ impl<'pass> BlockFormattingContext<'pass> {
                 fragmentainer.note_unbreakable_block_size(border_box_block_size);
             }
             let block_end = content_block_end + outcome.border_box_bottom();
-            if fragmentainer.exceeds(block_end) {
+            if let Some(column_size) = fragmentainer.block_size
+                && block_end > column_size
+            {
                 fragmentainer.note_space_shortage(block_end);
-                if state.fragmentainer_had_content_before_child
+                let fits_alone = self.can_break_before_first_child(border_box_block_size);
+                if (state.fragmentainer_had_content_before_child || (!outcome.collapses_through && fits_alone))
                     && (!is_breakable || fragmentainer.exceeds(content_block_end))
                 {
                     let earlier_break = state
                         .last_child_allowing_break_before
                         .filter(|_| break_before_is_avoided);
-                    if fragmentainer.request_early_break_before(earlier_break.unwrap_or(child)) {
+                    let shortage = (earlier_break.is_none() && fits_alone).then_some(block_end - column_size);
+                    if fragmentainer.request_early_break_before(earlier_break.unwrap_or(child), shortage) {
                         return FragmentationStep::Stop;
                     }
                 }
@@ -8019,6 +8050,37 @@ impl<'pass> BlockFormattingContext<'pass> {
         })
     }
 
+    pub(super) fn request_break_before_container(
+        &self,
+        container: &BlockContainer,
+        content_block_start_in_root: CssPixels,
+        space_shortage: Option<CssPixels>,
+    ) -> bool {
+        let Some(fragmentainer) = self.run.fragmentainer.as_ref() else {
+            return false;
+        };
+        if let (Some(shortage), Some(column_size)) = (space_shortage, fragmentainer.block_size)
+            && !self.margin_state().has_open_top_margin_group()
+        {
+            let mut required = column_size - content_block_start_in_root + shortage;
+            if self.style(container.node).misc_layout().box_decoration_break
+                != crate::css::css_enums::box_decoration_break::CLONE
+            {
+                required += container.cells.border_box_top(false);
+            }
+            if !self.can_break_before_first_child(required) {
+                return false;
+            }
+        }
+        fragmentainer.request_early_break_before(container.node, space_shortage)
+    }
+
+    pub(crate) fn can_break_before_first_child(&self, block_size: CssPixels) -> bool {
+        self.fresh_column_block_size
+            .get()
+            .is_some_and(|size| block_size <= size)
+    }
+
     pub(crate) fn note_line_for_fragmentation(
         &self,
         line_block_size: CssPixels,
@@ -8081,7 +8143,7 @@ impl<'pass> BlockFormattingContext<'pass> {
 
     pub(crate) fn request_early_break_before(&self, node: Node) {
         if let Some(fragmentainer) = self.run.fragmentainer.as_ref() {
-            fragmentainer.request_early_break_before(node);
+            fragmentainer.request_early_break_before(node, None);
         }
     }
 
@@ -8165,14 +8227,6 @@ impl<'pass> BlockFormattingContext<'pass> {
         child: Node,
         after_forced_break: bool,
     ) {
-        if block_container != self.run.box_
-            && state.previous_in_flow_child_avoids_break_after.is_none()
-            && !after_forced_break
-            && state.fragmentainer_had_content_before_container
-            && fragmentainer.request_early_break_before(block_container)
-        {
-            return;
-        }
         state.container_stop_token = self.stop_fragmentainer(
             fragmentainer,
             block_container,
@@ -8525,6 +8579,9 @@ impl<'pass> BlockFormattingContext<'pass> {
         }
 
         for _ in 0..MAXIMUM_BALANCING_ROUNDS {
+            if Some(block_size) == maximum_block_size {
+                break;
+            }
             let mut incoming = row_incoming.clone();
             let mut column_count = 0;
             let mut violates_break_avoidance = false;
@@ -8614,7 +8671,7 @@ impl<'pass> BlockFormattingContext<'pass> {
             .borrow()
             .seed(block_size, column_index, incoming.as_deref());
         let (mut early_break_before, mut allows_early_break_requests) = seed.unwrap_or((None, true));
-        let mut tried_early_breaks: Vec<Node> = early_break_before.into_iter().collect();
+        let mut tried_early_breaks: Vec<Node> = early_break_before.iter().map(|target| target.node).collect();
         let mut minimal_space_shortage_of_discarded_attempts = None;
         let inline_items = self.column_inline_items.get_or_init(Default::default);
         let box_layouts = self.column_box_layouts.get_or_init(Default::default);
@@ -8638,6 +8695,11 @@ impl<'pass> BlockFormattingContext<'pass> {
                 has_content: false,
                 break_before_is_avoided: false,
                 honors_forced_breaks,
+                fresh_column_block_size: if column_layout_use == ColumnLayoutUse::ContainerContent {
+                    block_size
+                } else {
+                    None
+                },
                 incoming: incoming.clone(),
                 inline_items: inline_items.clone(),
                 box_layouts: box_layouts.clone(),
@@ -8669,12 +8731,12 @@ impl<'pass> BlockFormattingContext<'pass> {
                 (Some(left), Some(right)) => Some(left.min(right)),
                 (left, right) => left.or(right),
             };
-            if let Some(node) = outcome.needs_early_break_before {
-                if tried_early_breaks.contains(&node) {
+            if let Some(target) = outcome.needs_early_break_before {
+                if tried_early_breaks.contains(&target.node) {
                     allows_early_break_requests = false;
                 } else {
-                    tried_early_breaks.push(node);
-                    early_break_before = Some(node);
+                    tried_early_breaks.push(target.node);
+                    early_break_before = Some(target);
                     allows_early_break_requests = tried_early_breaks.len() < MAXIMUM_EARLY_BREAK_ATTEMPTS;
                 }
                 minimal_space_shortage_of_discarded_attempts = outcome.minimal_space_shortage;
@@ -9048,8 +9110,7 @@ impl<'pass> BlockFormattingContext<'pass> {
         mut fragmentation: Option<&mut FragmentationState>,
     ) -> Option<(bool, FragmentationStep)> {
         if let (Some(space), Some(state)) = (run.fragmentainer.as_ref(), fragmentation.as_deref_mut())
-            && self.fragmentation_step_before_child(space, state, containing_block.node, node)
-                == FragmentationStep::Stop
+            && self.fragmentation_step_before_child(space, state, &containing_block, node) == FragmentationStep::Stop
         {
             return None;
         }
