@@ -6,7 +6,7 @@
 
 #pragma once
 
-#include <AK/Utf16FlyString.h>
+#include <AK/Utf16StaticFlyString.h>
 
 namespace Web::Gamepad::EventNames {
 
@@ -14,7 +14,7 @@ namespace Web::Gamepad::EventNames {
     __ENUMERATE_GAMEPAD_EVENT(gamepadconnected) \
     __ENUMERATE_GAMEPAD_EVENT(gamepaddisconnected)
 
-#define __ENUMERATE_GAMEPAD_EVENT(name) extern Utf16FlyString const& name;
+#define __ENUMERATE_GAMEPAD_EVENT(name) inline constexpr Utf16FlyString name = #name##_static_utf16_fly_string;
 ENUMERATE_GAMEPAD_EVENTS
 #undef __ENUMERATE_GAMEPAD_EVENT
 

@@ -7,19 +7,6 @@
 #include <LibWeb/HTML/AttributeNames.h>
 
 namespace Web::HTML {
-namespace AttributeNames {
-
-#define __ENUMERATE_HTML_ATTRIBUTE(name, attribute) \
-    Utf16FlyString const& name = *new Utf16FlyString(attribute##_utf16_fly_string);
-ENUMERATE_HTML_ATTRIBUTES
-#undef __ENUMERATE_HTML_ATTRIBUTE
-
-#define __ENUMERATE_HTML_ATTRIBUTE(name, attribute) \
-    extern "C" WEB_API FlatPtr const ladybird_html_attribute_name_##name = name.raw_identity();
-ENUMERATE_HTML_ATTRIBUTES
-#undef __ENUMERATE_HTML_ATTRIBUTE
-
-}
 
 // https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#boolean-attribute
 bool is_boolean_attribute(Utf16FlyString const& attribute)

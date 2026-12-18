@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include <AK/Utf16FlyString.h>
+#include <AK/Utf16StaticFlyString.h>
 #include <LibWeb/Export.h>
 
 namespace Web::UIEvents::EventNames {
@@ -53,7 +53,7 @@ namespace Web::UIEvents::EventNames {
     __ENUMERATE_UI_EVENT(touchstart)         \
     __ENUMERATE_UI_EVENT(wheel)
 
-#define __ENUMERATE_UI_EVENT(name) extern WEB_API Utf16FlyString const& name;
+#define __ENUMERATE_UI_EVENT(name) inline constexpr Utf16FlyString name = #name##_static_utf16_fly_string;
 ENUMERATE_UI_EVENTS
 #undef __ENUMERATE_UI_EVENT
 
