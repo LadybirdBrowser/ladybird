@@ -23,6 +23,7 @@ use super::GraphBuilder;
 use super::caches::Action;
 use super::caches::CacheEntry;
 use super::caches::Holder;
+use super::inlining::InlineCall;
 use crate::CompileFailure;
 use crate::bytecode::Operand;
 use crate::code::ExitKind;
@@ -94,6 +95,31 @@ impl GraphBuilder<'_, '_> {
             Some(entries) => self.try_build_addition(base, src, entries),
             None => Ok(false),
         }
+    }
+
+    /// Builds `AddPrivateMethods` as the additions its constructor's inlined
+    /// construct is known to do (see `ConstructTarget::private_methods`).
+    /// Returns false, having built nothing that matters, if it cannot.
+    pub(super) fn try_build_add_private_methods(&mut self, object: Operand) -> Result<bool, CompileFailure> {
+        let Some(construct) = self.function.inline.as_ref().and_then(InlineCall::base_construct) else {
+            return Ok(false);
+        };
+        let methods = &self.snapshot[construct.private_methods];
+        let Some(last) = methods.last() else {
+            return Ok(false);
+        };
+        let object = self.read(object)?;
+        if self.fresh_shape(object) != Some(construct.this_shape)
+            || !self.try_reserve_properties(object, last.offset + 1)
+        {
+            return Ok(false);
+        }
+        for method in methods {
+            self.embed(method.cell);
+            let value = self.constant(method.value);
+            self.add_named(object, method.offset, method.new_shape, value);
+        }
+        Ok(true)
     }
 
     /// Builds `DefineField` as the addition its constructor's inlined

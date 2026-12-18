@@ -19,7 +19,7 @@ use libjs_jit::snapshot::{
     FieldInitializersSnapshot, ForwardedCallSnapshot, Forwarding, FunctionFrameFields, GlobalCacheSnapshot,
     GlobalValueSnapshot, GlobalsSnapshot, ImportSnapshot, InlinedFunctionSnapshot, InliningLimits, Intrinsic,
     KeyedFeedbackSnapshot, LexicalEnvironmentTemplateSnapshot, List, ModuleBindingSnapshot, NamespaceExportSnapshot,
-    NativeCallTarget, OrdinaryHasInstanceSnapshot, PrimitiveMethodSnapshot, PrimitiveReceiver,
+    NativeCallTarget, OrdinaryHasInstanceSnapshot, PrimitiveMethodSnapshot, PrimitiveReceiver, PrivateMethodSnapshot,
     PropertyCacheEntrySnapshot, PropertyCacheEntryType, PropertyCacheKind, PropertyCacheSnapshot, Row, ShapeSnapshot,
     Snapshot, SnapshotWriter, StressOptions, SuperBaseSnapshot, SuperConstructTarget, TypedArraySnapshot,
 };
@@ -64,6 +64,7 @@ use crate::runtime::module_environment::ExportTarget;
 use crate::runtime::module_namespace_object::ModuleNamespaceObject;
 use crate::runtime::native_javascript_backed_function::NativeJavaScriptBackedFunction;
 use crate::runtime::number_constructor::NumberConstructor;
+use crate::runtime::object::attributes_for;
 use crate::runtime::object_constructor::{self, ObjectConstructor};
 use crate::runtime::object_prototype;
 use crate::runtime::property_attributes::{Attribute, DEFAULT_ATTRIBUTES, PropertyAttributes};
@@ -1066,7 +1067,8 @@ impl SnapshotBuilder<'_> {
         let base = chain
             .get(chain.len() - 1)
             .expect("the chain ends with a base constructor");
-        let (field_definitions, body_this_shape) = self.field_definitions(base, this_shape);
+        let (private_methods, shape_before_fields) = self.private_methods(base, this_shape);
+        let (field_definitions, body_this_shape) = self.field_definitions(base, shape_before_fields);
         let index = self.inlined_function_index(function, caller)?;
         let mut indices = vec![index];
         for level in 1..chain.len() {
@@ -1097,6 +1099,7 @@ impl SnapshotBuilder<'_> {
             prototype: self.cell(prototype),
             this_shape: self.cell(this_shape),
             reserve: base.shared_data().current_construct_reserve(),
+            private_methods: self.snapshot.add(&private_methods),
             field_definitions: self.snapshot.add(&field_definitions),
             super_constructor,
         })
@@ -1131,18 +1134,40 @@ impl SnapshotBuilder<'_> {
             })
     }
 
-    /// What the fields of the base constructor `constructor`, whose construct creates `this` with `shape`, do to it, up to
-    /// the first field that is not added by its shape, and the shape `this` has when the body of the constructor starts,
-    /// if that is known.
+    /// What the private methods of the base constructor `constructor`, whose construct creates `this` with `shape`, do to
+    /// it, and the shape it has after that.
+    fn private_methods(
+        &mut self,
+        constructor: Gc<EcmascriptFunctionObject>,
+        shape: Gc<Shape>,
+    ) -> (Vec<PrivateMethodSnapshot>, Gc<Shape>) {
+        let mut shape = shape;
+        let mut methods = Vec::new();
+        for index in 0..constructor.private_methods_count() {
+            // 7.3.29 PrivateMethodOrAccessorAdd ( O, method ), https://tc39.es/ecma262/#sec-privatemethodoraccessoradd
+            // 5. Append method to O.[[PrivateElements]].
+            let method = constructor.private_method(index);
+            let attributes = attributes_for(method.value, PropertyAttributes::default());
+            shape = shape.create_put_transition(self.vm, &method.key.property_key(), attributes);
+            methods.push(PrivateMethodSnapshot {
+                offset: shape.property_count() - 1,
+                new_shape: self.cell(shape),
+                value: self.value_bits(method.value),
+                cell: self.cell(method.value.as_cell()),
+            });
+        }
+        (methods, shape)
+    }
+
+    /// What the fields of the base constructor `constructor`, whose `this` has `shape` before them, do to it, up to the
+    /// first field that is not added by its shape, and the shape `this` has when the body of the constructor starts, if
+    /// that is known.
     fn field_definitions(
         &mut self,
         constructor: Gc<EcmascriptFunctionObject>,
         shape: Gc<Shape>,
     ) -> (Vec<FieldDefinitionSnapshot>, Option<Gc<Shape>>) {
         let mut definitions = Vec::new();
-        if constructor.private_methods_count() != 0 {
-            return (definitions, None);
-        }
         let mut shape = shape;
         for index in 0..constructor.fields_count() {
             let field = constructor.field(index);

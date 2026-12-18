@@ -551,10 +551,23 @@ pub struct ConstructTarget {
     /// `SharedFunctionInstanceData::construct_reserve()`): those of the
     /// super constructor for a derived constructor.
     pub reserve: u32,
+    /// The private methods of the base constructor, in order.
+    pub private_methods: List<PrivateMethodSnapshot>,
     /// The definitions of the fields of the base constructor, in order, up
     /// to the first one whose effect on `this` is not known.
     pub field_definitions: List<FieldDefinitionSnapshot>,
     pub super_constructor: Option<SuperConstructTarget>,
+}
+
+/// What the `AddPrivateMethods` instruction does for a private method or
+/// accessor: it adds the property at `offset` with `value`, the function or
+/// accessor `cell`, to the object, which gets `new_shape`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PrivateMethodSnapshot {
+    pub offset: u32,
+    pub new_shape: CellId,
+    pub value: u64,
+    pub cell: CellId,
 }
 
 /// What the `DefineField` instruction of a field does to a plain object of
@@ -2011,6 +2024,7 @@ rows! {
     lexical_environment_templates: Option<LexicalEnvironmentTemplateSnapshot>,
     environment_templates: EnvironmentTemplateSnapshot,
     global_caches: Option<GlobalCacheSnapshot>,
+    private_methods: PrivateMethodSnapshot,
     field_definitions: FieldDefinitionSnapshot,
     inline_executables: Option<u32>,
     object_size_classes: ObjectSizeClass,

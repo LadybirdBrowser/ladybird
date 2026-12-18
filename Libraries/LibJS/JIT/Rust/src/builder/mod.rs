@@ -1968,6 +1968,11 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                     return Ok(None);
                 }
             }
+            Instruction::AddPrivateMethods { object } => {
+                if !self.try_build_add_private_methods(object)? {
+                    return Ok(None);
+                }
+            }
             Instruction::CallFieldInitializer { dst, object, index } => {
                 return self.try_inline_field_initializer(dst, object, index);
             }
