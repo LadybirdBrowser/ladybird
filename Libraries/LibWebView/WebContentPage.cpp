@@ -920,6 +920,7 @@ void WebContentPage::did_request_navigation_of_navigable(Web::HTML::CrossProcess
     };
     if (!source->allowed_by_sandboxing_to_navigate(*target, source_snapshot_params))
         return;
+    navigation.source_snapshot_params.sandboxing_flags = source_snapshot_params.sandboxing_flags;
 
     //    3. Set initiatorOriginSnapshot to sourceDocument's origin.
     navigation.initiator_origin_snapshot = source_document.origin();
