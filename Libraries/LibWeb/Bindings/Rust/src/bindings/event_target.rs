@@ -29,13 +29,12 @@ unsafe extern "C" {
     fn web_bindings_create_event_target() -> *mut c_void;
     fn web_bindings_set_event_target_owner(
         event_target: *mut c_void,
-        interface_name: u16,
         owner: *mut c_void,
-        get_the_parent: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
+        steps: &'static EventTargetOwnerSteps,
     );
     fn web_bindings_set_event_listener_list_changed_steps(
         event_target: *mut c_void,
-        steps: unsafe extern "C" fn(*mut c_void),
+        steps: &'static EventTargetOwnerSteps,
     );
     fn web_bindings_has_event_listener(event_target: *mut c_void, r#type: ak::Span<'_, u8>) -> bool;
     fn web_bindings_has_event_listeners(event_target: *mut c_void) -> bool;
@@ -100,6 +99,47 @@ pub(crate) trait EventListenerListChanged: Interface {
     fn event_listener_list_changed(this: Ref<Self>);
 }
 
+/// What the EventTargets of all owners of one type have in common, which they point to rather than each holding a copy:
+/// RustEventTarget::OwnerSteps in Libraries/LibWeb/Bindings/RustEventTarget.h.
+#[repr(C)]
+#[allow(dead_code, reason = "only LibWeb reads the steps")]
+pub(crate) struct EventTargetOwnerSteps {
+    interface_name: u16,
+    get_the_parent: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
+    event_listener_list_changed: Option<unsafe extern "C" fn(*mut c_void)>,
+}
+
+unsafe extern "C" fn get_the_parent_of<T: GetTheParent>(owner: *mut c_void) -> *mut c_void {
+    // SAFETY: LibWeb passes the owner that set_owner() gave it, which is the live cell of an object of T.
+    let owner = unsafe { cell_from_abi::<T>(owner) };
+    owner
+        .get_the_parent()
+        .map_or(core::ptr::null_mut(), |parent| parent.as_ptr())
+}
+
+unsafe extern "C" fn event_listener_list_changed_of<T: EventListenerListChanged>(owner: *mut c_void) {
+    // SAFETY: LibWeb passes the owner that set_owner() gave it, which is the live cell of an object of T.
+    T::event_listener_list_changed(unsafe { cell_from_abi::<T>(owner) });
+}
+
+struct OwnerStepsOf<T>(core::marker::PhantomData<T>);
+
+impl<T: GetTheParent> OwnerStepsOf<T> {
+    const STEPS: EventTargetOwnerSteps = EventTargetOwnerSteps {
+        interface_name: T::INTERFACE_NAME,
+        get_the_parent: get_the_parent_of::<T>,
+        event_listener_list_changed: None,
+    };
+}
+
+impl<T: GetTheParent + EventListenerListChanged> OwnerStepsOf<T> {
+    const STEPS_WITH_EVENT_LISTENER_LIST_CHANGED: EventTargetOwnerSteps = EventTargetOwnerSteps {
+        interface_name: T::INTERFACE_NAME,
+        get_the_parent: get_the_parent_of::<T>,
+        event_listener_list_changed: Some(event_listener_list_changed_of::<T>),
+    };
+}
+
 impl CppEventTarget {
     pub(crate) fn new() -> Self {
         // SAFETY: LibWeb returns a new, live EventTarget.
@@ -122,33 +162,17 @@ impl CppEventTarget {
     }
 
     pub(crate) fn set_owner<T: GetTheParent>(&self, owner: Ref<T>) {
-        unsafe extern "C" fn get_the_parent<T: GetTheParent>(owner: *mut c_void) -> *mut c_void {
-            // SAFETY: LibWeb passes the owner that set_owner() gave it, which is the live cell of an object of T.
-            let owner = unsafe { cell_from_abi::<T>(owner) };
-            owner
-                .get_the_parent()
-                .map_or(core::ptr::null_mut(), |parent| parent.as_ptr())
-        }
+        let steps: &'static EventTargetOwnerSteps = &OwnerStepsOf::<T>::STEPS;
         // SAFETY: The EventTarget and the owner are live, and the owner keeps the EventTarget alive.
-        unsafe {
-            web_bindings_set_event_target_owner(
-                self.as_ptr(),
-                T::INTERFACE_NAME,
-                cell_into_abi(owner),
-                get_the_parent::<T>,
-            );
-        }
+        unsafe { web_bindings_set_event_target_owner(self.as_ptr(), cell_into_abi(owner), steps) };
     }
 
     /// Runs the owner's event_listener_list_changed() whenever the event listener list changes. The owner must be the
     /// one that set_owner() gave.
-    pub(crate) fn set_event_listener_list_changed_steps<T: EventListenerListChanged>(&self) {
-        unsafe extern "C" fn event_listener_list_changed<T: EventListenerListChanged>(owner: *mut c_void) {
-            // SAFETY: LibWeb passes the owner that set_owner() gave it, which is the live cell of an object of T.
-            T::event_listener_list_changed(unsafe { cell_from_abi::<T>(owner) });
-        }
+    pub(crate) fn set_event_listener_list_changed_steps<T: GetTheParent + EventListenerListChanged>(&self) {
+        let steps: &'static EventTargetOwnerSteps = &OwnerStepsOf::<T>::STEPS_WITH_EVENT_LISTENER_LIST_CHANGED;
         // SAFETY: The EventTarget is live.
-        unsafe { web_bindings_set_event_listener_list_changed_steps(self.as_ptr(), event_listener_list_changed::<T>) };
+        unsafe { web_bindings_set_event_listener_list_changed_steps(self.as_ptr(), steps) };
     }
 
     pub(crate) fn as_ptr(&self) -> *mut c_void {
