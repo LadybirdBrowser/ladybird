@@ -422,7 +422,7 @@ pub(crate) fn set_relevant_value(main_thread: &mut MainThread<'_>, input: NodeRe
     core.replace_value(new_value);
 
     // AD-HOC: Changing the value may change which validity pseudo-classes match.
-    if core.value() != old_value {
+    if core.value != old_value {
         hooks::invalidate_style_after_validity_change(main_thread, input);
     }
 
@@ -458,7 +458,7 @@ pub(crate) fn set_value(
         //    the element has a text entry cursor position, move the text entry cursor position to the end of the text
         //    control, unselecting any selected text and resetting the selection direction to "none".
         // NB: The cursor moves as the new value shows, see html/input_shadow_tree.rs.
-        let changed = core.value() != old_value;
+        let changed = core.value != old_value;
         drop(old_value);
         if !changed && date_time_fields::has_fields(input) {
             // NB: Setting the value replaces what the user typed into the date and time fields, even when the value
@@ -622,7 +622,7 @@ fn reset_algorithm_of(main_thread: &mut MainThread<'_>, input: NodeRef, reset_in
     let sanitized_value = sanitize_value(main_thread, input, core.value());
     core.replace_value(sanitized_value);
 
-    let changed = core.value() != old_value;
+    let changed = core.value != old_value;
     if !without_user_interface {
         // NB: Resetting the value also forgets what the user typed into the date and time fields.
         date_time_fields::forget_shown_value(input);
@@ -667,7 +667,7 @@ pub(crate) fn clear_algorithm(main_thread: &mut MainThread<'_>, input: NodeRef) 
     // changes caused by the user (and thus, e.g. do cause input events to fire).
     input_interaction::user_interaction_did_change_input_value(main_thread, input, UserInputValue::NotTyped);
 
-    let changed = core.value() != old_value;
+    let changed = core.value != old_value;
     // NB: Clearing the value also forgets what the user typed into the date and time fields.
     date_time_fields::forget_shown_value(input);
     input_shadow_tree::show_reset_value(main_thread, input, changed);

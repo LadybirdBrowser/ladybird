@@ -448,7 +448,7 @@ fn did_dismiss_color_picker(main_thread: &mut MainThread<'_>, input: NodeRef, va
     // NB: The alpha or colorspace attribute can have changed since the picker opened.
     let restored_value = input_state::sanitize_value(main_thread, input, value_before_picker);
     let core = text_control_core(&input);
-    if core.value() == restored_value {
+    if core.value == restored_value {
         return;
     }
     drop(core.replace_value(restored_value));

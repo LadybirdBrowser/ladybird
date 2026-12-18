@@ -355,7 +355,7 @@ fn value_attribute_changed(main_thread: &mut MainThread<'_>, input: NodeRef) -> 
 
     // NB: C++ shows the value in the text node, has the relevant value change where the value did, which reads the
     //     text node, and updates the shadow tree, in one step.
-    let changed = core.value() != old_value;
+    let changed = core.value != old_value;
     drop(old_value);
     input_shadow_tree::show_reset_value(main_thread, input, changed);
     true

@@ -418,7 +418,7 @@ fn update_option_list_box_label(main_thread: &mut MainThread<'_>, option: NodeRe
     let text = collapsed_label(main_thread, option);
     if let Some(root) = option.shadow_root() {
         let label_text = root.first_child().expect("the shadow tree of a row holds its label");
-        if label_text.read(main_thread).data().to_utf16_string() != text {
+        if label_text.read(main_thread).data() != &text {
             replace_all_data(main_thread, label_text, BorrowedString::of(&text));
         }
         return;
@@ -464,7 +464,7 @@ fn update_option_label_sizer_text(main_thread: &mut MainThread<'_>, option: Node
 
     // NB: Nonempty labels have a block row, with the same inherited white-space as the selected label.
     if let Some(label_sizer_text) = label_sizer_text {
-        if label_sizer_text.read(main_thread).data().to_utf16_string() != text {
+        if label_sizer_text.read(main_thread).data() != &text {
             let text_string = BorrowedString::of(&text);
             replace_all_data(main_thread, label_sizer_text, text_string);
         }
