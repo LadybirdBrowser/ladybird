@@ -21,15 +21,15 @@ test(() => {
             addShadowTree();
     });
     println(`passes for 20 more shadow trees: ${work.passes().join(", ")}`);
-    // Each host matches its own rules and reuses the first host's record. Their shadow trees
-    // have the same sheets, so the elements inside can share before matching selectors.
+    // The trees have the same sheets. The hosts can share after revalidating their
+    // :host rules, and the elements inside can share as well.
     for (const outcome of ["computed", "shared", "reused"]) {
         const counts = new Map();
         for (const event of work.events.filter(event => event.event === "restyle" && event.outcome === outcome)) {
             const name = event.element.replace(/@\d+$/, "");
             counts.set(name, (counts.get(name) ?? 0) + 1);
         }
-        println(`${outcome}: ${[...counts].map(([name, count]) => `${name} x${count}`).join(", ")}`);
+        println(`${outcome}: ${[...counts].map(([name, count]) => `${name} x${count}`).join(", ") || "none"}`);
     }
 
     const spans = [...container.children].map(host => host.shadowRoot.querySelector("span"));

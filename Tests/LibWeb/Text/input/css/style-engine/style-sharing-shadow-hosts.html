@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<main id="container"></main>
+<script>
+    test(() => {
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync(`
+            :host { color: green; }
+            :host(:first-child) { color: red; }
+            :host(:last-child)::before { content: "last"; }
+        `);
+
+        const hosts = [];
+        for (let i = 0; i < 4; ++i) {
+            const host = document.createElement("div");
+            const root = host.attachShadow({ mode: "open" });
+            root.adoptedStyleSheets = [sheet];
+            root.innerHTML = "<span></span>";
+            container.append(host);
+            hosts.push(host);
+        }
+
+        function report() {
+            for (const host of hosts) {
+                const child = host.shadowRoot.firstChild;
+                println(`${getComputedStyle(child).color} ${getComputedStyle(host, "::before").content}`);
+            }
+        }
+
+        report();
+        hosts[1].shadowRoot.adoptedStyleSheets = [];
+        container.prepend(hosts[3]);
+        report();
+    });
+</script>
