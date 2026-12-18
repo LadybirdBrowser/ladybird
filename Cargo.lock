@@ -3552,6 +3552,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
+name = "screencaptureserver_service"
+version = "0.1.0"
+dependencies = [
+ "ak",
+ "ladybird_allocator",
+ "ladybird_build_support",
+ "libcore_rust",
+ "libipc_rust",
+ "libmedia_rust",
+ "rustc-demangle",
+]
+
+[[package]]
 name = "sdp"
 version = "0.17.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
