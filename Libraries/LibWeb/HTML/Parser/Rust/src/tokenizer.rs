@@ -241,6 +241,7 @@ pub struct HtmlTokenizer {
     has_emitted_eof: bool,
     aborted: bool,
     insertion_point: Option<usize>,
+    inserted_input_end: usize,
     old_insertion_points: Vec<Option<usize>>,
     input_stream_closed: bool,
     stop_at_insertion_point: bool,
@@ -532,6 +533,7 @@ impl HtmlTokenizer {
             has_emitted_eof: false,
             aborted: false,
             insertion_point: None,
+            inserted_input_end: 0,
             old_insertion_points: Vec::new(),
             input_stream_closed: true,
             stop_at_insertion_point: false,
@@ -587,6 +589,7 @@ impl HtmlTokenizer {
         if let Some(ip) = self.insertion_point {
             let ip = ip.min(self.input.len());
             self.input.insert(ip, code_units);
+            self.inserted_input_end = self.inserted_input_end.max(ip) + code_units.len();
             self.insertion_point = Some(ip + code_units.len());
             self.forget_speculative_scan_end_before(ip);
             // NB: A line feed inserted right after a carriage return becomes part of its line end.
@@ -602,6 +605,11 @@ impl HtmlTokenizer {
                 }
             }
         }
+    }
+
+    /// A parser-blocking script can leave inserted input to be parsed after document.write() returns.
+    pub fn is_reading_inserted_input(&self) -> bool {
+        self.inserted_input_end != 0 && self.current_offset <= self.inserted_input_end
     }
 
     pub fn unparsed_input(&self) -> Utf16View<'_> {
@@ -684,6 +692,7 @@ impl HtmlTokenizer {
             known_position: end_position,
         };
         self.input = CodeUnits::default();
+        self.inserted_input_end = 0;
         self.current_offset = 0;
         self.prev_offset = 0;
     }

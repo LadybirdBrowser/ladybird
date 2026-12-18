@@ -148,19 +148,19 @@ void RustFFI::web_html_script_element_fetch_an_external_module_script_graph(Node
     HTML::fetch_external_module_script_graph(parsed_url->url, settings_object, options, queue_a_task_to_mark_as_ready_on_complete(element));
 }
 
-void RustFFI::web_html_script_element_fetch_an_inline_module_script_graph(Node* node, size_t source_text, size_t source_line_number, FfiScriptFetchOptions const* options)
+void RustFFI::web_html_script_element_fetch_an_inline_module_script_graph(Node* node, size_t source_text, size_t source_line_number, bool from_document_source, FfiScriptFetchOptions const* options)
 {
     auto& element = as<Element>(*node);
     auto& document = element.document();
 
     // NB: The steps that run given the result queue an element task on the networking task source, as step 34 says.
-    HTML::fetch_inline_module_script_graph(document.url().to_byte_string(), Utf16String::from_raw(source_text), document.base_url(), document.relevant_settings_object(), script_fetch_options_from_ffi(*options), source_line_number, queue_a_task_to_mark_as_ready_on_complete(element));
+    HTML::fetch_inline_module_script_graph(document.url().to_byte_string(), Utf16String::from_raw(source_text), document.base_url(), document.relevant_settings_object(), script_fetch_options_from_ffi(*options), source_line_number, from_document_source, queue_a_task_to_mark_as_ready_on_complete(element));
 }
 
-void* RustFFI::web_html_script_element_create_a_classic_script(Node* element, size_t source_text, size_t source_line_number, FfiScriptFetchOptions const* options)
+void* RustFFI::web_html_script_element_create_a_classic_script(Node* element, size_t source_text, size_t source_line_number, bool from_document_source, FfiScriptFetchOptions const* options)
 {
     auto& document = element->document();
-    auto script = HTML::ClassicScript::create(document.url().to_byte_string(), Utf16String::from_raw(source_text), document.relevant_settings_object(), document.base_url(), source_line_number, HTML::ClassicScript::MutedErrors::No, HTML::ScriptRegistry::IsInlineSource::Yes);
+    auto script = HTML::ClassicScript::create(document.url().to_byte_string(), Utf16String::from_raw(source_text), document.relevant_settings_object(), document.base_url(), source_line_number, HTML::ClassicScript::MutedErrors::No, from_document_source ? HTML::ScriptRegistry::IsInlineSource::Yes : HTML::ScriptRegistry::IsInlineSource::No);
     script->set_fetch_options(script_fetch_options_from_ffi(*options));
     return static_cast<HTML::Script*>(script.ptr());
 }
