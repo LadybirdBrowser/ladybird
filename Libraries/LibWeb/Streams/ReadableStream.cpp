@@ -26,7 +26,6 @@ bool web_rust_readable_stream_is_disturbed(void* stream);
 bool web_rust_readable_stream_close_requested(void* stream);
 bool web_rust_readable_stream_desired_size(void* stream, double* desired_size);
 bool web_rust_readable_stream_enqueue_native_bytes(void* stream, ReadonlyBytes);
-bool web_rust_readable_stream_enqueue_native_bytes_or_error(void* stream, ReadonlyBytes);
 bool web_rust_readable_stream_current_byob_request_view_byte_length(void* stream, u64* byte_length);
 bool web_rust_readable_stream_pull_from_bytes(void* stream, ReadonlyBytes);
 bool web_rust_readable_stream_pull_from_bytes_or_error_if_readable(void* stream, ReadonlyBytes);
@@ -122,11 +121,6 @@ Optional<double> ReadableStream::desired_size() const
 WebIDL::ExceptionOr<void> ReadableStream::enqueue_bytes(ReadonlyBytes bytes)
 {
     return exception_or_void(web_rust_readable_stream_enqueue_native_bytes(this, bytes));
-}
-
-bool ReadableStream::enqueue_bytes_or_error(ReadonlyBytes bytes)
-{
-    return web_rust_readable_stream_enqueue_native_bytes_or_error(this, bytes);
 }
 
 Optional<u64> ReadableStream::current_byob_request_view_byte_length()

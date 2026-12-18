@@ -78,10 +78,6 @@ public:
     // the bytes.
     WebIDL::ExceptionOr<void> enqueue_bytes(ReadonlyBytes);
 
-    // Enqueues a chunk of the bytes as enqueue_bytes() does, and if that throws, errors the stream with the exception
-    // and returns false.
-    [[nodiscard]] bool enqueue_bytes_or_error(ReadonlyBytes);
-
     // The byte length of https://streams.spec.whatwg.org/#readablestream-current-byob-request-view, if the stream,
     // which is set up with byte reading support, has one.
     Optional<u64> current_byob_request_view_byte_length();
