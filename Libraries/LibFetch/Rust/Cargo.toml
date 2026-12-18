@@ -1,0 +1,15 @@
+[package]
+name = "libfetch_rust"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+ak = { path = "../../../AK/Rust" }
+libhttp_rust = { path = "../../LibHTTP/Rust" }
+liburl_rust = { path = "../../LibURL/Rust", default-features = false }
+
+[lints]
+workspace = true

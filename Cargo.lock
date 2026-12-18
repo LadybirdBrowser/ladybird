@@ -1971,6 +1971,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "libfetch_rust"
+version = "0.1.0"
+dependencies = [
+ "ak",
+ "libhttp_rust",
+ "liburl_rust",
+]
+
+[[package]]
 name = "libgc_api"
 version = "0.1.0"
 dependencies = [
@@ -2346,6 +2355,7 @@ dependencies = [
  "libcompress_rust",
  "libcore_rust",
  "libcrypto_rust",
+ "libfetch_rust",
  "libgc_api",
  "libgfx_rust",
  "libhttp_rust",

@@ -598,6 +598,7 @@ generate_rust_ffi_headers(
     FFI_OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}"
     FFI_HEADERS
         HTMLTokenizerRustFFI.h
+        Fetch/RustFFI.h
         MediaClient/RustFFI.h
         HTML/Parser/RustFFI.h
         RustFFI.h

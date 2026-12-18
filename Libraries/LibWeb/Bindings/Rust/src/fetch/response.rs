@@ -20,7 +20,7 @@ use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::fetch::body::{self, ConsumeBodyType};
 use crate::fetch::body_init::{BodyInit, BodyWithType, extract_body};
-use crate::fetch::headers::{Guard, Headers, HeadersInit, isomorphic_encode};
+use crate::fetch::headers::{Guard, Headers, HeadersHeaderList, HeadersInit, isomorphic_encode};
 use crate::fetch::infrastructure::http::bodies::CppBody;
 use crate::fetch::infrastructure::http::header_list::CppHeaderList;
 use crate::fetch::infrastructure::http::response_view::{CppResponseView, extract_json_body};
@@ -108,7 +108,7 @@ impl Response {
         // 3. Set responseObject’s headers to a new Headers object with realm, whose headers list is response’s headers
         //    list and guard is guard.
         // 4. Return responseObject.
-        let headers = Headers::create(vm, response.header_list(), guard);
+        let headers = Headers::create(vm, HeadersHeaderList::Cpp(response.header_list()), guard);
         allocate(vm, |_| Self { response, headers })
     }
 
@@ -116,7 +116,7 @@ impl Response {
     // NB: This initializes a new response before the Response object holding it is created, so the object's response
     //     is complete from the start. Nothing can observe the order.
     fn initialize(vm: &Vm, init: ResponseInit, body: Option<BodyWithType>) -> WebIdlResult<Self> {
-        let headers = Headers::create(vm, CppHeaderList::create(), Guard::Response);
+        let headers = Headers::create(vm, HeadersHeaderList::Cpp(CppHeaderList::create()), Guard::Response);
         let header_list = headers.header_list();
 
         // 1. If init["status"] is not in the range 200 to 599, inclusive, then throw a RangeError.
@@ -169,6 +169,9 @@ impl Response {
             None => None,
         };
 
+        let HeadersHeaderList::Cpp(header_list) = header_list else {
+            unreachable!("the header list of a new response is one that LibHTTP holds");
+        };
         let response =
             CppResponseView::create_for_init(init.status, status_message.as_bytes(), header_list, body.as_ref());
         Ok(Self { response, headers })

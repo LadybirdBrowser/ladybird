@@ -25,15 +25,6 @@ class WEB_API Request final : public Bindings::RustInterfaceCell {
 public:
     // The body is that of the request, with its stream, or null for a null body.
     [[nodiscard]] static GC::Ref<Request> create(NonnullRefPtr<Infrastructure::Request>, Headers::Guard, GC::Ref<DOM::AbortSignal>, GC::Ptr<Infrastructure::Body>);
-
-    // https://fetch.spec.whatwg.org/#concept-request-request
-    [[nodiscard]] NonnullRefPtr<Infrastructure::Request> request() const;
-
-    // https://fetch.spec.whatwg.org/#request-signal
-    [[nodiscard]] GC::Ref<DOM::AbortSignal> signal() const;
-
-    // https://fetch.spec.whatwg.org/#concept-body-body
-    [[nodiscard]] GC::Ptr<Infrastructure::Body> body() const;
 };
 
 // The request mode at the index of its value in RequestMode of Fetch/Request.idl.

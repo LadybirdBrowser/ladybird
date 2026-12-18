@@ -13,7 +13,6 @@
 #include <LibWeb/Fetch/Infrastructure/FetchController.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/Bodies.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>
-#include <LibWeb/Fetch/Request.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerGlobalScope.h>
 #include <LibWeb/Streams/ReadableStream.h>
@@ -24,7 +23,7 @@ namespace Web::Fetch {
 
 extern "C" {
 // Called by Bindings/Rust/src/fetch/fetch_method.rs.
-Infrastructure::FetchController* web_fetch_fetch_for_fetch_method(HTML::EnvironmentSettingsObject& settings_object, Bindings::HostDefined& host_defined, Request* request_object, GC::Cell* fetch_call);
+Infrastructure::FetchController* web_fetch_fetch_for_fetch_method(HTML::EnvironmentSettingsObject& settings_object, Bindings::HostDefined& host_defined, Infrastructure::Request* request, Infrastructure::Body* body, GC::Cell* fetch_call);
 
 // Defined in Bindings/Rust/src/fetch/fetch_method.rs.
 void web_rust_fetch_method_process_response(GC::Cell& fetch_call, Infrastructure::ResponseView&);
@@ -35,10 +34,11 @@ Streams::ReadableStream* web_rust_fetch_method_create_body_stream(GC::Cell& fetc
 // NB: Steps 5 and 6, and step 12, which calls fetch given request and processResponse. The Rust bindings run the other
 //     steps, and processResponse, given the state of the fetch() call, which also creates the response's body streams
 //     in its relevant realm. The settings object is that of the principal realm of that realm, and the host defined
-//     data that of the realm itself.
-Infrastructure::FetchController* web_fetch_fetch_for_fetch_method(HTML::EnvironmentSettingsObject& settings_object, Bindings::HostDefined& host_defined, Request* request_object, GC::Cell* fetch_call)
+//     data that of the realm itself. The request is the one the Rust bindings built from requestObject's request, and
+//     the body is requestObject's body, with its stream.
+Infrastructure::FetchController* web_fetch_fetch_for_fetch_method(HTML::EnvironmentSettingsObject& settings_object, Bindings::HostDefined& host_defined, Infrastructure::Request* request_pointer, Infrastructure::Body* body, GC::Cell* fetch_call)
 {
-    auto request = request_object->request();
+    NonnullRefPtr request = *request_pointer;
 
     Fetching::give_request_origin_of_wrapper_world(*request, host_defined);
 
@@ -58,7 +58,7 @@ Infrastructure::FetchController* web_fetch_fetch_for_fetch_method(HTML::Environm
     fetch_algorithms_input.process_response = process_response;
     // AD-HOC: Request holds its body's source and length, and requestObject its stream, which fetching reads. Its
     //         reader is acquired here, not when fetching reads the stream, so that script cannot lock the stream first.
-    if (auto body = request_object->body())
+    if (body)
         fetch_algorithms_input.request_body_reader = Infrastructure::FetchAlgorithms::RequestBodyReader { *body, MUST(body->stream()->get_a_reader()) };
     auto create_body_stream = GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *fetch_call }), [](auto& fetch_call) {
         return GC::Ref { *web_rust_fetch_method_create_body_stream(*fetch_call) };

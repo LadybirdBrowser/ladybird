@@ -24,6 +24,8 @@ use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::abort_signal::AbortAlgorithm;
 use crate::fetch::headers::Guard;
 use crate::fetch::infrastructure::fetch_controller::CppFetchController;
+use crate::fetch::infrastructure::http::bodies::CppBody;
+use crate::fetch::infrastructure::http::requests::{CppRequest, materialize};
 use crate::fetch::infrastructure::http::response_view::CppResponseView;
 use crate::fetch::request::Request;
 use crate::fetch::response::Response;
@@ -31,14 +33,16 @@ use crate::html::structured_serialize::exports::structured_deserialize_ipc_recor
 use crate::streams::readable_stream::{ReadableStream, readable_stream_cancel};
 
 unsafe extern "C" {
-    /// Calls fetch given the request of the Request object and processResponse, which runs
+    /// Calls fetch given the request built from the request of the Request object, with the body of the Request object,
+    /// and processResponse, which runs
     /// web_rust_fetch_method_process_response() given the fetch() call, with the settings object of the principal
     /// realm of the fetch() call's relevant realm, and returns the controller. The host defined data is that of the
     /// relevant realm. The response's body streams are created by web_rust_fetch_method_create_body_stream().
     fn web_fetch_fetch_for_fetch_method(
         settings_object: *mut c_void,
         host_defined: *mut c_void,
-        request_object: *mut c_void,
+        request: *mut c_void,
+        body: *mut c_void,
         fetch_call: *mut c_void,
     ) -> *mut c_void;
 
@@ -51,6 +55,9 @@ unsafe extern "C" {
 struct FetchCall {
     promise: StoredPromise,
     request_object: Ref<Request>,
+    /// The request that LibFetch's C++ fetch engine fetches, which it changes as it fetches it.
+    #[gc(untraced)]
+    request: CppRequest,
     relevant_realm: Gc<Realm>,
     response_object: Cell<Option<Ref<Response>>>,
     controller: OnceCell<CppFetchController>,
@@ -65,6 +72,15 @@ impl EmbedderValue for FetchCall {
 }
 
 impl FetchCall {
+    /// https://fetch.spec.whatwg.org/#concept-request-body
+    /// NB: The fetch engine sets the body of the request to null when a redirect turns it into a GET.
+    fn request_body(&self) -> Option<&CppBody> {
+        if !self.request.has_body() {
+            return None;
+        }
+        self.request_object.associated_body()
+    }
+
     fn controller(&self) -> &CppFetchController {
         self.controller
             .get()
@@ -76,13 +92,19 @@ impl FetchCall {
 /// https://fetch.spec.whatwg.org/#dom-global-fetch
 pub(crate) fn fetch(vm: &Vm, realm: Gc<Realm>, promise: StoredPromise, request_object: Ref<Request>) {
     // 3. Let request be requestObject’s request.
-    // NB: LibWeb's C++ code reads the request of requestObject when it fetches it.
+    // NB: LibFetch's C++ fetch engine fetches a request of its own with the fields of request, which is built below.
 
     // 4. If requestObject’s signal is aborted, then:
     let signal = request_object.abort_signal();
     if signal.aborted() {
         // 1. Abort the fetch() call with p, request, null, and requestObject’s signal’s abort reason.
-        abort_the_fetch_call(vm, promise, request_object, None, signal.reason().raw());
+        abort_the_fetch_call(
+            vm,
+            promise,
+            request_object.associated_body(),
+            None,
+            signal.reason().raw(),
+        );
 
         // 2. Return p.
         return;
@@ -99,9 +121,11 @@ pub(crate) fn fetch(vm: &Vm, realm: Gc<Realm>, promise: StoredPromise, request_o
     // NOTE: This lets us reject promises with predictable timing, when the request to abort comes from the same thread
     //       as the call to fetch.
     // 10. Let controller be null.
+    let request = materialize(request_object.request());
     let fetch_call = FETCH_CALL_CLASS.allocate(vm, |_| FetchCall {
         promise,
         request_object,
+        request,
         relevant_realm: realm,
         response_object: Cell::new(None),
         controller: OnceCell::new(),
@@ -118,13 +142,16 @@ pub(crate) fn fetch(vm: &Vm, realm: Gc<Realm>, promise: StoredPromise, request_o
     //     streams of the response are created in the relevant realm itself.
     let settings_object = settings_object_of_realm(vm, realm);
     let host_defined = realm.host_defined().expect("a realm of LibWeb has host defined data");
-    // SAFETY: The settings object, the host defined data, the Request object and the fetch() call are live, and LibWeb
-    //         returns the live controller.
+    // SAFETY: The settings object, the host defined data, the request, its body and the fetch() call are live, and
+    //         LibWeb returns the live controller.
     let controller = unsafe {
         CppFetchController::from_raw(web_fetch_fetch_for_fetch_method(
             settings_object.as_ptr(),
             host_defined.as_ptr(),
-            cell_into_abi(request_object),
+            fetch_call.request.as_ptr(),
+            request_object
+                .associated_body()
+                .map_or(core::ptr::null_mut(), CppBody::as_ptr),
             fetch_call.as_ptr().cast(),
         ))
     };
@@ -148,7 +175,7 @@ pub(crate) fn fetch(vm: &Vm, realm: Gc<Realm>, promise: StoredPromise, request_o
             abort_the_fetch_call(
                 vm,
                 fetch_call.promise,
-                fetch_call.request_object,
+                fetch_call.request_body(),
                 fetch_call.response_object.get(),
                 reason,
             );
@@ -202,7 +229,7 @@ pub unsafe extern "C" fn web_rust_fetch_method_process_response(
             abort_the_fetch_call(
                 vm,
                 promise,
-                fetch_call.request_object,
+                fetch_call.request_body(),
                 fetch_call.response_object.get(),
                 deserialized_error.value(),
             );
@@ -288,11 +315,11 @@ pub(crate) unsafe fn deserialize_a_serialized_abort_reason(
 }
 
 /// https://fetch.spec.whatwg.org/#abort-fetch
-/// NB: request is given as the Request object holding its body's stream.
+/// NB: request is given as its body, with its stream.
 fn abort_the_fetch_call(
     vm: &Vm,
     promise: StoredPromise,
-    request_object: Ref<Request>,
+    request_body: Option<&CppBody>,
     response_object: Option<Ref<Response>>,
     error: Value,
 ) {
@@ -301,7 +328,7 @@ fn abort_the_fetch_call(
     promise.reject(vm, error);
 
     // 2. If request’s body is non-null and is readable, then cancel request’s body with error.
-    if let Some(body) = request_object.associated_body() {
+    if let Some(body) = request_body {
         let stream = body.stream();
         if stream.is_readable() {
             // NOTE: Cancel here is different than the cancel method of stream and refers to

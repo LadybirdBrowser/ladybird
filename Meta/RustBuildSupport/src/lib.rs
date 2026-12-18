@@ -327,7 +327,11 @@ pub fn generate_crate_ffi_header(header: &str) -> Option<cbindgen::Bindings> {
 /// for rustc to report.
 pub fn generate_ffi_header_of_crate(crate_directory: &Path, header: &str) -> Option<cbindgen::Bindings> {
     for input in ["build.rs", "cbindgen.toml", "src"] {
-        rerun_if_changed_recursively(&crate_directory.join(input));
+        // NB: Cargo reruns a build script on every build when a path it was told to watch does not exist.
+        let input = crate_directory.join(input);
+        if input.exists() {
+            rerun_if_changed_recursively(&input);
+        }
     }
 
     let out_dir = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR"));
