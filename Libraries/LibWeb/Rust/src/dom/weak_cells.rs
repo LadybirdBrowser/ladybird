@@ -122,14 +122,18 @@ impl WeakCoreListField {
         }
         // SAFETY: The list is allocated, and nothing else borrows it, as guaranteed by the caller.
         let list = unsafe { &mut *self.0.get() };
-        list.entries.retain(|entry| {
+        let mut any_dead = false;
+        for entry in &list.entries {
             let Some(core) = entry.core() else {
-                return false;
+                any_dead = true;
+                continue;
             };
             // SAFETY: Guaranteed by the caller: the object is live, and its core a `T`.
             callback(unsafe { core.cast::<T>().as_ref() });
-            true
-        });
+        }
+        if any_dead {
+            list.entries.retain(|entry| entry.cell.cell().is_some());
+        }
     }
 
     /// Moves the live objects whose cores `predicate` answers true for to `other`, and drops the dead ones.
