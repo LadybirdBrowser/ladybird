@@ -998,38 +998,42 @@ void Element::run_attribute_change_steps(Utf16FlyString const& local_name, Optio
         // parses the new value itself. Only attributes read by Layout::publish_svg_attribute_facts() need republication.
         if (auto* svg_element = as_if<SVG::SVGElement>(*this)) {
             auto affects_svg_attribute_facts = [&]() {
-                if (local_name.is_one_of(
-                        SVG::AttributeNames::viewBox,
-                        SVG::AttributeNames::preserveAspectRatio,
-                        SVG::AttributeNames::clipPathUnits,
-                        SVG::AttributeNames::maskUnits,
-                        SVG::AttributeNames::maskContentUnits,
-                        SVG::AttributeNames::patternUnits,
-                        SVG::AttributeNames::patternContentUnits,
-                        SVG::AttributeNames::markerWidth,
-                        SVG::AttributeNames::markerHeight,
-                        SVG::AttributeNames::markerUnits,
-                        SVG::AttributeNames::refX,
-                        SVG::AttributeNames::refY,
-                        SVG::AttributeNames::orient,
-                        SVG::AttributeNames::x1,
-                        SVG::AttributeNames::y1,
-                        SVG::AttributeNames::x2,
-                        SVG::AttributeNames::y2,
-                        SVG::AttributeNames::points,
-                        SVG::AttributeNames::pathLength,
-                        SVG::AttributeNames::dx,
-                        SVG::AttributeNames::dy,
-                        SVG::AttributeNames::textLength,
-                        SVG::AttributeNames::lengthAdjust,
-                        SVG::AttributeNames::href,
-                        SVG::AttributeNames::startOffset))
+                switch (local_name.raw_identity()) {
+                case SVG::AttributeNames::viewBox.raw_identity():
+                case SVG::AttributeNames::preserveAspectRatio.raw_identity():
+                case SVG::AttributeNames::clipPathUnits.raw_identity():
+                case SVG::AttributeNames::maskUnits.raw_identity():
+                case SVG::AttributeNames::maskContentUnits.raw_identity():
+                case SVG::AttributeNames::patternUnits.raw_identity():
+                case SVG::AttributeNames::patternContentUnits.raw_identity():
+                case SVG::AttributeNames::markerWidth.raw_identity():
+                case SVG::AttributeNames::markerHeight.raw_identity():
+                case SVG::AttributeNames::markerUnits.raw_identity():
+                case SVG::AttributeNames::refX.raw_identity():
+                case SVG::AttributeNames::refY.raw_identity():
+                case SVG::AttributeNames::orient.raw_identity():
+                case SVG::AttributeNames::x1.raw_identity():
+                case SVG::AttributeNames::y1.raw_identity():
+                case SVG::AttributeNames::x2.raw_identity():
+                case SVG::AttributeNames::y2.raw_identity():
+                case SVG::AttributeNames::points.raw_identity():
+                case SVG::AttributeNames::pathLength.raw_identity():
+                case SVG::AttributeNames::dx.raw_identity():
+                case SVG::AttributeNames::dy.raw_identity():
+                case SVG::AttributeNames::textLength.raw_identity():
+                case SVG::AttributeNames::lengthAdjust.raw_identity():
+                case SVG::AttributeNames::href.raw_identity():
+                case SVG::AttributeNames::startOffset.raw_identity():
                     return true;
-                if (local_name.is_one_of(SVG::AttributeNames::x, SVG::AttributeNames::y))
+                case SVG::AttributeNames::x.raw_identity():
+                case SVG::AttributeNames::y.raw_identity():
                     return is<SVG::SVGTextPositioningElement>(*svg_element) || is<SVG::SVGMaskElement>(*svg_element);
-                if (local_name.is_one_of(SVG::AttributeNames::width, SVG::AttributeNames::height))
+                case SVG::AttributeNames::width.raw_identity():
+                case SVG::AttributeNames::height.raw_identity():
                     return is<SVG::SVGSVGElement>(*svg_element) || is<SVG::SVGMaskElement>(*svg_element) || is<SVG::SVGPatternElement>(*svg_element);
-                return false;
+                default:
+                    return false;
+                }
             };
             if (affects_svg_attribute_facts())
                 svg_element->publish_svg_attribute_facts();
@@ -2097,7 +2101,25 @@ HTML::TaskID Element::queue_an_element_task(HTML::Task::Source source, GC::Ref<G
 // https://html.spec.whatwg.org/multipage/syntax.html#void-elements
 bool Element::is_void_element() const
 {
-    return local_name().is_one_of(HTML::TagNames::area, HTML::TagNames::base, HTML::TagNames::br, HTML::TagNames::col, HTML::TagNames::embed, HTML::TagNames::hr, HTML::TagNames::img, HTML::TagNames::input, HTML::TagNames::link, HTML::TagNames::meta, HTML::TagNames::param, HTML::TagNames::source, HTML::TagNames::track, HTML::TagNames::wbr);
+    switch (local_name().raw_identity()) {
+    case HTML::TagNames::area.raw_identity():
+    case HTML::TagNames::base.raw_identity():
+    case HTML::TagNames::br.raw_identity():
+    case HTML::TagNames::col.raw_identity():
+    case HTML::TagNames::embed.raw_identity():
+    case HTML::TagNames::hr.raw_identity():
+    case HTML::TagNames::img.raw_identity():
+    case HTML::TagNames::input.raw_identity():
+    case HTML::TagNames::link.raw_identity():
+    case HTML::TagNames::meta.raw_identity():
+    case HTML::TagNames::param.raw_identity():
+    case HTML::TagNames::source.raw_identity():
+    case HTML::TagNames::track.raw_identity():
+    case HTML::TagNames::wbr.raw_identity():
+        return true;
+    default:
+        return false;
+    }
 }
 
 CSSPixelRect Element::bounding_client_rect_assuming_layout_clean() const
@@ -3846,7 +3868,8 @@ void Element::attribute_changed(Utf16FlyString const& local_name, Optional<Utf16
 
     auto value_or_empty = value.has_value() ? value->utf16_view() : u""sv;
 
-    if (local_name == HTML::AttributeNames::id) {
+    switch (local_name.raw_identity()) {
+    case HTML::AttributeNames::id.raw_identity(): {
         // NB: libweb_rust has already kept the element's new ID, and staged it with the style engine, see
         //     Rust/src/dom/attributes.rs, so the old one is worked out from the old value.
         Optional<Utf16FlyString> old_id;
@@ -3859,14 +3882,17 @@ void Element::attribute_changed(Utf16FlyString const& local_name, Optional<Utf16
                 document().element_id_changed({}, *this, old_id);
             CSS::record_element_id_changed(*this, id());
         }
-    } else if (local_name == HTML::AttributeNames::name) {
+        break;
+    }
+    case HTML::AttributeNames::name.raw_identity():
         m_has_name = !value_or_empty.is_empty();
         if (m_has_name) {
             ensure_element_rare_data().name = Utf16FlyString::from_utf16(value_or_empty);
         } else if (auto* rare_data = element_rare_data()) {
             rare_data->name = {};
         }
-    } else if (local_name == HTML::AttributeNames::class_) {
+        break;
+    case HTML::AttributeNames::class_.raw_identity():
         // NB: libweb_rust has already parsed the classes, and staged those that joined or left with the style engine,
         //     see Rust/src/dom/attributes.rs.
         if (auto* rare_data = element_rare_data(); rare_data && rare_data->class_list)
@@ -3874,7 +3900,8 @@ void Element::attribute_changed(Utf16FlyString const& local_name, Optional<Utf16
 
         if (style_node_id().value() == 0 && is_connected())
             CSS::StyleEngineFFI::style_engine_record_waiting_element_classes_changed(this);
-    } else if (local_name == HTML::AttributeNames::style) {
+        break;
+    case HTML::AttributeNames::style.raw_identity(): {
         // https://drafts.csswg.org/cssom/#ref-for-cssstyledeclaration-updating-flag
         if (m_inline_style && m_inline_style->is_updating())
             return;
@@ -3937,17 +3964,23 @@ void Element::attribute_changed(Utf16FlyString const& local_name, Optional<Utf16
             return;
         }
         set_inline_style_declarations_from_text(*value, true);
-    } else if (local_name == HTML::AttributeNames::dir) {
+        break;
+    }
+    case HTML::AttributeNames::dir.raw_identity():
         // NB: libweb_rust reads the state of the dir attribute from its value, see Rust/src/html/directionality.rs.
         CSS::StyleEngineFFI::style_engine_record_element_input_changed(this, CSS::StyleEngineFFI::ElementInputChange::DirAttribute);
-    } else if (local_name == HTML::AttributeNames::lang) {
+        break;
+    case HTML::AttributeNames::lang.raw_identity():
         CSS::StyleEngineFFI::style_engine_record_element_input_changed(this, CSS::StyleEngineFFI::ElementInputChange::Language);
-    } else if (local_name == HTML::AttributeNames::part) {
+        break;
+    case HTML::AttributeNames::part.raw_identity():
         // NB: libweb_rust parses the part names of the element before it publishes them, see
         //     Rust/src/css/style/element_parts.rs.
         CSS::StyleEngineFFI::style_engine_record_element_input_changed(this, CSS::StyleEngineFFI::ElementInputChange::Part);
-    } else if (local_name == HTML::AttributeNames::exportparts) {
+        break;
+    case HTML::AttributeNames::exportparts.raw_identity():
         CSS::StyleEngineFFI::style_engine_record_element_input_changed(this, CSS::StyleEngineFFI::ElementInputChange::ExportParts);
+        break;
     }
 
     // https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#reflecting-content-attributes-in-idl-attributes:concept-element-attributes-change-ext
