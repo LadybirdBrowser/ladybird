@@ -516,11 +516,11 @@ impl CodeScope {
     }
 }
 
-/// Whether the function at a row with `flags` gets `this` from its environment, which the initializers of a class
+/// Whether the function at a row with `flags` gets `this` from its environment, which the static blocks of a class
 /// always do.
 fn this_comes_from_environment(flags: u32) -> bool {
     use function_flag::*;
-    flags & (SCOPE_THIS_FROM_ENVIRONMENT | INSIGHT_THIS_FROM_ENVIRONMENT | FIELD_INITIALIZER | STATIC_BLOCK) != 0
+    flags & (SCOPE_THIS_FROM_ENVIRONMENT | INSIGHT_THIS_FROM_ENVIRONMENT | STATIC_BLOCK) != 0
 }
 
 /// Reads a variable length integer of a summary.
