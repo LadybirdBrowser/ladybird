@@ -12,7 +12,7 @@ use crate::css::property_metadata::{
 };
 use crate::css::serialize::{serialize_a_css_declaration_block, shorthand_value_of_longhands};
 use crate::css::style::cascade::CascadeOperator;
-use crate::css::style::pipeline::rule_store::BlockCascadeData;
+use crate::css::style::pipeline::rule_store::{BlockCascadeData, StaticBlockCascadeData};
 use crate::css::style_compute::expand_shorthands_with;
 use crate::css::style_value::ContentPayload;
 use crate::css::style_value::{RetainedStyleValueData, StyleValueData};
@@ -80,7 +80,7 @@ pub(crate) struct CustomProperty {
 /// operator in bits 12-14.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(transparent)]
-pub(crate) struct DeclarationEntry(u16);
+pub struct DeclarationEntry(u16);
 
 const _: () = assert!(size_of::<DeclarationEntry>() == 2);
 const _: () = assert!(crate::css::property_metadata::LAST_LONGHAND_PROPERTY_ID < DeclarationEntry::IMPORTANT);
@@ -90,6 +90,14 @@ const _: () = assert!((CascadeOperator::LAST as u16) < (1 << (16 - DeclarationEn
 impl DeclarationEntry {
     const IMPORTANT: u16 = 1 << 11;
     const OPERATOR_SHIFT: u16 = 12;
+
+    pub const fn from_raw_bits(bits: u16) -> Self {
+        Self(bits)
+    }
+
+    pub const fn raw_bits(self) -> u16 {
+        self.0
+    }
 
     pub(crate) fn new(property_id: u16, important: bool, operator: CascadeOperator) -> Self {
         assert!(property_id < Self::IMPORTANT, "property id out of range");
@@ -236,6 +244,10 @@ impl<'a> CustomProperties<'a> {
         self.values
     }
 
+    pub(crate) fn entries(self) -> &'a [DeclarationEntry] {
+        self.entries
+    }
+
     pub(crate) fn get(self, index: usize) -> Option<CustomPropertyRef<'a>> {
         Some(CustomPropertyRef {
             name: self.names.get(index)?,
@@ -251,11 +263,15 @@ impl<'a> CustomProperties<'a> {
     }
 }
 
+/// Reference count of a static declaration block that lives for the lifetime of the process.
+pub const IMMORTAL_BLOCK_REFERENCES: u32 = u32::MAX;
+
 /// The start of a declaration block's one allocation: its reference count and the lengths of its
 /// arrays. The values of its properties follow it, then those of its custom properties, then the
 /// names of its custom properties, then the entries of both, last so that the arrays of pointers
 /// need no padding: 16 + 10 bytes per property and 18 per custom property. C++ holds a block by a
 /// pointer at this header, as an opaque type.
+#[repr(C)]
 pub struct DeclarationBlockHeader {
     references: AtomicU32,
     /// Whether any declaration of the block can define a transition.
@@ -270,6 +286,48 @@ pub struct DeclarationBlockHeader {
 }
 
 const _: () = assert!(size_of::<DeclarationBlockHeader>() == 24);
+
+/// A compile-time declaration block matching the exact layout of [`block_layout`]: `D`
+/// declarations, the last `C` of which declare custom properties.
+#[repr(C)]
+#[allow(dead_code, reason = "the arrays are read through the header, which they follow")]
+pub struct StaticDeclarationBlock<const D: usize, const C: usize> {
+    header: DeclarationBlockHeader,
+    values: [StyleValueArc; D],
+    names: [CssString; C],
+    entries: [DeclarationEntry; D],
+}
+
+impl<const D: usize, const C: usize> StaticDeclarationBlock<D, C> {
+    /// A block whose cascade data holds the checks of its `P` longhands, which are the
+    /// declarations that do not declare custom properties.
+    pub const fn new<const P: usize>(
+        declares_transitions: bool,
+        reads_attributes: bool,
+        cascade: &'static StaticBlockCascadeData<P>,
+        values: [StyleValueArc; D],
+        names: [CssString; C],
+        entries: [DeclarationEntry; D],
+    ) -> Self {
+        assert!(D <= u32::MAX as usize && P + C == D);
+        Self {
+            header: DeclarationBlockHeader {
+                references: AtomicU32::new(IMMORTAL_BLOCK_REFERENCES),
+                declares_transitions,
+                reads_attributes,
+                property_count: P as u32,
+                custom_property_count: C as u32,
+                cascade: AtomicPtr::new(std::ptr::from_ref(&cascade.header).cast_mut()),
+            },
+            values,
+            names,
+            entries,
+        }
+    }
+}
+
+// SAFETY: Static declaration blocks are immutable and their refcount is IMMORTAL_BLOCK_REFERENCES.
+unsafe impl<const D: usize, const C: usize> Sync for StaticDeclarationBlock<D, C> {}
 
 /// Where the arrays of a block's allocation start.
 struct BlockLayout {
@@ -338,6 +396,11 @@ impl DeclarationBlockHeader {
 
     pub(crate) fn is_empty(&self) -> bool {
         self.property_count == 0 && self.custom_property_count == 0
+    }
+
+    /// Whether the block is a [`StaticDeclarationBlock`], which is not on the heap.
+    pub(crate) fn is_static(&self) -> bool {
+        self.references.load(Ordering::Relaxed) == IMMORTAL_BLOCK_REFERENCES
     }
 
     /// What the style engine derives from the block, once an engine published it.
@@ -436,6 +499,12 @@ pub(crate) fn prefetch<T>(address: *const T) {
 }
 
 impl SharedDeclarationBlock {
+    pub const fn from_static<const D: usize, const C: usize>(block: &'static StaticDeclarationBlock<D, C>) -> Self {
+        Self {
+            header: NonNull::from_ref(&block.header),
+        }
+    }
+
     pub(crate) fn as_ptr(&self) -> *const DeclarationBlockHeader {
         self.header.as_ptr()
     }
@@ -469,7 +538,11 @@ impl SharedDeclarationBlock {
     /// # Safety
     /// `pointer` must point at the header of a live block.
     unsafe fn increment_count(pointer: *const DeclarationBlockHeader) {
-        let previous = unsafe { &*pointer }.references.fetch_add(1, Ordering::Relaxed);
+        let references = &unsafe { &*pointer }.references;
+        if references.load(Ordering::Relaxed) == IMMORTAL_BLOCK_REFERENCES {
+            return;
+        }
+        let previous = references.fetch_add(1, Ordering::Relaxed);
         if previous > MAXIMUM_BLOCK_REFERENCES {
             std::process::abort();
         }
@@ -515,6 +588,9 @@ impl Clone for SharedDeclarationBlock {
 
 impl Drop for SharedDeclarationBlock {
     fn drop(&mut self) {
+        if self.references.load(Ordering::Relaxed) == IMMORTAL_BLOCK_REFERENCES {
+            return;
+        }
         if self.references.fetch_sub(1, Ordering::Release) != 1 {
             return;
         }

@@ -41,7 +41,7 @@ macro_rules! define_id {
 }
 
 pub(crate) mod animations;
-mod atoms;
+pub(crate) mod atoms;
 pub(crate) mod boundary;
 pub mod bridge;
 pub mod cascade;

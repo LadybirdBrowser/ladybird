@@ -17,12 +17,14 @@ use crate::css::style_value::StyleValueData;
 use std::ffi::c_void;
 use std::sync::Arc;
 
+use crate::css::static_data::StaticArc;
+
 /// The id of @font-palette-values among the at-rules with descriptors, AtRuleID::FontPaletteValues.
 pub(crate) const FONT_PALETTE_VALUES_AT_RULE: u8 = 5;
 
 pub struct FontPaletteValuesData {
     pub(crate) name: CssString,
-    pub(crate) descriptors: Arc<DescriptorBlockData>,
+    pub(crate) descriptors: StaticArc<DescriptorBlockData>,
 }
 
 const _: () = {
@@ -47,7 +49,7 @@ impl FfiFontPaletteValues {
         self.name.clone()
     }
 
-    pub(crate) fn descriptors(&self) -> Arc<DescriptorBlockData> {
+    pub(crate) fn descriptors(&self) -> StaticArc<DescriptorBlockData> {
         self.descriptors.data()
     }
 

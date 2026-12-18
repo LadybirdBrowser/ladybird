@@ -10,19 +10,19 @@ use crate::css::css_tokenizer::TokenizerInput;
 use crate::css::ffi_support::{FfiUtf16View, OwnedBox};
 use crate::css::parser::query_parser::{
     FfiMediaEnvironment, FfiQueryHandle, MediaEnvironment, MediaQuery, VisitQuerySerialization, invalid_media_query,
-    media_query_handle, parse_media_query_list, resolve_query_feature,
+    media_query_handle_owned, parse_media_query_list, resolve_query_feature,
 };
 use crate::css::serialize::TextSink;
+use crate::css::static_data::StaticArc;
 use crate::css::thin_slice::ThinSlice;
 use std::cell::RefCell;
 use std::ffi::c_void;
 use std::rc::Rc;
-use std::sync::Arc;
 
 /// A media list's queries, held by one pointer with their count before them.
 #[derive(Clone, Default)]
 pub struct MediaListData {
-    pub(crate) queries: ThinSlice<Arc<FfiQueryHandle>>,
+    pub queries: ThinSlice<StaticArc<FfiQueryHandle>>,
 }
 
 const _: () = {
@@ -40,13 +40,16 @@ impl MediaListData {
 
     pub(crate) fn from_queries(queries: Vec<MediaQuery>) -> Self {
         Self {
-            queries: queries.into_iter().map(media_query_handle).collect(),
+            queries: queries
+                .into_iter()
+                .map(|query| StaticArc::new(media_query_handle_owned(query)))
+                .collect(),
         }
     }
 }
 
 struct MediaListState {
-    data: Arc<MediaListData>,
+    data: StaticArc<MediaListData>,
     matches: Vec<bool>,
 }
 
@@ -62,13 +65,13 @@ pub struct MediaList {
 }
 
 impl MediaList {
-    pub(crate) fn data(&self) -> Arc<MediaListData> {
+    pub(crate) fn data(&self) -> StaticArc<MediaListData> {
         self.owner.borrow().data.clone()
     }
 
     /// https://drafts.csswg.org/mediaqueries-4/#parse-a-media-query-list
     pub fn parse(text: Utf16StringUnits<'_>) -> Self {
-        let list = Self::new(Arc::default());
+        let list = Self::new(StaticArc::default());
         list.set_media_text(text);
         list
     }
@@ -129,7 +132,7 @@ impl MediaList {
             return false;
         }
         // 4. Append m to the collection of media queries.
-        Arc::make_mut(&mut state.data).queries.push(query);
+        StaticArc::make_mut(&mut state.data).queries.push(query);
         state.matches.push(false);
         true
     }
@@ -148,7 +151,7 @@ impl MediaList {
         let mut removed = false;
         for index in (0..state.data.queries.len()).rev() {
             if state.data.queries[index].media_text() == text {
-                Arc::make_mut(&mut state.data).queries.remove(index);
+                StaticArc::make_mut(&mut state.data).queries.remove(index);
                 state.matches.remove(index);
                 removed = true;
             }
@@ -161,7 +164,7 @@ impl MediaList {
     }
 
     pub(crate) fn set_text(&self, source: TokenizerInput<'_>) {
-        let data = Arc::new(parse(source));
+        let data = StaticArc::new(parse(source));
         *self.owner.borrow_mut() = MediaListState {
             matches: vec![false; data.queries.len()],
             data,
@@ -190,7 +193,7 @@ impl MediaList {
         self.owner.borrow_mut().matches.copy_from_slice(matches);
     }
 
-    pub(crate) fn new(data: Arc<MediaListData>) -> Self {
+    pub(crate) fn new(data: StaticArc<MediaListData>) -> Self {
         Self {
             owner: Rc::new(RefCell::new(MediaListState {
                 matches: vec![false; data.queries.len()],
@@ -206,10 +209,10 @@ fn parse(source: TokenizerInput<'_>) -> MediaListData {
     )
 }
 
-fn parse_medium(source: TokenizerInput<'_>) -> Option<Arc<FfiQueryHandle>> {
+fn parse_medium(source: TokenizerInput<'_>) -> Option<StaticArc<FfiQueryHandle>> {
     let mut data = parse(source);
     match data.queries.len() {
-        0 => Some(media_query_handle(invalid_media_query())),
+        0 => Some(StaticArc::new(media_query_handle_owned(invalid_media_query()))),
         1 => Some(data.queries.remove(0)),
         _ => None,
     }
@@ -217,7 +220,7 @@ fn parse_medium(source: TokenizerInput<'_>) -> Option<Arc<FfiQueryHandle>> {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_media_list_create() -> *mut MediaList {
-    Box::into_raw(Box::new(MediaList::new(Arc::default())))
+    Box::into_raw(Box::new(MediaList::new(StaticArc::default())))
 }
 
 #[unsafe(no_mangle)]

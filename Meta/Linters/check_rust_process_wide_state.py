@@ -86,8 +86,10 @@ IN_ONE_LIBRARY = {
         "a dependency of the crates of the JavaScript test programs, each of which links one of its own",
     ),
     "libweb_rust": (
-        {"libweb_bindings_rust"},
-        "a dependency of libweb_bindings_rust alone, whose archive LibWeb's library links",
+        {"libweb_bindings_rust", "ua_stylesheet_compiler"},
+        "a dependency of libweb_bindings_rust, whose archive LibWeb's library links, and of the crate of the program "
+        "that parses the user agent style sheets as LibWeb is built, which links a copy of its own and is no part of "
+        "the browser",
     ),
     "libmediaclient_rust": (
         {"libweb_bindings_rust", "libweb_rust"},
@@ -222,12 +224,12 @@ RENDER_STATE_ALLOWED = {
     f"{RENDER_STATE_CRATE}/src/layout/parallel_layout.rs:SUBTREE_LEASE_OF_THIS_THREAD": "per-thread lease of the subtree the layout task running on the thread may write, held only while LIBWEB_VERIFY_LAYOUT_FORK_SCOPE checks it and only for that task",
     f"{RENDER_STATE_CRATE}/src/layout/layout_pass.rs:WORKER_SCRATCH_OF_THIS_THREAD": "per-thread spare layout buffers and the fragment identities the thread reserved; a thread without one only allocates more and reserves another range",
     f"{RENDER_STATE_CRATE}/src/stage_thread.rs:UNFINISHED_HANDED": "per-thread count of the jobs the thread made for each stage thread that have yet to run",
+    f"{RENDER_STATE_CRATE}/src/css/static_data.rs:PREPARSED_UA_STYLESHEETS": "the user agent style sheets LibWeb was built with, which a static initializer of the library registers before main() and which never change after; every thread reads the same immutable tables",
     **render_state_entries(
         BUILT_ONCE,
         [
             "animations/easing.rs:LINEAR",
             "css/counter_representation.rs:DECIMAL",
-            "css/css_string.rs:EMPTY",
             "css/custom_properties.rs:EMPTY",
             "css/parser/stylesheet_cache.rs:HASHER",
             "css/parser/stylesheet_cache.rs:KEYS",

@@ -18,6 +18,7 @@ use crate::css::ffi_support::{FfiUtf16View, ascii_lowercase};
 use crate::css::parser::descriptor_parser::resolve_descriptor_integer;
 use crate::css::parser::value_parser::equals_ascii_case_insensitive;
 use crate::css::rule::{FfiRuleTraversalOrder, NativeRuleType};
+use crate::css::static_data::StaticArc;
 use crate::css::style::rule_cache::layer_precedences;
 use crate::css::style::tree::TreeScopeID;
 use crate::css::style_compute::FfiLengthResolutionContext;
@@ -32,8 +33,8 @@ use std::sync::Arc;
 
 #[derive(Clone)]
 pub struct CounterStyleData {
-    pub(crate) name: CssString,
-    pub(crate) descriptors: Arc<DescriptorBlockData>,
+    pub name: CssString,
+    pub descriptors: StaticArc<DescriptorBlockData>,
 }
 
 const _: () = {
@@ -54,7 +55,7 @@ impl FfiCounterStyle {
         self.name.borrow().clone()
     }
 
-    pub(crate) fn descriptors(&self) -> Arc<DescriptorBlockData> {
+    pub(crate) fn descriptors(&self) -> StaticArc<DescriptorBlockData> {
         self.descriptors.data()
     }
 
@@ -106,7 +107,7 @@ impl FfiCounterStyle {
         self.descriptors.set_value(id, name, value);
     }
 
-    pub(crate) fn new(data: Arc<CounterStyleData>) -> Self {
+    pub(crate) fn new(data: StaticArc<CounterStyleData>) -> Self {
         Self {
             name: RefCell::new(data.name.clone()),
             descriptors: FfiDescriptorBlock::new(data.descriptors.clone()),
@@ -506,7 +507,7 @@ pub struct CounterStyleRules(Vec<CounterStyleRule>);
 
 struct CounterStyleRule {
     name: Symbol,
-    descriptors: Arc<DescriptorBlockData>,
+    descriptors: StaticArc<DescriptorBlockData>,
     /// The precedence of the rule's cascade origin: 0 user agent, 1 user, 2 author.
     origin: u8,
     qualified_layer_name: Box<[u16]>,

@@ -5,11 +5,12 @@
  */
 
 use crate::css::css_string::CssString;
+use crate::css::static_data::StaticSlice;
 
 // Anonymous layer identities and qualified names belong to the document, not
 // this immutable, shareable representation of the names written in a rule.
 pub struct LayerNames {
-    pub(crate) names: Box<[CssString]>,
+    pub names: StaticSlice<CssString>,
 }
 
 const _: () = {

@@ -60,13 +60,14 @@ pub(crate) mod rule;
 pub(crate) mod scope_selectors;
 pub mod scroll_state;
 pub(crate) mod selector;
-mod selector_arena;
+pub(crate) mod selector_arena;
 mod selector_operations;
 pub(crate) mod selector_parser;
 pub(crate) mod selector_serialization;
 pub(crate) mod selector_tree;
 pub(crate) mod serialize;
 pub(crate) mod state_invalidation;
+pub mod static_data;
 pub mod style;
 pub mod style_compute;
 pub(crate) mod style_rule;
@@ -79,6 +80,7 @@ pub(crate) mod thin_slice;
 pub(crate) mod transform_functions;
 pub mod transition;
 pub mod typed_om;
+pub(crate) mod ua_stylesheet_codegen;
 pub(crate) mod value_codes;
 
 pub(crate) mod dimension_units {

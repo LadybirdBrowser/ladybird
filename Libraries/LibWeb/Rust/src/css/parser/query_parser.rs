@@ -1636,6 +1636,32 @@ pub struct FfiQueryHandle {
 }
 
 impl FfiQueryHandle {
+    /// Constructs a static boolean media feature query handle such as `(scripting)` or
+    /// `(inverted-colors)`.
+    pub const fn new_static_boolean_media_feature(feature_id: u8) -> Self {
+        Self {
+            tree: QueryTree::MediaQuery(MediaQuery {
+                negated: false,
+                media_type: None,
+                condition: Some(Expression::QueryFeature(QueryFeature::Boolean { id: feature_id })),
+                valid: true,
+            }),
+        }
+    }
+
+    /// If this query is a simple non-negated boolean media feature `(feature)`, returns its feature ID.
+    pub(crate) fn boolean_media_feature_id(&self) -> Option<u8> {
+        match &self.tree {
+            QueryTree::MediaQuery(MediaQuery {
+                negated: false,
+                media_type: None,
+                condition: Some(Expression::QueryFeature(QueryFeature::Boolean { id })),
+                valid: true,
+            }) => Some(*id),
+            _ => None,
+        }
+    }
+
     /// Which first available fonts a container query's size features hold lengths relative to a
     /// metric of: the container's, through an `ex`, `cap`, `ch` or `lh`, and the document element's,
     /// through their root-relative forms.
@@ -1857,11 +1883,11 @@ impl StyleFeature {
 }
 
 // NB: A query outlives the parse of its sheet, so its handle detaches it from the sheet's text.
-pub(crate) fn media_query_handle(mut query: MediaQuery) -> Arc<FfiQueryHandle> {
+pub(crate) fn media_query_handle_owned(mut query: MediaQuery) -> FfiQueryHandle {
     TextDetacher::detach(|detacher| query.detach(detacher));
-    Arc::new(FfiQueryHandle {
+    FfiQueryHandle {
         tree: QueryTree::MediaQuery(query),
-    })
+    }
 }
 
 pub(crate) fn expression_query_handle(mut expression: Expression, kind: QueryKind) -> Arc<FfiQueryHandle> {

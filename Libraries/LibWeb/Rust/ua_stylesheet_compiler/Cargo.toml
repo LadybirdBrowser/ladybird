@@ -1,0 +1,11 @@
+[package]
+name = "ua_stylesheet_compiler"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+ak = { path = "../../../../AK/Rust" }
+libweb_rust = { path = ".." }
+
+[lints]
+workspace = true

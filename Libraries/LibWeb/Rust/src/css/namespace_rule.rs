@@ -7,8 +7,8 @@
 use crate::css::css_string::CssString;
 
 pub struct NamespaceRuleData {
-    pub(crate) prefix: CssString,
-    pub(crate) uri: CssString,
+    pub prefix: CssString,
+    pub uri: CssString,
 }
 
 const _: () = {

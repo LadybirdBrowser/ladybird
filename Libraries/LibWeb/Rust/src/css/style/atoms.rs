@@ -512,7 +512,24 @@ pub(crate) struct ProcessAtoms {
 
 impl Default for ProcessAtoms {
     fn default() -> Self {
-        let table = AtomTable::default();
+        let mut table = AtomTable::default();
+        if let Some(preparsed) = crate::css::static_data::preparsed_ua_stylesheets() {
+            for (index, entry) in preparsed.atoms.iter().enumerate() {
+                let expected = StyleAtomID((index + 1) as u32);
+                let atom = match *entry {
+                    crate::css::static_data::StaticAtomEntry::Raw(units) => {
+                        let name = ak::Utf16FlyString::from_utf16(units);
+                        table.acquire_raw(name.raw_identity(), RawAtomLifetime::RetainedFlyString)
+                    }
+                    crate::css::static_data::StaticAtomEntry::Qualified { namespace, local } => {
+                        table.acquire_qualified(StyleAtomID(namespace), StyleAtomID(local))
+                    }
+                    // NB: The number stays out of `available`, so no atom ever takes it.
+                    crate::css::static_data::StaticAtomEntry::Reserved => table.allocate(),
+                };
+                assert_eq!(atom, expected, "predefined UA atom ID mismatch");
+            }
+        }
         Self {
             shared: Arc::clone(&table.shared),
             table: Mutex::new(table),
@@ -520,7 +537,48 @@ impl Default for ProcessAtoms {
     }
 }
 
+/// Snapshot of a single atom entry in `ProcessAtoms`, used by compile-time UA stylesheet codegen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum AtomSnapshot {
+    Raw(Vec<u16>),
+    Qualified {
+        namespace: u32,
+        local: u32,
+    },
+    /// A number no live atom has, such as that of a name only a discarded selector interned.
+    Free,
+}
+
 impl ProcessAtoms {
+    /// Snapshots the atoms `1..=next` in order, free numbers included so that every later number
+    /// keeps its place. Used by compile-time UA stylesheet codegen.
+    pub(crate) fn snapshot_atoms(&self) -> Vec<AtomSnapshot> {
+        let table = self.lock();
+        let mut result = Vec::with_capacity(table.next as usize);
+        for id in 1..=table.next {
+            let atom = StyleAtomID(id);
+            match table.key_of(atom) {
+                Some(AtomKey::Qualified(namespace, local)) => {
+                    result.push(AtomSnapshot::Qualified {
+                        namespace: namespace.0,
+                        local: local.0,
+                    });
+                }
+                Some(AtomKey::Raw(raw)) => {
+                    assert_eq!(
+                        table.retained_raw(atom),
+                        Some(raw),
+                        "UA stylesheet atom {id} must be a retained fly string"
+                    );
+                    // SAFETY: The table holds a reference to the fly string while the lock is held.
+                    let name = std::mem::ManuallyDrop::new(unsafe { ak::Utf16FlyString::from_raw_owned(raw) });
+                    result.push(AtomSnapshot::Raw(name.to_utf16().into_owned()));
+                }
+                None => result.push(AtomSnapshot::Free),
+            }
+        }
+        result
+    }
     fn lock(&self) -> MutexGuard<'_, AtomTable> {
         self.table.lock().expect("process style atom lock is poisoned")
     }
