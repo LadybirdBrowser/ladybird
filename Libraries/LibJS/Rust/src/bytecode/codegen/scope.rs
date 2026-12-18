@@ -1816,6 +1816,10 @@ impl Generator<'_> {
         self.register_nested_function(row, None)
     }
 
+    pub(super) fn is_derived_constructor(&self) -> bool {
+        self.context.scope.flags & function_flag::DERIVED_CONSTRUCTOR != 0
+    }
+
     /// The constructor at `row` of a class, which `NewClass` makes from its index.
     pub(super) fn register_class_constructor(&mut self, row: u32, instance_elements: InstanceElements) -> u32 {
         let index = self.register_nested_function(row, None);
@@ -2019,6 +2023,7 @@ impl Generator<'_> {
             metadata: FunctionSfdMetadata {
                 parameter_names,
                 uses_this: this_from_environment
+                    || self.instance_elements.is_some()
                     || flags & (function_flag::SCOPE_USES_THIS | function_flag::INSIGHT_USES_THIS) != 0,
                 this_value_needs_environment_resolution: this_from_environment,
                 function_environment_needed: scope.has_function_environment,

@@ -17,6 +17,7 @@ use crate::ast::SyntaxTree;
 use crate::bytecode::executable_data::ConstantValue;
 use crate::bytecode::executable_data::EnvironmentLayout;
 use crate::bytecode::executable_data::ExecutableCacheCounts;
+use crate::bytecode::executable_data::InstanceElements;
 use crate::bytecode::executable_data::PendingClassBlueprint;
 use crate::bytecode::executable_data::TemplateStrings;
 use crate::bytecode::instruction::typed as op;
@@ -102,6 +103,8 @@ pub struct Generator<'t> {
     /// starts with `EnterCoercingThis`.
     pub(super) coerces_this: bool,
     pub(super) enclosing_environment_scope: Option<Arc<EnclosingEnvironmentScope>>,
+    /// What the function adds to its `this` if it is the constructor of a class with fields or private methods.
+    pub(super) instance_elements: Option<&'t InstanceElements>,
     pub(super) variable_environment_coordinate_scope_index: Option<usize>,
     /// The code around the function, if this is no program.
     pub(super) enclosing_code: Option<Arc<EnclosingCode>>,
@@ -165,6 +168,7 @@ impl<'t> Generator<'t> {
             keeps_own_environments: false,
             coerces_this: false,
             enclosing_environment_scope: None,
+            instance_elements: None,
             variable_environment_coordinate_scope_index: None,
             enclosing_code,
             class_blueprints: Vec::new(),

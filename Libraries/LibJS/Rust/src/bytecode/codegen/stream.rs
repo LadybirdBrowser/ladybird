@@ -2055,7 +2055,7 @@ impl Generator<'_> {
                 super_constructor,
                 arguments,
             });
-            generator.put(op::BindThisFromSuperCall { result: dst });
+            generator.bind_this_from_super_call(dst);
         });
     }
 
@@ -2076,7 +2076,7 @@ impl Generator<'_> {
                     super_constructor,
                     arguments,
                 });
-                generator.put(op::BindThisFromSuperCall { result: dst });
+                generator.bind_this_from_super_call(dst);
             });
         });
     }

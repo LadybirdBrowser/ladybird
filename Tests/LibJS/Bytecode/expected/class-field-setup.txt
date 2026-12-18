@@ -183,16 +183,21 @@ block0:
   [   4] Return value:reg5
 
 
-DefaultDerived$7bedaf1a class-field-setup.js:20:1
-  Registers: 7
+DefaultDerived$b716c93e class-field-setup.js:20:1
+  Registers: 8
   Blocks:    1
+  Constants:
+    [0] = Int32(1)
 
 block0:
   [   0] Enter
   [   1] GetSuperConstructor dst:reg5
   [   3] SuperCallWithForwardedArguments call_feedback:0, dst:reg6, super_constructor:reg5
-  [   8] BindThisFromSuperCall result:reg6
-  [   a] Return value:reg6
+  [   8] BindThisFromSuperCall result:reg6, initializes_instance_elements:false
+  [   b] DefineField object:reg6, index:0, value:Int32(1), has_fixed_name:true
+  [  15] CallFieldInitializer dst:reg7, object:reg6, index:1
+  [  1c] DefineField object:reg6, index:1, value:reg7, has_fixed_name:true
+  [  26] Return value:reg6
 
 
 field$6da2bd0e class-field-setup.js:22:9
@@ -205,20 +210,24 @@ block0:
   [   4] Return value:reg5
 
 
-Derived$7ac7d4c5 class-field-setup.js:28:14
-  Registers: 6
+Derived$348ef661 class-field-setup.js:28:14
+  Registers: 7
   Blocks:    1
   Constants:
-    [0] = Undefined
+    [0] = Int32(1)
+    [1] = Undefined
 
 block0:
   [   0] Enter
   [   1] GetSuperConstructor dst:reg5
   [   3] SuperCall call_feedback:0, dst:reg5, super_constructor:reg5, arguments:[arg0]
-  [   a] BindThisFromSuperCall result:reg5
-  [   c] ResolveThisBinding
-  [   d] PutById base:this, `b`, src:arg0, kind:Normal
-  [  15] End value:Undefined
+  [   a] BindThisFromSuperCall result:reg5, initializes_instance_elements:false
+  [   d] DefineField object:reg5, index:0, value:Int32(1), has_fixed_name:true
+  [  17] CallFieldInitializer dst:reg6, object:reg5, index:1
+  [  1e] DefineField object:reg5, index:1, value:reg6, has_fixed_name:false
+  [  28] ResolveThisBinding
+  [  29] PutById base:this, `b`, src:arg0, kind:Normal
+  [  31] End value:Undefined
 
 
 field$d83335e1 class-field-setup.js:26:10
@@ -247,7 +256,7 @@ block0:
   [  12] End value:Undefined
 
 
-$69de47a9 class-field-setup.js:35:10
+$ba0a86ba class-field-setup.js:35:10
   Registers: 7
   Blocks:    1
 
@@ -256,8 +265,8 @@ block0:
   [   1] GetSuperConstructor dst:reg5
   [   3] GetInitializedBinding value_feedback:0, dst:reg6, `a`
   [   a] SuperCall call_feedback:0, dst:reg5, super_constructor:reg5, arguments:[reg6]
-  [  11] BindThisFromSuperCall result:reg5
-  [  13] Return value:reg5
+  [  11] BindThisFromSuperCall result:reg5, initializes_instance_elements:true
+  [  14] Return value:reg5
 
 
 "literal,empty,call,computed,a"
