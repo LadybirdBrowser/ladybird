@@ -45,29 +45,18 @@ pub(crate) const fn observable_array_hooks<T: ObservableArrayType>() -> JSHostAr
     }
 }
 
-/// The size of the backing list.
-pub(crate) fn length(vm: &Vm, array: Gc<HostArray>) -> u32 {
-    let length = libjs_rust::api::length_of_array_like(vm, &array).must();
-    u32::try_from(length).expect("the length of an array fits in 32 bits")
-}
-
-/// The value of the element at the index, which is nothing for a hole, an accessor or an index past the end. Reading
-/// it never runs script.
-pub(crate) fn element_value(vm: &Vm, array: Gc<HostArray>, index: u32) -> Option<Value> {
-    if index >= length(vm, array) {
-        return None;
-    }
-    array
-        .internal_get_own_property(vm, &PropertyKey::from(index))
-        .must()
-        .and_then(|descriptor| descriptor.value)
+/// The backing array has ordinary indexed storage. Read the value directly,
+/// without making a property descriptor or invoking an accessor.
+pub(crate) fn element_value(array: Gc<HostArray>, index: u32) -> Option<Value> {
+    let value = array.indexed_get(index)?.value;
+    (!value.is_accessor()).then_some(value)
 }
 
 /// Appends the value, which must convert to the type of the elements, as setting the indexed value at the end does.
 /// Unlike CreateDataProperty, this also appends to an array that script has made non-extensible or frozen.
 pub(crate) fn append<T: ObservableArrayType>(vm: &Vm, array: Gc<HostArray>, value: Value) -> ThrowCompletionOr<()> {
     T::convert_to_idl_value(vm, array, value)?;
-    T::set_an_indexed_value(vm, array, value, length(vm, array))?;
+    T::set_an_indexed_value(vm, array, value, array.indexed_array_like_size())?;
     array.indexed_append(
         value,
         PropertyAttributes::new(Attribute::WRITABLE | Attribute::ENUMERABLE | Attribute::CONFIGURABLE),
@@ -80,9 +69,9 @@ pub(crate) fn append<T: ObservableArrayType>(vm: &Vm, array: Gc<HostArray>, valu
 /// in the deleteProperty trap, and may read the elements that remain. Unlike [[Delete]], taking an element ignores any
 /// attributes that script has given it.
 pub(crate) fn clear<T: ObservableArrayType>(vm: &Vm, array: Gc<HostArray>) {
-    while length(vm, array) != 0 {
+    while array.indexed_array_like_size() != 0 {
         // NB: A hole holds no value to delete.
-        if let Some(deleted_value) = element_value(vm, array, 0) {
+        if let Some(deleted_value) = element_value(array, 0) {
             T::delete_an_indexed_value(vm, array, deleted_value, 0).must();
         }
         array.indexed_take_first();
@@ -112,7 +101,7 @@ fn run_delete_an_indexed_value<T: ObservableArrayType>(
     array: Gc<HostArray>,
     index: u32,
 ) -> ThrowCompletionOr<()> {
-    match element_value(vm, array, index) {
+    match element_value(array, index) {
         Some(deleted_value) => T::delete_an_indexed_value(vm, array, deleted_value, index),
         None => Ok(()),
     }
@@ -311,7 +300,7 @@ fn delete_property_steps<T: ObservableArrayType>(
     // 3. If P is an array index, then:
     if property_key.is_number() {
         // 1. Let oldLen be handler.[[BackingList]]'s size.
-        let old_length = length(vm, array);
+        let old_length = array.indexed_array_like_size();
 
         // 2. Let index be ! ToUint32(P).
         let index = property_key.as_number();
@@ -356,7 +345,7 @@ fn set_the_length<T: ObservableArrayType>(vm: &Vm, array: Gc<HostArray>, new_len
     }
 
     // 4. Let oldLen be handler.[[BackingList]]'s size.
-    let old_length = length(vm, array);
+    let old_length = array.indexed_array_like_size();
 
     // 5. If uint32Len > oldLen, then return false.
     if uint32_length > old_length {
@@ -403,7 +392,7 @@ fn set_the_indexed_value<T: ObservableArrayType>(
     value: Value,
 ) -> ThrowCompletionOr<bool> {
     // 1. Let oldLen be handler.[[BackingList]]'s size.
-    let old_length = length(vm, array);
+    let old_length = array.indexed_array_like_size();
 
     // 2. Let index be ! ToUint32(P).
     // 3. If index > oldLen, return false.

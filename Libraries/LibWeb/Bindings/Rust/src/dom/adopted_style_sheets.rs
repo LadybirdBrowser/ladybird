@@ -30,9 +30,7 @@ use crate::bindings::realm_data::{is_of_another_world, realm_data, weak_map_in};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::with_call_context;
 use crate::css::css_style_sheet::CSSStyleSheet;
-use crate::webidl::observable_array::{
-    ObservableArrayType, append, clear, element_value, length, observable_array_hooks,
-};
+use crate::webidl::observable_array::{ObservableArrayType, append, clear, element_value, observable_array_hooks};
 use libweb_rust::NativeStyleSheetFlag;
 use libweb_rust::dom::bindings::OnMainThreadByContract;
 use libweb_rust::dom::node::NodeCell;
@@ -82,27 +80,26 @@ fn css_style_sheet_from_value(value: Value) -> Option<Ref<CSSStyleSheet>> {
 
 // NB: The engine holds each sheet once. A sheet that the array holds more than once is placed at its last occurrence,
 //     where its rules win the cascade.
-fn last_index_of(vm: &Vm, array: Gc<HostArray>, style_sheet: Ref<CSSStyleSheet>, skipped_index: u32) -> Option<u32> {
-    (0..length(vm, array)).rev().find(|&index| {
-        index != skipped_index
-            && element_value(vm, array, index).and_then(css_style_sheet_from_value) == Some(style_sheet)
+fn last_index_of(array: Gc<HostArray>, style_sheet: Ref<CSSStyleSheet>, skipped_index: u32) -> Option<u32> {
+    (0..array.indexed_array_like_size()).rev().find(|&index| {
+        index != skipped_index && element_value(array, index).and_then(css_style_sheet_from_value) == Some(style_sheet)
     })
 }
 
 /// The first sheet after the index that the engine places there, which is one that does not occur again later.
-fn first_sheet_after(vm: &Vm, array: Gc<HostArray>, index: u32, skipped_index: u32) -> Option<Ref<CSSStyleSheet>> {
-    (index + 1..length(vm, array))
+fn first_sheet_after(array: Gc<HostArray>, index: u32, skipped_index: u32) -> Option<Ref<CSSStyleSheet>> {
+    (index + 1..array.indexed_array_like_size())
         .filter(|&next_index| next_index != skipped_index)
         .filter_map(|next_index| {
-            let style_sheet = element_value(vm, array, next_index).and_then(css_style_sheet_from_value)?;
-            (last_index_of(vm, array, style_sheet, skipped_index) == Some(next_index)).then_some(style_sheet)
+            let style_sheet = element_value(array, next_index).and_then(css_style_sheet_from_value)?;
+            (last_index_of(array, style_sheet, skipped_index) == Some(next_index)).then_some(style_sheet)
         })
         .next()
 }
 
 /// Announces the sheet to the engine, before the sheet that it places after the index.
-fn attach(vm: &Vm, array: Gc<HostArray>, style_sheet: Ref<CSSStyleSheet>, index: u32, skipped_index: u32) {
-    let before = first_sheet_after(vm, array, index, skipped_index);
+fn attach(array: Gc<HostArray>, style_sheet: Ref<CSSStyleSheet>, index: u32, skipped_index: u32) {
+    let before = first_sheet_after(array, index, skipped_index);
     // SAFETY: The array keeps its document or shadow root alive, and the check runs on the main thread.
     let (node, cx) = unsafe { (document_or_shadow_root_cell(array), OnMainThreadByContract::new()) };
     scope_sheets::adopted_sheet_attached(
@@ -141,20 +138,20 @@ impl ObservableArrayType for AdoptedStyleSheets {
         Ok(())
     }
 
-    fn set_an_indexed_value(vm: &Vm, array: Gc<HostArray>, value: Value, index: u32) -> ThrowCompletionOr<()> {
+    fn set_an_indexed_value(_vm: &Vm, array: Gc<HostArray>, value: Value, index: u32) -> ThrowCompletionOr<()> {
         let style_sheet = css_style_sheet_from_value(value).expect("the value converted to a CSSStyleSheet");
 
         // Adopted sheets are not in any StyleSheetList, so nothing else announces them to the engine. Observable array
         // operations can write displaced entries before the insertion point, so preserve their final order by
         // attaching before the entry currently following this index.
-        if last_index_of(vm, array, style_sheet, index).is_some_and(|last_index| last_index > index) {
+        if last_index_of(array, style_sheet, index).is_some_and(|last_index| last_index > index) {
             return Ok(());
         }
-        attach(vm, array, style_sheet, index, index);
+        attach(array, style_sheet, index, index);
         Ok(())
     }
 
-    fn delete_an_indexed_value(vm: &Vm, array: Gc<HostArray>, value: Value, index: u32) -> ThrowCompletionOr<()> {
+    fn delete_an_indexed_value(_vm: &Vm, array: Gc<HostArray>, value: Value, index: u32) -> ThrowCompletionOr<()> {
         // NB: Object.defineProperty() bypasses the set algorithm, so script can put any value in the array, including
         //     a sheet that the list could not have adopted, such as the sheet of a style element. Its attachment is not
         //     the list's to change. A constructed sheet only gains an owner through a list that adopted it, which may
@@ -171,10 +168,10 @@ impl ObservableArrayType for AdoptedStyleSheets {
         }
 
         // NB: The deleted value is still at index.
-        match last_index_of(vm, array, style_sheet, index) {
+        match last_index_of(array, style_sheet, index) {
             None => scope_sheets::adopted_sheet_detached(cx, node_cell, style_sheet.native()),
             Some(last_index) if last_index > index => {}
-            Some(last_index) => attach(vm, array, style_sheet, last_index, index),
+            Some(last_index) => attach(array, style_sheet, last_index, index),
         }
         Ok(())
     }
@@ -187,8 +184,8 @@ impl ObservableArrayType for AdoptedStyleSheets {
         // SAFETY: The array keeps its document or shadow root alive, and the change runs on the main thread.
         let (node, cx) = unsafe { (document_or_shadow_root_cell(array), OnMainThreadByContract::new()) };
         scope_sheets::adopted_sheets_changed(cx, node, |callback| {
-            for index in 0..length(vm, main_array) {
-                if let Some(style_sheet) = element_value(vm, main_array, index).and_then(css_style_sheet_from_value) {
+            for index in 0..main_array.indexed_array_like_size() {
+                if let Some(style_sheet) = element_value(main_array, index).and_then(css_style_sheet_from_value) {
                     callback(style_sheet.native());
                 }
             }
@@ -253,13 +250,13 @@ fn world_views_of(vm: &Vm, main_array: Gc<HostArray>) -> Option<Gc<Object>> {
 /// Replaces the elements of the target array with the wrappers in its realm of the sheets that the source array holds,
 /// without running the algorithms, which ran for the change of the source array already.
 fn take_sheets_of(vm: &Vm, target: Gc<HostArray>, source: Gc<HostArray>) {
-    while length(vm, target) != 0 {
+    while target.indexed_array_like_size() != 0 {
         target.indexed_take_last();
     }
     with_call_context(vm, target.realm(), |cx| {
-        for index in 0..length(vm, source) {
+        for index in 0..source.indexed_array_like_size() {
             // NB: The array only ever holds sheets, as the algorithms accept nothing else.
-            let style_sheet = element_value(vm, source, index)
+            let style_sheet = element_value(source, index)
                 .and_then(css_style_sheet_from_value)
                 .expect("adopted style sheets hold sheets");
             target.indexed_append(
