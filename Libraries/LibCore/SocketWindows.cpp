@@ -213,7 +213,7 @@ ErrorOr<SocketHandle> Socket::create_socket(SocketDomain domain, SocketType type
     return socket;
 }
 
-ErrorOr<Vector<Variant<IPv4Address, IPv6Address>>> Socket::resolve_host(ByteString const& host, SocketType type, AddressFamily address_family, Optional<ByteString>* canonical_name)
+ErrorOr<Vector<Variant<IPv4Address, IPv6Address>>> Socket::look_up_host(ByteString const& host, SocketType type, AddressFamily address_family, Optional<ByteString>* canonical_name)
 {
     int socket_type;
     switch (type) {
@@ -270,9 +270,14 @@ ErrorOr<Vector<Variant<IPv4Address, IPv6Address>>> Socket::resolve_host(ByteStri
         }
     }
 
+    return addresses;
+}
+
+ErrorOr<Vector<Variant<IPv4Address, IPv6Address>>> Socket::resolve_host(ByteString const& host, SocketType type, AddressFamily address_family, Optional<ByteString>* canonical_name)
+{
+    auto addresses = TRY(look_up_host(host, type, address_family, canonical_name));
     if (addresses.is_empty())
         return Error::from_string_literal("Could not resolve to IPv4 or IPv6 address");
-
     return addresses;
 }
 

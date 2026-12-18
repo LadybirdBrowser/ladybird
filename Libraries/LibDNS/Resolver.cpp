@@ -446,7 +446,7 @@ void Resolver::resolve_with_system_resolver(u64 request, ByteString name, bool i
         // A lookup given up on while it waited in the queue is not made, so the worker goes on to the next one.
         if (abandoned->value.load())
             return;
-        auto resolution = Core::Socket::resolve_host(name, Core::Socket::SocketType::Stream, family);
+        auto resolution = Core::Socket::look_up_host(name, Core::Socket::SocketType::Stream, family);
         event_loop->deferred_invoke([answer = move(answer), resolution = move(resolution)] mutable {
             answer(move(resolution));
         });
