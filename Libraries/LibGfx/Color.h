@@ -214,12 +214,7 @@ public:
         return m_value == other.m_value;
     }
 
-    enum class HTMLCompatibleSerialization {
-        No,
-        Yes,
-    };
-
-    [[nodiscard]] String to_string(HTMLCompatibleSerialization = HTMLCompatibleSerialization::No) const;
+    [[nodiscard]] String to_string() const;
     String to_string_without_alpha() const;
     Utf16String to_utf16_string_without_alpha() const;
 
