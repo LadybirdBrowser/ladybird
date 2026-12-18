@@ -920,6 +920,14 @@ CanonicalNavigable::ChosenTopLevelTraversable CanonicalNavigable::choose_a_new_t
     if (!name.equals_ignoring_ascii_case(u"_blank"sv))
         target_name = Utf16String::from_utf16(name);
 
+    // 9. If sandboxingFlagSet's sandbox propagates to auxiliary browsing contexts flag is set, then all the flags that are
+    //    set in sandboxingFlagSet must be set in chosen's active browsing context's popup sandboxing flag set.
+    // AD-HOC: Done as chosen is created, so that its initial about:blank document is sandboxed.
+    //         See https://github.com/whatwg/html/issues/13334
+    Web::HTML::SandboxingFlagSet popup_sandboxing_flags {};
+    if (has_flag(sandboxing_flag_set, Web::HTML::SandboxingFlagSet::SandboxPropagatesToAuxiliaryBrowsingContexts))
+        popup_sandboxing_flags = sandboxing_flag_set;
+
     // 7. If noopener is true, then set chosen to the result of creating a new top-level traversable given null and targetName.
     // 8. Otherwise:
     //    1. Set chosen to the result of creating a new top-level traversable given currentNavigable's active browsing
@@ -928,18 +936,13 @@ CanonicalNavigable::ChosenTopLevelTraversable CanonicalNavigable::choose_a_new_t
     //     sends, as the UI process does not hold it.
     auto opener = no_opener ? Optional<CanonicalNavigable&> {} : current_navigable;
     auto initial_history_entry = Web::HTML::create_initial_session_history_entry_descriptor(Application::the().allocate_ui_process_cross_process_id(), opener.has_value() ? move(current_document_base_url) : Optional<URL::URL> {}, move(target_name));
-    auto& chosen = CanonicalTraversable::create_a_new_top_level_traversable(id, opener, move(initial_history_entry), document_id);
+    auto& chosen = CanonicalTraversable::create_a_new_top_level_traversable(id, opener, move(initial_history_entry), document_id, {}, popup_sandboxing_flags);
 
     //    2. If sandboxingFlagSet's sandboxed navigation browsing context flag is set, then set chosen's active browsing
     //       context's one permitted sandboxed navigator to currentNavigable's active browsing context.
     // AD-HOC: For a noopener popup too. See https://github.com/whatwg/html/issues/12297
     if (has_flag(sandboxing_flag_set, Web::HTML::SandboxingFlagSet::SandboxedNavigation))
         chosen.active_browsing_context().set_the_one_permitted_sandboxed_navigator(current_navigable.active_browsing_context());
-
-    // 9. If sandboxingFlagSet's sandbox propagates to auxiliary browsing contexts flag is set, then all the flags that are
-    //    set in sandboxingFlagSet must be set in chosen's active browsing context's popup sandboxing flag set.
-    if (has_flag(sandboxing_flag_set, Web::HTML::SandboxingFlagSet::SandboxPropagatesToAuxiliaryBrowsingContexts))
-        chosen.active_browsing_context().set_popup_sandboxing_flag_set(sandboxing_flag_set);
 
     // 10. Set chosen's is created by web content to true.
     chosen.set_is_created_by_web_content(true);
