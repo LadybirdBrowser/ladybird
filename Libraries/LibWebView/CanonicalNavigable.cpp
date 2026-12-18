@@ -391,7 +391,6 @@ void CanonicalNavigable::begin_navigation(Web::HTML::PreparedNavigationDescripto
     }
     auto start_request = Web::HTML::NavigationStartRequest {
         .document_resource = move(navigation.document_resource),
-        .request_referrer = Web::Fetch::Infrastructure::RequestReferrer::Client,
         .request_referrer_policy = navigation.referrer_policy,
         .initiator_origin = navigation.initiator_origin_snapshot,
         .initiator_base_url = navigation.initiator_base_url_snapshot,

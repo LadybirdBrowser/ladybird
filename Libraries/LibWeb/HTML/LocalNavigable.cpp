@@ -2188,7 +2188,6 @@ void LocalNavigable::begin_navigation(PreparedNavigation navigation)
 
     auto start_request = NavigationStartRequest {
         .document_resource = document_resource,
-        .request_referrer = Fetch::Infrastructure::Request::Referrer::Client,
         .request_referrer_policy = referrer_policy,
         .initiator_origin = initiator_origin_snapshot,
         .initiator_base_url = initiator_base_url_snapshot,

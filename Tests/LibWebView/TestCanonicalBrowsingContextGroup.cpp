@@ -26,7 +26,6 @@ static Web::HTML::NavigationStartRequest start_request_for_testing()
 {
     return {
         .document_resource = {},
-        .request_referrer = Web::Fetch::Infrastructure::RequestReferrer::Client,
         .request_referrer_policy = Web::ReferrerPolicy::ReferrerPolicy::EmptyString,
         .initiator_origin = URL::Origin::create_opaque(),
         .initiator_base_url = {},
@@ -66,6 +65,7 @@ TEST_CASE(a_navigations_history_entry_starts_with_default_state_and_its_own_key_
         EXPECT(request->navigation_id == "navigation"_utf16);
         auto const& entry = request->history_entry;
         EXPECT(entry.url == url);
+        EXPECT(entry.document_state.request_referrer == Web::Fetch::Infrastructure::RequestReferrer::Client);
         EXPECT(entry.classic_history_api_state == Web::HTML::storage_serialization_record_for_null());
         EXPECT(entry.navigation_api_state == Web::HTML::storage_serialization_record_for_undefined());
         EXPECT(entry.directive_state_id == entry.document_state.id);
