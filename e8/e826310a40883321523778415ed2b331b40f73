@@ -1,0 +1,13 @@
+Ladybird counts only the unselected text’s UTF-16 code units against
+maxlength when replacing text. At a limit of five, replacing all of
+“hello” with “world” yields “world”. Replacing “ll” with “xyz” gives
+“hexyo”, and replacing it with an x and a supplementary character
+gives “hexo”. A script can set a longer value. In “longer”, typing
+at offset two has no effect, and “xyz” over “ng” gives “loxer”.
+
+Chrome 159.0.8154.59, Firefox 151.0 and Playwright WebKit 26.5 gave
+those results for both an input and textarea with the insertText
+command. Blink’s TextFieldInputType and HTMLTextAreaElement deduct
+the selection in HandleBeforeTextInsertedEvent(), as do WebKit’s
+in handleBeforeTextInsertedEvent(). Gecko’s TextEditor does so in
+MaybeTruncateInsertionStringForMaxLength().
