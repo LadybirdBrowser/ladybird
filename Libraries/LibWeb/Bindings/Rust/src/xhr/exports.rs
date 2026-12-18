@@ -152,41 +152,6 @@ pub extern "C" fn web_rust_xhr_process_response(
 }
 
 /// https://xhr.spec.whatwg.org/#dom-xmlhttprequest-send
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_xhr_process_body_chunk(
-    xhr: &InterfaceCell,
-    request: *mut c_void,
-    length: u64,
-    bytes: ak::Span<'_, u8>,
-) {
-    let vm = xhr.vm();
-    let xhr = xhr.object::<XMLHttpRequest>();
-    if xhr.is_fetching(request) {
-        xhr.process_body_chunk(vm, length, bytes.as_slice());
-    }
-}
-
-/// https://xhr.spec.whatwg.org/#dom-xmlhttprequest-send
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_xhr_process_end_of_body(xhr: &InterfaceCell, request: *mut c_void) {
-    let vm = xhr.vm();
-    let xhr = xhr.object::<XMLHttpRequest>();
-    if xhr.is_fetching(request) {
-        xhr.process_end_of_body(vm);
-    }
-}
-
-/// https://xhr.spec.whatwg.org/#dom-xmlhttprequest-send
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_xhr_process_body_error(xhr: &InterfaceCell, request: *mut c_void) {
-    let vm = xhr.vm();
-    let xhr = xhr.object::<XMLHttpRequest>();
-    if xhr.is_fetching(request) {
-        xhr.process_body_error(vm);
-    }
-}
-
-/// https://xhr.spec.whatwg.org/#dom-xmlhttprequest-send
 ///
 /// # Safety
 ///

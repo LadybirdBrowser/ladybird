@@ -16,12 +16,14 @@ use encoding_rs::UTF_8;
 use libhttp_rust::http::{is_header_name, is_http_tab_or_space};
 use libjs_rust::api::{
     ArrayBuffer, ArrayBufferShared, EmbedderCell, EmbedderClass, EmbedderValue, Gc, JSONObject, MarkedVec, Object,
-    PrimitiveString, Realm, Trace, TypedArrayKind, Utf16View, Value, Visitor, Vm, create_typed_array_on_buffer,
+    PrimitiveString, Realm, Trace, TypedArrayBase, TypedArrayKind, Utf16View, Value, Visitor, Vm,
+    create_typed_array_on_buffer,
 };
 use liburl_rust::url::form_urlencoded;
 use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
-use crate::bindings::conversions::UsvString;
+use crate::bindings::conversions::{BufferSource, UsvString};
+use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::interface::{
     Ref, allocate, with_temporary_execution_context, with_temporary_execution_context_and_callbacks, wrap,
 };
@@ -38,10 +40,13 @@ use crate::fetch::infrastructure::http::response_view::CppResponseView;
 use crate::file_api::blob::Blob;
 use crate::file_api::file::File;
 use crate::streams::algorithms::{CancelAlgorithm, PullAlgorithm, StartAlgorithm};
+use crate::streams::read_request::ReadRequest;
 use crate::streams::readable_stream::{
     ReadableStream, create_readable_stream, is_readable_stream_locked, readable_stream_close,
 };
-use crate::streams::readable_stream_default_reader::{ReadAllBytesSteps, ReadableStreamDefaultReader};
+use crate::streams::readable_stream_default_reader::{
+    ReadAllBytesSteps, ReadableStreamDefaultReader, readable_stream_default_reader_read,
+};
 use crate::xhr::form_data::{Entry, FormData, FormDataEntryValue, file_property_bag};
 
 /// What consuming a body converts its bytes to, which a member of the mixin picks.
@@ -366,6 +371,137 @@ pub(crate) fn fully_read(
         // 5. Read all bytes from reader, given successSteps and errorSteps.
         ReadableStreamDefaultReader::read_all_bytes(vm, reader, ReadAllBytesSteps::FullyRead(read_all_bytes_steps));
     });
+}
+
+/// The processBodyChunk, the processEndOfBody and the processBodyError of
+/// https://fetch.spec.whatwg.org/#body-incrementally-read
+pub(crate) trait ProcessBodyIncrementally: Trace + 'static {
+    fn process_body_chunk(&self, vm: &Vm, bytes: &[u8]);
+    fn process_end_of_body(&self, vm: &Vm);
+    fn process_body_error(&self, vm: &Vm);
+}
+
+/// What the read requests of an incrementally-read loop refer to.
+pub(crate) struct IncrementalRead {
+    reader: Ref<ReadableStreamDefaultReader>,
+    /// The realm of the global object that is taskDestination.
+    task_destination_realm: Gc<Realm>,
+    /// The realm of the settings object of the realm of the reader's closed promise, which the loop continues in.
+    continue_realm: Gc<Realm>,
+    steps: Box<dyn ProcessBodyIncrementally>,
+}
+
+// SAFETY: The reader, the realms and the algorithms are all this holds that can point to cells.
+unsafe impl Trace for IncrementalRead {
+    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
+        self.reader.trace(visitor);
+        self.task_destination_realm.trace(visitor);
+        self.continue_realm.trace(visitor);
+        self.steps.trace(visitor);
+    }
+}
+
+static INCREMENTAL_READ_CLASS: EmbedderClass<IncrementalRead> = EmbedderClass::new("FetchIncrementalRead");
+
+impl EmbedderValue for IncrementalRead {
+    const CLASS: &'static EmbedderClass<Self> = &INCREMENTAL_READ_CLASS;
+}
+
+impl IncrementalRead {
+    // chunk steps, given chunk
+    pub(crate) fn chunk_steps(this: Gc<EmbedderCell<Self>>, vm: &Vm, chunk: Value) {
+        // 1. Let continueAlgorithm be null.
+        let typed_array = if chunk.is_object() {
+            chunk.as_object().downcast::<TypedArrayBase>()
+        } else {
+            None
+        };
+        let task_destination = this.task_destination_realm.global_object();
+
+        // 2. If chunk is not a Uint8Array object, then set continueAlgorithm to this step: run processBodyError given a
+        //    TypeError.
+        let Some(array) = typed_array.filter(|typed_array| typed_array.kind() == TypedArrayKind::Uint8Array) else {
+            // 4. Queue a fetch task given continueAlgorithm and taskDestination.
+            queue_a_fetch_task(vm, task_destination, this, |vm, this| this.steps.process_body_error(vm));
+            return;
+        };
+
+        // 3. Otherwise:
+        //    1. Let bytes be a copy of chunk.
+        //    NOTE: Implementations are strongly encouraged to use an implementation strategy that avoids this copy
+        //          where possible.
+        // SAFETY: Copying the bytes neither runs script nor allocates a cell.
+        let bytes = unsafe { BufferSource::TypedArray(array).with_bytes(<[u8]>::to_vec) };
+        let bytes = ProcessBodyBytes {
+            bytes: Rc::new(RefCell::new(bytes)),
+        };
+
+        //    2. Set continueAlgorithm to these steps:
+        // 4. Queue a fetch task given continueAlgorithm and taskDestination.
+        queue_a_fetch_task(vm, task_destination, (this, bytes), |vm, (this, bytes)| {
+            // 1. Run processBodyChunk given bytes.
+            this.steps
+                .process_body_chunk(vm, &core::mem::take(&mut *bytes.bytes.borrow_mut()));
+
+            // 2. Perform the incrementally-read loop given reader, taskDestination, processBodyChunk, processEndOfBody,
+            //    and processBodyError.
+            with_temporary_execution_context_and_callbacks(this.continue_realm, || incrementally_read_loop(vm, this));
+        });
+    }
+
+    // close steps
+    pub(crate) fn close_steps(this: Gc<EmbedderCell<Self>>, vm: &Vm) {
+        // 1. Queue a fetch task given processEndOfBody and taskDestination.
+        queue_a_fetch_task(vm, this.task_destination_realm.global_object(), this, |vm, this| {
+            this.steps.process_end_of_body(vm);
+        });
+    }
+
+    // error steps, given e
+    pub(crate) fn error_steps(this: Gc<EmbedderCell<Self>>, vm: &Vm) {
+        // 1. Queue a fetch task to run processBodyError given e, with taskDestination.
+        queue_a_fetch_task(vm, this.task_destination_realm.global_object(), this, |vm, this| {
+            this.steps.process_body_error(vm);
+        });
+    }
+}
+
+/// https://fetch.spec.whatwg.org/#body-incrementally-read
+/// NB: The realm is that of the global object that is taskDestination, a principal realm.
+pub(crate) fn incrementally_read(
+    vm: &Vm,
+    body: &CppBody,
+    steps: impl ProcessBodyIncrementally,
+    task_destination_realm: Gc<Realm>,
+) {
+    with_temporary_execution_context_and_callbacks(task_destination_realm, || {
+        // 1. If taskDestination is null, then set taskDestination to the result of starting a new parallel queue.
+        // NB: Every caller gives a global object.
+
+        // 2. Let reader be the result of getting a reader for body’s stream.
+        // NOTE: This operation will not throw an exception.
+        let reader = ReadableStream::get_a_reader(body.stream(), vm).must();
+
+        // 3. Perform the incrementally-read loop given reader, taskDestination, processBodyChunk, processEndOfBody, and
+        //    processBodyError.
+        let continue_realm = settings_object_of_realm(vm, reader.generic().closed_promise_realm()).realm();
+        let read = INCREMENTAL_READ_CLASS.allocate(vm, |_| IncrementalRead {
+            reader,
+            task_destination_realm,
+            continue_realm,
+            steps: Box::new(steps),
+        });
+        incrementally_read_loop(vm, read);
+    });
+}
+
+/// https://fetch.spec.whatwg.org/#incrementally-read-loop
+fn incrementally_read_loop(vm: &Vm, read: Gc<EmbedderCell<IncrementalRead>>) {
+    // 1. Let readRequest be the following read request:
+    // NB: The steps of IncrementalRead are those of the read request.
+
+    // 2. Read a chunk from reader given readRequest.
+    readable_stream_default_reader_read(vm, read.reader, ReadRequest::IncrementallyRead(read));
 }
 
 /// https://fetch.spec.whatwg.org/#dom-body-textstream

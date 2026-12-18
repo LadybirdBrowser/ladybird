@@ -27,6 +27,7 @@ use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::event::Event;
 use crate::domurl::url_input;
+use crate::fetch::body::{ProcessBodyIncrementally, incrementally_read};
 use crate::fetch::infrastructure::fetch_controller::CppFetchController;
 use crate::fetch::infrastructure::http::requests::CppRequest;
 use crate::fetch::infrastructure::http::response_view::CppResponseView;
@@ -44,11 +45,24 @@ unsafe extern "C" {
         request: *mut c_void,
         event_source: *mut c_void,
     ) -> *mut c_void;
-    fn web_html_event_source_incrementally_read_body(
-        settings_object: *mut c_void,
-        response: *mut c_void,
-        event_source: *mut c_void,
-    );
+}
+
+/// The processBodyChunk, the processEndOfBody and the processBodyError with which an EventSource reads the body of
+/// its response.
+#[derive(Trace)]
+struct ResponseBodySteps {
+    event_source: Ref<EventSource>,
+}
+
+impl ProcessBodyIncrementally for ResponseBodySteps {
+    fn process_body_chunk(&self, vm: &Vm, bytes: &[u8]) {
+        EventSource::process_body_chunk(self.event_source, vm, bytes);
+    }
+
+    // NB: processEventSourceEndOfBody handles the end of the body and its errors.
+    fn process_end_of_body(&self, _: &Vm) {}
+
+    fn process_body_error(&self, _: &Vm) {}
 }
 
 /// The dictionary EventSourceInit of HTML/EventSource.idl.
@@ -313,13 +327,15 @@ impl EventSource {
             })
         };
 
+        let is_network_error = response.is_network_error();
+
         // 1. If res is an aborted network error, then fail the connection.
-        if response.is_network_error() && response.aborted() {
+        if is_network_error && response.aborted() {
             Self::fail_the_connection(this, vm);
         }
         // 2. Otherwise, if res is a network error, then reestablish the connection, unless the user agent knows that
         //    to be futile, in which case the user agent may fail the connection.
-        else if response.is_network_error() {
+        else if is_network_error {
             Self::reestablish_the_connection(this, vm);
         }
         // 3. Otherwise, if res's status is not 200, or if res's `Content-Type` is not `text/event-stream`, then fail
@@ -349,14 +365,13 @@ impl EventSource {
             this.event_type.borrow_mut().clear();
             *this.last_event_id_buffer.borrow_mut() = this.last_event_id.borrow().clone();
 
-            // SAFETY: The settings object, the response and this are live.
-            unsafe {
-                web_html_event_source_incrementally_read_body(
-                    settings_object_of_realm(vm, this.realm).as_ptr(),
-                    response.as_ptr(),
-                    cell_into_abi(this),
-                );
-            }
+            let body = response.body().expect("the response's body is not null");
+            incrementally_read(
+                vm,
+                &body,
+                ResponseBodySteps { event_source: this },
+                settings_object_of_realm(vm, this.realm).realm(),
+            );
         }
     }
 
