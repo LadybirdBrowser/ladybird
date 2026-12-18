@@ -7,7 +7,6 @@
 #include <AK/AllOf.h>
 #include <AK/CharacterTypes.h>
 #include <AK/String.h>
-#include <LibGfx/Bitmap.h>
 #include <LibMediaCodecs/VideoSurface.h>
 
 #ifdef AK_OS_MACOS
@@ -69,24 +68,6 @@ String VideoSurface::describe_format() const
     return m_bit_depth > 8 ? "Direct3D 12 P010"_string : "Direct3D 12 NV12"_string;
 #else
     return "Surface"_string;
-#endif
-}
-
-ErrorOr<NonnullRefPtr<Gfx::Bitmap>> VideoSurface::read_back_bitmap([[maybe_unused]] CodingIndependentCodePoints const& cicp, [[maybe_unused]] Optional<Gfx::AlphaType> alpha_type) const
-{
-#ifdef AK_OS_MACOS
-    return Gfx::bitmap_from_video_surface(m_io_surface, cicp, alpha_type);
-#else
-    return Error::from_string_literal("This process cannot read the video surface's pixels back");
-#endif
-}
-
-ErrorOr<void> VideoSurface::apply_luma_as_alpha([[maybe_unused]] Gfx::Bitmap& bitmap, [[maybe_unused]] Gfx::AlphaType alpha_type) const
-{
-#ifdef AK_OS_MACOS
-    return Gfx::apply_luma_of_video_surface_as_alpha(m_io_surface, bitmap, alpha_type);
-#else
-    return Error::from_string_literal("This process cannot read the video surface's pixels back");
 #endif
 }
 
