@@ -40,6 +40,7 @@
 #include <LibWebView/CanonicalWindow.h>
 #include <LibWebView/CaptureAuthorizer.h>
 #include <LibWebView/CookieJar.h>
+#include <LibWebView/DisplayCaptureManager.h>
 #include <LibWebView/ExtensionActions.h>
 #include <LibWebView/ExtensionBackgroundPage.h>
 #include <LibWebView/ExtensionContentScripts.h>
@@ -794,6 +795,8 @@ void WebContentPage::close()
     }
     PictureInPictureManager::the().close_window(*this);
     NotificationManager::the().page_did_close(*this);
+    if (m_client)
+        DisplayCaptureManager::the().page_did_close(*this);
     forget_extension_message_receivers_of(*this);
     ExtensionIdentity::page_did_close(*this);
     ExtensionPorts::page_did_close(*this);
@@ -2959,6 +2962,16 @@ void WebContentPage::did_request_permission(u64 request_id, Web::HTML::CrossProc
             page->async_permission_request_completed(request_id, granted ? Web::Permissions::EffectiveState::Granted : Web::Permissions::EffectiveState::Prompt);
         });
     });
+}
+
+void WebContentPage::did_request_display_capture(u64 request_id, Web::HTML::CrossProcessId document_id, ScreenCapture::SelectionOptions options, bool show_cursor)
+{
+    DisplayCaptureManager::the().did_request_display_capture(*this, request_id, document_id, options, show_cursor);
+}
+
+void WebContentPage::did_fail_to_start_display_capture(u64 session_id)
+{
+    DisplayCaptureManager::the().did_fail_to_start_display_capture(*this, session_id);
 }
 
 Web::Permissions::PermissionSnapshot WebContentPage::set_permission_for_testing(Web::HTML::CrossProcessId document_id, String const& name, String const& state)

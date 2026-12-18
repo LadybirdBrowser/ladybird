@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // This process gets its connection to its ScreenCaptureServer from the UI process once the server is there, and
+    // once for that server. The server goes on granting sessions to the process on its connection.
+    promiseTest(async () => {
+        await httpTestServer().withLock("display-capture", async () => {
+            println(`before the process has a server: ${internals.connectToScreenCaptureServer()}`);
+            println(`request: ${await internals.requestDisplayCapture()}`);
+            println(`once it has one: ${internals.connectToScreenCaptureServer()}`);
+            println(`asked again: ${internals.connectToScreenCaptureServer()}`);
+            println(`a request after: ${await internals.requestDisplayCapture()}`);
+            println(`sessions: ${internals.displayCaptureSessionCount()}`);
+        });
+    });
+</script>

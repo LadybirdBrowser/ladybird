@@ -1,0 +1,2 @@
+hidden: denied not-allowed
+visible: granted monitor

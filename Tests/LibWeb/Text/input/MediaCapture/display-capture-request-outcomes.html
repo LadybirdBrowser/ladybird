@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // What a request to capture a display yields, as the synthetic sources of the ScreenCaptureServer of this process
+    // are scripted, and the sessions that the page holds.
+    promiseTest(async () => {
+        // A selection is under way once in the whole browser, so the copies of this test that run at the same time take
+        // turns.
+        await httpTestServer().withLock("display-capture", async () => {
+            println(`with nothing scripted, offering both kinds: ${await internals.requestDisplayCapture()}`);
+            println(`with nothing scripted, offering windows: ${await internals.requestDisplayCapture(false, true)}`);
+            for (const selection of ["monitor", "window", "cancelled-by-user", "failure"]) {
+                internals.setNextDisplayCaptureSelection(selection);
+                println(`${selection}: ${await internals.requestDisplayCapture()}`);
+            }
+            println(`sessions: ${internals.displayCaptureSessionCount()}`);
+
+            // The server answers the next request after it has taken these, and would have lost the sessions had it
+            // ended for one of them. A session whose source ends ends once a stream of it opens, and this process opens
+            // none.
+            internals.setDisplayCaptureSourcesMuted(true);
+            internals.setDisplayCaptureSourcesMuted(false);
+            internals.resizeDisplayCaptureSources(640, 480);
+            internals.endDisplayCaptureSources("gone");
+            println(`after the sources were muted, unmuted, resized and ended: ${await internals.requestDisplayCapture()}`);
+            println(`sessions: ${internals.displayCaptureSessionCount()}`);
+        });
+    });
+</script>

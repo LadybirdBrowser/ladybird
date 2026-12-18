@@ -1,0 +1,10 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // A document that is not a secure context may not capture a display, which Hub decides from the origins it knows of.
+    promiseTest(async () => {
+        println(`a secure context: ${isSecureContext}`);
+        println(`request: ${await internals.requestDisplayCapture()}`);
+        println(`sessions: ${internals.displayCaptureSessionCount()}`);
+    });
+</script>

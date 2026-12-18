@@ -31,6 +31,7 @@
 #include <LibRequests/CacheState.h>
 #include <LibRequests/NetworkError.h>
 #include <LibRequests/RequestTimingInfo.h>
+#include <LibScreenCapture/ScreenCaptureTypes.h>
 #include <LibURL/Origin.h>
 #include <LibURL/URL.h>
 #include <LibWebCommon/Bindings/Navigation.h>
@@ -242,6 +243,15 @@ public:
     static void set_preferred_camera(ByteString device_id);
     // Both, for a change that says nothing of which.
     void update_capture_permissions();
+    // The ScreenCaptureServer of this process, from the first time a page of it asks to capture a display until the
+    // server or the process ends.
+    ScreenCaptureServerControlClient* screen_capture_server() const { return m_screen_capture_server_client.ptr(); }
+    // Launches the server if the process has none, and has it ask the user to select a source for the session.
+    ErrorOr<void> start_display_capture_selection(u64 session_id, ScreenCapture::SelectionOptions);
+    // Forgets a server whose connection closed before its end was heard of, so that the next selection launches another.
+    void forget_screen_capture_server_if_it_is_gone();
+    // Launches the server if the process has none, for a test to script its synthetic sources.
+    ScreenCaptureServerControlClient* ensure_screen_capture_server_for_testing();
     u64 audio_capture_decision_count() const { return m_audio_capture_decision_count; }
     u64 audio_capture_refusal_count() const { return m_audio_capture_refusal_count; }
     // Stands in for the AudioServer reporting a capture stream with the given label, which the renderer chooses.
@@ -316,6 +326,7 @@ private:
     virtual void request_media_server_connection() override;
     virtual Messages::WebContentClient::RequestAudioServerConnectionResponse request_audio_server_connection() override;
     virtual Messages::WebContentClient::RequestCameraServerConnectionResponse request_camera_server_connection() override;
+    virtual Messages::WebContentClient::RequestScreenCaptureServerConnectionResponse request_screen_capture_server_connection() override;
     virtual Messages::WebContentClient::RequestWebrtcClientConnectionResponse request_webrtc_client_connection() override;
     virtual Messages::WebContentClient::RequestImageDecoderConnectionResponse request_image_decoder_connection() override;
     virtual void did_release_image_decoder() override;
@@ -417,6 +428,9 @@ private:
     WebContentPage* page_permitting_camera_capture() const;
     void decide_camera_capture_request(u64 request_id, u64 page_label);
 
+    ErrorOr<void> ensure_screen_capture_server();
+    void forget_screen_capture_server();
+
     // The controller connections to the MediaServer and AudioServer spawned for this process, from its first media use
     // until it exits. The AudioServer mixes for this process alone, so a compromised one hears only its own site.
     RefPtr<MediaClient::MediaServerControllerClient> m_media_server_client;
@@ -444,6 +458,9 @@ private:
     bool m_camera_capture_permitted { false };
     // The labels the CameraServer holds capture streams for, which the renderer chose.
     HashTable<u64> m_camera_capturing_labels;
+    // The ScreenCaptureServer spawned for this process, see screen_capture_server(). The DisplayCaptureManager rules on
+    // what it captures, and it rules on nothing itself.
+    RefPtr<ScreenCaptureServerControlClient> m_screen_capture_server_client;
     RefPtr<Core::Timer> m_detached_page_close_timer;
 
     bool all_tabs_are_hidden() const;
