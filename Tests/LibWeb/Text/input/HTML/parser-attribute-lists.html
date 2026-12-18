@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    const calls = [];
+    customElements.define("parse-attributes", class extends HTMLElement {
+        static observedAttributes = ["id", "class"];
+
+        constructor() {
+            super();
+            this.map = this.attributes;
+            calls.push(this.map.length);
+        }
+
+        attributeChangedCallback(name, oldValue, value) {
+            calls.push([name, value, this.map.length, this.className]);
+        }
+    });
+</script>
+<parse-attributes id=first class=example></parse-attributes>
+<script>
+    test(() => {
+        println(JSON.stringify(calls));
+
+        // Use the general parser. A new list and an adopted list must have
+        // the same attribute order and run the same change steps.
+        const markup = '<div id=item class="a b" style="color: red" contenteditable slot=label title="long café title"></div>';
+        const doc = new DOMParser().parseFromString("<!doctype html>" + markup.repeat(5), "text/html");
+        const items = doc.querySelectorAll("#item.a.b");
+        println(items.length);
+        for (const element of [items[0], items[4]])
+            println(element.getAttributeNames().join(","));
+
+        items[2].style.color = "blue";
+        items[3].classList.remove("a");
+        items[4].getAttributeNode("title").value = "changed";
+        for (const element of items)
+            println([element.style.color, element.contentEditable, element.className, element.slot, element.title].join("/"));
+
+        const container = document.createElement("section");
+        const sanitizer = new Sanitizer({ elements: ["div"], attributes: ["title", "class"] });
+        container.setHTML(markup.repeat(5), { sanitizer });
+        println(container.querySelectorAll(".b[title]").length);
+        println(container.lastElementChild.getAttributeNames().join(","));
+    });
+</script>
