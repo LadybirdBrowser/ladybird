@@ -160,11 +160,17 @@ void Element::RareData::visit_edges(Cell::Visitor& visitor)
     SlottableMixin::RareData::visit_edges(visitor);
     visitor.visit(class_list);
     visitor.visit(attribute_style_map);
-    visitor.visit(dataset);
     if (pseudo_element_data) {
         for (auto& pseudo_element : *pseudo_element_data)
             visitor.visit(pseudo_element.value);
     }
+    if (additional_data)
+        additional_data->visit_edges(visitor);
+}
+
+void Element::RareData::AdditionalData::visit_edges(Cell::Visitor& visitor)
+{
+    visitor.visit(dataset);
     visitor.visit(registered_intersection_observers);
     visitor.visit(registered_resize_observers);
 }
@@ -937,8 +943,8 @@ bool Element::presentational_hint_properties_need_publication(ReadonlySpan<CSS::
     ReadonlySpan<CSS::PresentationalHint> published;
     if (auto const* own = own_published_presentational_hint_properties())
         published = own->span();
-    else if (auto const* rare_data = element_rare_data())
-        published = rare_data->published_presentational_hint_properties.span();
+    else if (auto const* rare_data = element_rare_data(); rare_data && rare_data->additional_data)
+        published = rare_data->additional_data->published_presentational_hint_properties.span();
     if (published.size() == properties.size()) {
         bool properties_are_unchanged = true;
         for (size_t index = 0; index < properties.size(); ++index)
@@ -956,11 +962,11 @@ void Element::did_publish_presentational_hint_properties(ReadonlySpan<CSS::Prese
     if (!published) {
         // NB: An element without rare data published no hints.
         if (properties.is_empty()) {
-            if (auto* rare_data = element_rare_data())
-                rare_data->published_presentational_hint_properties.clear();
+            if (auto* rare_data = element_rare_data(); rare_data && rare_data->additional_data)
+                rare_data->additional_data->published_presentational_hint_properties.clear();
             return;
         }
-        published = &ensure_element_rare_data().published_presentational_hint_properties;
+        published = &ensure_element_rare_data().ensure_additional_data().published_presentational_hint_properties;
     }
     published->clear();
     published->ensure_capacity(properties.size());
@@ -973,7 +979,7 @@ size_t Element::published_presentational_hint_properties_heap_size() const
     if (auto const* own = own_published_presentational_hint_properties())
         return own->capacity() * sizeof(CSS::PresentationalHint);
     auto const* rare_data = element_rare_data();
-    return rare_data ? rare_data->published_presentational_hint_properties.capacity() * sizeof(CSS::PresentationalHint) : 0;
+    return rare_data && rare_data->additional_data ? rare_data->additional_data->published_presentational_hint_properties.capacity() * sizeof(CSS::PresentationalHint) : 0;
 }
 
 void Element::run_attribute_change_steps(Utf16FlyString const& local_name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_, AttributeValueChanged value_changed)
@@ -1359,16 +1365,16 @@ static u64 s_last_animation_style_generation = 0;
 
 u64 Element::animation_style_generation() const
 {
-    auto& rare_data = ensure_element_rare_data();
-    if (rare_data.animation_style_generation == 0)
-        rare_data.animation_style_generation = ++s_last_animation_style_generation;
-    return rare_data.animation_style_generation;
+    auto& additional_data = ensure_element_rare_data().ensure_additional_data();
+    if (additional_data.animation_style_generation == 0)
+        additional_data.animation_style_generation = ++s_last_animation_style_generation;
+    return additional_data.animation_style_generation;
 }
 
 void Element::note_style_moved_for_animations()
 {
-    if (auto* rare_data = element_rare_data(); rare_data && rare_data->animation_style_generation != 0)
-        rare_data->animation_style_generation = ++s_last_animation_style_generation;
+    if (auto* rare_data = element_rare_data(); rare_data && rare_data->additional_data && rare_data->additional_data->animation_style_generation != 0)
+        rare_data->additional_data->animation_style_generation = ++s_last_animation_style_generation;
 }
 
 // NB: The render side noted that the element holds the record as it published it, so the swap tells it nothing, but
@@ -1423,27 +1429,27 @@ void Element::swap_in_style_record(Layout::BegunRead const& read, Optional<CSS::
 Element::CustomHighlightStyles const* Element::custom_highlight_styles() const
 {
     auto const* rare_data = element_rare_data();
-    if (!rare_data || rare_data->custom_highlight_styles.is_empty())
+    if (!rare_data || !rare_data->additional_data || rare_data->additional_data->custom_highlight_styles.is_empty())
         return nullptr;
-    return &rare_data->custom_highlight_styles;
+    return &rare_data->additional_data->custom_highlight_styles;
 }
 
 void Element::swap_in_custom_highlight_style_record(CSS::StyleAtomID name, CSS::StyleEngineFFI::Record const* record)
 {
     if (record) {
-        ensure_element_rare_data().custom_highlight_styles.set(name, CSS::InstalledStyle { record });
+        ensure_element_rare_data().ensure_additional_data().custom_highlight_styles.set(name, CSS::InstalledStyle { record });
         return;
     }
-    if (auto* rare_data = element_rare_data())
-        rare_data->custom_highlight_styles.remove(name);
+    if (auto* rare_data = element_rare_data(); rare_data && rare_data->additional_data)
+        rare_data->additional_data->custom_highlight_styles.remove(name);
 }
 
 void Element::clear_custom_highlight_styles()
 {
     auto* rare_data = element_rare_data();
-    if (!rare_data || rare_data->custom_highlight_styles.is_empty())
+    if (!rare_data || !rare_data->additional_data || rare_data->additional_data->custom_highlight_styles.is_empty())
         return;
-    auto styles = move(rare_data->custom_highlight_styles);
+    auto styles = move(rare_data->additional_data->custom_highlight_styles);
     if (style_node_id() == 0)
         return;
     auto& style_engine = document().style_computer().style_engine();
@@ -2381,8 +2387,8 @@ void Element::set_style_node_id(CSS::StyleNodeID style_node_id)
         return;
     if (auto* own = own_published_presentational_hint_properties())
         own->clear();
-    if (auto* rare_data = element_rare_data())
-        rare_data->published_presentational_hint_properties.clear();
+    if (auto* rare_data = element_rare_data(); rare_data && rare_data->additional_data)
+        rare_data->additional_data->published_presentational_hint_properties.clear();
     forget_published_effect_descriptions();
     auto old_style_node_id = m_core.style_node_id;
     m_core.style_node_id = style_node_id;
@@ -2390,10 +2396,10 @@ void Element::set_style_node_id(CSS::StyleNodeID style_node_id)
     // already had an identity may have bindings to update or box presence to commit.
     if (old_style_node_id != 0)
         Layout::Node::dom_node_style_node_changed(*this, old_style_node_id);
-    if (auto* rare_data = element_rare_data()) {
-        if (rare_data->implicit_anchor_element)
+    if (auto* rare_data = element_rare_data(); rare_data && rare_data->additional_data) {
+        if (rare_data->additional_data->implicit_anchor_element)
             publish_implicit_anchor_element();
-        for (auto& dependent : rare_data->implicit_anchor_dependents)
+        for (auto& dependent : rare_data->additional_data->implicit_anchor_dependents)
             dependent.publish_implicit_anchor_element();
     }
     if (creates_a_hyperlink()) {
@@ -2406,9 +2412,9 @@ void Element::set_style_node_id(CSS::StyleNodeID style_node_id)
     auto& style_engine = document().style_computer().style_engine();
     if (style_node_id == 0) {
         if (auto values = style_engine.park_element_random_base_values(old_style_node_id))
-            ensure_element_rare_data().random_base_values_without_style_node = move(values);
-    } else if (auto* rare_data = element_rare_data(); rare_data && rare_data->random_base_values_without_style_node) {
-        style_engine.unpark_element_random_base_values(style_node_id, move(rare_data->random_base_values_without_style_node));
+            ensure_element_rare_data().ensure_additional_data().random_base_values_without_style_node = move(values);
+    } else if (auto* rare_data = element_rare_data(); rare_data && rare_data->additional_data && rare_data->additional_data->random_base_values_without_style_node) {
+        style_engine.unpark_element_random_base_values(style_node_id, move(rare_data->additional_data->random_base_values_without_style_node));
     }
     // What the element and its pseudo-elements have scrolled to is held against its identity for the rows a build
     // stamps for them, so it arrives with the identity, as the element connects or its identity changes.
@@ -2429,7 +2435,7 @@ void Element::set_style_node_id(CSS::StyleNodeID style_node_id)
 GC::Ptr<Element> Element::implicit_anchor_element() const
 {
     auto* rare_data = element_rare_data();
-    return rare_data ? rare_data->implicit_anchor_element.ptr() : nullptr;
+    return rare_data && rare_data->additional_data ? rare_data->additional_data->implicit_anchor_element.ptr() : nullptr;
 }
 
 void Element::set_implicit_anchor_element(GC::Ptr<Element> anchor)
@@ -2438,10 +2444,10 @@ void Element::set_implicit_anchor_element(GC::Ptr<Element> anchor)
     if (previous == anchor)
         return;
     if (previous)
-        previous->ensure_element_rare_data().implicit_anchor_dependents.remove(*this);
-    ensure_element_rare_data().implicit_anchor_element = anchor;
+        previous->ensure_element_rare_data().ensure_additional_data().implicit_anchor_dependents.remove(*this);
+    ensure_element_rare_data().ensure_additional_data().implicit_anchor_element = anchor;
     if (anchor) {
-        anchor->ensure_element_rare_data().implicit_anchor_dependents.set(*this);
+        anchor->ensure_element_rare_data().ensure_additional_data().implicit_anchor_dependents.set(*this);
         anchor->set_needs_layout_update(SetNeedsLayoutReason::ImplicitAnchorChange);
     }
     publish_implicit_anchor_element();
@@ -3735,29 +3741,29 @@ bool web_rust_element_intersection_observer_registrations_is_empty(GC::ForeignCe
 bool Element::is_intersection_observation_target() const
 {
     auto const* rare_data = element_rare_data();
-    return rare_data && rare_data->registered_intersection_observers && !web_rust_element_intersection_observer_registrations_is_empty(rare_data->registered_intersection_observers.ptr());
+    return rare_data && rare_data->additional_data && rare_data->additional_data->registered_intersection_observers && !web_rust_element_intersection_observer_registrations_is_empty(rare_data->additional_data->registered_intersection_observers.ptr());
 }
 
 GC::Ptr<GC::ForeignCell> Element::intersection_observer_registrations() const
 {
     auto const* rare_data = element_rare_data();
-    return rare_data ? rare_data->registered_intersection_observers : nullptr;
+    return rare_data && rare_data->additional_data ? rare_data->additional_data->registered_intersection_observers : nullptr;
 }
 
 void Element::set_intersection_observer_registrations(GC::Ref<GC::ForeignCell> registrations)
 {
-    ensure_element_rare_data().registered_intersection_observers = registrations;
+    ensure_element_rare_data().ensure_additional_data().registered_intersection_observers = registrations;
 }
 
 GC::Ptr<GC::ForeignCell> Element::resize_observer_registrations() const
 {
     auto const* rare_data = element_rare_data();
-    return rare_data ? rare_data->registered_resize_observers : nullptr;
+    return rare_data && rare_data->additional_data ? rare_data->additional_data->registered_resize_observers : nullptr;
 }
 
 void Element::set_resize_observer_registrations(GC::Ref<GC::ForeignCell> registrations)
 {
-    ensure_element_rare_data().registered_resize_observers = registrations;
+    ensure_element_rare_data().ensure_additional_data().registered_resize_observers = registrations;
 }
 
 CSSPixelPoint Element::scroll_offset(Optional<CSS::PseudoElement> pseudo_element_type) const

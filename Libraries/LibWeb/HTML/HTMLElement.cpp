@@ -86,6 +86,10 @@ void HTMLElement::RareData::visit_edges(Cell::Visitor& visitor)
 
 OwnPtr<DOM::Node::RareData> HTMLElement::create_rare_data() const
 {
+    // NB: Many elements have rare data only for their class list or pseudo-elements, so it fits a 128-byte allocation.
+#if ARCH(X86_64)
+    static_assert(sizeof(RareData) <= 128);
+#endif
     return make<RareData>();
 }
 
