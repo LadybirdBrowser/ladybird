@@ -83,20 +83,6 @@ def populate_all_property_longhands(properties: dict) -> None:
         all_entry["longhands"].append(name)
 
 
-def is_animatable_property(properties: dict, property_name: str) -> bool:
-    prop = properties[property_name]
-    animation_type = prop.get("animation-type")
-    if animation_type is not None:
-        return animation_type != "none"
-    if "longhands" not in prop:
-        print(f"Property '{property_name}' must specify either 'animation-type' or 'longhands'", file=sys.stderr)
-        sys.exit(1)
-    for subproperty_name in prop["longhands"]:
-        if is_animatable_property(properties, subproperty_name):
-            return True
-    return False
-
-
 def format_numeric_range(type_name: str, min_val: str, max_val: str) -> tuple[str, str]:
     if type_name == "integer":
         min_str = "AK::NumericLimits<i32>::min()" if min_val == "-∞" else min_val
@@ -231,8 +217,6 @@ enum class PropertyID : {property_id_underlying_type} {{
     out.write(f"""
 }};
 
-bool is_animatable_property(PropertyID);
-
 WEB_API Optional<PropertyID> property_id_from_string(StringView);
 WEB_API Optional<PropertyID> property_id_from_string(Utf16View);
 [[nodiscard]] WEB_API Utf16FlyString const& string_from_property_id(PropertyID);
@@ -246,10 +230,6 @@ WEB_API NumericRangesByValueType property_accepted_ranges_by_value_type(Property
 WEB_API bool property_is_shorthand(PropertyID);
 WEB_API Vector<PropertyID> const& longhands_for_shorthand(PropertyID);
 Vector<PropertyID> const& expanded_longhands_for_shorthand(PropertyID);
-bool property_is_positional_value_list_shorthand(PropertyID);
-
-bool property_needs_layout_for_getcomputedstyle(PropertyID);
-bool property_needs_layout_node_for_resolved_value(PropertyID);
 
 constexpr PropertyID first_property_id = PropertyID::{title_casify(first_property_id)};
 constexpr PropertyID last_property_id = PropertyID::{title_casify(last_property_id)};
@@ -350,64 +330,11 @@ Utf16FlyString const& string_from_property_id(PropertyID property_id) {
     }
 }
 
-bool is_animatable_property(PropertyID property_id)
-{
-    switch (property_id) {
-""")
-
-    for name, value in properties.items():
-        if is_legacy_alias(value):
-            continue
-        if is_animatable_property(properties, name):
-            out.write(f"    case PropertyID::{title_casify(name)}:\n")
-    out.write("""
-        return true;
-    default:
-        return false;
-    }
-}
-
 bool is_inherited_property(PropertyID property_id)
 {
     if (property_id >= first_inherited_property_id && property_id <= last_inherited_property_id)
         return true;
     return false;
-}
-
-bool property_needs_layout_for_getcomputedstyle(PropertyID property_id)
-{
-    switch (property_id) {
-""")
-
-    for name, value in properties.items():
-        if is_legacy_alias(value):
-            continue
-        if value.get("needs-layout-for-getcomputedstyle", False):
-            out.write(f"    case PropertyID::{title_casify(name)}:\n")
-
-    out.write("""
-        return true;
-    default:
-        return false;
-    }
-}
-
-bool property_needs_layout_node_for_resolved_value(PropertyID property_id)
-{
-    switch (property_id) {
-""")
-
-    for name, value in properties.items():
-        if is_legacy_alias(value):
-            continue
-        if value.get("needs-layout-node-for-resolved-value", False):
-            out.write(f"    case PropertyID::{title_casify(name)}:\n")
-
-    out.write("""
-        return true;
-    default:
-        return false;
-    }
 }
 
 NonnullRefPtr<StyleValue const> property_initial_value(PropertyID property_id)
@@ -595,27 +522,6 @@ Vector<PropertyID> const& expanded_longhands_for_shorthand(PropertyID property_i
         static auto const& empty_longhands = *new Vector<PropertyID>;
         return empty_longhands;
     }
-    }
-}
-""")
-
-    out.write("""
-bool property_is_positional_value_list_shorthand(PropertyID property_id)
-{
-    switch (property_id)
-    {
-""")
-
-    for name, value in properties.items():
-        if is_legacy_alias(value):
-            continue
-        if "positional-value-list-shorthand" in value:
-            out.write(f"    case PropertyID::{title_casify(name)}:\n")
-
-    out.write("""
-        return true;
-    default:
-        return false;
     }
 }
 """)
