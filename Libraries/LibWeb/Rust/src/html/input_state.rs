@@ -32,7 +32,6 @@ use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::rooted_nodes::RootedNodes;
 use crate::dom::strings::StringField;
-use crate::dom::strings::units_equal_ascii;
 use crate::editing::history::forget_steps_for;
 use crate::html::color_well;
 use crate::html::constraint_validation::VALIDITY_STOP_AT_FIRST;
@@ -288,10 +287,13 @@ fn value_and_checked_attributes(main_thread: &MainThread<'_>, input: NodeRef) ->
     let mut has_checked_attribute = false;
     for attribute in as_element(main_thread, input).attributes() {
         let name = attribute.name();
-        if value.is_none() && name.namespace().is_none() && units_equal_ascii(name.local_name().units(), "value") {
+        if value.is_none()
+            && name.namespace().is_none()
+            && name.local_name().raw_identity() == ak::fly_string_raw!("value")
+        {
             value = Some(attribute.value());
         }
-        if !has_checked_attribute && units_equal_ascii(name.as_string().units(), "checked") {
+        if !has_checked_attribute && name.as_string().raw_identity() == ak::fly_string_raw!("checked") {
             has_checked_attribute = true;
         }
     }

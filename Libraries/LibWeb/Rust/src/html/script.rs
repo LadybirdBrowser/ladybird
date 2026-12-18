@@ -48,11 +48,9 @@ use crate::dom::slots::NodeListField;
 use crate::dom::strings::BorrowedString;
 use crate::dom::strings::StringField;
 use crate::dom::strings::equals_ignoring_ascii_case;
-use crate::dom::strings::units_equal_ascii;
 use crate::dom::trace::WrappableMember;
 use crate::encoding_detection::standardized_encoding;
 use crate::html::body::changed_attribute_value;
-use crate::html::hyperlink::XLINK_NAMESPACE;
 use crate::html::hyperlink::xlink_href_value;
 use crate::html::image::cors_setting_attribute_from_keyword;
 use crate::html::presentational_hints::attribute;
@@ -1845,8 +1843,8 @@ pub(crate) fn attribute_change_steps(
     _old_value: Option<BorrowedString>,
     _value_changed: bool,
 ) {
-    let local_name = name.local_name().units();
-    if units_equal_ascii(local_name, "src") {
+    let local_name = name.local_name().raw_identity();
+    if local_name == ak::fly_string_raw!("src") {
         // https://html.spec.whatwg.org/multipage/scripting.html#script-processing-model:concept-element-attributes-change-ext
         // 1. If namespace is not null, then return.
         if name.namespace().is_some() {
@@ -1862,7 +1860,7 @@ pub(crate) fn attribute_change_steps(
 
     // https://html.spec.whatwg.org/multipage/scripting.html#script-processing-model:script-force-async
     // When an async attribute is added to a script element el, the user agent must set el's force async to false.
-    if units_equal_ascii(local_name, "async") {
+    if local_name == ak::fly_string_raw!("async") {
         set_force_async(main_thread, element, false);
     }
 }
@@ -1875,11 +1873,11 @@ pub(crate) fn svg_attribute_change_steps(
     _old_value: Option<BorrowedString>,
     _value_changed: bool,
 ) {
-    let local_name = name.local_name().units();
-    if units_equal_ascii(local_name, "href")
+    let local_name = name.local_name().raw_identity();
+    if local_name == ak::fly_string_raw!("href")
         && name
             .namespace()
-            .is_none_or(|namespace| units_equal_ascii(namespace.units(), XLINK_NAMESPACE))
+            .is_none_or(|namespace| namespace.raw_identity() == crate::namespace::XLINK.raw_identity())
         && changed_attribute_value(main_thread, element, name, |_| ()).is_some()
         && element.is_connected()
     {
@@ -1888,7 +1886,7 @@ pub(crate) fn svg_attribute_change_steps(
 
     // https://html.spec.whatwg.org/multipage/scripting.html#script-processing-model:script-force-async
     // When an async attribute is added to a script element el, the user agent must set el's force async to false.
-    if units_equal_ascii(local_name, "async") {
+    if local_name == ak::fly_string_raw!("async") {
         set_force_async(main_thread, element, false);
     }
 }

@@ -858,7 +858,7 @@ fn language(element: Element<'_>, document_language: &[u16]) -> Vec<u16> {
         let attribute_named_lang = |in_xml_namespace: bool| {
             current.attributes().iter().find(|attribute| {
                 let name = attribute.name();
-                units_equal_ascii(name.local_name().units(), "lang")
+                name.local_name().raw_identity() == ak::fly_string_raw!("lang")
                     && match in_xml_namespace {
                         true => name
                             .namespace()

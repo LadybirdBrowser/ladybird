@@ -65,7 +65,6 @@ use crate::dom::slots::NodeListField;
 use crate::dom::strings::BorrowedString;
 use crate::dom::strings::StringField;
 use crate::dom::strings::units_equal;
-use crate::dom::strings::units_equal_ascii;
 use crate::dom::trace::WrappableMember;
 use crate::html::constraint_validation::is_candidate_for_constraint_validation;
 use crate::html::constraint_validation::satisfies_its_constraints;
@@ -336,7 +335,7 @@ pub(crate) fn attribute_change_steps(
     _value_changed: bool,
 ) {
     if name.namespace().is_none()
-        && units_equal_ascii(name.local_name().units(), "rel")
+        && name.local_name().raw_identity() == ak::fly_string_raw!("rel")
         && let Some(list) = form_core(form).rel_list.get()
     {
         hooks::dom_token_list_attribute_changed(main_thread, list);

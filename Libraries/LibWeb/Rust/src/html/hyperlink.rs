@@ -45,7 +45,6 @@ use crate::dom::rare_extras::rare_extras;
 use crate::dom::rooted_nodes::with_rooted_node_list;
 use crate::dom::strings::BorrowedString;
 use crate::dom::strings::StringField;
-use crate::dom::strings::units_equal_ascii;
 use crate::dom::trace::WrappableMember;
 use crate::dom::tree::for_each_shadow_including_descendant;
 use crate::html::microsyntaxes::code_units;
@@ -256,8 +255,8 @@ pub(crate) fn xlink_href_value(element: Element<'_>) -> Option<&StringField> {
             attribute
                 .name()
                 .namespace()
-                .is_some_and(|namespace| units_equal_ascii(namespace.units(), XLINK_NAMESPACE))
-                && units_equal_ascii(attribute.name().local_name().units(), "href")
+                .is_some_and(|namespace| namespace.raw_identity() == crate::namespace::XLINK.raw_identity())
+                && attribute.name().local_name().raw_identity() == ak::fly_string_raw!("href")
         })
         .map(|attribute| attribute.value())
 }
@@ -789,10 +788,10 @@ pub(crate) fn svg_a_attribute_change_steps(
     _old_value: Option<BorrowedString>,
     _value_changed: bool,
 ) {
-    if units_equal_ascii(name.local_name().units(), "href")
+    if name.local_name().raw_identity() == ak::fly_string_raw!("href")
         && name
             .namespace()
-            .is_none_or(|namespace| units_equal_ascii(namespace.units(), XLINK_NAMESPACE))
+            .is_none_or(|namespace| namespace.raw_identity() == crate::namespace::XLINK.raw_identity())
     {
         href_attribute_changed(main_thread, element);
     }
@@ -806,17 +805,17 @@ pub(crate) fn attribute_change_steps(
     _old_value: Option<BorrowedString>,
     _value_changed: bool,
 ) {
-    let local_name = name.local_name().units();
-    if units_equal_ascii(local_name, "href") {
+    let local_name = name.local_name().raw_identity();
+    if local_name == ak::fly_string_raw!("href") {
         href_attribute_changed(main_thread, element);
     } else if name.namespace().is_none()
-        && units_equal_ascii(local_name, "rel")
+        && local_name == ak::fly_string_raw!("rel")
         && let Some(list) = hyperlink_core(element).rel_list.get()
     {
         hooks::dom_token_list_attribute_changed(main_thread, list);
     }
     if element.class_id() == NodeClassId::HTMLAreaElement
-        && (units_equal_ascii(local_name, "coords") || units_equal_ascii(local_name, "shape"))
+        && (local_name == ak::fly_string_raw!("coords") || local_name == ak::fly_string_raw!("shape"))
     {
         hooks::area_shape_changed(main_thread, element);
         element

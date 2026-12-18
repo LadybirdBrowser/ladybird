@@ -9,13 +9,12 @@
 use crate::css::style::bridge::ElementBoxKind;
 use crate::dom::element::Element;
 use crate::dom::node_class::NodeClassId;
-use crate::dom::strings::units_equal_ascii;
 
 /// The box of an HTML element of a class that has no box of its own.
 pub(crate) fn html_element(element: Element<'_>) -> ElementBoxKind {
     // https://html.spec.whatwg.org/multipage/text-level-semantics.html#the-wbr-element
     // "The wbr element represents a line break opportunity."
-    if units_equal_ascii(element.local_name().units(), "wbr") {
+    if element.local_name().raw_identity() == ak::fly_string_raw!("wbr") {
         return ElementBoxKind::WordBreakOpportunity;
     }
     ElementBoxKind::FromDisplay

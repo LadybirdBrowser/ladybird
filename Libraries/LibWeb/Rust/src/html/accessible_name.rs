@@ -631,7 +631,7 @@ impl Computation<'_, '_> {
             let name = attribute.name().parts();
             name.namespace()
                 .is_some_and(|namespace| units_equal_ascii(namespace.units(), XLINK_NAMESPACE))
-                && units_equal_ascii(name.local_name().units(), "title")
+                && name.local_name().raw_identity() == ak::fly_string_raw!("title")
         })?;
         let mut text = Vec::new();
         push_units(&mut text, attribute.value().units());
