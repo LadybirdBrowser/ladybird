@@ -1096,7 +1096,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_accessibility_focus_target);
     visitor.visit(m_text_fragment_ranges);
     visitor.visit(m_associated_inert_template_document);
-    visitor.visit(m_appropriate_template_contents_owner_document);
     visitor.visit(m_history);
     visitor.visit(m_navigation_timing_entry);
     visitor.visit(m_style_computer);
