@@ -9,7 +9,6 @@
 namespace Media {
 
 class DecoderError;
-class VideoFrame;
 class VideoSurface;
 class VideoSurfaceContents;
 
