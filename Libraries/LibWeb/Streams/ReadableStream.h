@@ -71,9 +71,6 @@ public:
     // Whether the stream's controller has been asked to close.
     bool close_requested() const;
 
-    // https://streams.spec.whatwg.org/#readablestream-get-the-desired-size
-    Optional<double> desired_size() const;
-
     // ReadableByteStreamControllerEnqueue on the stream's controller, a ReadableByteStreamController, with a chunk of
     // the bytes.
     WebIDL::ExceptionOr<void> enqueue_bytes(ReadonlyBytes);

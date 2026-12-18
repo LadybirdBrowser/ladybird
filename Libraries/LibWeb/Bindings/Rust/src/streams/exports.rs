@@ -13,6 +13,7 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::{Value, Vm};
 
+use crate::bindings::Exception;
 use crate::bindings::conversions::BufferSource;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
@@ -22,13 +23,11 @@ use crate::bindings::promise::exception_value;
 use crate::bindings::world::StoredPromise;
 use crate::bindings::world::with_call_context;
 use crate::bindings::wrapper::wrap_wrappable_in_realm;
-use crate::bindings::{Exception, MustNotThrow};
 use crate::streams::algorithms::{CancelAlgorithm, PullAlgorithm};
 use crate::streams::cpp::{CppBytesSteps, CppFailureSteps, CppPromiseAlgorithm, CppReadRequest};
 use crate::streams::readable_byte_stream_controller::readable_byte_stream_controller_enqueue_native_bytes;
 use crate::streams::readable_stream::ReadableStreamReader;
 use crate::streams::readable_stream::{ReadableStream, ReadableStreamState, is_readable_stream_locked};
-use crate::streams::readable_stream_default_controller::readable_stream_default_controller_get_desired_size;
 use crate::streams::readable_stream_default_reader::{ReadAllBytesSteps, ReadableStreamDefaultReader};
 use crate::streams::readable_stream_generic_reader::ReadableStreamGenericReader;
 use crate::streams::readable_stream_tee::readable_stream_tee;
@@ -121,21 +120,6 @@ pub extern "C" fn web_rust_readable_stream_close_requested(stream: &InterfaceCel
         Some(ReadableStreamController::ReadableByteStreamController(controller)) => controller.close_requested(),
         None => false,
     }
-}
-
-/// The desired size to fill the stream's internal queue, written to `desired_size`, or false if it is null because the
-/// stream is errored, https://streams.spec.whatwg.org/#readablestream-get-the-desired-size
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_readable_stream_desired_size(stream: &InterfaceCell, desired_size: &mut f64) -> bool {
-    let stream = stream.object::<ReadableStream>();
-    let Some(ReadableStreamController::ReadableStreamDefaultController(controller)) = stream.controller() else {
-        panic!("only a ReadableStream with a ReadableStreamDefaultController has a desired size to read");
-    };
-    let Some(size) = readable_stream_default_controller_get_desired_size(controller) else {
-        return false;
-    };
-    *desired_size = size;
-    true
 }
 
 /// ReadableByteStreamControllerEnqueue on the controller of the stream, a ReadableByteStreamController, with a chunk of
@@ -309,16 +293,6 @@ pub extern "C" fn web_rust_readable_stream_default_reader_read_all_bytes(
             failure_steps,
         },
     );
-}
-
-/// The steps of the reader's read(), https://streams.spec.whatwg.org/#default-reader-read
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_readable_stream_default_reader_read(reader: &InterfaceCell) -> *mut c_void {
-    let vm = reader.vm();
-    let reader = reader.object::<ReadableStreamDefaultReader>();
-    reader.generic().with_context(vm, |cx| {
-        promise_into_abi(ReadableStreamDefaultReader::read_steps(&reader, cx).must())
-    })
 }
 
 /// The steps of the reader's cancel() with undefined as the reason, https://streams.spec.whatwg.org/#generic-reader-cancel

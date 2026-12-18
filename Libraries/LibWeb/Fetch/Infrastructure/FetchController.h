@@ -207,22 +207,4 @@ private:
     GC::Ptr<GC::Function<void(Optional<HTML::IPCSerializationRecord> const&)>> m_handle_fetch_cancel_steps;
 };
 
-class FetchControllerHolder : public GC::Cell {
-    GC_CELL(FetchControllerHolder, GC::Cell);
-    GC_DECLARE_ALLOCATOR(FetchControllerHolder);
-
-public:
-    static GC::Ref<FetchControllerHolder> create();
-
-    [[nodiscard]] GC::Ptr<FetchController> const& controller() const { return m_controller; }
-    void set_controller(GC::Ref<FetchController> controller) { m_controller = controller; }
-
-private:
-    FetchControllerHolder();
-
-    virtual void visit_edges(Cell::Visitor&) override;
-
-    GC::Ptr<FetchController> m_controller;
-};
-
 }

@@ -105,12 +105,6 @@ pub extern "C" fn web_blob_slice(
     cell_into_abi(allocate(vm, |_| sliced_blob))
 }
 
-/// Whether the cell of a Blob or a File is that of a File.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_blob_is_file(cell: &InterfaceCell) -> bool {
-    cell.object_if::<File>().is_some()
-}
-
 /// A new File, as the File constructor creates it given one part of the bytes, the file name and the options with the
 /// type, which are raw AK::Utf16Strings that C++ hands over, and the last modified date if `has_last_modified`.
 #[unsafe(no_mangle)]
