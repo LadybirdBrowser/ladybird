@@ -25,7 +25,7 @@ use libweb_rust::editing::exec_command::{self, ExecCommandError, QueryCommand};
 use libweb_rust::html::custom_element_registry::RawCustomElementRegistry;
 use libweb_rust::web_animations::TimelineRecordRef;
 
-use super::document_or_shadow_root::{NodeCollection, node_collection};
+use super::collection::new_collection;
 use super::dom_implementation::DOMImplementation;
 use super::fragment_directive::FragmentDirective;
 use super::node::node_of;
@@ -1503,7 +1503,11 @@ pub(crate) fn get_elements_by_name(
     _: &BrandedCallContext<'_>,
     element_name: Utf16String,
 ) -> WebIdlResult<Ref<NodeList>> {
-    node_collection(this, NodeCollection::Name, Some(&element_name), None)
+    let recipe = dom_bindings::elements_by_name_recipe(Utf16FlyString::from_utf16_string(&element_name));
+    // SAFETY: The document is live, and the bindings run on the main thread.
+    let collection = unsafe { new_collection(this.cell(), recipe) };
+    // SAFETY: The cell is that of a new NodeList, which nothing else holds before it is wrapped.
+    Ok(unsafe { cell_from_abi(collection.as_ptr()) })
 }
 
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-document-open

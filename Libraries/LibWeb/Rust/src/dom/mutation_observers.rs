@@ -401,6 +401,18 @@ impl RareDataField {
         Some(unsafe { &*rare_data.add(RARE_DATA_EXTRAS_OFFSET).cast() })
     }
 
+    /// The GC::Member at `offset` in the rare data, one of the collections it keeps, or none where the node has no rare
+    /// data.
+    #[inline(always)]
+    pub(super) fn collection_slot<'a>(&self, offset: usize) -> Option<&'a Cell<u32>> {
+        let rare_data = self.0.get();
+        if rare_data.is_null() {
+            return None;
+        }
+        // SAFETY: Node::RareData keeps the member at the offset, which Node.cpp asserts, and lives as long as its node.
+        Some(unsafe { &*rare_data.add(offset).cast() })
+    }
+
     /// The core of a Text node in its rare data, or none where the node has no rare data.
     ///
     /// # Safety

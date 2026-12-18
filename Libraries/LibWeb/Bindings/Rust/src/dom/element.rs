@@ -15,9 +15,9 @@ use libjs_rust::api::{Gc, MarkedVec, Object, Trace, Utf16View};
 use libweb_rust::dom::cssom_view::{ElementScroll, LayoutMetric, element_scroll};
 
 use super::document::CppDocument;
-use super::document_or_shadow_root::{NodeCollection, node_collection};
 pub(crate) use super::document_or_shadow_root::{
-    assigned_slot, children, custom_element_registry, move_before, query_selector, query_selector_all,
+    assigned_slot, children, custom_element_registry, get_elements_by_class_name, get_elements_by_tag_name,
+    get_elements_by_tag_name_ns, move_before, query_selector, query_selector_all,
 };
 pub(crate) use super::node::{
     after, after_html, after_html_unsafe, append, before, before_html, before_html_unsafe, child_element_count,
@@ -47,7 +47,6 @@ use crate::css::css::{
 };
 use crate::css::style_property_map_read_only::StylePropertyMapReadOnly;
 use crate::dom::dom_token_list::DOMTokenList;
-use crate::dom::html_collection::HTMLCollection;
 use crate::dom::named_node_map::NamedNodeMap;
 use crate::dom::shadow_root::{ShadowRootMode, SlotAssignmentMode};
 use crate::geometry::dom_rect::DOMRect;
@@ -923,34 +922,6 @@ pub(crate) fn matches(this: &DomNode, cx: &BrandedCallContext<'_>, selectors: Ut
         return Err(hook_exception(cx.vm(), &mut exception));
     }
     Ok(result)
-}
-
-/// https://dom.spec.whatwg.org/#dom-element-getelementsbytagname
-pub(crate) fn get_elements_by_tag_name(
-    this: &DomNode,
-    _: &BrandedCallContext<'_>,
-    qualified_name: Utf16String,
-) -> WebIdlResult<Ref<HTMLCollection>> {
-    node_collection(this, NodeCollection::TagName, Some(&qualified_name), None)
-}
-
-/// https://dom.spec.whatwg.org/#dom-element-getelementsbytagnamens
-pub(crate) fn get_elements_by_tag_name_ns(
-    this: &DomNode,
-    _: &BrandedCallContext<'_>,
-    namespace: Option<Utf16String>,
-    local_name: Utf16String,
-) -> WebIdlResult<Ref<HTMLCollection>> {
-    node_collection(this, NodeCollection::TagNameNS, namespace.as_ref(), Some(&local_name))
-}
-
-/// https://dom.spec.whatwg.org/#dom-element-getelementsbyclassname
-pub(crate) fn get_elements_by_class_name(
-    this: &DomNode,
-    _: &BrandedCallContext<'_>,
-    class_names: Utf16String,
-) -> WebIdlResult<Ref<HTMLCollection>> {
-    node_collection(this, NodeCollection::ClassName, Some(&class_names), None)
 }
 
 /// Throws the DOMException that libweb_rust's answer `validity` to running insert adjacent with `where` says to throw.

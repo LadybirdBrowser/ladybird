@@ -303,7 +303,6 @@ public:
 
     // NOTE: This is intended for the JS bindings.
     bool has_child_nodes() const { return has_children(); }
-    GC::Ref<NodeList> child_nodes();
     GC::RootVector<GC::Ref<Node>> children_as_vector() const;
 
     // NB: Not pure, so that Node is not an abstract class: the node objects libweb_rust defines destroy the members of
@@ -581,21 +580,6 @@ protected:
 
         GC::Member<NodeList> child_nodes;
         GC::Member<HTMLCollection> children;
-
-        // The collections getElementsByTagName() returned, which it may return again for the same argument while the
-        // type of the root's node document stays the same, so that type is kept with each.
-        struct CollectionByTagName {
-            GC::Weak<HTMLCollection> collection;
-            bool for_html_document { false };
-        };
-        struct CollectionsByTagName {
-            AK_ALLOC_WITH_KMALLOC;
-
-            HashMap<Utf16FlyString, CollectionByTagName> map;
-            // The size the map grows to before the entries of collected collections are swept from it.
-            size_t sweep_size { 0 };
-        };
-        OwnPtr<CollectionsByTagName> collections_by_tag_name;
     };
 
     explicit Node(VtableProbe);

@@ -9,16 +9,18 @@
 
 use core::ffi::c_void;
 
-use ak::Utf16String;
+use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{MarkedVec, Vm};
-use libweb_rust::dom::bindings::{self as dom_bindings, HookException};
+use libweb_rust::dom::bindings::{
+    self as dom_bindings, ChildCollection, CollectionRecipe, HookException, OnMainThread,
+};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::{DomNode, discard_hook_exception, hook_exception};
 use crate::bindings::interface::{Interface, Ref, cell_from_abi};
-use crate::bindings::world::{self, BrandedCallContext, ToWorldValue};
+use crate::bindings::world::{self, BrandedCallContext, ToWorldValue, on_main_thread};
 use crate::css::style_sheet_list::StyleSheetList;
-use crate::dom::collection::nodes_of;
+use crate::dom::collection::{new_collection, nodes_of};
 use crate::dom::html_collection::HTMLCollection;
 use crate::dom::node::node_of;
 use crate::dom::node_list::NodeList;
@@ -39,32 +41,13 @@ enum NodeElement {
 pub(crate) enum NodeObject {
     CustomElementRegistry = 0,
     StyleSheets = 1,
-    Children = 2,
-    ChildNodes = 3,
-    Labels = 4,
-    CustomStateSet = 5,
-}
-
-/// The collections of the elements of a node that web_dom_node_collection() makes.
-#[derive(Clone, Copy)]
-#[repr(u8)]
-pub(crate) enum NodeCollection {
-    TagName = 0,
-    TagNameNS = 1,
-    ClassName = 2,
-    Name = 3,
+    Labels = 2,
+    CustomStateSet = 3,
 }
 
 unsafe extern "C" {
     fn web_dom_node_element(node: *mut c_void, which: NodeElement) -> *mut c_void;
     pub(crate) fn web_dom_node_object(node: *mut c_void, which: NodeObject) -> *mut c_void;
-    fn web_dom_node_collection(
-        node: *mut c_void,
-        which: NodeCollection,
-        has_first: bool,
-        first: usize,
-        second: usize,
-    ) -> *mut c_void;
     fn web_dom_parent_node_move_before(
         exception: *mut HookException,
         parent: *mut c_void,
@@ -93,25 +76,37 @@ pub(crate) fn node_object<T: Interface>(this: &DomNode, which: NodeObject) -> Op
     (!object.is_null()).then(|| unsafe { cell_from_abi(object) })
 }
 
-/// The collection of the nodes of the node that LibWeb makes, an object of the interface `T`.
-pub(crate) fn node_collection<T: Interface>(
+/// The collection `which` of the node, which the node keeps. `T` must be the interface of the collection.
+pub(crate) fn child_collection<T: Interface>(
     this: &DomNode,
-    which: NodeCollection,
-    first: Option<&Utf16String>,
-    second: Option<&Utf16String>,
-) -> WebIdlResult<Ref<T>> {
-    // SAFETY: The node is a live node of an interface with the collection, and the strings are lent for the call.
-    let collection = unsafe {
-        web_dom_node_collection(
-            this.as_ptr(),
-            which,
-            first.is_some(),
-            first.map_or(0, Utf16String::raw_identity),
-            second.map_or(0, Utf16String::raw_identity),
-        )
-    };
-    // SAFETY: LibWeb returns the live cell of a collection.
-    Ok(unsafe { cell_from_abi(collection) })
+    cx: &BrandedCallContext<'_>,
+    which: ChildCollection,
+) -> Ref<T> {
+    let collection = dom_bindings::child_collection(cx, this.cell(), which, |recipe| {
+        // SAFETY: The node is live, and the bindings run on the main thread.
+        unsafe { new_collection(this.cell(), recipe) }
+    });
+    // SAFETY: The node keeps the cell of the collection alive.
+    unsafe { cell_from_abi(collection.as_ptr()) }
+}
+
+/// The collection that getElementsByTagName() returns with the node as root.
+fn collection_by_tag_name(this: &DomNode, cx: impl OnMainThread, qualified_name: &Utf16String) -> Ref<HTMLCollection> {
+    let qualified_name = Utf16FlyString::from_utf16_string(qualified_name);
+    let collection = dom_bindings::elements_by_tag_name(cx, this.cell(), qualified_name, |recipe| {
+        // SAFETY: The node is live, and the bindings run on the main thread.
+        unsafe { new_collection(this.cell(), recipe) }
+    });
+    // SAFETY: The cell is that of a live HTMLCollection, which the caller holds as it is wrapped.
+    unsafe { cell_from_abi(collection.as_ptr()) }
+}
+
+/// A new collection rooted at the node, made with `recipe`.
+fn new_collection_of(this: &DomNode, recipe: CollectionRecipe) -> Ref<HTMLCollection> {
+    // SAFETY: The node is live, and the bindings run on the main thread.
+    let collection = unsafe { new_collection(this.cell(), recipe) };
+    // SAFETY: The cell is that of a new HTMLCollection, which the caller holds as it is wrapped.
+    unsafe { cell_from_abi(collection.as_ptr()) }
 }
 
 /// https://dom.spec.whatwg.org/#dom-documentorshadowroot-customelementregistry
@@ -187,8 +182,9 @@ pub(crate) fn pointer_lock_element(this: &DomNode, cx: &BrandedCallContext<'_>) 
 }
 
 /// https://dom.spec.whatwg.org/#dom-parentnode-children
-pub(crate) fn children(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<HTMLCollection>> {
-    Ok(node_object(this, NodeObject::Children).expect("a parent node keeps its children collection"))
+pub(crate) fn children(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<HTMLCollection>> {
+    // The children getter steps are to return an HTMLCollection collection rooted at this matching only element children.
+    Ok(child_collection(this, cx, ChildCollection::Children))
 }
 
 /// https://dom.spec.whatwg.org/#dom-parentnode-movebefore
@@ -271,18 +267,7 @@ pub(crate) fn elements_by_tag_name<'v>(
     node: DomNode,
     qualified_name: &Utf16String,
 ) -> MarkedVec<'v, DomNode> {
-    // SAFETY: The node is a live parent node, and the name is lent for the call.
-    let collection = unsafe {
-        web_dom_node_collection(
-            node.as_ptr(),
-            NodeCollection::TagName,
-            true,
-            qualified_name.raw_identity(),
-            0,
-        )
-    };
-    // SAFETY: LibWeb returns the live cell of an HTMLCollection.
-    let collection = unsafe { cell_from_abi::<HTMLCollection>(collection) };
+    let collection = collection_by_tag_name(&node, on_main_thread(vm), qualified_name);
     nodes_of(vm, collection.collection())
 }
 
@@ -311,10 +296,10 @@ pub(crate) fn query_selector_all(
 /// https://dom.spec.whatwg.org/#dom-document-getelementsbytagname
 pub(crate) fn get_elements_by_tag_name(
     this: &DomNode,
-    _: &BrandedCallContext<'_>,
+    cx: &BrandedCallContext<'_>,
     qualified_name: Utf16String,
 ) -> WebIdlResult<Ref<HTMLCollection>> {
-    node_collection(this, NodeCollection::TagName, Some(&qualified_name), None)
+    Ok(collection_by_tag_name(this, cx, &qualified_name))
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-getelementsbytagnamens
@@ -324,16 +309,21 @@ pub(crate) fn get_elements_by_tag_name_ns(
     namespace: Option<Utf16String>,
     local_name: Utf16String,
 ) -> WebIdlResult<Ref<HTMLCollection>> {
-    node_collection(this, NodeCollection::TagNameNS, namespace.as_ref(), Some(&local_name))
+    let recipe = dom_bindings::elements_by_tag_name_ns_recipe(
+        namespace.as_ref().map(Utf16FlyString::from_utf16_string),
+        Utf16FlyString::from_utf16_string(&local_name),
+    );
+    Ok(new_collection_of(this, recipe))
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-getelementsbyclassname
 pub(crate) fn get_elements_by_class_name(
     this: &DomNode,
-    _: &BrandedCallContext<'_>,
+    cx: &BrandedCallContext<'_>,
     class_names: Utf16String,
 ) -> WebIdlResult<Ref<HTMLCollection>> {
-    node_collection(this, NodeCollection::ClassName, Some(&class_names), None)
+    let recipe = dom_bindings::elements_by_class_name_recipe(cx, this.cell(), class_names.as_units());
+    Ok(new_collection_of(this, recipe))
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-document-elementfrompoint

@@ -27,23 +27,13 @@ public:
     WebIDL::ExceptionOr<GC::Ptr<Element>> query_selector(Utf16String const&);
     WebIDL::ExceptionOr<GC::Ref<NodeList>> query_selector_all(Utf16String const&);
 
-    GC::Ref<HTMLCollection> children();
-
-    GC::Ref<HTMLCollection> get_elements_by_tag_name(Utf16FlyString const&);
-    GC::Ref<HTMLCollection> get_elements_by_tag_name_ns(Optional<Utf16FlyString>, Utf16FlyString const&);
-
     WebIDL::ExceptionOr<void> move_before(GC::Ref<Node> node, GC::Ptr<Node> child);
-
-    GC::Ref<HTMLCollection> get_elements_by_class_name(Utf16View);
 
     GC::Ptr<Element> get_element_by_id(Utf16View id) const;
 
 protected:
     explicit ParentNode(VtableProbe);
     explicit ParentNode(RustMadePrefix);
-
-private:
-    GC::Ref<HTMLCollection> create_elements_by_tag_name_collection(Utf16FlyString const&);
 };
 
 enum class InTreeOrder : u8 {

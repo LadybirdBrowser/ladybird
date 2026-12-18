@@ -367,6 +367,8 @@ pub struct DomHooks {
         root: RawNodeRef,
         scope: CollectionScope,
         filter: CollectionFilter,
+        flags: u8,
+        name: usize,
     ) -> NonNull<CollectionCell>,
     /// See [`mutation_side_effects`].
     pub mutation_side_effects: unsafe extern "C" fn(
@@ -4068,7 +4070,7 @@ pub(crate) fn create_collection(
     filter: CollectionFilter,
 ) -> NonNull<CollectionCell> {
     // SAFETY: The callback is called on the main thread with a live node.
-    unsafe { (hooks(main_thread).create_collection)(root, scope, filter) }
+    unsafe { (hooks(main_thread).create_collection)(root, scope, filter, 0, 0) }
 }
 
 /// Has C++ allocate the rare data of `node`, which holds its registered observer list.

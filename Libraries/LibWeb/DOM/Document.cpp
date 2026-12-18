@@ -3686,13 +3686,6 @@ void Document::dispatch_boundary_events(GC::Ptr<Node> old_hovered_node, GC::Ptr<
 }
 
 // https://html.spec.whatwg.org/multipage/dom.html#dom-document-getelementsbyname
-GC::Ref<NodeList> Document::get_elements_by_name(Utf16View name)
-{
-    // The getElementsByName(elementName) method steps are to return a live NodeList containing all the HTML elements in
-    // that document that have a name attribute whose value is identical to the elementName argument, in tree order.
-    return NodeList::create_live(*this, RustFFI::CollectionScope::Descendants, RustFFI::CollectionFilter::ElementsByName, Utf16FlyString::from_utf16(name));
-}
-
 // https://html.spec.whatwg.org/multipage/dom.html#dom-document-all
 GC::Ref<HTML::HTMLAllCollection> Document::all()
 {

@@ -32,11 +32,16 @@ use core::mem::offset_of;
 use core::ops::ControlFlow;
 use core::ptr::NonNull;
 
+use std::collections::HashMap;
+
 use ak::Utf16FlyString;
+use ak::Utf16StringUnits;
 use indexmap::IndexMap;
 use libgc_api::Trace;
 use libgc_api::Visitor;
+use libgc_api::WeakImpl;
 use libgc_api::member::write_barrier;
+use libwebcommon_rust::infra::strings::split_on_ascii_whitespace;
 
 use super::child_index::element_children_stamp;
 use super::element::{Element, as_element};
@@ -45,6 +50,7 @@ use super::node::NodeCell;
 use super::node::heap_region_base;
 use super::node_class::NodeClassId;
 use super::node_core::COLLECTION_ATTRIBUTE_TYPE_COUNT;
+use super::node_core::DOCUMENT_IS_HTML_DOCUMENT;
 use super::node_core::NodeMember;
 use super::node_ref::NodeRef;
 use super::rare_extras::ensure_rare_extras;
@@ -1446,6 +1452,234 @@ fn make_cached_collection(
         .collections
         .push(filter, collection);
     collection
+}
+
+/// What a new collection is made with, which the Rust bindings, which make the collection objects, are given.
+pub struct CollectionRecipe {
+    pub scope: CollectionScope,
+    pub filter: CollectionFilter,
+    pub flags: u8,
+    pub names: CollectionNames,
+}
+
+impl CollectionNames {
+    fn named(name: Option<Utf16FlyString>, other_name: Option<Utf16FlyString>) -> Self {
+        Self {
+            name,
+            other_name,
+            class_names: Box::default(),
+        }
+    }
+}
+
+impl CollectionRecipe {
+    fn of_descendants(filter: CollectionFilter, names: CollectionNames) -> Self {
+        Self {
+            scope: CollectionScope::Descendants,
+            filter,
+            flags: 0,
+            names,
+        }
+    }
+}
+
+/// The collections that Node::RareData keeps for the childNodes and children attributes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChildCollection {
+    ChildNodes,
+    Children,
+}
+
+/// The collection `which` of `node`, which its rare data keeps, and which `make` makes the first time.
+pub(crate) fn child_collection(
+    main_thread: &mut MainThread<'_>,
+    node: NodeRef,
+    which: ChildCollection,
+    make: impl FnOnce(CollectionRecipe) -> NonNull<CollectionCell>,
+) -> NonNull<CollectionCell> {
+    let (offset, flags) = match which {
+        ChildCollection::ChildNodes => (RARE_DATA_CHILD_NODES_OFFSET, COLLECTION_OF_NODES),
+        ChildCollection::Children => (RARE_DATA_CHILDREN_OFFSET, 0),
+    };
+    if let Some(slot) = node.rare_data().collection_slot(offset)
+        && let Some(collection) = super::trace::member_cell_address(slot.get())
+    {
+        return collection.cast();
+    }
+    let collection = make(CollectionRecipe {
+        scope: CollectionScope::Children,
+        filter: CollectionFilter::All,
+        flags,
+        names: CollectionNames::default(),
+    });
+    if node.rare_data().is_null() {
+        hooks::ensure_rare_data(main_thread, node);
+    }
+    let slot = node
+        .rare_data()
+        .collection_slot(offset)
+        .expect("a node has rare data once it was ensured");
+    let compressed = libgc_api::member::compress(heap_region_base(), collection.as_ptr().addr());
+    write_barrier(slot.as_ptr(), compressed);
+    slot.set(compressed);
+    collection
+}
+
+/// The collections getElementsByTagName() returned, which it may return again for the same argument while the type of
+/// the root's node document stays the same, so that type is kept with each. The node keeps them weakly.
+#[derive(Default)]
+pub(crate) struct CollectionsByTagName {
+    map: RefCell<HashMap<Utf16FlyString, CollectionByTagName>>,
+    /// The size the map grows to before the entries of collected collections are swept from it.
+    sweep_size: Cell<usize>,
+}
+
+struct CollectionByTagName {
+    collection: WeakImpl,
+    for_html_document: bool,
+}
+
+/// https://dom.spec.whatwg.org/#dom-document-getelementsbytagname
+/// https://dom.spec.whatwg.org/#dom-element-getelementsbytagname
+pub(crate) fn elements_by_tag_name(
+    main_thread: &mut MainThread<'_>,
+    root: NodeRef,
+    qualified_name: Utf16FlyString,
+    make: impl FnOnce(CollectionRecipe) -> NonNull<CollectionCell>,
+) -> NonNull<CollectionCell> {
+    // https://dom.spec.whatwg.org/#concept-getelementsbytagname
+    // When invoked with the same argument, and as long as root’s node document’s type has not changed, the same
+    // HTMLCollection object may be returned as returned by an earlier call.
+    let for_html_document = root.document().document_core().flags() & DOCUMENT_IS_HTML_DOCUMENT != 0;
+    if let Some(collections) = rare_extras(root).and_then(|extras| extras.collections_by_tag_name.get())
+        && let Some(cached) = collections.map.borrow().get(&qualified_name)
+        && cached.for_html_document == for_html_document
+        && let Some(collection) = cached.collection.cell()
+    {
+        return collection.cast();
+    }
+    // Forget the collections that were collected, so that calls with ever new arguments do not grow the map. The sweep
+    // waits for the map to double in size, so that it costs each call a constant amount of work.
+    let collections = ensure_rare_extras(main_thread, root)
+        .collections_by_tag_name
+        .get_or_init(Box::default);
+    {
+        let mut map = collections.map.borrow_mut();
+        if map.len() >= collections.sweep_size.get() {
+            map.retain(|_, cached| cached.collection.cell().is_some());
+            collections.sweep_size.set(map.len().saturating_mul(2).max(8));
+        }
+    }
+    let collection = make(elements_by_tag_name_recipe(&qualified_name, for_html_document));
+    // SAFETY: The collection is the start of a live cell, and this runs on the main thread.
+    let weak = unsafe { WeakImpl::for_cell(collection.cast()) };
+    collections.map.borrow_mut().insert(
+        qualified_name,
+        CollectionByTagName {
+            collection: weak,
+            for_html_document,
+        },
+    );
+    collection
+}
+
+/// https://dom.spec.whatwg.org/#concept-getelementsbytagname
+fn elements_by_tag_name_recipe(qualified_name: &Utf16FlyString, in_html_document: bool) -> CollectionRecipe {
+    // 1. If qualifiedName is "*" (U+002A), return a HTMLCollection rooted at root, whose filter matches only descendant elements.
+    if units_equal_ascii(qualified_name.as_units(), "*") {
+        return CollectionRecipe::of_descendants(CollectionFilter::All, CollectionNames::default());
+    }
+
+    // 2. Otherwise, if root’s node document is an HTML document, return a HTMLCollection rooted at root, whose filter matches the following descendant elements:
+    //    - Whose namespace is the HTML namespace and whose qualified name is qualifiedName, in ASCII lowercase.
+    //    - Whose namespace is not the HTML namespace and whose qualified name is qualifiedName.
+    if in_html_document {
+        let lowercase = ak::Utf16String::from(qualified_name).to_ascii_lowercase();
+        return CollectionRecipe::of_descendants(
+            CollectionFilter::QualifiedNameInHtmlDocument,
+            CollectionNames::named(
+                Some(qualified_name.clone()),
+                Some(Utf16FlyString::from_utf16_string(&lowercase)),
+            ),
+        );
+    }
+
+    // 3. Otherwise, return a HTMLCollection rooted at root, whose filter matches descendant elements whose qualified name is qualifiedName.
+    CollectionRecipe::of_descendants(
+        CollectionFilter::QualifiedName,
+        CollectionNames::named(Some(qualified_name.clone()), None),
+    )
+}
+
+/// https://dom.spec.whatwg.org/#concept-getelementsbytagnamens
+pub fn elements_by_tag_name_ns_recipe(
+    namespace: Option<Utf16FlyString>,
+    local_name: Utf16FlyString,
+) -> CollectionRecipe {
+    // 1. If namespace is the empty string, set it to null.
+    let namespace = namespace.filter(|namespace| namespace.length_in_code_units() != 0);
+    let is_star = |name: &Utf16FlyString| units_equal_ascii(name.as_units(), "*");
+    let namespace_is_star = namespace.as_ref().is_some_and(is_star);
+
+    // 2. If both namespace and localName are "*" (U+002A), return a HTMLCollection rooted at root, whose filter matches descendant elements.
+    if namespace_is_star && is_star(&local_name) {
+        return CollectionRecipe::of_descendants(CollectionFilter::All, CollectionNames::default());
+    }
+
+    // 3. Otherwise, if namespace is "*" (U+002A), return a HTMLCollection rooted at root, whose filter matches descendant elements whose local name is localName.
+    if namespace_is_star {
+        return CollectionRecipe::of_descendants(
+            CollectionFilter::LocalName,
+            CollectionNames::named(Some(local_name), None),
+        );
+    }
+
+    // 4. Otherwise, if localName is "*" (U+002A), return a HTMLCollection rooted at root, whose filter matches descendant elements whose namespace is namespace.
+    if is_star(&local_name) {
+        return CollectionRecipe::of_descendants(CollectionFilter::Namespace, CollectionNames::named(namespace, None));
+    }
+
+    // 5. Otherwise, return a HTMLCollection rooted at root, whose filter matches descendant elements whose namespace is namespace and local name is localName.
+    CollectionRecipe::of_descendants(
+        CollectionFilter::NamespaceAndLocalName,
+        CollectionNames::named(namespace, Some(local_name)),
+    )
+}
+
+/// https://dom.spec.whatwg.org/#dom-document-getelementsbyclassname
+pub(crate) fn elements_by_class_name_recipe(root: NodeRef, class_names: Utf16StringUnits<'_>) -> CollectionRecipe {
+    let mut list_of_class_names: Vec<Utf16FlyString> = Vec::new();
+    for class_name in split_on_ascii_whitespace(class_names) {
+        let name = Utf16FlyString::from_utf16_string(&ak::Utf16String::from(ak::Utf16View::from(class_name)));
+        if !list_of_class_names.contains(&name) {
+            list_of_class_names.push(name);
+        }
+    }
+
+    let mut recipe = CollectionRecipe::of_descendants(
+        CollectionFilter::ClassNames,
+        CollectionNames {
+            class_names: list_of_class_names.into_boxed_slice(),
+            ..CollectionNames::default()
+        },
+    );
+    if root.document().document_core().in_quirks_mode() {
+        recipe.flags = COLLECTION_IN_QUIRKS_MODE;
+    }
+    recipe
+}
+
+/// https://html.spec.whatwg.org/multipage/dom.html#dom-document-getelementsbyname
+pub fn elements_by_name_recipe(element_name: Utf16FlyString) -> CollectionRecipe {
+    // The getElementsByName(elementName) method steps are to return a live NodeList containing all the HTML elements in
+    // that document that have a name attribute whose value is identical to the elementName argument, in tree order.
+    CollectionRecipe {
+        flags: COLLECTION_OF_NODES,
+        ..CollectionRecipe::of_descendants(
+            CollectionFilter::ElementsByName,
+            CollectionNames::named(Some(element_name), None),
+        )
+    }
 }
 
 /// Records that the state of type `attribute_type` of an element whose node document is that of `element` changed.

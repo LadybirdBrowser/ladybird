@@ -13,7 +13,7 @@ namespace Web::DOM {
 extern "C" {
 
 // Defined in Bindings/Rust/src/dom/collection.rs.
-void* web_dom_create_collection(Node* root, RustFFI::CollectionScope, RustFFI::CollectionFilter, u8 flags, FlatPtr name, FlatPtr other_name, ReadonlySpan<Utf16FlyString> class_names);
+Bindings::RustInterfaceCell* web_dom_create_collection(Node* root, RustFFI::CollectionScope, RustFFI::CollectionFilter, u8 flags, FlatPtr name);
 
 // Defined in Bindings/Rust/src/dom/node_list.rs.
 void* web_dom_create_static_node_list(ReadonlySpan<GC::Ref<Node>>);
@@ -21,7 +21,7 @@ void* web_dom_create_static_node_list(ReadonlySpan<GC::Ref<Node>>);
 
 GC::Ref<NodeList> NodeList::create_live(Node& root, RustFFI::CollectionScope scope, RustFFI::CollectionFilter filter, Optional<Utf16FlyString> const& name)
 {
-    auto* list = web_dom_create_collection(&root, scope, filter, RustFFI::COLLECTION_OF_NODES, name.has_value() ? name->raw_identity() : 0, 0, {});
+    auto* list = web_dom_create_collection(&root, scope, filter, RustFFI::COLLECTION_OF_NODES, name.has_value() ? name->raw_identity() : 0);
     return GC::Ref { *static_cast<NodeList*>(list) };
 }
 

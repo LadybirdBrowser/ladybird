@@ -1730,15 +1730,6 @@ Node const* Node::parent_or_shadow_host_node() const
     return parent();
 }
 
-GC::Ref<NodeList> Node::child_nodes()
-{
-    auto& child_nodes = ensure_rare_data().child_nodes;
-    if (!child_nodes) {
-        child_nodes = NodeList::create_live(*this, RustFFI::CollectionScope::Children, RustFFI::CollectionFilter::All);
-    }
-    return *child_nodes;
-}
-
 GC::RootVector<GC::Ref<Node>> Node::children_as_vector() const
 {
     GC::RootVector<GC::Ref<Node>> nodes;
@@ -2659,11 +2650,6 @@ public:
     static void ensure_rare_data(Node* node)
     {
         (void)node->ensure_rare_data();
-    }
-
-    static Bindings::RustInterfaceCell* create_collection(Node* root, RustFFI::CollectionScope scope, RustFFI::CollectionFilter filter)
-    {
-        return HTMLCollection::create(as<ParentNode>(*root), static_cast<HTMLCollection::Scope>(to_underlying(scope)), { .filter = filter }).ptr();
     }
 
     static void style_engine_staged_first_input(Node* document)
@@ -3994,6 +3980,9 @@ void web_html_invoke_custom_element_form_disabled_callback(Node* element, void* 
 // Defined in Bindings/Rust/src/html/speculative_html_parser.rs.
 extern "C" void web_html_issue_speculative_fetch(Node* document, RustFFI::SpeculativeFetch const*);
 
+// Defined in Bindings/Rust/src/dom/collection.rs.
+extern "C" Bindings::RustInterfaceCell* web_dom_create_collection(Node* root, RustFFI::CollectionScope, RustFFI::CollectionFilter, u8 flags, size_t name);
+
 // NB: What the Rust bindings do for the scrolls of libweb_rust, which it calls through its DOM hooks. Defined in
 //     Libraries/LibWeb/Bindings/Rust/src.
 extern "C" {
@@ -4039,7 +4028,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .highlighted_range_changed = RustRangeHooks::highlighted_range_changed,
     .create_range = RustDOMHooks::create_range,
     .ensure_rare_data = RustDOMHooks::ensure_rare_data,
-    .create_collection = RustDOMHooks::create_collection,
+    .create_collection = web_dom_create_collection,
     .mutation_side_effects = RustDOMHooks::mutation_side_effects,
     .enqueue_mutation_records = RustDOMHooks::enqueue_mutation_records,
     .transient_registered_observer_added = RustDOMHooks::transient_registered_observer_added,
