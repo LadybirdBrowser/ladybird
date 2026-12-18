@@ -1,0 +1,46 @@
+Ladybird loads the extension page directly for New Tab, for the first
+tab of a new window, and for tabs.create() and windows.create() without
+a URL. It keeps explicit URLs, private tabs and windows, and startup
+separate. Chromium does the same for tabs and windows: chrome::NewTab
+and WindowsCreateFunction::OnBrowserWindowCreated open its new tab URL,
+which ExtensionUrlOverrides::HandleChromeURLOverride rewrites. That
+function rewrites direct visits and startup tabs as well.
+
+Firefox uses the override for tabs only. BrowserCommands.openTab and
+ext-tabs.js read the window getter BROWSER_NEW_TAB_URL, and a new window
+gets its page from HomePage.get, a separate setting that Ladybird
+doesn’t have. AboutNewTabRedirectorParent uses defaultURL for an
+explicit visit to about:newtab.
+
+Private tabs and windows keep the built-in page in Ladybird, also when
+the user lets the extension run in private windows. Chromium does the
+same: ExtensionUrlOverrides::HandleChromeURLOverride never rewrites the
+new tab page of an incognito profile. Firefox’s getter does use the
+override in a private window, once the extension is allowed there (the
+pref browser.newtab.privateAllowed, which ext-url-overrides.js sets).
+
+Firefox uses urlOverrides.onManifestEntry to set AboutNewTab.newTabURL
+through ExtensionSettingsStore.addSetting. Its precedenceComparator
+ranks extensions by install date. Ladybird uses install time for
+installed packages and first load order for temporary extensions. It
+keeps an explicit user setting and skips missing files, so an incomplete
+extension can’t replace a working new tab page. Chromium also checks for
+the file, in URLOverridesHandler::Validate. WebKit reads the path in its
+WebExtension::populatePagePropertiesIfNeeded.
+
+In Firefox 162.0.1 and Chromium 149.0.7827.55, tabs.create() without a
+URL loaded the extension’s page as the tab’s first history entry, and
+window.open() gave a blank page. windows.create() without a URL loaded
+the extension’s page in Chromium, and didn’t in Firefox. The tab
+reported the page’s own URL in Firefox, as it does in Ladybird, and
+chrome://newtab/ in Chromium. The rest of the comparison is from
+reading the engine sources only.
+
+A value of the key that names no page in the package, such as an empty
+string or a path with a parent segment, leaves the extension loaded and
+the new tab page as it is. Firefox 162.0.1 and Chromium 149.0.7827.55
+both loaded an extension whose value had a parent segment, plain or
+percent-encoded. Firefox also loaded one with an empty value, an encoded
+slash, or a missing file, and Chromium refused those. Neither loaded an
+extension whose value was an absolute URL, about:newtab, or a number;
+Ladybird refuses only the number.
