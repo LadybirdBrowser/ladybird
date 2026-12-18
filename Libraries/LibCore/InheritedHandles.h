@@ -50,4 +50,11 @@ CORE_API bool is_inherited_handles_environment_entry(StringView);
 CORE_API ErrorOr<Handle> take_inherited_handle(StringView name);
 CORE_API ErrorOr<SocketHandle> take_inherited_socket(StringView name);
 
+#if !defined(AK_OS_WINDOWS)
+// Gives this process a handle under a name, as the process that started it would have. A process that is made as a copy
+// of another gets its handles this way, because it has the environment of the other.
+CORE_API void add_inherited_handle(StringView name, Handle);
+CORE_API void add_inherited_socket(StringView name, SocketHandle);
+#endif
+
 }

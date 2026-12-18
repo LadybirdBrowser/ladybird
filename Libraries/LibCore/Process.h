@@ -210,6 +210,8 @@ public:
 
 private:
 #ifndef AK_OS_WINDOWS
+    friend class Zygote;
+
     Process(pid_t pid = -1)
         : m_pid(pid)
     {

@@ -191,4 +191,20 @@ ErrorOr<SocketHandle> take_inherited_socket(StringView name)
 #endif
 }
 
+#if !defined(AK_OS_WINDOWS)
+void add_inherited_handle(StringView name, Handle handle)
+{
+    VERIFY(is_valid_name(name));
+    VERIFY(!inherited_handle_table().contains(name));
+    inherited_handle_table().set(ByteString { name }, { InheritedHandleKind::Handle, static_cast<u64>(handle.release()) });
+}
+
+void add_inherited_socket(StringView name, SocketHandle socket)
+{
+    VERIFY(is_valid_name(name));
+    VERIFY(!inherited_handle_table().contains(name));
+    inherited_handle_table().set(ByteString { name }, { InheritedHandleKind::Socket, static_cast<u64>(socket.release()) });
+}
+#endif
+
 }

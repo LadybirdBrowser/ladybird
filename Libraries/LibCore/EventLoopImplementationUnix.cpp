@@ -493,6 +493,24 @@ void EventLoopManagerUnix::handle_signal(int signal_number)
     errno = saved_errno;
 }
 
+void EventLoopManagerUnix::did_fork()
+{
+    if (!s_this_thread_data)
+        return;
+    auto& thread_data = *s_this_thread_data;
+    // NB: Signals that were registered before the fork would still be sent to the pipe of the other process.
+    VERIFY(!thread_data.wake_pipe_is_signal_target);
+
+    // Two processes on one pipe would take the wake-ups of each other. The new pipe takes the descriptors of the old
+    // one, because an event loop of the thread remembers them.
+    auto wake_pipe = MUST(Core::System::pipe2(O_CLOEXEC | O_NONBLOCK));
+    // NB: Not dup3(), which macOS does not have. No other thread exists that could start a program in between.
+    for (size_t i = 0; i < 2; ++i) {
+        VERIFY(dup2(wake_pipe[i].fd(), thread_data.wake_pipe_fds[i]) >= 0);
+        VERIFY(fcntl(thread_data.wake_pipe_fds[i], F_SETFD, FD_CLOEXEC) == 0);
+    }
+}
+
 int EventLoopManagerUnix::register_signal(int signal_number, Function<void(int)> handler)
 {
     VERIFY(signal_number > 0 && signal_number < NSIG);
