@@ -9,6 +9,7 @@
 //! https://dom.spec.whatwg.org/#interface-eventtarget
 
 use core::cell::Cell;
+use core::cell::OnceCell;
 use core::cell::UnsafeCell;
 use core::marker::PhantomData;
 use core::marker::PhantomPinned;
@@ -44,7 +45,9 @@ pub struct EventTargetDataField(UnsafeCell<*mut EventTargetData>);
 #[derive(Default)]
 pub struct EventTargetData {
     pub(super) listener_list: EventListenerList,
-    pub(super) event_handlers: EventHandlerMaps,
+    // A listener registered with addEventListener() needs neither the main
+    // world's event handler map nor those of the other worlds.
+    pub(super) event_handlers: OnceCell<Box<EventHandlerMaps>>,
 }
 
 super::trace::member_fields!(EventTargetMember);
@@ -56,7 +59,9 @@ unsafe impl Trace for EventTargetDataField {
         // SAFETY: The field is that of a live event target, whose data does not change while its edges are visited.
         if let Some(data) = unsafe { self.data() } {
             data.listener_list.trace(visitor);
-            data.event_handlers.trace(visitor);
+            if let Some(handlers) = data.event_handlers.get() {
+                handlers.trace(visitor);
+            }
         }
     }
 }
@@ -127,7 +132,9 @@ pub unsafe extern "C" fn rust_dom_event_target_data_external_memory_size(data: *
     };
     size_of::<EventTargetData>()
         + data.listener_list.external_memory_size()
-        + data.event_handlers.external_memory_size()
+        + data.event_handlers.get().map_or(0, |handlers| {
+            size_of::<EventHandlerMaps>() + handlers.external_memory_size()
+        })
 }
 
 // The flags of an event target's core, a bit each in its flags byte, which C++ sets as it constructs the target, from

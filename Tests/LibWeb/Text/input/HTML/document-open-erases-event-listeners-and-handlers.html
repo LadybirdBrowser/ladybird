@@ -12,10 +12,14 @@
         const iframeDocument = iframe.contentDocument;
         const target = iframeDocument.getElementById("target");
 
+        const listenerOnly = iframeDocument.createElement("span");
+        target.appendChild(listenerOnly);
+
         const fired = [];
         iframeWindow.addEventListener("click", () => fired.push("window listener"));
         iframeDocument.addEventListener("click", () => fired.push("document listener"));
         target.addEventListener("click", () => fired.push("element listener"));
+        listenerOnly.addEventListener("click", () => fired.push("listener without a handler"));
         iframeWindow.onclick = () => fired.push("window handler");
         iframeDocument.onclick = () => fired.push("document handler");
         target.onclick = () => fired.push("element handler");
@@ -30,6 +34,7 @@
         iframeWindow.dispatchEvent(new iframeWindow.Event("click"));
         iframeDocument.dispatchEvent(new iframeWindow.Event("click"));
         target.dispatchEvent(new iframeWindow.Event("click"));
+        listenerOnly.dispatchEvent(new iframeWindow.Event("click"));
         println(`fired: ${fired.length === 0 ? "(none)" : fired.join(", ")}`);
 
         iframe.remove();
