@@ -499,6 +499,20 @@ pub extern "C" fn web_dom_token_list_create(
     cell_into_abi(allocate(vm, |_| DOMTokenList::new(element, attribute)))
 }
 
+/// A new DOMTokenList of `element` for `attribute`, for the DOM hook of libweb_rust that makes the DOMTokenLists of the
+/// reflected IDL attributes of elements.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_dom_token_list_create_reflected(
+    element: &LentCppCell<cpp_class::Element>,
+    attribute: TokenListAttribute,
+) -> *mut c_void {
+    let vm = element.vm();
+    let attribute = Utf16FlyString::from_utf8(attribute.local_name());
+    cell_into_abi(allocate(vm, |_| {
+        DOMTokenList::new(CppElement::from_lent(element), attribute)
+    }))
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn web_dom_token_list_attribute_changed(list: &InterfaceCell) {
     let list = list.object::<DOMTokenList>();

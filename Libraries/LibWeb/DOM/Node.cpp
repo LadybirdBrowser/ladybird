@@ -43,7 +43,6 @@
 #include <LibWeb/DOM/CharacterData.h>
 #include <LibWeb/DOM/Comment.h>
 #include <LibWeb/DOM/CommitMessages.h>
-#include <LibWeb/DOM/DOMTokenList.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentFragment.h>
 #include <LibWeb/DOM/DocumentType.h>
@@ -3916,28 +3915,6 @@ public:
         return true;
     }
 
-    static void* create_dom_token_list(Node* element, RustFFI::TokenListAttribute attribute)
-    {
-        switch (attribute) {
-        case RustFFI::TokenListAttribute::For:
-            return DOMTokenList::create(as<Element>(*element), HTML::AttributeNames::for_).ptr();
-        case RustFFI::TokenListAttribute::Rel:
-            return DOMTokenList::create(as<Element>(*element), HTML::AttributeNames::rel).ptr();
-        case RustFFI::TokenListAttribute::Sizes:
-            return DOMTokenList::create(as<Element>(*element), HTML::AttributeNames::sizes).ptr();
-        case RustFFI::TokenListAttribute::Blocking:
-            return DOMTokenList::create(as<Element>(*element), HTML::AttributeNames::blocking).ptr();
-        case RustFFI::TokenListAttribute::Sandbox:
-            return DOMTokenList::create(as<Element>(*element), HTML::AttributeNames::sandbox).ptr();
-        }
-        VERIFY_NOT_REACHED();
-    }
-
-    static void dom_token_list_attribute_changed(void* list)
-    {
-        static_cast<DOMTokenList*>(list)->associated_attribute_changed();
-    }
-
     static void run_reset_algorithm(Node* element)
     {
         as<HTML::HTMLElement>(*element).reset_algorithm();
@@ -3982,6 +3959,12 @@ extern "C" void web_html_issue_speculative_fetch(Node* document, RustFFI::Specul
 
 // Defined in Bindings/Rust/src/dom/collection.rs.
 extern "C" Bindings::RustInterfaceCell* web_dom_create_collection(Node* root, RustFFI::CollectionScope, RustFFI::CollectionFilter, u8 flags, size_t name);
+
+// Defined in Bindings/Rust/src/dom/dom_token_list.rs.
+extern "C" {
+void* web_dom_token_list_create_reflected(Node* element, RustFFI::TokenListAttribute);
+void web_dom_token_list_attribute_changed(void* list);
+}
 
 // NB: What the Rust bindings do for the scrolls of libweb_rust, which it calls through its DOM hooks. Defined in
 //     Libraries/LibWeb/Bindings/Rust/src.
@@ -4054,8 +4037,8 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .disabled_state_may_have_changed = RustDOMHooks::disabled_state_may_have_changed,
         .form_owner_changed = RustDOMHooks::form_owner_changed,
         .click_labeled_control = RustDOMHooks::click_labeled_control,
-        .create_dom_token_list = RustDOMHooks::create_dom_token_list,
-        .dom_token_list_attribute_changed = RustDOMHooks::dom_token_list_attribute_changed,
+        .create_dom_token_list = web_dom_token_list_create_reflected,
+        .dom_token_list_attribute_changed = web_dom_token_list_attribute_changed,
         .run_reset_algorithm = RustDOMHooks::run_reset_algorithm,
         .create_user_agent_shadow_root = RustDOMHooks::create_user_agent_shadow_root,
         .obtain_theme_color = RustDOMHooks::obtain_theme_color,

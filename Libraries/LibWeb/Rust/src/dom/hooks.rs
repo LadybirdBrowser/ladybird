@@ -3220,7 +3220,7 @@ pub enum TokenListAttribute {
 impl TokenListAttribute {
     /// The local name of the content attribute that the DOMTokenList reflects.
     #[inline(always)]
-    pub(crate) const fn local_name(self) -> &'static str {
+    pub const fn local_name(self) -> &'static str {
         match self {
             Self::For => "for",
             Self::Rel => "rel",
