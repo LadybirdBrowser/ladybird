@@ -13,7 +13,7 @@ pub(crate) mod allocation_count;
 mod allocation_tests;
 mod bloom;
 mod cascade;
-pub(in crate::css::style) mod compute;
+pub(crate) mod compute;
 pub(super) mod counters;
 pub(in crate::css::style) mod custom_properties;
 mod custom_property_moves;

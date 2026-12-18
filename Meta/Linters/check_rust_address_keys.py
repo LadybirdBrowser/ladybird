@@ -32,6 +32,7 @@ PATTERN = re.compile(
 )
 
 ALLOWED = {
+    "css/calc.rs": 1,
     "css/computed_values.rs": 1,
     "css/custom_properties.rs": 2,
     "css/parser/syntax_parser/ownership_tests.rs": 2,
@@ -49,6 +50,7 @@ ALLOWED = {
     "css/style/pipeline/sharing.rs": 1,
     "css/style/pipeline/traversal.rs": 1,
     "css/style_compute/ffi_test_stubs.rs": 1,
+    "css/ua_stylesheet_codegen.rs": 5,
 }
 
 

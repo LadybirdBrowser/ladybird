@@ -27,6 +27,7 @@ use crate::css::selector::{
     pseudo_class_from_ffi,
 };
 use crate::css::selector_tree as tree;
+use crate::css::static_data::StaticSlice;
 use crate::css::style::AtomLeases;
 use crate::css::style::index::StyleAtomID;
 
@@ -34,9 +35,17 @@ use crate::css::style::index::StyleAtomID;
 /// takes: what a cache keyed by a selector names its arena by, where an address could be reused
 /// by the arena of a later parse.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub(crate) struct SelectorArenaSerial(u64);
+pub struct SelectorArenaSerial(u64);
 
 impl SelectorArenaSerial {
+    pub const fn from_raw(raw: u64) -> Self {
+        Self(raw)
+    }
+
+    pub const fn raw(self) -> u64 {
+        self.0
+    }
+
     /// The next serial of the process, from `next`, the counter of its process style.
     pub(crate) fn next(next: &std::sync::atomic::AtomicU64) -> Self {
         Self(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
@@ -45,7 +54,7 @@ impl SelectorArenaSerial {
 
 /// Where a selector list starts in its arena.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub(crate) struct ListStart(u32);
+pub struct ListStart(pub u32);
 
 /// A component's position in its arena.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -116,9 +125,9 @@ impl NestingTarget {
 
 /// A run of entries in one of an arena's pools.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct PoolRange {
-    start: u32,
-    length: u32,
+pub struct PoolRange {
+    pub start: u32,
+    pub length: u32,
 }
 
 impl PoolRange {
@@ -226,7 +235,7 @@ const COMPOUND_LENGTH_BITS: u32 = 0xf << COMPOUND_LENGTH_SHIFT;
 /// The kind, relation and flags of a component, in 32 bits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(transparent)]
-struct ComponentBits(u32);
+pub struct ComponentBits(pub u32);
 
 impl ComponentBits {
     fn new(kind: ComponentKind) -> Self {
@@ -302,10 +311,10 @@ impl ComponentBits {
 /// relation to the compound left of it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(C)]
-struct Component {
-    bits: ComponentBits,
+pub struct Component {
+    pub bits: ComponentBits,
     /// What `bits` says it is: an atom, a list start, an inline `an+b`, or an index in a pool.
-    data: u32,
+    pub data: u32,
 }
 const _: () = assert!(size_of::<Component>() == 8);
 
@@ -314,31 +323,31 @@ const NONE: u32 = u32::MAX;
 
 /// A name written with an explicit namespace prefix.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct QualifiedRare {
-    prefix: StyleAtomID,
-    local: StyleAtomID,
+pub struct QualifiedRare {
+    pub prefix: StyleAtomID,
+    pub local: StyleAtomID,
 }
 
 /// `[x op v]`. The operator and case live in the component's pseudo bits, the namespace in its
 /// namespace bits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct AttributeRare {
-    name: QualifiedRare,
-    value: StyleAtomID,
-    text: PoolRange,
+pub struct AttributeRare {
+    pub name: QualifiedRare,
+    pub value: StyleAtomID,
+    pub text: PoolRange,
 }
 
 /// `:nth-*()` outside the inline range, or with `of S`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct NthRare {
-    a: i32,
-    b: i32,
-    of: u32,
+pub struct NthRare {
+    pub a: i32,
+    pub b: i32,
+    pub of: u32,
 }
 
 /// The arguments of a pseudo-class that takes something other than selectors.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ArgumentRare {
+pub enum ArgumentRare {
     /// `:dir()`, `:state()` and the other pseudo-classes taking one identifier.
     Ident {
         text: PoolRange,
@@ -355,14 +364,14 @@ const STRING_BIT: u32 = 1 << 31;
 
 /// What a pseudo-element names beside its kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct PseudoElementRare {
-    serialized_name: Option<PoolRange>,
-    value: PseudoElementRareValue,
-    identifier_identities: PoolRange,
+pub struct PseudoElementRare {
+    pub serialized_name: Option<PoolRange>,
+    pub value: PseudoElementRareValue,
+    pub identifier_identities: PoolRange,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum PseudoElementRareValue {
+pub enum PseudoElementRareValue {
     None,
     CompoundSelector(ListStart),
     /// Ranges into the arena's text ranges.
@@ -488,41 +497,107 @@ impl NamespaceDeclarations {
     }
 }
 
+#[derive(Debug)]
+enum ArenaLeases {
+    Dynamic(AtomLeases),
+    Static(&'static [StyleAtomID]),
+}
+
+impl ArenaLeases {
+    fn atoms(&self) -> &[StyleAtomID] {
+        match self {
+            Self::Dynamic(leases) => leases.atoms(),
+            Self::Static(atoms) => atoms,
+        }
+    }
+}
+
 /// The selectors of one parsed list and the lists nested in it. Immutable once built, and shared
 /// by every document and thread that reaches the list.
 #[derive(Debug)]
-pub(crate) struct SelectorArena {
-    components: Box<[Component]>,
-    qualified: Box<[QualifiedRare]>,
-    attributes: Box<[AttributeRare]>,
-    nths: Box<[NthRare]>,
-    arguments: Box<[ArgumentRare]>,
-    pseudo_elements: Box<[PseudoElementRare]>,
-    atoms: Box<[StyleAtomID]>,
-    numbers: Box<[i64]>,
-    text_ranges: Box<[PoolRange]>,
-    text: Box<[u16]>,
+pub struct SelectorArena {
+    pub(crate) components: StaticSlice<Component>,
+    pub(crate) qualified: StaticSlice<QualifiedRare>,
+    pub(crate) attributes: StaticSlice<AttributeRare>,
+    pub(crate) nths: StaticSlice<NthRare>,
+    pub(crate) arguments: StaticSlice<ArgumentRare>,
+    pub(crate) pseudo_elements: StaticSlice<PseudoElementRare>,
+    pub(crate) atoms: StaticSlice<StyleAtomID>,
+    pub(crate) numbers: StaticSlice<i64>,
+    pub(crate) text_ranges: StaticSlice<PoolRange>,
+    pub(crate) text: StaticSlice<u16>,
     /// Where the selectors of each style rule the arena holds start, by the rule's ordinal: what a
     /// `&` naming the rule reads.
-    rule_lists: Box<[ListStart]>,
+    pub(crate) rule_lists: StaticSlice<ListStart>,
     /// The `@namespace` declarations of the sheet the selectors are of: the default namespace, and
     /// the prefixes, each followed by the namespace it names, in `atoms`.
-    default_namespace: Option<StyleAtomID>,
-    namespace_prefixes: PoolRange,
-    serial: SelectorArenaSerial,
+    pub(crate) default_namespace: Option<StyleAtomID>,
+    pub(crate) namespace_prefixes: PoolRange,
+    pub(crate) serial: SelectorArenaSerial,
     /// The dispatch bloom bits of each compound, as [`compound_bloom`](Self::compound_bloom) says, by where the
     /// compound starts, in the order of the components. Matching reads these far more often than the shapes, so they
     /// are in an array of their own.
-    compound_blooms: Box<[u64]>,
+    pub(crate) compound_blooms: StaticSlice<u64>,
     /// The shape of each compound's own tests, as [`compound_shape`](Self::compound_shape) says, or
     /// [`NO_SHAPE`], numbered as `compound_blooms` is.
-    compound_shapes: Box<[u32]>,
+    pub(crate) compound_shapes: StaticSlice<u32>,
     /// Which components start a compound, a bit each, which the compounds are numbered by.
-    compound_starts: Box<[u64]>,
+    pub(crate) compound_starts: StaticSlice<u64>,
     /// How many compounds start before each word of `compound_starts`, so that a compound's bloom
     /// and shape are found from where it starts without a search.
-    compound_ranks: Box<[u32]>,
-    _leases: AtomLeases,
+    pub(crate) compound_ranks: StaticSlice<u32>,
+    _leases: ArenaLeases,
+}
+
+impl SelectorArena {
+    #[allow(clippy::too_many_arguments)]
+    pub const fn new_static(
+        components: &'static [Component],
+        qualified: &'static [QualifiedRare],
+        attributes: &'static [AttributeRare],
+        nths: &'static [NthRare],
+        arguments: &'static [ArgumentRare],
+        pseudo_elements: &'static [PseudoElementRare],
+        atoms: &'static [StyleAtomID],
+        numbers: &'static [i64],
+        text_ranges: &'static [PoolRange],
+        text: &'static [u16],
+        rule_lists: &'static [ListStart],
+        default_namespace: Option<StyleAtomID>,
+        namespace_prefixes: PoolRange,
+        serial: SelectorArenaSerial,
+        compound_blooms: &'static [u64],
+        compound_shapes: &'static [u32],
+        compound_starts: &'static [u64],
+        compound_ranks: &'static [u32],
+        leased_atoms: &'static [StyleAtomID],
+    ) -> Self {
+        Self {
+            components: StaticSlice::from_static(components),
+            qualified: StaticSlice::from_static(qualified),
+            attributes: StaticSlice::from_static(attributes),
+            nths: StaticSlice::from_static(nths),
+            arguments: StaticSlice::from_static(arguments),
+            pseudo_elements: StaticSlice::from_static(pseudo_elements),
+            atoms: StaticSlice::from_static(atoms),
+            numbers: StaticSlice::from_static(numbers),
+            text_ranges: StaticSlice::from_static(text_ranges),
+            text: StaticSlice::from_static(text),
+            rule_lists: StaticSlice::from_static(rule_lists),
+            default_namespace,
+            namespace_prefixes,
+            serial,
+            compound_blooms: StaticSlice::from_static(compound_blooms),
+            compound_shapes: StaticSlice::from_static(compound_shapes),
+            compound_starts: StaticSlice::from_static(compound_starts),
+            compound_ranks: StaticSlice::from_static(compound_ranks),
+            _leases: ArenaLeases::Static(leased_atoms),
+        }
+    }
+
+    pub(crate) fn leased_atoms_slice(&self) -> &[StyleAtomID] {
+        self._leases.atoms()
+    }
 }
 
 /// The classes and attribute names the elements a relative selector is matched by carry, as their bits in the Bloom
@@ -1732,12 +1807,35 @@ pub fn search_text_match_filter(simple: &SimpleSelector<'_>) -> Option<SearchTex
 
 /// The arena a sheet's selectors go into as its parse finishes them, which every handle to them
 /// holds from the start and reads once the parse froze it.
-type SharedArena = Arc<std::sync::OnceLock<SelectorArena>>;
+#[derive(Clone, Debug)]
+enum SharedArena {
+    Dynamic(Arc<std::sync::OnceLock<SelectorArena>>),
+    Static(&'static SelectorArena),
+}
+
+impl SharedArena {
+    fn ptr_eq(first: &Self, second: &Self) -> bool {
+        match (first, second) {
+            (Self::Dynamic(first), Self::Dynamic(second)) => Arc::ptr_eq(first, second),
+            (Self::Static(first), Self::Static(second)) => std::ptr::eq(*first, *second),
+            _ => false,
+        }
+    }
+}
+
+impl Default for SharedArena {
+    fn default() -> Self {
+        Self::Dynamic(Arc::default())
+    }
+}
 
 fn frozen(arena: &SharedArena) -> &SelectorArena {
-    arena
-        .get()
-        .expect("a sheet's selectors are read once its parse has finished them")
+    match arena {
+        SharedArena::Dynamic(arena) => arena
+            .get()
+            .expect("a sheet's selectors are read once its parse has finished them"),
+        SharedArena::Static(arena) => arena,
+    }
 }
 
 /// Packs the selector lists of one parse, a whole sheet's or one list's, into one arena, which it
@@ -1764,19 +1862,22 @@ impl SheetSelectorsBuilder {
         let start = self.builder.push_list(list, nesting);
         self.names.extend(names);
         SelectorListRef {
-            arena: Arc::clone(&self.arena),
+            arena: self.arena.clone(),
             start,
         }
     }
 
     /// The arena the lists are packed into, which finds a list again by where it starts.
     pub(crate) fn arena(&self) -> SelectorArenaHandle {
-        SelectorArenaHandle(Arc::clone(&self.arena))
+        SelectorArenaHandle(self.arena.clone())
     }
 
     /// Where `list`, a list packed here, starts in the arena.
     pub(crate) fn start_of(&self, list: &SelectorListRef) -> Option<ListStart> {
-        assert!(Arc::ptr_eq(&self.arena, &list.arena), "the list is of another arena");
+        assert!(
+            SharedArena::ptr_eq(&self.arena, &list.arena),
+            "the list is of another arena"
+        );
         list.start
     }
 
@@ -1823,13 +1924,21 @@ impl SheetSelectorsBuilder {
 /// The arena of the selector lists of one parse, which finds a list by where it starts. A sheet holds its arena once,
 /// so that each of its rules holds no more than where its list starts.
 #[derive(Clone)]
-pub(crate) struct SelectorArenaHandle(SharedArena);
+pub struct SelectorArenaHandle(SharedArena);
 
 impl SelectorArenaHandle {
+    pub const fn from_static(arena: &'static SelectorArena) -> Self {
+        Self(SharedArena::Static(arena))
+    }
+
+    pub(crate) fn frozen(&self) -> &SelectorArena {
+        frozen(&self.0)
+    }
+
     /// The list of the arena that starts at `start`.
     pub(crate) fn list(&self, start: Option<ListStart>) -> SelectorListRef {
         SelectorListRef {
-            arena: Arc::clone(&self.0),
+            arena: self.0.clone(),
             start,
         }
     }
@@ -1849,7 +1958,10 @@ type CompoundShapeKey = smallvec::SmallVec<[(u32, u32); 6]>;
 impl Drop for SheetSelectorsBuilder {
     fn drop(&mut self) {
         let arena = std::mem::take(&mut self.builder).finish();
-        assert!(self.arena.set(arena).is_ok(), "a sheet's selectors are frozen once");
+        let SharedArena::Dynamic(cell) = &self.arena else {
+            unreachable!("SheetSelectorsBuilder always owns a dynamic arena")
+        };
+        assert!(cell.set(arena).is_ok(), "a sheet's selectors are frozen once");
     }
 }
 
@@ -1943,7 +2055,7 @@ impl SelectorListRef {
     pub(crate) fn list_at_offset(&self, offset: u32) -> Self {
         assert!(offset < self.arena_len(), "a list starts inside its arena");
         Self {
-            arena: Arc::clone(&self.arena),
+            arena: self.arena.clone(),
             start: Some(ListStart(offset)),
         }
     }
@@ -1991,7 +2103,7 @@ impl SelectorListRef {
     /// Each selector of the list, holding the arena.
     pub fn owned(&self) -> impl Iterator<Item = SelectorRef> + '_ {
         self.iter().map(|selector| SelectorRef {
-            arena: Arc::clone(&self.arena),
+            arena: self.arena.clone(),
             at: selector.at,
         })
     }
@@ -2440,25 +2552,27 @@ impl Builder {
             .chain(self.namespace_prefixes)
             .chain(qualified_names.iter().map(crate::css::style::AtomLease::atom));
         let mut arena = SelectorArena {
-            components: self.components.into_boxed_slice(),
-            qualified: self.qualified.into_boxed_slice(),
-            attributes: self.attributes.into_boxed_slice(),
-            nths: self.nths.into_boxed_slice(),
-            arguments: self.arguments.into_boxed_slice(),
-            pseudo_elements: self.pseudo_elements.into_boxed_slice(),
-            atoms: self.atoms.into_boxed_slice(),
-            numbers: self.numbers.into_boxed_slice(),
-            text_ranges: self.text_ranges.into_boxed_slice(),
-            text: self.text.into_boxed_slice(),
-            rule_lists: self.rule_lists.into_boxed_slice(),
-            _leases: crate::css::style::process_atoms().lease(self.leased.into_iter().chain(namespace_atoms)),
+            components: self.components.into(),
+            qualified: self.qualified.into(),
+            attributes: self.attributes.into(),
+            nths: self.nths.into(),
+            arguments: self.arguments.into(),
+            pseudo_elements: self.pseudo_elements.into(),
+            atoms: self.atoms.into(),
+            numbers: self.numbers.into(),
+            text_ranges: self.text_ranges.into(),
+            text: self.text.into(),
+            rule_lists: self.rule_lists.into(),
+            _leases: ArenaLeases::Dynamic(
+                crate::css::style::process_atoms().lease(self.leased.into_iter().chain(namespace_atoms)),
+            ),
             default_namespace: self.default_namespace,
             namespace_prefixes,
             serial: crate::render_state::process_style().next_selector_arena_serial(),
-            compound_blooms: Box::default(),
-            compound_shapes: Box::default(),
-            compound_starts: Box::default(),
-            compound_ranks: Box::default(),
+            compound_blooms: StaticSlice::empty(),
+            compound_shapes: StaticSlice::empty(),
+            compound_starts: StaticSlice::empty(),
+            compound_ranks: StaticSlice::empty(),
         };
         arena.mark_selector_facts();
         arena
@@ -2507,7 +2621,7 @@ impl SelectorArena {
             })
             .collect();
         for at in search_text_filters {
-            self.components[at].bits.0 |= SEARCH_TEXT_FILTER;
+            self.components.as_mut_slice()[at].bits.0 |= SEARCH_TEXT_FILTER;
         }
         // NB: Every component is of one selector, which its last component, the one ending the leftmost compound,
         //     ends.
@@ -2545,7 +2659,7 @@ impl SelectorArena {
             start = index + 1;
         }
         for (start, flags) in facts {
-            self.components[start].bits.0 |= flags;
+            self.components.as_mut_slice()[start].bits.0 |= flags;
         }
         self.mark_compound_lengths();
         self.note_compound_facts();
@@ -2579,23 +2693,24 @@ impl SelectorArena {
         let mut numbers = std::mem::take(&mut self.numbers).into_vec();
         numbers.reserve_exact(noted.len() * 2);
         for (anchor, keys, folds) in noted {
-            self.components[anchor].data = ((index_u32(numbers.len()) + 1) << 1) | u32::from(folds);
+            self.components.as_mut_slice()[anchor].data = ((index_u32(numbers.len()) + 1) << 1) | u32::from(folds);
             numbers.extend([keys.chain.cast_signed(), keys.subject.cast_signed()]);
         }
-        self.numbers = numbers.into_boxed_slice();
+        self.numbers = numbers.into();
     }
 
     /// Write the length of each compound shorter than 16 components on its first component.
     fn mark_compound_lengths(&mut self) {
+        let components = self.components.as_mut_slice();
         let mut start = 0;
-        for index in 0..self.components.len() {
-            if self.components[index].bits.relation() == Relation::SubSelector {
+        for index in 0..components.len() {
+            if components[index].bits.relation() == Relation::SubSelector {
                 continue;
             }
             let length = index + 1 - start;
             if length < 16 {
-                debug_assert_eq!(self.components[start].bits.0 & COMPOUND_LENGTH_BITS, 0);
-                self.components[start].bits.0 |= (length as u32) << COMPOUND_LENGTH_SHIFT;
+                debug_assert_eq!(components[start].bits.0 & COMPOUND_LENGTH_BITS, 0);
+                components[start].bits.0 |= (length as u32) << COMPOUND_LENGTH_SHIFT;
             }
             start = index + 1;
         }
@@ -2620,8 +2735,8 @@ impl SelectorArena {
             ranks.push(before);
             before += word.count_ones();
         }
-        self.compound_starts = starts.into_boxed_slice();
-        self.compound_ranks = ranks.into_boxed_slice();
+        self.compound_starts = starts.into();
+        self.compound_ranks = ranks.into();
         let mut shapes: crate::css::style::fast_hash::FastMap<CompoundShapeKey, u32> = Default::default();
         let mut blooms = Vec::with_capacity(ends.len());
         let mut compound_shapes = Vec::with_capacity(ends.len());
@@ -2632,8 +2747,8 @@ impl SelectorArena {
             blooms.push(self.compound_bloom(start..end, &blooms));
             start = end;
         }
-        self.compound_blooms = blooms.into_boxed_slice();
-        self.compound_shapes = compound_shapes.into_boxed_slice();
+        self.compound_blooms = blooms.into();
+        self.compound_shapes = compound_shapes.into();
     }
 
     /// The dispatch bloom bits of the ids, classes, types and attributes written in ASCII lowercase and states the
@@ -2921,13 +3036,13 @@ impl SelectorListRef {
     /// Whether both are the same list of the same arena, not only equal ones.
     #[cfg(test)]
     pub(crate) fn is_same_list(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.arena, &other.arena) && self.start == other.start
+        SharedArena::ptr_eq(&self.arena, &other.arena) && self.start == other.start
     }
 }
 
 impl PartialEq for SelectorListRef {
     fn eq(&self, other: &Self) -> bool {
         self.start == other.start
-            && (Arc::ptr_eq(&self.arena, &other.arena) || frozen(&self.arena) == frozen(&other.arena))
+            && (SharedArena::ptr_eq(&self.arena, &other.arena) || frozen(&self.arena) == frozen(&other.arena))
     }
 }

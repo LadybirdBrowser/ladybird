@@ -58,6 +58,7 @@ use crate::css::selector_parser::{
 };
 use crate::css::serialize::TextSink;
 use crate::css::serialize::serialize_component_values_to_utf16;
+use crate::css::static_data::{StaticArc, StaticSlice, UserAgentStyleSheetKind, preparsed_ua_stylesheets};
 use crate::css::style_compute::value_is_computationally_independent;
 use crate::css::style_rule::StyleRule;
 use crate::css::style_value::{RetainedRequestUrlModifierList, RetainedString, StyleValueBox, StyleValueData};
@@ -75,7 +76,7 @@ mod structure;
 
 #[cfg(test)]
 mod ownership_tests;
-pub(crate) use shared_rules::{ParsedRuleList, SharedRule};
+pub(crate) use shared_rules::{ParsedRuleList, SharedRule, SharedSheet};
 pub(crate) use structure::DeclarationValue;
 use structure::{Parser, source_of};
 
@@ -115,7 +116,7 @@ enum PagePseudoClass {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ParsedRuleKind {
+pub enum ParsedRuleKind {
     Qualified,
     Invalid,
     Unknown,
@@ -1533,18 +1534,18 @@ pub enum FfiDeclarationRejection {
     InvalidValue,
 }
 
-struct ParsedDeclarationList {
-    local_identity: u64,
-    source_position: Option<(u32, u32)>,
-    declaration_block: Option<SharedDeclarationBlock>,
-    descriptor_block: Option<Arc<DescriptorBlockData>>,
+pub struct ParsedDeclarationList {
+    pub local_identity: u64,
+    pub source_position: Option<(u32, u32)>,
+    pub declaration_block: Option<SharedDeclarationBlock>,
+    pub descriptor_block: Option<StaticArc<DescriptorBlockData>>,
 }
 
-enum ParsedRuleChild {
+pub enum ParsedRuleChild {
     /// A rule, by its index among the rules of the sheet.
     Rule(u32),
-    /// Boxed, as most children are rules, which would otherwise each pay for a declaration list.
-    Declarations(Box<ParsedDeclarationList>),
+    /// Heap- or statically-allocated declaration list, kept behind one pointer since most children are rules.
+    Declarations(StaticArc<ParsedDeclarationList>),
 }
 
 fn declaration_block_from_blocks<'a>(
@@ -1661,23 +1662,56 @@ struct ParsedDeclaration {
     font_feature_value_count: usize,
 }
 
-struct ParsedRule {
-    local_identity: u32,
-    is_qualified: bool,
-    rule_kind: ParsedRuleKind,
-    has_block: bool,
-    has_source_position: bool,
-    start_line: u32,
-    start_column: u32,
+pub struct ParsedRule {
+    pub(crate) local_identity: u32,
+    pub(crate) is_qualified: bool,
+    pub(crate) rule_kind: ParsedRuleKind,
+    pub(crate) has_block: bool,
+    pub(crate) has_source_position: bool,
+    pub(crate) start_line: u32,
+    pub(crate) start_column: u32,
     /// Where the children of the rule start among the children of the sheet, and how many there are. A rule without
     /// child rules or declarations, as most style rules are, has none there.
-    first_child: u32,
-    child_count: u32,
+    pub(crate) first_child: u32,
+    pub(crate) child_count: u32,
     /// Where the positions among its children of the rules the CSSOM sees start among the native children of the
     /// sheet, and how many there are.
-    first_native_child: u32,
-    native_child_count: u32,
-    payload: ParsedRulePayload,
+    pub(crate) first_native_child: u32,
+    pub(crate) native_child_count: u32,
+    pub(crate) payload: ParsedRulePayload,
+}
+
+impl ParsedRule {
+    #[allow(clippy::too_many_arguments)]
+    pub const fn new_static(
+        local_identity: u32,
+        is_qualified: bool,
+        rule_kind: ParsedRuleKind,
+        has_block: bool,
+        has_source_position: bool,
+        start_line: u32,
+        start_column: u32,
+        first_child: u32,
+        child_count: u32,
+        first_native_child: u32,
+        native_child_count: u32,
+        payload: ParsedRulePayload,
+    ) -> Self {
+        Self {
+            local_identity,
+            is_qualified,
+            rule_kind,
+            has_block,
+            has_source_position,
+            start_line,
+            start_column,
+            first_child,
+            child_count,
+            first_native_child,
+            native_child_count,
+            payload,
+        }
+    }
 }
 
 // Most of a sheet's parse graph is its rules.
@@ -1687,7 +1721,7 @@ const _: () = assert!(size_of::<ParsedRule>() == 48);
 /// What a rule holds of its own kind: a style rule its selectors and declarations, an at-rule its
 /// condition, name or definition. Most of a sheet's rules are style rules, so each rule holds the
 /// payload of its own kind alone, rather than an empty slot for the payload of every other kind.
-enum ParsedRulePayload {
+pub enum ParsedRulePayload {
     None,
     Style {
         /// Where the rule's selector list starts in the selector arena of the sheet, which holds the arena once for all
@@ -1695,15 +1729,15 @@ enum ParsedRulePayload {
         selectors: Option<RuleSelectors>,
         declaration_block: SharedDeclarationBlock,
     },
-    Keyframe(Arc<KeyframeData>),
+    Keyframe(StaticArc<KeyframeData>),
     Import(Box<ImportPayload>),
-    Media(Arc<MediaListData>),
+    Media(StaticArc<MediaListData>),
     Supports(Arc<FfiQueryHandle>),
     Container(Arc<ContainerConditionsData>),
     Scope(Arc<ScopeSelectors>),
-    Layer(Arc<LayerNames>),
+    Layer(StaticArc<LayerNames>),
     Page(Box<PagePayload>),
-    FontFace(Arc<DescriptorBlockData>),
+    FontFace(StaticArc<DescriptorBlockData>),
     FontFeatureValues(Arc<FontFeatureValuesData>),
     /// A block of `@font-feature-values`, such as `@swash`, which its parent reads.
     FontFeatureValuesRule(FontFeatureValuesRuleKind),
@@ -1711,29 +1745,29 @@ enum ParsedRulePayload {
     /// A margin rule, whose name is in ASCII lowercase.
     Margin(Box<NamedBlockPayload>),
     PositionTry(Box<NamedBlockPayload>),
-    CounterStyle(Arc<CounterStyleData>),
+    CounterStyle(StaticArc<CounterStyleData>),
     FontPaletteValues(Arc<FontPaletteValuesData>),
-    Namespace(Arc<NamespaceRuleData>),
+    Namespace(StaticArc<NamespaceRuleData>),
     Property(Arc<PropertyRuleData>),
     Function(Arc<FunctionSignature>),
 }
 
 /// Where a style rule's selector list starts in the selector arena of its sheet.
 #[derive(Clone, Copy)]
-struct RuleSelectors(Option<crate::css::selector_arena::ListStart>);
+pub struct RuleSelectors(pub Option<crate::css::selector_arena::ListStart>);
 
 // NB: The payloads of rare rules that hold two things are boxed, so that they do not make every rule larger.
-struct ImportPayload {
+pub struct ImportPayload {
     import_rule: Arc<ImportRuleData>,
-    media_list: Arc<MediaListData>,
+    media_list: StaticArc<MediaListData>,
 }
 
-struct PagePayload {
+pub struct PagePayload {
     selectors: Arc<PageSelectorList>,
-    descriptors: Arc<DescriptorBlockData>,
+    descriptors: StaticArc<DescriptorBlockData>,
 }
 
-struct NamedBlockPayload {
+pub struct NamedBlockPayload {
     name: CssString,
     declaration_block: SharedDeclarationBlock,
 }
@@ -1774,7 +1808,7 @@ impl ParsedRule {
         }
     }
 
-    fn keyframe(&self) -> Option<&Arc<KeyframeData>> {
+    fn keyframe(&self) -> Option<&StaticArc<KeyframeData>> {
         match &self.payload {
             ParsedRulePayload::Keyframe(keyframe) => Some(keyframe),
             _ => None,
@@ -1788,7 +1822,7 @@ impl ParsedRule {
         }
     }
 
-    fn media_list(&self) -> Option<&Arc<MediaListData>> {
+    fn media_list(&self) -> Option<&StaticArc<MediaListData>> {
         match &self.payload {
             ParsedRulePayload::Import(payload) => Some(&payload.media_list),
             ParsedRulePayload::Media(media_list) => Some(media_list),
@@ -1818,7 +1852,7 @@ impl ParsedRule {
         }
     }
 
-    fn layer_names(&self) -> Option<&Arc<LayerNames>> {
+    fn layer_names(&self) -> Option<&StaticArc<LayerNames>> {
         match &self.payload {
             ParsedRulePayload::Layer(names) => Some(names),
             _ => None,
@@ -1833,7 +1867,7 @@ impl ParsedRule {
     }
 
     /// The descriptors of a rule that holds them: `@font-face`, `@page`, `@counter-style` and `@font-palette-values`.
-    fn descriptor_block(&self) -> Option<&Arc<DescriptorBlockData>> {
+    fn descriptor_block(&self) -> Option<&StaticArc<DescriptorBlockData>> {
         match &self.payload {
             ParsedRulePayload::FontFace(descriptors) => Some(descriptors),
             ParsedRulePayload::Page(payload) => Some(&payload.descriptors),
@@ -1871,7 +1905,7 @@ impl ParsedRule {
         }
     }
 
-    fn counter_style(&self) -> Option<&Arc<CounterStyleData>> {
+    fn counter_style(&self) -> Option<&StaticArc<CounterStyleData>> {
         match &self.payload {
             ParsedRulePayload::CounterStyle(counter_style) => Some(counter_style),
             _ => None,
@@ -1885,7 +1919,7 @@ impl ParsedRule {
         }
     }
 
-    fn namespace_rule(&self) -> Option<&Arc<NamespaceRuleData>> {
+    fn namespace_rule(&self) -> Option<&StaticArc<NamespaceRuleData>> {
         match &self.payload {
             ParsedRulePayload::Namespace(namespace) => Some(namespace),
             _ => None,
@@ -2067,36 +2101,77 @@ type ParsedDeclarationValue = (u16, u8, FfiDeclarationRejection, Option<StyleVal
 
 // The shared graph owns typed Rust payloads, independently of any FFI views.
 pub struct ParsedStyleSheet {
-    identity_count: u64,
+    pub(crate) identity_count: u64,
     /// The text the sheet was parsed from, which DevTools shows: one copy for every document the
     /// parse cache gives this parse.
     source_text: SheetSourceText,
     pub(super) cache_metadata: Option<CachedParseMetadata>,
     declarations_kind: NestedDeclarationsKind,
-    values: Box<[u16]>,
+    values: StaticSlice<u16>,
     // Raw declarations remain only for root callbacks and diagnostics.
-    declarations: Box<[ParsedDeclaration]>,
-    root_declarations: Box<[u32]>,
+    declarations: StaticSlice<ParsedDeclaration>,
+    root_declarations: StaticSlice<u32>,
     /// Every rule of the sheet, each after the rules in it.
-    rules: Box<[ParsedRule]>,
+    pub(crate) rules: StaticSlice<ParsedRule>,
     pub(crate) has_layer_or_import_rules: bool,
     pub(crate) has_font_rules: bool,
     pub(crate) has_counter_style_rules: bool,
     /// The arena of the selector lists of the sheet's style rules.
-    selectors: crate::css::selector_arena::SelectorArenaHandle,
+    pub(crate) selectors: crate::css::selector_arena::SelectorArenaHandle,
     /// The indices among `rules` of the top-level rules, in the order of the source.
-    roots: Box<[u32]>,
+    pub(crate) roots: StaticSlice<u32>,
     /// The children of all rules: those of each rule are together.
-    children: Box<[ParsedRuleChild]>,
+    pub(crate) children: StaticSlice<ParsedRuleChild>,
     /// For each rule, the positions among its children of the rules the CSSOM sees.
-    native_children: Box<[u32]>,
-    items: Box<[ParsedRuleChild]>,
-    native_roots: Box<[u32]>,
+    pub(crate) native_children: StaticSlice<u32>,
+    pub(crate) items: StaticSlice<ParsedRuleChild>,
+    pub(crate) native_roots: StaticSlice<u32>,
     /// The positions among `native_roots` of the rules that are, or hold, a rule a media evaluation reads: all of the
     /// sheet an evaluation reaches while the sheet's own media holds as it did.
-    media_holding_roots: Box<[u32]>,
-    diagnostics: Box<[FfiSyntaxDiagnostic]>,
-    declaration_errors: Box<[u32]>,
+    pub(crate) media_holding_roots: StaticSlice<u32>,
+    diagnostics: StaticSlice<FfiSyntaxDiagnostic>,
+    declaration_errors: StaticSlice<u32>,
+}
+
+impl ParsedStyleSheet {
+    #[allow(clippy::too_many_arguments)]
+    pub const fn new_static(
+        identity_count: u64,
+        source_text: &'static str,
+        rules: &'static [ParsedRule],
+        has_layer_or_import_rules: bool,
+        has_font_rules: bool,
+        has_counter_style_rules: bool,
+        selectors: &'static crate::css::selector_arena::SelectorArena,
+        roots: &'static [u32],
+        children: &'static [ParsedRuleChild],
+        native_children: &'static [u32],
+        native_roots: &'static [u32],
+        media_holding_roots: &'static [u32],
+    ) -> Self {
+        Self {
+            identity_count,
+            source_text: SheetSourceText::from_static_utf8(source_text),
+            cache_metadata: None,
+            declarations_kind: NestedDeclarationsKind::Style,
+            values: StaticSlice::empty(),
+            declarations: StaticSlice::empty(),
+            root_declarations: StaticSlice::empty(),
+            rules: StaticSlice::from_static(rules),
+            has_layer_or_import_rules,
+            has_font_rules,
+            has_counter_style_rules,
+            selectors: crate::css::selector_arena::SelectorArenaHandle::from_static(selectors),
+            roots: StaticSlice::from_static(roots),
+            children: StaticSlice::from_static(children),
+            native_children: StaticSlice::from_static(native_children),
+            items: StaticSlice::empty(),
+            native_roots: StaticSlice::from_static(native_roots),
+            media_holding_roots: StaticSlice::from_static(media_holding_roots),
+            diagnostics: StaticSlice::empty(),
+            declaration_errors: StaticSlice::empty(),
+        }
+    }
 }
 
 const _: () = {
@@ -2196,22 +2271,22 @@ impl ParsedStyleSheet {
     }
 
     fn native_rule(
-        self: &Arc<Self>,
+        sheet: &SharedSheet,
         index: u32,
         declarations_kind: NestedDeclarationsKind,
         list: &NativeRuleList,
     ) -> Option<Rc<NativeRule>> {
-        let rule = self.rule(index);
+        let rule = sheet.rule(index);
         let kind = rule.native_type()?;
         // NB: A style rule without nested rules makes its empty list only if the CSSOM asks for it.
         let child_rules = kind
             .child_declarations_kind(declarations_kind)
-            .filter(|_| kind != NativeRuleType::Style || !self.children_of(rule).is_empty())
-            .map(|kind| list.parsed_children(ParsedRuleList::children(self.clone(), index, kind)));
+            .filter(|_| kind != NativeRuleType::Style || !sheet.children_of(rule).is_empty())
+            .map(|kind| list.parsed_children(ParsedRuleList::children(sheet.clone(), index, kind)));
         let position = rule.source_position().filter(|_| kind == NativeRuleType::Style);
         let payload = match kind {
             NativeRuleType::Style => RulePayload::Style(StyleRule::new(
-                self.rule_selectors(rule).unwrap(),
+                sheet.rule_selectors(rule).unwrap(),
                 rule.declaration_block().unwrap().clone(),
             )),
             NativeRuleType::Keyframe => {
@@ -2276,7 +2351,23 @@ impl ParsedStyleSheet {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_css_syntax_native_rules(parse: ArcRef<'_, ParsedStyleSheet>) -> *const NativeRuleList {
-    Rc::into_raw(NativeRuleList::from_parsed(parse.to_arc()))
+    Rc::into_raw(NativeRuleList::from_parsed(SharedSheet::Owned(parse.to_arc())))
+}
+
+/// Returns a native rule list backed by the compile-time parsed UA style sheet for `kind`, or null
+/// if no pre-parsed UA style sheets were registered.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_preparsed_user_agent_stylesheet(kind: UserAgentStyleSheetKind) -> *const NativeRuleList {
+    let Some(sheets) = preparsed_ua_stylesheets() else {
+        return std::ptr::null();
+    };
+    let sheet = match kind {
+        UserAgentStyleSheetKind::Default => sheets.default,
+        UserAgentStyleSheetKind::QuirksMode => sheets.quirks_mode,
+        UserAgentStyleSheetKind::MathML => sheets.mathml,
+        UserAgentStyleSheetKind::SVG => sheets.svg,
+    };
+    Rc::into_raw(NativeRuleList::from_parsed(SharedSheet::Static(sheet)))
 }
 
 #[unsafe(no_mangle)]
@@ -2778,11 +2869,12 @@ impl<'a> SyntaxParseBuilder<'a> {
             *index = new_indices[*index];
             assert_ne!(*index, usize::MAX, "published declaration metadata must be retained");
         }
-        let narrow = |indices: Vec<usize>| -> Box<[u32]> {
+        let narrow = |indices: Vec<usize>| -> StaticSlice<u32> {
             indices
                 .into_iter()
                 .map(|index| u32::try_from(index).expect("style sheet has too many declarations"))
-                .collect()
+                .collect::<Vec<_>>()
+                .into()
         };
         let mut parsed = ParsedStyleSheet {
             selectors,
@@ -2793,17 +2885,17 @@ impl<'a> SyntaxParseBuilder<'a> {
             source_text: SheetSourceText::empty(),
             cache_metadata: None,
             declarations_kind: self.declarations_kind,
-            values: values.into_boxed_slice(),
-            declarations: declarations.into_boxed_slice(),
+            values: values.into(),
+            declarations: declarations.into(),
             root_declarations: narrow(root_declarations),
-            rules: self.rules.into_boxed_slice(),
-            roots: self.roots.into_boxed_slice(),
-            children: self.children.into_boxed_slice(),
-            native_children: self.native_children.into_boxed_slice(),
-            items: self.items.into_boxed_slice(),
-            native_roots: Box::default(),
-            media_holding_roots: Box::default(),
-            diagnostics: self.diagnostics.into_boxed_slice(),
+            rules: self.rules.into(),
+            roots: self.roots.into(),
+            children: self.children.into(),
+            native_children: self.native_children.into(),
+            items: self.items.into(),
+            native_roots: StaticSlice::empty(),
+            media_holding_roots: StaticSlice::empty(),
+            diagnostics: self.diagnostics.into(),
             declaration_errors: narrow(declaration_errors),
         };
         parsed.native_roots = if parsed.items.is_empty() {
@@ -2817,9 +2909,12 @@ impl<'a> SyntaxParseBuilder<'a> {
                         .native_type()
                         .map(|_| shared_rules::narrow_index(position))
                 })
-                .collect()
+                .collect::<Vec<_>>()
+                .into()
         } else {
-            shared_rules::native_child_indices(&parsed.rules, &parsed.items, None).collect()
+            shared_rules::native_child_indices(&parsed.rules, &parsed.items, None)
+                .collect::<Vec<_>>()
+                .into()
         };
         parsed.media_holding_roots = (0..parsed.native_roots.len())
             .filter(|&position| {
@@ -2835,7 +2930,8 @@ impl<'a> SyntaxParseBuilder<'a> {
                 }
             })
             .map(shared_rules::narrow_index)
-            .collect();
+            .collect::<Vec<_>>()
+            .into();
         parsed
     }
 
@@ -3156,7 +3252,7 @@ impl<'a> SyntaxParseBuilder<'a> {
         &mut self,
         declarations: &[Declaration],
         font_feature_maximum_value_count: Option<usize>,
-    ) -> (usize, usize, Option<Arc<DescriptorBlockData>>) {
+    ) -> (usize, usize, Option<StaticArc<DescriptorBlockData>>) {
         let start = self.declarations.len();
         if let Some(context) = self.parse_context
             && declarations
@@ -3170,7 +3266,7 @@ impl<'a> SyntaxParseBuilder<'a> {
             return (
                 start,
                 self.declarations.len() - start,
-                Some(Arc::new(DescriptorBlockData {
+                Some(StaticArc::new(DescriptorBlockData {
                     descriptors: descriptors.into_iter().collect(),
                 })),
             );
@@ -3268,7 +3364,7 @@ impl<'a> SyntaxParseBuilder<'a> {
             let narrow = |value: usize| u32::try_from(value).expect("style sheet text exceeds u32");
             (narrow(first.start_line), narrow(first.start_column))
         });
-        ParsedRuleChild::Declarations(Box::new(ParsedDeclarationList {
+        ParsedRuleChild::Declarations(StaticArc::new(ParsedDeclarationList {
             local_identity,
             source_position,
             declaration_block,
@@ -3304,9 +3400,9 @@ impl<'a> SyntaxParseBuilder<'a> {
         Some((list, ordinal))
     }
 
-    fn rule_descriptors(children: &[ParsedRuleChild], kind: ParsedRuleKind) -> Option<Arc<DescriptorBlockData>> {
+    fn rule_descriptors(children: &[ParsedRuleChild], kind: ParsedRuleKind) -> Option<StaticArc<DescriptorBlockData>> {
         // NB: A single list's block is shared as is; the descriptors are merged only once a second list appends.
-        let mut first: Option<&Arc<DescriptorBlockData>> = None;
+        let mut first: Option<&StaticArc<DescriptorBlockData>> = None;
         let mut merged: Option<Vec<DescriptorData>> = None;
         for child in children {
             let ParsedRuleChild::Declarations(child) = child else {
@@ -3326,7 +3422,7 @@ impl<'a> SyntaxParseBuilder<'a> {
             }
         }
         let data = match merged {
-            Some(merged) => Some(Arc::new(DescriptorBlockData {
+            Some(merged) => Some(StaticArc::new(DescriptorBlockData {
                 descriptors: merged.into_iter().collect(),
             })),
             None => first.cloned(),
@@ -3546,8 +3642,8 @@ impl<'a> SyntaxParseBuilder<'a> {
             ParsedRulePrelude::Unparsed | ParsedRulePrelude::Invalid | ParsedRulePrelude::Empty => {}
             ParsedRulePrelude::Name(name) => {
                 if rule_kind == ParsedRuleKind::Layer {
-                    layer_names = Some(Arc::new(LayerNames {
-                        names: vec![CssString::from_utf16(&name)].into_boxed_slice(),
+                    layer_names = Some(StaticArc::new(LayerNames {
+                        names: vec![CssString::from_utf16(&name)].into(),
                     }));
                 } else {
                     parsed_prelude_name = Some(name);
@@ -3555,16 +3651,16 @@ impl<'a> SyntaxParseBuilder<'a> {
             }
             ParsedRulePrelude::Names(names) => {
                 if rule_kind == ParsedRuleKind::Layer {
-                    layer_names = Some(Arc::new(LayerNames {
-                        names: names.iter().map(|name| CssString::from_utf16(name)).collect(),
+                    layer_names = Some(StaticArc::new(LayerNames {
+                        names: names.iter().map(|name| CssString::from_utf16(name)).collect::<Vec<_>>().into(),
                     }));
                 }
             }
             ParsedRulePrelude::KeyframeSelectors(selectors) => {
-                keyframe_keys = Some(selectors.into_boxed_slice());
+                keyframe_keys = Some(selectors.into());
             }
             ParsedRulePrelude::Namespace { prefix, uri } => {
-                namespace_rule = Some(Arc::new(NamespaceRuleData {
+                namespace_rule = Some(StaticArc::new(NamespaceRuleData {
                     prefix: CssString::from_utf16(prefix.as_deref().unwrap_or_default()),
                     uri: CssString::from_utf16(&uri),
                 }));
@@ -3633,7 +3729,7 @@ impl<'a> SyntaxParseBuilder<'a> {
                         .map(|supports| expression_query_handle(supports, QueryKind::Supports)),
                     scope: scope_selectors.clone(),
                 }));
-                media_list = Some(Arc::new(MediaListData::from_queries(import.media_queries)));
+                media_list = Some(StaticArc::new(MediaListData::from_queries(import.media_queries)));
             }
             ParsedRulePrelude::Function {
                 name,
@@ -3669,7 +3765,7 @@ impl<'a> SyntaxParseBuilder<'a> {
                 }));
             }
             ParsedRulePrelude::MediaQueries(queries) => {
-                media_list = Some(Arc::new(MediaListData::from_queries(queries)));
+                media_list = Some(StaticArc::new(MediaListData::from_queries(queries)));
             }
             ParsedRulePrelude::SupportsCondition(expression) => {
                 supports_condition = Some(expression_query_handle(expression, QueryKind::Supports));
@@ -3749,7 +3845,7 @@ impl<'a> SyntaxParseBuilder<'a> {
         };
         let keyframe = if rule_kind == ParsedRuleKind::Qualified {
             keyframe_keys.map(|keys| {
-                Arc::new(KeyframeData {
+                StaticArc::new(KeyframeData {
                     keys,
                     declarations: declaration_block.as_ref().unwrap().clone(),
                 })
@@ -3762,7 +3858,7 @@ impl<'a> SyntaxParseBuilder<'a> {
         let position_try_name = (rule_kind == ParsedRuleKind::PositionTry)
             .then(|| CssString::from_utf16(parsed_prelude_name.as_deref().unwrap()));
         let counter_style = if rule_kind == ParsedRuleKind::CounterStyle {
-            Some(Arc::new(CounterStyleData {
+            Some(StaticArc::new(CounterStyleData {
                 name: CssString::from_utf16(parsed_prelude_name.as_deref().unwrap()),
                 descriptors: descriptor_block.as_ref().unwrap().clone(),
             }))
@@ -4187,7 +4283,7 @@ pub extern "C" fn rust_css_syntax_parse_declaration_block(
 }
 
 /// The descriptors that the text parses to as the block of an at-rule, in an empty context.
-pub(crate) fn parse_descriptor_block_text(at_rule: u8, text: &[u16]) -> Arc<DescriptorBlockData> {
+pub(crate) fn parse_descriptor_block_text(at_rule: u8, text: &[u16]) -> StaticArc<DescriptorBlockData> {
     let context = match at_rule {
         0 => RuleContext::AtFontFace,
         1 => RuleContext::AtPage,
@@ -4198,7 +4294,7 @@ pub(crate) fn parse_descriptor_block_text(at_rule: u8, text: &[u16]) -> Arc<Desc
     let parsed = parse_shared_block(text.into(), vec![context], Some(&ParseContext::default()), false);
     // https://drafts.csswg.org/cssom/#parse-a-css-declaration-block
     // 2. Let parsed declarations be a new empty list.
-    let mut descriptors: Option<Arc<DescriptorBlockData>> = None;
+    let mut descriptors: Option<StaticArc<DescriptorBlockData>> = None;
     // 3. For each item declaration in declarations, follow these substeps:
     for item in &parsed.items {
         let ParsedRuleChild::Declarations(list) = item else {
@@ -4213,7 +4309,7 @@ pub(crate) fn parse_descriptor_block_text(at_rule: u8, text: &[u16]) -> Arc<Desc
         // 2. If parsed declaration is not null, append it to parsed declarations.
         // NB: Declaration-list items already own their parsed descriptors.
         if let Some(descriptors) = &mut descriptors {
-            let data = Arc::make_mut(descriptors);
+            let data = StaticArc::make_mut(descriptors);
             data.descriptors = data.descriptors.iter().chain(&block.descriptors).cloned().collect();
         } else {
             descriptors = Some(block.clone());

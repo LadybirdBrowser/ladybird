@@ -128,7 +128,7 @@ fn counter_style_mutation_preserves_names_and_descriptor_snapshots() {
     assert_eq!(rule.name().units(), utf16("初"));
     unsafe {
         let snapshot = |rule: &FfiCounterStyle| {
-            FfiCounterStyle::new(Arc::new(CounterStyleData {
+            FfiCounterStyle::new(crate::css::static_data::StaticArc::new(CounterStyleData {
                 name: rule.name(),
                 descriptors: rule.descriptors(),
             }))

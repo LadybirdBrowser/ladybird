@@ -13,9 +13,22 @@ use std::ptr::NonNull;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[repr(C)]
-struct StyleValueAllocation {
+pub struct StyleValueAllocation {
     references: AtomicUsize,
     data: StyleValueData,
+}
+
+impl StyleValueAllocation {
+    pub const fn new_static(data: StyleValueData) -> Self {
+        Self {
+            references: AtomicUsize::new(IMMORTAL_REFERENCES),
+            data,
+        }
+    }
+
+    pub const fn data_ref(&'static self) -> &'static StyleValueData {
+        &self.data
+    }
 }
 
 const _: () = assert!(size_of::<StyleValueAllocation>() == 24);
@@ -23,7 +36,7 @@ const _: () = assert!(size_of::<StyleValueAllocation>() == 24);
 /// One counted reference to an immutable style value, pointing at the value with its count in the
 /// word before it.
 #[repr(transparent)]
-pub(crate) struct StyleValueArc {
+pub struct StyleValueArc {
     pointer: NonNull<StyleValueData>,
 }
 
@@ -43,6 +56,12 @@ const IMMORTAL_REFERENCES: usize = usize::MAX;
 
 impl StyleValueArc {
     const DATA_OFFSET: usize = std::mem::offset_of!(StyleValueAllocation, data);
+
+    pub const fn from_static(allocation: &'static StyleValueAllocation) -> Self {
+        Self {
+            pointer: NonNull::from_ref(&allocation.data),
+        }
+    }
 
     pub(crate) fn new(data: StyleValueData) -> Self {
         let allocation = Box::new(StyleValueAllocation {

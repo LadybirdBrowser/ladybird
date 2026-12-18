@@ -20,6 +20,7 @@ use crate::css::parser::syntax_parser::SharedRule;
 use crate::css::property_rule::PropertyRuleData;
 use crate::css::scope_selectors::ScopeSelectors;
 use crate::css::selector_parser::RustParsedSelectorList;
+use crate::css::static_data::StaticArc;
 use std::borrow::Cow;
 use std::ops::ControlFlow;
 use std::sync::Arc;
@@ -234,7 +235,7 @@ impl<'a> RuleRef<'a> {
         }
     }
 
-    pub(crate) fn descriptors(self) -> Option<Arc<DescriptorBlockData>> {
+    pub(crate) fn descriptors(self) -> Option<StaticArc<DescriptorBlockData>> {
         match self {
             Self::Materialized(rule) => match &rule.payload {
                 RulePayload::FontFace(block)
@@ -391,7 +392,7 @@ impl<'a> RuleRef<'a> {
         }
     }
 
-    pub(crate) fn media_data(self) -> Arc<crate::css::media_list::MediaListData> {
+    pub(crate) fn media_data(self) -> StaticArc<crate::css::media_list::MediaListData> {
         match self {
             Self::Materialized(rule) => match &rule.payload {
                 RulePayload::Media { list } => list.data(),
@@ -437,7 +438,7 @@ impl<'a> RuleRef<'a> {
         }
     }
 
-    pub(crate) fn namespace(self) -> Option<Arc<NamespaceRuleData>> {
+    pub(crate) fn namespace(self) -> Option<StaticArc<NamespaceRuleData>> {
         match self {
             Self::Materialized(rule) => match &rule.payload {
                 RulePayload::Namespace(namespace) => Some(namespace.clone()),

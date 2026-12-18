@@ -11,7 +11,7 @@
 use std::alloc::{Layout, alloc, dealloc, handle_alloc_error, realloc};
 use std::ptr::NonNull;
 
-pub(crate) struct ThinSlice<T> {
+pub struct ThinSlice<T> {
     /// The first element, after the length; dangling when empty.
     pointer: NonNull<T>,
 }
@@ -35,9 +35,29 @@ impl<T> ThinSlice<T> {
         Layout::from_size_align(bytes, align_of::<usize>()).expect("thin slice too long")
     }
 
-    pub(crate) const fn new() -> Self {
+    pub const fn new() -> Self {
         Self {
             pointer: NonNull::dangling(),
+        }
+    }
+
+    /// Creates a `ThinSlice` backed by a static [`crate::css::static_data::StaticThinSlice`].
+    ///
+    /// # Safety
+    /// The returned `ThinSlice` must never be mutated or dropped (e.g. it must live inside an
+    /// immortal [`crate::css::static_data::StaticArc`]).
+    pub const unsafe fn from_static<const N: usize>(
+        slice: &'static crate::css::static_data::StaticThinSlice<T, N>,
+    ) -> Self
+    where
+        T: Sync,
+    {
+        if N == 0 {
+            Self::new()
+        } else {
+            Self {
+                pointer: NonNull::from_ref(&slice.elements[0]),
+            }
         }
     }
 

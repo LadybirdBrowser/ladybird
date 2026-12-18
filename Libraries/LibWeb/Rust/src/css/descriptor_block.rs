@@ -8,23 +8,23 @@ use crate::css::css_string::CssString;
 use crate::css::descriptor_metadata::CUSTOM_DESCRIPTOR_ID;
 use crate::css::ffi_support::{FfiUtf16View, OwnedBox};
 use crate::css::serialize::{SerializationMode, StringUnits, TextSink, serialize_an_identifier, serialize_style_value};
+use crate::css::static_data::StaticArc;
 use crate::css::style_value::StyleValueData;
 use crate::css::style_value_arc::StyleValueArc;
 use std::cell::RefCell;
 use std::ffi::c_void;
 use std::rc::Rc;
-use std::sync::Arc;
 
 #[derive(Clone)]
-pub(crate) struct DescriptorData {
-    pub(crate) name: CssString,
-    pub(crate) id: u8,
-    pub(crate) value: StyleValueArc,
+pub struct DescriptorData {
+    pub name: CssString,
+    pub id: u8,
+    pub value: StyleValueArc,
 }
 
 #[derive(Clone, Default)]
-pub(crate) struct DescriptorBlockData {
-    pub(crate) descriptors: crate::css::thin_slice::ThinSlice<DescriptorData>,
+pub struct DescriptorBlockData {
+    pub descriptors: crate::css::thin_slice::ThinSlice<DescriptorData>,
 }
 
 const _: () = {
@@ -32,7 +32,7 @@ const _: () = {
     assert_send_sync::<DescriptorBlockData>();
 };
 
-type DescriptorBlockOwner = Arc<DescriptorBlockData>;
+type DescriptorBlockOwner = StaticArc<DescriptorBlockData>;
 
 #[cfg(test)]
 thread_local! {
@@ -40,7 +40,7 @@ thread_local! {
 }
 
 enum DescriptorBlockState {
-    Immutable(Arc<DescriptorBlockData>),
+    Immutable(StaticArc<DescriptorBlockData>),
     Mutable(Rc<RefCell<DescriptorBlockOwner>>),
 }
 
@@ -86,14 +86,14 @@ impl FfiDescriptorBlock {
         });
     }
 
-    pub(crate) fn data(&self) -> Arc<DescriptorBlockData> {
+    pub(crate) fn data(&self) -> StaticArc<DescriptorBlockData> {
         match &*self.state.borrow() {
             DescriptorBlockState::Immutable(data) => data.clone(),
             DescriptorBlockState::Mutable(owner) => owner.borrow().clone(),
         }
     }
 
-    pub(crate) fn new(data: Arc<DescriptorBlockData>) -> Self {
+    pub(crate) fn new(data: StaticArc<DescriptorBlockData>) -> Self {
         Self {
             state: RefCell::new(DescriptorBlockState::Immutable(data)),
         }
@@ -144,14 +144,14 @@ impl FfiDescriptorBlock {
         })
     }
 
-    pub(crate) fn replace(&self, data: Arc<DescriptorBlockData>) {
+    pub(crate) fn replace(&self, data: StaticArc<DescriptorBlockData>) {
         *self.owner().borrow_mut() = data;
     }
 
     fn mutate(&self, mutation: impl FnOnce(&mut DescriptorBlockData) -> bool) -> bool {
         let owner = self.owner();
         let mut owner = owner.borrow_mut();
-        mutation(Arc::make_mut(&mut owner))
+        mutation(StaticArc::make_mut(&mut owner))
     }
 }
 
@@ -247,7 +247,7 @@ mod tests {
             id: CUSTOM_DESCRIPTOR_ID,
             value: StyleValueArc::new(StyleValueData::Number { value }),
         };
-        let data = Arc::new(DescriptorBlockData {
+        let data = StaticArc::new(DescriptorBlockData {
             descriptors: [descriptor("--first", 13.0), descriptor("--色", 29.0)]
                 .into_iter()
                 .collect(),
@@ -289,7 +289,6 @@ mod tests {
         let rule = rules.rule_at(0);
         let block = unsafe { &*rust_rule_payload(&rule).descriptors };
         let snapshot = block.data();
-        let old_data = Arc::downgrade(&snapshot);
         assert_eq!(snapshot.descriptors.len(), 2);
         assert_eq!(block.data().descriptors.len(), 2);
         let allocations = DESCRIPTOR_OWNER_ALLOCATIONS.get();
@@ -308,7 +307,7 @@ mod tests {
         assert!(!fork.remove(CUSTOM_DESCRIPTOR_ID, &[]));
         assert!(matches!(*block.state.borrow(), DescriptorBlockState::Immutable(_)));
         assert!(matches!(*fork.state.borrow(), DescriptorBlockState::Immutable(_)));
-        assert!(Arc::ptr_eq(&snapshot, &fork.data()));
+        assert!(StaticArc::ptr_eq(&snapshot, &fork.data()));
 
         let retained = unsafe { Box::from_raw(rust_descriptor_block_retain(block)) };
         assert!(Rc::ptr_eq(&block.owner(), &retained.owner()));
@@ -332,7 +331,7 @@ mod tests {
         assert_eq!(retained.data().descriptors.len(), 2);
         assert_eq!(snapshot.descriptors.len(), 2);
         drop(retained);
+        assert_eq!(StaticArc::strong_count(&snapshot), 1);
         drop(snapshot);
-        assert!(old_data.upgrade().is_none());
     }
 }

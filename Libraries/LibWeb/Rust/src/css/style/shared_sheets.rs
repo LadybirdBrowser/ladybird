@@ -11,10 +11,11 @@ use super::pointer_key::{PointerKey, PointerLookup};
 use super::tree::TreeScopeID;
 use crate::css::media_list::MediaList;
 use crate::css::parser::query_parser::FfiMediaEnvironment;
-use crate::css::parser::syntax_parser::ParsedStyleSheet;
+use crate::css::parser::syntax_parser::{ParsedStyleSheet, SharedSheet};
 use crate::css::rule::NativeRuleList;
 use crate::css::rule::compilation::compile_shared_contents;
 use crate::css::rule::read::rule_list_has_anonymous_layer;
+use crate::css::static_data::StaticArc;
 use crate::css::style_sheet::{NativeMediaEvaluationState, NativeStyleSheet, write_rule_conditions};
 use crate::fast_hash::FastMap;
 use crate::render_state::{ArenaChange, DocumentHost};
@@ -129,7 +130,7 @@ pub(crate) fn share_compiled(
     declares_transitions: &mut bool,
 ) -> u32 {
     let shared_sheets = host.shared_compiled_sheets();
-    let Some(contents) = sheet.rules().shared_contents() else {
+    let Some(contents) = sheet.rules().shared_contents().and_then(SharedSheet::into_arc) else {
         return 0;
     };
     let contents_lookup = PointerLookup::new(&contents, ());
@@ -149,7 +150,10 @@ pub(crate) fn share_compiled(
         existing
     } else {
         let contents_key = PointerKey::new(&contents, ());
-        let contents = NativeStyleSheet::new(NativeRuleList::from_parsed(contents), MediaList::new(Arc::default()));
+        let contents = NativeStyleSheet::new(
+            NativeRuleList::from_parsed(SharedSheet::Owned(contents)),
+            MediaList::new(StaticArc::default()),
+        );
         let sheet_id = super::rule_writes::add_sheet(host, super::bridge::FfiCascadeOrigin::Author);
         let shared = Rc::new(SharedCompiledSheet {
             contents_lookup,

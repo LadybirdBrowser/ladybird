@@ -145,7 +145,8 @@ impl ProcessStyle {
         Self {
             atoms,
             revalidated_attributes: Default::default(),
-            selector_arena_serials: std::sync::atomic::AtomicU64::new(1),
+            // Reserve serials 1..=4 for the compile-time parsed UA stylesheet selector arenas.
+            selector_arena_serials: std::sync::atomic::AtomicU64::new(5),
             parsed_sheets: Default::default(),
             user_agent_rules: Default::default(),
             rule_indexes: Default::default(),

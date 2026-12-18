@@ -3011,7 +3011,17 @@ fn longhand_takes_plain_values(property: u16) -> bool {
 /// the longhand computes from the value (bits 24-27).
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(transparent)]
-pub(in crate::css::style) struct WrittenValueChecks(u32);
+pub struct WrittenValueChecks(u32);
+
+impl WrittenValueChecks {
+    pub const fn from_raw(bits: u32) -> Self {
+        Self(bits)
+    }
+
+    pub const fn raw(self) -> u32 {
+        self.0
+    }
+}
 
 const _: () = assert!(size_of::<WrittenValueChecks>() == 4);
 const _: () = assert!(

@@ -23,7 +23,8 @@ use crate::css::parser::query_parser::FfiQueryHandle;
 use crate::css::property_rule::PropertyRuleData;
 use crate::css::scope_selectors::ScopeSelectors;
 use crate::css::selector_parser::RustParsedSelectorList;
-use std::ops::ControlFlow;
+use crate::css::static_data::StaticArc;
+use std::ops::{ControlFlow, Deref};
 use std::sync::Arc;
 
 /// A position among a sheet's rules or a rule's children, which fits in 32 bits.
@@ -67,29 +68,64 @@ pub(super) fn native_child_indices<'a>(
     })
 }
 
+/// A parsed style sheet, either dynamically allocated (`Arc`) or compile-time static (`&'static`).
+#[derive(Clone)]
+pub(crate) enum SharedSheet {
+    Owned(Arc<ParsedStyleSheet>),
+    Static(&'static ParsedStyleSheet),
+}
+
+impl SharedSheet {
+    pub(crate) fn into_arc(self) -> Option<Arc<ParsedStyleSheet>> {
+        match self {
+            Self::Owned(arc) => Some(arc),
+            Self::Static(_) => None,
+        }
+    }
+}
+
+impl From<Arc<ParsedStyleSheet>> for SharedSheet {
+    fn from(sheet: Arc<ParsedStyleSheet>) -> Self {
+        Self::Owned(sheet)
+    }
+}
+
+impl From<&'static ParsedStyleSheet> for SharedSheet {
+    fn from(sheet: &'static ParsedStyleSheet) -> Self {
+        Self::Static(sheet)
+    }
+}
+
+impl Deref for SharedSheet {
+    type Target = ParsedStyleSheet;
+
+    fn deref(&self) -> &ParsedStyleSheet {
+        match self {
+            Self::Owned(arc) => arc,
+            Self::Static(sheet) => sheet,
+        }
+    }
+}
+
 // An immutable list projection retains the original graph, not copies of its rules.
 #[derive(Clone)]
 pub(crate) struct ParsedRuleList {
-    sheet: Arc<ParsedStyleSheet>,
+    sheet: SharedSheet,
     /// The index among the rules of the sheet of the rule whose children the list is, or none for the top-level
     /// rules of the sheet.
     parent: Option<(u32, NestedDeclarationsKind)>,
 }
 
 impl ParsedRuleList {
-    pub(crate) fn root_sheet(&self) -> Option<&Arc<ParsedStyleSheet>> {
+    pub(crate) fn root_sheet(&self) -> Option<&SharedSheet> {
         self.parent.is_none().then_some(&self.sheet)
     }
 
-    pub(crate) fn root(sheet: Arc<ParsedStyleSheet>) -> Self {
+    pub(crate) fn root(sheet: SharedSheet) -> Self {
         Self { sheet, parent: None }
     }
 
-    pub(super) fn children(
-        sheet: Arc<ParsedStyleSheet>,
-        parent: u32,
-        declarations_kind: NestedDeclarationsKind,
-    ) -> Self {
+    pub(super) fn children(sheet: SharedSheet, parent: u32, declarations_kind: NestedDeclarationsKind) -> Self {
         Self {
             sheet,
             parent: Some((parent, declarations_kind)),
@@ -153,10 +189,9 @@ impl ParsedRuleList {
     ) -> std::rc::Rc<crate::css::rule::NativeRule> {
         let rule = self.rule_at(index);
         match rule.data {
-            SharedRuleData::Rule(_, rule_index) => self
-                .sheet
-                .native_rule(rule_index, rule.declarations_kind, list)
-                .unwrap(),
+            SharedRuleData::Rule(_, rule_index) => {
+                ParsedStyleSheet::native_rule(&self.sheet, rule_index, rule.declarations_kind, list).unwrap()
+            }
             SharedRuleData::Declarations(declarations) => {
                 self.sheet
                     .native_declarations(declarations, rule.declarations_kind, list)
@@ -288,7 +323,7 @@ impl<'a> SharedRule<'a> {
         }
     }
 
-    pub(crate) fn namespace(self) -> Option<&'a Arc<NamespaceRuleData>> {
+    pub(crate) fn namespace(self) -> Option<&'a StaticArc<NamespaceRuleData>> {
         let rule = self.parsed()?;
         rule.namespace_rule()
     }
@@ -303,7 +338,7 @@ impl<'a> SharedRule<'a> {
         rule.import_rule()
     }
 
-    pub(crate) fn media_data(self) -> Arc<MediaListData> {
+    pub(crate) fn media_data(self) -> StaticArc<MediaListData> {
         let Some(rule) = self.parsed() else { unreachable!() };
         rule.media_list().unwrap().clone()
     }
@@ -318,7 +353,7 @@ impl<'a> SharedRule<'a> {
         rule.font_feature_values().cloned()
     }
 
-    pub(crate) fn descriptors(self) -> Option<Arc<DescriptorBlockData>> {
+    pub(crate) fn descriptors(self) -> Option<StaticArc<DescriptorBlockData>> {
         match self.data {
             SharedRuleData::Rule(sheet, index) => sheet.rule(index).descriptor_block().cloned(),
             SharedRuleData::Declarations(declarations) => declarations.descriptor_block.clone(),
