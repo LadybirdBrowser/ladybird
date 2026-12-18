@@ -534,7 +534,7 @@ unsafe impl OnMainThread for OnMainThreadByContract {}
 
 /// The main thread token of a call of the bindings.
 #[inline(always)]
-fn main_thread(cx: impl OnMainThread) -> MainThread<'static> {
+pub(crate) fn main_thread(cx: impl OnMainThread) -> MainThread<'static> {
     MainThread::of(cx)
 }
 

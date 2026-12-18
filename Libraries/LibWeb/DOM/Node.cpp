@@ -119,6 +119,7 @@
 #include <LibWeb/HTML/XMLSerializer.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/Infra/SerializedURL.h>
+#include <LibWeb/IntersectionObserver/IntersectionObserver.h>
 #include <LibWeb/InvalidateDisplayList.h>
 #include <LibWeb/Layout/LayoutRustBridge.h>
 #include <LibWeb/Layout/Node.h>
@@ -4095,6 +4096,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .aria_step = HTML::HTMLElement::rust_aria_step,
         .offset_parent_step = HTML::HTMLElement::rust_offset_parent_step,
         .prepare_geometry_read = Element::rust_prepare_geometry_read,
+        .intersection_observation_facts = IntersectionObserver::intersection_observation_facts,
         .does_not_snap = Element::rust_does_not_snap,
         .scripting_is_disabled = RustDOMHooks::scripting_is_disabled,
         .accessible_name_step = RustDOMHooks::accessible_name_step,

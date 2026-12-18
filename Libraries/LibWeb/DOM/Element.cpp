@@ -2100,27 +2100,6 @@ bool Element::is_void_element() const
     return local_name().is_one_of(HTML::TagNames::area, HTML::TagNames::base, HTML::TagNames::br, HTML::TagNames::col, HTML::TagNames::embed, HTML::TagNames::hr, HTML::TagNames::img, HTML::TagNames::input, HTML::TagNames::link, HTML::TagNames::meta, HTML::TagNames::param, HTML::TagNames::source, HTML::TagNames::track, HTML::TagNames::wbr);
 }
 
-CSSPixelRect Element::bounding_client_rect_assuming_layout_clean() const
-{
-    Layout::ForcedReadScope read { document() };
-    if (!document().navigable())
-        return {};
-    auto viewport_mapping = Painting::viewport_mapping(document());
-    auto const* layout_node = principal_layout_node(read);
-    if (!layout_node)
-        return {};
-    return Painting::bounding_client_rect(*layout_node, viewport_mapping);
-}
-
-CSSPixelRect Element::bounding_client_rect_assuming_layout_clean(Layout::BegunRead const& read, MonotonicTime visual_animation_sample_time) const
-{
-    auto viewport_mapping = Painting::viewport_mapping_with_visual_animations_sampled_at(document(), visual_animation_sample_time);
-    auto const* layout_node = principal_layout_node(read);
-    if (!layout_node)
-        return {};
-    return Painting::bounding_client_rect(*layout_node, viewport_mapping);
-}
-
 int Element::client_top() const
 {
     // NOTE: We only need style information here, not layout metrics.
@@ -3047,18 +3026,6 @@ Layout::NodeWithStyle* Element::layout_node(Layout::BegunRead const& read)
 Layout::NodeWithStyle const* Element::layout_node(Layout::BegunRead const& read) const
 {
     return static_cast<Layout::NodeWithStyle const*>(Node::layout_node(read));
-}
-
-// https://drafts.csswg.org/css-tables-3/#table-wrapper-box
-Layout::NodeWithStyle const* Element::principal_layout_node(Layout::BegunRead const& read) const
-{
-    // The table wrapper box is the principal box of a table, and contains its caption boxes.
-    auto const* layout_node = this->layout_node(read);
-    if (!layout_node || !layout_node->display().is_table_inside())
-        return layout_node;
-    if (auto const* parent = layout_node->parent(); parent && parent->is_table_wrapper())
-        return parent;
-    return layout_node;
 }
 
 Layout::NodeWithStyle* Element::unsafe_layout_node(Layout::BegunRead const& read)

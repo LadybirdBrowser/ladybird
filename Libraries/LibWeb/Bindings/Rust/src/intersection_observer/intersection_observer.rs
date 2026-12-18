@@ -15,6 +15,8 @@ use libweb_rust::dom::bindings::OnMainThread;
 use ak::Utf16String;
 use libjs_rust::api::{GcRefCell, MarkedVec, Trace, Vm};
 use libweb_rust::dom::bindings as dom_bindings;
+use libweb_rust::dom::intersection_observation::ObserverView;
+use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::NodeClassId;
 
 use super::document_intersection_observers::register_intersection_observer;
@@ -46,18 +48,6 @@ unsafe extern "C" {
 pub(crate) fn implicit_root_document(document: &CppDocument) -> CppDocument {
     // SAFETY: The Document is live, and the hook returns a live Document.
     unsafe { CppDocument::from_raw(web_intersection_observer_implicit_root_document(document.as_ptr())) }
-}
-
-/// What the C++ code reads of an observer to compute the geometry of its root and its targets.
-#[repr(C)]
-pub(crate) struct ObserverView {
-    /// The Element or Document of [[root]], or null for an implicit root observer.
-    pub(crate) root: *mut c_void,
-    /// The document that the observer is registered with, or null if it is gone.
-    pub(crate) document: *mut c_void,
-    pub(crate) root_margin: [IntersectionObserverMargin; 4],
-    pub(crate) scroll_margin: [IntersectionObserverMargin; 4],
-    pub(crate) track_visibility: bool,
 }
 
 /// A target in [[ObservationTargets]], with the properties of its IntersectionObserverRegistration.
@@ -284,16 +274,18 @@ impl IntersectionObserver {
         &self.thresholds
     }
 
-    pub(crate) fn view(&self) -> ObserverView {
-        ObserverView {
-            root: self.root.as_ref().map_or(core::ptr::null_mut(), CppCell::as_ptr),
-            document: self
-                .document()
-                .map_or(core::ptr::null_mut(), |document| document.as_ptr()),
+    /// Calls `steps` with what the geometry of the observer's root and targets is computed from.
+    pub(crate) fn with_view<R>(&self, steps: impl FnOnce(&ObserverView<'_>) -> R) -> R {
+        let document = self.document();
+        // SAFETY: The root and the document are live nodes, which the observer and the local keep alive for the call.
+        let node = |pointer: *mut c_void| unsafe { &*pointer.cast_const().cast::<NodeCell>() };
+        steps(&ObserverView {
+            root: self.root.as_ref().map(|root| node(root.as_ptr())),
+            document: document.as_ref().map(|document| node(document.as_ptr())),
             root_margin: self.root_margin,
             scroll_margin: self.scroll_margin,
             track_visibility: self.track_visibility,
-        }
+        })
     }
 
     pub(crate) fn remove_dead_observation_targets(&self) {

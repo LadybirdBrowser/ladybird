@@ -512,22 +512,34 @@ fn viewport_mapping_through(
 /// The mapping between the viewport of `host`'s document and the spaces of its visual context tree, prepared up to date,
 /// as [`render_state_viewport_mapping`] makes it without sampling the compositor's animations, resolved for a read.
 pub(crate) fn resolved_viewport_mapping(
+    main_thread: &crate::stage::MainThread<'_>,
+    host: &DocumentHost,
+    read: &crate::render_state::BegunRead,
+    device_pixels_per_css_pixel: f32,
+) -> ResolvedViewportMapping {
+    resolved_viewport_mapping_sampled_at(main_thread, host, read, None, device_pixels_per_css_pixel)
+}
+
+/// The mapping between the viewport of `host`'s document and the spaces of its visual context tree, prepared up to date,
+/// as [`render_state_viewport_mapping`] makes it but with the compositor's animations sampled at
+/// `visual_animation_sample_time_ns` where it is some, resolved for a read.
+pub(crate) fn resolved_viewport_mapping_sampled_at(
     _: &crate::stage::MainThread<'_>,
     host: &DocumentHost,
     read: &crate::render_state::BegunRead,
+    visual_animation_sample_time_ns: Option<i64>,
     device_pixels_per_css_pixel: f32,
 ) -> ResolvedViewportMapping {
     // SAFETY: The main thread token proves that the call is made on the thread of `host`'s document.
     let Some(tree) = (unsafe { crate::painting::ffi::main_visual_context_tree(host, read) }) else {
         return ResolvedViewportMapping { transforms: None };
     };
-    viewport_mapping_through(host, tree, None, device_pixels_per_css_pixel).resolve()
+    viewport_mapping_through(host, tree, visual_animation_sample_time_ns, device_pixels_per_css_pixel).resolve()
 }
 
 /// The mapping between the viewport of `host`'s document and the spaces of its visual context tree, prepared up to date,
-/// with the compositor's animations sampled at `visual_animation_sample_time_ns` where `samples_visual_animations` says
-/// so, where the document's boxes are scrolled to as the host has it when the mapping is used. A document without a
-/// tree leaves the mapping zeroed.
+/// where the document's boxes are scrolled to as the host has it when the mapping is used. A document without a tree
+/// leaves the mapping zeroed.
 ///
 /// # Safety
 ///
@@ -536,8 +548,6 @@ pub(crate) fn resolved_viewport_mapping(
 pub unsafe extern "C" fn render_state_viewport_mapping<'a>(
     host: &'a DocumentHost,
     read: &crate::render_state::BegunRead,
-    samples_visual_animations: bool,
-    visual_animation_sample_time_ns: i64,
     device_pixels_per_css_pixel: f32,
     out: &mut FfiViewportMapping<'a>,
 ) {
@@ -545,12 +555,7 @@ pub unsafe extern "C" fn render_state_viewport_mapping<'a>(
     let Some(tree) = (unsafe { crate::painting::ffi::main_visual_context_tree(host, read) }) else {
         return;
     };
-    *out = viewport_mapping_through(
-        host,
-        tree,
-        samples_visual_animations.then_some(visual_animation_sample_time_ns),
-        device_pixels_per_css_pixel,
-    );
+    *out = viewport_mapping_through(host, tree, None, device_pixels_per_css_pixel);
 }
 
 #[unsafe(no_mangle)]

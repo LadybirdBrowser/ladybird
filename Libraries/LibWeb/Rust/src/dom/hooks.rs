@@ -891,6 +891,12 @@ pub struct ElementStepHooks {
     /// See [`prepare_geometry_read`].
     pub prepare_geometry_read:
         unsafe extern "C" fn(element: RawNodeRef, read: GeometryRead, facts: &mut GeometryReadFacts),
+    /// See [`intersection_observation_facts`].
+    pub intersection_observation_facts: unsafe extern "C" fn(
+        document: RawNodeRef,
+        observer_document: RawNullableNodeRef,
+        facts: &mut IntersectionObservationFacts,
+    ) -> RawNullableNodeRef,
     /// See [`does_not_snap`].
     pub does_not_snap: unsafe extern "C" fn(element: RawNodeRef) -> bool,
     /// See [`scripting_is_disabled`].
@@ -4588,6 +4594,57 @@ pub(crate) fn prepare_geometry_read(
     // SAFETY: The callback is called on the main thread with a live element.
     unsafe { (hooks(main_thread).element_steps.prepare_geometry_read)(element, read, &mut facts) };
     facts
+}
+
+/// What C++ answers of a document for the intersection observations of a rendering update, see
+/// [`intersection_observation_facts`].
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct IntersectionObservationFacts {
+    /// Whether the document has a navigable.
+    pub has_navigable: bool,
+    /// Whether the document has the committed box of its viewport.
+    pub is_rendered: bool,
+    /// Whether the document has paint state.
+    pub has_paint_state: bool,
+    /// Whether the layout of the document is up to date.
+    pub layout_is_up_to_date: bool,
+    /// Whether the origin of the document is same origin with that of the observer's document.
+    pub is_same_origin_with_observer_document: bool,
+    /// Whether the navigable of the document is a local root that another process embeds, which shows the part of
+    /// its viewport below, in raw CSS pixels.
+    pub has_viewport_intersection: bool,
+    pub viewport_intersection_x: i32,
+    pub viewport_intersection_y: i32,
+    pub viewport_intersection_width: i32,
+    pub viewport_intersection_height: i32,
+    /// The size of the viewport of the document's navigable, in raw CSS pixels, or zero without a navigable.
+    pub viewport_width: i32,
+    pub viewport_height: i32,
+    /// The device pixels per CSS pixel of the document's page, where the document is rendered.
+    pub device_pixels_per_css_pixel: f64,
+}
+
+/// The facts of `document` that the intersection observations of a rendering update read, the same-origin fact
+/// against `observer_document`, and the active document of the local root of its navigable, if it has one.
+///
+/// Runs no script, allocates nothing on the heap, and leaves the tree as it is.
+#[inline]
+pub(crate) fn intersection_observation_facts(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    observer_document: Option<NodeRef>,
+) -> (IntersectionObservationFacts, Option<NodeRef>) {
+    let mut facts = IntersectionObservationFacts::default();
+    // SAFETY: The callback is called on the main thread with a live document, and a live document or null.
+    let local_root_document = unsafe {
+        (hooks(main_thread).element_steps.intersection_observation_facts)(
+            document,
+            observer_document.into(),
+            &mut facts,
+        )
+    };
+    (facts, local_root_document.into())
 }
 
 /// Whether, once style is up to date, the computed scroll snap strictness of `element` is none. Can run style.

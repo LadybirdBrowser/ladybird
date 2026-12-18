@@ -363,9 +363,6 @@ public:
     Layout::NodeWithStyle* layout_node(Layout::BegunRead const& read);
     Layout::NodeWithStyle const* layout_node(Layout::BegunRead const& read) const;
 
-    // The box that CSSOM View geometry describes. For a table, this is the table wrapper box.
-    Layout::NodeWithStyle const* principal_layout_node(Layout::BegunRead const& read) const;
-
     Layout::NodeWithStyle* unsafe_layout_node(Layout::BegunRead const& read);
     Layout::NodeWithStyle const* unsafe_layout_node(Layout::BegunRead const& read) const;
 
@@ -600,10 +597,6 @@ public:
     HTML::TaskID queue_an_element_task(HTML::Task::Source, GC::Ref<GC::Function<void()>>, GC::Ptr<GC::Function<void()>> discard_steps = {});
 
     bool is_void_element() const;
-
-    [[nodiscard]] CSSPixelRect bounding_client_rect_assuming_layout_clean() const;
-    // The same, with the compositor's animations sampled at the time, as the screen shows them then.
-    [[nodiscard]] CSSPixelRect bounding_client_rect_assuming_layout_clean(Layout::BegunRead const& read, MonotonicTime visual_animation_sample_time) const;
 
     virtual void did_receive_focus() { }
     virtual void did_lose_focus() { }

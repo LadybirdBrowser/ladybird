@@ -41,6 +41,7 @@ pub mod hooks;
 pub mod html_serialization;
 pub mod id_map;
 pub mod insert;
+pub mod intersection_observation;
 pub mod language;
 pub mod links;
 pub mod move_node;
