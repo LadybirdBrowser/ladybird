@@ -1,0 +1,22 @@
+Ladybird reuses the geometry of a fixed-size in-flow block with
+hidden overflow when no ancestor needs its contents to size or
+align boxes. A percentage width can still contribute an intrinsic
+size. With four equal grid tracks in 400px, changing one counter
+from three to twenty 10px digits widened its track from 100px to
+200px in Chrome 159.0.8154.59, Firefox 151.0 and WebKit 26.5.
+
+All three matched the four fixed-size counters on every frame.
+Chrome and Firefox matched Ladybird in all 18 full-layout cases.
+WebKit kept the initial geometry for the percentage width, the
+intrinsic minimum, the content flex basis and the three baseline
+changes. Ladybird lays out the ancestors in those cases so the
+new sizes and baselines reach the boxes that use them.
+
+From source, Blink’s ObjectIsRelayoutBoundary checks for a separate
+formatting context and clipped overflow, and excludes flex and grid
+items. Gecko’s nsIFrame::CanBeDynamicReflowRoot checks the size
+limits and flex basis, and also requires a fixed-position containing
+block on that path. WebKit’s isLayoutBoundary checks overflow and
+the formatting context, but allows percentage widths. Ladybird
+allows fixed-size flex and grid items with hidden overflow when
+no ancestor aligns by their baselines, and rejects percentage sizes.
