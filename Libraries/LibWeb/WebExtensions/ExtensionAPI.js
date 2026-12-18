@@ -1251,9 +1251,15 @@
         let willAnswer = false;
         call(MapPrototypeForEach, listeners, (value, listener) => {
             let result;
-            let then;
             try {
                 result = call(listener, undefined, message, sender, sendResponse);
+            } catch (exception) {
+                if (!isAnswered) answer(null, errorMessage(exception));
+                report(exception);
+                return;
+            }
+            let then;
+            try {
                 if (result !== null && typeof result === "object") then = result.then;
             } catch (exception) {
                 report(exception);
