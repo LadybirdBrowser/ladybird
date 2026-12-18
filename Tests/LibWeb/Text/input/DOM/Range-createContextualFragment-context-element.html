@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    function testContext(name, markup, type, getNode) {
+        const parsedDocument = new DOMParser().parseFromString(markup, type);
+        const range = parsedDocument.createRange();
+        range.setStart(getNode(parsedDocument), 0);
+        try {
+            const element = range.createContextualFragment("<p:x/>").firstChild;
+            println(`${name}: ${element.nodeName}, namespace ${element.namespaceURI}`);
+        } catch (e) {
+            println(`${name}: ${e.name}`);
+        }
+    }
+
+    test(() => {
+        const root = content => `<root xmlns:p="urn:p">${content}</root>`;
+        const firstChild = parsedDocument => parsedDocument.documentElement.firstChild;
+        testContext("Text", root("text"), "application/xml", firstChild);
+        testContext("Comment", root("<!--comment-->"), "application/xml", firstChild);
+        testContext("CDATASection", root("<![CDATA[text]]>"), "application/xml", firstChild);
+
+        const html = '<html xmlns="http://www.w3.org/1999/xhtml" xmlns:p="urn:p"></html>';
+        const documentElement = parsedDocument => parsedDocument.documentElement;
+        testContext("html element in an XML document", html, "application/xhtml+xml", documentElement);
+        testContext("html element in an HTML document", html, "text/html", documentElement);
+    });
+</script>

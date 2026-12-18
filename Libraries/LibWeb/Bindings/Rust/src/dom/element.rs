@@ -1657,7 +1657,7 @@ pub(crate) fn insert_adjacent_html(
 
 /// Whether the element's node document is an HTML document, its local name is "html", and its namespace is the HTML
 /// namespace.
-fn is_html_element_of_html_document(element: &DomNode, cx: impl OnMainThread) -> bool {
+pub(crate) fn is_html_element_of_html_document(element: &DomNode, cx: impl OnMainThread) -> bool {
     let (local_name, namespace) = (
         dom_bindings::element_name_part(cx, element.cell(), ElementNamePart::LocalName)
             .expect("an element has a local name"),
