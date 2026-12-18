@@ -158,7 +158,7 @@ Exception handlers:
   [   c ..   40] => handler block6
 
 
-deadBreakInForOf$2f8d6239 try-finally-dead-exit.js:43:16
+deadBreakInForOf$8c70f307 try-finally-dead-exit.js:43:16
   Registers: 11
   Blocks:    9
   Locals:    item~0
@@ -194,22 +194,22 @@ block4:
   [  37] JumpStrictlyEqualsRhsInt32 arith_feedback:0, lhs:reg9, rhs:2, true_target:block5, false_target:block6
 
 block5:
-  [  47] IteratorClose iterator_object:reg6, iterator_next:reg7, completion_value:Undefined
-  [  4e] Return value:reg10
+  [  47] IteratorClose iterator_object:reg6, iterator_next:reg7
+  [  4d] Return value:reg10
 
 block6:
-  [  50] Throw src:reg10
+  [  4f] Throw src:reg10
 
 block7:
-  [  52] Catch value_feedback:1, dst:reg9
-  [  56] IteratorClose iterator_object:reg6, iterator_next:reg7, completion_value:reg9
-  [  5d] Throw src:reg9
+  [  51] Catch value_feedback:1, dst:reg9
+  [  55] IteratorClose iterator_object:reg6, iterator_next:reg7, exception:reg9
+  [  5b] Throw src:reg9
 
 block8:
-  [  5f] End value:Undefined
+  [  5d] End value:Undefined
 
 Exception handlers:
   [  1a ..   1d] => handler block7
   [  1d ..   28] => handler block3
   [  28 ..   47] => handler block7
-  [  50 ..   52] => handler block7
+  [  4f ..   51] => handler block7

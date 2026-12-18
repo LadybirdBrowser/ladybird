@@ -1,4 +1,4 @@
-$97bf28fc named-class-expression-no-lhs-name-leak.js:1:1
+$7604b252 named-class-expression-no-lhs-name-leak.js:1:1
   Registers: 13
   Blocks:    10
   Environment layout 0:
@@ -30,22 +30,22 @@ block4:
   [  40] JumpTrue condition:reg9, target:block9
 
 block5:
-  [  46] IteratorClose iterator_object:reg7, iterator_next:reg8, completion_value:Undefined
-  [  4d] Jump target:block9
+  [  46] IteratorClose iterator_object:reg7, iterator_next:reg8
+  [  4c] Jump target:block9
 
 block6:
-  [  52] Catch value_feedback:0, dst:reg10
-  [  56] SetLexicalEnvironment environment:reg4
-  [  58] JumpTrue condition:reg9, target:block8
+  [  51] Catch value_feedback:0, dst:reg10
+  [  55] SetLexicalEnvironment environment:reg4
+  [  57] JumpTrue condition:reg9, target:block8
 
 block7:
-  [  5e] IteratorClose iterator_object:reg7, iterator_next:reg8, completion_value:reg10
+  [  5d] IteratorClose iterator_object:reg7, iterator_next:reg8, exception:reg10
 
 block8:
-  [  65] Throw src:reg10
+  [  63] Throw src:reg10
 
 block9:
-  [  67] End value:reg5
+  [  65] End value:reg5
 
 Exception handlers:
   [  16 ..   40] => handler block6

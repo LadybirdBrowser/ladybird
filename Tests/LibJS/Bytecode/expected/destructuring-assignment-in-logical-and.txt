@@ -14,7 +14,7 @@ block0:
   [  15] End value:reg5
 
 
-f$bec62f74 destructuring-assignment-in-logical-and.js:2:9
+f$1e6db152 destructuring-assignment-in-logical-and.js:2:9
   Registers: 11
   Blocks:    11
   Locals:    a~0, b~1
@@ -45,21 +45,21 @@ block5:
   [  2d] JumpTrue condition:reg9, target:block10
 
 block6:
-  [  33] IteratorClose iterator_object:reg7, iterator_next:reg8, completion_value:Undefined
-  [  3a] Jump target:block10
+  [  33] IteratorClose iterator_object:reg7, iterator_next:reg8
+  [  39] Jump target:block10
 
 block7:
-  [  3f] Catch value_feedback:0, dst:reg10
-  [  43] JumpTrue condition:reg9, target:block9
+  [  3e] Catch value_feedback:0, dst:reg10
+  [  42] JumpTrue condition:reg9, target:block9
 
 block8:
-  [  49] IteratorClose iterator_object:reg7, iterator_next:reg8, completion_value:reg10
+  [  48] IteratorClose iterator_object:reg7, iterator_next:reg8, exception:reg10
 
 block9:
-  [  50] Throw src:reg10
+  [  4e] Throw src:reg10
 
 block10:
-  [  52] End value:Undefined
+  [  50] End value:Undefined
 
 Exception handlers:
   [  22 ..   25] => handler block7

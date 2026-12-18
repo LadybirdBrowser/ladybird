@@ -6120,7 +6120,7 @@ asm_handler_IteratorClose:
     jz .Lasm_IteratorClose.ssa_block_1
     cmp BYTE PTR [rax + 11], 0
     jz .Lasm_IteratorClose.ssa_block_1
-    add r13d, 7
+    add r13d, 6
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_IteratorClose.ssa_block_3:
@@ -6128,7 +6128,7 @@ asm_handler_IteratorClose:
     mov rdx, QWORD PTR [rax + 152]
     test rdx, rdx
     jz .Lasm_IteratorClose.assert_failure_0
-    movzx eax, WORD PTR [r14 + r13 + 5]
+    movzx eax, WORD PTR [r14 + r13 + 4]
     shl rax, 3
     add rdx, rax
     mov rdi, rcx
@@ -6138,7 +6138,7 @@ asm_handler_IteratorClose:
     and ax, 65534
     cmp ax, 32766
     jne .Lasm_IteratorClose.ssa_block_1
-    add r13d, 7
+    add r13d, 6
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 asm_handler_IteratorClose_hot_end:
@@ -14272,7 +14272,10 @@ asm_handler_IteratorClose_cold:
     mov rax, QWORD PTR [rbx + r10 * 8]
 .Lasm_IteratorClose.scalar_value_ready_2:
     mov r8, rax
-    movzx r10d, BYTE PTR [r11 + 4]
+    movzx r10d, BYTE PTR [r11 + 3]
+    movabs rax, 9221964661971222528
+    cmp r10d, 255
+    je .Lasm_IteratorClose.scalar_value_ready_3
     mov rax, QWORD PTR [rbx + r10 * 8]
 .Lasm_IteratorClose.scalar_value_ready_3:
     mov r9, rax

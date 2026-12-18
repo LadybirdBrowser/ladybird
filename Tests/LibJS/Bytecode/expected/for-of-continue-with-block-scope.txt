@@ -13,7 +13,7 @@ block0:
   [  17] End value:reg5
 
 
-f$5fd8bc62 for-of-continue-with-block-scope.js:2:15
+f$505d7995 for-of-continue-with-block-scope.js:2:15
   Registers: 12
   Blocks:    7
   Locals:    t~0, o~1
@@ -56,11 +56,11 @@ block4:
 block5:
   [  73] Catch value_feedback:2, dst:reg9
   [  77] SetLexicalEnvironment environment:reg4
-  [  79] IteratorClose iterator_object:reg6, iterator_next:reg7, completion_value:reg9
-  [  80] Throw src:reg9
+  [  79] IteratorClose iterator_object:reg6, iterator_next:reg7, exception:reg9
+  [  7f] Throw src:reg9
 
 block6:
-  [  82] Return value:t~0
+  [  81] Return value:t~0
 
 Exception handlers:
   [  1c ..   73] => handler block5

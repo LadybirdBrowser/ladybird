@@ -19,7 +19,7 @@ block0:
   [  31] End value:reg5
 
 
-C$f42acfb9 super-for-of-resolve-order.js:3:20
+C$03a61286 super-for-of-resolve-order.js:3:20
   Registers: 10
   Blocks:    5
   Constants:
@@ -41,11 +41,11 @@ block2:
 
 block3:
   [  39] Catch value_feedback:0, dst:reg9
-  [  3d] IteratorClose iterator_object:reg6, iterator_next:reg7, completion_value:reg9
-  [  44] Throw src:reg9
+  [  3d] IteratorClose iterator_object:reg6, iterator_next:reg7, exception:reg9
+  [  43] Throw src:reg9
 
 block4:
-  [  46] End value:Undefined
+  [  45] End value:Undefined
 
 Exception handlers:
   [  2a ..   39] => handler block3

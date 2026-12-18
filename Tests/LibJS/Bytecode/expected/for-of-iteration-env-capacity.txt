@@ -1,4 +1,4 @@
-$22e65fad for-of-iteration-env-capacity.js:1:12
+$d2ba209c for-of-iteration-env-capacity.js:1:12
   Registers: 11
   Blocks:    5
   Locals:    x~0
@@ -25,11 +25,11 @@ block2:
 
 block3:
   [  46] Catch value_feedback:0, dst:reg10
-  [  4a] IteratorClose iterator_object:reg7, iterator_next:reg8, completion_value:reg10
-  [  51] Throw src:reg10
+  [  4a] IteratorClose iterator_object:reg7, iterator_next:reg8, exception:reg10
+  [  50] Throw src:reg10
 
 block4:
-  [  53] End value:reg5
+  [  52] End value:reg5
 
 Exception handlers:
   [  3b ..   46] => handler block3

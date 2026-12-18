@@ -4109,16 +4109,15 @@ handler ObjectPropertyIteratorNext(
 handler IteratorClose(
     iterator_object: Operand,
     iterator_next: Operand,
-    completion_type: Completion::Type,
-    completion_value: Operand,
+    exception: Optional<Operand>,
     cache: PropertyLookupCacheIndex
 ) {
     let slow = || @cold {
         call_slow_path(iterator_close);
     };
 
-    # An iterator without a return method closes without doing anything, for every completion type: the
-    # instruction that follows a close for a throw completion throws it again.
+    # An iterator without a return method closes without doing anything. After a close for an exception, the next
+    # instruction throws it.
 
     # In fast array mode, the iterator register holds a number. A watchpoint set of the realm tells if array
     # iterators have a return method.

@@ -15,7 +15,7 @@ block0:
   [  39] End value:reg5
 
 
-f$a498f22b destructure-array-rest.js:2:5
+f$546cb31a destructure-array-rest.js:2:5
   Registers: 11
   Blocks:    7
   Locals:    a~0, b~1
@@ -43,13 +43,13 @@ block3:
   [  46] JumpTrue condition:reg8, target:block5
 
 block4:
-  [  4c] IteratorClose iterator_object:reg6, iterator_next:reg7, completion_value:reg10
+  [  4c] IteratorClose iterator_object:reg6, iterator_next:reg7, exception:reg10
 
 block5:
-  [  53] Throw src:reg10
+  [  52] Throw src:reg10
 
 block6:
-  [  55] Return value:b~1
+  [  54] Return value:b~1
 
 Exception handlers:
   [  32 ..   35] => handler block3
