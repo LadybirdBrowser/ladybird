@@ -8,7 +8,7 @@
 
 use ak::ScopeGuard;
 use core::cell::Cell;
-use libjs_abi::{ArgumentsKind, FunctionNamePrefix};
+use libjs_abi::ArgumentsKind;
 
 use super::{ValueSlice, strict_at, throw_error};
 use crate::bytecode::executable::Executable;
@@ -1039,40 +1039,14 @@ pub fn try_inline_call(vm: &Vm, pc: u32, instruction: &op::Call, values: &op::Ca
     .is_some()
 }
 
-fn function_name_prefix_of(raw_prefix: u8) -> FunctionNamePrefix {
-    match raw_prefix {
-        prefix if prefix == FunctionNamePrefix::None as u8 => FunctionNamePrefix::None,
-        prefix if prefix == FunctionNamePrefix::Get as u8 => FunctionNamePrefix::Get,
-        prefix if prefix == FunctionNamePrefix::Set as u8 => FunctionNamePrefix::Set,
-        _ => unreachable!("{raw_prefix} is not a function name prefix"),
-    }
-}
-
-fn function_name_prefix_to_string(prefix: FunctionNamePrefix) -> Option<&'static str> {
-    match prefix {
-        FunctionNamePrefix::None => None,
-        FunctionNamePrefix::Get => Some("get"),
-        FunctionNamePrefix::Set => Some("set"),
-    }
-}
-
-pub fn set_function_name(
-    vm: &Vm,
-    pc: u32,
-    instruction: &op::SetFunctionName,
-    values: &mut op::SetFunctionNameValues,
-) -> SlowPathControl {
+pub fn set_function_name(vm: &Vm, pc: u32, values: &mut op::SetFunctionNameValues) -> SlowPathControl {
     let function = value_as_ecmascript_function_object(values.function);
     let Some(function) = function.filter(|function| function.name().is_empty()) else {
         return SlowPathControl::continue_at(pc + op::SetFunctionName::LENGTH);
     };
 
     let property_key = asm_try!(vm, pc, values.name.to_property_key(vm));
-    function.set_inferred_name(
-        vm,
-        &ClassElementName::PropertyKey(property_key),
-        function_name_prefix_to_string(function_name_prefix_of(instruction.prefix)),
-    );
+    function.set_inferred_name(vm, &ClassElementName::PropertyKey(property_key), None);
     SlowPathControl::continue_at(pc + op::SetFunctionName::LENGTH)
 }
 

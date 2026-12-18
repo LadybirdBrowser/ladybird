@@ -72,6 +72,24 @@ test("computed property names infer anonymous function names", () => {
     expect(Object.getOwnPropertyDescriptor(object, setterSymbol).set.name).toBe("set []");
 });
 
+test("object accessors get their names from the converted key", () => {
+    let conversions = 0;
+    const key = {
+        [Symbol.toPrimitive]() {
+            ++conversions;
+            return 42n;
+        },
+    };
+    const object = {
+        get [key]() {},
+        set 42n(value) {},
+    };
+    const descriptor = Object.getOwnPropertyDescriptor(object, "42");
+    expect(conversions).toBe(1);
+    expect(descriptor.get.name).toBe("get 42");
+    expect(descriptor.set.name).toBe("set 42");
+});
+
 test("computed property name inference does not leak between evaluations", () => {
     function objectName(key) {
         return { [key]: function () {} }[key].name;

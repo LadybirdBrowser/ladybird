@@ -2245,8 +2245,7 @@ handler HasPrivateId(
 
 handler SetFunctionName(
     function: Operand,
-    name: Operand,
-    prefix: FunctionNamePrefix
+    name: Operand
 ) @cold = call_slow_path(set_function_name);
 
 handler NewArrayWithLength(
