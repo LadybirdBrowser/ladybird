@@ -20,8 +20,8 @@ use crate::painting::force_dark::ForceDarkRole;
 use crate::painting::record::PaintRecorder;
 use crate::painting::visual_context::basic_shapes::{position_resolved, resolve_circle_size, resolve_ellipse_size};
 use libgfx_rust::{
-    Color, FloatRect, GradientInterpolationMethod, GradientInterpolationType, HueInterpolationMethod, IntRect,
-    PolarColorSpace, RectangularColorSpace,
+    Color, FloatRect, GradientInterpolationMethod, GradientInterpolationType, HueInterpolationMethod, PolarColorSpace,
+    RectangularColorSpace, enclosing_int_rect,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -209,65 +209,6 @@ fn replace_transition_hints_with_normal_color_stops(color_stop_list: &[GradientS
     stops_with_replaced_transition_hints
 }
 
-fn expand_repeat_length(color_stop_list: &[GradientStop], repeat_length: f32) -> Vec<GradientStop> {
-    assert!(repeat_length.is_finite());
-    assert!(repeat_length > 0.0);
-
-    // https://drafts.csswg.org/css-images/#repeating-gradients
-    // When rendered, however, the color-stops are repeated infinitely in both directions, with their
-    // positions shifted by multiples of the difference between the last specified color-stop's position
-    // and the first specified color-stop's position. For example, repeating-linear-gradient(red 10px, blue 50px)
-    // is equivalent to linear-gradient(..., red -30px, blue 10px, red 10px, blue 50px, red 50px, blue 90px, ...).
-
-    let first_stop_position = color_stop_list[0].position;
-    let negative_repeat_count = (first_stop_position / repeat_length).ceil() as i32;
-    let positive_repeat_count = ((1.0 - first_stop_position) / repeat_length).ceil() as i32;
-
-    let mut color_stop_list_with_expanded_repeat: Vec<GradientStop> = color_stop_list.to_vec();
-
-    let get_color_between_stops = |position: f32, current_stop: &GradientStop, previous_stop: &GradientStop| {
-        let distance_between_stops = current_stop.position - previous_stop.position;
-        let percentage = (position - previous_stop.position) / distance_between_stops;
-        previous_stop.color.mixed_with(current_stop.color, percentage)
-    };
-
-    for repeat_count in 1..=negative_repeat_count {
-        for stop in color_stop_list.iter().rev() {
-            let mut stop = *stop;
-            stop.position -= repeat_length * repeat_count as f32;
-            if stop.position < 0.0 {
-                stop.color = get_color_between_stops(0.0, &stop, &color_stop_list_with_expanded_repeat[0]);
-                stop.position = 0.0;
-                color_stop_list_with_expanded_repeat.insert(0, stop);
-                break;
-            }
-            color_stop_list_with_expanded_repeat.insert(0, stop);
-        }
-    }
-
-    for repeat_count in 1..positive_repeat_count {
-        for stop in color_stop_list {
-            let mut stop = *stop;
-            stop.position += repeat_length * repeat_count as f32;
-            if stop.position > 1.0 {
-                stop.color = get_color_between_stops(
-                    1.0,
-                    &stop,
-                    color_stop_list_with_expanded_repeat
-                        .last()
-                        .expect("the expanded list starts from a non-empty stop list"),
-                );
-                stop.position = 1.0;
-                color_stop_list_with_expanded_repeat.push(stop);
-                break;
-            }
-            color_stop_list_with_expanded_repeat.push(stop);
-        }
-    }
-
-    color_stop_list_with_expanded_repeat
-}
-
 fn has_degenerate_repeat_length(resolved_color_stops: &ResolvedColorStopData) -> bool {
     resolved_color_stops
         .repeat_length
@@ -335,34 +276,9 @@ fn normalize_degenerate_repeating_gradient(resolved_color_stops: &mut ResolvedCo
     resolved_color_stops.repeating = false;
 }
 
-fn expand_color_stops_for_painting(
-    color_stop_list: Vec<GradientStop>,
-    repeat_length: Option<f32>,
-) -> Vec<GradientStop> {
-    let expanded = match repeat_length {
-        Some(repeat_length) => expand_repeat_length(&color_stop_list, repeat_length),
-        None => color_stop_list,
-    };
-    replace_transition_hints_with_normal_color_stops(&expanded)
-}
-
-/// The stops a gradient paints, with its transition hints replaced and a repeating gradient's stops repeated across its
-/// range.
-fn stops_for_painting(mut resolved_color_stops: ResolvedColorStopData) -> ResolvedColorStopData {
-    if has_degenerate_repeat_length(&resolved_color_stops) {
-        normalize_degenerate_repeating_gradient(&mut resolved_color_stops);
-    }
-    resolved_color_stops.list =
-        expand_color_stops_for_painting(resolved_color_stops.list, resolved_color_stops.repeat_length);
-    resolved_color_stops
-}
-
-/// Where a non-repeating gradient's stops run from, and how far, where they're outside of 0 to 1: The painter moves
-/// stops outside that range onto its ends, so such a gradient is painted across its stops' range instead, with its
-/// stops placed along that. Every other gradient runs from 0 to 1.
 fn stop_range(resolved_color_stops: &ResolvedColorStopData) -> (f32, f32) {
-    if resolved_color_stops.repeating {
-        return (0.0, 1.0);
+    if let Some(length) = resolved_color_stops.repeat_length {
+        return (resolved_color_stops.list[0].position, length);
     }
     let first = resolved_color_stops.list[0].position.min(0.0);
     let last = resolved_color_stops
@@ -372,6 +288,14 @@ fn stop_range(resolved_color_stops: &ResolvedColorStopData) -> (f32, f32) {
         .position
         .max(1.0);
     (first, last - first)
+}
+
+fn normalized_color_stops(resolved_color_stops: &ResolvedColorStopData) -> (ColorStops, f32, f32) {
+    let (first_stop_position, repeat_length) = stop_range(resolved_color_stops);
+    let color_stops = to_color_stops(&resolved_color_stops.list, resolved_color_stops.repeating, |position| {
+        (position - first_stop_position) / repeat_length
+    });
+    (color_stops, first_stop_position, repeat_length)
 }
 
 fn to_color_stops(
@@ -608,11 +532,16 @@ fn resolve_color_stop_positions(
     let repeat_length = repeating
         .then(|| resolved_color_stops[resolved_color_stops.len() - 1].position - resolved_color_stops[0].position);
 
-    ResolvedColorStopData {
+    let mut resolved_color_stops = ResolvedColorStopData {
         list: resolved_color_stops,
         repeat_length,
         repeating,
+    };
+    if has_degenerate_repeat_length(&resolved_color_stops) {
+        normalize_degenerate_repeating_gradient(&mut resolved_color_stops);
     }
+    resolved_color_stops.list = replace_transition_hints_with_normal_color_stops(&resolved_color_stops.list);
+    resolved_color_stops
 }
 
 fn stop_length_px(position: &StyleValueData, percentage_basis_px: f64) -> f64 {
@@ -825,27 +754,13 @@ fn resolve_linear_gradient_paint(
     let gradient_angle = linear_gradient_angle_degrees(direction_value, side_or_corner, gradient_type, gradient_size);
     let gradient_length_px = calculate_gradient_length(gradient_size, gradient_angle);
 
-    let mut resolved_color_stops = resolve_color_stop_positions(
+    let resolved_color_stops = resolve_color_stop_positions(
         color_stop_list,
         color_input,
         |position| (stop_length_px(position, gradient_length_px as f64) / gradient_length_px as f64) as f32,
         repeating,
     );
-
-    if has_degenerate_repeat_length(&resolved_color_stops) {
-        normalize_degenerate_repeating_gradient(&mut resolved_color_stops);
-    }
-
-    // Replace transition hints for painting; keep repeat_length for Skia's native tiling
-    resolved_color_stops.list = replace_transition_hints_with_normal_color_stops(&resolved_color_stops.list);
-
-    let (first_stop_position, repeat_length) = match resolved_color_stops.repeat_length {
-        Some(repeat_length) => (resolved_color_stops.list[0].position, repeat_length),
-        None => stop_range(&resolved_color_stops),
-    };
-    let color_stops = to_color_stops(&resolved_color_stops.list, resolved_color_stops.repeating, |position| {
-        (position - first_stop_position) / repeat_length
-    });
+    let (color_stops, first_stop_position, repeat_length) = normalized_color_stops(&resolved_color_stops);
     LinearGradientData {
         gradient_angle,
         color_stops,
@@ -868,11 +783,7 @@ fn resolve_conic_gradient_paint(
 ) -> (ConicGradientData, CssPixelPoint) {
     let resolved_color_stops =
         resolve_color_stop_positions(color_stop_list, color_input, stop_angle_fraction_of_turn, repeating);
-    let resolved_color_stops = stops_for_painting(resolved_color_stops);
-    let (first_stop_position, repeat_length) = stop_range(&resolved_color_stops);
-    let color_stops = to_color_stops(&resolved_color_stops.list, resolved_color_stops.repeating, |position| {
-        (position - first_stop_position) / repeat_length
-    });
+    let (color_stops, first_stop_position, repeat_length) = normalized_color_stops(&resolved_color_stops);
     let start_angle = match from_angle.optional_data() {
         Some(from_angle) => angle_to_degrees(from_angle) as f32,
         None => 0.0,
@@ -909,7 +820,7 @@ fn resolve_radial_gradient_paint(
     };
 
     // Start center, goes right to ending point, where the gradient line intersects the ending shape
-    let resolved_color_stops = resolve_color_stop_positions(
+    let mut resolved_color_stops = resolve_color_stop_positions(
         color_stop_list,
         color_input,
         |position| {
@@ -917,31 +828,17 @@ fn resolve_radial_gradient_paint(
         },
         repeating,
     );
-    // NB: Stops past the ending shape are reached by the rays beyond it, so rather than being clipped, they scale the
-    //     shape the painter places the stops in.
-    let interpolation = GradientInterpolation::new(color_interpolation_method, color_syntax, color_input);
-    let mut resolved_color_stops = stops_for_painting(resolved_color_stops);
     if !resolved_color_stops.repeating {
+        let interpolation = GradientInterpolation::new(color_interpolation_method, color_syntax, color_input);
         resolved_color_stops.list = clip_stops_below_zero(resolved_color_stops.list, &interpolation);
     }
-    let mut color_stops = to_color_stops(&resolved_color_stops.list, resolved_color_stops.repeating, |position| {
-        position
-    });
-    let mut gradient_size = gradient_size;
-    if let Some(&last) = color_stops.positions.last()
-        && last > 1.0
-        && !color_stops.repeating
-    {
-        for position in &mut color_stops.positions {
-            *position /= last;
-        }
-        gradient_size = CssPixelSize::new(
-            gradient_size.width.scaled(f64::from(last)),
-            gradient_size.height.scaled(f64::from(last)),
-        );
-    }
+    let (color_stops, first_stop_position, repeat_length) = normalized_color_stops(&resolved_color_stops);
+    // Shift by whole periods so the inner radius is nonnegative without changing the color at the center.
+    let start = first_stop_position.rem_euclid(repeat_length);
     let data = RadialGradientData {
         color_stops,
+        start_radius: start,
+        end_radius: start + repeat_length,
         interpolation_method: gradient_interpolation_method(color_interpolation_method, color_syntax),
     };
     (data, center, gradient_size)
@@ -1082,24 +979,31 @@ pub(crate) fn record_resolved_gradient_fill(
     blend: ImageBlend,
     force_dark_role: ForceDarkRole,
 ) {
-    let dest_int_rect = IntRect::new(
-        dest_rect.x as i32,
-        dest_rect.y as i32,
-        dest_rect.width as i32,
-        dest_rect.height as i32,
-    );
     match paint {
         ResolvedGradientPaint::Linear(data) => {
-            recorder.fill_rect_with_linear_gradient(dest_int_rect, data, blend, force_dark_role);
+            recorder.fill_rect_with_linear_gradient(dest_rect, data, blend, force_dark_role);
         }
         ResolvedGradientPaint::Radial { data, center, size } => {
-            let center = converter.rounded_device_point(*center);
-            let size = converter.rounded_device_size(*size);
-            recorder.fill_rect_with_radial_gradient(dest_int_rect, data, center, size, blend, force_dark_role);
+            let center = converter.float_device_point(*center);
+            let size = converter.float_device_size(*size);
+            recorder.fill_rect_with_radial_gradient(
+                enclosing_int_rect(dest_rect),
+                data,
+                center,
+                size,
+                blend,
+                force_dark_role,
+            );
         }
         ResolvedGradientPaint::Conic { data, position } => {
-            let position = converter.rounded_device_point(*position);
-            recorder.fill_rect_with_conic_gradient(dest_int_rect, data, position, blend, force_dark_role);
+            let position = converter.float_device_point(*position);
+            recorder.fill_rect_with_conic_gradient(
+                enclosing_int_rect(dest_rect),
+                data,
+                position,
+                blend,
+                force_dark_role,
+            );
         }
     }
 }

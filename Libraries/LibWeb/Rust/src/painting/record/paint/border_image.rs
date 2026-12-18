@@ -400,8 +400,12 @@ fn paint_gradient_border_image_slice<O: Observer>(
     let Some(tiling) = slice_tiling(dest_rect, device_tile_size, repeat_x, repeat_y) else {
         return;
     };
-    let image_size = recorder.converter.rounded_device_size(source_size);
-    if image_size.width <= 0 || image_size.height <= 0 {
+    let mut image_size = recorder.converter.float_device_size(source_size);
+    if matches!(gradient, ResolvedGradientPaint::Linear(_)) {
+        image_size.width = image_size.width.round();
+        image_size.height = image_size.height.round();
+    }
+    if image_size.is_empty() {
         return;
     }
     let tile = tiling.first_tile;
@@ -414,8 +418,8 @@ fn paint_gradient_border_image_slice<O: Observer>(
         width: (tile.width * scale).ceil().max(1.0) as i32,
         height: (tile.height * scale).ceil().max(1.0) as i32,
     };
-    let source_scale_x = image_size.width as f32 / source_size.width.to_float();
-    let source_scale_y = image_size.height as f32 / source_size.height.to_float();
+    let source_scale_x = image_size.width / source_size.width.to_float();
+    let source_scale_y = image_size.height / source_size.height.to_float();
     let scale_x = tile_size.width as f32 / (source_rect.width * source_scale_x);
     let scale_y = tile_size.height as f32 / (source_rect.height * source_scale_y);
     let transform = AffineTransform::new(
@@ -434,7 +438,7 @@ fn paint_gradient_border_image_slice<O: Observer>(
         &mut recorder.recorder,
         recorder.converter,
         gradient,
-        FloatRect::new(0.0, 0.0, image_size.width as f32, image_size.height as f32),
+        FloatRect::new(0.0, 0.0, image_size.width.ceil(), image_size.height.ceil()),
         ImageBlend::NORMAL,
         ForceDarkRole::Border,
     );

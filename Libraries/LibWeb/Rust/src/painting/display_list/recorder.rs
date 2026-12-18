@@ -148,6 +148,8 @@ pub struct ConicGradientData {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct RadialGradientData {
+    pub start_radius: f32,
+    pub end_radius: f32,
     pub color_stops: ColorStops,
     pub interpolation_method: GradientInterpolationMethod,
 }
@@ -787,7 +789,7 @@ impl DisplayListRecorder {
 
     pub fn fill_rect_with_linear_gradient(
         &mut self,
-        gradient_rect: IntRect,
+        gradient_rect: FloatRect,
         data: &LinearGradientData,
         blend: ImageBlend,
         force_dark_role: ForceDarkRole,
@@ -816,7 +818,7 @@ impl DisplayListRecorder {
         &mut self,
         rect: IntRect,
         data: &ConicGradientData,
-        position: IntPoint,
+        position: FloatPoint,
         blend: ImageBlend,
         force_dark_role: ForceDarkRole,
     ) {
@@ -845,8 +847,8 @@ impl DisplayListRecorder {
         &mut self,
         rect: IntRect,
         data: &RadialGradientData,
-        center: IntPoint,
-        size: IntSize,
+        center: FloatPoint,
+        size: FloatSize,
         blend: ImageBlend,
         force_dark_role: ForceDarkRole,
     ) {
@@ -858,6 +860,8 @@ impl DisplayListRecorder {
         let mut payload = CommandPayloadBuilder::new::<PaintRadialGradient>(&self.builder);
         let color_stops = stops.append_to(&mut payload);
         let command = PaintRadialGradient {
+            start_radius: data.start_radius,
+            end_radius: data.end_radius,
             rect,
             color_stops,
             interpolation_method: data.interpolation_method,

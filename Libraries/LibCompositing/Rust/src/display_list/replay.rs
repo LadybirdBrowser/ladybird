@@ -1468,6 +1468,15 @@ fn css_gradient(
     }
 }
 
+fn radial_gradient_transform(center: FloatPoint, size: FloatSize) -> AffineTransform {
+    let horizontal_scale = size.width / size.height;
+    if !horizontal_scale.is_finite() || horizontal_scale <= 0.0 {
+        return AffineTransform::identity();
+    }
+    let x = center.x - horizontal_scale * center.x;
+    AffineTransform::new(horizontal_scale, 0.0, 0.0, 1.0, x, 0.0)
+}
+
 pub(crate) fn rotation_about(center: FloatPoint, degrees: f32) -> OptionalAffineTransform {
     let (sin, cos) = math::sincos(degrees.to_radians());
     // NB: A right angle given in radians, such as 3.1416rad, is seldom exact.
@@ -1787,7 +1796,7 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
         }
         DisplayListCommandType::PaintLinearGradient => {
             let command = read_command::<PaintLinearGradient>(payload);
-            let rect = command.gradient_rect.to_float();
+            let rect = command.gradient_rect;
             let (sin, cos) = math::sincos((90.0 - command.gradient_angle) * std::f32::consts::PI / 180.0);
             let length = (rect.height * sin).abs() + (rect.width * cos).abs();
             let center = FloatPoint {
@@ -1821,20 +1830,16 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
         DisplayListCommandType::PaintRadialGradient => {
             let command = read_command::<PaintRadialGradient>(payload);
             let center = FloatPoint {
-                x: (command.center.x + command.rect.x) as f32,
-                y: (command.center.y + command.rect.y) as f32,
+                x: command.center.x + command.rect.x as f32,
+                y: command.center.y + command.rect.y as f32,
             };
-            // A gradient has one radius, so the ellipse is its circle scaled horizontally.
-            let aspect_ratio = command.size.width as f32 / command.size.height as f32;
-            let horizontal_scale = if aspect_ratio.is_infinite() { 1.0 } else { aspect_ratio };
-            let x = center.x - horizontal_scale * center.x;
-            let scale_about_center = AffineTransform::new(horizontal_scale, 0.0, 0.0, 1.0, x, 0.0);
             let gradient = Gradient {
                 kind: GradientKind::TwoCircleRadial,
                 start_point: center,
                 end_point: center,
-                end_radius: command.size.height as f32,
-                transform: OptionalAffineTransform::some(scale_about_center),
+                start_radius: command.size.height * command.start_radius,
+                end_radius: command.size.height * command.end_radius,
+                transform: OptionalAffineTransform::some(radial_gradient_transform(center, command.size)),
                 ..css_gradient(payload, command.color_stops, command.interpolation_method)
             };
             canvas.painter.fill(
@@ -1849,8 +1854,8 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
         DisplayListCommandType::PaintConicGradient => {
             let command = read_command::<PaintConicGradient>(payload);
             let center = FloatPoint {
-                x: (command.position.x + command.rect.x) as f32,
-                y: (command.position.y + command.rect.y) as f32,
+                x: command.position.x + command.rect.x as f32,
+                y: command.position.y + command.rect.y as f32,
             };
             let gradient = Gradient {
                 kind: GradientKind::Sweep,
@@ -3354,6 +3359,19 @@ mod tests {
         CompositingAndBlendingOperator, CornerRadii, FloatRect, MaskKind, perspective_matrix, scale_matrix,
         translation_matrix,
     };
+
+    #[test]
+    fn radial_gradient_scale_handles_degenerate_radii() {
+        let center = FloatPoint { x: 12.5, y: 25.0 };
+        let transform = |width, height| radial_gradient_transform(center, FloatSize { width, height });
+        for (width, height) in [(0.0, 0.0), (0.0, 20.0), (20.0, 0.0), (f32::NAN, 20.0), (-1.0, 20.0)] {
+            assert_eq!(transform(width, height), AffineTransform::identity());
+        }
+        assert_eq!(
+            transform(20.0, 40.0),
+            AffineTransform::new(0.5, 0.0, 0.0, 1.0, 6.25, 0.0)
+        );
+    }
 
     #[test]
     fn a_child_stored_below_its_parent_gets_the_same_palette_entry() {

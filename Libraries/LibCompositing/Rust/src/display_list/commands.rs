@@ -898,7 +898,7 @@ impl DisplayListCommand for DrawVideoFrame {
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[repr(C)]
 pub struct PaintLinearGradient {
-    pub gradient_rect: IntRect,
+    pub gradient_rect: FloatRect,
     pub gradient_angle: f32,
     pub color_stops: DisplayListGradientColorStops,
     pub first_stop_position: f32,
@@ -921,7 +921,7 @@ display_list_record_fields!(PaintLinearGradient {
 impl DisplayListCommand for PaintLinearGradient {
     const COMMAND_TYPE: DisplayListCommandType = DisplayListCommandType::PaintLinearGradient;
     fn bounding_rect(&self) -> Option<IntRect> {
-        Some(self.gradient_rect)
+        Some(enclosing_int_rect(self.gradient_rect))
     }
 }
 
@@ -1337,15 +1337,19 @@ impl DisplayListCommand for DrawRect {
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[repr(C)]
 pub struct PaintRadialGradient {
+    pub start_radius: f32,
+    pub end_radius: f32,
     pub rect: IntRect,
     pub color_stops: DisplayListGradientColorStops,
     pub interpolation_method: GradientInterpolationMethod,
-    pub center: IntPoint,
-    pub size: IntSize,
+    pub center: FloatPoint,
+    pub size: FloatSize,
     pub compositing_and_blending_operator: CompositingAndBlendingOperator,
     pub isolated_backdrop_color: OptionalColor,
 }
 display_list_record_fields!(PaintRadialGradient {
+    start_radius,
+    end_radius,
     rect,
     color_stops,
     interpolation_method,
@@ -1371,7 +1375,7 @@ pub struct PaintConicGradient {
     pub first_stop_position: f32,
     pub repeat_length: f32,
     pub interpolation_method: GradientInterpolationMethod,
-    pub position: IntPoint,
+    pub position: FloatPoint,
     pub compositing_and_blending_operator: CompositingAndBlendingOperator,
     pub isolated_backdrop_color: OptionalColor,
 }
