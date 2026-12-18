@@ -30,6 +30,8 @@ public:
     void broker_unix_socket_connections();
     void allow_pulseaudio_client_file_operations();
     void refuse_writable_file_opens();
+    // Fail executable mappings with EPERM, as on a noexec filesystem, without killing the process.
+    void refuse_executable_mappings();
     void allow_network();
     void allow_datagram_network();
     void allow_binding_sockets();

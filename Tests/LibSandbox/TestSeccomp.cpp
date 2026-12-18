@@ -271,6 +271,22 @@ TEST_CASE(runtime_policy_refuses_other_processes_and_resource_limit_changes)
         EXPECT_EQ(WEXITSTATUS(status), 0);
 }
 
+TEST_CASE(executable_mappings_are_refused_without_killing_the_process)
+{
+    auto body = [] {
+        auto* executable = mmap(nullptr, 4096, PROT_READ | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        VERIFY(executable == MAP_FAILED);
+        VERIFY(errno == EPERM);
+        auto* data = mmap(nullptr, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        VERIFY(data != MAP_FAILED);
+        VERIFY(munmap(data, 4096) == 0);
+    };
+    auto status = run_with_policy([](auto& policy) { policy.refuse_executable_mappings(); }, body);
+    EXPECT(WIFEXITED(status));
+    if (WIFEXITED(status))
+        EXPECT_EQ(WEXITSTATUS(status), 0);
+}
+
 TEST_CASE(runtime_policy_allows_thread_self_signals)
 {
     auto body = [] {
