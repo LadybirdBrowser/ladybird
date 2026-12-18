@@ -427,10 +427,17 @@ fn can_parse_in_context(context: NodeRef) -> bool {
         return false;
     }
     if !matches!(
-        name.local_name().units(),
-        Utf16StringUnits::Ascii(
-            b"body" | b"div" | b"span" | b"ul" | b"ol" | b"li" | b"footer" | b"button" | b"label" | b"p"
-        )
+        name.local_name().raw_identity(),
+        ak::fly_string_raw!("body")
+            | ak::fly_string_raw!("div")
+            | ak::fly_string_raw!("span")
+            | ak::fly_string_raw!("ul")
+            | ak::fly_string_raw!("ol")
+            | ak::fly_string_raw!("li")
+            | ak::fly_string_raw!("footer")
+            | ak::fly_string_raw!("button")
+            | ak::fly_string_raw!("label")
+            | ak::fly_string_raw!("p")
     ) {
         return false;
     }
