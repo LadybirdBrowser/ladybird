@@ -1,0 +1,19 @@
+InvalidStateError
+after microtasks
+error: SpeechRecognitionErrorEvent not-allowed trusted=true
+end
+InvalidStateError
+after microtasks
+end
+InvalidStateError
+after microtasks
+end
+InvalidStateError
+after microtasks
+error: SpeechRecognitionErrorEvent not-allowed trusted=true
+end
+not-allowed
+end
+not-allowed
+end
+network message="" trusted=false

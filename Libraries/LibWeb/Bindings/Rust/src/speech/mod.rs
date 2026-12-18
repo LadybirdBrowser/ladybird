@@ -15,6 +15,8 @@ pub(crate) mod speech_recognition;
 #[cfg(not(test))]
 pub(crate) mod speech_recognition_alternative;
 #[cfg(not(test))]
+pub(crate) mod speech_recognition_error_event;
+#[cfg(not(test))]
 pub(crate) mod speech_recognition_event;
 #[cfg(not(test))]
 pub(crate) mod speech_recognition_phrase;

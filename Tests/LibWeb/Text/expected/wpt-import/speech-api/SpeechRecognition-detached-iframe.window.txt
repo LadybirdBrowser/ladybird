@@ -1,0 +1,8 @@
+Harness status: OK
+
+Found 2 tests
+
+1 Pass
+1 Fail
+Fail	SpeechRecognition constructor does not exist in detached iframes
+Pass	SpeechRecognition.start() on detached frame throws
