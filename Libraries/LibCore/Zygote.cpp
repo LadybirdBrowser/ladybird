@@ -313,13 +313,16 @@ static void become_the_new_process(ReceivedRequest const& request, int may_start
     }
 }
 
-Zygote::StartedFrom Zygote::serve_if_started_as_zygote()
+Zygote::StartedFrom Zygote::serve_if_started_as_zygote(Function<void()> work_worth_doing_only_to_share)
 {
     auto inherited_socket = take_inherited_socket(zygote_socket_name);
     if (inherited_socket.is_error())
         return StartedFrom::Executable;
     auto socket = inherited_socket.release_value();
     auto parent = getppid();
+
+    if (work_worth_doing_only_to_share)
+        work_worth_doing_only_to_share();
 
     // NB: Only the thread that forks is in the new process. Whatever another thread was doing stays half done there,
     //     with its locks held, and whatever it was to do never happens.

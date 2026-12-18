@@ -36,6 +36,7 @@
 #include <LibURL/Parser.h>
 #include <LibUnicode/TimeZone.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
+#include <LibWeb/CSS/StyleScope.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/Fetch/Fetching/Fetching.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
@@ -320,7 +321,10 @@ NEVER_INLINE static ErrorOr<ProcessState> initialize_process(Main::Arguments arg
     // be asked for renderers, and each one carries on from here as a copy of it, which shares the memory of that work.
     // What follows belongs to one renderer.
 #if defined(AK_OS_LINUX)
-    if (Core::Zygote::serve_if_started_as_zygote() == Core::Zygote::StartedFrom::Zygote)
+    auto started_from = Core::Zygote::serve_if_started_as_zygote([] {
+        Web::CSS::StyleScope::prepare_user_agent_rules_before_any_document();
+    });
+    if (started_from == Core::Zygote::StartedFrom::Zygote)
         install_crash_report_handler();
 #endif
 
