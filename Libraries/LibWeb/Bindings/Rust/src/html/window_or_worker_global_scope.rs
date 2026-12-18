@@ -62,6 +62,7 @@ use crate::html::worker_location::WorkerLocation;
 use crate::html::worker_navigator::WorkerNavigator;
 use crate::indexed_db::idb_factory::IDBFactory;
 use crate::media_capabilities_api::media_capabilities::MediaCapabilities;
+use crate::performance_timeline::performance_timeline::PerformanceTimeline;
 use crate::permissions_api::permissions::Permissions;
 use crate::service_worker::cache_storage::CacheStorage;
 use crate::service_worker::clients::Clients;
@@ -269,10 +270,9 @@ pub(crate) enum GlobalScopeObject {
     Event = 5,
     LocalStorage = 6,
     SessionStorage = 7,
-    Performance = 8,
-    Document = 9,
-    ServiceWorkerRegistration = 10,
-    ServiceWorker = 11,
+    Document = 8,
+    ServiceWorkerRegistration = 9,
+    ServiceWorker = 10,
 }
 
 /// The strings of a Window or a worker global scope that web_html_global_scope_string() reads.
@@ -287,7 +287,6 @@ unsafe extern "C" {
     fn web_html_global_scope_object(
         exception: *mut HookException,
         global_scope: *mut c_void,
-        is_window: bool,
         wrapper_world: *mut c_void,
         which: GlobalScopeObject,
         result: *mut ObjectToWrap,
@@ -299,15 +298,6 @@ unsafe extern "C" {
 #[inline(always)]
 pub(crate) fn global_scope_cell(this: &DomEventTarget) -> *mut c_void {
     core::ptr::from_ref(this.cell()).cast_mut().cast()
-}
-
-/// The start of the cell of the global scope, a Window or a WorkerGlobalScope, and whether it is a Window.
-#[inline(always)]
-fn window_or_worker(this: &DomEventTarget, cx: &BrandedCallContext<'_>) -> (*mut c_void, bool) {
-    (
-        global_scope_cell(this),
-        dom_bindings::event_target_is_window(cx, this.cell()),
-    )
 }
 
 /// An object of a global scope that web_html_global_scope_object() returns for the bindings to wrap: the cell of a
@@ -326,7 +316,7 @@ pub(crate) fn global_scope_object(
     cx: &BrandedCallContext<'_>,
     which: GlobalScopeObject,
 ) -> WebIdlResult<Value> {
-    let (global_scope, is_window) = window_or_worker(this, cx);
+    let global_scope = global_scope_cell(this);
     let mut exception = HookException::new();
     let mut object = ObjectToWrap {
         cell: core::ptr::null_mut(),
@@ -336,14 +326,7 @@ pub(crate) fn global_scope_object(
     let wrapper_world = wrapper_world_of(cx.vm(), cx.realm()).as_ptr();
     // SAFETY: The slot holds no exception, and the global scope and the world are live.
     let completed = unsafe {
-        web_html_global_scope_object(
-            &raw mut exception,
-            global_scope,
-            is_window,
-            wrapper_world,
-            which,
-            &raw mut object,
-        )
+        web_html_global_scope_object(&raw mut exception, global_scope, wrapper_world, which, &raw mut object)
     };
     if !completed {
         return Err(hook_exception(cx.vm(), &mut exception));
@@ -582,7 +565,9 @@ pub(crate) fn crypto(this: &DomEventTarget, cx: &BrandedCallContext<'_>) -> WebI
 
 /// https://w3c.github.io/hr-time/#dom-windoworworkerglobalscope-performance
 pub(crate) fn performance(this: &DomEventTarget, cx: &BrandedCallContext<'_>) -> WebIdlResult<Value> {
-    global_scope_object(this, cx, GlobalScopeObject::Performance)
+    let realm = global_object_of(this).shape().realm();
+    let performance = PerformanceTimeline::of(cx.vm(), realm).performance(cx.vm());
+    Ok(Value::from_object(wrap(cx, performance)))
 }
 
 /// https://w3c.github.io/IndexedDB/#dom-windoworworkerglobalscope-indexeddb

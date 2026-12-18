@@ -32,7 +32,6 @@
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WindowProxy.h>
 #include <LibWeb/HTML/WorkerGlobalScope.h>
-#include <LibWeb/HighResolutionTime/Performance.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Page/RenderingStats.h>
 #include <LibWeb/Selection/Selection.h>
@@ -70,7 +69,6 @@ enum class GlobalScopeObject : u8 {
     Event,
     LocalStorage,
     SessionStorage,
-    Performance,
     Document,
     ServiceWorkerRegistration,
     ServiceWorker,
@@ -109,13 +107,6 @@ static WorkerGlobalScope& as_worker_global_scope(DOM::EventTarget* target)
     return static_cast<WorkerGlobalScope&>(*target);
 }
 
-static WindowOrWorkerGlobalScopeMixin& as_window_or_worker_global_scope(DOM::EventTarget* target, bool is_window)
-{
-    if (is_window)
-        return as_window(target);
-    return as_worker_global_scope(target);
-}
-
 // NB: An object that the Rust bindings wrap: the cell of a Bindings::GCAllocatedWrappable, or that of an object of an
 //     interface implemented in Rust, which they wrap as an object of the interface it names. A null cell is null,
 //     or for the event of a Window, undefined.
@@ -144,7 +135,7 @@ static ObjectToWrap object_to_wrap(GC::Ptr<T> object)
 
 extern "C" {
 double web_html_window_metric(DOM::EventTarget*, WindowMetric);
-bool web_html_global_scope_object(DOM::RustFFI::HookException*, DOM::EventTarget*, bool is_window, Bindings::WrapperWorld*, GlobalScopeObject, ObjectToWrap* result);
+bool web_html_global_scope_object(DOM::RustFFI::HookException*, DOM::EventTarget*, Bindings::WrapperWorld*, GlobalScopeObject, ObjectToWrap* result);
 WebIDL::Promise* web_html_service_worker_global_scope_skip_waiting(DOM::EventTarget*);
 CSS::FontFaceSet* web_html_worker_global_scope_fonts(DOM::EventTarget*);
 CustomElementRegistry* web_html_window_custom_elements(DOM::EventTarget*);
@@ -205,7 +196,7 @@ double web_html_window_metric(DOM::EventTarget* target, WindowMetric metric)
     VERIFY_NOT_REACHED();
 }
 
-bool web_html_global_scope_object(DOM::RustFFI::HookException* exception, DOM::EventTarget* target, bool is_window, Bindings::WrapperWorld* wrapper_world, GlobalScopeObject which, ObjectToWrap* result)
+bool web_html_global_scope_object(DOM::RustFFI::HookException* exception, DOM::EventTarget* target, Bindings::WrapperWorld* wrapper_world, GlobalScopeObject which, ObjectToWrap* result)
 {
     auto value = [&]() -> WebIDL::ExceptionOr<ObjectToWrap> {
         switch (which) {
@@ -235,8 +226,6 @@ bool web_html_global_scope_object(DOM::RustFFI::HookException* exception, DOM::E
             return object_to_wrap(static_cast<ServiceWorker::ServiceWorkerGlobalScope&>(*target).registration());
         case GlobalScopeObject::ServiceWorker:
             return object_to_wrap(static_cast<ServiceWorker::ServiceWorkerGlobalScope&>(*target).service_worker());
-        case GlobalScopeObject::Performance:
-            return object_to_wrap(as_window_or_worker_global_scope(target, is_window).performance());
         }
         VERIFY_NOT_REACHED();
     }();

@@ -80,7 +80,6 @@ extern "C" {
 // Defined in Bindings/Rust/src/html/exports.rs.
 void web_rust_event_source_forcibly_close_all(EnvironmentSettingsObject&);
 // Defined in Bindings/Rust/src/performance_timeline/exports.rs.
-HighResolutionTime::Performance* web_rust_performance_timeline_performance(EnvironmentSettingsObject&);
 void web_rust_performance_timeline_queue_performance_entry(EnvironmentSettingsObject&, PerformanceTimeline::PerformanceEntry*);
 void web_rust_performance_timeline_add_performance_entry(EnvironmentSettingsObject&, PerformanceTimeline::PerformanceEntry*, bool check_if_performance_buffer_is_full);
 }
@@ -227,12 +226,6 @@ extern "C" void web_html_clear_map_of_active_timers(EnvironmentSettingsObject&);
 void WindowOrWorkerGlobalScopeMixin::clear_map_of_active_timers()
 {
     web_html_clear_map_of_active_timers(relevant_settings_object(*this));
-}
-
-// https://w3c.github.io/hr-time/#dom-windoworworkerglobalscope-performance
-GC::Ref<HighResolutionTime::Performance> WindowOrWorkerGlobalScopeMixin::performance()
-{
-    return *web_rust_performance_timeline_performance(relevant_settings_object(*this));
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#windoworworkerglobalscope-mixin:extract-an-origin

@@ -24,7 +24,7 @@ use liburl_rust::{FfiOrigin, RustUrl};
 use crate::bindings::conversions::{CppInterface, UsvString};
 use crate::bindings::dom_node::{dom_exception, wrapped_cpp_object};
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
-use crate::bindings::global_object::CppWindow;
+use crate::bindings::global_object::{CppWindow, window_from_global_object};
 use crate::bindings::interface::{
     Interface, Ref, allocate, cell_from_abi, with_temporary_execution_context_and_callbacks,
 };
@@ -76,10 +76,6 @@ enum NavigatorBoolean {
 
 unsafe extern "C" {
     fn web_html_navigator_window(navigator: *mut c_void) -> *mut c_void;
-    fn web_html_navigator_window_and_current_window(
-        navigator: *mut c_void,
-        current_window: *mut *mut c_void,
-    ) -> *mut c_void;
     fn web_html_navigator_object(navigator: *mut c_void, which: NavigatorObject) -> *mut c_void;
     fn web_html_navigator_boolean(navigator: *mut c_void, which: NavigatorBoolean) -> bool;
     fn web_html_beacon_keepalive_maximum_size() -> u64;
@@ -522,16 +518,12 @@ pub(crate) fn get_gamepads<'vm>(
     this: &CppInterface,
     cx: &BrandedCallContext<'vm>,
 ) -> WebIdlResult<MarkedVec<'vm, Option<Ref<Gamepad>>>> {
-    let mut current_window = core::ptr::null_mut();
-    // SAFETY: The Navigator is live, and LibWeb returns its live Window and the live current Window.
-    let (navigator_window, current_window) = unsafe {
-        let navigator_window =
-            web_html_navigator_window_and_current_window(this.cell_ptr().as_ptr(), &raw mut current_window);
-        (
-            CppWindow::from_raw(navigator_window),
-            CppWindow::from_raw(current_window),
-        )
-    };
+    let navigator_window = window_of(this);
+    // NB: The global object of the current settings object is the current global object, which is a Window as the
+    //     Navigator interface is only exposed on Window.
+    let current_realm = cx.vm().current_realm().expect("a native function runs in a realm");
+    let current_window =
+        window_from_global_object(current_realm.global_object()).expect("the current global is a Window");
     navigator_get_gamepads(cx.vm(), &navigator_window, &current_window)
         .map_err(|_| dom_exception("SecurityError", "Not allowed to use gamepads"))
 }
