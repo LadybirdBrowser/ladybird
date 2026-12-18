@@ -530,7 +530,6 @@ set(SOURCES
     WebVTT/VTTCue.cpp
     XHR/FormData.cpp
     XHR/XMLHttpRequest.cpp
-    XLink/AttributeNames.cpp
     XML/XMLParser.cpp
 )
 
