@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+// https://www.rfc-editor.org/rfc/rfc8866#section-5.14
+// A static payload type needs no rtpmap line, as its encoding is the one the RTP profile assigns to it.
+async function trial(name, mutate) {
+    const offerer = new RTCPeerConnection();
+    const answerer = new RTCPeerConnection();
+    offerer.addTransceiver("audio");
+    try {
+        const offer = await offerer.createOffer();
+        await offerer.setLocalDescription(offer);
+        await answerer.setRemoteDescription(offer);
+        const answer = await answerer.createAnswer();
+        await answerer.setLocalDescription(answer);
+        await offerer.setRemoteDescription({ type: "answer", sdp: mutate(answer.sdp) });
+        println(`${name}: OK`);
+    } catch (error) {
+        println(`${name}: ${error.name}: ${error.message}`);
+    } finally {
+        offerer.close();
+        answerer.close();
+    }
+}
+
+const addPayloadType = (sdp, payloadType) => sdp.replace(/^(m=audio [^\r\n]*)/m, `$1 ${payloadType}`);
+const addRtpmap = (sdp, line) => sdp.replace(/(a=rtpmap:111[^\r\n]*\r?\n)/, `$1${line}\r\n`);
+
+promiseTest(async () => {
+    await trial("baseline", sdp => sdp);
+    await trial("static payload type 13 without rtpmap", sdp => addPayloadType(sdp, 13));
+    await trial("static payload types 9 and 0 without rtpmap", sdp => addPayloadType(addPayloadType(sdp, 9), 0));
+    await trial("static payload type 13 with rtpmap", sdp => addRtpmap(addPayloadType(sdp, 13), "a=rtpmap:13 CN/8000"));
+    await trial("dynamic payload type 101 with rtpmap", sdp => addRtpmap(addPayloadType(sdp, 101), "a=rtpmap:101 telephone-event/8000"));
+});
+</script>

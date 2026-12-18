@@ -1,0 +1,5 @@
+baseline: OK
+static payload type 13 without rtpmap: OK
+static payload types 9 and 0 without rtpmap: OK
+static payload type 13 with rtpmap: OK
+dynamic payload type 101 with rtpmap: OK
