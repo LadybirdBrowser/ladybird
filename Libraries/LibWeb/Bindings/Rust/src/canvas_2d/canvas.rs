@@ -20,12 +20,14 @@ use libgfx_rust::IntSize;
 use libgfx_rust::filter::Filter;
 use libgfx_rust::font::FrozenFontList;
 use libgfx_rust::image_frame::ImageFrameHandle;
-use libjs_rust::api::{Gc, Realm};
+use libjs_rust::api::{Gc, Realm, Vm};
 use libweb_rust::canvas_values::{
     self, CanvasColorStyle, CanvasElementFontContext, CanvasEnvironment, CanvasFilterEntry, CanvasFontEnvironment,
     CanvasFontMetrics, CanvasFontSelection, CanvasParsedFont, CanvasStyleValue, FfiColorResolutionStyle,
     FfiElementFacts, FfiLengthResolutionContext,
 };
+use libweb_rust::dom::bindings as dom_bindings;
+use libweb_rust::dom::node::NodeCell;
 
 use super::drawing_state::{CanvasColor, DrawingState};
 use super::host::{CompositorTransport, TransportAbi, VideoFrameHold};
@@ -34,6 +36,7 @@ use crate::bindings::cpp_cell::vm_of_cell;
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{Ref, cell_into_abi};
+use crate::bindings::world::on_main_thread;
 use crate::bindings::wrapper::wrap_wrappable_in_realm;
 use crate::html::canvas_text_drawing_styles::{
     CanvasFontKerning, CanvasFontStretch, CanvasFontVariantCaps, CanvasTextRendering,
@@ -52,7 +55,6 @@ unsafe extern "C" {
         offscreen_settings_object: *mut c_void,
     ) -> u64;
     fn web_canvas_2d_canvas_update_style_for_font(canvas: *mut c_void);
-    fn web_canvas_2d_canvas_directionality_is_rtl(canvas: *mut c_void) -> bool;
     fn web_canvas_2d_canvas_with_font_environment(
         canvas: *mut c_void,
         offscreen_settings_object: *mut c_void,
@@ -447,7 +449,11 @@ impl Canvas {
     /// Whether the directionality of a canvas element, or the inherited direction of an OffscreenCanvas, is 'rtl'.
     pub(crate) fn directionality_is_rtl(self) -> bool {
         match self {
-            Self::Element { cell, .. } => unsafe { web_canvas_2d_canvas_directionality_is_rtl(cell.as_ptr()) },
+            Self::Element { cell, .. } => {
+                // SAFETY: The cell is the live canvas element.
+                let element = unsafe { cell.cast::<NodeCell>().as_ref() };
+                dom_bindings::element_directionality_is_rtl(on_main_thread(Vm::of_this_thread()), element)
+            }
             // FIXME: Return the inherited direction of an OffscreenCanvas, which OffscreenCanvas does not keep yet. It
             //        is 'ltr' unless transferControlToOffscreen() or a transfer set it.
             Self::Offscreen(_) => false,
