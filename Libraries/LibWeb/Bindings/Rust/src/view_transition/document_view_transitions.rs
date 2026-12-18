@@ -274,7 +274,11 @@ pub extern "C" fn web_rust_document_end_view_transition_as_document_element_leav
 pub extern "C" fn web_rust_document_update_view_transition_pseudo_element_styles(
     document: &LentCppCell<cpp_class::Document>,
 ) {
-    if let Some(active_view_transition) = CppDocument::from_lent(document).active_view_transition() {
+    // NB: The pseudo-elements and their styles exist from the activation of the transition on. Before it, a read sees
+    //     what the user agent and author rules alone give.
+    if let Some(active_view_transition) = CppDocument::from_lent(document).active_view_transition()
+        && active_view_transition.phase() == Phase::Animating
+    {
         let _ = active_view_transition.update_pseudo_element_styles(Vm::of_this_thread());
     }
 }
