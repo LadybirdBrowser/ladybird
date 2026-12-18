@@ -42,9 +42,6 @@ struct WEB_API Environment : public GC::Cell {
     GC_DECLARE_ALLOCATOR(Environment);
 
 public:
-    static GC::Ref<Environment> create(EnvironmentId id, URL::URL creation_url, Optional<URL::URL> top_level_creation_url,
-        Optional<URL::Origin> top_level_origin, GC::Ptr<BrowsingContext> target_browsing_context);
-
     virtual ~Environment() override;
 
     // An id https://html.spec.whatwg.org/multipage/webappapis.html#concept-environment-id

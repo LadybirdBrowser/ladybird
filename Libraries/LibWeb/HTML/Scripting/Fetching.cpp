@@ -73,21 +73,6 @@ static RawFetchClient raw_fetch_client(FetchClient const& fetch_client)
         [](NonnullRefPtr<RemoteEnvironmentSettings const> const& settings) { return RawFetchClient { nullptr, settings.ptr() }; });
 }
 
-ScriptFetchOptions default_script_fetch_options()
-{
-    // The default script fetch options are a script fetch options whose cryptographic nonce is the empty string,
-    // integrity metadata is the empty string, parser metadata is "not-parser-inserted", credentials mode is "same-origin",
-    // referrer policy is the empty string, and fetch priority is "auto".
-    return ScriptFetchOptions {
-        .cryptographic_nonce = {},
-        .integrity_metadata = {},
-        .parser_metadata = Fetch::Infrastructure::Request::ParserMetadata::NotParserInserted,
-        .credentials_mode = Fetch::Infrastructure::Request::CredentialsMode::SameOrigin,
-        .referrer_policy = {},
-        .fetch_priority = Fetch::Infrastructure::Request::Priority::Auto
-    };
-}
-
 ScriptFetchOptions ScriptFetchOptions::from_raw(RawScriptFetchOptions const& options)
 {
     return {

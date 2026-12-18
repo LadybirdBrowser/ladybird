@@ -195,7 +195,6 @@ public:
         auto kind = read().kind;
         return kind == RustFFI::FfiTimelineKind::Scroll || kind == RustFFI::FfiTimelineKind::View;
     }
-    bool is_view_timeline() const { return read().kind == RustFFI::FfiTimelineKind::View; }
 
     bool operator==(TimelineView const& other) const { return m_record == other.m_record; }
 

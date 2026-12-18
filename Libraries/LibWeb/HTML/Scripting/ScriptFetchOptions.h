@@ -52,7 +52,4 @@ struct ScriptFetchOptions {
     Fetch::Infrastructure::Request::Priority fetch_priority {};
 };
 
-// https://html.spec.whatwg.org/multipage/webappapis.html#default-script-fetch-options
-ScriptFetchOptions default_script_fetch_options();
-
 }
