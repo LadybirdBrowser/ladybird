@@ -210,20 +210,7 @@ public:
     InputMethodState const& input_method_state() const { return m_state.input_method_state; }
     Web::HTML::MuteState page_mute_state() const { return m_state.page_mute_state; }
     void toggle_page_mute_state() { HubConnection::the().async_view_toggle_page_mute_state(view_id()); }
-    bool tab_indicator_visible(WebView::TabIndicator indicator) const
-    {
-        switch (indicator) {
-        case WebView::TabIndicator::PlayingAudio:
-            return m_state.plays_audio_indicator_visible;
-        case WebView::TabIndicator::UsingLocation:
-            return m_state.uses_location_indicator_visible;
-        case WebView::TabIndicator::UsingMicrophone:
-            return m_state.uses_microphone_indicator_visible;
-        case WebView::TabIndicator::UsingCamera:
-            return m_state.uses_camera_indicator_visible;
-        }
-        VERIFY_NOT_REACHED();
-    }
+    bool tab_indicator_visible(WebView::TabIndicator indicator) const { return m_state.visible_tab_indicators.contains_slow(indicator); }
     Gfx::Color page_background_color() const { return m_state.page_background_color; }
     WebView::PageBackingStores const& backing_stores() const { return m_backing_stores; }
     void take_and_save_screenshot(ScreenshotType screenshot_type) { HubConnection::the().async_view_take_and_save_screenshot(view_id(), move(screenshot_type)); }
