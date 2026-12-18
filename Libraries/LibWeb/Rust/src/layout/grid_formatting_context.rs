@@ -1462,9 +1462,11 @@ impl<'pass> formatting_context::FormattingContextAlgorithm<'pass> for GridFormat
             formatting_context::ChildLayoutResult {
                 automatic_content_block_size: self.automatic_content_block_size(),
                 baselines: self.derived_baselines_of_root_box(),
-                in_flow_children_margin_box_block_extent: self.in_flow_items_margin_box_block_extent,
                 ..formatting_context::ChildLayoutResult::default()
-            },
+            }
+            .with_rare(|rare| {
+                rare.in_flow_children_margin_box_block_extent = self.in_flow_items_margin_box_block_extent;
+            }),
             input.root_cells,
         )
         .with_root_payload(root_payload)

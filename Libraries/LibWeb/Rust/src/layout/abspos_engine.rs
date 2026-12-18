@@ -3787,6 +3787,7 @@ impl<'pass> AbsposEngine<'pass> {
         );
         let used_insets = laid_out
             .result
+            .rare()
             .out_of_flow_root_used_insets
             .expect("the run of an absolutely positioned box gives it used insets");
         self.margin_box_is_within_inset_modified_containing_block(

@@ -1674,16 +1674,19 @@ impl<'pass> formatting_context::FormattingContextAlgorithm<'pass> for BlockForma
     ) -> formatting_context::AlgorithmOutput {
         self.lay_out_root_contents(run, input.body_input);
         let laid_out_content_block_size = self.block_size_of_contents(false);
+        let automatic_line_clamp_max_lines = self
+            .automatic_line_clamp_max_lines()
+            .map(|lines| u32::try_from(lines).unwrap_or(u32::MAX));
         let mut result = formatting_context::ChildLayoutResult {
             automatic_content_block_size: self.automatic_content_block_size(),
-            automatic_line_clamp_max_lines: self
-                .automatic_line_clamp_max_lines()
-                .map(|lines| u32::try_from(lines).unwrap_or(u32::MAX)),
             baselines: self.derived_baselines_of_root_box(),
-            table_wrapper_content_inline_size: self.table_box_in_wrapper_border_box_inline_size.get(),
-            table_box_in_wrapper_border_box_block_size: self.table_box_in_wrapper_border_box_block_size.get(),
             ..formatting_context::ChildLayoutResult::default()
-        };
+        }
+        .with_rare(|rare| {
+            rare.automatic_line_clamp_max_lines = automatic_line_clamp_max_lines;
+            rare.table_wrapper_content_inline_size = self.table_box_in_wrapper_border_box_inline_size.get();
+            rare.table_box_in_wrapper_border_box_block_size = self.table_box_in_wrapper_border_box_block_size.get();
+        });
         let mut root_cells = input.root_cells;
         let mut root_payload = fragment_tree::PendingPayload::default();
         if let Some(multicol_layout_data) = self.multicol_layout_data.take() {
@@ -8912,6 +8915,7 @@ impl<'pass> BlockFormattingContext<'pass> {
                 );
                 self.max_lines.set(
                     measurement_result
+                        .rare()
                         .automatic_line_clamp_max_lines
                         .map(|lines| lines as usize),
                 );
