@@ -140,26 +140,8 @@ String Color::serialize_a_srgb_value() const
     return builder.to_string_without_validation();
 }
 
-String Color::to_string(HTMLCompatibleSerialization html_compatible_serialization) const
+String Color::to_string() const
 {
-    // If the following conditions are all true:
-
-    // 1. The color space is sRGB
-    // NOTE: This is currently always true for Gfx::Color.
-
-    // 2. The alpha is 1
-    // NOTE: An alpha value of 1 will be stored as 255 currently.
-
-    // 3. The RGB component values are internally represented as integers between 0 and 255 inclusive (i.e. 8-bit unsigned integer)
-    // NOTE: This is currently always true for Gfx::Color.
-
-    // 4. HTML-compatible serialization is requested
-    if (alpha() == 255
-        && html_compatible_serialization == HTMLCompatibleSerialization::Yes) {
-        return MUST(String::formatted("#{:02x}{:02x}{:02x}", red(), green(), blue()));
-    }
-
-    // Otherwise, for sRGB the CSS serialization of sRGB values is used and for other color spaces, the relevant serialization of the <color> value.
     return serialize_a_srgb_value();
 }
 
