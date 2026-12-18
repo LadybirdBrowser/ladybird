@@ -19,6 +19,7 @@ mod rust_panic;
 
 #[cfg(any(feature = "cpp", test))]
 mod content_blocker;
+pub mod content_security_policy;
 #[cfg(feature = "cpp")]
 mod cpp;
 pub mod ffi;
