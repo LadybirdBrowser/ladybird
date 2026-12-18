@@ -56,6 +56,22 @@ impl VectorImageKey {
 /// How many renderings an SVG image's document keeps: the oldest goes first.
 const KEPT_RENDERINGS: usize = 10;
 
+// Keep the newest rendering even if it exceeds the budget on its own.
+const RENDERING_BYTE_BUDGET: usize = 8 * 1024 * 1024;
+
+fn renderings_to_keep(newest_first: impl Iterator<Item = usize>) -> usize {
+    let mut remaining = RENDERING_BYTE_BUDGET;
+    let mut kept = 0;
+    for bytes in newest_first.take(KEPT_RENDERINGS) {
+        kept += 1;
+        if bytes >= remaining {
+            break;
+        }
+        remaining -= bytes;
+    }
+    kept
+}
+
 /// The renderings of an SVG image's document, oldest first.
 #[derive(Default)]
 pub(crate) struct VectorImageCache {
@@ -71,10 +87,14 @@ impl VectorImageCache {
 
     fn keep(&mut self, key: VectorImageKey, vector_image: Arc<VectorImageRecords>) {
         self.renderings.retain(|(rendered_key, _)| *rendered_key != key);
-        if self.renderings.len() >= KEPT_RENDERINGS {
-            self.renderings.remove(0);
-        }
         self.renderings.push((key, vector_image));
+        let kept = renderings_to_keep(
+            self.renderings
+                .iter()
+                .rev()
+                .map(|(_, rendering)| rendering.records.len()),
+        );
+        self.renderings.drain(..self.renderings.len() - kept);
     }
 
     pub(crate) fn clear(&mut self) {
@@ -165,4 +185,18 @@ pub extern "C" fn render_state_set_vector_image_force_dark(
 #[unsafe(no_mangle)]
 pub extern "C" fn render_state_forget_vector_images(host: &DocumentHost) {
     host.vector_images().clear();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn svg_cache_keeps_newest_renderings_up_to_either_limit() {
+        let budget = RENDERING_BYTE_BUDGET;
+        assert_eq!(renderings_to_keep(std::iter::repeat(1)), KEPT_RENDERINGS);
+        assert_eq!(renderings_to_keep([budget / 2, budget / 2, 1].into_iter()), 2);
+        assert_eq!(renderings_to_keep([1, budget, 1].into_iter()), 2);
+        assert_eq!(renderings_to_keep([budget + 1, 1].into_iter()), 1);
+    }
 }
