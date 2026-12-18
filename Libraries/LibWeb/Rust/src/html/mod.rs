@@ -66,6 +66,7 @@ pub(crate) mod map;
 pub(crate) mod marquee;
 pub(crate) mod media;
 pub(crate) mod media_data;
+pub(crate) mod media_statistics;
 pub(crate) mod meta;
 pub(crate) mod microsyntaxes;
 pub mod mouse_selection;
