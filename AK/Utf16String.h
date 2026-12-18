@@ -194,7 +194,6 @@ public:
     Utf16String to_uppercase(Optional<Utf16View> const& locale = {}) const;
     Utf16String to_titlecase(Optional<Utf16View> const& locale = {}, TrailingCodePointTransformation trailing_code_point_transformation = TrailingCodePointTransformation::Lowercase) const;
     Utf16String to_casefold() const;
-    Utf16String to_fullwidth() const;
 
     ALWAYS_INLINE Utf16String to_ascii_lowercase() const
     {
