@@ -6,6 +6,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/Array.h>
 #include <AK/Assertions.h>
 #include <AK/ByteString.h>
 #include <AK/Math.h>
@@ -14,7 +15,6 @@
 #include <AK/Utf16String.h>
 #include <AK/Vector.h>
 #include <LibGfx/Color.h>
-#include <LibGfx/ColorConversion.h>
 #include <LibIPC/Decoder.h>
 #include <LibIPC/Encoder.h>
 #include <ctype.h>
@@ -456,34 +456,6 @@ Optional<Color> Color::from_string(StringView string)
     return from_named_css_color_string(string);
 }
 
-static Color color_from_linear_srgb(ColorComponents const& linear)
-{
-    auto srgb = linear_srgb_to_srgb(linear);
-    return Color(
-        clamp(lroundf(srgb[0] * 255.0f), 0, 255),
-        clamp(lroundf(srgb[1] * 255.0f), 0, 255),
-        clamp(lroundf(srgb[2] * 255.0f), 0, 255),
-        clamp(lroundf(srgb.alpha() * 255.0f), 0, 255));
-}
-
-Color Color::from_xyz50(float x, float y, float z, float alpha)
-{
-    auto linear = xyz50_to_linear_srgb({ x, y, z, alpha });
-    return color_from_linear_srgb(linear);
-}
-
-Color Color::from_xyz65(float x, float y, float z, float alpha)
-{
-    auto linear = xyz65_to_linear_srgb({ x, y, z, alpha });
-    return color_from_linear_srgb(linear);
-}
-
-Color Color::from_lab(float L, float a, float b, float alpha)
-{
-    auto xyz = lab_to_xyz50({ L, a, b, alpha });
-    return from_xyz50(xyz[0], xyz[1], xyz[2], xyz.alpha());
-}
-
 }
 
 template<>
@@ -502,9 +474,4 @@ ErrorOr<Gfx::Color> IPC::decode(Decoder& decoder)
 ErrorOr<void> AK::Formatter<Gfx::Color>::format(FormatBuilder& builder, Gfx::Color value)
 {
     return Formatter<StringView>::format(builder, value.to_byte_string());
-}
-
-ErrorOr<void> AK::Formatter<Gfx::HSV>::format(FormatBuilder& builder, Gfx::HSV value)
-{
-    return Formatter<FormatString>::format(builder, "{} {} {}"sv, value.hue, value.saturation, value.value);
 }

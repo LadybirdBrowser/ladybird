@@ -129,9 +129,7 @@ impl Color {
         );
         (hue as f64, saturation as f64, value as f64)
     }
-    /// Port of Gfx::Color::from_hsv(). The input ranges are the ones the C++ code VERIFYs.
-    /// Gfx::hsv_to_srgb() computes in f64 but stores through f32 components, and the result
-    /// rounds without clamping (the input ranges keep every product inside 0..=255).
+    /// Compute in f64 and round the resulting f32 components to the nearest byte.
     pub fn from_hsv(hue: f64, saturation: f64, value: f64) -> Self {
         debug_assert!((0.0..360.0).contains(&hue));
         debug_assert!((0.0..=1.0).contains(&saturation));
@@ -184,4 +182,17 @@ fn srgb_to_hsv(r: f32, g: f32, b: f32) -> (f32, f32, f32) {
     }
     let saturation = if max != 0.0 { chroma / max } else { 0.0 };
     (hue, saturation, max)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Color;
+
+    #[test]
+    fn hsv_to_rgb() {
+        let green = Color::from_hsv(120.0, 0.714285714, 0.7);
+        assert_eq!(green, Color::from_rgb(51, 179, 51));
+        assert_eq!(green.with_opacity(0.5), Color::from_rgba(51, 179, 51, 128));
+        assert_eq!(Color::from_hsv(108.0, 0.4, 0.5), Color::from_rgb(87, 128, 77));
+    }
 }

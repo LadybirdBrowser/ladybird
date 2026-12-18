@@ -121,9 +121,8 @@ impl Rgba {
         }
     }
 
-    /// Port of Gfx::Color::from_hsv(). The input ranges are the ones the C++ code VERIFYs.
-    /// Gfx::hsv_to_srgb() computes in f64 but stores through f32 components, and the result
-    /// rounds without clamping (the input ranges keep every product inside 0..=255).
+    /// Preserve the original conversion's rounding by computing in f64 and storing
+    /// the components as f32. The input ranges keep each product inside 0..=255.
     pub(crate) fn from_hsv(hue: f64, saturation: f64, value: f64) -> Self {
         debug_assert!((0.0..360.0).contains(&hue));
         debug_assert!((0.0..=1.0).contains(&saturation));
