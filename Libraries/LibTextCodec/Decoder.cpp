@@ -39,21 +39,6 @@ void append_decoded_utf16(void* context, u16 const* data, size_t length)
     decode_context.builder.append(Utf16View { reinterpret_cast<char16_t const*>(data), length });
 }
 
-ErrorOr<Utf16String> rust_streaming_decode_to_utf16(FFI::TextCodecRustStreamingDecoder* decoder, ReadonlyBytes input, bool last)
-{
-    Utf16DecodeContext context { .builder = Utf16StringBuilder(input.size()) };
-    auto succeeded = FFI::textcodec_rust_streaming_decoder_decode_to_utf16(
-        decoder,
-        input.data(),
-        input.size(),
-        last,
-        &context,
-        append_decoded_utf16);
-    if (!succeeded)
-        return Error::from_string_literal("Failed to decode input");
-    return context.builder.to_string();
-}
-
 }
 
 Optional<Decoder> decoder_for(StringView label)
@@ -206,26 +191,6 @@ StringView get_output_encoding(StringView encoding)
 
     // 2. Return encoding.
     return encoding;
-}
-
-StreamingDecoder::StreamingDecoder(StringView encoding, IgnoreBOM ignore_bom, ErrorMode error_mode)
-{
-    m_decoder = FFI::textcodec_rust_streaming_decoder_new(
-        reinterpret_cast<u8 const*>(encoding.characters_without_null_termination()),
-        encoding.length(),
-        error_mode == ErrorMode::Fatal,
-        ignore_bom == IgnoreBOM::Yes);
-    VERIFY(m_decoder);
-}
-
-StreamingDecoder::~StreamingDecoder()
-{
-    FFI::textcodec_rust_streaming_decoder_free(static_cast<FFI::TextCodecRustStreamingDecoder*>(m_decoder));
-}
-
-ErrorOr<Utf16String> StreamingDecoder::decode(ReadonlyBytes input, Flush flush)
-{
-    return rust_streaming_decode_to_utf16(static_cast<FFI::TextCodecRustStreamingDecoder*>(m_decoder), input, flush == Flush::Yes);
 }
 
 // https://infra.spec.whatwg.org/#isomorphic-decode

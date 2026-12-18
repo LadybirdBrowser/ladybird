@@ -27,10 +27,6 @@ type FfiBytesFn = unsafe extern "C" fn(ctx: *mut c_void, data: *const u8, len: u
 type FfiUtf16Fn = unsafe extern "C" fn(ctx: *mut c_void, data: *const u16, len: usize);
 type FfiCodePointFn = unsafe extern "C" fn(ctx: *mut c_void, code_point: u32);
 
-pub struct TextCodecRustStreamingDecoder {
-    decoder: StreamingDecoder,
-}
-
 /// Getting an encoding from a label, https://encoding.spec.whatwg.org/#concept-encoding-get
 pub fn encoding_for_label(label: Utf16StringUnits<'_>) -> Option<&'static Encoding> {
     match label {
@@ -155,76 +151,6 @@ pub unsafe extern "C" fn textcodec_rust_decode_to_utf16(
                 return false;
             };
             on_utf16(ctx, output.as_ptr(), output.len());
-            true
-        })
-    }
-}
-
-/// # Safety
-/// - `encoding_label`/`encoding_label_len` must be a valid byte slice.
-/// - The returned pointer must be freed with `textcodec_rust_streaming_decoder_free`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn textcodec_rust_streaming_decoder_new(
-    encoding_label: *const u8,
-    encoding_label_len: usize,
-    fatal: bool,
-    ignore_bom: bool,
-) -> *mut TextCodecRustStreamingDecoder {
-    unsafe {
-        abort_on_panic(|| {
-            let Some(label) = bytes_from_raw(encoding_label, encoding_label_len) else {
-                return std::ptr::null_mut();
-            };
-            let Some(encoding) = Encoding::for_label(label) else {
-                return std::ptr::null_mut();
-            };
-            let decoder = StreamingDecoder::new(encoding, fatal, ignore_bom);
-            Box::into_raw(Box::new(TextCodecRustStreamingDecoder { decoder }))
-        })
-    }
-}
-
-/// # Safety
-/// - `decoder` must be null or a pointer returned by `textcodec_rust_streaming_decoder_new`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn textcodec_rust_streaming_decoder_free(decoder: *mut TextCodecRustStreamingDecoder) {
-    unsafe {
-        abort_on_panic(|| {
-            if !decoder.is_null() {
-                drop(Box::from_raw(decoder));
-            }
-        });
-    }
-}
-
-/// # Safety
-/// - `decoder` must be a valid pointer returned by `textcodec_rust_streaming_decoder_new`.
-/// - `input`/`input_len` must be a valid byte slice.
-/// - `on_utf16` must not retain `data` beyond the duration of the callback.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn textcodec_rust_streaming_decoder_decode_to_utf16(
-    decoder: *mut TextCodecRustStreamingDecoder,
-    input: *const u8,
-    input_len: usize,
-    last: bool,
-    ctx: *mut c_void,
-    on_utf16: FfiUtf16Fn,
-) -> bool {
-    unsafe {
-        abort_on_panic(|| {
-            if decoder.is_null() {
-                ak::warnln!("textcodec_rust_streaming_decoder_decode_to_utf16: null decoder pointer");
-                return false;
-            }
-            let Some(input) = bytes_from_raw(input, input_len) else {
-                return false;
-            };
-            let Ok(output) = (*decoder).decoder.decode(input, !last) else {
-                return false;
-            };
-            if !output.is_empty() {
-                on_utf16(ctx, output.as_ptr(), output.len());
-            }
             true
         })
     }
