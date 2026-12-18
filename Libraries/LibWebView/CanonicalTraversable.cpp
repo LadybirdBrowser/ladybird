@@ -38,9 +38,13 @@ struct HistoryOperation {
         Function<void()> on_ready;
     };
 
+    struct NavigableCreation {
+        Web::HTML::CrossProcessId navigable_id;
+    };
+
     struct NavigableDestruction { };
 
-    using Parameters = FlattenVariant<Web::HistoryOperationParameters, Variant<BrowserTraversal, NavigableDestruction>>;
+    using Parameters = FlattenVariant<Web::HistoryOperationParameters, Variant<BrowserTraversal, NavigableCreation, NavigableDestruction>>;
 
     HistoryOperation(Web::HTML::CrossProcessId operation_id, Parameters parameters, RefPtr<WebContentPage> requesting_page, u64 sequence_number, RefPtr<CanonicalSessionHistoryEntry> target_entry)
         : operation_id(operation_id)
@@ -222,13 +226,18 @@ Web::DevicePixelPoint CanonicalTraversable::local_root_offset(CanonicalNavigable
     return offset;
 }
 
-CanonicalNavigable& CanonicalTraversable::insert(NonnullRefPtr<WebContentPage> reporting_page, CanonicalNavigable& parent, CanonicalDocument& container_document, Web::HTML::CrossProcessId frame_id, Web::HTML::HostedNavigableState hosted_state, NonnullRefPtr<CanonicalSessionHistoryEntry> active_session_history_entry, NonnullRefPtr<CanonicalDocument> document)
+// https://html.spec.whatwg.org/multipage/document-sequences.html#create-a-new-child-navigable
+void CanonicalTraversable::insert(NonnullRefPtr<WebContentPage> reporting_page, CanonicalNavigable& parent, CanonicalDocument& container_document, Web::HTML::CrossProcessId frame_id, Web::HTML::HostedNavigableState hosted_state, NonnullRefPtr<CanonicalSessionHistoryEntry> active_session_history_entry, NonnullRefPtr<CanonicalDocument> document, Web::HTML::CrossProcessId operation_id)
 {
     VERIFY(!find(frame_id).has_value());
 
     document->set_host(reporting_page);
     active_session_history_entry->document_state->document = move(document);
+
+    // 7. Let navigable be a new navigable.
     auto navigable = make<CanonicalNavigable>(frame_id, &container_document);
+
+    // 8. Initialize the navigable navigable given documentState and parentNavigable.
     navigable->set_current_session_history_entry(active_session_history_entry);
     navigable->set_active_session_history_entry(move(active_session_history_entry));
     navigable->set_hosted_state(move(hosted_state));
@@ -240,7 +249,23 @@ CanonicalNavigable& CanonicalTraversable::insert(NonnullRefPtr<WebContentPage> r
         page.async_insert_remote_navigable({ .id = navigable_ref.id(), .parent_id = parent.id(), .replicated_state = *navigable_ref.replicated_state() });
     });
 
-    return navigable_ref;
+    // 10. Let historyEntry be navigable's active session history entry.
+    NonnullRefPtr history_entry = *navigable_ref.active_session_history_entry();
+
+    // 11. Let traversable be parentNavigable's traversable navigable.
+    // 12. Append the following session history traversal steps to traversable:
+    auto operation = make<HistoryOperation>(operation_id, HistoryOperation::NavigableCreation { frame_id }, move(reporting_page), next_sequence_number(), move(history_entry));
+
+    // AD-HOC: When restoring a child from session history, the traversal populates its existing entry. Cancel the
+    //         navigation started by the container before it fetches anything.
+    if (m_session_history.get_the_target_history_entry(navigable_ref, m_session_history.current_step()))
+        navigable_ref.set_ongoing_navigation_to_traversal(operation_id);
+    enqueue_history_operation(move(operation));
+
+    // 13. Invoke WebDriver BiDi navigable created with traversable.
+    // NB: This means the navigable that was created.
+    if (auto* webdriver_bidi = WebDriverBiDi::the())
+        webdriver_bidi->navigable_created(navigable_ref);
 }
 
 // INTEROP: Reloading rebuilds child frames from the new document instead of restoring their previous entries.
@@ -813,7 +838,7 @@ void CanonicalTraversable::reload(BypassCache bypass_cache, Optional<Utf16String
     auto operation_id = Application::the().allocate_ui_process_cross_process_id();
     if (navigation_id.has_value())
         m_reload_navigation_ids.set(operation_id, { navigation_id.release_value() });
-    enqueue_history_operation(operation_id, parameters, {}, {}, move(reload_request));
+    enqueue_history_operation(operation_id, parameters, {}, move(reload_request));
 }
 
 // https://html.spec.whatwg.org/multipage/document-lifecycle.html#nav-stop
@@ -2159,24 +2184,14 @@ void CanonicalTraversable::did_attempt_to_populate_the_history_entry_document(We
     navigable->populate_document_for_javascript_url(*navigation, move(history_entry), move(initialized.document));
 }
 
-void CanonicalTraversable::enqueue_history_operation(Web::HTML::CrossProcessId operation_id, Web::HistoryOperationParameters request, RefPtr<WebContentPage> requesting_page, RefPtr<CanonicalSessionHistoryEntry> target_entry, Optional<ReloadRequest> reload_request)
+void CanonicalTraversable::enqueue_history_operation(Web::HTML::CrossProcessId operation_id, Web::HistoryOperationParameters request, RefPtr<WebContentPage> requesting_page, Optional<ReloadRequest> reload_request)
 {
     auto sequence_number = next_sequence_number();
-
-    // AD-HOC: The update for a navigable's creation populates the entry its nested history kept, if a document
-    //         repopulated for its entry created it, in place of the navigation its container starts meanwhile. That
-    //         navigation's start arrives after this request, and is canceled before it fetches anything.
-    if (auto const* parameters = request.get_pointer<Web::NavigableCreationHistoryOperationParameters>()) {
-        auto navigable = find(parameters->navigable_id);
-        if (navigable.has_value() && !navigable->ongoing_navigation_id().has_value()
-            && m_session_history.get_the_target_history_entry(*navigable, m_session_history.current_step())) {
-            navigable->set_ongoing_navigation_to_traversal(operation_id);
-        }
-    }
 
     if (auto const* parameters = request.get_pointer<Web::FinalizeCrossDocumentNavigationHistoryOperationParameters>(); parameters && requesting_page)
         did_attempt_to_populate_the_history_entry_document(*requesting_page, *parameters);
 
+    RefPtr<CanonicalSessionHistoryEntry> target_entry;
     if (auto const* parameters = request.get_pointer<Web::FinalizeSameDocumentNavigationHistoryOperationParameters>()) {
         // https://html.spec.whatwg.org/multipage/browsing-the-web.html#url-and-history-update-steps
         // NB: The process hosting navigable's active document ran these steps, and reports newEntry with the
@@ -2527,9 +2542,9 @@ void CanonicalTraversable::finalize_a_same_document_navigation(HistoryOperation&
 
 // https://html.spec.whatwg.org/multipage/document-sequences.html#create-a-new-child-navigable
 // NB: The session history traversal steps that step 12 appends.
-void CanonicalTraversable::create_a_new_child_navigable(HistoryOperation& operation, Web::NavigableCreationHistoryOperationParameters const& parameters)
+void CanonicalTraversable::create_a_new_child_navigable(HistoryOperation& operation, Web::HTML::CrossProcessId navigable_id)
 {
-    auto child_navigable = find(parameters.navigable_id);
+    auto child_navigable = find(navigable_id);
     if (!child_navigable.has_value()) {
         finish_history_operation(operation.operation_id);
         return;
@@ -2564,7 +2579,7 @@ void CanonicalTraversable::create_a_new_child_navigable(HistoryOperation& operat
 
         // 5. Let nestedHistory be a new nested history whose id is navigable's id and entries list is « historyEntry ».
         // 6. Append nestedHistory to parentDocState's nested histories.
-        parent_document_state.nested_histories.append({ .id = parameters.navigable_id, .entries = { move(history_entry) } });
+        parent_document_state.nested_histories.append({ .id = navigable_id, .entries = { move(history_entry) } });
         session_history_changed();
     }
 
@@ -2597,8 +2612,8 @@ void CanonicalTraversable::run_history_operation(HistoryOperation& operation)
         [&](Web::FinalizeSameDocumentNavigationHistoryOperationParameters const& request) {
             finalize_a_same_document_navigation(operation, request);
         },
-        [&](Web::NavigableCreationHistoryOperationParameters const& parameters) {
-            create_a_new_child_navigable(operation, parameters);
+        [&](HistoryOperation::NavigableCreation const& parameters) {
+            create_a_new_child_navigable(operation, parameters.navigable_id);
         },
         [&](HistoryOperation::NavigableDestruction const&) {
             // 9.1. Update for navigable creation/destruction given traversable.
@@ -2805,7 +2820,7 @@ void CanonicalTraversable::finish_history_operation(Web::HTML::CrossProcessId op
     // A changing job still pending when its operation finishes never activates the document it populated.
     if (operation->algorithm)
         operation->algorithm->abandon();
-    if (auto const* parameters = operation->parameters.get_pointer<Web::NavigableCreationHistoryOperationParameters>()) {
+    if (auto const* parameters = operation->parameters.get_pointer<HistoryOperation::NavigableCreation>()) {
         if (auto navigable = find(parameters->navigable_id); navigable.has_value())
             navigable->clear_ongoing_navigation_traversal(operation_id);
     }
@@ -2839,7 +2854,7 @@ void CanonicalTraversable::finish_history_operation(Web::HTML::CrossProcessId op
     // The step of the entry the requesting page's operation targets: the committed step, or for a created child's
     // initial entry, its step while the child's history still holds it.
     auto target_entry_step = committed_step;
-    if (auto const* parameters = operation->parameters.get_pointer<Web::NavigableCreationHistoryOperationParameters>(); parameters && committed_step.has_value()) {
+    if (auto const* parameters = operation->parameters.get_pointer<HistoryOperation::NavigableCreation>(); parameters && committed_step.has_value()) {
         target_entry_step.clear();
         if (auto child_navigable = find(parameters->navigable_id); child_navigable.has_value()) {
             auto child_entries = m_session_history.get_session_history_entries(*child_navigable);
