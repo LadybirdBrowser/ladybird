@@ -673,10 +673,11 @@ fn recalculated_ink_overflow(
     let own = own_ink_overflow(source, state, node);
     let mut ink = own;
     let padding = paintable_geometry::first_fragment_padding_box_rect(source, node);
-    if let Some(link) = source.with_committed_fragment_link(node, |link| link.cloned()) {
+    source.with_committed_fragment_link(node, |link| {
+        let Some(link) = link else { return };
         let later_fragments = source.committed_side_data(node);
         let fragments =
-            std::iter::once(&link).chain(later_fragments.box_fragments().iter().map(|fragment| &fragment.link));
+            std::iter::once(link).chain(later_fragments.box_fragments().iter().map(|fragment| &fragment.link));
         for (fragment_index, link) in fragments.enumerate() {
             for child_link in source.links_in_containing_block_fragment(node, link, fragment_index as u32) {
                 let child = child_link.fragment.node;
@@ -708,7 +709,7 @@ fn recalculated_ink_overflow(
                 );
             }
         }
-    }
+    });
     if let Some(clip) = overflow_clip_ranges(source, node) {
         clip_content_to_overflow_clip(&mut ink, own, &clip);
     }
