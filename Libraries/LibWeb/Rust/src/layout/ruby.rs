@@ -678,15 +678,15 @@ pub(super) struct Baselines {
 impl Baselines {
     pub fn new(line: &line_box::LineBoxData) -> Self {
         let mut result = Self::default();
-        for entry in &line.inline_box_baselines {
-            result.boxes.insert(entry.box_, (entry.baseline, CssPixels::default()));
+        for (&box_, entry) in &line.inline_box_baselines {
+            result.boxes.insert(box_, (entry.baseline, CssPixels::default()));
         }
         result
     }
 
     pub fn apply(self, context: &InlineFormattingContext<'_>, line: &mut line_box::LineBoxData) {
-        for entry in &mut line.inline_box_baselines {
-            let mut node = entry.box_;
+        for (&box_, entry) in &mut line.inline_box_baselines {
+            let mut node = box_;
             while !node.is_invalid() && node != context.containing_block {
                 if let Some(&(_, shift)) = self.boxes.get(&node) {
                     entry.baseline += shift;

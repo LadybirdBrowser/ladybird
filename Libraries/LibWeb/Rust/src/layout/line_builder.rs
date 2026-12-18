@@ -2172,12 +2172,8 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
             }
             // Inline box baselines were recorded before the subtree shifts, so move them into the
             // shifted frame.
-            let baseline_count = self.line(line_index).inline_box_baselines.len();
-            for baseline_index in 0..baseline_count {
-                let box_ = self.line(line_index).inline_box_baselines[baseline_index].box_;
+            for (&box_, entry) in &mut self.line_mut(line_index).inline_box_baselines {
                 let shift = self.subtree_shift_for_box(box_, &aligned_subtrees, normal_subtree_shift);
-                let mut line = self.line_mut(line_index);
-                let entry = &mut line.inline_box_baselines[baseline_index];
                 entry.baseline += shift;
                 entry.accumulated_vertical_shift += shift - normal_subtree_shift;
             }

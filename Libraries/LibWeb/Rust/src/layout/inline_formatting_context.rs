@@ -1435,7 +1435,7 @@ pub(crate) fn compute(
             let inline_box_anchor = || {
                 let line_data = context.line_data();
                 let line_box = &line_data.line_boxes[line.line_index];
-                line_box.inline_box_baseline(node).map_or(
+                line_box.inline_box_baselines.get(&node).map_or(
                     (line_box.block_start + line_box.baseline, CssPixels::default()),
                     |entry| (entry.baseline, entry.accumulated_vertical_shift),
                 )
@@ -2623,7 +2623,7 @@ impl<'context> InlineFormattingContext<'context> {
                     .map(|fragment| line_box_fragment::LineBoxFragmentData::with_record(fragment.clone(), None))
                     .collect(),
                 static_position_markers: Vec::new(),
-                inline_box_baselines: Vec::new(),
+                inline_box_baselines: HashMap::default(),
                 inline_box_struts: Vec::new(),
                 text_overflow_elision: None,
                 block_level_box: None,
