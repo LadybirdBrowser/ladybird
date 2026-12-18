@@ -38,6 +38,7 @@ use crate::clipboard::clipboard::Clipboard;
 use crate::cookie_store::cookie_store::CookieStore;
 use crate::credential_management::credentials_container::CredentialsContainer;
 use crate::crypto::crypto::Crypto;
+use crate::css::font_face_set::FontFaceSet;
 use crate::css::screen::Screen;
 use crate::fetch::request::{RequestInfo, RequestInit, fetch_steps};
 use crate::geolocation::geolocation::Geolocation;
@@ -70,6 +71,7 @@ use crate::speech::speech_synthesis::SpeechSynthesis;
 use crate::storage_api::storage_manager::StorageManager;
 use crate::trusted_types::trusted_script::TrustedScript;
 use crate::trusted_types::trusted_type_policy_factory::TrustedTypePolicyFactory;
+use crate::web_audio::audio_worklet_global_scope::AudioWorkletGlobalScope;
 use crate::web_locks::lock_manager::LockManager;
 
 // https://html.spec.whatwg.org/multipage/structured-data.html#dom-structuredclone
@@ -170,6 +172,10 @@ pub(crate) struct GlobalScopeObjects {
     pub(crate) cookie_store: Cell<Option<Ref<CookieStore>>>,
     /// https://w3c.github.io/ServiceWorker/#service-worker-global-scope-clients
     pub(crate) service_worker_clients: Cell<Option<Ref<Clients>>>,
+    /// The FontFaceSet of a WorkerGlobalScope, https://drafts.csswg.org/css-font-loading/#dom-fontfacesource-fonts
+    pub(crate) fonts: Cell<Option<Ref<FontFaceSet>>>,
+    /// The state of an AudioWorkletGlobalScope, which the AudioWorklet that created it makes with it.
+    pub(crate) audio_worklet_global_scope: Cell<Option<Gc<EmbedderCell<AudioWorkletGlobalScope>>>>,
 }
 
 static GLOBAL_SCOPE_OBJECTS_CLASS: EmbedderClass<GlobalScopeObjects> = EmbedderClass::new("GlobalScopeObjects");
@@ -363,7 +369,7 @@ pub(crate) fn global_scope_string(
 
 /// The relevant settings object of the Window or the WorkerGlobalScope, that of the realm of its wrapper in the main
 /// world.
-fn relevant_settings_object_of(this: &DomEventTarget) -> CppEnvironmentSettingsObject {
+pub(crate) fn relevant_settings_object_of(this: &DomEventTarget) -> CppEnvironmentSettingsObject {
     // SAFETY: The global scope is live, and is a Bindings::Wrappable.
     let wrapper = unsafe { main_world_wrapper(NonNull::from(this.cell()).cast()) }
         .expect("a global scope has a wrapper in its relevant realm");

@@ -69,8 +69,6 @@ public:
     WebIDL::ExceptionOr<void> import_scripts(Vector<Utf16String> const& urls, Function<bool(ClassicScript&)> const& run_classic_script, PerformTheFetchHook = nullptr);
     virtual PerformTheFetchHook import_scripts_perform_the_fetch_hook() { return nullptr; }
 
-    GC::Ref<CSS::FontFaceSet> fonts();
-
     // Non-IDL public methods
 
     CSS::FontComputer& font_computer();
@@ -160,7 +158,6 @@ private:
     bool m_closing { false };
 
     // https://drafts.csswg.org/css-font-loading/#font-source
-    GC::Ptr<CSS::FontFaceSet> m_fonts;
 
     GC::Ptr<CSS::FontComputer> m_font_computer;
 

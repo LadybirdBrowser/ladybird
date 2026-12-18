@@ -137,7 +137,6 @@ extern "C" {
 double web_html_window_metric(DOM::EventTarget*, WindowMetric);
 bool web_html_global_scope_object(DOM::RustFFI::HookException*, DOM::EventTarget*, Bindings::WrapperWorld*, GlobalScopeObject, ObjectToWrap* result);
 WebIDL::Promise* web_html_service_worker_global_scope_skip_waiting(DOM::EventTarget*);
-CSS::FontFaceSet* web_html_worker_global_scope_fonts(DOM::EventTarget*);
 CustomElementRegistry* web_html_window_custom_elements(DOM::EventTarget*);
 FlatPtr web_html_global_scope_string(DOM::EventTarget*, GlobalScopeString);
 void web_html_global_scope_set_string(DOM::EventTarget*, GlobalScopeString, FlatPtr);
@@ -413,11 +412,6 @@ void* web_html_window_get_computed_style(DOM::EventTarget* target, DOM::Element*
     if (has_pseudo_element)
         pseudo_element_string = Utf16String::from_raw(pseudo_element);
     return &as_window(target).get_computed_style(*element, pseudo_element_string)->ensure_owner();
-}
-
-CSS::FontFaceSet* web_html_worker_global_scope_fonts(DOM::EventTarget* target)
-{
-    return as_worker_global_scope(target).fonts().ptr();
 }
 
 CustomElementRegistry* web_html_window_custom_elements(DOM::EventTarget* target)

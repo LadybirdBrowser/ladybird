@@ -8,7 +8,6 @@
 #include <AK/Vector.h>
 #include <LibGC/Heap.h>
 #include <LibWeb/CSS/FontComputer.h>
-#include <LibWeb/CSS/FontFaceSet.h>
 #include <LibWeb/ContentSecurityPolicy/Directives/HTMLIntegration.h>
 #include <LibWeb/HTML/DedicatedWorkerGlobalScope.h>
 #include <LibWeb/HTML/EventNames.h>
@@ -69,7 +68,6 @@ void WorkerGlobalScope::visit_edges(Cell::Visitor& visitor)
 
     visitor.visit(m_internal_port);
     visitor.visit(m_page);
-    visitor.visit(m_fonts);
     visitor.visit(m_font_computer);
 }
 
@@ -165,16 +163,6 @@ WebIDL::ExceptionOr<void> WorkerGlobalScope::import_scripts(Vector<Utf16String> 
     }
 
     return {};
-}
-
-GC::Ref<CSS::FontFaceSet> WorkerGlobalScope::fonts()
-{
-    if (!m_fonts) {
-        m_fonts = CSS::FontFaceSet::create(relevant_settings_object(*this));
-        // A worker has no document to wait for, so its font source is never pending on the environment.
-        m_fonts->set_is_pending_on_the_environment(false);
-    }
-    return *m_fonts;
 }
 
 CSS::FontComputer& WorkerGlobalScope::font_computer()

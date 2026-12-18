@@ -13,10 +13,11 @@ use libjs_rust::api::{Root, Throw, Value, Vm};
 use libweb_rust::dom::bindings::HookException;
 
 use crate::bindings::conversions::UsvString;
+use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::dom_event_target::DomEventTarget;
 use crate::bindings::dom_node::hook_exception;
 use crate::bindings::global_object::CppWorkerGlobalScope;
-use crate::bindings::interface::{Ref, cell_from_abi};
+use crate::bindings::interface::Ref;
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::css::font_face_set::FontFaceSet;
@@ -27,7 +28,9 @@ pub(crate) use crate::html::window_or_worker_global_scope::{
     is_secure_context, origin, performance, queue_microtask, report_error, set_interval, set_timeout,
     structured_clone_member as structured_clone, trusted_types_member as trusted_types,
 };
-use crate::html::window_or_worker_global_scope::{global_scope_cell, wrapped_global_scope_object};
+use crate::html::window_or_worker_global_scope::{
+    global_scope_cell, global_scope_object_in, relevant_settings_object_of, wrapped_global_scope_object,
+};
 use crate::html::worker_location::WorkerLocation;
 use crate::html::worker_navigator::WorkerNavigator;
 
@@ -40,7 +43,6 @@ unsafe extern "C" {
         run_classic_script: unsafe extern "C" fn(context: *mut c_void, script: NonNull<c_void>) -> bool,
         context: *mut c_void,
     ) -> bool;
-    fn web_html_worker_global_scope_fonts(worker_global_scope: *mut c_void) -> *mut c_void;
 }
 
 /// https://html.spec.whatwg.org/multipage/workers.html#dom-workerglobalscope-self
@@ -123,9 +125,20 @@ unsafe extern "C" fn run_classic_script_rethrowing_errors(context: *mut c_void, 
 }
 
 /// https://drafts.csswg.org/css-font-loading/#dom-fontfacesource-fonts
-pub(crate) fn fonts(this: &DomEventTarget, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<FontFaceSet>> {
-    // SAFETY: The global scope is a live WorkerGlobalScope, which keeps its FontFaceSet.
-    let fonts = unsafe { web_html_worker_global_scope_fonts(global_scope_cell(this)) };
-    // SAFETY: LibWeb returns the cell of a live FontFaceSet.
-    Ok(unsafe { cell_from_abi(fonts) })
+pub(crate) fn fonts(this: &DomEventTarget, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<FontFaceSet>> {
+    let vm = cx.vm();
+    let settings_object = relevant_settings_object_of(this);
+    let realm = settings_object.realm();
+    Ok(global_scope_object_in(
+        vm,
+        realm,
+        |objects| &objects.fonts,
+        || {
+            // SAFETY: The settings object is live.
+            let fonts = FontFaceSet::create(vm, realm, unsafe { CppCell::from_raw(settings_object.as_ptr()) });
+            // NB: A worker has no document to wait for, so its font source is never pending on the environment.
+            fonts.set_is_pending_on_the_environment(vm, false);
+            fonts
+        },
+    ))
 }
