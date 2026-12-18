@@ -504,7 +504,6 @@ class FileList;
 namespace Web::Gamepad {
 
 class NavigatorGamepadPartial;
-class Gamepad;
 
 }
 
@@ -522,7 +521,6 @@ class DOMMatrixReadOnly;
 class DOMPoint;
 class DOMPointReadOnly;
 class DOMRect;
-class DOMRectList;
 class DOMRectReadOnly;
 
 }
@@ -851,7 +849,6 @@ namespace Web::Streams {
 class ReadableStream;
 class ReadableStreamDefaultReader;
 class ReadRequest;
-class WritableStream;
 
 }
 
@@ -982,7 +979,6 @@ struct InputState;
 
 namespace Web::WebLocks {
 
-class Lock;
 class LockManager;
 
 }
@@ -999,7 +995,6 @@ struct FormDataEntry;
 namespace Web::TrustedTypes {
 
 class TrustedHTML;
-class TrustedHTMLParserOptions;
 class TrustedScript;
 class TrustedScriptURL;
 class TrustedTypePolicy;
