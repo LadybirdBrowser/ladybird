@@ -8,10 +8,12 @@
 
 #include <AK/ByteString.h>
 #include <AK/Noncopyable.h>
+#include <AK/Optional.h>
 #include <AK/OwnPtr.h>
 #include <AK/Vector.h>
 #include <AK/kmalloc.h>
 
+class QString;
 struct wl_display;
 struct wl_event_queue;
 struct wl_interface;
@@ -35,6 +37,8 @@ public:
     // Null if the compositor lacks the global, or has only an older version of it.
     template<typename T>
     T* bind(wl_interface const& interface, u32 version) { return static_cast<T*>(bind_proxy(interface, version)); }
+
+    Optional<int> output_scale(QString const& screen_name);
 
     // Waits until the compositor has sent every event for our queue that it sends in response to what we asked so far.
     void roundtrip();
