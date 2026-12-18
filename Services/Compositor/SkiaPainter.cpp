@@ -1109,7 +1109,7 @@ void SkiaPainter::push_device_space_plane_clip(ReadonlySpan<Gfx::FloatVector3> p
     Vector<SkPoint, 8> polygon_points;
     polygon_points.ensure_capacity(polygon_vertices.size());
     for (auto const& vertex : polygon_vertices)
-        polygon_points.unchecked_append(Gfx::to_skia_point(vertex));
+        polygon_points.unchecked_append({ vertex.x, vertex.y });
 
     auto& canvas = surface().canvas();
     canvas.save();
