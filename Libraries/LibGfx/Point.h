@@ -7,7 +7,6 @@
 #pragma once
 
 #include <AK/Format.h>
-#include <AK/Math.h>
 #include <AK/StdLibExtras.h>
 #include <LibGfx/Forward.h>
 #include <math.h>
@@ -107,14 +106,6 @@ public:
         return point;
     }
 
-    void constrain(Rect<T> const&);
-    [[nodiscard]] Point<T> constrained(Rect<T> const& rect) const
-    {
-        Point<T> point = *this;
-        point.constrain(rect);
-        return point;
-    }
-
     template<class U>
     [[nodiscard]] bool operator==(Point<U> const& other) const
     {
@@ -157,13 +148,6 @@ public:
         m_x /= factor;
         m_y /= factor;
         return *this;
-    }
-
-    [[nodiscard]] float distance_from(Point<T> const& other) const
-    {
-        if (*this == other)
-            return 0;
-        return AK::hypot<float>(m_x - other.m_x, m_y - other.m_y);
     }
 
     template<typename U>
