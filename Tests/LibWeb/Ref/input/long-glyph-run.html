@@ -1,0 +1,9 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/long-glyph-run-ref.html">
+<style>
+    div { overflow: hidden; white-space: pre; font: 10px monospace; width: 100px; }
+</style>
+<div></div>
+<script>
+    document.querySelector("div").textContent = "x".repeat(2 ** 21 + 1);
+</script>
