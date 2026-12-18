@@ -1434,10 +1434,24 @@ pub(crate) fn cached_collection(
     root: NodeRef,
     filter: CollectionFilter,
 ) -> NonNull<CollectionCell> {
+    cached_collection_made_by(main_thread, root, filter, |main_thread| {
+        hooks::create_collection(main_thread, root, filter.scope_of_cached_collection(), filter)
+    })
+}
+
+/// The collection rooted at `root` with the filter `filter`, one that the root keeps, which `make` makes the first time
+/// it is asked for it.
+#[inline(always)]
+pub(crate) fn cached_collection_made_by(
+    main_thread: &mut MainThread<'_>,
+    root: NodeRef,
+    filter: CollectionFilter,
+    make: impl FnOnce(&mut MainThread<'_>) -> NonNull<CollectionCell>,
+) -> NonNull<CollectionCell> {
     if let Some(collection) = rare_extras(root).and_then(|extras| extras.collections.find(filter)) {
         return collection;
     }
-    make_cached_collection(main_thread, root, filter)
+    make_cached_collection(main_thread, root, filter, make)
 }
 
 #[cold]
@@ -1446,8 +1460,9 @@ fn make_cached_collection(
     main_thread: &mut MainThread<'_>,
     root: NodeRef,
     filter: CollectionFilter,
+    make: impl FnOnce(&mut MainThread<'_>) -> NonNull<CollectionCell>,
 ) -> NonNull<CollectionCell> {
-    let collection = hooks::create_collection(main_thread, root, filter.scope_of_cached_collection(), filter);
+    let collection = make(main_thread);
     ensure_rare_extras(main_thread, root)
         .collections
         .push(filter, collection);

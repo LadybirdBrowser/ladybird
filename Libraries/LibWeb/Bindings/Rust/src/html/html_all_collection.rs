@@ -7,7 +7,7 @@
 
 //! HTMLAllCollection, https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#the-htmlallcollection-interface
 
-use core::ffi::c_void;
+use core::ptr::NonNull;
 
 use ak::{Utf16FlyString, Utf16String, Utf16StringUnits};
 use libjs_rust::api::Trace;
@@ -17,11 +17,9 @@ use libweb_rust::dom::bindings::{
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
-use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
-use crate::bindings::dom_node::wrap_node;
-use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::dom_node::{DomNode, wrap_node};
+use crate::bindings::interface::{Ref, Wrappable, allocate, cell_from_abi, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
-use crate::dom::document::CppDocument;
 use crate::dom::html_collection::HTMLCollection;
 use crate::dom::node::node_of;
 
@@ -196,19 +194,24 @@ fn parse_array_index_property_name(name_or_index: Utf16StringUnits<'_>) -> Optio
     Some(value as u32)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_html_all_collection_create(document: &LentCppCell<cpp_class::Document>) -> *mut c_void {
-    let root = CppDocument::from_lent(document);
-    cell_into_abi(allocate(document.vm(), |_| HTMLAllCollection {
-        // SAFETY: The document is live, and this runs on the main thread.
-        collection: unsafe {
-            Collection::new(
-                root.cell(),
-                CollectionScope::Descendants,
-                CollectionFilter::All,
-                0,
-                CollectionNames::default(),
-            )
-        },
-    }))
+/// https://html.spec.whatwg.org/multipage/obsolete.html#dom-document-all
+pub(crate) fn all(this: &DomNode, cx: &BrandedCallContext<'_>) -> Ref<HTMLAllCollection> {
+    // The all attribute must return an HTMLAllCollection rooted at the Document node, whose filter matches all elements.
+    let all = dom_bindings::all_collection(cx, this.cell(), || {
+        let all = allocate(cx.vm(), |_| HTMLAllCollection {
+            // SAFETY: The document is live, and this runs on the main thread.
+            collection: unsafe {
+                Collection::new(
+                    this.cell(),
+                    CollectionScope::Descendants,
+                    CollectionFilter::All,
+                    0,
+                    CollectionNames::default(),
+                )
+            },
+        });
+        NonNull::new(cell_into_abi(all)).expect("the heap allocates the collection")
+    });
+    // SAFETY: The document keeps the cell of its HTMLAllCollection alive.
+    unsafe { cell_from_abi(all.as_ptr()) }
 }
