@@ -2379,11 +2379,6 @@ void WindowToolbar::click_extension_action(String const& extension_id, bool side
         HubConnection::the().async_extension_action_clicked(m_tab->view().view_id(), extension_id, sidebar);
 }
 
-void WindowToolbar::open_extensions_page()
-{
-    browser_window().new_tab_from_url(URL::URL::about("extensions"sv), Web::HTML::ActivateTab::Yes, BrowserWindow::TabLocation::after_current_tab());
-}
-
 // NB: The menu belongs to the toolbar, as the buttons are made again whenever an extension changes, as when its icon is
 //     decoded, and its actions name the extension by its ID.
 void WindowToolbar::show_extension_button_menu(String const& extension_id)
@@ -2393,9 +2388,7 @@ void WindowToolbar::show_extension_button_menu(String const& extension_id)
     QObject::connect(menu->addAction("Remove from Toolbar"), &QAction::triggered, this, [extension_id] {
         HubConnection::the().async_set_extension_pinned(extension_id, false);
     });
-    QObject::connect(menu->addAction("Manage Extensions"), &QAction::triggered, this, [this] {
-        open_extensions_page();
-    });
+    QObject::connect(menu->addAction("Manage Extensions"), &QAction::triggered, Application::the().open_extensions_action(), &QAction::trigger);
     // NB: As in other browsers, the browser has its own entry for the options page, so extensions do not add one.
     auto has_options_page = any_of(extension_actions(), [&](auto const& action) {
         return action.extension_id == extension_id && action.has_options_page && runs_in(m_is_private, action);
@@ -2514,9 +2507,7 @@ void WindowToolbar::show_extensions_menu()
     }
     if (has_rows)
         m_extensions_menu->addSeparator();
-    QObject::connect(m_extensions_menu->addAction("Manage Extensions"), &QAction::triggered, this, [this] {
-        open_extensions_page();
-    });
+    QObject::connect(m_extensions_menu->addAction("Manage Extensions"), &QAction::triggered, Application::the().open_extensions_action(), &QAction::trigger);
 
     auto below = m_arrangement == ToolbarArrangement::Row;
     auto position = m_extensions_button->mapToGlobal(below ? m_extensions_button->rect().bottomLeft() : m_extensions_button->rect().topLeft());
