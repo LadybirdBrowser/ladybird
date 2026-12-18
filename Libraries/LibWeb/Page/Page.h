@@ -990,13 +990,7 @@ public:
     virtual void page_did_update_child_frame_viewport(HTML::CrossProcessId, [[maybe_unused]] DevicePixelRect viewport_rect, [[maybe_unused]] DevicePixelRect viewport_intersection) { }
     virtual void page_did_update_frame_stats_displayed(HTML::CrossProcessId, bool) { }
     virtual void page_did_destroy_child_frame(HTML::CrossProcessId) { }
-    virtual String dump_site_isolation_process_tree_for_testing() { return {}; }
-    virtual void crash_remote_frame_processes_for_testing() { }
-    virtual void close_tab_for_testing() { }
     virtual void page_did_spoof_document_origin_for_testing(HTML::EnvironmentSettingsObject const&, URL::Origin const&) { }
-    virtual void stop_loading_through_ui_process_for_testing() { }
-    virtual void reload_through_ui_process_for_testing([[maybe_unused]] bool bypass_cache) { }
-    virtual void traverse_history_by_delta_through_ui_process_for_testing(i32) { }
     virtual void send_bad_ipc_message_for_testing([[maybe_unused]] StringView kind, [[maybe_unused]] URL::URL const& active_document_url) { }
     virtual Gfx::Palette palette() const = 0;
     virtual DevicePixelRect screen_rect() const = 0;
@@ -1094,12 +1088,8 @@ public:
     virtual HTTP::Cookie::VersionedCookie page_did_request_cookie(Optional<HTML::EnvironmentId> const&, URL::URL const&, HTTP::Cookie::Source) { return {}; }
     virtual void page_did_set_cookie(Optional<HTML::EnvironmentId> const&, URL::URL const&, HTTP::Cookie::ParsedCookie const&, HTTP::Cookie::Source) { }
     virtual void page_did_update_cookie(HTTP::Cookie::Cookie const&) { }
-    virtual void page_did_expire_cookies_with_time_offset(AK::Duration) { }
     virtual void page_did_delete_all_cookies(URL::URL const&, GC::Ref<WebIDL::Promise>) { }
     virtual void page_did_lose_request_server_connection([[maybe_unused]] Optional<Utf16String> const& top_level_site) { }
-    virtual void page_did_simulate_worker_request_server_connection_loss() { }
-    virtual void page_did_request_service_worker_termination_for_testing([[maybe_unused]] ServiceWorker::ServiceWorkerId service_worker_id, [[maybe_unused]] bool kill_process) { }
-    virtual void page_did_request_reload_of_stored_service_worker_registrations_for_testing() { }
     virtual void page_did_store_hsts_policy_for_testing(String const&, HTTP::HSTS::ParsedHSTSPolicy const&) { }
     virtual void page_did_request_clear_storage_for_testing(StorageAPI::StorageEndpointType, HTML::EnvironmentSettingsObject const&) { }
     virtual ByteString page_did_request_media_device_salt([[maybe_unused]] Web::HTML::EnvironmentId const& environment_id) { return {}; }
@@ -1127,29 +1117,15 @@ public:
     virtual void page_did_update_session_history_entry_navigation_api_state([[maybe_unused]] HTML::CrossProcessId navigable_id, [[maybe_unused]] HTML::SessionHistoryEntryIdentity const& entry_identity, [[maybe_unused]] HTML::StorageSerializationRecord const& navigation_api_state) { }
     virtual void page_did_update_session_history_entry_scroll_restoration_mode([[maybe_unused]] HTML::CrossProcessId navigable_id, [[maybe_unused]] HTML::SessionHistoryEntryIdentity const& entry_identity, [[maybe_unused]] HTML::ScrollRestorationMode scroll_restoration_mode) { }
     virtual void page_did_update_session_history_entry_document_state_navigable_target_name([[maybe_unused]] HTML::CrossProcessId navigable_id, [[maybe_unused]] HTML::SessionHistoryEntryIdentity const& entry_identity, [[maybe_unused]] Utf16String const& navigable_target_name) { }
-    virtual void page_did_request_set_system_focus([[maybe_unused]] bool has_system_focus) { }
     virtual void page_did_change_focused_navigable([[maybe_unused]] HTML::CrossProcessId navigable_id) { }
     virtual void page_did_request_key_event_for_testing([[maybe_unused]] Web::KeyEvent event) { }
     virtual void page_did_request_spelling_menu_action_for_testing([[maybe_unused]] SpellingMenuActionForTesting action, [[maybe_unused]] u32 guess_index) { }
     virtual void page_did_request_webdriver_mouse_event([[maybe_unused]] HTML::CrossProcessId local_root_id, [[maybe_unused]] Web::MouseEvent event, GC::Ref<GC::Function<void()>> on_handled) { on_handled->function()(); }
     virtual void page_did_request_pinch_event_for_testing([[maybe_unused]] HTML::CrossProcessId local_root_id, [[maybe_unused]] Web::PinchEvent const& event) { }
-    virtual void page_did_request_set_system_visibility_state([[maybe_unused]] HTML::VisibilityState visibility_state) { }
-    virtual String page_did_request_ui_process_session_history_for_testing() { return "{}"_string; }
     virtual bool page_did_request_has_populated_document_for_testing([[maybe_unused]] HTML::CrossProcessId navigable_id) { return false; }
     virtual Optional<Web::MediaSession::MediaSessionState> page_did_request_now_playing_state_for_testing();
     virtual void page_did_trigger_now_playing_action_for_testing(Web::Bindings::MediaSessionAction, Optional<double>, Optional<double>, Optional<bool>) { }
-    virtual bool page_did_request_tab_is_playing_audio_for_testing() { return false; }
-    virtual bool page_did_request_tab_is_heard_playing_audio_for_testing() { return false; }
-    virtual bool page_did_request_tab_is_using_microphone_for_testing() { return false; }
-    virtual bool page_did_request_tab_is_capturing_audio_for_testing() { return false; }
-    virtual bool page_did_request_tab_is_capturing_video_for_testing() { return false; }
-    virtual void page_did_report_audio_capture_for_testing([[maybe_unused]] Web::PageId labelled_page_id, [[maybe_unused]] bool capturing) { }
-    virtual void page_did_retire_picture_in_picture_window_for_testing() { }
     virtual Vector<bool> page_did_request_tab_audibility_transitions_for_testing() { return {}; }
-    virtual bool page_did_request_capture_session_history_snapshot_for_testing() { return false; }
-    virtual bool page_did_request_restore_session_history_snapshot_for_testing() { return false; }
-    virtual bool page_did_request_record_reported_session_history_for_testing() { return false; }
-    virtual String page_did_request_reported_session_history_for_testing() { return "{}"_string; }
     virtual void page_did_request_history_operation([[maybe_unused]] HTML::CrossProcessId operation_id, [[maybe_unused]] HistoryOperationParameters parameters) { }
     virtual void page_did_revoke_history_operation([[maybe_unused]] HTML::CrossProcessId operation_id) { }
     virtual void page_did_request_child_navigable_unload([[maybe_unused]] HTML::CrossProcessId navigable_id) { }
@@ -1196,48 +1172,27 @@ public:
     virtual void page_did_request_permission([[maybe_unused]] u64 request_id, [[maybe_unused]] HTML::CrossProcessId requesting_document_id, [[maybe_unused]] Utf16String const& name, [[maybe_unused]] bool names_device) { }
     virtual Optional<Web::Permissions::PermissionSnapshot> page_did_request_permission_snapshot([[maybe_unused]] URL::Origin const& top_level_origin) { return {}; }
     virtual Optional<Web::Permissions::PermissionSnapshot> page_did_set_permission_for_testing([[maybe_unused]] HTML::CrossProcessId document_id, [[maybe_unused]] String const& name, [[maybe_unused]] String const& state) { return {}; }
-    virtual void page_did_set_next_permission_prompt_outcome_for_testing([[maybe_unused]] String const& name, [[maybe_unused]] String const& outcome, [[maybe_unused]] bool held) { }
-    virtual void page_did_set_paste_confirmation_answer_for_testing([[maybe_unused]] String const& answer, [[maybe_unused]] u32 reads) { }
-    virtual void page_did_set_system_microphone_authorization_for_testing([[maybe_unused]] String const& authorization, [[maybe_unused]] String const& answer, [[maybe_unused]] bool held) { }
-    virtual void page_did_release_system_microphone_answer_for_testing() { }
-    virtual String page_did_request_microphone_state_for_testing() { return "{}"_string; }
-    virtual void page_did_set_system_camera_authorization_for_testing([[maybe_unused]] String const& authorization, [[maybe_unused]] String const& answer, [[maybe_unused]] bool held) { }
-    virtual void page_did_release_system_camera_answer_for_testing() { }
-    virtual String page_did_request_camera_state_for_testing() { return "{}"_string; }
-    // Calls back with why the browser refused to open the popup, or with the empty string once its page has loaded.
-    virtual void page_did_request_open_extension_popup_for_testing([[maybe_unused]] String const& extension_id, GC::Ref<GC::Function<void(String)>> on_answer) { on_answer->function()("Not supported"_string); }
-    virtual String page_did_request_extension_popup_state_for_testing() { return "null"_string; }
-    // Calls back with the state of the popup once it is no longer the one given.
-    virtual void page_did_request_extension_popup_state_change_for_testing([[maybe_unused]] String const& state, GC::Ref<GC::Function<void(String)>> on_answer) { on_answer->function()("null"_string); }
+    // Has the browser carry out the request of a test, named by the action, with the arguments, and gives its answer:
+    // "true" or "false" for a yes or no, and "{}" for a request that needs the test connection while there is none.
+    virtual String page_did_make_request_for_testing([[maybe_unused]] StringView action, [[maybe_unused]] ReadonlySpan<String> arguments) { return "{}"_string; }
     // Has the browser load a test extension as a new extension, unload an extension, wait for the background page of
-    // one to load, or tell whether a page asked for a prompt to unload, and calls back with its answer.
+    // one to load, open the popup of one, wait for the state of the popup to change, or tell whether a page asked for a
+    // prompt to unload, and calls back with its answer.
     virtual void page_did_request_extension_change_for_testing([[maybe_unused]] String const& action, [[maybe_unused]] String const& argument, GC::Ref<GC::Function<void(String)>> on_answer) { on_answer->function()("Not supported"_string); }
-    virtual void page_did_release_held_permission_prompt_for_testing([[maybe_unused]] u32 waiters) { }
     virtual Optional<Web::Permissions::PermissionSnapshot> page_did_advance_permission_clock_for_testing([[maybe_unused]] u64 milliseconds) { return {}; }
     virtual void page_did_request_show_notification([[maybe_unused]] u64 notification_id, [[maybe_unused]] HTML::CrossProcessId document_id, [[maybe_unused]] NotificationsAPI::NotificationData const&, [[maybe_unused]] RefPtr<Gfx::Bitmap const> icon) { }
     virtual void page_did_request_close_notification([[maybe_unused]] u64 notification_id) { }
     virtual void page_did_abandon_notification([[maybe_unused]] u64 notification_id) { }
     virtual void page_did_handle_notification_click([[maybe_unused]] u64 notification_id, [[maybe_unused]] bool into_focus) { }
-    virtual String page_did_request_notifications_state_for_testing() { return "{}"_string; }
-    virtual void page_did_request_click_notification_for_testing([[maybe_unused]] u64 notification_id) { }
-    virtual void page_did_request_click_notification_by_id_for_testing([[maybe_unused]] u64 browser_notification_id) { }
-    virtual void page_did_request_dismiss_notification_for_testing([[maybe_unused]] u64 notification_id) { }
-    virtual void page_did_request_hold_next_notification_show_for_testing() { }
-    virtual void page_did_request_fail_held_notification_show_for_testing() { }
 
     virtual void page_did_request_make_credential([[maybe_unused]] u64 request_id, [[maybe_unused]] HTML::CrossProcessId document_id, [[maybe_unused]] WebAuthentication::MakeCredentialRequest const&) { }
     virtual void page_did_request_get_assertion([[maybe_unused]] u64 request_id, [[maybe_unused]] HTML::CrossProcessId document_id, [[maybe_unused]] WebAuthentication::GetAssertionRequest const&) { }
     virtual void page_did_cancel_web_authentication_request([[maybe_unused]] u64 request_id) { }
     virtual void page_did_focus_web_authentication_field([[maybe_unused]] HTML::CrossProcessId document_id) { }
     virtual bool page_did_request_is_user_verifying_platform_authenticator_available() { return false; }
-    virtual String page_did_request_virtual_authenticator_command_for_testing([[maybe_unused]] String const& command, [[maybe_unused]] String const& parameters) { return "{}"_string; }
 
     virtual void page_did_finish_test([[maybe_unused]] Utf16String const& text) { }
-    virtual void page_did_set_test_timeout([[maybe_unused]] double milliseconds) { }
     virtual void page_did_receive_reference_test_metadata(JsonValue) { }
-
-    virtual void page_did_set_browser_zoom([[maybe_unused]] double factor) { }
-    virtual void page_did_set_device_pixel_ratio_for_testing([[maybe_unused]] double ratio) { }
 
     virtual void page_did_change_theme_color(Gfx::Color) { }
     virtual void page_did_change_background_color(Gfx::Color) { }
@@ -1245,10 +1200,6 @@ public:
     virtual void page_did_insert_clipboard_item(Clipboard::SystemClipboardItem const&, [[maybe_unused]] StringView presentation_style, [[maybe_unused]] Optional<HTML::CrossProcessId> writing_document_id) { }
     virtual void page_did_request_clipboard_entries_for_paste([[maybe_unused]] u64 request_id) { }
     virtual void page_did_request_clipboard_entries([[maybe_unused]] u64 request_id, [[maybe_unused]] HTML::CrossProcessId reading_document_id) { }
-    virtual void page_did_request_copy_selection_for_testing() { }
-    virtual void page_did_request_cut_selection_for_testing() { }
-    virtual void page_did_request_paste_from_clipboard_for_testing() { }
-    virtual void page_did_set_disk_cache_enabled_for_navigations_for_testing(bool) { }
     virtual void page_did_set_site_compatibility_data_for_testing(JsonValue const&) { }
     virtual void page_did_request_spell_check([[maybe_unused]] u64 request_id, [[maybe_unused]] Utf16String const& text) { }
     virtual void page_did_request_translation([[maybe_unused]] TranslationUnit const&) { }
@@ -1283,7 +1234,6 @@ public:
     virtual void disconnect_virtual_gamepad([[maybe_unused]] Gamepad::GamepadHandle handle) { }
     virtual Gamepad::ReceivedRumbleEffects virtual_gamepad_received_rumble_effects([[maybe_unused]] Gamepad::GamepadHandle handle) { return {}; }
     virtual void pump_gamepad_events() { }
-    virtual void reset_gamepad_access_for_testing() { }
 
     virtual void page_did_block_resource([[maybe_unused]] URL::URL const& url, [[maybe_unused]] StringView kind) { }
     virtual void page_did_start_network_request([[maybe_unused]] u64 request_id, [[maybe_unused]] URL::URL const& url, [[maybe_unused]] ByteString const& method, [[maybe_unused]] Vector<HTTP::Header> const& request_headers, [[maybe_unused]] ReadonlyBytes request_body, [[maybe_unused]] Optional<String> initiator_type, [[maybe_unused]] String const& referrer_policy, [[maybe_unused]] bool is_navigation_request, [[maybe_unused]] Fetch::Infrastructure::Request::Priority priority) { }

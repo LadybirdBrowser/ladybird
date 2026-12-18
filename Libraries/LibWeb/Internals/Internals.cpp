@@ -213,7 +213,7 @@ void Internals::signal_test_is_done(Utf16String const& text)
 
 void Internals::set_test_timeout(double milliseconds)
 {
-    page().client().page_did_set_test_timeout(milliseconds);
+    page().client().page_did_make_request_for_testing("set-test-timeout"sv, Vector<String> { String::number(milliseconds) });
 }
 
 void Internals::force_incompatible_visual_context_tree_rebuild()
@@ -1064,17 +1064,17 @@ void Internals::paste(HTML::HTMLElement& target, Utf16String const& text)
 
 void Internals::copy_selection()
 {
-    page().client().page_did_request_copy_selection_for_testing();
+    page().client().page_did_make_request_for_testing("copy-selection"sv, {});
 }
 
 void Internals::cut_selection()
 {
-    page().client().page_did_request_cut_selection_for_testing();
+    page().client().page_did_make_request_for_testing("cut-selection"sv, {});
 }
 
 void Internals::paste_from_clipboard()
 {
-    page().client().page_did_request_paste_from_clipboard_for_testing();
+    page().client().page_did_make_request_for_testing("paste-from-clipboard"sv, {});
 }
 
 void Internals::commit_text()
@@ -1513,7 +1513,7 @@ void Internals::clear_storage_for_testing(Utf16String const& type)
 
 void Internals::expire_cookies_with_time_offset(WebIDL::LongLong seconds)
 {
-    page().client().page_did_expire_cookies_with_time_offset(AK::Duration::from_seconds(seconds));
+    page().client().page_did_make_request_for_testing("expire-cookies-with-time-offset"sv, Vector<String> { String::number(seconds) });
 }
 
 GC::Ref<WebIDL::Promise> Internals::delete_all_cookies()
@@ -1595,7 +1595,7 @@ bool Internals::set_disk_cache_enabled_for_navigations(bool enabled)
 {
     auto was_enabled = Web::Fetch::Fetching::disk_cache_enabled_for_navigations_for_testing();
     Web::Fetch::Fetching::set_disk_cache_enabled_for_navigations_for_testing(enabled);
-    page().client().page_did_set_disk_cache_enabled_for_navigations_for_testing(enabled);
+    page().client().page_did_make_request_for_testing("set-disk-cache-enabled-for-navigations"sv, Vector<String> { enabled ? "true"_string : "false"_string });
     return was_enabled;
 }
 
@@ -1623,22 +1623,22 @@ void Internals::simulate_request_server_connection_loss()
 
 void Internals::simulate_worker_request_server_connection_loss()
 {
-    page().client().page_did_simulate_worker_request_server_connection_loss();
+    page().client().page_did_make_request_for_testing("simulate-worker-request-server-connection-loss"sv, {});
 }
 
 void Internals::terminate_service_worker(GC::Ref<ServiceWorker::ServiceWorker> worker)
 {
-    page().client().page_did_request_service_worker_termination_for_testing(ServiceWorker::service_worker_id(worker), false);
+    page().client().page_did_make_request_for_testing("terminate-service-worker"sv, Vector<String> { String::number(ServiceWorker::service_worker_id(worker)), "false"_string });
 }
 
 void Internals::kill_service_worker_process(GC::Ref<ServiceWorker::ServiceWorker> worker)
 {
-    page().client().page_did_request_service_worker_termination_for_testing(ServiceWorker::service_worker_id(worker), true);
+    page().client().page_did_make_request_for_testing("terminate-service-worker"sv, Vector<String> { String::number(ServiceWorker::service_worker_id(worker)), "true"_string });
 }
 
 void Internals::reload_stored_service_worker_registrations()
 {
-    page().client().page_did_request_reload_of_stored_service_worker_registrations_for_testing();
+    page().client().page_did_make_request_for_testing("reload-stored-service-worker-registrations"sv, {});
 }
 
 WebIDL::ExceptionOr<void> Internals::send_bad_ipc_message_for_testing(Utf16String const& kind)
@@ -2053,12 +2053,12 @@ GC::Ref<WebIDL::Promise> Internals::is_known_hsts_host(Utf16String const& domain
 
 void Internals::set_browser_zoom(double factor)
 {
-    page().client().page_did_set_browser_zoom(factor);
+    page().client().page_did_make_request_for_testing("set-browser-zoom"sv, Vector<String> { String::number(factor) });
 }
 
 void Internals::set_device_pixel_ratio(double ratio)
 {
-    page().client().page_did_set_device_pixel_ratio_for_testing(ratio);
+    page().client().page_did_make_request_for_testing("set-device-pixel-ratio"sv, Vector<String> { String::number(ratio) });
 }
 
 void Internals::resize_window(i32 width, i32 height)
@@ -2455,7 +2455,7 @@ Utf16String Internals::dump_session_history()
     if (!navigable)
         return "(no navigable)"_utf16;
 
-    auto serialized_history = document.page().client().page_did_request_ui_process_session_history_for_testing();
+    auto serialized_history = document.page().client().page_did_make_request_for_testing("ui-process-session-history"sv, {});
     auto parsed_history = JsonValue::from_string(serialized_history);
     if (parsed_history.is_error() || !parsed_history.value().is_object())
         return "(invalid UI process session history)"_utf16;
@@ -2554,33 +2554,32 @@ Utf16String Internals::dump_session_history()
 
 Utf16String Internals::dump_ui_process_session_history()
 {
-    auto& document = window().associated_document();
-    return dump_string_to_utf16(document.page().client().page_did_request_ui_process_session_history_for_testing());
+    return dump_string_to_utf16(page().client().page_did_make_request_for_testing("ui-process-session-history"sv, {}));
 }
 
 Utf16String Internals::dump_ui_process_session_history_without_update()
 {
-    return dump_string_to_utf16(window().associated_document().page().client().page_did_request_ui_process_session_history_for_testing());
+    return dump_string_to_utf16(page().client().page_did_make_request_for_testing("ui-process-session-history"sv, {}));
 }
 
 bool Internals::capture_session_history_snapshot()
 {
-    return window().associated_document().page().client().page_did_request_capture_session_history_snapshot_for_testing();
+    return page().client().page_did_make_request_for_testing("capture-session-history-snapshot"sv, {}) == "true"sv;
 }
 
 bool Internals::restore_captured_session_history_snapshot()
 {
-    return window().associated_document().page().client().page_did_request_restore_session_history_snapshot_for_testing();
+    return page().client().page_did_make_request_for_testing("restore-session-history-snapshot"sv, {}) == "true"sv;
 }
 
 bool Internals::record_reported_session_history()
 {
-    return window().associated_document().page().client().page_did_request_record_reported_session_history_for_testing();
+    return page().client().page_did_make_request_for_testing("record-reported-session-history"sv, {}) == "true"sv;
 }
 
 Utf16String Internals::dump_reported_session_history()
 {
-    return dump_string_to_utf16(window().associated_document().page().client().page_did_request_reported_session_history_for_testing());
+    return dump_string_to_utf16(page().client().page_did_make_request_for_testing("reported-session-history"sv, {}));
 }
 
 bool Internals::has_populated_document(HTML::HTMLIFrameElement& iframe)
@@ -2598,12 +2597,12 @@ bool Internals::canvas_has_unpresented_content(HTML::HTMLCanvasElement& canvas)
 
 Utf16String Internals::dump_site_isolation_process_tree()
 {
-    return dump_string_to_utf16(window().associated_document().page().client().dump_site_isolation_process_tree_for_testing());
+    return dump_string_to_utf16(page().client().page_did_make_request_for_testing("site-isolation-process-tree"sv, {}));
 }
 
 void Internals::crash_remote_frame_processes()
 {
-    window().associated_document().page().client().crash_remote_frame_processes_for_testing();
+    page().client().page_did_make_request_for_testing("crash-remote-frame-processes"sv, {});
 }
 
 Vector<String> Internals::documents_in_this_process()
@@ -2616,27 +2615,27 @@ Vector<String> Internals::documents_in_this_process()
 
 void Internals::close_tab_through_ui_process()
 {
-    window().associated_document().page().client().close_tab_for_testing();
+    page().client().page_did_make_request_for_testing("close-tab"sv, {});
 }
 
 void Internals::stop_loading_through_ui_process()
 {
-    window().associated_document().page().client().stop_loading_through_ui_process_for_testing();
+    page().client().page_did_make_request_for_testing("stop-loading"sv, {});
 }
 
 void Internals::reload_through_ui_process()
 {
-    window().associated_document().page().client().reload_through_ui_process_for_testing(false);
+    page().client().page_did_make_request_for_testing("reload"sv, Vector<String> { "false"_string });
 }
 
 void Internals::reload_bypassing_cache_through_ui_process()
 {
-    window().associated_document().page().client().reload_through_ui_process_for_testing(true);
+    page().client().page_did_make_request_for_testing("reload"sv, Vector<String> { "true"_string });
 }
 
 void Internals::traverse_history_through_ui_process(i32 delta)
 {
-    window().associated_document().page().client().traverse_history_by_delta_through_ui_process_for_testing(delta);
+    page().client().page_did_make_request_for_testing("traverse-history-by-delta"sv, Vector<String> { String::number(delta) });
 }
 
 GC::Ref<WebIDL::Promise> Internals::flush_session_history_traversal_queue()
@@ -2706,7 +2705,7 @@ void Internals::perform_per_test_cleanup()
         m_gamepads.take_last()->disconnect();
 
     // Reset gamepad access, so that no test relies on the gamepad use and gestures of an earlier one
-    page().client().reset_gamepad_access_for_testing();
+    page().client().page_did_make_request_for_testing("reset-gamepad-access"sv, {});
 
     // Clear any input state
     if (auto local_root = local_root_of(window())) {
@@ -2719,7 +2718,7 @@ void Internals::perform_per_test_cleanup()
         (void)take_input_trace_records(window());
 
     // Restore the page to the visible state.
-    page().client().page_did_request_set_system_visibility_state(HTML::VisibilityState::Visible);
+    page().client().page_did_make_request_for_testing("set-system-visibility-state"sv, Vector<String> { "visible"_string });
 }
 
 void Internals::set_highlighted_node(GC::Ptr<DOM::Node> node)
@@ -2795,42 +2794,42 @@ GC::Ref<WebIDL::Promise> Internals::set_permission(Utf16String const& name, Utf1
 
 void Internals::set_next_permission_prompt_outcome(Utf16String const& name, Utf16String const& outcome, bool held)
 {
-    page().client().page_did_set_next_permission_prompt_outcome_for_testing(name.to_utf8(), outcome.to_utf8(), held);
+    page().client().page_did_make_request_for_testing("set-next-permission-prompt-outcome"sv, Vector<String> { name.to_utf8(), outcome.to_utf8(), held ? "true"_string : "false"_string });
 }
 
 void Internals::set_paste_popup_answer(Utf16String const& answer, u32 reads)
 {
-    page().client().page_did_set_paste_confirmation_answer_for_testing(answer.to_utf8(), reads);
+    page().client().page_did_make_request_for_testing("set-paste-confirmation-answer"sv, Vector<String> { answer.to_utf8(), String::number(reads) });
 }
 
 void Internals::set_system_microphone_authorization(Utf16String const& authorization, Utf16String const& answer, bool held)
 {
-    page().client().page_did_set_system_microphone_authorization_for_testing(authorization.to_utf8(), answer.to_utf8(), held);
+    page().client().page_did_make_request_for_testing("set-system-microphone-authorization"sv, Vector<String> { authorization.to_utf8(), answer.to_utf8(), held ? "true"_string : "false"_string });
 }
 
 void Internals::release_system_microphone_answer()
 {
-    page().client().page_did_release_system_microphone_answer_for_testing();
+    page().client().page_did_make_request_for_testing("release-system-microphone-answer"sv, {});
 }
 
 Utf16String Internals::microphone_state()
 {
-    return Utf16String::from_utf8(page().client().page_did_request_microphone_state_for_testing());
+    return Utf16String::from_utf8(page().client().page_did_make_request_for_testing("microphone-state"sv, {}));
 }
 
 void Internals::set_system_camera_authorization(Utf16String const& authorization, Utf16String const& answer, bool held)
 {
-    page().client().page_did_set_system_camera_authorization_for_testing(authorization.to_utf8(), answer.to_utf8(), held);
+    page().client().page_did_make_request_for_testing("set-system-camera-authorization"sv, Vector<String> { authorization.to_utf8(), answer.to_utf8(), held ? "true"_string : "false"_string });
 }
 
 void Internals::release_system_camera_answer()
 {
-    page().client().page_did_release_system_camera_answer_for_testing();
+    page().client().page_did_make_request_for_testing("release-system-camera-answer"sv, {});
 }
 
 Utf16String Internals::camera_state()
 {
-    return Utf16String::from_utf8(page().client().page_did_request_camera_state_for_testing());
+    return Utf16String::from_utf8(page().client().page_did_make_request_for_testing("camera-state"sv, {}));
 }
 
 bool Internals::audio_capture_is_pending()
@@ -2840,7 +2839,7 @@ bool Internals::audio_capture_is_pending()
 
 void Internals::release_held_permission_prompt(WebIDL::UnsignedLong waiters)
 {
-    page().client().page_did_release_held_permission_prompt_for_testing(waiters);
+    page().client().page_did_make_request_for_testing("release-held-permission-prompt"sv, Vector<String> { String::number(waiters) });
 }
 
 GC::Ref<WebIDL::Promise> Internals::advance_permission_clock(WebIDL::UnsignedLongLong milliseconds)
@@ -2856,12 +2855,12 @@ Vector<String> Internals::permission_cache_origins()
 
 String Internals::virtual_authenticator_command_for_testing(Utf16String const& command, Utf16String const& parameters)
 {
-    return page().client().page_did_request_virtual_authenticator_command_for_testing(command.to_utf8(), parameters.to_utf8());
+    return page().client().page_did_make_request_for_testing("virtual-authenticator-command"sv, Vector<String> { command.to_utf8(), parameters.to_utf8() });
 }
 
 String Internals::notifications_state_for_testing()
 {
-    return page().client().page_did_request_notifications_state_for_testing();
+    return page().client().page_did_make_request_for_testing("notifications-state"sv, {});
 }
 
 // A promise that the answer of the browser resolves.
@@ -3060,45 +3059,45 @@ GC::Ref<WebIDL::Promise> Internals::answer_before_unload_prompt(Utf16String cons
 GC::Ref<WebIDL::Promise> Internals::open_extension_popup(Utf16String const& extension_id)
 {
     return promise_for_extension_popup_answer(window(), [&](auto on_answer) {
-        page().client().page_did_request_open_extension_popup_for_testing(extension_id.to_utf8(), on_answer);
+        page().client().page_did_request_extension_change_for_testing("open-popup"_string, extension_id.to_utf8(), on_answer);
     });
 }
 
 String Internals::extension_popup_state()
 {
-    return page().client().page_did_request_extension_popup_state_for_testing();
+    return page().client().page_did_make_request_for_testing("extension-popup-state"sv, {});
 }
 
 GC::Ref<WebIDL::Promise> Internals::extension_popup_state_change(Utf16String const& state)
 {
     return promise_for_extension_popup_answer(window(), [&](auto on_answer) {
-        page().client().page_did_request_extension_popup_state_change_for_testing(state.to_utf8(), on_answer);
+        page().client().page_did_request_extension_change_for_testing("popup-state-change"_string, state.to_utf8(), on_answer);
     });
 }
 
 void Internals::click_notification_for_testing(NotificationsAPI::Notification& notification)
 {
-    page().client().page_did_request_click_notification_for_testing(notification.id_for_testing());
+    page().client().page_did_make_request_for_testing("click-notification"sv, Vector<String> { String::number(notification.id_for_testing()) });
 }
 
 void Internals::click_notification_by_id_for_testing(WebIDL::UnsignedLongLong browser_notification_id)
 {
-    page().client().page_did_request_click_notification_by_id_for_testing(browser_notification_id);
+    page().client().page_did_make_request_for_testing("click-notification-by-id"sv, Vector<String> { String::number(browser_notification_id) });
 }
 
 void Internals::dismiss_notification_for_testing(NotificationsAPI::Notification& notification)
 {
-    page().client().page_did_request_dismiss_notification_for_testing(notification.id_for_testing());
+    page().client().page_did_make_request_for_testing("dismiss-notification"sv, Vector<String> { String::number(notification.id_for_testing()) });
 }
 
 void Internals::hold_next_notification_show_for_testing()
 {
-    page().client().page_did_request_hold_next_notification_show_for_testing();
+    page().client().page_did_make_request_for_testing("hold-next-notification-show"sv, {});
 }
 
 void Internals::fail_held_notification_show_for_testing()
 {
-    page().client().page_did_request_fail_held_notification_show_for_testing();
+    page().client().page_did_make_request_for_testing("fail-held-notification-show"sv, {});
 }
 
 bool Internals::html_parser_body_is_exhausted(DOM::Document& document)
@@ -3189,22 +3188,22 @@ bool Internals::document_is_playing_audio(DOM::Document& document)
 
 bool Internals::tab_is_playing_audio()
 {
-    return window().associated_document().page().client().page_did_request_tab_is_playing_audio_for_testing();
+    return page().client().page_did_make_request_for_testing("tab-is-playing-audio"sv, {}) == "true"sv;
 }
 
 bool Internals::tab_is_heard_playing_audio()
 {
-    return window().associated_document().page().client().page_did_request_tab_is_heard_playing_audio_for_testing();
+    return page().client().page_did_make_request_for_testing("tab-is-heard-playing-audio"sv, {}) == "true"sv;
 }
 
 bool Internals::tab_is_using_microphone()
 {
-    return window().associated_document().page().client().page_did_request_tab_is_using_microphone_for_testing();
+    return page().client().page_did_make_request_for_testing("tab-is-using-microphone"sv, {}) == "true"sv;
 }
 
 bool Internals::tab_is_capturing_video()
 {
-    return window().associated_document().page().client().page_did_request_tab_is_capturing_video_for_testing();
+    return page().client().page_did_make_request_for_testing("tab-is-capturing-video"sv, {}) == "true"sv;
 }
 
 unsigned long Internals::camera_capture_stream_count()
@@ -3214,7 +3213,7 @@ unsigned long Internals::camera_capture_stream_count()
 
 bool Internals::tab_is_capturing_audio()
 {
-    return window().associated_document().page().client().page_did_request_tab_is_capturing_audio_for_testing();
+    return page().client().page_did_make_request_for_testing("tab-is-capturing-audio"sv, {}) == "true"sv;
 }
 
 void Internals::report_audio_capture_of_unknown_page(bool capturing)
@@ -3231,12 +3230,12 @@ WebIDL::UnsignedLongLong Internals::picture_in_picture_window_page_id()
 
 void Internals::report_audio_capture_of_page(WebIDL::UnsignedLongLong page_id, bool capturing)
 {
-    page().client().page_did_report_audio_capture_for_testing(Web::PageId { page_id }, capturing);
+    page().client().page_did_make_request_for_testing("report-audio-capture"sv, Vector<String> { String::number(page_id), capturing ? "true"_string : "false"_string });
 }
 
 void Internals::retire_picture_in_picture_window()
 {
-    page().client().page_did_retire_picture_in_picture_window_for_testing();
+    page().client().page_did_make_request_for_testing("retire-picture-in-picture-window"sv, {});
 }
 
 WebIDL::UnsignedLongLong Internals::audio_capture_stream_count()
@@ -3851,14 +3850,13 @@ void Internals::set_preferred_color_scheme(Utf16String const& color_scheme)
 void Internals::set_page_focus(bool has_focus)
 {
     // Publish before dispatching events so a handler's later focus change supersedes this one.
-    page().client().page_did_request_set_system_focus(has_focus);
+    page().client().page_did_make_request_for_testing("set-system-focus"sv, Vector<String> { has_focus ? "true"_string : "false"_string });
     page().client().set_has_focus(has_focus);
 }
 
 void Internals::set_system_visibility_state(Utf16String const& state)
 {
-    auto visibility_state = state == "hidden"sv ? HTML::VisibilityState::Hidden : HTML::VisibilityState::Visible;
-    page().client().page_did_request_set_system_visibility_state(visibility_state);
+    page().client().page_did_make_request_for_testing("set-system-visibility-state"sv, Vector<String> { state.to_utf8() });
 }
 
 WebIDL::UnsignedLongLong Internals::task_queue_length()
