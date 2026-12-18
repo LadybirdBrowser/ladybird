@@ -154,7 +154,7 @@
                             "SVG::SVGPolylineElement": "shell",
                             "SVG::SVGRectElement": "shell"
                         },
-                        "SVG::SVGImageElement": {},
+                        "SVG::SVGImageElement": ["shell", "adopting steps"],
                         "SVG::SVGMaskElement": "shell",
                         "SVG::SVGSVGElement": ["shell", "insertion steps", "moving steps", "adopting steps", "children changed steps"],
                         "SVG::SVGSwitchElement": "shell",

@@ -1,0 +1,3 @@
+Clients with one image: 1
+Clients with detached images: 51
+Collected images are no clients anymore: true

@@ -1,0 +1,10 @@
+xlink:href set
+load, width: 10, trusted: true, bubbles: false, cancelable: false
+href set
+load, width: 20, trusted: true, bubbles: false, cancelable: false
+xlink:href changed beside href, width: 20
+href removed
+load, width: 40, trusted: true, bubbles: false, cancelable: false
+broken xlink:href set
+error, width: 0, trusted: true, bubbles: false, cancelable: false
+xlink:href removed, width: 0

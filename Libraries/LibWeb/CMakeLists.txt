@@ -425,7 +425,6 @@ set(SOURCES
     SVG/SVGElement.cpp
     SVG/SVGGeometryElement.cpp
     SVG/SVGGraphicsElement.cpp
-    SVG/SVGImageElement.cpp
     SVG/SVGLength.cpp
     SVG/SVGLengthValue.cpp
     SVG/SVGResourceDocument.cpp
@@ -712,6 +711,7 @@ generate_rust_ffi_headers(
         SVG/SVGFilterElement.h
         SVG/SVGForeignObjectElement.h
         SVG/SVGGElement.h
+        SVG/SVGImageElement.h
         SVG/SVGLinearGradientElement.h
         SVG/SVGLineElement.h
         SVG/SVGMarkerElement.h

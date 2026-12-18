@@ -169,6 +169,9 @@ pub(crate) type CloningStep =
 /// https://dom.spec.whatwg.org/#concept-node-adopt-ext
 pub(crate) type AdoptingStep = fn(&mut MainThread<'_>, NodeRef, NodeRef);
 
+/// What an element of a class does once the collector found it dead, before anything is destroyed.
+pub(crate) type Finalizer = fn(NodeRef);
+
 /// The reset algorithm of a class of resettable elements, with the element.
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-form-reset-control
 pub(crate) type ResetStep = fn(&mut MainThread<'_>, NodeRef);
@@ -235,6 +238,8 @@ pub(crate) struct ElementSteps {
     /// The creation steps of a class, which Rust runs as it makes an element of the class. C++ has none for a class
     /// whose objects Rust defines.
     pub(crate) creation_steps: Option<CreationStep>,
+    /// The finalizer of a class whose C++ class is a shell, see element_objects.rs.
+    pub(crate) finalizer: Option<Finalizer>,
     /// The reset algorithm of a class of resettable elements, which html/form_controls.rs runs. That of a class that
     /// Rust has none for is that of its C++ class.
     pub(crate) reset_algorithm: Option<ResetStep>,
@@ -272,6 +277,7 @@ impl ElementSteps {
         adopting_steps: None,
         cloning_steps: None,
         creation_steps: None,
+        finalizer: None,
         reset_algorithm: None,
         clear_algorithm: None,
         form_value: None,
@@ -396,6 +402,15 @@ impl ElementSteps {
     const fn with_adopting_steps(self, adopting_steps: AdoptingStep) -> Self {
         Self {
             adopting_steps: Some(adopting_steps),
+            ..self
+        }
+    }
+
+    /// These steps, with `finalizer` as the finalizer.
+    const fn with_finalizer(self, finalizer: Finalizer) -> Self {
+        assert!(self.payload.is_none(), "a payload has a finalizer of its own");
+        Self {
+            finalizer: Some(finalizer),
             ..self
         }
     }
@@ -830,7 +845,10 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     ),
     (
         NodeClassId::SVGImageElement,
-        ElementSteps::box_kind(ElementBoxKind::SvgImage),
+        ElementSteps::box_kind(ElementBoxKind::SvgImage)
+            .with_attribute_change_steps(svg::svg_image_element::attribute_change_steps)
+            .with_adopting_steps(svg::svg_image_element::adopting_steps)
+            .with_finalizer(svg::svg_image_element::finalize),
     ),
     (
         NodeClassId::SVGSVGElement,
@@ -1058,6 +1076,11 @@ pub(super) fn verify_class_steps() {
 /// The class of the elements of the class `class`, whose payload Rust defines, if it does.
 pub(super) fn payload_class(class: NodeClassId) -> Option<&'static PayloadClass> {
     element_steps(class).payload
+}
+
+/// The finalizer that Rust has for the class `class`, if any.
+pub(super) fn finalizer(class: NodeClassId) -> Option<Finalizer> {
+    element_steps(class).finalizer
 }
 
 /// The creation steps that Rust has for the class `class`, if any.
