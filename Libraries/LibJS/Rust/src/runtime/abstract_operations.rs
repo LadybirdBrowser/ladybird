@@ -17,7 +17,8 @@ use num_integer::Integer;
 use num_traits::{Signed, Zero};
 
 use crate::bytecode::dump_options::should_dump_bytecode;
-use crate::bytecode::executable::{Executable, StaticPropertyLookupCacheSite};
+use crate::bytecode::executable::{Executable, PropertyLookupCache, StaticPropertyLookupCacheSite};
+use crate::bytecode::property_access::cached_property_slot;
 use crate::compile::{CompiledEval, EvalContext};
 use crate::gc::class::{Extends, GcCell};
 use crate::gc::defer_gc::DeferGc;
@@ -375,6 +376,19 @@ fn symbol_species_getter(vm: &Vm) -> ThrowCompletionOr<Value> {
     Ok(vm.this_value())
 }
 
+fn cached_species_getter_is_builtin(vm: &Vm, constructor: Gc<Object>, cache: &PropertyLookupCache) -> bool {
+    if constructor.is_proxy_object() {
+        return false;
+    }
+    let Some(species) = cached_property_slot(constructor, cache, 0) else {
+        return false;
+    };
+    species.is_accessor()
+        && species
+            .as_accessor()
+            .getter_is_raw_native_function(vm, SYMBOL_SPECIES_GETTER)
+}
+
 // 7.3.23 SpeciesConstructor ( O, defaultConstructor ), https://tc39.es/ecma262/#sec-speciesconstructor
 pub fn species_constructor(
     vm: &Vm,
@@ -399,11 +413,15 @@ pub fn species_constructor(
     }
 
     // 4. Let S be ? Get(C, @@species).
-    let species = constructor.as_object().get_with_cache(
-        vm,
-        &PropertyKey::from(vm.well_known_symbols().species),
-        vm.static_property_lookup_cache(StaticPropertyLookupCacheSite::SpeciesConstructorSpecies),
-    )?;
+    let cache = vm.static_property_lookup_cache(StaticPropertyLookupCacheSite::SpeciesConstructorSpecies);
+    // OPTIMIZATION: The @@species getter of the builtin constructors returns the this value, so it is not called.
+    let species = if cached_species_getter_is_builtin(vm, constructor.as_object(), cache) {
+        constructor
+    } else {
+        constructor
+            .as_object()
+            .get_with_cache(vm, &PropertyKey::from(vm.well_known_symbols().species), cache)?
+    };
 
     // 5. If S is either undefined or null, return defaultConstructor.
     if species.is_nullish() {
