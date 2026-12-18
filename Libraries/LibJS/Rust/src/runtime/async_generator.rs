@@ -20,7 +20,7 @@ use crate::layout::cell::Gc;
 use crate::layout::execution_context::ExecutionContext;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
-use crate::runtime::abstract_operations::{call_function_object, get_prototype_from_constructor};
+use crate::runtime::abstract_operations::get_prototype_from_constructor;
 use crate::runtime::async_generator_request::AsyncGeneratorRequest;
 use crate::runtime::completion::{Completion, CompletionType, Must, ThrowCompletionOr};
 use crate::runtime::function_object::FunctionObject;
@@ -28,7 +28,7 @@ use crate::runtime::iterator::create_iterator_result_object;
 use crate::runtime::native_function::NativeFunction;
 use crate::runtime::object::MayInterfereWithIndexedPropertyAccess;
 use crate::runtime::promise::{Promise, PromiseState, promise_resolve};
-use crate::runtime::promise_capability::PromiseCapability;
+use crate::runtime::promise_capability::IntrinsicPromiseCapability;
 use crate::runtime::realm::Realm;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Trace)]
@@ -139,7 +139,12 @@ impl AsyncGenerator {
     }
 
     // 27.6.3.4 AsyncGeneratorEnqueue ( generator, completion, promiseCapability ), https://tc39.es/ecma262/#sec-asyncgeneratorenqueue
-    pub fn async_generator_enqueue(&self, vm: &Vm, completion: Completion, promise_capability: Gc<PromiseCapability>) {
+    pub fn async_generator_enqueue(
+        &self,
+        vm: &Vm,
+        completion: Completion,
+        promise_capability: IntrinsicPromiseCapability,
+    ) {
         // 1. Let request be AsyncGeneratorRequest { [[Completion]]: completion, [[Capability]]: promiseCapability }.
         let request = AsyncGeneratorRequest {
             completion,
@@ -503,7 +508,7 @@ impl AsyncGenerator {
         // 6. If completion.[[Type]] is throw, then
         if completion.completion_type() == CompletionType::Throw {
             // a. Perform ! Call(promiseCapability.[[Reject]], undefined, « value »).
-            call_function_object(vm, promise_capability.reject(), Value::UNDEFINED, &[value]).must();
+            promise_capability.call_reject(vm, value).must();
         }
         // 7. Else,
         else {
@@ -521,13 +526,9 @@ impl AsyncGenerator {
             let iterator_result = create_iterator_result_object(vm, iterator_result_realm, value, done);
 
             // d. Perform ! Call(promiseCapability.[[Resolve]], undefined, « iteratorResult »).
-            call_function_object(
-                vm,
-                promise_capability.resolve(),
-                Value::UNDEFINED,
-                &[Value::from_object(iterator_result)],
-            )
-            .must();
+            promise_capability
+                .call_resolve(vm, Value::from_object(iterator_result))
+                .must();
         }
 
         // 8. Return unused.
