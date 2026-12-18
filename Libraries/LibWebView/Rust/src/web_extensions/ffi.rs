@@ -3042,6 +3042,25 @@ fn report_bytes(ctx: *mut c_void, on_bytes: OnString, bytes: &[u8]) {
     unsafe { on_bytes(ctx, FfiBytes::from_slice(bytes)) };
 }
 
+/// What a tab shares of the user's screen, see tabs::SharedScreen.
+#[repr(u8)]
+#[derive(Clone, Copy)]
+pub enum FfiSharedScreen {
+    None,
+    Screen,
+    Window,
+}
+
+impl FfiSharedScreen {
+    fn shared_screen(self) -> Option<tabs::SharedScreen> {
+        match self {
+            Self::None => None,
+            Self::Screen => Some(tabs::SharedScreen::Screen),
+            Self::Window => Some(tabs::SharedScreen::Window),
+        }
+    }
+}
+
 /// A tab, as the Hub describes it to the tabs API, see tabs::Tab.
 #[repr(C)]
 pub struct FfiTab {
@@ -3055,6 +3074,7 @@ pub struct FfiTab {
     pub muted: bool,
     pub camera: bool,
     pub microphone: bool,
+    pub screen: FfiSharedScreen,
     pub loading: bool,
     pub zoom: f64,
     pub default_zoom: f64,
@@ -3098,6 +3118,7 @@ impl FfiTab {
             muted: self.muted,
             camera: self.camera,
             microphone: self.microphone,
+            screen: self.screen.shared_screen(),
             loading: self.loading,
             zoom: self.zoom,
             default_zoom: self.default_zoom,

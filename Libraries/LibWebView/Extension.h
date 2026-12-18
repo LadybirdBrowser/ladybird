@@ -20,6 +20,7 @@
 #include <AK/Vector.h>
 #include <LibCore/Forward.h>
 #include <LibHTTP/Header.h>
+#include <LibScreenCapture/ScreenCaptureTypes.h>
 #include <LibURL/URL.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
 #include <LibWebCommon/WebExtensions/ContentScripts.h>
@@ -258,6 +259,8 @@ struct ExtensionBlockingResponse {
 struct ExtensionTabSharingState {
     bool camera { false };
     bool microphone { false };
+    // What kind of display the tab shares, if any.
+    Optional<ScreenCapture::SurfaceKind> screen;
 
     bool operator==(ExtensionTabSharingState const&) const = default;
 };

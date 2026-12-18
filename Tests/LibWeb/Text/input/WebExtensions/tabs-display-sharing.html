@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // An extension sees what kind of display a tab shares in its sharingState, and finds the tab by it.
+    promiseTest(async () => {
+        const iframe = document.createElement("iframe");
+        iframe.src = "moz-extension://c0ffee00-0000-4000-8000-000000000001/war/display-sharing.html";
+        await new Promise(resolve => {
+            iframe.onload = resolve;
+            document.body.appendChild(iframe);
+        });
+
+        async function check(action) {
+            const report = new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+            await action();
+            for (const line of await report) println(line);
+        }
+        const share = selection => {
+            internals.setNextDisplayCaptureSelection(selection);
+            return internals.requestDisplayCapture();
+        };
+
+        // A selection is under way once in the whole browser, so the tests that capture at the same time take turns.
+        await httpTestServer().withLock("display-capture", async () => {
+            await check(() => iframe.contentWindow.postMessage("query", "*"));
+            await check(() => share("window"));
+            await check(() => share("monitor"));
+        });
+        await check(() => internals.stopDisplayCapture());
+    });
+</script>

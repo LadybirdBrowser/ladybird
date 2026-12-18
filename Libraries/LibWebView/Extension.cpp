@@ -1210,6 +1210,19 @@ ExtensionBlockingResponse Extension::parse_blocking_response(StringView json, St
     return move(context.response);
 }
 
+static FFI::FfiSharedScreen ffi_shared_screen(Optional<ScreenCapture::SurfaceKind> kind)
+{
+    if (!kind.has_value())
+        return FFI::FfiSharedScreen::None;
+    switch (*kind) {
+    case ScreenCapture::SurfaceKind::Monitor:
+        return FFI::FfiSharedScreen::Screen;
+    case ScreenCapture::SurfaceKind::Window:
+        return FFI::FfiSharedScreen::Window;
+    }
+    VERIFY_NOT_REACHED();
+}
+
 static FFI::FfiTab ffi_tab_of(ExtensionTab const& tab)
 {
     return {
@@ -1223,6 +1236,7 @@ static FFI::FfiTab ffi_tab_of(ExtensionTab const& tab)
         .muted = tab.muted,
         .camera = tab.sharing_state.camera,
         .microphone = tab.sharing_state.microphone,
+        .screen = ffi_shared_screen(tab.sharing_state.screen),
         .loading = tab.loading,
         .zoom = tab.zoom,
         .default_zoom = tab.default_zoom,
