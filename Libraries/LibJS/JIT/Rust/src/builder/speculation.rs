@@ -161,12 +161,8 @@ impl Operation {
                 JumpGreaterThanEqualsLoopRhsInt32;
             StrictlyEquals: JumpStrictlyEquals, JumpStrictlyEqualsLoop, JumpStrictlyEqualsRhsInt32,
                 JumpStrictlyEqualsLoopRhsInt32;
-            StrictlyInequals: JumpStrictlyInequals, JumpStrictlyInequalsLoop, JumpStrictlyInequalsRhsInt32,
-                JumpStrictlyInequalsLoopRhsInt32;
             LooselyEquals: JumpLooselyEquals, JumpLooselyEqualsLoop, JumpLooselyEqualsRhsInt32,
                 JumpLooselyEqualsLoopRhsInt32;
-            LooselyInequals: JumpLooselyInequals, JumpLooselyInequalsLoop, JumpLooselyInequalsRhsInt32,
-                JumpLooselyInequalsLoopRhsInt32;
         }
         macro_rules! compares {
             ($($comparison:ident: $slots:ident, $int32:ident;)*) => {

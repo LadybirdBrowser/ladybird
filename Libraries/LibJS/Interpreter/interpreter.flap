@@ -924,17 +924,15 @@ inline fn store_equality_result(
     operation(lhs, rhs, store_true, store_false, feedback) else failure;
 }
 
-inline fn jump_equality(
+inline fn jump_loose_equality(
     lhs: Value,
     rhs: Value,
     true_target: BytecodeOffset,
     false_target: BytecodeOffset,
-    operation: EqualityOperation,
-    slow: SlowPath,
     feedback: ArithFeedbackIndex
 ) {
     let failure = || @cold {
-        call_jump_slow_path(slow, lhs, rhs, true_target, false_target);
+        call_jump_slow_path(jump_loosely_equals_values, lhs, rhs, true_target, false_target);
     };
     let take_true = || {
         jump(true_target);
@@ -943,7 +941,7 @@ inline fn jump_equality(
         jump(false_target);
     };
 
-    operation(lhs, rhs, take_true, take_false, feedback) else failure;
+    loose_equality(lhs, rhs, take_true, take_false, feedback) else failure;
 }
 
 inline fn store_strict_equality_result(
@@ -1526,9 +1524,7 @@ specialize StrictlyInequals(rhs: Int32);
 specialize LooselyEquals(rhs: Int32);
 specialize LooselyInequals(rhs: Int32);
 specialize JumpStrictlyEquals(rhs: Int32);
-specialize JumpStrictlyInequals(rhs: Int32);
 specialize JumpLooselyEquals(rhs: Int32);
-specialize JumpLooselyInequals(rhs: Int32);
 
 handler Add(
     arith_feedback: ArithFeedbackIndex,
@@ -1937,31 +1933,7 @@ handler JumpLooselyEquals(
     rhs: in Operand,
     true_target: BytecodeOffset,
     false_target: BytecodeOffset
-) @terminator = jump_equality(
-    load(lhs),
-    load(rhs),
-    true_target,
-    false_target,
-    loose_equality,
-    jump_loosely_equals_values,
-    arith_feedback
-);
-
-handler JumpLooselyInequals(
-    arith_feedback: ArithFeedbackIndex,
-    lhs: in Operand,
-    rhs: in Operand,
-    true_target: BytecodeOffset,
-    false_target: BytecodeOffset
-) @terminator = jump_equality(
-    load(lhs),
-    load(rhs),
-    true_target,
-    false_target,
-    loose_inequality,
-    jump_loosely_inequals_values,
-    arith_feedback
-);
+) @terminator = jump_loose_equality(load(lhs), load(rhs), true_target, false_target, arith_feedback);
 
 handler JumpStrictlyEquals(
     arith_feedback: ArithFeedbackIndex,
@@ -1970,14 +1942,6 @@ handler JumpStrictlyEquals(
     true_target: BytecodeOffset,
     false_target: BytecodeOffset
 ) @terminator = jump_strict_equality(load(lhs), load(rhs), true_target, false_target, arith_feedback);
-
-handler JumpStrictlyInequals(
-    arith_feedback: ArithFeedbackIndex,
-    lhs: in Operand,
-    rhs: in Operand,
-    true_target: BytecodeOffset,
-    false_target: BytecodeOffset
-) @terminator = jump_strict_equality(load(lhs), load(rhs), false_target, true_target, arith_feedback);
 
 # A jump to an earlier block consumes tier-up budget before evaluating its condition.
 # The loop variants inherit the operand specializations of the ordinary jumps.
@@ -1990,9 +1954,7 @@ loop_variants(
     JumpLessThanEquals,
     JumpGreaterThanEquals,
     JumpLooselyEquals,
-    JumpLooselyInequals,
     JumpStrictlyEquals,
-    JumpStrictlyInequals,
 ) {
     count_loop_iteration();
 }

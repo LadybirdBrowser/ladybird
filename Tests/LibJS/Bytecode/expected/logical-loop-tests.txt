@@ -30,7 +30,7 @@ block1:
 
 block2:
   [  11] GetByValue keyed_feedback:0, dst:reg5, base:arg0, property:i~0
-  [  19] JumpStrictlyInequalsRhsInt32 arith_feedback:1, lhs:reg5, rhs:0, true_target:block3, false_target:block4
+  [  19] JumpStrictlyEqualsRhsInt32 arith_feedback:1, lhs:reg5, rhs:0, true_target:block4, false_target:block3
 
 block3:
   [  29] Increment arith_feedback:2, dst:i~0

@@ -105,13 +105,9 @@ pub fn handling(opcode: OpCode) -> Handling {
         | O::StrictlyEqualsRhsInt32
         | O::StrictlyInequalsRhsInt32
         | O::JumpStrictlyEquals
-        | O::JumpStrictlyInequals
         | O::JumpStrictlyEqualsRhsInt32
-        | O::JumpStrictlyInequalsRhsInt32
         | O::JumpStrictlyEqualsLoop
-        | O::JumpStrictlyInequalsLoop
-        | O::JumpStrictlyEqualsLoopRhsInt32
-        | O::JumpStrictlyInequalsLoopRhsInt32 => Handling::Native,
+        | O::JumpStrictlyEqualsLoopRhsInt32 => Handling::Native,
 
         // Trivial frame field accesses and tag checks without a slow path.
         O::GetLexicalEnvironment
@@ -178,25 +174,21 @@ pub fn handling(opcode: OpCode) -> Handling {
         | O::JumpLessThanEquals
         | O::JumpGreaterThanEquals
         | O::JumpLooselyEquals
-        | O::JumpLooselyInequals
         | O::JumpLessThanRhsInt32
         | O::JumpLessThanEqualsRhsInt32
         | O::JumpGreaterThanRhsInt32
         | O::JumpGreaterThanEqualsRhsInt32
         | O::JumpLooselyEqualsRhsInt32
-        | O::JumpLooselyInequalsRhsInt32
         | O::JumpLessThanLoop
         | O::JumpGreaterThanLoop
         | O::JumpLessThanEqualsLoop
         | O::JumpGreaterThanEqualsLoop
         | O::JumpLooselyEqualsLoop
-        | O::JumpLooselyInequalsLoop
         | O::JumpLessThanLoopRhsInt32
         | O::JumpLessThanEqualsLoopRhsInt32
         | O::JumpGreaterThanLoopRhsInt32
         | O::JumpGreaterThanEqualsLoopRhsInt32
-        | O::JumpLooselyEqualsLoopRhsInt32
-        | O::JumpLooselyInequalsLoopRhsInt32 => EXPANDED,
+        | O::JumpLooselyEqualsLoopRhsInt32 => EXPANDED,
 
         // Arithmetic, built as IR (see `speculation`).
         O::Add

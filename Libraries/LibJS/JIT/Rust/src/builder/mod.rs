@@ -1630,13 +1630,9 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             | Instruction::StrictlyEqualsRhsInt32 { .. }
             | Instruction::StrictlyInequalsRhsInt32 { .. }
             | Instruction::JumpStrictlyEquals { .. }
-            | Instruction::JumpStrictlyInequals { .. }
             | Instruction::JumpStrictlyEqualsRhsInt32 { .. }
-            | Instruction::JumpStrictlyInequalsRhsInt32 { .. }
             | Instruction::JumpStrictlyEqualsLoop { .. }
-            | Instruction::JumpStrictlyInequalsLoop { .. }
-            | Instruction::JumpStrictlyEqualsLoopRhsInt32 { .. }
-            | Instruction::JumpStrictlyInequalsLoopRhsInt32 { .. } => {
+            | Instruction::JumpStrictlyEqualsLoopRhsInt32 { .. } => {
                 return self.build_strict_equality(instruction).map(Some);
             }
             Instruction::Return { value } => {

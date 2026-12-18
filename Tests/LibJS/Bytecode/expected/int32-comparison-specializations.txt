@@ -73,7 +73,7 @@ block9:
   [  78] AddRhsInt32 arith_feedback:9, dst:result~0, lhs:result~0, rhs:16
 
 block10:
-  [  81] JumpStrictlyInequalsRhsInt32 arith_feedback:10, lhs:arg0, rhs:2, true_target:block11, false_target:block12
+  [  81] JumpStrictlyEqualsRhsInt32 arith_feedback:10, lhs:arg0, rhs:2, true_target:block12, false_target:block11
 
 block11:
   [  91] AddRhsInt32 arith_feedback:11, dst:result~0, lhs:result~0, rhs:32
@@ -85,7 +85,7 @@ block13:
   [  aa] AddRhsInt32 arith_feedback:13, dst:result~0, lhs:result~0, rhs:64
 
 block14:
-  [  b3] JumpLooselyInequalsRhsInt32 arith_feedback:14, lhs:arg0, rhs:2, true_target:block15, false_target:block16
+  [  b3] JumpLooselyEqualsRhsInt32 arith_feedback:14, lhs:arg0, rhs:2, true_target:block16, false_target:block15
 
 block15:
   [  c3] AddRhsInt32 arith_feedback:15, dst:result~0, lhs:result~0, rhs:128
