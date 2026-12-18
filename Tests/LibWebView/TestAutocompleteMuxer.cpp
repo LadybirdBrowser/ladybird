@@ -614,6 +614,44 @@ TEST_CASE(origin_presentation_keeps_the_favicon_and_title_of_the_folded_row)
     EXPECT(results[0].favicon_png.has_value());
 }
 
+TEST_CASE(origin_presentation_keeps_the_eligibility_of_the_folded_row)
+{
+    auto learned = suggestion(WebView::AutocompleteSuggestionSource::Adaptive, "https://example.com/"sv, 930, true);
+    learned.can_be_inline_completed = true;
+
+    auto results = WebView::mux_autocomplete_suggestions(
+        "exam"sv,
+        search("exam"sv, 900, true),
+        { move(learned), history("https://www.example.com/"sv, 950, false) },
+        {},
+        8);
+
+    EXPECT_EQ(results.size(), 2u);
+    EXPECT_EQ(results[0].text, "https://www.example.com/"sv);
+    EXPECT(results[0].can_be_automatically_selected);
+    EXPECT(results[0].can_be_inline_completed);
+}
+
+TEST_CASE(origin_presentation_does_not_fold_an_address_with_credentials)
+{
+    auto learned = suggestion(WebView::AutocompleteSuggestionSource::Adaptive, "https://example.com/"sv, 930, true);
+    learned.can_be_inline_completed = true;
+
+    auto results = WebView::mux_autocomplete_suggestions(
+        "exam"sv,
+        search("exam"sv, 900, true),
+        { move(learned), history("https://user:secret@example.com/"sv, 950, false) },
+        {},
+        8);
+
+    EXPECT_EQ(results.size(), 3u);
+    EXPECT_EQ(results[0].text, "https://example.com/"sv);
+    auto credentials = results.find_if([](auto const& result) { return result.text == "https://user:secret@example.com/"sv; });
+    VERIFY(credentials != results.end());
+    EXPECT(!credentials->can_be_automatically_selected);
+    EXPECT(!credentials->can_be_inline_completed);
+}
+
 TEST_CASE(a_scheme_does_not_disable_origin_diversity)
 {
     auto results = WebView::mux_autocomplete_suggestions(
