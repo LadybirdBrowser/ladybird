@@ -389,21 +389,25 @@ fn tombstone_removed_blocks(
                 action: NodeAction::Released,
             });
         };
-        for index in &removed.node_handles.spatial {
+        let node_handles = removed
+            .node_handles
+            .as_deref()
+            .unwrap_or(&EMPTY_BOX_VISUAL_CONTEXT_NODE_HANDLES);
+        for index in &node_handles.spatial {
             let role = spatial_role(&tree.spatial_nodes[index.0 as usize].data);
             if tree.tombstone_spatial_slot(*index) {
                 delta.note_tombstoned();
                 released(role);
             }
         }
-        for index in removed.node_handles.clip_handles() {
+        for index in node_handles.clip_handles() {
             let role = clip_role(&tree.clip_nodes[index.0 as usize].data);
             if tree.tombstone_clip_slot(index) {
                 delta.note_tombstoned();
                 released(role);
             }
         }
-        for index in &removed.node_handles.effects {
+        for index in &node_handles.effects {
             let role = effect_role(&tree.effect_nodes[index.0 as usize].data);
             if tree.tombstone_effect_slot(*index) {
                 delta.note_tombstoned();
