@@ -80,11 +80,12 @@ bool is_unknown_html_element(Utf16FlyString const& tag_name)
     // 3. If name is listing or xmp, then return HTMLPreElement.
     // 4. Otherwise, if this specification defines an interface appropriate for the element type corresponding to the local name name, then return that interface.
     // 5. If other applicable specifications define an appropriate interface for name, then return the interface they define.
-#define __ENUMERATE_HTML_TAG(name, tag)   \
-    if (tag_name == HTML::TagNames::name) \
-        return false;
-    ENUMERATE_HTML_TAGS
+    switch (tag_name.raw_identity()) {
+#define __ENUMERATE_HTML_TAG(name, tag) case HTML::TagNames::name.raw_identity():
+        ENUMERATE_HTML_TAGS
 #undef __ENUMERATE_HTML_TAG
+        return false;
+    }
 
     // 6. If name is a valid custom element name, then return HTMLElement.
     if (HTML::is_valid_custom_element_name(tag_name))
