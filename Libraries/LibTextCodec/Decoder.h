@@ -80,9 +80,6 @@ TEXTCODEC_API Optional<StringView> get_standardized_encoding(Utf16View encoding)
 TEXTCODEC_API ErrorOr<String> decode_to_utf8(ReadonlyBytes, Decoder fallback_decoder, ErrorMode = ErrorMode::Replacement);
 TEXTCODEC_API ErrorOr<Utf16String> decode_to_utf16(ReadonlyBytes, Decoder fallback_decoder);
 
-// https://encoding.spec.whatwg.org/#utf-8-decode
-TEXTCODEC_API ErrorOr<Utf16String> utf8_decode_to_utf16(ReadonlyBytes);
-
 TEXTCODEC_API StringView get_output_encoding(StringView encoding);
 
 TEXTCODEC_API String isomorphic_decode(StringView);
