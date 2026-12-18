@@ -1,0 +1,39 @@
+Ladybird centers an inline table in block math in either direction.
+Blink’s MathRowLayoutAlgorithm::Layout() uses the offset given by
+InlineOffsetForDisplayMathCentering(). WebKit’s RenderMathMLMath
+calls centerChildren() in layoutBlock(). Gecko’s mathml.css sets
+text-align to -moz-center for display math.
+
+Chrome 159.0.8154.59, Firefox 151.0 and WebKit 26.5 all left 150px
+on each side of a 100px table in a 400px formula in both directions.
+
+Ladybird applies relative-position offsets when it places each in-flow
+child of a math box. Blink calls BoxFragmentBuilder::AddResult()
+from MathRowLayoutAlgorithm::Layout(), and AddChild() applies the
+relative insets. In WebKit, RenderLayer::updateLayerPosition()
+adds the offset from RenderBoxModelObject::offsetForInFlowPosition().
+
+Chrome 159.0.8154.59 and WebKit 26.5 moved the children of mrow,
+block math, mtd and mfrac by the specified offsets. Firefox 151.0
+moved the children of block math and mtd, but ignored the offsets
+inside mrow and mfrac. In Gecko, nsMathMLContainerFrame calls the
+physical overload of FinishReflowChild() in PositionRowChildFrames()
+without requesting relative positioning. The fraction numerator
+takes the same path through FinishReflowChild().
+
+Ladybird ignores siblings with absolute or fixed positioning when
+centering the in-flow children of block math. Blink registers each
+such sibling at the content-box origin in MathRowLayoutAlgorithm::
+LayoutRowItems(). In WebKit, RenderMathMLMath::centerChildren()
+walks only in-flow boxes. Its layoutBlock() lays out the positioned
+siblings separately in layoutOutOfFlowBoxes().
+
+With text-align set to left, Chrome 159.0.8154.59 and WebKit 26.5
+kept an 80px child at x=160 in a 400px formula in either sibling
+order. Both placed the sibling at the formula’s origin with auto
+insets. With explicit insets, they used the positioned formula for
+absolute positioning and the viewport for fixed positioning.
+
+Firefox 151.0 placed the child at x=0 even on its own, and ignored
+the sibling’s insets. Gecko’s nsCSSFrameConstructor::FindMathMLData()
+sets FCDATA_FORCE_NULL_ABSPOS_CONTAINER on block math.
