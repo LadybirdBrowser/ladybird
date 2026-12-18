@@ -666,7 +666,7 @@ impl Cache {
         let inner_response = response.engine_response();
 
         // 6. If innerResponse’s status is 206, return a promise rejected with a TypeError.
-        if inner_response.status() == 206 {
+        if response.record().status == 206 {
             promise.reject_with_exception(vm, Exception::type_error("Partial responses are not supported"));
             return Ok(());
         }
@@ -1060,8 +1060,9 @@ pub extern "C" fn web_rust_service_worker_cache_process_response(
     with_temporary_execution_context_and_callbacks(realm, || {
         // 1. If response’s type is "error", or response’s status is not an ok status or is 206, reject responsePromise
         //    with a TypeError.
-        let status = response.status();
-        if response.is_network_error() || !(200..=299).contains(&status) || status == 206 {
+        let record = response.describe();
+        let status = record.status;
+        if record.is_network_error() || !(200..=299).contains(&status) || status == 206 {
             response_promise.reject_with_exception(vm, Exception::type_error("Fetch request failed"));
             return;
         }
@@ -1089,7 +1090,7 @@ pub extern "C" fn web_rust_service_worker_cache_process_response(
 
         // 1. If response’s aborted flag is set, reject responsePromise with an "AbortError" DOMException and abort
         //    these steps.
-        if response.aborted() {
+        if record.aborted {
             response_promise.reject_with_exception(
                 vm,
                 Exception::Dom("AbortError", Utf16String::from_utf8("Fetch request was aborted")),

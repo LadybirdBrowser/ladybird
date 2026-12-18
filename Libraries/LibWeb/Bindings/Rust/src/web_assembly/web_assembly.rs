@@ -11,6 +11,7 @@
 
 use core::cell::RefCell;
 use libjs_rust::api::ref_cell_for_trace;
+use libwebcommon_rust::fetch::mime::extract_mime_type;
 use std::sync::Arc;
 
 use libjs_rust::api::{
@@ -326,7 +327,7 @@ fn consume_webassembly_response(
 ) -> ThrowCompletionOr<StoredPromise> {
     // 1. Let response be unwrappedSource’s response.
     let response_object = to_interface::<Response>(vm, unwrapped_source)?;
-    let response = response_object.engine_response();
+    let response = response_object.record();
 
     // 2. Let mimeType be the result of getting `Content-Type` from response’s header list.
     // 3. If mimeType is null, reject returnValue with a TypeError and abort these substeps.
@@ -335,7 +336,7 @@ fn consume_webassembly_response(
     //    and abort these substeps.
     // Note: extra parameters are not allowed, including the empty `application/wasm;`.
     // FIXME: Validate these extra constraints that are not checked by extract_mime_type()
-    let is_wasm = response.extract_mime_type().is_some_and(|mime_type| {
+    let is_wasm = extract_mime_type(&*response.header_list.borrow()).is_some_and(|mime_type| {
         let essence = mime_type.essence();
         essence.type_ == "application" && essence.subtype == "wasm"
     });
@@ -349,7 +350,7 @@ fn consume_webassembly_response(
     }
 
     // 7. If response’s status is not an ok status, reject returnValue with a TypeError and abort these substeps.
-    if !is_ok_status(response.status()) {
+    if !is_ok_status(response.status) {
         return type_error(vm, "Response does not represent an ok status");
     }
 

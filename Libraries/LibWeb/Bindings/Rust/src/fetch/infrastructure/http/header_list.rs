@@ -15,23 +15,12 @@ use libhttp_rust::header_list::HeaderList;
 unsafe extern "C" {
     fn web_fetch_header_list_create() -> *mut c_void;
     fn web_fetch_header_list_unref(header_list: *mut c_void);
-    fn web_fetch_header_list_get(
-        header_list: *mut c_void,
-        name: ak::Span<'_, u8>,
-        bytes: *mut c_void,
-        on_bytes: unsafe extern "C" fn(*mut c_void, ak::Span<'_, u8>),
-    ) -> bool;
     fn web_fetch_header_list_for_each(
         header_list: *mut c_void,
         context: *mut c_void,
         on_header: unsafe extern "C" fn(*mut c_void, ak::Span<'_, u8>, ak::Span<'_, u8>) -> bool,
     ) -> bool;
     fn web_fetch_header_list_append(header_list: *mut c_void, name: ak::Span<'_, u8>, value: ak::Span<'_, u8>);
-}
-
-unsafe extern "C" fn on_bytes(bytes: *mut c_void, lent: ak::Span<'_, u8>) {
-    // SAFETY: bytes is the vector of the caller, and LibWeb lends the bytes for the call.
-    unsafe { *bytes.cast::<Vec<u8>>() = lent.as_slice().to_vec() };
 }
 
 /// A reference to a header list, https://fetch.spec.whatwg.org/#concept-header-list
@@ -53,14 +42,6 @@ impl CppHeaderList {
 
     pub(crate) fn as_ptr(&self) -> *mut c_void {
         self.0.as_ptr()
-    }
-
-    /// https://fetch.spec.whatwg.org/#concept-header-list-get
-    pub(crate) fn get(&self, name: &[u8]) -> Option<Vec<u8>> {
-        let mut bytes = Vec::new();
-        // SAFETY: This holds a reference to the header list, the name is lent for the call, and the bytes outlive it.
-        unsafe { web_fetch_header_list_get(self.as_ptr(), ak::Span::new(name), (&raw mut bytes).cast(), on_bytes) }
-            .then_some(bytes)
     }
 
     /// https://fetch.spec.whatwg.org/#concept-header-list-append

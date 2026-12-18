@@ -116,7 +116,7 @@ impl ProcessResponseConsumeBody for SpeculativeResourceFetch {
         let BodyBytes::ByteSequence(byte_sequence) = body_bytes else {
             return;
         };
-        if response.is_network_error() {
+        if response.describe().is_network_error() {
             return;
         }
 
@@ -135,11 +135,11 @@ impl ProcessResponseConsumeBody for SpeculativeResourceFetch {
         }
 
         // NB: The server may have changed a failed or no-store response since, so fetch it again.
-        let internal_response = response.unsafe_response();
-        if !is_ok_status(internal_response.status()) {
+        let internal_response = response.unsafe_response().describe();
+        if !is_ok_status(internal_response.status) {
             return;
         }
-        let header_list = internal_response.header_list().to_header_list();
+        let header_list = internal_response.header_list.borrow();
         if header_list
             .get(b"Cache-Control")
             .is_some_and(|cache_control| contains_cache_control_directive(&cache_control, b"no-store"))
@@ -149,7 +149,7 @@ impl ProcessResponseConsumeBody for SpeculativeResourceFetch {
 
         // NB: The preload key doesn't hold the request headers a response varies on, and the normal parser's request
         //     may send others (e.g. a script may have set a cookie since). Accept-Encoding doesn't change in between.
-        if vary_field_names(&header_list).is_none_or(|names| names.iter().any(|name| name != b"accept-encoding")) {
+        if vary_field_names(&*header_list).is_none_or(|names| names.iter().any(|name| name != b"accept-encoding")) {
             return;
         }
 

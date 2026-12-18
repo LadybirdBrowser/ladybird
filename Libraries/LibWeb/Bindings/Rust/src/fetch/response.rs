@@ -41,19 +41,6 @@ pub(crate) enum ResponseType {
     Opaqueredirect,
 }
 
-impl ResponseType {
-    pub(crate) fn from_index(index: u8) -> Self {
-        match index {
-            0 => Self::Basic,
-            1 => Self::Cors,
-            2 => Self::Default,
-            3 => Self::Error,
-            4 => Self::Opaque,
-            _ => Self::Opaqueredirect,
-        }
-    }
-}
-
 // https://fetch.spec.whatwg.org/#responseinit
 pub(crate) struct ResponseInit {
     pub(crate) status: u16,
@@ -138,7 +125,7 @@ impl Response {
     }
 
     // https://fetch.spec.whatwg.org/#response-create
-    fn create_with_record(
+    pub(crate) fn create_with_record(
         vm: &Vm,
         response: InfrastructureResponse,
         engine_response: Option<CppResponseView>,
@@ -220,6 +207,11 @@ impl Response {
             engine_response: None,
             headers,
         })
+    }
+
+    /// https://fetch.spec.whatwg.org/#concept-response-response
+    pub(crate) fn record(&self) -> &InfrastructureResponse {
+        &self.response
     }
 
     /// The response of LibFetch's C++ fetch engine for the response, which C++ reads: the one the engine delivered, or
