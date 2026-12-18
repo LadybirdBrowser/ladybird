@@ -707,10 +707,6 @@ pub struct ElementStepHooks {
         unsafe extern "C" fn(element: RawNodeRef, hyperlink_suffix: usize, user_involvement: u8),
     /// See [`area_shape_changed`].
     pub area_shape_changed: unsafe extern "C" fn(area: RawNodeRef),
-    /// See [`create_slider_shadow_tree`].
-    pub create_slider_shadow_tree: unsafe extern "C" fn(host: RawNodeRef) -> RawNodeRef,
-    /// See [`set_slider_fill_width`].
-    pub set_slider_fill_width: unsafe extern "C" fn(fill: RawNodeRef, has_width: bool, percentage: f64),
     /// See [`invalidate_style_after_validity_change`].
     pub invalidate_style_after_validity_change: unsafe extern "C" fn(element: RawNodeRef),
     /// See [`invalidate_style_after_form_control_left`].
@@ -811,9 +807,9 @@ pub struct ElementStepHooks {
     /// See [`top_layer_step`].
     pub top_layer_step: unsafe extern "C" fn(node: RawNodeRef, step: TopLayerStep) -> bool,
     /// See [`details_step`].
-    pub details_step: unsafe extern "C" fn(details: RawNodeRef, step: DetailsStep, flag: bool) -> RawNullableNodeRef,
+    pub details_step: unsafe extern "C" fn(details: RawNodeRef, step: DetailsStep),
     /// See [`marquee_step`].
-    pub marquee_step: unsafe extern "C" fn(marquee: RawNodeRef, step: MarqueeStep, value: f64, generation: u64),
+    pub marquee_step: unsafe extern "C" fn(marquee: RawNodeRef, step: MarqueeStep, generation: u64),
     /// See [`queue_toggle_event_task`].
     pub queue_toggle_event_task: unsafe extern "C" fn(
         element: RawNodeRef,
@@ -1320,6 +1316,7 @@ pub enum ShadowHostPseudoElement {
     SliderFill,
     SliderThumb,
     FileSelectorButton,
+    DetailsContent,
 }
 
 /// Makes `element`, an element of the internal shadow tree of its shadow host, the element of `pseudo_element` of that
@@ -2181,54 +2178,32 @@ pub(crate) fn fullscreen_node(
     unsafe { (hooks(main_thread).element_steps.fullscreen_node)(node, which) }.into()
 }
 
-/// A step that C++ takes for a details element, whose internal shadow tree C++ builds and styles, see [`details_step`].
+/// A step that C++ takes for a details element, see [`details_step`].
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DetailsStep {
-    /// Gives the element its internal shadow tree, which it does not have yet, and answers the first child of that
-    /// tree, the slot that takes the summary, whose next sibling is the slot that takes the other children.
-    /// https://html.spec.whatwg.org/multipage/rendering.html#the-details-and-summary-elements
-    CreateShadowTree,
-    /// Gives the slot of the internal shadow tree that takes the summary the default summary, which it does not have
-    /// yet, and gives the tree the style element that styles the default summary.
-    /// https://html.spec.whatwg.org/multipage/rendering.html#the-details-and-summary-elements
-    CreateDefaultSummary,
     /// Has the element prepared for style computation, which gives it its default summary if it still needs one then,
     /// as it has no summary element child and no default summary.
     DefaultSummaryMayBeNeeded,
-    /// Has the slot of the internal shadow tree that takes the other children show them where the flag is true, the
-    /// element being open, and hide them otherwise.
-    UpdateShadowTreeStyle,
+    /// Has the layout tree of the internal shadow tree of the element updated, as the style attribute of the slot that
+    /// takes the other children changed.
+    ShadowTreeStyleChanged,
 }
 
-/// Runs `step` for `details`, a details element, with `flag`, and answers what the step answers, or none.
+/// Runs `step` for `details`, a details element.
 ///
-/// Allocates. Runs no script.
+/// Runs no script.
 #[inline]
-pub(crate) fn details_step(
-    main_thread: &mut MainThread<'_>,
-    details: NodeRef,
-    step: DetailsStep,
-    flag: bool,
-) -> Option<NodeRef> {
+pub(crate) fn details_step(main_thread: &mut MainThread<'_>, details: NodeRef, step: DetailsStep) {
     // SAFETY: The callback is called on the main thread with a live element.
-    unsafe { (hooks(main_thread).element_steps.details_step)(details, step, flag) }.into()
+    unsafe { (hooks(main_thread).element_steps.details_step)(details, step) }
 }
 
-/// A step that C++ takes for a marquee element, whose internal shadow tree C++ builds, measures and moves, see
+/// A step that C++ takes for a marquee element, whose animation frames the rendering updates of its document run, see
 /// [`marquee_step`].
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MarqueeStep {
-    /// Gives the element its internal shadow tree, which it does not have yet: a container that fills its content box,
-    /// holding the mover, which holds a slot for its children.
-    CreateShadowTree,
-    /// Moves the mover horizontally to the value, in CSS pixels from the start of the container.
-    MoveHorizontally,
-    /// Moves the mover vertically to the value, in CSS pixels from the top of the container.
-    MoveVertically,
-    /// Puts the mover back where its contents lay it out.
-    ResetPosition,
     /// Has the next rendering update of the document of the element run the next frame of its animation, with the
     /// generation.
     ScheduleFrame,
@@ -2236,19 +2211,13 @@ pub enum MarqueeStep {
     CancelFrame,
 }
 
-/// Runs `step` for `marquee`, a marquee element, with `value` and `generation`.
+/// Runs `step` for `marquee`, a marquee element, with `generation`.
 ///
-/// Allocates. Runs no script.
+/// Runs no script.
 #[inline]
-pub(crate) fn marquee_step(
-    main_thread: &mut MainThread<'_>,
-    marquee: NodeRef,
-    step: MarqueeStep,
-    value: f64,
-    generation: u64,
-) {
+pub(crate) fn marquee_step(main_thread: &mut MainThread<'_>, marquee: NodeRef, step: MarqueeStep, generation: u64) {
     // SAFETY: The callback is called on the main thread with a live element.
-    unsafe { (hooks(main_thread).element_steps.marquee_step)(marquee, step, value, generation) }
+    unsafe { (hooks(main_thread).element_steps.marquee_step)(marquee, step, generation) }
 }
 
 /// A step that C++ takes for the top layer algorithms in Rust, see [`top_layer_step`].
@@ -3467,27 +3436,6 @@ pub(crate) fn download_the_hyperlink(
 pub(crate) fn area_shape_changed(main_thread: &mut MainThread<'_>, area: NodeRef) {
     // SAFETY: The callback is called on the main thread with a live area element.
     unsafe { (hooks(main_thread).element_steps.area_shape_changed)(area) }
-}
-
-/// Gives `host`, a progress or meter element without a shadow root, a closed shadow root that is internal to the user
-/// agent, holding a bar that draws as a slider track and, in the bar, a fill that draws as its fill, and returns the
-/// bar.
-///
-/// Allocates. Runs no script.
-pub(crate) fn create_slider_shadow_tree(main_thread: &mut MainThread<'_>, host: NodeRef) -> NodeRef {
-    // SAFETY: The callback is called on the main thread with a live element.
-    unsafe { (hooks(main_thread).element_steps.create_slider_shadow_tree)(host) }
-}
-
-/// Sets the width of `fill`, the fill of a slider shadow tree, to `percentage` percent, or removes it where that is
-/// None.
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-pub(crate) fn set_slider_fill_width(main_thread: &mut MainThread<'_>, fill: NodeRef, percentage: Option<f64>) {
-    // SAFETY: The callback is called on the main thread with a live element.
-    unsafe {
-        (hooks(main_thread).element_steps.set_slider_fill_width)(fill, percentage.is_some(), percentage.unwrap_or(0.0));
-    }
 }
 
 /// The serialization of the result of parsing `url` with the fallback base URL of `document` and its character

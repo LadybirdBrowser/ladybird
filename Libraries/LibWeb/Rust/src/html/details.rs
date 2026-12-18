@@ -18,24 +18,30 @@ use crate::css::style::bridge::FfiStateFact;
 use crate::css::style::dom_inputs::record_element_state_changed;
 use crate::dom::attributes::remove_an_attribute_by_name;
 use crate::dom::element::as_element;
+use crate::dom::element_factory;
+use crate::dom::element_factory::CreatedElementName;
 use crate::dom::element_objects::PayloadClass;
 use crate::dom::element_objects::RustPayload;
 use crate::dom::element_objects::payload_class;
 use crate::dom::element_steps::ChildrenChangeKind;
 use crate::dom::hooks;
 use crate::dom::hooks::DetailsStep;
+use crate::dom::hooks::ShadowHostPseudoElement;
 use crate::dom::hooks::ToggleTaskTracker;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeMember;
 use crate::dom::node_core::NodeType;
+use crate::dom::node_objects::create_text;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::slots;
 use crate::dom::strings::BorrowedString;
 use crate::dom::strings::units_equal;
+use crate::html::html_element::set_attribute_value;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::has_attribute;
+use crate::html::select_rendering::append;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -291,11 +297,30 @@ pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_node: N
     // OPTIMIZATION: Only a connected element is rendered, so the tree is made as the element connects, which runs these
     //               steps again. An element in the contents of a template, or in a fragment it never left, has none.
     if inserted_node.shadow_root().is_none() && inserted_node.is_connected() {
-        let summary_slot = hooks::details_step(main_thread, inserted_node, DetailsStep::CreateShadowTree, false)
-            .expect("the internal shadow tree of a details element has a summary slot");
-        let descendants_slot = summary_slot
-            .next_sibling()
-            .expect("the summary slot of a details element is followed by its descendants slot");
+        let document = inserted_node.document();
+        let shadow_root = hooks::create_user_agent_shadow_root(main_thread, inserted_node, true);
+
+        // - The first child element is a slot that is expected to take the details element's first summary
+        //   element child, if any. This element has a single child summary element called the default summary
+        //   which has text content that is implementation-defined (and probably locale-specific).
+        // OPTIMIZATION: Nearly every details element has a summary element child, which takes the place of the
+        //               default summary. So the default summary and the style element that styles it are made
+        //               only for an element that has no summary element child as it is prepared for style
+        //               computation, see rust_html_details_create_default_summary_if_needed().
+        let summary_slot = element_factory::create_html_element(main_thread, document, CreatedElementName::Slot);
+        append(main_thread, shadow_root, summary_slot);
+
+        // - The second child element is a slot that is expected to take the details element's remaining
+        //   descendants, if any. This element has no contents.
+        //   This element is expected to match the '::details-content' pseudo-element.
+        let descendants_slot = element_factory::create_html_element(main_thread, document, CreatedElementName::Slot);
+        append(main_thread, shadow_root, descendants_slot);
+        hooks::set_associated_shadow_host_pseudo_element(
+            main_thread,
+            descendants_slot,
+            ShadowHostPseudoElement::DetailsContent,
+        );
+
         let core = details_core(&inserted_node);
         core.summary_slot.set(Some(summary_slot.pointer()));
         core.descendants_slot.set(Some(descendants_slot.pointer()));
@@ -339,7 +364,7 @@ fn update_shadow_tree_slots(main_thread: &mut MainThread<'_>, details: NodeRef) 
     //               then, as the element is prepared for style computation. That waits for the parser, which inserts
     //               the element before its children. Once made, the default summary is kept.
     if summary.is_none() && summary_slot.first_child().is_none() {
-        hooks::details_step(main_thread, details, DetailsStep::DefaultSummaryMayBeNeeded, false);
+        hooks::details_step(main_thread, details, DetailsStep::DefaultSummaryMayBeNeeded);
     }
 
     // NB: Only the details element's children can be assigned to its slots.
@@ -387,8 +412,45 @@ pub unsafe extern "C" fn rust_html_details_create_default_summary_if_needed(deta
     if !needs_default_summary(details) {
         return;
     }
-    hooks::details_step(&mut main_thread, details, DetailsStep::CreateDefaultSummary, false);
+    let main_thread = &mut main_thread;
+    let document = details.document();
+    let shadow_root = details
+        .shadow_root()
+        .expect("a details element with a summary slot has its shadow tree");
+    // SAFETY: The element keeps its slots alive.
+    let summary_slot = unsafe { NodeRef::from_member(&details_core(&details).summary_slot) }
+        .expect("a details element that needs a default summary has a summary slot");
+
+    // NB: The default summary is the child of the first child element of the internal shadow tree, the slot that takes
+    //     the summary.
+    let default_summary = element_factory::create_html_element(main_thread, document, CreatedElementName::Summary);
+    let default_summary_text = create_text(main_thread, details, ak::Utf16String::from_ascii(b"Details"));
+    append(main_thread, default_summary, default_summary_text);
+    append(main_thread, summary_slot, default_summary);
+
+    // - The third child element is either a link or style element with the following styles for the default
+    //   summary:
+    let style = element_factory::create_html_element(main_thread, document, CreatedElementName::Style);
+    let style_text = create_text(
+        main_thread,
+        details,
+        ak::Utf16String::from_ascii(DEFAULT_SUMMARY_STYLE.as_bytes()),
+    );
+    append(main_thread, style, style_text);
+    append(main_thread, shadow_root, style);
 }
+
+/// The styles of the default summary of the internal shadow tree of a details element.
+const DEFAULT_SUMMARY_STYLE: &str = r#"
+        :host summary {
+            display: list-item;
+            counter-increment: list-item 0;
+            list-style: disclosure-closed inside;
+        }
+        :host([open]) summary {
+            list-style-type: disclosure-open;
+        }
+    "#;
 
 /// Has the descendants slot of the internal shadow tree of `details` show or hide the content of the element as it is
 /// open or closed.
@@ -398,7 +460,25 @@ fn update_shadow_tree_style(main_thread: &mut MainThread<'_>, details: NodeRef) 
         return;
     }
     let is_open = has_open_attribute(main_thread, details);
-    hooks::details_step(main_thread, details, DetailsStep::UpdateShadowTreeStyle, is_open);
+    // SAFETY: The element keeps its slots alive.
+    let descendants_slot = unsafe { NodeRef::from_member(&details_core(&details).descendants_slot) }
+        .expect("a details element with its shadow tree has a descendants slot");
+
+    // This element is expected to have its style attribute set to "display: block; content-visibility: hidden;"
+    // when the details element does not have an open attribute. When it does have the open attribute, the style
+    // attribute is expected to be set to "display: block;".
+    let style = if is_open {
+        "\n            display: block;\n        "
+    } else {
+        "\n            display: block;\n            content-visibility: hidden;\n        "
+    };
+    set_attribute_value(
+        main_thread,
+        descendants_slot,
+        "style",
+        ak::Utf16String::from_ascii(style.as_bytes()),
+    );
+    hooks::details_step(main_thread, details, DetailsStep::ShadowTreeStyleChanged);
 }
 
 /// The second step of the task that a details toggle event task queued, which sets the details toggle task tracker of
