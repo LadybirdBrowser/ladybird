@@ -33,8 +33,6 @@ public:
     static OwnPtr<Segmenter> try_create_for_ascii_line(Utf16View const&);
     virtual ~Segmenter() = default;
 
-    static bool should_continue_beyond_word(Utf16View const&);
-
     // Returns the offset in a grapheme cluster that deleting backward from the end of the cluster deletes from.
     static size_t backward_deletion_offset(Utf16View const& grapheme_cluster);
 
