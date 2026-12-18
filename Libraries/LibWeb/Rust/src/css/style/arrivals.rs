@@ -67,15 +67,15 @@ pub enum HiddenChildArrivals {
     MayWait,
 }
 
-/// More nodes than this waiting to arrive at once are found along the marks instead.
+/// When more than this many nodes are pending, follow the marks from the document.
 const MAX_LISTED_ARRIVALS: usize = 4096;
 
 #[derive(Default)]
 pub(crate) struct Arrivals {
     /// The arrivals noted since the last take-in. Nodes that waited and left the tree again are counted too.
     pending: Cell<usize>,
-    /// The nodes marked as waiting to arrive since the last take-in, which it takes in without walking the marks down
-    /// from the document, unless `unlisted` says a node was marked that the list does not hold.
+    /// The nodes marked since the last take-in, unless `unlisted` says a mark is missing. Also lets
+    /// reads in other parts of the tree leave the arrivals pending.
     listed: RefCell<Vec<WeakNode>>,
     unlisted: Cell<bool>,
     /// The keys as the engine last said, which may have moved since.
@@ -534,79 +534,104 @@ fn collect_pending_style_arrival_roots(
     waits_below
 }
 
-/// OPTIMIZATION: The subtrees waiting to arrive, found among the nodes marked since the last take-in rather than along
-///               the marks, which reach every child of each node on the path to one. Answers false, having found
-///               nothing, where the marks have to be walked: a node is in a shadow tree, whose tree order the walk
-///               follows.
+/// The closest common ancestor, including either node, of two nodes in one tree.
+fn common_ancestor(a: NodeRef, b: NodeRef) -> NodeRef {
+    if a == b || a.is_document() {
+        return a;
+    }
+    if b.is_document() {
+        return b;
+    }
+    let depth_a = a.ancestors().count();
+    let depth_b = b.ancestors().count();
+    a.inclusive_ancestors()
+        .skip(depth_a.saturating_sub(depth_b))
+        .zip(b.inclusive_ancestors().skip(depth_b.saturating_sub(depth_a)))
+        .find_map(|(a, b)| (a == b).then_some(a))
+        .expect("the nodes are in the same tree")
+}
+
+/// Collect small batches in tree order. For larger batches, return the common
+/// ancestor to walk instead. Start at the document for shadow tree order.
 fn take_listed_arrival_roots(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &MainThread<'_>,
     document: NodeRef,
-    listed: &RootedNodes<'_>,
+    listed: &[WeakNode],
     roots: &mut PendingArrivalRoots<'_, '_>,
     decision: &mut HiddenChildArrivalDecision<'_>,
-) -> bool {
-    with_rooted_nodes(main_thread, |main_thread, found| {
-        for &node in listed.as_slice() {
-            if !node.is_connected() || !has(node, CPP_NODE_STYLE_ARRIVAL_PENDING) || node.document() != document {
-                continue;
-            }
-            if node.root().is_shadow_root() {
-                return false;
-            }
-            // A node in a subtree waiting to arrive arrives with it.
-            let in_waiting_subtree = core::iter::successors(node.parent_or_shadow_host(), |ancestor| {
-                ancestor.parent_or_shadow_host()
+) -> Option<NodeRef> {
+    let pending = listed.iter().filter_map(WeakNode::get).filter(|node| {
+        node.is_connected() && has(*node, CPP_NODE_STYLE_ARRIVAL_PENDING) && node.document() == document
+    });
+
+    // Each comparison can walk the entire sibling list.
+    const MAX_SORTED_ARRIVALS: usize = 4;
+    if listed.len() > MAX_SORTED_ARRIVALS {
+        return pending
+            .map(|node| {
+                if node.root().is_shadow_root() {
+                    document
+                } else {
+                    node.parent().unwrap_or(document)
+                }
             })
-            .any(|ancestor| has(ancestor, CPP_NODE_STYLE_ARRIVAL_PENDING));
-            if !in_waiting_subtree {
-                found.push(node);
-            }
+            .reduce(common_ancestor);
+    }
+
+    // A NodeRef on the stack keeps the node alive.
+    let mut found = [document; MAX_SORTED_ARRIVALS];
+    let mut count = 0;
+    for node in pending {
+        if node.root().is_shadow_root() {
+            return Some(document);
         }
-        let mut order: Vec<usize> = (0..found.len()).collect();
-        order.sort_unstable_by(|&a, &b| {
-            let (a, b) = (found.get(a), found.get(b));
-            if a == b {
-                core::cmp::Ordering::Equal
-            } else if is_before(a, b) {
-                core::cmp::Ordering::Less
-            } else {
-                core::cmp::Ordering::Greater
-            }
-        });
-        order.dedup_by_key(|&mut index| found.get(index));
-        // The marks on the path to each subtree are cleared, and kept on the path to one whose children go on waiting.
-        let first_root = roots.children_wait.len();
-        for index in order {
-            let node = found.get(index);
-            let children_wait = decision.children_of_arrival_can_wait(main_thread, node);
-            roots.push(node, children_wait);
-            let mut ancestor = node.parent_or_shadow_host();
-            while let Some(current) = ancestor
-                && has(current, CPP_NODE_DESCENDANT_STYLE_ARRIVAL_PENDING)
-            {
-                set(current, CPP_NODE_DESCENDANT_STYLE_ARRIVAL_PENDING, false);
-                ancestor = current.parent_or_shadow_host();
-            }
+        // A node with a waiting ancestor arrives with that ancestor.
+        if node
+            .ancestors()
+            .any(|ancestor| has(ancestor, CPP_NODE_STYLE_ARRIVAL_PENDING))
+        {
+            continue;
         }
-        let mut any_waiting = false;
-        for index in first_root..roots.children_wait.len() {
-            if !roots.children_wait[index] {
-                continue;
+        found[count] = node;
+        count += 1;
+    }
+    let found = &mut found[..count];
+    found.sort_unstable_by(|&a, &b| {
+        if a == b {
+            core::cmp::Ordering::Equal
+        } else if is_before(a, b) {
+            core::cmp::Ordering::Less
+        } else {
+            core::cmp::Ordering::Greater
+        }
+    });
+    // The marks on the path to each subtree are cleared, and kept on the path to one whose children go on waiting.
+    for equal_nodes in found.chunk_by(|a, b| a == b) {
+        let node = equal_nodes[0];
+        let children_wait = decision.children_of_arrival_can_wait(main_thread, node);
+        roots.push(node, children_wait);
+        for ancestor in node.ancestors() {
+            if !has(ancestor, CPP_NODE_DESCENDANT_STYLE_ARRIVAL_PENDING) {
+                break;
             }
+            set(ancestor, CPP_NODE_DESCENDANT_STYLE_ARRIVAL_PENDING, false);
+        }
+    }
+    let mut any_waiting = false;
+    for (&node, &waits) in roots.nodes.as_slice().iter().zip(&roots.children_wait) {
+        if waits {
             any_waiting = true;
-            let mut ancestor = roots.nodes.get(index).parent_or_shadow_host();
-            while let Some(current) = ancestor {
-                set(current, CPP_NODE_DESCENDANT_STYLE_ARRIVAL_PENDING, true);
-                ancestor = current.parent_or_shadow_host();
+            for ancestor in node.ancestors() {
+                set(ancestor, CPP_NODE_DESCENDANT_STYLE_ARRIVAL_PENDING, true);
             }
         }
-        decision
-            .host
-            .engine_memo()
-            .arrivals
-            .set_may_have_waiting_children(document, any_waiting);
-        true
-    })
+    }
+    decision
+        .host
+        .engine_memo()
+        .arrivals
+        .set_may_have_waiting_children(document, any_waiting);
+    None
 }
 
 fn take_in_pending_style_arrivals(
@@ -656,19 +681,17 @@ fn take_in_pending_style_arrivals(
             may_wait: hidden_child_arrivals == HiddenChildArrivals::MayWait,
             keys: None,
         };
-        let took_listed = match arrivals.take_listed() {
+        let walk_from = match arrivals.take_listed() {
             Some(listed) if !arrivals.may_have_waiting_children.get() => {
-                with_rooted_nodes(main_thread, |main_thread, listed_nodes| {
-                    for node in listed.iter().filter_map(WeakNode::get) {
-                        listed_nodes.push(node);
-                    }
-                    take_listed_arrival_roots(main_thread, document, listed_nodes, &mut roots, &mut decision)
-                })
+                take_listed_arrival_roots(main_thread, document, &listed, &mut roots, &mut decision)
             }
-            _ => false,
+            _ => Some(document),
         };
-        if !took_listed {
-            let waits_below = collect_pending_style_arrival_roots(main_thread, document, &mut roots, &mut decision);
+        if let Some(root) = walk_from {
+            let waits_below = collect_pending_style_arrival_roots(main_thread, root, &mut roots, &mut decision);
+            for ancestor in root.ancestors() {
+                set(ancestor, CPP_NODE_DESCENDANT_STYLE_ARRIVAL_PENDING, waits_below);
+            }
             arrivals.set_may_have_waiting_children(document, waits_below);
         }
         decision.finish();
