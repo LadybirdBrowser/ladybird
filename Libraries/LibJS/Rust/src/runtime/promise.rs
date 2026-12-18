@@ -55,11 +55,11 @@ pub fn promise_resolve(vm: &Vm, constructor: Gc<Object>, value: Value) -> ThrowC
         }
     }
 
-    // OPTIMIZATION: Resolving an intrinsic Promise with a primitive cannot invoke user code, and the capability's resolving
-    //               functions do not escape. Create and fulfill the Promise directly instead of allocating those functions.
-    if constructor == realm.intrinsics().promise_constructor(vm).upcast() && !value.is_object() {
+    // OPTIMIZATION: The resolving functions of the capability of an intrinsic Promise do not escape, so the promise is
+    //               created and resolved directly instead of allocating them.
+    if constructor == realm.intrinsics().promise_constructor(vm).upcast() {
         let promise = Promise::create(vm, realm);
-        promise.fulfill(vm, value);
+        promise.resolve(vm, value);
         return Ok(promise.upcast());
     }
 
