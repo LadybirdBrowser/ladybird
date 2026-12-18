@@ -5,6 +5,7 @@
  */
 
 // The renderer may be compromised, so naming a session it was not granted or a stream it never opened closes it.
+// A session that this server never started was granted on a server that this one replaced, so it is taken as ended.
 
 use super::{
     FrameDelivery, MAX_STREAMS_PER_SESSION, Service, Session, SessionEndReason, Stream, StreamSinkToService,
@@ -65,11 +66,10 @@ impl Service {
             let state = &mut *state;
             state.newest_stream_id = Some(stream_id);
             match state.sessions.get_mut(&session_id) {
-                None => return Err(Misbehavior("open_stream: Hub never started the session")),
                 Some(Session::Selecting(_) | Session::CancelledWithPickerUp | Session::NotSelected) => {
                     return Err(Misbehavior("open_stream: Hub granted the session to no renderer"));
                 }
-                Some(Session::Ended) => Opening::Failed {
+                None | Some(Session::Ended) => Opening::Failed {
                     failure: ScreenCapture_StreamOpenFailure::SessionEnded,
                     ends_session_for: None,
                 },

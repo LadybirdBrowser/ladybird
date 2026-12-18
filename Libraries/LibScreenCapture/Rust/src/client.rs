@@ -9,7 +9,8 @@
 //! Hub hands out the connection to a server once, and has none before it launches the server for a first selection.
 //! So a thread connects as it opens its first stream, and keeps the connection for as long as the server lives. Once it
 //! finds the server gone, its streams end, and it connects again as it opens another stream, to the server that Hub
-//! has launched since for the session of that stream.
+//! has launched since. A stream of a session that was granted on the server before fails to open there, as the session
+//! ended with that server.
 //!
 //! The server may be compromised, so it is held to what the renderer asked of it: a stream that the renderer never
 //! opened closes the connection.
