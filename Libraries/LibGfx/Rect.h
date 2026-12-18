@@ -9,6 +9,7 @@
 #pragma once
 
 #include <AK/Format.h>
+#include <AK/Math.h>
 #include <LibGfx/Point.h>
 #include <LibGfx/Size.h>
 #include <math.h>
