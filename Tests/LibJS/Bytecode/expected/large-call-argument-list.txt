@@ -14,7 +14,7 @@ block0:
 
 
 call$0b81f06f large-call-argument-list.js:6:5
-  Registers: 208
+  Registers: 206
   Blocks:    1
   Constants:
     [0] = Undefined
@@ -222,10 +222,10 @@ block0:
   [ 6f6] AddRhsInt32 arith_feedback:197, dst:reg203, lhs:arg0, rhs:1
   [ 6ff] AddRhsInt32 arith_feedback:198, dst:reg204, lhs:arg0, rhs:1
   [ 708] AddRhsInt32 arith_feedback:199, dst:reg205, lhs:arg0, rhs:1
-  [ 711] NewArray dst:reg206, elements:[reg6, reg7, reg8, reg9, reg10, reg11, reg12, reg13, reg14, reg15, reg16, reg17, reg18, reg19, reg20, reg21, reg22, reg23, reg24, reg25, reg26, reg27, reg28, reg29, reg30, reg31, reg32, reg33, reg34, reg35, reg36, reg37, reg38, reg39, reg40, reg41, reg42, reg43, reg44, reg45, reg46, reg47, reg48, reg49, reg50, reg51, reg52, reg53, reg54, reg55, reg56, reg57, reg58, reg59, reg60, reg61, reg62, reg63, reg64, reg65, reg66, reg67, reg68, reg69, reg70, reg71, reg72, reg73, reg74, reg75, reg76, reg77, reg78, reg79, reg80, reg81, reg82, reg83, reg84, reg85, reg86, reg87, reg88, reg89, reg90, reg91, reg92, reg93, reg94, reg95, reg96, reg97, reg98, reg99, reg100, reg101, reg102, reg103, reg104, reg105, reg106, reg107, reg108, reg109, reg110, reg111, reg112, reg113, reg114, reg115, reg116, reg117, reg118, reg119, reg120, reg121, reg122, reg123, reg124, reg125, reg126, reg127, reg128, reg129, reg130, reg131, reg132, reg133, reg134, reg135, reg136, reg137, reg138, reg139, reg140, reg141, reg142, reg143, reg144, reg145, reg146, reg147, reg148, reg149, reg150, reg151, reg152, reg153, reg154, reg155, reg156, reg157, reg158, reg159, reg160, reg161, reg162, reg163, reg164, reg165, reg166, reg167, reg168, reg169, reg170, reg171, reg172, reg173, reg174, reg175, reg176, reg177, reg178, reg179, reg180, reg181, reg182, reg183, reg184, reg185, reg186, reg187, reg188, reg189, reg190, reg191, reg192, reg193, reg194, reg195, reg196, reg197, reg198, reg199, reg200, reg201, reg202, reg203, reg204, reg205]
-  [ 7dc] AddRhsInt32 arith_feedback:200, dst:reg207, lhs:arg0, rhs:1
-  [ 7e5] ArrayAppend dst:reg206, src:reg207, is_spread:false
-  [ 7e9] CallWithArgumentArray call_feedback:0, dst:reg5, callee:reg5, this_value:Undefined, arguments:reg206
+  [ 711] NewArray dst:reg6, elements:[reg6, reg7, reg8, reg9, reg10, reg11, reg12, reg13, reg14, reg15, reg16, reg17, reg18, reg19, reg20, reg21, reg22, reg23, reg24, reg25, reg26, reg27, reg28, reg29, reg30, reg31, reg32, reg33, reg34, reg35, reg36, reg37, reg38, reg39, reg40, reg41, reg42, reg43, reg44, reg45, reg46, reg47, reg48, reg49, reg50, reg51, reg52, reg53, reg54, reg55, reg56, reg57, reg58, reg59, reg60, reg61, reg62, reg63, reg64, reg65, reg66, reg67, reg68, reg69, reg70, reg71, reg72, reg73, reg74, reg75, reg76, reg77, reg78, reg79, reg80, reg81, reg82, reg83, reg84, reg85, reg86, reg87, reg88, reg89, reg90, reg91, reg92, reg93, reg94, reg95, reg96, reg97, reg98, reg99, reg100, reg101, reg102, reg103, reg104, reg105, reg106, reg107, reg108, reg109, reg110, reg111, reg112, reg113, reg114, reg115, reg116, reg117, reg118, reg119, reg120, reg121, reg122, reg123, reg124, reg125, reg126, reg127, reg128, reg129, reg130, reg131, reg132, reg133, reg134, reg135, reg136, reg137, reg138, reg139, reg140, reg141, reg142, reg143, reg144, reg145, reg146, reg147, reg148, reg149, reg150, reg151, reg152, reg153, reg154, reg155, reg156, reg157, reg158, reg159, reg160, reg161, reg162, reg163, reg164, reg165, reg166, reg167, reg168, reg169, reg170, reg171, reg172, reg173, reg174, reg175, reg176, reg177, reg178, reg179, reg180, reg181, reg182, reg183, reg184, reg185, reg186, reg187, reg188, reg189, reg190, reg191, reg192, reg193, reg194, reg195, reg196, reg197, reg198, reg199, reg200, reg201, reg202, reg203, reg204, reg205]
+  [ 7dc] AddRhsInt32 arith_feedback:200, dst:reg7, lhs:arg0, rhs:1
+  [ 7e5] ArrayAppend dst:reg6, src:reg7, is_spread:false
+  [ 7e9] CallWithArgumentArray call_feedback:0, dst:reg5, callee:reg5, this_value:Undefined, arguments:reg6
   [ 7f0] Return value:reg5
 
 

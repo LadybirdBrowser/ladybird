@@ -14,7 +14,7 @@ block0:
 
 
 int32_binary_specializations$d825fddc int32-binary-specializations.js:2:5
-  Registers: 20
+  Registers: 19
   Blocks:    1
   Constants:
     [0] = Double(2.5)
@@ -35,5 +35,5 @@ block0:
   [  64] UnsignedRightShiftRhsInt32 arith_feedback:11, dst:reg16, lhs:arg0, rhs:2
   [  6d] ModRhsInt32 arith_feedback:12, dst:reg17, lhs:arg0, rhs:2
   [  76] Add arith_feedback:13, dst:reg18, lhs:arg0, rhs:Double(2.5)
-  [  7c] NewArray dst:reg19, elements:[reg5, reg6, reg7, reg8, reg9, reg10, reg11, reg12, reg13, reg14, reg15, reg16, reg17, reg18]
-  [  8d] Return value:reg19
+  [  7c] NewArray dst:reg5, elements:[reg5, reg6, reg7, reg8, reg9, reg10, reg11, reg12, reg13, reg14, reg15, reg16, reg17, reg18]
+  [  8d] Return value:reg5
