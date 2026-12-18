@@ -1776,10 +1776,9 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
         let saved_labels_base = self.labels_base;
         self.labels_base = self.labels.len() as u32;
         let (saved_yield, saved_await, saved_await_ident) = (self.yield_pos, self.await_pos, self.await_ident_pos);
-        let saved_in_arrow = self.in_arrow;
-        if scope_flags & scope_flag::STATIC_BLOCK != 0 {
-            self.in_arrow = false;
-        }
+        let saved_in_arrow = core::mem::replace(&mut self.in_arrow, false);
+        let saved_uses_this = core::mem::replace(&mut self.uses_this, false);
+        let saved_uses_this_from_environment = core::mem::replace(&mut self.uses_this_from_environment, false);
         // 15.7.11 Runtime Semantics: ClassStaticBlockDefinitionEvaluation ( homeObj ), https://tc39.es/ecma262/#sec-runtime-semantics-classstaticblockdefinitionevaluation
         // NB: A static block is the body of a function of its own, so its function declarations are not those of a
         //     block around the class.
@@ -1795,6 +1794,12 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
         self.close_scope();
         self.summary_ordinal = saved_summary_ordinal;
         self.pseudo_function_flags = if has_eval { function_flag::CONTAINS_EVAL } else { 0 };
+        if self.uses_this {
+            self.pseudo_function_flags |= function_flag::INSIGHT_USES_THIS;
+        }
+        if self.uses_this_from_environment {
+            self.pseudo_function_flags |= function_flag::INSIGHT_THIS_FROM_ENVIRONMENT;
+        }
         self.resolve_implicit(N_DOT_THIS, id, func);
         self.resolve_implicit(N_DOT_NEW_TARGET, id, func);
         self.resolve_implicit(N_DOT_SUPER, id, func);
@@ -1804,6 +1809,8 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
         self.pseudo_function_row = row;
         self.ctx = saved_ctx;
         self.in_arrow = saved_in_arrow;
+        self.uses_this = saved_uses_this;
+        self.uses_this_from_environment = saved_uses_this_from_environment;
         self.labels_base = saved_labels_base;
         (self.yield_pos, self.await_pos, self.await_ident_pos) = (saved_yield, saved_await, saved_await_ident);
         node

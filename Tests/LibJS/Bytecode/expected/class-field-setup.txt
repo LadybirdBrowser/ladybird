@@ -137,7 +137,6 @@ Exception handlers:
 field$db4f05d4 class-field-setup.js:5:12
   Registers: 7
   Blocks:    1
-  Function environment: (empty)
   Constants:
     [0] = Int32(-2)
 
@@ -152,7 +151,6 @@ block0:
 field$a9bba1f6 class-field-setup.js:7:16
   Registers: 6
   Blocks:    1
-  Function environment: (empty)
 
 block0:
   [   0] Enter
@@ -178,7 +176,6 @@ block0:
 field$3a72854a class-field-setup.js:18:9
   Registers: 6
   Blocks:    1
-  Function environment: (empty)
 
 block0:
   [   0] Enter
@@ -201,7 +198,6 @@ block0:
 field$6da2bd0e class-field-setup.js:22:9
   Registers: 6
   Blocks:    1
-  Function environment: (empty)
 
 block0:
   [   0] Enter
@@ -228,7 +224,6 @@ block0:
 field$d83335e1 class-field-setup.js:26:10
   Registers: 6
   Blocks:    1
-  Function environment: (empty)
 
 block0:
   [   0] Enter

@@ -72,7 +72,6 @@ block0:
 field$a1a4da9a class-literal-fields.js:8:22
   Registers: 5
   Blocks:    1
-  Function environment: (empty)
   Constants:
     [0] = Int32(3)
 
