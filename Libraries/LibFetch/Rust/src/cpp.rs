@@ -11,13 +11,14 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 use std::rc::Rc;
 
-use ak::time::UnixDateTime;
+use ak::time::{Duration, UnixDateTime};
 use ak::{Span, Utf16String};
 use libhttp_rust::cache::CacheMode;
 use libhttp_rust::header_list::HeaderListView;
 
 use crate::ffi::FfiHeader;
 use crate::memory_cache::{CachedBody, HttpCache, MemoryCache, StoredResponse};
+use crate::preflight_cache::{PreflightCache, PreflightRequest};
 use crate::rust_panic::abort_on_panic;
 use crate::sri;
 
@@ -331,4 +332,198 @@ pub extern "C" fn fetch_http_cache_partition_count() -> usize {
 #[unsafe(no_mangle)]
 pub extern "C" fn fetch_http_cache_can_hold_body_in_memory(size: usize) -> bool {
     abort_on_panic(|| HttpCache::<CppBytes>::can_hold_body_in_memory(size))
+}
+
+/// The network partition key of a request, which is an HTTP::NetworkIsolationKey.
+#[derive(PartialEq)]
+pub struct NetworkPartitionKey {
+    top_level_site: Vec<u16>,
+    frame_site: Option<Vec<u16>>,
+    is_subframe_document: bool,
+    is_cross_site_main_frame_navigation: bool,
+    has_cross_site_ancestor: bool,
+}
+
+/// What the CORS-preflight cache reads of a request, whose strings are lent.
+#[repr(C)]
+pub struct FfiPreflightRequest<'a> {
+    pub has_key: bool,
+    /// A lent AK::Utf16String.
+    pub top_level_site: usize,
+    pub has_frame_site: bool,
+    /// A lent AK::Utf16String.
+    pub frame_site: usize,
+    pub is_subframe_document: bool,
+    pub is_cross_site_main_frame_navigation: bool,
+    pub has_cross_site_ancestor: bool,
+    pub byte_serialized_origin: Span<'a, u8>,
+    pub url: Span<'a, u8>,
+    pub credentials_mode_is_include: bool,
+}
+
+fn lent_code_unit_vector(string: usize) -> Vec<u16> {
+    lent_code_units(string, <[u16]>::to_vec)
+}
+
+/// # Safety
+///
+/// `request` must point to a valid request, whose strings are lent for the call.
+unsafe fn preflight_request<'a>(request: *const FfiPreflightRequest<'a>) -> PreflightRequest<'a, NetworkPartitionKey> {
+    // SAFETY: The caller lends a valid request.
+    let request = unsafe { &*request };
+    PreflightRequest {
+        key: request.has_key.then(|| NetworkPartitionKey {
+            top_level_site: lent_code_unit_vector(request.top_level_site),
+            frame_site: request
+                .has_frame_site
+                .then(|| lent_code_unit_vector(request.frame_site)),
+            is_subframe_document: request.is_subframe_document,
+            is_cross_site_main_frame_navigation: request.is_cross_site_main_frame_navigation,
+            has_cross_site_ancestor: request.has_cross_site_ancestor,
+        }),
+        byte_serialized_origin: request.byte_serialized_origin.as_slice(),
+        url: request.url.as_slice(),
+        credentials_mode_is_include: request.credentials_mode_is_include,
+    }
+}
+
+/// A CORS-preflight cache, which C++ owns and may use from any thread.
+pub struct FetchPreflightCache(PreflightCache<NetworkPartitionKey>);
+
+#[unsafe(no_mangle)]
+pub extern "C" fn fetch_preflight_cache_create() -> *mut FetchPreflightCache {
+    abort_on_panic(|| Box::into_raw(Box::new(FetchPreflightCache(PreflightCache::default()))))
+}
+
+/// # Safety
+///
+/// `cache` must come from fetch_preflight_cache_create() and not be destroyed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fetch_preflight_cache_destroy(cache: *mut FetchPreflightCache) {
+    abort_on_panic(|| {
+        // SAFETY: The caller hands the cache over.
+        drop(unsafe { Box::from_raw(cache) });
+    })
+}
+
+/// Updates or creates a method cache entry for each of the methods.
+///
+/// # Safety
+///
+/// `cache` must be a live cache and `request` a valid request.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fetch_preflight_cache_cache_methods(
+    cache: *const FetchPreflightCache,
+    request: *const FfiPreflightRequest<'_>,
+    methods: Span<'_, Span<'_, u8>>,
+    max_age_in_nanoseconds: i64,
+) {
+    abort_on_panic(|| {
+        // SAFETY: The caller passes a live cache and a valid request.
+        let cache = unsafe { &*cache };
+        for method in methods.as_slice() {
+            // SAFETY: The caller passes a valid request.
+            let request = unsafe { preflight_request(request) };
+            cache.0.cache_method(
+                request,
+                method.as_slice(),
+                Duration::from_nanoseconds(max_age_in_nanoseconds),
+            );
+        }
+    })
+}
+
+/// Updates or creates a header-name cache entry for each of the header names, each of which has a flag that says
+/// whether it is a CORS non-wildcard request-header name.
+///
+/// # Safety
+///
+/// `cache` must be a live cache and `request` a valid request.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fetch_preflight_cache_cache_header_names(
+    cache: *const FetchPreflightCache,
+    request: *const FfiPreflightRequest<'_>,
+    header_names: Span<'_, Span<'_, u8>>,
+    header_names_are_cors_non_wildcard_request_header_names: Span<'_, bool>,
+    max_age_in_nanoseconds: i64,
+) {
+    abort_on_panic(|| {
+        // SAFETY: The caller passes a live cache and a valid request.
+        let cache = unsafe { &*cache };
+        for (header_name, is_cors_non_wildcard_request_header_name) in header_names
+            .as_slice()
+            .iter()
+            .zip(header_names_are_cors_non_wildcard_request_header_names.as_slice())
+        {
+            // SAFETY: The caller passes a valid request.
+            let request = unsafe { preflight_request(request) };
+            cache.0.cache_header_name(
+                request,
+                header_name.as_slice(),
+                *is_cors_non_wildcard_request_header_name,
+                Duration::from_nanoseconds(max_age_in_nanoseconds),
+            );
+        }
+    })
+}
+
+/// # Safety
+///
+/// `cache` must be a live cache and `request` a valid request.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fetch_preflight_cache_is_a_method_cache_entry_match(
+    cache: *const FetchPreflightCache,
+    request: *const FfiPreflightRequest<'_>,
+    method: Span<'_, u8>,
+) -> bool {
+    abort_on_panic(|| {
+        // SAFETY: The caller passes a live cache and a valid request.
+        let (cache, request) = unsafe { (&*cache, preflight_request(request)) };
+        cache.0.is_a_method_cache_entry_match(&request, method.as_slice())
+    })
+}
+
+/// Whether there is a header-name cache entry match for each of the header names, each of which has a flag that says
+/// whether it is a CORS non-wildcard request-header name.
+///
+/// # Safety
+///
+/// `cache` must be a live cache and `request` a valid request.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fetch_preflight_cache_is_a_header_name_cache_entry_match_for_each(
+    cache: *const FetchPreflightCache,
+    request: *const FfiPreflightRequest<'_>,
+    header_names: Span<'_, Span<'_, u8>>,
+    header_names_are_cors_non_wildcard_request_header_names: Span<'_, bool>,
+) -> bool {
+    abort_on_panic(|| {
+        // SAFETY: The caller passes a live cache and a valid request.
+        let (cache, request) = unsafe { (&*cache, preflight_request(request)) };
+        header_names
+            .as_slice()
+            .iter()
+            .zip(header_names_are_cors_non_wildcard_request_header_names.as_slice())
+            .all(|(header_name, is_cors_non_wildcard_request_header_name)| {
+                cache.0.is_a_header_name_cache_entry_match(
+                    &request,
+                    header_name.as_slice(),
+                    *is_cors_non_wildcard_request_header_name,
+                )
+            })
+    })
+}
+
+/// # Safety
+///
+/// `cache` must be a live cache and `request` a valid request.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fetch_preflight_cache_clear_cache_entries(
+    cache: *const FetchPreflightCache,
+    request: *const FfiPreflightRequest<'_>,
+) {
+    abort_on_panic(|| {
+        // SAFETY: The caller passes a live cache and a valid request.
+        let (cache, request) = unsafe { (&*cache, preflight_request(request)) };
+        cache.0.clear_cache_entries(&request);
+    })
 }

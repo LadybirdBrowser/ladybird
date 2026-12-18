@@ -25,6 +25,8 @@ pub mod ffi;
 pub mod infrastructure;
 #[cfg(any(feature = "cpp", test))]
 mod memory_cache;
+#[cfg(any(feature = "cpp", test))]
+mod preflight_cache;
 pub mod sri;
 
 /// The objects of the embedder of Fetch that its records refer to.
