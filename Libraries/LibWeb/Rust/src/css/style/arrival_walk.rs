@@ -15,7 +15,7 @@ use std::collections::{HashMap, HashSet};
 use super::arrivals;
 use super::boundary::{self, StyleChange};
 use super::bridge::FfiElementArrival;
-use super::dom_inputs::{self, ElementArrivalRow};
+use super::dom_inputs::{self, ElementArrivals};
 use super::element_facts;
 use super::engine_calls::EngineWrite;
 use super::host_atoms;
@@ -381,12 +381,10 @@ struct Inherited {
 const ROWS_PER_BLOCK: usize = 256;
 
 /// One run of elements publishing their initial features. Nothing but the run changes the DOM or what the engine reads
-/// while it lives, so what one element answers holds for the next one asking. The elements cross to the engine in
-/// blocks: their rows are written in one go, and what is published of them beside their rows follows.
+/// while it lives. Write each row as its facts become available. Publish the extra inputs after each block.
 struct ElementPublication<'r, 'a, 'b, 'c> {
     host: &'r DocumentHost,
     document: NodeRef,
-    folds_ids_and_classes: bool,
     /// NB: The document holds the hovered node for as long as the publication lives, as nothing moves the hover.
     hovered_element: Option<NodeRef>,
     ltr_atom: StyleAtomID,
@@ -396,9 +394,10 @@ struct ElementPublication<'r, 'a, 'b, 'c> {
     ancestors: &'r mut RootedNodes<'a>,
     inherited: Vec<Inherited>,
     asked_their_language: &'r mut RootedNodes<'b>,
-    rows: Vec<ElementArrivalRow>,
+    arrivals: ElementArrivals<'r>,
+    rows_in_block: usize,
     /// Rows with something more to publish once the block is written, in arrival order.
-    beside_row: Vec<(usize, u8)>,
+    beside_row: Vec<u8>,
     custom_states: Vec<u32>,
     elements: &'r mut RootedNodes<'c>,
 }
@@ -451,7 +450,6 @@ impl<'r, 'a, 'b, 'c> ElementPublication<'r, 'a, 'b, 'c> {
         Self {
             host,
             document,
-            folds_ids_and_classes: document.document_core().in_quirks_mode(),
             hovered_element: None,
             ltr_atom: intern_ascii(host, "ltr"),
             rtl_atom: intern_ascii(host, "rtl"),
@@ -460,7 +458,8 @@ impl<'r, 'a, 'b, 'c> ElementPublication<'r, 'a, 'b, 'c> {
             ancestors,
             inherited: Vec::new(),
             asked_their_language,
-            rows: Vec::new(),
+            arrivals: ElementArrivals::new(host, document.document_core().in_quirks_mode()),
+            rows_in_block: 0,
             beside_row: Vec::new(),
             custom_states: Vec::new(),
             elements,
@@ -585,7 +584,7 @@ impl<'r, 'a, 'b, 'c> ElementPublication<'r, 'a, 'b, 'c> {
             self.host.known_selectors_test_validity() == Some(false),
         );
         asks |= state_asks;
-        let custom_states_before = self.custom_states.len();
+        self.custom_states.clear();
         with_custom_states(element, |states| {
             for state in states {
                 // SAFETY: The state is live for the call.
@@ -599,7 +598,6 @@ impl<'r, 'a, 'b, 'c> ElementPublication<'r, 'a, 'b, 'c> {
         };
         // SAFETY: The element is live, and the caller roots it.
         unsafe { web_css_element_arrival_facts(element.cell(), asks, &mut facts) };
-        let custom_state_count = self.custom_states.len() - custom_states_before;
 
         // NB: The tag is computed afresh. One cached where the element used to be says nothing about where it arrives, as
         //     a subtree that moves while detached is never reached by the walk a `lang` change runs.
@@ -677,14 +675,22 @@ impl<'r, 'a, 'b, 'c> ElementPublication<'r, 'a, 'b, 'c> {
             beside_row |= BESIDE_ROW_PARTS_AND_INLINE_STYLE;
         }
 
-        self.rows.push(ElementArrivalRow {
-            element,
-            arrival: FfiElementArrival {
+        if self.rows_in_block == 0 {
+            let arrivals = &self.host.engine_memo().arrivals;
+            arrivals.request_frame_for_first_recorded_input(self.host, self.document, true);
+        }
+        self.arrivals.publish(
+            element
+                .read(main_thread)
+                .as_element()
+                .expect("an arriving element is an element"),
+            node,
+            &FfiElementArrival {
                 states: facts.states,
                 node: node.raw(),
                 language_atom: language_atom.0,
                 directionality_atom: self.directionality_atom(directionality).0,
-                custom_state_count: custom_state_count as u32,
+                custom_state_count: self.custom_states.len() as u32,
                 heading_level,
                 is_slot: kind.is_slot,
                 associated_pseudo_kind_plus_one: facts.associated_pseudo_kind_plus_one,
@@ -692,33 +698,21 @@ impl<'r, 'a, 'b, 'c> ElementPublication<'r, 'a, 'b, 'c> {
                 adjustment_facts,
                 construction_facts,
             },
-            unique_node_id: arriving.map_or(0, |(unique_node_id, _)| unique_node_id),
-            assigned_slot: arriving.map_or(0, |(_, assigned_slot)| assigned_slot),
-            has_relations: arriving.is_some(),
-        });
+            &self.custom_states,
+            arriving,
+        );
+        self.rows_in_block += 1;
         if beside_row != 0 || Some(element) == self.hovered_element {
-            self.beside_row.push((self.elements.len(), beside_row));
+            self.beside_row.push(beside_row);
+            self.elements.push(element);
         }
-        self.elements.push(element);
     }
 
-    /// Writes the block of rows gathered, and what is published of their elements beside their rows.
+    /// Publish the unique IDs and anything that accompanies the rows in this block.
     fn finish_block(&mut self, main_thread: &mut MainThread<'_>) {
-        if !self.rows.is_empty() {
-            let arrivals = &self.host.engine_memo().arrivals;
-            arrivals.request_frame_for_first_recorded_input(self.host, self.document, true);
-            dom_inputs::stage_element_arrival_rows(
-                self.host,
-                main_thread,
-                &self.rows,
-                &self.custom_states,
-                self.folds_ids_and_classes,
-            );
-            self.rows.clear();
-            self.custom_states.clear();
-        }
-        for &(index, beside_row) in &self.beside_row {
-            let element = self.elements.get(index);
+        self.arrivals.finish_block();
+        self.rows_in_block = 0;
+        for (&element, &beside_row) in self.elements.as_slice().iter().zip(&self.beside_row) {
             // The hover follows the element the events hover to where it arrives, the place a move took it to.
             if Some(element) == self.hovered_element {
                 record_hover(self.host, self.document, element.style_node_id());
@@ -739,7 +733,7 @@ impl<'r, 'a, 'b, 'c> ElementPublication<'r, 'a, 'b, 'c> {
 
     fn publish_arrival(&mut self, main_thread: &mut MainThread<'_>, element: NodeRef, arriving: Option<(u64, u32)>) {
         self.publish_selector_features(main_thread, element, arriving);
-        if self.rows.len() >= ROWS_PER_BLOCK {
+        if self.rows_in_block >= ROWS_PER_BLOCK {
             self.finish_block(main_thread);
         }
     }

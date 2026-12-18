@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<body>
+<script>
+    test(() => {
+        internals.updateStyle();
+
+        // No selector reads data-tone. An inline declaration in the arriving
+        // subtree starts reading it while the elements are being published.
+        const list = document.createElement("section");
+        const item = document.createElement("div");
+        item.dataset.tone = "red";
+        item.style.color = "attr(data-tone type(<color>), black)";
+        list.append(item);
+        for (let i = 0; i < 300; ++i)
+            list.append(document.createElement("span"));
+        const last = item.cloneNode();
+        last.dataset.tone = "blue";
+        list.append(last);
+        document.body.append(list);
+
+        println(getComputedStyle(item).color);
+        println(getComputedStyle(last).color);
+        item.removeAttribute("data-tone");
+        last.dataset.tone = "green";
+        println(getComputedStyle(item).color);
+        println(getComputedStyle(last).color);
+    });
+</script>
