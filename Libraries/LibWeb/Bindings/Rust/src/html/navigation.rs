@@ -20,7 +20,7 @@ use libjs_rust::api::{
 };
 use liburl_rust::url::ExcludeFragment;
 use liburl_rust::{RustUrl, Url};
-use libweb_rust::dom::bindings::HookException;
+use libweb_rust::dom::bindings::{self as dom_bindings, HookException, OnMainThreadByContract};
 
 use crate::bindings::conversions::UsvString;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
@@ -57,8 +57,6 @@ use crate::xhr::form_data::FormData;
 
 unsafe extern "C" {
     fn web_html_window_navigation(window: *mut c_void) -> *mut c_void;
-    fn web_html_navigation_document_unload_counter_is_positive(document: *mut c_void) -> bool;
-    fn web_html_navigation_document_is_initial_about_blank(document: *mut c_void) -> bool;
     fn web_html_navigation_is_too_deeply_nested_to_load(document: *mut c_void, url: *const RustUrl) -> bool;
     fn web_html_navigation_must_be_a_replace(document: *mut c_void, url: *const RustUrl) -> bool;
     fn web_html_navigation_can_have_its_url_rewritten(document: *mut c_void, url: *const RustUrl) -> bool;
@@ -658,8 +656,7 @@ impl Navigation {
         }
 
         // 9. If document's unload counter is greater than 0, then return an early error result for an "InvalidStateError" DOMException.
-        // SAFETY: The Document is live.
-        if unsafe { web_html_navigation_document_unload_counter_is_positive(document.as_ptr()) } {
+        if dom_bindings::document_unload_counter(cx, document.cell()) > 0 {
             return Ok(self.early_error_result(vm, dom_exception("InvalidStateError", "Document already unloaded")));
         }
 
@@ -752,8 +749,7 @@ impl Navigation {
         }
 
         // 6. If document's unload counter is greater than 0, then return an early error result for an "InvalidStateError" DOMException.
-        // SAFETY: The Document is live.
-        if unsafe { web_html_navigation_document_unload_counter_is_positive(document.as_ptr()) } {
+        if dom_bindings::document_unload_counter(cx, document.cell()) > 0 {
             return Ok(self.early_error_result(vm, dom_exception("InvalidStateError", "Document already unloaded")));
         }
 
@@ -895,8 +891,8 @@ impl Navigation {
         }
 
         // 3. If document's is initial about:blank is true, then return true.
-        // SAFETY: The Document is live.
-        if unsafe { web_html_navigation_document_is_initial_about_blank(document.as_ptr()) } {
+        // SAFETY: Navigation objects live on the main thread.
+        if dom_bindings::document_is_initial_about_blank(unsafe { OnMainThreadByContract::new() }, document.cell()) {
             return true;
         }
 
@@ -1081,8 +1077,7 @@ impl Navigation {
         }
 
         // 3. If document's unload counter is greater than 0, then return an early error result for an "InvalidStateError" DOMException.
-        // SAFETY: The Document is live.
-        if unsafe { web_html_navigation_document_unload_counter_is_positive(document.as_ptr()) } {
+        if dom_bindings::document_unload_counter(cx, document.cell()) > 0 {
             return self.early_error_result(vm, dom_exception("InvalidStateError", "Document already unloaded"));
         }
 

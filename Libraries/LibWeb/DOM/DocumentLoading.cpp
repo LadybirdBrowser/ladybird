@@ -61,7 +61,6 @@ void web_dom_load_text_document(DOM::Document&, HTML::NavigationParams const&, F
 void web_dom_document_finish_loading_xml_error_document(DOM::Document&);
 
 // Called by Bindings/Rust/src/dom/document_loading.rs.
-bool web_dom_document_navigation_parser_was_aborted(DOM::Document const&);
 void web_dom_document_set_deferred_parser_start(DOM::Document&, GC::Cell&, void (*steps)(GC::Cell*));
 void web_dom_document_set_parser_cannot_change_the_mode(DOM::Document&, bool);
 void web_dom_document_support_light_and_dark_color_schemes(DOM::Document&);
@@ -106,11 +105,6 @@ void web_dom_document_finish_loading_xml_error_document(DOM::Document& document)
         document.completely_finish_loading();
 
     document.set_ready_for_post_load_tasks(true);
-}
-
-bool web_dom_document_navigation_parser_was_aborted(DOM::Document const& document)
-{
-    return document.navigation_parser_was_aborted();
 }
 
 void web_dom_document_set_deferred_parser_start(DOM::Document& document, GC::Cell& cell, void (*steps)(GC::Cell*))

@@ -1513,14 +1513,6 @@ void Document::remove_find_in_page_highlighted_matches_whose_text_changed()
 }
 
 // NB: The document open steps run these steps of LibWeb, see Bindings/Rust/src/dom/document.rs.
-void Document::erase_all_event_listeners_and_handlers_of_shadow_including_inclusive_descendants()
-{
-    for_each_shadow_including_inclusive_descendant([](Node& node) {
-        node.erase_all_event_listeners_and_handlers();
-        return TraversalDecision::Continue;
-    });
-}
-
 void Document::erase_all_event_listeners_and_handlers_of_relevant_global_object_if_associated()
 {
     if (auto* window = as_if<HTML::Window>(*m_relevant_global_event_target); window && &window->associated_document() == this)
@@ -1532,19 +1524,11 @@ void Document::abort_pending_navigation_parser_for_open()
     if (!has_loading_flag(RustFFI::DocumentLoadingFlag::NavigationParserIsPending))
         return;
     set_navigation_parser_is_pending(false);
-    m_navigation_parser_was_aborted = true;
+    set_open_flag(RustFFI::DOCUMENT_OPEN_NAVIGATION_PARSER_WAS_ABORTED, true);
     m_deferred_parser_start = nullptr;
     // NB: The parser that the hold kept from starting will not start, so the hold has nothing left to hold.
     release_held_parser_start();
     release_service_worker_jobs_waiting_for_dom_content_loaded();
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#state-override
-void Document::reset_editing_state_for_open()
-{
-    m_document_core.editing_flags &= ~(RustFFI::DOCUMENT_EDITING_CSS_STYLING_FLAG | RustFFI::DOCUMENT_EDITING_DEFAULT_SINGLE_LINE_CONTAINER_IS_P);
-    if (has_command_overrides())
-        RustFFI::rust_editing_reset_command_overrides(this);
 }
 
 void Document::run_the_url_and_history_update_steps_for_open(Document const& entry_document)
@@ -4867,7 +4851,7 @@ bool Document::compute_is_fully_active() const
     //          document in a destroyed subtree is fully active exactly while it's unloading, whether or not the document
     //          its container belongs to has started unloading yet.
     if (navigable->is_in_a_destroyed_subtree())
-        return m_unload_counter > 0;
+        return unload_counter() > 0;
 
     if (navigable->is_top_level_traversable())
         return true;
@@ -6177,7 +6161,7 @@ void Document::abort()
     else if (has_loading_flag(RustFFI::DocumentLoadingFlag::NavigationParserIsPending)) {
         set_navigation_parser_is_pending(false);
         set_loading_flag(RustFFI::DocumentLoadingFlag::ActiveParserWasAborted, true);
-        m_navigation_parser_was_aborted = true;
+        set_open_flag(RustFFI::DOCUMENT_OPEN_NAVIGATION_PARSER_WAS_ABORTED, true);
         m_deferred_parser_start = nullptr;
         // NB: The parser that the hold kept from starting will not start, so the hold has nothing left to hold.
         release_held_parser_start();
@@ -6306,7 +6290,7 @@ void Document::unload(GC::Ptr<Document> new_document, Optional<UnloadOfReplacedD
     event_loop.increment_termination_nesting_level();
 
     // 8. Increase oldDocument's unload counter by 1.
-    m_unload_counter += 1;
+    m_document_core.unload_counter += 1;
     invalidate_full_activity();
 
     // 9. If intendToKeepInBfcache is false, then set oldDocument's salvageable state to false.
@@ -6387,7 +6371,7 @@ void Document::unload(GC::Ptr<Document> new_document, Optional<UnloadOfReplacedD
         destroy();
 
     // 21. Decrease oldDocument's unload counter by 1.
-    m_unload_counter -= 1;
+    m_document_core.unload_counter -= 1;
     invalidate_full_activity();
 
     // 22. If newDocument is given, newDocument's was created via cross-origin redirects is false, and newDocument's
@@ -9648,7 +9632,7 @@ Document::StepsToFireBeforeunloadResult Document::steps_to_fire_beforeunload(boo
     auto unload_prompt_canceled = false;
 
     // 2. Increase the document's unload counter by 1.
-    m_unload_counter++;
+    m_document_core.unload_counter++;
     invalidate_full_activity();
 
     // 3. Increase document's relevant agent's event loop's termination nesting level by 1.
@@ -9700,7 +9684,7 @@ Document::StepsToFireBeforeunloadResult Document::steps_to_fire_beforeunload(boo
     }
 
     // 7. Decrease document's unload counter by 1.
-    m_unload_counter--;
+    m_document_core.unload_counter--;
     invalidate_full_activity();
 
     // 8. Return (unloadPromptShown, unloadPromptCanceled).
@@ -10415,21 +10399,14 @@ namespace Web::DOM {
 // Called by the document write steps, the document open steps and the close() method steps, which the Rust bindings
 // of Document run, see Bindings/Rust/src/dom/document.rs.
 extern "C" {
-u32 web_dom_document_unload_counter(Document const*);
-void web_dom_document_document_write_depth(Document const*, size_t* depth, bool* limit_reached);
-void web_dom_document_set_document_write_depth(Document*, size_t depth, bool limit_reached);
 Document* web_dom_document_entry_document();
 bool web_dom_document_is_same_origin(Document const*, Document const*);
 HTML::LocalNavigable* web_dom_document_node_navigable(Document const*);
-void web_dom_document_erase_all_event_listeners_and_handlers_of_shadow_including_inclusive_descendants(Document*);
 void web_dom_document_erase_all_event_listeners_and_handlers_of_relevant_global_object_if_associated(Document*);
 void web_dom_document_abort_pending_navigation_parser_for_open(Document*);
-void web_dom_document_reset_editing_state_for_open(Document*);
 bool web_dom_document_is_fully_active(Document const*);
 void web_dom_document_run_the_url_and_history_update_steps_for_open(Document*, Document const* entry_document);
 void web_dom_document_set_was_initial_about_blank_opened(Document*);
-bool web_dom_document_iframe_load_in_progress(Document const*);
-void web_dom_document_set_mute_iframe_load(Document*, bool);
 void web_dom_document_set_no_quirks_mode(Document*);
 void web_dom_document_reset_load_completion_for_open(Document*);
 void web_dom_document_set_page_showing(Document*, bool);
@@ -10437,22 +10414,6 @@ void web_dom_document_set_navigation_id_for_webdriver_bidi_for_open(Document*);
 void web_html_navigable_inform_the_navigation_api_about_aborting_navigation(HTML::LocalNavigable*);
 bool web_html_navigable_ongoing_navigation_is_navigation_id(HTML::LocalNavigable const*);
 void web_html_navigable_stop_loading(HTML::LocalNavigable*);
-}
-
-u32 web_dom_document_unload_counter(Document const* document)
-{
-    return document->unload_counter();
-}
-
-void web_dom_document_document_write_depth(Document const* document, size_t* depth, bool* limit_reached)
-{
-    *depth = document->document_write_depth();
-    *limit_reached = document->document_write_limit_reached();
-}
-
-void web_dom_document_set_document_write_depth(Document* document, size_t depth, bool limit_reached)
-{
-    document->set_document_write_depth(depth, limit_reached);
 }
 
 // NB: The entry global object's associated Document. The entry global object is the global object of the entry
@@ -10474,11 +10435,6 @@ HTML::LocalNavigable* web_dom_document_node_navigable(Document const* document)
     return document->navigable().ptr();
 }
 
-void web_dom_document_erase_all_event_listeners_and_handlers_of_shadow_including_inclusive_descendants(Document* document)
-{
-    document->erase_all_event_listeners_and_handlers_of_shadow_including_inclusive_descendants();
-}
-
 void web_dom_document_erase_all_event_listeners_and_handlers_of_relevant_global_object_if_associated(Document* document)
 {
     document->erase_all_event_listeners_and_handlers_of_relevant_global_object_if_associated();
@@ -10487,11 +10443,6 @@ void web_dom_document_erase_all_event_listeners_and_handlers_of_relevant_global_
 void web_dom_document_abort_pending_navigation_parser_for_open(Document* document)
 {
     document->abort_pending_navigation_parser_for_open();
-}
-
-void web_dom_document_reset_editing_state_for_open(Document* document)
-{
-    document->reset_editing_state_for_open();
 }
 
 bool web_dom_document_is_fully_active(Document const* document)
@@ -10507,16 +10458,6 @@ void web_dom_document_run_the_url_and_history_update_steps_for_open(Document* do
 void web_dom_document_set_was_initial_about_blank_opened(Document* document)
 {
     HTML::relevant_window(*document).navigation()->set_was_initial_about_blank_opened();
-}
-
-bool web_dom_document_iframe_load_in_progress(Document const* document)
-{
-    return document->iframe_load_in_progress();
-}
-
-void web_dom_document_set_mute_iframe_load(Document* document, bool value)
-{
-    document->set_mute_iframe_load(value);
 }
 
 void web_dom_document_set_no_quirks_mode(Document* document)

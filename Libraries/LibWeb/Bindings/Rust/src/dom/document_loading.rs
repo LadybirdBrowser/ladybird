@@ -26,7 +26,7 @@ use libweb_rust::dom::document_loading::{
     set_document_encoding, sniff_document_encoding,
 };
 use libweb_rust::dom::node::NodeCell;
-use libweb_rust::dom::node_core::DocumentLoadingFlag;
+use libweb_rust::dom::node_core::{DOCUMENT_OPEN_NAVIGATION_PARSER_WAS_ABORTED, DocumentLoadingFlag};
 use libweb_rust::incremental_document_parser::start_incremental_document_parser;
 use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
@@ -41,7 +41,6 @@ use crate::html::html_link_element::{LinkHeaderPhase, process_link_headers};
 use crate::html::navigation_params::CppNavigationParams;
 
 unsafe extern "C" {
-    fn web_dom_document_navigation_parser_was_aborted(document: *mut c_void) -> bool;
     /// Runs `steps` with `cell` once scripts may run for the document.
     fn web_dom_document_set_deferred_parser_start(
         document: *mut c_void,
@@ -55,9 +54,12 @@ unsafe extern "C" {
     fn web_dom_element_set_inline_style_declarations(element: &NodeCell, declarations: usize);
 }
 
-fn navigation_parser_was_aborted(document: &CppDocument) -> bool {
-    // SAFETY: The document is live.
-    unsafe { web_dom_document_navigation_parser_was_aborted(document.as_ptr()) }
+fn navigation_parser_was_aborted(vm: &Vm, document: &CppDocument) -> bool {
+    dom_bindings::document_has_open_flag(
+        on_main_thread(vm),
+        document.cell(),
+        DOCUMENT_OPEN_NAVIGATION_PARSER_WAS_ABORTED,
+    )
 }
 
 fn set_navigation_parser_is_pending(vm: &Vm, document: &CppDocument, pending: bool) {
@@ -283,7 +285,7 @@ impl ProcessBody for LoadXmlDocumentSteps {
 
         let captures = (document.clone(), self.link_headers.clone(), Captured::new(source));
         start_parser(vm, document, captures, |vm, (document, link_headers, source)| {
-            if navigation_parser_was_aborted(&document) {
+            if navigation_parser_was_aborted(vm, &document) {
                 return;
             }
             set_navigation_parser_is_pending(vm, &document, false);
@@ -389,7 +391,7 @@ impl ProcessBody for LoadTextDocumentSteps {
             Captured::new((encoding, decoded)),
         );
         start_parser(vm, document, captures, |vm, (document, link_headers, text)| {
-            if navigation_parser_was_aborted(&document) {
+            if navigation_parser_was_aborted(vm, &document) {
                 return;
             }
             let (encoding, decoded) = text.take();
