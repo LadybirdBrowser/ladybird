@@ -73,7 +73,7 @@ void RequestControlClient::client_disconnected(int client_id)
         on_client_disconnected(client_id);
 }
 
-void RequestControlClient::retrieve_http_cookie(int client_id, u64 request_id, RequestServer::RequestType request_type, u64 cookie_request_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, HTTP::Cookie::SameSiteContext same_site_context, bool wants_authorization, Optional<ByteString> authentication_realm)
+void RequestControlClient::retrieve_http_cookie(int client_id, u64 request_id, RequestServer::RequestType request_type, u64 cookie_request_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, HTTP::Cookie::SameSiteContext same_site_context, bool wants_authorization, Optional<u64> authentication_entry_id)
 {
     String cookie;
 
@@ -82,7 +82,7 @@ void RequestControlClient::retrieve_http_cookie(int client_id, u64 request_id, R
 
     Optional<Authorization> authorization;
     if (wants_authorization && on_retrieve_authorization)
-        authorization = on_retrieve_authorization(client_id, url, partition_context, authentication_realm);
+        authorization = on_retrieve_authorization(client_id, url, partition_context, authentication_entry_id);
 
     if (authorization.has_value())
         async_retrieved_http_cookie(client_id, request_id, request_type, cookie_request_id, cookie, move(authorization->value), authorization->entry_id);

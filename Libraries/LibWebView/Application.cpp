@@ -3664,13 +3664,13 @@ void Application::configure_request_server_control_client(Requests::RequestContr
         return cookie;
     };
 
-    control_client.on_retrieve_authorization = [](int client_id, URL::URL const& url, Optional<HTTP::Cookie::PartitionContext> const& partition_context, Optional<ByteString> const& realm) -> Optional<Requests::RequestControlClient::Authorization> {
+    control_client.on_retrieve_authorization = [](int client_id, URL::URL const& url, Optional<HTTP::Cookie::PartitionContext> const& partition_context, Optional<u64> entry_id) -> Optional<Requests::RequestControlClient::Authorization> {
         auto session = the().session_for_request_server_client(client_id);
         auto top_level_site = authentication_partition(partition_context);
         if (!session || !top_level_site.has_value() || !the().request_server_client_may_use_cookies_in(client_id, partition_context))
             return {};
-        auto authorization = realm.has_value()
-            ? session->authentication_store.authorization_for_realm(*top_level_site, url, *realm)
+        auto authorization = entry_id.has_value()
+            ? session->authentication_store.authorization_for_entry(*top_level_site, url, *entry_id)
             : session->authentication_store.authorization_for_url(*top_level_site, url);
         return authorization.map([](auto& authorization) { return Requests::RequestControlClient::Authorization { move(authorization.value), authorization.entry }; });
     };

@@ -55,7 +55,7 @@ public:
     Function<void(int client_id)> on_client_disconnected;
     Function<String(int client_id, URL::URL const&, Optional<HTTP::Cookie::PartitionContext> const&, HTTP::Cookie::SameSiteContext)> on_retrieve_http_cookie;
     Function<bool(int client_id, String const& host)> on_look_up_known_hsts_host;
-    Function<Optional<Authorization>(int client_id, URL::URL const&, Optional<HTTP::Cookie::PartitionContext> const&, Optional<ByteString> const& realm)> on_retrieve_authorization;
+    Function<Optional<Authorization>(int client_id, URL::URL const&, Optional<HTTP::Cookie::PartitionContext> const&, Optional<u64> entry_id)> on_retrieve_authorization;
     Function<Optional<u64>(int client_id, URL::URL const&, Optional<HTTP::Cookie::PartitionContext> const&, ByteString const& realm)> on_look_up_authentication_entry;
     Function<void(int client_id, URL::URL const&, Optional<HTTP::Cookie::PartitionContext> const&, ByteString const& realm, u64 entry_id)> on_reject_authentication_entry;
     Function<void(int client_id, u64 prompt_id, u64 page_id, URL::URL const&, Optional<HTTP::Cookie::PartitionContext> const&, ByteString const& realm, Function<void(Optional<u64> entry_id)> on_complete)> on_prompt_for_credentials;
@@ -101,7 +101,7 @@ private:
     virtual void network_usage(Vector<NetworkUsage> usage, u64 interval_microseconds) override;
     virtual void rejected_certificate(ByteString host, u16 port, ByteString fingerprint, CertificateError, ByteString details) override;
     virtual void client_disconnected(int client_id) override;
-    virtual void retrieve_http_cookie(int client_id, u64 request_id, RequestServer::RequestType request_type, u64 cookie_request_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, HTTP::Cookie::SameSiteContext same_site_context, bool wants_authorization, Optional<ByteString> authentication_realm) override;
+    virtual void retrieve_http_cookie(int client_id, u64 request_id, RequestServer::RequestType request_type, u64 cookie_request_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, HTTP::Cookie::SameSiteContext same_site_context, bool wants_authorization, Optional<u64> authentication_entry_id) override;
     virtual void look_up_known_hsts_host(int client_id, u64 lookup_id, String host) override;
     virtual void look_up_authentication_entry(int client_id, u64 lookup_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, ByteString realm) override;
     virtual void prompt_for_credentials(int client_id, u64 prompt_id, u64 page_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, ByteString realm) override;

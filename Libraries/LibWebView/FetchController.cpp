@@ -257,7 +257,7 @@ RefPtr<Web::Fetch::Engine::NetworkTransportHandle> NetworkLoader::load_over_the_
             m_silent_auth_cookie_status = HTTP::Cookie::SameSiteStatus::CrossSite;
         request.set_same_site_context({ .status = *m_silent_auth_cookie_status, .is_top_level_navigation = false, .is_safe_method = request.same_site_context().is_safe_method });
     }
-    auto protocol_request = client->client().start_request(request.method(), request.url().value(), request.same_site_context(), *headers, request.body(), request.cache_mode(), request.include_credentials(), transfer_lease, {}, Requests::RequestClient::CacheMissNotification::No, originating_page_id, request.network_isolation_key(), request.web_request_type(), request.web_request_document_url(), {}, {}, request.redirect_chain_id(), request.allows_http_authentication(), request.authentication_realm());
+    auto protocol_request = client->client().start_request(request.method(), request.url().value(), request.same_site_context(), *headers, request.body(), request.cache_mode(), request.include_credentials(), transfer_lease, {}, Requests::RequestClient::CacheMissNotification::No, originating_page_id, request.network_isolation_key(), request.web_request_type(), request.web_request_document_url(), {}, {}, request.redirect_chain_id(), request.allows_http_authentication(), request.authentication_entry_id());
     if (!protocol_request) {
         on_complete(false, {}, "Failed to start network request"sv, {});
         return nullptr;

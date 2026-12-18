@@ -1060,7 +1060,7 @@ fn stored_credentials_are_sent() {
         start_for_url(&client, 0, &format!("http://127.0.0.1:{}/", http_server.port()));
         let cookie_request = take_cookie_request(&mut service).await;
         assert!(cookie_request.wants_authorization);
-        assert!(cookie_request.authentication_realm.is_none());
+        assert!(cookie_request.authentication_entry_id.is_none());
         answer_cookie_request_with_stored_credentials(&service, &cookie_request);
         let storage_request = wait_for_storage_request(&mut service).await;
         assert!(storage_request.rejected_authentication_entry_id.is_none());
@@ -1363,17 +1363,14 @@ fn stored_credentials_do_not_replace_those_of_a_request() {
         wait_for_storage_request(&mut service).await;
 
         client.post(request_server::messages::StartRequest {
-            authentication_realm: Some(ByteString(b"realm".to_vec())),
+            authentication_entry_id: Some(STORED_AUTHENTICATION_ENTRY_ID),
             ..request(2, &url)
         });
         let cookie_request = take_cookie_request(&mut service).await;
         assert!(cookie_request.wants_authorization);
         assert_eq!(
-            cookie_request
-                .authentication_realm
-                .as_ref()
-                .map(|realm| realm.0.as_slice()),
-            Some(b"realm".as_slice())
+            cookie_request.authentication_entry_id,
+            Some(STORED_AUTHENTICATION_ENTRY_ID)
         );
         answer_cookie_request_with_stored_credentials(&service, &cookie_request);
         wait_for_storage_request(&mut service).await;

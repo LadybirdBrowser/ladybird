@@ -38,10 +38,18 @@ void spin_until(StringView what, Function<bool()> condition)
 
 struct ProtectedServer {
     size_t unauthenticated_request_count { 0 };
+    size_t request_count_without_credentials { 0 };
+    bool misdirects_the_next_request { false };
     Vector<ByteString> titles;
     Test::PageServer server { [this](StringView path, StringView request_head) {
         if (!path.starts_with("/protected/"sv))
             return Test::PageResponse { .body = "<title>open</title>"sv };
+        if (!request_head.contains("Authorization:"sv))
+            ++request_count_without_credentials;
+        if (misdirects_the_next_request) {
+            misdirects_the_next_request = false;
+            return Test::PageResponse { .status = "421 Misdirected Request"sv };
+        }
         if (!request_head.contains(AUTHORIZATION)) {
             ++unauthenticated_request_count;
             return Test::PageResponse { .status = "401 Unauthorized"sv, .headers = CHALLENGE, .body = "<title>denied</title>"sv };
@@ -84,6 +92,13 @@ struct TestView {
     void decline_to_sign_in()
     {
         view->authentication_closed(prompt_request_id, {});
+    }
+
+    // Signs in with the wrong password, and stores the right one before the fetch that follows asks for credentials.
+    void sign_in_and_replace_the_credentials(URL::URL const& url)
+    {
+        sign_in("wrong"sv);
+        WebView::Application::default_session().authentication_store.set_credentials("http://127.0.0.1"_utf16, url, "test"sv, { "user"sv, "password"sv });
     }
 
     // Adds an iframe to the page, whose title becomes the titles of the documents that its iframes loaded.
@@ -250,6 +265,37 @@ static Test::PageResponse respond_to_a_navigation_through_a_service_worker(Strin
     if (!request_head.contains(AUTHORIZATION))
         return Test::PageResponse { .status = "401 Unauthorized"sv, .headers = CHALLENGE, .body = "<title>denied</title>"sv };
     return Test::PageResponse { .body = "<title>signed in</title>"sv };
+}
+
+TEST_CASE(a_navigation_does_not_send_credentials_that_replaced_those_of_its_prompt)
+{
+    Test::HeadlessTestEnvironment environment { "TestHTTPAuthenticationReplaced"sv };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    ProtectedServer server;
+    TestView test { load_theme() };
+
+    test.load(server.url("/protected/page"sv));
+    test.wait_for_prompt(1);
+    test.sign_in_and_replace_the_credentials(server.url("/protected/page"sv));
+    test.wait_for_title("/protected/page"sv);
+    EXPECT_EQ(server.request_count_without_credentials, 2u);
+    EXPECT_EQ(test.prompt_count, 1u);
+}
+
+TEST_CASE(a_navigation_on_a_new_connection_does_not_send_credentials_that_replaced_those_of_its_prompt)
+{
+    Test::HeadlessTestEnvironment environment { "TestHTTPAuthenticationReplacedMisdirected"sv };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    ProtectedServer server;
+    TestView test { load_theme() };
+
+    test.load(server.url("/protected/page"sv));
+    test.wait_for_prompt(1);
+    server.misdirects_the_next_request = true;
+    test.sign_in_and_replace_the_credentials(server.url("/protected/page"sv));
+    test.wait_for_title("/protected/page"sv);
+    EXPECT_EQ(server.request_count_without_credentials, 3u);
+    EXPECT_EQ(test.prompt_count, 1u);
 }
 
 TEST_CASE(a_navigation_whose_fetch_does_not_send_stored_credentials_prompts_once)
@@ -519,6 +565,44 @@ TEST_CASE(a_fetch_of_a_page_prompts_for_credentials)
     test.wait_for_title("status 200 again"sv);
     EXPECT_EQ(test.prompt_count, 3u);
     EXPECT(test.page_cover_changes.is_empty());
+}
+
+TEST_CASE(a_fetch_sends_the_credentials_of_a_realm_outside_their_directory)
+{
+    Test::HeadlessTestEnvironment environment { "TestHTTPAuthenticationFetchRealm"sv };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    ProtectedServer server;
+    TestView test { load_theme() };
+
+    test.load(server.url("/open"sv));
+    test.wait_for_title("open"sv);
+    test.fetch_and_show_the_status(server.url("/protected/deeper/data"sv));
+    test.wait_for_prompt(1);
+    test.sign_in();
+    test.wait_for_title("status 200"sv);
+
+    auto unauthenticated_request_count = server.unauthenticated_request_count;
+    test.fetch_and_show_the_status(server.url("/protected/data"sv));
+    test.wait_for_title("status 200 again"sv);
+    EXPECT_EQ(server.unauthenticated_request_count, unauthenticated_request_count + 1);
+    EXPECT_EQ(test.prompt_count, 1u);
+}
+
+TEST_CASE(a_fetch_does_not_send_credentials_that_replaced_those_of_its_prompt)
+{
+    Test::HeadlessTestEnvironment environment { "TestHTTPAuthenticationFetchReplaced"sv };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    ProtectedServer server;
+    TestView test { load_theme() };
+
+    test.load(server.url("/open"sv));
+    test.wait_for_title("open"sv);
+    test.fetch_and_show_the_status(server.url("/protected/data"sv));
+    test.wait_for_prompt(1);
+    test.sign_in_and_replace_the_credentials(server.url("/protected/data"sv));
+    test.wait_for_title("status 200"sv);
+    EXPECT_EQ(server.request_count_without_credentials, 2u);
+    EXPECT_EQ(test.prompt_count, 1u);
 }
 
 TEST_CASE(a_fetch_that_stops_closes_its_prompt)

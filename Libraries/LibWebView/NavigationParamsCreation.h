@@ -108,7 +108,7 @@ private:
     void cancel_the_prompt_for_credentials();
     Utf16String top_level_site_of_authentication_entries() const;
     void fetch_with_credentials(ByteString const& realm, AuthenticationStore::Credentials);
-    void fetch_again_for_credentials();
+    void fetch_again_with_authentication_entry(AuthenticationStore::EntryId);
     NonnullRefPtr<Web::HTML::PolicyContainer> create_a_policy_container_from_a_fetch_response(Web::Fetch::Infrastructure::Response const&, bool environment_is_a_non_secure_context) const;
     void finish();
 

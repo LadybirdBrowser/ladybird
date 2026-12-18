@@ -440,8 +440,8 @@ pub struct Request {
     /// The Set-Cookie and Strict-Transport-Security headers of a 304 that freshened the stored response, which the
     /// stored response that the client sees carries, as the cache keeps no such headers.
     not_modified_storage_headers: Vec<Header>,
-    /// The realm of the challenge whose stored credentials the request sends, in place of those that cover its URL.
-    authentication_realm: Option<Vec<u8>>,
+    /// The authentication entry whose stored credentials the request sends, in place of those that cover its URL.
+    authentication_entry_id: Option<u64>,
     /// The stored credentials that the request sends. They are no header of the request, so the disk cache does not
     /// keep them, and webRequest listeners do not see them.
     stored_authorization: Option<StoredAuthorization>,
@@ -579,7 +579,7 @@ pub struct FetchParameters {
     pub originating_page_id: Option<u64>,
     /// What the webRequest listeners of extensions see of the request, if they may see it.
     pub web_request: Option<WebRequestHints>,
-    pub authentication_realm: Option<Vec<u8>>,
+    pub authentication_entry_id: Option<u64>,
 }
 
 /// Where a webRequest listener redirects a request to: a URL, or a data: URL, whose MIME type and body answer the
@@ -1078,7 +1078,7 @@ impl Request {
                 appended_cookie_header: false,
                 not_modified_storage_headers: Vec::new(),
                 cache_validator_headers: Vec::new(),
-                authentication_realm: parameters.authentication_realm,
+                authentication_entry_id: parameters.authentication_entry_id,
                 stored_authorization: None,
                 sent_stored_authorization: false,
                 cached_response_is_to_credentials: false,
@@ -1202,7 +1202,7 @@ impl Request {
             notify_on_cache_miss: false,
             originating_page_id: None,
             web_request: None,
-            authentication_realm: None,
+            authentication_entry_id: None,
         };
         let request = Self::new(server, client, RequestType::Imported, parameters);
         {
@@ -1545,7 +1545,7 @@ impl Request {
             notify_on_cache_miss: false,
             originating_page_id: None,
             web_request: None,
-            authentication_realm: None,
+            authentication_entry_id: None,
         };
         let request = Self::new(server, client, RequestType::Connect, parameters);
         {
@@ -1807,13 +1807,13 @@ impl Request {
     }
 
     /// Whether the request sends the HTTP authentication credentials that the Hub process stores. A request with
-    /// credentials of its own, in a header or in its URL, sends them only for the realm of a challenge. A request that
+    /// credentials of its own, in a header or in its URL, sends them only for an authentication entry. A request that
     /// was answered with supplied credentials sends only those, as libcurl sends no credentials of its own along with
     /// an `Authorization` header.
     fn sends_stored_credentials(&self) -> bool {
         !self.was_answered_with_supplied_credentials
             && !self.request_headers.contains(b"Authorization")
-            && (self.authentication_realm.is_some() || !self.url.includes_credentials())
+            && (self.authentication_entry_id.is_some() || !self.url.includes_credentials())
     }
 
     /// Takes the cookie string and the stored credentials that the Hub process retrieved for the request. Returns false
@@ -2606,7 +2606,7 @@ impl Request {
                 notify_on_cache_miss: false,
                 originating_page_id: None,
                 web_request: None,
-                authentication_realm: self.authentication_realm.clone(),
+                authentication_entry_id: self.authentication_entry_id,
             },
         );
     }
@@ -3565,7 +3565,7 @@ impl Request {
                 partition_context: self.cookie_partition_context(),
                 same_site_context: self.same_site_context,
                 wants_authorization: self.sends_stored_credentials(),
-                authentication_realm: self.authentication_realm.clone().map(ByteString),
+                authentication_entry_id: self.authentication_entry_id,
             });
         if !is_sent {
             self.network_error = Some(Requests_NetworkError::RequestServerDied);

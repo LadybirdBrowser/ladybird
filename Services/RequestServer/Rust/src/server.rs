@@ -1655,7 +1655,7 @@ impl Server {
                     chain_id: request.web_request_chain_id,
                     allows_http_authentication: request.allows_http_authentication,
                 }),
-                authentication_realm: request.authentication_realm.map(|realm| realm.0),
+                authentication_entry_id: request.authentication_entry_id,
             },
         );
         self.keep_request(client, request_id, fetch);

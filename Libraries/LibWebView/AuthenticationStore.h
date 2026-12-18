@@ -42,7 +42,7 @@ public:
     Optional<Authorization> authorization_for_url(Utf16String const& top_level_site, URL::URL const&) const;
 
     // The URL joins the protection space of the entry.
-    Optional<Authorization> authorization_for_realm(Utf16String const& top_level_site, URL::URL const&, ByteString const& realm);
+    Optional<Authorization> authorization_for_entry(Utf16String const& top_level_site, URL::URL const&, EntryId);
 
     Optional<EntryId> entry_for_realm(Utf16String const& top_level_site, URL::URL const&, ByteString const& realm) const;
 

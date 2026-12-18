@@ -876,8 +876,10 @@ bool NavigationParamsCreation::prompt_for_credentials()
             [&](AuthenticationStore::Credentials& credentials) { self->fetch_with_credentials(realm, move(credentials)); },
             [&](ViewImplementation::CredentialsOfAnotherRequest) {
                 // The credentials may be for another realm. Those for this realm cover the URL from here on.
-                if (self->m_session->authentication_store.authorization_for_realm(self->top_level_site_of_authentication_entries(), self->m_request->current_url(), realm).has_value())
-                    self->fetch_again_for_credentials();
+                auto& store = self->m_session->authentication_store;
+                auto site = self->top_level_site_of_authentication_entries();
+                if (auto entry = store.entry_for_realm(site, self->m_request->current_url(), realm); entry.has_value() && store.authorization_for_entry(site, self->m_request->current_url(), *entry).has_value())
+                    self->fetch_again_with_authentication_entry(*entry);
                 else if (!self->prompt_for_credentials())
                     self->continue_after_response();
             });
@@ -901,10 +903,10 @@ Utf16String NavigationParamsCreation::top_level_site_of_authentication_entries()
 void NavigationParamsCreation::fetch_with_credentials(ByteString const& realm, AuthenticationStore::Credentials credentials)
 {
     m_authentication_entry_of_the_prompt = m_session->authentication_store.set_credentials(top_level_site_of_authentication_entries(), m_request->current_url(), realm, move(credentials));
-    fetch_again_for_credentials();
+    fetch_again_with_authentication_entry(*m_authentication_entry_of_the_prompt);
 }
 
-void NavigationParamsCreation::fetch_again_for_credentials()
+void NavigationParamsCreation::fetch_again_with_authentication_entry(AuthenticationStore::EntryId entry)
 {
     if (m_fetch_controller)
         m_fetch_controller->hand_over_requester();
@@ -918,6 +920,7 @@ void NavigationParamsCreation::fetch_again_for_credentials()
         m_request->set_body(Web::Fetch::Infrastructure::FetchBody::from_bytes(*source));
     }
 
+    m_request->set_authentication(Web::Fetch::Infrastructure::Request::AuthenticationEntryForURL { m_request->current_url().serialize(URL::ExcludeFragment::Yes), entry });
     fetch_the_next_response();
 }
 
