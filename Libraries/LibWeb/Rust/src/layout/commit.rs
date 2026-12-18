@@ -569,13 +569,19 @@ impl<'tree> Commit<'_, 'tree> {
             "committed path-like fragment carries no computed SVG path"
         );
         let row_existed_before_this_commit = prepared_row == PreparedRow::ExistedBeforeThisCommit;
-        self.replace_committed_fragment_link(
+        let new_parent = self.note_fragment_link_change(
             node,
             link,
             link_change,
             row_existed_before_this_commit,
+            new_holder,
             enclosing_line_root_changes,
         );
+        self.arena_mut().note_scroll_offset_may_leave_range(node);
+        // A layout pass bumps no epoch, so its geometry is laid out against the epoch the node has now.
+        let epoch_of_laid_out_geometry = self.arena().data(node).fragment_cache_epoch;
+        self.arena_mut()
+            .set_committed_fragment_link(node, link.clone(), Some(epoch_of_laid_out_geometry));
         // NB: A row keeps the containing block stamped on it while that stays the containing block its link names. A
         //     row stamped with none, because its containing block had no row yet, is stamped again.
         if (row_existed_before_this_commit && link_change.paint_order_link_inputs_changed)
@@ -666,22 +672,17 @@ impl<'tree> Commit<'_, 'tree> {
         self.arena_mut().gather_layout_style_snapshot_geometry(node);
         // NB: A link can change what orders the painting of a box that keeps its fragment, such as whether collapsed
         //     columns hide it.
-        if !row_existed_before_this_commit
-            && new_holder.is_some_and(|parent| {
-                self.arena().data(node).parent.get() == parent
-                    && !node_painting::is_fragmented_inline(&self.arena().paintable_rows(), node)
-                    && !node_painting::is_fragmented_inline(&self.arena().paintable_rows(), parent)
-                    && !self
-                        .arena()
-                        .paint_state()
-                        .visual_context
-                        .positioned_descendants
-                        .contains_key(&parent)
-            })
-        {
+        if new_parent.is_some_and(|parent| {
+            !self
+                .arena()
+                .paint_state()
+                .visual_context
+                .positioned_descendants
+                .contains_key(&parent)
+        }) {
             // Both the box and its paint parent got new rows with current order stamps,
-            // dirty ink overflow and invalidated hit testing. Placing the box also stamped
-            // its ancestors. Neither has a line owner or an old positioned subtree to notify.
+            // dirty ink overflow and invalidated hit testing. Neither has a line owner
+            // or an old positioned subtree to notify.
             let inputs = crate::painting::paint_order_plan::PaintOrderInputs::gather_with_link(
                 &self.arena().paintable_rows(),
                 node,
@@ -780,14 +781,17 @@ impl<'tree> Commit<'_, 'tree> {
         }
     }
 
-    fn replace_committed_fragment_link(
+    /// Report the paint changes before replacing the link. Return the box's
+    /// paint parent where both it and the box have just gained rows.
+    fn note_fragment_link_change(
         &mut self,
         node: formatting_context::Node,
         link: &fragment_tree::FragmentLink,
         change: fragment_tree::LinkChange,
         row_existed_before_this_commit: bool,
+        new_holder: Option<Node>,
         enclosing_line_root_changes: LineRootChanges,
-    ) {
+    ) -> Option<Node> {
         let fragment = &link.fragment;
         // NB: A box that position-visibility hides or shows again leaves or joins the paint tree while its row lives,
         //     which the incremental update of the visual contexts does not follow.
@@ -797,6 +801,45 @@ impl<'tree> Commit<'_, 'tree> {
                 .request_full_visual_context_rebuild(
                     crate::painting::visual_context::dirty::VisualContextUpdateScope::FreshTree,
                 );
+        }
+        let painted_geometry_lives_in_enclosing_line_root = {
+            let data = self.arena().data(node);
+            node_facts::node_is_fragmented_inline(data, node_facts::node_style_view(data))
+        };
+        if !row_existed_before_this_commit && !painted_geometry_lives_in_enclosing_line_root {
+            let parent = self.arena().data(node).parent.get();
+            let new_parent = new_holder.filter(|&holder| {
+                holder == parent && !node_painting::is_fragmented_inline(&self.arena().paintable_rows(), holder)
+            });
+            // A new box starts with no containing block. Where its parent is its
+            // containing block and already committed, record it now. Otherwise
+            // the end of the commit will stamp it.
+            let block = link.placement.containing_block;
+            if !block.is_invalid()
+                && block == parent
+                && (new_parent.is_some()
+                    || (self.was_met(block)
+                        && !self.broken_boxes.contains_key(&block.slot_index())
+                        && self.arena().paintable_row_is_populated(block)))
+            {
+                self.arena_mut()
+                    .paintable_rows_mut()
+                    .paintable_data_mut(node)
+                    .containing_block = block;
+            }
+            // Populating a new parent already dirtied its ink overflow and placing
+            // it stamped its ancestors. Nothing can read them during commit.
+            if new_parent != Some(block) {
+                self.arena_mut().note_new_box_placement(node);
+            }
+            if change.scrollable_overflow_changed {
+                self.arena_mut().update_viewport_background_and_scroll_state(
+                    node,
+                    change.had_scrollable_overflow,
+                    fragment.scrollable_overflow.has_scrollable_overflow,
+                );
+            }
+            return new_parent;
         }
         let offset_changed = !row_existed_before_this_commit || change.offset_changed;
         // record_lines_hit_test_items() emits an EmptyEditable target only without paint
@@ -829,10 +872,6 @@ impl<'tree> Commit<'_, 'tree> {
         // The fragment stays the same when only the link's margins or parent-decided facts change, but margin-box clip
         // paths, line clamp clips and overflow read those.
         let mut fragment_content_changed = change.fragment_identity_changed || change.shown_as_changed;
-        let painted_geometry_lives_in_enclosing_line_root = {
-            let data = self.arena().data(node);
-            node_facts::node_is_fragmented_inline(data, node_facts::node_style_view(data))
-        };
         if painted_geometry_lives_in_enclosing_line_root {
             // A fragmented inline's geometry is read from its line root's pieces. Comparing it with
             // the fragment's temporary offset would dirty identical inlines on every relayout; their
@@ -845,24 +884,6 @@ impl<'tree> Commit<'_, 'tree> {
             }
             fragment_content_changed |= enclosing_line_root_changes.fragment_changed;
         } else if offset_changed {
-            // A new box starts with no containing block. Where its parent is its containing
-            // block and already committed, record it now. Reporting the new placement
-            // below will invalidate the parent's ink overflow. This saves revisiting the link and
-            // sending the same change again at the end of the commit.
-            if !row_existed_before_this_commit {
-                let block = link.placement.containing_block;
-                if !block.is_invalid()
-                    && self.arena().data(node).parent.get() == block
-                    && self.was_met(block)
-                    && !self.broken_boxes.contains_key(&block.slot_index())
-                    && self.arena().paintable_row_is_populated(block)
-                {
-                    self.arena_mut()
-                        .paintable_rows_mut()
-                        .paintable_data_mut(node)
-                        .containing_block = block;
-                }
-            }
             paint_change |= RowPaintChange::PLACE;
         }
         // NewRow already covers both the box and its descendants.
@@ -874,16 +895,7 @@ impl<'tree> Commit<'_, 'tree> {
             self.arena_mut()
                 .note_visual_context_box_dirty(node, VisualContextBoxDirtyKind::RecommittedInPlace);
         }
-        if !row_existed_before_this_commit && !painted_geometry_lives_in_enclosing_line_root {
-            self.arena_mut().note_new_box_placement(node);
-            if change.scrollable_overflow_changed {
-                self.arena_mut().update_viewport_background_and_scroll_state(
-                    node,
-                    change.had_scrollable_overflow,
-                    fragment.scrollable_overflow.has_scrollable_overflow,
-                );
-            }
-        } else if change.scrollable_overflow_changed {
+        if change.scrollable_overflow_changed {
             self.arena_mut().note_scrollable_overflow_change(
                 node,
                 change.had_scrollable_overflow,
@@ -895,11 +907,7 @@ impl<'tree> Commit<'_, 'tree> {
         } else {
             self.arena_mut().note_paint_change(node, paint_change);
         }
-        self.arena_mut().note_scroll_offset_may_leave_range(node);
-        // A layout pass bumps no epoch, so its geometry is laid out against the epoch the node has now.
-        let epoch_of_laid_out_geometry = self.arena().data(node).fragment_cache_epoch;
-        self.arena_mut()
-            .set_committed_fragment_link(node, link.clone(), Some(epoch_of_laid_out_geometry));
+        None
     }
 
     fn set_box_fragments(&mut self, slot: NodeSlotId, fragments: &[fragment_tree::SlotFragment<'_>]) {
