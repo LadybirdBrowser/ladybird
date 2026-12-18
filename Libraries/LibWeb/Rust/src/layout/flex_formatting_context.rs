@@ -3502,13 +3502,92 @@ impl<'pass> FlexFormattingContext<'pass> {
         } else {
             formatting_context::BaselineSet::First
         };
-        formatting_context::box_baseline_with_content_baselines(
+        let box_ = self.flex_items[index].box_;
+        let (baseline, source) = formatting_context::box_baseline_and_source(
             &self.run.pass,
-            self.flex_items[index].box_,
+            box_,
             metrics,
             baseline_set,
             extras.content_baselines,
-        )
+        );
+        if !self.run.pass.frame.is_transposed() {
+            return baseline;
+        }
+        if baseline_set == formatting_context::BaselineSet::Last
+            && let Some(baseline) = self.scroll_container_last_baseline(index)
+        {
+            return baseline;
+        }
+        // https://drafts.csswg.org/css-writing-modes-4/#line-orientation
+        // NB: The line-over side of the lines of an item in vertical-lr is their block-end side, so they are mirrored
+        //     within themselves where they are placed, which moves the alphabetic baselines they give the item.
+        let line_over_is_block_end =
+            self.flex_item_details[index].inputs.style.writing_mode() == writing_mode::VERTICAL_LR;
+        match source {
+            formatting_context::BoxBaselineSource::Content if line_over_is_block_end => {
+                baseline
+                    + formatting_context::mirror_shift_of_child_baseline(
+                        &self.run.pass,
+                        box_,
+                        metrics,
+                        extras.content_baselines,
+                        baseline_set,
+                        formatting_context::ChildBaselineSource::Own,
+                    )
+            }
+            formatting_context::BoxBaselineSource::Content | formatting_context::BoxBaselineSource::Other => baseline,
+            // NB: In a vertical container, a scroll container whose last baseline set is the legacy block-end margin
+            //     edge one synthesizes its baseline instead, as it gives the container too.
+            formatting_context::BoxBaselineSource::Synthesized
+            | formatting_context::BoxBaselineSource::LegacyBlockEndEdge => self
+                .synthesized_baseline_of_item(index)
+                .distance_from_margin_box_start(metrics),
+        }
+    }
+
+    /// For an item that is a scroll container in a vertical container, the last baseline of its contents, from its
+    /// margin-box block-start edge, both to align by and to give the container.
+    fn scroll_container_last_baseline(&self, index: usize) -> Option<CssPixels> {
+        let box_ = self.flex_items[index].box_;
+        let extras = &self.flex_item_details[index];
+        let last = extras.content_baselines.last?;
+        // INTEROP: In a vertical flex container, other engines align a scroll container by the last baseline of its
+        //          contents, rather than by its block-end margin edge.
+        // FIXME: So would a line-clamp container, by its last line before the clamp point, but its content baselines
+        //        don't stop there yet.
+        if !self.run.pass.frame.is_transposed()
+            || !self.facts(box_).is_scroll_container()
+            || block_formatting_context::is_line_clamp_container(&self.facts(box_))
+        {
+            return None;
+        }
+        let metrics = &extras.cells;
+        let collapsed = metrics.uses_collapsing_borders_model();
+        // https://drafts.csswg.org/css-writing-modes-4/#line-orientation
+        let last = if extras.inputs.style.writing_mode() == writing_mode::VERTICAL_LR {
+            last + extras.content_baselines.last_mirror_shift
+        } else {
+            last
+        };
+        // https://drafts.csswg.org/css-align-3/#baseline-export
+        // "if the position of a scroll container's first/last baseline is outside its border edge, that baseline's
+        // position is clamped to the border edge."
+        let border_box_top = metrics.margin_top() - metrics.margin_box_top(collapsed);
+        let border_box_bottom = border_box_top + metrics.border_box_block_size(collapsed);
+        Some(metrics.margin_box_top(collapsed) + last.max(border_box_top).min(border_box_bottom))
+    }
+
+    /// Which baseline the item synthesizes where it has none of its own, both to align by and to give the container.
+    fn synthesized_baseline_of_item(&self, index: usize) -> formatting_context::SynthesizedBaseline {
+        if !self.run.pass.frame.is_transposed() {
+            return formatting_context::SynthesizedBaseline::default();
+        }
+        formatting_context::SynthesizedBaseline {
+            // https://drafts.csswg.org/css-writing-modes-4/#line-orientation
+            line_under_is_block_start: self.flex_item_details[index].inputs.style.writing_mode()
+                == writing_mode::VERTICAL_LR,
+            central: formatting_context::dominant_baseline_is_central(self.style(self.run.box_)),
+        }
     }
 
     // https://drafts.csswg.org/css-flexbox-1/#valdef-align-items-baseline
@@ -5054,6 +5133,13 @@ impl<'pass> FlexFormattingContext<'pass> {
             last_mirror_shift: endmost_line.map_or_else(CssPixels::default, |line_index| {
                 self.mirror_shift_of_line_baseline(line_index, formatting_context::BaselineSet::Last)
             }),
+            inline_alignment_mirror_shift: endmost_line.map_or_else(CssPixels::default, |line_index| {
+                self.mirror_shift_of_line_baseline_for_purpose(
+                    line_index,
+                    formatting_context::BaselineSet::Last,
+                    formatting_context::BaselinePurpose::InlineAlignment,
+                )
+            }),
         };
     }
 
@@ -5144,6 +5230,36 @@ impl<'pass> FlexFormattingContext<'pass> {
     ) -> Option<CssPixels> {
         let (item, baseline_set) = self.baseline_item_of_line(line_index, baseline_set)?;
         let source = self.baseline_source_for_item(item);
+        if self.exports_scroll_container_last_baseline(item, baseline_set)
+            && let Some(baseline) = self.scroll_container_last_baseline(item)
+        {
+            let metrics = &self.flex_item_details[item].cells;
+            return Some(
+                self.item_content_offset(item).y - metrics.margin_box_top(metrics.uses_collapsing_borders_model())
+                    + baseline,
+            );
+        }
+        // NB: The item synthesizes the baseline it aligns by in place of a legacy block-end margin edge one, and gives
+        //     the container that one, too.
+        let metrics = &self.flex_item_details[item].cells;
+        if self.run.pass.frame.is_transposed()
+            && source != formatting_context::ChildBaselineSource::Synthesized
+            && formatting_context::box_baseline_and_source(
+                &self.run.pass,
+                self.flex_items[item].box_,
+                metrics,
+                baseline_set,
+                self.flex_item_details[item].content_baselines,
+            )
+            .1 == formatting_context::BoxBaselineSource::LegacyBlockEndEdge
+        {
+            return Some(
+                self.item_content_offset(item).y - metrics.margin_box_top(metrics.uses_collapsing_borders_model())
+                    + self
+                        .synthesized_baseline_of_item(item)
+                        .distance_from_margin_box_start(metrics),
+            );
+        }
         formatting_context::baseline_of_laid_out_child_for_purpose(
             &self.run.pass,
             formatting_context::LaidOutChild {
@@ -5155,7 +5271,20 @@ impl<'pass> FlexFormattingContext<'pass> {
             baseline_set,
             source,
             purpose,
+            self.synthesized_baseline_of_item(item),
         )
+    }
+
+    /// Whether the baseline of `baseline_set` that `item` gives the container is the last baseline of its contents, as
+    /// a scroll container, with its mirror shift applied already.
+    fn exports_scroll_container_last_baseline(
+        &self,
+        item: usize,
+        baseline_set: formatting_context::BaselineSet,
+    ) -> bool {
+        baseline_set == formatting_context::BaselineSet::Last
+            && self.baseline_source_for_item(item) != formatting_context::ChildBaselineSource::Synthesized
+            && self.scroll_container_last_baseline(item).is_some()
     }
 
     /// The mirror shift of the baseline the line at `line_index` gives the container, see
@@ -5165,15 +5294,33 @@ impl<'pass> FlexFormattingContext<'pass> {
         line_index: usize,
         baseline_set: formatting_context::BaselineSet,
     ) -> CssPixels {
+        self.mirror_shift_of_line_baseline_for_purpose(
+            line_index,
+            baseline_set,
+            formatting_context::BaselinePurpose::Container,
+        )
+    }
+
+    fn mirror_shift_of_line_baseline_for_purpose(
+        &self,
+        line_index: usize,
+        baseline_set: formatting_context::BaselineSet,
+        purpose: formatting_context::BaselinePurpose,
+    ) -> CssPixels {
         self.baseline_item_of_line(line_index, baseline_set)
             .map_or_else(CssPixels::default, |(item, baseline_set)| {
-                formatting_context::mirror_shift_of_child_baseline(
+                // NB: The last baseline of a scroll container's contents is exported where mirroring puts it already.
+                if self.exports_scroll_container_last_baseline(item, baseline_set) {
+                    return CssPixels::default();
+                }
+                formatting_context::mirror_shift_of_child_baseline_for_purpose(
                     &self.run.pass,
                     self.flex_items[item].box_,
                     &self.flex_item_details[item].cells,
                     self.flex_item_details[item].content_baselines,
                     baseline_set,
                     self.baseline_source_for_item(item),
+                    purpose,
                 )
             })
     }

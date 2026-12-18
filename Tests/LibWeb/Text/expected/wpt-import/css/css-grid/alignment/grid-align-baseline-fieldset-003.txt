@@ -1,0 +1,9 @@
+Harness status: OK
+
+Found 4 tests
+
+4 Pass
+Pass	.target > * 1
+Pass	.target > * 2
+Pass	.target > * 3
+Pass	.target > * 4

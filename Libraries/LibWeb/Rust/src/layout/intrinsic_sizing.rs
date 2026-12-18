@@ -658,14 +658,7 @@ pub(super) fn baselines_of_orthogonal_flow(
 ) -> Option<formatting_context::DerivedBaselines> {
     let result = lay_out_orthogonal_flow(pass, scope, constraints, Some(content_block_size)).result;
     let own_frame = formatting_context::frame_established_by(&pass, scope.node);
-    formatting_context::orthogonal_flow_baselines(
-        result.baselines,
-        content_block_size,
-        &pass,
-        scope.node,
-        pass.frame,
-        own_frame,
-    )
+    formatting_context::orthogonal_flow_baselines(result.baselines, content_block_size, pass.frame, own_frame)
 }
 
 /// The layout of a box that establishes an orthogonal flow, in its own frame, that measures its content inline size in

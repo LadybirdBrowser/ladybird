@@ -4593,7 +4593,10 @@ impl<'pass> BlockFormattingContext<'pass> {
         marker_line: OutsideMarkerLine,
     ) -> (CssPixels, CssPixels) {
         let style = self.style(list_item);
-        let strut_ascent = line_builder::LineBuilder::baseline_for_style(style, style.line_height());
+        // NB: The marker's extents lie around its first baseline, the dominant baseline of its line, which the strut's
+        //     dominant baseline lines up with.
+        let strut_ascent = line_builder::LineBuilder::baseline_for_style(style, style.line_height())
+            - formatting_context::distance_from_alphabetic_to_dominant_baseline(style);
         let baseline = strut_ascent.max(marker_line.ascent);
         (
             baseline,
@@ -8150,12 +8153,13 @@ impl<'pass> BlockFormattingContext<'pass> {
                 baselines.last = Some(last);
                 baselines.last_mirror_shift = contributed.last_mirror_shift;
             }
-            if let Some(inline_alignment) = contributed.inline_alignment {
-                baselines.inline_alignment = Some(
-                    baselines
-                        .inline_alignment
-                        .map_or(inline_alignment, |baseline| baseline.max(inline_alignment)),
-                );
+            if let Some(inline_alignment) = contributed.inline_alignment
+                && baselines
+                    .inline_alignment
+                    .is_none_or(|baseline| inline_alignment >= baseline)
+            {
+                baselines.inline_alignment = Some(inline_alignment);
+                baselines.inline_alignment_mirror_shift = contributed.inline_alignment_mirror_shift;
             }
         };
         let mut root_line_count = 0;
@@ -8227,6 +8231,11 @@ impl<'pass> BlockFormattingContext<'pass> {
                 note_baselines(
                     formatting_context::DerivedBaselines {
                         inline_alignment: column_baselines.inline_alignment.or(column_baselines.last),
+                        inline_alignment_mirror_shift: if column_baselines.inline_alignment.is_some() {
+                            column_baselines.inline_alignment_mirror_shift
+                        } else {
+                            column_baselines.last_mirror_shift
+                        },
                         ..column_baselines
                     }
                     .moved_down_by(row_block_offset),
@@ -8870,7 +8879,8 @@ impl<'pass> BlockFormattingContext<'pass> {
         if baselines.first.is_none() && root_facts.produces_line_box_fragment_when_empty() {
             let style = self.style(self.run.box_);
             let line_height = style.line_height();
-            let baseline = line_builder::LineBuilder::baseline_for_style(style, line_height);
+            let baseline = line_builder::LineBuilder::baseline_for_style(style, line_height)
+                - formatting_context::distance_from_alphabetic_to_dominant_baseline(style);
             // NB: That line is mirrored within itself in vertical-lr, as derive_baselines_from_lines describes.
             let mirror_shift = if style.writing_mode() == writing_mode::VERTICAL_LR {
                 line_height - baseline - baseline
@@ -8883,6 +8893,7 @@ impl<'pass> BlockFormattingContext<'pass> {
                 inline_alignment: Some(baseline),
                 first_mirror_shift: mirror_shift,
                 last_mirror_shift: mirror_shift,
+                inline_alignment_mirror_shift: mirror_shift,
             };
         }
         self.record_derived_baselines_of_root_box(baselines);
@@ -9853,7 +9864,7 @@ impl<'pass> BlockFormattingContext<'pass> {
     }
 }
 
-fn is_line_clamp_container(facts: &NodeFacts<'_>) -> bool {
+pub(crate) fn is_line_clamp_container(facts: &NodeFacts<'_>) -> bool {
     let style = facts.style();
     let computed_continue = style.continue_();
     // https://drafts.csswg.org/css-overflow-4/#continue

@@ -4069,6 +4069,7 @@ impl<'pass> TableFormattingContext<'pass> {
             last_mirror_shift: visible_rows.last().map_or_else(CssPixels::default, |&row_index| {
                 self.rows[row_index].baseline_mirror_shift
             }),
+            inline_alignment_mirror_shift: CssPixels::default(),
         });
     }
 

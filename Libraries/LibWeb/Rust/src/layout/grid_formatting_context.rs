@@ -4557,6 +4557,10 @@ impl<'pass> GridFormattingContext<'pass> {
             }
         }
         // https://drafts.csswg.org/css-align-3/#synthesize-baseline
+        // NB: An item in vertical-lr synthesizes its baseline at the left edge of its border box, its line-under edge.
+        if self.item_line_under_is_left(item) {
+            return ColumnBaseline::uniform(item.extra_margin_left + metrics.margin_left);
+        }
         // NB: Other items synthesize their baselines at the right edge of their border boxes, which each contribution
         //     ends, less their right margins.
         let end_edges = item.extra_margin_right + metrics.margin_right;
@@ -4599,11 +4603,6 @@ impl<'pass> GridFormattingContext<'pass> {
     /// The first baseline of each item that aligns by it in its row, by its index, as it is laid out for its
     /// contribution to the rows.
     fn row_first_baselines_for_track_sizing(&self) -> Vec<Option<CssPixels>> {
-        // FIXME: Shim the rows where the items align by their central baselines too, once lines record their central
-        //        baseline, which the items align by, rather than the alphabetic one.
-        if self.rows_align_by_central_baselines() {
-            return Vec::new();
-        }
         self.items
             .iter()
             .map(|&item| {
@@ -4617,9 +4616,6 @@ impl<'pass> GridFormattingContext<'pass> {
     /// The distance from the end of its grid area to the last baseline of each item that aligns by it in its row, by
     /// its index, as it is laid out for its contribution to the rows.
     fn row_last_baselines_for_track_sizing(&self) -> Vec<Option<CssPixels>> {
-        if self.rows_align_by_central_baselines() {
-            return Vec::new();
-        }
         self.items
             .iter()
             .map(|&item| {
@@ -4714,13 +4710,7 @@ impl<'pass> GridFormattingContext<'pass> {
                     }
                 }
                 content_baselines = self.clamp_scroll_container_content_baselines(item, &metrics, content_baselines);
-                let baseline = formatting_context::box_baseline_with_content_baselines(
-                    &self.run.pass,
-                    item.box_,
-                    &metrics,
-                    baseline_set,
-                    content_baselines,
-                ) + self.row_baseline_mirror_shift(item, &metrics, content_baselines, baseline_set);
+                let baseline = self.row_baseline_from_contents(item, &metrics, content_baselines, baseline_set);
                 // NB: The item's outer block size contribution ends its grid area, after its min and max block sizes
                 //     apply to the size it was measured at.
                 if baseline_set == formatting_context::BaselineSet::Last {
@@ -4729,6 +4719,25 @@ impl<'pass> GridFormattingContext<'pass> {
                 baseline
             }
             // https://drafts.csswg.org/css-align-3/#synthesize-baseline
+            // NB: The central baseline is synthesized halfway across the border box, which the item's outer block size
+            //     contribution holds, less its margins.
+            None if self.rows_align_by_central_baselines() => {
+                let mut measured = metrics;
+                measured.set_content_block_size(
+                    self.max_content_contribution(item, Axis::Row)
+                        - item.extra_margin_top
+                        - item.extra_margin_bottom
+                        - measured.margin_box_top(collapsed)
+                        - measured.margin_box_bottom(collapsed),
+                );
+                let baseline = self
+                    .synthesized_row_baseline()
+                    .distance_from_margin_box_start(&measured);
+                if baseline_set == formatting_context::BaselineSet::Last {
+                    return self.max_content_contribution(item, Axis::Row) - item.extra_margin_top - baseline;
+                }
+                baseline
+            }
             // NB: The alphabetic baseline is synthesized from the line-under edge of the border box. Where that's the
             //     block-start edge, a last baseline is measured from the end of the item's outer block size contribution.
             None if self.line_under_is_block_start() => {
@@ -6187,6 +6196,7 @@ impl<'pass> GridFormattingContext<'pass> {
             last: self.baseline_of_items(formatting_context::BaselineSet::Last),
             first_mirror_shift: self.mirror_shift_of_items_baseline(formatting_context::BaselineSet::First),
             last_mirror_shift: self.mirror_shift_of_items_baseline(formatting_context::BaselineSet::Last),
+            inline_alignment_mirror_shift: CssPixels::default(),
         };
     }
 
@@ -6351,8 +6361,19 @@ impl<'pass> GridFormattingContext<'pass> {
         match baseline {
             Some(baseline) => margin_box_left + baseline,
             // https://drafts.csswg.org/css-align-3/#synthesize-baseline
+            // NB: The alphabetic baseline is synthesized from the line-under edge of the border box, which is the left
+            //     edge of an item in vertical-lr.
+            None if self.item_line_under_is_left(item) => item.extra_margin_left + metrics.margin_left,
             None => margin_box_left + metrics.content_inline_size() + metrics.border_box_right(collapsed),
         }
+    }
+
+    /// Whether the item establishes a vertical-lr orthogonal flow in a horizontal container, so that the line-under edge
+    /// of its border box is its left edge, at the start of the Column axis.
+    fn item_line_under_is_left(&self, item: GridItem) -> bool {
+        !self.run.pass.frame.is_transposed()
+            && self.item_establishes_orthogonal_flow(item)
+            && self.item_style(item).writing_mode() == writing_mode::VERTICAL_LR
     }
 
     // https://drafts.csswg.org/css-align-3/#baseline-values
@@ -6419,8 +6440,7 @@ impl<'pass> GridFormattingContext<'pass> {
     // https://drafts.csswg.org/css-writing-modes-4/#line-orientation
     // NB: The lines of an item in vertical-lr are mirrored within themselves as they are placed, since their line-over
     //     side is their block-end side, which moves the alphabetic baselines they give it. Those of an item in the
-    //     grid's own writing mode lie along the grid's Row axis, so they align where the lines put them. A central
-    //     baseline lies midway between the sides of its line, where mirroring leaves it.
+    //     grid's own writing mode lie along the grid's Row axis, so they align where the lines put them.
     fn row_baseline_mirror_shift(
         &self,
         item: GridItem,
@@ -6428,9 +6448,7 @@ impl<'pass> GridFormattingContext<'pass> {
         content_baselines: formatting_context::DerivedBaselines,
         baseline_set: formatting_context::BaselineSet,
     ) -> CssPixels {
-        if self.rows_align_by_central_baselines()
-            || self.item_style(item).writing_mode() != self.container_style.writing_mode()
-        {
+        if self.item_style(item).writing_mode() != self.container_style.writing_mode() {
             return CssPixels::default();
         }
         formatting_context::mirror_shift_of_child_baseline(
@@ -6441,6 +6459,73 @@ impl<'pass> GridFormattingContext<'pass> {
             baseline_set,
             formatting_context::ChildBaselineSource::Own,
         )
+    }
+
+    /// The baseline that the contents of `item`, with `metrics`, give it in its row, from its margin-box top edge.
+    fn row_baseline_from_contents(
+        &self,
+        item: GridItem,
+        metrics: &used_values::RootInputCells,
+        content_baselines: formatting_context::DerivedBaselines,
+        baseline_set: formatting_context::BaselineSet,
+    ) -> CssPixels {
+        if baseline_set == formatting_context::BaselineSet::Last
+            && let Some(baseline) = self.scroll_container_last_row_baseline(item, metrics, content_baselines)
+        {
+            return baseline;
+        }
+        formatting_context::box_baseline_with_content_baselines(
+            &self.run.pass,
+            item.box_,
+            metrics,
+            baseline_set,
+            content_baselines,
+        ) + self.row_baseline_mirror_shift(item, metrics, content_baselines, baseline_set)
+    }
+
+    /// For an item that is a scroll container in a vertical grid, the last baseline of its contents, from its
+    /// margin-box top edge, both to align by and to give the container.
+    fn scroll_container_last_row_baseline(
+        &self,
+        item: GridItem,
+        metrics: &used_values::RootInputCells,
+        content_baselines: formatting_context::DerivedBaselines,
+    ) -> Option<CssPixels> {
+        let last = content_baselines.last?;
+        // INTEROP: In a vertical grid, other engines align a scroll container by the last baseline of its contents,
+        //          rather than by its block-end margin edge.
+        // FIXME: So would a line-clamp container, by its last line before the clamp point, but its content baselines
+        //        don't stop there yet.
+        if !self.run.pass.frame.is_transposed()
+            || self.item_establishes_orthogonal_flow(item)
+            || !self.facts(item.box_).is_scroll_container()
+            || block_formatting_context::is_line_clamp_container(&self.facts(item.box_))
+        {
+            return None;
+        }
+        let collapsed = metrics.uses_collapsing_borders_model;
+        let mirror_shift = if self.line_under_is_block_start()
+            && self.item_style(item).writing_mode() == self.container_style.writing_mode()
+        {
+            content_baselines.last_mirror_shift
+        } else {
+            CssPixels::default()
+        };
+        // https://drafts.csswg.org/css-align-3/#baseline-export
+        // "if the position of a scroll container's first/last baseline is outside its border edge, that baseline's
+        // position is clamped to the border edge."
+        let border_box_top = metrics.margin_top - metrics.margin_box_top(collapsed);
+        let border_box_bottom = border_box_top + metrics.border_box_block_size(collapsed);
+        Some(metrics.margin_box_top(collapsed) + (last + mirror_shift).max(border_box_top).min(border_box_bottom))
+    }
+
+    /// Which baseline an item synthesizes in its row where it has none of its own, both to align by and to give the
+    /// container.
+    fn synthesized_row_baseline(&self) -> formatting_context::SynthesizedBaseline {
+        formatting_context::SynthesizedBaseline {
+            line_under_is_block_start: self.line_under_is_block_start(),
+            central: self.rows_align_by_central_baselines(),
+        }
     }
 
     /// The distance from the start of the item's grid area to its first baseline, or from the end of its area to its
@@ -6456,19 +6541,9 @@ impl<'pass> GridFormattingContext<'pass> {
             formatting_context::BaselineSet::Last => content_baselines.last.is_some(),
         };
         let distance_from_margin_box_top = if !self.item_establishes_orthogonal_flow(item) && has_content_baseline {
-            formatting_context::box_baseline_with_content_baselines(
-                &self.run.pass,
-                item.box_,
-                &metrics,
-                baseline_set,
-                content_baselines,
-            ) + self.row_baseline_mirror_shift(item, &metrics, content_baselines, baseline_set)
-        } else if self.line_under_is_block_start() {
-            // https://drafts.csswg.org/css-align-3/#synthesize-baseline
-            // NB: The alphabetic baseline is synthesized from the line-under edge of the border box.
-            metrics.margin_top
+            self.row_baseline_from_contents(item, &metrics, content_baselines, baseline_set)
         } else {
-            metrics.margin_box_top(collapsed) + metrics.content_block_size() + metrics.border_box_bottom(collapsed)
+            self.synthesized_row_baseline().distance_from_margin_box_start(&metrics)
         };
         match baseline_set {
             formatting_context::BaselineSet::First => item.extra_margin_top + distance_from_margin_box_top,
@@ -6647,6 +6722,25 @@ impl<'pass> GridFormattingContext<'pass> {
             .expect("a grid item is laid out before its baselines are read")
     }
 
+    /// Whether the baseline of `baseline_set` that `item` gives the container is the last baseline of its contents, as
+    /// a scroll container, with its mirror shift applied already.
+    fn exports_scroll_container_last_baseline(
+        &self,
+        item: GridItem,
+        baseline_set: formatting_context::BaselineSet,
+        source: formatting_context::ChildBaselineSource,
+    ) -> bool {
+        baseline_set == formatting_context::BaselineSet::Last
+            && source != formatting_context::ChildBaselineSource::Synthesized
+            && self
+                .scroll_container_last_row_baseline(
+                    item,
+                    &self.cells_of(item),
+                    self.laid_out_item(item).content_baselines,
+                )
+                .is_some()
+    }
+
     /// The baseline of `item`, once the grid placed it, relative to the grid container's margin edge.
     fn baseline_of_placed_item(
         &self,
@@ -6655,17 +6749,29 @@ impl<'pass> GridFormattingContext<'pass> {
         source: formatting_context::ChildBaselineSource,
     ) -> Option<CssPixels> {
         let laid_out_item = self.laid_out_item(item);
+        let metrics = self.cells_of(item);
+        if self.exports_scroll_container_last_baseline(item, baseline_set, source)
+            && let Some(baseline) =
+                self.scroll_container_last_row_baseline(item, &metrics, laid_out_item.content_baselines)
+        {
+            return Some(
+                laid_out_item.content_offset.unwrap_or_default().y
+                    - metrics.margin_box_top(metrics.uses_collapsing_borders_model)
+                    + baseline,
+            );
+        }
         formatting_context::baseline_of_laid_out_child_for_purpose(
             &self.run.pass,
             formatting_context::LaidOutChild {
                 node: item.box_,
-                metrics: &self.cells_of(item),
+                metrics: &metrics,
                 content_baselines: laid_out_item.content_baselines,
                 content_offset: laid_out_item.content_offset.unwrap_or_default(),
             },
             baseline_set,
             source,
             formatting_context::BaselinePurpose::Container,
+            self.synthesized_row_baseline(),
         )
     }
 
@@ -6709,6 +6815,10 @@ impl<'pass> GridFormattingContext<'pass> {
             _ => self.baseline_item(baseline_set),
         };
         baseline_item.map_or_else(CssPixels::default, |(item, source)| {
+            // NB: The last baseline of a scroll container's contents is exported where mirroring puts it already.
+            if self.exports_scroll_container_last_baseline(item, baseline_set, source) {
+                return CssPixels::default();
+            }
             formatting_context::mirror_shift_of_child_baseline(
                 &self.run.pass,
                 item.box_,
