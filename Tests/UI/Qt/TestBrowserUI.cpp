@@ -281,6 +281,12 @@ TEST_CASE(unsigned_extension_install_requires_opt_in_and_confirmation)
     EXPECT(!accept->isEnabled());
     confirmation->click();
     EXPECT(accept->isEnabled());
+    EXPECT(cancel->isDefault());
+    // Enter only presses the accept button while that has the focus.
+    accept->setFocus();
+    EXPECT(QTest::qWaitFor([&] { return accept->isDefault() && !cancel->isDefault(); }));
+    confirmation->setFocus();
+    EXPECT(QTest::qWaitFor([&] { return cancel->isDefault() && !accept->isDefault(); }));
     confirmation->click();
     EXPECT(!accept->isEnabled());
     prompt->reject();
