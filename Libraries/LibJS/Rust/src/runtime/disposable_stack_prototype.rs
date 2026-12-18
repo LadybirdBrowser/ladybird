@@ -15,6 +15,7 @@ use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{
     add_disposable_resource, call_function_object, dispose_resources, ordinary_create_from_constructor_of,
 };
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Completion, ThrowCompletionOr};
 use crate::runtime::disposable_stack::{DisposableStack, DisposableState};
 use crate::runtime::environment::InitializeBindingHint;
@@ -62,7 +63,7 @@ impl DisposableStackPrototype {
     }
 
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &vm.names;
+        let names = &NAMES;
         let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
         let define = |property_key: &PropertyKey, function, length| {
             object.define_native_function(vm, realm, property_key, function, length, attr, None);

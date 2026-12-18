@@ -18,6 +18,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::{Utf16FlyString, Utf16String};
+use libjs_rust::api::NAMES;
 use libjs_rust::api::{
     EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, ErrorType, Gc, GcRefCell, MarkedVec, Object, PropertyKey,
     Realm, Trace, Value, Vm,
@@ -51,17 +52,17 @@ unsafe extern "C" {
 const LIFECYCLE_CALLBACK_COUNT: usize = 9;
 
 /// The property key of the name of the lifecycle callback.
-fn lifecycle_callback_name(vm: &Vm, callback: LifecycleCallback) -> &PropertyKey {
+fn lifecycle_callback_name(callback: LifecycleCallback) -> &'static PropertyKey {
     match callback {
-        LifecycleCallback::ConnectedCallback => &vm.names.connectedCallback,
-        LifecycleCallback::DisconnectedCallback => &vm.names.disconnectedCallback,
-        LifecycleCallback::ConnectedMoveCallback => &vm.names.connectedMoveCallback,
-        LifecycleCallback::AdoptedCallback => &vm.names.adoptedCallback,
-        LifecycleCallback::AttributeChangedCallback => &vm.names.attributeChangedCallback,
-        LifecycleCallback::FormAssociatedCallback => &vm.names.formAssociatedCallback,
-        LifecycleCallback::FormResetCallback => &vm.names.formResetCallback,
-        LifecycleCallback::FormDisabledCallback => &vm.names.formDisabledCallback,
-        LifecycleCallback::FormStateRestoreCallback => &vm.names.formStateRestoreCallback,
+        LifecycleCallback::ConnectedCallback => &NAMES.connectedCallback,
+        LifecycleCallback::DisconnectedCallback => &NAMES.disconnectedCallback,
+        LifecycleCallback::ConnectedMoveCallback => &NAMES.connectedMoveCallback,
+        LifecycleCallback::AdoptedCallback => &NAMES.adoptedCallback,
+        LifecycleCallback::AttributeChangedCallback => &NAMES.attributeChangedCallback,
+        LifecycleCallback::FormAssociatedCallback => &NAMES.formAssociatedCallback,
+        LifecycleCallback::FormResetCallback => &NAMES.formResetCallback,
+        LifecycleCallback::FormDisabledCallback => &NAMES.formDisabledCallback,
+        LifecycleCallback::FormStateRestoreCallback => &NAMES.formStateRestoreCallback,
     }
 }
 
@@ -663,7 +664,7 @@ fn definition_attributes_from_constructor(
     };
 
     // 1. Let prototype be ? Get(constructor, "prototype").
-    let prototype_value = constructor.get(vm, &vm.names.prototype)?;
+    let prototype_value = constructor.get(vm, &NAMES.prototype)?;
 
     // 2. If prototype is not an Object, then throw a TypeError exception.
     if !prototype_value.is_object() {
@@ -682,7 +683,7 @@ fn definition_attributes_from_constructor(
         LifecycleCallback::AttributeChangedCallback,
     ] {
         // 1. Let callbackValue be ? Get(prototype, callbackName).
-        let callback_value = prototype.get(vm, lifecycle_callback_name(vm, callback_name))?;
+        let callback_value = prototype.get(vm, lifecycle_callback_name(callback_name))?;
 
         // 2. If callbackValue is not undefined, then set lifecycleCallbacks[callbackName] to the result of converting
         //    callbackValue to the Web IDL Function callback type.
@@ -695,7 +696,7 @@ fn definition_attributes_from_constructor(
     // 5. If lifecycleCallbacks["attributeChangedCallback"] is not null:
     if attributes.lifecycle_callbacks[LifecycleCallback::AttributeChangedCallback as usize].is_some() {
         // 1. Let observedAttributesIterable be ? Get(constructor, "observedAttributes").
-        let observed_attributes_iterable = constructor.get(vm, &vm.names.observedAttributes)?;
+        let observed_attributes_iterable = constructor.get(vm, &NAMES.observedAttributes)?;
 
         // 2. If observedAttributesIterable is not undefined, then set observedAttributes to the result of converting
         //    observedAttributesIterable to a sequence<DOMString>. Rethrow any exceptions from the conversion.
@@ -711,7 +712,7 @@ fn definition_attributes_from_constructor(
 
     // 6. Let disabledFeatures be an empty sequence<DOMString>.
     // 7. Let disabledFeaturesIterable be ? Get(constructor, "disabledFeatures").
-    let disabled_features_iterable = constructor.get(vm, &vm.names.disabledFeatures)?;
+    let disabled_features_iterable = constructor.get(vm, &NAMES.disabledFeatures)?;
 
     // 8. If disabledFeaturesIterable is not undefined, then set disabledFeatures to the result of converting
     //    disabledFeaturesIterable to a sequence<DOMString>. Rethrow any exceptions from the conversion.
@@ -734,7 +735,7 @@ fn definition_attributes_from_constructor(
         .any(|feature| *feature == Utf16String::from_ascii(b"shadow"));
 
     // 11. Let formAssociatedValue be ? Get( constructor, "formAssociated").
-    let form_associated_value = constructor.get(vm, &vm.names.formAssociated)?;
+    let form_associated_value = constructor.get(vm, &NAMES.formAssociated)?;
 
     // 12. Set formAssociated to the result of converting formAssociatedValue to a boolean.
     attributes.form_associated = form_associated_value.to_boolean();
@@ -749,7 +750,7 @@ fn definition_attributes_from_constructor(
             LifecycleCallback::FormStateRestoreCallback,
         ] {
             // 1. Let callbackValue be ? Get(prototype, callbackName).
-            let callback_value = prototype.get(vm, lifecycle_callback_name(vm, callback_name))?;
+            let callback_value = prototype.get(vm, lifecycle_callback_name(callback_name))?;
 
             // 2. If callbackValue is not undefined, then set lifecycleCallbacks[callbackName] to the result of
             //    converting callbackValue to the Web IDL Function callback type.

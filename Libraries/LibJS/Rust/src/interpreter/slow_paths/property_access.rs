@@ -37,6 +37,7 @@ use crate::layout::value::Value;
 use crate::runtime::array::Array;
 use crate::runtime::array_buffer::{ElementType, Order};
 use crate::runtime::canonical_index::{CanonicalIndex, CanonicalIndexType};
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::ecmascript_function_object::as_ecmascript_function_object;
 use crate::runtime::error::ErrorKind;
@@ -464,7 +465,7 @@ pub fn get_length(vm: &Vm, pc: u32, instruction: &op::GetLength, values: &mut op
             vm,
             GetByIdMode::Length,
             || base_text(vm),
-            &vm.names.length,
+            &NAMES.length,
             base_value,
             base_value,
             cache,
@@ -636,7 +637,7 @@ fn put_by_value_with_keyed_store_cache(
             PropertyLookupCacheEntryType::AddOwnProperty => {
                 // NB: These are the checks of an addition through the cache of a put (see put_through_cache()).
                 let new_shape = entry.new_shape.expect("additions have a new shape");
-                if property_addition_is_cacheable(vm, &object, Some(property_key))
+                if property_addition_is_cacheable(&object, Some(property_key))
                     && entry
                         .prototype_chain_validity
                         .is_none_or(|validity| validity.is_valid())
@@ -1000,7 +1001,7 @@ pub fn put_private_by_id(
     let cache_key = private_access_cache_key(vm, private_environment);
     if let Some(key) = cache_key
         && values.base.is_object()
-        && let CachedPut::Done = put_through_cache(vm, values.base.as_object(), values.src, cache, key, None)
+        && let CachedPut::Done = put_through_cache(values.base.as_object(), values.src, cache, key, None)
     {
         return SlowPathControl::continue_at(pc + op::PutPrivateById::LENGTH);
     }
@@ -1266,7 +1267,7 @@ fn try_get_fast_property_name_iterator_data(
         if current.has_magical_length_property() {
             shadowing
                 .seen_non_enumerable_properties
-                .insert(ShadowingState::key(&vm.names.length));
+                .insert(ShadowingState::key(&NAMES.length));
         }
 
         current
@@ -1577,7 +1578,7 @@ pub fn try_put_by_id_cache(vm: &Vm, _pc: u32, instruction: &op::PutById, values:
     let cache = executable.property_lookup_cache(instruction.cache as usize);
     let property_key = executable.get_property_key(&instruction.property);
     matches!(
-        put_through_cache(vm, base.as_object(), values.src, cache, 0, Some(property_key)),
+        put_through_cache(base.as_object(), values.src, cache, 0, Some(property_key)),
         CachedPut::Done
     )
 }
@@ -1605,7 +1606,7 @@ pub fn try_get_by_id_cache_on_primitive(
     // NB: Strings have own properties for their indices and their length.
     if base.is_string()
         && (property_key.is_number()
-            || (property_key.is_string() && property_key.as_string() == vm.names.length.as_string()))
+            || (property_key.is_string() && property_key.as_string() == NAMES.length.as_string()))
     {
         return false;
     }
@@ -1666,7 +1667,7 @@ fn try_put_by_value_cache_impl(vm: &Vm, instruction: &op::PutByValue, values: &o
     let executable = vm.current_executable();
     let cache = executable.property_lookup_cache(instruction.cache as usize);
     matches!(
-        put_through_cache(vm, base.as_object(), values.src, cache, key.0, None),
+        put_through_cache(base.as_object(), values.src, cache, key.0, None),
         CachedPut::Done
     )
 }

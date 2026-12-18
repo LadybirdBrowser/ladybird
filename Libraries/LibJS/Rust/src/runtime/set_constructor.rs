@@ -12,6 +12,7 @@ use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{call_function_object, ordinary_create_from_constructor_of};
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Completion, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -48,13 +49,13 @@ impl SetConstructor {
                 Self::CLASS,
                 realm,
                 realm.function_prototype(),
-                Some(vm.names.Set.as_string().clone()),
+                Some(NAMES.Set.as_string().clone()),
             ),
         })
     }
 
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &vm.names;
+        let names = &NAMES;
 
         // 24.2.2.1 Set.prototype, https://tc39.es/ecma262/#sec-set.prototype
         object.define_direct_property(
@@ -109,7 +110,7 @@ impl SetConstructor {
         }
 
         // 5. Let adder be ? Get(set, "add").
-        let adder = set.get(vm, &vm.names.add)?;
+        let adder = set.get(vm, &NAMES.add)?;
 
         // 6. If IsCallable(adder) is false, throw a TypeError exception.
         if !adder.is_function() {

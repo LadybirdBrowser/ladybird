@@ -9,6 +9,7 @@
 use core::cell::Cell;
 use core::ops::Deref;
 
+use libjs_rust::api::NAMES;
 use libjs_rust::api::{
     Array, Attribute, EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, ErrorType, Gc, HostObject, JSHostClass,
     Object, PropertyAttributes, PropertyKey, RawNativeFunctionPointer, Realm, ThrowCompletionOr, Trace, Value, Vm,
@@ -93,7 +94,7 @@ pub(crate) fn define_pair_iterator_properties(
     prototype.define_direct_property(
         vm,
         &PropertyKey::from(vm.well_known_symbols().iterator),
-        prototype.get_without_side_effects(vm, &vm.names.entries),
+        prototype.get_without_side_effects(vm, &NAMES.entries),
         PropertyAttributes::new(Attribute::CONFIGURABLE | Attribute::WRITABLE),
     );
 }

@@ -11,6 +11,7 @@ use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -42,13 +43,13 @@ impl SymbolConstructor {
                 Self::CLASS,
                 realm,
                 realm.function_prototype(),
-                Some(vm.names.Symbol.as_string().clone()),
+                Some(NAMES.Symbol.as_string().clone()),
             ),
         })
     }
 
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &vm.names;
+        let names = &NAMES;
 
         // 20.4.2.9 Symbol.prototype, https://tc39.es/ecma262/#sec-symbol.prototype
         object.define_direct_property(

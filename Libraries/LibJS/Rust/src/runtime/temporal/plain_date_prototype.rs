@@ -16,6 +16,7 @@ use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::get_options_object;
 use crate::runtime::big_int::BigInt;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -94,7 +95,7 @@ impl PlainDatePrototype {
     }
 
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &vm.names;
+        let names = &NAMES;
 
         // 3.3.2 Temporal.PlainDate.prototype[ %Symbol.toStringTag% ], https://tc39.es/proposal-temporal/#sec-temporal.plaindate.prototype-%symbol.tostringtag%
         object.define_direct_property(
@@ -625,7 +626,7 @@ impl PlainDatePrototype {
             let object = item.as_object();
 
             // a. Let timeZoneLike be ? Get(item, "timeZone").
-            let time_zone_like = object.get(vm, &vm.names.timeZone)?;
+            let time_zone_like = object.get(vm, &NAMES.timeZone)?;
 
             // b. If timeZoneLike is undefined, then
             if time_zone_like.is_undefined() {
@@ -641,7 +642,7 @@ impl PlainDatePrototype {
                 time_zone = to_temporal_time_zone_identifier(vm, time_zone_like)?;
 
                 // ii. Let temporalTime be ? Get(item, "plainTime").
-                temporal_time = object.get(vm, &vm.names.plainTime)?;
+                temporal_time = object.get(vm, &NAMES.plainTime)?;
             }
         }
         // 4. Else,

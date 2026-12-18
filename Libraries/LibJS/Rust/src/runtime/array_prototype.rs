@@ -23,6 +23,7 @@ use crate::runtime::abstract_operations::{
 };
 use crate::runtime::array::{ARRAY_OBJECT_METHODS, Array, Holes, compare_array_elements, sort_indexed_properties};
 use crate::runtime::array_iterator::ArrayIterator;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::{AkDouble, ErrorType};
@@ -136,7 +137,7 @@ impl ArrayPrototype {
     }
 
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &vm.names;
+        let names = &NAMES;
         let attributes = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
         let define_native_function = |name: &PropertyKey, function: RawNativeFunctionPointer, length: i32| {
             object.define_native_function(vm, realm, name, function, length, attributes, None);
@@ -389,7 +390,7 @@ impl ArrayPrototype {
             append_to_new_array(vm.argument(i))?;
         }
 
-        new_array.set(vm, &vm.names.length, number(n), ShouldThrowExceptions::Yes)?;
+        new_array.set(vm, &NAMES.length, number(n), ShouldThrowExceptions::Yes)?;
         Ok(Value::from_object(new_array))
     }
 
@@ -884,13 +885,13 @@ impl ArrayPrototype {
 
         let length = length_of_array_like(vm, &this_object)?;
         if length == 0 {
-            this_object.set(vm, &vm.names.length, Value::from_i32(0), ShouldThrowExceptions::Yes)?;
+            this_object.set(vm, &NAMES.length, Value::from_i32(0), ShouldThrowExceptions::Yes)?;
             return Ok(Value::UNDEFINED);
         }
         let index = length - 1;
         let element = this_object.get(vm, &property_key(index))?;
         this_object.delete_property_or_throw(vm, &property_key(index))?;
-        this_object.set(vm, &vm.names.length, number(index), ShouldThrowExceptions::Yes)?;
+        this_object.set(vm, &NAMES.length, number(index), ShouldThrowExceptions::Yes)?;
         Ok(element)
     }
 
@@ -933,7 +934,7 @@ impl ArrayPrototype {
             )?;
         }
         let new_length_value = number(new_length);
-        this_object.set(vm, &vm.names.length, new_length_value, ShouldThrowExceptions::Yes)?;
+        this_object.set(vm, &NAMES.length, new_length_value, ShouldThrowExceptions::Yes)?;
         Ok(new_length_value)
     }
 
@@ -976,7 +977,7 @@ impl ArrayPrototype {
         }
         let length = length_of_array_like(vm, &this_object)?;
         if length == 0 {
-            this_object.set(vm, &vm.names.length, Value::from_i32(0), ShouldThrowExceptions::Yes)?;
+            this_object.set(vm, &NAMES.length, Value::from_i32(0), ShouldThrowExceptions::Yes)?;
             return Ok(Value::UNDEFINED);
         }
 
@@ -992,7 +993,7 @@ impl ArrayPrototype {
         }
 
         this_object.delete_property_or_throw(vm, &property_key(length - 1))?;
-        this_object.set(vm, &vm.names.length, number(length - 1), ShouldThrowExceptions::Yes)?;
+        this_object.set(vm, &NAMES.length, number(length - 1), ShouldThrowExceptions::Yes)?;
         Ok(first)
     }
 
@@ -1060,7 +1061,7 @@ impl ArrayPrototype {
             index += 1;
         }
 
-        new_array.set(vm, &vm.names.length, number(index), ShouldThrowExceptions::Yes)?;
+        new_array.set(vm, &NAMES.length, number(index), ShouldThrowExceptions::Yes)?;
         Ok(Value::from_object(new_array))
     }
 
@@ -1290,7 +1291,7 @@ impl ArrayPrototype {
         // 15. Perform ? Set(A, "length", 𝔽(actualDeleteCount), true).
         removed_elements.set(
             vm,
-            &vm.names.length,
+            &NAMES.length,
             number(actual_delete_count),
             ShouldThrowExceptions::Yes,
         )?;
@@ -1375,7 +1376,7 @@ impl ArrayPrototype {
         // 20. Perform ? Set(O, "length", 𝔽(len - actualDeleteCount + itemCount), true).
         this_object.set(
             vm,
-            &vm.names.length,
+            &NAMES.length,
             number(initial_length - actual_delete_count + item_count),
             ShouldThrowExceptions::Yes,
         )?;
@@ -1421,7 +1422,7 @@ impl ArrayPrototype {
             // c. If nextElement is not undefined or null, then
             if !value.is_nullish() {
                 // i. Let S be ? ToString(? Invoke(nextElement, "toLocaleString", « locales, options »)).
-                let locale_string_result = value.invoke(vm, &vm.names.toLocaleString, &[locales, options])?;
+                let locale_string_result = value.invoke(vm, &NAMES.toLocaleString, &[locales, options])?;
 
                 // ii. Set R to the string-concatenation of R and S.
                 let string = locale_string_result.to_utf16_string(vm)?;
@@ -1667,7 +1668,7 @@ impl ArrayPrototype {
         let array = vm.this_value().to_object(vm)?;
 
         // 2. Let func be ? Get(array, "join").
-        let mut func = array.get(vm, &vm.names.join)?;
+        let mut func = array.get(vm, &NAMES.join)?;
 
         // 3. If IsCallable(func) is false, set func to the intrinsic function %Object.prototype.toString%.
         if !func.is_function() {
@@ -1710,7 +1711,7 @@ impl ArrayPrototype {
             }
         }
 
-        this_object.set(vm, &vm.names.length, number(new_length), ShouldThrowExceptions::Yes)?;
+        this_object.set(vm, &NAMES.length, number(new_length), ShouldThrowExceptions::Yes)?;
         Ok(number(new_length))
     }
 
@@ -1831,7 +1832,7 @@ fn array_species_create_result(vm: &Vm, original_array: &Object, length: u64) ->
     //               « length ») is ArrayCreate(length).
     if original_array.is::<Array>()
         && original_array.shape().prototype() == Some(realm.array_prototype())
-        && original_array.shape().lookup(&vm.names.constructor).is_none()
+        && original_array.shape().lookup(&NAMES.constructor).is_none()
         && realm_watchpoints::array_species_is_unchanged(vm, realm)
     {
         return Ok(ArraySpeciesResult::Fresh(Array::create(vm, realm, length, None)?));
@@ -1845,7 +1846,7 @@ fn array_species_create_result(vm: &Vm, original_array: &Object, length: u64) ->
 
     let mut constructor = original_array.get_with_cache(
         vm,
-        &vm.names.constructor,
+        &NAMES.constructor,
         vm.static_property_lookup_cache(StaticPropertyLookupCacheSite::ArraySpeciesCreateConstructor),
     )?;
     if constructor.is_constructor() {

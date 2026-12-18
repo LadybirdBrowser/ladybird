@@ -26,6 +26,7 @@ use crate::layout::cell::Gc;
 use crate::layout::host_class::{JSVM, JSValue};
 use crate::layout::object::Object;
 use crate::layout::value::Value;
+use crate::runtime::common_property_names::NAMES;
 use crate::utf16::Utf16View;
 
 static LOG_ALL_EXCEPTIONS: AtomicBool = AtomicBool::new(false);
@@ -129,13 +130,13 @@ fn log_exception(vm: &Vm, value: Value) {
 // shows as the object stores it. Throws while the message is read are logged too, but read no message with a getter,
 // so that a getter that throws its own object cannot recurse.
 fn message_of_thrown_object(vm: &Vm, object: Gc<Object>) -> Value {
-    let stored_message = || object.get_without_side_effects(vm, &vm.names.message);
+    let stored_message = || object.get_without_side_effects(vm, &NAMES.message);
     // The embedder can throw before entering JavaScript. A getter needs a running execution context.
     if vm.running_execution_context().is_none() || IS_READING_MESSAGE_OF_THROWN_OBJECT.get() {
         return stored_message();
     }
     IS_READING_MESSAGE_OF_THROWN_OBJECT.set(true);
-    let message = object.get(vm, &vm.names.message);
+    let message = object.get(vm, &NAMES.message);
     IS_READING_MESSAGE_OF_THROWN_OBJECT.set(false);
     message.unwrap_or_else(|_| stored_message())
 }

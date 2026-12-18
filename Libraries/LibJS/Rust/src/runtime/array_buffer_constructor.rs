@@ -12,6 +12,7 @@ use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::array_buffer::{allocate_array_buffer, get_array_buffer_max_byte_length_option};
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::data_view::DataView;
 use crate::runtime::error::{ErrorKind, RangeError};
@@ -43,7 +44,7 @@ impl ArrayBufferConstructor {
                 Self::CLASS,
                 realm,
                 realm.function_prototype(),
-                Some(vm.names.ArrayBuffer.as_string().clone()),
+                Some(NAMES.ArrayBuffer.as_string().clone()),
             ),
         })
     }
@@ -52,7 +53,7 @@ impl ArrayBufferConstructor {
         // 25.1.5.2 ArrayBuffer.prototype, https://tc39.es/ecma262/#sec-arraybuffer.prototype
         object.define_direct_property(
             vm,
-            &vm.names.prototype,
+            &NAMES.prototype,
             Value::from_object(realm.intrinsics().array_buffer_prototype(vm)),
             PropertyAttributes::new(0),
         );
@@ -61,7 +62,7 @@ impl ArrayBufferConstructor {
         object.define_native_function(
             vm,
             realm,
-            &vm.names.isView,
+            &NAMES.isView,
             raw_native!(ArrayBufferConstructor::is_view),
             1,
             attr,
@@ -80,7 +81,7 @@ impl ArrayBufferConstructor {
 
         object.define_direct_property(
             vm,
-            &vm.names.length,
+            &NAMES.length,
             Value::from_i32(1),
             PropertyAttributes::new(Attribute::CONFIGURABLE),
         );
@@ -92,7 +93,7 @@ impl ArrayBufferConstructor {
         vm.throw_completion(
             ErrorKind::TypeError,
             ErrorType::ConstructorWithoutNew,
-            &[&vm.names.ArrayBuffer],
+            &[&NAMES.ArrayBuffer],
         )
     }
 

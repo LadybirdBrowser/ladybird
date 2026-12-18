@@ -19,6 +19,7 @@ use crate::runtime::abstract_operations::{
 };
 use crate::runtime::big_int::BigInt;
 use crate::runtime::big_int_algorithms;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::date::{is_offset_time_zone_identifier, parse_date_time_utc_offset};
 use crate::runtime::error::ErrorKind;
@@ -119,7 +120,7 @@ impl ZonedDateTimePrototype {
     }
 
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &vm.names;
+        let names = &NAMES;
 
         // 6.3.2 Temporal.ZonedDateTime.prototype[ %Symbol.toStringTag% ], https://tc39.es/proposal-temporal/#sec-temporal.zoneddatetime.prototype-%symbol.tostringtag%
         object.define_direct_property(
@@ -1050,7 +1051,7 @@ impl ZonedDateTimePrototype {
 
             // c. Perform ! CreateDataPropertyOrThrow(roundTo, "smallestUnit", paramString).
             round_to
-                .create_data_property_or_throw(vm, &vm.names.smallestUnit, param_string)
+                .create_data_property_or_throw(vm, &NAMES.smallestUnit, param_string)
                 .must();
             round_to
         }
@@ -1070,13 +1071,12 @@ impl ZonedDateTimePrototype {
         let rounding_mode = get_rounding_mode_option(vm, &round_to, RoundingMode::HalfExpand)?;
 
         // 9. Let smallestUnit be ? GetTemporalUnitValuedOption(roundTo, "smallestUnit", REQUIRED).
-        let smallest_unit =
-            get_temporal_unit_valued_option(vm, &round_to, &vm.names.smallestUnit, UnitDefault::Required)?;
+        let smallest_unit = get_temporal_unit_valued_option(vm, &round_to, &NAMES.smallestUnit, UnitDefault::Required)?;
 
         // 10. Perform ? ValidateTemporalUnitValue(smallestUnit, TIME, « DAY »).
         validate_temporal_unit_value(
             vm,
-            &vm.names.smallestUnit,
+            &NAMES.smallestUnit,
             smallest_unit,
             UnitGroup::Time,
             &[UnitValue::Unit(Unit::Day)],
@@ -1255,20 +1255,20 @@ impl ZonedDateTimePrototype {
 
         // 9. Let smallestUnit be ? GetTemporalUnitValuedOption(resolvedOptions, "smallestUnit", UNSET).
         let smallest_unit =
-            get_temporal_unit_valued_option(vm, &resolved_options, &vm.names.smallestUnit, UnitDefault::Unset)?;
+            get_temporal_unit_valued_option(vm, &resolved_options, &NAMES.smallestUnit, UnitDefault::Unset)?;
 
         // 10. Let showTimeZone be ? GetTemporalShowTimeZoneNameOption(resolvedOptions).
         let show_time_zone = get_temporal_show_time_zone_name_option(vm, &resolved_options)?;
 
         // 11. Perform ? ValidateTemporalUnitValue(smallestUnit, TIME).
-        validate_temporal_unit_value(vm, &vm.names.smallestUnit, smallest_unit, UnitGroup::Time, &[])?;
+        validate_temporal_unit_value(vm, &NAMES.smallestUnit, smallest_unit, UnitGroup::Time, &[])?;
 
         // 12. If smallestUnit is HOUR, throw a RangeError exception.
         if smallest_unit == UnitValue::Unit(Unit::Hour) {
             return vm.throw_completion(
                 ErrorKind::RangeError,
                 ErrorType::OptionIsNotValidValue,
-                &[&temporal_unit_to_string(Unit::Hour), &vm.names.smallestUnit],
+                &[&temporal_unit_to_string(Unit::Hour), &NAMES.smallestUnit],
             );
         }
 
@@ -1431,7 +1431,7 @@ impl ZonedDateTimePrototype {
 
             // c. Perform ! CreateDataPropertyOrThrow(directionParam, "direction", paramString).
             direction_param
-                .create_data_property_or_throw(vm, &vm.names.direction, param_string)
+                .create_data_property_or_throw(vm, &NAMES.direction, param_string)
                 .must();
             direction_param
         }

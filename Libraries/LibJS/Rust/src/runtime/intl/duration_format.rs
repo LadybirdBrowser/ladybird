@@ -20,6 +20,7 @@ use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{OptionDefault, OptionType, construct, get_option};
 use crate::runtime::big_fraction::BigFraction;
 use crate::runtime::big_int::SignedBigInteger;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -340,9 +341,9 @@ impl IntlObject for DurationFormat {
     }
 
     // 13.2.3 Internal slots, https://tc39.es/ecma402/#sec-Intl.DurationFormat-internal-slots
-    fn resolution_option_descriptors<'vm>(&self, vm: &'vm Vm) -> Vec<ResolutionOptionDescriptor<'vm>> {
+    fn resolution_option_descriptors(&self) -> Vec<ResolutionOptionDescriptor> {
         // The value of the [[ResolutionOptionDescriptors]] internal slot is « { [[Key]]: "nu", [[Property]]: "numberingSystem" } ».
-        vec![ResolutionOptionDescriptor::string("nu", &vm.names.numberingSystem)]
+        vec![ResolutionOptionDescriptor::string("nu", &NAMES.numberingSystem)]
     }
 }
 
@@ -450,8 +451,8 @@ pub struct DurationFormatPart {
     pub unit: Utf16String,
 }
 
-fn unit_to_property_key(vm: &Vm, unit: Unit) -> &PropertyKey {
-    let names = &vm.names;
+fn unit_to_property_key(unit: Unit) -> &'static PropertyKey {
+    let names = &NAMES;
     match unit {
         Unit::Years => &names.years,
         Unit::Months => &names.months,
@@ -467,8 +468,8 @@ fn unit_to_property_key(vm: &Vm, unit: Unit) -> &PropertyKey {
 }
 
 /// The string-concatenation of the unit's property key and "Display".
-fn unit_to_display_property_key(vm: &Vm, unit: Unit) -> &PropertyKey {
-    let names = &vm.names;
+fn unit_to_display_property_key(unit: Unit) -> &'static PropertyKey {
+    let names = &NAMES;
     match unit {
         Unit::Years => &names.yearsDisplay,
         Unit::Months => &names.monthsDisplay,
@@ -483,8 +484,8 @@ fn unit_to_display_property_key(vm: &Vm, unit: Unit) -> &PropertyKey {
     }
 }
 
-fn unit_to_number_format_property_key(vm: &Vm, unit: Unit) -> &PropertyKey {
-    let names = &vm.names;
+fn unit_to_number_format_property_key(unit: Unit) -> &'static PropertyKey {
+    let names = &NAMES;
     match unit {
         Unit::Years => &names.year,
         Unit::Months => &names.month,
@@ -609,7 +610,7 @@ pub fn get_duration_unit_options(
     previous_style: Option<ValueStyle>,
     two_digit_hours: bool,
 ) -> ThrowCompletionOr<DurationUnitOptions> {
-    let unit_property_key = unit_to_property_key(vm, unit);
+    let unit_property_key = unit_to_property_key(unit);
 
     // 1. Let style be ? GetOption(options, unit, STRING, stylesList, undefined).
     let style_value = get_option(
@@ -677,7 +678,7 @@ pub fn get_duration_unit_options(
     }
 
     // 5. Let displayField be the string-concatenation of unit and "Display".
-    let display_field = unit_to_display_property_key(vm, unit);
+    let display_field = unit_to_display_property_key(unit);
 
     // 6. Let display be ? GetOption(options, displayField, STRING, « "auto", "always" », displayDefault).
     let display_value = get_option(
@@ -784,7 +785,7 @@ pub fn format_numeric_hours(
     sign_displayed: bool,
 ) -> Vec<DurationFormatPart> {
     let realm = vm.current_realm().expect("FormatNumericHours runs in a realm");
-    let names = &vm.names;
+    let names = &NAMES;
 
     // 1. Let result be a new empty List.
     let mut result: Vec<DurationFormatPart> = Vec::new();
@@ -862,7 +863,7 @@ pub fn format_numeric_minutes(
     sign_displayed: bool,
 ) -> Vec<DurationFormatPart> {
     let realm = vm.current_realm().expect("FormatNumericMinutes runs in a realm");
-    let names = &vm.names;
+    let names = &NAMES;
 
     // 1. Let result be a new empty List.
     let mut result: Vec<DurationFormatPart> = Vec::new();
@@ -953,7 +954,7 @@ pub fn format_numeric_seconds(
     sign_displayed: bool,
 ) -> Vec<DurationFormatPart> {
     let realm = vm.current_realm().expect("FormatNumericSeconds runs in a realm");
-    let names = &vm.names;
+    let names = &NAMES;
 
     // 1. Let result be a new empty List.
     let mut result: Vec<DurationFormatPart> = Vec::new();
@@ -1234,7 +1235,7 @@ pub fn list_format_parts(
     partitioned_parts_list: Vec<Vec<DurationFormatPart>>,
 ) -> Vec<DurationFormatPart> {
     let realm = vm.current_realm().expect("ListFormatParts runs in a realm");
-    let names = &vm.names;
+    let names = &NAMES;
 
     // 1. Let lfOpts be OrdinaryObjectCreate(null).
     let list_format_options = Object::create(vm, realm, None);
@@ -1348,7 +1349,7 @@ pub fn partition_duration_format_pattern(
     let realm = vm
         .current_realm()
         .expect("PartitionDurationFormatPattern runs in a realm");
-    let names = &vm.names;
+    let names = &NAMES;
 
     // 1. Let result be a new empty List.
     let mut result: Vec<Vec<DurationFormatPart>> = Vec::new();
@@ -1377,7 +1378,7 @@ pub fn partition_duration_format_pattern(
         let unit = duration_instances_component.unit;
 
         // f. Let numberFormatUnit be the NumberFormat Unit value of the current row.
-        let number_format_unit = unit_to_number_format_property_key(vm, duration_instances_component.unit);
+        let number_format_unit = unit_to_number_format_property_key(duration_instances_component.unit);
 
         // g. If style is "numeric" or "2-digit", then
         if style == ValueStyle::Numeric || style == ValueStyle::TwoDigit {

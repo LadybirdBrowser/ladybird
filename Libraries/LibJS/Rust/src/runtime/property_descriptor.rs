@@ -12,6 +12,7 @@ use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::function_object::FunctionObject;
 use crate::layout::value::Value;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -61,31 +62,31 @@ pub fn from_property_descriptor(vm: &Vm, property_descriptor: &Option<PropertyDe
 
     let object = Object::create(vm, realm, Some(realm.object_prototype()));
     if let Some(value) = property_descriptor.value {
-        object.create_data_property_or_throw(vm, &vm.names.value, value).must();
+        object.create_data_property_or_throw(vm, &NAMES.value, value).must();
     }
     if let Some(writable) = property_descriptor.writable {
         object
-            .create_data_property_or_throw(vm, &vm.names.writable, Value::from_bool(writable))
+            .create_data_property_or_throw(vm, &NAMES.writable, Value::from_bool(writable))
             .must();
     }
     if let Some(get) = property_descriptor.get {
         object
-            .create_data_property_or_throw(vm, &vm.names.get, function_or_undefined(get))
+            .create_data_property_or_throw(vm, &NAMES.get, function_or_undefined(get))
             .must();
     }
     if let Some(set) = property_descriptor.set {
         object
-            .create_data_property_or_throw(vm, &vm.names.set, function_or_undefined(set))
+            .create_data_property_or_throw(vm, &NAMES.set, function_or_undefined(set))
             .must();
     }
     if let Some(enumerable) = property_descriptor.enumerable {
         object
-            .create_data_property_or_throw(vm, &vm.names.enumerable, Value::from_bool(enumerable))
+            .create_data_property_or_throw(vm, &NAMES.enumerable, Value::from_bool(enumerable))
             .must();
     }
     if let Some(configurable) = property_descriptor.configurable {
         object
-            .create_data_property_or_throw(vm, &vm.names.configurable, Value::from_bool(configurable))
+            .create_data_property_or_throw(vm, &NAMES.configurable, Value::from_bool(configurable))
             .must();
     }
     Value::from_object(object)
@@ -105,7 +106,7 @@ pub fn to_property_descriptor(vm: &Vm, argument: Value) -> ThrowCompletionOr<Pro
 
     // 3. Let hasEnumerable be ? HasProperty(Obj, "enumerable").
     // 4. If hasEnumerable is true, then
-    if let Some(enumerable) = object.get_if_present(vm, &vm.names.enumerable)? {
+    if let Some(enumerable) = object.get_if_present(vm, &NAMES.enumerable)? {
         // a. Let enumerable be ToBoolean(? Get(Obj, "enumerable")).
         let enumerable = enumerable.to_boolean();
 
@@ -115,7 +116,7 @@ pub fn to_property_descriptor(vm: &Vm, argument: Value) -> ThrowCompletionOr<Pro
 
     // 5. Let hasConfigurable be ? HasProperty(Obj, "configurable").
     // 6. If hasConfigurable is true, then
-    if let Some(configurable) = object.get_if_present(vm, &vm.names.configurable)? {
+    if let Some(configurable) = object.get_if_present(vm, &NAMES.configurable)? {
         // a. Let configurable be ToBoolean(? Get(Obj, "configurable")).
         let configurable = configurable.to_boolean();
 
@@ -126,14 +127,14 @@ pub fn to_property_descriptor(vm: &Vm, argument: Value) -> ThrowCompletionOr<Pro
     // 7. Let hasValue be ? HasProperty(Obj, "value").
     // 8. If hasValue is true, then
     // a. Let value be ? Get(Obj, "value").
-    if let Some(value) = object.get_if_present(vm, &vm.names.value)? {
+    if let Some(value) = object.get_if_present(vm, &NAMES.value)? {
         // b. Set desc.[[Value]] to value.
         descriptor.value = Some(value);
     }
 
     // 9. Let hasWritable be ? HasProperty(Obj, "writable").
     // 10. If hasWritable is true, then
-    if let Some(writable) = object.get_if_present(vm, &vm.names.writable)? {
+    if let Some(writable) = object.get_if_present(vm, &NAMES.writable)? {
         // a. Let writable be ToBoolean(? Get(Obj, "writable")).
         let writable = writable.to_boolean();
 
@@ -144,7 +145,7 @@ pub fn to_property_descriptor(vm: &Vm, argument: Value) -> ThrowCompletionOr<Pro
     // 11. Let hasGet be ? HasProperty(Obj, "get").
     // 12. If hasGet is true, then
     // a. Let getter be ? Get(Obj, "get").
-    if let Some(getter) = object.get_if_present(vm, &vm.names.get)? {
+    if let Some(getter) = object.get_if_present(vm, &NAMES.get)? {
         // b. If IsCallable(getter) is false and getter is not undefined, throw a TypeError exception.
         if !getter.is_function() && !getter.is_undefined() {
             return vm.throw_completion(ErrorKind::TypeError, ErrorType::AccessorBadField, &[&"get"]);
@@ -157,7 +158,7 @@ pub fn to_property_descriptor(vm: &Vm, argument: Value) -> ThrowCompletionOr<Pro
     // 13. Let hasSet be ? HasProperty(Obj, "set").
     // 14. If hasSet is true, then
     // a. Let setter be ? Get(Obj, "set").
-    if let Some(setter) = object.get_if_present(vm, &vm.names.set)? {
+    if let Some(setter) = object.get_if_present(vm, &NAMES.set)? {
         // b. If IsCallable(setter) is false and setter is not undefined, throw a TypeError exception.
         if !setter.is_function() && !setter.is_undefined() {
             return vm.throw_completion(ErrorKind::TypeError, ErrorType::AccessorBadField, &[&"set"]);

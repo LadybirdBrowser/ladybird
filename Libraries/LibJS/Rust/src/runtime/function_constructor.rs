@@ -16,6 +16,7 @@ use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::parser_error::ParserError;
 use crate::runtime::abstract_operations::{IntrinsicDefaultPrototype, get_prototype_from_constructor};
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::function_object::FunctionObject;
@@ -48,7 +49,7 @@ impl FunctionConstructor {
                 Self::CLASS,
                 realm,
                 realm.function_prototype(),
-                Some(vm.names.Function.as_string().clone()),
+                Some(NAMES.Function.as_string().clone()),
             ),
         })
     }
@@ -57,14 +58,14 @@ impl FunctionConstructor {
         // 20.2.2.2 Function.prototype, https://tc39.es/ecma262/#sec-function.prototype
         object.define_direct_property(
             vm,
-            &vm.names.prototype,
+            &NAMES.prototype,
             Value::from_object(realm.function_prototype()),
             PropertyAttributes::new(0),
         );
 
         object.define_direct_property(
             vm,
-            &vm.names.length,
+            &NAMES.length,
             Value::from_i32(1),
             PropertyAttributes::new(Attribute::CONFIGURABLE),
         );

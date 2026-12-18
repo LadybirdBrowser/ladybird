@@ -12,6 +12,7 @@
 //! every realm has its own of.
 
 use ak::{Utf16FlyString, Utf16String};
+use libjs_rust::api::NAMES;
 use libjs_rust::api::{
     Attribute, Error, Gc, HostFunction, JS_HOST_CLASS_FUNCTION, JS_HOST_CLASS_HAS_CONSTRUCTOR, JSCompletion,
     JSHostClass, JSHostFunctionHooks, JSObject, JSVM, Object, PrimitiveString, PropertyAttributes, Realm, Throw,
@@ -117,9 +118,9 @@ fn prototype_and_constructor(vm: &Vm, realm: Gc<Realm>, error: WebAssemblyError)
 
     // 20.5.6.3 Properties of the NativeError Prototype Objects, https://tc39.es/ecma262/#sec-properties-of-the-nativeerror-prototype-objects
     let prototype = Object::create(vm, realm, Some(realm.intrinsics().error_prototype(vm)));
-    prototype.define_direct_property(vm, &vm.names.name, name, attributes);
+    prototype.define_direct_property(vm, &NAMES.name, name, attributes);
     let empty = Value::from_string(PrimitiveString::create(vm, Utf16String::default()));
-    prototype.define_direct_property(vm, &vm.names.message, empty, attributes);
+    prototype.define_direct_property(vm, &NAMES.message, empty, attributes);
 
     // 20.5.6.2 Properties of the NativeError Constructors, https://tc39.es/ecma262/#sec-properties-of-the-nativeerror-constructors
     // SAFETY: The class is of kind JS_HOST_CLASS_FUNCTION, and the constructor has no host data.
@@ -136,15 +137,15 @@ fn prototype_and_constructor(vm: &Vm, realm: Gc<Realm>, error: WebAssemblyError)
     .upcast::<Object>();
     constructor.define_direct_property(
         vm,
-        &vm.names.prototype,
+        &NAMES.prototype,
         Value::from_object(prototype),
         PropertyAttributes::new(0),
     );
     let configurable = PropertyAttributes::new(Attribute::CONFIGURABLE);
-    constructor.define_direct_property(vm, &vm.names.name, name, configurable);
-    constructor.define_direct_property(vm, &vm.names.length, Value::from_i32(1), configurable);
+    constructor.define_direct_property(vm, &NAMES.name, name, configurable);
+    constructor.define_direct_property(vm, &NAMES.length, Value::from_i32(1), configurable);
 
-    prototype.define_direct_property(vm, &vm.names.constructor, Value::from_object(constructor), attributes);
+    prototype.define_direct_property(vm, &NAMES.constructor, Value::from_object(constructor), attributes);
 
     data.webassembly_error_prototypes[index].set(Some(prototype));
     data.webassembly_error_constructors[index].set(Some(constructor));
@@ -201,7 +202,7 @@ fn native_error(vm: &Vm, new_target: Gc<Object>, error: WebAssemblyError) -> Thr
     //     keeps, not its intrinsics.
     // https://tc39.es/ecma262/#sec-getprototypefromconstructor
     // 2. Let proto be ? Get(constructor, "prototype").
-    let mut prototype = new_target.get(vm, &vm.names.prototype)?;
+    let mut prototype = new_target.get(vm, &NAMES.prototype)?;
 
     // 3. If Type(proto) is not Object, then
     if !prototype.is_object() {
@@ -227,7 +228,7 @@ fn native_error(vm: &Vm, new_target: Gc<Object>, error: WebAssemblyError) -> Thr
         // b. Perform CreateNonEnumerableDataPropertyOrThrow(O, "message", msg).
         object.create_non_enumerable_data_property_or_throw(
             vm,
-            &vm.names.message,
+            &NAMES.message,
             Value::from_string(PrimitiveString::create(vm, message)),
         );
     }

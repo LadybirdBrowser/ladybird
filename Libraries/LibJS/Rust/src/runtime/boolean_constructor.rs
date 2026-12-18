@@ -13,6 +13,7 @@ use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::get_prototype_from_constructor;
 use crate::runtime::boolean_object::BooleanObject;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::intrinsics::Intrinsics;
@@ -41,7 +42,7 @@ impl BooleanConstructor {
                 Self::CLASS,
                 realm,
                 realm.function_prototype(),
-                Some(vm.names.Boolean.as_string().clone()),
+                Some(NAMES.Boolean.as_string().clone()),
             ),
         })
     }
@@ -50,14 +51,14 @@ impl BooleanConstructor {
         // 20.3.2.1 Boolean.prototype, https://tc39.es/ecma262/#sec-boolean.prototype
         object.define_direct_property(
             vm,
-            &vm.names.prototype,
+            &NAMES.prototype,
             Value::from_object(realm.intrinsics().boolean_prototype(vm)),
             PropertyAttributes::new(0),
         );
 
         object.define_direct_property(
             vm,
-            &vm.names.length,
+            &NAMES.length,
             Value::from_i32(1),
             PropertyAttributes::new(Attribute::CONFIGURABLE),
         );

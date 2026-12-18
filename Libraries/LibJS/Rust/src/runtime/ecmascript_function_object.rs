@@ -29,6 +29,7 @@ use crate::layout::object::{IndexedStorageKind, Object};
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{create_unmapped_arguments_object, new_call_environment};
 use crate::runtime::class_field_definition::{ClassElementName, ClassFieldDefinition};
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -86,8 +87,8 @@ pub static ECMASCRIPT_FUNCTION_OBJECT_METHODS: ObjectMethods = ObjectMethods {
     internal_get_own_property: EcmascriptFunctionObject::internal_get_own_property,
     // NB: Functions answer for "length", "name" and "prototype" before creating them lazily, whatever their shape
     //     holds. They answer for other names like ordinary objects.
-    is_cacheable_for_absence_of: |_, vm, property_key| {
-        *property_key != vm.names.prototype && *property_key != vm.names.length && *property_key != vm.names.name
+    is_cacheable_for_absence_of: |_, _, property_key| {
+        *property_key != NAMES.prototype && *property_key != NAMES.length && *property_key != NAMES.name
     },
     // NB: The non-enumerable lazy properties shadow enumerable ones of the prototype chain.
     eligible_for_own_property_enumeration_fast_path: Some(|object| {
@@ -444,7 +445,7 @@ impl EcmascriptFunctionObject {
         self.insert_properties(
             vm,
             0,
-            &[(&vm.names.length, attributes), (&vm.names.name, attributes)],
+            &[(&NAMES.length, attributes), (&NAMES.name, attributes)],
             &[Value::from_i32(self.function_length()), Value::from_string(name_string)],
         );
     }
@@ -472,46 +473,42 @@ impl EcmascriptFunctionObject {
         } else {
             let shape = self.shape();
             debug_assert!(
-                shape
-                    .lookup(&vm.names.length)
-                    .is_some_and(|metadata| metadata.offset == 0)
-                    && shape
-                        .lookup(&vm.names.name)
-                        .is_some_and(|metadata| metadata.offset == 1),
+                shape.lookup(&NAMES.length).is_some_and(|metadata| metadata.offset == 0)
+                    && shape.lookup(&NAMES.name).is_some_and(|metadata| metadata.offset == 1),
                 "a function with a lazy prototype has its length and name first"
             );
             2
         };
         if self.shape().property_count() == index {
-            self.define_direct_property(vm, &vm.names.prototype, Value::from_object(prototype), attributes);
+            self.define_direct_property(vm, &NAMES.prototype, Value::from_object(prototype), attributes);
             return;
         }
         self.insert_properties(
             vm,
             index,
-            &[(&vm.names.prototype, attributes)],
+            &[(&NAMES.prototype, attributes)],
             &[Value::from_object(prototype)],
         );
     }
 
     /// Whether the function has the property `property_key` without having made it yet, which looking it up makes.
     #[cfg(feature = "jit")]
-    pub(crate) fn has_lazy_property(&self, vm: &Vm, property_key: &PropertyKey) -> bool {
+    pub(crate) fn has_lazy_property(&self, property_key: &PropertyKey) -> bool {
         (self.has_flag(ecmascript_function_flags::HAS_LAZY_LENGTH_AND_NAME)
-            && (*property_key == vm.names.length || *property_key == vm.names.name))
+            && (*property_key == NAMES.length || *property_key == NAMES.name))
             || (self.has_flag(ecmascript_function_flags::MAY_NEED_LAZY_PROTOTYPE_INSTANTIATION)
-                && *property_key == vm.names.prototype)
+                && *property_key == NAMES.prototype)
     }
 
     pub(crate) fn reify_lazy_property(&self, vm: &Vm, property_key: &PropertyKey) {
         if self.has_flag(ecmascript_function_flags::HAS_LAZY_LENGTH_AND_NAME)
-            && (*property_key == vm.names.length || *property_key == vm.names.name)
+            && (*property_key == NAMES.length || *property_key == NAMES.name)
         {
             self.reify_lazy_length_and_name(vm);
         }
 
         if self.has_flag(ecmascript_function_flags::MAY_NEED_LAZY_PROTOTYPE_INSTANTIATION)
-            && *property_key == vm.names.prototype
+            && *property_key == NAMES.prototype
         {
             self.instantiate_lazy_prototype(vm);
         }
@@ -533,9 +530,9 @@ impl EcmascriptFunctionObject {
                 vm,
                 0,
                 &[
-                    (&vm.names.length, length_and_name_attributes),
-                    (&vm.names.name, length_and_name_attributes),
-                    (&vm.names.prototype, PropertyAttributes::new(Attribute::WRITABLE)),
+                    (&NAMES.length, length_and_name_attributes),
+                    (&NAMES.name, length_and_name_attributes),
+                    (&NAMES.prototype, PropertyAttributes::new(Attribute::WRITABLE)),
                 ],
                 &[
                     Value::from_i32(self.function_length()),
@@ -552,7 +549,7 @@ impl EcmascriptFunctionObject {
     /// The object a lazy "prototype" property holds, made as MakeConstructor would make it.
     fn create_prototype_object(&self, vm: &Vm) -> Gc<Object> {
         debug_assert!(
-            self.shape().lookup(&vm.names.prototype).is_none(),
+            self.shape().lookup(&NAMES.prototype).is_none(),
             "a function with a lazy prototype does not have one yet"
         );
         let realm = self.realm().expect("an ECMAScript function has a realm");
@@ -1005,8 +1002,7 @@ impl EcmascriptFunctionObject {
             configurable: Some(true),
             ..Default::default()
         };
-        self.define_property_or_throw(vm, &vm.names.name, &mut descriptor)
-            .must();
+        self.define_property_or_throw(vm, &NAMES.name, &mut descriptor).must();
     }
 
     pub fn set_inferred_name(&self, vm: &Vm, name: &ClassElementName, prefix: Option<&str>) {
@@ -1030,7 +1026,7 @@ impl EcmascriptFunctionObject {
 
     pub fn name(&self) -> Utf16FlyString {
         if self.has_flag(ecmascript_function_flags::HAS_CUSTOM_NAME)
-            && let Some(metadata) = self.shape().lookup(&Vm::of_cell(self).names.name)
+            && let Some(metadata) = self.shape().lookup(&NAMES.name)
         {
             let name = self.get_direct(metadata.offset);
             if name.is_string() {
@@ -1371,7 +1367,7 @@ impl EcmascriptFunctionObject {
         if self.has_simple_parameter_list() {
             arguments_object.define_direct_property(
                 vm,
-                &vm.names.callee,
+                &NAMES.callee,
                 Value::from_object(self.as_function_object_gc()),
                 PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE),
             );

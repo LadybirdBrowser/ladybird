@@ -15,6 +15,7 @@ use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::intl::intl_object::{IntlObject, ResolutionOptionDescriptor};
 use crate::runtime::object::MayInterfereWithIndexedPropertyAccess;
@@ -129,7 +130,7 @@ impl IntlObject for Segmenter {
     }
 
     // 19.2.3 Internal slots, https://tc39.es/ecma402/#sec-intl.segmenter-internal-slots
-    fn resolution_option_descriptors<'vm>(&self, _: &'vm Vm) -> Vec<ResolutionOptionDescriptor<'vm>> {
+    fn resolution_option_descriptors(&self) -> Vec<ResolutionOptionDescriptor> {
         // The value of the [[ResolutionOptionDescriptors]] internal slot is « ».
         Vec::new()
     }
@@ -147,7 +148,7 @@ pub fn create_segment_data_object(
     end_index: usize,
 ) -> ThrowCompletionOr<Gc<Object>> {
     let realm = vm.current_realm().expect("CreateSegmentDataObject runs in a realm");
-    let names = &vm.names;
+    let names = &NAMES;
 
     // 1. Let len be the length of string.
     let length = string.length_in_code_units();

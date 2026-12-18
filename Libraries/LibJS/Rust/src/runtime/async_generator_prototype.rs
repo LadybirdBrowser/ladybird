@@ -14,6 +14,7 @@ use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::call_function_object;
 use crate::runtime::async_generator::{AsyncGenerator, AsyncGeneratorState};
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Completion, CompletionType, Must, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -90,7 +91,7 @@ impl AsyncGeneratorPrototype {
         object.define_native_function(
             vm,
             realm,
-            &vm.names.next,
+            &NAMES.next,
             raw_native!(AsyncGeneratorPrototype::next),
             1,
             attr,
@@ -99,7 +100,7 @@ impl AsyncGeneratorPrototype {
         object.define_native_function(
             vm,
             realm,
-            &vm.names.return_,
+            &NAMES.return_,
             raw_native!(AsyncGeneratorPrototype::return_),
             1,
             attr,
@@ -108,7 +109,7 @@ impl AsyncGeneratorPrototype {
         object.define_native_function(
             vm,
             realm,
-            &vm.names.throw_,
+            &NAMES.throw_,
             raw_native!(AsyncGeneratorPrototype::throw_),
             1,
             attr,

@@ -23,6 +23,7 @@ use crate::runtime::abstract_operations::{call, call_function_object};
 use crate::runtime::array::Array;
 use crate::runtime::array_iterator::{ArrayIterator, iterated_array_like_element, iterated_array_like_length};
 use crate::runtime::async_from_sync_iterator_prototype::create_async_from_sync_iterator;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Completion, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -215,7 +216,7 @@ pub fn get_iterator_direct(vm: &Vm, object: Gc<Object>) -> ThrowCompletionOr<Gc<
     // 1. Let nextMethod be ? Get(obj, "next").
     let next_method = object.get_with_cache(
         vm,
-        &vm.names.next,
+        &NAMES.next,
         vm.static_property_lookup_cache(StaticPropertyLookupCacheSite::GetIteratorDirectNext),
     )?;
 
@@ -241,7 +242,7 @@ pub fn get_iterator_from_method_impl(
     // 3. Let nextMethod be ? Get(iterator, "next").
     let next_method = iterator.get_with_cache(
         vm,
-        &vm.names.next,
+        &NAMES.next,
         vm.static_property_lookup_cache(StaticPropertyLookupCacheSite::GetIteratorFromMethodNext),
     )?;
 
@@ -444,7 +445,7 @@ pub fn iterator_complete(vm: &Vm, iterator_result: Gc<Object>) -> ThrowCompletio
     Ok(iterator_result
         .get_with_cache(
             vm,
-            &vm.names.done,
+            &NAMES.done,
             vm.static_property_lookup_cache(StaticPropertyLookupCacheSite::IteratorCompleteDone),
         )?
         .to_boolean())
@@ -455,13 +456,13 @@ pub fn iterator_value(vm: &Vm, iterator_result: Gc<Object>) -> ThrowCompletionOr
     // 1. Return ? Get(iterResult, "value").
     iterator_result.get_with_cache(
         vm,
-        &vm.names.value,
+        &NAMES.value,
         vm.static_property_lookup_cache(StaticPropertyLookupCacheSite::IteratorValueValue),
     )
 }
 
 // NB: We must not retrieve the iterated value in an observable manner when IteratorStep is invoked. In the slow path,
-//     we have to access the value via get(vm.names.value), so we must take care to avoid this.
+//     we have to access the value via get(NAMES.value), so we must take care to avoid this.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum WithValue {
     No,
@@ -598,7 +599,7 @@ fn iterator_close_impl(
 
     // 3. Let innerResult be Completion(GetMethod(iterator, "return")).
     let mut inner_result: ThrowCompletionOr<Value> = Ok(Value::UNDEFINED);
-    let get_method_result = iterator.get_method_with_cache(vm, &vm.names.return_, return_method_cache);
+    let get_method_result = iterator.get_method_with_cache(vm, &NAMES.return_, return_method_cache);
     if let Err(throw) = get_method_result {
         inner_result = Err(throw);
     }

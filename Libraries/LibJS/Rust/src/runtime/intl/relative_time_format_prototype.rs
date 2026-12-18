@@ -11,6 +11,7 @@ use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::intl::relative_time_format::{
     RelativeTimeFormat, format_relative_time, format_relative_time_to_parts,
@@ -54,7 +55,7 @@ impl RelativeTimeFormatPrototype {
     }
 
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &vm.names;
+        let names = &NAMES;
 
         // 18.3.5 Intl.RelativeTimeFormat.prototype [ %Symbol.toStringTag% ], https://tc39.es/ecma402/#sec-Intl.RelativeTimeFormat.prototype-toStringTag
         object.define_direct_property(
@@ -97,7 +98,7 @@ impl RelativeTimeFormatPrototype {
     // 18.3.2 Intl.RelativeTimeFormat.prototype.resolvedOptions ( ), https://tc39.es/ecma402/#sec-intl.relativetimeformat.prototype.resolvedoptions
     fn resolved_options(vm: &Vm) -> ThrowCompletionOr<Value> {
         let realm = vm.current_realm().expect("a built-in function runs in a realm");
-        let names = &vm.names;
+        let names = &NAMES;
 
         // 1. Let relativeTimeFormat be the this value.
         // 2. Perform ? RequireInternalSlot(relativeTimeFormat, [[InitializedRelativeTimeFormat]]).

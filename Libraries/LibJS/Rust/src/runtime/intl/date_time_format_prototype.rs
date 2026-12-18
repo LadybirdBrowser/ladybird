@@ -11,6 +11,7 @@ use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -97,7 +98,7 @@ impl DateTimeFormatPrototype {
     }
 
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &vm.names;
+        let names = &NAMES;
 
         // 11.3.7 Intl.DateTimeFormat.prototype [ %Symbol.toStringTag% ], https://tc39.es/ecma402/#sec-intl.datetimeformat.prototype-%symbol.tostringtag%
         object.define_direct_property(
@@ -158,7 +159,7 @@ impl DateTimeFormatPrototype {
     // 11.3.2 Intl.DateTimeFormat.prototype.resolvedOptions ( ), https://tc39.es/ecma402/#sec-intl.datetimeformat.prototype.resolvedoptions
     fn resolved_options(vm: &Vm) -> ThrowCompletionOr<Value> {
         let realm = vm.current_realm().expect("a built-in function runs in a realm");
-        let names = &vm.names;
+        let names = &NAMES;
 
         // 1. Let dtf be the this value.
         // 2. If the implementation supports the normative optional constructor mode of 4.3 Note 1, then
@@ -222,7 +223,7 @@ impl DateTimeFormatPrototype {
         }
 
         if !date_time_format.has_date_style() && !date_time_format.has_time_style() {
-            for_each_calendar_field(vm, |row| {
+            for_each_calendar_field(|row| {
                 match format.field(row.field) {
                     None => {}
                     Some(CalendarPatternFieldValue::FractionalSecondDigits(digits)) => {

@@ -38,6 +38,7 @@ use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::lexical_path;
 use crate::parser_error::ParserError;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Throw, ThrowCompletionOr};
 use crate::runtime::error::{Error, ErrorKind};
 use crate::runtime::error_data::CompactTraceback;
@@ -298,7 +299,7 @@ impl ReplObject {
         object.define_native_accessor(
             vm,
             realm,
-            &vm.names.underscore,
+            &NAMES.underscore,
             raw_native!(ReplObject::last_value_getter),
             raw_native!(ReplObject::last_value_setter),
             attr,
@@ -316,12 +317,12 @@ impl ReplObject {
         standard_output::outln(b"Disable writing last value to '_'");
 
         // We must delete first otherwise this setter gets called recursively.
-        global_object.internal_delete(vm, &vm.names.underscore)?;
+        global_object.internal_delete(vm, &NAMES.underscore)?;
 
         let value = vm.argument(0);
         global_object.internal_set(
             vm,
-            &vm.names.underscore,
+            &NAMES.underscore,
             value,
             Value::from_object(global_object),
             None,

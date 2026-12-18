@@ -48,6 +48,7 @@ use crate::gc::visitor::{Trace, Visitor};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::regexp_prototype::RegExpPrototype;
@@ -107,7 +108,7 @@ pub fn array_iterators_have_no_return(vm: &Vm, realm: Gc<Realm>) -> bool {
 fn watch_array_iterator_next(vm: &Vm, realm: Gc<Realm>) -> Option<Gc<WatchpointSet>> {
     let array_iterator_prototype = realm.array_iterator_prototype();
     // NB: storage_get() makes the function of a method that nothing has looked up yet.
-    let property = array_iterator_prototype.storage_get(vm, &vm.names.next)?;
+    let property = array_iterator_prototype.storage_get(vm, &NAMES.next)?;
     let next = property.value;
     if next.is_accessor() || !next.is_function() {
         return None;
@@ -141,7 +142,7 @@ fn watch_array_iterator_return(vm: &Vm, realm: Gc<Realm>) -> Option<Gc<Watchpoin
         if expected_prototype.is_some() && object.shape().prototype() != expected_prototype {
             return None;
         }
-        if object.shape().lookup(&vm.names.return_).is_some() {
+        if object.shape().lookup(&NAMES.return_).is_some() {
             return None;
         }
     }
@@ -242,7 +243,7 @@ fn watch_regexp_primordial_properties(vm: &Vm, realm: Gc<Realm>) -> Option<Gc<Wa
     let regexp_prototype = realm.intrinsics().regexp_prototype(vm);
     let regexp_constructor: Gc<Object> = realm.intrinsics().regexp_constructor(vm).upcast();
     let slots = MarkedVec::new(vm);
-    for key in RegExpPrototype::primordial_property_keys(vm) {
+    for key in RegExpPrototype::primordial_property_keys() {
         slots.push((regexp_prototype, key.clone()));
     }
     slots.push((regexp_prototype, PropertyKey::from(vm.well_known_symbols().match_)));
@@ -263,7 +264,7 @@ fn watch_array_species(vm: &Vm, realm: Gc<Realm>) -> Option<Gc<WatchpointSet>> {
     let array_constructor = realm.intrinsics().array_constructor(vm);
     let constructor = array_prototype
         .shape()
-        .lookup(&vm.names.constructor)
+        .lookup(&NAMES.constructor)
         .map(|metadata| array_prototype.get_direct(metadata.offset));
     if constructor.is_none_or(|constructor| {
         !constructor.is_object() || constructor.as_object() != array_constructor.upcast::<Object>()
@@ -276,7 +277,7 @@ fn watch_array_species(vm: &Vm, realm: Gc<Realm>) -> Option<Gc<WatchpointSet>> {
         vm,
         &[array_prototype, array_constructor],
         &[
-            (array_prototype, vm.names.constructor.clone()),
+            (array_prototype, NAMES.constructor.clone()),
             (array_constructor, PropertyKey::from(vm.well_known_symbols().species)),
         ],
     )
@@ -387,9 +388,8 @@ fn watch_string_objects_convert_to_their_string_data(vm: &Vm, realm: Gc<Realm>) 
     if string_prototype.shape().prototype() != Some(object_prototype)
         || string_prototype.shape().lookup(&to_primitive_key).is_some()
         || object_prototype.shape().lookup(&to_primitive_key).is_some()
-        || !own_property_value(&vm.names.valueOf).is_some_and(|value| StringPrototype::is_value_of_function(vm, value))
-        || !own_property_value(&vm.names.toString)
-            .is_some_and(|value| StringPrototype::is_to_string_function(vm, value))
+        || !own_property_value(&NAMES.valueOf).is_some_and(|value| StringPrototype::is_value_of_function(vm, value))
+        || !own_property_value(&NAMES.toString).is_some_and(|value| StringPrototype::is_to_string_function(vm, value))
     {
         return None;
     }
@@ -397,8 +397,8 @@ fn watch_string_objects_convert_to_their_string_data(vm: &Vm, realm: Gc<Realm>) 
         vm,
         &[string_prototype, object_prototype],
         &[
-            (string_prototype, vm.names.valueOf.clone()),
-            (string_prototype, vm.names.toString.clone()),
+            (string_prototype, NAMES.valueOf.clone()),
+            (string_prototype, NAMES.toString.clone()),
         ],
     )
 }

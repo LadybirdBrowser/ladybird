@@ -16,6 +16,7 @@ use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::array::Array;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Completion, Must, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -133,7 +134,7 @@ impl IntlObject for ListFormat {
     }
 
     // 14.2.3 Internal slots, https://tc39.es/ecma402/#sec-Intl.ListFormat-internal-slots
-    fn resolution_option_descriptors<'vm>(&self, _: &'vm Vm) -> Vec<ResolutionOptionDescriptor<'vm>> {
+    fn resolution_option_descriptors(&self) -> Vec<ResolutionOptionDescriptor> {
         // The value of the [[ResolutionOptionDescriptors]] internal slot is « ».
         Vec::new()
     }
@@ -174,7 +175,7 @@ pub fn format_list_to_parts(vm: &Vm, list_format: &ListFormat, list: &[Utf16Stri
         object
             .create_data_property_or_throw(
                 vm,
-                &vm.names.type_,
+                &NAMES.type_,
                 Value::from_string(PrimitiveString::create(vm, part.type_)),
             )
             .must();
@@ -183,7 +184,7 @@ pub fn format_list_to_parts(vm: &Vm, list_format: &ListFormat, list: &[Utf16Stri
         object
             .create_data_property_or_throw(
                 vm,
-                &vm.names.value,
+                &NAMES.value,
                 Value::from_string(PrimitiveString::create(vm, part.value)),
             )
             .must();

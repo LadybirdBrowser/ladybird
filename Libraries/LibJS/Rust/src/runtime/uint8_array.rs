@@ -14,6 +14,7 @@ use crate::runtime::abstract_operations::{
     checked_js_string_length_product, checked_js_string_length_sum, get_options_object,
 };
 use crate::runtime::array_buffer::{ArrayBuffer, Order, Shared};
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, Throw, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -61,7 +62,7 @@ impl Uint8ArrayConstructorHelpers {
         constructor.define_native_function(
             vm,
             realm,
-            &vm.names.fromBase64,
+            &NAMES.fromBase64,
             raw_native!(Uint8ArrayConstructorHelpers::from_base64),
             1,
             attr,
@@ -70,7 +71,7 @@ impl Uint8ArrayConstructorHelpers {
         constructor.define_native_function(
             vm,
             realm,
-            &vm.names.fromHex,
+            &NAMES.fromHex,
             raw_native!(Uint8ArrayConstructorHelpers::from_hex),
             1,
             attr,
@@ -175,7 +176,7 @@ impl Uint8ArrayConstructorHelpers {
 
 fn parse_alphabet(vm: &Vm, options: &Object) -> ThrowCompletionOr<Base64Alphabet> {
     // Let alphabet be ? Get(opts, "alphabet").
-    let alphabet = options.get(vm, &vm.names.alphabet)?;
+    let alphabet = options.get(vm, &NAMES.alphabet)?;
 
     // If alphabet is undefined, set alphabet to "base64".
     if alphabet.is_undefined() {
@@ -202,7 +203,7 @@ fn parse_alphabet(vm: &Vm, options: &Object) -> ThrowCompletionOr<Base64Alphabet
 
 fn parse_last_chunk_handling(vm: &Vm, options: &Object) -> ThrowCompletionOr<LastChunkHandling> {
     // Let lastChunkHandling be ? Get(opts, "lastChunkHandling").
-    let last_chunk_handling = options.get(vm, &vm.names.lastChunkHandling)?;
+    let last_chunk_handling = options.get(vm, &NAMES.lastChunkHandling)?;
 
     // If lastChunkHandling is undefined, set lastChunkHandling to "loose".
     if last_chunk_handling.is_undefined() {
@@ -237,7 +238,7 @@ impl Uint8ArrayPrototypeHelpers {
         prototype.define_native_function(
             vm,
             realm,
-            &vm.names.setFromBase64,
+            &NAMES.setFromBase64,
             raw_native!(Uint8ArrayPrototypeHelpers::set_from_base64),
             1,
             attr,
@@ -246,7 +247,7 @@ impl Uint8ArrayPrototypeHelpers {
         prototype.define_native_function(
             vm,
             realm,
-            &vm.names.setFromHex,
+            &NAMES.setFromHex,
             raw_native!(Uint8ArrayPrototypeHelpers::set_from_hex),
             1,
             attr,
@@ -255,7 +256,7 @@ impl Uint8ArrayPrototypeHelpers {
         prototype.define_native_function(
             vm,
             realm,
-            &vm.names.toBase64,
+            &NAMES.toBase64,
             raw_native!(Uint8ArrayPrototypeHelpers::to_base64),
             0,
             attr,
@@ -264,7 +265,7 @@ impl Uint8ArrayPrototypeHelpers {
         prototype.define_native_function(
             vm,
             realm,
-            &vm.names.toHex,
+            &NAMES.toHex,
             raw_native!(Uint8ArrayPrototypeHelpers::to_hex),
             0,
             attr,
@@ -340,12 +341,12 @@ impl Uint8ArrayPrototypeHelpers {
 
         // 22. Perform ! CreateDataPropertyOrThrow(resultObject, "read", 𝔽(result.[[Read]])).
         result_object
-            .create_data_property(vm, &vm.names.read, Value::from_f64(result.read as f64), None, None)
+            .create_data_property(vm, &NAMES.read, Value::from_f64(result.read as f64), None, None)
             .must();
 
         // 23. Perform ! CreateDataPropertyOrThrow(resultObject, "written", 𝔽(written)).
         result_object
-            .create_data_property(vm, &vm.names.written, Value::from_f64(written as f64), None, None)
+            .create_data_property(vm, &NAMES.written, Value::from_f64(written as f64), None, None)
             .must();
 
         // 24. Return resultObject.
@@ -406,12 +407,12 @@ impl Uint8ArrayPrototypeHelpers {
 
         // 15. Perform ! CreateDataPropertyOrThrow(resultObject, "read", 𝔽(result.[[Read]])).
         result_object
-            .create_data_property(vm, &vm.names.read, Value::from_f64(result.read as f64), None, None)
+            .create_data_property(vm, &NAMES.read, Value::from_f64(result.read as f64), None, None)
             .must();
 
         // 16. Perform ! CreateDataPropertyOrThrow(resultObject, "written", 𝔽(written)).
         result_object
-            .create_data_property(vm, &vm.names.written, Value::from_f64(written as f64), None, None)
+            .create_data_property(vm, &NAMES.written, Value::from_f64(written as f64), None, None)
             .must();
 
         // 17. Return resultObject.
@@ -439,7 +440,7 @@ impl Uint8ArrayPrototypeHelpers {
             alphabet = parse_alphabet(vm, &options)?;
 
             // 7. Let omitPadding be ToBoolean(? Get(opts, "omitPadding")).
-            omit_padding = options.get(vm, &vm.names.omitPadding)?.to_boolean();
+            omit_padding = options.get(vm, &NAMES.omitPadding)?.to_boolean();
         }
 
         // 8. Let toEncode be ? GetUint8ArrayBytes(O).

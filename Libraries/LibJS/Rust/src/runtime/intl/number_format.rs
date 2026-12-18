@@ -16,6 +16,7 @@ use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::array::Array;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -569,9 +570,9 @@ impl IntlObject for NumberFormat {
     }
 
     // 16.2.3 Internal slots, https://tc39.es/ecma402/#sec-intl.numberformat-internal-slots
-    fn resolution_option_descriptors<'vm>(&self, vm: &'vm Vm) -> Vec<ResolutionOptionDescriptor<'vm>> {
+    fn resolution_option_descriptors(&self) -> Vec<ResolutionOptionDescriptor> {
         // The value of the [[ResolutionOptionDescriptors]] internal slot is « { [[Key]]: "nu", [[Property]]: "numberingSystem" } ».
-        vec![ResolutionOptionDescriptor::string("nu", &vm.names.numberingSystem)]
+        vec![ResolutionOptionDescriptor::string("nu", &NAMES.numberingSystem)]
     }
 }
 
@@ -625,7 +626,7 @@ pub fn format_numeric_to_parts(vm: &Vm, number_format: Gc<NumberFormat>, number:
         object
             .create_data_property_or_throw(
                 vm,
-                &vm.names.type_,
+                &NAMES.type_,
                 Value::from_string(PrimitiveString::create(vm, part.type_)),
             )
             .must();
@@ -634,7 +635,7 @@ pub fn format_numeric_to_parts(vm: &Vm, number_format: Gc<NumberFormat>, number:
         object
             .create_data_property_or_throw(
                 vm,
-                &vm.names.value,
+                &NAMES.value,
                 Value::from_string(PrimitiveString::create(vm, part.value)),
             )
             .must();
@@ -805,7 +806,7 @@ pub fn format_numeric_range_to_parts(
         object
             .create_data_property_or_throw(
                 vm,
-                &vm.names.type_,
+                &NAMES.type_,
                 Value::from_string(PrimitiveString::create(vm, part.type_)),
             )
             .must();
@@ -814,7 +815,7 @@ pub fn format_numeric_range_to_parts(
         object
             .create_data_property_or_throw(
                 vm,
-                &vm.names.value,
+                &NAMES.value,
                 Value::from_string(PrimitiveString::create(vm, part.value)),
             )
             .must();
@@ -823,7 +824,7 @@ pub fn format_numeric_range_to_parts(
         object
             .create_data_property_or_throw(
                 vm,
-                &vm.names.source,
+                &NAMES.source,
                 Value::from_string(PrimitiveString::create(vm, part.source)),
             )
             .must();

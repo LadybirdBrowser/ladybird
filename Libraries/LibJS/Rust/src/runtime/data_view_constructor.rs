@@ -14,6 +14,7 @@ use crate::layout::value::Value;
 use crate::runtime::abstract_operations::ordinary_create_from_constructor_of;
 use crate::runtime::array_buffer::{ArrayBuffer, Order, array_buffer_byte_length};
 use crate::runtime::byte_length::ByteLength;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::data_view::DataView;
 use crate::runtime::error::ErrorKind;
@@ -45,7 +46,7 @@ impl DataViewConstructor {
                 Self::CLASS,
                 realm,
                 realm.function_prototype(),
-                Some(vm.names.DataView.as_string().clone()),
+                Some(NAMES.DataView.as_string().clone()),
             ),
         })
     }
@@ -54,14 +55,14 @@ impl DataViewConstructor {
         // 25.3.3.1 DataView.prototype, https://tc39.es/ecma262/#sec-dataview.prototype
         object.define_direct_property(
             vm,
-            &vm.names.prototype,
+            &NAMES.prototype,
             Value::from_object(realm.intrinsics().data_view_prototype(vm)),
             PropertyAttributes::new(0),
         );
 
         object.define_direct_property(
             vm,
-            &vm.names.length,
+            &NAMES.length,
             Value::from_i32(1),
             PropertyAttributes::new(Attribute::CONFIGURABLE),
         );
@@ -73,7 +74,7 @@ impl DataViewConstructor {
         vm.throw_completion(
             ErrorKind::TypeError,
             ErrorType::ConstructorWithoutNew,
-            &[&vm.names.DataView],
+            &[&NAMES.DataView],
         )
     }
 
@@ -95,7 +96,7 @@ impl DataViewConstructor {
             return vm.throw_completion(
                 ErrorKind::TypeError,
                 ErrorType::IsNotAn,
-                &[&"0x0000000000000000", &vm.names.ArrayBuffer],
+                &[&"0x0000000000000000", &NAMES.ArrayBuffer],
             );
         };
 
@@ -146,7 +147,7 @@ impl DataViewConstructor {
             let checked_add = offset.checked_add(view_byte_length.length());
 
             if checked_add.is_none_or(|end| end > buffer_byte_length) {
-                return vm.throw_completion(ErrorKind::RangeError, ErrorType::InvalidLength, &[&vm.names.DataView]);
+                return vm.throw_completion(ErrorKind::RangeError, ErrorType::InvalidLength, &[&NAMES.DataView]);
             }
         }
 
@@ -182,7 +183,7 @@ impl DataViewConstructor {
             let checked_add = offset.checked_add(view_byte_length.length());
 
             if checked_add.is_none_or(|end| end > buffer_byte_length) {
-                return vm.throw_completion(ErrorKind::RangeError, ErrorType::InvalidLength, &[&vm.names.DataView]);
+                return vm.throw_completion(ErrorKind::RangeError, ErrorType::InvalidLength, &[&NAMES.DataView]);
             }
         }
 

@@ -16,6 +16,7 @@ use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{
     DisposeCapability, add_disposable_resource, call_function_object, dispose_resources, new_dispose_capability,
 };
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Completion, Throw, ThrowCompletionOr};
 use crate::runtime::environment::InitializeBindingHint;
 use crate::runtime::suppressed_error::SuppressedError;
@@ -240,10 +241,10 @@ impl DisposableResourceStack {
             let error = SuppressedError::create(vm, vm.current_realm().expect("DisposeResources runs in a realm"));
 
             // d. Perform CreateNonEnumerableDataPropertyOrThrow(error, "error", result).
-            error.create_non_enumerable_data_property_or_throw(vm, &vm.names.error, result);
+            error.create_non_enumerable_data_property_or_throw(vm, &NAMES.error, result);
 
             // e. Perform CreateNonEnumerableDataPropertyOrThrow(error, "suppressed", suppressed).
-            error.create_non_enumerable_data_property_or_throw(vm, &vm.names.suppressed, suppressed);
+            error.create_non_enumerable_data_property_or_throw(vm, &NAMES.suppressed, suppressed);
 
             // f. Set outputCompletion to ThrowCompletion(error).
             crate::embedding::completion::log_exception_if_enabled(vm, Value::from_object(error));

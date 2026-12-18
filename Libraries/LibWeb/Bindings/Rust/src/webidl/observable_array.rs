@@ -10,6 +10,7 @@
 //! [[Set]] and [[Delete]] follow the defineProperty, set and deleteProperty traps of the handler of an observable array
 //! exotic object. The array itself holds the backing list, and the type of the array provides the algorithms.
 
+use libjs_rust::api::NAMES;
 use libjs_rust::api::{
     Attribute, ErrorKind, ErrorType, Gc, HostArray, JSCompletion, JSHostArrayHooks, JSObject, JSPropertyDescriptor,
     JSPropertyKey, JSSetCacheMetadata, JSValue, Must, PropertyAttributes, PropertyDescriptor, PropertyKey,
@@ -128,7 +129,7 @@ fn remove_last_item(vm: &Vm, array: Gc<HostArray>, index: u32) -> ThrowCompletio
         value: Some(Value::from_f64(f64::from(index))),
         ..Default::default()
     };
-    array.array_define_own_property(vm, &vm.names.length, &mut descriptor, None)
+    array.array_define_own_property(vm, &NAMES.length, &mut descriptor, None)
 }
 
 // https://webidl.spec.whatwg.org/#js-observable-array-defineProperty
@@ -174,7 +175,7 @@ fn define_own_property_steps<T: ObservableArrayType>(
     // NB: LibJS passes the host array and the converted property descriptor to this hook.
 
     // 3. If P is "length", then:
-    if *property_key == vm.names.length {
+    if *property_key == NAMES.length {
         // 1. If IsAccessorDescriptor(descriptor) is true, then return false.
         if descriptor.is_accessor_descriptor() {
             return Ok(false);
@@ -264,7 +265,7 @@ unsafe extern "C" fn set<T: ObservableArrayType>(
     let phase = lookup_phase_lent_to_hook(phase);
 
     // 2. If P is "length", then return the result of setting the length given handler and V.
-    if *property_key == vm.names.length {
+    if *property_key == NAMES.length {
         return completion_into_abi(set_the_length::<T>(vm, array, value));
     }
 
@@ -293,7 +294,7 @@ fn delete_property_steps<T: ObservableArrayType>(
     property_key: &PropertyKey,
 ) -> ThrowCompletionOr<bool> {
     // 2. If P is "length", then return false.
-    if *property_key == vm.names.length {
+    if *property_key == NAMES.length {
         return Ok(false);
     }
 
@@ -310,7 +311,7 @@ fn delete_property_steps<T: ObservableArrayType>(
             return Ok(false);
         }
 
-        if !can_store(vm, array, &vm.names.length) || !can_remove(vm, array, index) {
+        if !can_store(vm, array, &NAMES.length) || !can_remove(vm, array, index) {
             return Ok(false);
         }
 
@@ -352,7 +353,7 @@ fn set_the_length<T: ObservableArrayType>(vm: &Vm, array: Gc<HostArray>, new_len
         return Ok(false);
     }
 
-    if !can_store(vm, array, &vm.names.length) {
+    if !can_store(vm, array, &NAMES.length) {
         return Ok(false);
     }
 
@@ -406,7 +407,7 @@ fn set_the_indexed_value<T: ObservableArrayType>(
     }
 
     // NB: Appending also writes the length.
-    if index == old_length && !can_store(vm, array, &vm.names.length) {
+    if index == old_length && !can_store(vm, array, &NAMES.length) {
         return Ok(false);
     }
 

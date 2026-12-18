@@ -19,6 +19,7 @@ use crate::runtime::abstract_operations::{
 };
 use crate::runtime::big_int::SignedBigInteger;
 use crate::runtime::big_int_algorithms;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -583,7 +584,7 @@ pub fn to_temporal_time_record(
 
         Ok(())
     };
-    let names = &vm.names;
+    let names = &NAMES;
 
     // 5. Let hour be ? Get(temporalTimeLike, "hour").
     // 6. If hour is not undefined, then

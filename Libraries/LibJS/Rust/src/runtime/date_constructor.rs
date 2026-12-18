@@ -12,6 +12,7 @@ use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::ordinary_create_from_constructor_of;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::date::{Date, make_date, make_day, make_time, time_clip, utc_time};
 use crate::runtime::date_parser::DateParser;
@@ -68,13 +69,13 @@ impl DateConstructor {
                 Self::CLASS,
                 realm,
                 realm.function_prototype(),
-                Some(vm.names.Date.as_string().clone()),
+                Some(NAMES.Date.as_string().clone()),
             ),
         })
     }
 
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &vm.names;
+        let names = &NAMES;
 
         // 21.4.3.3 Date.prototype, https://tc39.es/ecma262/#sec-date.prototype
         object.define_direct_property(

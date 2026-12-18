@@ -21,6 +21,7 @@ use crate::runtime::abstract_operations::{
     get_substitution, require_object_coercible,
 };
 use crate::runtime::array::Array;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -296,7 +297,7 @@ impl StringPrototype {
 
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         StringObject::initialize(object, vm, realm);
-        let names = &vm.names;
+        let names = &NAMES;
         let attributes = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
         let define = |property_key: &PropertyKey, function, length, builtin| {
             object.define_native_function(vm, realm, property_key, function, length, attributes, builtin);
@@ -851,7 +852,7 @@ impl StringPrototype {
             // b. If isRegExp is true, then
             if is_regexp {
                 // i. Let flags be ? Get(regexp, "flags").
-                let flags = regexp.as_object().get(vm, &vm.names.flags)?;
+                let flags = regexp.as_object().get(vm, &NAMES.flags)?;
 
                 // ii. Perform ? RequireObjectCoercible(flags).
                 let flags_object = require_object_coercible(vm, flags)?;
@@ -1182,7 +1183,7 @@ impl StringPrototype {
             // b. If isRegExp is true, then
             if is_regexp {
                 // i. Let flags be ? Get(searchValue, "flags").
-                let flags = search_value.as_object().get(vm, &vm.names.flags)?;
+                let flags = search_value.as_object().get(vm, &NAMES.flags)?;
 
                 // ii. Perform ? RequireObjectCoercible(flags).
                 let flags_object = require_object_coercible(vm, flags)?;

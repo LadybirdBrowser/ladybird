@@ -19,6 +19,7 @@ use crate::runtime::abstract_operations::{
     call, call_function_object, ordinary_create_from_constructor_of, species_constructor,
 };
 use crate::runtime::aggregate_error::AggregateError;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, Throw, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -43,7 +44,7 @@ fn get_promise_resolve(vm: &Vm, constructor: Value) -> ThrowCompletionOr<Value> 
     assert!(constructor.is_constructor());
 
     // 1. Let promiseResolve be ? Get(promiseConstructor, "resolve").
-    let promise_resolve = constructor.get(vm, &vm.names.resolve)?;
+    let promise_resolve = constructor.get(vm, &NAMES.resolve)?;
 
     // 2. If IsCallable(promiseResolve) is false, throw a TypeError exception.
     if !promise_resolve.is_function() {
@@ -76,7 +77,7 @@ fn invoke_then(
     on_rejected: Value,
     result_visibility: ResultVisibility,
 ) -> ThrowCompletionOr<Value> {
-    let then = promise_value.get(vm, &vm.names.then)?;
+    let then = promise_value.get(vm, &NAMES.then)?;
 
     // OPTIMIZATION: Promise combinators do not use the result of invoking the intrinsic Promise.prototype.then. If its
     //               species is also the intrinsic Promise, omit the otherwise unused promise and resolving functions.
@@ -160,7 +161,7 @@ fn invoke_promise_all_then(
         )));
     }
 
-    let then = promise_value.get(vm, &vm.names.then)?;
+    let then = promise_value.get(vm, &NAMES.then)?;
 
     let create_on_fulfilled = || {
         Value::from_object(PromiseAllResolveElementFunction::create(
@@ -469,7 +470,7 @@ fn perform_promise_any(
                 ..Default::default()
             };
             error
-                .define_property_or_throw(vm, &vm.names.errors, &mut descriptor)
+                .define_property_or_throw(vm, &NAMES.errors, &mut descriptor)
                 .must();
 
             // 3. Return ThrowCompletion(error).
@@ -606,13 +607,13 @@ impl PromiseConstructor {
                 Self::CLASS,
                 realm,
                 realm.function_prototype(),
-                Some(vm.names.Promise.as_string().clone()),
+                Some(NAMES.Promise.as_string().clone()),
             ),
         })
     }
 
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &vm.names;
+        let names = &NAMES;
 
         // 27.2.4.4 Promise.prototype, https://tc39.es/ecma262/#sec-promise.prototype
         object.define_direct_property(
@@ -874,17 +875,17 @@ impl PromiseConstructor {
 
         // 4. Perform ! CreateDataPropertyOrThrow(obj, "promise", promiseCapability.[[Promise]]).
         object
-            .create_data_property_or_throw(vm, &vm.names.promise, Value::from_object(promise_capability.promise()))
+            .create_data_property_or_throw(vm, &NAMES.promise, Value::from_object(promise_capability.promise()))
             .must();
 
         // 5. Perform ! CreateDataPropertyOrThrow(obj, "resolve", promiseCapability.[[Resolve]]).
         object
-            .create_data_property_or_throw(vm, &vm.names.resolve, Value::from_object(promise_capability.resolve()))
+            .create_data_property_or_throw(vm, &NAMES.resolve, Value::from_object(promise_capability.resolve()))
             .must();
 
         // 6. Perform ! CreateDataPropertyOrThrow(obj, "reject", promiseCapability.[[Reject]]).
         object
-            .create_data_property_or_throw(vm, &vm.names.reject, Value::from_object(promise_capability.reject()))
+            .create_data_property_or_throw(vm, &NAMES.reject, Value::from_object(promise_capability.reject()))
             .must();
 
         // 7. Return obj.

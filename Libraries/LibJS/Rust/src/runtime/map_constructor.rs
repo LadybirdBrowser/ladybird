@@ -18,6 +18,7 @@ use crate::runtime::abstract_operations::{
     KeyedGroups, call_function_object, group_by, ordinary_create_from_constructor_of,
 };
 use crate::runtime::array::Array;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Completion, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -128,13 +129,13 @@ impl MapConstructor {
                 Self::CLASS,
                 realm,
                 realm.function_prototype(),
-                Some(vm.names.Map.as_string().clone()),
+                Some(NAMES.Map.as_string().clone()),
             ),
         })
     }
 
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &vm.names;
+        let names = &NAMES;
 
         // 24.1.2.2 Map.prototype, https://tc39.es/ecma262/#sec-map.prototype
         object.define_direct_property(
@@ -193,7 +194,7 @@ impl MapConstructor {
             return Ok(map.upcast());
         }
 
-        let adder = map.get(vm, &vm.names.set)?;
+        let adder = map.get(vm, &NAMES.set)?;
         if !adder.is_function() {
             return vm.throw_completion(
                 ErrorKind::TypeError,

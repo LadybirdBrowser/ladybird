@@ -12,6 +12,7 @@ use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::boolean_object::BooleanObject;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -66,7 +67,7 @@ impl BooleanPrototype {
         object.define_native_function(
             vm,
             realm,
-            &vm.names.toString,
+            &NAMES.toString,
             raw_native!(BooleanPrototype::to_string),
             0,
             attr,
@@ -75,7 +76,7 @@ impl BooleanPrototype {
         object.define_native_function(
             vm,
             realm,
-            &vm.names.valueOf,
+            &NAMES.valueOf,
             raw_native!(BooleanPrototype::value_of),
             0,
             attr,

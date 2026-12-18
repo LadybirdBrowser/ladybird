@@ -19,6 +19,7 @@ use crate::runtime::abstract_operations::{OptionType, big_floor};
 use crate::runtime::array::Array;
 use crate::runtime::big_int::SignedBigInteger;
 use crate::runtime::big_int_algorithms;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::date::{get_utc_epoch_nanoseconds, time_clip};
 use crate::runtime::error::ErrorKind;
@@ -413,20 +414,20 @@ impl IntlObject for DateTimeFormat {
     }
 
     // 11.2.3 Internal slots, https://tc39.es/ecma402/#sec-intl.datetimeformat-internal-slots
-    fn resolution_option_descriptors<'vm>(&self, vm: &'vm Vm) -> Vec<ResolutionOptionDescriptor<'vm>> {
+    fn resolution_option_descriptors(&self) -> Vec<ResolutionOptionDescriptor> {
         // The value of the [[ResolutionOptionDescriptors]] internal slot is « { [[Key]]: "ca", [[Property]]: "calendar" }, { [[Key]]: "nu", [[Property]]: "numberingSystem" }, { [[Key]]: "hour12", [[Property]]: "hour12", [[Type]]: boolean }, { [[Key]]: "hc", [[Property]]: "hourCycle", [[Values]]: « "h11", "h12", "h23", "h24" » } ».
         vec![
-            ResolutionOptionDescriptor::string("ca", &vm.names.calendar),
-            ResolutionOptionDescriptor::string("nu", &vm.names.numberingSystem),
+            ResolutionOptionDescriptor::string("ca", &NAMES.calendar),
+            ResolutionOptionDescriptor::string("nu", &NAMES.numberingSystem),
             ResolutionOptionDescriptor {
                 key: "hour12",
-                property: &vm.names.hour12,
+                property: &NAMES.hour12,
                 type_: OptionType::Boolean,
                 values: &[],
             },
             ResolutionOptionDescriptor {
                 key: "hc",
-                property: &vm.names.hourCycle,
+                property: &NAMES.hourCycle,
                 type_: OptionType::String,
                 values: &["h11", "h12", "h23", "h24"],
             },
@@ -463,16 +464,15 @@ pub struct ValueFormat {
 
 /// A row of Table 16: the field, the property that holds it, and the values GetOption allows for it, which
 /// fractionalSecondDigits, a number, has none of.
-pub struct CalendarFieldRow<'vm> {
+pub struct CalendarFieldRow {
     pub field: CalendarPatternField,
-    pub property: &'vm PropertyKey,
+    pub property: &'static PropertyKey,
     pub values: &'static [&'static str],
 }
 
 /// Calls `callback` with each row of Table 16, in table order.
-pub fn for_each_calendar_field<'vm>(
-    vm: &'vm Vm,
-    mut callback: impl FnMut(&CalendarFieldRow<'vm>) -> ThrowCompletionOr<()>,
+pub fn for_each_calendar_field(
+    mut callback: impl FnMut(&CalendarFieldRow) -> ThrowCompletionOr<()>,
 ) -> ThrowCompletionOr<()> {
     const NARROW_SHORT_LONG: &[&str] = &["narrow", "short", "long"];
     const TWO_DIGIT_NUMERIC: &[&str] = &["2-digit", "numeric"];
@@ -486,7 +486,7 @@ pub fn for_each_calendar_field<'vm>(
         "longGeneric",
     ];
 
-    let names = &vm.names;
+    let names = &NAMES;
     let row = |field, property, values| CalendarFieldRow {
         field,
         property,
@@ -593,7 +593,7 @@ pub fn format_date_time_to_parts(
         object
             .create_data_property_or_throw(
                 vm,
-                &vm.names.type_,
+                &NAMES.type_,
                 Value::from_string(PrimitiveString::create(vm, part.type_)),
             )
             .must();
@@ -602,7 +602,7 @@ pub fn format_date_time_to_parts(
         object
             .create_data_property_or_throw(
                 vm,
-                &vm.names.value,
+                &NAMES.value,
                 Value::from_string(PrimitiveString::create(vm, part.value)),
             )
             .must();
@@ -722,7 +722,7 @@ pub fn format_date_time_range_to_parts(
         object
             .create_data_property_or_throw(
                 vm,
-                &vm.names.type_,
+                &NAMES.type_,
                 Value::from_string(PrimitiveString::create(vm, part.type_)),
             )
             .must();
@@ -731,7 +731,7 @@ pub fn format_date_time_range_to_parts(
         object
             .create_data_property_or_throw(
                 vm,
-                &vm.names.value,
+                &NAMES.value,
                 Value::from_string(PrimitiveString::create(vm, part.value)),
             )
             .must();
@@ -740,7 +740,7 @@ pub fn format_date_time_range_to_parts(
         object
             .create_data_property_or_throw(
                 vm,
-                &vm.names.source,
+                &NAMES.source,
                 Value::from_string(PrimitiveString::create(vm, part.source)),
             )
             .must();
@@ -927,7 +927,6 @@ pub fn get_date_time_format(
 
 // 15.6.2 AdjustDateTimeStyleFormat ( formats, baseFormat, matcher, allowedOptions ), https://tc39.es/proposal-temporal/#sec-adjustdatetimestyleformat
 pub fn adjust_date_time_style_format(
-    vm: &Vm,
     base_format: &CalendarPattern,
     allowed_options: &[CalendarPatternField],
 ) -> CalendarPattern {
@@ -935,7 +934,7 @@ pub fn adjust_date_time_style_format(
     let mut any_conflicted_fields = false;
 
     // 2. For each row of Table 16, except the header row, in table order, do
-    for_each_calendar_field(vm, |row| {
+    for_each_calendar_field(|row| {
         // a. Let prop be the name given in the "Property" column of the current row.
         // b. If baseFormat has a [[<prop>]] field and allowedOptions does not contain prop, set anyConflictingFields to true.
         if base_format.has_field(row.field) && !allowed_options.contains(&row.field) {

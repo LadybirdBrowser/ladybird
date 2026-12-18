@@ -17,6 +17,7 @@ use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{
     OptionDefault, OptionType, get_option, modulo, ordinary_create_from_constructor_of,
 };
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::date::{parse_date_time_utc_offset_from_parse_result, system_time_zone_identifier};
 use crate::runtime::error::ErrorKind;
@@ -65,7 +66,7 @@ impl DateTimeFormatConstructor {
                 Self::CLASS,
                 realm,
                 realm.function_prototype(),
-                Some(vm.names.DateTimeFormat.as_string().clone()),
+                Some(NAMES.DateTimeFormat.as_string().clone()),
             ),
         })
     }
@@ -74,7 +75,7 @@ impl DateTimeFormatConstructor {
         // 11.2.1 Intl.DateTimeFormat.prototype, https://tc39.es/ecma402/#sec-intl.datetimeformat.prototype
         object.define_direct_property(
             vm,
-            &vm.names.prototype,
+            &NAMES.prototype,
             Value::from_object(realm.intrinsics().intl_date_time_format_prototype(vm)),
             PropertyAttributes::new(0),
         );
@@ -82,7 +83,7 @@ impl DateTimeFormatConstructor {
         object.define_native_function(
             vm,
             realm,
-            &vm.names.supportedLocalesOf,
+            &NAMES.supportedLocalesOf,
             raw_native!(DateTimeFormatConstructor::supported_locales_of),
             1,
             PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE),
@@ -91,7 +92,7 @@ impl DateTimeFormatConstructor {
 
         object.define_direct_property(
             vm,
-            &vm.names.length,
+            &NAMES.length,
             Value::from_i32(0),
             PropertyAttributes::new(Attribute::CONFIGURABLE),
         );
@@ -232,7 +233,7 @@ pub fn create_date_time_format(
     to_locale_string_time_zone: Option<Utf16View<'_>>,
 ) -> ThrowCompletionOr<Gc<DateTimeFormat>> {
     let realm = vm.current_realm().expect("CreateDateTimeFormat runs in a realm");
-    let names = &vm.names;
+    let names = &NAMES;
 
     // 1. Let dateTimeFormat be ? OrdinaryCreateFromConstructor(newTarget, "%Intl.DateTimeFormat.prototype%", « [[InitializedDateTimeFormat]], [[Locale]], [[Calendar]], [[NumberingSystem]], [[TimeZone]], [[HourCycle]], [[DateStyle]], [[TimeStyle]], [[DateTimeFormat]], [[BoundFormat]] »).
     let date_time_format = ordinary_create_from_constructor_of(
@@ -427,7 +428,7 @@ pub fn create_date_time_format(
     let mut explicit_format_component: Option<&PropertyKey> = None;
 
     // 26. For each row of Table 16, except the header row, in table order, do
-    for_each_calendar_field(vm, |row| {
+    for_each_calendar_field(|row| {
         // a. Let prop be the name given in the Property column of the current row.
 
         // b. If prop is "fractionalSecondDigits", then
@@ -568,15 +569,15 @@ pub fn create_date_time_format(
         if !date_style.is_undefined() {
             // i. Set dateTimeFormat.[[TemporalPlainDateFormat]] to AdjustDateTimeStyleFormat(formats, bestFormat, formatMatcher, « "weekday", "era", "year", "month", "day" »).
             let temporal_plain_date_format =
-                adjust_date_time_style_format(vm, &best_format, &[Weekday, Era, Year, Month, Day]);
+                adjust_date_time_style_format(&best_format, &[Weekday, Era, Year, Month, Day]);
             date_time_format.set_temporal_plain_date_format(Some(temporal_plain_date_format));
 
             // ii. Set dateTimeFormat.[[TemporalPlainYearMonthFormat]] to AdjustDateTimeStyleFormat(formats, bestFormat, formatMatcher, « "era", "year", "month" »).
-            let temporal_plain_year_month_format = adjust_date_time_style_format(vm, &best_format, &[Era, Year, Month]);
+            let temporal_plain_year_month_format = adjust_date_time_style_format(&best_format, &[Era, Year, Month]);
             date_time_format.set_temporal_plain_year_month_format(Some(temporal_plain_year_month_format));
 
             // iii. Set dateTimeFormat.[[TemporalPlainMonthDayFormat]] to AdjustDateTimeStyleFormat(formats, bestFormat, formatMatcher, « "month", "day" »).
-            let temporal_plain_month_day_format = adjust_date_time_style_format(vm, &best_format, &[Month, Day]);
+            let temporal_plain_month_day_format = adjust_date_time_style_format(&best_format, &[Month, Day]);
             date_time_format.set_temporal_plain_month_day_format(Some(temporal_plain_month_day_format));
         }
         // g. Else,
@@ -589,11 +590,8 @@ pub fn create_date_time_format(
         // h. If timeStyle is not undefined, then
         if !time_style.is_undefined() {
             // i. Set dateTimeFormat.[[TemporalPlainTimeFormat]] to AdjustDateTimeStyleFormat(formats, bestFormat, formatMatcher, « "dayPeriod", "hour", "minute", "second", "fractionalSecondDigits" »).
-            let temporal_plain_time_format = adjust_date_time_style_format(
-                vm,
-                &best_format,
-                &[DayPeriod, Hour, Minute, Second, FractionalSecondDigits],
-            );
+            let temporal_plain_time_format =
+                adjust_date_time_style_format(&best_format, &[DayPeriod, Hour, Minute, Second, FractionalSecondDigits]);
             date_time_format.set_temporal_plain_time_format(Some(temporal_plain_time_format));
         }
         // i. Else,
@@ -603,7 +601,6 @@ pub fn create_date_time_format(
 
         // j. Set dateTimeFormat.[[TemporalPlainDateTimeFormat]] to AdjustDateTimeStyleFormat(formats, bestFormat, formatMatcher, « "weekday", "era", "year", "month", "day", "dayPeriod", "hour", "minute", "second", "fractionalSecondDigits" »).
         let temporal_plain_date_time_format = adjust_date_time_style_format(
-            vm,
             &best_format,
             &[
                 Weekday,

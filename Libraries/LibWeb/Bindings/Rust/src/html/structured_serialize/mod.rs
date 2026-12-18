@@ -23,6 +23,7 @@ pub(crate) mod transfer_record;
 pub(crate) mod writer;
 
 use ak::Utf16String;
+use libjs_rust::api::NAMES;
 use libjs_rust::api::{
     Array, ArrayBuffer, ArrayBufferOrder, ArrayBufferShared, BigIntObject, BooleanObject, ByteLength, DataView, Date,
     ErrorKind, ErrorType as JsErrorType, Gc, Map, MarkedVec, Must, NumberObject, Object, PrimitiveString, PropertyKey,
@@ -869,7 +870,7 @@ impl<'memory> Serializer<'_, '_, 'memory> {
             // 18. Otherwise, if value has an [[ErrorData]] internal slot and value is not a platform object:
             else if object.downcast::<libjs_rust::api::Error>().is_some() && !object.is_platform_object() {
                 // 1. Let name be ? Get(value, "name").
-                let name = object.get(vm, &vm.names.name)?;
+                let name = object.get(vm, &NAMES.name)?;
 
                 // 2. If name is not one of "Error", "EvalError", "RangeError", "ReferenceError", "SyntaxError", "TypeError", or "URIError", then set name to "Error".
                 let mut error_type = ErrorType::Error;
@@ -882,7 +883,7 @@ impl<'memory> Serializer<'_, '_, 'memory> {
                 }
 
                 // 3. Let valueMessageDesc be ? value.[[GetOwnProperty]]("message").
-                let value_message_descriptor = object.internal_get_own_property(vm, &vm.names.message)?;
+                let value_message_descriptor = object.internal_get_own_property(vm, &NAMES.message)?;
 
                 // 4. Let message be undefined if IsDataDescriptor(valueMessageDesc) is false, and ? ToString(valueMessageDesc.[[Value]]) otherwise.
                 let mut message = None;
@@ -894,7 +895,7 @@ impl<'memory> Serializer<'_, '_, 'memory> {
 
                 // FIXME: Spec bug - https://github.com/whatwg/html/issues/11321
                 // MISSING STEP: Let valueCauseDesc be ? value.[[GetOwnProperty]]("cause").
-                let value_cause_descriptor = object.internal_get_own_property(vm, &vm.names.cause)?;
+                let value_cause_descriptor = object.internal_get_own_property(vm, &NAMES.cause)?;
 
                 // MISSING STEP: Let cause be undefined if IsDataDescriptor(valueCauseDesc) is false, and ? ToString(valueCauseDesc.[[Value]]) otherwise.
                 let mut cause = None;
@@ -1597,7 +1598,7 @@ impl Deserializer<'_, '_, '_> {
                 if let Some(cause) = cause {
                     error.create_non_enumerable_data_property_or_throw(
                         vm,
-                        &vm.names.cause,
+                        &NAMES.cause,
                         Value::from_string(PrimitiveString::create(vm, cause)),
                     );
                 }

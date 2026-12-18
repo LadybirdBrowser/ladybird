@@ -12,6 +12,7 @@ use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::ordinary_create_from_constructor_of;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::intrinsics::Intrinsics;
@@ -51,14 +52,14 @@ impl SuppressedErrorConstructor {
         // 20.5.8.2.1 SuppressedError.prototype, https://tc39.es/ecma262/#sec-suppressederror.prototype
         object.define_direct_property(
             vm,
-            &vm.names.prototype,
+            &NAMES.prototype,
             Value::from_object(realm.intrinsics().suppressed_error_prototype(vm)),
             PropertyAttributes::new(0),
         );
 
         object.define_direct_property(
             vm,
-            &vm.names.length,
+            &NAMES.length,
             Value::from_i32(3),
             PropertyAttributes::new(Attribute::CONFIGURABLE),
         );
@@ -99,16 +100,16 @@ impl SuppressedErrorConstructor {
             // b. Perform CreateNonEnumerableDataPropertyOrThrow(obj, "message", messageString).
             suppressed_error.create_non_enumerable_data_property_or_throw(
                 vm,
-                &vm.names.message,
+                &NAMES.message,
                 Value::from_string(PrimitiveString::create(vm, message_string)),
             );
         }
 
         // 4. Perform CreateNonEnumerableDataPropertyOrThrow(obj, "error", error).
-        suppressed_error.create_non_enumerable_data_property_or_throw(vm, &vm.names.error, error);
+        suppressed_error.create_non_enumerable_data_property_or_throw(vm, &NAMES.error, error);
 
         // 5. Perform CreateNonEnumerableDataPropertyOrThrow(obj, "suppressed", suppressed).
-        suppressed_error.create_non_enumerable_data_property_or_throw(vm, &vm.names.suppressed, suppressed);
+        suppressed_error.create_non_enumerable_data_property_or_throw(vm, &NAMES.suppressed, suppressed);
 
         // 6. Return obj.
         Ok(suppressed_error.upcast())

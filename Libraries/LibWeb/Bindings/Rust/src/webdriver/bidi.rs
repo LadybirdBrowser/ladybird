@@ -14,6 +14,7 @@ use core::ptr::NonNull;
 use std::collections::{HashMap, HashSet};
 
 use ak::{Span, Utf16FlyString, Utf16String};
+use libjs_rust::api::NAMES;
 use libjs_rust::api::{
     Array, ArrayBuffer, AsyncGenerator, BigInt, CellRoot, Console, ConsoleClient, ConsoleClientMethods,
     ConsoleLogLevel, ConsolePrinterArguments, Date, EmbedderCell, EmbedderClass, EmbedderValue, ErrorData, ErrorKind,
@@ -627,7 +628,7 @@ impl<'a> Serializer<'a> {
 
         let vm = self.vm;
         let items = MarkedVec::new(vm);
-        let Ok(length_value) = object.get(vm, &vm.names.length) else {
+        let Ok(length_value) = object.get(vm, &NAMES.length) else {
             return items;
         };
         let Ok(length) = length_value.to_length(vm) else {
@@ -1328,8 +1329,8 @@ pub(crate) fn current_stack_trace(vm: &Vm) -> Json {
 fn textual_description_of_an_exception(vm: &Vm, exception: Value) -> Vec<u8> {
     if exception.is_object() && exception.as_object().has_error_data() {
         let object = exception.as_object();
-        let name = object.get_without_side_effects(vm, &vm.names.name);
-        let message = object.get_without_side_effects(vm, &vm.names.message);
+        let name = object.get_without_side_effects(vm, &NAMES.name);
+        let message = object.get_without_side_effects(vm, &NAMES.message);
         let mut text = if name.is_string() {
             wtf8_of_string_value(name)
         } else {

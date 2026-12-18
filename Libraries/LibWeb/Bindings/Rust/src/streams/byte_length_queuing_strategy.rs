@@ -6,6 +6,7 @@
 
 //! ByteLengthQueuingStrategy, https://streams.spec.whatwg.org/#blqs-class
 
+use libjs_rust::api::NAMES;
 use libjs_rust::api::{FunctionObject, Gc, PropertyKey, RawNativeFunction, ThrowCompletionOr, Trace, Value, Vm};
 
 use crate::bindings::WebIdlResult;
@@ -63,7 +64,7 @@ fn byte_length_queuing_strategy_size_function(cx: &BrandedCallContext<'_>) -> Gc
         let chunk = vm.argument(0);
 
         // 1. Return ? GetV(chunk, "byteLength").
-        chunk.get(vm, &vm.names.byteLength)
+        chunk.get(vm, &NAMES.byteLength)
     }
 
     // 2. Let F be ! CreateBuiltinFunction(steps, 1, "size", « », globalObject's relevant Realm).

@@ -13,6 +13,7 @@ use core::ffi::c_void;
 use std::rc::Rc;
 
 use ak::{Utf16FlyString, Utf16String};
+use libjs_rust::api::NAMES;
 use libjs_rust::api::{
     Attribute, DeferGc, ErrorKind, ErrorType, FunctionObject, Gc, MarkedVec, Must, NativeFunction, Object,
     PrimitiveString, PropertyAttributes, PropertyKey, Realm, Throw, ThrowCompletionOr, Trace, Value, Visitor, Vm, call,
@@ -107,9 +108,9 @@ pub(crate) fn create_exported_function(vm: &Vm, realm: Gc<Realm>, function: Func
         |vm: &Vm, function: &ExportedFunction| call_an_exported_function(vm, function),
     );
     let configurable = PropertyAttributes::new(Attribute::CONFIGURABLE);
-    object.define_direct_property(vm, &vm.names.length, Value::from_i32(arity), configurable);
+    object.define_direct_property(vm, &NAMES.length, Value::from_i32(arity), configurable);
     let name_value = Value::from_string(PrimitiveString::create(vm, Utf16String::from(&name)));
-    object.define_direct_property(vm, &vm.names.name, name_value, configurable);
+    object.define_direct_property(vm, &NAMES.name, name_value, configurable);
     object.set_initial_name(name);
 
     set_host_object(function.cell(), object);

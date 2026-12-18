@@ -10,6 +10,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::{Span, Utf16String};
+use libjs_rust::api::NAMES;
 use libjs_rust::api::{
     EcmascriptFunctionObject, EmbedderCell, EmbedderClass, EmbedderValue, FunctionKind, Gc, MarkedVec, Realm, Root,
     ThrowCompletionOr, Trace, Value, Vm, call, compile_dynamic_function,
@@ -228,7 +229,7 @@ fn run_script_in_parallel(vm: &Vm, execution: Gc<EmbedderCell<ScriptExecution>>)
         }
 
         // 6. Let then be Get(scriptResult.[[Value]], "then").
-        let then = script_result.as_object().get(vm, &vm.names.then);
+        let then = script_result.as_object().get(vm, &NAMES.then);
 
         // 7. If then.[[Type]] is not normal, then reject promise with value then.[[Value]], and abort these steps.
         let then = match then {

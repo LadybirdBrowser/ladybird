@@ -15,6 +15,7 @@ use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::agent::agent_can_suspend;
 use crate::runtime::array_buffer::{Order, ReadWriteModifyOperation, numeric_to_raw_bytes, raw_bytes_to_numeric};
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -52,7 +53,7 @@ fn validate_integer_typed_array(
 
     // 2. NOTE: Bounds checking is not a synchronizing operation when typedArray's backing buffer is a growable SharedArrayBuffer.
 
-    let type_name = PropertyKey::from(typed_array.element_name(vm));
+    let type_name = PropertyKey::from(typed_array.element_name());
 
     // 3. If waitable is true, then
     if waitable {
@@ -322,7 +323,7 @@ impl AtomicsObject {
     }
 
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &vm.names;
+        let names = &NAMES;
         let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
         let define = |property_key: &PropertyKey, function, length| {
             object.define_native_function(vm, realm, property_key, function, length, attr, None);

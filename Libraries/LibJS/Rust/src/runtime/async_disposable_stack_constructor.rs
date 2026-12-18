@@ -13,6 +13,7 @@ use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::ordinary_create_from_constructor_of;
 use crate::runtime::async_disposable_stack::AsyncDisposableStack;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -43,7 +44,7 @@ impl AsyncDisposableStackConstructor {
                 Self::CLASS,
                 realm,
                 realm.function_prototype(),
-                Some(vm.names.AsyncDisposableStack.as_string().clone()),
+                Some(NAMES.AsyncDisposableStack.as_string().clone()),
             ),
         })
     }
@@ -52,14 +53,14 @@ impl AsyncDisposableStackConstructor {
         // 12.4.2.1 AsyncDisposableStack.prototype, https://tc39.es/proposal-explicit-resource-management/#sec-asyncdisposablestack.prototype
         object.define_direct_property(
             vm,
-            &vm.names.prototype,
+            &NAMES.prototype,
             Value::from_object(realm.intrinsics().async_disposable_stack_prototype(vm)),
             PropertyAttributes::new(0),
         );
 
         object.define_direct_property(
             vm,
-            &vm.names.length,
+            &NAMES.length,
             Value::from_i32(0),
             PropertyAttributes::new(Attribute::CONFIGURABLE),
         );
@@ -71,7 +72,7 @@ impl AsyncDisposableStackConstructor {
         vm.throw_completion(
             ErrorKind::TypeError,
             ErrorType::ConstructorWithoutNew,
-            &[&vm.names.AsyncDisposableStack],
+            &[&NAMES.AsyncDisposableStack],
         )
     }
 

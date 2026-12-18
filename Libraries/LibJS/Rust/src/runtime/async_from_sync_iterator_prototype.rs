@@ -13,6 +13,7 @@ use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::call_function_object;
 use crate::runtime::async_from_sync_iterator::AsyncFromSyncIterator;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Completion, CompletionType, Must, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -174,7 +175,7 @@ impl AsyncFromSyncIteratorPrototype {
         object.define_native_function(
             vm,
             realm,
-            &vm.names.next,
+            &NAMES.next,
             raw_native!(AsyncFromSyncIteratorPrototype::next),
             1,
             attr,
@@ -183,7 +184,7 @@ impl AsyncFromSyncIteratorPrototype {
         object.define_native_function(
             vm,
             realm,
-            &vm.names.return_,
+            &NAMES.return_,
             raw_native!(AsyncFromSyncIteratorPrototype::return_),
             1,
             attr,
@@ -192,7 +193,7 @@ impl AsyncFromSyncIteratorPrototype {
         object.define_native_function(
             vm,
             realm,
-            &vm.names.throw_,
+            &NAMES.throw_,
             raw_native!(AsyncFromSyncIteratorPrototype::throw_),
             1,
             attr,
@@ -253,7 +254,7 @@ impl AsyncFromSyncIteratorPrototype {
 
         // 6. Let return be Completion(GetMethod(syncIterator, "return")).
         // 7. IfAbruptRejectPromise(return, promiseCapability).
-        let return_method = try_or_reject!(vm, promise_capability, sync_iterator.get_method(vm, &vm.names.return_));
+        let return_method = try_or_reject!(vm, promise_capability, sync_iterator.get_method(vm, &NAMES.return_));
 
         // 8. If return is undefined, then
         let Some(return_method) = return_method else {
@@ -325,7 +326,7 @@ impl AsyncFromSyncIteratorPrototype {
 
         // 6. Let throw be Completion(GetMethod(syncIterator, "throw")).
         // 7. IfAbruptRejectPromise(throw, promiseCapability).
-        let throw_method = try_or_reject!(vm, promise_capability, sync_iterator.get_method(vm, &vm.names.throw_));
+        let throw_method = try_or_reject!(vm, promise_capability, sync_iterator.get_method(vm, &NAMES.throw_));
 
         // 8. If throw is undefined, then
         let Some(throw_method) = throw_method else {
@@ -395,7 +396,7 @@ pub fn create_async_from_sync_iterator(vm: &Vm, sync_iterator_record: Gc<Iterato
     let async_iterator = AsyncFromSyncIterator::create(vm, realm, sync_iterator_record);
 
     // 3. Let nextMethod be ! Get(asyncIterator, "next").
-    let next_method = async_iterator.get(vm, &vm.names.next).must();
+    let next_method = async_iterator.get(vm, &NAMES.next).must();
 
     // 4. Let iteratorRecord be the Iterator Record { [[Iterator]]: asyncIterator, [[NextMethod]]: nextMethod, [[Done]]: false }.
     // 5. Return iteratorRecord.

@@ -19,6 +19,7 @@ use crate::layout::member::NullableMember;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::ordinary_create_from_constructor_of;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::ecmascript_regex::{EcmaScriptCompileFlags, EcmaScriptRegex};
 use crate::runtime::error::ErrorKind;
@@ -248,7 +249,7 @@ impl RegExpObject {
     fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
         object.define_direct_property(
             vm,
-            &vm.names.lastIndex,
+            &NAMES.lastIndex,
             Value::from_i32(0),
             PropertyAttributes::new(Attribute::WRITABLE),
         );
@@ -382,7 +383,7 @@ impl RegExpObject {
 
         // 22. Perform ? Set(obj, "lastIndex", +0𝔽, true).
         self.base
-            .set(vm, &vm.names.lastIndex, Value::from_i32(0), ShouldThrowExceptions::Yes)?;
+            .set(vm, &NAMES.lastIndex, Value::from_i32(0), ShouldThrowExceptions::Yes)?;
 
         // 23. Return obj.
         Ok(self
@@ -518,7 +519,7 @@ pub fn regexp_alloc(vm: &Vm, realm: Gc<Realm>, new_target: Gc<FunctionObject>) -
         ..Default::default()
     };
     regexp_object
-        .define_property_or_throw(vm, &vm.names.lastIndex, &mut descriptor)
+        .define_property_or_throw(vm, &NAMES.lastIndex, &mut descriptor)
         .must();
 
     // 7. Return obj.

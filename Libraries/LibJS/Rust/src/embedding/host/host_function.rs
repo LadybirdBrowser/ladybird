@@ -32,6 +32,7 @@ use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::host_class::{JS_HOST_CLASS_FUNCTION, JS_HOST_CLASS_HAS_CONSTRUCTOR, JSHostClass};
 use crate::layout::value::Value;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::native_function::{
@@ -158,9 +159,9 @@ impl HostFunction {
         // SAFETY: The caller's guarantees are those of this function.
         let function = unsafe { Self::create_without_own_properties(vm, realm, table, name, prototype, host_data) };
         let configurable = PropertyAttributes::new(Attribute::CONFIGURABLE);
-        function.define_direct_property(vm, &vm.names.length.clone(), Value::from_i32(length), configurable);
+        function.define_direct_property(vm, &NAMES.length.clone(), Value::from_i32(length), configurable);
         let name = Value::from_string(PrimitiveString::create_from_fly_string(vm, &function.name()));
-        function.define_direct_property(vm, &vm.names.name.clone(), name, configurable);
+        function.define_direct_property(vm, &NAMES.name.clone(), name, configurable);
         function
     }
 

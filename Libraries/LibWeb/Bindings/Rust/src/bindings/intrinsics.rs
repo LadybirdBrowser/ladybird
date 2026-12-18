@@ -18,6 +18,7 @@ use core::ptr::NonNull;
 use std::collections::HashMap;
 
 use ak::{FastHasher, Utf16FlyString};
+use libjs_rust::api::NAMES;
 use libjs_rust::api::{
     Attribute, DirectGetter, DirectGetterFunction, ErrorKind, ErrorType, FunctionObject, Gc, GcRefCell, HostFunction,
     HostObject, HostObjectAllocator, JS_HOST_CLASS_FUNCTION, JS_HOST_CLASS_HAS_CONSTRUCTOR,
@@ -800,7 +801,7 @@ fn create_interface_prototype_object_and_interface_object(vm: &Vm, realm: Gc<Rea
 
     prototype.define_direct_property(
         vm,
-        &vm.names.constructor,
+        &NAMES.constructor,
         Value::from_object(constructor),
         PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE),
     );
@@ -841,12 +842,12 @@ fn create_legacy_factory_function(
     }
     .upcast::<Object>();
     let configurable = PropertyAttributes::new(Attribute::CONFIGURABLE);
-    function.define_direct_property(vm, &vm.names.length, Value::from_i32(definition.length), configurable);
+    function.define_direct_property(vm, &NAMES.length, Value::from_i32(definition.length), configurable);
     let name_value = Value::from_string(PrimitiveString::create_from_fly_string(vm, &name));
-    function.define_direct_property(vm, &vm.names.name, name_value, configurable);
+    function.define_direct_property(vm, &NAMES.name, name_value, configurable);
     function.define_direct_property(
         vm,
-        &vm.names.prototype,
+        &NAMES.prototype,
         Value::from_object(prototype),
         PropertyAttributes::new(0),
     );

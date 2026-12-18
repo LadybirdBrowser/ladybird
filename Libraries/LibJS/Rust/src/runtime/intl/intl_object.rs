@@ -4,20 +4,19 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::interpreter::vm::Vm;
 use crate::runtime::abstract_operations::OptionType;
 use crate::runtime::property_key::PropertyKey;
 
 // https://tc39.es/ecma402/#resolution-option-descriptor
-pub struct ResolutionOptionDescriptor<'vm> {
+pub struct ResolutionOptionDescriptor {
     pub key: &'static str,
-    pub property: &'vm PropertyKey,
+    pub property: &'static PropertyKey,
     pub type_: OptionType,
     pub values: &'static [&'static str],
 }
 
-impl<'vm> ResolutionOptionDescriptor<'vm> {
-    pub fn string(key: &'static str, property: &'vm PropertyKey) -> Self {
+impl ResolutionOptionDescriptor {
+    pub fn string(key: &'static str, property: &'static PropertyKey) -> Self {
         Self {
             key,
             property,
@@ -31,5 +30,5 @@ impl<'vm> ResolutionOptionDescriptor<'vm> {
 /// and [[ResolutionOptionDescriptors]] are.
 pub trait IntlObject {
     fn relevant_extension_keys(&self) -> &'static [&'static str];
-    fn resolution_option_descriptors<'vm>(&self, vm: &'vm Vm) -> Vec<ResolutionOptionDescriptor<'vm>>;
+    fn resolution_option_descriptors(&self) -> Vec<ResolutionOptionDescriptor>;
 }

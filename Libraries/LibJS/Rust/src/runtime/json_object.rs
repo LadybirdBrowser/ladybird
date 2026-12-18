@@ -26,6 +26,7 @@ use crate::runtime::abstract_operations::{call, call_function_object, length_of_
 use crate::runtime::array::Array;
 use crate::runtime::big_int_object::BigIntObject;
 use crate::runtime::boolean_object::BooleanObject;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -1335,7 +1336,7 @@ impl JSONObject {
     }
 
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &vm.names;
+        let names = &NAMES;
         let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
         object.define_native_function(
             vm,
@@ -1624,7 +1625,7 @@ impl JSONObject {
             } else {
                 value.get_with_cache(
                     vm,
-                    &vm.names.toJSON,
+                    &NAMES.toJSON,
                     vm.static_property_lookup_cache(StaticPropertyLookupCacheSite::JSONSerializeToJSON),
                 )?
             };
@@ -1652,7 +1653,7 @@ impl JSONObject {
             // a. If value has an [[IsRawJSON]] internal slot, then
             if value_object.is::<RawJSONObject>() {
                 // i. Return ! Get(value, "rawJSON").
-                let raw_json = value_object.get(vm, &vm.names.rawJSON).must();
+                let raw_json = value_object.get(vm, &NAMES.rawJSON).must();
                 state.builder.append(raw_json.as_string().utf16_string_view());
                 return Ok(true);
             }
@@ -2210,7 +2211,7 @@ impl JSONObject {
                 context
                     .create_data_property_or_throw(
                         vm,
-                        &vm.names.source,
+                        &NAMES.source,
                         Value::from_string(PrimitiveString::create(vm, source)),
                     )
                     .must();
@@ -2341,7 +2342,7 @@ impl JSONObject {
         object
             .create_data_property_or_throw(
                 vm,
-                &vm.names.rawJSON,
+                &NAMES.rawJSON,
                 Value::from_string(PrimitiveString::create(vm, json_string)),
             )
             .must();

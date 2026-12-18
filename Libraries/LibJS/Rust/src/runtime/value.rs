@@ -30,6 +30,7 @@ use crate::runtime::big_int_algorithms::{self, CompareResult};
 use crate::runtime::big_int_object::BigIntObject;
 use crate::runtime::boolean_object::BooleanObject;
 use crate::runtime::bound_function::BoundFunction;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -976,7 +977,7 @@ impl Value {
             // OPTIMIZATION: For primitive values, we can skip allocation of temporary object and look
             //               directly into prototype where requested property is located.
             let current_realm = || vm.current_realm().expect("there is a current realm");
-            if self.is_string() && *property_key != vm.names.length {
+            if self.is_string() && *property_key != NAMES.length {
                 current_realm().string_prototype(vm)
             } else if self.is_boolean() {
                 current_realm().boolean_prototype(vm)
@@ -1869,7 +1870,7 @@ pub fn ordinary_has_instance(vm: &Vm, lhs: Value, rhs: Value) -> ThrowCompletion
     // 4. Let P be ? Get(C, "prototype").
     let rhs_prototype = rhs.get_with_cache(
         vm,
-        &vm.names.prototype,
+        &NAMES.prototype,
         vm.static_property_lookup_cache(StaticPropertyLookupCacheSite::OrdinaryHasInstancePrototype),
     )?;
 

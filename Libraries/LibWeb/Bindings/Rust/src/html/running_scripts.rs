@@ -12,6 +12,7 @@
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
+use libjs_rust::api::NAMES;
 use libjs_rust::api::{
     EmbedderCell, EmbedderClass, EmbedderValue, Environment, Gc, JSONObject, OwnedExecutionContext, ScriptOrModule,
     Throw, ThrowCompletionOr, Trace, Value, Vm, log_exception_if_enabled,
@@ -215,10 +216,10 @@ fn message_of_thrown_value(vm: &Vm, value: Value) -> ak::Utf16String {
         return exception.message_string().clone();
     }
     let object = value.as_object();
-    let has_message = !object.is_proxy_object() && matches!(object.has_own_property(vm, &vm.names.message), Ok(true));
+    let has_message = !object.is_proxy_object() && matches!(object.has_own_property(vm, &NAMES.message), Ok(true));
     if has_message {
         return object
-            .get_without_side_effects(vm, &vm.names.message)
+            .get_without_side_effects(vm, &NAMES.message)
             .to_utf16_string_without_side_effects();
     }
     value.to_utf16_string_without_side_effects()
