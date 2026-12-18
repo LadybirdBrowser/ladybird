@@ -169,6 +169,9 @@ pub struct ExecutableSnapshot {
     /// constructs JIT code can inline (see `ConstructTarget`): what its
     /// super() constructs with.
     pub super_constructor: Option<SuperConstructTarget>,
+    /// For a class constructor whose fields have initializers that JIT code
+    /// can inline: those.
+    pub field_initializers: Option<FieldInitializersSnapshot>,
     /// Whether the function is a class constructor with instance fields or
     /// private methods, which InitializeInstanceElements adds to `this`.
     pub has_instance_elements: bool,
@@ -177,6 +180,16 @@ pub struct ExecutableSnapshot {
     /// can be added to `this` like literal fields of a base constructor,
     /// starting from the shape `this` always had there so far.
     pub derived_instance_fields: Option<DerivedInstanceFields>,
+}
+
+/// The initializers of the fields of `constructor`, which keep their
+/// functions once the class is evaluated.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FieldInitializersSnapshot {
+    pub constructor: CellId,
+    /// For each field, the index in `Snapshot::executables` of its
+    /// initializer, if that is an inlining candidate.
+    pub inline_executables: List<Option<u32>>,
 }
 
 /// The fields InitializeInstanceElements defines on `this` of a derived
@@ -2019,6 +2032,7 @@ rows! {
     environment_templates: EnvironmentTemplateSnapshot,
     global_caches: Option<GlobalCacheSnapshot>,
     field_definitions: FieldDefinitionSnapshot,
+    inline_executables: Option<u32>,
     derived_fields: (u32, u64, Option<CellId>),
     object_size_classes: ObjectSizeClass,
     storage_size_classes: StorageSizeClass,

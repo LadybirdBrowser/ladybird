@@ -135,8 +135,7 @@ impl GraphBuilder<'_, '_> {
         let Some(function) = self.function.executable.function else {
             return Ok(false);
         };
-        let constructor = crate::codegen::cell_encoding(self.runtime)
-            .value_of(function.function, self.runtime.shifted_is_cell_pattern);
+        let constructor = self.boxed_constructor(function.function);
         let entries = ZoneVec::from_iter_in(
             entries
                 .iter()

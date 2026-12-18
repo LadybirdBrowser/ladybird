@@ -49,6 +49,7 @@ use crate::ir::Block;
 use crate::ir::BlockId;
 use crate::ir::BranchCondition;
 use crate::ir::CALLEE_SLOT;
+use crate::ir::FrameField;
 use crate::ir::FrameState;
 use crate::ir::FrameStateId;
 use crate::ir::NodeId;
@@ -1602,6 +1603,51 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                 dst,
             )
         })
+    }
+
+    /// Inlines the call of the initializer of the field at `index` of the
+    /// constructor being built, with `this` as its `this`, into `dst`.
+    /// Returns `None`, having built nothing that matters, if it does not.
+    pub(super) fn try_inline_field_initializer(
+        &mut self,
+        dst: Operand,
+        this: Operand,
+        index: u32,
+    ) -> Result<Option<Flow>, CompileFailure> {
+        let Some(initializers) = self.function.executable.field_initializers else {
+            return Ok(None);
+        };
+        let inline_executable = self.snapshot[initializers.inline_executables].get(index as usize);
+        let Some(inline_executable) = inline_executable.copied().flatten() else {
+            return Ok(None);
+        };
+        // NB: Constructs check that they inline the constructor the initializers are of.
+        if !self.function.is_virtual() {
+            if !self.may_speculate(ExitKind::UnexpectedValue) {
+                return Ok(None);
+            }
+            let constructor = self.frame_field(FrameField::Function)?;
+            let constructor = self.emit(Op::BoxCell, &[constructor], Some(Repr::Tagged));
+            let expected = self.boxed_constructor(initializers.constructor);
+            self.embed(initializers.constructor);
+            self.emit_checked(
+                Op::CheckValue {
+                    expected,
+                    kind: ExitKind::UnexpectedValue,
+                },
+                &[constructor],
+                None,
+            );
+        }
+        let arguments = ZoneVec::new_in(self.work);
+        let call = InlinedCallSite::new(inline_executable, InlineValue::Operand(this), arguments, 0, dst);
+        self.inline_call(call)
+    }
+
+    /// `constructor` like `Op::BoxCell` boxes it, which is the key of cache
+    /// entries for its fields.
+    pub(super) fn boxed_constructor(&self, constructor: CellId) -> u64 {
+        crate::codegen::cell_encoding(self.runtime).value_of(constructor, self.runtime.shifted_is_cell_pattern)
     }
 
     /// Inlines a `Call` of a closure the compiled function creates itself,

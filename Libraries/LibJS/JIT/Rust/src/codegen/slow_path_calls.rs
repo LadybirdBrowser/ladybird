@@ -344,6 +344,10 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
                     crate::bytecode::Instruction::SuperCallWithForwardedArguments { .. } if new_target.is_some() => {
                         (0, true)
                     }
+                    crate::bytecode::Instruction::CallFieldInitializer { .. } => {
+                        new_target = None;
+                        (0, false)
+                    }
                     // NB: Property gets and sets call inlined getters and
                     //     setters.
                     crate::bytecode::Instruction::GetById { .. } | crate::bytecode::Instruction::PutById { .. } => {
