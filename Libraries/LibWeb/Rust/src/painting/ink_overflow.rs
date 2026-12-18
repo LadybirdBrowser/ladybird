@@ -843,21 +843,30 @@ impl crate::layout::LayoutNodeArena {
     /// Recalculates the requested rows, descendants before the containing blocks that gather them, and follows
     /// every changed value up to its containing block. Returns how many rows it recalculated.
     fn recalculate_requested_ink_overflow(&mut self, state: &PublishedPaintState) -> usize {
-        let mut requests = std::mem::take(&mut self.paintable_rows.ink_overflow_requests);
-        requests.retain(|node| self.slot_is_live(*node) && self.paintable_row_is_populated(*node));
-        requests.sort_unstable_by_key(|node| self.node_pre_order_label(*node));
+        let mut requests: Vec<_> = std::mem::take(&mut self.paintable_rows.ink_overflow_requests)
+            .into_iter()
+            .filter(|&node| self.slot_is_live(node) && self.paintable_row_is_populated(node))
+            .map(|node| (self.node_pre_order_label(node), node.index))
+            .collect();
+        requests.sort_unstable();
         let mut source = self.paintable_rows_mut();
         // Warm ancestors before descendants: a first layout requests every row, and resolving
         // absolute geometry in the reverse order would repeatedly walk their containing blocks.
-        for &node in &requests {
-            paintable_geometry::absolute_rect(&source, node);
+        for &(_, index) in &requests {
+            paintable_geometry::absolute_rect(&source, NodeSlotId { index });
         }
-        let mut queue: std::collections::BinaryHeap<_> = requests
-            .into_iter()
-            .map(|node| (source.node_pre_order_label(node), node.index))
-            .collect();
+
+        // The requests are already in tree order. Read them backwards, merging
+        // in only the containing blocks that the walk adds to the work.
+        let mut propagated = std::collections::BinaryHeap::new();
         let mut recalculated = 0;
-        while let Some((_, index)) = queue.pop() {
+        loop {
+            let next = if requests.last() > propagated.peek() {
+                requests.pop()
+            } else {
+                propagated.pop()
+            };
+            let Some((_, index)) = next else { break };
             let node = NodeSlotId { index };
             let index = node.slot_index() as usize;
             source.paintable_rows.ink_overflow_dirty[index] = false;
@@ -880,7 +889,7 @@ impl crate::layout::LayoutNodeArena {
                 && source.paintable_row_is_populated(block)
                 && source.paintable_rows.mark_ink_overflow_dirty(block)
             {
-                queue.push((source.node_pre_order_label(block), block.index));
+                propagated.push((source.node_pre_order_label(block), block.index));
             }
         }
         recalculated
