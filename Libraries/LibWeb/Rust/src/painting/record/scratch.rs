@@ -10,6 +10,7 @@ use crate::painting::record::hit_test_items::HitTestFacts;
 use crate::painting::record::paint::inline_box::{InlineStrip, InlineStripKind};
 use crate::painting::record::paint::text::SelectionStyleAnswer;
 use crate::painting::record::{BasePaintFacts, PatternTileKey};
+use libgfx_rust::WindingRule;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -111,8 +112,9 @@ impl<T: Copy> StampedRows<T> {
 /// persistent paint-cache entries or recording output.
 #[derive(Default)]
 pub(crate) struct RecordingScratch {
-    base_paint_facts: StampedRows<BasePaintFacts>,
-    hit_test_facts: StampedRows<HitTestFacts>,
+    // OPTIMIZATION: The facts are kept as bits, which makes a row 8 bytes where the facts as they are read make it 16.
+    base_paint_facts: StampedRows<PackedBasePaintFacts>,
+    hit_test_facts: StampedRows<PackedHitTestFacts>,
     pub(super) pattern_tile_records: HashMap<PatternTileKey, PatternTileRecords>,
     pub(super) selection_style_cache: HashMap<u32, Arc<SelectionStyleAnswer>>,
     pub(super) search_text_style_cache: HashMap<u32, Option<Arc<SelectionStyleAnswer>>>,
@@ -127,16 +129,102 @@ pub(crate) struct RecordingScratch {
 }
 
 macro_rules! memo_table {
-    ($get:ident, $set:ident, $table:ident, $type:ty) => {
+    ($get:ident, $set:ident, $table:ident, $type:ty, $packed:ident) => {
         pub(crate) fn $get(&self, paintable: NodeSlotId) -> Option<$type> {
-            self.$table.get(paintable)
+            self.$table.get(paintable).map($packed::unpack)
         }
 
         pub(crate) fn $set(&mut self, paintable: NodeSlotId, value: $type) {
-            self.$table.set(paintable, value)
+            self.$table.set(paintable, $packed::pack(value))
         }
     };
 }
+
+/// [`BasePaintFacts`] with its flags as bits.
+#[derive(Clone, Copy)]
+struct PackedBasePaintFacts {
+    flags: [u8; 2],
+    paint_phase_mask: u8,
+}
+
+impl PackedBasePaintFacts {
+    fn pack(facts: BasePaintFacts) -> Self {
+        let flags = [
+            facts.is_visible,
+            facts.empty_cells_property_applies,
+            facts.has_backdrop_filter,
+            facts.has_box_shadow,
+            facts.paints_border_image,
+            facts.has_fixed_background,
+            facts.has_scroll_offset_dependent_background,
+            facts.paints_column_rules,
+            facts.paints_gap_decorations,
+        ]
+        .iter()
+        .enumerate()
+        .fold(0u16, |bits, (index, &flag)| bits | (u16::from(flag) << index));
+        Self {
+            flags: flags.to_le_bytes(),
+            paint_phase_mask: facts.paint_phase_mask,
+        }
+    }
+
+    fn unpack(self) -> BasePaintFacts {
+        let flags = u16::from_le_bytes(self.flags);
+        let flag = |index: u32| flags & (1 << index) != 0;
+        BasePaintFacts {
+            is_visible: flag(0),
+            empty_cells_property_applies: flag(1),
+            has_backdrop_filter: flag(2),
+            has_box_shadow: flag(3),
+            paints_border_image: flag(4),
+            has_fixed_background: flag(5),
+            has_scroll_offset_dependent_background: flag(6),
+            paints_column_rules: flag(7),
+            paints_gap_decorations: flag(8),
+            paint_phase_mask: self.paint_phase_mask,
+        }
+    }
+}
+
+/// [`HitTestFacts`] with its flags and winding rule as bits.
+#[derive(Clone, Copy)]
+struct PackedHitTestFacts {
+    flags: u8,
+    svg_hit_areas: u8,
+}
+
+impl PackedHitTestFacts {
+    fn pack(facts: HitTestFacts) -> Self {
+        Self {
+            flags: u8::from(facts.visible_for_hit_testing)
+                | u8::from(facts.has_resizer) << 1
+                | u8::from(facts.could_be_scrolled_horizontally) << 2
+                | u8::from(facts.could_be_scrolled_vertically) << 3
+                | u8::from(facts.svg_path_winding_rule == WindingRule::EvenOdd) << 4,
+            svg_hit_areas: facts.svg_hit_areas,
+        }
+    }
+
+    fn unpack(self) -> HitTestFacts {
+        let flag = |index: u32| self.flags & (1 << index) != 0;
+        HitTestFacts {
+            visible_for_hit_testing: flag(0),
+            has_resizer: flag(1),
+            could_be_scrolled_horizontally: flag(2),
+            could_be_scrolled_vertically: flag(3),
+            svg_hit_areas: self.svg_hit_areas,
+            svg_path_winding_rule: if flag(4) {
+                WindingRule::EvenOdd
+            } else {
+                WindingRule::Nonzero
+            },
+        }
+    }
+}
+
+const _: () = assert!(size_of::<(NodeSlotId, PackedBasePaintFacts)>() == 8);
+const _: () = assert!(size_of::<(NodeSlotId, PackedHitTestFacts)>() == 8);
 
 impl RecordingScratch {
     pub(crate) fn begin_recording(&mut self) {
@@ -158,6 +246,18 @@ impl RecordingScratch {
         self.inline_strips.clear();
     }
 
-    memo_table!(base_paint_facts, set_base_paint_facts, base_paint_facts, BasePaintFacts);
-    memo_table!(hit_test_facts, set_hit_test_facts, hit_test_facts, HitTestFacts);
+    memo_table!(
+        base_paint_facts,
+        set_base_paint_facts,
+        base_paint_facts,
+        BasePaintFacts,
+        PackedBasePaintFacts
+    );
+    memo_table!(
+        hit_test_facts,
+        set_hit_test_facts,
+        hit_test_facts,
+        HitTestFacts,
+        PackedHitTestFacts
+    );
 }
