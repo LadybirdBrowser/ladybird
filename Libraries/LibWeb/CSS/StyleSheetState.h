@@ -178,7 +178,6 @@ public:
     RustMediaList const& native_media_list() const { return m_native_sheet.media(); }
     void set_media(Utf16View);
 
-    bool is_alternate() const { return m_native_sheet.flag(RustStyleSheet::Flag::Alternate); }
     void set_alternate(bool alternate) { m_native_sheet.set_flag(RustStyleSheet::Flag::Alternate, alternate); }
 
     bool is_origin_clean() const { return m_native_sheet.flag(RustStyleSheet::Flag::OriginClean); }

@@ -96,7 +96,6 @@ public:
     // FIXME: Implement ruby layout. Until then a ruby container and the boxes inside it hold their contents as inline
     //        boxes do, so bases and annotations stay in the line, one after the other.
     bool is_flow_inside() const { return (is_outside_and_inside() && first_is_one_of(inside(), DisplayInside::Flow, DisplayInside::Ruby)) || is_internal_ruby(); }
-    bool is_flow_root_inside() const { return is_outside_and_inside() && inside() == DisplayInside::FlowRoot; }
     bool is_table_inside() const { return is_outside_and_inside() && inside() == DisplayInside::Table; }
     bool is_flex_inside() const { return is_outside_and_inside() && first_is_one_of(inside(), DisplayInside::Flex, DisplayInside::WebkitBox); }
     bool is_grid_inside() const { return is_outside_and_inside() && first_is_one_of(inside(), DisplayInside::Grid, DisplayInside::GridLanes); }
