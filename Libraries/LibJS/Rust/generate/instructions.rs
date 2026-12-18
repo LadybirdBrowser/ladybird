@@ -65,8 +65,7 @@ fn generate_specializations(
 ) -> GeneratorResult {
     let mut emit = |form: &InstructionDefinition, condition: &str, constants: &[String]| -> GeneratorResult {
         let values = form
-            .fields
-            .iter()
+            .typed_fields()
             .map(|field| rust_field_name(&field.name))
             .map(|name| {
                 if constants.contains(&name) {

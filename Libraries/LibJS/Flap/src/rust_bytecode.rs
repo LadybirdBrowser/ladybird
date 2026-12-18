@@ -480,7 +480,7 @@ fn generate_encode_body(mut w: impl Write, op: &InstructionDefinition) -> Genera
 }
 
 /// Emit a module with a plain struct for every instruction, for code that knows which instruction it writes. A trailing
-/// array is a slice, so writing one takes no allocation and no enum.
+/// array is a slice. Its length supplies the count field in the encoded instruction.
 pub fn generate_typed_instructions(
     mut w: impl Write,
     ops: &[InstructionDefinition],
@@ -499,8 +499,8 @@ pub fn generate_typed_instructions(
     writeln!(w, "}}")?;
     writeln!(w)?;
     for op in ops {
-        let fields = &op.fields;
-        let has_array = fields.iter().any(|f| f.is_array);
+        let fields = op.typed_fields().collect::<Vec<_>>();
+        let has_array = op.array.is_some();
         let lifetime = if has_array { "<'a>" } else { "" };
         let anonymous_lifetime = if has_array { "<'_>" } else { "" };
         writeln!(w, "#[derive(Clone, Copy)]")?;
@@ -508,7 +508,7 @@ pub fn generate_typed_instructions(
             writeln!(w, "pub struct {} {{}}", op.name)?;
         } else {
             writeln!(w, "pub struct {}{lifetime} {{", op.name)?;
-            for f in fields {
+            for f in &fields {
                 let info = field_type_info(&f.ty);
                 let r_name = rust_field_name(&f.name);
                 if f.is_array {
@@ -541,9 +541,15 @@ pub fn generate_typed_instructions(
         if !fields.is_empty() {
             let bindings: Vec<String> = fields.iter().map(|f| rust_field_name(&f.name)).collect();
             writeln!(w, "                let Self {{ {} }} = self;", bindings.join(", "))?;
-            for f in fields.iter().filter(|f| f.is_array) {
-                let name = rust_field_name(&f.name);
+            if let Some(array) = &op.array {
+                let field = &op.fields[array.field_index];
+                let name = rust_field_name(&field.name);
+                let count = rust_field_name(&op.fields[array.count_field_index].name);
                 writeln!(w, "                let {name} = *{name};")?;
+                if field.ty == "Operand" {
+                    writeln!(w, "                assert!({name}.len() <= MAX_OPERAND_LIST_LENGTH);")?;
+                }
+                writeln!(w, "                let {count} = &crate::u32_from_usize({name}.len());")?;
             }
         }
         generate_encode_body(&mut w, op)?;
