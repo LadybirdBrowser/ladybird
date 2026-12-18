@@ -1,0 +1,11 @@
+rgb(255, 0, 0)
+true
+true
+true
+rgb(255, 0, 0)
+true
+true
+absolute
+true
+static
+true

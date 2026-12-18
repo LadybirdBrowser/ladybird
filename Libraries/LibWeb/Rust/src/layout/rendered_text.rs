@@ -1023,12 +1023,8 @@ mod tests {
         assert_eq!(arena.dom_offset_for_rendered_text_offset(node, 2, End), 2);
     }
 
-    #[test]
-    fn refreshing_the_key_preserves_identical_text_storage_and_layout() {
-        let mut arena = LayoutNodeArena::new();
-        let node = arena.allocate_for_test().slot;
-        arena.write_shape(node).set_kind(NodeKind::TextNode);
-        let key = TextRenderingKey {
+    fn rendering_key_for_three_digits() -> TextRenderingKey {
+        TextRenderingKey {
             options: TextRenderingOptions {
                 text_transform: text_transform::UPPERCASE,
                 white_space_collapse: crate::css::css_enums::white_space_collapse::PRESERVE,
@@ -1039,7 +1035,47 @@ mod tests {
             },
             source_length: 3,
             locale: None,
+        }
+    }
+
+    #[test]
+    fn text_changes_reinvalidate_ancestors_only_after_rendering_the_text_again() {
+        use crate::layout::tree_update_marks::{FfiBoxMarks, MarkedBox};
+
+        let mut arena = LayoutNodeArena::new();
+        let node = arena.allocate_for_test().slot;
+        arena.write_shape(node).set_kind(NodeKind::TextNode);
+        let parent = arena.allocate_for_test().slot;
+        arena.write_shape(parent).set_kind(NodeKind::BlockContainer);
+        arena.write_shape(node).set_parent(parent);
+        let mut rendered = content("123", 0, 3, Vec::new());
+        rendered.rendering_key = Some(rendering_key_for_three_digits());
+        let change = FfiBoxMarks {
+            text_data_changed: true,
+            ..Default::default()
         };
+        arena.set_text_content(node, rendered.clone());
+        let epoch = arena.data(parent).fragment_cache_epoch;
+        change.apply(&mut arena, MarkedBox::Row(node));
+        let next = arena.data(parent).fragment_cache_epoch;
+        assert_ne!(next, epoch);
+        change.apply(&mut arena, MarkedBox::Row(node));
+        assert_eq!(next, arena.data(parent).fragment_cache_epoch);
+
+        // A text read can refresh even identical content while the box still needs layout.
+        arena.set_text_content(node, rendered);
+        arena.finish_text_content_sync(node);
+        assert!(arena.node_needs_layout_update(node));
+        change.apply(&mut arena, MarkedBox::Row(node));
+        assert_ne!(next, arena.data(parent).fragment_cache_epoch);
+    }
+
+    #[test]
+    fn refreshing_the_key_preserves_identical_text_storage_and_layout() {
+        let mut arena = LayoutNodeArena::new();
+        let node = arena.allocate_for_test().slot;
+        arena.write_shape(node).set_kind(NodeKind::TextNode);
+        let key = rendering_key_for_three_digits();
         let mut original = content("123", 0, 3, Vec::new());
         original.rendering_key = Some(key.clone());
         arena.set_text_content(node, original);

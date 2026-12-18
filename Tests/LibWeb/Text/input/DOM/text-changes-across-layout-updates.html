@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    div {
+        font: 20px/1 monospace;
+        width: min-content;
+    }
+</style>
+<div><span>x</span></div>
+<div></div>
+<script>
+    test(() => {
+        const [first, second] = document.querySelectorAll("div");
+        const span = first.firstChild;
+        const text = span.firstChild;
+        const width = first.getBoundingClientRect().width;
+
+        // A style read can flush pending writes without laying out the text.
+        text.data = "xx";
+        span.style.color = "red";
+        println(getComputedStyle(span).color);
+        text.data = "xxx";
+        println(first.getBoundingClientRect().width === 3 * width);
+
+        // A layout read between mutations consumes the first invalidation.
+        text.data = "xx";
+        println(first.getBoundingClientRect().width === 2 * width);
+        text.data = "xxxx";
+        println(first.getBoundingClientRect().width === 4 * width);
+
+        // Change which ancestors the text sizes between two writes.
+        text.data = "xx";
+        second.append(span);
+        println(getComputedStyle(span).color);
+        text.data = "xxxxx";
+        println(first.getBoundingClientRect().width === 0);
+        println(second.getBoundingClientRect().width === 5 * width);
+
+        text.data = "xxx";
+        span.style.position = "absolute";
+        println(getComputedStyle(span).position);
+        text.data = "xxxx";
+        println(second.getBoundingClientRect().width === 0);
+        text.data = "x";
+        span.style.position = "";
+        println(getComputedStyle(span).position);
+        text.data = "xx";
+        println(second.getBoundingClientRect().width === 2 * width);
+    });
+</script>
