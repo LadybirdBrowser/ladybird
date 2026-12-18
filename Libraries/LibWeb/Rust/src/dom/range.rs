@@ -1277,9 +1277,36 @@ fn flat_tree_position(mut node: NodeRef, offset: u32) -> Option<(NodeRef, SmallV
     Some((node, indices))
 }
 
-/// The position of the boundary point (`node_a`, `offset_a`) relative to (`node_b`, `offset_b`) in the flat tree, for
-/// C++, which has brought the assigned nodes of every slot of the document up to date. Answers false where the boundary
-/// points are not in the same flat tree.
+/// The position of the boundary point (`node_a`, `offset_a`) relative to (`node_b`, `offset_b`) in the flat tree, where
+/// the assigned nodes of every slot of the document are up to date, or none where the boundary points are not in the
+/// same flat tree.
+pub(crate) fn position_of_boundary_point_in_flat_tree(
+    node_a: NodeRef,
+    offset_a: u32,
+    node_b: NodeRef,
+    offset_b: u32,
+) -> Option<RelativeBoundaryPointPosition> {
+    use RelativeBoundaryPointPosition::*;
+
+    let (root_a, a_indices) = flat_tree_position(node_a, offset_a)?;
+    let (root_b, b_indices) = flat_tree_position(node_b, offset_b)?;
+    if root_a != root_b {
+        return None;
+    }
+
+    Some(match a_indices.iter().zip(&b_indices).find(|(a, b)| a != b) {
+        Some((a, b)) if a < b => Before,
+        Some(_) => After,
+        None => match a_indices.len().cmp(&b_indices.len()) {
+            core::cmp::Ordering::Equal => Equal,
+            core::cmp::Ordering::Less => Before,
+            core::cmp::Ordering::Greater => After,
+        },
+    })
+}
+
+/// position_of_boundary_point_in_flat_tree(), for C++, which has brought the assigned nodes of every slot of the
+/// document up to date. Answers false where the boundary points are not in the same flat tree.
 ///
 /// # Safety
 ///
@@ -1292,8 +1319,6 @@ pub unsafe extern "C" fn rust_dom_position_of_boundary_point_in_flat_tree(
     offset_b: u32,
     position: &mut RelativeBoundaryPointPosition,
 ) -> bool {
-    use RelativeBoundaryPointPosition::*;
-
     // SAFETY: Guaranteed by the caller.
     let main_thread = unsafe { main_thread() };
     // SAFETY: The nodes are live.
@@ -1303,26 +1328,13 @@ pub unsafe extern "C" fn rust_dom_position_of_boundary_point_in_flat_tree(
             NodeRef::from_cell(node_b, &main_thread),
         )
     };
-    let (Some((root_a, a_indices)), Some((root_b, b_indices))) = (
-        flat_tree_position(node_a, offset_a),
-        flat_tree_position(node_b, offset_b),
-    ) else {
-        return false;
-    };
-    if root_a != root_b {
-        return false;
+    match position_of_boundary_point_in_flat_tree(node_a, offset_a, node_b, offset_b) {
+        Some(found) => {
+            *position = found;
+            true
+        }
+        None => false,
     }
-
-    *position = match a_indices.iter().zip(&b_indices).find(|(a, b)| a != b) {
-        Some((a, b)) if a < b => Before,
-        Some(_) => After,
-        None => match a_indices.len().cmp(&b_indices.len()) {
-            core::cmp::Ordering::Equal => Equal,
-            core::cmp::Ordering::Less => Before,
-            core::cmp::Ordering::Greater => After,
-        },
-    };
-    true
 }
 
 /// Sets the start or end of `range` to (`node`, `offset`), for DOM::Range, and tells its owner document, selection and

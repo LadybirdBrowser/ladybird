@@ -3986,7 +3986,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
     tree_builder_config.namespaces = Some(vec!["Web".to_string(), "Layout".to_string(), "RustFFI".to_string()]);
     tree_builder_config.export.include = vec![
         "DomPaintFact".to_string(),
-        "FfiDomTextRange".to_string(),
         "FfiGeneratedImage".to_string(),
         "FfiNodeIdentity".to_string(),
         "FfiPseudoElement".to_string(),
