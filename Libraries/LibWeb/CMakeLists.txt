@@ -344,7 +344,6 @@ set(SOURCES
     HTML/WorkerDebugConsoleClient.cpp
     HTML/WorkerGlobalScope.cpp
     HTML/WorkletGlobalScope.cpp
-    IndexedDB/IDBFactory.cpp
     IndexedDB/IndexedDBClient.cpp
     IndexedDB/Inspection.cpp
     IndexedDB/RustIntegration.cpp

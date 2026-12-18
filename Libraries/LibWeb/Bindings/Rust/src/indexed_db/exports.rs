@@ -4,7 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The C ABI of IndexedDB for LibWeb's C++ code: Libraries/LibWeb/IndexedDB/IDBFactory.cpp and Inspection.cpp.
+//! The C ABI of IndexedDB for LibWeb's C++ code: Libraries/LibWeb/HTML/WindowOrWorkerGlobalScope.cpp and
+//! Libraries/LibWeb/IndexedDB/Inspection.cpp.
 
 use core::ffi::c_void;
 
@@ -16,7 +17,7 @@ use libwebcommon_rust::indexed_db::backend::inspection::{
     InspectedRecord, Inspection, InspectionResult, InspectionStatus,
 };
 
-use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
+use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::with_temporary_execution_context_and_callbacks;
 use crate::bindings::lent_string::LentUtf16String;
@@ -27,24 +28,13 @@ use crate::indexed_db::cpp::json_value_of_key;
 use crate::indexed_db::idb_record::StorageSerializationRecord;
 use crate::indexed_db::idb_transaction::TransactionState;
 use crate::indexed_db::internal::algorithms::{
-    KeyPath, abort_a_transaction, cleanup_indexed_database_transactions, close_a_database_connection,
-    deserialize_a_stored_record,
+    KeyPath, abort_a_transaction, close_a_database_connection, deserialize_a_stored_record,
 };
 use crate::indexed_db::remote::{self, key_path_from, name_from, string_from};
 use crate::indexed_db::remote_ops::inject_a_generated_key;
 use crate::infra::json::serialize_a_javascript_value_to_a_json_string;
 use crate::webidl::dom_exception::AnyDOMException;
 use std::rc::Rc;
-
-/// https://w3c.github.io/IndexedDB/#cleanup-indexed-database-transactions
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_indexed_db_cleanup_indexed_database_transactions(
-    event_loop: &LentCppCell<cpp_class::EventLoop>,
-) -> bool {
-    let vm = event_loop.vm();
-    let event_loop = CppCell::from_lent(event_loop);
-    cleanup_indexed_database_transactions(vm, &event_loop)
-}
 
 /// Runs close a database connection with every connection of the realm's global object whose close pending flag is
 /// unset, and lets the realm's client go once what it started is done.

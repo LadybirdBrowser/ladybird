@@ -39,7 +39,6 @@
 #include <LibWeb/HTML/WindowProxy.h>
 #include <LibWeb/HTML/WorkerGlobalScope.h>
 #include <LibWeb/HighResolutionTime/Performance.h>
-#include <LibWeb/IndexedDB/IDBFactory.h>
 #include <LibWeb/Infra/SerializedURL.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Page/RenderingStats.h>
@@ -79,6 +78,8 @@ void WindowOrWorkerGlobalScopeMixin::visit_edges(GC::Cell::Visitor& visitor)
 extern "C" {
 // Defined in Bindings/Rust/src/html/exports.rs.
 void web_rust_event_source_forcibly_close_all(EnvironmentSettingsObject&);
+// Defined in Bindings/Rust/src/indexed_db/exports.rs.
+void web_rust_indexed_db_close_all_connections(EnvironmentSettingsObject&);
 // Defined in Bindings/Rust/src/performance_timeline/exports.rs.
 void web_rust_performance_timeline_queue_performance_entry(EnvironmentSettingsObject&, PerformanceTimeline::PerformanceEntry*);
 void web_rust_performance_timeline_add_performance_entry(EnvironmentSettingsObject&, PerformanceTimeline::PerformanceEntry*, bool check_if_performance_buffer_is_full);
@@ -193,7 +194,7 @@ void WindowOrWorkerGlobalScopeMixin::forcibly_close_all_event_sources()
 
 void WindowOrWorkerGlobalScopeMixin::close_all_idb_connections()
 {
-    IndexedDB::close_all_database_connections(relevant_settings_object(*this));
+    web_rust_indexed_db_close_all_connections(relevant_settings_object(*this));
 }
 
 void WindowOrWorkerGlobalScopeMixin::set_has_pending_activity(DOM::EventTarget& object, bool has_pending_activity)
