@@ -34,6 +34,11 @@ public:
 
     void wait_for_events(EventLoopImplementation::PumpMode);
 
+    // To be called in a process that fork() made and that carries on without an exec(), on its one thread. The thread
+    // may have an event loop, timers and notifiers from before the fork, and with them a wake pipe, which is still the
+    // one of the process that forked.
+    static void did_fork();
+
 private:
     void dispatch_signal(int signal_number);
     void dispatch_pending_signals();

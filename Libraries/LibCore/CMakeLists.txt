@@ -80,6 +80,10 @@ else()
     list(APPEND SOURCES FileWatcherUnimplemented.cpp)
 endif()
 
+if (LINUX)
+    list(APPEND SOURCES Zygote.cpp)
+endif()
+
 # FIXME: Implement MemoryPressure for *BSD
 if (LINUX)
     list(APPEND SOURCES Platform/MemoryPressureLinux.cpp)
