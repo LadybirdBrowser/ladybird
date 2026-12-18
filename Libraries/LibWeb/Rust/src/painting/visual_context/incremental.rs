@@ -6,7 +6,7 @@
 
 use super::box_build::{BoxBuildEnvironment, build_box_visual_context_nodes};
 use super::delta::VisualContextTreeDelta;
-use super::dirty::{BoxDirtyBits, VisualContextBoxDirtyKind, VisualContextDirtySet, VisualContextUpdateScope};
+use super::dirty::{BoxDirtyBits, VisualContextBoxDirtyKind, VisualContextUpdateScope};
 use super::reconcile::BoxNodeWriter;
 use super::refresh::compute_sticky_data;
 use super::scroll_state::ScrollState;
@@ -376,12 +376,12 @@ fn mark_enclosing_backdrop_root(
 
 fn tombstone_removed_blocks(
     tree: &mut VisualContextTree,
-    dirty: &VisualContextDirtySet,
+    removed_blocks: &[super::dirty::RemovedBoxBlocks],
     delta: &mut VisualContextTreeDelta,
     mut trace: Option<&mut super::trace::VisualContextTrace>,
 ) {
     use super::reconcile::{NodeAction, NodeEvent, clip_role, effect_role, spatial_role};
-    for removed in &dirty.removed {
+    for removed in removed_blocks {
         let mut events = Vec::new();
         let mut released = |role: &'static str| {
             events.push(NodeEvent {
@@ -658,13 +658,17 @@ pub(crate) fn update_visual_context_tree<Arena: PaintableRowsWrite>(
         scope != VisualContextUpdateScope::FreshTree || state.dirty_boxes.removed.is_empty(),
         "removed handles name nodes of the discarded tree"
     );
+    // OPTIMIZATION: The removed blocks are consumed here, as nothing reads them past this point: an applied update
+    //               clears the dirty set, and a fallback from here on builds a fresh tree, which clears it first. So
+    //               the list does not keep the room of the largest removal for the life of the page.
+    let removed_blocks = std::mem::take(&mut state.dirty_boxes.removed);
     tombstone_removed_blocks(
         std::sync::Arc::make_mut(tree),
-        &state.dirty_boxes,
+        &removed_blocks,
         &mut delta,
         state.trace.as_mut(),
     );
-    for removed in &state.dirty_boxes.removed {
+    for removed in &removed_blocks {
         state.backgrounds_clipped_by_other_boxes.remove(&removed.slot);
         state.positioned_descendants.remove(&removed.slot);
     }
