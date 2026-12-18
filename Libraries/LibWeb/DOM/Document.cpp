@@ -5782,7 +5782,8 @@ void Document::destroy()
     for (auto& navigable_container : HTML::NavigableContainer::all_instances()) {
         if (&navigable_container->document() == this && navigable_container->content_navigable()) {
             auto& child_navigable = *navigable_container->content_navigable();
-            page().client().page_did_destroy_child_frame(child_navigable.id());
+            // The document's nested histories are kept for a later traversal back to it.
+            page().client().page_did_destroy_child_frame(child_navigable.id(), {});
             child_navigable.set_has_been_destroyed();
             if (auto* local_child_navigable = as_if<HTML::LocalNavigable>(child_navigable)) {
                 local_child_navigable->remove_from_all_local_navigables();

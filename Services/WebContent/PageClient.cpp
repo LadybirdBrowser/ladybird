@@ -531,9 +531,9 @@ void PageClient::page_did_update_child_frame_viewport(Web::HTML::CrossProcessId 
     client().async_did_update_child_frame_viewport(m_id, frame_id, viewport_rect, viewport_intersection, page().client().device_pixel_ratio());
 }
 
-void PageClient::page_did_destroy_child_frame(Web::HTML::CrossProcessId frame_id)
+void PageClient::page_did_destroy_child_frame(Web::HTML::CrossProcessId frame_id, Optional<Web::HTML::CrossProcessId> parent_document_state_id)
 {
-    client().async_did_destroy_child_frame(m_id, frame_id);
+    client().async_did_destroy_child_frame(m_id, frame_id, parent_document_state_id);
 }
 
 Gfx::Palette PageClient::palette() const

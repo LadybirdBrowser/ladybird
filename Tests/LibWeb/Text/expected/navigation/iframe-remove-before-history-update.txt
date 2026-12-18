@@ -1,2 +1,2 @@
 pushState() added an entry: true
-PASS
+Removing the iframe discarded its history entry: true
