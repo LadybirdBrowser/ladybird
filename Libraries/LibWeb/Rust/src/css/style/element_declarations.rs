@@ -740,6 +740,12 @@ impl ElementDeclarationStore {
         }
     }
 
+    /// Compare the immutable blocks while the declaration store holds both elements' data.
+    pub(super) fn share_declarations(&self, a: StyleNodeID, b: StyleNodeID) -> bool {
+        self.inline_block(a).map(|block| block.as_ptr()) == self.inline_block(b).map(|block| block.as_ptr())
+            && self.row(a).map(|row| row.0) == self.row(b).map(|row| row.0)
+    }
+
     /// Whether the element has any declarations of its own. The store drops empty rows, and checking an
     /// inline block for properties needs none of its cascade data.
     pub(super) fn has_declarations(&self, node: StyleNodeID) -> bool {
