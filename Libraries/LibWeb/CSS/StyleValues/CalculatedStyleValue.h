@@ -9,7 +9,6 @@
 
 #pragma once
 
-#include <LibWeb/CSS/Angle.h>
 #include <LibWeb/CSS/Length.h>
 #include <LibWeb/CSS/NumericRange.h>
 #include <LibWeb/CSS/NumericType.h>
@@ -32,8 +31,6 @@ class CalculatedStyleValue : public StyleValue {
 public:
     bool equals(StyleValue const& other) const;
     CalculationContext calculation_context() const;
-
-    Optional<Angle> resolve_angle(CalculationResolutionContext const&) const;
 
     bool resolves_to_length() const { return resolved_type().matches_length(calculation_context().percentages_resolve_as); }
     Optional<Length> resolve_length(CalculationResolutionContext const&) const;

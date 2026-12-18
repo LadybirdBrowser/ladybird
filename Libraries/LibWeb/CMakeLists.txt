@@ -32,7 +32,6 @@ set(SOURCES
     CookieStore/CookieStore.cpp
     Crypto/Crypto.cpp
     Crypto/CryptoKey.cpp
-    CSS/Angle.cpp
     CSS/ComputedStyleWorkingSet.cpp
     CSS/ComputedValues.cpp
     CSS/RustDeclarationBlock.cpp

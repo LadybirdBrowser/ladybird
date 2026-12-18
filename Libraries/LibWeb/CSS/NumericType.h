@@ -42,7 +42,6 @@ public:
         set_exponent(type, power);
     }
 
-    bool matches_angle(Optional<ValueType> percentages_resolve_as) const { return matches_dimension(BaseType::Angle, percentages_resolve_as); }
     bool matches_length(Optional<ValueType> percentages_resolve_as) const { return matches_dimension(BaseType::Length, percentages_resolve_as); }
     bool matches_number(Optional<ValueType> percentages_resolve_as) const;
     bool matches_percentage() const;

@@ -9,7 +9,6 @@
 #include <AK/String.h>
 #include <AK/StringBuilder.h>
 #include <AK/Variant.h>
-#include <LibWeb/CSS/Angle.h>
 #include <LibWeb/CSS/Length.h>
 #include <LibWeb/CSS/Percentage.h>
 #include <LibWeb/CSS/StyleValues/CalculatedStyleValue.h>
