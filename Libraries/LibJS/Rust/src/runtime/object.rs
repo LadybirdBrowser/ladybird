@@ -493,7 +493,7 @@ fn find_intrinsic_accessor(vm: &Vm, object: &Object, property_key: &PropertyKey)
 
 /// The attributes a property holding `value` gets: accessor properties have no [[Writable]] attribute, so that a shape
 /// tells that its writable properties hold data (which JIT code relies on).
-fn attributes_for(value: Value, mut attributes: PropertyAttributes) -> PropertyAttributes {
+pub(crate) fn attributes_for(value: Value, mut attributes: PropertyAttributes) -> PropertyAttributes {
     // NB: A function placeholder stands for the function of a data property.
     if value.is_accessor() && !value.as_accessor().is_function_placeholder() {
         attributes.set_writable(false);

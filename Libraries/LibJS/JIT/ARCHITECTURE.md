@@ -573,6 +573,15 @@ the allocation. If any of the instruction budget remains, the builder can inline
 if the callee uses more than remains. The per-callee size limit still applies and the full cost
 counts against the budget for later calls.
 
+**Class fields.** Constructors add private methods and fields with instructions of their own
+(`AddPrivateMethods`, `CallFieldInitializer`, `DefineField`), so an exit from an initializer continues
+the construct in the interpreter like any other. An inlined construct of a base constructor knows the
+shape `this` starts with, so the snapshot works out every addition ahead
+(`ConstructTarget::private_methods`, `ConstructTarget::field_definitions`), whatever the caches of the
+constructor saw of its other subclasses. Anywhere else, and once an initializer changed the shape of
+`this`, `DefineField` goes by its property lookup cache. An entry for a private or computed name has
+the constructor as its key, because these names differ between evaluations of the class.
+
 **Shapes the caches learned.** A speculation that failed is never made again at the same place,
 with one exception: a `BadShape` exit at an instruction whose property lookup cache the code
 speculated on records how many entries the cache had when the code was compiled. Recompiles leave
