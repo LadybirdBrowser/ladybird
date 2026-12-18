@@ -67,19 +67,15 @@ impl LayoutNodeArena {
     /// What a size container's new box moved from, for a commit that has no earlier fragment of it to compare. The
     /// layout tree can rebuild the box in the update that resizes it, with no commit between to say it lost the old one,
     /// so the row still holds the size of the box it replaced.
-    pub(crate) fn content_size_change_of_rebuilt_box(
-        &self,
+    pub(crate) fn gather_rebuilt_box_geometry(
+        &mut self,
         node: NodeSlotId,
     ) -> Option<(FfiCssPixelSize, FfiCssPixelSize)> {
-        if !node_is_size_container(self, node) {
-            return None;
-        }
-        let style_node = self.snapshot_target(node)?;
-        let row = self.with_style_store(|engine| engine.layout_style_snapshot(style_node))?;
+        let geometry = self.gather_layout_style_snapshot_geometry(node)?;
+        let row = self.with_style_store(|engine| engine.layout_style_snapshot(geometry.node))?;
         if !row.has_committed_box {
             return None;
         }
-        let geometry = self.committed_geometry(node, style_node);
         let size = |width_raw, height_raw| FfiCssPixelSize {
             width: crate::css::css_pixels::CssPixels::from_raw(width_raw),
             height: crate::css::css_pixels::CssPixels::from_raw(height_raw),
@@ -94,23 +90,23 @@ impl LayoutNodeArena {
     /// Gathers the node's row for the style engine. Style asks layout only about size containers,
     /// and about scroll-state containers, whose rows the scroll state makes; an element that
     /// stops being one keeps its row up to date until it goes.
-    pub(crate) fn gather_layout_style_snapshot_geometry(&mut self, node: NodeSlotId) {
+    /// Returns the gathered geometry for a size container, to compare to its previous box.
+    pub(crate) fn gather_layout_style_snapshot_geometry(&mut self, node: NodeSlotId) -> Option<CommittedGeometry> {
         let is_size_container = node_is_size_container(self, node);
         // OPTIMIZATION: Most committed boxes are no size container, and while no container is held, none is gathered.
         if !is_size_container
             && self.has_style_engine()
             && !self.with_style_store(|engine| engine.has_layout_style_snapshots())
         {
-            return;
+            return None;
         }
-        let Some(style_node) = self.snapshot_target(node) else {
-            return;
-        };
+        let style_node = self.snapshot_target(node)?;
         if !is_size_container && !self.with_style_store(|engine| engine.layout_style_snapshot(style_node).is_some()) {
-            return;
+            return None;
         }
         let row = self.committed_geometry(node, style_node);
         self.layout_style_snapshot_commit.push(row);
+        is_size_container.then_some(row)
     }
 
     /// Hands the style engine the committed box of a node whose new style makes it a size
