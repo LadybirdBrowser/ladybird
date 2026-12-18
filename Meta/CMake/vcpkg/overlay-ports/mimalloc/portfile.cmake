@@ -2,6 +2,8 @@
 #     build pads every block to check for overflows when it is freed, which pushes many allocations into the next size
 #     class. Debug builds keep the check.
 #     medium-pages.diff lets a medium page hold as few as 2 blocks instead of 8. Bigger blocks get pages of their own.
+#     reseed-heaps.diff adds mi_thread_reseed_heaps(), for a process that was made with fork(): it gives the heaps of
+#     the calling thread new random state, so that the process does not give its new pages the keys of its siblings.
 vcpkg_from_github(
     OUT_SOURCE_PATH SOURCE_PATH
     REPO microsoft/mimalloc
@@ -11,6 +13,7 @@ vcpkg_from_github(
     PATCHES
         pkgconfig-cxx.diff
         medium-pages.diff
+        reseed-heaps.diff
 )
 
 vcpkg_check_features(OUT_FEATURE_OPTIONS FEATURE_OPTIONS

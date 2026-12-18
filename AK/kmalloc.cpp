@@ -90,6 +90,10 @@ void ak_kmalloc_collect()
 {
 }
 
+void ak_kmalloc_did_fork()
+{
+}
+
 extern "C" void ladybird_did_start_short_lived_thread()
 {
 }
@@ -191,6 +195,14 @@ void ak_kmalloc_collect()
     }
 
     mi_collect(true);
+}
+
+void ak_kmalloc_did_fork()
+{
+    // mimalloc scrambles the links between free blocks with keys that it takes from a random number generator of each
+    // heap. The fork copied the state of those generators, so this process would give its new pages the same keys as
+    // every other copy.
+    mi_thread_reseed_heaps();
 }
 
 // MADV_FREE leaves the pages in this process until the system runs short of memory. That pays off when they get reused

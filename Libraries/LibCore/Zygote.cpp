@@ -7,6 +7,7 @@
 #include <AK/ByteBuffer.h>
 #include <AK/Format.h>
 #include <AK/Random.h>
+#include <AK/kmalloc.h>
 #include <LibCore/EventLoopImplementationUnix.h>
 #include <LibCore/InheritedHandles.h>
 #include <LibCore/System.h>
@@ -422,6 +423,7 @@ NO_STACK_PROTECTOR Zygote::StartedFrom Zygote::serve_if_started_as_zygote(Functi
             socket.close();
             become_the_new_process(request, may_start_sockets[0], parent);
             choose_a_new_stack_guard();
+            ak_kmalloc_did_fork();
             return StartedFrom::Zygote;
         }
 

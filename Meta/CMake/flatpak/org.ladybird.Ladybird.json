@@ -526,6 +526,10 @@
           "type": "git",
           "url": "https://github.com/microsoft/mimalloc.git",
           "tag": "v2.2.7"
+        },
+        {
+          "type": "patch",
+          "path": "../vcpkg/overlay-ports/mimalloc/reseed-heaps.diff"
         }
       ],
       "config-opts": [
