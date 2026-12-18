@@ -28,6 +28,7 @@
 #include <LibWebView/CanonicalEnvironmentSettingsObject.h>
 #include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/CanonicalWindow.h>
+#include <LibWebView/DisplayCaptureManager.h>
 #include <LibWebView/ExtensionActions.h>
 #include <LibWebView/ExtensionBackgroundPage.h>
 #include <LibWebView/ExtensionContentScripts.h>
@@ -778,6 +779,7 @@ CanonicalNavigable::~CanonicalNavigable()
         if (auto const& document = m_active_session_history_entry->document_state->document) {
             extension_document_did_go_away(*document);
             ExtensionWebNavigation::document_did_go_away(document->id());
+            DisplayCaptureManager::the().document_did_go_away(document->id());
         }
         m_active_session_history_entry->document_state->document = nullptr;
     }
@@ -2073,6 +2075,7 @@ void CanonicalNavigable::did_commit_navigation(CanonicalSessionHistoryEntry& ent
         extension_document_did_go_away(*previous_document);
         ExtensionWebNavigation::document_did_go_away(previous_document->id());
         ExtensionWebRequests::documents_may_have_gone_away();
+        DisplayCaptureManager::the().document_did_go_away(previous_document->id());
         auto& traversable = top_level_traversable();
         auto previous_host = previous_document->host();
         traversable.remove_child_navigables_of(*this, *previous_document);

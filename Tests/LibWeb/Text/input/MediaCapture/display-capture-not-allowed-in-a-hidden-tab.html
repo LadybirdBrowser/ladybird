@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // A tab that the user does not look at may not bring up the picker of the system.
+    promiseTest(async () => {
+        await httpTestServer().withLock("display-capture", async () => {
+            await setSystemVisibilityState("hidden");
+            println(`hidden: ${await internals.requestDisplayCapture()}`);
+            await setSystemVisibilityState("visible");
+            println(`visible: ${await internals.requestDisplayCapture()}`);
+        });
+    });
+</script>
