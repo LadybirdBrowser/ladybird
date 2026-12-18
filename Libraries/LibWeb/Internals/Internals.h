@@ -16,7 +16,6 @@
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
-#include <LibWeb/Internals/InternalAnimationTimeline.h>
 #include <LibWeb/Internals/InternalsBase.h>
 #include <LibWeb/Painting/Forward.h>
 #include <LibWeb/WebDriver/JSON.h>
@@ -79,7 +78,6 @@ public:
     String decoded_image_frame_size(DOM::Element&);
     void set_delay_before_decoding_images_smaller(WebIDL::UnsignedLong milliseconds);
     WebIDL::UnsignedLongLong message_port_pending_outgoing_message_count(HTML::MessagePort&);
-    bool html_collection_has_valid_cache(DOM::HTMLCollection&);
     void fail_next_message_port_transfer(HTML::MessagePort&);
     bool message_ports_are_directly_entangled(HTML::MessagePort&, HTML::MessagePort&);
     String message_port_entanglement_kind(HTML::MessagePort&);
@@ -189,8 +187,6 @@ public:
     void set_navigator_compatibility_mode(Bindings::InternalsNavigatorCompatibilityMode);
     void load_url(Utf16String const& url);
 
-    GC::Ref<InternalAnimationTimeline> create_internal_animation_timeline();
-
     WebIDL::ExceptionOr<void> simulate_drag_start(double x, double y, Utf16String const& name, Utf16String const& contents);
     void simulate_drag_move(double x, double y);
     void simulate_drop(double x, double y);
@@ -254,7 +250,6 @@ public:
 
     bool needs_repaint();
     bool needs_display_list_record();
-    bool has_animation_frame_callbacks();
 
     Utf16String dump_display_list(Bindings::DisplayListDumpOptions const&);
     Utf16String dump_display_list_changes(Bindings::DisplayListDumpOptions const&);
@@ -282,7 +277,6 @@ public:
     bool has_populated_document(HTML::HTMLIFrameElement&);
     bool canvas_has_unpresented_content(HTML::HTMLCanvasElement&);
     void crash_remote_frame_processes();
-    i32 web_content_process_id();
     Vector<String> documents_in_this_process();
     void close_tab_through_ui_process();
     void stop_loading_through_ui_process();
@@ -390,7 +384,6 @@ public:
     void request_full_layout_tree_update();
     JsonObject style_engine_counters();
     JsonObject style_memory_report();
-    JsonObject layout_memory_report();
     u64 style_memory_of_frames();
     void begin_rendering_trace();
     String take_rendering_trace();

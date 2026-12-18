@@ -394,3 +394,30 @@ pub fn take_style_trace(cx: impl OnMainThread, document: &NodeCell) -> ak::Utf16
     }
     ak::Utf16String::from_utf16(&text)
 }
+
+/// What the layout of a document holds on the heap.
+pub struct LayoutMemory {
+    /// The name and the bytes of each owner of layout memory.
+    pub owners: Vec<(&'static str, usize)>,
+    /// The slots the arena's columns hold a row for.
+    pub slots: usize,
+    /// The slots that hold a live row.
+    pub live_rows: usize,
+    /// The rows the host made a layout node for.
+    pub layout_nodes: usize,
+}
+
+/// What the layout of `document` holds on the heap, by owner.
+pub fn layout_memory(cx: impl OnMainThread, document: &NodeCell) -> LayoutMemory {
+    use crate::layout::memory_report::{LayoutMemoryOwner, layout_memory_report};
+    let report = with_host(cx, document, |host| Some(layout_memory_report(host, forced_read()))).unwrap_or_default();
+    LayoutMemory {
+        owners: LayoutMemoryOwner::ALL
+            .iter()
+            .map(|owner| (owner.name(), report.bytes(*owner)))
+            .collect(),
+        slots: report.slots,
+        live_rows: report.live_rows,
+        layout_nodes: report.layout_nodes,
+    }
+}

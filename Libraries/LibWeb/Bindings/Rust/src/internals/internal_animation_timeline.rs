@@ -10,13 +10,12 @@ use core::cell::RefCell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
-use libjs_rust::api::{CellRoot, Gc, Trace, Visitor, Vm};
-use libweb_rust::web_animations::{TimelineDescription, TimelineRecordRef};
+use libjs_rust::api::{CellRoot, Gc, Trace, Visitor};
 
 use crate::animations::animation::perform_host_effect;
-use crate::animations::animation_timeline::{AnimationTimeline, finalize_timeline, timeline_object_of_record};
+use crate::animations::animation_timeline::{AnimationTimeline, finalize_timeline};
 use crate::bindings::WebIdlResult;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, cell_into_abi};
+use crate::bindings::interface::{Inherits, Ref, Wrappable};
 use crate::bindings::world::BrandedCallContext;
 
 pub(crate) struct InternalAnimationTimeline {
@@ -77,22 +76,4 @@ impl InternalAnimationTimeline {
         self.set_internal_time(Some(time), true);
         Ok(())
     }
-}
-
-/// A new timeline of the Internals interface associated with the host's `DOM::Document` `document`.
-///
-/// # Safety
-///
-/// `document` must be a live document.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_internal_animation_timeline_create(document: *mut c_void) -> *mut c_void {
-    let vm = Vm::of_this_thread();
-    let document = NonNull::new(document).expect("a timeline is associated with a document");
-    let record = TimelineRecordRef::new(document, TimelineDescription::Internal);
-    let crate::animations::animation_timeline::AnyAnimationTimeline::InternalAnimationTimeline(object) =
-        timeline_object_of_record(vm, &record)
-    else {
-        unreachable!("the record is of an internal timeline");
-    };
-    cell_into_abi(object)
 }

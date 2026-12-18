@@ -19,22 +19,26 @@ use libweb_rust::dom::bindings::HookException;
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::render_state_testing;
 
+use crate::animations::animation_timeline::{AnyAnimationTimeline, timeline_object_of_record};
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::{CppInterface, UsvString, window_proxy_cell, window_proxy_from_object};
 use crate::bindings::dom_node::{hook_exception, wrap_node_in_realm};
 use crate::bindings::environment_settings_object::settings_object_of_realm;
-use crate::bindings::global_object::{CppWindow, realm_window_associated_document};
+use crate::bindings::global_object::{CppWindow, realm_window_associated_document, window_cell_of_global_object};
 use crate::bindings::interface::Ref;
-use crate::bindings::interface::allocate;
+use crate::bindings::interface::{Inherits, allocate};
 use crate::bindings::world::{self, BrandedCallContext, StoredValue, ToWorldValue, ValueOfOtherWorlds};
 use crate::bindings::wrapper::wrap_wrappable_in_realm;
+use crate::dom::html_collection::AnyHTMLCollection;
 use crate::dom::node_iterator::node_of_wrapper;
 use crate::geometry::dom_point_read_only::DOMPointReadOnly;
 use crate::geometry::dom_rect::DOMRect;
+use crate::html::animation_frame_callbacks::web_html_global_scope_has_animation_frame_callbacks;
 use crate::html::devtools_object_table::{DebuggerObjectProperties, LoggedObjects, OwnedObjectTable, PropertiesError};
 use crate::html::environments::realm_execution_context_of_cell;
 use crate::html::scripts::javascript_state_of;
 use crate::html::timers::{GlobalTimersRef, timers_of, timers_of_window_if_any};
+use crate::internals::internal_animation_timeline::InternalAnimationTimeline;
 use crate::web_assembly::is_object_of_webassembly;
 use crate::web_rtc::rtc_encoded_audio_frame::{self, RTCEncodedAudioFrame};
 use crate::web_rtc::rtc_encoded_video_frame::{self, RTCEncodedVideoFrame};
@@ -42,6 +46,9 @@ use crate::webdriver::json::{
     ErrorSlot, Json, JsonBuilder, JsonCloneSteps, JsonNode, JsonNodeSteps, js_value_of_json_nodes, json_clone_steps,
     json_node_steps,
 };
+use libweb_rust::dom::collection::has_valid_cache;
+use libweb_rust::dom::node_directory::live_node_from_unique_id;
+use libweb_rust::web_animations::{TimelineDescription, TimelineRecordRef};
 
 unsafe extern "C" {
     /// The RealmExecutionContext cell of the realm that the window of the Internals object has in the world of the
@@ -77,7 +84,6 @@ unsafe extern "C" {
     );
     fn web_internals_style_engine_counters(internals: *mut c_void, context: *mut c_void, steps: JsonNodeSteps);
     fn web_internals_style_memory_report(internals: *mut c_void, context: *mut c_void, steps: JsonNodeSteps);
-    fn web_internals_layout_memory_report(internals: *mut c_void, context: *mut c_void, steps: JsonNodeSteps);
 
     /// Lends the scrolling state of the compositor to the steps, and returns the document that it names, if any.
     fn web_internals_compositor_scroll_state(
@@ -127,8 +133,6 @@ unsafe extern "C" {
         steps: JsonNodeSteps,
     ) -> bool;
 
-    /// The node with the unique ID, or null if there is none.
-    fn web_internals_node_with_unique_id(node_id: i64) -> *const NodeCell;
     /// The cell of the DevTools objects of the Internals object, or null before the bindings give it one.
     fn web_internals_devtools_objects(internals: *mut c_void) -> *mut c_void;
     /// Gives the Internals object the cell of its DevTools objects, which it keeps alive.
@@ -211,9 +215,9 @@ fn replace_node_ids(cx: &BrandedCallContext<'_>, object: Gc<Object>, node_keys: 
         if !node_id.is_number() {
             continue;
         }
-        // SAFETY: C++ returns a live node or null.
-        let node = match unsafe { web_internals_node_with_unique_id(node_id.as_f64() as i64).as_ref() } {
-            Some(node) => Value::from_object(wrap_node_in_realm(cx.realm(), node)),
+        let node = match live_node_from_unique_id(cx, node_id.as_f64() as i64) {
+            // SAFETY: The node directory names only live nodes.
+            Some(node) => Value::from_object(wrap_node_in_realm(cx.realm(), unsafe { node.as_ref() })),
             None => Value::NULL,
         };
         object
@@ -277,14 +281,27 @@ pub(crate) fn style_memory_report<'w>(
 }
 
 pub(crate) fn layout_memory_report<'w>(
-    this: &CppInterface,
+    _this: &CppInterface,
     cx: &mut BrandedCallContext<'w>,
 ) -> WebIdlResult<world::Value<'w>> {
-    let internals = this.cell().as_ptr();
-    // SAFETY: The Internals object is live, and the steps outlive the call.
-    let (report, ()) = report(cx, |context, steps| unsafe {
-        web_internals_layout_memory_report(internals, context, steps);
-    });
+    let memory = render_state_testing::layout_memory(&*cx, associated_document(cx));
+    let vm = cx.vm();
+    let define = |object: Gc<Object>, name: &str, value: usize| {
+        object
+            .create_data_property_or_throw(vm, &PropertyKey::from_utf8(name), Value::from_f64(value as f64))
+            .expect("CreateDataPropertyOrThrow does not throw on a new ordinary object");
+    };
+    let owners = Object::create(vm, cx.realm(), None);
+    for (name, bytes) in memory.owners {
+        define(owners, name, bytes);
+    }
+    let report = Object::create(vm, cx.realm(), None);
+    report
+        .create_data_property_or_throw(vm, &PropertyKey::from_utf8("owners"), Value::from_object(owners))
+        .expect("CreateDataPropertyOrThrow does not throw on a new ordinary object");
+    define(report, "slots", memory.slots);
+    define(report, "liveRows", memory.live_rows);
+    define(report, "layoutNodes", memory.layout_nodes);
     Ok(of_world_of_call(cx, report))
 }
 
@@ -943,6 +960,45 @@ pub(crate) fn begin_style_trace(_this: &CppInterface, cx: &BrandedCallContext<'_
 
 pub(crate) fn take_style_trace(_this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
     Ok(render_state_testing::take_style_trace(cx, associated_document(cx)))
+}
+
+pub(crate) fn html_collection_has_valid_cache(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    collection: AnyHTMLCollection,
+) -> WebIdlResult<bool> {
+    let collection = match &collection {
+        AnyHTMLCollection::HTMLCollection(collection) => collection.collection(),
+        AnyHTMLCollection::HTMLFormControlsCollection(collection) => collection.parent().collection(),
+        AnyHTMLCollection::HTMLOptionsCollection(collection) => collection.parent().collection(),
+    };
+    Ok(has_valid_cache(cx, collection))
+}
+
+pub(crate) fn create_internal_animation_timeline(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+) -> WebIdlResult<Ref<InternalAnimationTimeline>> {
+    let record = TimelineRecordRef::new(
+        NonNull::from(associated_document(cx)).cast(),
+        TimelineDescription::Internal,
+    );
+    let AnyAnimationTimeline::InternalAnimationTimeline(timeline) = timeline_object_of_record(cx.vm(), &record) else {
+        unreachable!("the record is of an internal timeline");
+    };
+    Ok(timeline)
+}
+
+pub(crate) fn has_animation_frame_callbacks(_this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
+    let window = window_cell_of_global_object(cx.realm().global_object()).expect("the global object is a Window");
+    // SAFETY: The global object keeps its Window alive.
+    Ok(web_html_global_scope_has_animation_frame_callbacks(unsafe {
+        window.cast().as_ref()
+    }))
+}
+
+pub(crate) fn web_content_process_id(_this: &CppInterface, _cx: &BrandedCallContext<'_>) -> WebIdlResult<i32> {
+    Ok(std::process::id() as i32)
 }
 
 pub(crate) fn force_parallel_layout(_this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
