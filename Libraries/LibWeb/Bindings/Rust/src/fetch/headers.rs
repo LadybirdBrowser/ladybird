@@ -7,10 +7,13 @@
 
 //! Headers, https://fetch.spec.whatwg.org/#headers-class
 
-use core::cell::Cell;
+use core::cell::{Cell, RefCell};
 use core::ops::Deref;
+use std::rc::Rc;
 
 use ak::{Utf16String, Utf16StringUnits};
+use libhttp_rust::header::Header;
+use libhttp_rust::header_list::{HeaderList, HeaderListView};
 use libhttp_rust::http::{is_header_name, is_header_value, normalize_header_value};
 use libjs_rust::api::{Gc, Object, Trace, Vm};
 
@@ -104,13 +107,83 @@ impl Guard {
     }
 }
 
+/// The header list of a Headers object: that of a request of Rust, which it shares with the request, or one that
+/// LibHTTP holds.
+pub(crate) enum HeadersHeaderList {
+    Rust(Rc<RefCell<HeaderList>>),
+    Cpp(CppHeaderList),
+}
+
+impl HeadersHeaderList {
+    /// https://fetch.spec.whatwg.org/#header-list-contains
+    pub(crate) fn contains(&self, name: &[u8]) -> bool {
+        match self {
+            Self::Rust(header_list) => header_list.borrow().contains(name),
+            Self::Cpp(header_list) => header_list.contains(name),
+        }
+    }
+
+    /// https://fetch.spec.whatwg.org/#concept-header-list-get
+    fn get(&self, name: &[u8]) -> Option<Vec<u8>> {
+        match self {
+            Self::Rust(header_list) => header_list.borrow().get(name),
+            Self::Cpp(header_list) => header_list.get(name),
+        }
+    }
+
+    /// The values of all headers whose name is a byte-case-insensitive match for the name, in order.
+    fn values_of(&self, name: &[u8]) -> Vec<Vec<u8>> {
+        match self {
+            Self::Rust(header_list) => header_list.borrow().values_of(name).map(<[u8]>::to_vec).collect(),
+            Self::Cpp(header_list) => header_list.values_of(name),
+        }
+    }
+
+    /// https://fetch.spec.whatwg.org/#concept-header-list-append
+    pub(crate) fn append(&self, name: &[u8], value: &[u8]) {
+        match self {
+            Self::Rust(header_list) => header_list.borrow_mut().append(Header::new(name, value)),
+            Self::Cpp(header_list) => header_list.append(name, value),
+        }
+    }
+
+    /// https://fetch.spec.whatwg.org/#concept-header-list-delete
+    fn delete(&self, name: &[u8]) {
+        match self {
+            Self::Rust(header_list) => header_list.borrow_mut().delete(name),
+            Self::Cpp(header_list) => header_list.delete(name),
+        }
+    }
+
+    /// https://fetch.spec.whatwg.org/#concept-header-list-set
+    fn set(&self, name: &[u8], value: &[u8]) {
+        match self {
+            Self::Rust(header_list) => header_list.borrow_mut().set(Header::new(name, value)),
+            Self::Cpp(header_list) => header_list.set(name, value),
+        }
+    }
+
+    /// https://fetch.spec.whatwg.org/#concept-header-list-sort-and-combine
+    fn sort_and_combine(&self) -> Vec<(Vec<u8>, Vec<u8>)> {
+        match self {
+            Self::Rust(header_list) => header_list
+                .borrow()
+                .sort_and_combine()
+                .into_iter()
+                .map(|header| (header.name, header.value))
+                .collect(),
+            Self::Cpp(header_list) => header_list.sort_and_combine(),
+        }
+    }
+}
+
 // https://fetch.spec.whatwg.org/#headers-class
 #[derive(Trace)]
 pub(crate) struct Headers {
     // https://fetch.spec.whatwg.org/#concept-headers-header-list
     // A Headers object has an associated header list (a header list), which is initially empty.
     #[gc(untraced)]
-    header_list: CppHeaderList,
+    header_list: HeadersHeaderList,
 
     // https://fetch.spec.whatwg.org/#concept-headers-guard
     // A Headers object also has an associated guard, which is a headers guard. A headers guard is "immutable",
@@ -123,7 +196,7 @@ impl Wrappable for Headers {}
 
 impl Headers {
     /// A new Headers object whose header list is the header list and whose guard is the guard.
-    pub(crate) fn create(vm: &Vm, header_list: CppHeaderList, guard: Guard) -> Ref<Self> {
+    pub(crate) fn create(vm: &Vm, header_list: HeadersHeaderList, guard: Guard) -> Ref<Self> {
         allocate(vm, |_| Self {
             header_list,
             guard: Cell::new(guard),
@@ -131,7 +204,7 @@ impl Headers {
     }
 
     /// https://fetch.spec.whatwg.org/#concept-headers-header-list
-    pub(crate) fn header_list(&self) -> &CppHeaderList {
+    pub(crate) fn header_list(&self) -> &HeadersHeaderList {
         &self.header_list
     }
 
@@ -149,7 +222,7 @@ impl Headers {
         // The new Headers(init) constructor steps are:
         // 1. Set this’s guard to "none".
         let headers = Self {
-            header_list: CppHeaderList::create(),
+            header_list: HeadersHeaderList::Rust(Rc::default()),
             guard: Cell::new(Guard::None),
         };
 

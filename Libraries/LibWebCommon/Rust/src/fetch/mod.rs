@@ -8,4 +8,5 @@
 
 pub mod authentication;
 pub mod data_url;
+pub mod mime;
 pub mod request_body;

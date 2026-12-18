@@ -23,8 +23,6 @@ void web_fetch_header_list_append(HTTP::HeaderList*, ReadonlyBytes name, Readonl
 void web_fetch_header_list_delete(HTTP::HeaderList*, ReadonlyBytes name);
 void web_fetch_header_list_set(HTTP::HeaderList*, ReadonlyBytes name, ReadonlyBytes value);
 void web_fetch_header_list_sort_and_combine(HTTP::HeaderList const*, void* headers, void (*on_header)(void*, ReadonlyBytes name, ReadonlyBytes value));
-HTTP::HeaderList* web_fetch_header_list_take(HTTP::HeaderList*);
-void web_fetch_header_list_clear(HTTP::HeaderList*);
 bool web_fetch_header_list_for_each(HTTP::HeaderList const*, void* context, bool (*on_header)(void*, ReadonlyBytes name, ReadonlyBytes value));
 
 // Declared in Bindings/Rust/src/fetch/headers.rs.
@@ -87,19 +85,6 @@ void web_fetch_header_list_sort_and_combine(HTTP::HeaderList const* header_list,
 {
     for (auto const& header : header_list->sort_and_combine())
         on_header(headers, header.name.bytes(), header.value.bytes());
-}
-
-// A new header list with the headers of the header list, which this empties.
-HTTP::HeaderList* web_fetch_header_list_take(HTTP::HeaderList* header_list)
-{
-    auto taken = HTTP::HeaderList::create(header_list->headers());
-    header_list->clear();
-    return &taken.leak_ref();
-}
-
-void web_fetch_header_list_clear(HTTP::HeaderList* header_list)
-{
-    header_list->clear();
 }
 
 // Calls on_header with each header, until it returns false. Returns whether it got every header.

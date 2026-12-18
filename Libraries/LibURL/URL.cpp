@@ -167,6 +167,7 @@ void URL::set_from_rust(FFI::RustUrl const& rust_url)
 
 extern "C" void url_rust_blob_url_entry_ref(void const* entry);
 extern "C" void url_rust_blob_url_entry_unref(void const* entry);
+extern "C" void url_rust_blob_url_entry_environment_origin(void const* entry, void* origin, void (*on_origin)(void*, FFI::FfiOrigin const*));
 
 extern "C" void url_rust_blob_url_entry_ref(void const* entry)
 {
@@ -176,6 +177,13 @@ extern "C" void url_rust_blob_url_entry_ref(void const* entry)
 extern "C" void url_rust_blob_url_entry_unref(void const* entry)
 {
     static_cast<URL::BlobURLEntryStorage const*>(entry)->unref();
+}
+
+extern "C" void url_rust_blob_url_entry_environment_origin(void const* entry, void* origin, void (*on_origin)(void*, FFI::FfiOrigin const*))
+{
+    RustIntegration::lend_origin_to_ffi(static_cast<URL::BlobURLEntryStorage const*>(entry)->entry.environment.origin, [&](FFI::FfiOrigin const& ffi_origin) {
+        on_origin(origin, &ffi_origin);
+    });
 }
 
 void URL::set_from_rust_callback(void* url, FFI::RustUrl const* rust_url)

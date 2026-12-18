@@ -146,6 +146,12 @@ pub fn is_method(method: &[u8]) -> bool {
     !method.is_empty() && method.iter().all(|&byte| is_http_token_code_point(byte))
 }
 
+// https://fetch.spec.whatwg.org/#cors-safelisted-method
+pub fn is_cors_safelisted_method(method: &[u8]) -> bool {
+    // A CORS-safelisted method is a method that is `GET`, `HEAD`, or `POST`.
+    matches!(method, b"GET" | b"HEAD" | b"POST")
+}
+
 // https://fetch.spec.whatwg.org/#forbidden-method
 pub fn is_forbidden_method(method: &[u8]) -> bool {
     // A forbidden method is a method that is a byte-case-insensitive match for `CONNECT`, `TRACE`, or `TRACK`.

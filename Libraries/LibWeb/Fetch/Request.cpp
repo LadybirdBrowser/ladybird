@@ -7,19 +7,16 @@
 
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibGC/Heap.h>
-#include <LibHTTP/Method.h>
+#include <LibURL/RustIntegration.h>
 #include <LibWeb/DOM/AbortSignal.h>
-#include <LibWeb/DOMURL/DOMURL.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/Bodies.h>
 #include <LibWeb/Fetch/Request.h>
+#include <LibWeb/Fetch/RustFFI.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/Streams/ReadableStream.h>
-#include <LibWeb/WebIDL/Promise.h>
-#include <LibWebCommon/Fetch/Infrastructure/HTTP/MIME.h>
 #include <LibWebCommon/HTML/PolicyContainers.h>
 
-// The requests that the Request objects in Bindings/Rust/src/fetch/request.rs hold, which are C++ objects. The
-// enumerations cross as the index of their value in Fetch/Request.idl.
+// The requests of Bindings/Rust/src/fetch/request.rs are records of libfetch_rust. These build the requests of the C++
+// fetch engine from them, and read them back from those requests.
 
 namespace Web::Fetch {
 
@@ -27,52 +24,25 @@ using InfrastructureRequest = Infrastructure::Request;
 
 extern "C" {
 // Defined in Bindings/Rust/src/fetch/request.rs.
-Request* web_rust_fetch_request_create(InfrastructureRequest*, u8 guard, DOM::AbortSignal*, Infrastructure::Body*);
-InfrastructureRequest* web_rust_fetch_request_request(Request const*);
-DOM::AbortSignal* web_rust_fetch_request_signal(Request const*);
-Infrastructure::Body* web_rust_fetch_request_body(Request const*);
+Request* web_rust_fetch_request_create(InfrastructureRequest const*, u8 guard, DOM::AbortSignal*, Infrastructure::Body*);
 
-// Declared in Bindings/Rust/src/fetch/infrastructure/http/requests.rs.
+// Called by Bindings/Rust/src/fetch/infrastructure/http/requests.rs.
+InfrastructureRequest* web_fetch_request_materialize(FFI::FfiRequest const*, HTML::EnvironmentSettingsObject*, HTML::RemoteEnvironmentSettings const*, HTML::PolicyContainer const*, Infrastructure::Body*);
+void web_fetch_request_describe(InfrastructureRequest const*, void* request, void (*on_request)(void*, FFI::FfiRequest const*));
+bool web_fetch_request_has_body(InfrastructureRequest const*);
+
+// Called by the Rust-started fetches of Bindings/Rust/src/html and Bindings/Rust/src/service_worker.
 InfrastructureRequest* web_fetch_request_create();
-u8 web_fetch_request_create_with_parsed_url(HTML::EnvironmentSettingsObject*, FlatPtr input, InfrastructureRequest** out_request);
-void web_fetch_request_initialize_from(InfrastructureRequest*, InfrastructureRequest const* input, HTML::EnvironmentSettingsObject*, bool no_traversable);
-void web_fetch_request_reset_for_non_empty_init(InfrastructureRequest*);
-bool web_fetch_request_set_referrer_from_init(InfrastructureRequest*, HTML::EnvironmentSettingsObject*, FlatPtr referrer);
-HTTP::HeaderList* web_fetch_request_header_list(InfrastructureRequest const*);
-FlatPtr web_fetch_request_extract_mime_type(InfrastructureRequest const*);
-// NB: Matches RequestFlag in Bindings/Rust/src/fetch/infrastructure/http/requests.rs.
-enum class RequestFlag : u8 {
-    HasBody,
-    MethodIsGetOrHead,
-    MethodIsCorsSafelisted,
-    Keepalive,
-    ReloadNavigation,
-    HistoryNavigation,
-};
-bool web_fetch_request_flag(InfrastructureRequest const*, RequestFlag);
-void web_fetch_request_set_body(InfrastructureRequest*, Infrastructure::Body*);
-void web_fetch_request_method(InfrastructureRequest const*, void* bytes, void (*on_bytes)(void*, ReadonlyBytes));
-void web_fetch_request_set_method(InfrastructureRequest*, ReadonlyBytes);
-FlatPtr web_fetch_request_url(InfrastructureRequest const*);
 void web_fetch_request_parsed_url(InfrastructureRequest const*, void* url, void (*on_url)(void*, URL::FFI::RustUrl const*));
-u8 web_fetch_request_destination(InfrastructureRequest const*);
 bool web_fetch_request_concept_destination(InfrastructureRequest const*, u8* destination);
-FlatPtr web_fetch_request_referrer(InfrastructureRequest const*);
-u8 web_fetch_request_referrer_policy(InfrastructureRequest const*);
 void web_fetch_request_set_referrer_policy(InfrastructureRequest*, u8);
 u8 web_fetch_request_mode(InfrastructureRequest const*);
 void web_fetch_request_set_mode(InfrastructureRequest*, u8);
 u8 web_fetch_request_credentials_mode(InfrastructureRequest const*);
 void web_fetch_request_set_credentials_mode(InfrastructureRequest*, u8);
-u8 web_fetch_request_cache_mode(InfrastructureRequest const*);
-void web_fetch_request_set_cache_mode(InfrastructureRequest*, u8);
-u8 web_fetch_request_redirect_mode(InfrastructureRequest const*);
-void web_fetch_request_set_redirect_mode(InfrastructureRequest*, u8);
 FlatPtr web_fetch_request_integrity_metadata(InfrastructureRequest const*);
 void web_fetch_request_set_integrity_metadata(InfrastructureRequest*, FlatPtr);
-void web_fetch_request_set_keepalive(InfrastructureRequest*, bool);
 void web_fetch_request_set_priority(InfrastructureRequest*, u8);
-void web_fetch_request_set_use_cors_preflight(InfrastructureRequest*);
 void web_fetch_request_set_url(InfrastructureRequest*, URL::FFI::RustUrl const*);
 void web_fetch_request_set_client(InfrastructureRequest*, HTML::EnvironmentSettingsObject*);
 void web_fetch_request_set_remote_client(InfrastructureRequest*, HTML::RemoteEnvironmentSettings const*);
@@ -94,272 +64,226 @@ Infrastructure::Body* web_fetch_body_clone(HTML::EnvironmentSettingsObject*, Inf
 // https://fetch.spec.whatwg.org/#request-create
 GC::Ref<Request> Request::create(NonnullRefPtr<InfrastructureRequest> request, Headers::Guard guard, GC::Ref<DOM::AbortSignal> signal, GC::Ptr<Infrastructure::Body> body)
 {
-    return *web_rust_fetch_request_create(&request.leak_ref(), to_underlying(guard), signal.ptr(), body.ptr());
+    return *web_rust_fetch_request_create(request.ptr(), to_underlying(guard), signal.ptr(), body.ptr());
 }
 
-NonnullRefPtr<InfrastructureRequest> Request::request() const
+using FFI::FfiRequest;
+
+static_assert(to_underlying(InfrastructureRequest::CredentialsMode::Include) == to_underlying(FFI::CredentialsMode::Include));
+static_assert(to_underlying(InfrastructureRequest::Destination::Audio) == to_underlying(FFI::Destination::Audio));
+static_assert(to_underlying(InfrastructureRequest::Destination::Script) == to_underlying(FFI::Destination::Script));
+static_assert(to_underlying(InfrastructureRequest::Destination::WebIdentity) == to_underlying(FFI::Destination::WebIdentity));
+static_assert(to_underlying(InfrastructureRequest::Destination::XSLT) == to_underlying(FFI::Destination::Xslt));
+static_assert(to_underlying(InfrastructureRequest::Initiator::XSLT) == to_underlying(FFI::Initiator::Xslt));
+static_assert(to_underlying(InfrastructureRequest::InitiatorType::Link) == to_underlying(FFI::InitiatorType::Link));
+static_assert(to_underlying(InfrastructureRequest::InitiatorType::Other) == to_underlying(FFI::InitiatorType::Other));
+static_assert(to_underlying(InfrastructureRequest::Mode::Navigate) == to_underlying(FFI::Mode::Navigate));
+static_assert(to_underlying(InfrastructureRequest::Mode::WebSocket) == to_underlying(FFI::Mode::WebSocket));
+static_assert(to_underlying(InfrastructureRequest::ParserMetadata::NotParserInserted) == to_underlying(FFI::ParserMetadata::NotParserInserted));
+static_assert(to_underlying(InfrastructureRequest::RedirectMode::Manual) == to_underlying(FFI::RedirectMode::Manual));
+static_assert(to_underlying(InfrastructureRequest::ResponseTainting::Opaque) == to_underlying(FFI::ResponseTainting::Opaque));
+static_assert(to_underlying(InfrastructureRequest::ServiceWorkersMode::None) == to_underlying(FFI::ServiceWorkersMode::None));
+static_assert(to_underlying(InfrastructureRequest::TraversableForUserPrompts::Client) == to_underlying(FFI::TraversableForUserPrompts::Client));
+static_assert(to_underlying(InfrastructureRequest::Priority::Auto) == to_underlying(FFI::Priority::Auto));
+static_assert(to_underlying(InfrastructureRequest::Referrer::Client) == to_underlying(FFI::ReferrerKind::Client));
+static_assert(to_underlying(ReferrerPolicy::ReferrerPolicy::UnsafeURL) == to_underlying(FFI::ReferrerPolicy::UnsafeUrl));
+static_assert(to_underlying(HTTP::CacheMode::OnlyIfCached) == 5);
+
+static Vector<URL::URL> url_list_from(ReadonlySpan<URL::FFI::RustUrl> rust_urls)
 {
-    return *web_rust_fetch_request_request(this);
+    Vector<URL::URL> urls;
+    urls.ensure_capacity(rust_urls.size());
+    for (auto const& rust_url : rust_urls) {
+        URL::URL url;
+        url.set_from_rust(rust_url);
+        urls.unchecked_append(move(url));
+    }
+    return urls;
 }
 
-GC::Ref<DOM::AbortSignal> Request::signal() const
+// A request of the C++ fetch engine with the fields of the request of Rust, which the caller takes a reference to.
+InfrastructureRequest* web_fetch_request_materialize(FfiRequest const* ffi_request, HTML::EnvironmentSettingsObject* settings_object, HTML::RemoteEnvironmentSettings const* remote_settings, HTML::PolicyContainer const* policy_container, Infrastructure::Body* body)
 {
-    return *web_rust_fetch_request_signal(this);
+    auto const& from = *ffi_request;
+    auto request = InfrastructureRequest::create();
+
+    Vector<HTTP::Header> headers;
+    headers.ensure_capacity(from.header_list.size());
+    for (auto const& header : from.header_list)
+        headers.unchecked_append({ ByteString { header.name }, ByteString { header.value } });
+
+    request->set_method(ByteString { from.method });
+    request->set_local_urls_only(from.local_urls_only);
+    request->set_header_list(HTTP::HeaderList::create(move(headers)));
+    request->set_unsafe_request(from.unsafe_request);
+    if (body)
+        request->set_body(body->fetch_body());
+    if (settings_object)
+        request->set_client(settings_object->address());
+    else if (remote_settings)
+        request->set_client(NonnullRefPtr { *remote_settings });
+    request->set_traversable_for_user_prompts(static_cast<InfrastructureRequest::TraversableForUserPrompts>(from.traversable_for_user_prompts));
+    request->set_keepalive(from.keepalive);
+    if (from.has_initiator_type)
+        request->set_initiator_type(static_cast<InfrastructureRequest::InitiatorType>(from.initiator_type));
+    request->set_service_workers_mode(static_cast<InfrastructureRequest::ServiceWorkersMode>(from.service_workers_mode));
+    if (from.has_initiator)
+        request->set_initiator(static_cast<InfrastructureRequest::Initiator>(from.initiator));
+    if (from.has_destination)
+        request->set_destination(static_cast<InfrastructureRequest::Destination>(from.destination));
+    if (from.has_original_destination)
+        request->set_original_destination(static_cast<InfrastructureRequest::Destination>(from.original_destination));
+    request->set_priority(static_cast<InfrastructureRequest::Priority>(from.priority));
+    if (from.origin)
+        request->set_origin(URL::RustIntegration::origin_from_ffi(*from.origin));
+    if (from.top_level_navigation_initiator_origin)
+        request->set_top_level_navigation_initiator_origin(URL::RustIntegration::origin_from_ffi(*from.top_level_navigation_initiator_origin));
+    if (policy_container)
+        request->set_policy_container(NonnullRefPtr { *policy_container });
+    if (from.referrer_url) {
+        URL::URL referrer;
+        referrer.set_from_rust(*from.referrer_url);
+        request->set_referrer(move(referrer));
+    } else {
+        request->set_referrer(static_cast<InfrastructureRequest::Referrer>(from.referrer));
+    }
+    request->set_referrer_policy(static_cast<ReferrerPolicy::ReferrerPolicy>(from.referrer_policy));
+    request->set_mode(static_cast<InfrastructureRequest::Mode>(from.mode));
+    request->set_use_cors_preflight(from.use_cors_preflight);
+    request->set_credentials_mode(static_cast<InfrastructureRequest::CredentialsMode>(from.credentials_mode));
+    request->set_use_url_credentials(from.use_url_credentials);
+    request->set_cache_mode(static_cast<HTTP::CacheMode>(from.cache_mode));
+    request->set_redirect_mode(static_cast<InfrastructureRequest::RedirectMode>(from.redirect_mode));
+    request->set_integrity_metadata(Utf16String::from_raw(from.integrity_metadata));
+    request->set_cryptographic_nonce_metadata(Utf16String::from_raw(from.cryptographic_nonce_metadata));
+    if (from.has_parser_metadata)
+        request->set_parser_metadata(static_cast<InfrastructureRequest::ParserMetadata>(from.parser_metadata));
+    request->set_reload_navigation(from.reload_navigation);
+    request->set_history_navigation(from.history_navigation);
+    request->set_user_activation(from.user_activation);
+    request->set_render_blocking(from.render_blocking);
+    request->set_url_list(url_list_from(from.url_list));
+    request->set_redirect_chain(url_list_from(from.redirect_chain));
+    request->set_redirect_count(from.redirect_count);
+    request->set_response_tainting(static_cast<InfrastructureRequest::ResponseTainting>(from.response_tainting));
+    request->set_prevent_no_cache_cache_control_header_modification(from.prevent_no_cache_cache_control_header_modification);
+    request->set_done(from.done);
+    request->set_timing_allow_failed(from.timing_allow_failed);
+
+    // NB: The other fields of a request of the C++ engine have no counterpart in the request of Rust. The engine and the
+    //     C++ navigation code set them, and a request of the Fetch API never has them: the client snapshot, the reserved
+    //     client snapshot, the replaces client id, the child navigable navigation, the observed navigation, the
+    //     generated header overrides, the redirect chain id, the reloaded document same-site status, the
+    //     user-agent-initiated, form submission, text directive user activation and browsing context group flags, the
+    //     keepalive quota reservation, the navigation timing allow values list, the request time and the network
+    //     observation.
+    return &request.leak_ref();
 }
 
-GC::Ptr<Infrastructure::Body> Request::body() const
+static void lend_origin(URL::Origin const* origin, Function<void(URL::FFI::FfiOrigin const*)> const& callback)
 {
-    return web_rust_fetch_request_body(this);
+    if (!origin) {
+        callback(nullptr);
+        return;
+    }
+    URL::RustIntegration::lend_origin_to_ffi(*origin, [&](URL::FFI::FfiOrigin const& ffi_origin) { callback(&ffi_origin); });
 }
 
-static Utf16String serialized(URL::URL const& url)
+static Vector<URL::FFI::RustUrl> lend_url_list(Vector<URL::URL> const& urls)
 {
-    auto serialized_url = url.serialize();
-    return Utf16String::from_ascii_without_validation(serialized_url.bytes());
+    Vector<URL::FFI::RustUrl> rust_urls;
+    rust_urls.ensure_capacity(urls.size());
+    for (auto const& url : urls)
+        rust_urls.unchecked_append(url.to_rust());
+    return rust_urls;
+}
+
+// Lends the fields of a request of the C++ fetch engine to on_request, for a request of Rust.
+void web_fetch_request_describe(InfrastructureRequest const* request, void* context, void (*on_request)(void*, FfiRequest const*))
+{
+    auto const& from = *request;
+
+    Vector<FFI::FfiHeader> headers;
+    headers.ensure_capacity(from.header_list()->headers().size());
+    for (auto const& header : *from.header_list())
+        headers.unchecked_append({ header.name.bytes(), header.value.bytes() });
+    auto url_list = lend_url_list(from.url_list());
+    auto redirect_chain = lend_url_list(from.redirect_chain());
+    auto const* referrer_url = from.referrer().get_pointer<URL::URL>();
+    Optional<URL::FFI::RustUrl> rust_referrer_url;
+    if (referrer_url)
+        rust_referrer_url = referrer_url->to_rust();
+    auto const* origin = from.origin().get_pointer<URL::Origin>();
+
+    auto const& top_level_navigation_initiator_origin = from.top_level_navigation_initiator_origin();
+    lend_origin(origin, [&](URL::FFI::FfiOrigin const* ffi_origin) {
+        lend_origin(top_level_navigation_initiator_origin.has_value() ? &*top_level_navigation_initiator_origin : nullptr, [&](URL::FFI::FfiOrigin const* ffi_top_level_navigation_initiator_origin) {
+            // NB: The client, the policy container and the body are not lent. A request of the Fetch API that C++
+            //     creates from a request of the engine is given its body by the caller, and nothing reads its client or
+            //     policy container: fetching it fetches a new request (step 12 of the Request constructor steps).
+            //     The traversable for user prompts of the engine's request can also be the id of a traversable of
+            //     another process, which this reads as "client".
+            FfiRequest ffi_request {
+                .method = from.method().bytes(),
+                .local_urls_only = from.local_urls_only(),
+                .header_list = headers.span(),
+                .unsafe_request = from.unsafe_request(),
+                .traversable_for_user_prompts = from.traversable_for_user_prompts().has<InfrastructureRequest::TraversableForUserPrompts>()
+                    ? static_cast<FFI::TraversableForUserPrompts>(from.traversable_for_user_prompts().get<InfrastructureRequest::TraversableForUserPrompts>())
+                    : FFI::TraversableForUserPrompts::Client,
+                .keepalive = from.keepalive(),
+                .has_initiator_type = from.initiator_type().has_value(),
+                .initiator_type = static_cast<FFI::InitiatorType>(from.initiator_type().value_or({})),
+                .service_workers_mode = static_cast<FFI::ServiceWorkersMode>(from.service_workers_mode()),
+                .has_initiator = from.initiator().has_value(),
+                .initiator = static_cast<FFI::Initiator>(from.initiator().value_or({})),
+                .has_destination = from.destination().has_value(),
+                .destination = static_cast<FFI::Destination>(from.destination().value_or({})),
+                .has_original_destination = from.original_destination().has_value(),
+                .original_destination = static_cast<FFI::Destination>(from.original_destination().value_or({})),
+                .priority = static_cast<FFI::Priority>(from.priority()),
+                .origin = ffi_origin,
+                .top_level_navigation_initiator_origin = ffi_top_level_navigation_initiator_origin,
+                .referrer = referrer_url ? FFI::ReferrerKind::Url : static_cast<FFI::ReferrerKind>(from.referrer().get<InfrastructureRequest::Referrer>()),
+                .referrer_url = rust_referrer_url.has_value() ? &*rust_referrer_url : nullptr,
+                .referrer_policy = static_cast<FFI::ReferrerPolicy>(from.referrer_policy()),
+                .mode = static_cast<FFI::Mode>(from.mode()),
+                .use_cors_preflight = from.use_cors_preflight(),
+                .credentials_mode = static_cast<FFI::CredentialsMode>(from.credentials_mode()),
+                .use_url_credentials = from.use_url_credentials(),
+                .cache_mode = to_underlying(from.cache_mode()),
+                .redirect_mode = static_cast<FFI::RedirectMode>(from.redirect_mode()),
+                .integrity_metadata = from.integrity_metadata().raw_identity(),
+                .cryptographic_nonce_metadata = from.cryptographic_nonce_metadata().raw_identity(),
+                .has_parser_metadata = from.parser_metadata().has_value(),
+                .parser_metadata = static_cast<FFI::ParserMetadata>(from.parser_metadata().value_or({})),
+                .reload_navigation = from.reload_navigation(),
+                .history_navigation = from.history_navigation(),
+                .user_activation = from.user_activation(),
+                .render_blocking = from.render_blocking(),
+                .url_list = url_list.span(),
+                .redirect_chain = redirect_chain.span(),
+                .redirect_count = from.redirect_count(),
+                .response_tainting = static_cast<FFI::ResponseTainting>(from.response_tainting()),
+                .prevent_no_cache_cache_control_header_modification = from.prevent_no_cache_cache_control_header_modification(),
+                .done = from.done(),
+                .timing_allow_failed = from.timing_allow_failed(),
+            };
+            on_request(context, &ffi_request);
+        });
+    });
+}
+
+// https://fetch.spec.whatwg.org/#concept-request-body
+// NB: The fetch engine sets the body of the request it fetches to null when a redirect turns it into a GET.
+bool web_fetch_request_has_body(InfrastructureRequest const* request)
+{
+    return !request->body().has<Empty>();
 }
 
 InfrastructureRequest* web_fetch_request_create()
 {
     return &InfrastructureRequest::create().leak_ref();
-}
-
-// Steps 5.1 to 5.4 of the new Request(input, init) constructor steps, for a string input.
-u8 web_fetch_request_create_with_parsed_url(HTML::EnvironmentSettingsObject* settings_object, FlatPtr input, InfrastructureRequest** out_request)
-{
-    // 1. Let parsedURL be the result of parsing input with baseURL.
-    auto base_url = settings_object->api_base_url();
-    auto input_string = Utf16String::from_raw(input);
-    auto parsed_url = DOMURL::parse(input_string.utf16_view(), base_url);
-
-    // 2. If parsedURL is failure, then throw a TypeError.
-    if (!parsed_url.has_value())
-        return 1;
-
-    // 3. If parsedURL includes credentials, then throw a TypeError.
-    if (parsed_url->includes_credentials())
-        return 2;
-
-    // 4. Set request to a new request whose URL is parsedURL.
-    auto request = InfrastructureRequest::create();
-    request->set_url(parsed_url.release_value());
-    *out_request = &request.leak_ref();
-    return 0;
-}
-
-// Step 12 of the new Request(input, init) constructor steps, which sets the properties of this's request.
-void web_fetch_request_initialize_from(InfrastructureRequest* request, InfrastructureRequest const* input_request, HTML::EnvironmentSettingsObject* settings_object, bool no_traversable)
-{
-    auto& relevant_settings_object = *settings_object;
-
-    // 12. Set request to a new request with the following properties:
-    // URL
-    //     request’s URL.
-    request->set_url(input_request->url());
-
-    // method
-    //     request’s method.
-    request->set_method(input_request->method());
-
-    // header list
-    //     A copy of request’s header list.
-    auto header_list_copy = HTTP::HeaderList::create();
-    for (auto& header : *input_request->header_list())
-        header_list_copy->append(header);
-    request->set_header_list(header_list_copy);
-
-    // unsafe-request flag
-    //     Set.
-    request->set_unsafe_request(true);
-
-    // client
-    //     This’s relevant settings object.
-    request->set_client(relevant_settings_object.address());
-
-    // traversable for user prompts
-    //     traversableForUserPrompts.
-    if (no_traversable)
-        request->set_traversable_for_user_prompts(InfrastructureRequest::TraversableForUserPrompts::NoTraversable);
-    else
-        request->set_traversable_for_user_prompts(InfrastructureRequest::TraversableForUserPrompts::Client);
-
-    // priority
-    //     request’s priority.
-    request->set_priority(input_request->priority());
-
-    // origin
-    //     request’s origin. The propagation of the origin is only significant for navigation requests being handled by a service worker. In this scenario a request can have an origin that is different from the current client.
-    request->set_origin(input_request->origin());
-
-    // AD-HOC: Remember the destination of the request, so that a navigation request that a service worker fetches again
-    //         still gets the cookies of one.
-    request->set_original_destination(input_request->destination().has_value() ? input_request->destination() : input_request->original_destination());
-
-    // referrer
-    //     request’s referrer.
-    request->set_referrer(input_request->referrer());
-
-    // referrer policy
-    //     request’s referrer policy.
-    request->set_referrer_policy(input_request->referrer_policy());
-
-    // mode
-    //     request’s mode.
-    request->set_mode(input_request->mode());
-
-    // credentials mode
-    //     request’s credentials mode.
-    request->set_credentials_mode(input_request->credentials_mode());
-
-    // cache mode
-    //     request’s cache mode.
-    request->set_cache_mode(input_request->cache_mode());
-
-    // redirect mode
-    //     request’s redirect mode.
-    request->set_redirect_mode(input_request->redirect_mode());
-
-    // integrity metadata
-    //     request’s integrity metadata.
-    request->set_integrity_metadata(input_request->integrity_metadata());
-
-    // keepalive
-    //     request’s keepalive.
-    request->set_keepalive(input_request->keepalive());
-
-    // reload-navigation flag
-    //     request’s reload-navigation flag.
-    request->set_reload_navigation(input_request->reload_navigation());
-
-    // history-navigation flag
-    //     request’s history-navigation flag.
-    request->set_history_navigation(input_request->history_navigation());
-
-    // URL list
-    //     A clone of request’s URL list.
-    request->set_url_list(input_request->url_list());
-    request->set_redirect_chain(input_request->redirect_chain());
-
-    // initiator type
-    //     "fetch".
-    request->set_initiator_type(InfrastructureRequest::InitiatorType::Fetch);
-}
-
-// Step 13 of the new Request(input, init) constructor steps, when init is not empty.
-void web_fetch_request_reset_for_non_empty_init(InfrastructureRequest* request)
-{
-    // 1. If request’s mode is "navigate", then set it to "same-origin".
-    if (request->mode() == InfrastructureRequest::Mode::Navigate)
-        request->set_mode(InfrastructureRequest::Mode::SameOrigin);
-
-    // 2. Unset request’s reload-navigation flag.
-    request->set_reload_navigation(false);
-
-    // 3. Unset request’s history-navigation flag.
-    request->set_history_navigation(false);
-
-    // 4. Set request’s origin to "client".
-    request->set_origin(InfrastructureRequest::Origin::Client);
-
-    // 5. Set request’s referrer to "client".
-    request->set_referrer(InfrastructureRequest::Referrer::Client);
-
-    // 6. Set request’s referrer policy to the empty string.
-    request->set_referrer_policy({});
-
-    // 7. Set request’s URL to request’s current URL.
-    request->set_url(request->current_url());
-
-    // 8. Set request’s URL list to « request’s URL ».
-    // NOTE: This is done implicitly by assigning the initial URL above.
-    request->set_redirect_chain({});
-}
-
-// Steps 14.2 and 14.3 of the new Request(input, init) constructor steps.
-bool web_fetch_request_set_referrer_from_init(InfrastructureRequest* request, HTML::EnvironmentSettingsObject* settings_object, FlatPtr referrer)
-{
-    auto& relevant_settings_object = *settings_object;
-    auto referrer_string = Utf16String::from_raw(referrer);
-
-    // 2. If referrer is the empty string, then set request’s referrer to "no-referrer".
-    if (referrer_string.is_empty()) {
-        request->set_referrer(InfrastructureRequest::Referrer::NoReferrer);
-        return true;
-    }
-
-    // 3. Otherwise:
-    // 1. Let parsedReferrer be the result of parsing referrer with baseURL.
-    auto parsed_referrer = DOMURL::parse(referrer_string.utf16_view(), relevant_settings_object.api_base_url());
-
-    // 2. If parsedReferrer is failure, then throw a TypeError.
-    if (!parsed_referrer.has_value())
-        return false;
-
-    // 3. If one of the following is true
-    // - parsedReferrer’s scheme is "about" and path is the string "client"
-    // - parsedReferrer’s origin is not same origin with origin
-    // then set request’s referrer to "client".
-    auto parsed_referrer_origin = parsed_referrer->origin();
-    if ((parsed_referrer->scheme() == "about"sv && parsed_referrer->path_segment_count() == 1 && parsed_referrer->path_segments().first() == "client"sv)
-        || !parsed_referrer_origin.is_same_origin(relevant_settings_object.origin())) {
-        request->set_referrer(InfrastructureRequest::Referrer::Client);
-    }
-    // 4. Otherwise, set request’s referrer to parsedReferrer.
-    else {
-        request->set_referrer(parsed_referrer.release_value());
-    }
-    return true;
-}
-
-HTTP::HeaderList* web_fetch_request_header_list(InfrastructureRequest const* request)
-{
-    return &NonnullRefPtr { *request->header_list() }.leak_ref();
-}
-
-FlatPtr web_fetch_request_extract_mime_type(InfrastructureRequest const* request)
-{
-    auto mime_type = Infrastructure::extract_mime_type(request->header_list());
-    if (!mime_type.has_value())
-        return 0;
-    return Utf16String::from_utf8(mime_type->serialized()).into_raw();
-}
-
-bool web_fetch_request_flag(InfrastructureRequest const* request, RequestFlag flag)
-{
-    switch (flag) {
-    case RequestFlag::HasBody:
-        return !request->body().has<Empty>();
-    case RequestFlag::MethodIsGetOrHead:
-        return request->method().is_one_of("GET"sv, "HEAD"sv);
-    case RequestFlag::MethodIsCorsSafelisted:
-        return HTTP::is_cors_safelisted_method(request->method());
-    case RequestFlag::Keepalive:
-        return request->keepalive();
-    case RequestFlag::ReloadNavigation:
-        return request->reload_navigation();
-    case RequestFlag::HistoryNavigation:
-        return request->history_navigation();
-    }
-    VERIFY_NOT_REACHED();
-}
-
-void web_fetch_request_set_body(InfrastructureRequest* request, Infrastructure::Body* body)
-{
-    request->set_body(body->fetch_body());
-}
-
-void web_fetch_request_method(InfrastructureRequest const* request, void* bytes, void (*on_bytes)(void*, ReadonlyBytes))
-{
-    on_bytes(bytes, request->method().bytes());
-}
-
-void web_fetch_request_set_method(InfrastructureRequest* request, ReadonlyBytes method)
-{
-    request->set_method(ByteString { method });
-}
-
-FlatPtr web_fetch_request_url(InfrastructureRequest const* request)
-{
-    return serialized(request->url()).into_raw();
 }
 
 void web_fetch_request_parsed_url(InfrastructureRequest const* request, void* url, void (*on_url)(void*, URL::FFI::RustUrl const*))
@@ -375,89 +299,6 @@ bool web_fetch_request_concept_destination(InfrastructureRequest const* request,
         return false;
     *destination = static_cast<u8>(*request->destination());
     return true;
-}
-
-u8 web_fetch_request_destination(InfrastructureRequest const* request)
-{
-    auto const& destination = request->destination();
-    if (!destination.has_value())
-        return 0;
-
-    switch (*destination) {
-    case InfrastructureRequest::Destination::Audio:
-        return 1;
-    case InfrastructureRequest::Destination::AudioWorklet:
-        return 2;
-    case InfrastructureRequest::Destination::Document:
-        return 3;
-    case InfrastructureRequest::Destination::Embed:
-        return 4;
-    case InfrastructureRequest::Destination::Font:
-        return 5;
-    case InfrastructureRequest::Destination::Frame:
-        return 6;
-    case InfrastructureRequest::Destination::IFrame:
-        return 7;
-    case InfrastructureRequest::Destination::Image:
-        return 8;
-    case InfrastructureRequest::Destination::JSON:
-        return 9;
-    case InfrastructureRequest::Destination::Manifest:
-        return 10;
-    case InfrastructureRequest::Destination::Object:
-        return 11;
-    case InfrastructureRequest::Destination::PaintWorklet:
-        return 12;
-    case InfrastructureRequest::Destination::Report:
-        return 13;
-    case InfrastructureRequest::Destination::Script:
-        return 14;
-    case InfrastructureRequest::Destination::SharedWorker:
-        return 15;
-    case InfrastructureRequest::Destination::Style:
-        return 16;
-    case InfrastructureRequest::Destination::Text:
-        return 17;
-    case InfrastructureRequest::Destination::Track:
-        return 18;
-    case InfrastructureRequest::Destination::Video:
-        return 19;
-    case InfrastructureRequest::Destination::Worker:
-        return 20;
-    case InfrastructureRequest::Destination::XSLT:
-        return 21;
-    case InfrastructureRequest::Destination::ServiceWorker:
-    case InfrastructureRequest::Destination::WebIdentity:
-        VERIFY_NOT_REACHED();
-    }
-    VERIFY_NOT_REACHED();
-}
-
-// https://fetch.spec.whatwg.org/#dom-request-referrer
-FlatPtr web_fetch_request_referrer(InfrastructureRequest const* request)
-{
-    return request->referrer().visit(
-        [&](InfrastructureRequest::Referrer const& referrer) {
-            switch (referrer) {
-            // 1. If this’s request’s referrer is "no-referrer", then return the empty string.
-            case InfrastructureRequest::Referrer::NoReferrer:
-                return Utf16String {}.into_raw();
-            // 2. If this’s request’s referrer is "client", then return "about:client".
-            case InfrastructureRequest::Referrer::Client:
-                return "about:client"_utf16.into_raw();
-            default:
-                VERIFY_NOT_REACHED();
-            }
-        },
-        [&](URL::URL const& url) {
-            // 3. Return this’s request’s referrer, serialized.
-            return serialized(url).into_raw();
-        });
-}
-
-u8 web_fetch_request_referrer_policy(InfrastructureRequest const* request)
-{
-    return to_underlying(request->referrer_policy());
 }
 
 void web_fetch_request_set_referrer_policy(InfrastructureRequest* request, u8 referrer_policy)
@@ -503,26 +344,6 @@ void web_fetch_request_set_credentials_mode(InfrastructureRequest* request, u8 c
     request->set_credentials_mode(static_cast<InfrastructureRequest::CredentialsMode>(credentials_mode));
 }
 
-u8 web_fetch_request_cache_mode(InfrastructureRequest const* request)
-{
-    return to_underlying(request->cache_mode());
-}
-
-void web_fetch_request_set_cache_mode(InfrastructureRequest* request, u8 cache_mode)
-{
-    request->set_cache_mode(static_cast<HTTP::CacheMode>(cache_mode));
-}
-
-u8 web_fetch_request_redirect_mode(InfrastructureRequest const* request)
-{
-    return to_underlying(request->redirect_mode());
-}
-
-void web_fetch_request_set_redirect_mode(InfrastructureRequest* request, u8 redirect_mode)
-{
-    request->set_redirect_mode(static_cast<InfrastructureRequest::RedirectMode>(redirect_mode));
-}
-
 FlatPtr web_fetch_request_integrity_metadata(InfrastructureRequest const* request)
 {
     return Utf16String { request->integrity_metadata() }.into_raw();
@@ -533,19 +354,9 @@ void web_fetch_request_set_integrity_metadata(InfrastructureRequest* request, Fl
     request->set_integrity_metadata(Utf16String::from_raw(integrity_metadata));
 }
 
-void web_fetch_request_set_keepalive(InfrastructureRequest* request, bool keepalive)
-{
-    request->set_keepalive(keepalive);
-}
-
 void web_fetch_request_set_priority(InfrastructureRequest* request, u8 priority)
 {
     request->set_priority(static_cast<InfrastructureRequest::Priority>(priority));
-}
-
-void web_fetch_request_set_use_cors_preflight(InfrastructureRequest* request)
-{
-    request->set_use_cors_preflight(true);
 }
 
 void web_fetch_request_set_url(InfrastructureRequest* request, URL::FFI::RustUrl const* rust_url)

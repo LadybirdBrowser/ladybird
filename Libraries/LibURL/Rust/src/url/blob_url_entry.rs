@@ -8,9 +8,22 @@ use std::ffi::c_void;
 use std::fmt;
 use std::ptr::NonNull;
 
+use crate::ffi::origin::FfiOrigin;
+use crate::origin::Origin;
+
 unsafe extern "C" {
     fn url_rust_blob_url_entry_ref(entry: *const c_void);
     fn url_rust_blob_url_entry_unref(entry: *const c_void);
+    fn url_rust_blob_url_entry_environment_origin(
+        entry: *const c_void,
+        origin: *mut c_void,
+        on_origin: unsafe extern "C" fn(*mut c_void, *const FfiOrigin),
+    );
+}
+
+unsafe extern "C" fn on_origin(origin: *mut c_void, lent: *const FfiOrigin) {
+    // SAFETY: origin is the origin of the caller, and LibURL lends the origin for the call.
+    unsafe { *origin.cast::<Option<Origin>>() = Some((*lent).to_origin()) };
 }
 
 // https://w3c.github.io/FileAPI/#blob-url-entry
@@ -28,6 +41,14 @@ impl BlobUrlEntry {
 
     pub fn as_ptr(&self) -> *const c_void {
         self.0.as_ptr()
+    }
+
+    /// The origin of the entry's environment, https://w3c.github.io/FileAPI/#blob-url-entry-environment
+    pub fn environment_origin(&self) -> Origin {
+        let mut origin = None;
+        // SAFETY: This keeps a reference to the entry, and the origin outlives the call.
+        unsafe { url_rust_blob_url_entry_environment_origin(self.as_ptr(), (&raw mut origin).cast(), on_origin) };
+        origin.expect("LibURL lends the origin")
     }
 }
 

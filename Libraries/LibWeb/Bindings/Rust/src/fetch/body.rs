@@ -13,6 +13,7 @@ use std::rc::Rc;
 
 use ak::Utf16String;
 use encoding_rs::UTF_8;
+use libhttp_rust::header_list::HeaderList;
 use libhttp_rust::http::{is_header_name, is_http_tab_or_space};
 use libjs_rust::api::{
     ArrayBuffer, ArrayBufferShared, EmbedderCell, EmbedderClass, EmbedderValue, Gc, JSONObject, MarkedVec, Object,
@@ -20,6 +21,7 @@ use libjs_rust::api::{
     create_typed_array_on_buffer,
 };
 use liburl_rust::url::form_urlencoded;
+use libwebcommon_rust::fetch::mime::extract_mime_type;
 use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
 use crate::bindings::conversions::{BufferSource, UsvString};
@@ -35,7 +37,6 @@ use crate::bindings::{Exception, MustNotThrow, WebIdlResult};
 use crate::encoding::text_decoder_stream::TextDecoderStream;
 use crate::encoding::utf8;
 use crate::fetch::infrastructure::http::bodies::CppBody;
-use crate::fetch::infrastructure::http::requests::CppRequest;
 use crate::fetch::infrastructure::http::response_view::CppResponseView;
 use crate::file_api::blob::Blob;
 use crate::file_api::file::File;
@@ -91,7 +92,7 @@ pub(crate) fn consume_body(
     promise: StoredPromise,
     body: Option<&CppBody>,
     r#type: ConsumeBodyType,
-    request: Option<&CppRequest>,
+    request_header_list: Option<&Rc<RefCell<HeaderList>>>,
     response: Option<&CppResponseView>,
 ) {
     let realm = promise.realm();
@@ -109,7 +110,7 @@ pub(crate) fn consume_body(
     let steps = ConsumeBodySteps {
         promise,
         r#type,
-        request: request.cloned(),
+        request_header_list: request_header_list.cloned(),
         response: response.cloned(),
     };
 
@@ -130,7 +131,7 @@ struct ConsumeBodySteps {
     #[gc(untraced)]
     r#type: ConsumeBodyType,
     #[gc(untraced)]
-    request: Option<CppRequest>,
+    request_header_list: Option<Rc<RefCell<HeaderList>>>,
     response: Option<CppResponseView>,
 }
 
@@ -234,8 +235,8 @@ impl ConsumeBodySteps {
         // arguments and returns failure or a MIME type.
         // A Request object’s MIME type is to return the result of extracting a MIME type from its request’s header
         // list.
-        if let Some(request) = &self.request {
-            return request.extract_mime_type();
+        if let Some(request_header_list) = &self.request_header_list {
+            return extract_mime_type(&*request_header_list.borrow());
         }
         // A Response object’s MIME type is to return the result of extracting a MIME type from its response’s header
         // list.

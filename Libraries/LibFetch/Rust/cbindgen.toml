@@ -1,0 +1,34 @@
+language = "C++"
+header = """/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */"""
+pragma_once = true
+include_version = true
+namespaces = ["Web", "Fetch", "FFI"]
+line_length = 120
+tab_width = 4
+no_includes = true
+sys_includes = ["stdint.h", "stddef.h"]
+includes = ["AK/Span.h", "LibURL/RustFFI.h"]
+usize_is_size_t = true
+
+[parse]
+parse_deps = false
+
+[parse.expand]
+all_features = false
+
+[export.rename]
+# An ak::Span is laid out as an AK ReadonlySpan, which C++ passes it as.
+"Span" = "AK::ReadonlySpan"
+"RustUrl" = "URL::FFI::RustUrl"
+"FfiOrigin" = "URL::FFI::FfiOrigin"
+
+[export]
+# The records as LibWeb's C++ code builds and reads them, see src/ffi.rs.
+include = ["FfiRequest"]
+
+[export.mangle]
+rename_types = "PascalCase"
