@@ -96,6 +96,7 @@ private:
     Web::DevicePixelSize m_viewport_size;
     bool m_websites_prefer_dark { false };
     bool m_is_tab { true };
+    Optional<Utf16String> m_loading_navigation_id;
     ByteBuffer m_last_state_pushed_to_ui;
     bool m_wants_frame_notifications { false };
     bool m_ui_awaits_first_frame_in_remote_layer { false };

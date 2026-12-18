@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <AK/Function.h>
 #include <AK/Optional.h>
 #include <AK/String.h>
 #include <AK/StringView.h>
@@ -32,6 +33,8 @@ struct ClassifiedUserInput {
 };
 
 WEBVIEW_API Optional<String> single_label_hostname(StringView);
+WEBVIEW_API Optional<URL::URL> single_word_search_url(StringView);
+WEBVIEW_API void check_single_word_search(StringView, BrowsingSession&, Function<void(URL::URL)> on_resolved);
 WEBVIEW_API ClassifiedUserInput classify_user_input(StringView, AppendTLD = AppendTLD::No);
 WEBVIEW_API ClassifiedUserInput classify_user_input_ignoring_local_files(StringView, AppendTLD = AppendTLD::No);
 WEBVIEW_API Optional<URL::URL> sanitize_url(StringView, Optional<SearchEngine> const& search_engine = {}, AppendTLD = AppendTLD::No);

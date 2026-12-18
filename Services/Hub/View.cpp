@@ -233,11 +233,13 @@ void View::forward_callbacks_to_ui(bool is_tab)
         .on_load_start = [this](URL::URL const& url) {
             if (auto* ui = ConnectionFromUI::the()) {
                 push_state_to_ui();
+                m_loading_navigation_id = traversable().tracked_load_navigation_id();
                 ui->async_view_navigation_load_start(view_id(), url);
             } },
         .on_load_finish = [this](URL::URL const& url) {
             if (auto* ui = ConnectionFromUI::the()) {
                 push_state_to_ui();
+                m_loading_navigation_id.clear();
                 ui->async_view_navigation_load_finish(view_id(), url);
             } },
     });
@@ -475,7 +477,8 @@ void View::forward_callbacks_to_ui(bool is_tab)
     on_top_level_navigation_commit = [this] {
         if (auto* ui = ConnectionFromUI::the()) {
             push_state_to_ui();
-            ui->async_view_top_level_navigation_commit(view_id());
+            auto commits_load = m_loading_navigation_id.has_value() && traversable().active_document_load().navigation_id == m_loading_navigation_id;
+            ui->async_view_top_level_navigation_commit(view_id(), commits_load);
         }
     };
 

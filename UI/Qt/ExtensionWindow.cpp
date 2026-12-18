@@ -140,7 +140,7 @@ void ExtensionWindow::connect_view()
     m_view->on_tab_indicator_change = [this](auto, auto) {
         update_in_use_label();
     };
-    m_view->on_top_level_navigation_commit = [this] {
+    m_view->on_top_level_navigation_commit = [this](bool) {
         m_page_dialogs->did_commit_navigation();
         // The answer of a page whether the window may close does not hold for the next one.
         if (m_close_preflight_on_complete)

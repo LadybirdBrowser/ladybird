@@ -471,6 +471,12 @@ impl Resolver {
 
     // ---- Lookups -----------------------------------------------------------------------------------------------
 
+    pub fn matches_system_resolver_domain(&self, name: &str) -> bool {
+        self.system_resolver_domains
+            .iter()
+            .any(|domain| is_within_domain(name, domain))
+    }
+
     pub fn lookup(
         &mut self,
         name: &str,
@@ -569,16 +575,12 @@ impl Resolver {
         // Any DNS query for a name ending with ".local." MUST be sent to the mDNS IPv4 link-local multicast address
         // 224.0.0.251 (or its IPv6 equivalent FF02::FB).
         // The system resolver takes care of that, so these never go to the configured server.
-        let is_link_local_name = is_within_domain(name, "local");
+        let is_link_local_name = is_link_local_name(name);
         // The system resolver looks up the configured server itself. What it finds is not an answer from that server,
         // so it stays out of the cache, which only holds those.
         let is_server_address = matches!(waiter, LookupWaiter::ServerAddress(_));
         // The system resolver validates nothing, so neither kind of name is held to DNSSEC.
-        let is_system_resolver_name = is_link_local_name
-            || self
-                .system_resolver_domains
-                .iter()
-                .any(|domain| is_within_domain(name, domain));
+        let is_system_resolver_name = is_link_local_name || self.matches_system_resolver_domain(name);
         let uses_system_resolver = is_system_resolver_name || self.server.is_none() || is_server_address;
 
         // NB: IPv6 addresses are no use to a host that cannot reach the IPv6 internet, so the system resolver skips
@@ -1720,6 +1722,10 @@ impl Resolver {
 
         self.settle_query(&key, Ok(message), now);
     }
+}
+
+pub fn is_link_local_name(name: &str) -> bool {
+    is_within_domain(name, "local")
 }
 
 fn is_within_domain(name: &str, domain: &str) -> bool {

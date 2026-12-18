@@ -21,6 +21,7 @@
 namespace Test {
 
 struct PageResponse {
+    StringView status { "200 OK"sv };
     StringView content_type { "text/html"sv };
     StringView headers {};
     StringView body {};
@@ -99,8 +100,8 @@ private:
 
         auto path = data.split_view("\r\n"sv)[0].split_view(' ')[1];
         auto response = m_respond(path);
-        auto response_text = ByteString::formatted("HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\n{}\r\n{}",
-            response.content_type, response.body.length(), response.headers, response.body);
+        auto response_text = ByteString::formatted("HTTP/1.1 {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\n{}\r\n{}",
+            response.status, response.content_type, response.body.length(), response.headers, response.body);
         if (response.hold) {
             connection.held_response = move(response_text);
             return;

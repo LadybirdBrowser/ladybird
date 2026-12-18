@@ -12,8 +12,10 @@
 
 #include <QEvent>
 #include <QHBoxLayout>
+#include <QLabel>
 #include <QPainter>
 #include <QPushButton>
+#include <QTextDocumentFragment>
 #include <QToolButton>
 
 namespace Ladybird {
@@ -26,14 +28,14 @@ static constexpr int CLOSE_BUTTON_SIZE = 24;
 static constexpr int HORIZONTAL_INSET = 12;
 static constexpr int ICON_TEXT_SPACING = 8;
 
-NotificationBar::NotificationBar(QWidget& parent, QString const& message, Vector<Button> buttons, Function<void()> on_close)
+NotificationBar::NotificationBar(QWidget& parent, QString const& message, Vector<Button> buttons, Function<void()> on_close, Function<void()> on_link)
     : QWidget(&parent)
 {
     setObjectName("LadybirdNotificationBar");
     setAttribute(Qt::WA_OpaquePaintEvent);
     setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
     setFixedHeight(BAR_HEIGHT + DIVIDER_HEIGHT);
-    setAccessibleName(message);
+    setAccessibleName(on_link ? QTextDocumentFragment::fromHtml(message).toPlainText() : message);
 
     auto* layout = new QHBoxLayout(this);
     auto end_inset = HORIZONTAL_INSET;
@@ -47,7 +49,16 @@ NotificationBar::NotificationBar(QWidget& parent, QString const& message, Vector
     m_icon_area->setFixedSize(ICON_SIZE, ICON_SIZE);
     layout->addWidget(m_icon_area);
 
-    layout->addWidget(new ElidedLabel(message, Qt::ElideRight, this), 1);
+    if (on_link) {
+        auto* label = new QLabel(message, this);
+        label->setTextFormat(Qt::RichText);
+        label->setTextInteractionFlags(Qt::LinksAccessibleByMouse | Qt::LinksAccessibleByKeyboard);
+        label->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        QObject::connect(label, &QLabel::linkActivated, this, [on_link = AK::move(on_link)] { on_link(); });
+        layout->addWidget(label, 1);
+    } else {
+        layout->addWidget(new ElidedLabel(message, Qt::ElideRight, this), 1);
+    }
 
     for (auto& button : buttons) {
         auto* push_button = new QPushButton(button.label, this);

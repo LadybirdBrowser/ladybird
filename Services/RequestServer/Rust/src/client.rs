@@ -23,7 +23,7 @@ use crate::debug::REQUESTSERVER_DEBUG;
 use crate::dns::Resolver;
 use crate::ipc_types::{
     HTTP_Cookie_SameSiteContext, HTTP_Cookie_SameSiteStatus, HTTP_Header, HTTP_NetworkIsolationKey,
-    RequestServer_RequestType, RequestServer_SiteBinding, Requests_NetworkError, request_client,
+    RequestServer_RequestType, RequestServer_SiteBinding, Requests_NetworkError, request_client, request_server,
     request_server_control_client,
 };
 use crate::request::{
@@ -164,6 +164,8 @@ pub struct Client {
     /// Set once the client sends something a well-behaved client never would. Nothing it sent after that is handled.
     pub has_misbehaved: Cell<bool>,
     pub site_binding: RequestServer_SiteBinding,
+    pub host_probe_in_flight: Cell<bool>,
+    pub queued_host_probe: Cell<Option<request_server::messages::ProbeHost>>,
     pub is_private: bool,
     /// The multi handle that the requests of the client run in.
     pub multi: Rc<Multi>,
@@ -238,6 +240,8 @@ impl Client {
             transport: Arc::new(transport),
             has_misbehaved: Cell::new(false),
             site_binding,
+            host_probe_in_flight: Cell::new(false),
+            queued_host_probe: Cell::new(None),
             is_private,
             multi,
             websocket_multi,

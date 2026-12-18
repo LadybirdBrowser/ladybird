@@ -31,6 +31,7 @@
 #include <LibWebView/ReportSubmission.h>
 #include <LibWebView/Settings.h>
 #include <LibWebView/TabPerformanceMonitor.h>
+#include <LibWebView/URL.h>
 #include <LibWebView/UpdateCheck.h>
 #include <LibWebView/WebCompatReport.h>
 #include <LibWebView/WebContentPage.h>
@@ -1217,6 +1218,17 @@ void ConnectionFromUI::view_load(u64 view_id, Optional<URL::URL> url, Web::Bindi
         view->load_from_browser_ui(*url, history_behavior);
         view->push_state_to_ui();
     }
+}
+
+void ConnectionFromUI::view_check_single_word_search(u64 view_id, u64 lookup_id, String input)
+{
+    auto* view = find_view(view_id);
+    if (!view)
+        return;
+    WebView::check_single_word_search(input, view->session(), [view_id, lookup_id](URL::URL url) {
+        if (auto* ui = ConnectionFromUI::the())
+            ui->async_view_single_word_host_resolved(view_id, lookup_id, url);
+    });
 }
 
 void ConnectionFromUI::view_load_html(u64 view_id, ByteString html)
