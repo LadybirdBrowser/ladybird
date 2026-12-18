@@ -24,7 +24,7 @@ set(SOURCES
     FFmpeg/FFmpegVideoEncoder.cpp
     FFmpeg/MallocTuning.cpp
     GpuDeviceFailure.cpp
-    I420Picture.cpp
+    I420Conversion.cpp
     PlatformFeaturesFFI.cpp
     RustProcessState.cpp
     VideoFrame.cpp

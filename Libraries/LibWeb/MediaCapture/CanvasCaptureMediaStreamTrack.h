@@ -35,6 +35,7 @@ private:
 
     GC::Weak<HTML::HTMLCanvasElement> m_canvas;
     Optional<double> m_frame_request_rate;
+    RefPtr<Media::VideoFramePool> m_frame_pool;
     RefPtr<Core::Timer> m_timer;
     Optional<MonotonicTime> m_last_capture_time;
     // Set while the canvas is not origin-clean, which mutes its tracks.

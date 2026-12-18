@@ -10,6 +10,11 @@
 
 namespace Web::MediaCapture {
 
+VideoPictureSource::VideoPictureSource()
+    : m_frame_copy_lock(VideoFrameCopyLock::create())
+{
+}
+
 VideoPictureSource::~VideoPictureSource() = default;
 
 void VideoPictureSource::add_track(MediaStreamTrack& track)
@@ -23,23 +28,35 @@ void VideoPictureSource::remove_track(MediaStreamTrack& track)
 {
     auto had_tracks = !m_tracks.is_empty();
     m_tracks.remove_all_matching([&](auto const& existing) { return !existing || existing.ptr().ptr() == &track; });
-    if (had_tracks && m_tracks.is_empty())
+    if (had_tracks && m_tracks.is_empty()) {
+        m_latest_frame = {};
         did_lose_last_track();
+    }
 }
 
-void VideoPictureSource::deliver(NonnullRefPtr<Media::I420Picture> const& picture, MonotonicTime captured_at)
+void VideoPictureSource::deliver(Media::VideoFrame frame, MonotonicTime captured_at)
 {
-    // A track may stop, and so leave, while it is given the picture.
+    if (!has_tracks())
+        return;
+    auto size_changed = !m_latest_frame.has_value() || m_latest_frame->size() != frame.size();
     auto tracks = m_tracks;
+    // NB: The encoders let go of the latest frame before it is replaced, so that at most MAX_HELD_FRAME_COUNT are held.
     for (auto const& track : tracks) {
         if (track)
-            track->media().deliver_video_picture(picture, captured_at);
+            track->media().discard_pending_video_frames();
+    }
+    m_latest_frame = move(frame);
+    // A track may stop, and so leave, while it is given the frame.
+    for (auto const& track : tracks) {
+        if (track)
+            track->media().source_delivered_video_picture(captured_at, size_changed);
     }
 }
 
 void VideoPictureSource::end_tracks_for_lost_source()
 {
-    // The tracks leave the source as they end.
+    // NB: The tracks leave the source as they end, which can be in a task. The frames go before that.
+    m_latest_frame = {};
     auto tracks = m_tracks;
     for (auto const& track : tracks) {
         if (track)
@@ -58,6 +75,7 @@ void VideoPictureSource::set_tracks_muted(bool muted)
 
 void VideoPictureSource::end_tracks()
 {
+    m_latest_frame = {};
     auto tracks = move(m_tracks);
     for (auto const& track : tracks) {
         if (track)

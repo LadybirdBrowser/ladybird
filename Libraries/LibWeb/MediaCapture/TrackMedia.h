@@ -25,7 +25,6 @@
 #include <LibGC/Weak.h>
 #include <LibGfx/Size.h>
 #include <LibMediaCodecs/CodecID.h>
-#include <LibMediaCodecs/I420Picture.h>
 #include <LibWeb/Forward.h>
 
 namespace Audio {
@@ -129,12 +128,7 @@ public:
     Optional<Utf16String> const& device_id() const { return m_platform_device_id; }
 
     // The size of the latest picture from a source that gives pictures, which it does whether or not it is enabled.
-    Optional<Gfx::IntSize> video_picture_size() const
-    {
-        if (!m_last_video_picture)
-            return {};
-        return Gfx::IntSize { static_cast<int>(m_last_video_picture->width()), static_cast<int>(m_last_video_picture->height()) };
-    }
+    Optional<Gfx::IntSize> video_picture_size() const;
 
     void set_silenced(bool silenced) { m_audio_fanout->set_silenced(silenced); }
     void add_audio_sink(NonnullRefPtr<AudioFrameSink>);
@@ -158,7 +152,8 @@ public:
     // The source has permanently stopped giving pictures.
     // https://w3c.github.io/mediacapture-main/#track-ended
     void video_source_ended();
-    void deliver_video_picture(NonnullRefPtr<Media::I420Picture>, MonotonicTime captured_at);
+    void source_delivered_video_picture(MonotonicTime captured_at, bool size_changed);
+    void discard_pending_video_frames();
 
     // Lets go of the source, for a track that ends or is destroyed.
     void leave_source();
@@ -194,10 +189,9 @@ private:
 
     Vector<NonnullRefPtr<VideoFrameSink>> m_video_sinks;
 
+    // Keeps its latest picture, so that a sink that needs a key frame gets one when the source has nothing new.
     RefPtr<VideoPictureSource> m_video_picture_source;
     RefPtr<EncodedVideoSource> m_encoded_video_source;
-    // Kept so that a sink that needs a key frame gets one though the source has nothing new to show.
-    RefPtr<Media::I420Picture> m_last_video_picture;
     MonotonicTime m_last_video_encode_time { MonotonicTime::now() };
     RefPtr<Core::Timer> m_video_refresh_timer;
     // One for each codec that the track's sinks take its pictures in.
