@@ -7,7 +7,6 @@
 #pragma once
 
 #include <AK/Types.h>
-#include <AK/UFixedBigInt.h>
 
 namespace Web::Infra {
 
@@ -30,10 +29,6 @@ using Unsigned32BitInteger = u32;
 // https://infra.spec.whatwg.org/#64-bit-unsigned-integer
 // A 64-bit unsigned integer is an integer in the range 0 to 18446744073709551615 (0 to 2^64 − 1), inclusive.
 using Unsigned64BitInteger = u64;
-
-// https://infra.spec.whatwg.org/#128-bit-unsigned-integer
-// A 128-bit unsigned integer is an integer in the range 0 to 340282366920938463463374607431768211455 (0 to 2^128 − 1), inclusive.
-using Unsigned128BitInteger = u128;
 
 // https://infra.spec.whatwg.org/#8-bit-signed-integer
 // An 8-bit signed integer is an integer in the range −128 to 127 (−2^7 to 2^7 − 1), inclusive.
