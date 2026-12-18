@@ -45,7 +45,6 @@ use super::stream::LoopKind;
 use super::stream::OpenIterator;
 use super::stream::ScopeEnvironment;
 use super::stream::TargetBinding;
-use super::stream::operand_list_count;
 use super::sweep::declaration_kind_of_mark;
 use super::sweep::is_anonymous_function_definition;
 use super::sweep::next_tag;
@@ -297,7 +296,6 @@ impl Generator<'_> {
             class_blueprint_index: blueprint_index,
             lhs_name,
             element_keys_are_in_array,
-            element_keys_count: operand_list_count(element_keys.len()),
             element_keys: &element_keys,
         });
         if let Some(private_environment) = private_environment {
@@ -492,7 +490,6 @@ impl Generator<'_> {
         self.put(op::GetTemplateObject {
             dst,
             strings_are_in_array,
-            strings_count: operand_list_count(strings.len()),
             cache,
             strings: &strings,
         });
@@ -1594,7 +1591,6 @@ impl Generator<'_> {
                     dst: copy,
                     from_object: object,
                     excluded_names_are_in_array,
-                    excluded_names_count: operand_list_count(excluded_names.len()),
                     excluded_names: &excluded_names,
                 });
                 self.bind_target(target, row, copy, mode)?;

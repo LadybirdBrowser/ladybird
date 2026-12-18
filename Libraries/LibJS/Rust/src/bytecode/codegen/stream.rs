@@ -514,14 +514,6 @@ fn spilled_instructions(
     (instructions, fields)
 }
 
-pub(super) fn operand_list_count(length: usize) -> u32 {
-    assert!(
-        length <= MAX_OPERAND_LIST_LENGTH,
-        "operand lists are short enough to count in a byte"
-    );
-    u32_from_usize(length)
-}
-
 fn read_slot(bytes: &[u8], at: u32) -> u32 {
     u32::from(bytes[at as usize])
 }
@@ -1425,7 +1417,6 @@ impl Generator<'_> {
             dst,
             callee,
             this_value,
-            argument_count: operand_list_count(arguments.len()),
             arguments,
         });
     }
@@ -2096,7 +2087,6 @@ impl Generator<'_> {
                     call_feedback,
                     dst,
                     super_constructor,
-                    argument_count: operand_list_count(arguments.len()),
                     arguments,
                 });
                 generator.put(op::BindThisFromSuperCall { result: dst });
@@ -2198,14 +2188,7 @@ impl Generator<'_> {
     /// Puts what `elements` hold in a new array at `dst`, however many there are.
     fn put_new_array(&mut self, dst: Operand, elements: &[Operand]) {
         let (first, rest) = elements.split_at(elements.len().min(MAX_OPERAND_LIST_LENGTH));
-        self.put_with_destination(
-            op::NewArray {
-                dst,
-                element_count: operand_list_count(first.len()),
-                elements: first,
-            },
-            dst,
-        );
+        self.put_with_destination(op::NewArray { dst, elements: first }, dst);
         for &src in rest {
             self.put(op::ArrayAppend {
                 dst,
@@ -2261,7 +2244,6 @@ impl Generator<'_> {
                 dst,
                 callee,
                 this_value,
-                argument_count: operand_list_count(arguments.len()),
                 arguments,
             });
         });
@@ -2280,7 +2262,6 @@ impl Generator<'_> {
                 call_feedback,
                 dst,
                 callee,
-                argument_count: operand_list_count(arguments.len()),
                 arguments,
             });
         });
@@ -2301,7 +2282,6 @@ impl Generator<'_> {
                 dst,
                 callee,
                 this_value,
-                argument_count: operand_list_count(arguments.len()),
                 arguments,
             });
         });
@@ -3334,14 +3314,7 @@ impl Generator<'_> {
             };
             values.push(value);
         }
-        self.put_with_destination(
-            op::NewPrimitiveArray {
-                dst,
-                element_count: u32_from_usize(values.len()),
-                elements: &values,
-            },
-            dst,
-        );
+        self.put_with_destination(op::NewPrimitiveArray { dst, elements: &values }, dst);
         self.context.primitive_values = values;
         true
     }
