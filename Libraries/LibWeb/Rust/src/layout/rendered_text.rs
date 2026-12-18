@@ -38,8 +38,9 @@ pub(crate) struct RenderedText {
     pub(crate) text: Vec<u16>,
     pub(crate) untransformed_text_is_ascii_whitespace: bool,
     pub(super) features: TextFeatures,
-    dom_start_offset: usize,
-    dom_length_in_code_units: usize,
+    // NB: UTF-16 offsets into a text node, whose length is a u32; every text node keeps one of these.
+    dom_start_offset: u32,
+    dom_length_in_code_units: u32,
     edits: Vec<RenderedTextEdit>,
     /// The DOM text as it was written, kept only under an SVG box: SVG text shapes the element's
     /// raw character data, not the white-space-collapsed rendering every other box uses. Text on a
@@ -100,9 +101,12 @@ impl std::ops::Deref for TextContent {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct TextRenderingKey {
     options: TextRenderingOptions,
-    source_length: usize,
+    // NB: A UTF-16 length, so a u32 like the offsets in the options.
+    source_length: u32,
     locale: Option<Vec<u16>>,
 }
+
+const _: () = assert!(size_of::<TextRenderingKey>() == 40);
 
 pub(super) fn transform_uses_locale(transform: u8) -> bool {
     matches!(
@@ -283,8 +287,8 @@ impl TextContent {
                     has_soft_hyphen: text.contains('\u{ad}'),
                     ..TextFeatures::default()
                 },
-                dom_start_offset: dom_start,
-                dom_length_in_code_units: dom_length,
+                dom_start_offset: super::line_box_fragment::code_units_u32(dom_start),
+                dom_length_in_code_units: super::line_box_fragment::code_units_u32(dom_length),
                 edits,
                 ..RenderedText::default()
             }),
@@ -453,8 +457,16 @@ impl RenderedText {
             + self.svg_source_text.as_deref().map_or(0, size_of_val)
     }
 
+    fn dom_start(&self) -> usize {
+        self.dom_start_offset as usize
+    }
+
+    fn dom_end(&self) -> usize {
+        self.dom_start() + self.dom_length_in_code_units as usize
+    }
+
     pub(crate) fn dom_range(&self) -> std::ops::Range<usize> {
-        self.dom_start_offset..self.dom_start_offset + self.dom_length_in_code_units
+        self.dom_start()..self.dom_end()
     }
 
     pub(crate) fn has_same_content_as(&self, other: &Self) -> bool {
@@ -469,7 +481,7 @@ impl RenderedText {
 
     pub(crate) fn dom_offset_for_rendered_text_offset(&self, offset: usize, boundary: RenderedTextBoundary) -> usize {
         let offset = offset.min(self.text.len());
-        let mut previous_dom_end = self.dom_start_offset;
+        let mut previous_dom_end = self.dom_start();
         let mut previous_rendered_end = 0;
         for edit in &self.edits {
             if offset < edit.rendered_start_offset {
@@ -498,11 +510,8 @@ impl RenderedText {
     }
 
     pub(crate) fn rendered_text_offset_for_dom_offset(&self, offset: usize, boundary: RenderedTextBoundary) -> usize {
-        let offset = offset.clamp(
-            self.dom_start_offset,
-            self.dom_start_offset + self.dom_length_in_code_units,
-        );
-        rendered_text_offset_for_dom_offset(&self.edits, self.dom_start_offset, offset, boundary).min(self.text.len())
+        let offset = offset.clamp(self.dom_start(), self.dom_end());
+        rendered_text_offset_for_dom_offset(&self.edits, self.dom_start(), offset, boundary).min(self.text.len())
     }
 
     /// Calls `callback` with each DOM offset from `start` through `end`, in order, and the rendered offset that
@@ -517,10 +526,7 @@ impl RenderedText {
     ) {
         // Start past the edits that end before the first offset, since offsets only grow and the loop below would
         // just step over them; so a range late in a text with many edits doesn't walk them all again.
-        let first = start.clamp(
-            self.dom_start_offset,
-            self.dom_start_offset + self.dom_length_in_code_units,
-        );
+        let first = start.clamp(self.dom_start(), self.dom_end());
         let mut edit_index = self
             .edits
             .partition_point(|edit| edit.dom_start_offset + edit.dom_length_in_code_units < first);
@@ -532,13 +538,10 @@ impl RenderedText {
                     edit.rendered_start_offset + edit.rendered_length_in_code_units,
                 )
             }
-            None => (self.dom_start_offset, 0),
+            None => (self.dom_start(), 0),
         };
         for dom_offset in start..=end {
-            let offset = dom_offset.clamp(
-                self.dom_start_offset,
-                self.dom_start_offset + self.dom_length_in_code_units,
-            );
+            let offset = dom_offset.clamp(self.dom_start(), self.dom_end());
             let rendered_offset = loop {
                 let Some(edit) = self.edits.get(edit_index) else {
                     break previous_rendered_end + offset - previous_dom_end;
@@ -651,12 +654,12 @@ fn sync_text_content(arena: &mut LayoutNodeArena, id: NodeSlotId) {
         text_security: inherited.text_security,
         white_space_collapse: parent_style.white_space_collapse(),
         is_password_input: input.is_password_input,
-        dom_start_offset: source_range.start,
-        dom_length_in_code_units: source_range.length,
+        dom_start_offset: super::line_box_fragment::code_units_u32(source_range.start),
+        dom_length_in_code_units: super::line_box_fragment::code_units_u32(source_range.length),
     };
     let key = TextRenderingKey {
         options,
-        source_length,
+        source_length: super::line_box_fragment::code_units_u32(source_length),
         locale: input.locale,
     };
     if !arena
@@ -669,7 +672,10 @@ fn sync_text_content(arena: &mut LayoutNodeArena, id: NodeSlotId) {
         let untransformed_text_is_ascii_whitespace = !masks_text && source.iter().all(|&unit| is_ascii_space(unit));
         let is_svg = super::node_facts::kind_is_svg_box(arena.data(parent).kind.get());
         let svg_source_text = (is_svg && !masks_text).then(|| Box::from(&source[..]));
-        let rendered = render_text(source, key.locale.as_deref(), key.options);
+        let mut rendered = render_text(source, key.locale.as_deref(), key.options);
+        // OPTIMIZATION: Slicing off a first letter or a transform that changes the length leaves room in the text
+        //               that the row would otherwise keep for as long as the text is unchanged.
+        rendered.text.shrink_to_fit();
         let svg_source_text = svg_source_text.or_else(|| is_svg.then(|| Box::from(&rendered.text[..])));
         let content = TextContent {
             rendered: Arc::new(RenderedText {
@@ -677,8 +683,8 @@ fn sync_text_content(arena: &mut LayoutNodeArena, id: NodeSlotId) {
                 features: TextFeatures::of(&rendered.text),
                 text: rendered.text,
                 untransformed_text_is_ascii_whitespace,
-                dom_start_offset: source_range.start,
-                dom_length_in_code_units: source_range.length,
+                dom_start_offset: options.dom_start_offset,
+                dom_length_in_code_units: options.dom_length_in_code_units,
                 edits: rendered.edits,
             }),
             rendering_key: Some(key),

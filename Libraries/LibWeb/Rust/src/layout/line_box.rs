@@ -255,7 +255,7 @@ impl LineBoxData {
                     last.bidi_inline_box_edges = Some(edges);
                 }
             }
-            if trailing_whitespace.length_in_code_units == length {
+            if trailing_whitespace.length_in_code_units as usize == length {
                 last.trailing_whitespace += trailing_whitespace;
             } else {
                 last.trailing_whitespace = trailing_whitespace;
@@ -661,7 +661,7 @@ impl LineBoxData {
                 fragment.trailing_whitespace
             };
             let is_all_trailing_whitespace = fragment.length_in_code_units > 0
-                && trailing_whitespace.length_in_code_units == fragment.length_in_code_units;
+                && trailing_whitespace.length_in_code_units as usize == fragment.length_in_code_units;
             let carries_bidi_edges = fragment.bidi_position.is_some() && fragment.bidi_edges != Default::default();
             if is_all_trailing_whitespace && (!fragment.is_justifiable_whitespace() || carries_bidi_edges) {
                 whitespace_inline_size += trailing_whitespace.inline_size;
@@ -680,7 +680,7 @@ impl LineBoxData {
             whitespace_inline_size += fragment.inline_length;
             if should_remove {
                 let removed = line_box_fragment::TrailingWhitespace {
-                    length_in_code_units: fragment.length_in_code_units,
+                    length_in_code_units: line_box_fragment::code_units_u32(fragment.length_in_code_units),
                     inline_size: fragment.inline_length,
                     ascii_inline_size: fragment.inline_length,
                 };
@@ -787,7 +787,7 @@ impl LineBoxData {
                 break;
             }
             let whitespace = fragment.trailing_whitespace;
-            let is_all_whitespace = whitespace.length_in_code_units == fragment.length_in_code_units;
+            let is_all_whitespace = whitespace.length_in_code_units as usize == fragment.length_in_code_units;
             if !is_all_whitespace && fragment.current_insert_direction != self.direction {
                 break;
             }
@@ -806,11 +806,11 @@ impl LineBoxData {
                 break;
             }
             self.record.inline_length -= whitespace.inline_size;
-            if whitespace.length_in_code_units == fragment.length_in_code_units {
+            if whitespace.length_in_code_units as usize == fragment.length_in_code_units {
                 self.fragments.pop();
                 continue;
             }
-            fragment.length_in_code_units -= whitespace.length_in_code_units;
+            fragment.length_in_code_units -= whitespace.length_in_code_units as usize;
             fragment.inline_length -= whitespace.inline_size;
             fragment.record.trimmed_trailing_whitespace += whitespace;
             break;

@@ -184,8 +184,8 @@ fn highlight_offsets_for_fragment<O: Observer>(
                 .iter()
                 .filter(|&&(run_layer, start, end)| {
                     run_layer == layer
-                        && end >= fragment.dom_start_offset_in_node
-                        && start <= fragment.dom_end_offset_with_trailing_whitespace
+                        && end >= fragment.dom_start_offset_in_node()
+                        && start <= fragment.dom_end_offset_with_trailing_whitespace()
                 })
                 .filter_map(|&(_, start, end)| {
                     text_fragment::compute_selection_offsets(
@@ -251,8 +251,8 @@ fn highlight_offsets_for_fragment<O: Observer>(
             // A run that ends before the fragment starts, or starts after it ends, has no part in it.
             runs.iter()
                 .filter(|&&(start, end)| {
-                    end >= fragment.dom_start_offset_in_node
-                        && start <= fragment.dom_end_offset_with_trailing_whitespace
+                    end >= fragment.dom_start_offset_in_node()
+                        && start <= fragment.dom_end_offset_with_trailing_whitespace()
                 })
                 .filter_map(|&(start, end)| {
                     text_fragment::compute_selection_offsets(
@@ -302,9 +302,9 @@ pub(crate) fn search_text_matches_touching_fragment<'a>(
     let offsets_in_node =
         |&(match_index, state): &(u32, u8)| highlights.matches[match_index as usize].offsets_in_node(state);
     // A match that ends before the fragment starts, or starts after it ends, has no part in it.
-    let first = touching.partition_point(|entry| offsets_in_node(entry).1 < fragment.dom_start_offset_in_node);
-    let end =
-        touching.partition_point(|entry| offsets_in_node(entry).0 <= fragment.dom_end_offset_with_trailing_whitespace);
+    let first = touching.partition_point(|entry| offsets_in_node(entry).1 < fragment.dom_start_offset_in_node());
+    let end = touching
+        .partition_point(|entry| offsets_in_node(entry).0 <= fragment.dom_end_offset_with_trailing_whitespace());
     &touching[first..end.max(first)]
 }
 

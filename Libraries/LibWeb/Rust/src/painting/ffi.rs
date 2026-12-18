@@ -609,7 +609,7 @@ pub(crate) fn render_state_text_has_rendered_text_before(
         let fragments = arena.text_fragments(primary);
         let node_slots = fragments.as_slice();
         has_rendered_text_matching(&arena.paintable_rows(), node_slots, |fragment| {
-            fragment.dom_start_offset_in_node < offset
+            fragment.dom_start_offset_in_node() < offset
         })
     })
 }
@@ -623,7 +623,7 @@ pub(crate) fn render_state_text_has_rendered_text_after(
         let fragments = arena.text_fragments(primary);
         let node_slots = fragments.as_slice();
         has_rendered_text_matching(&arena.paintable_rows(), node_slots, |fragment| {
-            fragment.dom_end_offset_in_node > offset
+            fragment.dom_end_offset_in_node() > offset
         })
     })
 }

@@ -2385,7 +2385,7 @@ impl<'pass> SvgFormattingContext<'pass> {
                 white_space_collapse: crate::css::css_enums::white_space_collapse::PRESERVE,
                 is_password_input: false,
                 dom_start_offset: 0,
-                dom_length_in_code_units: length,
+                dom_length_in_code_units: super::line_box_fragment::code_units_u32(length),
             },
         );
         if !transformed.edits.is_empty() {

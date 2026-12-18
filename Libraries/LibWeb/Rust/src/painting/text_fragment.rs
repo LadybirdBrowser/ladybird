@@ -139,9 +139,9 @@ pub(crate) fn compute_selection_offsets(
     end_offset_in_code_units: usize,
 ) -> Option<SelectionOffsets> {
     let length_with_trailing_whitespace =
-        fragment.length_in_code_units + fragment.trimmed_trailing_whitespace.length_in_code_units;
-    let dom_start = fragment.dom_start_offset_in_node;
-    let dom_end = fragment.dom_end_offset_with_trailing_whitespace;
+        fragment.length_in_code_units + fragment.trimmed_trailing_whitespace.length_in_code_units as usize;
+    let dom_start = fragment.dom_start_offset_in_node();
+    let dom_end = fragment.dom_end_offset_with_trailing_whitespace();
     let rendered_offset_for_dom_offset = |dom_offset, boundary| {
         let rendered_offset =
             layout_arena.rendered_text_offset_for_dom_offset(fragment.layout_node, dom_offset, boundary);
@@ -222,8 +222,8 @@ pub(crate) enum CaretMatch {
 }
 
 pub(crate) fn caret_match(fragment: &FragmentRecord, offset: usize, affinity_is_downstream: bool) -> CaretMatch {
-    let dom_start = fragment.dom_start_offset_in_node;
-    let dom_end_with_trailing_whitespace = fragment.dom_end_offset_with_trailing_whitespace;
+    let dom_start = fragment.dom_start_offset_in_node();
+    let dom_end_with_trailing_whitespace = fragment.dom_end_offset_with_trailing_whitespace();
     if offset < dom_start || offset > dom_end_with_trailing_whitespace {
         return CaretMatch::None;
     }
@@ -240,9 +240,9 @@ pub(crate) fn selection_offsets_for_dom_range(
     end_offset_in_code_units: usize,
 ) -> Option<SelectionOffsets> {
     let length_with_trailing_whitespace =
-        fragment.length_in_code_units + fragment.trimmed_trailing_whitespace.length_in_code_units;
-    let dom_start = fragment.dom_start_offset_in_node;
-    let dom_end = fragment.dom_end_offset_with_trailing_whitespace;
+        fragment.length_in_code_units + fragment.trimmed_trailing_whitespace.length_in_code_units as usize;
+    let dom_start = fragment.dom_start_offset_in_node();
+    let dom_end = fragment.dom_end_offset_with_trailing_whitespace();
     if dom_start > end_offset_in_code_units || dom_end < start_offset_in_code_units {
         return None;
     }
@@ -283,8 +283,8 @@ pub(crate) fn for_each_dom_offset_x(
     let x = absolute_rect(layout_arena, fragment).x.to_float();
     run.with_cluster_geometry(|geometry| {
         rendered_text.for_each_rendered_text_offset_of_dom_offsets(
-            fragment.dom_start_offset_in_node,
-            fragment.dom_end_offset_in_node,
+            fragment.dom_start_offset_in_node(),
+            fragment.dom_end_offset_in_node(),
             crate::layout::RenderedTextBoundary::End,
             |dom_offset, rendered_offset| {
                 let offset_in_fragment =
@@ -349,7 +349,7 @@ pub(crate) fn rect_for_selection_offsets_in_geometry<'geometry>(
     let trimmed = fragment.trimmed_trailing_whitespace;
     if trimmed.length_in_code_units > 0 {
         let trimmed_advance_of = |offset: usize| {
-            let units = offset.saturating_sub(length).min(trimmed.length_in_code_units);
+            let units = offset.saturating_sub(length).min(trimmed.length_in_code_units as usize);
             CssPixels::from_raw(
                 (i64::from(trimmed.inline_size.raw_value()) * units as i64 / trimmed.length_in_code_units as i64)
                     as i32,

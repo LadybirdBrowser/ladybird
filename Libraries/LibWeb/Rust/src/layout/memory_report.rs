@@ -135,6 +135,7 @@ impl LayoutMemoryReport {
             + content.lines_after_clamp_point_rect.as_deref().map_or(0, size_of_val)
             + content.inline_box_rects_after_clamp.as_deref().map_or(0, size_of_val);
         for fragment in &content.fragments {
+            bytes += fragment.content_baselines.as_deref().map_or(0, size_of_val);
             let Some(run) = &fragment.glyph_run else {
                 continue;
             };

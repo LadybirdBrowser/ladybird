@@ -15,9 +15,12 @@ pub(super) struct TextRenderingOptions {
     pub text_security: u8,
     pub white_space_collapse: u8,
     pub is_password_input: bool,
-    pub dom_start_offset: usize,
-    pub dom_length_in_code_units: usize,
+    // NB: UTF-16 offsets into a text node, whose length is a u32; every text node's rendering key keeps these.
+    pub dom_start_offset: u32,
+    pub dom_length_in_code_units: u32,
 }
+
+const _: () = assert!(size_of::<TextRenderingOptions>() == 12);
 
 #[derive(Default)]
 pub(super) struct TransformedText {
@@ -293,8 +296,12 @@ pub(super) fn render_text(
     options: TextRenderingOptions,
 ) -> TransformedText {
     let source_length = source.len();
-    assert!(options.dom_start_offset <= source_length);
-    assert!(options.dom_length_in_code_units <= source_length - options.dom_start_offset);
+    let (dom_start_offset, dom_length_in_code_units) = (
+        options.dom_start_offset as usize,
+        options.dom_length_in_code_units as usize,
+    );
+    assert!(dom_start_offset <= source_length);
+    assert!(dom_length_in_code_units <= source_length - dom_start_offset);
     let mut result = if options.is_password_input {
         // NB: A password is masked as it was typed, as a transform can change how many grapheme clusters it has.
         TransformedText {
@@ -348,8 +355,8 @@ pub(super) fn render_text(
     }
     // Transform the full source before slicing so contextual casing sees the
     // same surrounding text for both ::first-letter and the remainder.
-    if options.dom_start_offset != 0 || options.dom_length_in_code_units != source_length {
-        result.slice(options.dom_start_offset, options.dom_length_in_code_units);
+    if dom_start_offset != 0 || dom_length_in_code_units != source_length {
+        result.slice(dom_start_offset, dom_length_in_code_units);
     }
     normalize_whitespace(&mut result.text, options.white_space_collapse);
     result
@@ -505,7 +512,7 @@ mod tests {
                 white_space_collapse: white_space_collapse::PRESERVE,
                 is_password_input: true,
                 dom_start_offset: 0,
-                dom_length_in_code_units: length,
+                dom_length_in_code_units: length as u32,
             },
         );
         assert_eq!(masked.text, [0x2022; 4]);

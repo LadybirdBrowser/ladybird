@@ -122,8 +122,8 @@ pub(crate) fn text_range_rects(
     let fragments = arena.text_fragments(primary);
     let node_slots = fragments.as_slice();
     crate::painting::text_fragment::for_each_fragment_of_nodes(paintable_rows, node_slots, |block, _, fragment| {
-        let fragment_dom_start = fragment.dom_start_offset_in_node;
-        let fragment_dom_end = fragment.dom_end_offset_in_node;
+        let fragment_dom_start = fragment.dom_start_offset_in_node();
+        let fragment_dom_end = fragment.dom_end_offset_in_node();
         if fragment_dom_end <= filter_dom_start || fragment_dom_start >= filter_dom_end {
             return true;
         }
@@ -204,7 +204,7 @@ pub(crate) fn text_character_x_positions(
 ) {
     let fragments = arena.text_fragments(primary);
     crate::painting::text_fragment::for_each_fragment_of_nodes(arena, fragments.as_slice(), |_, _, fragment| {
-        let end = fragment.dom_end_offset_in_node;
+        let end = fragment.dom_end_offset_in_node();
         crate::painting::text_fragment::for_each_dom_offset_x(arena, fragment, |dom_offset, x| {
             push_position(dom_offset, x, dom_offset == end);
         });
