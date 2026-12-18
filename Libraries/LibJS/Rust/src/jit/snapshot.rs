@@ -1403,7 +1403,7 @@ impl SnapshotBuilder<'_> {
         let [string_prototype, number_prototype, boolean_prototype] = primitive_prototypes;
         let object_shape_caches = self.snapshot.begin();
         for cache in executable.object_shape_caches() {
-            let row = cache.shape.get().map(|shape| self.shape(shape));
+            let row = cache.get().map(|shape| self.shape(shape));
             self.snapshot.push(row);
         }
         let object_shape_caches = self.snapshot.end(object_shape_caches);

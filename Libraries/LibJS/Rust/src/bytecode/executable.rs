@@ -1209,12 +1209,6 @@ impl TemplateObjectCache {
     }
 }
 
-impl Default for ObjectShapeCache {
-    fn default() -> Self {
-        Self { shape: Cell::new(None) }
-    }
-}
-
 /// The parts of an ObjectPropertyIteratorCacheData the interpreter does not read.
 #[derive(Default, Trace)]
 pub struct ObjectPropertyIteratorCacheDataStorage {
@@ -1556,8 +1550,8 @@ impl Executable {
             }
         }
         for cache in &self.head.object_shape_caches {
-            if cache.shape.get().is_some_and(|shape| sweep.is_dead_or_moving(shape)) {
-                cache.shape.set(None);
+            if cache.get().is_some_and(|shape| sweep.is_dead_or_moving(shape)) {
+                cache.set(None);
             }
         }
         if let Some(feedback) = self.feedback() {
