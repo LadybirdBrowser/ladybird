@@ -269,7 +269,12 @@ impl DisplayListBuilder {
             self.chunks.is_empty(),
             "a builder cuts its tape into chunks or takes them out, not both"
         );
-        Chunk::named(std::mem::take(&mut self.bytes), std::mem::take(&mut self.runs))
+        // NB: The chunk outlives the builder's tape, which would carry the slack of growing by doubling into it. So the
+        //     chunk gets an exact copy, and the tape keeps its capacity for the next chunk instead of growing anew.
+        let chunk = Chunk::named(self.bytes.as_slice().to_vec(), self.runs.as_slice().to_vec());
+        self.bytes.clear();
+        self.runs.clear();
+        chunk
     }
 
     /// Ends a chunk with what was appended since the last one ended, if anything was. What is appended next starts
