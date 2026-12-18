@@ -527,6 +527,7 @@ endpoint HubClient
     view_finish_handling_drag_event(u64 view_id, u64 input_id, Web::DragEvent event) =|
     view_release_input(u64 view_id, u64 input_id) =|
     view_state_changed(u64 view_id, Hub::ViewState state) =|
+    view_single_word_host_resolved(u64 view_id, u64 lookup_id, URL::URL url) =|
     view_load_start(u64 view_id) =|
     view_load_finish(u64 view_id, URL::URL url) =|
     view_activate_tab(u64 view_id) =|
@@ -538,7 +539,7 @@ endpoint HubClient
     view_title_change(u64 view_id, Utf16String title) =|
     view_url_change(u64 view_id, URL::URL url) =|
     view_loading_state_change(u64 view_id, bool is_loading) =|
-    view_top_level_navigation_commit(u64 view_id) =|
+    view_top_level_navigation_commit(u64 view_id, bool commits_load) =|
     view_browser_history_traversal_complete(u64 view_id) =|
     view_cursor_change(u64 view_id, Gfx::Cursor cursor) =|
     view_input_method_state_change(u64 view_id) =|

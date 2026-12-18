@@ -1164,6 +1164,12 @@ void HubConnection::view_state_changed(u64 view_id, Hub::ViewState state)
     }
 }
 
+void HubConnection::view_single_word_host_resolved(u64 view_id, u64 lookup_id, URL::URL url)
+{
+    if (auto* view = RemoteView::find(view_id); view && view->on_single_word_host_resolved)
+        view->on_single_word_host_resolved(lookup_id, move(url));
+}
+
 void HubConnection::view_load_start(u64 view_id)
 {
     if (auto* view = RemoteView::find(view_id); view && view->on_load_start)
@@ -1234,10 +1240,10 @@ void HubConnection::view_loading_state_change(u64 view_id, bool is_loading)
         view->on_loading_state_change(move(is_loading));
 }
 
-void HubConnection::view_top_level_navigation_commit(u64 view_id)
+void HubConnection::view_top_level_navigation_commit(u64 view_id, bool commits_load)
 {
     if (auto* view = RemoteView::find(view_id); view && view->on_top_level_navigation_commit)
-        view->on_top_level_navigation_commit();
+        view->on_top_level_navigation_commit(commits_load);
 }
 
 void HubConnection::view_browser_history_traversal_complete(u64 view_id)

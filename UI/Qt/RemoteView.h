@@ -408,6 +408,7 @@ private:
     u64 m_next_input_id { 1 };
 
 public:
+    Function<void(u64, URL::URL)> on_single_word_host_resolved;
     decltype(Hub::View::on_load_start) on_load_start;
     decltype(Hub::View::on_load_finish) on_load_finish;
     Function<void()> on_load_from_user_input;
@@ -425,7 +426,7 @@ public:
     decltype(Hub::View::on_title_change) on_title_change;
     decltype(Hub::View::on_url_change) on_url_change;
     decltype(Hub::View::on_loading_state_change) on_loading_state_change;
-    decltype(Hub::View::on_top_level_navigation_commit) on_top_level_navigation_commit;
+    Function<void(bool commits_load)> on_top_level_navigation_commit;
     decltype(Hub::View::on_browser_history_traversal_complete) on_browser_history_traversal_complete;
     decltype(Hub::View::on_request_dictionary_lookup) on_request_dictionary_lookup;
     Function<void(Optional<Gfx::Bitmap const&>)> on_favicon_change;

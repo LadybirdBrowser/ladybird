@@ -587,6 +587,7 @@ impl Handler for Rc<Service> {
         view_traverse_the_history_to_step => ViewTraverseTheHistoryToStep,
         view_traverse_the_history_by_delta => ViewTraverseTheHistoryByDelta,
         view_download_url => ViewDownloadUrl,
+        view_check_single_word_search => ViewCheckSingleWordSearch,
         view_inspect_context_menu_element => ViewInspectContextMenuElement,
         view_ignore_misspelling => ViewIgnoreMisspelling,
         view_learn_misspelling => ViewLearnMisspelling,

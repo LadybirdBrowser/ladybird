@@ -15,6 +15,7 @@
 #include <AK/StringBuilder.h>
 #include <LibCore/MimeData.h>
 #include <LibFileSystem/FileSystem.h>
+#include <LibRequests/RequestClient.h>
 #include <LibURL/Parser.h>
 #include <LibURL/PublicSuffixData.h>
 #include <LibUnicode/IDNA.h>
@@ -22,6 +23,7 @@
 #include <LibWebView/Application.h>
 #include <LibWebView/Autocomplete.h>
 #include <LibWebView/ExternalURLHandler.h>
+#include <LibWebView/RequestServerManager.h>
 #include <LibWebView/URL.h>
 
 namespace WebView {
@@ -126,6 +128,31 @@ Optional<String> single_label_hostname(StringView input)
     if (!host.has_value() || !host->is_domain())
         return {};
     return ascii.release_value();
+}
+
+Optional<URL::URL> single_word_search_url(StringView input)
+{
+    auto hostname = single_label_hostname(input);
+    if (!hostname.has_value())
+        return {};
+    return URL::Parser::basic_parse(MUST(String::formatted("http://{}/", *hostname)));
+}
+
+void check_single_word_search(StringView input, BrowsingSession& session, Function<void(URL::URL)> on_resolved)
+{
+    auto url = single_word_search_url(input);
+    if (!url.has_value())
+        return;
+
+    auto instance = Application::request_server_manager().browser_instance(session);
+    if (instance.is_error() || !instance.value()->ui_client().is_open())
+        return;
+
+    ByteString host = url->serialized_host();
+    instance.value()->ui_client().probe_host(host, [url = url.release_value(), on_resolved = move(on_resolved)](Vector<ByteString> addresses, ByteString) mutable {
+        if (!addresses.is_empty())
+            on_resolved(move(url));
+    });
 }
 
 static bool has_single_label_host_and_path(StringView input)

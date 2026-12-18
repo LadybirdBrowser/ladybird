@@ -94,7 +94,7 @@ ExtensionSidePanel::ExtensionSidePanel(BrowserWindow& window, Optional<u64> hub_
 
     auto* dialogs = new PageDialogs(*m_view);
     dialogs->page_icon = [this] { return m_icon->icon(); };
-    m_view->on_top_level_navigation_commit = [dialogs] { dialogs->did_commit_navigation(); };
+    m_view->on_top_level_navigation_commit = [dialogs](bool) { dialogs->did_commit_navigation(); };
     m_page_prompts = make<PagePrompts>(*this, *m_view, [this](Popover& popover) {
         move_popover_below(popover, *m_header, PopoverAlignment::Leading);
     });

@@ -227,11 +227,13 @@ void View::forward_callbacks_to_ui(bool is_tab)
         .on_load_start = [this](URL::URL const& url) {
             if (auto* ui = ConnectionFromUI::the()) {
                 push_state_to_ui();
+                m_loading_navigation_id = traversable().tracked_load_navigation_id();
                 ui->send<Messages::HubClient::ViewNavigationLoadStart>(view_id(), url);
             } },
         .on_load_finish = [this](URL::URL const& url) {
             if (auto* ui = ConnectionFromUI::the()) {
                 push_state_to_ui();
+                m_loading_navigation_id.clear();
                 ui->send<Messages::HubClient::ViewNavigationLoadFinish>(view_id(), url);
             } },
     });
@@ -399,7 +401,10 @@ void View::forward_callbacks_to_ui(bool is_tab)
     on_title_change = forward_event<Messages::HubClient::ViewTitleChange>(*this);
     on_url_change = forward_event<Messages::HubClient::ViewUrlChange>(*this);
     on_loading_state_change = forward_event<Messages::HubClient::ViewLoadingStateChange>(*this);
-    on_top_level_navigation_commit = forward_event<Messages::HubClient::ViewTopLevelNavigationCommit>(*this);
+    on_top_level_navigation_commit = [this, forward = forward_event<Messages::HubClient::ViewTopLevelNavigationCommit>(*this)] {
+        auto commits_load = m_loading_navigation_id.has_value() && traversable().active_document_load().navigation_id == m_loading_navigation_id;
+        forward(commits_load);
+    };
     on_browser_history_traversal_complete = forward_event<Messages::HubClient::ViewBrowserHistoryTraversalComplete>(*this);
     on_cursor_change = forward_event<Messages::HubClient::ViewCursorChange>(*this);
     on_input_method_state_change = forward_event<Messages::HubClient::ViewInputMethodStateChange>(*this);

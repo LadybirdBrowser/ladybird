@@ -76,6 +76,7 @@ public:
         // Looks up again past what the resolver remembers.
         Bypass,
     };
+    void probe_host(ByteString const& host, Function<void(Vector<ByteString>, ByteString)> on_resolved);
     void resolve_host(ByteString const& host, HostCacheUse, Function<void(Vector<ByteString> addresses, ByteString canonical_name)> on_resolved);
     // Answers each host lookup that waits for an answer with no addresses, as for a client that is being replaced.
     void fail_host_lookups();

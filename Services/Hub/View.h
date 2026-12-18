@@ -91,6 +91,7 @@ private:
     Web::DevicePixelSize m_viewport_size;
     bool m_websites_prefer_dark { false };
     bool m_is_tab { true };
+    Optional<Utf16String> m_loading_navigation_id;
 };
 
 }

@@ -34,6 +34,7 @@
 #include <LibWebView/ReportSubmission.h>
 #include <LibWebView/Settings.h>
 #include <LibWebView/TabPerformanceMonitor.h>
+#include <LibWebView/URL.h>
 #include <LibWebView/UpdateCheck.h>
 #include <LibWebView/WebCompatReport.h>
 #include <LibWebView/WebContentPage.h>
@@ -777,6 +778,14 @@ void hub_view_load(View* view, Arguments::ViewLoad& arguments)
     if (!url.has_value())
         url = Application::extension_registry().new_tab_page_url(view->is_private(), Application::settings().new_tab_page_url());
     view->load_from_browser_ui(*url, history_behavior);
+}
+
+void hub_view_check_single_word_search(View* view, u64 lookup_id, Arguments::ViewCheckSingleWordSearch& arguments)
+{
+    WebView::check_single_word_search(arguments.input, view->session(), [view_id = view->view_id(), lookup_id](URL::URL url) {
+        if (auto* ui = ConnectionFromUI::the())
+            ui->send<Messages::HubClient::ViewSingleWordHostResolved>(view_id, lookup_id, url);
+    });
 }
 
 void hub_page_host_create(u64 page_host_id)
