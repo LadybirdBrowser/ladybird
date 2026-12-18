@@ -207,12 +207,6 @@ class CookieStore;
 
 }
 
-namespace Web::CredentialManagement {
-
-class CredentialsContainer;
-
-}
-
 namespace Web::Crypto {
 
 class Crypto;
@@ -759,12 +753,6 @@ class MathMLMspaceElement;
 
 }
 
-namespace Web::MediaCapabilitiesAPI {
-
-class MediaCapabilities;
-
-}
-
 namespace Web::MediaSession {
 
 class MediaMetadata;
@@ -855,12 +843,6 @@ class ServiceWorkerRegistration;
 using ServiceWorkerState = Bindings::ServiceWorkerState;
 using ServiceWorkerUpdateViaCache = Bindings::ServiceWorkerUpdateViaCache;
 using WorkerType = Bindings::WorkerType;
-
-}
-
-namespace Web::Speech {
-
-class SpeechSynthesis;
 
 }
 

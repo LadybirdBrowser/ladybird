@@ -12,7 +12,6 @@
 #include <LibGC/Heap.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Clipboard/Clipboard.h>
-#include <LibWeb/CredentialManagement/CredentialsContainer.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/Fetch/Fetching/ClientContextSnapshots.h>
 #include <LibWeb/Geolocation/Geolocation.h>
@@ -75,6 +74,11 @@ u32 web_html_hardware_concurrency();
 u64 web_html_physical_memory_bytes();
 StorageAPI::StorageManager* web_html_environment_settings_object_storage_manager(EnvironmentSettingsObject*);
 WebLocks::LockManager* web_html_environment_settings_object_lock_manager(EnvironmentSettingsObject*);
+
+// Defined in Bindings/Rust/src/credential_management/credentials_container.rs.
+Bindings::RustInterfaceCell* web_rust_credentials_container_create();
+// Defined in Bindings/Rust/src/media_capabilities_api/media_capabilities.rs.
+Bindings::RustInterfaceCell* web_rust_media_capabilities_create();
 }
 
 GC_DEFINE_ALLOCATOR(Navigator);
@@ -162,10 +166,10 @@ GC::Ref<UserActivation> Navigator::user_activation()
     return *m_user_activation;
 }
 
-GC::Ref<CredentialManagement::CredentialsContainer> Navigator::credentials()
+GC::Ref<Bindings::RustInterfaceCell> Navigator::credentials()
 {
     if (!m_credentials)
-        m_credentials = CredentialManagement::CredentialsContainer::create();
+        m_credentials = web_rust_credentials_container_create();
     return *m_credentials;
 }
 
@@ -176,10 +180,10 @@ GC::Ref<ServiceWorker::ServiceWorkerContainer> Navigator::service_worker()
     return *m_service_worker_container;
 }
 
-GC::Ref<MediaCapabilitiesAPI::MediaCapabilities> Navigator::media_capabilities()
+GC::Ref<Bindings::RustInterfaceCell> Navigator::media_capabilities()
 {
     if (!m_media_capabilities)
-        m_media_capabilities = MediaCapabilitiesAPI::MediaCapabilities::create();
+        m_media_capabilities = web_rust_media_capabilities_create();
     return *m_media_capabilities;
 }
 

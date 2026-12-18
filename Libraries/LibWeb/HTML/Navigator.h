@@ -12,7 +12,6 @@
 #include <LibWeb/HTML/MimeTypeArray.h>
 #include <LibWeb/HTML/PluginArray.h>
 #include <LibWeb/HTML/UserActivation.h>
-#include <LibWeb/MediaCapabilitiesAPI/MediaCapabilities.h>
 #include <LibWeb/MediaCapture/MediaDevices.h>
 
 namespace Web::HTML {
@@ -39,7 +38,7 @@ public:
     [[nodiscard]] GC::Ref<Clipboard::Clipboard> clipboard();
     [[nodiscard]] GC::Ref<Geolocation::Geolocation> geolocation();
     [[nodiscard]] GC::Ref<UserActivation> user_activation();
-    [[nodiscard]] GC::Ref<CredentialManagement::CredentialsContainer> credentials();
+    [[nodiscard]] GC::Ref<Bindings::RustInterfaceCell> credentials();
     [[nodiscard]] GC::Ref<PermissionsAPI::Permissions> permissions();
 
     GC::Ptr<WebIDL::Promise> battery_promise() const { return m_battery_promise; }
@@ -47,7 +46,7 @@ public:
 
     GC::Ref<ServiceWorker::ServiceWorkerContainer> service_worker();
 
-    GC::Ref<MediaCapabilitiesAPI::MediaCapabilities> media_capabilities();
+    GC::Ref<Bindings::RustInterfaceCell> media_capabilities();
     GC::Ref<MediaSession::MediaSession> media_session();
     GC::Ref<MediaCapture::MediaDevices> media_devices();
     void webkit_get_user_media(MediaCapture::MediaStreamConstraints const&, GC::Ref<WebIDL::CallbackType> success_callback, GC::Ref<WebIDL::CallbackType> error_callback);
@@ -79,7 +78,7 @@ private:
     GC::Ptr<ServiceWorker::ServiceWorkerContainer> m_service_worker_container;
 
     // https://w3c.github.io/media-capabilities/#dom-navigator-mediacapabilities
-    GC::Ptr<MediaCapabilitiesAPI::MediaCapabilities> m_media_capabilities;
+    GC::Ptr<Bindings::RustInterfaceCell> m_media_capabilities;
 
     // https://w3c.github.io/mediasession/#dom-navigator-mediasession
     GC::Ptr<MediaSession::MediaSession> m_media_session;
@@ -88,7 +87,7 @@ private:
     GC::Ptr<MediaCapture::MediaDevices> m_media_devices;
 
     // https://w3c.github.io/webappsec-credential-management/#framework-credential-management
-    GC::Ptr<CredentialManagement::CredentialsContainer> m_credentials;
+    GC::Ptr<Bindings::RustInterfaceCell> m_credentials;
 
     // https://w3c.github.io/permissions/#navigator-and-workernavigator-extension
     GC::Ptr<PermissionsAPI::Permissions> m_permissions;

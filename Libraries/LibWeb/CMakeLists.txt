@@ -30,7 +30,6 @@ set(SOURCES
     ContentSecurityPolicy/SecurityPolicyViolationEvent.cpp
     ContentSecurityPolicy/Violation.cpp
     CookieStore/CookieStore.cpp
-    CredentialManagement/CredentialsContainer.cpp
     Crypto/Crypto.cpp
     Crypto/CryptoKey.cpp
     CSS/Angle.cpp
@@ -383,7 +382,6 @@ set(SOURCES
     MathML/AttributeNames.cpp
     MathML/MathMLElement.cpp
     MathML/TagNames.cpp
-    MediaCapabilitiesAPI/MediaCapabilities.cpp
     MediaClient/AudioDecoder.cpp
     MediaClient/Client.cpp
     MediaClient/RemoteLiveSource.cpp
@@ -441,7 +439,6 @@ set(SOURCES
     ServiceWorker/HandleFetch.cpp
     ServiceWorker/RustIntegration.cpp
     ServiceWorker/ServiceWorkerGlobalScope.cpp
-    Speech/SpeechSynthesis.cpp
     StorageAPI/StorageAreaMirrorClient.cpp
     StorageAPI/StorageKey.cpp
     StorageAPI/StorageManager.cpp

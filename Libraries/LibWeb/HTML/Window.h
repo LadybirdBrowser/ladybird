@@ -168,7 +168,7 @@ public:
     // https://html.spec.whatwg.org/multipage/interaction.html#close-watcher-manager
     DOM::RustFFI::CloseWatcherManagerField& close_watcher_manager() { return m_close_watcher_manager; }
     [[nodiscard]] GC::Ref<CookieStore::CookieStore> cookie_store();
-    [[nodiscard]] GC::Ref<Speech::SpeechSynthesis> speech_synthesis();
+    [[nodiscard]] GC::Ref<Bindings::RustInterfaceCell> speech_synthesis();
 
     void print();
 
@@ -269,7 +269,7 @@ private:
     GC::Ptr<Location> m_location;
     DOM::RustFFI::CloseWatcherManagerField m_close_watcher_manager {};
     GC::Ptr<CookieStore::CookieStore> m_cookie_store;
-    GC::Ptr<Speech::SpeechSynthesis> m_speech_synthesis;
+    GC::Ptr<Bindings::RustInterfaceCell> m_speech_synthesis;
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#window-navigation-api
     GC::Ptr<Navigation> m_navigation;

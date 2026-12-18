@@ -72,7 +72,6 @@
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Painting/PaintingRustBridge.h>
 #include <LibWeb/Selection/Selection.h>
-#include <LibWeb/Speech/SpeechSynthesis.h>
 #include <LibWeb/WebExtensions/ExtensionAPI.h>
 #include <LibWeb/WebIDL/AbstractOperations.h>
 #include <LibWeb/WebIDL/Promise.h>
@@ -99,6 +98,8 @@ extern "C" {
 GC::Cell* web_bindings_create_a_realm_of_wrapper_world_for_window(Wrappable* window, WrapperWorld* wrapper_world);
 // Defined on the Rust side, see Bindings/Rust/src/bindings/world_realms.rs.
 GC::Cell* web_bindings_realm_execution_context_of_wrapper_world_for_window(Wrappable* window, WrapperWorld* wrapper_world);
+// Defined in Bindings/Rust/src/speech/speech_synthesis.rs.
+RustInterfaceCell* web_rust_speech_synthesis_create();
 }
 
 // Creates a new realm of the wrapper world for the window, whose principal realm is the principal realm of the window,
@@ -1137,10 +1138,10 @@ GC::Ref<CookieStore::CookieStore> Window::cookie_store()
 }
 
 // https://wicg.github.io/speech-api/#tts-section
-GC::Ref<Speech::SpeechSynthesis> Window::speech_synthesis()
+GC::Ref<Bindings::RustInterfaceCell> Window::speech_synthesis()
 {
     if (!m_speech_synthesis)
-        m_speech_synthesis = Speech::SpeechSynthesis::create();
+        m_speech_synthesis = Bindings::web_rust_speech_synthesis_create();
     return *m_speech_synthesis;
 }
 

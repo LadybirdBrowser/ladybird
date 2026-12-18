@@ -47,7 +47,6 @@
 #include <LibWeb/ServiceWorker/ServiceWorker.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerGlobalScope.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerRegistration.h>
-#include <LibWeb/Speech/SpeechSynthesis.h>
 #include <LibWeb/TrustedTypes/TrustedTypePolicyFactory.h>
 #include <LibWeb/WebIDL/AbstractOperations.h>
 #include <LibWeb/WebIDL/Promise.h>
@@ -273,7 +272,7 @@ bool web_html_global_scope_object(DOM::RustFFI::HookException* exception, DOM::E
         case GlobalScopeObject::External:
             return object_to_wrap(as_window(target).external());
         case GlobalScopeObject::SpeechSynthesis:
-            return object_to_wrap(as_window(target).speech_synthesis());
+            return ObjectToWrap { as_window(target).speech_synthesis().ptr(), true, to_underlying(Bindings::InterfaceName::SpeechSynthesis) };
         case GlobalScopeObject::LocalStorage:
             return object_to_wrap(TRY(as_window(target).local_storage()));
         case GlobalScopeObject::SessionStorage:
