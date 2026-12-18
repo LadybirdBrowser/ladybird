@@ -16,6 +16,9 @@ pub(crate) enum ForcedBreak {
 #[derive(Clone, Copy)]
 struct VerticalAlignMetrics {
     baseline: CssPixels,
+    /// How far `baseline` lies past the baseline that the box aligns by, the dominant baseline of the line, toward the
+    /// line-under side.
+    dominant_baseline_shift: CssPixels,
     block_size: CssPixels,
     effective_box_block_start_offset: CssPixels,
     effective_box_block_end_offset: CssPixels,
@@ -409,9 +412,10 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
         formatting_context::DerivedBaselines {
             first: flip(baselines.first, baselines.first_mirror_shift),
             last: flip(baselines.last, baselines.last_mirror_shift),
-            inline_alignment: flip(baselines.inline_alignment, baselines.last_mirror_shift),
+            inline_alignment: flip(baselines.inline_alignment, baselines.inline_alignment_mirror_shift),
             first_mirror_shift: CssPixels::default(),
             last_mirror_shift: CssPixels::default(),
+            inline_alignment_mirror_shift: CssPixels::default(),
         }
     }
 
@@ -1383,8 +1387,13 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
         metrics: VerticalAlignMetrics,
         line_box_baseline: CssPixels,
     ) -> CssPixels {
-        let alphabetic =
-            self.current_block_offset + line_box_baseline - metrics.baseline + metrics.effective_box_block_start_offset;
+        // NB: The baseline of the parent box is its dominant baseline, which lies toward the line-over side of its
+        //     alphabetic baseline when the lines align by the central baseline. The box's own dominant baseline goes
+        //     there.
+        let parent_baseline = self.current_block_offset + line_box_baseline
+            - self.distance_from_alphabetic_to_dominant_baseline(parent_style);
+        let alphabetic = parent_baseline + metrics.dominant_baseline_shift - metrics.baseline
+            + metrics.effective_box_block_start_offset;
         if !style.vertical_align_is_keyword() {
             return alphabetic - style.vertical_align_value().to_px(metrics.line_height);
         }
@@ -1395,8 +1404,7 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
                 // Align the vertical midpoint of the box with the baseline of the parent box plus half the x-height of
                 // the parent.
                 let x_height = CssPixels::nearest_value_for_f32(parent_style.font_x_height());
-                self.current_block_offset
-                    + line_box_baseline
+                parent_baseline
                     + (metrics.effective_box_block_start_offset
                         - metrics.effective_box_block_end_offset
                         - x_height
@@ -1404,8 +1412,7 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
                         / 2
             }
             vertical_align::_LIBWEB_BASELINE_MIDDLE => {
-                self.current_block_offset
-                    + line_box_baseline
+                parent_baseline
                     + (metrics.effective_box_block_start_offset
                         - metrics.effective_box_block_end_offset
                         - metrics.block_size)
@@ -1492,14 +1499,39 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
     /// How far its own vertical-align shifts the baseline of `box_`, an inline box, down from where 'baseline' puts it.
     fn vertical_shift_of_inline_box(&self, box_: Node) -> CssPixels {
         let style = self.style(box_);
-        if style.vertical_align_is_keyword() && style.vertical_align_keyword() == vertical_align::BASELINE {
+        if style.vertical_align_is_keyword()
+            && style.vertical_align_keyword() == vertical_align::BASELINE
+            && !self.dominant_baseline_is_central()
+        {
             return CssPixels::default();
         }
         let metrics = self.inline_box_alignment_metrics(box_);
         let parent_style = self.parent_style(box_);
-        let baseline_style = style.with_vertical_align_keyword(vertical_align::BASELINE);
         self.block_offset_for_alignment(style, parent_style, metrics, CssPixels::default())
-            - self.block_offset_for_alignment(baseline_style, parent_style, metrics, CssPixels::default())
+            - Self::alphabetic_baseline_aligned_block_offset(self.current_block_offset, metrics, CssPixels::default())
+    }
+
+    /// How far `box_`, an inline box that is the root of an aligned subtree, has its baseline shifted down from where
+    /// its alphabetic baseline would be on that of its parent, when it is laid out on the baseline before its subtree
+    /// moves into place.
+    fn baseline_shift_of_aligned_subtree_root(&self, box_: Node) -> CssPixels {
+        if !self.dominant_baseline_is_central() {
+            return CssPixels::default();
+        }
+        let style = self.style(box_).with_vertical_align_keyword(vertical_align::BASELINE);
+        let metrics = self.inline_box_alignment_metrics(box_);
+        self.block_offset_for_alignment(style, self.parent_style(box_), metrics, CssPixels::default())
+            - Self::alphabetic_baseline_aligned_block_offset(self.current_block_offset, metrics, CssPixels::default())
+    }
+
+    /// Where a box with `metrics` starts along the block axis when its alphabetic baseline is on the line box baseline,
+    /// `line_box_baseline` past `current_block_offset`.
+    fn alphabetic_baseline_aligned_block_offset(
+        current_block_offset: CssPixels,
+        metrics: VerticalAlignMetrics,
+        line_box_baseline: CssPixels,
+    ) -> CssPixels {
+        current_block_offset + line_box_baseline - metrics.baseline + metrics.effective_box_block_start_offset
     }
 
     /// The inline boxes of this formatting context around `style_source`, innermost first, up to the first one aligned
@@ -1531,6 +1563,7 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
         let fragment = &line.fragments[fragment_index];
         let mut metrics = VerticalAlignMetrics {
             baseline: fragment.baseline,
+            dominant_baseline_shift: self.distance_from_alphabetic_to_dominant_baseline(style),
             block_size: fragment.physical_vertical_extent(),
             effective_box_block_start_offset: fragment.border_box_block_start,
             // Intentional old quirk: start is reused as end.
@@ -1542,8 +1575,58 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
             metrics.effective_box_block_start_offset = atomic_inline.margin_top + atomic_inline.border_box_top(false);
             metrics.effective_box_block_end_offset =
                 atomic_inline.margin_bottom + atomic_inline.border_box_bottom(false);
+            metrics.dominant_baseline_shift = self.atomic_inline_baseline(fragment).1;
         }
         metrics
+    }
+
+    /// The baseline of `fragment`, an atomic inline, from the line-over edge of its margin box, and how far that lies
+    /// past the baseline the box aligns by, toward the line-under side.
+    fn atomic_inline_baseline(&self, fragment: &line_box_fragment::LineBoxFragmentData) -> (CssPixels, CssPixels) {
+        let cells = self.atomic_inline_cells_in_line(fragment);
+        let (baseline, source) = formatting_context::inline_box_baseline(
+            &self.context().pass,
+            fragment.layout_node,
+            &cells,
+            self.atomic_inline_content_baselines_in_line(fragment),
+        );
+        if !self.dominant_baseline_is_central() {
+            return (baseline, CssPixels::default());
+        }
+        // NB: The baseline that the contents of the box give it is the dominant baseline of the lines that give it,
+        //     which the box aligns by.
+        // https://drafts.csswg.org/css-align-3/#synthesize-baseline
+        // To synthesize baselines from a rectangle (or two parallel lines), synthesize [...] the central baseline by
+        // averaging the positions of the two edges or lines.
+        // INTEROP: Other engines synthesize the baseline of an inline-level scroll container whose last baseline set is
+        //          the legacy one, too.
+        let dominant_baseline_shift = if matches!(
+            source,
+            formatting_context::BoxBaselineSource::Synthesized
+                | formatting_context::BoxBaselineSource::LegacyBlockEndEdge
+        ) {
+            cells.margin_box_block_size(false) / 2
+        } else {
+            CssPixels::default()
+        };
+        (baseline, dominant_baseline_shift)
+    }
+
+    /// Whether the lines align their boxes by the central baseline rather than the alphabetic one.
+    /// https://drafts.csswg.org/css-inline-3/#valdef-dominant-baseline-auto
+    /// "If in vertical typographic mode and text-orientation is mixed or upright, the dominant baseline is central."
+    /// NB: The boxes inside the lines align by the dominant baseline of their root inline box.
+    fn dominant_baseline_is_central(&self) -> bool {
+        formatting_context::dominant_baseline_is_central(self.containing_style)
+    }
+
+    /// How far the dominant baseline of the lines lies from the alphabetic baseline of text with `style`, toward the
+    /// line-over side.
+    fn distance_from_alphabetic_to_dominant_baseline(&self, style: StyleValues) -> CssPixels {
+        if !self.dominant_baseline_is_central() {
+            return CssPixels::default();
+        }
+        formatting_context::distance_from_alphabetic_to_central_baseline(style)
     }
 
     fn inline_box_alignment_metrics(&self, node: Node) -> VerticalAlignMetrics {
@@ -1551,6 +1634,7 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
         let sides = self.context().sides_of_entered_inline_box(node);
         VerticalAlignMetrics {
             baseline: Self::baseline_for_style(style, style.line_height()),
+            dominant_baseline_shift: self.distance_from_alphabetic_to_dominant_baseline(style),
             block_size: style.line_height(),
             effective_box_block_start_offset: sides.border_box_top(false),
             effective_box_block_end_offset: sides.border_box_bottom(false),
@@ -1591,14 +1675,8 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
                     self.text_fragment_layout_bounds(line_index, fragment_index, style)
                         .ascent
                 } else {
-                    let line = self.line(line_index);
-                    let fragment = &line.fragments[fragment_index];
-                    formatting_context::inline_box_baseline(
-                        &self.context().pass,
-                        node,
-                        &self.atomic_inline_cells_in_line(fragment),
-                        self.atomic_inline_content_baselines_in_line(fragment),
-                    )
+                    self.atomic_inline_baseline(&self.line(line_index).fragments[fragment_index])
+                        .0
                 };
             self.line_mut(line_index).fragments[fragment_index].baseline = fragment_baseline;
             if !self.line(line_index).fragments[fragment_index].takes_part_in_line_alignment() {
@@ -1655,8 +1733,11 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
                 ancestor_shift -= shift;
             }
         }
+        // NB: The extents of an outside marker lie around its first baseline, the dominant baseline of its line, which
+        //     goes where the dominant baseline of the line's root inline box is.
         if let Some(marker_line) = self.outside_marker_line(line_index) {
-            line_box_baseline = line_box_baseline.max(marker_line.ascent);
+            line_box_baseline = line_box_baseline
+                .max(marker_line.ascent + self.distance_from_alphabetic_to_dominant_baseline(containing_style));
         }
         // NB: A line with nothing on it that reaches above its baseline has its baseline at its top.
         if line_box_baseline == CssPixels::from_raw(i32::MIN) {
@@ -2354,13 +2435,7 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
         // The minimum height consists of a minimum height above the baseline and a minimum depth below it, exactly as
         // if each line box starts with a zero-width inline box with the element's font and line height properties.
         let has_strut = self.line_has_strut_of_block_container(line_index, &text);
-        // FIXME: The strut belongs on the baseline in a vertical line too, but that's the central baseline there, which
-        //        the layout bounds of text don't center on yet. So, it stays at the block start of the line box.
-        let strut_start = if containing_style.writing_mode() == writing_mode::HORIZONTAL_TB {
-            self.current_block_offset + line_box_baseline - strut_baseline
-        } else {
-            self.current_block_offset
-        };
+        let strut_start = self.current_block_offset + line_box_baseline - strut_baseline;
         // NB: Without the strut, the line box starts out holding nothing, and each box it holds extends it.
         let (mut earliest, mut latest) = if has_strut {
             (strut_start, strut_start + containing_style.line_height())
@@ -2368,8 +2443,10 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
             (CssPixels::from_raw(i32::MAX), CssPixels::from_raw(i32::MIN))
         };
         if let Some(marker_line) = self.outside_marker_line(line_index) {
-            earliest = earliest.min(self.current_block_offset + line_box_baseline - marker_line.ascent);
-            latest = latest.max(self.current_block_offset + line_box_baseline + marker_line.descent);
+            let dominant_baseline = self.current_block_offset + line_box_baseline
+                - self.distance_from_alphabetic_to_dominant_baseline(containing_style);
+            earliest = earliest.min(dominant_baseline - marker_line.ascent);
+            latest = latest.max(dominant_baseline + marker_line.descent);
         }
         let mut aligned_subtrees: Vec<LineRelativeAlignedSubtree> = Vec::new();
         let mut first_unshifted_text_baseline: Option<CssPixels> = None;
@@ -2423,21 +2500,10 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
             let parent_style = self.parent_style(snapshot.style_source);
             let mut new_block_offset =
                 self.block_offset_for_alignment(alignment_style, parent_style, metrics, line_box_baseline);
-            // Fragments of the containing block count as unshifted, and a fragment whose effective
-            // alignment already is baseline sits at its baseline-aligned offset.
-            let baseline_aligned_block_offset = if snapshot.style_source == containing_block
-                || (alignment_style.vertical_align_is_keyword()
-                    && alignment_style.vertical_align_keyword() == vertical_align::BASELINE)
-            {
-                new_block_offset
-            } else {
-                self.block_offset_for_alignment(
-                    style.with_vertical_align_keyword(vertical_align::BASELINE),
-                    parent_style,
-                    metrics,
-                    line_box_baseline,
-                )
-            };
+            // NB: The shift of a box counts from where its alphabetic baseline is on that of its parent, so that it
+            //     includes how far apart their dominant baselines put the two, when the lines align by the central one.
+            let baseline_aligned_block_offset =
+                Self::alphabetic_baseline_aligned_block_offset(current_block_offset, metrics, line_box_baseline);
             if snapshot.style_source != containing_block && self.facts(snapshot.style_source).is_fragmented_inline() {
                 inline_box_alignments.push(InlineBoxAlignment {
                     box_: snapshot.style_source,
@@ -2458,9 +2524,17 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
                 && ancestor != containing_block
             {
                 if line_relative_alignment(self.style(ancestor)).is_some() {
+                    // NB: The root of an aligned subtree is laid out on the baseline, and moved into place with its
+                    //     subtree later. Its baseline still lies where its dominant baseline goes, like that of its own
+                    //     text.
+                    let root_shift = self.baseline_shift_of_aligned_subtree_root(ancestor);
+                    enclosing_vertical_shift += root_shift;
+                    if !own_alignment_is_line_relative {
+                        new_block_offset += root_shift;
+                    }
                     inline_box_alignments.push(InlineBoxAlignment {
                         box_: ancestor,
-                        vertical_shift: CssPixels::default(),
+                        vertical_shift: root_shift,
                     });
                     break;
                 }

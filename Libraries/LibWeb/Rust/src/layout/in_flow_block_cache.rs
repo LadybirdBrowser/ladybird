@@ -154,7 +154,7 @@ struct RareFlowMemo {
     /// The floats the child's contents placed, relative to the child's content box.
     floats_placed: Vec<block_formatting_context::FloatingBox>,
     /// The mirror shifts of the first and last baselines, where the lines that give them are mirrored.
-    baseline_mirror_shifts: Option<(CssPixels, CssPixels)>,
+    baseline_mirror_shifts: Option<(CssPixels, CssPixels, CssPixels)>,
 }
 
 impl RareFlowMemo {
@@ -318,8 +318,13 @@ impl FlowMemo {
             floats_in_reach,
             floats_placed: floats_placed_by_contents,
             baseline_mirror_shifts: (baselines.first_mirror_shift != CssPixels::default()
-                || baselines.last_mirror_shift != CssPixels::default())
-            .then_some((baselines.first_mirror_shift, baselines.last_mirror_shift)),
+                || baselines.last_mirror_shift != CssPixels::default()
+                || baselines.inline_alignment_mirror_shift != CssPixels::default())
+            .then_some((
+                baselines.first_mirror_shift,
+                baselines.last_mirror_shift,
+                baselines.inline_alignment_mirror_shift,
+            )),
         };
         match margins_left_by_contents.compact() {
             Some((margins, margin_flags)) => {
@@ -399,7 +404,7 @@ impl FlowMemo {
 
     pub(super) fn baselines_from_content_top(&self) -> formatting_context::DerivedBaselines {
         let [first, last, inline_alignment] = self.baselines_from_content_top;
-        let (first_mirror_shift, last_mirror_shift) = self
+        let (first_mirror_shift, last_mirror_shift, inline_alignment_mirror_shift) = self
             .rare
             .as_ref()
             .and_then(|rare| rare.baseline_mirror_shifts)
@@ -412,6 +417,7 @@ impl FlowMemo {
                 .then_some(inline_alignment),
             first_mirror_shift,
             last_mirror_shift,
+            inline_alignment_mirror_shift,
         }
     }
 

@@ -4978,9 +4978,13 @@ impl<'context> InlineFormattingContext<'context> {
             .line_boxes
             .last()
             .map(line_box::LineBoxData::retained_metrics);
-        let lines_are_flipped = self.style(self.containing_block).writing_mode() == writing_mode::VERTICAL_LR;
-        let baselines =
-            formatting_context::derive_baselines_from_lines(&self.line_data.get_mut().line_boxes, lines_are_flipped);
+        let containing_style = self.style(self.containing_block);
+        let lines_are_flipped = containing_style.writing_mode() == writing_mode::VERTICAL_LR;
+        let baselines = formatting_context::derive_baselines_from_lines(
+            &self.line_data.get_mut().line_boxes,
+            lines_are_flipped,
+            formatting_context::distance_from_alphabetic_to_dominant_baseline(containing_style),
+        );
         // https://drafts.csswg.org/css2/#adjoining-margins
         // - no line boxes, no clearance, no padding and no border separate them (Note that certain zero-height line boxes
         //   (see 9.4.2) are ignored for this purpose.)
