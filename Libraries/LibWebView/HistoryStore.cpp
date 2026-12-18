@@ -98,17 +98,19 @@ static u8 match_rank(HistoryEntry const& entry, StringView title_query, StringVi
 {
     auto searchable_url = autocomplete_searchable_url(entry.url.bytes_as_string_view());
 
-    if (!url_query.is_empty()) {
-        if (searchable_url.equals_ignoring_ascii_case(url_query))
+    if (!url_query.is_empty() && searchable_url.starts_with(url_query, CaseSensitivity::CaseInsensitive)) {
+        auto suffix = searchable_url.substring_view(url_query.length());
+        if (suffix.is_empty() || suffix == "/"sv)
             return 0;
-        if (searchable_url.starts_with(url_query, CaseSensitivity::CaseInsensitive))
+        if (suffix.starts_with('/') || suffix.starts_with(':'))
             return 1;
+        return 2;
     }
 
     if (!title_query.is_empty() && entry.title.has_value() && entry.title->starts_with_bytes(title_query, CaseSensitivity::CaseInsensitive))
-        return 2;
+        return 3;
 
-    return 3;
+    return 4;
 }
 
 static void sort_matching_entries(Vector<HistoryEntry const*>& matches, StringView title_query, StringView url_query)
@@ -332,10 +334,12 @@ ErrorOr<NonnullOwnPtr<HistoryStore>> HistoryStore::create(Database::Database& da
                 decayed_direct_score,
                 score_updated_at,
                 CASE
-                    WHEN ?1 != '' AND LOWER(searchable_url) = LOWER(?1) THEN 0
-                    WHEN ?1 != '' AND LOWER(searchable_url) LIKE LOWER(?1) || '%' THEN 1
-                    WHEN ?3 != '' AND LOWER(title) LIKE LOWER(?3) || '%' THEN 2
-                    ELSE 3
+                    WHEN ?1 != '' AND LOWER(searchable_url) IN (LOWER(?1), LOWER(?1) || '/') THEN 0
+                    WHEN ?1 != '' AND (INSTR(LOWER(searchable_url), LOWER(?1) || '/') = 1
+                        OR INSTR(LOWER(searchable_url), LOWER(?1) || ':') = 1) THEN 1
+                    WHEN ?1 != '' AND LOWER(searchable_url) LIKE LOWER(?1) || '%' THEN 2
+                    WHEN ?3 != '' AND LOWER(title) LIKE LOWER(?3) || '%' THEN 3
+                    ELSE 4
                 END AS match_rank
             FROM (
                 SELECT
@@ -697,6 +701,9 @@ Vector<HistoryEntry> HistoryStore::autocomplete_entries(StringView query, size_t
     auto title_query = autocomplete_title_query(trimmed_query);
     auto url_query = autocomplete_url_query(trimmed_query);
 
+    auto hostname = !trimmed_query.is_ascii() ? single_label_hostname(trimmed_query) : Optional<String> {};
+    if (hostname.has_value())
+        url_query = *hostname;
     auto entries = m_storage->autocomplete_entries(title_query, url_query, limit);
 
     dbgln_if(WEBVIEW_HISTORY_DEBUG, "[History] {} history autocomplete suggestions for '{}' (title_query='{}', url_query='{}', limit={}): {}",
