@@ -16,7 +16,8 @@ use std::time::Instant;
 use crate::cache::{
     CacheDigest, CacheLifetimeStatus, CacheMode, DEFAULT_MAXIMUM_DISK_CACHE_SIZE, TEST_CACHE_ENABLED_HEADER,
     cache_lifetime_status, calculate_age, calculate_freshness_lifetime, compute_current_time_offset_for_testing,
-    create_cache_key, has_preconditions, is_cacheable_request, path_for_cache_entry, request_permits_stale_responses,
+    contains_cache_control_directive, create_cache_key, has_preconditions, is_cacheable_request, path_for_cache_entry,
+    request_permits_stale_responses,
 };
 use crate::header_list::{HeaderList, HeaderListView};
 use ak::time::{Duration, UnixDateTime};
@@ -186,6 +187,13 @@ fn cache_directory_for_mode(mode: Mode) -> &'static str {
         Mode::Normal => "Cache",
         Mode::Testing => "TestCache",
     }
+}
+
+fn is_cache_only_request(cache_mode: CacheMode, request_headers: &HeaderList) -> bool {
+    cache_mode == CacheMode::OnlyIfCached
+        || request_headers
+            .get(b"Cache-Control")
+            .is_some_and(|cache_control| contains_cache_control_directive(&cache_control, b"only-if-cached"))
 }
 
 fn remove_entry_files(cache_directory: &Path, cache_key: &CacheDigest, vary_key: &CacheDigest) {
@@ -433,16 +441,39 @@ impl DiskCache {
                     index_entry.data_size,
                     index_entry.request_time,
                     index_entry.response_time,
+                    index_entry.sent_authorization,
+                    index_entry.is_of_an_earlier_session,
                 )
             })
         });
-        let Some((vary_key, response_headers, data_size, request_time, response_time)) = index_entry else {
+        let Some((
+            vary_key,
+            response_headers,
+            data_size,
+            request_time,
+            response_time,
+            sent_authorization,
+            is_of_an_earlier_session,
+        )) = index_entry
+        else {
             return Ok(None);
         };
+        // AD-HOC: The credentials of a session end with it, so a response to credentials that an earlier session stored
+        //         is validated before it is used.
+        let validates_for_credentials = sent_authorization && is_of_an_earlier_session;
+        if validates_for_credentials && is_cache_only_request(cache_mode, request_headers) {
+            return Ok(None);
+        }
 
-        let Ok(mut cache_entry) =
-            CacheEntryReader::create(self, &cache_key, &vary_key, url, response_headers, data_size)
-        else {
+        let Ok(mut cache_entry) = CacheEntryReader::create(
+            self,
+            &cache_key,
+            &vary_key,
+            url,
+            response_headers,
+            data_size,
+            sent_authorization,
+        ) else {
             self.with_state(|state| state.index.remove_entry(&cache_key, &vary_key));
             remove_entry_files(&self.shared.cache_directory, &cache_key, &vary_key);
 
@@ -490,7 +521,7 @@ impl DiskCache {
             current_age,
         ) {
             CacheLifetimeStatus::Fresh => {
-                if cache_mode == CacheMode::NoCache {
+                if cache_mode == CacheMode::NoCache || validates_for_credentials {
                     let response_headers = cache_entry.response_headers();
                     if !response_headers.contains(b"ETag") && !response_headers.contains(b"Last-Modified") {
                         return Ok(None);
@@ -505,7 +536,7 @@ impl DiskCache {
             }
 
             CacheLifetimeStatus::Expired => {
-                if !request_permits_stale_responses(cache_mode, request_headers) {
+                if validates_for_credentials || !request_permits_stale_responses(cache_mode, request_headers) {
                     cache_entry.remove();
 
                     return Ok(None);
@@ -515,13 +546,17 @@ impl DiskCache {
             CacheLifetimeStatus::MustRevalidate => {
                 // NB: The "force-cache" and "only-if-cached" cache modes use a stored response "not paying attention to
                 //     staleness", which includes responses that must be revalidated.
-                if !request_permits_stale_responses(cache_mode, request_headers) && open_mode == OpenMode::Read {
+                if (validates_for_credentials || !request_permits_stale_responses(cache_mode, request_headers))
+                    && open_mode == OpenMode::Read
+                {
                     revalidate_cache_entry(&mut cache_entry)?;
                 }
             }
 
             CacheLifetimeStatus::StaleWhileRevalidate => {
-                if !request_permits_stale_responses(cache_mode, request_headers) && open_mode == OpenMode::Read {
+                if validates_for_credentials && open_mode == OpenMode::Read {
+                    revalidate_cache_entry(&mut cache_entry)?;
+                } else if !request_permits_stale_responses(cache_mode, request_headers) && open_mode == OpenMode::Read {
                     cache_entry.set_revalidation_type(RevalidationType::StaleWhileRevalidate);
                 }
             }

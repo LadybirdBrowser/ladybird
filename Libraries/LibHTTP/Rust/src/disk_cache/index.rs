@@ -16,10 +16,11 @@ use crate::cache::{
     is_header_exempted_from_storage, path_for_cache_entry,
 };
 use crate::header::Header;
-use crate::header_list::HeaderList;
+use crate::header_list::{HeaderList, HeaderListView};
 use ak::time::{Duration, UnixDateTime};
 
 const INDEX_SCHEMA_BASELINE_VERSION: u32 = 5;
+const INDEX_SCHEMA_SENT_AUTHORIZATION_VERSION: u32 = 6;
 
 // The index schema version is independent of the cache version: index-only schema changes append a migration here
 // without invalidating the cache entries on disk. Entry files embed the cache version in their headers and are
@@ -158,6 +159,9 @@ pub struct Entry {
     pub request_time: UnixDateTime,
     pub response_time: UnixDateTime,
     pub last_access_time: UnixDateTime,
+
+    pub sent_authorization: bool,
+    pub is_of_an_earlier_session: bool,
 }
 
 struct Statements {
@@ -198,9 +202,10 @@ pub struct CacheIndex {
 
 impl CacheIndex {
     pub fn migrate_schema(database: &Database, mode: MigrationMode) -> Result<MigrationOutcome, Error> {
-        let migrations = [Migration {
-            version: INDEX_SCHEMA_BASELINE_VERSION,
-            sql: r"
+        let migrations = [
+            Migration {
+                version: INDEX_SCHEMA_BASELINE_VERSION,
+                sql: r"
                 CREATE TABLE IF NOT EXISTS CacheIndex (
                     cache_key BLOB,
                     vary_key BLOB,
@@ -214,7 +219,12 @@ impl CacheIndex {
                     PRIMARY KEY(cache_key, vary_key)
                 );
             ",
-        }];
+            },
+            Migration {
+                version: INDEX_SCHEMA_SENT_AUTHORIZATION_VERSION,
+                sql: "ALTER TABLE CacheIndex ADD COLUMN sent_authorization INTEGER NOT NULL DEFAULT 0;",
+            },
+        ];
 
         database.migrate("CacheIndex", &migrations, mode)
     }
@@ -224,7 +234,7 @@ impl CacheIndex {
 
         let statements = Statements {
             insert_entry: prepare_statement(
-                "INSERT OR REPLACE INTO CacheIndex (cache_key, vary_key, url, request_headers, response_headers, data_size, request_time, response_time, last_access_time) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);",
+                "INSERT OR REPLACE INTO CacheIndex (cache_key, vary_key, url, request_headers, response_headers, data_size, request_time, response_time, last_access_time, sent_authorization) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);",
             )?,
             remove_entry: prepare_statement(
                 r"
@@ -254,10 +264,10 @@ impl CacheIndex {
                 ",
             )?,
             select_entries: prepare_statement(
-                "SELECT vary_key, url, request_headers, response_headers, data_size, request_time, response_time, last_access_time FROM CacheIndex WHERE cache_key = ?;",
+                "SELECT vary_key, url, request_headers, response_headers, data_size, request_time, response_time, last_access_time, sent_authorization FROM CacheIndex WHERE cache_key = ?;",
             )?,
             update_response_headers: prepare_statement(
-                "UPDATE CacheIndex SET response_headers = ?, request_time = ?, response_time = ?, last_access_time = ? WHERE cache_key = ? AND vary_key = ?;",
+                "UPDATE CacheIndex SET response_headers = ?, request_time = ?, response_time = ?, last_access_time = ?, sent_authorization = ? WHERE cache_key = ? AND vary_key = ?;",
             )?,
             update_last_access_time: prepare_statement(
                 "UPDATE CacheIndex SET last_access_time = ? WHERE cache_key = ? AND vary_key = ?;",
@@ -393,9 +403,11 @@ impl CacheIndex {
         data_size: u64,
         request_time: UnixDateTime,
         response_time: UnixDateTime,
+        sent_stored_authorization: bool,
     ) -> Result<(), Error> {
         let now = UnixDateTime::now();
 
+        let sent_authorization = sent_stored_authorization || request_headers.contains(b"Authorization");
         let mut request_headers = without_headers_exempted_from_storage(request_headers);
         // The credentials that a request sent are not kept on disk.
         request_headers.delete_all_matching(|header| header.name.eq_ignore_ascii_case(b"Authorization"));
@@ -415,6 +427,8 @@ impl CacheIndex {
             request_time,
             response_time,
             last_access_time: now,
+            sent_authorization,
+            is_of_an_earlier_session: false,
         };
         let entry_size = entry
             .data_size
@@ -443,6 +457,7 @@ impl CacheIndex {
                 Value::Integer(entry.request_time.milliseconds_since_epoch()),
                 Value::Integer(entry.response_time.milliseconds_since_epoch()),
                 Value::Integer(entry.last_access_time.milliseconds_since_epoch()),
+                Value::Integer(i64::from(entry.sent_authorization)),
             ],
             |_| {},
         ) {
@@ -586,6 +601,7 @@ impl CacheIndex {
         response_headers: &HeaderList,
         request_time: UnixDateTime,
         response_time: UnixDateTime,
+        request_sent_authorization: bool,
     ) -> Result<(), Error> {
         let maximum_disk_cache_entry_size = self.maximum_disk_cache_entry_size();
 
@@ -605,6 +621,7 @@ impl CacheIndex {
 
         let now = UnixDateTime::now();
         let previous_serialized_response_headers_size = entry.serialized_response_headers_size;
+        let sent_authorization = entry.sent_authorization || request_sent_authorization;
 
         self.statements.update_response_headers.execute(
             &[
@@ -612,6 +629,7 @@ impl CacheIndex {
                 Value::Integer(request_time.milliseconds_since_epoch()),
                 Value::Integer(response_time.milliseconds_since_epoch()),
                 Value::Integer(now.milliseconds_since_epoch()),
+                Value::Integer(i64::from(sent_authorization)),
                 Value::Blob(&cache_key.bytes),
                 Value::Blob(&vary_key.bytes),
             ],
@@ -627,6 +645,8 @@ impl CacheIndex {
             entry.request_time = request_time;
             entry.response_time = response_time;
             entry.last_access_time = now;
+            entry.sent_authorization = sent_authorization;
+            entry.is_of_an_earlier_session = false;
         }
         Ok(())
     }
@@ -701,6 +721,7 @@ impl CacheIndex {
                 let request_time = UnixDateTime::from_milliseconds_since_epoch(row.integer(5));
                 let response_time = UnixDateTime::from_milliseconds_since_epoch(row.integer(6));
                 let last_access_time = UnixDateTime::from_milliseconds_since_epoch(row.integer(7));
+                let sent_authorization = row.integer(8) != 0;
 
                 let (Some(vary_key), Ok(data_size)) = (vary_key, u64::try_from(data_size)) else {
                     return;
@@ -723,6 +744,8 @@ impl CacheIndex {
                     request_time,
                     response_time,
                     last_access_time,
+                    sent_authorization,
+                    is_of_an_earlier_session: true,
                 });
             });
             // Entries that can't be read are missed, rather than served partly read.

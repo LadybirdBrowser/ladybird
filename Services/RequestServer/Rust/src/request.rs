@@ -312,6 +312,7 @@ struct Import {
     may_rely_on_certificate_exception: bool,
     /// A webRequest listener of an extension changed the request or the response, which is then not to be stored.
     is_changed_by_extension: bool,
+    sent_stored_authorization: bool,
     status_bytes: Vec<u8>,
     timing_info: Option<Requests_RequestTimingInfo>,
     network_error: Option<Requests_NetworkError>,
@@ -446,6 +447,7 @@ pub struct Request {
     stored_authorization: Option<StoredAuthorization>,
     /// Whether the request went out with the stored credentials.
     sent_stored_authorization: bool,
+    cached_response_is_to_credentials: bool,
 
     response_storage_state: ResponseStorageState,
     response_storage_request_id: Option<u64>,
@@ -1079,6 +1081,7 @@ impl Request {
                 authentication_realm: parameters.authentication_realm,
                 stored_authorization: None,
                 sent_stored_authorization: false,
+                cached_response_is_to_credentials: false,
                 response_storage_state: ResponseStorageState::NotStarted,
                 response_storage_request_id: None,
                 response_storage_continuation: None,
@@ -1216,6 +1219,7 @@ impl Request {
                 body_ended: false,
                 may_rely_on_certificate_exception: exported.may_rely_on_certificate_exception,
                 is_changed_by_extension: exported.is_changed_by_extension,
+                sent_stored_authorization: exported.sent_stored_authorization,
                 status_bytes: Vec::new(),
                 timing_info: None,
                 network_error: None,
@@ -1279,6 +1283,7 @@ impl Request {
             is_changed_by_extension: self.web_request_sent_headers.is_some()
                 || self.web_request_client_headers.is_some()
                 || self.was_answered_with_supplied_credentials,
+            sent_stored_authorization: self.response_is_to_credentials(),
             body,
         };
 
@@ -1699,6 +1704,15 @@ impl Request {
         )
     }
 
+    fn response_is_to_credentials(&self) -> bool {
+        self.sent_stored_authorization
+            || self.cached_response_is_to_credentials
+            || self
+                .import
+                .as_ref()
+                .is_some_and(|import| import.sent_stored_authorization)
+    }
+
     fn write_to_disk_cache(&mut self, bytes: &[u8]) {
         if let Some(cache_entry_writer) = &mut self.cache_entry_writer
             && cache_entry_writer.write_data(bytes).is_err()
@@ -1711,6 +1725,9 @@ impl Request {
         let Some(mut cache_entry_writer) = self.cache_entry_writer.take() else {
             return;
         };
+        if self.response_is_to_credentials() {
+            cache_entry_writer.set_request_sent_stored_authorization();
+        }
 
         if outcome == DiskCacheEntryOutcome::Incomplete {
             cache_entry_writer.remove_incomplete_entry();
@@ -2183,6 +2200,7 @@ impl Request {
                     &self.response_headers,
                     self.request_start_time + current_time_offset_for_testing,
                     UnixDateTime::now() + current_time_offset_for_testing,
+                    self.sent_stored_authorization || self.request_headers.contains(b"Authorization"),
                 );
             }
             self.cache_entry_was_revalidated = true;
@@ -2419,6 +2437,7 @@ impl Request {
         }
         self.stored_authorization = None;
         self.sent_stored_authorization = false;
+        self.cached_response_is_to_credentials = false;
     }
 
     fn transition_to_state(&mut self, state: State) {
@@ -2685,6 +2704,7 @@ impl Request {
             self.response_headers.append(header.clone());
         }
         self.cache_status = CacheStatus::ReadFromCache;
+        self.cached_response_is_to_credentials = cache_entry_reader.request_sent_authorization();
 
         // NB: The listeners see the stored response before what it asks to store is stored, also what they add to it.
         if self.defer_until_response_cookies_and_hsts_policy_are_stored(ResponseStorageContinuation::ReadCache) {

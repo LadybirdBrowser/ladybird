@@ -111,6 +111,7 @@ mod cache_index {
                 10,
                 now,
                 now,
+                false,
             )
             .unwrap();
 
@@ -129,6 +130,7 @@ mod cache_index {
                 20,
                 now,
                 now,
+                false,
             )
             .unwrap();
 
@@ -155,6 +157,7 @@ mod cache_index {
             data_size,
             now,
             now,
+            false,
         )
     }
 
@@ -325,13 +328,15 @@ mod cache_index {
         state
             .database
             .execute_raw(&format!(
-                "INSERT INTO CacheIndex VALUES ({}, x'00', 'https://example.com', x'', x'', 10, 0, 0, 0);",
+                "INSERT INTO CacheIndex VALUES ({}, x'00', 'https://example.com', x'', x'', 10, 0, 0, 0, 0);",
                 key_literal(1)
             ))
             .unwrap();
         state
             .database
-            .execute_raw("INSERT INTO CacheIndex VALUES (x'01', x'00', 'https://example.com', x'', x'', 10, 0, 0, 0);")
+            .execute_raw(
+                "INSERT INTO CacheIndex VALUES (x'01', x'00', 'https://example.com', x'', x'', 10, 0, 0, 0, 0);",
+            )
             .unwrap();
 
         assert!(state.index.find_entry(&key(1), &HeaderList::new()).is_none());
@@ -417,7 +422,8 @@ mod cache_index {
                     &NO_VARY_KEY,
                     &response_headers,
                     UnixDateTime::now(),
-                    UnixDateTime::now()
+                    UnixDateTime::now(),
+                    false
                 )
                 .is_err()
         );
@@ -463,6 +469,7 @@ mod cache_index {
                     10,
                     now,
                     now,
+                    false,
                 )
                 .unwrap();
         }
@@ -482,6 +489,7 @@ mod cache_index {
                 10,
                 now,
                 now,
+                false,
             )
             .unwrap();
 
@@ -526,6 +534,7 @@ mod cache_index {
                 10,
                 earlier,
                 earlier,
+                false,
             )
             .unwrap();
         state
@@ -539,6 +548,7 @@ mod cache_index {
                 10,
                 now,
                 now,
+                false,
             )
             .unwrap();
 
@@ -573,6 +583,7 @@ mod cache_index {
                 &small_response_headers,
                 UnixDateTime::now(),
                 UnixDateTime::now(),
+                false,
             )
             .unwrap();
 
@@ -585,7 +596,8 @@ mod cache_index {
                     &NO_VARY_KEY,
                     &large_response_headers,
                     UnixDateTime::now(),
-                    UnixDateTime::now()
+                    UnixDateTime::now(),
+                    false
                 )
                 .is_err()
         );
@@ -615,11 +627,19 @@ mod cache_index {
                 10,
                 stored_at,
                 stored_at,
+                false,
             )
             .unwrap();
         state
             .index
-            .update_response_headers(&key(1), &NO_VARY_KEY, &response_headers, revalidated_at, answered_at)
+            .update_response_headers(
+                &key(1),
+                &NO_VARY_KEY,
+                &response_headers,
+                revalidated_at,
+                answered_at,
+                false,
+            )
             .unwrap();
 
         let entry = state.index.find_entry(&key(1), &request_headers).unwrap();
@@ -658,6 +678,47 @@ mod cache_index {
                 .total,
             10 + 25
         );
+    }
+
+    #[test]
+    fn an_index_from_before_requests_were_marked_keeps_its_entries() {
+        let cache_directory = TemporaryDirectory::new("an_index_from_before_requests_were_marked_keeps_its_entries");
+        let database = Database::create_memory_backed().unwrap();
+        database
+            .execute_raw(
+                r"
+                CREATE TABLE CacheIndex (
+                    cache_key BLOB,
+                    vary_key BLOB,
+                    url TEXT,
+                    request_headers BLOB,
+                    response_headers BLOB,
+                    data_size INTEGER,
+                    request_time INTEGER,
+                    response_time INTEGER,
+                    last_access_time INTEGER,
+                    PRIMARY KEY(cache_key, vary_key)
+                );
+                CREATE TABLE SchemaVersions (store TEXT PRIMARY KEY, version INTEGER NOT NULL);
+                INSERT INTO SchemaVersions (store, version) VALUES ('CacheIndex', 5);
+                ",
+            )
+            .unwrap();
+        database
+            .execute_raw(&format!(
+                "INSERT INTO CacheIndex VALUES ({}, {}, 'https://example.com', x'', x'', 10, 1, 1, 1);",
+                key_literal(1),
+                key_literal(0)
+            ))
+            .unwrap();
+
+        assert_eq!(
+            CacheIndex::migrate_schema(&database, MigrationMode::Apply).unwrap(),
+            MigrationOutcome::Success
+        );
+        let mut index = CacheIndex::create(&database, &cache_directory.path).unwrap();
+        let entry = index.find_entry(&key(1), &HeaderList::new()).unwrap();
+        assert!(!entry.sent_authorization);
     }
 
     #[test]
@@ -1293,6 +1354,7 @@ mod disk_cache {
             &headers(&[("ETag", "\"v1\""), ("X-Large", &"x".repeat(200))]),
             UnixDateTime::now(),
             UnixDateTime::now(),
+            false,
         );
         let _ = reader.take_body_file();
 
@@ -1599,6 +1661,242 @@ mod disk_cache {
 
     const URL_A: &str = "https://b.example/a15233b41c58b0cc";
     const URL_B: &str = "https://a.example/3a0fafd1c5bfae49";
+
+    #[test]
+    fn a_response_to_credentials_of_an_earlier_session_is_validated() {
+        let cache_root = TemporaryDirectory::new("credentials-of-an-earlier-session");
+        let open_cache = || {
+            DiskCache::create(Mode::Normal, &cache_root.path, |_| {})
+                .unwrap()
+                .unwrap()
+        };
+        let anonymous = HeaderList::new();
+        let with_its_own_credentials = headers(&[("Authorization", "Basic dXNlcjpwYXNzd29yZA==")]);
+        let with_a_validator = headers(&[("Cache-Control", "max-age=60"), ("ETag", "\"v1\"")]);
+        let without_a_validator = create_cacheable_response_headers();
+        let revalidation_type = |disk_cache: &DiskCache, url: &str, request_headers: &HeaderList| {
+            let (_, request) = create_request();
+            open_cache_entry(disk_cache, &request, url, request_headers).map(|reader| reader.revalidation_type())
+        };
+
+        {
+            let disk_cache = open_cache();
+            let (_, request) = create_request();
+            for (url, request_headers, response_headers, sent_stored_authorization) in [
+                ("https://example.com/stored", &anonymous, &with_a_validator, true),
+                (
+                    "https://example.com/stored-without-a-validator",
+                    &anonymous,
+                    &without_a_validator,
+                    true,
+                ),
+                (
+                    "https://example.com/own",
+                    &with_its_own_credentials,
+                    &with_a_validator,
+                    false,
+                ),
+                ("https://example.com/anonymous", &anonymous, &with_a_validator, false),
+            ] {
+                let mut writer = create_cache_entry(&disk_cache, &request, url, request_headers);
+                if sent_stored_authorization {
+                    writer.set_request_sent_stored_authorization();
+                }
+                writer
+                    .write_status_and_reason(200, Some("OK"), request_headers, response_headers)
+                    .unwrap();
+                writer.write_data(b"body").unwrap();
+                writer.flush(request_headers).unwrap();
+            }
+
+            assert_eq!(
+                revalidation_type(&disk_cache, "https://example.com/stored", &anonymous),
+                Some(RevalidationType::None)
+            );
+            assert_eq!(
+                revalidation_type(
+                    &disk_cache,
+                    "https://example.com/stored-without-a-validator",
+                    &anonymous
+                ),
+                Some(RevalidationType::None)
+            );
+        }
+
+        let disk_cache = open_cache();
+        assert_eq!(
+            revalidation_type(&disk_cache, "https://example.com/stored", &anonymous),
+            Some(RevalidationType::MustRevalidate)
+        );
+        assert_eq!(
+            revalidation_type(
+                &disk_cache,
+                "https://example.com/stored-without-a-validator",
+                &anonymous
+            ),
+            None
+        );
+        assert_eq!(
+            revalidation_type(&disk_cache, "https://example.com/own", &with_its_own_credentials),
+            Some(RevalidationType::MustRevalidate)
+        );
+        assert_eq!(
+            revalidation_type(&disk_cache, "https://example.com/anonymous", &anonymous),
+            Some(RevalidationType::None)
+        );
+    }
+
+    #[test]
+    fn a_cache_only_request_does_not_use_a_response_to_credentials_of_an_earlier_session() {
+        let cache_root = TemporaryDirectory::new("cache-only-credentials-of-an-earlier-session");
+        let open_cache = || {
+            DiskCache::create(Mode::Normal, &cache_root.path, |_| {})
+                .unwrap()
+                .unwrap()
+        };
+        let anonymous = HeaderList::new();
+        let cache_only = headers(&[("Cache-Control", "only-if-cached")]);
+        let response_headers = headers(&[("Cache-Control", "max-age=60"), ("ETag", "\"v1\"")]);
+        let revalidation_type =
+            |disk_cache: &DiskCache, url: &str, request_headers: &HeaderList, cache_mode: CacheMode| {
+                let (_, request) = create_request();
+                open_cache_entry_with_mode(disk_cache, &request, url, request_headers, cache_mode)
+                    .map(|reader| reader.revalidation_type())
+            };
+
+        {
+            let disk_cache = open_cache();
+            let (_, request) = create_request();
+            let mut writer = create_cache_entry(&disk_cache, &request, "https://example.com/stored", &anonymous);
+            writer.set_request_sent_stored_authorization();
+            writer
+                .write_status_and_reason(200, Some("OK"), &anonymous, &response_headers)
+                .unwrap();
+            writer.write_data(b"body").unwrap();
+            writer.flush(&anonymous).unwrap();
+            store_cache_entry(
+                &disk_cache,
+                &request,
+                "https://example.com/anonymous",
+                &anonymous,
+                &response_headers,
+                b"body",
+            );
+
+            assert_eq!(
+                revalidation_type(
+                    &disk_cache,
+                    "https://example.com/stored",
+                    &anonymous,
+                    CacheMode::OnlyIfCached
+                ),
+                Some(RevalidationType::None)
+            );
+        }
+
+        let disk_cache = open_cache();
+        assert_eq!(
+            revalidation_type(
+                &disk_cache,
+                "https://example.com/stored",
+                &anonymous,
+                CacheMode::OnlyIfCached
+            ),
+            None
+        );
+        assert_eq!(
+            revalidation_type(
+                &disk_cache,
+                "https://example.com/stored",
+                &cache_only,
+                CacheMode::Default
+            ),
+            None
+        );
+        assert_eq!(
+            revalidation_type(
+                &disk_cache,
+                "https://example.com/anonymous",
+                &anonymous,
+                CacheMode::OnlyIfCached
+            ),
+            Some(RevalidationType::None)
+        );
+        assert_eq!(
+            revalidation_type(
+                &disk_cache,
+                "https://example.com/stored",
+                &anonymous,
+                CacheMode::Default
+            ),
+            Some(RevalidationType::MustRevalidate)
+        );
+    }
+
+    #[test]
+    fn a_response_that_a_request_with_credentials_freshened_is_validated_in_a_later_session() {
+        let cache_root = TemporaryDirectory::new("freshened-with-credentials");
+        let open_cache = || {
+            DiskCache::create(Mode::Normal, &cache_root.path, |_| {})
+                .unwrap()
+                .unwrap()
+        };
+        let request_headers = HeaderList::new();
+        let response_headers = headers(&[("Cache-Control", "max-age=60"), ("ETag", "\"v1\"")]);
+        let urls = [
+            ("https://example.com/freshened-with-credentials", false, true),
+            ("https://example.com/freshened-without-credentials", false, false),
+            ("https://example.com/stored-with-credentials", true, false),
+        ];
+
+        {
+            let disk_cache = open_cache();
+            let (_, request) = create_request();
+            for (url, stored_with_credentials, freshened_with_credentials) in urls {
+                let mut writer = create_cache_entry(&disk_cache, &request, url, &request_headers);
+                if stored_with_credentials {
+                    writer.set_request_sent_stored_authorization();
+                }
+                writer
+                    .write_status_and_reason(200, Some("OK"), &request_headers, &response_headers)
+                    .unwrap();
+                writer.write_data(b"body").unwrap();
+                writer.flush(&request_headers).unwrap();
+
+                let mut reader =
+                    open_cache_entry_with_mode(&disk_cache, &request, url, &request_headers, CacheMode::NoCache)
+                        .unwrap();
+                assert_eq!(reader.request_sent_authorization(), stored_with_credentials);
+                reader.revalidation_succeeded(
+                    &response_headers,
+                    UnixDateTime::now(),
+                    UnixDateTime::now(),
+                    freshened_with_credentials,
+                );
+                assert_eq!(
+                    reader.request_sent_authorization(),
+                    stored_with_credentials || freshened_with_credentials
+                );
+            }
+        }
+
+        let disk_cache = open_cache();
+        let (_, request) = create_request();
+        for (url, stored_with_credentials, freshened_with_credentials) in urls {
+            let is_to_credentials = stored_with_credentials || freshened_with_credentials;
+            let reader = open_cache_entry(&disk_cache, &request, url, &request_headers).unwrap();
+            assert_eq!(reader.request_sent_authorization(), is_to_credentials, "{url}");
+            assert_eq!(
+                reader.revalidation_type(),
+                if is_to_credentials {
+                    RevalidationType::MustRevalidate
+                } else {
+                    RevalidationType::None
+                },
+                "{url}"
+            );
+        }
+    }
 
     #[test]
     fn different_resources_do_not_alias_responses() {

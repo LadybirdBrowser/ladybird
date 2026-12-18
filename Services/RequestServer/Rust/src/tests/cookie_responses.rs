@@ -6,17 +6,18 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use libhttp_rust::cache::TEST_CACHE_ENABLED_HEADER;
+use libhttp_rust::cache::{CacheMode, TEST_CACHE_ENABLED_HEADER};
+use libhttp_rust::disk_cache::{DiskCache, Mode};
 use libipc_rust::wire::ByteString;
 
 use super::harness::{
     TemporaryDirectory, TestClient, TestHttpServer, TestService, create_test_disk_cache, default_options, header,
-    network_isolation_key, run_test, start_request, wire_url,
+    network_isolation_key, run_test, run_test_with_two_services, start_request, wire_url,
 };
 use super::scripted_http_server::{ScriptedHttpServer, ServerResponse};
 use crate::ipc_types::{
-    HTTP_Cookie_IncludeCredentials, HTTP_Cookie_SameSiteContext, HTTP_Cookie_SameSiteStatus, HTTP_Header,
-    RequestServer_CacheLevel, RequestServer_RequestType, RequestServer_SiteBinding, Requests_NetworkError,
+    HTTP_CacheMode, HTTP_Cookie_IncludeCredentials, HTTP_Cookie_SameSiteContext, HTTP_Cookie_SameSiteStatus,
+    HTTP_Header, RequestServer_CacheLevel, RequestServer_RequestType, RequestServer_SiteBinding, Requests_NetworkError,
     request_client, request_server, request_server_control, request_server_control_client,
 };
 use crate::server::Options;
@@ -1222,6 +1223,113 @@ fn a_response_that_varies_on_authorization_is_not_stored_for_a_request_without_t
             plain_heads[1].contains(&format!("Authorization: {STORED_AUTHORIZATION}")),
             "{request_heads:?}"
         );
+    });
+}
+
+/// Runs two services that open the same disk cache, as two sessions do. A disk cache in test mode starts out empty,
+/// so the services open it as a browser does.
+fn run_test_with_an_earlier_and_a_later_session<Test: Future<Output = ()>>(
+    name: &str,
+    test: impl FnOnce(TestService, TestService) -> Test,
+) {
+    let cache_directory = TemporaryDirectory::new(name);
+    let options = || {
+        let deferred_invoke = |function: Box<dyn FnOnce()>| {
+            tokio::task::spawn_local(async move { function() });
+        };
+        Options {
+            disk_cache: DiskCache::create(Mode::Normal, cache_directory.path(), deferred_invoke)
+                .expect("the disk cache is made"),
+            ..default_options()
+        }
+    };
+    run_test_with_two_services(options(), options(), test);
+}
+
+#[test]
+fn a_response_to_stored_credentials_of_an_earlier_session_is_validated() {
+    run_test_with_an_earlier_and_a_later_session(
+        "stored-credentials-earlier-session",
+        async |mut earlier, mut later| {
+            let mut earlier_client = connect_ui_client(&mut earlier).await;
+            let mut later_client = connect_ui_client(&mut later).await;
+            let http_server = TestHttpServer::start(
+                "HTTP/1.1 200 OK\r\nCache-Control: max-age=86400\r\nETag: \"v1\"\r\nContent-Length: 2\r\n\
+             Connection: close\r\n\r\nok",
+            )
+            .await;
+            let cacheable_request = |request_id, path| request_server::messages::StartRequest {
+                network_isolation_key: Some(network_isolation_key("http://localhost", Some("http://localhost"))),
+                ..request(request_id, &http_server.url(path))
+            };
+
+            earlier_client.post(cacheable_request(0, "/stored"));
+            let cookie_request = take_cookie_request(&mut earlier).await;
+            answer_cookie_request_with_stored_credentials(&earlier, &cookie_request);
+            assert_eq!(take_request_finished_error(&mut earlier_client, 0).await, None);
+            earlier_client.post(cacheable_request(1, "/plain"));
+            let cookie_request = take_cookie_request(&mut earlier).await;
+            answer_cookie_request(&earlier, &cookie_request);
+            assert_eq!(take_request_finished_error(&mut earlier_client, 1).await, None);
+
+            later_client.post(cacheable_request(0, "/stored"));
+            let cookie_request = take_cookie_request(&mut later).await;
+            answer_cookie_request(&later, &cookie_request);
+            assert_eq!(take_request_finished_error(&mut later_client, 0).await, None);
+            later_client.post(cacheable_request(1, "/plain"));
+            assert_eq!(take_request_finished_error(&mut later_client, 1).await, None);
+
+            let request_heads = http_server.request_heads();
+            let heads_for = |path: &str| {
+                request_heads
+                    .iter()
+                    .filter(|head| head.starts_with(&format!("GET {path} ")))
+                    .collect::<Vec<_>>()
+            };
+            let stored_heads = heads_for("/stored");
+            assert_eq!(stored_heads.len(), 2, "{request_heads:?}");
+            assert!(stored_heads[1].contains("If-None-Match: \"v1\""), "{request_heads:?}");
+            assert_eq!(heads_for("/plain").len(), 1, "{request_heads:?}");
+        },
+    );
+}
+
+#[test]
+fn a_response_that_stored_credentials_freshened_is_validated_in_a_later_session() {
+    run_test_with_an_earlier_and_a_later_session("stored-credentials-freshened", async |mut earlier, mut later| {
+        let mut earlier_client = connect_ui_client(&mut earlier).await;
+        let mut later_client = connect_ui_client(&mut later).await;
+        let http_server = ScriptedHttpServer::start(|connection_index| {
+            Some(ServerResponse::at_once(if connection_index == 0 {
+                "HTTP/1.1 200 OK\r\nCache-Control: max-age=86400\r\nETag: \"v1\"\r\nContent-Length: 2\r\n\
+                 Connection: close\r\n\r\nok"
+            } else {
+                "HTTP/1.1 304 Not Modified\r\nETag: \"v1\"\r\nConnection: close\r\n\r\n"
+            }))
+        });
+        let url = http_server.url("/");
+        let cacheable_request = |request_id, cache_mode| request_server::messages::StartRequest {
+            network_isolation_key: Some(network_isolation_key("http://localhost", Some("http://localhost"))),
+            cache_mode: HTTP_CacheMode(cache_mode),
+            ..request(request_id, &url)
+        };
+
+        earlier_client.post(cacheable_request(0, CacheMode::Default));
+        let cookie_request = take_cookie_request(&mut earlier).await;
+        answer_cookie_request(&earlier, &cookie_request);
+        assert_eq!(take_request_finished_error(&mut earlier_client, 0).await, None);
+
+        earlier_client.post(cacheable_request(1, CacheMode::NoCache));
+        let cookie_request = take_cookie_request(&mut earlier).await;
+        answer_cookie_request_with_stored_credentials(&earlier, &cookie_request);
+        assert_eq!(take_request_finished_error(&mut earlier_client, 1).await, None);
+        assert_eq!(http_server.connection_count(), 2);
+
+        later_client.post(cacheable_request(0, CacheMode::Default));
+        let cookie_request = take_cookie_request(&mut later).await;
+        answer_cookie_request(&later, &cookie_request);
+        assert_eq!(take_request_finished_error(&mut later_client, 0).await, None);
+        assert_eq!(http_server.connection_count(), 3);
     });
 }
 
