@@ -51,9 +51,7 @@ pub struct BlockEncoder<'a> {
     label_positions: &'a mut Vec<u32>,
     /// One past the highest argument that an instruction refers to so far.
     number_of_arguments: &'a mut u32,
-    /// The register to note the position of the first time it comes up.
-    watched: Operand,
-    pub(super) watched_position: u32,
+    pub(super) destination: Option<OperandPosition>,
 }
 
 impl<'a> BlockEncoder<'a> {
@@ -64,7 +62,6 @@ impl<'a> BlockEncoder<'a> {
         operand_positions: &'a mut Vec<OperandPosition>,
         label_positions: &'a mut Vec<u32>,
         number_of_arguments: &'a mut u32,
-        watched: Operand,
         is_back_edge: bool,
     ) -> Self {
         Self {
@@ -74,8 +71,7 @@ impl<'a> BlockEncoder<'a> {
             label_positions,
             number_of_arguments,
             is_back_edge,
-            watched,
-            watched_position: u32::MAX,
+            destination: None,
         }
     }
 }
@@ -87,10 +83,6 @@ impl BlockEncoder<'_> {
     pub fn operand(&mut self, operand: Operand, offset: usize) -> u32 {
         match operand.operand_type() {
             OperandType::Register => {
-                if operand == self.watched {
-                    self.watched = Operand::invalid();
-                    self.watched_position = u32_from_usize(self.bytes.len() + offset);
-                }
                 if operand.index() >= FIRST_WIDE_SLOT {
                     self.note_operand(offset, operand);
                 }
@@ -102,6 +94,14 @@ impl BlockEncoder<'_> {
             OperandType::Local | OperandType::Constant => self.note_operand(offset, operand),
         }
         operand.raw()
+    }
+
+    #[inline(always)]
+    pub fn note_destination(&mut self, operand: Operand, offset: usize) {
+        self.destination = Some(OperandPosition {
+            offset: u32_from_usize(self.bytes.len() + offset),
+            operand,
+        });
     }
 
     #[inline(always)]

@@ -1001,7 +1001,10 @@ impl Generator<'_> {
     }
 
     #[inline(always)]
-    fn encode_into_stream(&mut self, instruction: &impl TypedInstruction, watched: Operand) -> u32 {
+    fn encode_into_stream<I: TypedInstruction>(&mut self, instruction: I) -> Option<OperandPosition> {
+        if self.is_stream_dead() {
+            return None;
+        }
         let context = &mut *self.context;
         let stream = &mut context.stream;
         let mut is_back_edge = false;
@@ -1024,11 +1027,13 @@ impl Generator<'_> {
             &mut segment.operand_positions,
             &mut segment.label_positions,
             &mut stream.number_of_arguments,
-            watched,
             is_back_edge,
         );
         instruction.encode(&mut encoder);
-        encoder.watched_position
+        if !I::CAN_FALL_THROUGH {
+            segment.dead = true;
+        }
+        encoder.destination
     }
 
     /// Notes the name of the binding of the instruction about to be emitted, for the dump of the bytecode.
@@ -1041,30 +1046,18 @@ impl Generator<'_> {
     /// Emits an instruction.
     #[inline(always)]
     pub(super) fn put<I: TypedInstruction>(&mut self, instruction: I) {
-        self.put_watching(instruction, Operand::invalid());
-    }
-
-    #[inline(always)]
-    fn put_watching<I: TypedInstruction>(&mut self, instruction: I, watched: Operand) -> u32 {
-        if self.context.stream.current.dead {
-            return UNBOUND;
-        }
-        let position = self.encode_into_stream(&instruction, watched);
-        if !I::CAN_FALL_THROUGH {
-            self.context.stream.current.dead = true;
-        }
-        position
+        self.encode_into_stream(instruction);
     }
 
     /// Emits an instruction with a destination that the next thing to happen may redirect.
     #[inline(always)]
-    pub(super) fn put_with_destination<I: TypedInstruction>(&mut self, instruction: I, dst: Operand) {
-        let position = self.put_watching(instruction, dst);
-        let stream = &mut self.context.stream;
-        stream.current.last_destination = (position != UNBOUND).then_some(LastDestination {
-            end: u32_from_usize(stream.current.bytes.len()),
-            position,
-            dst,
+    pub(super) fn put_with_destination(&mut self, instruction: impl op::WithDestination) {
+        let destination = self.encode_into_stream(instruction);
+        let segment = &mut self.context.stream.current;
+        segment.last_destination = destination.map(|destination| LastDestination {
+            end: u32_from_usize(segment.bytes.len()),
+            position: destination.offset,
+            dst: destination.operand,
         });
     }
 
@@ -1488,9 +1481,9 @@ impl Generator<'_> {
 
     /// Like `push_result()`, but allows a subsequent move to redirect the instruction's destination.
     #[inline(always)]
-    fn push_result_of<I: TypedInstruction>(&mut self, first_temporary: u32, instruction: impl FnOnce(Operand) -> I) {
+    fn push_result_of<I: op::WithDestination>(&mut self, first_temporary: u32, instruction: impl FnOnce(Operand) -> I) {
         self.push_result(first_temporary, |generator, dst| {
-            generator.put_with_destination(instruction(dst), dst);
+            generator.put_with_destination(instruction(dst));
         });
     }
 
@@ -1937,41 +1930,32 @@ impl Generator<'_> {
             PropertyKey::Named(property) if self.context.names.is_length_property_key(property) => {
                 let cache = self.next_property_lookup_cache();
                 let keyed_feedback = self.next_keyed_feedback();
-                self.put_with_destination(
-                    op::GetLength {
-                        keyed_feedback,
-                        dst,
-                        base,
-                        cache,
-                    },
+                self.put_with_destination(op::GetLength {
+                    keyed_feedback,
                     dst,
-                );
+                    base,
+                    cache,
+                });
             }
             PropertyKey::Named(property) => {
                 let cache = self.next_property_lookup_cache();
-                self.put_with_destination(
-                    op::GetById {
-                        dst,
-                        base,
-                        property,
-                        cache,
-                    },
+                self.put_with_destination(op::GetById {
                     dst,
-                );
+                    base,
+                    property,
+                    cache,
+                });
             }
             PropertyKey::Computed(property) => {
                 let keyed_feedback = self.next_keyed_feedback();
                 let cache = self.next_property_lookup_cache();
-                self.put_with_destination(
-                    op::GetByValue {
-                        keyed_feedback,
-                        dst,
-                        base,
-                        property,
-                        cache,
-                    },
+                self.put_with_destination(op::GetByValue {
+                    keyed_feedback,
                     dst,
-                );
+                    base,
+                    property,
+                    cache,
+                });
             }
         }
     }
@@ -2103,15 +2087,12 @@ impl Generator<'_> {
     fn put_get_private(&mut self, dst: Operand, base: Operand, name: Name) {
         let property = intern_private_name(self, name);
         let cache = self.next_property_lookup_cache();
-        self.put_with_destination(
-            op::GetPrivateById {
-                dst,
-                base,
-                property,
-                cache,
-            },
+        self.put_with_destination(op::GetPrivateById {
             dst,
-        );
+            base,
+            property,
+            cache,
+        });
     }
 
     pub(super) fn value_of_new_target(&mut self) {
@@ -2188,7 +2169,7 @@ impl Generator<'_> {
     /// Puts what `elements` hold in a new array at `dst`, however many there are.
     fn put_new_array(&mut self, dst: Operand, elements: &[Operand]) {
         let (first, rest) = elements.split_at(elements.len().min(MAX_OPERAND_LIST_LENGTH));
-        self.put_with_destination(op::NewArray { dst, elements: first }, dst);
+        self.put_with_destination(op::NewArray { dst, elements: first });
         for &src in rest {
             self.put(op::ArrayAppend {
                 dst,
@@ -3314,7 +3295,7 @@ impl Generator<'_> {
             };
             values.push(value);
         }
-        self.put_with_destination(op::NewPrimitiveArray { dst, elements: &values }, dst);
+        self.put_with_destination(op::NewPrimitiveArray { dst, elements: &values });
         self.context.primitive_values = values;
         true
     }
@@ -3472,23 +3453,17 @@ impl Generator<'_> {
         home_object: Option<Operand>,
     ) {
         if let Ok(index) = u16::try_from(shared_function_data_index) {
-            self.put_with_destination(
-                op::NewFunction {
-                    dst,
-                    shared_function_data_index: index,
-                    home_object,
-                },
+            self.put_with_destination(op::NewFunction {
                 dst,
-            );
+                shared_function_data_index: index,
+                home_object,
+            });
         } else {
-            self.put_with_destination(
-                op::NewFunctionWide {
-                    dst,
-                    shared_function_data_index,
-                    home_object,
-                },
+            self.put_with_destination(op::NewFunctionWide {
                 dst,
-            );
+                shared_function_data_index,
+                home_object,
+            });
         }
     }
 
