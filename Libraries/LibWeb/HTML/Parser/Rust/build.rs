@@ -334,7 +334,12 @@ fn emit_known_names(
     emit_known_name_macro_arms(&mut out, tag_names, &mut emitted_names);
     emit_known_name_macro_arms(&mut out, svg_tag_names, &mut emitted_names);
     emit_known_name_macro_arms(&mut out, mathml_tag_names, &mut emitted_names);
-    out.push_str("}\npub(crate) use tag_name;\n\n#[cfg(test)]\nmacro_rules! attribute_name {\n");
+    out.push_str("}\npub(crate) use tag_name;\n\n#[cfg(not(test))]\nmacro_rules! tag_name_raw {\n");
+    let mut emitted_names = std::collections::HashSet::new();
+    emit_raw_known_name_macro_arms(&mut out, tag_names, &mut emitted_names);
+    emit_raw_known_name_macro_arms(&mut out, svg_tag_names, &mut emitted_names);
+    emit_raw_known_name_macro_arms(&mut out, mathml_tag_names, &mut emitted_names);
+    out.push_str("}\n#[cfg(not(test))]\npub(crate) use tag_name_raw;\n\n#[cfg(test)]\nmacro_rules! attribute_name {\n");
     emit_test_known_name_macro_arms(&mut out, attribute_names, &mut std::collections::HashSet::new());
     out.push_str("}\n\n#[cfg(not(test))]\nmacro_rules! attribute_name {\n");
     emit_known_name_macro_arms(&mut out, attribute_names, &mut std::collections::HashSet::new());
@@ -443,6 +448,19 @@ fn emit_known_name_macro_arms(
             out.push_str(&format!(
                 "    (\"{name}\") => {{ $crate::token::KnownName::from_raw(ak::fly_string!(\"{name}\").raw_identity()) }};\n"
             ));
+        }
+    }
+}
+
+/// Emits a macro arm for each name, which gives the raw word of the name's fly string, usable as a `match` pattern.
+fn emit_raw_known_name_macro_arms(
+    out: &mut String,
+    names: &[(String, String)],
+    emitted_names: &mut std::collections::HashSet<String>,
+) {
+    for (_, name) in names {
+        if emitted_names.insert(name.clone()) {
+            out.push_str(&format!("    (\"{name}\") => {{ ak::fly_string_raw!(\"{name}\") }};\n"));
         }
     }
 }
