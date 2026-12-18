@@ -1046,17 +1046,32 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
         self.ast.push(tag::TEMPLATE, start, list, u32::from(in_array))
     }
 
+    /// Whether the node is a number, a boolean, null or a hole, which an array can be created with directly.
+    fn is_primitive_literal(&self, node: u32) -> bool {
+        match self.ast.tag[node as usize] {
+            tag::NUM | tag::TRUE | tag::FALSE | tag::NULL | tag::HOLE => true,
+            tag::UNARY => {
+                self.ast.b[node as usize] == T::Minus as u32
+                    && self.ast.tag[self.ast.a[node as usize] as usize] == tag::NUM
+            }
+            _ => false,
+        }
+    }
+
     fn parse_array(&mut self) -> u32 {
         let start = self.tok_start;
         let subtree = self.begin_subtree();
         self.next();
         let mark = self.scratch.len();
-        let mut has_spread = false;
+        let mut in_array = false;
+        let mut is_primitive = true;
         while self.tok != T::RBracket && self.tok != T::Eof {
             let is_spread = self.tok == T::Ellipsis;
-            if is_spread && !has_spread {
-                self.mark_array_start(self.scratch.len() - mark, start);
-                has_spread = true;
+            let count = self.scratch.len() - mark;
+            // NB: Primitive literals take no registers, and an array of nothing else is created from all of them at once.
+            if !in_array && (is_spread || self.marks && !is_primitive && count >= self.inline_argument_limit) {
+                self.mark_array_start(count, start);
+                in_array = true;
             }
             let item = match self.tok {
                 T::Comma => self.ast.push(tag::HOLE, self.tok_start, 0, 0),
@@ -1069,9 +1084,10 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
                 }
                 _ => self.parse_assign(false, true),
             };
-            if has_spread && !is_spread {
+            if in_array && !is_spread {
                 self.mark(tag::MARK_APPEND, 0);
             }
+            is_primitive = is_primitive && self.is_primitive_literal(item);
             self.scratch.push(item);
             if self.tok != T::RBracket {
                 self.expect_comma_or(T::RBracket);
@@ -1084,7 +1100,7 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
             self.ast.b[subtree as usize] = (self.scratch.len() - mark) as u32;
         }
         let list = self.finish_list(mark);
-        let array_tag = if self.marks && has_spread {
+        let array_tag = if self.marks && in_array {
             tag::ARRAY_SPREAD
         } else {
             tag::ARRAY
@@ -1686,16 +1702,20 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
                 if self.marks && literal_tag != tag::ARRAY_PATTERN {
                     let mark = self.ast.b[node as usize];
                     self.ast.tag[mark as usize] = tag::EMPTY;
-                    // NB: The mark where the array starts to be built comes right before the rest element.
+                    // NB: The marks for building the array come right after the mark of the literal or an element.
                     if literal_tag == tag::ARRAY_SPREAD {
-                        let before_rest = if count >= 2 {
-                            self.ast.extra[(list + count - 1) as usize]
-                        } else {
-                            mark
-                        };
-                        let array_start = before_rest as usize + 1;
-                        assert_eq!(self.ast.tag[array_start], tag::MARK_ARRAY_START);
-                        self.ast.tag[array_start] = tag::EMPTY;
+                        for i in 0..=count {
+                            let before = if i == 0 {
+                                mark
+                            } else {
+                                self.ast.extra[(list + i) as usize]
+                            };
+                            let mut row = before as usize + 1;
+                            while matches!(self.ast.tag.get(row), Some(&(tag::MARK_APPEND | tag::MARK_ARRAY_START))) {
+                                self.ast.tag[row] = tag::EMPTY;
+                                row += 1;
+                            }
+                        }
                     }
                 }
             }
