@@ -24,7 +24,6 @@
 #include <LibWeb/CSS/CSSStyleProperties.h>
 #include <LibWeb/CSS/MediaQueryList.h>
 #include <LibWeb/CSS/Parser/Parser.h>
-#include <LibWeb/CSS/Screen.h>
 #include <LibWeb/CookieStore/CookieStore.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
@@ -39,7 +38,6 @@
 #include <LibWeb/HTML/DedicatedWorkerGlobalScope.h>
 #include <LibWeb/HTML/DocumentState.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
-#include <LibWeb/HTML/External.h>
 #include <LibWeb/HTML/HTMLEmbedElement.h>
 #include <LibWeb/HTML/HTMLFormElement.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
@@ -97,8 +95,6 @@ extern "C" {
 GC::Cell* web_bindings_create_a_realm_of_wrapper_world_for_window(Wrappable* window, WrapperWorld* wrapper_world);
 // Defined on the Rust side, see Bindings/Rust/src/bindings/world_realms.rs.
 GC::Cell* web_bindings_realm_execution_context_of_wrapper_world_for_window(Wrappable* window, WrapperWorld* wrapper_world);
-// Defined in Bindings/Rust/src/speech/speech_synthesis.rs.
-RustInterfaceCell* web_rust_speech_synthesis_create();
 }
 
 // Creates a new realm of the wrapper world for the window, whose principal realm is the principal realm of the window,
@@ -229,20 +225,11 @@ void Window::visit_edges(GC::Cell::Visitor& visitor)
         visitor.visit(world);
         visitor.visit(event);
     }
-    visitor.visit(m_screen);
     visitor.visit(m_location);
     visitor.visit(m_navigator);
     visitor.visit(m_navigation);
     DOM::RustFFI::rust_html_trace_close_watcher_manager(&m_close_watcher_manager, reinterpret_cast<GCVisitor*>(&visitor));
     visitor.visit(m_cookie_store);
-    visitor.visit(m_speech_synthesis);
-    visitor.visit(m_locationbar);
-    visitor.visit(m_menubar);
-    visitor.visit(m_personalbar);
-    visitor.visit(m_scrollbars);
-    visitor.visit(m_statusbar);
-    visitor.visit(m_toolbar);
-    visitor.visit(m_external);
 }
 
 void Window::finalize()
@@ -988,60 +975,6 @@ void Window::blur()
     // The Window blur() method steps are to do nothing.
 }
 
-// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-locationbar
-GC::Ref<BarProp> Window::locationbar()
-{
-    if (!m_locationbar)
-        m_locationbar = BarProp::create(*this);
-
-    return *m_locationbar;
-}
-
-// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-menubar
-GC::Ref<BarProp> Window::menubar()
-{
-    if (!m_menubar)
-        m_menubar = BarProp::create(*this);
-
-    return *m_menubar;
-}
-
-// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-personalbar
-GC::Ref<BarProp> Window::personalbar()
-{
-    if (!m_personalbar)
-        m_personalbar = BarProp::create(*this);
-
-    return *m_personalbar;
-}
-
-// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-scrollbars
-GC::Ref<BarProp> Window::scrollbars()
-{
-    if (!m_scrollbars)
-        m_scrollbars = BarProp::create(*this);
-
-    return *m_scrollbars;
-}
-
-// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-statusbar
-GC::Ref<BarProp> Window::statusbar()
-{
-    if (!m_statusbar)
-        m_statusbar = BarProp::create(*this);
-
-    return *m_statusbar;
-}
-
-// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-toolbar
-GC::Ref<BarProp> Window::toolbar()
-{
-    if (!m_toolbar)
-        m_toolbar = BarProp::create(*this);
-
-    return *m_toolbar;
-}
-
 // https://html.spec.whatwg.org/multipage/window-object.html#dom-frames
 GC::Ref<WindowProxy> Window::frames() const
 {
@@ -1157,14 +1090,6 @@ GC::Ref<CookieStore::CookieStore> Window::cookie_store()
     if (!m_cookie_store)
         m_cookie_store = CookieStore::CookieStore::create(relevant_settings_object());
     return *m_cookie_store;
-}
-
-// https://wicg.github.io/speech-api/#tts-section
-GC::Ref<Bindings::RustInterfaceCell> Window::speech_synthesis()
-{
-    if (!m_speech_synthesis)
-        m_speech_synthesis = Bindings::web_rust_speech_synthesis_create();
-    return *m_speech_synthesis;
 }
 
 // https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#dom-print
@@ -1325,15 +1250,6 @@ WebIDL::ExceptionOr<GC::Ref<CSS::MediaQueryList>> Window::match_media(Utf16View 
     return media_query_list;
 }
 
-// https://w3c.github.io/csswg-drafts/cssom-view/#dom-window-screen
-GC::Ref<CSS::Screen> Window::screen()
-{
-    // The screen attribute must return the Screen object associated with the Window object.
-    if (!m_screen)
-        m_screen = CSS::Screen::create(*this);
-    return GC::Ref { *m_screen };
-}
-
 GC::Ptr<CSS::VisualViewport> Window::visual_viewport()
 {
     // If the associated document is fully active, the visualViewport attribute must return
@@ -1459,15 +1375,6 @@ GC::Ptr<Selection::Selection> Window::get_selection() const
 {
     // The method must invoke and return the result of getSelection() on this's Window.document attribute.
     return associated_document().get_selection();
-}
-
-// https://html.spec.whatwg.org/multipage/obsolete.html#dom-external
-GC::Ref<External> Window::external()
-{
-    // The external attribute of the Window interface must return an instance of the External interface
-    if (!m_external)
-        m_external = External::create();
-    return *m_external;
 }
 
 // https://html.spec.whatwg.org/multipage/browsers.html#dom-originagentcluster

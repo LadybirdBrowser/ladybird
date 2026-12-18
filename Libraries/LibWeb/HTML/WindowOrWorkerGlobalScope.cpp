@@ -25,7 +25,6 @@
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/Compositor/CompositorHost.h>
-#include <LibWeb/Crypto/Crypto.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/EventTiming/PerformanceEventTiming.h>
 #include <LibWeb/HTML/CanvasRenderingContext2D.h>
@@ -49,8 +48,6 @@
 #include <LibWeb/Platform/ImageCodecPlugin.h>
 #include <LibWeb/SVG/SVGDecodedImageData.h>
 #include <LibWeb/SVG/SVGImageElement.h>
-#include <LibWeb/ServiceWorker/CacheStorage.h>
-#include <LibWeb/TrustedTypes/TrustedTypePolicyFactory.h>
 #include <LibWeb/WebIDL/AbstractOperations.h>
 #include <LibWeb/WebIDL/DOMException.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
@@ -68,7 +65,6 @@ void WindowOrWorkerGlobalScopeMixin::register_permission_status(DOM::EventTarget
 
 void WindowOrWorkerGlobalScopeMixin::visit_edges(GC::Cell::Visitor& visitor)
 {
-    visitor.visit(m_indexed_db);
     visitor.visit(m_strongly_referenced_broadcast_channels);
     visitor.visit(m_objects_with_pending_activity);
 
@@ -79,9 +75,6 @@ void WindowOrWorkerGlobalScopeMixin::visit_edges(GC::Cell::Visitor& visitor)
         if (status->has_event_listener(EventNames::change))
             visitor.visit(*status);
     }
-    visitor.visit(m_crypto);
-    visitor.visit(m_cache_storage);
-    visitor.visit(m_trusted_type_policy_factory);
 }
 
 extern "C" {
@@ -251,50 +244,6 @@ void WindowOrWorkerGlobalScopeMixin::clear_map_of_active_timers()
 GC::Ref<HighResolutionTime::Performance> WindowOrWorkerGlobalScopeMixin::performance()
 {
     return *web_rust_performance_timeline_performance(relevant_settings_object(*this));
-}
-
-GC::Ref<IndexedDB::IDBFactory> WindowOrWorkerGlobalScopeMixin::indexed_db()
-{
-    if (!m_indexed_db)
-        m_indexed_db = IndexedDB::IDBFactory::create(relevant_settings_object(*this));
-    return *m_indexed_db;
-}
-
-// https://w3c.github.io/webcrypto/#dom-windoworworkerglobalscope-crypto
-GC::Ref<Crypto::Crypto> WindowOrWorkerGlobalScopeMixin::crypto()
-{
-    if (!m_crypto)
-        m_crypto = Crypto::Crypto::create();
-    return GC::Ref { *m_crypto };
-}
-
-// https://w3c.github.io/ServiceWorker/#cache-storage-interface
-GC::Ref<ServiceWorker::CacheStorage> WindowOrWorkerGlobalScopeMixin::caches()
-{
-    if (!m_cache_storage)
-        m_cache_storage = ServiceWorker::CacheStorage::create();
-    return GC::Ref { *m_cache_storage };
-}
-
-// https://w3c.github.io/trusted-types/dist/spec/#extensions-to-the-windoworworkerglobalscope-interface
-GC::Ref<TrustedTypes::TrustedTypePolicyFactory> WindowOrWorkerGlobalScopeMixin::trusted_types()
-{
-    if (!m_trusted_type_policy_factory)
-        m_trusted_type_policy_factory = TrustedTypes::TrustedTypePolicyFactory::create(relevant_settings_object(*this));
-    return *m_trusted_type_policy_factory;
-}
-
-extern "C" {
-
-// Called by Bindings/Rust/src/html/window_or_worker_global_scope.rs.
-TrustedTypes::TrustedTypePolicyFactory* web_html_window_or_worker_global_scope_trusted_types(EnvironmentSettingsObject& global_settings_object);
-
-TrustedTypes::TrustedTypePolicyFactory* web_html_window_or_worker_global_scope_trusted_types(EnvironmentSettingsObject& global_settings_object)
-{
-    auto* global = HTML::global_window_or_worker_global_scope_if_any(global_settings_object);
-    VERIFY(global);
-    return global->trusted_types().ptr();
-}
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#windoworworkerglobalscope-mixin:extract-an-origin

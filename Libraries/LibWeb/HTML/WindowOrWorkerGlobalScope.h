@@ -66,11 +66,7 @@ public:
     static bool expose_experimental_interfaces();
     static bool expose_experimental_interface(EnvironmentSettingsObject const&, StringView name);
 
-    [[nodiscard]] GC::Ref<Crypto::Crypto> crypto();
-    [[nodiscard]] GC::Ref<ServiceWorker::CacheStorage> caches();
-    GC::Ref<IndexedDB::IDBFactory> indexed_db();
     [[nodiscard]] GC::Ref<HighResolutionTime::Performance> performance();
-    [[nodiscard]] GC::Ref<TrustedTypes::TrustedTypePolicyFactory> trusted_types();
 
 protected:
     void visit_edges(GC::Cell::Visitor&);
@@ -83,14 +79,6 @@ private:
     // held here rather than rooted — so a channel that's never closed can't keep its global alive.
     HashTable<GC::Ref<DOM::EventTarget>> m_strongly_referenced_broadcast_channels;
     Vector<GC::Weak<DOM::EventTarget>> m_permission_statuses;
-
-    GC::Ptr<IndexedDB::IDBFactory> m_indexed_db;
-
-    GC::Ptr<Crypto::Crypto> m_crypto;
-
-    GC::Ptr<ServiceWorker::CacheStorage> m_cache_storage;
-
-    GC::Ptr<TrustedTypes::TrustedTypePolicyFactory> m_trusted_type_policy_factory;
 
     bool m_in_error_reporting_mode { false };
 

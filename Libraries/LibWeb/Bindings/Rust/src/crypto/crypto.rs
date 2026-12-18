@@ -6,8 +6,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use core::ffi::c_void;
-
 use ak::Utf16String;
 use libjs_rust::api::{
     ArrayBufferOrder, ErrorType, Throw, Trace, TypedArrayKind, Value, Vm, is_typed_array_out_of_bounds,
@@ -15,7 +13,7 @@ use libjs_rust::api::{
 };
 
 use crate::bindings::conversions::{ArrayBufferView, BufferSource};
-use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::crypto::subtle_crypto::SubtleCrypto;
@@ -34,6 +32,12 @@ impl Wrappable for Crypto {}
     reason = "the generated bindings can propagate exceptions from every getter"
 )]
 impl Crypto {
+    pub(crate) fn create(vm: &Vm) -> Ref<Self> {
+        allocate(vm, |_| Crypto {
+            subtle: allocate(vm, |_| SubtleCrypto),
+        })
+    }
+
     pub(crate) fn subtle(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SubtleCrypto>> {
         Ok(self.subtle)
     }
@@ -153,12 +157,4 @@ pub(crate) fn generate_random_uuid() -> Utf16String {
         uuid.push(HEX_DIGITS[usize::from(byte & 0x0f)]);
     }
     Utf16String::from_ascii(&uuid)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_crypto_create() -> *mut c_void {
-    let vm = Vm::of_this_thread();
-    cell_into_abi(allocate(vm, |_| Crypto {
-        subtle: allocate(vm, |_| SubtleCrypto),
-    }))
 }
