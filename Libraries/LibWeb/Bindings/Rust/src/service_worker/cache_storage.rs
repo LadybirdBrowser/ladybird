@@ -16,7 +16,7 @@ use libjs_rust::api::{Gc, Realm, Trace, Vm};
 use super::cache::{CacheQueryOptions, construct_request};
 use crate::bindings::WebIdlResult;
 use crate::bindings::environment_settings_object::settings_object_of_realm;
-use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredPromise;
 use crate::fetch::request::RequestInfo;
@@ -71,6 +71,10 @@ pub(crate) struct CacheStorage {}
 impl Wrappable for CacheStorage {}
 
 impl CacheStorage {
+    pub(crate) fn create(vm: &Vm) -> Ref<Self> {
+        allocate(vm, |_| CacheStorage {})
+    }
+
     // https://w3c.github.io/ServiceWorker/#cache-storage-match
     pub(crate) fn r#match(
         _: &Ref<Self>,
@@ -273,10 +277,4 @@ fn perform_name_operation(
             cache_name_length,
         );
     }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_service_worker_cache_storage_create() -> *mut c_void {
-    let vm = Vm::of_this_thread();
-    cell_into_abi(allocate(vm, |_| CacheStorage {}))
 }

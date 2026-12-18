@@ -8,17 +8,12 @@
 //! TrustedTypePolicyFactory, https://w3c.github.io/trusted-types/dist/spec/#trustedtypepolicyfactory
 
 use core::cell::{Cell, RefCell};
-use core::ffi::c_void;
 
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Object, Realm, Trace, Utf16View, Vm, utf16_formatted};
 
-use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
-use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::global_object::relevant_global_object;
-use crate::bindings::interface::{
-    Interface, InterfaceCell, Ref, Wrappable, allocate, cell_into_abi, implementation_if_wrapper,
-};
+use crate::bindings::interface::{Interface, Ref, Wrappable, allocate, implementation_if_wrapper};
 use crate::bindings::world::{self, BrandedCallContext};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::html::global_event_handlers::is_event_handler_content_attribute;
@@ -381,25 +376,4 @@ pub(crate) fn get_trusted_type_data_for_attribute(
         trusted_type: *trusted_type,
         sink: Utf16String::from_utf8(sink),
     })
-}
-
-/// A new TrustedTypePolicyFactory for the global object of the settings object.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_trusted_types_create_trusted_type_policy_factory(
-    settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
-) -> *mut c_void {
-    let vm = settings_object.vm();
-    let realm = CppEnvironmentSettingsObject::from_lent(settings_object).realm();
-    cell_into_abi(TrustedTypePolicyFactory::create(vm, realm))
-}
-
-/// The factory's default policy, or null.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_trusted_types_trusted_type_policy_factory_default_policy(
-    factory: &InterfaceCell,
-) -> *mut c_void {
-    factory
-        .object::<TrustedTypePolicyFactory>()
-        .default_policy_value()
-        .map_or(core::ptr::null_mut(), cell_into_abi)
 }

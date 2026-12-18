@@ -6,18 +6,10 @@
 
 #pragma once
 
-#include <LibWeb/Bindings/Crypto.h>
-#include <LibWeb/Bindings/RustInterface.h>
+#include <AK/String.h>
 #include <LibWeb/Export.h>
 
 namespace Web::Crypto {
-
-class Crypto : public Bindings::RustInterfaceCell {
-    WEB_RUST_INTERFACE(Crypto, crypto)
-
-public:
-    [[nodiscard]] static GC::Ref<Crypto> create();
-};
 
 WEB_API String generate_random_uuid();
 

@@ -10,17 +10,11 @@
 
 // The C ABI of the Rust implementation of IndexedDB, Libraries/LibWeb/Bindings/Rust/src/indexed_db/exports.rs.
 extern "C" {
-void* web_rust_indexed_db_create_factory(Web::HTML::EnvironmentSettingsObject&);
 bool web_rust_indexed_db_cleanup_indexed_database_transactions(void* event_loop);
 void web_rust_indexed_db_close_all_connections(Web::HTML::EnvironmentSettingsObject&);
 }
 
 namespace Web::IndexedDB {
-
-GC::Ref<IDBFactory> IDBFactory::create(HTML::EnvironmentSettingsObject& settings_object)
-{
-    return *static_cast<IDBFactory*>(web_rust_indexed_db_create_factory(settings_object));
-}
 
 bool cleanup_indexed_database_transactions(HTML::EventLoop& event_loop)
 {

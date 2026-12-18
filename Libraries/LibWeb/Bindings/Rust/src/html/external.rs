@@ -7,12 +7,10 @@
 
 //! External, https://html.spec.whatwg.org/multipage/obsolete.html#external
 
-use core::ffi::c_void;
-
 use libjs_rust::api::{Trace, Vm};
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::interface::{Wrappable, allocate, cell_into_abi};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 
 // https://html.spec.whatwg.org/multipage/obsolete.html#external
@@ -22,6 +20,10 @@ pub(crate) struct External;
 impl Wrappable for External {}
 
 impl External {
+    pub(crate) fn create(vm: &Vm) -> Ref<Self> {
+        allocate(vm, |_| External)
+    }
+
     // https://html.spec.whatwg.org/multipage/obsolete.html#dom-external-addsearchprovider
     pub(crate) fn add_search_provider(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
         // Do nothing
@@ -33,11 +35,4 @@ impl External {
         // Do nothing
         Ok(())
     }
-}
-
-/// A new External.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_external_create() -> *mut c_void {
-    let vm = Vm::of_this_thread();
-    cell_into_abi(allocate(vm, |_| External))
 }

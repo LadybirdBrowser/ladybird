@@ -209,7 +209,6 @@ class CookieStore;
 
 namespace Web::Crypto {
 
-class Crypto;
 class CryptoKey;
 class SubtleCrypto;
 
@@ -257,7 +256,6 @@ class NumericType;
 class Percentage;
 class PercentageStyleValue;
 class PropertyNameAndID;
-class Screen;
 class Selector;
 class StyleComputer;
 class StylePropertyMap;
@@ -527,7 +525,6 @@ enum class HoverUpdatePoint : u8;
 class AudioTrack;
 class AudioTrackList;
 class AutoplaySettings;
-class BarProp;
 class BrowsingContext;
 class Canvas2DContextBase;
 class CanvasHost;
@@ -544,7 +541,6 @@ class DOMStringList;
 class DOMStringMap;
 class DragDataStore;
 class EventLoop;
-class External;
 class FormAssociatedElement;
 class FormAssociatedTextControlElement;
 class History;
@@ -696,12 +692,6 @@ class Performance;
 
 }
 
-namespace Web::IndexedDB {
-
-class IDBFactory;
-
-}
-
 namespace Web::Internals {
 
 class Internals;
@@ -823,7 +813,6 @@ namespace Web::ServiceWorker {
 
 struct CacheStorageRequest;
 
-class CacheStorage;
 class Clients;
 class ServiceWorker;
 class ServiceWorkerContainer;
@@ -989,6 +978,5 @@ class TrustedHTML;
 class TrustedScript;
 class TrustedScriptURL;
 class TrustedTypePolicy;
-class TrustedTypePolicyFactory;
 
 }

@@ -8,21 +8,9 @@
 
 #pragma once
 
-#include <LibWeb/Bindings/IDBFactory.h>
-#include <LibWeb/Bindings/RustInterface.h>
-#include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 
 namespace Web::IndexedDB {
-
-// https://w3c.github.io/IndexedDB/#idbfactory
-// The C++ side of an IDBFactory, which is implemented in Rust (Libraries/LibWeb/Bindings/Rust/src/indexed_db).
-class WEB_API IDBFactory : public Bindings::RustInterfaceCell {
-    WEB_RUST_INTERFACE(IDBFactory, idb_factory)
-
-public:
-    [[nodiscard]] static GC::Ref<IDBFactory> create(HTML::EnvironmentSettingsObject&);
-};
 
 // https://w3c.github.io/IndexedDB/#cleanup-indexed-database-transactions
 bool cleanup_indexed_database_transactions(HTML::EventLoop&);

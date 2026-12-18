@@ -34,6 +34,7 @@ use crate::html::mime_type::MimeType;
 use crate::html::module_map::ModuleMap;
 use crate::html::plugin::Plugin;
 use crate::html::timers::GlobalTimersRef;
+use crate::html::window_or_worker_global_scope::GlobalScopeObjects;
 use crate::paint_timing::paint_timing::DocumentPaintTimingStateRef;
 use crate::performance_timeline::performance_timeline::PerformanceTimelineRef;
 use crate::request_idle_callback::idle_callbacks::WindowIdleCallbacksRef;
@@ -127,6 +128,9 @@ pub(crate) struct RealmData {
     /// The timers of the Window, the WorkerGlobalScope or the WorkletGlobalScope of the realm, if this is its relevant
     /// realm and it armed one.
     pub(crate) timers: Cell<Option<GlobalTimersRef>>,
+    /// The objects that the Window or the WorkerGlobalScope of the realm created on first use, if this is its relevant
+    /// realm and it created one.
+    pub(crate) global_scope_objects: Cell<Option<Gc<EmbedderCell<GlobalScopeObjects>>>>,
     /// https://w3c.github.io/paint-timing/#sec-reporting-paint-timing
     pub(crate) paint_timing_state: Cell<Option<DocumentPaintTimingStateRef>>,
     /// https://w3c.github.io/gamepad/#internal-slots

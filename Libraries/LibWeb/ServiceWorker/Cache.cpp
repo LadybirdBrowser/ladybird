@@ -42,9 +42,6 @@ using Fetch::Infrastructure::Request;
 using Fetch::Infrastructure::ResponseView;
 
 extern "C" {
-// Defined in Bindings/Rust/src/service_worker/cache_storage.rs.
-CacheStorage* web_rust_service_worker_cache_storage_create();
-
 // Defined in Bindings/Rust/src/service_worker/cache.rs.
 void web_rust_service_worker_cache_process_response(void* fetch, ResponseView*);
 Streams::ReadableStream* web_rust_service_worker_cache_create_body_stream(void* fetch);
@@ -78,11 +75,6 @@ void web_rust_service_worker_cache_operation_finished_with_boolean(u64 request_i
 void web_rust_service_worker_cache_operation_finished_with_cache(u64 request_id, u64 cache_id, u64 object_id);
 void web_rust_service_worker_cache_operation_finished_with_names(u64 request_id, ReadonlySpan<ReadonlySpan<u16>>);
 void web_rust_service_worker_cache_operation_finished_with_items(u64 request_id, ReadonlySpan<Request*> requests, ReadonlySpan<GC::Ref<ResponseView>> responses);
-}
-
-GC::Ref<CacheStorage> CacheStorage::create()
-{
-    return *web_rust_service_worker_cache_storage_create();
 }
 
 bool web_service_worker_request_method_is_get(Request* request)

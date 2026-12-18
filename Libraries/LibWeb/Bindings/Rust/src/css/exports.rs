@@ -46,7 +46,6 @@ use super::font_face_set::FontFaceSet;
 use super::highlight_registry::HighlightRegistry;
 use super::media_list::MediaList;
 use super::media_query_list::MediaQueryList;
-use super::screen::Screen;
 use super::style_property_map::StylePropertyMap;
 use super::style_property_map_read_only::StylePropertyMapReadOnly;
 use super::style_sheet_list::StyleSheetList;
@@ -293,19 +292,6 @@ pub extern "C" fn web_style_property_map_read_only_create(element: &LentCppCell<
     let vm = element.vm();
     let element = CppCell::from_lent(element);
     cell_into_abi(StylePropertyMapReadOnly::create_computed_style(vm, element))
-}
-
-/// A new Screen of the window.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_screen_create(
-    settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
-    window: &LentCppCell<cpp_class::Window>,
-) -> *mut c_void {
-    let vm = settings.vm();
-    // NB: The relevant realm of the window.
-    let realm = CppEnvironmentSettingsObject::from_lent(settings).realm();
-    let window = CppCell::from_lent(window);
-    cell_into_abi(Screen::create(vm, realm, window))
 }
 
 /// The object of the rule whose cell C++ holds, which C++ names by any of the interfaces it is an object of.
