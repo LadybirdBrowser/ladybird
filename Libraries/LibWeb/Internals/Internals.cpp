@@ -16,7 +16,6 @@
 #include <LibCamera/ClientConnection.h>
 #include <LibCompositing/DisplayList/DisplayListResources.h>
 #include <LibCore/EventLoop.h>
-#include <LibCore/System.h>
 #include <LibCore/ThreadEventQueue.h>
 #include <LibCore/TimeZone.h>
 #include <LibCore/Timer.h>
@@ -55,7 +54,6 @@
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/DOM/EventTarget.h>
-#include <LibWeb/DOM/HTMLCollection.h>
 #include <LibWeb/DOM/NodeList.h>
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/DOM/Text.h>
@@ -511,11 +509,6 @@ WebIDL::ExceptionOr<Utf16String> Internals::set_time_zone(Utf16String const& tim
 WebIDL::UnsignedLongLong Internals::message_port_pending_outgoing_message_count(HTML::MessagePort& port)
 {
     return port.pending_outgoing_message_count();
-}
-
-bool Internals::html_collection_has_valid_cache(DOM::HTMLCollection& collection)
-{
-    return DOM::RustFFI::rust_dom_collection_has_valid_cache(&collection);
 }
 
 void Internals::fail_next_message_port_transfer(HTML::MessagePort& port)
@@ -1478,15 +1471,6 @@ void Internals::load_url(Utf16String const& url_string)
     });
 }
 
-// Defined in Bindings/Rust/src/internals/internal_animation_timeline.rs.
-extern "C" void* web_internal_animation_timeline_create(DOM::Document*);
-
-GC::Ref<InternalAnimationTimeline> Internals::create_internal_animation_timeline()
-{
-    auto* cell = web_internal_animation_timeline_create(&window().associated_document());
-    return static_cast<InternalAnimationTimeline&>(*static_cast<Bindings::RustInterfaceCell*>(cell));
-}
-
 WebIDL::ExceptionOr<void> Internals::simulate_drag_start(double x, double y, Utf16String const& name, Utf16String const& contents)
 {
     auto contents_utf8 = MUST(contents.utf16_view().to_utf8());
@@ -2095,14 +2079,6 @@ bool Internals::needs_repaint()
     return local_root && local_root->needs_repaint();
 }
 
-// Defined in Bindings/Rust/src/html/animation_frame_callbacks.rs.
-extern "C" bool web_html_global_scope_has_animation_frame_callbacks(DOM::EventTarget&);
-
-bool Internals::has_animation_frame_callbacks()
-{
-    return web_html_global_scope_has_animation_frame_callbacks(window());
-}
-
 bool Internals::needs_display_list_record()
 {
     Layout::ForcedReadScope read { window().associated_document() };
@@ -2628,11 +2604,6 @@ Utf16String Internals::dump_site_isolation_process_tree()
 void Internals::crash_remote_frame_processes()
 {
     window().associated_document().page().client().crash_remote_frame_processes_for_testing();
-}
-
-i32 Internals::web_content_process_id()
-{
-    return Core::System::getpid();
 }
 
 Vector<String> Internals::documents_in_this_process()
@@ -3563,41 +3534,6 @@ static u64 animation_record_bytes(DOM::Document& document)
     return bytes;
 }
 
-JsonObject Internals::layout_memory_report()
-{
-    auto& document = window().associated_document();
-    Layout::ForcedReadScope read { document };
-    auto define = [&](JsonObject& object, StringView name, u64 value) {
-        object.set(name, value);
-    };
-
-    Vector<u64> bytes;
-    for (size_t index = 0;; ++index) {
-        size_t name_length = 0;
-        if (!Layout::RustFFI::layout_memory_owner_name(index, &name_length))
-            break;
-        bytes.append(0);
-    }
-    u64 slots = 0;
-    u64 live_rows = 0;
-    u64 layout_nodes = 0;
-    auto count = Layout::RustFFI::layout_memory_report(document.layout_node_arena().host(), read, bytes.span(), &slots, &live_rows, &layout_nodes);
-    VERIFY(count == bytes.size());
-
-    JsonObject owners;
-    for (size_t index = 0; index < bytes.size(); ++index) {
-        size_t name_length = 0;
-        auto const* name = Layout::RustFFI::layout_memory_owner_name(index, &name_length);
-        define(owners, StringView { name, name_length }, bytes[index]);
-    }
-    JsonObject object;
-    object.set("owners"sv, move(owners));
-    define(object, "slots"sv, slots);
-    define(object, "liveRows"sv, live_rows);
-    define(object, "layoutNodes"sv, layout_nodes);
-    return object;
-}
-
 JsonObject Internals::style_memory_report()
 {
     auto& document = window().associated_document();
@@ -4338,7 +4274,6 @@ extern "C" {
 void web_internals_compare_layout_tree_with_full_rebuild(Internals&, void* context, WebDriver::JSONNodeSteps);
 void web_internals_style_engine_counters(Internals&, void* context, WebDriver::JSONNodeSteps);
 void web_internals_style_memory_report(Internals&, void* context, WebDriver::JSONNodeSteps);
-void web_internals_layout_memory_report(Internals&, void* context, WebDriver::JSONNodeSteps);
 DOM::Node* web_internals_compositor_scroll_state(Internals&, GC::Cell* scroller, void* context, WebDriver::JSONNodeSteps);
 DOM::Node* web_internals_recorded_async_scrolling_state(Internals&, void* context, WebDriver::JSONNodeSteps);
 void web_internals_take_input_trace(Internals&, void* context, WebDriver::JSONNodeSteps);
@@ -4349,7 +4284,6 @@ void web_internals_hit_test(Internals&, double x, double y, void* context, WebDr
 bool web_internals_image_animation_state_for_url(DOM::RustFFI::HookException*, Internals&, FlatPtr url, void* context, WebDriver::JSONNodeSteps);
 void web_internals_active_media_session_state(Internals&, void* context, WebDriver::JSONNodeSteps);
 void web_internals_now_playing_state_for_testing(Internals&, void* context, WebDriver::JSONNodeSteps);
-DOM::Node* web_internals_node_with_unique_id(i64);
 GC::ForeignCell* web_internals_devtools_objects(Internals&);
 void web_internals_set_devtools_objects(Internals&, GC::ForeignCell&);
 FlatPtr web_internals_json_text(void* context, WebDriver::JSONCloneSteps);
@@ -4413,11 +4347,6 @@ void web_internals_style_memory_report(Internals& internals, void* context, WebD
     WebDriver::lend_json_nodes(internals.style_memory_report(), context, steps);
 }
 
-void web_internals_layout_memory_report(Internals& internals, void* context, WebDriver::JSONNodeSteps steps)
-{
-    WebDriver::lend_json_nodes(internals.layout_memory_report(), context, steps);
-}
-
 DOM::Node* web_internals_compositor_scroll_state(Internals& internals, GC::Cell* scroller, void* context, WebDriver::JSONNodeSteps steps)
 {
     auto report = internals.compositor_scroll_state(scroller ? &as<DOM::Element>(*scroller) : nullptr);
@@ -4476,11 +4405,6 @@ void web_internals_active_media_session_state(Internals& internals, void* contex
 void web_internals_now_playing_state_for_testing(Internals& internals, void* context, WebDriver::JSONNodeSteps steps)
 {
     WebDriver::lend_json_nodes(internals.now_playing_state_for_testing(), context, steps);
-}
-
-DOM::Node* web_internals_node_with_unique_id(i64 node_id)
-{
-    return DOM::Node::from_unique_id(UniqueNodeID { node_id });
 }
 
 GC::ForeignCell* web_internals_devtools_objects(Internals& internals)

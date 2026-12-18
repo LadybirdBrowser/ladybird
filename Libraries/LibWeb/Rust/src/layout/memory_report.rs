@@ -152,30 +152,12 @@ impl LayoutMemoryReport {
     }
 }
 
-/// The name of the layout memory owner at `index`, with its length written out, or null past the last one.
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_memory_owner_name(index: usize, out_name_length: &mut usize) -> *const u8 {
-    let Some(owner) = LayoutMemoryOwner::ALL.get(index) else {
-        return std::ptr::null();
-    };
-    let name = owner.name();
-    *out_name_length = name.len();
-    name.as_ptr()
-}
-
-/// What the document's layout holds on the heap, by owner: the bytes of each owner in the order
-/// `layout_memory_owner_name` names them, with the slots its arena holds, those of them that hold a live row, and the
-/// rows the host made a layout node for.
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_memory_report(
+/// What the layout of the host's document holds on the heap, by owner.
+pub(crate) fn layout_memory_report(
     host: &crate::render_state::DocumentHost,
-    read: &crate::render_state::BegunRead,
-    out_bytes: ak::SpanMut<'_, u64>,
-    out_slots: &mut u64,
-    out_live_rows: &mut u64,
-    out_layout_nodes: &mut u64,
-) -> usize {
-    let mut report = host.ask(read, |state| {
+    wait: impl crate::render_state::RenderWait,
+) -> LayoutMemoryReport {
+    let mut report = host.ask(wait, |state| {
         let mut report = LayoutMemoryReport::default();
         let handle = state.arena_handle_mut();
         handle.arena().report_memory(&mut report);
@@ -185,11 +167,5 @@ pub extern "C" fn layout_memory_report(
     let shells = host.host_tables().shells.borrow();
     report.layout_nodes = shells.len();
     report.add(LayoutMemoryOwner::LayoutNodeTable, crate::heap_size::map_bytes(&shells));
-    for (slot, owner) in out_bytes.into_slice().iter_mut().zip(LayoutMemoryOwner::ALL) {
-        *slot = report.bytes(*owner) as u64;
-    }
-    *out_slots = report.slots as u64;
-    *out_live_rows = report.live_rows as u64;
-    *out_layout_nodes = report.layout_nodes as u64;
-    LayoutMemoryOwner::COUNT
+    report
 }

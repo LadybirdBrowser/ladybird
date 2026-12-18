@@ -154,6 +154,14 @@ pub unsafe extern "C" fn rust_dom_node_from_unique_id(unique_id: i64) -> Option<
     live_node_slot(&mut main_thread, unique_id)
 }
 
+/// The node whose unique ID is `unique_id`, or none where no live node has it.
+pub fn live_node_from_unique_id(
+    on_main_thread: impl crate::stage::OnMainThread,
+    unique_id: i64,
+) -> Option<NonNull<NodeCell>> {
+    live_node_slot(&mut MainThread::of(on_main_thread), unique_id)
+}
+
 fn live_node_slot(main_thread: &mut MainThread<'_>, unique_id: i64) -> Option<NonNull<NodeCell>> {
     let index = (unique_id & 0xffff_ffff) as usize;
     let generation = (unique_id >> 32) as u32;

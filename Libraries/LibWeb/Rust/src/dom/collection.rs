@@ -1279,15 +1279,9 @@ pub unsafe extern "C" fn rust_dom_collection_item(collection: &CollectionCell, i
 }
 
 /// Whether `collection` remembers nodes or their number at the current versions.
-///
-/// # Safety
-///
-/// The collection must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_collection_has_valid_cache(collection: &CollectionCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    let core = &collection.collection().core;
+pub fn has_valid_cache(on_main_thread: impl crate::stage::OnMainThread, collection: &Collection) -> bool {
+    let main_thread = MainThread::of(on_main_thread);
+    let core = &collection.core;
     core.versions_are_current(&main_thread)
         && (core.length.get() != COLLECTION_LENGTH_UNKNOWN || core.cursor().is_some())
 }
