@@ -200,7 +200,7 @@ void PictureInPictureController::run_request_steps(Request const& request)
         return;
     }
 
-    auto traversable = HTML::LocalTraversableNavigable::create_for_new_web_view(move(new_web_view), nullptr);
+    auto traversable = HTML::LocalTraversableNavigable::create_for_new_web_view(move(new_web_view), nullptr, {});
     create_player(*traversable->active_document(), video);
     m_window_awaiting_open = WindowAwaitingOpen { request, traversable };
 }

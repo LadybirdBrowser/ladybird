@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // The initial about:blank document of a popup is sandboxed as the document that opened it is, so it can't be used to
+    // open a popup that isn't sandboxed, or to navigate the top-level page.
+    function runInFrame() {
+        // Setting document.domain throws in a sandboxed document.
+        function isSandboxed(document) {
+            try {
+                document.domain = document.domain;
+                return false;
+            } catch {
+                return true;
+            }
+        }
+
+        const popup = window.open("");
+        let result;
+        try {
+            popup.internals.grantTransientActivation();
+            const script = popup.document.createElement("script");
+            script.textContent = `
+                window.secondPopup = window.open("");
+                // The sandboxed iframe may not close this popup's popup.
+                window.closeSecondPopup = () => secondPopup.close();
+                opener.top.location.hash = "navigated-by-popup";
+            `;
+            popup.document.body.append(script);
+
+            const popupDocument = popup.document;
+            const secondPopupDocument = popup.secondPopup.document;
+            popup.closeSecondPopup();
+            result = {
+                popupIsSandboxed: isSandboxed(popupDocument),
+                popupOfPopupIsSandboxed: isSandboxed(secondPopupDocument),
+            };
+        } catch (error) {
+            result = { error: error.name };
+        }
+        popup.close();
+        parent.postMessage(result, "*");
+    }
+
+    promiseTest(async () => {
+        for (const sandbox of [
+            "allow-scripts allow-same-origin allow-popups",
+            "allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox",
+            "allow-scripts allow-popups",
+        ]) {
+            const iframe = document.createElement("iframe");
+            iframe.sandbox = sandbox;
+            iframe.srcdoc = `<script>(${runInFrame})();<\/script>`;
+            const message = new Promise(resolve => {
+                addEventListener("message", event => resolve(event.data), { once: true });
+            });
+            document.body.append(iframe);
+            println(`${sandbox}: ${JSON.stringify(await message)}`);
+            println(`  Popup navigated the top-level page: ${location.hash === "#navigated-by-popup"}`);
+            history.replaceState(null, "", location.pathname);
+            iframe.remove();
+        }
+    });
+</script>
