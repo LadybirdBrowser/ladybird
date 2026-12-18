@@ -177,7 +177,7 @@ fn filter_has_filters(filter: &ComputedFilter) -> bool {
     filter.operations.length != 0
 }
 
-fn mask_layers_reference_url(mask: &MaskValues) -> bool {
+pub(crate) fn mask_layers_reference_url(mask: &MaskValues) -> bool {
     let Some(value) = handle_value(&mask.mask_image) else {
         return false;
     };
@@ -196,9 +196,15 @@ pub(crate) fn mask_border_has_image(mask: &MaskValues) -> bool {
     handle_value(&mask.mask_border_source).is_some_and(StyleValueData::is_image)
 }
 
+/// Whether the box has more than one mask layer, and one of them names a mask by URL. Such layers paint with the rest,
+/// rather than as the lone SVG mask that [`mask_source_is_url`] tells of.
+pub(crate) fn is_multi_layer_mask_with_url(mask: &MaskValues) -> bool {
+    handle_value(&mask.mask_image).is_some_and(|value| comma_items(value).len() > 1) && mask_layers_reference_url(mask)
+}
+
 /// Whether the box is masked by its mask layers or by its mask border.
 pub(crate) fn has_css_mask_image(mask: &MaskValues) -> bool {
-    mask_layers_have_image(mask) || mask_border_has_image(mask)
+    mask_layers_have_image(mask) || mask_border_has_image(mask) || is_multi_layer_mask_with_url(mask)
 }
 
 pub(crate) fn clip_path_has_value(mask: &MaskValues) -> bool {
@@ -221,7 +227,7 @@ pub(crate) fn mask_source_is_url(mask: &MaskValues) -> bool {
 }
 
 pub(crate) fn references_svg_resource(mask: &MaskValues) -> bool {
-    clip_path_is_url(mask) || mask_source_is_url(mask)
+    clip_path_is_url(mask) || mask_layers_reference_url(mask)
 }
 
 pub(crate) fn clip_path_is_url(mask: &MaskValues) -> bool {

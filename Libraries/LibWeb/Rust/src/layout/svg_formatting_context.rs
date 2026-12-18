@@ -4679,12 +4679,32 @@ pub(crate) fn lay_out_css_box_resources(
         inline_size: AvailableSize::definite(width),
         block_size: AvailableSize::definite(height),
     });
+    let arena = pass.arena();
+    let element = arena.node_style_node(target);
+    let mask_layer_references = element.map_or(&[][..], |element| {
+        arena.style_node_css_box_mask_layer_references(element)
+    });
     while !child.is_invalid()
         && matches!(
             pass.node_data(child).kind.get(),
             NodeKind::SVGClipBox | NodeKind::SVGMaskBox
         )
     {
+        // The mask layers of a box with more than one of them paint the masks they name: tell each mask box which.
+        if let Some(element) = element
+            && !mask_layer_references.is_empty()
+            && pass.node_data(child).kind.get() == NodeKind::SVGMaskBox
+        {
+            let mask = arena.node_style_node(child);
+            // FIXME: Paint the masks of layers past the 32nd.
+            let layers = mask_layer_references
+                .iter()
+                .take(u32::BITS as usize)
+                .enumerate()
+                .filter(|&(_, &atom)| mask.is_some() && arena.element_by_svg_reference(element, atom) == mask)
+                .fold(0, |layers, (index, _)| layers | (1 << index));
+            context.update_svg_payload_of(child, |svg| svg.facts.css_mask_layers = layers);
+        }
         context.layout_svg_resource(run, child, context.viewport_user_rect);
         child = pass.previous_sibling(child);
     }

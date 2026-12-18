@@ -4,10 +4,12 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/AnyOf.h>
 #include <AK/Array.h>
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/InstalledStyle.h>
 #include <LibWeb/CSS/StyleComputer.h>
+#include <LibWeb/CSS/StyleValues/URLStyleValue.h>
 #include <LibWeb/DOM/CommitMessages.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
@@ -18,6 +20,7 @@
 #include <LibWeb/Painting/ScrollSnap.h>
 #include <LibWeb/SVG/FragmentIdentifier.h>
 #include <LibWeb/SVG/SVGClipPathElement.h>
+#include <LibWeb/SVG/SVGSVGElement.h>
 
 namespace Web::Layout {
 
@@ -66,6 +69,29 @@ static Optional<CSS::URL> mask_source_url(CSS::ComputedValuesFFI::StyleRecordGro
     return CSS::style_record_group<CSS::ComputedValues::MaskValues>(record_groups).mask_source_url();
 }
 
+// The URL each mask layer of mask-image names, if it names one, in layer order.
+static Vector<Optional<CSS::URL>> mask_layer_urls(CSS::ComputedValuesFFI::StyleRecordGroups const* record_groups)
+{
+    Vector<Optional<CSS::URL>> urls;
+    if (!record_groups)
+        return urls;
+    auto const* value = static_cast<CSS::StyleValueFFI::StyleValueData const*>(CSS::style_record_group<CSS::ComputedValues::MaskValues>(record_groups).mask_image.pointer);
+    VERIFY(value);
+    auto append_url = [&](CSS::StyleValueFFI::StyleValueData const& item) {
+        if (item.tag == CSS::StyleValueFFI::StyleValueData::Tag::Url)
+            urls.append(CSS::url_from_rust_data(item.url._0->url, item.url._0->url_type, item.url._0->modifiers));
+        else
+            urls.append({});
+    };
+    if (value->tag == CSS::StyleValueFFI::StyleValueData::Tag::ValueList) {
+        for (size_t i = 0; i < value->value_list.values.length(); ++i)
+            append_url(*static_cast<CSS::StyleValueFFI::StyleValueData const*>(value->value_list.values.pointer[i].pointer));
+    } else {
+        append_url(*value);
+    }
+    return urls;
+}
+
 static Optional<CSS::URL> local_resource_url(DOM::Element const& element, Optional<CSS::URL> url)
 {
     if (!url.has_value() || url->url().starts_with('#'))
@@ -88,12 +114,25 @@ bool clip_path_is_url(CSS::InstalledStyle const& style)
 
 bool references_svg_resource(CSS::InstalledStyle const& style)
 {
-    return clip_path_is_url(style) || mask_source_url(style.groups()).has_value();
+    return clip_path_is_url(style) || any_of(mask_layer_urls(style.groups()), [](auto const& url) { return url.has_value(); });
 }
 
 static Optional<Utf16FlyString> css_box_mask_fragment(DOM::Element const& element)
 {
     return svg_style_reference_fragment(local_resource_url(element, mask_source_url(element.style_record_groups())));
+}
+
+// The fragments of the local URLs that the mask layers of a box name, in layer order.
+static Vector<Utf16FlyString> css_box_mask_layer_fragments(DOM::Element const& element)
+{
+    Vector<Utf16FlyString> fragments;
+    for (auto& url : mask_layer_urls(element.style_record_groups())) {
+        if (!url.has_value())
+            continue;
+        if (auto fragment = svg_style_reference_fragment(local_resource_url(element, url)); fragment.has_value())
+            fragments.append(fragment.release_value());
+    }
+    return fragments;
 }
 
 static Optional<Utf16FlyString> css_box_clip_path_fragment(DOM::Element const& element, Optional<CSS::PseudoElement> pseudo_element = {})
@@ -103,7 +142,7 @@ static Optional<Utf16FlyString> css_box_clip_path_fragment(DOM::Element const& e
 
 bool css_box_references_svg_resource(DOM::Element const& element, Utf16FlyString const& id)
 {
-    return css_box_mask_fragment(element) == id
+    return css_box_mask_layer_fragments(element).contains_slow(id)
         || css_box_clip_path_fragment(element) == id
         || css_box_clip_path_fragment(element, CSS::PseudoElement::Before) == id
         || css_box_clip_path_fragment(element, CSS::PseudoElement::After) == id;
@@ -121,8 +160,15 @@ bool publish_svg_style_references(DOM::Element& element, CSS::InstalledStyle con
 {
     VERIFY(element.style_node_id() != 0);
     auto* host = element.document().layout_node_arena().host();
-    if (is<SVG::SVGElement>(element))
+    if (is<SVG::SVGElement>(element)) {
+        // NB: An outermost svg element is a CSS box to the masks its mask layers name, so a mask that is inserted later
+        //     has to rebuild it as it does a CSS box.
+        if (is<SVG::SVGSVGElement>(element)) {
+            for (auto& fragment : css_box_mask_layer_fragments(element))
+                element.document().register_css_box_svg_resource_referrer(fragment, element);
+        }
         return RustFFI::rust_svg_publish_style_references(host, &element, old_style.groups());
+    }
 
     auto register_reference = [&](Optional<Utf16FlyString> const& fragment) -> CSS::StyleAtomID {
         if (!fragment.has_value())
@@ -130,6 +176,8 @@ bool publish_svg_style_references(DOM::Element& element, CSS::InstalledStyle con
         element.document().register_css_box_svg_resource_referrer(*fragment, element);
         return element.document().style_computer().style_engine().intern_atom(*fragment);
     };
+    for (auto& fragment : css_box_mask_layer_fragments(element))
+        register_reference(fragment);
     auto mask = register_reference(css_box_mask_fragment(element));
     auto clip = register_reference(css_box_clip_path_fragment(element));
     RustFFI::render_state_set_svg_style_references(host, element.style_node_id().value(), mask.value(), clip.value(), 0, 0);
@@ -147,7 +195,20 @@ bool publish_svg_style_references(DOM::Element& element, CSS::InstalledStyle con
         auto new_url = get_url(new_groups);
         return old_url.has_value() != new_url.has_value() || (old_url.has_value() && old_url->url() != new_url->url());
     };
-    return changed(clip_path_url) || changed(mask_source_url);
+    if (changed(clip_path_url))
+        return true;
+    // NB: Layout tells each mask box which layers paint it, so the URL a layer names matters at the layer's index.
+    auto old_mask_urls = mask_layer_urls(old_groups);
+    auto new_mask_urls = mask_layer_urls(new_groups);
+    if (old_mask_urls.size() != new_mask_urls.size())
+        return true;
+    for (size_t i = 0; i < old_mask_urls.size(); ++i) {
+        auto const& old_url = old_mask_urls[i];
+        auto const& new_url = new_mask_urls[i];
+        if (old_url.has_value() != new_url.has_value() || (old_url.has_value() && old_url->url() != new_url->url()))
+            return true;
+    }
+    return false;
 }
 
 void publish_pseudo_element_clip_path_references(DOM::Element& element)

@@ -128,6 +128,9 @@ pub(crate) struct CommittedSvgFacts {
     /// The masking area of a mask box, in the user space of the element it masks. An empty area disables rendering of
     /// that element.
     pub(crate) mask_area_in_target_user_space: Option<libgfx_rust::FloatRect>,
+    /// The mask layers of the CSS box a mask box was laid out for that paint the mask, one bit per layer, where that box
+    /// has more than one mask layer.
+    pub(crate) css_mask_layers: u32,
     pub(crate) resource_content_units_are_object_bounding_box: bool,
     /// The `pathLength` of a geometry element, where its element has one.
     pub(crate) author_path_length: Option<f32>,

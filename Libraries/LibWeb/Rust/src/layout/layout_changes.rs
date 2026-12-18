@@ -111,6 +111,12 @@ pub(crate) enum LayoutChange {
         element: StyleNodeID,
         references: [u32; 7],
     },
+    /// The masks the mask layers of a CSS box with more than one mask layer name, one per layer, or 0 for a layer that
+    /// names none.
+    CssBoxMaskLayerReferences {
+        element: StyleNodeID,
+        references: Box<[u32]>,
+    },
     /// The clip paths the styles of an element's `::before` and `::after` name.
     PseudoElementClipPathReferences {
         element: StyleNodeID,
@@ -218,6 +224,7 @@ impl LayoutChange {
             | Self::SvgAttributeFacts { .. }
             | Self::MathAttributeFacts { .. }
             | Self::SvgStyleReferences { .. }
+            | Self::CssBoxMaskLayerReferences { .. }
             | Self::PseudoElementClipPathReferences { .. }
             | Self::SetDocumentIsDecodedSvg(_)
             | Self::SetNodeFlag { .. }
@@ -326,6 +333,9 @@ impl LayoutChange {
             Self::MathAttributeFacts { element, facts } => arena.set_style_node_math_attribute_facts(element, *facts),
             Self::SvgStyleReferences { element, references } => {
                 arena.set_style_node_svg_style_references(element, references);
+            }
+            Self::CssBoxMaskLayerReferences { element, references } => {
+                arena.set_style_node_css_box_mask_layer_references(element, references);
             }
             Self::PseudoElementClipPathReferences { element, references } => {
                 arena.set_style_node_pseudo_element_clip_path_references(element, references);
@@ -756,6 +766,14 @@ pub extern "C" fn render_state_set_svg_style_references(
         return;
     };
     set_svg_style_references(host, element, [mask, clip_path, fill, stroke, 0, 0, 0]);
+    // SAFETY: The host calls this on the main thread, for a live element.
+    let references = unsafe { crate::svg::style_references::css_box_mask_layer_reference_atoms(host, element) };
+    set_css_box_mask_layer_references(host, element, references);
+}
+
+/// Publishes the masks the mask layers of a CSS box with more than one mask layer name, one per layer.
+pub(crate) fn set_css_box_mask_layer_references(host: &DocumentHost, element: StyleNodeID, references: Box<[u32]>) {
+    queue(host, LayoutChange::CssBoxMaskLayerReferences { element, references });
 }
 
 /// Publishes the resources the style of the element `element` names.
