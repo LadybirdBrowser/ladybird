@@ -161,9 +161,15 @@ impl<T> Drop for ClientWorkQueues<T> {
     }
 }
 
+/// How often a worker that keeps getting jobs gives back the memory it allocated and the main thread freed. The
+/// allocator keeps it for the worker until then, and a worker that prepares a display list for every frame is never
+/// idle long enough to give it back otherwise.
+const BUSY_MEMORY_RELEASE_INTERVAL: Duration = Duration::from_millis(100);
+
 impl<T> Pool<T> {
     fn work(&self, wake_client: &dyn Fn(WebContentClientId)) {
         let mut collected_since_last_job = true;
+        let mut collected_at = Instant::now();
         loop {
             let (client, job) = {
                 let mut state = self.state.lock().unwrap();
@@ -186,6 +192,7 @@ impl<T> Pool<T> {
                             drop(state);
                             ak::release_unused_allocator_memory();
                             collected_since_last_job = true;
+                            collected_at = Instant::now();
                             state = self.state.lock().unwrap();
                         }
                     }
@@ -227,6 +234,11 @@ impl<T> Pool<T> {
             };
             if wake {
                 wake_client(client);
+            }
+            // NB: What this job made is freed after this, so the worker still gives memory back once it is idle.
+            if collected_at.elapsed() >= BUSY_MEMORY_RELEASE_INTERVAL {
+                ak::release_unused_allocator_memory();
+                collected_at = Instant::now();
             }
         }
     }
