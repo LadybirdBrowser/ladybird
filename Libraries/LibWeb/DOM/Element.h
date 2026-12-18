@@ -621,9 +621,6 @@ public:
 
     void serialize_children_as_json(Layout::BegunRead const& read, JsonObjectSerializer<Utf16StringBuilder>&) const;
 
-    i32 tab_index() const;
-    void set_tab_index(i32 tab_index);
-
     enum class TreatOverflowClipOnBodyParentAsOverflowHidden {
         No,
         Yes,
@@ -812,7 +809,6 @@ protected:
     virtual void moved_from(IsSubtreeRoot, GC::Ptr<Node> old_ancestor) override;
 
     virtual void children_changed(ChildrenChangedMetadata const&) override;
-    virtual i32 default_tab_index_value() const;
 
     // https://dom.spec.whatwg.org/#concept-element-attributes-change-ext
     MUST_UPCALL virtual void attribute_changed(Utf16FlyString const& local_name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_);

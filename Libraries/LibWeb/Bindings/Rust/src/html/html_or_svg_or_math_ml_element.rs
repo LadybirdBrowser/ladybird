@@ -10,6 +10,7 @@
 use core::ffi::c_void;
 
 use ak::Utf16String;
+use libweb_rust::dom::bindings as dom_bindings;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::DomNode;
@@ -42,8 +43,6 @@ unsafe extern "C" {
     fn web_html_or_svg_element_object(element: *mut c_void, which: HTMLOrSVGObject) -> *mut c_void;
     fn web_html_or_svg_element_nonce(element: *mut c_void) -> usize;
     fn web_html_or_svg_element_set_nonce(element: *mut c_void, nonce: usize);
-    fn web_dom_element_tab_index(element: *mut c_void) -> i32;
-    fn web_dom_element_set_tab_index(element: *mut c_void, tab_index: i32);
     fn web_html_or_svg_element_focus(
         element: *mut c_void,
         steps: FocusSteps,
@@ -90,15 +89,13 @@ pub(crate) fn set_nonce(this: &DomNode, _: &BrandedCallContext<'_>, value: Utf16
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#dom-tabindex
-pub(crate) fn tab_index(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<i32> {
-    // SAFETY: The node is a live element.
-    Ok(unsafe { web_dom_element_tab_index(this.as_ptr()) })
+pub(crate) fn tab_index(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<i32> {
+    Ok(dom_bindings::tab_index(cx, this.cell()))
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#dom-tabindex
-pub(crate) fn set_tab_index(this: &DomNode, _: &BrandedCallContext<'_>, value: i32) -> WebIdlResult<()> {
-    // SAFETY: The node is a live element.
-    unsafe { web_dom_element_set_tab_index(this.as_ptr(), value) };
+pub(crate) fn set_tab_index(this: &DomNode, cx: &BrandedCallContext<'_>, value: i32) -> WebIdlResult<()> {
+    dom_bindings::set_tab_index(cx, this.cell(), value);
     Ok(())
 }
 

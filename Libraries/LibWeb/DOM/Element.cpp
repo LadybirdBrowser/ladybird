@@ -2631,44 +2631,6 @@ void Element::serialize_children_as_json(Layout::BegunRead const& read, JsonObje
     MUST(children.finish());
 }
 
-// https://html.spec.whatwg.org/multipage/interaction.html#dom-tabindex
-i32 Element::default_tab_index_value() const
-{
-    // NB: See tab_index() for spec.
-    if (is_html_anchor_element() || is_html_area_element() || is_html_button_element() || is_svg_a_element() || is_mathml_anchor_element() || is<HTML::HTMLSelectElement>(*this))
-        return 0;
-    return -1;
-}
-
-// https://html.spec.whatwg.org/multipage/interaction.html#dom-tabindex
-i32 Element::tab_index() const
-{
-    // The tabIndex getter steps are:
-    // 1. Let attribute be this's tabindex attribute.
-    auto attribute = get_attribute(HTML::AttributeNames::tabindex);
-
-    // 2. If attribute is not null:
-    if (attribute.has_value()) {
-        // 1. Let parsedValue be the result of integer parsing attribute's value.
-        auto parsed_value = HTML::parse_integer(attribute.value());
-
-        // 2. If parsedValue is not an error and is within the long range, then return parsedValue.
-        if (parsed_value.has_value())
-            return parsed_value.release_value();
-    }
-
-    // 3. Return 0 if this is an a, area, button, frame, iframe, input, object, select, textarea, or SVG a element, or
-    //    MathML a element, or is a summary element that is a summary for its parent details; otherwise −1.
-    // NB: We implement this by overriding default_tab_index_value().
-    return default_tab_index_value();
-}
-
-// https://html.spec.whatwg.org/multipage/interaction.html#dom-tabindex
-void Element::set_tab_index(i32 tab_index)
-{
-    set_attribute_value(HTML::AttributeNames::tabindex, Utf16String::number(tab_index));
-}
-
 // https://drafts.csswg.org/cssom-view/#potentially-scrollable
 bool Element::is_potentially_scrollable(TreatOverflowClipOnBodyParentAsOverflowHidden treat_overflow_clip_on_body_parent_as_overflow_hidden = TreatOverflowClipOnBodyParentAsOverflowHidden::No) const
 {

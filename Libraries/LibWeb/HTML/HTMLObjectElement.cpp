@@ -600,13 +600,6 @@ void HTMLObjectElement::update_layout_and_child_objects(Representation represent
         parent->set_needs_layout_tree_update(true, DOM::SetNeedsLayoutTreeUpdateReason::HTMLObjectElementUpdateLayoutAndChildObjects);
 }
 
-// https://html.spec.whatwg.org/multipage/interaction.html#dom-tabindex
-i32 HTMLObjectElement::default_tab_index_value() const
-{
-    // See the base function for the spec comments.
-    return 0;
-}
-
 void HTMLObjectElement::set_natural_size_of_content_document(CSS::SizeWithAspectRatio const& natural_size)
 {
     m_natural_size_of_content_document = natural_size;

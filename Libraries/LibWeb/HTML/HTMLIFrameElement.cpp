@@ -320,13 +320,6 @@ void run_iframe_load_event_steps(HTMLIFrameElement& element)
         child_document->set_iframe_load_in_progress(false);
 }
 
-// https://html.spec.whatwg.org/multipage/interaction.html#dom-tabindex
-i32 HTMLIFrameElement::default_tab_index_value() const
-{
-    // See the base function for the spec comments.
-    return 0;
-}
-
 void HTMLIFrameElement::visit_edges(Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);

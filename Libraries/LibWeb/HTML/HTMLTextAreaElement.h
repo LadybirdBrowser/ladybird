@@ -67,9 +67,6 @@ private:
 
     virtual void visit_edges(Cell::Visitor&) override;
 
-    // ^DOM::Element
-    virtual i32 default_tab_index_value() const override;
-
     // NB: libweb_rust finds this right after the bases of the element, see Rust/src/html/text_area.rs.
     DOM::RustFFI::TextAreaCore m_text_area_core {};
 };

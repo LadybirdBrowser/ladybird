@@ -1160,13 +1160,6 @@ GC::Ptr<DecodedImageData> HTMLInputElement::image_data() const
     return nullptr;
 }
 
-// https://html.spec.whatwg.org/multipage/interaction.html#dom-tabindex
-i32 HTMLInputElement::default_tab_index_value() const
-{
-    // See the base function for the spec comments.
-    return 0;
-}
-
 //  https://html.spec.whatwg.org/multipage/input.html#dom-input-maxlength
 // https://html.spec.whatwg.org/multipage/input.html#the-size-attribute
 WebIDL::UnsignedLong HTMLInputElement::size() const

@@ -73,9 +73,6 @@ private:
     void resource_did_load(u64 fetch_id, Fetch::Infrastructure::ResponseView const&, ReadonlyBytes);
     void resource_did_fail(u64 fetch_id);
 
-    // ^DOM::Element
-    virtual i32 default_tab_index_value() const override;
-
     virtual void finalize() override;
 
     GC::Ptr<DecodedImageData> image_data() const;

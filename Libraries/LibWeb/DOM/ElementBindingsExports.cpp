@@ -93,8 +93,6 @@ void web_dom_element_request_fullscreen(Element*, WebIDL::Promise*);
 void* web_html_or_svg_element_object(Element*, HTMLOrSVGObject);
 FlatPtr web_html_or_svg_element_nonce(Element*);
 void web_html_or_svg_element_set_nonce(Element*, FlatPtr);
-i32 web_dom_element_tab_index(Element*);
-void web_dom_element_set_tab_index(Element*, i32);
 void web_html_or_svg_element_focus(Element*, FocusSteps, bool prevent_scroll, bool has_focus_visible, bool focus_visible);
 
 double web_dom_element_metric(Element* element, ElementMetric metric)
@@ -232,16 +230,6 @@ FlatPtr web_html_or_svg_element_nonce(Element* element)
 void web_html_or_svg_element_set_nonce(Element* element, FlatPtr nonce)
 {
     visit_html_or_svg_or_mathml_element(*element, [&](auto& element) { element.set_nonce(Utf16String::from_raw(nonce)); });
-}
-
-i32 web_dom_element_tab_index(Element* element)
-{
-    return element->tab_index();
-}
-
-void web_dom_element_set_tab_index(Element* element, i32 tab_index)
-{
-    element->set_tab_index(tab_index);
 }
 
 void web_html_or_svg_element_focus(Element* element, FocusSteps steps, bool prevent_scroll, bool has_focus_visible, bool focus_visible)
