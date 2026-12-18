@@ -1135,7 +1135,7 @@ fn ascii_as_str(units: &[u8]) -> &str {
 /// Mirrors utf16_string_external_memory_size() of LibJS/Runtime/ExternalMemory.h: the bytes of a string's storage
 /// outside its one-word representation, which a short string does not have.
 pub fn utf16_string_external_memory_size(string: &Utf16String) -> usize {
-    if has_short_ascii_storage(string) {
+    if string.raw_identity() & ak::SHORT_STRING_FLAG != 0 {
         return 0;
     }
     match string.as_units() {
@@ -1167,13 +1167,14 @@ pub fn concatenate_short_ascii_strings(lhs: &Utf16String, rhs: &Utf16String) -> 
 
 /// Mirrors AK::Utf16String::has_short_ascii_storage.
 pub fn has_short_ascii_storage(string: &Utf16String) -> bool {
-    string.raw_identity() & ak::SHORT_STRING_FLAG != 0
+    ak::has_short_ascii_storage(string.raw_identity())
 }
 
 /// Mirrors AK::Utf16String::has_fly_string_storage: whether the string is stored as a fly string already, either
 /// inline or in storage interned in AK's fly string table.
 pub fn has_fly_string_storage(string: &Utf16String) -> bool {
-    if has_short_ascii_storage(string) {
+    // NB: A string without a pointer to its data is a short string or a static string, and both are fly strings.
+    if string.raw_identity() & ak::SHORT_STRING_FLAG != 0 {
         return true;
     }
     // SAFETY: A string without short storage is the address of its live data, which starts with this header.

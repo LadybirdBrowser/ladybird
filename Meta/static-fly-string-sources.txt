@@ -1,0 +1,19 @@
+# The lists of the strings that are static fly strings: constants at compile time, with their data in a read-only
+# table that Meta/Generators/generate_utf16_static_strings.py lays out. Paths are relative to the repository root.
+#
+# A C++ header gives its `__ENUMERATE_FOO(name)` and `__ENUMERATE_FOO(name, "string")` entries, and a Rust file gives
+# the `name,` and `name = "string",` entries of its `define_foo! { ... }` blocks.
+
+Libraries/LibWeb/ARIA/AttributeNames.h
+Libraries/LibWeb/Gamepad/EventNames.h
+Libraries/LibWeb/HTML/AttributeNames.h
+Libraries/LibWeb/HTML/EventNames.h
+Libraries/LibWeb/HTML/TagNames.h
+Libraries/LibWeb/MathML/AttributeNames.h
+Libraries/LibWeb/MathML/TagNames.h
+Libraries/LibWeb/Namespace.h
+Libraries/LibWeb/SVG/AttributeNames.h
+Libraries/LibWeb/SVG/TagNames.h
+Libraries/LibWeb/ServiceWorker/EventNames.h
+Libraries/LibWeb/UIEvents/EventNames.h
+Libraries/LibWeb/UIEvents/InputTypes.h

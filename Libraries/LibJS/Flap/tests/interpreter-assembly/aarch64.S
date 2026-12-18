@@ -5307,6 +5307,9 @@ asm_handler_GetByValue:
     ldrb w1, [x1, x0]
     b .Lasm_GetByValue.ssa_block_46
 .Lasm_GetByValue.ssa_block_51:
+    tbz x2, #7, 1f
+    b .Lasm_GetByValue.ssa_block_1
+1:
     lsr w2, w2, #2
     cmp x0, x2
     b.hs .Lasm_GetByValue.ssa_block_7

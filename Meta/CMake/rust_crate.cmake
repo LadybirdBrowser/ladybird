@@ -446,6 +446,9 @@ function(_rust_crate_common_setup)
     if (NOT ARG_TARGET_DIR)
         list(APPEND cargo_env "LADYBIRD_LINKS_AK=1")
     endif()
+    if (Python3_EXECUTABLE)
+        list(APPEND cargo_env "LADYBIRD_PYTHON=${Python3_EXECUTABLE}")
+    endif()
     list(APPEND cargo_env "LLVM_LIBC_INCLUDE_DIR=${LLVM_LIBC_INCLUDE_DIR}/llvm-libc")
 
     # On Windows, rustc invokes the linker directly with MSVC-style flags, so we must not override it with a

@@ -62,8 +62,14 @@ use core::mem::MaybeUninit;
 use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-/// Set in the raw word of a string whose bytes are stored inline in the word itself.
+/// Set in the raw word of a string that is not a pointer to reference-counted data: a short string, whose bytes are
+/// stored inline in the word itself, or a static string, whose lowest byte is `STATIC_STRING_TAG`.
 pub const SHORT_STRING_FLAG: usize = 1;
+/// The lowest byte of the raw word of a static string: a string that is known when the engine is built. The word
+/// holds the offset of the string's data in the table of static strings above it, in 8-byte words. A static
+/// string is a fly string, and a `Utf16String` made from one shares its word. Mirrors `AK::Detail::Utf16StringBase::STATIC_STRING_TAG`.
+pub const STATIC_STRING_TAG: usize = 0x81;
+pub const STATIC_STRING_OFFSET_SHIFT: u32 = 8;
 /// The byte count of a short string is stored in its tag byte, above the flag.
 pub const SHORT_STRING_BYTE_COUNT_SHIFT: u32 = 2;
 /// Set in `Utf16StringDataHeader::flags` when the storage holds UTF-16 code units rather than Latin-1 bytes.
@@ -185,7 +191,7 @@ unsafe extern "C" {
 // A raw string is never zero, which is what lets `Option` of an owner stay one word, the same as
 // `AK::Optional<AK::Utf16String>`.
 #[repr(transparent)]
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 struct OwnedUtf16String {
     raw: NonZeroUsize,
 }
@@ -249,9 +255,17 @@ impl Drop for OwnedUtf16String {
 pub struct Utf16String(OwnedUtf16String);
 
 /// A one-word Rust owner for the same interned storage as `AK::Utf16FlyString`.
+///
+/// Two fly strings are equal exactly when their words are, which the derived comparison tells. That lets a constant
+/// fly string be a pattern: see `fly_string!`.
 #[repr(transparent)]
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct Utf16FlyString(OwnedUtf16String);
+
+/// The static strings, and a constant for every string that a list in Meta/static-fly-string-sources.txt has.
+pub mod static_fly_strings {
+    include!(concat!(env!("OUT_DIR"), "/utf16_static_fly_strings.rs"));
+}
 
 const _: () = assert!(size_of::<OwnedUtf16String>() == size_of::<usize>());
 const _: () = assert!(align_of::<OwnedUtf16String>() == align_of::<usize>());
@@ -281,7 +295,7 @@ macro_rules! impl_utf16_string_owner {
             #[inline]
             pub unsafe fn from_raw_owned(raw: usize) -> Self {
                 // SAFETY: The caller transfers a valid ownership reference.
-                Self(unsafe { OwnedUtf16String::from_raw(raw) })
+                unsafe { Self::adopt_raw(raw) }
             }
 
             /// Retains a borrowed raw `AK::Utf16String` reference.
@@ -305,7 +319,7 @@ macro_rules! impl_utf16_string_owner {
 
             /// Returns the shared one-word identity without transferring ownership.
             #[inline]
-            pub fn raw_identity(&self) -> usize {
+            pub const fn raw_identity(&self) -> usize {
                 self.0.raw.get()
             }
 
@@ -356,6 +370,22 @@ macro_rules! impl_utf16_string_owner {
 
 impl_utf16_string_owner!(Utf16String);
 impl_utf16_string_owner!(Utf16FlyString);
+
+impl Utf16FlyString {
+    #[inline]
+    unsafe fn adopt_raw(raw: usize) -> Self {
+        // SAFETY: The caller transfers a valid ownership reference.
+        Self(unsafe { OwnedUtf16String::from_raw(raw) })
+    }
+}
+
+impl Utf16String {
+    #[inline]
+    unsafe fn adopt_raw(raw: usize) -> Self {
+        // SAFETY: The caller transfers a valid ownership reference.
+        Self(unsafe { OwnedUtf16String::from_raw(raw) })
+    }
+}
 
 impl Utf16String {
     /// Creates a string in AK's native representation and initializes its storage from UTF-8.
@@ -1037,6 +1067,40 @@ pub fn encode_base64(input: &[u8], alphabet: Base64Alphabet, omit_padding: bool)
 }
 
 impl Utf16FlyString {
+    /// The static string with its data at the given offset in the table of static strings, in 8-byte words. Only the
+    /// code that Meta/Generators/generate_utf16_static_strings.py generates knows the offsets: use `fly_string!`.
+    ///
+    /// # Safety
+    ///
+    /// `offset` must be the offset of the data of a static string, not one inside it.
+    #[doc(hidden)]
+    pub const unsafe fn from_static_string_offset(offset: u32) -> Self {
+        assert!((offset as usize) * 2 < static_fly_strings::UTF16_STATIC_STRING_DATA_LENGTH);
+        let raw = ((offset as usize) << STATIC_STRING_OFFSET_SHIFT) | STATIC_STRING_TAG;
+        Self(OwnedUtf16String {
+            raw: NonZeroUsize::new(raw).unwrap(),
+        })
+    }
+
+    /// The fly string of a literal that fits a short string. Use `fly_string!`.
+    #[doc(hidden)]
+    pub const fn from_short_ascii_literal(string: &str) -> Self {
+        let Some(raw) = utf16_short_string_raw(string) else {
+            panic!(
+                "The string is not a static string. To make it one, add it to a list that Meta/static-fly-string-sources.txt names."
+            );
+        };
+        Self(OwnedUtf16String {
+            raw: NonZeroUsize::new(raw).unwrap(),
+        })
+    }
+
+    /// Whether this is a static string: one that is known when the engine is built.
+    #[inline]
+    pub const fn has_static_storage(&self) -> bool {
+        is_static_string(self.0.raw.get())
+    }
+
     /// Creates a string through AK's authoritative UTF-8 fly-string table.
     pub fn from_utf8(string: &str) -> Self {
         if let Some(raw) = utf16_short_string_raw(string) {
@@ -1085,6 +1149,45 @@ fn short_string_word(bytes: [u8; size_of::<usize>()], length: usize) -> usize {
     #[cfg(target_endian = "little")]
     let characters = characters << 8;
     characters | tag
+}
+
+/// Returns the one-word representation of the fly string of `string`, if it is a constant: a short string, or a static
+/// string. This is for a string that a constant holds. For a literal, use `fly_string!`.
+// NB: This is inline, so that the table of entries is in no binary whose code only calls this at compile time.
+#[inline]
+pub const fn utf16_constant_fly_string_raw(string: &str) -> Option<usize> {
+    if let Some(raw) = utf16_short_string_raw(string) {
+        return Some(raw);
+    }
+
+    let entries = &static_fly_strings::UTF16_STATIC_STRING_ENTRIES;
+    let string = string.as_bytes();
+    let (mut low, mut high) = (0, entries.len());
+    while low < high {
+        let middle = low + (high - low) / 2;
+        let entry = entries[middle].0.as_bytes();
+
+        // Compare the bytes, then the lengths, which is the order of the entries.
+        let mut order = 0i32;
+        let mut index = 0;
+        while order == 0 && index < string.len() && index < entry.len() {
+            order = string[index] as i32 - entry[index] as i32;
+            index += 1;
+        }
+        if order == 0 {
+            if string.len() == entry.len() {
+                let offset = entries[middle].1 as usize;
+                return Some((offset << STATIC_STRING_OFFSET_SHIFT) | STATIC_STRING_TAG);
+            }
+            order = if string.len() < entry.len() { -1 } else { 1 };
+        }
+        if order < 0 {
+            high = middle;
+        } else {
+            low = middle + 1;
+        }
+    }
+    None
 }
 
 /// Returns AK's one-word representation for a short ASCII string.
@@ -1190,15 +1293,6 @@ impl std::hash::Hash for Utf16String {
     }
 }
 
-impl PartialEq for Utf16FlyString {
-    #[inline]
-    fn eq(&self, other: &Self) -> bool {
-        self.raw_identity() == other.raw_identity() || (self.is_empty() && other.is_empty())
-    }
-}
-
-impl Eq for Utf16FlyString {}
-
 impl std::hash::Hash for Utf16FlyString {
     #[inline]
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
@@ -1227,6 +1321,49 @@ impl From<&Utf16FlyString> for Utf16String {
 #[inline]
 fn has_long_storage(raw: usize) -> bool {
     raw != 0 && raw & SHORT_STRING_FLAG == 0
+}
+
+/// Whether a raw string holds its ASCII bytes inline in the word. Mirrors AK::Utf16String::has_short_ascii_storage().
+#[inline]
+pub const fn has_short_ascii_storage(raw: usize) -> bool {
+    raw & STATIC_STRING_TAG == SHORT_STRING_FLAG
+}
+
+/// Whether a raw string is a static string, which has no reference count and has its data in the table of static
+/// strings.
+#[inline]
+pub const fn is_static_string(raw: usize) -> bool {
+    raw & 0xff == STATIC_STRING_TAG
+}
+
+#[cfg(all(ladybird_links_ak, not(windows)))]
+unsafe extern "C" {
+    /// AK's table of the data of every static string.
+    #[link_name = "g_utf16_static_string_data"]
+    static UTF16_STATIC_STRING_DATA_OF_AK: [u32; static_fly_strings::UTF16_STATIC_STRING_DATA_LENGTH];
+}
+
+/// The table of the data of every static string: AK's own, where this crate can read it.
+#[inline(always)]
+fn static_string_data() -> &'static [u32; static_fly_strings::UTF16_STATIC_STRING_DATA_LENGTH] {
+    #[cfg(all(ladybird_links_ak, not(windows)))]
+    // SAFETY: AK defines the table with this size, and never writes to it.
+    return unsafe { &UTF16_STATIC_STRING_DATA_OF_AK };
+    #[cfg(any(not(ladybird_links_ak), windows))]
+    return &static_fly_strings::UTF16_STATIC_STRING_DATA.0;
+}
+
+/// The header of the data of a static string, which has the layout of the data of a long string.
+// NB: This is out of line, so that code that reads a string stays as small as it was without static strings.
+#[cold]
+#[inline(never)]
+fn static_string_header(raw: usize) -> &'static Utf16StringDataHeader {
+    const HEADER_SIZE_IN_WORDS: usize = size_of::<Utf16StringDataHeader>() / size_of::<u32>();
+    // NB: The indexing here is checked, so the header is inside the table. The generator checks that the code units
+    //     after it are too.
+    let header = &static_string_data()[(raw >> STATIC_STRING_OFFSET_SHIFT) * 2..][..HEADER_SIZE_IN_WORDS];
+    // SAFETY: The table is aligned to 8 bytes, the offset is in 8-byte words, and the words are a header.
+    unsafe { &*header.as_ptr().cast::<Utf16StringDataHeader>() }
 }
 
 /// Adds an ownership reference to a raw `AK::Utf16String` representation.
@@ -1302,7 +1439,7 @@ pub unsafe fn utf16_string_units(raw: &usize) -> Utf16StringUnits<'_> {
         return Utf16StringUnits::Ascii(&[]);
     }
 
-    if !has_long_storage(*raw) {
+    if has_short_ascii_storage(*raw) {
         let bytes = raw.to_ne_bytes();
         #[cfg(target_endian = "little")]
         let tag = bytes[0];
@@ -1321,8 +1458,12 @@ pub unsafe fn utf16_string_units(raw: &usize) -> Utf16StringUnits<'_> {
         return Utf16StringUnits::Ascii(unsafe { crate::slice_from_raw_parts(pointer, length) });
     }
 
-    // SAFETY: The caller guarantees that `raw` points to a live long string allocation.
-    let header = unsafe { &*std::ptr::with_exposed_provenance::<Utf16StringDataHeader>(*raw) };
+    let header = if has_long_storage(*raw) {
+        // SAFETY: The caller guarantees that `raw` points to a live long string allocation.
+        unsafe { &*std::ptr::with_exposed_provenance::<Utf16StringDataHeader>(*raw) }
+    } else {
+        static_string_header(*raw)
+    };
     let length = header.length_in_code_units as usize;
     let storage = std::ptr::from_ref(header)
         .cast::<u8>()
@@ -1346,6 +1487,86 @@ pub unsafe fn utf16_string_units(raw: &usize) -> Utf16StringUnits<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The tests of this crate link without AK. They only make strings that have no reference count to release.
+    #[cfg(not(ladybird_links_ak))]
+    #[unsafe(no_mangle)]
+    extern "C" fn ladybird_utf16_string_unref(_raw: usize) {
+        unreachable!("the tests of the ak crate make no string with a reference count");
+    }
+
+    #[test]
+    fn static_fly_strings_are_constants() {
+        const BLOCKQUOTE: Utf16FlyString = fly_string!("blockquote");
+        assert!(BLOCKQUOTE.has_static_storage());
+        assert_eq!(BLOCKQUOTE.to_utf16(), "blockquote".encode_utf16().collect::<Vec<_>>());
+        assert_eq!(BLOCKQUOTE.length_in_code_units(), 10);
+        assert_eq!(BLOCKQUOTE.clone(), BLOCKQUOTE);
+        assert_ne!(BLOCKQUOTE, fly_string!("figcaption"));
+
+        // A string that fits a short string is never a static string, listed or not.
+        assert!(!fly_string!("div").has_static_storage());
+        assert_eq!(
+            fly_string!("div").raw_identity(),
+            utf16_short_string_raw("div").unwrap()
+        );
+        assert_eq!(fly_string!("-").raw_identity(), utf16_short_string_raw("-").unwrap());
+
+        // A constant that holds a string gives the same word as the literal.
+        const BLOCKQUOTE_NAME: &str = "blockquote";
+        const BLOCKQUOTE_RAW: Option<usize> = utf16_constant_fly_string_raw(BLOCKQUOTE_NAME);
+        assert_eq!(BLOCKQUOTE_RAW, Some(BLOCKQUOTE.raw_identity()));
+        assert_eq!(utf16_constant_fly_string_raw("div"), utf16_short_string_raw("div"));
+        assert_eq!(utf16_constant_fly_string_raw("blockquotes"), None);
+        for (string, offset) in static_fly_strings::UTF16_STATIC_STRING_ENTRIES {
+            let raw = utf16_constant_fly_string_raw(string).unwrap();
+            // SAFETY: The offset is that of an entry of the table.
+            assert_eq!(
+                raw,
+                unsafe { Utf16FlyString::from_static_string_offset(offset) }.raw_identity()
+            );
+        }
+    }
+
+    #[test]
+    fn static_fly_strings_are_patterns() {
+        fn kind_of(name: &Utf16FlyString) -> u32 {
+            match *name {
+                fly_string!("div") | fly_string!("span") => 1,
+                fly_string!("blockquote") => 2,
+                fly_string!("figcaption") => 3,
+                _ => 0,
+            }
+        }
+
+        assert_eq!(kind_of(&fly_string!("div")), 1);
+        assert_eq!(kind_of(&fly_string!("span")), 1);
+        assert_eq!(kind_of(&fly_string!("blockquote")), 2);
+        assert_eq!(kind_of(&fly_string!("figcaption")), 3);
+        assert_eq!(kind_of(&fly_string!("table")), 0);
+        assert_eq!(kind_of(&Utf16FlyString::default()), 0);
+    }
+
+    #[test]
+    fn every_static_string_has_its_code_units() {
+        let table = static_string_data();
+        let mut offset = 0;
+        let mut count = 0;
+        while offset * 2 < table.len() {
+            // SAFETY: The offset is that of the first string, or the end of the string before it.
+            let string = unsafe { Utf16FlyString::from_static_string_offset(offset as u32) };
+            let length = string.length_in_code_units();
+            assert!(length > 0);
+            let storage_size = match string.as_units() {
+                Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => units.len(),
+                Utf16StringUnits::Utf16(units) => size_of_val(units),
+            };
+            offset += (size_of::<Utf16StringDataHeader>() + storage_size).div_ceil(8);
+            count += 1;
+        }
+        assert_eq!(offset * 2, table.len());
+        assert!(count > 0);
+    }
 
     #[test]
     fn short_string_prefixes_clear_the_rest_of_the_word() {

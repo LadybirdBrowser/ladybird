@@ -560,6 +560,8 @@ pub fn generate(configuration: &LayoutConfiguration) -> LayoutWriter {
     // interpreter supports.
     w.section("Utf16String layout");
     w.constant("UTF16_SHORT_STRING_FLAG", 1);
+    // The tag byte of a static string has this flag too, which no short string has: its byte count is 7 at most.
+    w.constant("UTF16_STATIC_STRING_FLAG", 0x80);
     w.constant("UTF16_SHORT_STRING_BYTE_COUNT_SHIFT_COUNT", 2);
     w.constant("UTF16_SHORT_STRING_BYTE_COUNT_AND_FLAG", 0);
     w.constant("UTF16_SHORT_STRING_STORAGE", 1);

@@ -67,13 +67,13 @@ use super::slots::IsSlotName;
 use super::strings::BorrowedString;
 use super::strings::FlyStringField;
 use super::strings::ascii_lowercase_short_raw;
-use super::strings::is_short_raw;
 use super::strings::raw_strings_equal;
 use super::strings::string_hash;
 use super::strings::units_contain_ascii_uppercase;
 use super::strings::units_equal;
 use super::strings::units_equal_ascii;
 use super::strings::units_equal_ascii_lowercased;
+use super::strings::{is_short_raw, is_unique_raw};
 use super::tree_version::bump_dom_tree_version;
 use crate::css::declaration_block::DeclarationBlock;
 use crate::css::style::dom_inputs;
@@ -200,13 +200,13 @@ fn find_by_qualified_name(main_thread: &mut MainThread<'_>, element: NodeRef, na
     // OPTIMIZATION: The name looked up is decoded once, rather than for each attribute it is compared with.
     // SAFETY: The name looked up lives for the lookup.
     let units = unsafe { ak::utf16_string_units(&raw) };
-    let raw_is_short = is_short_raw(raw);
+    let raw_is_unique = is_unique_raw(raw);
     attributes.iter().position(|attribute| {
         let attribute_name = attribute.name().as_string();
         let attribute_raw = attribute_name.raw_identity();
         // NB: The names compare as raw_strings_equal() compares them.
         attribute_raw == raw
-            || (!(raw_is_short && is_short_raw(attribute_raw)) && units_equal(attribute_name.units(), units))
+            || (!(raw_is_unique && is_unique_raw(attribute_raw)) && units_equal(attribute_name.units(), units))
     })
 }
 
@@ -786,8 +786,8 @@ fn run_core_attribute_change_steps(element: NodeRef, name_facts: u16) -> bool {
 /// The interned string with the code units of the string `string`.
 #[inline(always)]
 pub(super) fn fly_string_of(string: BorrowedString) -> ak::Utf16FlyString {
-    if is_short_raw(string.raw()) {
-        // SAFETY: A short string is its own interned string, and owns no storage.
+    if is_unique_raw(string.raw()) {
+        // SAFETY: A short string and a static string are their own interned strings, and own no storage.
         return unsafe { ak::Utf16FlyString::from_raw_owned(string.raw()) };
     }
     ak::Utf16FlyString::from_utf16_string(&string.to_utf16_string())

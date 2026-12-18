@@ -1074,6 +1074,8 @@ inline fn load_primitive_string_utf16_code_unit(
                 code_unit
             }
         } else {
+            # The characters of a static string are in AK's table of static strings, which this does not read.
+            guard short_string_info lacks UTF16_STATIC_STRING_FLAG else failure;
             let wide_short_string_info: u32 = alias(short_string_info);
             let byte_count = wide_short_string_info >> UTF16_SHORT_STRING_BYTE_COUNT_SHIFT_COUNT;
             guard index < byte_count else out_of_bounds;

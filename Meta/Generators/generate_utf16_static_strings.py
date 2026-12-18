@@ -1,0 +1,428 @@
+#!/usr/bin/env python3
+
+# Copyright (c) 2026-present, the Ladybird developers.
+#
+# SPDX-License-Identifier: BSD-2-Clause
+
+"""Generates the table of static UTF-16 fly strings.
+
+A static fly string is a string that is known when the engine is built. Its data is in a read-only table, and its
+Utf16FlyString is a constant: a tag and the offset of the data in the table. This generator collects the strings from
+the lists that a manifest names, lays out the table, and writes:
+
+- the table and its lookup table, for AK to compile (--implementation), and their sizes (--header)
+- the offset of every string that a C++ list has, for C++ to find at compile time (--entries)
+- the table and a constant for every string, for the ak crate (--rust)
+
+The strings of the C++ lists come first in the table, so that a change to a Rust list changes no offset that C++ code
+has, and makes no C++ code compile again but the table itself.
+
+A string that fits a short string (up to 7 ASCII bytes on a 64-bit machine) is never static, as its Utf16FlyString is
+already a constant. The Rust output still has a constant for it, so that every listed name can be a `match` pattern.
+"""
+
+import argparse
+import re
+import sys
+
+from pathlib import Path
+from typing import TextIO
+
+# Keep these in sync with AK/Utf16StringData.h.
+HEADER_SIZE = 24
+FLAG_HAS_UTF16_STORAGE = 1 << 0
+FLAG_HAS_HASH = 1 << 1
+FLAG_IS_FLY_STRING = 1 << 2
+FLAG_CONTAINS_NON_ASCII = 1 << 3
+
+# Keep these in sync with AK/Utf16StringBase.h.
+MAX_SHORT_STRING_BYTE_COUNT = 7
+STATIC_STRING_TAG = 0x81
+
+CPP_LIST_ENTRY = re.compile(r'__ENUMERATE_\w+\(\s*(\w+)\s*(?:,\s*"((?:[^"\\]|\\.)*)"\s*)?\)')
+RUST_LIST_START = re.compile(r"^define_\w+!\s*\{\s*$")
+RUST_LIST_ENTRY = re.compile(r'^\s*(\w+)(?:\s*=\s*"((?:[^"\\]|\\.)*)")?\s*,\s*$')
+
+
+def unescape(string: str) -> str:
+    if "\\" not in string:
+        return string
+    return string.encode("utf-8").decode("unicode_escape").encode("latin-1").decode("utf-8")
+
+
+def read_list(path: Path) -> list[str]:
+    """Returns the strings of a list: the `__ENUMERATE_FOO(name)` and `__ENUMERATE_FOO(name, "string")` entries of a
+    C++ header, or the `name,` and `name = "string",` entries of a `define_foo! { ... }` block in a Rust file."""
+    text = path.read_text(encoding="utf-8")
+    if path.suffix == ".rs":
+        strings = []
+        in_list = False
+        for line in text.splitlines():
+            if not in_list:
+                in_list = RUST_LIST_START.match(line) is not None
+                continue
+            if line.startswith("}"):
+                in_list = False
+                continue
+            if match := RUST_LIST_ENTRY.match(line):
+                strings.append(unescape(match.group(2)) if match.group(2) is not None else match.group(1))
+    else:
+        strings = []
+        for line in text.splitlines():
+            if line.lstrip().startswith("#"):
+                continue
+            for match in CPP_LIST_ENTRY.finditer(line):
+                strings.append(unescape(match.group(2)) if match.group(2) is not None else match.group(1))
+    if not strings:
+        sys.exit(f"{path}: found no strings")
+    return strings
+
+
+def read_manifest(manifest: Path, source_root: Path) -> list[Path]:
+    paths = []
+    for line in manifest.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line and not line.startswith("#"):
+            paths.append(source_root / line)
+    return paths
+
+
+def utf16_code_units(string: str) -> list[int]:
+    data = string.encode("utf-16-le", "surrogatepass")
+    return [data[i] | (data[i + 1] << 8) for i in range(0, len(data), 2)]
+
+
+def is_short_string(string: str) -> bool:
+    return len(string) <= MAX_SHORT_STRING_BYTE_COUNT and string.isascii()
+
+
+def string_hash(code_units: list[int]) -> int:
+    """AK::string_hash()."""
+    mask = 0xFFFFFFFF
+    value = 0
+    for code_unit in code_units:
+        value = (value + code_unit) & mask
+        value = (value + (value << 10)) & mask
+        value ^= value >> 6
+    value = (value + (value << 3)) & mask
+    value ^= value >> 11
+    value = (value + (value << 15)) & mask
+    return value
+
+
+def code_point_count(string: str) -> int:
+    # NB: Python strings hold a lone surrogate as one code point, as AK counts it.
+    return len(string)
+
+
+class StaticString:
+    def __init__(self, string: str, offset: int):
+        self.string = string
+        self.code_units = utf16_code_units(string)
+        self.has_utf16_storage = any(code_unit > 0xFF for code_unit in self.code_units)
+        self.hash = string_hash(self.code_units)
+        # The offset of the string's data in the table, in 8-byte words.
+        self.offset = offset
+
+    def flags(self) -> int:
+        flags = FLAG_HAS_HASH | FLAG_IS_FLY_STRING
+        if self.has_utf16_storage:
+            flags |= FLAG_HAS_UTF16_STORAGE
+        elif any(code_unit > 0x7F for code_unit in self.code_units):
+            flags |= FLAG_CONTAINS_NON_ASCII
+        return flags
+
+    def size_in_words(self) -> int:
+        storage_size = len(self.code_units) * (2 if self.has_utf16_storage else 1)
+        return (HEADER_SIZE + storage_size + 7) // 8
+
+    def header(self) -> list[int]:
+        """The fields of the string's Utf16StringDataHeader, and the padding that ends it."""
+        return [1, len(self.code_units), code_point_count(self.string), self.hash, self.flags(), 0]
+
+    def storage(self) -> list[list[int]]:
+        """The code units of the string, in the groups that each fill a 32-bit word of the table."""
+        per_group = 2 if self.has_utf16_storage else 4
+        storage_groups = (self.size_in_words() * 8 - HEADER_SIZE) // 4
+        units = self.code_units + [0] * (storage_groups * per_group - len(self.code_units))
+        return [units[i : i + per_group] for i in range(0, len(units), per_group)]
+
+    def raw(self) -> int:
+        return (self.offset << 8) | STATIC_STRING_TAG
+
+
+class Table:
+    def __init__(self, cpp_strings: list[str], rust_strings: list[str]):
+        # Every listed string once, short ones too: those of the C++ lists, then those that only a Rust list has.
+        cpp_strings_in_order = sorted(set(cpp_strings), key=utf16_code_units)
+        rust_strings_in_order = sorted(set(rust_strings) - set(cpp_strings), key=utf16_code_units)
+        self.all_strings = cpp_strings_in_order + rust_strings_in_order
+        self.static_strings: list[StaticString] = []
+        offset = 0
+        for string in self.all_strings:
+            if is_short_string(string):
+                continue
+            static_string = StaticString(string, offset)
+            self.static_strings.append(static_string)
+            offset += static_string.size_in_words()
+        self.size_in_words = offset
+        self.by_string = {static_string.string: static_string for static_string in self.static_strings}
+        self.cpp_static_strings = [
+            self.by_string[string] for string in cpp_strings_in_order if string in self.by_string
+        ]
+
+    def lookup_table(self) -> list[int]:
+        """An open-addressed hash table of the static strings. An entry holds the hash of a string above the offset
+        of its data plus one, and 0 is an empty entry."""
+        size = 16
+        while size < len(self.static_strings) * 4:
+            size *= 2
+        entries = [0] * size
+        for static_string in self.static_strings:
+            index = static_string.hash & (size - 1)
+            while entries[index]:
+                index = (index + 1) & (size - 1)
+            entries[index] = (static_string.hash << 32) | (static_string.offset + 1)
+        return entries
+
+
+GENERATED_NOTICE = "This file is generated by Meta/Generators/generate_utf16_static_strings.py. Do not edit it."
+
+
+def cpp_string_literal(string: str) -> str:
+    out = []
+    for byte in string.encode("utf-8", "surrogatepass"):
+        if byte in (0x22, 0x5C):
+            out.append("\\" + chr(byte))
+        elif 0x20 <= byte < 0x7F:
+            out.append(chr(byte))
+        else:
+            out.append(f"\\{byte:03o}")
+    return '"' + "".join(out) + '"'
+
+
+def write_header(out: TextIO, table: Table) -> None:
+    out.write(f"""// {GENERATED_NOTICE}
+
+#pragma once
+
+#include <AK/Types.h>
+
+namespace AK::Detail {{
+
+// The size of the data of all static strings, in 8-byte words.
+inline constexpr size_t UTF16_STATIC_STRING_DATA_SIZE_IN_WORDS = {table.size_in_words};
+inline constexpr size_t UTF16_STATIC_STRING_COUNT = {len(table.static_strings)};
+inline constexpr size_t UTF16_STATIC_STRING_LOOKUP_TABLE_SIZE = {len(table.lookup_table())};
+inline constexpr size_t UTF16_STATIC_STRING_MIN_LENGTH_IN_CODE_UNITS = {min(len(s.code_units) for s in table.static_strings)};
+inline constexpr size_t UTF16_STATIC_STRING_MAX_LENGTH_IN_CODE_UNITS = {max(len(s.code_units) for s in table.static_strings)};
+
+}}
+""")
+
+
+def write_entries(out: TextIO, table: Table) -> None:
+    out.write(f"""// {GENERATED_NOTICE}
+
+#pragma once
+
+#include <AK/Types.h>
+
+namespace AK::Detail {{
+
+struct Utf16StaticStringEntry {{
+    char const* utf8;
+    u32 utf8_length;
+    // The offset of the string's data in the table, in 8-byte words.
+    u32 offset;
+}};
+
+// Every static string that a C++ list has, in the order of its UTF-8 bytes, for a lookup at compile time.
+inline constexpr Utf16StaticStringEntry utf16_static_string_entries[] = {{
+""")
+    for static_string in sorted(table.cpp_static_strings, key=lambda s: s.string.encode("utf-8", "surrogatepass")):
+        utf8_length = len(static_string.string.encode("utf-8", "surrogatepass"))
+        out.write(f"    {{ {cpp_string_literal(static_string.string)}, {utf8_length}, {static_string.offset} }},\n")
+    out.write("""};
+
+}
+""")
+
+
+def write_implementation(out: TextIO, table: Table) -> None:
+    out.write(f"""// {GENERATED_NOTICE}
+
+#include <AK/Utf16StaticStringTable.h>
+#include <AK/Utf16StringData.h>
+
+// The code units of a string, in the order they have in memory: L for Latin-1 storage, and W for UTF-16 storage.
+#if __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+#    define L(a, b, c, d) (static_cast<u32>(a) | (static_cast<u32>(b) << 8) | (static_cast<u32>(c) << 16) | (static_cast<u32>(d) << 24))
+#    define W(a, b) (static_cast<u32>(a) | (static_cast<u32>(b) << 16))
+#else
+#    define L(a, b, c, d) (static_cast<u32>(d) | (static_cast<u32>(c) << 8) | (static_cast<u32>(b) << 16) | (static_cast<u32>(a) << 24))
+#    define W(a, b) (static_cast<u32>(b) | (static_cast<u32>(a) << 16))
+#endif
+
+namespace AK::Detail {{
+
+// NB: The table has C linkage, as Rust code reads it too.
+extern "C" {{
+
+// Each string is a Utf16StringDataHeader with the string's code units after it, padded to 8 bytes.
+// NB: This is extern, as a constant has internal linkage without an earlier declaration, which Windows does not have.
+alignas(8) extern constinit u32 const g_utf16_static_string_data[] = {{
+""")
+    for static_string in table.static_strings:
+        out.write(f"    // {static_string.offset}: {cpp_string_literal(static_string.string)}\n")
+        header = static_string.header()
+        out.write(
+            "    " + ", ".join(f"{field:#x}" if index in (3, 4) else str(field) for index, field in enumerate(header))
+        )
+        out.write(",\n   ")
+        macro = "W" if static_string.has_utf16_storage else "L"
+        out.writelines(f" {macro}({', '.join(str(unit) for unit in group)})," for group in static_string.storage())
+        out.write("\n")
+    out.write("""};
+
+}
+
+static_assert(sizeof(g_utf16_static_string_data) == UTF16_STATIC_STRING_DATA_SIZE_IN_WORDS * 8);
+
+constinit u64 const g_utf16_static_string_lookup_table[] = {
+""")
+    entries = table.lookup_table()
+    out.writelines(
+        "    " + " ".join(f"{entry:#x}," for entry in entries[index : index + 4]) + "\n"
+        for index in range(0, len(entries), 4)
+    )
+    out.write("""};
+
+static_assert(sizeof(g_utf16_static_string_lookup_table) == UTF16_STATIC_STRING_LOOKUP_TABLE_SIZE * sizeof(u64));
+
+}
+""")
+
+
+def rust_string_literal(string: str) -> str:
+    out = []
+    for character in string:
+        if character in ('"', "\\"):
+            out.append("\\" + character)
+        elif 0x20 <= ord(character) < 0x7F:
+            out.append(character)
+        else:
+            out.append(f"\\u{{{ord(character):x}}}")
+    return '"' + "".join(out) + '"'
+
+
+def write_rust(out: TextIO, table: Table) -> None:
+    words = []
+    for static_string in table.static_strings:
+        words.extend(str(field) for field in static_string.header())
+        function = "w" if static_string.has_utf16_storage else "l"
+        words.extend(f"{function}([{', '.join(str(unit) for unit in group)}])" for group in static_string.storage())
+
+    out.write(f"""// {GENERATED_NOTICE}
+
+/// The size of the data of every static string, in 32-bit words.
+pub(crate) const UTF16_STATIC_STRING_DATA_LENGTH: usize = {len(words)};
+
+/// The code units of a string with Latin-1 storage, in the order they have in memory.
+#[cfg(any(not(ladybird_links_ak), windows))]
+const fn l(bytes: [u8; 4]) -> u32 {{
+    u32::from_ne_bytes(bytes)
+}}
+
+/// The code units of a string with UTF-16 storage, in the order they have in memory.
+#[cfg(any(not(ladybird_links_ak), windows))]
+#[allow(dead_code)]
+const fn w(units: [u16; 2]) -> u32 {{
+    if cfg!(target_endian = "little") {{
+        (units[0] as u32) | ((units[1] as u32) << 16)
+    }} else {{
+        (units[1] as u32) | ((units[0] as u32) << 16)
+    }}
+}}
+
+#[cfg(any(not(ladybird_links_ak), windows))]
+#[repr(C, align(8))]
+pub(crate) struct Utf16StaticStringData(pub(crate) [u32; UTF16_STATIC_STRING_DATA_LENGTH]);
+
+/// The data of every static string: a `Utf16StringDataHeader` with the string's code units after it, padded to 8
+/// bytes. It has the same content as AK's table, for where this crate cannot read AK's: without AK, as in the tests
+/// of a crate, and on Windows, where AK's table is behind a function.
+#[cfg(any(not(ladybird_links_ak), windows))]
+#[rustfmt::skip]
+pub(crate) static UTF16_STATIC_STRING_DATA: Utf16StaticStringData = Utf16StaticStringData([
+""")
+    out.writelines(
+        "    " + " ".join(f"{word}," for word in words[index : index + 6]) + "\n" for index in range(0, len(words), 6)
+    )
+    out.write("]);\n\n")
+
+    out.write(
+        "/// Every static string with the offset of its data, in the order of its UTF-8 bytes, for a lookup at compile time.\n"
+    )
+    out.write(
+        "// NB: This is a constant and not a static, so that it is in no binary: it is only read at compile time.\n"
+    )
+    out.write("#[allow(clippy::large_const_arrays)]\n")
+    out.write(f"pub(crate) const UTF16_STATIC_STRING_ENTRIES: [(&str, u32); {len(table.static_strings)}] = [\n")
+    for static_string in sorted(table.static_strings, key=lambda s: s.string.encode("utf-8", "surrogatepass")):
+        out.write(f"    ({rust_string_literal(static_string.string)}, {static_string.offset}),\n")
+    out.write("];\n\n")
+
+    for index, string in enumerate(table.all_strings):
+        out.write(f"/// {rust_string_literal(string)}\n")
+        if string in table.by_string:
+            # SAFETY (of the generated code): The offset is that of the string's data.
+            value = f"unsafe {{ crate::Utf16FlyString::from_static_string_offset({table.by_string[string].offset}) }}"
+        else:
+            value = f"crate::Utf16FlyString::from_short_ascii_literal({rust_string_literal(string)})"
+        out.write(f"pub const S{index}: crate::Utf16FlyString = {value};\n")
+
+    out.write("""
+/// The `Utf16FlyString` of a string literal, as a constant. A listed string can also be a pattern in a `match`.
+///
+/// The string must be a static string (one that a list in Meta/static-fly-string-sources.txt has), or, where the
+/// constant is not a pattern, a string that fits a short string.
+#[macro_export]
+macro_rules! fly_string {
+""")
+    for index, string in enumerate(table.all_strings):
+        out.write(f"    ({rust_string_literal(string)}) => {{ $crate::static_fly_strings::S{index} }};\n")
+    out.write("""    ($string:literal) => { const { $crate::Utf16FlyString::from_short_ascii_literal($string) } };
+}
+""")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--manifest", required=True, type=Path, help="The file that names the lists of strings")
+    parser.add_argument("--source-root", required=True, type=Path, help="The directory the manifest's paths are in")
+    parser.add_argument("--header", type=Path)
+    parser.add_argument("--entries", type=Path)
+    parser.add_argument("--implementation", type=Path)
+    parser.add_argument("--rust", type=Path)
+    arguments = parser.parse_args()
+
+    cpp_strings = []
+    rust_strings = []
+    for path in read_manifest(arguments.manifest, arguments.source_root):
+        (rust_strings if path.suffix == ".rs" else cpp_strings).extend(read_list(path))
+    table = Table(cpp_strings, rust_strings)
+
+    for path, write in (
+        (arguments.header, write_header),
+        (arguments.entries, write_entries),
+        (arguments.implementation, write_implementation),
+        (arguments.rust, write_rust),
+    ):
+        if path is not None:
+            with open(path, "w", encoding="utf-8", newline="\n") as out:
+                write(out, table)
+
+
+if __name__ == "__main__":
+    main()
