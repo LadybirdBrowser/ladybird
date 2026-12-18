@@ -10,10 +10,7 @@
 #include <AK/Error.h>
 #include <AK/NonnullRefPtr.h>
 #include <AK/Platform.h>
-#include <LibGfx/Color.h>
-#include <LibGfx/Forward.h>
 #include <LibGfx/Size.h>
-#include <LibMediaCodecs/Color/CodingIndependentCodePoints.h>
 #include <LibMediaCodecs/Export.h>
 #include <LibMediaCodecs/Subsampling.h>
 
@@ -50,11 +47,6 @@ public:
 
     // Names the kind of surface and how its pixels lay out, for people diagnosing playback.
     String describe_format() const;
-
-    // Reads the pixels back into memory, which works only where the platform lets this process map the surface.
-    ErrorOr<NonnullRefPtr<Gfx::Bitmap>> read_back_bitmap(CodingIndependentCodePoints const&, Optional<Gfx::AlphaType>) const;
-    // Gives the pixels of an opaque bitmap the surface's luma as their alpha, under the same limit.
-    ErrorOr<void> apply_luma_as_alpha(Gfx::Bitmap&, Gfx::AlphaType) const;
 
 #ifdef AK_OS_MACOS
     static ErrorOr<NonnullRefPtr<VideoSurface>> create(Core::IOSurfaceHandle);
