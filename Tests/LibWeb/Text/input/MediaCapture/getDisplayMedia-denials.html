@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // What getDisplayMedia() rejects with when the browser does not grant a display, as the synthetic sources of the
+    // ScreenCaptureServer of this process are scripted. The picker of the system is shown once, so a request made while
+    // a selection is under way is refused, and stopping what the tab shares cancels the selection.
+    promiseTest(async () => {
+        const outcomeOf = promise => promise.then(stream => {
+            stream.getTracks().forEach(track => track.stop());
+            return "a stream";
+        }, error => error.name);
+        const request = () => {
+            internals.grantTransientActivation();
+            return outcomeOf(navigator.mediaDevices.getDisplayMedia());
+        };
+
+        await httpTestServer().withLock("display-capture", async () => {
+            for (const selection of ["cancelled-by-user", "failure"]) {
+                internals.setNextDisplayCaptureSelection(selection);
+                println(`${selection}: ${await request()}`);
+            }
+
+            internals.setNextDisplayCaptureSelection("stays-pending");
+            const pending = request();
+            println(`while another selection is under way: ${await request()}`);
+            internals.stopDisplayCapture();
+            println(`the first, once the tab stops sharing: ${await pending}`);
+
+            await setSystemVisibilityState("hidden");
+            println(`in a hidden tab: ${await request()}`);
+            await setSystemVisibilityState("visible");
+            println(`once it is visible: ${await request()}`);
+            println(`no session: ${await waitForCondition(() => internals.displayCaptureSessionCount() === 0)}`);
+        });
+    });
+</script>

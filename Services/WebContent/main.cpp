@@ -45,6 +45,7 @@
 #include <LibWeb/HTML/WindowOrWorkerGlobalScope.h>
 #include <LibWeb/Internals/Internals.h>
 #include <LibWeb/Loader/ResourceLoader.h>
+#include <LibWeb/MediaCapture/ScreenCaptureStream.h>
 #include <LibWeb/MediaClient/Client.h>
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
@@ -383,6 +384,10 @@ NEVER_INLINE NO_STACK_PROTECTOR static ErrorOr<ProcessState> initialize_process(
     // Likewise for cameras, which the CameraServer opens.
     Camera::ClientConnection::set_transport_factory([webcontent_client] {
         return webcontent_client->request_camera_server_transport();
+    });
+    // Displays are captured by the ScreenCaptureServer that Hub launches for this process, which Hub connects once.
+    Web::MediaCapture::ScreenCaptureStream::set_transport_factory([webcontent_client] {
+        return webcontent_client->request_screen_capture_server_transport_handle();
     });
     // The sandbox keeps this process from spawning the WebRTC helper, so the Browser launches one for it.
     Web::WebRTC::WebRTCAgent::set_transport_factory([webcontent_client] {

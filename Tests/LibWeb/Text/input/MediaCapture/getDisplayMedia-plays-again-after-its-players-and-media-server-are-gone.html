@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // A display capture track plays again in a video element once the players of the track are gone, and once the media
+    // server that played it exits.
+    promiseTest(async () => {
+        await httpTestServer().withLock("display-capture", async () => {
+            internals.grantTransientActivation();
+            const stream = await navigator.mediaDevices.getDisplayMedia();
+
+            const video = document.createElement("video");
+            video.muted = true;
+            document.body.appendChild(video);
+
+            // The synthetic monitor is sRGB (0, 120, 215).
+            const canvas = document.createElement("canvas");
+            canvas.width = 32;
+            canvas.height = 18;
+            const context = canvas.getContext("2d", { willReadFrequently: true });
+            const isTheColorOfTheMonitor = () => {
+                if (!video.videoWidth || !video.currentTime)
+                    return false;
+                context.drawImage(video, 0, 0, canvas.width, canvas.height);
+                const [red, green, blue] = context.getImageData(16, 9, 1, 1).data;
+                return red < 40 && green > 90 && green < 150 && blue > 180;
+            };
+            const playShowsTheMonitor = async () => {
+                video.srcObject = stream;
+                await video.play();
+                return waitForCondition(isTheColorOfTheMonitor);
+            };
+
+            println(`the video shows the monitor: ${await playShowsTheMonitor()}`);
+
+            const emptied = new Promise(resolve => video.addEventListener("emptied", resolve, { once: true }));
+            video.srcObject = null;
+            await emptied;
+            println(`again once its players are gone: ${await playShowsTheMonitor()}`);
+
+            const failed = new Promise(resolve => video.addEventListener("error", resolve, { once: true }));
+            internals.disconnectMediaServer();
+            await failed;
+            video.srcObject = null;
+            println(`again once the media server exits: ${await playShowsTheMonitor()}`);
+
+            stream.getTracks().forEach(track => track.stop());
+            println(`no session once the track stops: ${await waitForCondition(() => internals.displayCaptureSessionCount() === 0)}`);
+        });
+    });
+</script>

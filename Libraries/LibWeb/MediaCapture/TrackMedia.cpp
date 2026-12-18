@@ -151,8 +151,8 @@ void TrackMedia::share_source_with_clone(TrackMedia& clone)
     clone.m_capture_device_kind = m_capture_device_kind;
     clone.m_platform_device_id = m_platform_device_id;
 
-    // NB: The tracks of a microphone or a camera end when the permission is taken away; the clone of such a track ends
-    //     with it.
+    // NB: The tracks of a microphone or a camera end when the permission is taken away, and those of a display when
+    //     their document unloads; the clone of such a track ends with it.
     if (auto media_devices = m_media_devices.ptr()) {
         media_devices->track_was_cloned({}, *clone.m_track);
         clone.m_media_devices = m_media_devices;
@@ -168,7 +168,7 @@ void TrackMedia::share_source_with_clone(TrackMedia& clone)
         clone.set_encoded_video_source(*m_encoded_video_source);
 }
 
-void TrackMedia::set_media_devices(Badge<MediaDevices>, MediaDevices& media_devices, CaptureDeviceKind capture_device_kind, Utf16String platform_device_id)
+void TrackMedia::set_media_devices(Badge<MediaDevices>, MediaDevices& media_devices, CaptureDeviceKind capture_device_kind, Optional<Utf16String> platform_device_id)
 {
     m_capture_device_kind = capture_device_kind;
     m_platform_device_id = move(platform_device_id);
