@@ -1,0 +1,8 @@
+Harness status: OK
+
+Found 3 tests
+
+3 Pass
+Pass	The transform property with ease on ::view-transition-group()
+Pass	The sizing properties with linear on ::view-transition-group()
+Pass	Changing the timing function of ::view-transition-group() when animating

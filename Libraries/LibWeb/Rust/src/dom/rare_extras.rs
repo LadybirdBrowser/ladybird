@@ -38,6 +38,7 @@ use super::hooks;
 use super::node_ref::NodeRef;
 use super::top_layer::TopLayerField;
 use super::trace::WrappableMember;
+use super::view_transition_tree::ViewTransitionField;
 use crate::css::scroll_state::DocumentScrollStateField;
 use crate::css::style::element_parts::PartNamesField;
 use crate::html::attr_associated::ExplicitlySetAttrElements;
@@ -155,6 +156,8 @@ pub(crate) struct RarerExtras {
     pub(crate) document_scroll_state: DocumentScrollStateField,
     /// The translator of a document.
     pub(crate) document_translator: DocumentTranslatorField,
+    /// The view transition tree of a document, or the pseudo-element an element of such a tree stands for.
+    pub(crate) view_transition: ViewTransitionField,
 }
 
 impl RareExtras {
@@ -199,6 +202,7 @@ unsafe impl Trace for RareExtrasField {
                 rarer.document_focus.trace(visitor);
                 rarer.document_scroll_state.trace(visitor);
                 rarer.document_translator.trace(visitor);
+                rarer.view_transition.trace(visitor);
             }
         }
     }

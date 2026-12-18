@@ -1,0 +1,9 @@
+Harness status: OK
+
+Found 4 tests
+
+4 Pass
+Pass	:only-child should match because ::view-transition-group is generated for root element only
+Pass	:only-child should not match because ::view-transition-group is generated for multiple elements
+Pass	:only-child should match because ::view-transition-group is generated for sub element only
+Pass	:only-child should not match because ::view-transition-group is generated for multiple sub elements

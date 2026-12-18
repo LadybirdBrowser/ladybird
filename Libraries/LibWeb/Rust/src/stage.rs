@@ -329,6 +329,7 @@ ffi_entry!(crate::dom::element_factory::MainThreadFfiEntry);
 ffi_entry!(crate::dom::attr::MainThreadFfiEntry);
 ffi_entry!(crate::dom::node_objects::MainThreadFfiEntry);
 ffi_entry!(crate::dom::element_objects::MainThreadFfiEntry);
+ffi_entry!(crate::dom::view_transition_tree::MainThreadFfiEntry);
 
 #[cfg(test)]
 mod tests {

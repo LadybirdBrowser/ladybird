@@ -43,6 +43,10 @@ public:
     {
         if (!m_owner_element)
             return {};
+        if (m_owner_pseudo_element.has_value()) {
+            if (auto element = view_transition_tree_element())
+                return DOM::AbstractElement { *element };
+        }
         return DOM::AbstractElement { m_owner_element.as_nonnull(), m_owner_pseudo_element, owner_name_argument() };
     }
     void set_owner_node(Optional<DOM::AbstractElement>);
@@ -65,6 +69,9 @@ protected:
         Yes,
     };
     explicit CSSStyleDeclaration(Computed);
+
+    // The element of a view transition tree that stands for the owner node, while the tree holds one.
+    GC::Ptr<DOM::Element> view_transition_tree_element() const;
 
     virtual void visit_edges(GC::Cell::Visitor&) override;
 

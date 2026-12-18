@@ -1050,6 +1050,21 @@ impl ProjectionWriter {
         }
     }
 
+    /// Make `root` the root of the view transition tree of `host`, or leave `host` none where `root` is none. The
+    /// shadow root of `host` stays as it is.
+    pub(in crate::css::style) fn set_view_transition_root(&mut self, host: StyleNodeID, root: Option<StyleNodeID>) {
+        let previous_root = self.edit_shadow(host, |links| std::mem::replace(&mut links.view_transition_root, root));
+        if let Some(previous_root) = previous_root
+            && Some(previous_root) != root
+            && self.host_of(previous_root) == Some(host)
+        {
+            self.edit_shadow(previous_root, |links| links.host = None);
+        }
+        if let Some(root) = root {
+            self.edit_shadow(root, |links| links.host = Some(host));
+        }
+    }
+
     /// Replace the ordered list of nodes `slot` has assigned to it. An element's own slot arrives
     /// with its links; a text node has none, so this is where its slot comes from.
     pub(in crate::css::style) fn set_assigned_nodes(&mut self, slot: StyleNodeID, nodes: &[StyleNodeID]) {

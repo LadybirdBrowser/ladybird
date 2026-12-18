@@ -521,32 +521,41 @@ fn collect_pending_style_arrival_roots(
     decision: &mut HiddenChildArrivalDecision<'_>,
 ) -> bool {
     let mut waits_below = false;
-    let mut visit = |child: NodeRef, roots: &mut PendingArrivalRoots<'_, '_>| {
-        if child.is_element() && has(child, CPP_NODE_CHILD_STYLE_ARRIVALS_WAIT) {
-            if decision.waiting_children_can_go_on_waiting(main_thread, child) {
-                waits_below = true;
-                return;
-            }
-            release_waiting_children(&decision.host.engine_memo().arrivals, child);
-        }
-        if has(child, CPP_NODE_STYLE_ARRIVAL_PENDING) {
-            let children_wait = decision.children_of_arrival_can_wait(main_thread, child);
-            roots.push(child, children_wait);
-            waits_below |= children_wait;
-        } else if has(child, CPP_NODE_DESCENDANT_STYLE_ARRIVAL_PENDING) {
-            waits_below |= collect_pending_style_arrival_roots(main_thread, child, roots, decision);
-        }
-    };
     if let Some(shadow_root) = node.shadow_root() {
-        visit(shadow_root, roots);
+        waits_below |= collect_pending_style_arrival_roots_of_child(main_thread, shadow_root, roots, decision);
     }
     let mut child = node.first_child();
     while let Some(current) = child {
-        visit(current, roots);
+        waits_below |= collect_pending_style_arrival_roots_of_child(main_thread, current, roots, decision);
         child = current.next_sibling();
     }
     set(node, CPP_NODE_DESCENDANT_STYLE_ARRIVAL_PENDING, waits_below);
     waits_below
+}
+
+/// The subtrees waiting to arrive at or below `child`, a child or shadow root of a node on the path the walk of
+/// [`collect_pending_style_arrival_roots`] follows, and whether anything still waits below it once they arrive.
+fn collect_pending_style_arrival_roots_of_child(
+    main_thread: &mut MainThread<'_>,
+    child: NodeRef,
+    roots: &mut PendingArrivalRoots<'_, '_>,
+    decision: &mut HiddenChildArrivalDecision<'_>,
+) -> bool {
+    if child.is_element() && has(child, CPP_NODE_CHILD_STYLE_ARRIVALS_WAIT) {
+        if decision.waiting_children_can_go_on_waiting(main_thread, child) {
+            return true;
+        }
+        release_waiting_children(&decision.host.engine_memo().arrivals, child);
+    }
+    if has(child, CPP_NODE_STYLE_ARRIVAL_PENDING) {
+        let children_wait = decision.children_of_arrival_can_wait(main_thread, child);
+        roots.push(child, children_wait);
+        children_wait
+    } else if has(child, CPP_NODE_DESCENDANT_STYLE_ARRIVAL_PENDING) {
+        collect_pending_style_arrival_roots(main_thread, child, roots, decision)
+    } else {
+        false
+    }
 }
 
 /// The closest common ancestor, including either node, of two nodes in one tree.
@@ -703,7 +712,17 @@ fn take_in_pending_style_arrivals(
             _ => Some(document),
         };
         if let Some(root) = walk_from {
-            let waits_below = collect_pending_style_arrival_roots(main_thread, root, &mut roots, &mut decision);
+            let mut waits_below = collect_pending_style_arrival_roots(main_thread, root, &mut roots, &mut decision);
+            // NB: The view transition tree hangs off the document element, but is no shadow-including descendant of
+            //     it, and arrives after it. A node that waits in it starts the walk at the document, as a node of a
+            //     shadow tree does.
+            if root == document
+                && let Some(tree_root) = crate::dom::view_transition_tree::view_transition_tree_root(document)
+                && collect_pending_style_arrival_roots_of_child(main_thread, tree_root, &mut roots, &mut decision)
+            {
+                waits_below = true;
+                set(document, CPP_NODE_DESCENDANT_STYLE_ARRIVAL_PENDING, true);
+            }
             for ancestor in root.ancestors() {
                 set(ancestor, CPP_NODE_DESCENDANT_STYLE_ARRIVAL_PENDING, waits_below);
             }

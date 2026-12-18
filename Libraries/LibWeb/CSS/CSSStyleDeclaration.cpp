@@ -99,6 +99,11 @@ void CSSStyleDeclaration::visit_edges(GC::Cell::Visitor& visitor)
     visitor.visit(m_rust_owner);
 }
 
+GC::Ptr<DOM::Element> CSSStyleDeclaration::view_transition_tree_element() const
+{
+    return as_if<DOM::Element>(DOM::RustFFI::rust_dom_view_transition_tree_element(m_owner_element.ptr(), to_underlying(*m_owner_pseudo_element), owner_name_argument().raw_identity()));
+}
+
 void CSSStyleDeclaration::set_owner_node(Optional<DOM::AbstractElement> owner_node)
 {
     if (!owner_node.has_value()) {

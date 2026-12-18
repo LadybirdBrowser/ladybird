@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<style>
+    #a { width: 100px; height: 50px; view-transition-name: a; }
+    p { margin: 0; font-size: 20px; line-height: 20px; }
+    ::view-transition-old(*),
+    ::view-transition-new(*) { animation-play-state: paused; }
+</style>
+<div id="a"></div>
+<p>Some text to select</p>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const describe = node => {
+            if (!node)
+                return "none";
+            return `${node.nodeName} in ${node.getRootNode() === document ? "the document" : "another tree"}`;
+        };
+        const drag = () => {
+            getSelection().removeAllRanges();
+            internals.mouseDown(10, 60);
+            internals.mouseMove(80, 60);
+            internals.mouseUp(80, 60);
+            const selection = getSelection();
+            return `anchor ${describe(selection.anchorNode)}, focus ${describe(selection.focusNode)}, ${selection.isCollapsed ? "collapsed" : "not collapsed"}`;
+        };
+
+        const transition = document.startViewTransition();
+        await transition.ready;
+        println(`drag during the transition: ${drag()}`);
+        println(`caret position during the transition: ${document.caretPositionFromPoint(10, 60)}`);
+
+        transition.skipTransition();
+        await transition.finished;
+        println(`drag after the transition: ${drag()}`);
+        done();
+    });
+</script>

@@ -50,16 +50,26 @@ impl ElementMatch {
         )
     }
 
-    pub(super) fn styles(&self, state: &RetainedState, index: &RuleIndex, target: super::PseudoElementTarget) -> bool {
+    /// Whether the entry styles the pseudo-element `target`, or the element itself, where `target` names it. A named view
+    /// transition pseudo-element is an only child where `is_only_child`.
+    pub(super) fn styles(
+        &self,
+        state: &RetainedState,
+        index: &RuleIndex,
+        target: super::PseudoElementTarget,
+        is_only_child: bool,
+    ) -> bool {
         use super::super::publication::pseudo_kind;
         self.pseudo_kind == target.kind
             && match target.kind {
                 pseudo_kind::HIGHLIGHT => index.entry_styles_custom_highlight(self.entry, target.name),
-                kind if pseudo_kind::is_named_view_transition(kind) => index.entry_styles_view_transition(
-                    self.entry,
-                    target.name,
-                    state.view_transition_classes(target.name),
-                ),
+                kind if pseudo_kind::is_named_view_transition(kind) => {
+                    index.entry_styles_view_transition(
+                        self.entry,
+                        target.name,
+                        state.view_transition_classes(target.name),
+                    ) && (is_only_child || !index.entry_styles_only_child_view_transition_pseudo_element(self.entry))
+                }
                 _ => true,
             }
     }

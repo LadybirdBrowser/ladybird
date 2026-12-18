@@ -16,6 +16,7 @@ unsafe extern "C" {
     fn web_dom_document_ensure_dynamic_view_transition_style_sheet(document: *mut c_void);
     fn web_dom_document_set_dynamic_view_transition_style_sheet_rules(document: *mut c_void, rules: usize);
     fn web_dom_document_set_rendering_suppression_for_view_transitions(document: *mut c_void, value: bool);
+    fn web_view_transition_document_request_rendering_update(document: *mut c_void);
     fn web_view_transition_document_set_captured_classes(
         document: *mut c_void,
         names: *const usize,
@@ -38,6 +39,7 @@ unsafe extern "C" {
     fn web_view_transition_element_skips_its_contents(element: *mut c_void) -> bool;
     fn web_view_transition_element_flat_tree_parent_element(element: *mut c_void) -> *mut c_void;
     fn web_view_transition_element_set_captured_in_a_view_transition(element: *mut c_void, value: bool);
+    fn web_view_transition_element_computed_values(element: *mut c_void, values: *mut [usize; 6]);
 }
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -66,6 +68,12 @@ impl CppDocument {
     pub(super) fn set_rendering_suppression_for_view_transitions(&self, value: bool) {
         // SAFETY: The Document is live.
         unsafe { web_dom_document_set_rendering_suppression_for_view_transitions(self.as_ptr(), value) };
+    }
+
+    /// Asks for a rendering update of the document.
+    pub(super) fn request_rendering_update(&self) {
+        // SAFETY: The Document is live.
+        unsafe { web_view_transition_document_request_rendering_update(self.as_ptr()) };
     }
 
     /// Has the selectors of the named view transition pseudo-elements match their classes against `classes`: each is a
@@ -106,6 +114,16 @@ impl CppNavigable {
 }
 
 impl CppElement {
+    /// The serializations of the computed values for the element, which has a computed style, of writing-mode,
+    /// direction, text-orientation, mix-blend-mode, backdrop-filter and color-scheme.
+    pub(super) fn captured_computed_values(&self) -> [Utf16String; 6] {
+        let mut values = [0; 6];
+        // SAFETY: The element is live, and LibWeb writes the values.
+        unsafe { web_view_transition_element_computed_values(self.as_ptr(), &raw mut values) };
+        // SAFETY: LibWeb hands over the text of each value.
+        values.map(|value| unsafe { Utf16String::from_raw_owned(value) })
+    }
+
     /// https://drafts.csswg.org/css-images-4/#element-not-rendered
     pub(super) fn is_rendered(&self) -> bool {
         // SAFETY: The element is live.

@@ -317,6 +317,8 @@ pub struct DomHooks {
     pub begin_removing_all_children: unsafe extern "C" fn(parent: RawNodeRef) -> ChildrenRemoval,
     /// See [`end_removing_all_children`].
     pub end_removing_all_children: unsafe extern "C" fn(parent: RawNodeRef),
+    /// See [`document_element_leaves`].
+    pub document_element_leaves: unsafe extern "C" fn(document: RawNodeRef),
     /// See [`prepare_removal`].
     pub prepare_removal: unsafe extern "C" fn(
         node: RawNodeRef,
@@ -648,6 +650,8 @@ pub struct ElementStepHooks {
     /// See [`create_user_agent_shadow_root`].
     pub create_user_agent_shadow_root:
         unsafe extern "C" fn(host: RawNodeRef, manual_slot_assignment: bool) -> RawNodeRef,
+    /// See [`create_view_transition_tree_root`].
+    pub create_view_transition_tree_root: unsafe extern "C" fn(host: RawNodeRef) -> RawNodeRef,
     /// See [`obtain_theme_color`].
     pub obtain_theme_color: unsafe extern "C" fn(document: RawNodeRef),
     /// See [`obtain_supported_color_schemes`].
@@ -1319,6 +1323,11 @@ pub enum ShadowHostPseudoElement {
     SliderThumb,
     FileSelectorButton,
     DetailsContent,
+    ViewTransition,
+    ViewTransitionGroup,
+    ViewTransitionImagePair,
+    ViewTransitionOld,
+    ViewTransitionNew,
 }
 
 /// Makes `element`, an element of the internal shadow tree of its shadow host, the element of `pseudo_element` of that
@@ -2733,6 +2742,16 @@ pub(crate) fn create_user_agent_shadow_root(
     unsafe { (hooks(main_thread).element_steps.create_user_agent_shadow_root)(host, manual_slot_assignment) }
 }
 
+/// Makes a closed shadow root without children, which is user agent internal, whose host is `host`, but which is not the
+/// shadow root of `host`, and returns it.
+///
+/// Allocates. Runs no script.
+#[inline]
+pub(crate) fn create_view_transition_tree_root(main_thread: &mut MainThread<'_>, host: NodeRef) -> NodeRef {
+    // SAFETY: The callback is called on the main thread with a live element.
+    unsafe { (hooks(main_thread).element_steps.create_view_transition_tree_root)(host) }
+}
+
 /// A step that C++ takes for a datalist element, whose options the input elements that use it as their suggestions
 /// source element show, see [`data_list_step`].
 #[repr(u8)]
@@ -3778,6 +3797,15 @@ pub(crate) fn begin_removing_all_children(main_thread: &mut MainThread<'_>, pare
 /// The steps of removing all children of `parent` that concern only `parent`, and so run once after the last child is
 /// removed: runs the children changed steps for `parent`.
 ///
+/// Ends the active view transition of `document`, if it has one, as its document element is about to be removed.
+///
+/// Runs no script. Changes the internal tree of the transition alone.
+#[inline]
+pub(crate) fn document_element_leaves(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    // SAFETY: The callback is called on the main thread with a live document.
+    unsafe { (hooks(main_thread).document_element_leaves)(document) }
+}
+
 /// Can run script, allocate and change the tree.
 #[inline]
 pub(crate) fn end_removing_all_children(main_thread: &mut MainThread<'_>, parent: NodeRef) {

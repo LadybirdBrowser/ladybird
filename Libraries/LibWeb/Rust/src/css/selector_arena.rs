@@ -1407,6 +1407,34 @@ impl<'a> Selector<'a> {
         Some((argument, selector.identifier_identities))
     }
 
+    /// The process style atom of the view transition name the named view transition pseudo-element this selector ends
+    /// in gives, or none where it gives `*` or no name, or ends in no such pseudo-element.
+    #[must_use]
+    pub fn target_view_transition_name(self) -> Option<StyleAtomID> {
+        let (argument, identities) = self.target_view_transition_argument()?;
+        match argument.name? {
+            TransitionNameSelector::Name(_) => identities.first().copied(),
+            TransitionNameSelector::Universal => None,
+        }
+    }
+
+    /// Whether the selector ends in a named view transition pseudo-element followed by `:only-child`, which matches only
+    /// where that pseudo-element has no siblings.
+    /// https://drafts.csswg.org/css-view-transitions-1/#pseudo-root
+    #[must_use]
+    pub fn targets_only_child_view_transition_pseudo_element(self) -> bool {
+        self.target_view_transition_argument().is_some()
+            && self
+                .first_compound()
+                .simple_selectors
+                .after_first()
+                .iter()
+                .any(|simple| {
+                    matches!(simple, SimpleSelector::PseudoClass(pseudo_class)
+                    if pseudo_class.pseudo_class == PseudoClassType::OnlyChild)
+                })
+    }
+
     /// Whether the named view transition pseudo-element this selector ends in is one whose view transition name is
     /// `name`, and whose captured element has the class list `classes`.
     #[must_use]

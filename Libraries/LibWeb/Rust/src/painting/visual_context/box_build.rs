@@ -265,7 +265,7 @@ impl PositionedDescendants {
         }
         let mut used = Self::default();
         paint_order::for_each_paint_child(arena, slot, |child| {
-            match style_queries::position(arena, child) {
+            match style_queries::placement_position(arena, child) {
                 positioning::ABSOLUTE => used.absolute = true,
                 positioning::FIXED => used.fixed = true,
                 _ => {}
@@ -293,7 +293,7 @@ pub(crate) fn build_box_visual_context_nodes<Arena: PaintableRowsRead>(
     positioned_descendants: &mut crate::cow_map::CowMap<NodeSlotId, PositionedDescendants>,
 ) -> PaintableVisualContextAssignment {
     let layout_arena = env.layout_arena;
-    let position = crate::painting::style_queries::position(layout_arena, slot);
+    let position = crate::painting::style_queries::placement_position(layout_arena, slot);
     let is_fixed = position == crate::css::css_enums::positioning::FIXED;
     let is_absolute = position == crate::css::css_enums::positioning::ABSOLUTE;
     let is_sticky = position == crate::css::css_enums::positioning::STICKY;

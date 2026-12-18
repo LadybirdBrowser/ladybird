@@ -3254,15 +3254,19 @@ void Element::refresh_computed_style(Layout::BegunRead const& read, Optional<CSS
 
 void Element::set_associated_shadow_host_pseudo_element(CSS::PseudoElement type)
 {
-    VERIFY(CSS::is_element_reference_pseudo_element(type));
+    // NB: An element of a view transition tree stands for a view transition pseudo-element of its originating element,
+    //     which has many of one kind, and takes it before it joins the tree. See Rust/src/dom/view_transition_tree.rs.
+    if (!first_is_one_of(type, CSS::PseudoElement::ViewTransition, CSS::PseudoElement::ViewTransitionGroup, CSS::PseudoElement::ViewTransitionImagePair, CSS::PseudoElement::ViewTransitionOld, CSS::PseudoElement::ViewTransitionNew)) {
+        VERIFY(CSS::is_element_reference_pseudo_element(type));
 
-    auto& root = this->root();
-    VERIFY(is<ShadowRoot>(root));
+        auto& root = this->root();
+        VERIFY(is<ShadowRoot>(root));
 
-    auto& shadow_root = as<ShadowRoot>(root);
-    VERIFY(shadow_root.host());
+        auto& shadow_root = as<ShadowRoot>(root);
+        VERIFY(shadow_root.host());
 
-    shadow_root.host()->register_element_reference_pseudo_element(type, *this);
+        shadow_root.host()->register_element_reference_pseudo_element(type, *this);
+    }
 
     ensure_element_rare_data().associated_shadow_host_pseudo_element = type;
     CSS::StyleEngineFFI::style_engine_record_element_facts(this, CSS::StyleEngineFFI::ELEMENT_FACTS_ALL);
@@ -4107,7 +4111,7 @@ Optional<Utf16FlyString> Element::document_scoped_view_transition_name()
     // Return a unique string starting with "-ua-". The string should remain consistent and unique for this element and
     // Document, at least for the lifetime of element's node document's active view transition.
     // NB: This is the used value of match-element.
-    if (values->view_transition_name_is_match_element())
+    if (values->view_transition_name_is_match_element() && in_a_document_tree())
         return Utf16FlyString { Utf16String::formatted("-ua-match-element-{}", unique_id().value()) };
 
     auto scoped_view_transition_name = values->view_transition_name_value();
@@ -4116,9 +4120,9 @@ Optional<Utf16FlyString> Element::document_scoped_view_transition_name()
     //    scopedViewTransitionName.
     // FIXME: Properly handle tree-scoping of the name here.
     //        (see https://drafts.csswg.org/css-view-transitions-1/#propdef-view-transition-name , "Each view transition name is a tree-scoped name.")
-    if (true) {
+    // NB: Until then, the name of an element in a shadow tree is taken as a name of that tree.
+    if (scoped_view_transition_name.has_value() && in_a_document_tree())
         return scoped_view_transition_name;
-    }
 
     // 3. Otherwise, return none.
     return {};

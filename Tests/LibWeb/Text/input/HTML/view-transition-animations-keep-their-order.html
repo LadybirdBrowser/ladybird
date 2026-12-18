@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<style>
+    :root { view-transition-name: none; }
+    #a { width: 50px; height: 50px; view-transition-name: a; }
+    #b { animation: slide 1000s linear; }
+    ::view-transition-group(*) { animation: slide 1000s linear; }
+    @keyframes slide { to { margin-left: 10px; } }
+</style>
+<div id="a"></div>
+<div id="b"></div>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const transition = document.startViewTransition();
+        await transition.ready;
+        const order = () => document.getAnimations()
+            .map(animation => (animation.effect.target.id || animation.effect.target.localName) + (animation.effect.pseudoElement ?? ""))
+            .join(", ");
+        const first = order();
+        println(first);
+        // The order holds however many times it is asked for.
+        let changes = 0;
+        for (let i = 0; i < 400; ++i)
+            changes += order() !== first;
+        println(`changes: ${changes}`);
+        transition.skipTransition();
+        await transition.finished;
+        done();
+    });
+</script>

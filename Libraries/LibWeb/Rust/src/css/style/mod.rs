@@ -311,6 +311,9 @@ pub struct RetainedState {
     /// pseudo-elements when the host published them; [`RetainedState::backing_elements`] reads the
     /// ones that still do.
     backing_elements: crate::cow_map::CowMap<StyleNodeID, SmallVec<[StyleNodeID; 2]>>,
+    /// The view transition name of each element of a view transition tree that stands for a named view transition
+    /// pseudo-element, as the host published it.
+    view_transition_names: crate::cow_map::CowMap<StyleNodeID, StyleAtomID>,
     /// The names of the CSS animations the host holds for each element, which the computation of
     /// its animation definitions matches them against.
     css_defined_animations: crate::fork::ForkShared<animations::CssDefinedAnimations>,

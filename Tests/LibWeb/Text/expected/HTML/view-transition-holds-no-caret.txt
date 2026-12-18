@@ -1,0 +1,3 @@
+drag during the transition: anchor none, focus none, collapsed
+caret position during the transition: null
+drag after the transition: anchor #text in the document, focus #text in the document, not collapsed

@@ -1,0 +1,19 @@
+html without subtree: 0
+document and html subtree agree: true
+-ua-view-transition-group-anim-1st on html ::view-transition-group(\31 st)
+-ua-view-transition-fade-out on html ::view-transition-old(\31 st)
+-ua-mix-blend-mode-plus-lighter on html ::view-transition-old(\31 st)
+-ua-view-transition-fade-in on html ::view-transition-new(\31 st)
+-ua-mix-blend-mode-plus-lighter on html ::view-transition-new(\31 st)
+animationstart: -ua-mix-blend-mode-plus-lighter at html ::view-transition-new(\31 st)
+animationstart: -ua-mix-blend-mode-plus-lighter at html ::view-transition-old(\31 st)
+animationstart: -ua-view-transition-fade-in at html ::view-transition-new(\31 st)
+animationstart: -ua-view-transition-fade-out at html ::view-transition-old(\31 st)
+animationstart: -ua-view-transition-group-anim-1st at html ::view-transition-group(\31 st)
+scripted: Animation on html ::view-transition-group(\31 st), group opacity 0.5
+constructed: Animation on html ::view-transition-old(\31 st), old translate 20px
+with script animations: 7
+commitStyles: NoModificationAllowedError, NoModificationAllowedError
+after the transition: -ua-view-transition-group-anim-1st on html ::view-transition-group(\31 st), Animation on html ::view-transition-group(\31 st)
+after a garbage collection: -ua-view-transition-group-anim-1st on html ::view-transition-group(\31 st), Animation on html ::view-transition-group(\31 st)
+animations left: 0

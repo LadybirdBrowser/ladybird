@@ -952,6 +952,17 @@ pub(super) mod pseudo_kind {
         )
     }
 
+    /// https://drafts.csswg.org/css-view-transitions-1/#view-transition-pseudo-elements
+    pub(in crate::css::style) const fn is_view_transition(kind: u8) -> bool {
+        kind == crate::css::selector::PseudoElementType::ViewTransition as u8 || is_named_view_transition(kind)
+    }
+
+    /// A ::view-transition-old() or a ::view-transition-new(), which shows a captured image as its replaced content.
+    pub(in crate::css::style) const fn is_view_transition_image(kind: u8) -> bool {
+        use crate::css::selector::PseudoElementType;
+        kind == PseudoElementType::ViewTransitionOld as u8 || kind == PseudoElementType::ViewTransitionNew as u8
+    }
+
     /// https://drafts.csswg.org/css-view-transitions-1/#named-view-transition-pseudo
     pub(in crate::css::style) const fn is_named_view_transition(kind: u8) -> bool {
         use crate::css::selector::PseudoElementType;

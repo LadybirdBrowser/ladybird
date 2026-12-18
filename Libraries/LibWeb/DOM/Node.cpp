@@ -2194,6 +2194,8 @@ extern "C" {
 // Defined in Bindings/Rust/src/dom/mutation_observer.rs.
 void web_mutation_observer_enqueue_records(size_t type, void* target, RustFFI::MutationRecordFacts const*, void* added_nodes, void* removed_nodes, void* previous_sibling, void* next_sibling, ReadonlySpan<RustFFI::InterestedObserver> interested_observers);
 void web_mutation_observer_append_to_transient_node_set(MutationObserver* observer, void* node);
+// Defined in Bindings/Rust/src/view_transition/document_view_transitions.rs.
+void web_rust_document_end_view_transition_as_document_element_leaves(Document const&);
 }
 
 // NB: Only the focused select takes typed keys, so one type-ahead search serves every select, rather than each select
@@ -3818,6 +3820,20 @@ public:
         return shadow_root.ptr();
     }
 
+    static Node* create_view_transition_tree_root(Node* host)
+    {
+        auto& element = as<Element>(*host);
+        auto shadow_root = ShadowRoot::create(element.document(), element, ShadowRootMode::Closed);
+        shadow_root->set_user_agent_internal(true);
+        return shadow_root.ptr();
+    }
+
+    static void document_element_leaves(Node* document)
+    {
+        if (as<Document>(*document).has_active_view_transition())
+            web_rust_document_end_view_transition_as_document_element_leaves(as<Document>(*document));
+    }
+
     static void data_list_step(Node* data_list, RustFFI::DataListStep step, Node* root)
     {
         auto& element = as<HTML::HTMLDataListElement>(*data_list);
@@ -3989,6 +4005,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .schedule_list_item_renumbering_for_list_owner = RustDOMHooks::schedule_list_item_renumbering_for_list_owner,
     .begin_removing_all_children = RustDOMHooks::begin_removing_all_children,
     .end_removing_all_children = RustDOMHooks::end_removing_all_children,
+    .document_element_leaves = RustDOMHooks::document_element_leaves,
     .prepare_removal = RustDOMHooks::prepare_removal,
     .after_removal_unlink = RustDOMHooks::after_removal_unlink,
     .finish_removal = RustDOMHooks::finish_removal,
@@ -4045,6 +4062,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .dom_token_list_attribute_changed = web_dom_token_list_attribute_changed,
         .run_reset_algorithm = RustDOMHooks::run_reset_algorithm,
         .create_user_agent_shadow_root = RustDOMHooks::create_user_agent_shadow_root,
+        .create_view_transition_tree_root = RustDOMHooks::create_view_transition_tree_root,
         .obtain_theme_color = RustDOMHooks::obtain_theme_color,
         .obtain_supported_color_schemes = RustDOMHooks::obtain_supported_color_schemes,
         .set_referrer_policy_from_meta_content = RustDOMHooks::set_referrer_policy_from_meta_content,

@@ -322,6 +322,10 @@ pub enum DomPaintFact {
     /// The node is an element HTML classifies as a devolvable widget.
     /// https://drafts.csswg.org/css-ui/#devolvable
     DevolvableWidget = 1 << 4,
+    /// The node is the element that stands for a ::view-transition. Its containing block is the snapshot containing
+    /// block, so its box stays where the viewport is as the document scrolls, as a fixed positioned box does.
+    /// https://drafts.csswg.org/css-view-transitions-1/#snapshot-containing-block
+    ViewTransitionLayer = 1 << 5,
 }
 
 #[cfg(test)]

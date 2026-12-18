@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Pass
+Pass	properties of pseudo elements in update callback
+Pass	properties of pseudo elements outside of transition

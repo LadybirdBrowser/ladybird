@@ -293,6 +293,14 @@ impl RetainedState {
         self.html_element_namespace = namespace;
     }
 
+    /// The view transition name of the named view transition pseudo-element `node` stands for, or none.
+    pub(super) fn view_transition_name(&self, node: StyleNodeID) -> StyleAtomID {
+        self.view_transition_names
+            .get(&node)
+            .copied()
+            .unwrap_or(StyleAtomID::NONE)
+    }
+
     /// The class list of the captured element of the view transition name `name`, or none where no element of that
     /// name is captured.
     pub(super) fn view_transition_classes(&self, name: StyleAtomID) -> &[StyleAtomID] {
@@ -1743,6 +1751,7 @@ impl StyleEngine {
                 held_pseudo_style_records: Default::default(),
                 tick_shown: Default::default(),
                 backing_elements: Default::default(),
+                view_transition_names: Default::default(),
                 css_defined_animations: Default::default(),
                 animation_keyframes: Default::default(),
                 position_try_rules: Default::default(),
@@ -2067,6 +2076,7 @@ impl StyleEngine {
         &mut self,
         projection: super::pipeline::projection::ProjectionPublication,
         backing_elements: &[StyleNodeID],
+        view_transition_names: &[(StyleNodeID, StyleAtomID)],
         declarations: &[super::bridge::FfiElementDeclarationDelta],
     ) {
         let moves_links = projection.moves_links();
@@ -2078,6 +2088,9 @@ impl StyleEngine {
         }
         for &node in backing_elements {
             self.retained.note_backing_element(node);
+        }
+        for &(node, name) in view_transition_names {
+            self.retained.view_transition_names.insert(node, name);
         }
         self.record_element_declaration_deltas(declarations);
         if moves_links {
@@ -2658,6 +2671,7 @@ impl RetainedState {
             // Empty but while a clock frame runs, which no retirement reaches.
             tick_shown: _,
             backing_elements,
+            view_transition_names,
             css_defined_animations,
             animation_keyframes: _,
             position_try_rules: _,
@@ -2739,6 +2753,9 @@ impl RetainedState {
         size_container_queries.retire(node);
         if backing_elements.contains_key(&node) {
             backing_elements.remove(&node);
+        }
+        if view_transition_names.contains_key(&node) {
+            view_transition_names.remove(&node);
         }
         held_style_records.set(node, None);
         held_pseudo_style_records.remove(&node);

@@ -353,7 +353,11 @@ pub(crate) fn record_element_facts(main_thread: &mut MainThread<'_>, element: No
             .borrow_mut()
             .writes()
             .set_element_backing_pseudo_kind(node, associated_pseudo_kind_plus_one);
-        if associated_pseudo_kind_plus_one != 0 {
+        // NB: The elements of a view transition tree keep the name they arrived with.
+        if associated_pseudo_kind_plus_one
+            .checked_sub(1)
+            .is_some_and(|kind| !super::publication::pseudo_kind::is_view_transition(kind))
+        {
             memo.note_backing_element(node);
         }
     }

@@ -623,9 +623,14 @@ struct Scratch<'a> {
     absolutized: crate::css::style_compute::AbsolutizedValues,
     custom_property_stores: super::custom_properties::StoreCache,
     revalidation_matches: Vec<ElementMatch>,
-    /// Whether the shadow host the scratch styled last moved the matches of its pseudo-elements
-    /// that elements of its shadow tree stand for, which are restyled with it then.
-    backing_elements_moved: bool,
+    /// Which trees of elements standing for the pseudo-elements of the host the scratch styled
+    /// last it moved the matches of, which are restyled with it then.
+    backing_trees_moved: BackingTreesMoved,
+    /// The matches of the host of the view transition tree the scratch styles elements of this
+    /// pass, which it matches once for the whole tree.
+    view_transition_host_matches: Option<ViewTransitionHostMatches>,
+    /// The host's matches for the view transition pseudo-element of the element styled last.
+    view_transition_matches: Vec<ElementMatch>,
     /// What `LIBWEB_STYLE_AUDIT_CACHES` found of what the pass reused, where it is set.
     cache_audit: Option<Box<cache_audit::CacheAudit>>,
     /// The pseudo-elements of the element styled last whose records came from the
@@ -661,7 +666,9 @@ impl<'a> Scratch<'a> {
             absolutized: Default::default(),
             custom_property_stores: Default::default(),
             revalidation_matches: Vec::new(),
-            backing_elements_moved: false,
+            backing_trees_moved: BackingTreesMoved::default(),
+            view_transition_host_matches: None,
+            view_transition_matches: Vec::new(),
             cache_audit: cache_audit::CacheAudit::for_pass(context),
             pseudo_element_cache_hits: SmallVec::new(),
         }
@@ -859,15 +866,17 @@ impl<'a> Scratch<'a> {
             self.forget_caches();
         }
         self.statistics.styled.push(node);
-        self.backing_elements_moved = false;
+        self.backing_trees_moved = BackingTreesMoved::default();
         self.gated = false;
         self.container_reads = None;
         self.pseudo_element_cache_hits.clear();
-        // The elements of a shadow tree standing for its host's pseudo-elements are styled from
-        // the host's matches for them, which no invalidation of theirs follows.
+        // The elements of a shadow tree or of a view transition tree standing for their host's
+        // pseudo-elements are styled from the host's matches for them, which no invalidation of
+        // theirs follows.
         let matched_before = state
             .projection
-            .shadow_root_of(node)
+            .pseudo_element_tree_roots(node)
+            .next()
             .map(|_| context.records.matches_of(node).cloned());
         let facts = state.projection.facts(node);
         // An element standing for its shadow host's pseudo-element is styled from the host's
@@ -947,7 +956,7 @@ impl<'a> Scratch<'a> {
             })?;
             let matches = context.records.insert_shared(node, record, identity);
             if let Some(before) = &matched_before {
-                scratch.backing_elements_moved = Self::moves_backing_elements(
+                scratch.backing_trees_moved = Self::moves_backing_elements(
                     context,
                     node,
                     before.as_ref().map(|before| &before[..]),
@@ -1036,7 +1045,7 @@ impl<'a> Scratch<'a> {
             match computed {
                 Ok((record, computed)) => {
                     if let Some(before) = &matched_before {
-                        self.backing_elements_moved = Self::moves_backing_elements(
+                        self.backing_trees_moved = Self::moves_backing_elements(
                             context,
                             node,
                             before.as_ref().map(|before| &before[..]),
@@ -1116,27 +1125,33 @@ impl<'a> Scratch<'a> {
         !unstyled && Self::children_are_styled(context, node)
     }
 
-    /// Whether the shadow host `node`, matching `after` where it matched `before`, moved the
-    /// matches of a pseudo-element an element of its shadow tree stands for.
+    /// Which trees of elements standing for pseudo-elements of the host `node`, matching `after`
+    /// where it matched `before`, it moved the matches of a pseudo-element of.
     fn moves_backing_elements(
         context: &PassContext<'_>,
         node: StyleNodeID,
         before: Option<&[u32]>,
         after: Option<impl Iterator<Item = u32>>,
-    ) -> bool {
+    ) -> BackingTreesMoved {
         let state = context.state;
+        let tree = &state.projection;
+        let shadow_root = tree.shadow_root_of(node);
+        let has_view_transition_tree = tree.view_transition_root_of(node).is_some();
         let pseudo_entries = |entries: &mut dyn Iterator<Item = u32>| -> SmallVec<[u32; 8]> {
             entries
                 .filter(|&entry| context.index.entries.view(entry as usize).pseudo_element())
                 .collect()
         };
         let (Some(before), Some(after)) = (before, after) else {
-            return true;
+            return BackingTreesMoved {
+                shadow_tree: shadow_root.is_some(),
+                view_transition_tree: has_view_transition_tree,
+            };
         };
         let before = pseudo_entries(&mut before.iter().copied());
         let after = pseudo_entries(&mut after.into_iter());
         if before == after {
-            return false;
+            return BackingTreesMoved::default();
         }
         let moved_kinds: SmallVec<[u8; 4]> = before
             .iter()
@@ -1144,27 +1159,29 @@ impl<'a> Scratch<'a> {
             .chain(after.iter().filter(|entry| !before.contains(entry)))
             .map(|&entry| context.index.entries.view(entry as usize).pseudo_kind())
             .collect();
-        let tree = &state.projection;
-        tree.shadow_root_of(node).is_some_and(|root| {
-            tree.preorder(root).skip(1).any(|element| {
-                state
-                    .projection
-                    .associated_pseudo_kind(element)
-                    .is_some_and(|kind| moved_kinds.contains(&kind))
-            })
-        })
+        BackingTreesMoved {
+            shadow_tree: shadow_root.is_some_and(|root| {
+                tree.preorder(root).skip(1).any(|element| {
+                    tree.associated_pseudo_kind(element)
+                        .is_some_and(|kind| moved_kinds.contains(&kind))
+                })
+            }),
+            // NB: Every element of a view transition tree stands for one of its host's pseudo-elements.
+            view_transition_tree: has_view_transition_tree
+                && moved_kinds.iter().any(|&kind| pseudo_kind::is_view_transition(kind)),
+        }
     }
 
-    /// Cascade `node` from its matches, or from the matches of the shadow host whose
-    /// pseudo-element it stands for where it is `backed`, and answer whether it matched.
+    /// Cascade `node` from its matches, or from the matches of the host whose pseudo-element it
+    /// stands for where it is `backed`, and answer whether it matched.
     fn cascade_element(
         &mut self,
         context: &PassContext<'_>,
         node: StyleNodeID,
-        backed: Option<(u8, StyleNodeID)>,
+        backed: Option<(super::PseudoElementTarget, StyleNodeID)>,
     ) -> bool {
         let state = context.state;
-        let Some((kind, host)) = backed else {
+        let Some((target, host)) = backed else {
             let matches = match self.gated {
                 true => &self.applied,
                 false => &self.matches,
@@ -1172,51 +1189,86 @@ impl<'a> Scratch<'a> {
             self.cascade.cascade_element(state, context.index, node, matches);
             return true;
         };
-        let projection = &state.projection;
-        let Some(host_facts) = projection.facts(host) else {
-            return false;
-        };
-        // The host is matched in its own tree, against the keys of its ancestors there.
-        let mut filter = AncestorFilter::new();
-        for row in projection
-            .ancestors(host)
-            .filter_map(|ancestor| projection.row_of(ancestor))
-        {
-            for key in super::ancestor_keys_of(row) {
-                filter.insert(key);
-            }
+        if pseudo_kind::is_view_transition(target.kind) {
+            return self.cascade_view_transition_element(context, node, target, host);
         }
         let mut host_matches = Vec::new();
-        let matched = self
-            .matcher
-            .match_element(host, host_facts, &filter, &mut host_matches)
-            .is_ok();
-        // The host's rules for its pseudo-element apply where their container conditions hold
-        // for that pseudo-element.
-        let index = context.index;
-        if index.has_gates() {
-            let mut last: Option<(ContainerGateID, bool)> = None;
-            host_matches.retain(|matched| {
-                let Some(gate) = index.gate_of_entry(matched.entry) else {
-                    return true;
-                };
-                match last {
-                    Some((last_gate, holds)) if last_gate == gate => holds,
-                    _ => {
-                        let verdict = gate_verdict(context, gate, host, Some(kind));
-                        let holds = verdict.matches;
-                        self.container_reads.get_or_insert_default().add_reads(verdict);
-                        last = Some((gate, holds));
-                        holds
-                    }
-                }
-            });
-        }
+        let matched = match_host(&mut self.matcher, &state.projection, host, &mut host_matches);
+        self.retain_matches_whose_gates_hold(context, host, target.kind, &mut host_matches);
         if matched {
             self.cascade
-                .cascade_backing_element(state, context.index, node, &host_matches, kind);
+                .cascade_backing_element(state, context.index, node, &host_matches, target, false);
         }
         matched
+    }
+
+    /// Keep those of `matches`, the host's matches for its pseudo-element of `kind`, whose
+    /// container conditions hold for that pseudo-element, which alone apply.
+    fn retain_matches_whose_gates_hold(
+        &mut self,
+        context: &PassContext<'_>,
+        host: StyleNodeID,
+        kind: u8,
+        matches: &mut Vec<ElementMatch>,
+    ) {
+        let index = context.index;
+        if !index.has_gates() {
+            return;
+        }
+        let mut last: Option<(ContainerGateID, bool)> = None;
+        matches.retain(|matched| {
+            let Some(gate) = index.gate_of_entry(matched.entry) else {
+                return true;
+            };
+            match last {
+                Some((last_gate, holds)) if last_gate == gate => holds,
+                _ => {
+                    let verdict = gate_verdict(context, gate, host, Some(kind));
+                    let holds = verdict.matches;
+                    self.container_reads.get_or_insert_default().add_reads(verdict);
+                    last = Some((gate, holds));
+                    holds
+                }
+            }
+        });
+    }
+
+    /// Cascade `node`, an element of the view transition tree of `host` standing for its
+    /// pseudo-element `target`, from the host's matches for that pseudo-element, and answer
+    /// whether the host matched. The host is matched once a pass for the whole tree, so that each
+    /// element reaches only the matches for its own pseudo-element.
+    fn cascade_view_transition_element(
+        &mut self,
+        context: &PassContext<'_>,
+        node: StyleNodeID,
+        target: super::PseudoElementTarget,
+        host: StyleNodeID,
+    ) -> bool {
+        if self
+            .view_transition_host_matches
+            .as_ref()
+            .is_none_or(|host_matches| host_matches.host != host)
+        {
+            let host_matches = ViewTransitionHostMatches::of(&mut self.matcher, context, host);
+            self.view_transition_host_matches = Some(host_matches);
+        }
+        let host_matches = self
+            .view_transition_host_matches
+            .as_ref()
+            .expect("the host was matched");
+        if !host_matches.matched {
+            return false;
+        }
+        let mut matches = std::mem::take(&mut self.view_transition_matches);
+        host_matches.matches_for(target, &mut matches);
+        self.retain_matches_whose_gates_hold(context, host, target.kind, &mut matches);
+        let projection = &context.state.projection;
+        let is_only_child =
+            projection.previous_element_sibling(node).is_none() && projection.next_element_sibling(node).is_none();
+        self.cascade
+            .cascade_backing_element(context.state, context.index, node, &matches, target, is_only_child);
+        self.view_transition_matches = matches;
+        true
     }
 
     /// Compute the styles of the pseudo-elements of `node` that generate a box, one kind at a time,
@@ -1364,7 +1416,7 @@ impl<'a> Scratch<'a> {
         // supply content before the cascade can possibly generate this one.
         let needs_content = generating && matches!(kind, pseudo_kind::BEFORE | pseudo_kind::AFTER);
         let has_rules = matches.iter().any(|matched| {
-            matched.styles(state, context.index, target)
+            matched.styles(state, context.index, target, false)
                 && (!needs_content
                     || state
                         .rules
@@ -1382,10 +1434,7 @@ impl<'a> Scratch<'a> {
         }
         // https://drafts.csswg.org/css-position-4/#backdrop
         // Only an element rendered in the top layer generates a ::backdrop box.
-        if generating
-            && kind == pseudo_kind::BACKDROP
-            && state.projection.adjustment_facts(node) & bridge::element_adjustment_fact::RENDERED_IN_TOP_LAYER == 0
-        {
+        if generating && kind == pseudo_kind::BACKDROP && !state.generates_backdrop(node) {
             return PseudoElementOutcome::Unstyled;
         }
         // https://drafts.csswg.org/css-pseudo-4/#highlight-cascade
@@ -2321,7 +2370,7 @@ impl<'a> Scratch<'a> {
         &mut self,
         context: &PassContext<'c>,
         node: StyleNodeID,
-        backed: Option<(u8, StyleNodeID)>,
+        backed: Option<(super::PseudoElementTarget, StyleNodeID)>,
     ) -> Option<MatchedKey<'c>> {
         if !context.uses_caches || backed.is_some() || context.state.is_quirks_table(node) {
             return None;
@@ -2910,6 +2959,100 @@ impl FirstComputation {
 
 type FirstComputations = [FirstComputation; 256];
 
+/// Match `host`, whose pseudo-elements elements of another tree stand for, in its own tree, against
+/// the keys of its ancestors there, into `matches`, and answer whether it matched.
+fn match_host(
+    matcher: &mut Matcher<'_>,
+    projection: &super::projection::Projection,
+    host: StyleNodeID,
+    matches: &mut Vec<ElementMatch>,
+) -> bool {
+    let Some(host_facts) = projection.facts(host) else {
+        return false;
+    };
+    let mut filter = AncestorFilter::new();
+    for row in projection
+        .ancestors(host)
+        .filter_map(|ancestor| projection.row_of(ancestor))
+    {
+        for key in super::ancestor_keys_of(row) {
+            filter.insert(key);
+        }
+    }
+    matcher.match_element(host, host_facts, &filter, matches).is_ok()
+}
+
+/// Which trees of elements standing for the pseudo-elements of a host a restyle of the host moved
+/// the matches of a pseudo-element of.
+#[derive(Clone, Copy, Default)]
+struct BackingTreesMoved {
+    shadow_tree: bool,
+    view_transition_tree: bool,
+}
+
+/// The matches of the host of a view transition tree, with where the matches for each of its view
+/// transition pseudo-elements are among them.
+struct ViewTransitionHostMatches {
+    host: StyleNodeID,
+    matched: bool,
+    matches: Vec<ElementMatch>,
+    /// The positions in `matches` of those for a kind of view transition pseudo-element that name
+    /// a view transition name, by the kind and the name, and of those that name none, by the kind
+    /// and no name.
+    positions: crate::fast_hash::FastMap<(u8, StyleAtomID), SmallVec<[u32; 4]>>,
+}
+
+impl ViewTransitionHostMatches {
+    fn of(matcher: &mut Matcher<'_>, context: &PassContext<'_>, host: StyleNodeID) -> Self {
+        let projection = &context.state.projection;
+        let mut host_matches = Self {
+            host,
+            matched: false,
+            matches: Vec::new(),
+            positions: Default::default(),
+        };
+        host_matches.matched = match_host(matcher, projection, host, &mut host_matches.matches);
+        for (position, matched) in host_matches.matches.iter().enumerate() {
+            if !pseudo_kind::is_view_transition(matched.pseudo_kind) {
+                continue;
+            }
+            let name = context
+                .index
+                .entry_view_transition_name(matched.entry)
+                .unwrap_or(StyleAtomID::NONE);
+            host_matches
+                .positions
+                .entry((matched.pseudo_kind, name))
+                .or_default()
+                .push(position as u32);
+        }
+        host_matches
+    }
+
+    /// The host's matches for the pseudo-element `target`, in the order of the host's matches,
+    /// into `matches`: those naming its name, and those naming none.
+    fn matches_for(&self, target: super::PseudoElementTarget, matches: &mut Vec<ElementMatch>) {
+        matches.clear();
+        let empty = SmallVec::new();
+        let named = match target.name.is_none() {
+            true => &empty,
+            false => self.positions.get(&(target.kind, target.name)).unwrap_or(&empty),
+        };
+        let unnamed = self.positions.get(&(target.kind, StyleAtomID::NONE)).unwrap_or(&empty);
+        let (mut named, mut unnamed) = (named.iter().peekable(), unnamed.iter().peekable());
+        loop {
+            let next = match (named.peek(), unnamed.peek()) {
+                (Some(&&a), Some(&&b)) if a < b => named.next(),
+                (Some(_) | None, Some(_)) => unnamed.next(),
+                (Some(_), None) => named.next(),
+                (None, None) => break,
+            };
+            let position = *next.expect("a position is left");
+            matches.push(self.matches[position as usize]);
+        }
+    }
+}
+
 /// The scratch of every thread of the pool, plus one for a traversal on the calling thread. Each
 /// is boxed, as a scratch is large and moving it costs more than the pass of one element.
 struct Scratches<'a> {
@@ -3079,9 +3222,16 @@ fn style_trees<'scope, 'a: 'scope>(
             }
             // The elements of a shadow tree standing for its host's pseudo-elements are styled
             // from the host's matches for them.
-            if restyled && std::mem::take(&mut scratch.backing_elements_moved) {
+            let backing_trees_moved = std::mem::take(&mut scratch.backing_trees_moved);
+            if restyled && backing_trees_moved.shadow_tree {
                 hint |= RESTYLE_DESCENDANTS | MATCH_DESCENDANTS;
             }
+            // So are the elements of a view transition tree, which are restyled without the host's
+            // other descendants.
+            let restyled_view_transition_root = match restyled && backing_trees_moved.view_transition_tree {
+                true => context.state.projection.view_transition_root_of(node),
+                false => None,
+            };
             // The elements below one displayed again were not styled while it was not, whatever
             // changed for them meanwhile.
             if restyled && context.records.revealed(node) {
@@ -3161,7 +3311,11 @@ fn style_trees<'scope, 'a: 'scope>(
                 // it is installed: they wait for the next pass.
                 let defers_children =
                     restyled && context.hints.is_some() && context.records.moves_beneath_a_composition(node);
-                if children != 0 || impact != ChildImpact::None || hint & DIRTY_DESCENDANTS != 0 {
+                if children != 0
+                    || impact != ChildImpact::None
+                    || hint & DIRTY_DESCENDANTS != 0
+                    || restyled_view_transition_root.is_some()
+                {
                     // The traversal walks the flat tree, where an element's children are the
                     // ones that inherit from it.
                     for current in context.state.projection.style_children(node) {
@@ -3173,6 +3327,12 @@ fn style_trees<'scope, 'a: 'scope>(
                                     .is_none_or(|record| context.state.reads_parent_reset_values(current, record)) =>
                             {
                                 RESTYLE_SELF | PARENT_CHANGED | containers_moved | hint & ROOT_FONT_MOVED
+                            }
+                            _ => children,
+                        };
+                        let children = match restyled_view_transition_root {
+                            Some(root) if context.state.projection.parent(current) == Some(root) => {
+                                children | RESTYLE_SELF | RESTYLE_DESCENDANTS
                             }
                             _ => children,
                         };

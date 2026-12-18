@@ -3317,6 +3317,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/dom/trace.rs"),
             manifest_dir.join("src/dom/tree_version.rs"),
             manifest_dir.join("src/dom/user_select.rs"),
+            manifest_dir.join("src/dom/view_transition_tree.rs"),
             manifest_dir.join("src/dom/highlight_states.rs"),
             manifest_dir.join("src/dom/box_description.rs"),
             manifest_dir.join("src/dom/weak_cells.rs"),

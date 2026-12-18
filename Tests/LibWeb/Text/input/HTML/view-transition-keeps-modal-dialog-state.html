@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<style>
+    body { margin: 0; }
+    #a { width: 50px; height: 50px; view-transition-name: a; }
+    dialog { position: fixed; inset: 0; margin: 0; padding: 0; border: none; width: 200px; height: 200px; }
+    #inside { width: 100px; height: 100px; }
+    ::view-transition-group(*) { animation-play-state: paused; }
+</style>
+<div id="a"></div>
+<input id="outside">
+<dialog id="dialog"><button id="inside">inside</button></dialog>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+        const lines = [];
+        const report = title => {
+            outside.focus();
+            lines.push(`${title}: focused ${document.activeElement.id}, modal ${dialog.matches(":modal")}, button hovered ${inside.matches(":hover")}, html hovered ${document.documentElement.matches(":hover")}`);
+        };
+
+        dialog.showModal();
+        inside.focus();
+        internals.mouseMove(50, 50);
+        await frame();
+        report("before");
+
+        const transition = document.startViewTransition();
+        await transition.ready;
+        await frame();
+        await frame();
+        report("during");
+
+        transition.skipTransition();
+        await transition.finished;
+        await frame();
+        report("after");
+
+        for (const line of lines)
+            println(line);
+        done();
+    });
+</script>

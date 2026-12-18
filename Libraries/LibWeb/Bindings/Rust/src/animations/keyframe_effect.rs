@@ -33,6 +33,7 @@ use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, cell_into_a
 use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredValue};
 use crate::bindings::{Exception, WebIdlResult};
+use libweb_rust::dom::view_transition_tree::{view_transition_pseudo_element_target, view_transition_tree_element_for};
 
 unsafe extern "C" {
     fn web_animation_effect_set_target(effect: *const c_void, element: *mut c_void, update: bool);
@@ -1134,35 +1135,79 @@ impl KeyframeEffect {
         Ok(effect)
     }
 
+    /// The target element and the serialization of the target pseudo-selector of the effect, as script sees them. An
+    /// effect on an element of a view transition tree targets the view transition pseudo-element that element stands
+    /// for.
+    fn target_as_script_sees_it(&self, cx: &BrandedCallContext<'_>) -> (Option<NonNull<c_void>>, Option<Utf16String>) {
+        let record = self.effect.record();
+        let element = record.target_element();
+        let pseudo_element = record.pseudo_element_serialization();
+        if pseudo_element.is_none()
+            && let Some(element) = element
+            && let Some((originating_element, pseudo_element)) = view_transition_pseudo_element_target(cx, element)
+        {
+            return (Some(originating_element), Some(pseudo_element));
+        }
+        (element, pseudo_element)
+    }
+
+    /// Sets the target element and the target pseudo-selector of the effect. A view transition pseudo-element is
+    /// animated on the element of the view transition tree that stands for it, where there is one.
+    fn set_target_and_pseudo_element(
+        &self,
+        cx: &BrandedCallContext<'_>,
+        element: Option<NonNull<c_void>>,
+        pseudo_element: Option<&ParsedPseudoElement>,
+    ) {
+        let tree_element = element
+            .zip(pseudo_element)
+            .and_then(|(element, pseudo_element)| view_transition_tree_element_for(cx, element, pseudo_element));
+        let (element, pseudo_element) = match tree_element {
+            Some(tree_element) => (Some(tree_element), None),
+            None => (element, pseudo_element),
+        };
+        if element != self.effect.record().target_element() {
+            self.set_target_element(element.map_or(null_mut(), NonNull::as_ptr), true);
+        }
+        self.set_target_pseudo_element(pseudo_element);
+    }
+
     // https://www.w3.org/TR/web-animations-1/#dom-keyframeeffect-target
     pub(crate) fn target(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<CppInterface>> {
-        let Some(element) = self.effect.record().target_element() else {
+        let Some(element) = self.target_as_script_sees_it(cx).0 else {
             return Ok(None);
         };
         Ok(Some(element_wrapper(cx, element)))
     }
 
-    pub(crate) fn set_target(&self, _cx: &BrandedCallContext<'_>, value: Option<CppInterface>) -> WebIdlResult<()> {
-        let element = value.map_or(null_mut(), |target| target.cell_ptr().as_ptr());
-        self.set_target_element(element, true);
+    pub(crate) fn set_target(&self, cx: &BrandedCallContext<'_>, value: Option<CppInterface>) -> WebIdlResult<()> {
+        let element = value.map(|target| target.cell_ptr());
+        let (current, pseudo_element) = self.target_as_script_sees_it(cx);
+        if current != self.effect.record().target_element() {
+            let pseudo_element = pseudo_element.as_ref().and_then(parse_pseudo_element_selector);
+            self.set_target_and_pseudo_element(cx, element, pseudo_element.as_ref());
+            return Ok(());
+        }
+        self.set_target_element(element.map_or(null_mut(), NonNull::as_ptr), true);
         Ok(())
     }
 
     // https://drafts.csswg.org/web-animations-1/#dom-keyframeeffect-pseudoelement
-    pub(crate) fn pseudo_element(&self, _cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<Utf16String>> {
-        Ok(self.effect.record().pseudo_element_serialization())
+    pub(crate) fn pseudo_element(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<Utf16String>> {
+        Ok(self.target_as_script_sees_it(cx).1)
     }
 
     pub(crate) fn set_pseudo_element(
         &self,
-        _cx: &BrandedCallContext<'_>,
+        cx: &BrandedCallContext<'_>,
         value: Option<Utf16String>,
     ) -> WebIdlResult<()> {
         // On setting, sets the target pseudo-selector of the animation effect to the result of
         // pseudo-element parsing on the provided value, defined as the following:
         // NB: The actual definition is in pseudo_element_parsing().
         let pseudo_element = pseudo_element_parsing(value.as_ref())?;
-        self.set_target_pseudo_element(pseudo_element.as_ref());
+        let element = self.target_as_script_sees_it(cx).0;
+        self.set_target_and_pseudo_element(cx, element, pseudo_element.as_ref());
         Ok(())
     }
 

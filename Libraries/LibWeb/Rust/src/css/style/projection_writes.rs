@@ -186,6 +186,11 @@ impl ProjectionWrites<'_> {
         attached
     }
 
+    /// Record that `root`, or no root where it is none, is the root of the view transition tree of `host`.
+    pub(in crate::css::style) fn set_view_transition_root(&mut self, host: StyleNodeID, root: Option<StyleNodeID>) {
+        self.projection.set_view_transition_root(host, root);
+    }
+
     /// Replace the ordered list of nodes a slot has assigned to it, text nodes included.
     pub(in crate::css::style) fn set_slot_assigned_nodes(&mut self, slot: StyleNodeID, nodes: &[StyleNodeID]) {
         self.projection.counters.bump(Counter::SlotAssignedNodeListsPublished);

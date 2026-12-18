@@ -1,0 +1,5 @@
+removed: ended at once true, group color after , finished fulfilled
+replaced: ended at once true, group color after , finished fulfilled
+adopted: ended at once true, group color after , finished fulfilled
+children replaced: ended at once true, group color after , finished fulfilled
+removed before ready: ready rejected (InvalidStateError)

@@ -44,6 +44,8 @@ u8 Node::dom_paint_facts_of(DOM::Node const* node)
         facts |= static_cast<u8>(RustFFI::DomPaintFact::NestedNavigableContainer);
     if (auto const* html_element = as_if<HTML::HTMLElement>(*node); html_element && html_element->is_devolvable_widget())
         facts |= static_cast<u8>(RustFFI::DomPaintFact::DevolvableWidget);
+    if (auto const* element = as_if<DOM::Element>(*node); element && element->rendered_in_top_layer() && element->associated_shadow_host_pseudo_element() == CSS::PseudoElement::ViewTransition)
+        facts |= static_cast<u8>(RustFFI::DomPaintFact::ViewTransitionLayer);
     return facts;
 }
 

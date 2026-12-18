@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/view-transition-paints-above-top-layer-ref.html">
+<style>
+    :root { view-transition-name: none; }
+    body { margin: 0; }
+    #a { width: 100px; height: 100px; view-transition-name: a; background: red; }
+    dialog { position: fixed; inset: 0; margin: 0; padding: 0; border: none; width: 200px; height: 200px; background: blue; }
+    dialog::backdrop { background: yellow; }
+    ::view-transition-group(a) { width: 100px; height: 100px; background: red; animation-play-state: paused; }
+    ::view-transition-old(a), ::view-transition-new(a) { animation: none; background: green; }
+</style>
+<div id="a"></div>
+<dialog id="dialog"></dialog>
+<script>
+    dialog.showModal();
+    document.startViewTransition().ready.then(() => {
+        requestAnimationFrame(() => document.documentElement.classList.remove("reftest-wait"));
+    });
+</script>
+</html>

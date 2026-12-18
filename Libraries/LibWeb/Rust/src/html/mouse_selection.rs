@@ -30,6 +30,7 @@ use crate::dom::node_ref::{NodeRef, NullableNodeRef};
 use crate::dom::queries::{is_before, is_shadow_including_inclusive_descendant_of};
 use crate::dom::range::{RangeCell, RangeException, RangeMember, is_point_in_range, range_boundary_points};
 use crate::dom::user_select::box_user_select_used_value;
+use crate::dom::view_transition_tree::view_transition_tree_root;
 use crate::editing::algorithms::paragraph_bounds_containing;
 use crate::editing::spelling::spelling_marker_containing;
 use crate::html::focus::{
@@ -355,6 +356,15 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
             .then(|| crate::css::style::style_nodes::node_for_style_node(self.document, resolved.node.style_node))
             .flatten();
         let position = hit_caret_position(self.main_thread, self.document, caret_at, |_| element)?;
+        // NB: A view transition pseudo-element holds no caret position, and the elements that stand for one are not for
+        //     a selection to reach.
+        if let Some(view_transition_tree_root) = view_transition_tree_root(self.document)
+            && self
+                .resolve(position.boundary.node)
+                .is_some_and(|node| node.root() == view_transition_tree_root)
+        {
+            return None;
+        }
         Some(Caret {
             paintable: position.paintable,
             boundary: position.boundary,

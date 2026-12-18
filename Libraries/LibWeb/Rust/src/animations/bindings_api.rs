@@ -117,6 +117,22 @@ pub fn parse_easing_function(text: &ak::Utf16String) -> Option<ParsedEasing> {
 pub struct ParsedPseudoElement {
     kind: u8,
     serialization: ak::Utf16String,
+    /// The name the argument gives: the view transition name of a named view transition pseudo-element.
+    name_argument: Option<ak::Utf16FlyString>,
+}
+
+impl ParsedPseudoElement {
+    /// The host's `PseudoElement`.
+    #[must_use]
+    pub fn kind(&self) -> u8 {
+        self.kind
+    }
+
+    /// The name the argument gives: the view transition name of a named view transition pseudo-element.
+    #[must_use]
+    pub fn name_argument(&self) -> Option<&ak::Utf16FlyString> {
+        self.name_argument.as_ref()
+    }
 }
 
 /// The pseudo-element the text parses as, as a <pseudo-element-selector>.
@@ -131,9 +147,14 @@ pub fn parse_pseudo_element_selector(text: &ak::Utf16String) -> Option<ParsedPse
     } else {
         pseudo_element as u8
     };
+    let name_argument = selector
+        .view()
+        .target_name_argument_text()
+        .map(ak::Utf16FlyString::from_utf16);
     Some(ParsedPseudoElement {
         kind,
         serialization: crate::css::selector_serialization::serialize_selector_ref(&selector),
+        name_argument,
     })
 }
 
@@ -488,8 +509,7 @@ pub fn associated_animations(cx: impl OnMainThread, node: &NodeCell, subtree: bo
     // SAFETY: The bindings hand over a live node.
     let root = unsafe { NodeRef::from_cell(node, &main_thread) };
     let mut animations = Vec::new();
-    let mut current = Some(root);
-    while let Some(node) = current {
+    let mut append = |node: NodeRef| {
         if let Some(element_animations) = node.element_animations() {
             animations.extend(
                 element_animations
@@ -499,7 +519,18 @@ pub fn associated_animations(cx: impl OnMainThread, node: &NodeCell, subtree: bo
                     .map(AnimationRecordRef::from_handle),
             );
         }
+    };
+    let mut current = Some(root);
+    while let Some(node) = current {
+        append(node);
         current = if subtree { node.next_in_subtree(root) } else { None };
+    }
+    // NB: The view transition pseudo-elements of the document element are in its subtree, as its pseudo-elements.
+    if subtree
+        && let Some(document_element) = crate::dom::cssom_view::document_element(root.document())
+        && root.is_inclusive_ancestor_of(document_element)
+    {
+        crate::dom::view_transition_tree::for_each_view_transition_tree_element(document_element, append);
     }
     animations
 }

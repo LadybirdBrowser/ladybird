@@ -1,0 +1,6 @@
+group(a): 40px x 10px, transform matrix(1, 0, 0, 1, 100, 30)
+  writing-mode horizontal-tb, direction ltr, text-orientation mixed
+  mix-blend-mode normal, backdrop-filter none, color-scheme normal
+group(b): 10px x 20px, transform matrix(2, 0, 0, 2, 5, 110)
+  writing-mode vertical-rl, direction rtl, text-orientation upright
+  mix-blend-mode multiply, backdrop-filter blur(2px), color-scheme dark
