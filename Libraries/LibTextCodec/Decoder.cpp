@@ -197,19 +197,6 @@ ErrorOr<Utf16String> decode_to_utf16(ReadonlyBytes input, Decoder fallback_decod
     return decoder.to_utf16(input);
 }
 
-// https://encoding.spec.whatwg.org/#utf-8-decode
-ErrorOr<Utf16String> utf8_decode_to_utf16(ReadonlyBytes input)
-{
-    // 1. Let buffer be the result of peeking three bytes from ioQueue, converted to a byte sequence.
-    // 2. If buffer is 0xEF 0xBB 0xBF, then read three bytes from ioQueue. (Do nothing with those bytes.)
-    if (StringView { input }.starts_with("\xEF\xBB\xBF"sv))
-        input = input.slice(3);
-
-    // 3. Process a queue with an instance of UTF-8’s decoder, ioQueue, output, and "replacement".
-    // 4. Return output.
-    return decoder_for("UTF-8"sv)->to_utf16(input);
-}
-
 // https://encoding.spec.whatwg.org/#get-an-output-encoding
 StringView get_output_encoding(StringView encoding)
 {
