@@ -59,11 +59,9 @@ SelectionOutcome web_selection_select_all_children(Selection*, void* node);
 bool web_selection_contains_node(Selection const*, void* node, bool allow_partial_containment);
 size_t web_selection_to_string(Selection const*);
 u8 web_selection_focus_affinity(Selection const*);
-void web_selection_set_focus_affinity(Selection*, u8 affinity);
 
 // Called by Bindings/Rust/src/selection/selection.rs.
 bool web_selection_stringify_text_control_or_update_layout(void* document, bool range_has_contents, size_t* text);
-void web_selection_modify(Selection* selection, bool move_selection, u8 direction, u8 granularity);
 }
 
 static DOM::Document& document_from_abi(void* document)
@@ -173,47 +171,6 @@ bool web_selection_stringify_text_control_or_update_layout(void* document_pointe
 }
 
 // https://w3c.github.io/selection-api/#dom-selection-modify
-void web_selection_modify(Selection* selection, bool move_selection, u8 direction, u8 granularity)
-{
-    // NB: Steps 1 to 4 ran in Rust, which passes the index of the direction among "forward", "backward", "left" and
-    //     "right", and that of the granularity among "character", "word", "line" and "lineboundary".
-    auto focus = selection->focus_node();
-    VERIFY(focus);
-
-    // 5. Let effectiveDirection be backwards.
-    auto effective_direction = DOM::RustFFI::SelectionDirection::Backward;
-
-    // 6. If direction is ASCII case-insensitive match with "forward", set effectiveDirection to forwards.
-    if (direction == 0)
-        effective_direction = DOM::RustFFI::SelectionDirection::Forward;
-
-    // Inline base direction of this selection's focus.
-    auto focus_directionality = DOM::Element::Directionality::Ltr;
-    if (auto* text = as_if<DOM::Text>(*focus)) {
-        if (auto text_directionality = text->directionality(); text_directionality.has_value())
-            focus_directionality = *text_directionality;
-    } else if (auto* element = as_if<DOM::Element>(*focus)) {
-        focus_directionality = element->directionality();
-    }
-
-    // 7. If direction is ASCII case-insensitive match with "right" and inline base direction of this selection's focus is ltr, set effectiveDirection to forwards.
-    if (direction == 3 && focus_directionality == DOM::Element::Directionality::Ltr)
-        effective_direction = DOM::RustFFI::SelectionDirection::Forward;
-
-    // 8. If direction is ASCII case-insensitive match with "left" and inline base direction of this selection's focus is rtl, set effectiveDirection to forwards.
-    if (direction == 2 && focus_directionality == DOM::Element::Directionality::Rtl)
-        effective_direction = DOM::RustFFI::SelectionDirection::Forward;
-
-    // 9. Set this selection's direction to effectiveDirection.
-    // NOTE: This is handled by calls to move_offset_to_* later on
-
-    // 10. If alter is ASCII case-insensitive match with "extend", set this selection's focus to the location as if the user had requested to extend selection by granularity.
-    // 11. Otherwise, set this selection's focus and anchor to the location as if the user had requested to move selection by granularity.
-    auto alteration = move_selection ? DOM::RustFFI::SelectionAlteration::Move : DOM::RustFFI::SelectionAlteration::Extend;
-    static constexpr Array granularities { DOM::RustFFI::SelectionGranularity::Character, DOM::RustFFI::SelectionGranularity::Word, DOM::RustFFI::SelectionGranularity::Line, DOM::RustFFI::SelectionGranularity::LineBoundary };
-    DOM::RustFFI::rust_selection_modify(selection->document().ptr(), alteration, effective_direction, granularities[granularity]);
-}
-
 GC::Ref<Selection> Selection::create(GC::Ref<DOM::Document> document)
 {
     auto* selection = web_selection_create(to_abi(*document));
@@ -260,7 +217,6 @@ Utf16String Selection::to_string() const { return Utf16String::adopt_raw(web_sel
 GC::Ptr<DOM::Range> Selection::range() const { return range_from_abi(web_selection_range(this)); }
 GC::Ref<DOM::Document> Selection::document() const { return document_from_abi(web_selection_document(this)); }
 TextAffinity Selection::focus_affinity() const { return static_cast<TextAffinity>(web_selection_focus_affinity(this)); }
-void Selection::set_focus_affinity(TextAffinity affinity) { web_selection_set_focus_affinity(this, to_underlying(affinity)); }
 
 WebIDL::ExceptionOr<void> Selection::set_base_and_extent(GC::Ref<DOM::Node> anchor_node, unsigned anchor_offset, GC::Ref<DOM::Node> focus_node, unsigned focus_offset)
 {
