@@ -49,20 +49,9 @@ void NetworkEventActor::set_request_info(String url, String method, UnixDateTime
     m_initiator_type = move(initiator_type);
 }
 
-void NetworkEventActor::set_response_start(u32 status_code, Optional<String> reason_phrase)
-{
-    m_status_code = status_code;
-    m_reason_phrase = move(reason_phrase);
-}
-
 void NetworkEventActor::set_response_headers(Vector<HTTP::Header> response_headers)
 {
     m_response_headers = move(response_headers);
-}
-
-void NetworkEventActor::set_loaded_from_cache(bool loaded_from_cache)
-{
-    m_loaded_from_cache = loaded_from_cache;
 }
 
 void NetworkEventActor::set_browsing_context_ids(u64 browsing_context_id, u64 inner_window_id)
@@ -99,12 +88,10 @@ void NetworkEventActor::append_response_body(ByteBuffer data)
         m_response_body.append(data.bytes().slice(0, bytes_to_append));
 }
 
-void NetworkEventActor::set_request_complete(u64 body_size, Requests::RequestTimingInfo timing_info, Optional<Requests::NetworkError> network_error)
+void NetworkEventActor::set_request_complete(u64 body_size, Requests::RequestTimingInfo timing_info)
 {
     m_body_size = body_size;
     m_timing_info = timing_info;
-    m_network_error = network_error;
-    m_complete = true;
 }
 
 JsonObject NetworkEventActor::serialize_initial_event() const
@@ -141,7 +128,7 @@ JsonObject NetworkEventActor::serialize_initial_event() const
     event.set("isXHR"sv, is_xhr);
     event.set("cause"sv, move(cause));
     event.set("private"sv, false);
-    event.set("fromCache"sv, m_loaded_from_cache);
+    event.set("fromCache"sv, false);
     event.set("fromServiceWorker"sv, false);
     event.set("isThirdPartyTrackingResource"sv, false);
     if (m_referrer_policy.is_empty())

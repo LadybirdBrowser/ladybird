@@ -638,9 +638,6 @@ void FrameActor::on_network_response_headers_received(DevToolsDelegate::NetworkR
         return;
 
     auto& actor = *it->value;
-    actor.set_response_start(data.status_code, data.reason_phrase);
-    auto loaded_from_cache = data.cache_state != Requests::CacheState::NotCached;
-    actor.set_loaded_from_cache(loaded_from_cache);
 
     // Extract Content-Type before moving headers
     String mime_type;
@@ -659,7 +656,7 @@ void FrameActor::on_network_response_headers_received(DevToolsDelegate::NetworkR
     resource_updates.set("statusText"sv, data.reason_phrase.value_or(String {}));
     resource_updates.set("headersSize"sv, headers_size);
     resource_updates.set("mimeType"sv, mime_type);
-    resource_updates.set("fromCache"sv, loaded_from_cache);
+    resource_updates.set("fromCache"sv, data.cache_state != Requests::CacheState::NotCached);
     // FIXME: Get actual HTTP version from response
     resource_updates.set("httpVersion"sv, "HTTP/1.1"sv);
     // FIXME: Get actual remote address and port from connection
@@ -709,7 +706,7 @@ void FrameActor::on_network_request_finished(DevToolsDelegate::NetworkRequestCom
         return;
 
     auto& actor = *it->value;
-    actor.set_request_complete(data.body_size, data.timing_info, data.network_error);
+    actor.set_request_complete(data.body_size, data.timing_info);
 
     // NB: Every timing is an offset from the start of the request, so the total time is when the response ended.
     auto total_time = max<i64>(data.timing_info.response_end_microseconds, 0) / 1000;

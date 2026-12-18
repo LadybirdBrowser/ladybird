@@ -20,7 +20,6 @@
 #include <LibHTTP/Cookie/Cookie.h>
 #include <LibHTTP/Header.h>
 #include <LibRequests/CacheState.h>
-#include <LibRequests/NetworkError.h>
 #include <LibRequests/RequestTimingInfo.h>
 #include <LibWebCommon/CSS/PseudoElement.h>
 #include <LibWebCommon/CSS/StyleSheetIdentifier.h>
@@ -229,7 +228,6 @@ public:
         u64 request_id { 0 };
         u64 body_size { 0 };
         Requests::RequestTimingInfo timing_info;
-        Optional<Requests::NetworkError> network_error;
     };
 
     using OnNetworkRequestStarted = Function<void(NetworkRequestData)>;

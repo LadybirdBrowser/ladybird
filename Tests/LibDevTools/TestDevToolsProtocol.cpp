@@ -1517,7 +1517,7 @@ public:
         timing_info.connect_end_microseconds = 4000;
         timing_info.response_start_microseconds = 5000;
         timing_info.response_end_microseconds = 9000;
-        on_network_request_finished({ .request_id = 100, .body_size = 11, .timing_info = timing_info, .network_error = {} });
+        on_network_request_finished({ .request_id = 100, .body_size = 11, .timing_info = timing_info });
     }
 
     void emit_navigation() const
@@ -5775,7 +5775,7 @@ TEST_CASE(network_event_reports_event_timings)
     timing_info.request_end_microseconds = 41'000;
     timing_info.response_start_microseconds = 141'000;
     timing_info.response_end_microseconds = 150'000;
-    session->delegate.on_network_request_finished({ .request_id = 100, .body_size = 3, .timing_info = timing_info, .network_error = {} });
+    session->delegate.on_network_request_finished({ .request_id = 100, .body_size = 3, .timing_info = timing_info });
 
     auto completion_update = read_resource(client, "network-event"sv, "resources-updated-array"sv);
     EXPECT_EQ(completion_update.get_object("resourceUpdates"sv)->get_integer<i64>("totalTime"sv).value(), 150);
@@ -5803,7 +5803,7 @@ TEST_CASE(network_event_reports_event_timings)
     reused_timing_info.request_end_microseconds = 1'000;
     reused_timing_info.response_start_microseconds = 51'000;
     reused_timing_info.response_end_microseconds = 52'000;
-    session->delegate.on_network_request_finished({ .request_id = 101, .body_size = 3, .timing_info = reused_timing_info, .network_error = {} });
+    session->delegate.on_network_request_finished({ .request_id = 101, .body_size = 3, .timing_info = reused_timing_info });
     (void)read_resource(client, "network-event"sv, "resources-updated-array"sv);
 
     auto reused_timings = client.request(network_actor, "getEventTimings"sv).get_object("timings"sv).release_value();
@@ -5819,7 +5819,7 @@ TEST_CASE(network_event_reports_event_timings)
     network_actor = read_resource(client, "network-event"sv).get_string("actor"sv).release_value();
     auto unsent_timing_info = timing_info;
     unsent_timing_info.request_end_microseconds = 0;
-    session->delegate.on_network_request_finished({ .request_id = 102, .body_size = 3, .timing_info = unsent_timing_info, .network_error = {} });
+    session->delegate.on_network_request_finished({ .request_id = 102, .body_size = 3, .timing_info = unsent_timing_info });
     (void)read_resource(client, "network-event"sv, "resources-updated-array"sv);
 
     auto unsent_event_timings = client.request(network_actor, "getEventTimings"sv);
@@ -5838,7 +5838,7 @@ TEST_CASE(network_event_reports_event_timings)
     continued_timing_info.response_start_microseconds = 20'000;
     continued_timing_info.request_end_microseconds = 210'000;
     continued_timing_info.response_end_microseconds = 250'000;
-    session->delegate.on_network_request_finished({ .request_id = 103, .body_size = 3, .timing_info = continued_timing_info, .network_error = {} });
+    session->delegate.on_network_request_finished({ .request_id = 103, .body_size = 3, .timing_info = continued_timing_info });
     (void)read_resource(client, "network-event"sv, "resources-updated-array"sv);
 
     auto continued_event_timings = client.request(network_actor, "getEventTimings"sv);
@@ -5862,7 +5862,7 @@ TEST_CASE(network_event_reports_event_timings)
     short_timing_info.request_end_microseconds = 3'600;
     short_timing_info.response_start_microseconds = 4'500;
     short_timing_info.response_end_microseconds = 5'400;
-    session->delegate.on_network_request_finished({ .request_id = 104, .body_size = 3, .timing_info = short_timing_info, .network_error = {} });
+    session->delegate.on_network_request_finished({ .request_id = 104, .body_size = 3, .timing_info = short_timing_info });
     (void)read_resource(client, "network-event"sv, "resources-updated-array"sv);
     EXPECT_EQ(client.request(network_actor, "getEventTimings"sv).get_integer<i64>("totalTime"sv).value(), 5);
 }
@@ -5976,6 +5976,8 @@ TEST_CASE(console_network_navigation_and_accessibility)
     auto network_actor = network_event.get_string("actor"sv).release_value();
     auto headers_update = read_resource(client, "network-event"sv, "resources-updated-array"sv);
     auto header_resource_updates = headers_update.get_object("resourceUpdates"sv).release_value();
+    EXPECT_EQ(header_resource_updates.get_string("status"sv).value(), "200"sv);
+    EXPECT_EQ(header_resource_updates.get_string("statusText"sv).value(), "OK"sv);
     EXPECT(header_resource_updates.get_bool("fromCache"sv).value());
     (void)read_resource(client, "network-event"sv, "resources-updated-array"sv);
 
