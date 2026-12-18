@@ -1,0 +1,17 @@
+On macOS, Ladybird lets assistive apps select text in a readonly
+input or textarea if the control is enabled. They can’t replace
+the text. These comparisons are from source inspection.
+
+WebKit’s AXCoreObject::canSetTextRangeAttributes() returns the result
+of isTextControl(). The Mac wrapper uses that check for both the
+AXSelectedTextRange and AXSelectedText setters. Ladybird allows
+only the range setter on readonly controls.
+
+Gecko’s Accessible::IsEditableRoot() includes readonly text fields.
+In mozTextAccessible, “blockTextFieldMethod:” checks the editable
+state for “moxSetValue:” but not for “moxSetSelectedTextRange:”.
+
+Chromium’s AXPlatformNodeCocoa blocks setters on both readonly and
+disabled nodes in “isAccessibilitySelectorAllowed:”. Its comment
+explains that blocking selection works around a bug in the Views
+toolkit’s Textfield::SetSelectionRange().
