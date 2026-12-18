@@ -299,7 +299,11 @@ impl Generator<'_> {
                 }
                 tag::TAGGED_TEMPLATE => {
                     let elements = tree.node_list(tree.node_a(NodeId(b))).len();
-                    self.call(elements / 2 + 1);
+                    if tree.node_b(NodeId(b)) != 0 {
+                        self.call_with_array();
+                    } else {
+                        self.call(elements / 2 + 1);
+                    }
                 }
                 tag::MARK_LOGICAL_ASSIGNMENT => {
                     self.logical_assignment_after_read(logical_operator_of_assignment(a as u8));
