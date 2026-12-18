@@ -308,24 +308,16 @@ inline fn walk_environment_chain(coordinate: EnvironmentCoordinate) -> (Declarat
     (declarative_environment, binding_index)
 }
 
-inline fn load_cached_environment_coordinate(
+inline fn walk_cached_environment_chain(
     cache: EnvironmentCoordinateCacheIndex,
     else failure: Label
-) -> (u32, u32) {
+) -> (DeclarativeEnvironment, u32) {
     let coordinate = &exec_ctx.executable.environment_coordinate_caches[load(cache)];
-    let hops = coordinate.hops;
+    let mut hops = coordinate.hops;
     let binding_index = coordinate.binding_index;
     guard hops != ENVIRONMENT_COORDINATE_INVALID else failure;
-    (hops, binding_index)
-}
 
-inline fn walk_cached_environment_chain(
-    initial_environment: Environment,
-    initial_hops: u32,
-    else failure: Label
-) -> DeclarativeEnvironment {
-    let mut environment = initial_environment;
-    let mut hops = initial_hops;
+    let mut environment = exec_ctx.lexical_environment;
     assert(environment != 0);
     if hops != 0 {
         do {
@@ -341,7 +333,16 @@ inline fn walk_cached_environment_chain(
     guard environment.declarative != 0 else failure;
     guard environment.permanently_screwed_by_eval == 0 else failure;
     let declarative_environment: DeclarativeEnvironment = alias(environment);
-    declarative_environment
+    (declarative_environment, binding_index)
+}
+
+inline fn load_cached_binding(
+    cache: EnvironmentCoordinateCacheIndex,
+    else failure: Label
+) -> Value {
+    guard let [environment, binding_index] = walk_cached_environment_chain(cache) else failure;
+    guard let value = load_initialized_binding(environment.binding_values, binding_index) else failure;
+    value
 }
 
 inline fn store_binding(
@@ -2080,12 +2081,7 @@ handler DynamicGetBinding(
         call_slow_path(dynamic_get_binding);
     };
 
-    guard let [hops, binding_index] = load_cached_environment_coordinate(cache) else slow;
-    guard let environment = walk_cached_environment_chain(
-        exec_ctx.lexical_environment,
-        hops
-    ) else slow;
-    guard let value = load_initialized_binding(environment.binding_values, binding_index) else slow;
+    guard let value = load_cached_binding(cache) else slow;
     record_value_feedback(value_feedback, value);
     store(dst, value);
     dispatch_next;
@@ -2124,11 +2120,7 @@ handler DynamicInitializeLexicalBinding(
         call_slow_path(dynamic_initialize_lexical_binding);
     };
 
-    guard let [hops, binding_index] = load_cached_environment_coordinate(cache) else slow;
-    guard let environment = walk_cached_environment_chain(
-        exec_ctx.lexical_environment,
-        hops
-    ) else slow;
+    guard let [environment, binding_index] = walk_cached_environment_chain(cache) else slow;
     environment.binding_values[binding_index] = load(src);
     dispatch_next;
 }
@@ -2165,8 +2157,7 @@ handler DynamicSetLexicalBinding(
         call_slow_path(dynamic_set_lexical_binding);
     };
 
-    guard let [hops, binding_index] = load_cached_environment_coordinate(cache) else failure;
-    guard let environment = walk_cached_environment_chain(exec_ctx.lexical_environment, hops) else failure;
+    guard let [environment, binding_index] = walk_cached_environment_chain(cache) else failure;
     let binding_values = environment.binding_values;
     guard binding_values[binding_index] is not Value<Empty> else failure;
     binding_values[binding_index] = load(src);
@@ -2653,12 +2644,7 @@ handler DynamicGetCalleeAndThisFromEnvironment(
         call_slow_path(dynamic_get_callee_and_this);
     };
 
-    guard let [hops, binding_index] = load_cached_environment_coordinate(cache) else slow;
-    guard let environment = walk_cached_environment_chain(
-        exec_ctx.lexical_environment,
-        hops
-    ) else slow;
-    guard let value = load_initialized_binding(environment.binding_values, binding_index) else slow;
+    guard let value = load_cached_binding(cache) else slow;
     record_value_feedback(value_feedback, value);
     store(callee, value);
     store(this_value, Value<Undefined>);
