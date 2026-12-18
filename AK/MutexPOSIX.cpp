@@ -7,12 +7,10 @@
  */
 
 #include <AK/Assertions.h>
-#include <AK/Concepts.h>
 #include <AK/Diagnostics.h>
 #include <AK/Error.h>
 #include <AK/Format.h>
 #include <AK/Mutex.h>
-#include <AK/MutexPolicy.h>
 #include <AK/Platform.h>
 #include <pthread.h>
 
@@ -27,8 +25,8 @@ ALWAYS_INLINE pthread_mutex_t* to_impl(void* ptr)
 
 }
 
-template<typename R, typename I>
-MutexBase<R, I>::~MutexBase()
+template<bool recursive>
+MutexBase<recursive>::~MutexBase()
 {
     int result = pthread_mutex_destroy(to_impl(m_storage));
     if (result != 0) {
@@ -37,8 +35,8 @@ MutexBase<R, I>::~MutexBase()
     }
 }
 
-template<typename R, typename I>
-bool MutexBase<R, I>::try_lock()
+template<bool recursive>
+bool MutexBase<recursive>::try_lock()
 {
     int result = pthread_mutex_trylock(to_impl(m_storage));
     if (result == 0)
@@ -49,8 +47,8 @@ bool MutexBase<R, I>::try_lock()
     VERIFY_NOT_REACHED();
 }
 
-template<typename R, typename I>
-void MutexBase<R, I>::lock()
+template<bool recursive>
+void MutexBase<recursive>::lock()
 {
     int result = pthread_mutex_lock(to_impl(m_storage));
     if (result != 0) {
@@ -59,8 +57,8 @@ void MutexBase<R, I>::lock()
     }
 }
 
-template<typename R, typename I>
-void MutexBase<R, I>::unlock()
+template<bool recursive>
+void MutexBase<recursive>::unlock()
 {
     int result = pthread_mutex_unlock(to_impl(m_storage));
     if (result != 0) {
@@ -69,20 +67,14 @@ void MutexBase<R, I>::unlock()
     }
 }
 
-template<typename RecursivePolicy, typename InterprocessPolicy>
-MutexBase<RecursivePolicy, InterprocessPolicy>::MutexBase()
+template<bool recursive>
+MutexBase<recursive>::MutexBase()
 {
     static_assert(sizeof(m_storage) == sizeof(pthread_mutex_t));
     pthread_mutex_t* mutex_ptr = new (m_storage) pthread_mutex_t;
     pthread_mutexattr_t attr;
     pthread_mutexattr_init(&attr);
-    if constexpr (IsSame<RecursivePolicy, PolicyRecursive>) {
-        pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE);
-    } else {
-        pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_ERRORCHECK);
-    }
-    if constexpr (IsSame<InterprocessPolicy, PolicyInterprocess>)
-        pthread_mutexattr_setpshared(&attr, PTHREAD_PROCESS_SHARED);
+    pthread_mutexattr_settype(&attr, recursive ? PTHREAD_MUTEX_RECURSIVE : PTHREAD_MUTEX_ERRORCHECK);
     int result = pthread_mutex_init(mutex_ptr, &attr);
     if (result != 0) {
         warnln("pthread_mutex_init failed with: {}", Error::from_errno(result));
@@ -91,9 +83,7 @@ MutexBase<RecursivePolicy, InterprocessPolicy>::MutexBase()
     pthread_mutexattr_destroy(&attr);
 }
 
-template class MutexBase<PolicyNonRecursive, PolicyIntraprocess>;
-template class MutexBase<PolicyRecursive, PolicyIntraprocess>;
-template class MutexBase<PolicyNonRecursive, PolicyInterprocess>;
-template class MutexBase<PolicyRecursive, PolicyInterprocess>;
+template class MutexBase<false>;
+template class MutexBase<true>;
 
 }
