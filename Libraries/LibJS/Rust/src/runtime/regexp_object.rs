@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use core::cell::{Cell, RefCell};
+use core::cell::Cell;
 use core::ops::Deref;
 use std::rc::Rc;
 
@@ -128,6 +128,14 @@ pub fn compile_flags_for(flag_bits: RegExpFlags) -> EcmaScriptCompileFlags {
     }
 }
 
+/// Clones the value of `cell` without borrowing it, by taking it out and putting it back.
+fn clone_cell<T: Clone>(cell: &Cell<Option<T>>) -> Option<T> {
+    let value = cell.take();
+    let clone = value.clone();
+    cell.set(value);
+    clone
+}
+
 const LINE_SEPARATOR: u16 = 0x2028;
 const PARAGRAPH_SEPARATOR: u16 = 0x2029;
 
@@ -138,10 +146,12 @@ pub struct RegExpObject {
     /// OPTIMIZATION: The named property of most RegExp objects is "lastIndex".
     #[gc(untraced = "the object traces its inline named storage")]
     inline_named_storage: [Cell<Value>; 1],
+    // NB: The strings and the compiled pattern live in Cells (one word each, where a RefCell takes two): they are only
+    //     ever read by cloning and written by replacing, never borrowed across a call.
     #[gc(untraced)]
-    pattern: RefCell<Utf16String>,
+    pattern: Cell<Option<Utf16String>>, // Always Some.
     #[gc(untraced)]
-    flags: RefCell<Utf16String>,
+    flags: Cell<Option<Utf16String>>, // Always Some.
     #[gc(untraced)]
     flag_bits: Cell<RegExpFlags>,
     #[gc(untraced)]
@@ -150,10 +160,10 @@ pub struct RegExpObject {
     realm: NullableMember<Realm>, // [[Realm]]
     /// The compiled pattern, which RegExp objects with the same pattern and flags share through the regex cache.
     #[gc(untraced)]
-    cached_regex: RefCell<Option<Rc<EcmaScriptRegex>>>,
+    cached_regex: Cell<Option<Rc<EcmaScriptRegex>>>,
 }
 
-const _: () = assert!(size_of::<RegExpObject>() == 96);
+const _: () = assert!(size_of::<RegExpObject>() == 72);
 const _: () = assert!(core::mem::offset_of!(RegExpObject, inline_named_storage) == size_of::<Object>());
 
 static REGEXP_OBJECT_METHODS: ObjectMethods = ObjectMethods {
@@ -210,11 +220,11 @@ impl RegExpObject {
                 MayInterfereWithIndexedPropertyAccess::No,
             )),
             inline_named_storage: [const { Cell::new(Value::UNDEFINED) }; 1],
-            pattern: RefCell::new(pattern),
-            flags: RefCell::new(flags),
+            pattern: Cell::new(Some(pattern)),
+            flags: Cell::new(Some(flags)),
             flag_bits: Cell::new(flag_bits),
             legacy_features_enabled: Cell::new(false),
-            cached_regex: RefCell::new(None),
+            cached_regex: Cell::new(None),
             realm: NullableMember::null(),
         });
         regexp_object.initialize_direct(NEW_REGEXP_OBJECT_LAST_INDEX_OFFSET, Value::from_i32(0));
@@ -237,11 +247,11 @@ impl RegExpObject {
                 MayInterfereWithIndexedPropertyAccess::No,
             )),
             inline_named_storage: [const { Cell::new(Value::UNDEFINED) }; 1],
-            pattern: RefCell::new(pattern),
-            flags: RefCell::new(flags),
+            pattern: Cell::new(Some(pattern)),
+            flags: Cell::new(Some(flags)),
             flag_bits: Cell::new(flag_bits),
             legacy_features_enabled: Cell::new(false),
-            cached_regex: RefCell::new(None),
+            cached_regex: Cell::new(None),
             realm: NullableMember::null(),
         }
     }
@@ -256,11 +266,11 @@ impl RegExpObject {
     }
 
     pub fn pattern(&self) -> Utf16String {
-        self.pattern.borrow().clone()
+        clone_cell(&self.pattern).expect("a RegExp object always has a pattern")
     }
 
     pub fn flags(&self) -> Utf16String {
-        self.flags.borrow().clone()
+        clone_cell(&self.flags).expect("a RegExp object always has flags")
     }
 
     pub fn flag_bits(&self) -> RegExpFlags {
@@ -286,7 +296,7 @@ impl RegExpObject {
     }
 
     pub fn cached_regex(&self) -> Option<Rc<EcmaScriptRegex>> {
-        self.cached_regex.borrow().clone()
+        clone_cell(&self.cached_regex)
     }
 
     pub fn set_cached_regex(&self, regex: Option<Rc<EcmaScriptRegex>>) {
@@ -370,11 +380,11 @@ impl RegExpObject {
         });
 
         // 16. Set obj.[[OriginalSource]] to P.
-        drop(self.pattern.replace(pattern));
+        drop(self.pattern.replace(Some(pattern)));
 
         // 17. Set obj.[[OriginalFlags]] to F.
         self.flag_bits.set(to_flag_bits(Utf16View::of_string(&flags)));
-        drop(self.flags.replace(flags));
+        drop(self.flags.replace(Some(flags)));
 
         // 18. Let capturingGroupsCount be CountLeftCapturingParensWithin(parseResult).
         // 19. Let rer be the RegExp Record { [[IgnoreCase]]: i, [[Multiline]]: m, [[DotAll]]: s, [[Unicode]]: u, [[CapturingGroupsCount]]: capturingGroupsCount }.
