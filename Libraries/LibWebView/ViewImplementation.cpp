@@ -284,6 +284,8 @@ void ViewImplementation::did_update_url()
     if (auto page = traversable().display_page(); page && page->routed_connection())
         page->routed_connection()->update_capture_permissions();
     update_displayed_url();
+    if (is_extension_popup())
+        Application::the().refresh_tab_list();
     ExtensionTabs::view_did_change(*this);
 }
 

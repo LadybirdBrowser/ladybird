@@ -4719,8 +4719,16 @@ Vector<DevTools::TabDescription> Application::tab_list() const
     Vector<DevTools::TabDescription> tabs;
 
     ViewImplementation::for_each_view([&](ViewImplementation& view) {
-        if (!view.owner_view_id().has_value())
+        if (auto owner = view.owner_view_id(); owner.has_value()) {
+            auto* popup = m_extension_popups.get(*owner).value_or(nullptr);
+            if (!view.is_extension_popup() || !popup)
+                return IterationDecision::Continue;
+            auto extension = m_extension_registry->find_by_id(popup->extension_id());
+            auto title = MUST(String::formatted("{} (popup)", extension ? extension->name() : popup->extension_id()));
+            tabs.empend(view.view_id(), move(title), view.url().to_string());
+        } else {
             tabs.empend(view.view_id(), view.title().to_utf8(), view.url().to_string());
+        }
         return IterationDecision::Continue;
     });
 

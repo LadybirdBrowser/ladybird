@@ -20,10 +20,13 @@ class Client(Connection):
     def __init__(self, port):
         super().__init__(port, timeout=30)
         self.resources = []
+        self.tabs_changed = False
         self.receive()
 
     def receive(self):
         packet = super().receive()
+        if packet.get("type") == "tabListChanged":
+            self.tabs_changed = True
         if packet.get("type") == "resources-available-array":
             for kind, entries in packet["array"]:
                 if kind in ("console-message", "error-message"):
@@ -96,7 +99,49 @@ def check_console(client):
         assert error.get("sourceName") == url and error["lineNumber"] == line and error["columnNumber"] > 0, error
         assert error["addonId"] == driver["title"]
     assert not expected, expected
-    client.evaluate(client.attach(driver), 'postMessage("finish", "*")')
+    return client.attach(driver), target
+
+
+def check_popup(client, driver, host):
+    client.tabs_changed = False
+    client.evaluate(driver, 'internals.openExtensionPopup(document.title).then(error => console.log("opened", error))')
+    while not client.tabs_changed:
+        client.receive()
+    tabs = client.request("root", "listTabs")["tabs"]
+    first = next(tab for tab in tabs if tab["title"] == "Debugging (popup)")
+    client.tabs_changed = False
+    while not any("opened" in entry.get("arguments", []) for entry in client.resources):
+        client.receive()
+    assert any(entry.get("arguments") == ["opened", ""] for entry in client.resources), client.resources
+    tabs = client.request("root", "listTabs")["tabs"]
+    popups = [tab for tab in tabs if tab["url"].endswith("/popup.html")]
+    assert len(popups) == 1 and popups[0]["title"] == "Debugging (popup)", tabs
+    assert popups[0]["actor"] == first["actor"]
+    if first["url"] == "about:blank":
+        assert client.tabs_changed
+    popup = client.attach(popups[0])
+    assert client.evaluate(popup, "popupName") == "Debugging"
+    assert any(entry.get("arguments") == ["popup loaded"] for entry in client.resources)
+    assert client.request(popup["inspectorActor"], "getWalker")["walker"]
+    sources = client.request(popup["threadActor"], "sources")["sources"]
+    assert any(source["url"].endswith("/popup.js") for source in sources)
+    client.tabs_changed = False
+    client.evaluate(popup, 'location.hash = "details"')
+    while not client.tabs_changed:
+        client.receive()
+    tabs = client.request("root", "listTabs")["tabs"]
+    updated = next(tab for tab in tabs if tab["browserId"] == popups[0]["browserId"])
+    assert updated["url"] == popups[0]["url"] + "#details", updated
+    assert updated["actor"] == popups[0]["actor"], updated
+    client.tabs_changed = False
+    client.send({"to": popup["consoleActor"], "type": "evaluateJSAsync", "text": "window.close()"})
+    while not client.tabs_changed:
+        client.receive()
+    tabs = client.request("root", "listTabs")["tabs"]
+    assert all(tab["browserId"] != popups[0]["browserId"] for tab in tabs)
+    assert "tab" not in client.request("root", "getTab", browserId=popups[0]["browserId"])
+    assert client.evaluate(host, "document.title") == "ready"
+    client.evaluate(driver, 'postMessage("finish", "*")')
 
 
 def run_test(binary):
@@ -122,7 +167,8 @@ def run_test(binary):
         with subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=log) as process:
             try:
                 client = Client(port)
-                check_console(client)
+                driver, host = check_console(client)
+                check_popup(client, driver, host)
                 client.socket.close()
                 if process.wait(timeout=30):
                     raise RuntimeError("test-web failed")

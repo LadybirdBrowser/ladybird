@@ -27,6 +27,7 @@ public:
     virtual ~TabActor() override;
 
     TabDescription const& description() const { return m_description; }
+    void set_description(TabDescription description) { m_description = move(description); }
     JsonObject serialize_description() const;
     u64 inner_window_id() const { return m_inner_window_id; }
 

@@ -2,6 +2,7 @@
     "manifest_version": 3,
     "name": "Debugging",
     "version": "1",
+    "action": { "default_popup": "popup.html" },
     "content_scripts": [
         {
             "matches": ["http://*.debugging.localhost/*"],
