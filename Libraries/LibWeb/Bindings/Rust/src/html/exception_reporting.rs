@@ -223,6 +223,16 @@ pub(crate) fn extract_error_information(vm: &Vm, exception: Value) -> ErrorInfor
 
 /// Reports the exception to the developer console of the realm, with its stack if it is an error.
 pub(crate) fn report_exception_to_console(vm: &Vm, value: Value, realm: Gc<Realm>, in_promise: bool) {
+    report_exception_at(vm, value, realm, in_promise, None);
+}
+
+pub(crate) fn report_exception_at(
+    vm: &Vm,
+    value: Value,
+    realm: Gc<Realm>,
+    in_promise: bool,
+    location: Option<(&Utf16String, u32, u32)>,
+) {
     // NB: Whatever comes out of an aborted script is no error of its own.
     if vm.interrupt_requested() {
         return;
@@ -284,6 +294,18 @@ pub(crate) fn report_exception_to_console(vm: &Vm, value: Value, realm: Gc<Realm
     }
 
     let message = value.to_utf16_string_without_side_effects();
+    if let Some((filename, line, column)) = location {
+        console.report_exception_with_location(
+            vm,
+            Utf16View::Ascii(b"Error"),
+            Utf16View::of_string(&message),
+            Utf16View::of_string(filename),
+            line,
+            column,
+            in_promise,
+        );
+        return;
+    }
     let error = ErrorKind::Error.create(vm, realm, message.clone());
     console.report_exception(
         Utf16View::Ascii(b"Error"),
@@ -451,7 +473,12 @@ pub(crate) fn report_an_exception(
                     false,
                 );
         } else {
-            report_exception_to_console(vm, exception, realm, false);
+            let location = (!crate::bindings::realm_data::wrapper_world_of(vm, realm).is_main_world()).then_some((
+                &error_info.filename,
+                error_info.lineno,
+                error_info.colno,
+            ));
+            report_exception_at(vm, exception, realm, false, location);
         }
     }
 }

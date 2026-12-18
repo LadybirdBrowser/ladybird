@@ -4702,6 +4702,18 @@ Optional<Core::TimeZoneWatcher&> Application::time_zone_watcher()
     return {};
 }
 
+Optional<String> Application::extension_id_for_source(StringView source) const
+{
+    if (!m_extension_registry || !source.starts_with("moz-extension://"sv))
+        return {};
+    auto url = URL::Parser::basic_parse(source);
+    if (!url.has_value() || !url->host().has_value())
+        return {};
+    if (auto extension = m_extension_registry->find_by_uuid(url->serialized_host()))
+        return extension->id();
+    return {};
+}
+
 Vector<DevTools::TabDescription> Application::tab_list() const
 {
     Vector<DevTools::TabDescription> tabs;

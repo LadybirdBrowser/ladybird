@@ -693,6 +693,7 @@ private:
 
     WebDriverBrowserConnection* webdriver_browser_connection();
 
+    virtual Optional<String> extension_id_for_source(StringView) const override;
     virtual Vector<DevTools::TabDescription> tab_list() const override;
     virtual Vector<DevTools::CSSProperty> css_property_list() const override;
     virtual void navigate_tab(DevTools::TabDescription const&, String const&) const override;

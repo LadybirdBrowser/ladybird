@@ -1,0 +1,12 @@
+{
+    "manifest_version": 3,
+    "name": "Debugging",
+    "version": "1",
+    "content_scripts": [
+        {
+            "matches": ["http://*.debugging.localhost/*"],
+            "js": ["content.js"],
+            "run_at": "document_end"
+        }
+    ]
+}
