@@ -1059,7 +1059,7 @@ pub(crate) fn kind_is_svg_box(kind: NodeKind) -> bool {
 /// Nothing is materialized per node, so every answer is as live as its source.
 #[derive(Clone, Copy)]
 pub(crate) struct NodeFacts<'pass> {
-    pass: LayoutPass<'pass>,
+    pass: &'pass LayoutPass<'pass>,
     node: Node,
     data: &'pass NodeData,
     style: Option<ComputedValuesView<'pass>>,
@@ -1067,7 +1067,7 @@ pub(crate) struct NodeFacts<'pass> {
 
 impl<'pass> NodeFacts<'pass> {
     #[inline]
-    pub(crate) fn new(pass: &LayoutPass<'pass>, node: Node) -> Self {
+    pub(crate) fn new(pass: &'pass LayoutPass<'pass>, node: Node) -> Self {
         let (data, style) = pass.row_and_style(node);
         Self::from_lookups(pass, node, data, style)
     }
@@ -1075,13 +1075,13 @@ impl<'pass> NodeFacts<'pass> {
     /// The facts of `node`, from the node data and style payloads that [`Self::new`] looked up for it.
     #[inline]
     pub(super) fn from_lookups(
-        pass: &LayoutPass<'pass>,
+        pass: &'pass LayoutPass<'pass>,
         node: Node,
         data: &'pass NodeData,
         style: Option<ComputedValuesView<'pass>>,
     ) -> Self {
         Self {
-            pass: *pass,
+            pass,
             node,
             data,
             style,
@@ -1288,7 +1288,7 @@ impl<'pass> NodeFacts<'pass> {
         if size_contained && !is_document_element_box {
             return facts;
         }
-        let (width, height, aspect_ratio) = super::svg_formatting_context::svg_root_natural_size(&self.pass, self.node);
+        let (width, height, aspect_ratio) = super::svg_formatting_context::svg_root_natural_size(self.pass, self.node);
         // An <object> showing the document is sized from what its <svg> document element would be
         // without size containment.
         if is_document_element_box {

@@ -1488,7 +1488,7 @@ pub(crate) enum AtomicInlineSizing {
 }
 
 struct InlineContentPreparer<'pass> {
-    pass: LayoutPass<'pass>,
+    pass: &'pass LayoutPass<'pass>,
     block_container: Node,
     buffers: InlineContentPreparationBuffers,
     current_node: Node,
@@ -1555,7 +1555,7 @@ impl PreparedInlineContent {
     }
 
     pub(super) fn prepare(pass: LayoutPass<'_>, block_container: Node, inline_basis: CssPixels) -> Self {
-        InlineContentPreparer::prepare(pass, block_container, inline_basis)
+        InlineContentPreparer::prepare(&pass, block_container, inline_basis)
     }
 
     pub(crate) fn resolve_items_for_run(
@@ -1634,7 +1634,11 @@ impl PreparedInlineContent {
 }
 
 impl<'pass> InlineContentPreparer<'pass> {
-    fn prepare(pass: LayoutPass<'pass>, block_container: Node, inline_basis: CssPixels) -> PreparedInlineContent {
+    fn prepare(
+        pass: &'pass LayoutPass<'pass>,
+        block_container: Node,
+        inline_basis: CssPixels,
+    ) -> PreparedInlineContent {
         let mut preparer = Self {
             pass,
             block_container,
@@ -1656,7 +1660,7 @@ impl<'pass> InlineContentPreparer<'pass> {
         preparer.next_node = preparer.skip_svg_resources(preparer.next_node);
         preparer.is_unidirectional_left_to_right = preparer.compute_is_unidirectional_left_to_right();
         if !preparer.is_unidirectional_left_to_right {
-            preparer.bidi = bidi::InlineContent::resolve(&pass, block_container, inline_basis);
+            preparer.bidi = bidi::InlineContent::resolve(pass, block_container, inline_basis);
         }
         preparer.skip_to_next();
         preparer.prepare_items();
@@ -1672,7 +1676,7 @@ impl<'pass> InlineContentPreparer<'pass> {
         };
         let mut prepared = preparer
             .buffers
-            .take_prepared_inline_content(super::fc_run_cache::run_root_validity(&pass, block_container));
+            .take_prepared_inline_content(super::fc_run_cache::run_root_validity(pass, block_container));
         if !preparer.bidi.paragraphs.is_empty()
             || !preparer.bidi.empty_inline_positions.is_empty()
             || preparer.bidi.inline_edge_basis.is_some()
@@ -1689,7 +1693,7 @@ impl<'pass> InlineContentPreparer<'pass> {
     }
 
     fn style(&self, node: Node) -> StyleValues<'pass> {
-        StyleValues::for_node(&self.pass, node)
+        StyleValues::for_node(self.pass, node)
     }
 
     /// https://drafts.csswg.org/css-text-3/#white-space-phase-1
@@ -1732,7 +1736,7 @@ impl<'pass> InlineContentPreparer<'pass> {
     }
 
     fn facts(&self, node: Node) -> NodeFacts<'pass> {
-        NodeFacts::new(&self.pass, node)
+        NodeFacts::new(self.pass, node)
     }
 
     fn is_out_of_flow(&self, node: Node) -> bool {
@@ -1828,7 +1832,7 @@ impl<'pass> InlineContentPreparer<'pass> {
     }
 
     fn next_inline_node_in_pre_order(&mut self, current: Node, stay_within: Node) -> Node {
-        let child = self.skip_svg_resources(bidi::first_inline_child(&self.pass, current));
+        let child = self.skip_svg_resources(bidi::first_inline_child(self.pass, current));
         if !child.is_invalid() {
             return child;
         }
@@ -1897,7 +1901,7 @@ impl<'pass> InlineContentPreparer<'pass> {
             white_space_collapse::COLLAPSE | white_space_collapse::PRESERVE_BREAKS
         );
         let chunks = text_chunker::text_chunks(
-            &self.pass,
+            self.pass,
             text_node,
             content,
             &style,
@@ -2244,7 +2248,7 @@ impl<'pass> InlineContentPreparer<'pass> {
                     return false;
                 }
                 if facts.is_word_break_opportunity_node() {
-                    if !ruby::inside_annotation(&self.pass, self.block_container, node) {
+                    if !ruby::inside_annotation(self.pass, self.block_container, node) {
                         flags |= PreparedItem::BREAK_AFTER_WBR;
                     }
                     return false;

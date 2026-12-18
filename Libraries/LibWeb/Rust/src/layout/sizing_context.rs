@@ -344,7 +344,7 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
     }
 
     #[inline]
-    pub(super) fn facts(&self, node: Node) -> NodeFacts<'pass> {
+    pub(super) fn facts(&self, node: Node) -> NodeFacts<'_> {
         NodeFacts::new(&self.pass, node)
     }
 
@@ -1061,7 +1061,7 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         sized: SizedBox<'_>,
         available_space: AvailableSpace,
         constraints: ContainingBlockConstraints,
-    ) -> (&'pass ComputedSize, &'pass ComputedSize) {
+    ) -> (&ComputedSize, &ComputedSize) {
         let node = sized.node;
         let style = self.style(node);
         // NB: A size that is auto itself keeps its value, as does a calc-size(), which resolves against the size its
@@ -1727,21 +1727,17 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
     }
 
     // The computed `height`, or `auto` where a percentage of it is treated as `auto`.
-    pub(crate) fn preferred_block_size(
-        &self,
-        node: Node,
-        constraints: ContainingBlockConstraints,
-    ) -> &'pass ComputedSize {
+    pub(crate) fn preferred_block_size(&self, node: Node, constraints: ContainingBlockConstraints) -> &ComputedSize {
         let facts = self.facts(node);
         let style = self.with_anchor_sizes(node, facts.style());
         Self::preferred_block_size_from(&facts, style.height(), constraints)
     }
 
-    fn preferred_block_size_from(
+    fn preferred_block_size_from<'size>(
         facts: &NodeFacts<'_>,
-        size: &'pass ComputedSize,
+        size: &'size ComputedSize,
         constraints: ContainingBlockConstraints,
-    ) -> &'pass ComputedSize {
+    ) -> &'size ComputedSize {
         if !size.contains_percentage() {
             return size;
         }
