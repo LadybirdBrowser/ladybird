@@ -207,4 +207,74 @@ describe("lookups of the combinators after many calls", () => {
             expect(reason).toBeInstanceOf(TypeError);
         }
     });
+
+    test("a replaced Promise.prototype.then is called for each element", () => {
+        const promise = Promise.resolve(1);
+        callCombinatorsManyTimes(promise);
+
+        const originalThen = Promise.prototype.then;
+        for (const combinator of combinators) {
+            const receivers = [];
+            let result;
+            withReplacedProperty(
+                Promise.prototype,
+                "then",
+                {
+                    value: function (onFulfilled, onRejected) {
+                        receivers.push(this);
+                        expect(typeof onFulfilled).toBe("function");
+                        expect(typeof onRejected).toBe("function");
+                        return originalThen.call(this, onFulfilled, onRejected);
+                    },
+                },
+                () => {
+                    result = Promise[combinator]([promise, promise]);
+                }
+            );
+            expect(receivers).toEqual([promise, promise]);
+
+            let settled = false;
+            result.then(() => {
+                settled = true;
+            });
+            runQueuedPromiseJobs();
+            expect(settled).toBeTrue();
+        }
+    });
+
+    test("an own then getter of an element is called once", () => {
+        callCombinatorsManyTimes(Promise.resolve(1));
+
+        for (const combinator of combinators) {
+            const promise = Promise.resolve(1);
+            let calls = 0;
+            Object.defineProperty(promise, "then", {
+                get() {
+                    ++calls;
+                    return Promise.prototype.then;
+                },
+            });
+            Promise[combinator]([promise]);
+            expect(calls).toBe(1);
+        }
+        runQueuedPromiseJobs();
+    });
+
+    test("an own then of an element that throws rejects the result", () => {
+        callCombinatorsManyTimes(Promise.resolve(1));
+
+        for (const combinator of combinators) {
+            const error = new Error("then");
+            const promise = Promise.resolve(1);
+            promise.then = () => {
+                throw error;
+            };
+            let reason;
+            Promise[combinator]([promise]).catch(value => {
+                reason = value;
+            });
+            runQueuedPromiseJobs();
+            expect(reason).toBe(error);
+        }
+    });
 });
