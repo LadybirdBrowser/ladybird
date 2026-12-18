@@ -13,13 +13,17 @@
 //! The members of the mixins that Navigator includes run the steps of crate::html::navigator_mixins, which
 //! WorkerNavigator shares.
 
-use core::cell::Cell;
+use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
+use std::rc::Rc;
 
 use ak::Utf16String;
+use libfetch_rust::infrastructure::http::request::{CredentialsMode, InitiatorType, RequestOrigin};
+use libhttp_rust::header::Header;
+use libhttp_rust::header_list::HeaderList;
 use libjs_rust::api::{Gc, MarkedVec, NativeFunctionSourceSyntax, Realm, StackFrameSyntax, Trace, Vm, utf16_formatted};
 use liburl_rust::origin::Origin;
-use liburl_rust::{FfiOrigin, RustUrl};
+use libwebcommon_rust::fetch::cors::is_cors_safelisted_request_header;
 
 use crate::bindings::conversions::{CppInterface, UsvString};
 use crate::bindings::dom_node::{dom_exception, wrapped_cpp_object};
@@ -38,13 +42,14 @@ use crate::encrypted_media_extensions::algorithms::{
 };
 use crate::encrypted_media_extensions::media_key_system_access::{MediaKeySystemAccess, MediaKeySystemConfiguration};
 use crate::fetch::body_init::{BodyInit, extract_body};
+use crate::fetch::fetching::{BodyIntent, FetchAlgorithms, UseParallelQueue, fetch};
 use crate::fetch::headers::isomorphic_encode;
-use crate::fetch::infrastructure::http::bodies::CppBody;
-use crate::fetch::infrastructure::http::header_list::CppHeaderList;
+use crate::fetch::infrastructure::http::requests::{InfrastructureRequest, materialize};
 use crate::fetch::request::RequestMode;
 use crate::gamepad::gamepad::Gamepad;
 use crate::gamepad::navigator_gamepad::get_gamepads as navigator_get_gamepads;
 use crate::geolocation::geolocation::Geolocation;
+use crate::html::fetch_client::FetchClient;
 use crate::html::mime_type_array::MimeTypeArray;
 use crate::html::navigator_mixins;
 use crate::html::plugin_array::PluginArray;
@@ -57,7 +62,6 @@ use crate::permissions_policy::permissions_policy::PolicyControlledFeature;
 use crate::service_worker::service_worker_container::ServiceWorkerContainer;
 use crate::storage_api::storage_manager::StorageManager;
 use crate::web_locks::lock_manager::LockManager;
-use libwebcommon_rust::fetch::cors::is_cors_safelisted_request_header;
 
 /// The objects of a Navigator that web_html_navigator_object() reads.
 #[derive(Clone, Copy)]
@@ -80,14 +84,6 @@ unsafe extern "C" {
     fn web_html_navigator_object(navigator: *mut c_void, which: NavigatorObject) -> *mut c_void;
     fn web_html_navigator_boolean(navigator: *mut c_void, which: NavigatorBoolean) -> bool;
     fn web_html_beacon_keepalive_maximum_size() -> u64;
-    fn web_html_beacon_fetch(
-        relevant_settings_object: *mut c_void,
-        url: *const RustUrl,
-        origin: *const FfiOrigin,
-        header_list: *mut c_void,
-        transmitted_data: *mut c_void,
-        cors_mode: u8,
-    );
 }
 
 /// https://html.spec.whatwg.org/multipage/system-state.html#navigator
@@ -561,7 +557,7 @@ pub(crate) fn send_beacon(
     }
 
     // 4. Let headerList be an empty list.
-    let header_list = CppHeaderList::create();
+    let mut header_list = HeaderList::new();
 
     // 5. Let corsMode be "no-cors".
     let mut cors_mode = RequestMode::NoCors;
@@ -596,28 +592,49 @@ pub(crate) fn send_beacon(
             }
 
             // Append a Content-Type header with value contentType to headerList.
-            header_list.append(b"Content-Type", &content_type);
+            header_list.append(Header::new(b"Content-Type".as_slice(), content_type));
         }
 
         transmitted_data = Some(body_with_type.body);
     }
 
     // FIXME: 7. Set the return value to true, return the sendBeacon() call, and continue to run the following steps in parallel:
-    let parsed_url = RustUrl::from_url(&parsed_url);
-    FfiOrigin::with_origin(&origin, |origin| {
-        // SAFETY: The settings object, the header list and the body are live, and the URL and the origin outlive the
-        //         call.
-        unsafe {
-            web_html_beacon_fetch(
-                relevant_settings_object.as_ptr(),
-                &raw const parsed_url,
-                origin,
-                header_list.as_ptr(),
-                transmitted_data.as_ref().map_or(core::ptr::null_mut(), CppBody::as_ptr),
-                cors_mode as u8,
-            );
-        }
-    });
+    // 7.1 Let req be a new request, initialized as follows:
+    // url: parsedUrl
+    let mut req = InfrastructureRequest::new(parsed_url);
+    // method: POST
+    req.method = b"POST".to_vec();
+    // client: this's relevant settings object
+    req.client = Some(FetchClient::SettingsObject(relevant_settings_object.clone()));
+    // header list: headerList
+    req.header_list = Rc::new(RefCell::new(header_list));
+    // origin: origin
+    req.origin = RequestOrigin::Origin(origin);
+    // keepalive: true
+    req.keepalive = true;
+    // body: transmittedData
+    req.body = transmitted_data;
+    // mode: corsMode
+    req.mode = cors_mode.to_record();
+    // credentials mode: include
+    req.credentials_mode = CredentialsMode::Include;
+    // initiator type: "beacon"
+    req.initiator_type = Some(InitiatorType::Beacon);
+    // INTEROP: Other browsers make a CORS preflight for a beacon with a non-safelisted Content-Type, but the spec
+    //          does not set the unsafe-request flag that main fetch needs to make one. Set it, as fetch() and
+    //          XMLHttpRequest do.
+    req.unsafe_request = true;
+
+    // 7.2 Fetch req.
+    fetch(
+        &relevant_settings_object,
+        &materialize(&req),
+        &FetchAlgorithms {
+            body_intent: BodyIntent::DrainAndDiscard,
+            process_response_consume_body: None,
+        },
+        UseParallelQueue::No,
+    );
 
     Ok(true)
 }
