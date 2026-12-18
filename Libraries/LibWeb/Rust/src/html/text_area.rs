@@ -348,7 +348,7 @@ fn set_raw_value(
     let old_value = core.replace_value(value);
     core.set(TEXT_AREA_API_VALUE_DIFFERS, api_value.is_some());
     text_area_core(&text_area).replace_api_value(api_value.unwrap_or_default());
-    if core.value() != old_value {
+    if core.value != old_value {
         relevant_value_was_changed(main_thread, text_area);
     }
 }

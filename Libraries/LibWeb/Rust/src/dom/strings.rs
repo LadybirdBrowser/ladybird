@@ -119,6 +119,14 @@ impl OptionalFlyStringField {
 #[repr(transparent)]
 pub struct StringField(UnsafeCell<usize>);
 
+impl PartialEq<ak::Utf16String> for StringField {
+    #[inline]
+    fn eq(&self, other: &ak::Utf16String) -> bool {
+        // SAFETY: Both strings are live and the comparison cannot change the field.
+        unsafe { raw_strings_equal(self.raw(), other.raw_identity()) }
+    }
+}
+
 impl StringField {
     /// The size of the memory outside the heap that the string holds, as JS::utf16_string_external_memory_size()
     /// measures it: that of its code units, where it keeps them in an allocation of its own.

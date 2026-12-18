@@ -1065,7 +1065,7 @@ impl DocumentTranslator {
 
         unit.pieces.iter().all(|piece| {
             let node = node_of(&piece.node).expect("a piece has a node");
-            !is_text(node) || node.read(main_thread).data().to_utf16_string() == piece.original_text
+            !is_text(node) || node.read(main_thread).data() == &piece.original_text
         })
     }
 
