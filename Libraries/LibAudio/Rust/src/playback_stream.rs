@@ -22,7 +22,8 @@ pub enum OutputState {
 
 // Returns how many interleaved samples it wrote to the start of the buffer.
 // It runs on one thread at a time, which may be any thread.
-// It may still run while a request to the stream completes, and once more after the stream is suspended or dropped.
+// It is not running once a drain or discard has completed, and isn't called again until the stream is resumed.
+// It may still run once more after the stream is dropped.
 pub type AudioDataRequestCallback = Box<dyn FnMut(&mut [f32], MonotonicTime) -> usize + Send>;
 
 // Called once with whether the request succeeded. The stream calls it on any thread, which may be the thread that made
