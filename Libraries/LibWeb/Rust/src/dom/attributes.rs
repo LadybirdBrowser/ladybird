@@ -409,12 +409,11 @@ fn append_an_attribute_named(
 }
 
 /// Appends an attribute named `name`, which the caller holds a reference to, whose value is `value`, to `element`, an
-/// element that the fragment parser just made and has not inserted yet.
+/// element that the parser just made and has not inserted yet.
 /// https://dom.spec.whatwg.org/#concept-element-attributes-append
 ///
-/// NB: The element is new, has no parent, is not connected and has no style node, is not custom, as the fragment
-///     parser makes no custom element and takes no is attribute, and has no Attr nodes, and no script can run until
-///     the parser inserts the nodes it made. So handling the change does what handle_attribute_changes() does, with
+/// NB: The element is new, has no parent, is not connected, has no style node, is not custom and has no Attr nodes.
+///     No script can run as the parser appends these attributes. Handling the change does what handle_attribute_changes() does, with
 ///     these steps left out, as they can do nothing for such an element:
 ///     - Moving the element between the entries of its tree's map of elements by ID, which only a connected element
 ///       is in, and telling the style engine of the change, which only hears of a connected or styled element.
@@ -434,39 +433,33 @@ fn append_an_attribute_named(
 fn append_an_attribute_to_new_element(
     main_thread: &mut MainThread<'_>,
     element: NodeRef,
-    name: NonNull<QualifiedNameImpl>,
-    value: ak::Utf16String,
+    attribute: &ParserAttribute,
     only_id_and_classes: bool,
 ) {
     debug_assert!(element.parent().is_none() && !element.is_connected());
     debug_assert!(element.core().style_node_id().is_none());
 
-    // The full change steps can take the attribute out of the list. Keeping just the ID or
-    // classes leaves the list holding the value.
-    let raw = value.raw_identity();
-    let held = (!only_id_and_classes).then(|| value.clone());
-
     // 1. Append attribute to element's attribute list.
-    // NB: The list takes a reference to the name of its own.
-    // SAFETY: The caller holds a reference to the name's parts.
-    append_to_attribute_list(element, hold_qualified_name(unsafe { name.as_ref() }), value);
+    // SAFETY: The parser holds the name and value across the steps, which can remove the attribute.
+    let name = unsafe { attribute.name.as_ref() };
+    append_to_attribute_list(element, hold_qualified_name(name), attribute.value.clone());
 
     // 2. Set attribute's element to element.
     // 3. Set attribute's node document to element's node document.
     // 4. Handle attribute changes for attribute with element, null, and attribute's value.
-    if let Some(value) = held {
+    let raw = attribute.value.raw_identity();
+    if !only_id_and_classes {
         handle_attribute_changes_of(
             main_thread,
             element,
-            name,
+            attribute.name,
             None,
-            Some(value.raw_identity()),
+            Some(raw),
             ChangedElement::NewFromParser,
         );
         return;
     }
-    // SAFETY: The caller holds the name and the list holds the value.
-    let facts = unsafe { name.as_ref() }.local_name_facts();
+    let facts = name.local_name_facts();
     if facts & LOCAL_NAME_IS_ID != 0 {
         set_id(element, Some(raw));
     } else if facts & LOCAL_NAME_IS_CLASS != 0 {
@@ -535,7 +528,7 @@ pub(super) fn handle_attribute_changes(
 enum ChangedElement {
     /// Any element.
     Any,
-    /// An element that the fragment parser just made and appends an attribute to, see
+    /// An element that the parser just made and appends an attribute to, see
     /// append_an_attribute_to_new_element().
     NewFromParser,
     /// A new element that adopted a list with all of its attributes, including the ID and parsed classes.
@@ -1403,32 +1396,45 @@ impl RepeatedAttributes {
     }
 }
 
-/// "Append an attribute" for each of the attributes whose names are in `names` and whose values are the strings that
-/// the raw words in `values` give references to, which pass to the call, in order, and `element`, which the
-/// fragment parser just made and has not inserted yet, for the parser.
+/// One attribute of a start tag. The parser holds the qualified name while the
+/// attribute change steps run, even if they remove it from the element.
+pub(crate) struct ParserAttribute {
+    pub(crate) name: NonNull<QualifiedNameImpl>,
+    pub(crate) value: ak::Utf16String,
+}
+
+impl SharedElementData {
+    fn holds(&self, attributes: &[ParserAttribute]) -> bool {
+        self.attributes().len() == attributes.len()
+            && self.attributes().iter().zip(attributes).all(|(held, attribute)| {
+                NonNull::from(held.name().parts()) == attribute.name
+                    // SAFETY: Both strings are live for the comparison.
+                    && unsafe { super::strings::raw_strings_equal(held.value().raw(), attribute.value.raw_identity()) }
+            })
+    }
+}
+
+/// "Append an attribute" for each of the attributes of the element the parser just made.
 ///
-/// `start` is the index of the first attribute on the scanner's tape. The parser keeps `repeated` for this
-/// tag alone and releases the reference it holds when it finishes building the fragment.
+/// The fragment parser also passes the index of the first attribute on the scanner's tape
+/// and a slot for a repeated run of attributes of this tag.
 /// https://dom.spec.whatwg.org/#concept-element-attributes-append
 ///
 /// # Safety
 ///
 /// The element must be new, without a parent, not connected, without a style node, without attributes and not custom,
-/// `names` and `values` must have as many entries, each name the parts of a live qualified name, which the caller holds
-/// a reference to for the call, and each value a reference to a string, and no script can run until the parser inserts
+/// the caller must hold each qualified name for the call, and no script can run until the parser inserts
 /// the element. `shared_lists` must be null, or the lists that rust_dom_shared_element_data_cache_create() made for the
 /// element's node document, which no one else borrows.
 pub(crate) unsafe fn append_attributes_to_new_element(
     main_thread: &mut MainThread<'_>,
     element: NodeRef,
-    names: &[*mut QualifiedNameImpl],
-    values: &[usize],
+    attributes: &[ParserAttribute],
     shared_lists: *mut core::ffi::c_void,
     start: u32,
     repeated: &mut Option<RepeatedAttributes>,
 ) {
-    let count = values.len();
-    assert_eq!(names.len(), count, "each attribute has a name and a value");
+    let count = attributes.len();
     let core = element.element_core().expect("only an element has attributes");
     // OPTIMIZATION: Markup gives many elements the same attributes, such as the elements at the same place in each
     //               item of a list. Those elements hold one attribute list between them, which also holds the ID and
@@ -1445,19 +1451,18 @@ pub(crate) unsafe fn append_attributes_to_new_element(
     // SAFETY: The caller holds each name.
     let skip =
         if class_has_steps && class_steps & NODE_CLASS_HAS_ID_OR_CLASS_CHANGE_STEPS == 0 && !shared_lists.is_null() {
-            unsafe { leading_attributes_without_steps(element, names) }
+            unsafe { leading_attributes_without_steps(element, attributes) }
         } else {
             0
         };
     let key = match shared_lists.is_null() || (class_has_steps && count - skip > 1) {
         true => 0,
-        // SAFETY: The caller passes references to the values.
-        false => unsafe { shared_element_data_key(names, values) },
+        false => shared_element_data_key(attributes),
     };
     let adopted = (key != 0)
         .then(|| {
             // SAFETY: Guaranteed by the caller.
-            let (shared, filter_bits, names_need_no_changes) = unsafe { (*shared_lists).find(key, names, values) }?;
+            let (shared, filter_bits, names_need_no_changes) = unsafe { (*shared_lists).find(key, attributes) }?;
             core.data().adopt(shared);
             Some((filter_bits, names_need_no_changes))
         })
@@ -1478,28 +1483,15 @@ pub(crate) unsafe fn append_attributes_to_new_element(
             });
         }
         if no_steps {
-            for &value in values {
-                // SAFETY: The caller passes its reference to the value, which the list holds one of its own to.
-                drop(unsafe { ak::Utf16String::from_raw_owned(value) });
-            }
             return;
         }
-        for (index, (&name, &value)) in names.iter().zip(values).enumerate() {
-            let name = NonNull::new(name).expect("a qualified name is never null");
-            // SAFETY: The caller passes its reference to the value, which the list holds one of its own to.
-            let value = unsafe { ak::Utf16String::from_raw_owned(value) };
-            if index < skip {
-                continue;
-            }
-            // 2. Set attribute's element to element.
-            // 3. Set attribute's node document to element's node document.
-            // 4. Handle attribute changes for attribute with element, null, and attribute's value.
+        for attribute in &attributes[skip..] {
             handle_attribute_changes_of(
                 main_thread,
                 element,
-                name,
+                attribute.name,
                 None,
-                Some(value.raw_identity()),
+                Some(attribute.value.raw_identity()),
                 ChangedElement::NewWithSharedList,
             );
         }
@@ -1509,9 +1501,9 @@ pub(crate) unsafe fn append_attributes_to_new_element(
     // OPTIMIZATION: For an unobserved element, the steps that an adopted list would
     //               save us can only set the ID or classes on a new list. If the class
     //               has steps of its own, this still holds for the leading run above.
-    let names_need_no_changes = names.iter().all(|&name| {
+    let names_need_no_changes = attributes.iter().all(|attribute| {
         // SAFETY: The caller holds a reference to the name's parts.
-        name_needs_no_attribute_changes_on_adoption(unsafe { &*name })
+        name_needs_no_attribute_changes_on_adoption(unsafe { attribute.name.as_ref() })
     });
     let only_id_and_classes = if !class_has_steps && names_need_no_changes && adoption_is_unobserved(element) {
         count
@@ -1519,16 +1511,9 @@ pub(crate) unsafe fn append_attributes_to_new_element(
         skip
     };
 
-    // OPTIMIZATION: The parser hands over all of the attributes of the element in one call, so its list is made with
-    //               room for them at once.
     core.data().reserve(count);
-    for (index, (&name, &value)) in names.iter().zip(values).enumerate() {
-        let name = NonNull::new(name).expect("a qualified name is never null");
-        // SAFETY: The caller passes its reference to the value.
-        let value = unsafe { ak::Utf16String::from_raw_owned(value) };
-        // NB: Unlike rust_dom_append_an_attribute(), this takes no reference to the name for the steps, as no script
-        //     runs that could drop the caller's.
-        append_an_attribute_to_new_element(main_thread, element, name, value, index < only_id_and_classes);
+    for (index, attribute) in attributes.iter().enumerate() {
+        append_an_attribute_to_new_element(main_thread, element, attribute, index < only_id_and_classes);
     }
 
     // NB: The element has no children yet, so its subtree name filter holds the bits of its attributes and classes
@@ -1543,9 +1528,7 @@ pub(crate) unsafe fn append_attributes_to_new_element(
     };
     // NB: An element that adopts the list takes its declarations too, which only declarations that every element with
     //     the same style attribute gets allow, see DOM::Element::attribute_changed().
-    // NB: The references to the values that the caller passed went to the list, so a value that the steps took out of
-    //     the list can be gone, and the list is compared with the words of the values alone.
-    if !shared.still_holds(names, values) || !shared.inline_declarations_can_be_adopted() {
+    if !shared.holds(attributes) || !shared.inline_declarations_can_be_adopted() {
         shared.release(main_thread);
         return;
     }
@@ -1565,15 +1548,14 @@ pub(crate) unsafe fn append_attributes_to_new_element(
 ///
 /// The parts of each qualified name must be live. The caller has checked that the
 /// class has no steps for id or class in no namespace.
-unsafe fn leading_attributes_without_steps(element: NodeRef, names: &[*mut QualifiedNameImpl]) -> usize {
+unsafe fn leading_attributes_without_steps(element: NodeRef, attributes: &[ParserAttribute]) -> usize {
     if !adoption_is_unobserved(element) {
         return 0;
     }
-    names
-        .iter()
-        .take_while(|&&name| {
+    attributes.iter()
+        .take_while(|attribute| {
             // SAFETY: Guaranteed by the caller.
-            let name = unsafe { &*name };
+            let name = unsafe { attribute.name.as_ref() };
             if name.namespace().is_some() {
                 return false;
             }
@@ -1612,8 +1594,7 @@ fn name_needs_no_attribute_changes_on_adoption(name: &QualifiedNameImpl) -> bool
 ///       element or one of its ancestors. The new element has no parent yet.
 ///     - The custom element reaction is enqueued only for a custom element, which this checks for.
 ///     - The style engine hears of the change only for ChangedElement::Any.
-///     - The element's ID and classes are kept only for elements other than those with a shared list, which come with
-///       them.
+///     - The complete list already supplies the element's ID and classes.
 ///     - The caller rules out the C++ steps of the class. The id and class attributes run the core steps alone, which do
 ///       nothing more where no DOMTokenList reflects the classes, which this checks for. Every other name has no
 ///       namespace, so the steps of every element and every HTML element act on it only where its facts say so,
@@ -1725,26 +1706,16 @@ impl SharedElementDataCache {
         (key >> (u64::BITS - SHARED_ELEMENT_DATA_COUNT.trailing_zeros())) as usize
     }
 
-    /// The kept list with exactly the attributes whose names are `names` and whose values are `values`, its filter
-    /// bits, and whether name_needs_no_attribute_changes_on_adoption() holds for every name.
-    ///
-    /// # Safety
-    ///
-    /// `values` must be the raw words of live strings, which live for the call.
+    /// The kept list with exactly these attributes, its filter bits, and whether every
+    /// name passes name_needs_no_attribute_changes_on_adoption().
     #[inline(always)]
-    unsafe fn find(
-        &self,
-        key: u64,
-        names: &[*mut QualifiedNameImpl],
-        values: &[usize],
-    ) -> Option<(&SharedElementData, u64, bool)> {
+    fn find(&self, key: u64, attributes: &[ParserAttribute]) -> Option<(&SharedElementData, u64, bool)> {
         let entry = &self.entries[Self::entry_index(key)];
         if entry.key != key {
             return None;
         }
         let list = entry.list.as_ref()?;
-        // SAFETY: Guaranteed by the caller.
-        if !unsafe { list.holds(names, values) } {
+        if !list.holds(attributes) {
             return None;
         }
         entry.challenger.set(0);
@@ -1788,27 +1759,21 @@ impl SharedElementDataCache {
     }
 }
 
-/// A hash of the names, the parts at `names`, and the values, the strings whose raw words are `values`, of the
-/// attributes of an element, or 0 for attributes whose list is not kept. A value hashes by its code units, as each
-/// parse makes a string of its own for a value that is not kept in place.
-///
-/// # Safety
-///
-/// `values` must be the raw words of live strings, which live for the call.
+/// A hash of the names and values, or 0 for attributes whose list is not kept. A value hashes
+/// by its code units, as each parse makes a string of its own for a value that is not kept in place.
 #[inline(always)]
-unsafe fn shared_element_data_key(names: &[*mut QualifiedNameImpl], values: &[usize]) -> u64 {
-    if names.is_empty() || names.len() > MAX_SHARED_ATTRIBUTE_COUNT {
+fn shared_element_data_key(attributes: &[ParserAttribute]) -> u64 {
+    if attributes.is_empty() || attributes.len() > MAX_SHARED_ATTRIBUTE_COUNT {
         return 0;
     }
-    let mut hash = names.len() as u64;
-    for (&name, &value) in names.iter().zip(values) {
-        hash = mix_into_key(hash, name as u64);
+    let mut hash = attributes.len() as u64;
+    for attribute in attributes {
+        hash = mix_into_key(hash, attribute.name.as_ptr() as u64);
+        let value = attribute.value.raw_identity();
         let value_hash = match is_short_raw(value) {
             true => value as u64,
             false => {
-                // SAFETY: Guaranteed by the caller.
-                let value = unsafe { BorrowedString::from_raw(value) };
-                let units = value.units();
+                let units = attribute.value.as_units();
                 if units.len() > MAX_SHARED_VALUE_LENGTH {
                     return 0;
                 }

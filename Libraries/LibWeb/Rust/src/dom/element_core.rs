@@ -1266,54 +1266,14 @@ impl ElementDataField {
 pub(super) struct SharedElementData(NonNull<ElementDataHeader>);
 
 impl SharedElementData {
-    /// Whether the list holds exactly the attributes whose names are the parts at `names` and whose values have the
-    /// code units of the strings whose raw words are `values`, in order.
-    ///
-    /// # Safety
-    ///
-    /// `values` must be the raw words of live strings, which live for the call.
+    /// The list is immutable while this reference keeps it alive.
     #[inline(always)]
-    pub(super) unsafe fn holds(&self, names: &[*mut QualifiedNameImpl], values: &[usize]) -> bool {
-        self.holds_where(names, values, |held, value| {
-            // SAFETY: The list holds a reference to the attribute's value, and the caller one to `value`.
-            unsafe { super::strings::raw_strings_equal(held, value) }
-        })
-    }
-
-    /// Whether the list still holds exactly the attributes that it was made with: the names that are the parts at
-    /// `names`, and the very strings whose raw words are `values`, in order.
-    ///
-    /// NB: This reads none of the strings, so a word of `values` can be that of a string which is gone, as the list
-    ///     held the last reference to it and dropped it with a change of its attributes.
-    #[inline(always)]
-    pub(super) fn still_holds(&self, names: &[*mut QualifiedNameImpl], values: &[usize]) -> bool {
-        self.holds_where(names, values, |held, value| held == value)
-    }
-
-    /// Whether the list holds exactly the attributes whose names are the parts at `names`, in order, and for each of
-    /// which `values_match` holds for the raw word of its value and the word of `values` at its place.
-    #[inline(always)]
-    fn holds_where(
-        &self,
-        names: &[*mut QualifiedNameImpl],
-        values: &[usize],
-        values_match: impl Fn(usize, usize) -> bool,
-    ) -> bool {
+    pub(super) fn attributes(&self) -> &[Attribute] {
         // SAFETY: This holds a reference to the list, which nothing writes while it does.
-        let attributes = unsafe {
+        unsafe {
             let list = self.0.as_ptr();
             ak::slice_from_raw_parts(list.add(1).cast::<Attribute>(), *(*list).size.get() as usize)
-        };
-        attributes.len() == names.len()
-            && attributes
-                .iter()
-                .zip(names.iter().zip(values))
-                .all(|(attribute, (&name, &value))| {
-                    // SAFETY: An attribute starts with the word that points to its name's parts.
-                    let attribute_name =
-                        unsafe { core::ptr::from_ref(attribute).cast::<*mut QualifiedNameImpl>().read() };
-                    attribute_name == name && values_match(attribute.value.raw(), value)
-                })
+        }
     }
 
     /// Whether an element that adopts the list can take the declarations it holds as its own: where it holds none, or
