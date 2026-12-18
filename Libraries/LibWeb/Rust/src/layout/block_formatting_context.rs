@@ -8127,7 +8127,7 @@ impl<'pass> BlockFormattingContext<'pass> {
             && !facts
                 .computed_values_view_if_styled()
                 .is_some_and(fragmentation::effects_need_unbroken_box)
-            && !is_line_clamp_container(&self.run.pass, node)
+            && !is_line_clamp_container(&facts)
             && style.writing_mode() == self.run.pass.frame.writing_mode()
             && sizing_context::is_plain_auto(style.height())
             && sizing_context::is_plain_auto(style.min_height())
