@@ -32,7 +32,6 @@ void* web_intersection_observer_create_lazy_load_callback(DOM::Document&, HTML::
 
 // Called by Bindings/Rust/src/intersection_observer.
 void web_dom_document_process_lazy_load_intersection_observer_entry(DOM::Document*, DOM::Element*, bool is_intersecting);
-DOM::Document* web_intersection_observer_implicit_root_document(DOM::Document* associated_document);
 void web_intersection_observer_did_observe(DOM::Document* document, DOM::Element* target);
 HTML::EnvironmentSettingsObject* web_intersection_observer_document_settings_object(DOM::Document*);
 GC::ForeignCell* web_dom_document_intersection_observers(DOM::Document*);
@@ -70,18 +69,6 @@ GC::Ref<WebIDL::CallbackType> create_lazy_load_intersection_observer_callback(DO
 void web_dom_document_process_lazy_load_intersection_observer_entry(DOM::Document* document, DOM::Element* target, bool is_intersecting)
 {
     document->process_lazy_load_intersection_observer_entry(*target, is_intersecting);
-}
-
-DOM::Document* web_intersection_observer_implicit_root_document(DOM::Document* associated_document)
-{
-    // The implicit root is the top-level browsing context's document.
-    // A window whose browsing context is gone (a removed iframe's) has no top-level browsing context either, so its own
-    // document stands in.
-    GC::Ptr<DOM::Document> implicit_root_document = associated_document;
-    if (auto navigable = associated_document->navigable())
-        implicit_root_document = navigable->local_root()->active_document();
-    VERIFY(implicit_root_document);
-    return implicit_root_document.ptr();
 }
 
 void web_intersection_observer_did_observe(DOM::Document* document, DOM::Element* target)
