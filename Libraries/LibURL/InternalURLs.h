@@ -33,8 +33,13 @@ ENUMERATE_INTERNAL_URLS
 
 inline bool is_webui_url(URL const& url)
 {
-#define __URL_ENUMERATE(internal_url)  \
-    if (url == about_##internal_url()) \
+    if (url.scheme() != "about"sv)
+        return false;
+
+    auto path = url.serialize_path();
+
+#define __URL_ENUMERATE(internal_url) \
+    if (path == #internal_url##sv)    \
         return true;
     ENUMERATE_INTERNAL_URLS
 #undef __URL_ENUMERATE
