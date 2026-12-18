@@ -1238,6 +1238,7 @@ pub(crate) mod property_access {
                             main_world_wrapper: 24,
                             weak_impl_value: 32,
                         },
+                        receiver_wrapper: None,
                     })
                 }),
             };

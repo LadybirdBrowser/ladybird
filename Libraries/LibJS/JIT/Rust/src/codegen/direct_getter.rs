@@ -292,8 +292,13 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             }
             FieldKind::Pointer | FieldKind::CompressedPointer => {
                 let done = self.masm.new_label();
-                self.load_main_world_wrapper(implementation, descriptor.wrappers, output, slow);
-                self.masm.branch64(Condition::NotEqual, output, receiver, slow);
+                if let Some(offset) = descriptor.receiver_wrapper {
+                    let wrapper = Address::new(implementation, offset as i32);
+                    self.masm.branch64_memory(Condition::NotEqual, &wrapper, receiver, slow);
+                } else {
+                    self.load_main_world_wrapper(implementation, descriptor.wrappers, output, slow);
+                    self.masm.branch64(Condition::NotEqual, output, receiver, slow);
+                }
 
                 let null = self.masm.new_label();
                 self.load_linked_wrapper(receiver, descriptor, implementation, output, null, slow);
