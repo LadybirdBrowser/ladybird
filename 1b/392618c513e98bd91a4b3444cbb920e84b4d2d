@@ -1,0 +1,10 @@
+Ladybird positions vertical lines relative to the fragment that owns
+them. Blink’s FragmentItemsBuilder::ConvertToPhysical uses the outer
+size of the fragment. Gecko’s nsBlockFrame::UpdateLineContainerSize
+adjusts the lines when the frame’s width changes in vertical-rl.
+WebKit’s RenderMultiColumnSet::columnTranslationForOffset translates
+from the fragmented flow, accounting for flipped block progression.
+
+Chrome 159.0.8154.59 and Firefox 151.0 aligned both columns with the
+wider fragment first or last. WebKit 26.5 produced different fragment
+widths and didn’t align the columns in the same cases.
