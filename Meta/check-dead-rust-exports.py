@@ -30,7 +30,7 @@ LIBWEB_RUST_CRATES = frozenset(
         "libweb_rust",
         "libweb_bindings_rust",
         "libweb_html_tokenizer",
-        "libweb_content_blocker_rust",
+        "libfetch_rust",
     }
 )
 DEFINED_SYMBOL_KINDS = frozenset("TDSBRVW")

@@ -4,15 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#[cfg(feature = "allocator")]
-extern crate ladybird_allocator;
-
-#[path = "../../../../RustDemangle.rs"]
-mod rust_demangle;
-
-#[path = "../../../../RustPanic.rs"]
-mod rust_panic;
-
 use crate::rust_panic::abort_on_panic;
 use adblock::resources::MimeType;
 use adblock::resources::Resource;

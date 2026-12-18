@@ -9,7 +9,7 @@
 #include <LibFetch/ContentSecurityPolicy/Directives/DirectiveOperations.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Responses.h>
-#include <LibFetch/SRI/SRI.h>
+#include <LibFetch/RustFFI.h>
 #include <LibWebCommon/ContentSecurityPolicy/Directives/KeywordSources.h>
 #include <LibWebCommon/ContentSecurityPolicy/Directives/Names.h>
 #include <LibWebCommon/ContentSecurityPolicy/Directives/SourceExpression.h>
@@ -717,7 +717,17 @@ MatchResult does_nonce_match_source_list(Utf16View nonce, Vector<Utf16String> co
 // Spec Note: Here, we verify only whether the integrity metadata is a non-empty subset of the hash-source sources in
 //            source list. We rely on the browser’s enforcement of Subresource Integrity [SRI] to block non-matching
 //            resources upon response.
-static MatchResult does_integrity_metadata_match_source_list(Utf16View integrity_metadata, Vector<Utf16String> const& source_list)
+struct IntegritySource {
+    ByteString algorithm;
+    ByteString base64_value;
+};
+
+static void append_integrity_source(void* integrity_sources, ReadonlyBytes algorithm, ReadonlyBytes base64_value)
+{
+    static_cast<Vector<IntegritySource>*>(integrity_sources)->append({ ByteString { algorithm }, ByteString { base64_value } });
+}
+
+static MatchResult does_integrity_metadata_match_source_list(Utf16String const& integrity_metadata, Vector<Utf16String> const& source_list)
 {
     // 1. Assert: source list is not null.
     // NOTE: This is already done by passing in source_list by reference.
@@ -736,7 +746,8 @@ static MatchResult does_integrity_metadata_match_source_list(Utf16View integrity
 
     // 4. Let integrity sources be the result of executing the algorithm defined in SRI § 3.3.3 Parse metadata. on
     //    integrity metadata. [SRI]
-    auto integrity_sources = MUST(SRI::parse_metadata(integrity_metadata));
+    Vector<IntegritySource> integrity_sources;
+    Fetch::RustFFI::fetch_sri_parse_metadata(integrity_metadata.raw_identity(), &integrity_sources, append_integrity_source);
 
     // 5. If integrity sources is "no metadata" or an empty set, return "Does Not Match".
     // FIXME: File a spec issue stating that this is targetting an older version of the SRI spec, which does not return
