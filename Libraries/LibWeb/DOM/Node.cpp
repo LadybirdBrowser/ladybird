@@ -2087,11 +2087,8 @@ void Node::mark_box(Layout::RustFFI::FfiBoxMarks marks)
 void Node::publish_dom_paint_facts()
 {
     // NB: A node the style mirror has not named has nowhere to publish them, and publishes them as it arrives.
-    // OPTIMIZATION: Every node but the document that has an identity has a style node, which a node that has just
-    //               connected, the common case here, does not have yet.
-    if (!is_document() && style_node_id() == 0)
-        return;
-    if (!NodeIdentity::of(*this))
+    auto style_node = style_node_id();
+    if (style_node == 0 && !is_document())
         return;
     auto& document = this->document();
     auto facts = Layout::Node::dom_paint_facts_of(this);
@@ -2102,8 +2099,8 @@ void Node::publish_dom_paint_facts()
         return;
     if (facts != 0)
         document.set_may_have_dom_paint_facts();
-    auto style_node = is_document() ? document.style_node_id() : Layout::Node::style_node_of(this);
-    if (style_node.value() != 0)
+    // A shadow root has an identity for its tree, but never owns a box.
+    if (style_node != 0 && !is_shadow_root())
         CSS::StyleEngineFFI::style_engine_set_node_dom_paint_facts(document.style_computer().style_engine().host(), style_node, facts);
     Layout::RustFFI::FfiBoxMarks marks {};
     marks.has_dom_paint_facts = true;
