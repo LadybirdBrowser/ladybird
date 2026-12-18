@@ -678,7 +678,7 @@ impl DocumentTranslator {
         // The page's text is in the target language once it's translated, which decides e.g. its fonts and hyphenation.
         if let Some(document_element) = document_element(document) {
             self.is_applying.set(true);
-            let lang = ak::Utf16FlyString::from_utf8("lang");
+            let lang = ak::fly_string!("lang");
             set_an_attribute_value(
                 main_thread,
                 document_element,
@@ -1005,7 +1005,7 @@ impl DocumentTranslator {
                 }
                 // An option without a value submits its text, so the text it had is kept as its value.
                 if !has_attribute(as_element(main_thread, element), "value") {
-                    let value = ak::Utf16FlyString::from_utf8("value");
+                    let value = ak::fly_string!("value");
                     set_an_attribute_value(
                         main_thread,
                         element,

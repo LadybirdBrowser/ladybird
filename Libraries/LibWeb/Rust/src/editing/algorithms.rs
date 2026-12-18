@@ -2718,7 +2718,7 @@ pub(crate) fn split_the_parent_of_nodes(
             rooted.push(cloned_parent);
 
             // 2. If original parent has an id attribute, unset it.
-            history::remove_attribute(main_thread, original_parent, &ak::Utf16FlyString::from_utf8("id"));
+            history::remove_attribute(main_thread, original_parent, &ak::fly_string!("id"));
 
             // 3. Insert cloned parent into the parent of original parent immediately before original parent.
             let parent = original_parent.parent().expect("original parent has a parent");

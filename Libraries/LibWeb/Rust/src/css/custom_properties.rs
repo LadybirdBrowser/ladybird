@@ -773,7 +773,7 @@ impl CustomPropertyRegistry {
         let value = match value.to_css_wide_keyword() {
             // https://drafts.csswg.org/css-mixins/#resolve-function-styles
             // On result, all CSS-wide keywords are left unresolved.
-            Some(keyword) if *name != Utf16FlyString::from_utf8("result") => {
+            Some(keyword) if *name != ak::fly_string!("result") => {
                 let resolved = match keyword {
                     keyword::INITIAL => initial(),
                     keyword::INHERIT => inherited_value(),
@@ -3189,7 +3189,7 @@ fn evaluate_a_custom_function<'a>(
     // 6. If custom function has a return type, create a custom property registration with the name "result", a syntax
     //    of the return type, an inherit flag of "false", and no initial value. Add the registration to registrations.
     // NB: Custom functions always have a return type, defaulting to the universal syntax.
-    let result_name = Utf16FlyString::from_utf16(&b"result".map(u16::from));
+    let result_name = ak::fly_string!("result");
     registrations.insert(
         result_name.clone(),
         FunctionLocalRegistration {

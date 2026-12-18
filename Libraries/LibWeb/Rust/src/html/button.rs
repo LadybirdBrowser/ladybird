@@ -172,11 +172,11 @@ pub enum ButtonMember {
 }
 
 impl ButtonMember {
-    /// The local name of the content attribute that the member writes.
-    const fn local_name(self) -> &'static str {
+    /// The raw word of the interned local name of the content attribute that the member writes.
+    const fn local_name(self) -> usize {
         match self {
-            Self::Type => "type",
-            Self::Command => "command",
+            Self::Type => ak::fly_string_raw!("type"),
+            Self::Command => ak::fly_string_raw!("command"),
         }
     }
 }
@@ -198,8 +198,7 @@ pub(crate) fn set_member(
     value: ak::Utf16String,
 ) {
     // NB: Both members are [ReflectSetter], whose setter steps set the content attribute to the given value.
-    let local_name = ak::Utf16FlyString::from_utf8(member.local_name());
-    set_an_attribute_value(main_thread, button, local_name.raw_identity(), value, 0, 0);
+    set_an_attribute_value(main_thread, button, member.local_name(), value, 0, 0);
 }
 
 /// The keywords of the command attribute, and the states they map to, but for the Custom state.

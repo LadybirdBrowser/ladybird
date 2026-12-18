@@ -409,7 +409,7 @@ fn type_attribute_changed(main_thread: &mut MainThread<'_>, input: NodeRef, old_
         && !core.value().is_empty()
         && new_facts & (INPUT_FACT_VALUE_MODE_DEFAULT | INPUT_FACT_VALUE_MODE_DEFAULT_ON) != 0
     {
-        let local_name = ak::Utf16FlyString::from_utf8("value");
+        let local_name = ak::fly_string!("value");
         set_an_attribute_value(main_thread, input, local_name.raw_identity(), core.value(), 0, 0);
     }
     // 2. Otherwise, if the previous state of the element's type attribute put the value IDL attribute in any mode other

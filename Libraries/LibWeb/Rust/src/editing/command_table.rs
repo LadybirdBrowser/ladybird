@@ -527,7 +527,7 @@ pub(super) fn take_the_action(
         // https://w3c.github.io/editing/docs/execCommand/#the-insertorderedlist-command
         EditingCommand::InsertOrderedList => {
             // Toggle lists with tag name "ol", then return true.
-            toggle_lists(main_thread, document, &ak::Utf16FlyString::from_utf8("ol"));
+            toggle_lists(main_thread, document, &ak::fly_string!("ol"));
             true
         }
         EditingCommand::InsertParagraph => insert_paragraph_action(main_thread, document),
@@ -535,7 +535,7 @@ pub(super) fn take_the_action(
         // https://w3c.github.io/editing/docs/execCommand/#the-insertunorderedlist-command
         EditingCommand::InsertUnorderedList => {
             // Toggle lists with tag name "ul", then return true.
-            toggle_lists(main_thread, document, &ak::Utf16FlyString::from_utf8("ul"));
+            toggle_lists(main_thread, document, &ak::fly_string!("ul"));
             true
         }
         EditingCommand::Outdent => outdent_command_action(main_thread, document),

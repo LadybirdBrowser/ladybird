@@ -379,10 +379,10 @@ struct ElementPublication<'r, 'a, 'b, 'c> {
     elements: &'r mut RootedNodes<'c>,
 }
 
-fn intern_ascii(host: &DocumentHost, text: &str) -> StyleAtomID {
-    let name = ak::Utf16FlyString::from_utf8(text);
-    // SAFETY: The name is live for the call.
-    unsafe { host_atoms::intern(host, name.raw_identity()) }
+/// The atom of the constant fly string whose raw word is `name`.
+fn intern_constant(host: &DocumentHost, name: usize) -> StyleAtomID {
+    // SAFETY: A constant fly string is always live.
+    unsafe { host_atoms::intern(host, name) }
 }
 
 /// OPTIMIZATION: Elements arrive in tree order, and most of them have the language of the one before, which the engine
@@ -421,15 +421,15 @@ impl<'r, 'a, 'b, 'c> ElementPublication<'r, 'a, 'b, 'c> {
         asked_their_language: &'r mut RootedNodes<'b>,
         elements: &'r mut RootedNodes<'c>,
     ) -> Self {
-        let style = ak::Utf16FlyString::from_utf8("style");
+        let style = ak::fly_string!("style");
         // SAFETY: The name is live for the call.
         let style_name = unsafe { host_atoms::intern_attribute_name(host, style.raw_identity(), 0) };
         Self {
             host,
             document,
             hovered_element: None,
-            ltr_atom: intern_ascii(host, "ltr"),
-            rtl_atom: intern_ascii(host, "rtl"),
+            ltr_atom: intern_constant(host, ak::fly_string_raw!("ltr")),
+            rtl_atom: intern_constant(host, ak::fly_string_raw!("rtl")),
             engine_reads_style_attribute: !host_atoms::attribute_is_known_unread(host, style_name),
             ancestors,
             inherited: Vec::new(),

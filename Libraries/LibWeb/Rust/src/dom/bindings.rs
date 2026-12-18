@@ -1145,7 +1145,7 @@ pub fn input_set_type(cx: impl OnMainThread, this: &NodeCell, value: ak::Utf16St
     let (mut main_thread, input) = main_thread_and_node(cx, this);
     // The type IDL attribute must reflect the respective content attribute of the same name, limited to only known
     // values.
-    let local_name = ak::Utf16FlyString::from_utf8("type");
+    let local_name = ak::fly_string!("type");
     set_an_attribute_value(&mut main_thread, input, local_name.raw_identity(), value, 0, 0);
 }
 
@@ -1156,9 +1156,13 @@ pub fn input_set_dimension(cx: impl OnMainThread, this: &NodeCell, is_height: bo
     // On setting, they must act as if they reflected the respective content attributes of the same name.
     // https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#reflecting-content-attributes-in-idl-attributes
     let value = if value > 2147483647 { 0 } else { value };
-    let local_name = ak::Utf16FlyString::from_utf8(if is_height { "height" } else { "width" });
+    let local_name = if is_height {
+        ak::fly_string_raw!("height")
+    } else {
+        ak::fly_string_raw!("width")
+    };
     let value = ak::Utf16String::from_utf8(&value.to_string());
-    set_an_attribute_value(&mut main_thread, input, local_name.raw_identity(), value, 0, 0);
+    set_an_attribute_value(&mut main_thread, input, local_name, value, 0, 0);
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-value
@@ -4994,18 +4998,14 @@ pub unsafe fn create_cue_fragment(cx: impl OnMainThread, document: &NodeCell, no
                 ),
                 kind => {
                     let local_name = match kind {
-                        CueNodeKind::Italic => "i",
-                        CueNodeKind::Bold => "b",
-                        CueNodeKind::Underline => "u",
-                        CueNodeKind::Ruby => "ruby",
-                        CueNodeKind::RubyText => "rt",
-                        _ => "span",
+                        CueNodeKind::Italic => ak::fly_string!("i"),
+                        CueNodeKind::Bold => ak::fly_string!("b"),
+                        CueNodeKind::Underline => ak::fly_string!("u"),
+                        CueNodeKind::Ruby => ak::fly_string!("ruby"),
+                        CueNodeKind::RubyText => ak::fly_string!("rt"),
+                        _ => ak::fly_string!("span"),
                     };
-                    let element = create_element_in_html_namespace(
-                        main_thread,
-                        document_node,
-                        &Utf16FlyString::from_utf8(local_name),
-                    );
+                    let element = create_element_in_html_namespace(main_thread, document_node, &local_name);
                     match kind {
                         CueNodeKind::Voice => {
                             html_element::set_attribute_value(main_thread, element, "title", node.value);

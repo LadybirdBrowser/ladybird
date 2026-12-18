@@ -1769,7 +1769,7 @@ fn run_the_scroll_steps(main_thread: &mut MainThread<'_>, document: NodeRef) {
         let event_type = match event_type {
             PendingScrollEventType::Scroll => dispatch::SCROLL,
             PendingScrollEventType::ScrollEnd => {
-                scrollend = ak::Utf16FlyString::from_utf8("scrollend");
+                scrollend = ak::fly_string!("scrollend");
                 scrollend.raw_identity()
             }
         };

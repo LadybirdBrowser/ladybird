@@ -764,7 +764,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         // previously empty or the previously associated range was collapsed.
         // INTEROP: Blink and WebKit fire it for any press that starts a selection, whatever the selection was before, which
         //          is what lets a page keep the user from selecting its text at all.
-        let selectstart = ak::Utf16FlyString::from_utf8("selectstart");
+        let selectstart = ak::fly_string!("selectstart");
 
         // If the event is canceled, the user agent must not change the selection.
         if !fire_an_event(

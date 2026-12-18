@@ -864,23 +864,23 @@ pub(crate) fn clear_the_value(
     if element.class_id().is_a(NodeClassId::HTMLFontElement) {
         // 1. If command is "foreColor", unset element's color attribute, if set.
         if command == Command::ForeColor {
-            history::remove_attribute(main_thread, element, &ak::Utf16FlyString::from_utf8("color"));
+            history::remove_attribute(main_thread, element, &ak::fly_string!("color"));
         }
 
         // 2. If command is "fontName", unset element's face attribute, if set.
         if command == Command::FontName {
-            history::remove_attribute(main_thread, element, &ak::Utf16FlyString::from_utf8("face"));
+            history::remove_attribute(main_thread, element, &ak::fly_string!("face"));
         }
 
         // 3. If command is "fontSize", unset element's size attribute, if set.
         if command == Command::FontSize {
-            history::remove_attribute(main_thread, element, &ak::Utf16FlyString::from_utf8("size"));
+            history::remove_attribute(main_thread, element, &ak::fly_string!("size"));
         }
     }
 
     // 9. If element is an a element and command is "createLink" or "unlink", unset the href property of element.
     if is_anchor(element) && matches!(command, Command::CreateLink | Command::Unlink) {
-        history::remove_attribute(main_thread, element, &ak::Utf16FlyString::from_utf8("href"));
+        history::remove_attribute(main_thread, element, &ak::fly_string!("href"));
     }
 
     // 10. If element's specified command value for command is null, return the empty list.
@@ -889,7 +889,7 @@ pub(crate) fn clear_the_value(
     }
 
     // 11. Set the tag name of element to "span", and return the one-node list consisting of the result.
-    let span = set_the_tag_name(main_thread, element, &ak::Utf16FlyString::from_utf8("span"));
+    let span = set_the_tag_name(main_thread, element, &ak::fly_string!("span"));
     result.push(span);
 }
 
@@ -1044,7 +1044,7 @@ pub(crate) fn force_the_value(main_thread: &mut MainThread<'_>, node: NodeRef, c
                 history::set_attribute_value(
                     main_thread,
                     font,
-                    &ak::Utf16FlyString::from_utf8("color"),
+                    &ak::fly_string!("color"),
                     ak::Utf16String::from_ascii(serialized.as_bytes()),
                 );
             }
@@ -1055,12 +1055,7 @@ pub(crate) fn force_the_value(main_thread: &mut MainThread<'_>, node: NodeRef, c
         if command == Command::FontName {
             let font = create(main_thread, "font");
             new_parent = Some(font);
-            history::set_attribute_value(
-                main_thread,
-                font,
-                &ak::Utf16FlyString::from_utf8("face"),
-                new_value_string.clone(),
-            );
+            history::set_attribute_value(main_thread, font, &ak::fly_string!("face"), new_value_string.clone());
         }
     }
 
@@ -1071,12 +1066,7 @@ pub(crate) fn force_the_value(main_thread: &mut MainThread<'_>, node: NodeRef, c
         new_parent = Some(a);
 
         // 2. Set the href attribute of new parent to new value.
-        history::set_attribute_value(
-            main_thread,
-            a,
-            &ak::Utf16FlyString::from_utf8("href"),
-            new_value_string.clone(),
-        );
+        history::set_attribute_value(main_thread, a, &ak::fly_string!("href"), new_value_string.clone());
 
         // 3. Let ancestor be node's parent.
         let mut ancestor = node.parent();
@@ -1085,7 +1075,7 @@ pub(crate) fn force_the_value(main_thread: &mut MainThread<'_>, node: NodeRef, c
         while let Some(mut current) = ancestor {
             // 1. If ancestor is an a, set the tag name of ancestor to "span", and let ancestor be the result.
             if is_anchor(current) {
-                current = set_the_tag_name(main_thread, current, &ak::Utf16FlyString::from_utf8("span"));
+                current = set_the_tag_name(main_thread, current, &ak::fly_string!("span"));
             }
 
             // 2. Set ancestor to its parent.
@@ -1115,7 +1105,7 @@ pub(crate) fn force_the_value(main_thread: &mut MainThread<'_>, node: NodeRef, c
         history::set_attribute_value(
             main_thread,
             font,
-            &ak::Utf16FlyString::from_utf8("size"),
+            &ak::fly_string!("size"),
             ak::Utf16String::from_ascii(&size),
         );
     }
@@ -1721,7 +1711,7 @@ pub(crate) fn outdent(main_thread: &mut MainThread<'_>, node: NodeRef) {
     // 3. If node is an indentation element:
     if is_indentation_element(main_thread, node) {
         // 1. Unset the dir attribute of node, if any.
-        history::remove_attribute(main_thread, node, &ak::Utf16FlyString::from_utf8("dir"));
+        history::remove_attribute(main_thread, node, &ak::fly_string!("dir"));
 
         // 2. Unset the margin, padding, and border CSS properties of node.
         for property in [property_id::BORDER, property_id::MARGIN, property_id::PADDING] {
@@ -1729,7 +1719,7 @@ pub(crate) fn outdent(main_thread: &mut MainThread<'_>, node: NodeRef) {
         }
 
         // 3. Set the tag name of node to "div".
-        set_the_tag_name(main_thread, node, &ak::Utf16FlyString::from_utf8("div"));
+        set_the_tag_name(main_thread, node, &ak::fly_string!("div"));
 
         // 4. Abort these steps.
         return;
@@ -1784,8 +1774,12 @@ pub(crate) fn outdent(main_thread: &mut MainThread<'_>, node: NodeRef) {
         };
         if is_list(node) && !current_is_editable_indentation_element(main_thread) {
             // 1. Unset the reversed, start, and type attributes of node, if any are set.
-            for name in ["reversed", "start", "type"] {
-                history::remove_attribute(main_thread, node, &ak::Utf16FlyString::from_utf8(name));
+            for name in [
+                ak::fly_string!("reversed"),
+                ak::fly_string!("start"),
+                ak::fly_string!("type"),
+            ] {
+                history::remove_attribute(main_thread, node, &name);
             }
 
             with_rooted_nodes(main_thread, |main_thread, children| {
@@ -1794,7 +1788,7 @@ pub(crate) fn outdent(main_thread: &mut MainThread<'_>, node: NodeRef) {
 
                 // 3. If node has attributes, and its parent is not an ol or ul, set the tag name of node to "div".
                 if has_attributes(node) && !node.parent().is_some_and(is_list) {
-                    set_the_tag_name(main_thread, node, &ak::Utf16FlyString::from_utf8("div"));
+                    set_the_tag_name(main_thread, node, &ak::fly_string!("div"));
                 }
                 // 4. Otherwise:
                 else {
@@ -1904,7 +1898,7 @@ fn block_extend_the_active_range(
 
 /// https://w3c.github.io/editing/docs/execCommand/#justify-the-selection
 pub(crate) fn justify_the_selection(main_thread: &mut MainThread<'_>, document: NodeRef, alignment: JustifyAlignment) {
-    let align = ak::Utf16FlyString::from_utf8("align");
+    let align = ak::fly_string!("align");
 
     with_rooted_nodes(main_thread, |main_thread, element_list| {
         // 1. Block-extend the active range, and let new range be the result.
@@ -1942,7 +1936,7 @@ pub(crate) fn justify_the_selection(main_thread: &mut MainThread<'_>, document: 
 
             // 4. If element is a center with one or more attributes, set the tag name of element to "div".
             if has_local_name(element, &["center"]) && has_attributes(element) {
-                set_the_tag_name(main_thread, element, &ak::Utf16FlyString::from_utf8("div"));
+                set_the_tag_name(main_thread, element, &ak::fly_string!("div"));
             }
         }
     });
@@ -1999,7 +1993,7 @@ pub(crate) fn justify_the_selection(main_thread: &mut MainThread<'_>, document: 
                     {
                         number_of_matching_attributes += 1;
                     }
-                    if has_attribute(main_thread, sibling, &ak::Utf16FlyString::from_utf8("style"))
+                    if has_attribute(main_thread, sibling, &ak::fly_string!("style"))
                         && let Some(block) = hooks::inline_style_declarations(main_thread, sibling)
                         && block.properties().entries().len() + block.custom_properties().len() == 1
                         && let Some((text_align, _)) = declared_value(&block, property_id::TEXT_ALIGN)
@@ -2170,7 +2164,11 @@ pub(crate) fn toggle_lists(main_thread: &mut MainThread<'_>, document: NodeRef, 
         || (list_state == SelectionsListState::Ul && !tag_name_is_ol));
 
     // 2. Let other tag name be "ol" if tag name is "ul", and "ul" if tag name is "ol".
-    let other_tag_name = ak::Utf16FlyString::from_utf8(if tag_name_is_ol { "ul" } else { "ol" });
+    let other_tag_name = if tag_name_is_ol {
+        ak::fly_string!("ul")
+    } else {
+        ak::fly_string!("ol")
+    };
     let is_html_element_named_tag_name = |node: NodeRef| is_html_element_named_units(node, tag_name.as_units());
     let create_tag_name =
         |main_thread: &mut MainThread<'_>| create_element_in_html_namespace(main_thread, document, tag_name);
@@ -2326,7 +2324,7 @@ pub(crate) fn toggle_lists(main_thread: &mut MainThread<'_>, document: NodeRef, 
                     if first_member.class_id().is_a(NodeClassId::HTMLParagraphElement)
                         || first_member.class_id().is_a(NodeClassId::HTMLDivElement)
                     {
-                        let li = set_the_tag_name(main_thread, first_member, &ak::Utf16FlyString::from_utf8("li"));
+                        let li = set_the_tag_name(main_thread, first_member, &ak::fly_string!("li"));
                         sublist.push(li);
                         first += 1;
                     }

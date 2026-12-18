@@ -328,12 +328,11 @@ pub(super) fn record_element_directionality(
     };
     let intern = |direction| {
         let name = match direction {
-            DIRECTIONALITY_RTL => "rtl",
-            _ => "ltr",
+            DIRECTIONALITY_RTL => ak::fly_string_raw!("rtl"),
+            _ => ak::fly_string_raw!("ltr"),
         };
-        let name = ak::Utf16FlyString::from_utf8(name);
-        // SAFETY: The name is live for the call.
-        unsafe { host_atoms::intern(host, name.raw_identity()) }
+        // SAFETY: A constant fly string is always live.
+        unsafe { host_atoms::intern(host, name) }
     };
     let atom = match parent {
         Some(parent) => directionality::directionality_unless_from_parent(main_thread, element).map_or(parent, intern),

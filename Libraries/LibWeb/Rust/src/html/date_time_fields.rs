@@ -661,7 +661,7 @@ fn update_elements(main_thread: &mut MainThread<'_>, input: NodeRef) {
 }
 
 fn set_style(main_thread: &mut MainThread<'_>, element: NodeRef, style: &str) {
-    let local_name = ak::Utf16FlyString::from_utf8("style");
+    let local_name = ak::fly_string!("style");
     set_an_attribute_value(
         main_thread,
         element,

@@ -586,7 +586,7 @@ pub(crate) fn size(main_thread: &MainThread<'_>, select: NodeRef) -> u32 {
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-size
 pub(crate) fn set_size(main_thread: &mut MainThread<'_>, select: NodeRef, size: u32) {
     let size = if size > 2147483647 { 0 } else { size };
-    let local_name = ak::Utf16FlyString::from_utf8("size");
+    let local_name = ak::fly_string!("size");
     let value = ak::Utf16String::from_utf8(&size.to_string());
     set_an_attribute_value(main_thread, select, local_name.raw_identity(), value, 0, 0);
 }

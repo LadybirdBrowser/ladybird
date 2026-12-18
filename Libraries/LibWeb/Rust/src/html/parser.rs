@@ -240,11 +240,9 @@ fn namespace_from_tree_construction(
 fn attribute_namespace_from_tree_construction(namespace_: RustFfiHtmlAttributeNamespace) -> Option<ak::Utf16FlyString> {
     match namespace_ {
         RustFfiHtmlAttributeNamespace::None => None,
-        RustFfiHtmlAttributeNamespace::XLink => Some(ak::Utf16FlyString::from_utf8("http://www.w3.org/1999/xlink")),
-        RustFfiHtmlAttributeNamespace::Xml => {
-            Some(ak::Utf16FlyString::from_utf8("http://www.w3.org/XML/1998/namespace"))
-        }
-        RustFfiHtmlAttributeNamespace::Xmlns => Some(ak::Utf16FlyString::from_utf8("http://www.w3.org/2000/xmlns/")),
+        RustFfiHtmlAttributeNamespace::XLink => Some(namespace::XLINK.clone()),
+        RustFfiHtmlAttributeNamespace::Xml => Some(namespace::XML.clone()),
+        RustFfiHtmlAttributeNamespace::Xmlns => Some(namespace::XMLNS.clone()),
         // NB: Only the attributes of a fragment context element have other namespaces.
         RustFfiHtmlAttributeNamespace::Other => unreachable!("a token's attribute has a known namespace"),
     }
@@ -334,7 +332,7 @@ unsafe extern "C" fn create_an_element_for_the_token(
     if let Some(is_value) = &is
         && let Some(sanitizer_config) = sanitizer_config
         && !sanitizer_config_allows_attribute(
-            &ak::Utf16FlyString::from_utf8("is"),
+            &ak::fly_string!("is"),
             None,
             &ak::Utf16String::from(is_value),
             &local_name,
@@ -353,7 +351,7 @@ unsafe extern "C" fn create_an_element_for_the_token(
         && token_attribute_value(token_attributes, "customelementregistry").is_some_and(|value| {
             sanitizer_config.is_none_or(|sanitizer_config| {
                 sanitizer_config_allows_attribute(
-                    &ak::Utf16FlyString::from_utf8("customelementregistry"),
+                    &ak::fly_string!("customelementregistry"),
                     None,
                     // SAFETY: Tree construction lends the attributes for the call.
                     &unsafe { string_from_ffi(*value) },
@@ -2602,7 +2600,7 @@ pub(crate) fn parse_html_fragment(
     let registry = ElementRegistry::look_up(document, target);
     let root = with_qualified_name(
         main_thread,
-        &ak::Utf16FlyString::from_utf8("html"),
+        &ak::fly_string!("html"),
         None,
         Some(&namespace::HTML),
         |main_thread, name| create_an_element(main_thread, document, name, None, false, registry),
