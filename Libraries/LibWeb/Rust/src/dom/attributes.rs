@@ -531,8 +531,8 @@ enum ChangedElement {
     /// An element that the parser just made and appends an attribute to, see
     /// append_an_attribute_to_new_element().
     NewFromParser,
-    /// A new element that adopted a list with all of its attributes, including the ID and parsed classes.
-    NewWithSharedList,
+    /// A new element that adopted a complete attribute list, including the ID and parsed classes.
+    NewWithCompleteList,
 }
 
 /// https://dom.spec.whatwg.org/#handle-attribute-changes
@@ -596,7 +596,7 @@ fn handle_attribute_changes_of(
     //     connected element whose ID changes also moves between the entries of its tree's map of elements by ID, see
     //     id_map.rs, and the style engine hears of its new ID. All of these happen before C++ hears of the change,
     //     whose steps for the id only tell the other systems keyed by the ID.
-    let keeps_id_and_classes = changed_element != ChangedElement::NewWithSharedList;
+    let keeps_id_and_classes = changed_element != ChangedElement::NewWithCompleteList;
     if keeps_id_and_classes && value_changed && name_facts & LOCAL_NAME_IS_ID != 0 {
         let old_id = set_id(element, new_value);
         // NB: Setting the ID an element already has, as an empty value does where it had none, moves nothing.
@@ -1361,7 +1361,7 @@ impl SharedAttributeSteps {
                     NonNull::from(last.name().parts()),
                     None,
                     Some(last.value().raw()),
-                    ChangedElement::NewWithSharedList,
+                    ChangedElement::NewWithCompleteList,
                 );
             }
         }
@@ -1448,16 +1448,25 @@ pub(crate) unsafe fn append_attributes_to_new_element(
     let class_steps = element.class_id().steps();
     // A list item has no list to renumber yet, nor an option group a select to notify.
     let class_has_steps = class_steps & NODE_CLASS_HAS_PARENTLESS_ATTRIBUTE_CHANGE_STEPS != 0;
-    // SAFETY: The caller holds each name.
-    let skip =
-        if class_has_steps && class_steps & NODE_CLASS_HAS_ID_OR_CLASS_CHANGE_STEPS == 0 && !shared_lists.is_null() {
-            unsafe { leading_attributes_without_steps(element, attributes) }
-        } else {
-            0
-        };
-    let key = match shared_lists.is_null() || (class_has_steps && count - skip > 1) {
-        true => 0,
-        false => shared_element_data_key(attributes),
+    let unobserved = adoption_is_unobserved(element);
+    let mut skip = if unobserved && class_has_steps && class_steps & NODE_CLASS_HAS_ID_OR_CLASS_CHANGE_STEPS == 0 {
+        // SAFETY: The caller holds each name.
+        unsafe { leading_attributes_without_steps(element, attributes) }
+    } else {
+        0
+    };
+    if !unobserved || (class_has_steps && count - skip > 1) {
+        // Earlier steps can observe a partial list. Append one attribute at a time.
+        core.data().reserve(count);
+        for (index, attribute) in attributes.iter().enumerate() {
+            append_an_attribute_to_new_element(main_thread, element, attribute, index < skip);
+        }
+        return;
+    }
+    let key = if shared_lists.is_null() {
+        0
+    } else {
+        shared_element_data_key(attributes)
     };
     let adopted = (key != 0)
         .then(|| {
@@ -1467,53 +1476,52 @@ pub(crate) unsafe fn append_attributes_to_new_element(
             Some((filter_bits, names_need_no_changes))
         })
         .flatten();
-    if let Some((filter_bits, names_need_no_changes)) = adopted {
+    let names_need_no_changes = adopted.map(|(_, no_changes)| no_changes).unwrap_or_else(|| {
+        attributes.iter().all(|attribute| {
+            // SAFETY: The caller holds a reference to the name's parts.
+            name_needs_no_attribute_changes_on_adoption(unsafe { attribute.name.as_ref() })
+        })
+    });
+    if !class_has_steps && names_need_no_changes {
+        skip = count;
+    }
+
+    if let Some((filter_bits, _)) = adopted {
         core.subtree_name_filter_cell().set(filter_bits);
-        let no_steps = skip == count || (!class_has_steps && names_need_no_changes && adoption_is_unobserved(element));
         // OPTIMIZATION: The same run on the tape can skip building and looking up the list
         //               altogether. If just the last attribute has steps, get its name and
         //               value directly from the list when we run them.
-        if repeated.is_none() && (no_steps || skip + 1 == count) {
+        if repeated.is_none() && count - skip <= 1 {
             *repeated = core.data().share().map(|list| RepeatedAttributes {
                 start,
                 class: element.class_id(),
-                steps: SharedAttributeSteps::for_last_attribute(element, core, !no_steps),
+                steps: SharedAttributeSteps::for_last_attribute(element, core, skip < count),
                 list,
                 filter_bits,
             });
         }
-        if no_steps {
-            return;
+    } else {
+        // Install all the attributes, the ID and the parsed classes before running any
+        // remaining steps. Use the original names and values for those steps in case
+        // they change the element's attributes.
+        core.data().reserve(count);
+        for attribute in attributes {
+            append_an_attribute_to_new_element(main_thread, element, attribute, true);
         }
-        for attribute in &attributes[skip..] {
-            handle_attribute_changes_of(
-                main_thread,
-                element,
-                attribute.name,
-                None,
-                Some(attribute.value.raw_identity()),
-                ChangedElement::NewWithSharedList,
-            );
-        }
-        return;
     }
 
-    // OPTIMIZATION: For an unobserved element, the steps that an adopted list would
-    //               save us can only set the ID or classes on a new list. If the class
-    //               has steps of its own, this still holds for the leading run above.
-    let names_need_no_changes = attributes.iter().all(|attribute| {
-        // SAFETY: The caller holds a reference to the name's parts.
-        name_needs_no_attribute_changes_on_adoption(unsafe { attribute.name.as_ref() })
-    });
-    let only_id_and_classes = if !class_has_steps && names_need_no_changes && adoption_is_unobserved(element) {
-        count
-    } else {
-        skip
-    };
-
-    core.data().reserve(count);
-    for (index, attribute) in attributes.iter().enumerate() {
-        append_an_attribute_to_new_element(main_thread, element, attribute, index < only_id_and_classes);
+    for attribute in &attributes[skip..] {
+        handle_attribute_changes_of(
+            main_thread,
+            element,
+            attribute.name,
+            None,
+            Some(attribute.value.raw_identity()),
+            ChangedElement::NewWithCompleteList,
+        );
+    }
+    if adopted.is_some() {
+        return;
     }
 
     // NB: The element has no children yet, so its subtree name filter holds the bits of its attributes and classes
@@ -1549,9 +1557,6 @@ pub(crate) unsafe fn append_attributes_to_new_element(
 /// The parts of each qualified name must be live. The caller has checked that the
 /// class has no steps for id or class in no namespace.
 unsafe fn leading_attributes_without_steps(element: NodeRef, attributes: &[ParserAttribute]) -> usize {
-    if !adoption_is_unobserved(element) {
-        return 0;
-    }
     attributes.iter()
         .take_while(|attribute| {
             // SAFETY: Guaranteed by the caller.
