@@ -33,7 +33,11 @@ async function run() {
                 rows.push(`${mode} ${action}: ${describe(reply)}`);
             }
         }
-        for (const message of ["pass", "bytes"]) {
+        for (const action of ["throw", "reply then throw"]) {
+            const [reply] = await Promise.allSettled([send(action, callback)]);
+            rows.push(`${mode} ${action}: ${reply.status} ${describe(reply)}`);
+        }
+        for (const message of ["pass", "bytes", "throw"]) {
             const reply = await send("background", callback, 0, { message });
             rows.push(`${mode} background ${message}: ${reply}`);
         }

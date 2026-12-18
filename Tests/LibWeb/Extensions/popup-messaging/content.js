@@ -26,6 +26,11 @@ chrome.runtime.onMessage.addListener((request, sender, respond) => {
         case "late":
             Promise.resolve().then(() => respond(false));
             break;
+        case "throw":
+            throw new Error("content failure");
+        case "reply then throw":
+            respond("first");
+            throw new Error("after reply");
         case "settings":
             setting.then(respond);
             break;
