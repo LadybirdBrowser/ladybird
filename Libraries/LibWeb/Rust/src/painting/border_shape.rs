@@ -145,6 +145,32 @@ fn relevant_side_width(style: ComputedValuesView<'_>, edge: BorderEdge) -> CssPi
     }
 }
 
+/// The outsets of the margin box of the box at `slot` from its border box, as top, right, bottom and left.
+// INTEROP: The used inline-end margin of an over-constrained block takes up the space left in its containing block, but
+//          other engines leave a margin with a fixed length at its computed value in the margin box that clip-path and
+//          shapes refer to.
+pub(crate) fn margin_box_outsets(
+    layout_arena: &impl PaintRead,
+    slot: NodeSlotId,
+    style: ComputedValuesView<'_>,
+) -> [CssPixels; 4] {
+    let used = paintable_geometry::committed_margin(layout_arena, slot);
+    // NB: Only a plain length is fixed. A percentage, or a calculation that may depend on an anchor, keeps the value
+    //     layout resolved.
+    let margin = |computed: &crate::css::computed_value_types::ComputedLengthPercentageOrAuto, used| match computed
+        .inline_length_percentage()
+    {
+        Some(crate::css::computed_value_views::InlineLengthPercentage::Length(length)) if !computed.is_auto() => length,
+        _ => used,
+    };
+    [
+        margin(style.margin_top(), used.top),
+        margin(style.margin_right(), used.right),
+        margin(style.margin_bottom(), used.bottom),
+        margin(style.margin_left(), used.left),
+    ]
+}
+
 /// The reference box a <geometry-box> keyword names, or `default` when there is none.
 /// FIXME: Inline boxes paint once per fragment, but this resolves against the whole element's border box, so a box
 ///        broken across lines paints the whole shape in each fragment. The spec does not say how a border shape
@@ -174,10 +200,10 @@ pub(crate) fn reference_box(
     match geometry_box.unwrap_or(default) {
         keyword::PADDING_BOX => inset(border_box, widths),
         keyword::CONTENT_BOX => paintable_geometry::absolute_rect(layout_arena, slot),
-        keyword::MARGIN_BOX => {
-            let margin = paintable_geometry::committed_margin(layout_arena, slot);
-            inset(border_box, [-margin.top, -margin.right, -margin.bottom, -margin.left])
-        }
+        keyword::MARGIN_BOX => inset(
+            border_box,
+            margin_box_outsets(layout_arena, slot, style).map(|margin| -margin),
+        ),
         // The box halfway between the border box and the padding box.
         keyword::HALF_BORDER_BOX => inset(border_box, widths.map(|width| width.scaled(0.5))),
         // FIXME: Map fill-box, stroke-box and view-box for SVG elements. They name the border box for CSS boxes.

@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html>
+<head>
+	<title>CSS Masking: Test clip-path and polygon with margin-box</title>
+	<link rel="author" title="Dirk Schulze" href="mailto:dschulze@adobe.com">
+	<link rel="help" href="http://www.w3.org/TR/css-masking-1/#clipping-paths">
+	<link rel="help" href="http://www.w3.org/TR/css-masking-1/#propdef-clip-path">
+	<link rel="match" href="../../../../../expected/wpt-import/css/css-masking/clip-path/reference/clip-path-stripes-002-ref.html">
+	<meta name="assert" content="The clip-path property allows specifying
+	basic shapes and reference boxes. This test checks the usage of the correct
+	reference box 'margin-box' for the polygon() function by mixing percentage
+	and absolute values as coordinates. On sucess you should see a green
+	vertical stripe next to a lime green vertical stripe. Both should be of equal
+	size.">
+</head>
+<style>
+div {
+	width: 50px;
+	height: 50px;
+	background-color: green;
+	padding: 25px;
+	margin: 25px;
+	border: red solid 25px;
+	border-left: lime solid 25px;
+}
+</style>
+<body>
+	<p>The test passes if you see a green vertical stripe next to a lime green vertical stripe, both stripes should be of equal size and there should be no red.</p>
+	<div style="clip-path: polygon(12.5% 25%, 37.5% 50px, 75px 50%, 25px 100px) margin-box"></div>
+</body>
+</html>
