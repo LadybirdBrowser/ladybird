@@ -2259,11 +2259,6 @@ impl Object {
         vm: &Vm,
         constructor: Gc<EcmascriptFunctionObject>,
     ) -> ThrowCompletionOr<()> {
-        // AD-HOC: Avoid lazy instantiation of ECMAScriptFunctionObject::ClassData.
-        if !constructor.has_class_data() {
-            return Ok(());
-        }
-
         // 1. Let methods be the value of constructor.[[PrivateMethods]].
         // 2. For each PrivateElement method of methods, do
         for index in 0..constructor.private_methods_count() {

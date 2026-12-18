@@ -1046,13 +1046,6 @@ impl EcmascriptFunctionObject {
             .get_or_init(Box::default)
     }
 
-    pub fn has_class_data(&self) -> bool {
-        self.class_data().is_some_and(|class_data| {
-            let class_data = class_data.borrow();
-            !class_data.fields.is_empty() || !class_data.private_methods.is_empty()
-        })
-    }
-
     pub fn fields_count(&self) -> usize {
         self.class_data()
             .map_or(0, |class_data| class_data.borrow().fields.len())
