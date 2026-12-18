@@ -334,7 +334,7 @@ void NavigableContainer::destroy_the_child_navigable()
     if (auto* local_navigable = as_if<LocalNavigable>(*navigable)) {
         // AD-HOC: Clear the navigable's "is delaying load events" flag.
         //         This removes the DocumentLoadEventDelayer on the parent document that was
-        //         created when the navigable started loading (navigate algorithm step 15).
+        //         created when the navigable started loading (navigate, step 17).
         //         Without this, the delayer lingers until GC collects the LocalNavigable, which can
         //         block the parent document's load event indefinitely.
         local_navigable->set_delaying_load_events(false);
@@ -413,35 +413,21 @@ void NavigableContainer::finish_destroying_the_child_navigable(Navigable& naviga
 {
     navigable.page().release_navigable_being_destroyed({}, navigable);
 
-    // Not in the spec:
-    navigable.page().client().page_did_destroy_child_frame(navigable.id());
+    // 6. Let parentDocState be container's node navigable's active session history entry's document state.
+    // NB: The container may have moved to another document while unloading. Use the original parent, if still live.
+    auto& parent_navigable = as<LocalNavigable>(*navigable.parent());
+    Optional<CrossProcessId> parent_document_state_id;
+    if (!parent_navigable.has_been_destroyed())
+        parent_document_state_id = parent_navigable.active_session_history_entry()->document_state()->cross_process_id();
+
+    // The Hub runs steps 7-10 while removing the child from the canonical tree.
+    navigable.page().client().page_did_destroy_child_frame(navigable.id(), parent_document_state_id);
     if (auto* local_navigable = as_if<LocalNavigable>(navigable)) {
         local_navigable->remove_from_all_local_navigables();
     } else {
         navigable.page().discard_provisional_navigable(navigable.id());
         as<RemoteNavigable>(navigable).remove_from_all_remote_navigables();
     }
-
-    // 6. Let parentDocState be container's node navigable's active session history entry's document state.
-    // NB: The container may have been inserted into another document by the time the unload finishes, and navigable's
-    //     parent is the container's node navigable from when navigable was destroyed.
-    auto& parent_navigable = as<LocalNavigable>(*navigable.parent());
-    // AD-HOC: The container's node navigable can have been destroyed while the UI process unloaded navigable's subtree.
-    if (parent_navigable.has_been_destroyed())
-        return;
-    auto parent_doc_state = parent_navigable.active_session_history_entry()->document_state();
-
-    // 7. Remove the nested history from parentDocState's nested histories whose id equals navigable's id.
-    // NB: The UI process performs this step in canonical session history.
-
-    // 8. Let traversable be container's node navigable's traversable navigable.
-    // 9. Append the following session history traversal steps to traversable:
-    // 1. Update for navigable creation/destruction given traversable.
-    parent_navigable.page().history_executor().request_history_operation(NavigableDestructionHistoryOperationParameters {
-        .parent_navigable_id = parent_navigable.id(),
-        .parent_document_state_id = parent_doc_state->cross_process_id(),
-        .navigable_id = navigable.id(),
-    });
 }
 
 // AD-HOC: The UI process chose another process to host the content navigable's next document. A RemoteNavigable

@@ -125,7 +125,7 @@ endpoint WebContentClient routed by Web::PageId page_id
     did_forward_hover_to_child_frame(Web::PageId page_id, Web::HTML::CrossProcessId frame_id, Optional<Web::CSSPixelPoint> position, Web::CSSPixelPoint screen_position, u32 buttons, u32 modifiers) =|
     did_forward_mouse_event_to_child_frame(Web::PageId page_id, Web::HTML::CrossProcessId frame_id, Web::MouseEvent event) =|
     did_forward_pinch_event_to_child_frame(Web::PageId page_id, Web::HTML::CrossProcessId frame_id, Web::PinchEvent event) =|
-    did_destroy_child_frame(Web::PageId page_id, Web::HTML::CrossProcessId frame_id) =|
+    did_destroy_child_frame(Web::PageId page_id, Web::HTML::CrossProcessId frame_id, Optional<Web::HTML::CrossProcessId> parent_document_state_id) =|
     did_finish_loading(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::CrossProcessId document_id) =|
     did_request_hyperlink_download(Web::PageId page_id, Web::HTML::SerializedEnvironmentSettingsObject fetch_client, URL::URL url, Optional<ByteString> proposed_filename, Web::ReferrerPolicy::ReferrerPolicy referrer_policy) =|
     did_request_certificate_warning(Web::PageId page_id, URL::URL url, Web::HTML::CrossProcessId document_state_id) =|

@@ -88,7 +88,6 @@ public:
     // Appends plain algorithm steps; a requested traversal defers its target resolution to its queued position, the
     // way the specification's queued steps do, and then starts its operation at that position.
     void append_history_queue_steps(SessionHistoryTraversalSteps);
-    void run_history_operation_at_queue_position(Web::HTML::CrossProcessId operation_id, Web::HistoryOperationParameters, RefPtr<WebContentPage> requesting_page, Optional<WebContentPage::SourceOfNavigation>, u64 sequence_number, RefPtr<CanonicalSessionHistoryEntry> target_entry, Optional<ReloadRequest>, NonnullRefPtr<Core::Promise<Empty>>);
     u64 next_sequence_number() { return m_next_sequence_number++; }
     void abandon_history_operations();
     bool has_unactivated_load() const;
@@ -123,7 +122,7 @@ public:
     Optional<CanonicalNavigable&> find(Web::HTML::CrossProcessId navigable_id);
     void save_session_history_entry_persisted_state(Badge<WebContentPage>, CanonicalNavigable& navigable, Web::HTML::SessionHistoryEntryPersistedState const& persisted_state) { update_session_history_entry_persisted_state(navigable, persisted_state); }
     Optional<CanonicalNavigable const&> find(Web::HTML::CrossProcessId navigable_id) const;
-    void remove(CanonicalNavigable&);
+    void remove(CanonicalNavigable&, Optional<Web::HTML::CrossProcessId> parent_document_state_id = {});
     void remove_page(WebContentPage&);
 
     Vector<Web::HTML::RemoteNavigableDescriptor> remote_navigable_graph() const;
@@ -241,6 +240,8 @@ private:
     void stand_in_for_lost_document(CanonicalNavigable&);
     RefPtr<WebContentPage> changing_job_endpoint(CanonicalNavigable const&, CanonicalDocumentState const& target_document_state) const;
     NonnullRefPtr<WebContentPage> changing_job_endpoint(ChangingNavigable const&) const;
+    void enqueue_history_operation(NonnullOwnPtr<HistoryOperation>);
+    void run_history_operation_at_queue_position(NonnullOwnPtr<HistoryOperation>, NonnullRefPtr<Core::Promise<Empty>>);
     void run_history_operation(HistoryOperation&);
     void traverse_the_history_by_a_delta_at_queue_position(HistoryOperation&, Web::TraverseByDeltaHistoryOperationParameters const&);
     void perform_a_navigation_api_traversal_at_queue_position(HistoryOperation&, Web::NavigationAPITraverseHistoryOperationParameters const&);

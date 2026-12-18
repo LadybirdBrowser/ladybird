@@ -19,6 +19,8 @@
         iframe.remove();
         await internals.flushSessionHistoryTraversalQueue();
 
-        println("PASS");
+        // The child's destruction finishes after unloading its document in a separate task.
+        const removed = await waitForCondition(() => history.length === lengthBeforePush);
+        println(`Removing the iframe discarded its history entry: ${removed}`);
     });
 </script>

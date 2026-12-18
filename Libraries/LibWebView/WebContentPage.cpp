@@ -4734,12 +4734,12 @@ void WebContentPage::did_forward_pinch_event_to_child_frame(Web::HTML::CrossProc
     host.async_pinch_event_in_hosted_root(frame_id, event);
 }
 
-void WebContentPage::did_destroy_child_frame(Web::HTML::CrossProcessId frame_id)
+void WebContentPage::did_destroy_child_frame(Web::HTML::CrossProcessId frame_id, Optional<Web::HTML::CrossProcessId> parent_document_state_id)
 {
     auto child_frame = traversable().find(frame_id);
     if (!child_frame.has_value() || !holds_container_of(*child_frame, "did_destroy_child_frame"sv))
         return;
-    traversable().remove(*child_frame);
+    traversable().remove(*child_frame, parent_document_state_id);
 }
 
 // https://html.spec.whatwg.org/multipage/links.html#downloading-hyperlinks
