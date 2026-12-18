@@ -374,18 +374,33 @@ fn record_node_connected(main_thread: &MainThread<'_>, host: &DocumentHost, node
     }
 }
 
-/// Whether the element's parent is in a display:none subtree an animation cannot be holding visible: it or an ancestor
-/// holds a display:none style and runs no animation. The element's own display does not hide its children from
-/// selectors its siblings match, such as `:empty + *`, so it is not the one asked about.
-fn parent_is_in_display_none_subtree_no_animation_reveals(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
+/// The element's own display does not hide its children from selectors its siblings match,
+/// such as `:empty + *`, so start at its parent.
+fn has_ancestor_likely_to_stay_hidden(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
+    use crate::css::display::FfiDisplay;
+    use crate::css::property_metadata::property_id;
+    use crate::css::style_value::StyleValueData;
+
     let mut ancestor = element.parent_or_shadow_host();
     while let Some(current) = ancestor {
         if let Some(view) = current.read(main_thread).as_element()
-            && view
-                .installed_style()
-                .is_some_and(|style| style.computed_values().display().is_none())
+            && let Some(style) = view.installed_style()
+            && style.computed_values().display().is_none()
         {
-            return !has_associated_animations(current);
+            if has_associated_animations(current) {
+                return false;
+            }
+            // OPTIMIZATION: If an inline display change may reveal this subtree, style the children
+            //               while we still know which parents share a style.
+            if !style.rare().table_flags.is_important(property_id::DISPLAY)
+                && let Some(block) = crate::dom::hooks::inline_style_declarations(main_thread, current)
+            {
+                return !block.properties().iter().any(|declaration| {
+                    declaration.property_id == property_id::DISPLAY
+                        && matches!(&**declaration.value, StyleValueData::Display { raw } if *raw != FfiDisplay::none().encoded())
+                });
+            }
+            return true;
         }
         ancestor = current.parent_or_shadow_host();
     }
@@ -450,13 +465,13 @@ impl HiddenChildArrivalDecision<'_> {
         }
     }
 
-    fn children_of_arrival_can_wait(&mut self, main_thread: &MainThread<'_>, node: NodeRef) -> bool {
+    fn children_of_arrival_can_wait(&mut self, main_thread: &mut MainThread<'_>, node: NodeRef) -> bool {
         if !node.is_element()
             || !self.may_wait
             || node.first_child().is_none()
             || node.shadow_root().is_some()
             || node.class_id().is_a(NodeClassId::HTMLSlotElement)
-            || !parent_is_in_display_none_subtree_no_animation_reveals(main_thread, node)
+            || !has_ancestor_likely_to_stay_hidden(main_thread, node)
         {
             return false;
         }
@@ -464,10 +479,10 @@ impl HiddenChildArrivalDecision<'_> {
         descendants_can_wait_to_arrive(main_thread, node, &keys)
     }
 
-    fn waiting_children_can_go_on_waiting(&mut self, main_thread: &MainThread<'_>, element: NodeRef) -> bool {
+    fn waiting_children_can_go_on_waiting(&mut self, main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
         if !self.may_wait
             || element.shadow_root().is_some()
-            || !parent_is_in_display_none_subtree_no_animation_reveals(main_thread, element)
+            || !has_ancestor_likely_to_stay_hidden(main_thread, element)
         {
             return false;
         }
@@ -500,7 +515,7 @@ impl PendingArrivalRoots<'_, '_> {
 /// that go on waiting in a display:none subtree: a subtree that left the tree before this walk leaves marks behind that
 /// nothing waits under.
 fn collect_pending_style_arrival_roots(
-    main_thread: &MainThread<'_>,
+    main_thread: &mut MainThread<'_>,
     node: NodeRef,
     roots: &mut PendingArrivalRoots<'_, '_>,
     decision: &mut HiddenChildArrivalDecision<'_>,
@@ -554,7 +569,7 @@ fn common_ancestor(a: NodeRef, b: NodeRef) -> NodeRef {
 /// Collect small batches in tree order. For larger batches, return the common
 /// ancestor to walk instead. Start at the document for shadow tree order.
 fn take_listed_arrival_roots(
-    main_thread: &MainThread<'_>,
+    main_thread: &mut MainThread<'_>,
     document: NodeRef,
     listed: &[WeakNode],
     roots: &mut PendingArrivalRoots<'_, '_>,

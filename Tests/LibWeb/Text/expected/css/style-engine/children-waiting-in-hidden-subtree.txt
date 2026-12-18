@@ -1,5 +1,7 @@
 revealed height: 30
 revealed sibling color: rgb(0, 128, 0)
+inline reveal height: 30
+inline reveal sibling color: rgb(0, 128, 0)
 hidden first color: rgb(0, 0, 255)
 hidden second color: rgb(0, 128, 0)
 anchor color with badge arriving: rgb(255, 0, 0)
