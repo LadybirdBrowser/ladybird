@@ -40,6 +40,14 @@ impl Default for Scratch {
 /// it is far above what the largest function that the builder accepts takes.
 const ZONE_LIMIT: usize = 1 << 34;
 
+/// The most bytes of memory that each zone keeps for the next compile of the thread. A compile that needs more takes
+/// it from the system and gives it back at its end, so that one large function does not make the thread keep its
+/// peak for as long as compiles keep coming.
+const SPARE_GRAPH_BYTES: usize = 256 * 1024;
+const SPARE_WORK_BYTES: usize = 256 * 1024;
+const SPARE_STEP_BYTES: usize = 128 * 1024;
+const SPARE_OTHER_STEP_BYTES: usize = 64 * 1024;
+
 impl Scratch {
     /// A scratch, which takes no memory before a compile uses it.
     pub fn new() -> Self {
@@ -50,13 +58,19 @@ impl Scratch {
         }
     }
 
-    /// Drops the data of the compile that ended. The zones keep their memory, so that the next compile of the thread
-    /// does not take it from the system again: a thread that has no compile for a while gives it back (see
-    /// `release_memory()`).
+    /// Drops the data of the compile that ended. Each zone keeps its spare size of memory, so that the next compile of
+    /// the thread does not take that from the system again: a thread that has no compile for a while gives it back
+    /// too (see `release_memory()`).
     pub(crate) fn end_compile(&mut self) {
         let [step, other_step] = &mut self.steps;
-        for zone in [&mut self.zone, &mut self.work, step, other_step] {
+        for (zone, spare) in [
+            (&mut self.zone, SPARE_GRAPH_BYTES),
+            (&mut self.work, SPARE_WORK_BYTES),
+            (step, SPARE_STEP_BYTES),
+            (other_step, SPARE_OTHER_STEP_BYTES),
+        ] {
             zone.reset();
+            zone.trim(spare);
         }
     }
 
