@@ -20,7 +20,7 @@ use libjs_rust::api::{
 };
 
 use crate::bindings::Exception;
-use crate::bindings::environment_settings_object::settings_object_of_realm;
+use crate::bindings::environment_settings_object::{current_settings_object, settings_object_of_realm};
 use crate::bindings::interface::implementation_if_wrapper;
 use crate::html::image_bitmap::ImageBitmap;
 use crate::html::structured_serialize::TransferListEntry;
@@ -33,9 +33,6 @@ unsafe extern "C" {
 
     fn web_structured_serialize_ipc_record_data(record: *const c_void, data: &mut ak::Span<'static, u8>);
     fn web_structured_serialize_ipc_record_side_table(record: *const c_void) -> *const c_void;
-
-    fn web_structured_serialize_current_settings_object_agent_cluster(agent_cluster: &mut u64) -> bool;
-    fn web_structured_serialize_current_settings_object_cross_origin_isolated_capability() -> bool;
 
     fn web_structured_serialize_is_exposed(interface_name: u16, settings_object: *mut c_void) -> bool;
 
@@ -225,16 +222,12 @@ pub(crate) fn data_clone_error_from_serialization_error(realm: Gc<Realm>, _reaso
 
 /// The agent cluster of the current settings object, if it has one.
 pub(crate) fn current_settings_object_agent_cluster() -> Option<u64> {
-    let mut agent_cluster = 0;
-    // SAFETY: The call writes to the local.
-    unsafe { web_structured_serialize_current_settings_object_agent_cluster(&mut agent_cluster) }
-        .then_some(agent_cluster)
+    current_settings_object(Vm::of_this_thread()).agent_cluster()
 }
 
 /// The current settings object's cross-origin isolated capability.
 pub(crate) fn current_settings_object_cross_origin_isolated_capability() -> bool {
-    // SAFETY: The call has no arguments.
-    unsafe { web_structured_serialize_current_settings_object_cross_origin_isolated_capability() }
+    current_settings_object(Vm::of_this_thread()).cross_origin_isolated_capability()
 }
 
 /// The agent cluster of the environment settings object of the realm, if it has one.

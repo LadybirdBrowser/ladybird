@@ -41,8 +41,6 @@ void web_structured_serialize_set_storage_record(StorageSerializationRecord*, Re
 
 void web_structured_serialize_ipc_record_data(IPCSerializationRecord const*, ReadonlyBytes* data);
 void const* web_structured_serialize_ipc_record_side_table(IPCSerializationRecord const*);
-bool web_structured_serialize_current_settings_object_agent_cluster(u64* agent_cluster);
-bool web_structured_serialize_current_settings_object_cross_origin_isolated_capability();
 
 bool web_structured_serialize_is_exposed(u16 interface_name, EnvironmentSettingsObject*);
 
@@ -115,20 +113,6 @@ void web_structured_serialize_ipc_record_data(IPCSerializationRecord const* reco
 void const* web_structured_serialize_ipc_record_side_table(IPCSerializationRecord const* record)
 {
     return rust_side_table_of(*record);
-}
-
-bool web_structured_serialize_current_settings_object_agent_cluster(u64* agent_cluster)
-{
-    auto id = current_settings_object().agent_cluster_id();
-    if (!id.has_value())
-        return false;
-    *agent_cluster = *id;
-    return true;
-}
-
-bool web_structured_serialize_current_settings_object_cross_origin_isolated_capability()
-{
-    return current_settings_object().cross_origin_isolated_capability() == CanUseCrossOriginIsolatedAPIs::Yes;
 }
 
 bool web_structured_serialize_is_exposed(u16 interface_name, EnvironmentSettingsObject* settings_object)
