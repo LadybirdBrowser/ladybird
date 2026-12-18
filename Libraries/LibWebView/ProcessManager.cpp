@@ -35,6 +35,8 @@ Optional<ProcessType> process_type_from_name(StringView name)
         return ProcessType::AudioServer;
     if (name == "ladybird-camera"sv)
         return ProcessType::CameraServer;
+    if (name == "ladybird-screen"sv)
+        return ProcessType::ScreenCaptureServer;
     if (name == "ladybird-video"sv)
         return ProcessType::VideoDecoderServer;
     if (name == "ladybird-webrtc"sv)
@@ -68,6 +70,8 @@ StringView process_name_from_type(ProcessType type)
         return "ladybird-audio"sv;
     case ProcessType::CameraServer:
         return "ladybird-camera"sv;
+    case ProcessType::ScreenCaptureServer:
+        return "ladybird-screen"sv;
     case ProcessType::VideoDecoderServer:
         return "ladybird-video"sv;
     case ProcessType::WebRTCClient:
