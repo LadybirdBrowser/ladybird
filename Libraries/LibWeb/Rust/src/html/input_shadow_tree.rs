@@ -394,6 +394,19 @@ pub(crate) fn type_changed(
     }
 }
 
+/// Write the value before updating the selection, whose offsets refer to this text. The decorations are
+/// updated later with the rest of the shadow tree.
+fn set_value_text(main_thread: &mut MainThread<'_>, input: NodeRef, value: &ak::Utf16String) {
+    let mut text = text_node(&input);
+    if text.is_none() && !value.is_empty() {
+        ensure_text_node(main_thread, input);
+        text = text_node(&input);
+    }
+    if let Some(text) = text {
+        set_text_node_data(main_thread, text, value);
+    }
+}
+
 /// Has `input`, whose value a script just set, show it: its text node, its selection and its shadow tree.
 /// `value_changed` says whether the value changed.
 pub(crate) fn show_value_set_by_script(main_thread: &mut MainThread<'_>, input: NodeRef, value_changed: bool) {
@@ -404,13 +417,7 @@ pub(crate) fn show_value_set_by_script(main_thread: &mut MainThread<'_>, input: 
     hooks::invalidate_style_after_validity_change(main_thread, input);
 
     let value = text_control_core(&input).value();
-    if !value.is_empty() {
-        ensure_text_node(main_thread, input);
-    }
-    // NB: The decorations that go with the value are updated with the shadow tree below.
-    if let Some(text_node) = text_node(&input) {
-        set_text_node_data(main_thread, text_node, &value);
-    }
+    set_value_text(main_thread, input, &value);
 
     // NB: The relevant value is read from the text node — so, this has to come after the text node is updated.
     relevant_value_was_changed(main_thread, input);
@@ -437,13 +444,7 @@ pub(crate) fn show_value_set_by_script(main_thread: &mut MainThread<'_>, input: 
 /// changed.
 pub(crate) fn show_reset_value(main_thread: &mut MainThread<'_>, input: NodeRef, value_changed: bool) {
     let value = text_control_core(&input).value();
-    if !value.is_empty() {
-        ensure_text_node(main_thread, input);
-    }
-    // NB: The decorations that go with the value are updated with the shadow tree below.
-    if let Some(text_node) = text_node(&input) {
-        set_text_node_data(main_thread, text_node, &value);
-    }
+    set_value_text(main_thread, input, &value);
 
     // NB: The relevant value is read from the text node — so, this has to come after the text node is updated.
     if value_changed {
