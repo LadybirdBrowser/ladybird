@@ -18,9 +18,11 @@ use super::effect::{AnimationEffectCell, EffectHandle};
 use super::effect::{EffectTimingAtLocalTime, resolve_effect_timing};
 use super::ffi::element_tree_order;
 use super::ffi::{SCROLLER_NEAREST, retained_view_inset};
-use super::ffi::{invalidate, run_procedure, run_procedure_on};
+use super::ffi::{
+    invalidate, perform_host_effects, run_procedure, run_procedure_on, web_animation_perform_host_effect,
+};
 use super::keyframes::{KeyframeProperty, KeyframeSet, ProcessedKeyframe, key_of_offset};
-use super::procedures::AnimationError;
+use super::procedures::{self, AnimationError};
 use super::timeline::{TimelineHandle, TimelineKind, ViewTimelineInset, ViewTimelineInsetEdge};
 use super::timing::{AnimationEffectTiming, FillMode, SpecifiedEffectTiming, TimeValue};
 use crate::css::animation::FfiCompositeOperation;
@@ -269,11 +271,54 @@ impl KeyframeSetRef {
             resource_context,
         )))
     }
+}
 
-    /// Hands the reference to the host.
-    #[must_use]
-    pub fn into_host_ptr(self) -> *const c_void {
-        Arc::into_raw(self.0).cast()
+fn invalidate_effect(effect: &AnimationEffectCell) {
+    effect.borrow_mut().forget_what_the_host_concluded();
+    super::compositor_update::set_needs_animated_style_update(effect);
+}
+
+/// Sets the host's `DOM::Element` that `effect` targets, or none, and where `update`, notes what its keyframes read of
+/// the element and invalidates the style the effect produces.
+pub(crate) fn set_effect_target_element(effect: &EffectHandle, element: Option<NonNull<c_void>>, update: bool) {
+    // NB: The record associates the associated animation with the new target rather than the old.
+    perform_host_effects(
+        procedures::set_effect_target(effect, element),
+        web_animation_perform_host_effect,
+    );
+    if !update {
+        return;
+    }
+
+    if let Some(target) = element {
+        note_attr_names_read_by_keyframes(effect, target);
+    }
+    invalidate_effect(effect);
+    // FIXME: We don't remove the animated style from the old target element as part of normal animated style update and
+    //        it will remain "stuck" until its style is fully invalidated for some other reason.
+}
+
+/// Notes what the `attr()`s of the keyframes `effect` runs can read of `target`, the element it targets.
+fn note_attr_names_read_by_keyframes(effect: &AnimationEffectCell, target: NonNull<c_void>) {
+    let Some(keyframe_set) = effect.borrow().keyframes().cloned() else {
+        return;
+    };
+    // SAFETY: The effect keeps the element it targets alive.
+    let element = unsafe { NodeRef::from_cell_unchecked(target.cast()) };
+    if !element.is_tracked_by_style_engine() {
+        return;
+    }
+    let host = element
+        .document_core()
+        .style_engine_host()
+        .expect("a tracked tree has a style engine");
+    let before = crate::css::style::host_atoms::attr_names_read_generation(host);
+    crate::css::style::host_atoms::note_attr_names_read_by(host, keyframe_set.declared_values());
+    // NB: An effect is sampled against what the engine holds as a read begins, so the attributes go over
+    //     now. Only a script's keyframes get here with a new name, between reads: the keyframes of a CSS
+    //     animation were noted as their rule was published.
+    if crate::css::style::host_atoms::attr_names_read_generation(host) != before {
+        crate::css::style::sheet_input::flush_style_engine(element.document());
     }
 }
 
@@ -311,8 +356,30 @@ impl EffectRecordRef {
 
     /// Invalidates the style the effect produces, forgetting what the host concluded of it.
     pub fn invalidate(&self) {
-        self.0.borrow_mut().forget_what_the_host_concluded();
-        super::compositor_update::set_needs_animated_style_update(&self.0);
+        invalidate_effect(&self.0);
+    }
+
+    /// Sets the host's `DOM::Element` that the effect targets, or none, and where `update`, notes what its keyframes
+    /// read of the element and invalidates the style the effect produces.
+    pub fn set_target_element(&self, element: Option<NonNull<c_void>>, update: bool) {
+        set_effect_target_element(&self.0, element, update);
+    }
+
+    /// Sets the keyframes the effect runs, invalidating the style it produces where they change.
+    pub fn set_keyframe_set(&self, keyframe_set: KeyframeSetRef) {
+        if self
+            .0
+            .borrow()
+            .keyframes()
+            .is_some_and(|keyframes| Arc::ptr_eq(keyframes, &keyframe_set.0))
+        {
+            return;
+        }
+        self.0.borrow_mut().set_keyframes(Some(keyframe_set.0));
+        if let Some(target) = self.target_element() {
+            note_attr_names_read_by_keyframes(&self.0, target);
+        }
+        self.invalidate();
     }
 
     /// Notes the cell of the object script sees of the effect, or that it has none, which the host's code reaches it

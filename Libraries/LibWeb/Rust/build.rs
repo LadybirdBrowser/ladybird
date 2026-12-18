@@ -4167,6 +4167,10 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         .export
         .exclude
         .push("web_animation_set_needs_animated_style_update".to_string());
+    animations_config
+        .export
+        .exclude
+        .push("web_animation_perform_host_effect".to_string());
     // The host defines what the timelines associated with a document ask of it.
     for name in [
         "web_animation_document_animations",
@@ -4259,7 +4263,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "rust_calc_root_from_calculated".to_string(),
         "rust_calc_external_resolutions".to_string(),
         "rust_calc_external_resolutions_release".to_string(),
-        "web_animation_effect_set_target".to_string(),
     ];
     expose_css_pixel_types_as_web_types(&mut layout_config);
     expose_shared_abi_types_as_cpp_types(&mut layout_config);

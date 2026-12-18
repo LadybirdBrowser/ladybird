@@ -26,10 +26,10 @@ use super::attribute_parser::{
 use super::path_parser::parse_utf16_path;
 use super::style_references::decode_fragment_identifier;
 use crate::animations::animation::{AnimationHandle, AnimationKind, SmilHolder};
-use crate::animations::bindings_api::parse_easing_function;
+use crate::animations::bindings_api::{parse_easing_function, set_effect_target_element};
 use crate::animations::easing::CompactEasing;
-use crate::animations::effect::{AnimationEffectCell, EffectHandle};
-use crate::animations::ffi::{FfiHostEffect, run_procedure};
+use crate::animations::effect::EffectHandle;
+use crate::animations::ffi::{run_procedure, web_animation_perform_host_effect};
 use crate::animations::keyframes::{
     CompositeOperationOrAuto, KeyframeProperty, KeyframeSet, ProcessedKeyframe, is_animatable_property, key_of_offset,
 };
@@ -70,10 +70,6 @@ use crate::stage::{MainThread, OnMainThread};
 crate::stage::main_thread_ffi_entries!(without_host);
 
 unsafe extern "C" {
-    #[expect(improper_ctypes, reason = "C++ holds the cells of the records opaque, by pointer")]
-    safe fn web_animation_perform_host_effect(effect: &FfiHostEffect);
-    #[expect(improper_ctypes, reason = "C++ holds the cells of the records opaque, by pointer")]
-    fn web_animation_effect_set_target(effect: &AnimationEffectCell, element: &NodeCell, update: bool);
     fn web_svg_geometry_element_equivalent_path_vertices(
         element: NonNull<NodeCell>,
         context: *mut c_void,
@@ -931,8 +927,7 @@ fn update_animation(main_thread: &mut MainThread<'_>, element: NodeRef) {
         set.set_smil_source(accumulate, additive, transform);
         record.set_keyframes(Some(Arc::new(set)));
     }
-    // SAFETY: The effect and its target are live.
-    unsafe { web_animation_effect_set_target(&effect, target.cell(), true) };
+    set_effect_target_element(&effect, Some(NonNull::from(target.cell()).cast()), true);
     let animation = AnimationHandle::new(AnimationKind::Smil {
         begin_time,
         animation_element: NonNull::from(element.cell()).cast(),

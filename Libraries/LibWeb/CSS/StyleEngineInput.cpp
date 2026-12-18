@@ -546,19 +546,6 @@ Layout::RustFFI::DocumentHost const* style_engine_host_for_identified(DOM::Eleme
     return style_engine ? style_engine->host() : nullptr;
 }
 
-void record_attr_names_read_by_keyframes(DOM::Element& element, Animations::RustFFI::KeyframeSet const* keyframe_set)
-{
-    auto* style_engine = style_engine_for(element);
-    if (!style_engine || !keyframe_set)
-        return;
-    bool reads_more_attributes = Animations::RustFFI::animations_note_attr_names_read_by_keyframe_set(style_engine->host(), keyframe_set);
-    // NB: An effect is sampled against what the engine holds as a read begins, so the attributes go over
-    //     now. Only a script's keyframes get here with a new name, between reads: the keyframes of a CSS
-    //     animation were noted as their rule was published.
-    if (reads_more_attributes)
-        style_engine->flush();
-}
-
 void record_element_emptiness_changed(DOM::Element& element, DOM::Node const& changing_child, bool counted_before, bool counts_after)
 {
     if (counted_before == counts_after || element.style_node_id() == no_style_node)
@@ -637,6 +624,11 @@ static StyleSheetState& state_of(void const* companion)
 void StyleEngineFFI::web_css_flush_deferred_style_change_event(DOM::Node const* document)
 {
     document_of(document).flush_deferred_style_change_event();
+}
+
+void StyleEngineFFI::web_css_flush_style_engine(DOM::Node const* document)
+{
+    document_of(document).style_computer().style_engine().flush();
 }
 
 void const* StyleEngineFFI::web_css_style_engine_host(DOM::Node const* document)

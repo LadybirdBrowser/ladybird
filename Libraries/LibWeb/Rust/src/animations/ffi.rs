@@ -35,7 +35,7 @@ use super::timeline_host::{create_timeline, default_document_timeline};
 use super::timing::{AnimationPlayState, OptionalTimeValue, TimeValue};
 use super::transitions::{self, LaneAdoption, ProvisionalTransitionTiming, TransitionOrigin};
 use crate::css::animation::FfiCompositeOperation;
-use crate::css::ffi_support::{ArcRef, RcRef};
+use crate::css::ffi_support::RcRef;
 use crate::css::retained_fly_string::RetainedUtf16FlyString;
 use crate::css::style::animations::AppliedAnimationDefinition;
 use crate::css::style::tree::StyleNodeID;
@@ -174,6 +174,12 @@ impl FfiHostEffect {
 /// The host's function that performs what a procedure asks of it.
 pub type HostEffectPerformer = extern "C" fn(effect: &FfiHostEffect);
 
+unsafe extern "C" {
+    /// Has the host perform `effect`, which it does in Animations/RecordHandles.cpp.
+    #[expect(improper_ctypes, reason = "C++ holds the cells of the records opaque, by pointer")]
+    pub(crate) safe fn web_animation_perform_host_effect(effect: &FfiHostEffect);
+}
+
 /// Runs `procedure`, which does not throw, on `animation` and then has the host perform what it asked for through
 /// `perform`, in order, holding no borrow of any record.
 pub(crate) fn run_procedure(
@@ -203,7 +209,7 @@ pub(crate) fn run_procedure_on(
 }
 
 /// Has the host perform `effects` through `perform`, in order, holding no borrow of any record.
-fn perform_host_effects(effects: HostEffects, perform: HostEffectPerformer) {
+pub(crate) fn perform_host_effects(effects: HostEffects, perform: HostEffectPerformer) {
     for (animation, kind) in effects {
         // NB: A procedure may name an animation that is no longer alive to the host, whose record the host only lets go
         //     of as it sweeps.
@@ -244,16 +250,6 @@ pub extern "C" fn animations_animation_run_finish_notification_steps(
     perform: HostEffectPerformer,
 ) {
     run_procedure(animation, perform, |procedures| procedures.finish_notification_steps());
-}
-
-/// Gives up one of the references the host holds to a keyframe set.
-///
-/// # Safety
-/// `set` must be a keyframe set the host holds a reference to, which it gives up.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn animations_keyframe_set_release(set: *const KeyframeSet) {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { Arc::decrement_strong_count(set) };
 }
 
 /// The property a host names by its id, or by the raw fly string of a custom property's name where that is not zero.
@@ -310,15 +306,6 @@ pub extern "C" fn animations_keyframe_set_facts(set: &KeyframeSet) -> FfiKeyfram
     }
 }
 
-/// Notes what the `attr()`s of the values a keyframe set declares can read, answering whether they can read a name
-/// none could before.
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_note_attr_names_read_by_keyframe_set(host: &DocumentHost, set: &KeyframeSet) -> bool {
-    let before = crate::css::style::host_atoms::attr_names_read_generation(host);
-    crate::css::style::host_atoms::note_attr_names_read_by(host, set.declared_values());
-    crate::css::style::host_atoms::attr_names_read_generation(host) != before
-}
-
 /// Takes a reference of its own to `effect`, which the host gives up with `animations_effect_release`.
 ///
 /// # Safety
@@ -354,26 +341,6 @@ pub extern "C" fn animations_effect_id(effect: &AnimationEffectCell) -> Animatio
 #[unsafe(no_mangle)]
 pub extern "C" fn animations_effect_keyframe_set(effect: &AnimationEffectCell) -> *const KeyframeSet {
     effect.borrow().keyframes().map_or(std::ptr::null(), Arc::as_ptr)
-}
-
-/// Sets the keyframe set `effect` runs to `set`, which it takes a reference of its own to.
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_effect_set_keyframe_set(effect: &AnimationEffectCell, set: ArcRef<'_, KeyframeSet>) {
-    effect.borrow_mut().set_keyframes(Some(set.to_arc()));
-}
-
-/// Sets the host's `DOM::Element` that `effect` targets, which the host keeps alive while the effect targets it, or
-/// none where `element` is null, and has the host associate the associated animation of `effect`, if any, with it
-/// through `perform`.
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_effect_set_target_element(
-    effect: &AnimationEffectCell,
-    element: *mut c_void,
-    perform: HostEffectPerformer,
-) {
-    // SAFETY: The host holds a reference to the effect it passes.
-    let effect = unsafe { EffectHandle::retained_from_host(effect) };
-    perform_host_effects(procedures::set_effect_target(&effect, NonNull::new(element)), perform);
 }
 
 /// The animation whose associated effect `effect` is, which it borrows for as long as it is, or null where it is the
