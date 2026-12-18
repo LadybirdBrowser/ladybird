@@ -313,7 +313,7 @@ void Tab::initialize(Optional<u64> hub_view_id)
         });
     };
 
-    QObject::connect(m_view, &WebContentView::image_overlay_unavailable, this, &Tab::update_hover_label);
+    QObject::connect(m_view, &WebContentView::image_overlay_needs_update, this, &Tab::update_hover_label);
 
     view().on_link_hover = [this](auto const& url) {
         m_hover_text = qstring_from_ak_string(url.to_byte_string());

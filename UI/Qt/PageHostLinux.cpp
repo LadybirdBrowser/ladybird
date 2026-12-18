@@ -21,6 +21,7 @@
 #include <UI/Qt/BackingStoreRelease.h>
 #include <UI/Qt/NativeWindowContainer.h>
 #include <UI/Qt/PageHost.h>
+#include <UI/Qt/VulkanWindowGeometry.h>
 #include <UI/Qt/WebContentView.h>
 #ifdef LADYBIRD_HAS_WAYLAND_GPU_QUERY
 #    include <UI/Qt/WaylandGpu.h>
@@ -744,7 +745,7 @@ struct PageHost::VulkanRenderer {
         return imported_texture;
     }
 
-    bool render(VkCommandBuffer command_buffer, size_t swap_chain_image_index, Gfx::SharedImageBuffer const& shared_image_buffer, Gfx::IntSize bitmap_size, QSize target_size, bool scale_to_fit)
+    bool render(VkCommandBuffer command_buffer, size_t swap_chain_image_index, Gfx::SharedImageBuffer const& shared_image_buffer, Gfx::IntSize bitmap_size, QSize target_size, QSize target_size_in_view_pixels, bool scale_to_fit)
     {
         auto imported_texture = imported_texture_for(shared_image_buffer);
         if (!imported_texture)
@@ -753,18 +754,17 @@ struct PageHost::VulkanRenderer {
         if (command_buffer == VK_NULL_HANDLE)
             return false;
 
-        auto content_limit = scale_to_fit ? imported_texture->size : Gfx::IntSize { target_size.width(), target_size.height() };
+        Gfx::IntSize view_size { target_size_in_view_pixels.width(), target_size_in_view_pixels.height() };
+        auto content_limit = scale_to_fit ? imported_texture->size : view_size;
         auto content_width = min(bitmap_size.width(), content_limit.width());
         auto content_height = min(bitmap_size.height(), content_limit.height());
         if (content_width <= 0 || content_height <= 0)
             return false;
 
-        // The shader maps content pixels one-to-one onto the viewport, so scaling to fit shrinks the viewport to the
-        // fitted rect and makes the content its whole extent.
         Gfx::IntRect viewport_rect { 0, 0, target_size.width(), target_size.height() };
         if (scale_to_fit)
             viewport_rect = WebContentView::rect_fitting_frame({ content_width, content_height }, viewport_rect.size());
-        auto quad_target_size = scale_to_fit ? Gfx::IntSize { content_width, content_height } : viewport_rect.size();
+        auto quad_target_size = scale_to_fit ? Gfx::IntSize { content_width, content_height } : view_size;
 
         PushConstants push_constants {
             { static_cast<float>(quad_target_size.width()), static_cast<float>(quad_target_size.height()) },
@@ -939,13 +939,15 @@ struct PageHost::VulkanWindowRenderer final : public QVulkanWindowRenderer {
         };
         vkCmdBeginRenderPass(command_buffer, &render_pass_begin_info, VK_SUBPASS_CONTENTS_INLINE);
 
-        bool rendered = m_renderer.render(command_buffer, m_window.currentSwapChainImageIndex(), *paintable->shared_image_buffer, paintable->bitmap_size, target_size, view->scales_frames_to_fit());
+        // A Wayland child can have a different preferred scale from its parent. The shader compares the target
+        // with the frame in view pixels, while the viewport and the clear rectangles use swap chain pixels.
+        auto window_ratio = m_window.devicePixelRatio();
+        auto view_size = swap_chain_size_in_view_pixels(target_size, window_ratio, view->device_pixel_ratio());
+        bool rendered = m_renderer.render(command_buffer, m_window.currentSwapChainImageIndex(), *paintable->shared_image_buffer, paintable->bitmap_size, target_size, view_size, view->scales_frames_to_fit());
 
         if (rendered && m_host.m_vulkan_window_supports_alpha_blending.value_or(false)) {
             // Clear the regions covered by hover-expanded browser chrome to transparent so widgets painted in the
             // backing store show through this native window. Top and side overlays can be visible together.
-            auto device_pixel_ratio = view->device_pixel_ratio();
-
             auto punch_transparent_rect = [&](QRect const& rect) {
                 if (rect.isEmpty())
                     return;
@@ -968,11 +970,11 @@ struct PageHost::VulkanWindowRenderer final : public QVulkanWindowRenderer {
                 vkCmdClearAttachments(command_buffer, 1, &clear_attachment, 1, &clear_rect);
             };
 
-            auto left_width = clamp(qRound(view->m_vertical_tab_overlay_left * device_pixel_ratio), 0, target_size.width());
-            auto right_width = clamp(qRound(view->m_vertical_tab_overlay_right * device_pixel_ratio), 0, target_size.width());
-            auto top_height = clamp(qRound(view->m_bookmarks_bar_overlay_height * device_pixel_ratio), 0, target_size.height());
+            auto left_width = clamp(qRound(view->m_vertical_tab_overlay_left * window_ratio), 0, target_size.width());
+            auto right_start = right_overlay_start(m_window.width(), view->m_vertical_tab_overlay_right, window_ratio, target_size.width());
+            auto top_height = clamp(qRound(view->m_bookmarks_bar_overlay_height * window_ratio), 0, target_size.height());
             punch_transparent_rect({ 0, 0, left_width, target_size.height() });
-            punch_transparent_rect({ target_size.width() - right_width, 0, right_width, target_size.height() });
+            punch_transparent_rect({ right_start, 0, target_size.width() - right_start, target_size.height() });
             punch_transparent_rect({ 0, 0, target_size.width(), top_height });
         }
 
@@ -983,6 +985,7 @@ struct PageHost::VulkanWindowRenderer final : public QVulkanWindowRenderer {
             return;
         }
         m_host.m_presented_page_window_size = target_size;
+        m_host.m_presented_page_window_ratio = window_ratio;
         m_host.m_presented_page_window_content_serial = content_serial;
     }
 
@@ -1048,6 +1051,10 @@ struct PageHost::VulkanWindow final : public QVulkanWindow {
         auto handled = QVulkanWindow::event(event);
         if (m_host && event->type() == QEvent::Expose)
             m_host->vulkan_window_exposure_changed();
+        if (m_host && event->type() == QEvent::DevicePixelRatioChange) {
+            m_host->update_vulkan_window_mask();
+            requestUpdate();
+        }
         return handled;
     }
 
@@ -1160,7 +1167,7 @@ bool PageHost::vulkan_window_update_would_only_resize() const
     // NB: A frame scaled to fit the view has to be scaled again for its new size.
     if (m_shown_view && m_shown_view->scales_frames_to_fit())
         return false;
-    if (m_presented_page_window_content_serial != m_page_window_content_serial)
+    if (m_presented_page_window_content_serial != m_page_window_content_serial || m_presented_page_window_ratio != m_vulkan_window->devicePixelRatio())
         return false;
     // NB: The compositor doesn't clip the page's window to the browser window, so a window that shrinks presents again.
     auto size = m_vulkan_window->size() * m_vulkan_window->devicePixelRatio();
@@ -1174,9 +1181,9 @@ QRect PageHost::rect_covered_by_page_window() const
         return m_page_surface_rect;
 #endif
     // NB: Hover-expanded chrome punches strips out of the page's window, but it covers them itself.
-    if (!m_vulkan_window_container || !m_vulkan_window_container->isVisible())
+    if (!m_vulkan_window_container || !m_vulkan_window_container->isVisible() || !m_shown_view)
         return {};
-    return { QPoint { 0, 0 }, m_presented_page_window_size };
+    return { QPoint { 0, 0 }, swap_chain_size_in_view_pixels(m_presented_page_window_size, m_presented_page_window_ratio, m_shown_view->device_pixel_ratio()) };
 }
 
 // Qt paints the page of the shown view in that view, wherever the page's window does not cover it.
@@ -1341,6 +1348,18 @@ void PageHost::present_frame_of_shown_view()
 bool PageHost::eventFilter(QObject* watched, QEvent* event)
 {
     switch (event->type()) {
+#ifdef LADYBIRD_HAS_WAYLAND_GPU_QUERY
+    case QEvent::ScreenChangeInternal:
+    case QEvent::DevicePixelRatioChange:
+        if (m_page_surface && watched == m_covered_widget) {
+            QTimer::singleShot(0, this, [this] {
+                place_page_surface_again();
+                if (m_page_surface && m_shown_view)
+                    emit m_shown_view->image_overlay_needs_update();
+            });
+        }
+        break;
+#endif
     case QEvent::Resize:
         if (watched == m_covered_widget) {
             update_vulkan_window_geometry();
@@ -1615,8 +1634,12 @@ void PageHost::update_page_surface(PageSurfaceContent content)
         target = source;
     }
 
-    auto to_logical = [&](int device_pixels) { return max(1, qRound(device_pixels / device_pixel_ratio)); };
     auto widget_position = position_in_surface_of(*parent, QPoint { 0, 0 });
+    auto rect = m_page_surface->surface_rect(*parent, widget_position, target);
+    if (!rect.has_value()) {
+        give_up_on_page_surface();
+        return;
+    }
     WaylandPageSurface::Frame frame {
         .shared_image_buffer = *paintable->shared_image_buffer,
         .dmabuf = *dmabuf,
@@ -1624,8 +1647,8 @@ void PageHost::update_page_surface(PageSurfaceContent content)
         .page_id = paintable->page_id,
         .bitmap_id = paintable->bitmap_id,
         .source = source,
-        .position = widget_position + QPoint { qRound(target.x() / device_pixel_ratio), qRound(target.y() / device_pixel_ratio) },
-        .destination = { to_logical(target.width()), to_logical(target.height()) },
+        .position = rect->topLeft(),
+        .destination = rect->size(),
         .has_new_content = content == PageSurfaceContent::MayHaveChanged,
     };
 
@@ -1794,7 +1817,7 @@ void PageHost::fall_back_from_page_surface()
     present_frame_of_shown_view();
     have_qt_paint_page();
     for (auto* view : m_views)
-        emit view->image_overlay_unavailable();
+        emit view->image_overlay_needs_update();
 }
 #endif
 

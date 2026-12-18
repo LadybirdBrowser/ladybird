@@ -9,11 +9,13 @@
 #include <LibGfx/SharedImageBuffer.h>
 #include <UI/Qt/WaylandPageSurface.h>
 #include <UI/Qt/WaylandRegistry.h>
+#include <UI/Qt/WaylandSurfaceGeometry.h>
 #include <UI/Qt/WaylandWindow.h>
 
 #include <QGuiApplication>
 #include <QImage>
 #include <QPlatformSurfaceEvent>
+#include <QScreen>
 #include <QTimer>
 #include <QWindow>
 
@@ -420,6 +422,26 @@ void WaylandPageSurface::buffer_released(void* data, wl_buffer*)
         callback(page_id, bitmap_id);
 }
 
+Optional<QRect> WaylandPageSurface::surface_rect(QWindow const& parent, QPoint logical_position, QRect device_pixel_target)
+{
+    auto* screen = parent.screen();
+    if (!screen)
+        return {};
+    auto screen_ratio = screen->devicePixelRatio();
+    if (screen != m_screen || screen_ratio != m_screen_device_pixel_ratio) {
+        auto registry = WaylandRegistry::create();
+        if (!registry)
+            return {};
+        auto output_scale = registry->output_scale(screen->name());
+        if (!output_scale.has_value())
+            return {};
+        m_screen = screen;
+        m_screen_device_pixel_ratio = screen_ratio;
+        m_output_scale = *output_scale;
+    }
+    return wayland_surface_rect(logical_position, device_pixel_target, parent.devicePixelRatio(), screen_ratio, m_output_scale);
+}
+
 bool WaylandPageSurface::would_change_placement(Frame const& frame) const
 {
     return m_position != frame.position || m_presented_source != frame.source || m_presented_destination != frame.destination;
@@ -535,9 +557,12 @@ void WaylandPageSurface::set_synchronized(bool synchronized)
         wl_subsurface_set_desync(m_subsurface);
 }
 
-bool WaylandPageSurface::show_overlay(QWindow& parent, QImage const& image, QPoint position)
+bool WaylandPageSurface::show_overlay(QWindow& parent, QImage const& image, QPoint logical_position)
 {
     if (image.isNull() || !ensure_subsurface(parent))
+        return false;
+    auto rect = surface_rect(parent, logical_position, image.rect());
+    if (!rect.has_value())
         return false;
 
     // NB: Wayland's ARGB8888 is Qt's premultiplied ARGB32 on a little-endian machine.
@@ -564,9 +589,8 @@ bool WaylandPageSurface::show_overlay(QWindow& parent, QImage const& image, QPoi
     wl_buffer_add_listener(buffer, &buffer_listener, this);
     m_overlay_buffers.append(buffer);
 
-    auto logical_size = image.deviceIndependentSize().toSize();
-    wl_subsurface_set_position(m_overlay_subsurface, position.x(), position.y());
-    wp_viewport_set_destination(m_overlay_viewport, logical_size.width(), logical_size.height());
+    wl_subsurface_set_position(m_overlay_subsurface, rect->x(), rect->y());
+    wp_viewport_set_destination(m_overlay_viewport, rect->width(), rect->height());
     wl_surface_attach(m_overlay_surface, buffer, 0, 0);
     wl_surface_damage_buffer(m_overlay_surface, 0, 0, INT32_MAX, INT32_MAX);
     wl_surface_commit(m_overlay_surface);

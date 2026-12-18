@@ -27,6 +27,8 @@ ladybird_test("TestFullscreenDebounce.cpp" UI/Qt
 )
 
 ladybird_test("TestKeyEventModifiers.cpp" UI/Qt LIBS ladybird_impl)
+ladybird_test("TestVulkanWindowGeometry.cpp" UI/Qt LIBS Qt::Core)
+ladybird_test("TestWaylandSurfaceGeometry.cpp" UI/Qt LIBS Qt::Core)
 
 set(TEST_SOURCES
     TestBackingStoreRelease.cpp

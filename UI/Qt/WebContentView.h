@@ -216,7 +216,7 @@ public:
 
 signals:
     void crash_overlay_changed();
-    void image_overlay_unavailable();
+    void image_overlay_needs_update();
     void urls_dropped(QList<QUrl> const&);
 
 private:
