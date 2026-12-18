@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:html="http://www.w3.org/1999/xhtml">
+<g id="testmeta">
+	<title>CSS Masking: clipPath and tspan element with styling</title>
+	<html:link rel="author" title="Dirk Schulze" href="mailto:dschulze@adobe.com"/>
+	<html:link rel="help" href="http://www.w3.org/TR/css-masking-1/#svg-clipping-paths"/>
+	<html:link rel="help" href="http://www.w3.org/TR/css-masking-1/#ClipPathElement"/>
+	<html:link rel="match" href="../../../../../expected/wpt-import/css/css-masking/clip-path-svg-content/reference/clip-path-text-001-ref.svg" />
+	<html:link rel="stylesheet" href="../../../fonts/ahem.css"/>
+	<metadata class="flags">svg</metadata>
+	<desc class="assert">A clipPath element can contain text in a
+	tspan element. Text styling on text element or tspan element should
+	not influence the clipping path. You should see four adjacent 40x40
+	green squares and nothing else.</desc>
+</g>
+<clipPath id="clip1">
+	<text x="20" y="150" style="font: 40px/1 Ahem"><tspan stroke="red" fill="none">XXXX</tspan></text>
+</clipPath>
+<rect height="200" width="200" fill="green" clip-path="url(#clip1)"/>
+</svg>
