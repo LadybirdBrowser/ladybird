@@ -174,7 +174,7 @@ void RequestControlClient::resolve_host_with_system_resolver(u64 resolution_id, 
         Optional<ByteString> canonical_name;
         if (MonotonicTime::now() - queued_at < SYSTEM_LOOKUP_DEADLINE) {
             auto family = ipv6 ? Core::Socket::AddressFamily::IPv6Only : Core::Socket::AddressFamily::IPv4Only;
-            auto addresses_or_error = Core::Socket::resolve_host(host, Core::Socket::SocketType::Stream, family, &canonical_name);
+            auto addresses_or_error = Core::Socket::look_up_host(host, Core::Socket::SocketType::Stream, family, &canonical_name);
             if (!addresses_or_error.is_error()) {
                 addresses = Vector<ByteString> {};
                 for (auto const& address : addresses_or_error.value())

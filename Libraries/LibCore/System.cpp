@@ -734,6 +734,14 @@ ErrorOr<AddressInfoVector> getaddrinfo(char const* nodename, char const* servnam
     struct addrinfo* results = nullptr;
 
     int const rc = ::getaddrinfo(nodename, servname, &hints, &results);
+    // Some systems return EAI_NONAME for both missing names and missing address families.
+    // Others use EAI_NODATA for the latter.
+    if (rc == EAI_NONAME)
+        return AddressInfoVector { {}, nullptr };
+#ifdef EAI_NODATA
+    if (rc == EAI_NODATA)
+        return AddressInfoVector { {}, nullptr };
+#endif
     if (rc != 0) {
         if (rc == EAI_SYSTEM) {
             return Error::from_syscall("getaddrinfo"sv, errno);

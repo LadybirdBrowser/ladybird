@@ -280,6 +280,21 @@ mod system_resolver {
         message.to_string_lossy().into_owned()
     }
 
+    /// Some systems return EAI_NONAME for both missing names and missing address families.
+    /// Others use EAI_NODATA for the latter.
+    pub fn means_no_addresses(status: i32) -> bool {
+        #[cfg(any(
+            target_os = "linux",
+            target_os = "android",
+            target_vendor = "apple",
+            target_os = "openbsd"
+        ))]
+        if status == libc::EAI_NODATA {
+            return true;
+        }
+        status == libc::EAI_NONAME
+    }
+
     /// # Safety
     /// `entry` must point to a live entry of a list that the system resolver answered with.
     pub unsafe fn address_of(entry: *const addrinfo) -> Option<IpAddr> {
@@ -315,6 +330,11 @@ mod system_resolver {
 
     pub fn error_string(status: i32) -> String {
         std::io::Error::from_raw_os_error(status).to_string()
+    }
+
+    /// The name is missing or has no addresses in the requested family.
+    pub fn means_no_addresses(status: i32) -> bool {
+        status == WinSock::WSANO_DATA || status == WinSock::WSAHOST_NOT_FOUND
     }
 
     /// # Safety
@@ -366,6 +386,10 @@ fn resolve_with_system_resolver(name: &str, family: AddressFamily) -> Result<(Ve
         )
     };
     if status != 0 {
+        // Cache empty answers but let callers retry failed lookups.
+        if system_resolver::means_no_addresses(status) {
+            return Ok((Vec::new(), None));
+        }
         return Err(system_resolver::error_string(status));
     }
 

@@ -495,6 +495,9 @@ ErrorOr<AddressInfoVector> getaddrinfo(char const* nodename, char const* servnam
     struct addrinfo* results = nullptr;
 
     int rc = ::getaddrinfo(nodename, servname, &hints, &results);
+    // Treat both cases as empty answers so callers can cache them.
+    if (rc == WSANO_DATA || rc == WSAHOST_NOT_FOUND)
+        return AddressInfoVector { {}, nullptr };
     if (rc != 0)
         return Error::from_windows_error(rc);
 

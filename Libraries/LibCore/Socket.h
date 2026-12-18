@@ -72,6 +72,8 @@ public:
     //        base class for all address types is appropriate.
     // If canonical_name is given, it is set to the name that the aliases of the host lead to, if the system tells it.
     static ErrorOr<Vector<Variant<IPv4Address, IPv6Address>>> resolve_host(ByteString const&, SocketType, AddressFamily = AddressFamily::Unspecified, Optional<ByteString>* canonical_name = nullptr);
+    // Unlike resolve_host(), returns an empty list if the name has no addresses in the requested family.
+    static ErrorOr<Vector<Variant<IPv4Address, IPv6Address>>> look_up_host(ByteString const&, SocketType, AddressFamily = AddressFamily::Unspecified, Optional<ByteString>* canonical_name = nullptr);
 
     // Whether this host has a route to the IPv6 internet, from an address that can reach it.
     static bool is_ipv6_globally_reachable();
