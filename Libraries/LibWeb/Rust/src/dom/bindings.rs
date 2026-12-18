@@ -4346,6 +4346,37 @@ pub unsafe fn document_element(cx: impl OnMainThread, this: &NodeCell) -> Option
         .map(|child| cell_of(this, child))
 }
 
+/// https://html.spec.whatwg.org/multipage/dom.html#dom-document-head
+///
+/// # Safety
+///
+/// The returned cell must be held for as long as it is used.
+pub unsafe fn document_head(cx: impl OnMainThread, this: &NodeCell) -> Option<&NodeCell> {
+    // The head attribute, on getting, must return the head element of the document (a head element or null).
+    crate::html::title::head_element(node(cx, this)).map(|head| cell_of(this, head))
+}
+
+/// https://svgwg.org/svg2-draft/struct.html#__svg__SVGDocument__rootElement
+///
+/// # Safety
+///
+/// The returned cell must be held for as long as it is used.
+pub unsafe fn document_root_element(cx: impl OnMainThread, this: &NodeCell) -> Option<&NodeCell> {
+    // SAFETY: Guaranteed by the caller.
+    unsafe { document_element(cx, this) }
+        .filter(|element| node(cx, element).class_id().is_a(NodeClassId::SVGSVGElement))
+}
+
+/// https://dom.spec.whatwg.org/#dom-document-compatmode
+pub fn document_compat_mode(cx: impl OnMainThread, this: &NodeCell) -> &'static str {
+    // The compatMode getter steps are to return "BackCompat" if this's mode is "quirks"; otherwise "CSS1Compat".
+    if node(cx, this).document_core().in_quirks_mode() {
+        "BackCompat"
+    } else {
+        "CSS1Compat"
+    }
+}
+
 /// The script element that the document's currentScript returns, and whether it is an HTML script element rather
 /// than an SVG one.
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-currentscript

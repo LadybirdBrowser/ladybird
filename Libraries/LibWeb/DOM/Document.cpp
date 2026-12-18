@@ -210,7 +210,6 @@
 #include <LibWeb/SVG/SVGDecodedImageData.h>
 #include <LibWeb/SVG/SVGElement.h>
 #include <LibWeb/SVG/SVGResourceDocument.h>
-#include <LibWeb/SVG/SVGSVGElement.h>
 #include <LibWeb/SVG/TagNames.h>
 #include <LibWeb/Selection/Selection.h>
 #include <LibWeb/StyleEngineRustFFI.h>
@@ -1611,12 +1610,6 @@ Element* Document::document_element()
 Element const* Document::document_element() const
 {
     return first_child_of_type<Element>();
-}
-
-// https://www.w3.org/TR/SVG2/struct.html#InterfaceDocumentExtensions
-GC::Ptr<SVG::SVGSVGElement> Document::root_element()
-{
-    return as_if<SVG::SVGSVGElement>(document_element());
 }
 
 // https://html.spec.whatwg.org/multipage/dom.html#the-html-element-2
@@ -3821,14 +3814,6 @@ void RustFFI::web_dom_document_stop_delaying_the_load_event(void* delayer)
 DocumentType const* Document::doctype() const
 {
     return first_child_of_type<DocumentType>();
-}
-
-Utf16FlyString Document::compat_mode() const
-{
-    if (m_quirks_mode == QuirksMode::Yes)
-        return "BackCompat"_utf16_fly_string;
-
-    return "CSS1Compat"_utf16_fly_string;
 }
 
 void Document::update_active_element()
