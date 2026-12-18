@@ -4647,22 +4647,23 @@ pub unsafe fn create_attribute_ns<'a>(
     Ok(cell_of(this, attr))
 }
 
-/// Pushes a new element queue onto the custom element reactions stack.
-/// https://html.spec.whatwg.org/multipage/custom-elements.html#cereactions
-///
-/// pop_element_queue_and_invoke_custom_element_reactions() must be called after it.
+/// Run the steps of a [CEReactions] construct. Pop the queue and invoke its reactions even when the steps
+/// return an exception. https://html.spec.whatwg.org/multipage/custom-elements.html#cereactions
 #[inline(always)]
-pub fn push_element_queue(cx: impl OnMainThread) {
-    custom_element_reactions::push_element_queue(&mut main_thread(cx));
-}
+pub fn with_custom_element_reactions<R>(cx: impl OnMainThread, original_steps: impl FnOnce() -> R) -> R {
+    // 1. Push a new element queue onto this object's relevant agent's custom element reactions stack.
+    let queue = custom_element_reactions::push_element_queue(&mut main_thread(cx));
 
-/// Pops the element queue from the custom element reactions stack, and invokes the custom element reactions in it.
-/// https://html.spec.whatwg.org/multipage/custom-elements.html#cereactions
-///
-/// The queue is the one that the last call to push_element_queue() pushed. It may run script.
-#[inline(always)]
-pub fn pop_element_queue_and_invoke_custom_element_reactions(cx: impl OnMainThread) {
-    custom_element_reactions::pop_element_queue_and_invoke_reactions(&mut main_thread(cx));
+    // 2. Run the originally-specified steps for this construct, catching any exceptions.
+    let value_or_exception = original_steps();
+
+    // 3. Let queue be the result of popping from this object's relevant agent's custom element reactions stack.
+    // 4. Invoke custom element reactions in queue.
+    custom_element_reactions::pop_element_queue_and_invoke_reactions(&mut main_thread(cx), queue);
+
+    // 5. If an exception was thrown by the original steps, rethrow exception.
+    // 6. If a value value was returned from the original steps, return value.
+    value_or_exception
 }
 
 /// Steps 1 to 5 of https://html.spec.whatwg.org/multipage/custom-elements.html#concept-upgrade-an-element

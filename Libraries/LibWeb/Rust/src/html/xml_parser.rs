@@ -331,13 +331,13 @@ impl<'a> XmlDocumentBuilder<'a> {
         //         returns.
         let _registry_root =
             definition_registry.map(|registry| unsafe { libgc_api::ForeignCellRoot::new(registry.cell()) });
-        if will_execute_script {
+        let queue = will_execute_script.then(|| {
             // SAFETY: This is called on the main thread.
             unsafe {
                 web_html_parser_perform_a_microtask_checkpoint_if_the_javascript_execution_context_stack_is_empty();
             }
-            push_element_queue(main_thread);
-        }
+            push_element_queue(main_thread)
+        });
 
         let has_disabled_attribute = attributes
             .iter()
@@ -377,9 +377,9 @@ impl<'a> XmlDocumentBuilder<'a> {
         self.insert_element(main_thread, open_elements, rows, element, attributes);
 
         // NB: The reactions of the element run once it is inserted and has its attributes.
-        if will_execute_script {
+        if let Some(queue) = queue {
             // NB: This can run script.
-            pop_element_queue_and_invoke_reactions(main_thread);
+            pop_element_queue_and_invoke_reactions(main_thread, queue);
         }
     }
 
