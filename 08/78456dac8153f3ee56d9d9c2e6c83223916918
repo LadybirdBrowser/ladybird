@@ -1,0 +1,16 @@
+Ladybird accepts a callback in both extension namespaces when the method
+has a callback parameter. Without one it returns a Promise.
+
+In Firefox, FunctionEntry checks the arguments. BaseContext.wrapPromise
+invokes the callback with the result or scopes lastError to the failure
+callback. Chromium’s NativeExtensionBindingsSystem installs the same
+BindingAccessor under both names. WebKit’s WebExtensionAPITabs declares
+an optional callback for executeScript. Ladybird follows Firefox’s
+distinction between methods with and without a callback parameter.
+
+The unregister() of a registered script’s handle isn’t a schema
+function in Firefox. In Firefox 162.0.1, it ignored a trailing
+function and removed the registration, and Ladybird does the same
+outside the chrome namespace.
+
+The rest of the comparison is based on reading the engine sources only.
