@@ -16,9 +16,7 @@
 //! changes over to that when it gets to it. This happens at most once: an end that goes away never comes back, and a
 //! channel does not form again between ports that a transport connects.
 
-use core::hash::{BuildHasher, Hasher};
 use std::collections::{HashMap, VecDeque};
-use std::hash::RandomState;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
 use crate::html::message_port::{MessagePortTransport, TransportHandle};
@@ -252,7 +250,9 @@ pub(crate) fn park_end(end: PortChannelEnd, may_leave_process: bool) -> (u64, Op
     };
     let mut parked_ends = parked_ends();
     // NB: The token can arrive in another process, where it must not stand for an end of that process.
-    let mut token = RandomState::new().build_hasher().finish();
+    let mut token = [0u8; 8];
+    libcrypto_rust::fill_with_random(&mut token).expect("the system provides random bytes");
+    let mut token = u64::from_ne_bytes(token);
     while token == 0 || parked_ends.contains_key(&token) {
         token = token.wrapping_add(1);
     }
