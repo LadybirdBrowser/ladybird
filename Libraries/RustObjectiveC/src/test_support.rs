@@ -4,11 +4,12 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! What the tests share: the classes of Foundation.
+//! What the tests share: the classes of Foundation, and counts of the values that closures and payloads drop.
 
 use crate::runtime::{Class, Id, send};
 use crate::sel;
 use std::ffi::{CStr, c_void};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 
 // The runtime has the classes of Foundation only once Foundation is loaded.
 #[link(name = "Foundation", kind = "framework")]
@@ -28,5 +29,39 @@ pub fn string(text: &CStr) -> Id {
     unsafe {
         let allocated: *mut c_void = send(foundation_class(c"NSString").as_ptr(), sel!("alloc"), ());
         Id::adopt(send(allocated, sel!("initWithUTF8String:"), (text.as_ptr(),))).expect("a string")
+    }
+}
+
+/// A new NSNumber of the integer.
+pub fn number(value: isize) -> Id {
+    // SAFETY: `-initWithInteger:` takes an NSInteger, and answers a number that the caller owns.
+    unsafe {
+        let allocated: *mut c_void = send(foundation_class(c"NSNumber").as_ptr(), sel!("alloc"), ());
+        Id::adopt(send(allocated, sel!("initWithInteger:"), (value,))).expect("a number")
+    }
+}
+
+/// Counts the tokens that were dropped, on whichever thread they were dropped.
+#[derive(Default)]
+pub struct DropCount(Arc<(Mutex<usize>, Condvar)>);
+
+/// A value whose drop a [`DropCount`] counts.
+pub struct DropToken(Arc<(Mutex<usize>, Condvar)>);
+
+impl DropCount {
+    pub fn token(&self) -> DropToken {
+        DropToken(self.0.clone())
+    }
+
+    pub fn count(&self) -> usize {
+        *self.0.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl Drop for DropToken {
+    fn drop(&mut self) {
+        let (dropped, condition) = &*self.0;
+        *dropped.lock().unwrap_or_else(PoisonError::into_inner) += 1;
+        condition.notify_all();
     }
 }
