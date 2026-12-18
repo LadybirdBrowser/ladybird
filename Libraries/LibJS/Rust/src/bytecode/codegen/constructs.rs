@@ -930,6 +930,26 @@ impl Generator<'_> {
         })
     }
 
+    /// The `let` or `const` local that each step of a loop can write its value to, as nothing reads it after the loop.
+    fn local_for_loop_values(&mut self, target: LoopTarget) -> Option<Operand> {
+        let LoopTarget::Declared {
+            target,
+            kind: DeclarationKind::Let | DeclarationKind::Const,
+            resource: None,
+            ..
+        } = target
+        else {
+            return None;
+        };
+        if matches!(self.tree.node_tag(target), tag::ARRAY_PATTERN | tag::OBJECT_PATTERN) {
+            return None;
+        }
+        match self.identifier_of(Name(self.tree.node_a(target))) {
+            Identifier::Local { slot, .. } => Some(slot),
+            _ => None,
+        }
+    }
+
     /// Gives `value` to the target of a loop.
     fn assign_to_loop_target(&mut self, target: LoopTarget, value: Operand) -> Result<(), OutOfStack> {
         match target {
@@ -1046,11 +1066,13 @@ impl Generator<'_> {
         let bindings = self.sweep_loop_head(statement, target, position, source)?;
         self.reset_completion();
 
-        let receiver = self.held_register();
+        // NB: Nothing reads the source once the iterator has it.
+        let receiver = source;
         let keys = self.held_register();
         let cursor = self.held_register();
-        // NB: Nothing reads the source once the iterator has it.
-        let value = source;
+        let value = self
+            .local_for_loop_values(target)
+            .unwrap_or_else(|| self.held_register());
         let done = self.held_register();
         let end_label = self.new_label();
         let update_label = self.new_label();
@@ -1110,11 +1132,13 @@ impl Generator<'_> {
         let bindings = self.sweep_loop_head(statement, target, position, source)?;
         self.reset_completion();
 
-        let object = self.held_register();
+        // NB: Nothing reads the source once the iterator has it.
+        let object = source;
         let next = self.held_register();
         let iterator_done = self.held_register();
-        // NB: Nothing reads the source once the iterator has it.
-        let value = source;
+        let value = self
+            .local_for_loop_values(target)
+            .unwrap_or_else(|| self.held_register());
         let cache = self.next_property_lookup_cache();
         self.put(op::GetIterator {
             dst_iterator_object: object,

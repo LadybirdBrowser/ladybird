@@ -28,20 +28,20 @@ C$03a61286 super-for-of-resolve-order.js:3:20
 block0:
   [   0] Enter
   [   1] NewPrimitiveArray dst:reg5, elements:[1, 2]
-  [  17] GetIterator dst_iterator_object:reg6, dst_iterator_next:reg7, dst_iterator_done:reg8, iterable:reg5, mode:SyncAllowFastArray
+  [  17] GetIterator dst_iterator_object:reg5, dst_iterator_next:reg6, dst_iterator_done:reg7, iterable:reg5, mode:SyncAllowFastArray
 
 block1:
-  [  1f] IteratorNextUnpack dst_value:reg5, iterator_object:reg6, iterator_next:reg7, iterator_done:reg8
-  [  24] JumpTrue condition:reg8, target:block4
+  [  1f] IteratorNextUnpack dst_value:reg8, iterator_object:reg5, iterator_next:reg6, iterator_done:reg7
+  [  24] JumpTrue condition:reg7, target:block4
 
 block2:
   [  2a] ResolveSuperBase dst:reg9
-  [  2c] PutByIdWithThis base:reg9, this_value:this, `prop`, src:reg5
+  [  2c] PutByIdWithThis base:reg9, this_value:this, `prop`, src:reg8
   [  34] JumpLoop target:block1
 
 block3:
   [  39] Catch value_feedback:0, dst:reg9
-  [  3d] IteratorClose iterator_object:reg6, iterator_next:reg7, exception:reg9
+  [  3d] IteratorClose iterator_object:reg5, iterator_next:reg6, exception:reg9
   [  43] Throw src:reg9
 
 block4:
