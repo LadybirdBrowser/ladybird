@@ -931,9 +931,8 @@ enum DocumentString {
 #[repr(u8)]
 enum DocumentBoolean {
     HasFocus = 0,
-    Fullscreen = 1,
-    FullscreenEnabled = 2,
-    PictureInPictureEnabled = 3,
+    FullscreenEnabled = 1,
+    PictureInPictureEnabled = 2,
 }
 
 /// The strings of a document that web_dom_document_set_string() sets.
@@ -1064,8 +1063,8 @@ pub(crate) fn has_focus(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlRes
 }
 
 /// https://fullscreen.spec.whatwg.org/#dom-document-fullscreen
-pub(crate) fn fullscreen(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
-    document_boolean(this, DocumentBoolean::Fullscreen)
+pub(crate) fn fullscreen(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
+    Ok(dom_bindings::document_fullscreen(cx, this.cell()))
 }
 
 /// https://fullscreen.spec.whatwg.org/#dom-document-fullscreenenabled

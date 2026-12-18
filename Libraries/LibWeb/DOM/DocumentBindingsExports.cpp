@@ -46,7 +46,6 @@ enum class DocumentSetString : u8 {
 // The booleans of a document that web_dom_document_boolean() reads.
 enum class DocumentBoolean : u8 {
     HasFocus,
-    Fullscreen,
     FullscreenEnabled,
     PictureInPictureEnabled,
 };
@@ -136,8 +135,6 @@ bool web_dom_document_boolean(Document* document, DocumentBoolean which)
     switch (which) {
     case DocumentBoolean::HasFocus:
         return document->has_focus_for_bindings();
-    case DocumentBoolean::Fullscreen:
-        return document->fullscreen();
     case DocumentBoolean::FullscreenEnabled:
         return document->fullscreen_enabled();
     case DocumentBoolean::PictureInPictureEnabled:

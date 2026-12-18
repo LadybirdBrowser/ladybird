@@ -77,6 +77,7 @@ use super::event_listeners::remove_matching_event_listener;
 use super::event_target::EVENT_TARGET_IS_WINDOW;
 pub use super::event_target::EventTargetCell;
 use super::event_target::EventTargetRef;
+use super::fullscreen;
 use super::hooks;
 pub use super::hooks::HookException;
 pub use super::hooks::TokenListAttribute;
@@ -4365,6 +4366,80 @@ pub unsafe fn document_root_element(cx: impl OnMainThread, this: &NodeCell) -> O
     // SAFETY: Guaranteed by the caller.
     unsafe { document_element(cx, this) }
         .filter(|element| node(cx, element).class_id().is_a(NodeClassId::SVGSVGElement))
+}
+
+/// https://fullscreen.spec.whatwg.org/#dom-document-fullscreen
+pub fn document_fullscreen(cx: impl OnMainThread, this: &NodeCell) -> bool {
+    // The fullscreen getter steps are to return false if this's fullscreen element is null, and true otherwise.
+    fullscreen::fullscreen_element(node(cx, this)).is_some()
+}
+
+/// The document of `node`, a document or a shadow root, and whether `node` is a shadow root whose host is not
+/// connected.
+fn document_of_document_or_shadow_root(node: NodeRef) -> (NodeRef, bool) {
+    if node.is_document() {
+        return (node, false);
+    }
+    (node.document(), !node.host().is_some_and(NodeRef::is_connected))
+}
+
+/// https://fullscreen.spec.whatwg.org/#dom-document-fullscreenelement
+///
+/// # Safety
+///
+/// The returned cell must be held for as long as it is used.
+pub unsafe fn fullscreen_element(cx: impl OnMainThread, this: &NodeCell) -> Option<&NodeCell> {
+    let this_node = node(cx, this);
+    let (document, is_shadow_root_of_disconnected_host) = document_of_document_or_shadow_root(this_node);
+
+    // 1. If this is a shadow root and its host is not connected, then return null.
+    if is_shadow_root_of_disconnected_host {
+        return None;
+    }
+
+    // 2. Let candidate be the result of retargeting fullscreen element against this.
+    // NB: ShadowRoot does not have its own top layer. But the algorithm says to get the fullscreen element from the
+    //     top layer, so it's grabbed from this' document.
+    let candidate = retarget_node(fullscreen::fullscreen_element(document)?, this_node);
+
+    // 3. If candidate and this are in the same tree, then return candidate.
+    // 4. Return null.
+    (candidate.root() == this_node.root()).then(|| cell_of(this, candidate))
+}
+
+/// https://w3c.github.io/picture-in-picture/#dom-documentorshadowroot-pictureinpictureelement
+///
+/// # Safety
+///
+/// The returned cell must be held for as long as it is used.
+pub unsafe fn picture_in_picture_element(cx: impl OnMainThread, this: &NodeCell) -> Option<&NodeCell> {
+    let this_node = node(cx, this);
+    let (document, is_shadow_root_of_disconnected_host) = document_of_document_or_shadow_root(this_node);
+
+    // 1. If this is a shadow root and its host is not connected, return null and abort these steps.
+    if is_shadow_root_of_disconnected_host {
+        return None;
+    }
+
+    // 2. Let candidate be the result of retargeting Picture-in-Picture element against this.
+    // NB: Only a document has its Picture-in-Picture element set, so this retargets the one of this' document.
+    let candidate = retarget_node(document.document_core().picture_in_picture_element()?, this_node);
+
+    // 3. If candidate and this are in the same tree, return candidate and abort these steps.
+    if candidate.root() == this_node.root() {
+        return Some(cell_of(this, candidate));
+    }
+
+    // AD-HOC: An element that was never inserted into this document is not in its tree, but the spec intends to
+    //         return it all the same. This adds the step proposed in
+    //         https://github.com/w3c/picture-in-picture/pull/253.
+    // If this is a Document and candidate's node document is this, return candidate.
+    if this_node.is_document() && candidate.document() == this_node {
+        return Some(cell_of(this, candidate));
+    }
+
+    // 4. Return null.
+    None
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-compatmode

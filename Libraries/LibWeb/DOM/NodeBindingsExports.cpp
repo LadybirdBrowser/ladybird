@@ -28,8 +28,6 @@ namespace Web::DOM {
 // The elements of a node that web_dom_node_element() reads.
 enum class NodeElement : u8 {
     Active,
-    Fullscreen,
-    PictureInPicture,
     AssignedSlot,
 };
 
@@ -68,10 +66,6 @@ Element* web_dom_node_element(Node* node, NodeElement which)
         switch (which) {
         case NodeElement::Active:
             return const_cast<Element*>(document->active_element());
-        case NodeElement::Fullscreen:
-            return document->retargeted_fullscreen_element().ptr();
-        case NodeElement::PictureInPicture:
-            return document->retargeted_picture_in_picture_element().ptr();
         case NodeElement::AssignedSlot:
             break;
         }
@@ -81,10 +75,6 @@ Element* web_dom_node_element(Node* node, NodeElement which)
     switch (which) {
     case NodeElement::Active:
         return shadow_root.active_element().ptr();
-    case NodeElement::Fullscreen:
-        return shadow_root.retargeted_fullscreen_element().ptr();
-    case NodeElement::PictureInPicture:
-        return shadow_root.retargeted_picture_in_picture_element().ptr();
     case NodeElement::AssignedSlot:
         break;
     }
