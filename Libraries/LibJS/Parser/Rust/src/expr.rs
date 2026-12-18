@@ -53,6 +53,18 @@ pub(crate) fn is_name_like(kind: T) -> bool {
     kind == T::Name || kind == T::EscapedKeyword || kind as u8 >= T::KIn as u8
 }
 
+struct ArgumentList {
+    list: u32,
+    /// Whether the sweep builds an array of the arguments.
+    in_array: bool,
+}
+
+impl ArgumentList {
+    fn call_tag(&self, plain: u8, array: u8) -> u8 {
+        if self.in_array { array } else { plain }
+    }
+}
+
 impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
     pub(crate) fn parse_expression(&mut self, no_in: bool, cover_ok: bool) -> u32 {
         let start = self.tok_start;
@@ -441,7 +453,7 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
                     let position = if optional_chained { chain_pos } else { operator_pos };
                     self.note_arguments_property_called_or_deleted(base);
                     self.mark_at(tag::MARK_CALLEE, 0, position);
-                    let arguments = self.parse_arguments(position);
+                    let arguments = self.parse_arguments(position, false);
                     if is_eval {
                         let scope = self.scopes.last_mut().unwrap();
                         scope.has_eval = true;
@@ -451,13 +463,13 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
                         self.uses_this_from_environment |= self.in_arrow;
                     }
                     let call_tag = if self.ast.tag[callee as usize] == tag::SUPER_CALLEE {
-                        self.call_tag(tag::SUPER_CALL, tag::SUPER_CALL_ARRAY)
+                        arguments.call_tag(tag::SUPER_CALL, tag::SUPER_CALL_ARRAY)
                     } else if self.marks && is_eval {
-                        self.call_tag(tag::CALL_DIRECT_EVAL, tag::CALL_DIRECT_EVAL_ARRAY)
+                        arguments.call_tag(tag::CALL_DIRECT_EVAL, tag::CALL_DIRECT_EVAL_ARRAY)
                     } else {
-                        self.call_tag(tag::CALL, tag::CALL_ARRAY)
+                        arguments.call_tag(tag::CALL, tag::CALL_ARRAY)
                     };
-                    base = self.ast.push(call_tag, operator_pos, base, arguments);
+                    base = self.ast.push(call_tag, operator_pos, base, arguments.list);
                 }
                 T::Backtick => {
                     if optional_chained {
@@ -489,12 +501,12 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
                     self.mark(tag::MARK_OPTIONAL, u32::from(chain_pos == operator_pos));
                     match self.tok {
                         T::LParen => {
-                            let arguments = self.parse_arguments(chain_pos);
+                            let arguments = self.parse_arguments(chain_pos, false);
                             base = self.ast.push(
-                                self.call_tag(tag::OPT_CALL, tag::CALL_ARRAY),
+                                arguments.call_tag(tag::OPT_CALL, tag::CALL_ARRAY),
                                 operator_pos,
                                 base,
-                                arguments,
+                                arguments.list,
                             );
                         }
                         T::LBracket => {
@@ -575,37 +587,26 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
         self.ast.push(member_tag, start, base, name)
     }
 
-    /// What a call with the list of arguments that was parsed last is, of a tree for a sweep too.
-    #[inline(always)]
-    fn call_tag(&self, plain: u8, array: u8) -> u8 {
-        if self.marks && self.arguments_in_array {
-            array
-        } else {
-            plain
-        }
-    }
-
-    /// The arguments of a call, from the `(`, of a call that is at `position`.
-    fn parse_arguments(&mut self, position: u32) -> u32 {
+    /// The arguments of a call, or the cover grammar of an async arrow's parameters.
+    fn parse_arguments(&mut self, position: u32, cover_ok: bool) -> ArgumentList {
         self.next();
         let mark = self.scratch.len();
         let mut in_array = false;
         while self.tok != T::RParen && self.tok != T::Eof {
-            if !in_array && self.marks && self.scratch.len() - mark == self.inline_argument_limit {
+            let spread = self.tok == T::Ellipsis;
+            if self.marks && !in_array && (spread || self.scratch.len() - mark == self.inline_argument_limit) {
                 self.mark_array_start(self.scratch.len() - mark, position);
                 in_array = true;
             }
-            let item = if self.tok == T::Ellipsis {
-                let start = self.tok_start;
-                if !in_array {
-                    self.mark_array_start(self.scratch.len() - mark, position);
-                    in_array = true;
-                }
+            let start = self.tok_start;
+            if spread {
                 self.next();
-                let argument = self.parse_assign(false, false);
-                self.ast.push(tag::SPREAD, start, argument, 0)
+            }
+            let argument = self.parse_assign(false, cover_ok);
+            let item = if spread {
+                let trailing = u32::from(cover_ok && self.tok == T::Comma);
+                self.ast.push(tag::SPREAD, start, argument, trailing)
             } else {
-                let argument = self.parse_assign(false, false);
                 if in_array {
                     self.mark(tag::MARK_APPEND, 0);
                 }
@@ -617,8 +618,10 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
             }
         }
         self.expect(T::RParen);
-        self.arguments_in_array = in_array;
-        self.finish_list(mark)
+        ArgumentList {
+            list: self.finish_list(mark),
+            in_array,
+        }
     }
 
     /// `async(...)`, which is a call unless `=>` follows.
@@ -634,38 +637,8 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
         let saved_cover_error = self.cover_error;
         self.cover_error = NONE;
         self.open_scope(0);
-        self.next();
-        let mark = self.scratch.len();
-        let params_start = self.prev_start;
-        let mut in_array = false;
-        while self.tok != T::RParen && self.tok != T::Eof {
-            if !in_array && self.marks && self.scratch.len() - mark == self.inline_argument_limit {
-                self.mark_array_start(self.scratch.len() - mark, params_start);
-                in_array = true;
-            }
-            let item = if self.tok == T::Ellipsis {
-                let item_start = self.tok_start;
-                if !in_array {
-                    self.mark_array_start(self.scratch.len() - mark, params_start);
-                    in_array = true;
-                }
-                self.next();
-                let argument = self.parse_assign(false, true);
-                let trailing = (self.tok == T::Comma) as u32;
-                self.ast.push(tag::SPREAD, item_start, argument, trailing)
-            } else {
-                let argument = self.parse_assign(false, true);
-                if in_array {
-                    self.mark(tag::MARK_APPEND, 0);
-                }
-                argument
-            };
-            self.scratch.push(item);
-            if self.tok != T::RParen {
-                self.expect_comma_or(T::RParen);
-            }
-        }
-        self.expect(T::RParen);
+        let params_start = self.tok_start;
+        let arguments = self.parse_arguments(params_start, true);
         if self.tok == T::Arrow && !self.nl_before {
             if self.yield_pos != 0 || self.await_pos != 0 {
                 self.fail(start, "Yield or await expression in arrow function parameters");
@@ -680,8 +653,15 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
             self.await_pos = old_await;
             self.await_ident_pos = old_await_ident;
             self.cover_error = NONE;
-            let list = self.finish_list(mark);
-            return self.parse_arrow_from_cover(start, params_start, marks, list, true, no_in, saved_cover_error);
+            return self.parse_arrow_from_cover(
+                start,
+                params_start,
+                marks,
+                arguments.list,
+                true,
+                no_in,
+                saved_cover_error,
+            );
         }
         if self.cover_error != NONE {
             self.fail(
@@ -700,7 +680,6 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
             self.await_ident_pos = old_await_ident;
         }
         self.close_scope();
-        let list = self.finish_list(mark);
         self.note_use(N_ASYNC);
 
         // 13.3.6.1 Runtime Semantics: Evaluation, https://tc39.es/ecma262/#sec-function-calls-runtime-semantics-evaluation
@@ -711,12 +690,8 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
         if self.marks {
             self.mark_node(base as usize, tag::MARK_CALLEE, 0, params_start);
         }
-        let call_tag = if self.marks && in_array {
-            tag::CALL_ARRAY
-        } else {
-            tag::CALL
-        };
-        self.ast.push(call_tag, params_start, base, list)
+        let call_tag = arguments.call_tag(tag::CALL, tag::CALL_ARRAY);
+        self.ast.push(call_tag, params_start, base, arguments.list)
     }
 
     fn check_identifier_reserved(&mut self, name: u32, pos: u32) {
@@ -1007,18 +982,16 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
         let atom = self.parse_atom(false, true);
         let callee = self.parse_subscripts(atom, callee_start, true, false);
         self.leave();
-        let has_arguments = self.tok == T::LParen;
-        let arguments = if has_arguments {
-            self.parse_arguments(start)
+        let arguments = if self.tok == T::LParen {
+            self.parse_arguments(start, false)
         } else {
-            self.finish_list(self.scratch.len())
+            ArgumentList {
+                list: self.finish_list(self.scratch.len()),
+                in_array: false,
+            }
         };
-        let new_tag = if has_arguments {
-            self.call_tag(tag::NEW, tag::NEW_ARRAY)
-        } else {
-            tag::NEW
-        };
-        self.ast.push(new_tag, start, callee, arguments)
+        let new_tag = arguments.call_tag(tag::NEW, tag::NEW_ARRAY);
+        self.ast.push(new_tag, start, callee, arguments.list)
     }
 
     fn parse_template(&mut self, tagged: bool) -> u32 {

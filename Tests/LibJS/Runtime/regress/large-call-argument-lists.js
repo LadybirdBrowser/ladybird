@@ -84,8 +84,10 @@ describe("large call argument lists", () => {
     });
 
     test("calls named async, nested calls, and spreads retain argument order", () => {
-        const callAsync = new Function("async", "value", `return async(${argumentList(300)});`);
-        expect(callAsync((...values) => values, 0)).toEqual(range(300));
+        for (const count of [199, 200, 201, 300]) {
+            const callAsync = new Function("async", "value", `return async(${argumentList(count)});`);
+            expect(callAsync((...values) => values, 0)).toEqual(range(count));
+        }
 
         const call = new Function(
             "collect",
@@ -94,6 +96,24 @@ describe("large call argument lists", () => {
             `return collect(${argumentList(200)}, ...iterable, collect(${argumentList(300)}));`
         );
         expect(call((...values) => values, 0, [700, 701])).toEqual([...range(200), 700, 701, range(300, 200)]);
+    });
+
+    test("a constructor without parentheses has its own empty argument list", () => {
+        function factory(...values) {
+            return class {
+                constructor(...args) {
+                    this.values = values;
+                    this.args = args;
+                }
+            };
+        }
+        for (const name of ["factory", "async"]) {
+            const make = new Function(name, "values", `return new (${name}(...values,));`);
+            const instance = make(factory, [1, 2, 3]);
+            expect(instance.values).toEqual([1, 2, 3]);
+            expect(instance.args).toEqual([]);
+        }
+        expect("async (...values,) => values").not.toEval();
     });
 
     test("a large async arrow cover remains a parameter list", () => {
