@@ -157,7 +157,6 @@ public:
     void adopt_held_navigation(Web::HTML::CrossProcessId navigable_id, Utf16String navigation_id);
     void navigate_to_a_fragment(Web::HTML::CrossProcessId navigable_id, URL::URL const&, Web::HTML::HistoryHandlingBehavior, Web::HTML::UserNavigationInvolvement, Utf16String navigation_id);
     void navigate_to_a_javascript_url(Web::HTML::CrossProcessId navigable_id, URL::URL const&, Web::HTML::HistoryHandlingBehavior, URL::Origin const& initiator_origin, Web::HTML::NavigationSourceSnapshot const&, Web::HTML::UserNavigationInvolvement, Web::ContentSecurityPolicy::Directives::Directive::NavigationType csp_navigation_type, Utf16String navigation_id);
-    void did_receive_unload_check_result(Web::HTML::CrossProcessId check_id, Web::HTML::CheckIfUnloadingIsCanceledResult);
     void deliver_posted_message(Web::HTML::CrossProcessId navigable_id, Web::HTML::MessageDescriptor);
     void report_violation_of_environment(Web::HTML::EnvironmentId const&, u64 policy_index, Web::ContentSecurityPolicy::RemoteViolationDirective, URL::URL resource);
     void report_navigation_response_violation(Web::HTML::CrossProcessId navigable_id, Web::ContentSecurityPolicy::SerializedPolicy const&, Utf16FlyString const& directive, URL::URL resource);
@@ -337,7 +336,7 @@ private:
     virtual void page_did_request_container_unfullscreen(Web::HTML::CrossProcessId navigable_id) override;
     virtual void page_did_complete_container_unfullscreen(Web::HTML::CrossProcessId requesting_navigable_id) override;
     virtual void page_did_request_fully_exit_fullscreen() override;
-    virtual void page_did_request_unload_check(Web::HTML::CrossProcessId navigable_id, GC::Ref<GC::Function<void(Web::HTML::CheckIfUnloadingIsCanceledResult)>>) override;
+    virtual void page_did_request_traversable_close(bool prompt_to_unload) override;
     virtual bool page_did_request_has_populated_document_for_testing(Web::HTML::CrossProcessId navigable_id) override;
     virtual Optional<Web::MediaSession::MediaSessionState> page_did_request_now_playing_state_for_testing() override;
     virtual void page_did_trigger_now_playing_action_for_testing(Web::Bindings::MediaSessionAction action, Optional<double> seek_offset, Optional<double> seek_time, Optional<bool> fast_seek) override;
@@ -462,7 +461,6 @@ private:
     u64 m_next_text_fragment_generation_id { 1 };
     HashMap<u64, GC::Ref<Web::DOM::Range>> m_pending_text_fragment_generation_ranges;
     HashMap<u64, GC::Ref<Web::WebIDL::Promise>> m_pending_delete_all_cookies_promises;
-    HashMap<Web::HTML::CrossProcessId, GC::Ref<GC::Function<void(Web::HTML::CheckIfUnloadingIsCanceledResult)>>> m_pending_unload_checks;
     bool m_has_focus { true };
     bool m_is_closed { false };
     bool m_did_start_using_gamepads { false };

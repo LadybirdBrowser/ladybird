@@ -8,15 +8,21 @@
 #include "PageServer.h"
 #include <AK/LexicalPath.h>
 #include <LibCore/EventLoop.h>
+#include <LibCore/Promise.h>
+#include <LibCore/System.h>
 #include <LibGfx/SystemTheme.h>
 #include <LibTest/TestCase.h>
 #include <LibURL/Parser.h>
 #include <LibWeb/UIEvents/InputEvent.h>
+#include <LibWebView/CanonicalDocument.h>
 #include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/ExtensionSidebar.h>
 #include <LibWebView/HeadlessWebView.h>
+#include <LibWebView/ProcessResponsiveness.h>
 #include <LibWebView/Utilities.h>
+#include <LibWebView/WebContentClient.h>
 #include <LibWebView/WebContentPage.h>
+#include <signal.h>
 #include <stdlib.h>
 
 namespace {
@@ -342,6 +348,125 @@ TEST_CASE(before_unload_in_remote_frame)
     }
     VERIFY(prompts == 5);
     check_counts("3/3"sv);
+
+    // Crash recovery can abandon an approved close before its steps run. A subsequent close must prompt again.
+    view->traversable().definitely_close_top_level_traversable(false);
+    view->traversable().abandon_history_operations();
+
+    // Canceling the tab close in the child must clear window.closed and allow another attempt.
+    bool closed = false;
+    view->on_close = [&] { closed = true; };
+    size_t close_prompts = 0;
+    view->on_request_before_unload = [&](auto const&, auto respond) { respond(++close_prompts == 2); };
+    view->request_close();
+    Core::EventLoop::current().spin_until([&] { return close_prompts == 1 && !view->traversable().hosted_state()->is_closing; });
+    VERIFY(!closed);
+    check_counts("3/4"sv);
+
+    view->request_close();
+    Core::EventLoop::current().spin_until([&] { return closed; });
+    VERIFY(close_prompts == 2);
+}
+
+TEST_CASE(tab_close_waits_only_once_for_unresponsive_nested_frames)
+{
+    Test::HeadlessTestEnvironment environment { "TestUnresponsiveFrameOnClose"sv };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    auto theme_path = LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
+    auto theme = TRY_OR_FAIL(Gfx::load_system_theme(theme_path.string()));
+
+    String parent_page;
+    Test::PageServer server { [&](StringView path) {
+        return Test::PageResponse { .body = path == "/parent"sv ? parent_page.bytes_as_string_view() : "<!DOCTYPE html><iframe srcdoc='nested'></iframe>"sv };
+    } };
+    parent_page = MUST(String::formatted(R"(<iframe src="{}"></iframe>)", server.url("localhost"sv, "/child"sv)));
+
+    auto view = WebView::HeadlessWebView::create(move(theme), { 800, 600 });
+    size_t loads_finished = 0;
+    view->on_load_finish = [&](auto const&) { ++loads_finished; };
+    Core::EventLoop::current().spin_until([&] { return loads_finished == 1; });
+    view->load_from_browser_ui(server.url("127.0.0.1"sv, "/parent"sv));
+    Core::EventLoop::current().spin_until([&] { return loads_finished == 2; });
+
+    auto& traversable = view->traversable();
+    VERIFY(traversable.children().size() == 1);
+    auto& child = *traversable.children().first();
+    auto child_page = traversable.page_hosting(child);
+    VERIFY(child_page && &child_page->client() != &view->page().client());
+    VERIFY(child.children().size() == 1);
+    auto grandchild_page = traversable.page_hosting(*child.children().first());
+    VERIFY(grandchild_page && &grandchild_page->client() == &child_page->client());
+    bool closed = false;
+    view->on_close = [&] { closed = true; };
+    auto pid = child_page->client().pid();
+    VERIFY(pid > 0);
+    MUST(Core::System::kill(pid, SIGSTOP));
+
+    // Start an approved close and wait until it needs the innermost frame's unload reply.
+    traversable.definitely_close_top_level_traversable(false);
+    Core::EventLoop::current().spin_until([&] { return traversable.active_document().unload_counter() > 0; });
+    bool advanced = false;
+    traversable.append_history_queue_steps([&](auto promise) {
+        advanced = true;
+        promise->resolve({});
+    });
+
+    // Send a check, then time it out. Both frames must finish with this one missed check.
+    WebView::ResponsivenessWatch::check();
+    WebView::ResponsivenessWatch::check();
+    Core::EventLoop::current().pump(Core::EventLoop::WaitMode::PollForEvents);
+    MUST(Core::System::kill(pid, SIGCONT));
+    VERIFY(advanced);
+    Core::EventLoop::current().spin_until([&] { return closed; });
+}
+
+TEST_CASE(tab_close_does_not_wait_for_an_unresponsive_display_page)
+{
+    Test::HeadlessTestEnvironment environment { "TestUnresponsivePageOnClose"sv };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    auto theme_path = LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
+    auto theme = TRY_OR_FAIL(Gfx::load_system_theme(theme_path.string()));
+
+    for (bool prompt_to_unload : { false, true }) {
+        auto view = WebView::HeadlessWebView::create(theme, { 800, 600 });
+        bool loaded = false;
+        view->on_load_finish = [&](auto const&) { loaded = true; };
+        auto& loop = Core::EventLoop::current();
+        loop.spin_until([&] { return loaded; });
+
+        bool closed = false;
+        view->on_close = [&] {
+            VERIFY(!closed);
+            closed = true;
+        };
+        auto pid = view->page().client().pid();
+        VERIFY(pid > 0);
+        MUST(Core::System::kill(pid, SIGSTOP));
+
+        // Miss a single check, either during beforeunload or during the final unload itself.
+        auto miss_check = [] {
+            WebView::ResponsivenessWatch::check();
+            WebView::ResponsivenessWatch::check();
+        };
+        auto& traversable = view->traversable();
+        traversable.definitely_close_top_level_traversable(prompt_to_unload);
+        if (prompt_to_unload) {
+            miss_check();
+            loop.spin_until([&] { return !traversable.is_checking_if_unloading_is_canceled(); });
+        }
+
+        bool dispatched = false;
+        traversable.append_history_queue_steps([&](auto promise) {
+            dispatched = true;
+            promise->resolve({});
+        });
+        loop.spin_until([&] { return dispatched; });
+        if (!prompt_to_unload)
+            miss_check();
+        loop.pump(Core::EventLoop::WaitMode::PollForEvents);
+        MUST(Core::System::kill(pid, SIGCONT));
+        VERIFY(closed);
+    }
 }
 
 TEST_CASE(sidebar_denies_fullscreen_and_retries_a_canceled_navigation)

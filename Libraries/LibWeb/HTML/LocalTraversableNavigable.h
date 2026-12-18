@@ -52,6 +52,7 @@ public:
     void close_top_level_traversable(PromptToUnload = PromptToUnload::Yes);
     void close_top_level_traversable_from_script();
     void definitely_close_top_level_traversable(PromptToUnload = PromptToUnload::Yes);
+    void did_cancel_close();
     void run_ui_traversable_close_unload_task();
     void destroy_top_level_traversable();
 
@@ -72,8 +73,7 @@ private:
     // https://html.spec.whatwg.org/multipage/document-sequences.html#is-created-by-web-content
     bool m_is_created_by_web_content { false };
 
-    // AD-HOC: A forced close may supersede a prompted close while its beforeunload check is still pending.
-    bool m_close_steps_have_been_appended { false };
+    bool m_close_without_prompting_requested { false };
 
     Utf16String m_window_handle;
 };

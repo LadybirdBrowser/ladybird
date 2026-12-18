@@ -159,18 +159,6 @@ ErrorOr<Web::NavigationAPITraversalRejected> IPC::decode(Decoder&)
 }
 
 template<>
-ErrorOr<void> IPC::encode(Encoder&, Web::CloseTopLevelTraversableHistoryOperationParameters const&)
-{
-    return {};
-}
-
-template<>
-ErrorOr<Web::CloseTopLevelTraversableHistoryOperationParameters> IPC::decode(Decoder&)
-{
-    return Web::CloseTopLevelTraversableHistoryOperationParameters {};
-}
-
-template<>
 ErrorOr<void> IPC::encode(Encoder&, Web::FlushSessionHistoryTraversalQueueOperationParameters const&)
 {
     return {};

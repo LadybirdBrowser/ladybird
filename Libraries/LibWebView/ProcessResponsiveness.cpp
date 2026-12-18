@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/AnyOf.h>
 #include <AK/NeverDestroyed.h>
 #include <AK/Vector.h>
 #include <LibCore/EventLoop.h>
@@ -25,12 +24,28 @@ static Vector<ResponsivenessWatch*>& watches()
 struct UnansweredCheck {
     RefPtr<WebContentPage> page;
     u64 token { 0 };
+    bool missed { false };
 };
 
 static Vector<UnansweredCheck>& unanswered_checks()
 {
     static NeverDestroyed<Vector<UnansweredCheck>> checks;
     return *checks;
+}
+
+static UnansweredCheck const* unanswered_check_for(WebContentClient const& process)
+{
+    for (auto const& check : unanswered_checks()) {
+        if (check.page->is_open() && &check.page->client() == &process)
+            return &check;
+    }
+    return nullptr;
+}
+
+bool ResponsivenessWatch::is_unresponsive(WebContentClient const& process)
+{
+    auto* check = unanswered_check_for(process);
+    return check && check->missed;
 }
 
 static RefPtr<Core::Timer>& timer()
@@ -69,46 +84,40 @@ ResponsivenessWatch::~ResponsivenessWatch()
 
 void ResponsivenessWatch::check()
 {
-    // NB: A watch that follows a page that moved to another process did not miss a check of the process it watches now.
+    if (watches().is_empty()) {
+        unanswered_checks().clear();
+        if (timer())
+            timer()->stop();
+        return;
+    }
+
+    unanswered_checks().remove_all_matching([](auto const& check) { return !check.page->is_open(); });
+    for (auto& check : unanswered_checks())
+        check.missed = true;
+
     for (auto* watch : watches()) {
         if (watch->m_page_to_watch)
             watch->m_page = watch->m_page_to_watch();
-    }
-    Vector<WebContentClient*> unresponsive_processes;
-    for (auto const& check : exchange(unanswered_checks(), {})) {
-        if (check.page->is_open())
-            unresponsive_processes.append(&check.page->client());
-    }
-    Vector<WeakPtr<ResponsivenessWatch>> fired;
-    for (auto* watch : watches()) {
-        if (watch->m_page && watch->m_page->is_open() && unresponsive_processes.contains_slow(&watch->m_page->client()))
-            fired.append(watch->make_weak_ptr());
-    }
-    for (auto& watch : fired) {
-        Core::deferred_invoke([watch = move(watch)] {
+        if (!watch->m_page || !watch->m_page->is_open() || !watch->m_on_unresponsive)
+            continue;
+
+        // NB: One check for each process tells for all its pages.
+        auto& page = *watch->m_page;
+        auto* check = unanswered_check_for(page.client());
+        if (!check) {
+            auto token = Extension::allocate_event_token();
+            unanswered_checks().append({ page, token });
+            page.async_check_responsiveness(token);
+            continue;
+        }
+        if (!check->missed)
+            continue;
+        Core::deferred_invoke([watch = watch->make_weak_ptr()] {
             if (!watch || !watch->m_on_unresponsive)
                 return;
             auto on_unresponsive = move(watch->m_on_unresponsive);
             on_unresponsive();
         });
-    }
-
-    if (watches().is_empty()) {
-        timer()->stop();
-        return;
-    }
-    // NB: One check for each process tells for all its pages.
-    Vector<WebContentClient*> checked_processes;
-    for (auto* watch : watches()) {
-        if (!watch->m_page)
-            continue;
-        auto& page = *watch->m_page;
-        if (!page.is_open() || !watch->m_on_unresponsive || checked_processes.contains_slow(&page.client()))
-            continue;
-        checked_processes.append(&page.client());
-        auto token = Extension::allocate_event_token();
-        unanswered_checks().append({ page, token });
-        page.async_check_responsiveness(token);
     }
 }
 

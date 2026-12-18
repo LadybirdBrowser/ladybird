@@ -776,12 +776,6 @@ void ConnectionFromClient::run_beforeunload_check(Web::PageId page_id, Web::HTML
     }));
 }
 
-void ConnectionFromClient::unload_check_result(Web::PageId page_id, Web::HTML::CrossProcessId check_id, Web::HTML::CheckIfUnloadingIsCanceledResult result)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->did_receive_unload_check_result(check_id, result);
-}
-
 void ConnectionFromClient::discard_embedded_page(Web::PageId page_id)
 {
     auto page = this->page(page_id);
@@ -4377,6 +4371,14 @@ void ConnectionFromClient::request_close_without_prompting(Web::PageId page_id)
     if (auto page = this->page(page_id); page.has_value()) {
         if (auto* traversable = as_if<Web::HTML::LocalTraversableNavigable>(page->page().top_level_traversable().ptr()))
             traversable->close_top_level_traversable(Web::HTML::LocalTraversableNavigable::PromptToUnload::No);
+    }
+}
+
+void ConnectionFromClient::traversable_close_canceled(Web::PageId page_id)
+{
+    if (auto page = this->page(page_id); page.has_value()) {
+        if (auto* traversable = as_if<Web::HTML::LocalTraversableNavigable>(page->page().top_level_traversable().ptr()))
+            traversable->did_cancel_close();
     }
 }
 

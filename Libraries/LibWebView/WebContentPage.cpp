@@ -5530,17 +5530,17 @@ void WebContentPage::did_request_webdriver_mouse_event(u64 request_id, Web::HTML
     view().enqueue_webdriver_mouse_event({}, move(event), move(on_handled));
 }
 
-void WebContentPage::request_unload_check(Web::HTML::CrossProcessId navigable_id, Web::HTML::CrossProcessId check_id)
+void WebContentPage::request_traversable_close(bool prompt_to_unload)
 {
-    auto navigable = hosted_navigable(navigable_id);
-    if (!navigable.has_value()) {
-        async_unload_check_result(check_id, Web::HTML::CheckIfUnloadingIsCanceledResult::Continue);
+    if (!displays_tab())
         return;
-    }
-    (void)navigable->top_level_traversable().check_if_unloading_is_canceled(*navigable,
-        [page = NonnullRefPtr<WebContentPage>(*this), check_id](Web::HTML::CheckIfUnloadingIsCanceledResult result) {
-            page->async_unload_check_result(check_id, result);
-        });
+
+    // AD-HOC: Script cannot close the background page of a WebExtension, which the process hosting it already
+    //         knows. The browser closes the page as it unloads the extension, without this request.
+    if (auto view = traversable().view(); view.has_value() && view->is_extension_background_page())
+        return;
+
+    traversable().definitely_close_top_level_traversable(prompt_to_unload);
 }
 
 Messages::WebContentClient::StartWorkerAgentResponse WebContentPage::start_worker_agent(Web::HTML::WorkerAgentStartRequest request)

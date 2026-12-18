@@ -104,6 +104,7 @@ public:
     // Whether a document of the tab shows a dialog, which blocks the whole tab.
     bool has_open_dialog() const { return m_dialog_page != nullptr; }
     void set_dialog_page(WebContentPage const*, Optional<Web::HTML::CrossProcessId> check_id = {});
+    void definitely_close_top_level_traversable(bool prompt_to_unload);
     void request_close_preflight(Function<void(bool)>);
     bool answer_beforeunload_prompt(Web::HTML::CrossProcessId, bool accepted);
     void run_webdriver_commands_waiting_for_a_document();
@@ -233,15 +234,23 @@ private:
     void send_displayed_document_unload_task(HistoryOperation&, ChangingNavigable&);
     void deactivate_a_document_for_cross_document_navigation(HistoryOperation&, ChangingNavigable&);
     void did_activate_history_entry(HistoryOperation&, ChangingNavigable&, NonnullRefPtr<WebContentPage> source_page, Web::HTML::HostedNavigableState activated_navigable_state);
-    void unload_a_document_and_its_descendants(CanonicalNavigable&, RefPtr<WebContentPage> continuing_endpoint, Web::HTML::ChildNavigableDestruction, Function<void()> queue_document_unload_task);
-    void unload_the_documents_of_child_navigables(CanonicalNavigable const&, Function<void()> after_child_navigable_unloads);
-    void run_document_unload_task(RefPtr<WebContentPage>, Web::HTML::CrossProcessId navigable_id, Web::HTML::ChildNavigableDestruction, Web::HTML::StopHostingAfterUnload, Function<void()> after_unload);
+
+    enum class UnloadReason : u8 {
+        Navigation,
+        ChildNavigableDestruction,
+        TraversableClose,
+    };
+    void unload_a_document_and_its_descendants(CanonicalNavigable&, RefPtr<WebContentPage> continuing_endpoint, UnloadReason, Function<void()> queue_document_unload_task);
+    void unload_the_documents_of_child_navigables(CanonicalNavigable const&, UnloadReason, Function<void()> after_child_navigable_unloads);
+    void run_document_unload_task(RefPtr<WebContentPage>, Web::HTML::CrossProcessId navigable_id, UnloadReason, Web::HTML::StopHostingAfterUnload, Function<void()> after_unload);
     void complete_document_unload_task(Web::HTML::CrossProcessId unload_id);
+
     void stand_in_for_lost_document(CanonicalNavigable&);
     RefPtr<WebContentPage> changing_job_endpoint(CanonicalNavigable const&, CanonicalDocumentState const& target_document_state) const;
     NonnullRefPtr<WebContentPage> changing_job_endpoint(ChangingNavigable const&) const;
     void enqueue_history_operation(NonnullOwnPtr<HistoryOperation>);
-    void run_history_operation_at_queue_position(NonnullOwnPtr<HistoryOperation>, NonnullRefPtr<Core::Promise<Empty>>);
+    HistoryOperation* register_history_operation(NonnullOwnPtr<HistoryOperation>);
+    void run_history_operation_at_queue_position(HistoryOperation*, NonnullRefPtr<Core::Promise<Empty>>);
     void run_history_operation(HistoryOperation&);
     void traverse_the_history_by_a_delta_at_queue_position(HistoryOperation&, Web::TraverseByDeltaHistoryOperationParameters const&);
     void perform_a_navigation_api_traversal_at_queue_position(HistoryOperation&, Web::NavigationAPITraverseHistoryOperationParameters const&);
@@ -292,9 +301,12 @@ private:
     HistoryOperation* m_browser_history_traversal { nullptr };
     RefPtr<WebContentPage> m_page_standing_in_for_lost_document;
 
-    // What runs once the page hosting a document has run the task step 6 of unload a document and its descendants
-    // queues for it, keyed by the ID the page replies with.
-    HashMap<Web::HTML::CrossProcessId, Function<void()>> m_document_unload_tasks;
+    // The tasks queued by step 6 of unload a document and its descendants, keyed by the ID the page replies with.
+    struct PendingDocumentUnload {
+        Function<void()> after_unload;
+        RefPtr<ResponsivenessWatch> responsiveness_watch;
+    };
+    HashMap<Web::HTML::CrossProcessId, PendingDocumentUnload> m_document_unload_tasks;
 
     // Pages that hold this tab, and host none of it, in a process holding part of a tab of its group.
     Vector<NonnullRefPtr<WebContentPage>> m_representing_pages;

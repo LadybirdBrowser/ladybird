@@ -15,9 +15,8 @@
 namespace WebView {
 
 // Tells when the process of a page stops responding: the Hub waits on it for something that it may take as long as it
-// likes to do, but cannot do at all while a script runs for ever. Each interval, the Hub sends a check to each watched
-// process, which it answers as soon as it handles messages again, and a process that did not answer the check of the
-// last interval does not respond.
+// likes to do, but cannot do at all while a script runs for ever. The Hub sends one check per watched process.
+// If the check is still outstanding at the next interval, the process is unresponsive until it answers.
 class ResponsivenessWatch final
     : public RefCounted<ResponsivenessWatch>
     , public Weakable<ResponsivenessWatch> {
@@ -35,11 +34,11 @@ public:
 
     // The process of the page answered the check with the token.
     static void page_did_answer_check(WebContentPage&, u64 token);
+    static bool is_unresponsive(WebContentClient const&);
+    static WEBVIEW_API void check();
 
 private:
     ResponsivenessWatch(RefPtr<WebContentPage>, Function<RefPtr<WebContentPage>()> page_to_watch, Function<void()> on_unresponsive);
-
-    static void check();
 
     RefPtr<WebContentPage> m_page;
     Function<RefPtr<WebContentPage>()> m_page_to_watch;
