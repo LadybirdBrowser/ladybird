@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<input dir="auto">
+<textarea dir="auto"></textarea>
+<script>
+    test(() => {
+        for (const control of document.querySelectorAll("input, textarea")) {
+            const show = () => {
+                const { selectionStart, selectionEnd, selectionDirection } = control;
+                println(`${selectionStart} ${selectionEnd} ${selectionDirection} ${getComputedStyle(control).direction}`);
+            };
+
+            control.value = "abc";
+            control.setSelectionRange(1, 10, "backward");
+            show();
+            // The same value keeps the selection, including its direction.
+            control.value = "αbc".replace("α", "a");
+            show();
+            control.value = "א😀";
+            show();
+            control.setSelectionRange(2, 0, "forward");
+            show();
+            control.value = "";
+            show();
+            control.value = "text";
+            show();
+        }
+    });
+</script>
