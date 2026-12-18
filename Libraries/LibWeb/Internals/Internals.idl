@@ -279,7 +279,7 @@ interface Internals {
     // update: its scope, then a line per node of a box it allocated, repurposed, updated or released, and whether it
     // gave the tree a new structural epoch or needs a new recording. Updates run by the render clock are not traced.
     [ImplementedIn=Rust] undefined beginVisualContextTrace();
-    DOMString takeVisualContextTrace();
+    [ImplementedIn=Rust] DOMString takeVisualContextTrace();
     // Lays out and brings the visual context tree up to date, as a read of paint properties does.
     undefined updateVisualContextsForTesting();
     // Asks for the owners of no nodes of the visual context tree, as the layers window does without updating style or
@@ -648,14 +648,14 @@ interface Internals {
     [ImplementedIn=Rust] undefined panicRenderStateForTesting();
     // Each way what live style holds for the document disagrees with a cold pass over the same inputs, or with the
     // records the host installed, one per element or pseudo-element. Empty where they agree.
-    sequence<DOMString> styleSelfCheck();
+    [ImplementedIn=Rust] sequence<DOMString> styleSelfCheck();
     // Records the passes of live style that the host keeps, until takeStyleTrace(), which answers them one per block: a
     // "style FULL", "style PARTIAL" or "style COLD" line, then a line per element the pass styled, in tree order, with
     // how it came by its record and whether the record changed. A full pass lists only the elements it changed. A
     // "style ANIMATION" block names the elements whose animations the host composed over their records, and a "style
     // PROGRAM" block what the engine did to the rules it styles from.
-    undefined beginStyleTrace();
-    DOMString takeStyleTrace();
+    [ImplementedIn=Rust] undefined beginStyleTrace();
+    [ImplementedIn=Rust] DOMString takeStyleTrace();
     // Reports a snapshot of StyleEngine's matched rules for the whole document.
     DOMString styleEngineMatchedRules();
     // Every element under the root, the document by default, shadow trees included, one per line in tree order indented

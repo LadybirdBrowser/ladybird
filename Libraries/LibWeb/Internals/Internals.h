@@ -217,7 +217,6 @@ public:
     void set_content_blocking_enabled(bool enabled);
     void begin_layout_trace(Bindings::LayoutTraceOptions const&);
     void update_layout_for_testing();
-    Utf16String take_visual_context_trace();
     void update_visual_contexts_for_testing();
     u64 describe_owners_of_visual_context_nodes();
     void begin_input_trace();
@@ -393,11 +392,8 @@ public:
     JsonObject style_memory_report();
     JsonObject layout_memory_report();
     u64 style_memory_of_frames();
-    Vector<String> style_self_check();
-    void begin_style_trace();
     void begin_rendering_trace();
     String take_rendering_trace();
-    Utf16String take_style_trace();
     Utf16String style_engine_matched_rules();
     Utf16String dump_style_records(GC::Ptr<DOM::Node> root, Bindings::StyleRecordsDumpOptions const&);
     void update_style();

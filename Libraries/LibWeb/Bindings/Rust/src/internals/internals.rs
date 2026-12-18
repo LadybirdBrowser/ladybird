@@ -919,6 +919,32 @@ pub(crate) fn begin_visual_context_trace(_this: &CppInterface, cx: &BrandedCallC
     Ok(())
 }
 
+pub(crate) fn take_visual_context_trace(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+) -> WebIdlResult<Utf16String> {
+    Ok(render_state_testing::take_visual_context_trace(
+        cx,
+        associated_document(cx),
+    ))
+}
+
+pub(crate) fn style_self_check(_this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<Vec<Utf16String>> {
+    Ok(render_state_testing::style_self_check(cx, associated_document(cx))
+        .iter()
+        .map(|line| Utf16String::from_utf8(line))
+        .collect())
+}
+
+pub(crate) fn begin_style_trace(_this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    render_state_testing::begin_style_trace(cx, associated_document(cx));
+    Ok(())
+}
+
+pub(crate) fn take_style_trace(_this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+    Ok(render_state_testing::take_style_trace(cx, associated_document(cx)))
+}
+
 pub(crate) fn force_parallel_layout(_this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
     render_state_testing::force_parallel_layout(cx, associated_document(cx));
     Ok(())

@@ -15,10 +15,11 @@ use crate::css::style::tree::StyleNodeID;
 use crate::dom::cssom_view::{forced_read, host_of};
 use crate::dom::node::NodeCell;
 use crate::dom::node_core::NodeType;
+use crate::dom::node_ref::NodeRef;
 use crate::layout::node_data::{GENERATED_FOR_AFTER, GENERATED_FOR_BEFORE, GENERATED_FOR_MARKER};
 use crate::painting::paintable_data::{SELECTION_STATE_END, SELECTION_STATE_START, SELECTION_STATE_START_AND_END};
 use crate::render_state::{self, DocumentHost, FfiClockLaneState, FfiScrollOffset};
-use crate::stage::OnMainThread;
+use crate::stage::{MainThread, OnMainThread};
 
 /// Answers `ask` of the host of the render state of `document`, or the default for a document a style engine does not
 /// track.
@@ -234,6 +235,162 @@ pub fn selection(cx: impl OnMainThread, document: &NodeCell, presented: bool) ->
             piece.push_ascii(")");
         }
         text.extend(piece.into_utf16());
+    }
+    ak::Utf16String::from_utf16(&text)
+}
+
+/// Appends the code units of `units` to `text`.
+fn push_units(text: &mut Vec<u16>, units: ak::Utf16StringUnits<'_>) {
+    text.extend((0..units.len()).map(|index| units.code_unit_at(index)));
+}
+
+/// The element of `document` that the style node `style_node` stands for, if any.
+fn element_for_style_node(main_thread: &MainThread<'_>, document: NodeRef, style_node: u32) -> Option<NodeRef> {
+    node_for_style_node(document, style_node)
+        .filter(|node| node.read(main_thread).node_type() == NodeType::ELEMENT_NODE)
+}
+
+/// The lowercased node name of `element`, then `#` and its ID if it has one, then `.` and each of its classes.
+fn debug_description(cx: impl OnMainThread, element: NodeRef) -> Vec<u16> {
+    let main_thread = MainThread::of(cx);
+    let element = element.read(&main_thread);
+    let mut text = Vec::new();
+    push_units(
+        &mut text,
+        crate::dom::bindings::node_name(cx, element.cell())
+            .to_ascii_lowercase()
+            .as_units(),
+    );
+    let element = element.as_element().expect("the node is an element");
+    if let Some(id) = element.id() {
+        text.push(u16::from(b'#'));
+        push_units(&mut text, id.units());
+    }
+    for class_name in element.classes() {
+        text.push(u16::from(b'.'));
+        push_units(&mut text, class_name.units());
+    }
+    text
+}
+
+/// The style node of the document element of `document`, if any.
+fn document_element_style_node(main_thread: &MainThread<'_>, document: NodeRef) -> Option<StyleNodeID> {
+    let root = crate::dom::cssom_view::document_element(document)?;
+    root.read(main_thread).core().style_node_id()
+}
+
+/// One line for each update of the visual context tree of `document` since the trace began, which stops tracing.
+pub fn take_visual_context_trace(cx: impl OnMainThread, document: &NodeCell) -> ak::Utf16String {
+    let (main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
+    let lines = host_of(&main_thread, document).map_or_else(Vec::new, |host| {
+        crate::painting::paint_changes::take_visual_context_trace(host, forced_read())
+    });
+    let mut text = Vec::new();
+    for line in lines {
+        if line.indented {
+            text.extend("  ".encode_utf16());
+        }
+        match line
+            .element
+            .and_then(|element| element_for_style_node(&main_thread, document, element.raw()))
+        {
+            Some(element) => text.extend(debug_description(cx, element)),
+            None => text.extend(line.name_without_element.encode_utf16()),
+        }
+        text.extend(line.text.encode_utf16());
+        text.push(u16::from(b'\n'));
+    }
+    ak::Utf16String::from_utf16(&text)
+}
+
+/// Each line of what the style engine holds for `document` disagrees in with a cold pass over the same inputs.
+pub fn style_self_check(cx: impl OnMainThread, document: &NodeCell) -> Vec<String> {
+    let (main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
+    let Some(host) = host_of(&main_thread, document) else {
+        return Vec::new();
+    };
+    let wait = forced_read();
+    match document_element_style_node(&main_thread, document) {
+        Some(root) => crate::css::style::reaction_application::self_check_report(host, wait, root),
+        None => Vec::new(),
+    }
+}
+
+/// Traces the passes of live style of `document`.
+pub fn begin_style_trace(cx: impl OnMainThread, document: &NodeCell) {
+    with_host(cx, document, |host| {
+        crate::css::style::reaction_application::begin_style_trace(host, forced_read());
+    });
+}
+
+/// One block for each pass of live style of `document` since the trace began, with a line for each element the pass
+/// styled, which stops tracing.
+pub fn take_style_trace(cx: impl OnMainThread, document: &NodeCell) -> ak::Utf16String {
+    const EVENT_NAMES: [&str; 7] = [
+        "rule index built",
+        "rule index updated",
+        "user agent rule index built",
+        "selectors compiled",
+        "style rules compiled",
+        "sheet declarations interned",
+        "sheet declarations shared",
+    ];
+    const PASS_NAMES: [&str; 6] = ["FULL", "PARTIAL", "COLD", "", "ANIMATION", "PROGRAM"];
+    let (main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
+    let Some(host) = host_of(&main_thread, document) else {
+        return ak::Utf16String::from_utf16(&[]);
+    };
+    let wait = forced_read();
+    let root = document_element_style_node(&main_thread, document);
+    let entries = crate::css::style::reaction_application::take_style_trace(host, wait, root);
+    let mut text: Vec<u16> = Vec::new();
+    let mut occurrences_in_pass: std::collections::HashMap<Vec<u16>, u32> = std::collections::HashMap::new();
+    for entry in entries {
+        let kind = (entry >> 32) & 0xff;
+        if kind == 7 {
+            let event = (entry >> 40) & 0xff;
+            let times = entry & 0xffff_ffff;
+            text.extend(format!("  {}", EVENT_NAMES[event as usize - 1]).encode_utf16());
+            if times > 1 {
+                text.extend(format!(" x{times}").encode_utf16());
+            }
+            text.push(u16::from(b'\n'));
+            continue;
+        }
+        if kind != 4 {
+            occurrences_in_pass.clear();
+            text.extend(format!("style {}\n", PASS_NAMES[kind as usize - 1]).encode_utf16());
+            continue;
+        }
+        let Some(element) = element_for_style_node(&main_thread, document, entry as u32) else {
+            continue;
+        };
+        let description = debug_description(cx, element);
+        text.extend("  ".encode_utf16());
+        text.extend_from_slice(&description);
+        let occurrence = occurrences_in_pass.entry(description).or_insert(0);
+        *occurrence += 1;
+        if *occurrence > 1 {
+            text.extend(format!("@{occurrence}").encode_utf16());
+        }
+        let mut notes: Vec<&str> = Vec::new();
+        match (entry >> 40) & 0xff {
+            1 => notes.push("computed"),
+            2 => notes.push("shared"),
+            3 => notes.push("reused"),
+            4 => notes.push("declined"),
+            5 => notes.push("kept"),
+            6 => notes.push("sampled"),
+            7 => notes.push("sampled every group"),
+            _ => {}
+        }
+        if entry & (1 << 48) != 0 {
+            notes.push("changed");
+        }
+        if !notes.is_empty() {
+            text.extend(format!(" ({})", notes.join(", ")).encode_utf16());
+        }
+        text.push(u16::from(b'\n'));
     }
     ak::Utf16String::from_utf16(&text)
 }
