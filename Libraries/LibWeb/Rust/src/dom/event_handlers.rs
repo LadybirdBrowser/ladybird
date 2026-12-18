@@ -28,6 +28,7 @@ use ak::Utf16FlyString;
 use ak::Utf16String;
 use ak::fly_string_raw;
 use libgc_api::Trace;
+use smallvec::SmallVec;
 
 use super::dispatch;
 use super::event_listeners::EventListenerMember;
@@ -143,7 +144,7 @@ unsafe impl Trace for EventHandler {
 // Spec Note: The order of the entries of event handler map could be arbitrary. It is not observable through any
 //            algorithms that operate on the map.
 #[derive(Default)]
-struct EventHandlerMap(UnsafeCell<Vec<EventHandler>>);
+struct EventHandlerMap(UnsafeCell<SmallVec<[EventHandler; 1]>>);
 
 impl EventHandlerMap {
     /// The handlers, for as long as the map is borrowed, during which it does not change: nothing may call into C++.
@@ -178,7 +179,7 @@ impl EventHandlerMap {
 
     fn external_memory_size(&self) -> usize {
         // SAFETY: See handlers().
-        unsafe { (*self.0.get()).capacity() * size_of::<EventHandler>() }
+        crate::heap_size::small_vec_bytes(unsafe { &*self.0.get() })
     }
 }
 
@@ -265,16 +266,21 @@ unsafe impl Trace for EventHandlerMaps {
     }
 }
 
-/// The event handler maps of `target`, if it ever needed its data.
+/// The event handler maps of `target`, if it ever had an event handler.
 fn event_handler_maps(target: &EventTargetRef) -> Option<&EventHandlerMaps> {
     // SAFETY: The target is alive for as long as the reference is held, and keeps its data until it dies.
-    unsafe { target.prefix().data.data() }.map(|data| &data.event_handlers)
+    unsafe { target.prefix().data.data() }?
+        .event_handlers
+        .get()
+        .map(Box::as_ref)
 }
 
-/// The event handler maps of `target`, which this makes if the target never needed its data before.
+/// The event handler maps of `target`, which this makes on first use.
 fn ensure_event_handler_maps(target: &EventTargetRef) -> &EventHandlerMaps {
     // SAFETY: See event_handler_maps().
-    unsafe { &target.prefix().data.ensure().event_handlers }
+    unsafe { target.prefix().data.ensure() }
+        .event_handlers
+        .get_or_init(Box::default)
 }
 
 /// The current value of an event handler, as getting it finds it.
@@ -864,18 +870,16 @@ pub(crate) fn element_event_handler_attribute_changed(
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#erase-all-event-listeners-and-handlers
 pub(super) fn erase_all_event_listeners_and_handlers(main_thread: &mut MainThread<'_>, event_target: EventTargetRef) {
-    let Some(maps) = event_handler_maps(&event_target) else {
-        return;
-    };
-
     // 1. If eventTarget has an associated event handler map, then for each name -> eventHandler of eventTarget's
     //    associated event handler map, deactivate an event handler given eventTarget and name.
-    // NB: Deactivating an event handler removes it from the map.
-    while let Some(name) = maps.main.handlers().first().map(|handler| handler.name.raw_identity()) {
-        deactivate_event_handler(main_thread, event_target, name);
+    if let Some(maps) = event_handler_maps(&event_target) {
+        // NB: Deactivating an event handler removes it from the map.
+        while let Some(name) = maps.main.handlers().first().map(|handler| handler.name.raw_identity()) {
+            deactivate_event_handler(main_thread, event_target, name);
+        }
+        // NB: The event handlers of the other wrapper worlds go too, whose listeners the next step removes.
+        maps.clear_other_worlds();
     }
-    // NB: The event handlers of the other wrapper worlds go too, whose listeners the next step removes.
-    maps.clear_other_worlds();
 
     // 2. Remove all event listeners given eventTarget.
     super::event_listeners::remove_all_event_listeners(main_thread, event_target);
