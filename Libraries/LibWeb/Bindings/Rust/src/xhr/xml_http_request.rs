@@ -216,8 +216,28 @@ impl Response {
         self.extract_length().unwrap_or(0)
     }
 
+    /// Whether the body has a content coding, i.e. Content-Encoding names a coding other than identity. That's read from
+    /// the unfiltered headers, which still hold Content-Encoding when a CORS filter leaves it out.
     fn has_content_coding(&self) -> bool {
-        self.fetched_view().is_some_and(CppResponseView::has_content_coding)
+        let Some(response) = self.fetched() else {
+            return false;
+        };
+        let Some(codings) = response.unsafe_response().header_list.borrow().get(b"Content-Encoding") else {
+            return false;
+        };
+        let is_whitespace = |byte: &u8| b" \n\t\x0B\x0C\r".contains(byte);
+        codings.split(|byte| *byte == b',').any(|coding| {
+            let start = coding
+                .iter()
+                .position(|byte| !is_whitespace(byte))
+                .unwrap_or(coding.len());
+            let end = coding
+                .iter()
+                .rposition(|byte| !is_whitespace(byte))
+                .map_or(start, |index| index + 1);
+            let coding = &coding[start..end];
+            !coding.is_empty() && !coding.eq_ignore_ascii_case(b"identity")
+        })
     }
 }
 

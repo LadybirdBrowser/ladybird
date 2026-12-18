@@ -16,7 +16,6 @@ namespace Web::Fetch::Infrastructure {
 extern "C" {
 
 // Called by Bindings/Rust/src/fetch/infrastructure/http/response_view.rs.
-bool web_fetch_response_has_content_coding(ResponseView*);
 ResponseView* web_fetch_response_unsafe_response(ResponseView*);
 u8 web_fetch_response_parse_referrer_policy(ResponseView*);
 }
@@ -86,19 +85,6 @@ GC::Ref<ResponseView> ResponseView::unsafe_response()
 }
 
 // Reads the unsafe response's header list, since a filtered one may leave Content-Encoding out.
-bool web_fetch_response_has_content_coding(ResponseView* response)
-{
-    auto codings = response->record()->unsafe_response()->header_list()->get("Content-Encoding"sv);
-    if (!codings.has_value())
-        return false;
-    for (auto coding : codings->view().split_view(',')) {
-        coding = coding.trim_whitespace();
-        if (!coding.is_empty() && !coding.equals_ignoring_ascii_case("identity"sv))
-            return true;
-    }
-    return false;
-}
-
 ResponseView* web_fetch_response_unsafe_response(ResponseView* response)
 {
     return response->unsafe_response().ptr();
