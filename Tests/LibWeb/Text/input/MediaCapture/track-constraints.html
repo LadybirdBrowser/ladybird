@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const { track } = new RTCPeerConnection().addTransceiver("audio").receiver;
+        const printConstraints = (label, track) => println(`${label}: ${JSON.stringify(track.getConstraints())}`);
+        const apply = async (label, ...constraints) => {
+            try {
+                const result = await track.applyConstraints(...constraints);
+                printConstraints(`${label} (${result})`, track);
+            } catch (error) {
+                println(`${label}: ${error.name}`);
+            }
+        };
+
+        printConstraints("initial", track);
+        println(`settings: ${JSON.stringify(track.getSettings())}`);
+        println(`capabilities: ${JSON.stringify(track.getCapabilities())}`);
+
+        await apply("plain values", {
+            width: 640.5,
+            height: "480",
+            aspectRatio: 1.5,
+            echoCancellation: true,
+            noiseSuppression: 1,
+            deviceId: "device",
+            groupId: ["first", "second"],
+        });
+        await apply("ranges", {
+            width: { min: 1, max: 2, exact: 3, ideal: 4 },
+            frameRate: { min: 0.5, max: 1.5, exact: 2.5, ideal: 3.5 },
+        });
+        await apply("parameters", {
+            autoGainControl: { exact: true, ideal: false },
+            echoCancellation: { exact: "all", ideal: false },
+            deviceId: { exact: "device", ideal: ["first", "second"] },
+            facingMode: {},
+        });
+        await apply("null members", { width: null, deviceId: null, echoCancellation: null });
+        await apply("unknown members", { unknown: 1, width: { unknown: 1 } });
+        await apply("advanced", { width: 1, advanced: [{ width: 2 }, { echoCancellation: "browser" }, {}] });
+
+        const constraints = track.getConstraints();
+        println(`new object each time: ${constraints !== track.getConstraints()}`);
+        constraints.width = 100;
+        printConstraints("after changing the returned object", track);
+
+        const clone = track.clone();
+        await apply("undefined", undefined);
+        printConstraints("clone", clone);
+
+        await apply("no argument");
+        await apply("not an object", 1);
+        await apply("an aspect ratio that is not finite", { aspectRatio: Infinity });
+        await apply("advanced that is not a sequence", { advanced: 1 });
+        await apply("a symbol", { deviceId: Symbol() });
+        printConstraints("after failures", track);
+        done();
+    });
+</script>

@@ -1,0 +1,19 @@
+initial: {}
+settings: {}
+capabilities: {}
+plain values (undefined): {"aspectRatio":1.5,"deviceId":"device","echoCancellation":true,"groupId":["first","second"],"height":480,"noiseSuppression":true,"width":640}
+ranges (undefined): {"frameRate":{"max":1.5,"min":0.5,"exact":2.5,"ideal":3.5},"width":{"max":2,"min":1,"exact":3,"ideal":4}}
+parameters (undefined): {"autoGainControl":{"exact":true,"ideal":false},"deviceId":{"exact":"device","ideal":["first","second"]},"echoCancellation":{"exact":"all","ideal":false},"facingMode":{}}
+null members (undefined): {"deviceId":{},"echoCancellation":{},"width":{}}
+unknown members (undefined): {"width":{}}
+advanced (undefined): {"width":1,"advanced":[{"width":2},{"echoCancellation":"browser"},{}]}
+new object each time: true
+after changing the returned object: {"width":1,"advanced":[{"width":2},{"echoCancellation":"browser"},{}]}
+undefined (undefined): {}
+clone: {"width":1,"advanced":[{"width":2},{"echoCancellation":"browser"},{}]}
+no argument (undefined): {}
+not an object: TypeError
+an aspect ratio that is not finite: TypeError
+advanced that is not a sequence: TypeError
+a symbol: TypeError
+after failures: {}

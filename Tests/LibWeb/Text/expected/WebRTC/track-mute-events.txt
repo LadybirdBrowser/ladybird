@@ -1,0 +1,4 @@
+received: muted false
+mute: Event, trusted true, bubbles false, cancelable false, muted true, readyState live
+clone: muted true
+unmute: Event, trusted true, bubbles false, cancelable false, muted false, readyState live
