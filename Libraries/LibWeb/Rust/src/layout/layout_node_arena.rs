@@ -2177,15 +2177,20 @@ impl LayoutNodeArena {
         }
     }
 
+    #[inline]
+    fn slot_data(&self, id: NodeSlotId) -> Option<&NodeData> {
+        let index = id.slot_index() as usize;
+        let chunk = self.chunks.get(index / SLOTS_PER_CHUNK)?;
+        Some(chunk.slot(index % SLOTS_PER_CHUNK))
+    }
+
     // NB: The invalid ID names a slot past every chunk the arena can hold, or one whose generation never matches, so
     //     the chunk lookup and the generation check reject it too.
     #[inline]
     pub(crate) fn data(&self, id: NodeSlotId) -> &NodeData {
-        let index = id.slot_index() as usize;
-        let Some(chunk) = self.chunks.get(index / SLOTS_PER_CHUNK) else {
+        let Some(data) = self.slot_data(id) else {
             invalid_slot_access(id)
         };
-        let data = chunk.slot(index % SLOTS_PER_CHUNK);
         if data.slot_generation.get() != id.generation() {
             stale_slot_access(id, data.slot_generation.get(), "read")
         }
@@ -6644,8 +6649,8 @@ impl LayoutNodeArena {
     /// The row of the node `id` names, or `None` once the node is gone.
     #[inline(always)]
     pub(crate) fn live_row(&self, id: NodeSlotId) -> Option<LiveRow<'_>> {
-        self.slot_is_live(id).then(|| LiveRow {
-            data: self.data(id),
+        Some(LiveRow {
+            data: self.node_data_if_live(id)?,
             style_node: self.style_nodes[id.slot_index() as usize],
         })
     }
@@ -7014,11 +7019,14 @@ impl LayoutNodeArena {
         &mut self.paint_state
     }
 
+    // Freeing a slot resets its row to the default generation of zero.
+    // The row itself tells us whether the slot is occupied and still holds
+    // this node, without a separate lookup in the slot metadata.
+    #[inline]
     pub(crate) fn node_data_if_live(&self, id: NodeSlotId) -> Option<&NodeData> {
-        if !self.slot_is_live(id) {
-            return None;
-        }
-        Some(self.data(id))
+        let data = self.slot_data(id)?;
+        let generation = data.slot_generation.get();
+        (generation != 0 && generation == id.generation()).then_some(data)
     }
 
     pub(crate) fn note_inline_box_lifted_out_of(&mut self, node: NodeSlotId, inline_box: Option<NodeSlotId>) {
@@ -8783,11 +8791,22 @@ mod tests {
     #[test]
     fn stale_slot_ids_do_not_resolve_to_a_new_occupant() {
         let mut arena = LayoutNodeArena::new();
+        assert!(arena.node_data_if_live(NodeSlotId::INVALID).is_none());
         let first = arena.allocate_for_test();
+        assert!(arena.node_data_if_live(first.slot).is_some());
+        // The rest of the chunk is unused.
+        assert!(
+            arena
+                .node_data_if_live(NodeSlotId::new(first.slot.slot_index() + 1, 1))
+                .is_none()
+        );
         arena
             .free_subtree(first.slot)
             .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+        assert!(arena.node_data_if_live(first.slot).is_none());
         let second = arena.allocate_for_test();
+        assert!(arena.node_data_if_live(first.slot).is_none());
+        assert!(arena.node_data_if_live(second.slot).is_some());
 
         let stale_read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| arena.data(first.slot)));
         assert!(stale_read.is_err());
