@@ -1,0 +1,17 @@
+Ladybird throws an Error synchronously for an invalid data_collection
+argument to permissions.request(), contains() or remove(). Scripts
+can compare the message, so the binding uses the exact text Firefox
+exposes, including the index and the two lists of allowed values.
+
+In Firefox, both Permissions and AnyPermissions in permissions.json
+use manifest.OptionalDataCollectionPermission. Its choices include
+technicalAndInteraction and exclude “none”. In Schemas.sys.mjs,
+CallEntry.checkParameters() normalizes each argument before the
+call. ChoiceType.normalize() combines both lists of names for an
+unknown string. Context.makeError() creates an Error even when the
+message begins with “Type error for parameter permissions”.
+
+Chromium’s permissions.json and WebKit’s WebExtensionAPIPermissions::
+parseDetailsDictionary() cover permission names and origins alone.
+Ladybird follows Firefox for its data collection categories. These
+comparisons come only from reading the three engines’ sources.
