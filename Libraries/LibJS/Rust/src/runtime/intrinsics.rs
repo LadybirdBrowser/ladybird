@@ -200,6 +200,7 @@ define_intrinsics! {
     new_object_shape: NullableMember<Shape>,
     new_regexp_object_shape: NullableMember<Shape>,
     new_array_shape: NullableMember<Shape>,
+    new_promise_shape: NullableMember<Shape>,
     bound_function_shape: NullableMember<Shape>,
     proxy_object_shape: NullableMember<Shape>,
 
@@ -1556,6 +1557,17 @@ impl Intrinsics {
             .create_prototype_transition(vm, Some(self.regexp_prototype(vm)))
             .create_put_transition(vm, &NAMES.lastIndex, PropertyAttributes::new(Attribute::WRITABLE));
         self.new_regexp_object_shape.set(Some(shape));
+        shape
+    }
+
+    pub fn new_promise_shape(&self, vm: &Vm) -> Gc<Shape> {
+        if let Some(shape) = self.new_promise_shape.get() {
+            return shape;
+        }
+        let shape = self
+            .empty_object_shape()
+            .create_prototype_transition(vm, Some(self.promise_prototype(vm)));
+        self.new_promise_shape.set(Some(shape));
         shape
     }
 
