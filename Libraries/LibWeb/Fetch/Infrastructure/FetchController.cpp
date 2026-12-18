@@ -308,21 +308,6 @@ void FetchController::queue_fetch_task(GC::Ref<GC::Function<void()>> algorithm)
     m_ongoing_fetch_tasks.set(fetch_task_id, html_task_id);
 }
 
-GC_DEFINE_ALLOCATOR(FetchControllerHolder);
-
-FetchControllerHolder::FetchControllerHolder() = default;
-
-GC::Ref<FetchControllerHolder> FetchControllerHolder::create()
-{
-    return GC::Heap::the().allocate<FetchControllerHolder>();
-}
-
-void FetchControllerHolder::visit_edges(GC::Cell::Visitor& visitor)
-{
-    Base::visit_edges(visitor);
-    visitor.visit(m_controller);
-}
-
 FetchController* web_fetch_controller_create()
 {
     // NB: The controller is created on the thread of the realm of the caller, whose agent is the surrounding agent.

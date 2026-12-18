@@ -44,7 +44,6 @@ BlobBytes* web_blob_foreign_bytes_owner(void* blob);
 void web_blob_set_foreign_bytes(void* blob, BlobBytesABI bytes);
 void* web_blob_slice(void* blob, bool has_start, i64 start, bool has_end, i64 end, FlatPtr content_type);
 FlatPtr web_blob_type(void* blob);
-bool web_blob_is_file(void* blob);
 
 // Called by Bindings/Rust/src/file_api/blob.rs.
 void web_blob_bytes_destroy(BlobBytes*);
@@ -130,11 +129,6 @@ GC::Ref<Blob> Blob::slice_blob(Optional<i64> start, Optional<i64> end, Optional<
     auto raw_content_type = content_type.has_value() ? content_type.release_value().into_raw() : 0;
     auto* sliced_blob = web_blob_slice(const_cast<Blob*>(this), start.has_value(), start.value_or(0), end.has_value(), end.value_or(0), raw_content_type);
     return GC::Ref { *static_cast<Blob*>(sliced_blob) };
-}
-
-bool Blob::is_file() const
-{
-    return web_blob_is_file(const_cast<Blob*>(this));
 }
 
 void web_blob_bytes_destroy(BlobBytes* bytes)

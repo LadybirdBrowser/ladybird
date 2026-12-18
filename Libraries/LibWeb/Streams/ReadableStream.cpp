@@ -24,7 +24,6 @@ u8 web_rust_readable_stream_state(void* stream);
 bool web_rust_readable_stream_is_locked(void* stream);
 bool web_rust_readable_stream_is_disturbed(void* stream);
 bool web_rust_readable_stream_close_requested(void* stream);
-bool web_rust_readable_stream_desired_size(void* stream, double* desired_size);
 bool web_rust_readable_stream_enqueue_native_bytes(void* stream, ReadonlyBytes);
 bool web_rust_readable_stream_current_byob_request_view_byte_length(void* stream, u64* byte_length);
 bool web_rust_readable_stream_pull_from_bytes(void* stream, ReadonlyBytes);
@@ -36,7 +35,6 @@ bool web_rust_readable_stream_tee(void* stream, void** branch1, void** branch2);
 bool web_rust_readable_stream_get_a_reader(void* stream, void** reader);
 void web_rust_readable_stream_default_reader_read_a_chunk(void* reader, ReadRequest* read_request);
 void web_rust_readable_stream_default_reader_read_all_bytes(void* reader, ReadableStreamDefaultReader::SuccessSteps* success_steps, ReadableStreamDefaultReader::FailureSteps* failure_steps);
-void* web_rust_readable_stream_default_reader_read(void* reader);
 void* web_rust_readable_stream_default_reader_cancel(void* reader);
 HTML::EnvironmentSettingsObject* web_rust_readable_stream_default_reader_closed_promise_settings_object(void* reader);
 
@@ -110,14 +108,6 @@ bool ReadableStream::close_requested() const
     return web_rust_readable_stream_close_requested(const_cast<ReadableStream*>(this));
 }
 
-Optional<double> ReadableStream::desired_size() const
-{
-    double desired_size = 0;
-    if (!web_rust_readable_stream_desired_size(const_cast<ReadableStream*>(this), &desired_size))
-        return {};
-    return desired_size;
-}
-
 WebIDL::ExceptionOr<void> ReadableStream::enqueue_bytes(ReadonlyBytes bytes)
 {
     return exception_or_void(web_rust_readable_stream_enqueue_native_bytes(this, bytes));
@@ -169,11 +159,6 @@ WebIDL::ExceptionOr<GC::Ref<ReadableStreamDefaultReader>> ReadableStream::get_a_
     void* reader = nullptr;
     TRY(exception_or_void(web_rust_readable_stream_get_a_reader(this, &reader)));
     return GC::Ref { *static_cast<ReadableStreamDefaultReader*>(reader) };
-}
-
-GC::Ref<WebIDL::Promise> ReadableStreamDefaultReader::read()
-{
-    return GC::Ref { *static_cast<WebIDL::Promise*>(web_rust_readable_stream_default_reader_read(this)) };
 }
 
 void ReadableStreamDefaultReader::read_a_chunk(ReadRequest& read_request)

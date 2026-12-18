@@ -43,9 +43,6 @@ public:
     using SuccessSteps = GC::Function<void(ByteBuffer)>;
     using FailureSteps = GC::Function<void(StreamError)>;
 
-    // https://streams.spec.whatwg.org/#default-reader-read
-    GC::Ref<WebIDL::Promise> read();
-
     // https://streams.spec.whatwg.org/#readablestreamdefaultreader-read-a-chunk
     void read_a_chunk(ReadRequest&);
 
