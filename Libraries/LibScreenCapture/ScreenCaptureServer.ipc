@@ -1,0 +1,17 @@
+#include <LibIPC/TransportHandle.h>
+#include <LibScreenCapture/ScreenCaptureTypes.h>
+
+// What a renderer asks of the ScreenCaptureServer that captures for it.
+endpoint ScreenCaptureServer
+{
+    // Opens a stream of the frames of a session that Hub granted to the renderer, which is answered with stream_opened
+    // or stream_open_failed. The renderer chooses each stream id, each greater than the one before.
+    open_stream(u64 stream_id, u64 session_id, ScreenCapture::StreamConfiguration configuration) =|
+    // Closing the last stream of a session ends the session.
+    close_stream(u64 stream_id) =|
+
+    // The reader is the end of a picture feed (Libraries/LibMedia/PictureFeedClient.ipc), such as one that the
+    // renderer's MediaServer reads, which gets the frames of the stream from its latest one on. It takes the place of
+    // the reader attached before, until the stream closes or ends.
+    attach_stream_reader(u64 stream_id, IPC::TransportHandle reader) =|
+}
