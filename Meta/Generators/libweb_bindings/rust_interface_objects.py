@@ -493,6 +493,8 @@ static {constant}_LEGACY_FACTORY_FUNCTION: LegacyFactoryFunctionDefinition = Leg
             function = self.unforgeable_members_function(interface)
             if function is not None:
                 unforgeable = f"Some({function})"
+        elif has_unforgeable_members(interface):
+            unforgeable = f"Some({self.module_of(interface)}::define_unforgeable_attributes)"
         out.write(
             f"""
 static {constant}_METADATA: InterfaceObjectMetadata = InterfaceObjectMetadata {{
