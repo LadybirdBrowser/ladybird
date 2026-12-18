@@ -52,7 +52,6 @@ public:
     void set_up_with_byte_reading_support(GC::Ptr<PullAlgorithm> = {}, double high_water_mark = 0);
 
     // Whether the stream's controller is a ReadableByteStreamController.
-    bool is_readable_byte_stream() const;
 
     // https://streams.spec.whatwg.org/#readablestream-readable
     bool is_readable() const;
