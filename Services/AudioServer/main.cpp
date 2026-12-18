@@ -84,6 +84,11 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     }
 #endif
 
+#if defined(AK_OS_WINDOWS)
+    if (!is_headless)
+        (void)Audio::subscribe_to_platform_audio_device_changes();
+#endif
+
     if (!disable_sandbox)
         TRY(AudioServer::apply_sandbox(mach_server_name));
 

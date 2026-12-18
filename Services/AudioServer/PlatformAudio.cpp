@@ -28,7 +28,6 @@ NonnullRefPtr<RecordStream::CreatePromise> create_platform_record_stream(SampleS
 
 #if !defined(AUDIOSERVER_DEVICE_WATCH)
 
-// FIXME: Implement device enumeration for the WASAPI (Windows) backend.
 void watch_platform_audio_devices(AudioDeviceListCallback on_device_list)
 {
     on_device_list(AudioDeviceEnumeration {});

@@ -25,4 +25,8 @@ NonnullRefPtr<RecordStream::CreatePromise> create_platform_record_stream(SampleS
 // Reports the devices once a list is available and again on every change, on the event loop of the calling thread.
 void watch_platform_audio_devices(AudioDeviceListCallback);
 
+#if defined(AK_OS_WINDOWS)
+ErrorOr<void> subscribe_to_platform_audio_device_changes();
+#endif
+
 }
