@@ -12,10 +12,10 @@ use super::{
     session_end_reason_for, take_stream,
 };
 use crate::backend::{OpenStreamError, StreamConfiguration, SurfaceKind};
+use crate::frame_rate::frame_rate;
 use crate::ipc_types::{
     ScreenCapture_StreamOpenFailure, screen_capture_client, screen_capture_server, screen_capture_server::messages,
 };
-use crate::synthetic_backend::frame_rate;
 use libipc_rust::wire::Misbehavior;
 use std::rc::Rc;
 use std::sync::Arc;

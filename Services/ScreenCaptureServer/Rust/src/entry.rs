@@ -15,6 +15,7 @@ use std::rc::Rc;
 
 thread_local! {
     static SERVICE: RefCell<Option<Rc<Service>>> = const { RefCell::new(None) };
+    static PLATFORM_BACKEND: RefCell<Option<Box<dyn Backend>>> = const { RefCell::new(None) };
 }
 
 fn terminate_immediately(status: i32) {
@@ -25,7 +26,7 @@ fn initialize(mach_server_name: &str, use_synthetic_sources: bool) -> Result<(),
     let backend: Box<dyn Backend> = if use_synthetic_sources {
         Box::new(SyntheticBackend::new())
     } else {
-        create_platform_backend()
+        PLATFORM_BACKEND.take().unwrap_or_else(create_platform_backend)
     };
     let service = Service::construct(
         take_over_startup_transport(mach_server_name)?,
@@ -35,6 +36,13 @@ fn initialize(mach_server_name: &str, use_synthetic_sources: bool) -> Result<(),
     );
     SERVICE.set(Some(service));
     Ok(())
+}
+
+// Makes the backend that captures the platform's sources, for screen_capture_server_initialize() to use. Called on the
+// main thread before the sandbox applies, as making it loads frameworks and reaches services that the sandbox closes.
+#[unsafe(no_mangle)]
+pub extern "C" fn screen_capture_server_create_platform_backend() {
+    abort_on_panic(|| PLATFORM_BACKEND.set(Some(create_platform_backend())));
 }
 
 // Serves Hub's control connection, and the renderer that Hub connects, on the Core::EventLoop of the calling thread,

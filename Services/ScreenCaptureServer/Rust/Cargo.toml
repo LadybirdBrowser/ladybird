@@ -19,6 +19,9 @@ libipc_rust = { path = "../../../Libraries/LibIPC/Rust" }
 libmedia_rust = { path = "../../../Libraries/LibMedia/Rust" }
 rustc-demangle = "0.1"
 
+[target.'cfg(target_os = "macos")'.dependencies]
+ladybird_objc = { path = "../../../Libraries/RustObjectiveC" }
+
 [dev-dependencies]
 libcore_rust = { path = "../../../Libraries/LibCore/Rust", features = ["test-support"] }
 libmedia_rust = { path = "../../../Libraries/LibMedia/Rust", features = ["test-support"] }

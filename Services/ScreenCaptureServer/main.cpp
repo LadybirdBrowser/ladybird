@@ -8,6 +8,7 @@
 #include <LibCore/CrashHandler.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/InheritedHandles.h>
+#include <LibCore/Platform/MainDispatchQueue.h>
 #include <LibCore/Platform/TaskRole.h>
 #include <LibCore/Platform/ThreadQoS.h>
 #include <LibCore/Process.h>
@@ -16,6 +17,8 @@
 #include <LibMain/Main.h>
 #include <ScreenCaptureServer/Sandbox.h>
 
+// Makes the backend that captures the platform's sources, which reaches services that the sandbox closes.
+extern "C" void screen_capture_server_create_platform_backend();
 // Serves the connections of the process on the event loop of this thread, which runs once this returns 0. The sources
 // are synthetic ones if asked for, and the platform's otherwise.
 extern "C" int screen_capture_server_initialize(ReadonlyBytes mach_server_name, bool use_synthetic_sources);
@@ -66,8 +69,15 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
         warnln("Could not set main thread QoS: {}", result.error());
 
     auto& event_loop = Core::EventLoop::initialize_for_current_thread();
+#if defined(AK_OS_MACOS)
+    // ScreenCaptureKit answers on the main dispatch queue.
+    if (auto result = Core::Platform::drain_main_dispatch_queue_in_event_loop(); result.is_error())
+        warnln("Unable to drain the main dispatch queue, so no capture will start: {}", result.error());
+#endif
     auto stats_log = TRY(Core::StatsLog::create(stats_log_directory, "ladybird-screen"sv));
 
+    if (!is_headless)
+        screen_capture_server_create_platform_backend();
     if (!disable_sandbox)
         TRY(ScreenCaptureServer::apply_sandbox(mach_server_name));
 

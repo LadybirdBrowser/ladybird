@@ -107,13 +107,18 @@ TEST_CASE(request_server_without_a_disk_cache_writes_nowhere)
     EXPECT(policy.network_access == NetworkAccess::Allowed);
 }
 
-TEST_CASE(screen_capture_server_reaches_nothing_with_synthetic_sources)
+TEST_CASE(screen_capture_server_reaches_only_the_capture_of_the_system)
 {
     auto policy = ScreenCaptureServer::sandbox_policy();
     EXPECT_EQ(policy.name, "screen"sv);
     EXPECT(policy.paths.is_empty());
     EXPECT(policy.network_access == NetworkAccess::Denied);
+#if defined(AK_OS_MACOS)
+    EXPECT(policy.system_services == (SystemService::ScreenCapture | SystemService::SharedSurfaces));
+#else
+    // Only macOS has a way for the server to capture the screen so far, and elsewhere its sources are synthetic.
     EXPECT(policy.system_services == SystemService::None);
+#endif
     EXPECT(policy.child_executables.is_empty());
 }
 
