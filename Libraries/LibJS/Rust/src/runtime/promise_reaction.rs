@@ -12,6 +12,7 @@ use crate::layout::cell::{CellHeader, Gc};
 use crate::layout::member::{Member, NullableMember};
 use crate::layout::value::Value;
 use crate::runtime::async_function_driver_wrapper::AsyncFunctionDriverWrapper;
+use crate::runtime::async_generator::AsyncGenerator;
 use crate::runtime::job_callback::JobCallback;
 use crate::runtime::promise_capability::PromiseCapability;
 use crate::runtime::promise_jobs::{PromiseJob, PromiseJobAndRealm, create_promise_reaction_job};
@@ -30,6 +31,7 @@ pub enum PromiseReactionHandlers {
         on_rejected: NullableMember<JobCallback>,
     },
     AsyncFunctionAwait(Member<AsyncFunctionDriverWrapper>),
+    AsyncGeneratorAwait(Member<AsyncGenerator>),
 }
 
 impl PromiseReactionHandlers {
@@ -53,7 +55,7 @@ impl PromiseReactionHandlers {
                 };
                 create_promise_reaction_job(vm, capability, handler, reaction_type, argument)
             }
-            // NB: The handlers of an Await are functions of the realm that the function awaits in.
+            // NB: The handlers of an Await are functions of the realm that the function or generator awaits in.
             PromiseReactionHandlers::AsyncFunctionAwait(driver) => PromiseJobAndRealm {
                 job: PromiseJob::ResumeAsyncFunction {
                     driver: driver.get(),
@@ -61,6 +63,14 @@ impl PromiseReactionHandlers {
                     fulfilled,
                 },
                 realm: driver.get().realm(),
+            },
+            PromiseReactionHandlers::AsyncGeneratorAwait(generator) => PromiseJobAndRealm {
+                job: PromiseJob::ResumeAsyncGenerator {
+                    generator: generator.get(),
+                    value: argument,
+                    fulfilled,
+                },
+                realm: generator.get().realm_of_context(),
             },
         }
     }

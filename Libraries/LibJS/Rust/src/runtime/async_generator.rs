@@ -17,7 +17,8 @@ use crate::gc::gc_ref_cell::GcRefCell;
 use crate::interpreter::execution_context::OwnedExecutionContext;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
-use crate::layout::execution_context::ExecutionContext;
+use crate::layout::execution_context::{ExecutionContext, ScriptOrModule};
+use crate::layout::member::Member;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::get_prototype_from_constructor;
@@ -27,8 +28,10 @@ use crate::runtime::function_object::FunctionObject;
 use crate::runtime::iterator::create_iterator_result_object;
 use crate::runtime::native_function::NativeFunction;
 use crate::runtime::object::MayInterfereWithIndexedPropertyAccess;
-use crate::runtime::promise::{Promise, PromiseState, promise_resolve};
+use crate::runtime::promise::{Promise, promise_resolve};
 use crate::runtime::promise_capability::IntrinsicPromiseCapability;
+use crate::runtime::promise_jobs::run_in_new_execution_context;
+use crate::runtime::promise_reaction::{PromiseReactionHandlers, PromiseReactionType, ThenFunctions};
 use crate::runtime::realm::Realm;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Trace)]
@@ -113,9 +116,12 @@ impl AsyncGenerator {
     }
 
     fn async_generator_context_ref(&self) -> &ExecutionContext {
-        // SAFETY: Only discarding the context frees it, which happens once the body can no longer be resumed, and the
-        //         reference is only taken while the body is executing.
+        // SAFETY: Only discarding the context frees it, which happens once the body can no longer be resumed.
         unsafe { self.async_generator_context().as_ref() }
+    }
+
+    pub fn realm_of_context(&self) -> Option<Gc<Realm>> {
+        self.async_generator_context_ref().realm()
     }
 
     /// Once the generator body has returned or thrown, or the generator completed before its body started, its context
@@ -169,80 +175,83 @@ impl AsyncGenerator {
             .expect("the queue is not empty")
     }
 
-    // 27.7.5.3 Await ( value ), https://tc39.es/ecma262/#await
-    fn r#await(&self, vm: &Vm, value: Value) -> ThrowCompletionOr<()> {
+    // 27.7.5.3 Await ( arg ), https://tc39.es/ecma262/#await
+    fn r#await(&self, vm: &Vm, arg: Value) -> ThrowCompletionOr<()> {
         let realm = vm.current_realm().expect("there is a current realm");
 
         // 1. Let asyncContext be the running execution context.
         // NB: That is the generator's own context, which execute() runs in.
         debug_assert!(vm.running_execution_context() == Some(self.async_generator_context()));
 
-        // 2. Let promise be ? PromiseResolve(%Promise%, value).
-        let promise_object = promise_resolve(vm, realm.intrinsics().promise_constructor(vm).upcast(), value)?;
+        // NB: These resume the generator in resume_after_await(), as the functions of steps 3 to 6 do.
+        let handlers = PromiseReactionHandlers::AsyncGeneratorAwait(Member::new(self.as_gc()));
 
-        let promise = promise_object
-            .downcast::<Promise>()
-            .expect("PromiseResolve of %Promise% returns a Promise");
+        // OPTIMIZATION: PromiseResolve gives a primitive a promise that is fulfilled with it, and PerformPromiseThen of
+        //               that promise only enqueues the job of its fulfill reaction.
+        if !arg.is_object() {
+            let fulfill_job = handlers.job(vm, None, PromiseReactionType::Fulfill, arg);
+            vm.host_enqueue_promise_job()(vm, fulfill_job.job, fulfill_job.realm);
+        } else {
+            // 2. Let promise be ? PromiseResolve(%Promise%, arg).
+            let promise = promise_resolve(vm, realm.intrinsics().promise_constructor(vm).upcast(), arg)?
+                .downcast::<Promise>()
+                .expect("PromiseResolve of %Promise% returns a Promise");
 
-        // 3. Let fulfilledClosure be a new Abstract Closure with parameters (v) that captures asyncContext and performs the
-        //    following steps when called:
-        // 5. Let rejectedClosure be a new Abstract Closure with parameters (reason) that captures asyncContext and performs the
-        //    following steps when called:
-        // OPTIMIZATION: Both closures differ only in the completion they resume asyncContext with, so one function does for both.
-        // 4. Let onFulfilled be CreateBuiltinFunction(fulfilledClosure, 1, "", « »).
-        // 6. Let onRejected be CreateBuiltinFunction(rejectedClosure, 1, "", « »).
-        let on_settled = NativeFunction::create_anonymous(
-            vm,
-            (self.as_gc(), promise),
-            |vm, &(generator, promise): &(Gc<AsyncGenerator>, Gc<Promise>)| {
-                let value = vm.argument(0);
+            // 3. Let fulfilledClosure be a new Abstract Closure with parameters (value) that captures asyncContext and
+            //    performs the following steps when called:
+            // 4. Let onFulfilled be CreateBuiltinFunction(fulfilledClosure, 1, "", « »).
+            // 5. Let rejectedClosure be a new Abstract Closure with parameters (reason) that captures asyncContext and
+            //    performs the following steps when called:
+            // 6. Let onRejected be CreateBuiltinFunction(rejectedClosure, 1, "", « »).
+            // 7. Perform PerformPromiseThen(promise, onFulfilled, onRejected).
+            promise.perform_then_with(vm, ThenFunctions::OfAwait(handlers), None);
+        }
 
-                // a. Let prevContext be the running execution context.
-                let prev_context = vm.running_execution_context();
-
-                // b. Suspend prevContext.
-                // c. Push asyncContext onto the execution context stack; asyncContext is now the running execution context.
-                vm.push_resumed_execution_context_checking_stack_space(generator.async_generator_context())?;
-
-                // 3.d. Resume the suspended evaluation of asyncContext using NormalCompletion(value) as the result of the operation that
-                //      suspended it.
-                // 5.d. Resume the suspended evaluation of asyncContext using ThrowCompletion(reason) as the result of the operation that
-                //      suspended it.
-                let completion = if promise.state() == PromiseState::Fulfilled {
-                    Completion::normal(value)
-                } else {
-                    crate::embedding::completion::log_exception_if_enabled(vm, value);
-                    Completion::new(CompletionType::Throw, value)
-                };
-                generator.execute(vm, completion);
-
-                // e. Assert: When we reach this step, asyncContext has already been removed from the execution context stack and
-                //    prevContext is the currently running execution context.
-                assert!(vm.running_execution_context() == prev_context);
-
-                // f. Return undefined.
-                Ok(Value::UNDEFINED)
-            },
-            1,
-        );
-
-        // 7. Perform PerformPromiseThen(promise, onFulfilled, onRejected).
-        let on_settled = Value::from_object(on_settled);
-        promise.perform_then(vm, on_settled, on_settled, None);
-
-        // 8. Remove asyncContext from the execution context stack and restore the execution context that is at the top of the
-        //    execution context stack as the running execution context.
+        // 8. Return ? RunCallerContext(empty).
         vm.pop_execution_context();
-
-        // NOTE: None of these are necessary. 10-12 are handled by step d of the above lambdas.
-        // 9. Let callerContext be the running execution context.
-        // 10. Resume callerContext passing empty. If asyncContext is ever resumed again, let completion be the Completion Record with which it is resumed.
-        // 11. Assert: If control reaches here, then asyncContext is the running execution context again.
-        // 12. Return completion.
         Ok(())
     }
 
-    fn execute(&self, vm: &Vm, mut completion: Completion) {
+    pub fn resume_after_await(&self, vm: &Vm, value: Value, fulfilled: bool) -> ThrowCompletionOr<Value> {
+        // 3.a. Perform Completion(RunSuspendedContext(asyncContext, NormalCompletion(value))).
+        // 5.a. Perform Completion(RunSuspendedContext(asyncContext, ThrowCompletion(reason))).
+
+        // 9.4.7 RunSuspendedContext ( context, completionRecord ), https://tc39.es/ecma262/#sec-runsuspendedcontext
+        // 1. Let callerContext be the running execution context.
+        let caller_context = vm.running_execution_context();
+        let script_or_module = self.async_generator_context_ref().script_or_module();
+
+        // 2. Suspend callerContext.
+        // 3. Push context onto the execution context stack; context is now the running execution context.
+        vm.push_resumed_execution_context_checking_stack_space(self.async_generator_context())?;
+
+        // 4. Resume the suspended evaluation of context passing completionRecord as the result of the operation that
+        //    suspended it. Let result be the Completion Record passed by the resumed computation.
+        let completion = if fulfilled {
+            Completion::normal(value)
+        } else {
+            crate::embedding::completion::log_exception_if_enabled(vm, value);
+            Completion::new(CompletionType::Throw, value)
+        };
+        if let Some(result) = self.execute(vm, completion) {
+            // NB: HostCallJobCallback would call the function of the await with the script of the generator active.
+            let realm = vm.current_realm();
+            run_in_new_execution_context(vm, realm, script_or_module, || {
+                run_in_new_execution_context(vm, realm, ScriptOrModule::Empty, || self.finish(vm, result));
+            });
+        }
+
+        // 5. Assert: When we reach this step, context has already been removed from the execution context stack and
+        //    callerContext is the running execution context again.
+        assert!(vm.running_execution_context() == caller_context);
+
+        // 3.b, 5.b. NOTE: The Completion Record returned by RunSuspendedContext is intentionally ignored.
+        // 3.c, 5.c. Return NormalCompletion(undefined).
+        Ok(Value::UNDEFINED)
+    }
+
+    /// Runs the body until it awaits or yields, or gives its result once it has finished.
+    fn execute(&self, vm: &Vm, mut completion: Completion) -> Option<Completion> {
         let result = loop {
             let result_value = vm.resume_suspended_bytecode(completion);
 
@@ -258,7 +267,7 @@ impl AsyncGenerator {
                     completion = throw.into();
                     continue;
                 }
-                return;
+                return None;
             }
 
             // 27.6.3.8 AsyncGeneratorYield ( value ), https://tc39.es/ecma262/#sec-asyncgeneratoryield
@@ -313,7 +322,7 @@ impl AsyncGenerator {
                 // e. Assert: If control reaches here, then genContext is the running execution context again.
                 // f. Return ? AsyncGeneratorUnwrapYieldResumption(resumptionValue).
                 // NOTE: e-f are performed whenever someone calls `execute` again.
-                return;
+                return None;
             }
         };
 
@@ -322,7 +331,11 @@ impl AsyncGenerator {
         // 4.f. Remove acGenContext from the execution context stack and restore the execution context that is at the top of the execution context stack as the running execution context.
         vm.pop_execution_context();
         self.discard_execution_context();
+        Some(result)
+    }
 
+    // 27.9.3.2 AsyncGeneratorStart ( gen, genBody ), https://tc39.es/ecma262/#sec-asyncgeneratorstart
+    fn finish(&self, vm: &Vm, result: Completion) {
         // 4.g. Set acGen.[[AsyncGeneratorState]] to draining-queue.
         self.async_generator_state.set(AsyncGeneratorState::DrainingQueue);
 
@@ -369,7 +382,9 @@ impl AsyncGenerator {
 
         // 4. Resume the suspended evaluation of context passing completionRecord as the result of the operation that
         //    suspended it. Let result be the Completion Record passed by the resumed computation.
-        self.execute(vm, completion);
+        if let Some(result) = self.execute(vm, completion) {
+            self.finish(vm, result);
+        }
 
         // 5. Assert: When we reach this step, context has already been removed from the execution context stack and
         //    callerContext is the running execution context again.

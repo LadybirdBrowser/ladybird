@@ -7,11 +7,14 @@
 use libgc_api::Trace;
 
 use crate::gc::heap_function::{HeapFunction, create_heap_function};
+use crate::interpreter::execution_context::OwnedExecutionContext;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
+use crate::layout::execution_context::ScriptOrModule;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{call_function_object, get_function_realm};
 use crate::runtime::async_function_driver_wrapper::AsyncFunctionDriverWrapper;
+use crate::runtime::async_generator::AsyncGenerator;
 use crate::runtime::completion::{Completion, CompletionType, ThrowCompletionOr};
 use crate::runtime::error::InternalError;
 use crate::runtime::function_object::FunctionObject;
@@ -40,6 +43,11 @@ pub enum PromiseJob {
         value: Value,
         fulfilled: bool,
     },
+    ResumeAsyncGenerator {
+        generator: Gc<AsyncGenerator>,
+        value: Value,
+        fulfilled: bool,
+    },
     Function(Gc<HeapFunction>),
 }
 
@@ -65,6 +73,16 @@ impl PromiseJob {
                 value,
                 fulfilled,
             } => AsyncFunctionDriverWrapper::resume(driver, vm, value, fulfilled),
+            PromiseJob::ResumeAsyncGenerator {
+                generator,
+                value,
+                fulfilled,
+            } => {
+                let realm = generator
+                    .realm_of_context()
+                    .expect("an async generator awaits in a realm");
+                run_as_function_of_realm(vm, realm, || generator.resume_after_await(vm, value, fulfilled))
+            }
             PromiseJob::Function(function) => HeapFunction::call(function, vm),
         }
     }
@@ -185,6 +203,29 @@ pub fn create_promise_reaction_job(
         job,
         realm: handler_realm,
     }
+}
+
+/// Runs `steps` with `realm` as the current realm, as a call of a built-in function of `realm` would.
+fn run_as_function_of_realm<T>(vm: &Vm, realm: Gc<Realm>, steps: impl FnOnce() -> T) -> T {
+    if vm.current_realm() == Some(realm) {
+        return steps();
+    }
+    run_in_new_execution_context(vm, Some(realm), ScriptOrModule::Empty, steps)
+}
+
+pub fn run_in_new_execution_context<T>(
+    vm: &Vm,
+    realm: Option<Gc<Realm>>,
+    script_or_module: ScriptOrModule,
+    steps: impl FnOnce() -> T,
+) -> T {
+    let context = OwnedExecutionContext::create(0, 0, 0);
+    context.set_realm(realm);
+    context.set_script_or_module(script_or_module);
+    vm.push_execution_context(context.as_non_null());
+    let result = steps();
+    vm.pop_execution_context();
+    result
 }
 
 #[derive(Clone, Copy)]
