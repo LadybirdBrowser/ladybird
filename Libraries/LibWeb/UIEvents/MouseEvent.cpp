@@ -19,20 +19,22 @@
 namespace Web::UIEvents {
 
 // The state of a PointerEvent other than its MouseEvent and its pointerType (Bindings/Rust/src/ui_events/pointer_event.rs).
+// NB: The doubles come first, so that the struct has no padding between its fields.
 struct PointerEventData {
-    WebIDL::Long pointer_id;
     double width;
     double height;
+    double altitude_angle;
+    double azimuth_angle;
+    WebIDL::Long pointer_id;
     float pressure;
     float tangential_pressure;
     WebIDL::Long tilt_x;
     WebIDL::Long tilt_y;
     WebIDL::Long twist;
-    double altitude_angle;
-    double azimuth_angle;
-    bool is_primary;
     WebIDL::Long persistent_device_id;
+    bool is_primary;
 };
+static_assert(sizeof(PointerEventData) == 64);
 
 extern "C" {
 
@@ -157,18 +159,18 @@ static GC::Ref<DOM::Event> create_pointer_event(Utf16FlyString const& type, Poin
     auto event = mouse_ui_event_data(type, options, time_stamp);
     auto mouse_data = mouse_event_data(options, page_x, page_y, offset_x, offset_y);
     PointerEventData data {
-        .pointer_id = options.pointer_id,
         .width = options.width,
         .height = options.height,
+        .altitude_angle = options.altitude_angle,
+        .azimuth_angle = options.azimuth_angle,
+        .pointer_id = options.pointer_id,
         .pressure = options.pressure,
         .tangential_pressure = options.tangential_pressure,
         .tilt_x = options.tilt_x,
         .tilt_y = options.tilt_y,
         .twist = options.twist,
-        .altitude_angle = options.altitude_angle,
-        .azimuth_angle = options.azimuth_angle,
-        .is_primary = options.is_primary,
         .persistent_device_id = 0,
+        .is_primary = options.is_primary,
     };
     return *web_ui_events_create_pointer_event(&event, options.related_target.ptr(), with_coalesced_event, &mouse_data, &data, options.pointer_type.raw_identity());
 }
