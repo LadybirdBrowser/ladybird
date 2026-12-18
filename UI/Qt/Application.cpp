@@ -112,6 +112,7 @@
 #    include <LibFileSystem/FileSystem.h>
 #    include <LibIPC/HandleBroker.h>
 #    include <LibWebView/MediaSessionPlatformBackendWindows.h>
+#    include <UI/Qt/CaptureAuthorizerWindows.h>
 #    include <UI/Qt/DefaultBrowserWindows.h>
 #    include <UI/Qt/SpellCheckerWindows.h>
 #endif
@@ -636,6 +637,7 @@ ErrorOr<void> Application::connect_to_hub(Main::Arguments const& arguments)
     m_default_browser = make<DefaultBrowserLinux>(move(desktop_id));
 #elif defined(AK_OS_WINDOWS)
     m_spell_checker = create_platform_spell_checker();
+    m_capture_authorizer = make<CaptureAuthorizerWindows>();
     m_default_browser = make<DefaultBrowserWindows>();
 #endif
 
