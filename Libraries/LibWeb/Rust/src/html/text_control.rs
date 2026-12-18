@@ -345,41 +345,31 @@ pub(crate) fn relevant_value_was_changed(main_thread: &mut MainThread<'_>, text_
 
     let core = text_control_core(&text_control);
     core.set(TEXT_CONTROL_HAS_LINE_MOVE_INLINE_COORDINATE, false);
-    let relevant_value_length = relevant_value_length(main_thread, text_control);
-    // NB: The length truncates to the width of the offsets, as it did in C++.
-    #[expect(clippy::cast_possible_truncation, reason = "the offsets are 32 bits wide")]
-    let clamped_length = relevant_value_length as u32;
-    let start = core.selection_start.get();
-    let end = core.selection_end.get();
 
     // 1. If the element has a selection:
-    // NB: A selection the user extended backward has its start past its end.
-    if start != end {
-        // 1. If the start of the selection is now past the end of the relevant value, set it to the end of the relevant
-        //    value.
-        if start as usize > relevant_value_length {
-            core.selection_start.set(clamped_length);
-        }
-
-        // 2. If the end of the selection is now past the end of the relevant value, set it to the end of the relevant
-        //    value.
-        if end as usize > relevant_value_length {
-            core.selection_end.set(clamped_length);
-        }
-
-        // 3. If the user agent does not support empty selection, and both the start and end of the selection are now
-        //    pointing to the end of the relevant value, then instead set the element's text entry cursor position to
-        //    the end of the relevant value, removing any selection.
-        // NOTE: We support empty selections.
-        return;
-    }
-
+    // 1. If the start of the selection is now past the end of the relevant value, set it to the end of the relevant
+    //    value.
+    // 2. If the end of the selection is now past the end of the relevant value, set it to the end of the relevant
+    //    value.
+    // 3. If the user agent does not support empty selection, and both the start and end of the selection are now
+    //    pointing to the end of the relevant value, then instead set the element's text entry cursor position to
+    //    the end of the relevant value, removing any selection.
+    // NOTE: We support empty selections.
     // 2. Otherwise, the element must have a text entry cursor position position. If it is now past the end of the
     //    relevant value, set it to the end of the relevant value.
-    // NB: With no selection, the start and the end of the selection both hold the text entry cursor position.
-    if start as usize > relevant_value_length {
-        core.selection_start.set(clamped_length);
-        core.selection_end.set(clamped_length);
+    // NB: A collapsed selection stores the cursor position in both offsets. Clamp each offset independently
+    //     so this also handles backward selections.
+    let start = core.selection_start.get();
+    let end = core.selection_end.get();
+    if start == 0 && end == 0 {
+        return;
+    }
+    let length = u32::try_from(relevant_value_length(main_thread, text_control)).unwrap_or(u32::MAX);
+    if start > length {
+        core.selection_start.set(length);
+    }
+    if end > length {
+        core.selection_end.set(length);
     }
 }
 
@@ -425,16 +415,17 @@ pub(crate) fn set_the_selection_range(
     //    the code unit at the startth position (in logical order) and ending with the code unit at the (end-1)th
     //    position. Arguments greater than the length of the relevant value of the text control (including the special
     //    value infinity) must be treated as pointing at the end of the text control.
-    // NB: The length truncates to the width of the offsets, as it did in C++.
-    #[expect(clippy::cast_possible_truncation, reason = "the offsets are 32 bits wide")]
-    let relevant_value_length = relevant_value_length(main_thread, text_control) as u32;
-    let mut new_selection_start = start.min(relevant_value_length);
-    let mut new_selection_end = end.min(relevant_value_length);
+    // OPTIMIZATION: A range ending at zero is empty regardless of the value length.
+    let mut new_selection_end = if end == 0 {
+        0
+    } else {
+        end.min(u32::try_from(relevant_value_length(main_thread, text_control)).unwrap_or(u32::MAX))
+    };
 
     //    If end is less than or equal to start, then the start of the selection and the end of the selection must both
     //    be placed immediately before the character with offset end. In UAs where there is no concept of an empty
     //    selection, this must set the cursor to be just before the character with offset end.
-    new_selection_start = new_selection_start.min(new_selection_end);
+    let mut new_selection_start = start.min(new_selection_end);
 
     // NB: The core holds the anchor and the focus of the selection. The focus of a backward selection is its start, so
     //     that the user extends it from there.
