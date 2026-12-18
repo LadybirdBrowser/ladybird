@@ -11,7 +11,7 @@ use core::ffi::c_void;
 
 use ak::Utf16String;
 use libjs_rust::api::{MarkedVec, Vm};
-use libweb_rust::dom::bindings::HookException;
+use libweb_rust::dom::bindings::{self as dom_bindings, HookException};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::{DomNode, discard_hook_exception, hook_exception};
@@ -20,6 +20,7 @@ use crate::bindings::world::{self, BrandedCallContext, ToWorldValue};
 use crate::css::style_sheet_list::StyleSheetList;
 use crate::dom::collection::nodes_of;
 use crate::dom::html_collection::HTMLCollection;
+use crate::dom::node::node_of;
 use crate::dom::node_list::NodeList;
 use crate::html::custom_element_registry::CustomElementRegistry;
 use crate::html::custom_state_set::CustomStateSet;
@@ -29,9 +30,7 @@ use crate::html::custom_state_set::CustomStateSet;
 #[repr(u8)]
 enum NodeElement {
     Active = 0,
-    Fullscreen = 1,
-    PictureInPicture = 2,
-    AssignedSlot = 3,
+    AssignedSlot = 1,
 }
 
 /// The objects of a node that web_dom_node_object() reads.
@@ -171,13 +170,15 @@ pub(crate) fn active_element(this: &DomNode, _: &BrandedCallContext<'_>) -> WebI
 }
 
 /// https://fullscreen.spec.whatwg.org/#dom-document-fullscreenelement
-pub(crate) fn fullscreen_element(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    node_element(this, NodeElement::Fullscreen)
+pub(crate) fn fullscreen_element(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
+    // SAFETY: The bindings hold the element at once.
+    Ok(unsafe { dom_bindings::fullscreen_element(cx, this.cell()) }.map(node_of))
 }
 
 /// https://w3c.github.io/picture-in-picture/#dom-documentorshadowroot-pictureinpictureelement
-pub(crate) fn picture_in_picture_element(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    node_element(this, NodeElement::PictureInPicture)
+pub(crate) fn picture_in_picture_element(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
+    // SAFETY: The bindings hold the element at once.
+    Ok(unsafe { dom_bindings::picture_in_picture_element(cx, this.cell()) }.map(node_of))
 }
 
 /// https://w3c.github.io/pointerlock/#dom-documentorshadowroot-pointerlockelement

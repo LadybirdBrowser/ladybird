@@ -1163,7 +1163,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
 
     visitor.visit(m_elements_whose_assigned_slot_changed);
     visitor.visit(m_elements_whose_assigned_slot_change_flew_past);
-    visitor.visit(m_picture_in_picture_element);
     visitor.visit(m_elements_with_pending_top_layer_membership_change);
     visitor.visit(m_devtools_console);
     visitor.visit(m_previously_repainted_cursor_position);
@@ -8845,36 +8844,6 @@ GC::Ptr<Element> Document::fullscreen_element() const
     return as_if<Element>(RustFFI::rust_dom_fullscreen_element(this));
 }
 
-// https://fullscreen.spec.whatwg.org/#dom-document-fullscreenelement
-GC::Ptr<Element> Document::retargeted_fullscreen_element() const
-{
-    auto fullscreen_element = this->fullscreen_element();
-    if (!fullscreen_element)
-        return nullptr;
-
-    // 1. If this is a shadow root and its host is not connected, then return null.
-    // NB: We're not a shadow root. See ShadowRoot::retargeted_fullscreen_element().
-
-    // 2. Let candidate be the result of retargeting fullscreen element against this.
-    auto* candidate = retarget(fullscreen_element.ptr(), const_cast<Document*>(this));
-    if (!candidate)
-        return nullptr;
-
-    // 3. If candidate and this are in the same tree, then return candidate.
-    if (auto* retargeted_element = as<Element>(candidate); retargeted_element && &retargeted_element->root() == &root())
-        return retargeted_element;
-
-    // 4. Return null.
-    return nullptr;
-}
-
-// https://fullscreen.spec.whatwg.org/#dom-document-fullscreen
-bool Document::fullscreen() const
-{
-    // The fullscreen getter steps are to return false if this's fullscreen element is null, and true otherwise.
-    return fullscreen_element() != nullptr;
-}
-
 // https://fullscreen.spec.whatwg.org/#dom-document-fullscreenenabled
 bool Document::fullscreen_enabled() const
 {
@@ -8936,10 +8905,11 @@ GC::Ref<GC::HeapVector<GC::Ref<Document>>> Document::collect_documents_to_unfull
 
 void Document::set_picture_in_picture_element(GC::Ptr<Element> element)
 {
-    if (m_picture_in_picture_element == element)
+    GC::Ptr<Element> old_element = m_document_core.picture_in_picture_element;
+    if (old_element == element)
         return;
 
-    auto old_element = exchange(m_picture_in_picture_element, element);
+    m_document_core.picture_in_picture_element = element;
     if (old_element)
         CSS::StyleEngineFFI::style_engine_record_element_state_changed(old_element.ptr(), CSS::StyleEngineFFI::FfiStateFact::PictureInPicture, false);
     if (element)
@@ -8962,32 +8932,6 @@ void Document::set_picture_in_picture_element(GC::Ptr<Element> element)
         Painting::push_video_paint_facts(*video_element);
 }
 
-// https://w3c.github.io/picture-in-picture/#dom-documentorshadowroot-pictureinpictureelement
-GC::Ptr<Element> Document::retargeted_picture_in_picture_element() const
-{
-    // 1. If this is a shadow root and its host is not connected, return null and abort these steps.
-    // NB: We're not a shadow root. See ShadowRoot::retargeted_picture_in_picture_element().
-
-    // 2. Let candidate be the result of retargeting Picture-in-Picture element against this.
-    auto* candidate = as_if<Element>(retarget(m_picture_in_picture_element.ptr(), const_cast<Document*>(this)));
-    if (!candidate)
-        return nullptr;
-
-    // 3. If candidate and this are in the same tree, return candidate and abort these steps.
-    if (&candidate->root() == &root())
-        return candidate;
-
-    // AD-HOC: An element that was never inserted into this document is not in its tree, but the spec intends to
-    //         return it all the same. This adds the step proposed in
-    //         https://github.com/w3c/picture-in-picture/pull/253.
-    // If this is a Document and candidate's node document is this, return candidate.
-    if (&candidate->document() == this)
-        return candidate;
-
-    // 4. Return null.
-    return nullptr;
-}
-
 // https://w3c.github.io/picture-in-picture/#dom-document-pictureinpictureenabled
 bool Document::picture_in_picture_enabled() const
 {
@@ -9005,7 +8949,7 @@ void Document::exit_picture_in_picture(GC::Ref<WebIDL::Promise> promise)
 {
     // 1. If this's Picture-in-Picture element is null or this is not fully active, return a promise rejected with
     //    InvalidStateError DOMException.
-    if (!m_picture_in_picture_element || !is_fully_active()) {
+    if (!picture_in_picture_element() || !is_fully_active()) {
         WebIDL::reject_promise(promise, WebIDL::InvalidStateError::create("There is no Picture-in-Picture element to exit"_utf16));
         return;
     }

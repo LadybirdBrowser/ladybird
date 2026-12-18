@@ -701,6 +701,9 @@ pub struct DocumentCore {
     style_environment_version: Cell<u64>,
     /// The style sheets of the document, see css/style/scope_sheets.rs.
     style_scope: StyleScopeField,
+    /// The Picture-in-Picture element of the document, which C++ sets.
+    /// https://w3c.github.io/picture-in-picture/#picture-in-picture-element
+    picture_in_picture_element: ElementMember,
 }
 
 /// The number of attribute types whose changes DocumentCore counts for the collections.
@@ -713,8 +716,8 @@ const _: () = assert!(
         && core::mem::offset_of!(DocumentCore, live_ranges) == 16
 );
 // NB: The unload counter, the depth of document.write() calls, the open flags and the visibility state take what was
-//     padding, so the core keeps its size.
-const _: () = assert!(size_of::<DocumentCore>() == 256);
+//     padding.
+const _: () = assert!(size_of::<DocumentCore>() == 264);
 
 impl DocumentCore {
     pub(super) const CURRENT_SCRIPT_OFFSET: usize = core::mem::offset_of!(DocumentCore, current_script);
@@ -774,6 +777,7 @@ impl DocumentCore {
             style_sheet_set_generation: Cell::new(0),
             style_environment_version: Cell::new(0),
             style_scope: StyleScopeField::new(),
+            picture_in_picture_element: ElementMember::new(None),
         }
     }
 
@@ -1192,6 +1196,15 @@ impl DocumentCore {
     #[inline(always)]
     pub(crate) fn set_current_script(&self, script: Option<NodeRef>) {
         self.current_script.set(script.map(|script| script.pointer()));
+    }
+
+    /// https://w3c.github.io/picture-in-picture/#picture-in-picture-element
+    #[inline(always)]
+    pub(crate) fn picture_in_picture_element(&self) -> Option<NodeRef> {
+        // SAFETY: The document keeps its Picture-in-Picture element alive.
+        self.picture_in_picture_element
+            .get()
+            .map(|element| unsafe { NodeRef::from_pointer(element) })
     }
 
     /// The focused area of the document, or none where its viewport is focused.

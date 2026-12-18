@@ -1677,9 +1677,7 @@ public:
 
     void fullscreen_element_within_doc(GC::Ref<Element> element, Fullscreen::RequestType request_type);
     GC::Ptr<Element> fullscreen_element() const;
-    GC::Ptr<Element> retargeted_fullscreen_element() const;
 
-    bool fullscreen() const;
     bool fullscreen_enabled() const;
 
     void fully_exit_fullscreen();
@@ -1691,9 +1689,9 @@ public:
     bool is_simple_fullscreen_document() const;
     GC::Ref<GC::HeapVector<GC::Ref<Document>>> collect_documents_to_unfullscreen();
 
-    GC::Ptr<Element> picture_in_picture_element() const { return m_picture_in_picture_element; }
+    // https://w3c.github.io/picture-in-picture/#picture-in-picture-element
+    GC::Ptr<Element> picture_in_picture_element() const { return m_document_core.picture_in_picture_element; }
     void set_picture_in_picture_element(GC::Ptr<Element>);
-    GC::Ptr<Element> retargeted_picture_in_picture_element() const;
     bool picture_in_picture_enabled() const;
     void exit_picture_in_picture(GC::Ref<WebIDL::Promise>);
 
@@ -2412,9 +2410,6 @@ private:
         HashTable<UniqueNodeID> explicitly_set_elements;
     };
     mutable GC::WeakHashMap<Node, ElementsReferencedFromAria> m_elements_referenced_from_aria;
-
-    // https://w3c.github.io/picture-in-picture/#picture-in-picture-element
-    GC::Ptr<Element> m_picture_in_picture_element;
 
     Vector<GC::Ref<GC::Cell>> m_web_extension_contexts;
     ClipboardAccessGrantedByEmbedder m_clipboard_access_granted_by_embedder;
