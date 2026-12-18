@@ -128,6 +128,25 @@ describe("large call argument lists", () => {
         expect(seen).toEqual([0, 299]);
     });
 
+    test("tagged templates receive every substitution", () => {
+        for (const count of [198, 199, 200, 201, 300]) {
+            const substitutions = "${value++}-".repeat(count);
+            const call = new Function(
+                "first",
+                "second",
+                "value",
+                `let receiver = first;
+                 return receiver.tag\`-${substitutions}${"${(receiver = second)}"}\`;`
+            );
+            const first = {
+                tag(strings, ...values) {
+                    return [this, strings.length, strings.raw[count], values];
+                },
+            };
+            expect(call(first, "second", 0)).toEqual([first, count + 2, "-", [...range(count), "second"]]);
+        }
+    });
+
     test("an abrupt argument stops evaluation before the call", () => {
         const error = new Error("argument failed");
         let evaluated = 0;
