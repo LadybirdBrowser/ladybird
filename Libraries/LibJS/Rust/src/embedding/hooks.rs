@@ -43,6 +43,7 @@ use crate::runtime::module_loading::{ImportedModulePayload, ImportedModuleReferr
 use crate::runtime::module_request::ModuleRequest;
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::promise::{Promise, RejectionOperation};
+use crate::runtime::promise_jobs::PromiseJob;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::source_text_module::SourceTextModule;
 use crate::utf16::Utf16View;
@@ -480,11 +481,11 @@ fn enqueue_finalization_registry_cleanup_job(vm: &Vm, finalization_registry: Gc<
     );
 }
 
-fn enqueue_promise_job(vm: &Vm, job: Gc<HeapFunction>, realm: Option<Gc<Realm>>) {
+fn enqueue_promise_job(vm: &Vm, job: PromiseJob, realm: Option<Gc<Realm>>) {
     call_embedder_hook!(
         vm,
         enqueue_promise_job,
-        job.as_ptr().cast(),
+        job.into_heap_function(vm).as_ptr().cast(),
         optional_cell_into_abi::<JSRealm>(realm)
     );
 }

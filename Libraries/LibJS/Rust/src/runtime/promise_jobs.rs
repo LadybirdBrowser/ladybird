@@ -4,39 +4,97 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use libgc_api::Trace;
+
 use crate::gc::heap_function::{HeapFunction, create_heap_function};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{call_function_object, get_function_realm};
+use crate::runtime::async_function_driver_wrapper::AsyncFunctionDriverWrapper;
 use crate::runtime::completion::{Completion, CompletionType, ThrowCompletionOr};
 use crate::runtime::error::InternalError;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::job_callback::JobCallback;
 use crate::runtime::promise::Promise;
-use crate::runtime::promise_reaction::{PromiseReaction, PromiseReactionType};
+use crate::runtime::promise_capability::PromiseCapability;
+use crate::runtime::promise_reaction::PromiseReactionType;
 use crate::runtime::realm::Realm;
 
+/// A Job that HostEnqueuePromiseJob enqueues, https://tc39.es/ecma262/#sec-jobs
+#[derive(Clone, Copy, Trace)]
+pub enum PromiseJob {
+    Reaction {
+        capability: Option<Gc<PromiseCapability>>,
+        handler: Option<Gc<JobCallback>>,
+        reaction_type: PromiseReactionType,
+        argument: Value,
+    },
+    ResolveThenable {
+        promise_to_resolve: Gc<Promise>,
+        thenable: Value,
+        then: Gc<JobCallback>,
+    },
+    ResumeAsyncFunction {
+        driver: Gc<AsyncFunctionDriverWrapper>,
+        value: Value,
+        fulfilled: bool,
+    },
+    Function(Gc<HeapFunction>),
+}
+
+const _: () = assert!(size_of::<PromiseJob>() == 32);
+
+impl PromiseJob {
+    pub fn run(self, vm: &Vm) -> ThrowCompletionOr<Value> {
+        match self {
+            PromiseJob::Reaction {
+                capability,
+                handler,
+                reaction_type,
+                argument,
+            } => run_reaction_job(vm, capability, handler, reaction_type, argument),
+            // a. Return ? PerformPromiseResolveThenable(promiseToResolve, thenable, then).
+            PromiseJob::ResolveThenable {
+                promise_to_resolve,
+                thenable,
+                then,
+            } => perform_promise_resolve_thenable(vm, promise_to_resolve, thenable, ThenAction::JobCallback(then)),
+            PromiseJob::ResumeAsyncFunction {
+                driver,
+                value,
+                fulfilled,
+            } => AsyncFunctionDriverWrapper::resume(driver, vm, value, fulfilled),
+            PromiseJob::Function(function) => HeapFunction::call(function, vm),
+        }
+    }
+
+    /// The job as a function, for an embedder that keeps its jobs as functions.
+    pub fn into_heap_function(self, vm: &Vm) -> Gc<HeapFunction> {
+        match self {
+            PromiseJob::Function(function) => function,
+            job => create_heap_function(vm, job, |vm, job: &PromiseJob| job.run(vm)),
+        }
+    }
+}
+
 /// The Record { [[Job]], [[Realm]] } of the abstract operations that create promise jobs.
-pub struct PromiseJob {
-    pub job: Gc<HeapFunction>,
+pub struct PromiseJobAndRealm {
+    pub job: PromiseJob,
     pub realm: Option<Gc<Realm>>,
 }
 
 // 27.2.2.1 NewPromiseReactionJob ( reaction, argument ), https://tc39.es/ecma262/#sec-newpromisereactionjob
 fn run_reaction_job(
     vm: &Vm,
-    reaction: Gc<PromiseReaction>,
+    promise_capability: Option<Gc<PromiseCapability>>,
+    handler: Option<Gc<JobCallback>>,
     reaction_type: PromiseReactionType,
     argument: Value,
 ) -> ThrowCompletionOr<Value> {
     // a. Let promiseCapability be reaction.[[Capability]].
-    let promise_capability = reaction.capability();
-
     // b. Let type be reaction.[[Type]].
-
     // c. Let handler be reaction.[[Handler]].
-    let handler = reaction.handler(reaction_type);
 
     let handler_result: Completion = match handler {
         // d. If handler is empty, then
@@ -128,26 +186,27 @@ fn run_reaction_job(
 }
 
 // 27.2.2.1 NewPromiseReactionJob ( reaction, argument ), https://tc39.es/ecma262/#sec-newpromisereactionjob
-/// `reaction` holds the reactions of both types, and `reaction_type` is the type of the one the job is for.
 pub fn create_promise_reaction_job(
     vm: &Vm,
-    reaction: Gc<PromiseReaction>,
+    capability: Option<Gc<PromiseCapability>>,
+    handler: Option<Gc<JobCallback>>,
     reaction_type: PromiseReactionType,
     argument: Value,
-) -> PromiseJob {
+) -> PromiseJobAndRealm {
     // 1. Let job be a new Job Abstract Closure with no parameters that captures reaction and argument and performs the following steps when called:
     //    See run_reaction_job for "the following steps".
-    let job = create_heap_function(
-        vm,
-        (reaction, reaction_type, argument),
-        |vm, &(reaction, reaction_type, argument)| run_reaction_job(vm, reaction, reaction_type, argument),
-    );
+    let job = PromiseJob::Reaction {
+        capability,
+        handler,
+        reaction_type,
+        argument,
+    };
 
     // 2. Let handlerRealm be null.
     let mut handler_realm = None;
 
     // 3. If reaction.[[Handler]] is not empty, then
-    if let Some(handler) = reaction.handler(reaction_type) {
+    if let Some(handler) = handler {
         // a. Let getHandlerRealmResult be Completion(GetFunctionRealm(reaction.[[Handler]].[[Callback]])).
         let get_handler_realm_result = get_function_realm(vm, handler.callback());
 
@@ -162,7 +221,7 @@ pub fn create_promise_reaction_job(
     }
 
     // 4. Return the Record { [[Job]]: job, [[Realm]]: handlerRealm }.
-    PromiseJob {
+    PromiseJobAndRealm {
         job,
         realm: handler_realm,
     }
@@ -213,7 +272,7 @@ pub fn create_promise_resolve_thenable_job(
     promise_to_resolve: Gc<Promise>,
     thenable: Value,
     then: Gc<JobCallback>,
-) -> PromiseJob {
+) -> PromiseJobAndRealm {
     // 2. Let getThenRealmResult be Completion(GetFunctionRealm(then.[[Callback]])).
     let get_then_realm_result = get_function_realm(vm, then.callback());
 
@@ -227,17 +286,15 @@ pub fn create_promise_resolve_thenable_job(
     // 5. NOTE: thenRealm is never null. When then.[[Callback]] is a revoked Proxy and no code runs, thenRealm is used to create error objects.
 
     // 1. Let job be a new Job Abstract Closure with no parameters that captures promiseToResolve, thenable, and then and performs the following steps when called:
-    let job = create_heap_function(
-        vm,
-        (promise_to_resolve, thenable, then),
-        |vm, &(promise_to_resolve, thenable, then)| {
-            // a. Return ? PerformPromiseResolveThenable(promiseToResolve, thenable, then).
-            perform_promise_resolve_thenable(vm, promise_to_resolve, thenable, ThenAction::JobCallback(then))
-        },
-    );
+    //    See PromiseJob::run for "the following steps".
+    let job = PromiseJob::ResolveThenable {
+        promise_to_resolve,
+        thenable,
+        then,
+    };
 
     // 6. Return the Record { [[Job]]: job, [[Realm]]: thenRealm }.
-    PromiseJob {
+    PromiseJobAndRealm {
         job,
         realm: Some(then_realm),
     }

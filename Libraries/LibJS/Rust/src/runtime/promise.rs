@@ -28,7 +28,8 @@ use crate::runtime::module_namespace_object::ModuleNamespaceObject;
 use crate::runtime::object::MayInterfereWithIndexedPropertyAccess;
 use crate::runtime::promise_capability::{PromiseCapability, new_promise_capability};
 use crate::runtime::promise_jobs::{
-    ThenAction, create_promise_reaction_job, create_promise_resolve_thenable_job, perform_promise_resolve_thenable,
+    PromiseJob, ThenAction, create_promise_reaction_job, create_promise_resolve_thenable_job,
+    perform_promise_resolve_thenable,
 };
 use crate::runtime::promise_reaction::{PromiseReaction, PromiseReactionType};
 use crate::runtime::promise_resolving_function::PromiseResolvingFunction;
@@ -218,7 +219,7 @@ pub fn safe_promise_resolve(
         .downcast::<PromiseResolvingFunction>()
         .expect("the capability has the resolve function of a Promise");
     if resolve_function.mark_already_resolved() {
-        vm.host_enqueue_promise_job()(vm, deferred_steps, Some(promise.shape().realm()));
+        vm.host_enqueue_promise_job()(vm, PromiseJob::Function(deferred_steps), Some(promise.shape().realm()));
     }
     Ok(Value::UNDEFINED)
 }
@@ -589,7 +590,13 @@ impl Promise {
             reaction.set_next(None);
 
             // a. Let job be NewPromiseReactionJob(reaction, argument).
-            let job = create_promise_reaction_job(vm, reaction, reaction_type, self.result.get());
+            let job = create_promise_reaction_job(
+                vm,
+                reaction.capability(),
+                reaction.handler(reaction_type),
+                reaction_type,
+                self.result.get(),
+            );
 
             // b. Perform HostEnqueuePromiseJob(job.[[Job]], job.[[Realm]]).
             vm.host_enqueue_promise_job()(vm, job.job, job.realm);
@@ -634,7 +641,7 @@ impl Promise {
 
         // 7. Let fulfillReaction be the PromiseReaction Record { [[Capability]]: resultCapability, [[Type]]: fulfill, [[Handler]]: onFulfilledJobCallback }.
         // 8. Let rejectReaction be the PromiseReaction Record { [[Capability]]: resultCapability, [[Type]]: reject, [[Handler]]: onRejectedJobCallback }.
-        // NB: One cell holds both reactions.
+        // NB: One cell holds both reactions of a pending promise, and the job of a settled promise holds its reaction.
 
         match self.state.get() {
             // 9. If promise.[[PromiseState]] is pending, then
@@ -658,10 +665,13 @@ impl Promise {
                 let value = self.result.get();
 
                 // b. Let fulfillJob be NewPromiseReactionJob(fulfillReaction, value).
-                let fulfill_reaction =
-                    PromiseReaction::create(vm, result_capability, make_on_fulfilled_job_callback(), None);
-                let fulfill_job =
-                    create_promise_reaction_job(vm, fulfill_reaction, PromiseReactionType::Fulfill, value);
+                let fulfill_job = create_promise_reaction_job(
+                    vm,
+                    result_capability,
+                    make_on_fulfilled_job_callback(),
+                    PromiseReactionType::Fulfill,
+                    value,
+                );
 
                 // c. Perform HostEnqueuePromiseJob(fulfillJob.[[Job]], fulfillJob.[[Realm]]).
                 vm.host_enqueue_promise_job()(vm, fulfill_job.job, fulfill_job.realm);
@@ -679,9 +689,13 @@ impl Promise {
                 }
 
                 // d. Let rejectJob be NewPromiseReactionJob(rejectReaction, reason).
-                let reject_reaction =
-                    PromiseReaction::create(vm, result_capability, None, make_on_rejected_job_callback());
-                let reject_job = create_promise_reaction_job(vm, reject_reaction, PromiseReactionType::Reject, reason);
+                let reject_job = create_promise_reaction_job(
+                    vm,
+                    result_capability,
+                    make_on_rejected_job_callback(),
+                    PromiseReactionType::Reject,
+                    reason,
+                );
 
                 // e. Perform HostEnqueuePromiseJob(rejectJob.[[Job]], rejectJob.[[Realm]]).
                 vm.host_enqueue_promise_job()(vm, reject_job.job, reject_job.realm);

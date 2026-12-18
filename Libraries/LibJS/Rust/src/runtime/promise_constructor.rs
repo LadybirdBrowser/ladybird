@@ -29,6 +29,7 @@ use crate::runtime::job_callback::JobCallback;
 use crate::runtime::native_function::{NativeFunction, define_native_function_class, raw_native};
 use crate::runtime::promise::{Promise, PromiseState, promise_resolve};
 use crate::runtime::promise_capability::{PromiseCapability, new_promise_capability, try_or_reject};
+use crate::runtime::promise_jobs::PromiseJob;
 use crate::runtime::promise_prototype::PromisePrototype;
 use crate::runtime::promise_resolving_element_functions::{
     PromiseAllResolveElementFunction, PromiseAllSettledRejectElementFunction, PromiseAllSettledResolveElementFunction,
@@ -207,7 +208,7 @@ fn invoke_promise_all_then(
                         )
                     },
                 );
-                vm.host_enqueue_promise_job()(vm, job, Some(realm));
+                vm.host_enqueue_promise_job()(vm, PromiseJob::Function(job), Some(realm));
                 promise.set_is_handled();
                 return Ok(Value::UNDEFINED);
             }
@@ -220,7 +221,7 @@ fn invoke_promise_all_then(
                 let job = create_heap_function(vm, (reject, reason), |vm, &(reject, reason)| {
                     call_function_object(vm, reject, Value::UNDEFINED, &[reason])
                 });
-                vm.host_enqueue_promise_job()(vm, job, Some(realm));
+                vm.host_enqueue_promise_job()(vm, PromiseJob::Function(job), Some(realm));
                 return Ok(Value::UNDEFINED);
             }
 
