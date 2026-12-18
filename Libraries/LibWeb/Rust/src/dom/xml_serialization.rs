@@ -215,7 +215,7 @@ fn xml_serialization(
 
 /// An unprefixed "xmlns" attribute in no namespace, as made by setAttribute("xmlns", ...).
 fn is_null_namespace_xmlns_attribute(namespace: &Name, prefix: &Name, local_name: &Utf16FlyString) -> bool {
-    namespace.is_none() && prefix.is_none() && units_equal_ascii(local_name.as_units(), "xmlns")
+    namespace.is_none() && prefix.is_none() && local_name.raw_identity() == ak::fly_string_raw!("xmlns")
 }
 
 /// https://w3c.github.io/DOM-Parsing/#dfn-recording-the-namespace-information
@@ -245,7 +245,7 @@ fn record_namespace_information(
         //          https://github.com/w3c/DOM-Parsing/issues/47
         if attribute_namespace.is_none()
             && attribute_prefix.is_none()
-            && units_equal_ascii(name.local_name().units(), "xmlns")
+            && name.local_name().raw_identity() == ak::fly_string_raw!("xmlns")
         {
             default_namespace_attribute_value = Some(attribute.value().to_fly_string());
             continue;
@@ -667,7 +667,7 @@ impl Serializer<'_, '_> {
 
                 // FIXME: Check attribute's local name against the XML Name production.
 
-                if units_equal_ascii(local_name.as_units(), "xmlns") && attribute_namespace.is_none() {
+                if local_name.raw_identity() == ak::fly_string_raw!("xmlns") && attribute_namespace.is_none() {
                     return Err(XmlSerializationException::XmlnsAttributeWithoutNamespace);
                 }
             }
@@ -682,7 +682,7 @@ impl Serializer<'_, '_> {
             // 3. The result of serializing an attribute value given attr's value attribute and the require well-formed
             //    flag as input;
             synchronize_attribute(self.main_thread, element, || {
-                attribute_namespace.is_none() && units_equal_ascii(local_name.as_units(), "style")
+                attribute_namespace.is_none() && local_name.raw_identity() == ak::fly_string_raw!("style")
             });
             let core = element.element_core().expect("only an element has attributes");
             serialize_an_attribute_value(self.markup, core.attributes()[index - 1].value().units());
@@ -955,7 +955,7 @@ impl Serializer<'_, '_> {
 
         // 18. If ns is the HTML namespace, and the node's localName matches the string "template", then this is a
         //     template element.
-        if is_html && units_equal_ascii(local_name.as_units(), "template") {
+        if is_html && local_name.raw_identity() == ak::fly_string_raw!("template") {
             // Append to markup the result of XML serializing a DocumentFragment node given the template element's
             // template contents (a DocumentFragment), providing inherited ns, map, prefix index, and the require
             // well-formed flag.

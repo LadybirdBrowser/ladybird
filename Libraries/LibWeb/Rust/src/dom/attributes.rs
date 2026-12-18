@@ -240,7 +240,7 @@ pub(super) fn get_an_attribute_by_namespace_and_local_name(
     let namespace = namespace.filter(|namespace| !namespace.units().is_empty());
 
     synchronize_attribute(main_thread, element, || {
-        namespace.is_none() && units_equal_ascii(local_name.units(), "style")
+        namespace.is_none() && local_name.raw() == ak::fly_string_raw!("style")
     });
 
     // 2. Return the attribute in element's attribute list whose namespace is namespace and local name is localName, if

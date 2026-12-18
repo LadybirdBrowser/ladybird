@@ -20,7 +20,7 @@ use crate::dom::element_core::ELEMENT_INITIAL_STYLE_FEATURES_PENDING;
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::rare_extras::{ensure_rare_extras, rare_extras};
-use crate::dom::strings::{BorrowedString, units_equal, units_equal_ascii, units_slice};
+use crate::dom::strings::{BorrowedString, units_equal, units_slice};
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -256,7 +256,7 @@ pub(super) fn record_part_attribute_changed(main_thread: &mut MainThread<'_>, el
     let core = element.element_core().expect("the node is an element");
     let value = core.attributes().iter().find_map(|attribute| {
         let name = attribute.name();
-        (name.namespace().is_none() && units_equal_ascii(name.local_name().units(), "part"))
+        (name.namespace().is_none() && name.local_name().raw_identity() == ak::fly_string_raw!("part"))
             .then(|| attribute.value().units())
     });
     update_part_names(main_thread, element, value);

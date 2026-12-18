@@ -24,14 +24,12 @@ use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::queries::flat_tree_parent;
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
-use crate::dom::strings::{BorrowedString, units_equal_ascii};
 use crate::dom::top_layer::rendered_in_top_layer;
 use crate::html::form_owner::is_form_associated_custom_element;
 use crate::html::input::InputRangeState;
 use crate::html::input_state::{INPUT_FACT_CHECKED_APPLIES, INPUT_FACT_READONLY_APPLIES, facts, type_state};
 use crate::html::presentational_hints::has_attribute;
 use crate::stage::MainThread;
-use ak::Utf16StringUnits;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
@@ -210,12 +208,12 @@ fn can_be_read_write(element: NodeRef) -> bool {
 fn record_states_implied_by_attribute(
     main_thread: &mut MainThread<'_>,
     element: NodeRef,
-    name: Utf16StringUnits<'_>,
+    name: usize,
     had_old_value: bool,
 ) {
     let is_input = element.class_id().is_a(NodeClassId::HTMLInputElement);
-    let named = |ascii: &str| units_equal_ascii(name, ascii);
-    if named("disabled") {
+    let named = |candidate: usize| name == candidate;
+    if named(ak::fly_string_raw!("disabled")) {
         for descendant in std::iter::once(element).chain(element.descendants()) {
             if !descendant.is_element() {
                 continue;
@@ -235,21 +233,21 @@ fn record_states_implied_by_attribute(
             }
             hooks::invalidate_style_after_validity_change(main_thread, descendant);
         }
-    } else if named("placeholder") {
+    } else if named(ak::fly_string_raw!("placeholder")) {
         record_current_state(main_thread, element, FfiStateFact::PlaceholderShown);
-    } else if named("checked") {
+    } else if named(ak::fly_string_raw!("checked")) {
         record_current_state(main_thread, element, FfiStateFact::Checked);
         record_current_state(main_thread, element, FfiStateFact::Unchecked);
         if is_input && facts(type_state(element)) & INPUT_FACT_CHECKED_APPLIES != 0 {
             invalidate_after_default_state_change(main_thread, element, had_old_value);
         }
-    } else if named("required") || named("type") {
+    } else if named(ak::fly_string_raw!("required")) || named(ak::fly_string_raw!("type")) {
         record_current_state(main_thread, element, FfiStateFact::Required);
         record_current_state(main_thread, element, FfiStateFact::Optional);
         // Which states a control can hold is decided by what kind of control it is, so a type
         // change moves them without any of them being written: a checked radio that becomes a text
         // field is not checked, and nothing says so but the type.
-        if named("type") {
+        if named(ak::fly_string_raw!("type")) {
             record_current_state(main_thread, element, FfiStateFact::Checked);
             record_current_state(main_thread, element, FfiStateFact::Unchecked);
             record_current_state(main_thread, element, FfiStateFact::PlaceholderShown);
@@ -258,7 +256,7 @@ fn record_states_implied_by_attribute(
                 invalidate_style_after_directionality_change(main_thread, element);
             }
         }
-    } else if named("readonly") {
+    } else if named(ak::fly_string_raw!("readonly")) {
         let can_be_read_write = can_be_read_write(element);
         if can_be_read_write && element_matches_state(main_thread, element, StateFact::Enabled) {
             let is_read_write = element_matches_state(main_thread, element, StateFact::ReadWrite);
@@ -268,9 +266,11 @@ fn record_states_implied_by_attribute(
         if can_be_read_write || is_input || is_form_associated_custom_element(element) {
             hooks::invalidate_style_after_validity_change(main_thread, element);
         }
-    } else if named("switch") || (named("value") && element.class_id().is_a(NodeClassId::HTMLProgressElement)) {
+    } else if named(ak::fly_string_raw!("switch"))
+        || (named(ak::fly_string_raw!("value")) && element.class_id().is_a(NodeClassId::HTMLProgressElement))
+    {
         record_current_state(main_thread, element, FfiStateFact::Indeterminate);
-    } else if named("selected") && element.class_id().is_a(NodeClassId::HTMLOptionElement) {
+    } else if named(ak::fly_string_raw!("selected")) && element.class_id().is_a(NodeClassId::HTMLOptionElement) {
         invalidate_after_default_state_change(main_thread, element, had_old_value);
     }
 }
@@ -341,9 +341,7 @@ pub unsafe extern "C" fn style_engine_record_states_implied_by_attribute(
 ) {
     // SAFETY: Guaranteed by the caller.
     let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
-    // SAFETY: The caller holds the name for the call.
-    let local_name = unsafe { BorrowedString::from_raw(local_name) };
-    record_states_implied_by_attribute(&mut main_thread, element, local_name.units(), had_old_value);
+    record_states_implied_by_attribute(&mut main_thread, element, local_name, had_old_value);
 }
 
 /// Has the style engine hear the validity states `element` now has, for C++.

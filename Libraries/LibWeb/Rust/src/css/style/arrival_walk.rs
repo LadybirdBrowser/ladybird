@@ -37,7 +37,6 @@ use crate::dom::node_core::{
 use crate::dom::node_directory;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
-use crate::dom::strings::units_equal_ascii;
 use crate::dom::{slots, top_layer};
 use crate::html::custom_states::with_custom_states;
 use crate::html::{directionality, frameset, html_element, input_shadow_tree, table};
@@ -505,7 +504,7 @@ impl<'r, 'a, 'b, 'c> ElementPublication<'r, 'a, 'b, 'c> {
             && core
                 .attributes()
                 .iter()
-                .any(|attribute| units_equal_ascii(attribute.name().local_name().units(), "lang"));
+                .any(|attribute| attribute.name().local_name().raw_identity() == ak::fly_string_raw!("lang"));
         let parent_or_host = element.parent_or_shadow_host().filter(|parent| parent.is_element());
         let parent = element.parent();
         let asks_parent = self.pop_to_parent(parent_or_host);
