@@ -56,6 +56,7 @@ ALLOWED = {
     "Libraries/LibIPC/Rust/src/transport_windows/tests.rs:BROKER": "serializes the unit tests that count the attachments parked with the test broker, in the cargo test binary that has no C++ side",
     "Libraries/LibIPC/Rust/src/handle_broker.rs:PARKED": "the handle broker of a cargo test binary that has no C++ side; everywhere else the crate parks attachments with LibIPC's one broker through its ipc_handle_broker_* exports",
     "Libraries/LibIPC/Rust/src/windows_descriptor.rs:STARTED": "calls WSAStartup once for this copy of the crate; Winsock counts the startups of a process, so a second copy only counts one more",
+    "Libraries/RustObjectiveC/src/runtime.rs:CACHE": "the selector of one literal name, which each use of sel! caches; the runtime answers every copy the same selector for a name, and keeps it for as long as the process",
     "Libraries/LibJS/Flap/src/low_ir/lowering.rs:LABELS": "per-thread scratch buffer; a second copy costs memory, never an answer",
     "Libraries/LibJS/JIT/Rust/src/asm/x86_64/sse.rs:FEATURES": "immutable CPU/OS feature cache; each copy computes the same supported instructions",
     "Libraries/LibJS/JIT/Rust/src/codegen/tests.rs:CALL_FUNCTION": "the fake Function.prototype.call of JIT unit tests, in the cargo test binary that has no runtime",

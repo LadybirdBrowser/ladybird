@@ -8,7 +8,6 @@
 //! `CALayerHost` of the presentation shows by the context's ID.
 
 mod frameworks;
-mod objc;
 mod path;
 mod quartz_core;
 mod remote_layer;
@@ -16,9 +15,9 @@ mod video;
 
 use super::{RemoteLayer, WindowServer};
 use crate::raster_host::FrameHandOff;
+use ladybird_objc::AutoreleasePool;
 use libcompositing_rust::display_list::layers::WindowServerCompositing;
 use libgfx_rust::IntSize;
-use objc::AutoreleasePool;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Instant;
