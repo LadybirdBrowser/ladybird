@@ -7,15 +7,13 @@
 
 //! WorkerLocation, https://html.spec.whatwg.org/multipage/workers.html#worker-locations
 
-use core::ffi::c_void;
-
 use libjs_rust::api::{Trace, Vm};
 use liburl_rust::url::ExcludeFragment;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::UsvString;
 use crate::bindings::global_object::CppWorkerGlobalScope;
-use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 
 // https://html.spec.whatwg.org/multipage/workers.html#workerlocation
@@ -28,7 +26,7 @@ pub(crate) struct WorkerLocation {
 impl Wrappable for WorkerLocation {}
 
 impl WorkerLocation {
-    fn create(vm: &Vm, global_scope: CppWorkerGlobalScope) -> Ref<Self> {
+    pub(crate) fn create(vm: &Vm, global_scope: CppWorkerGlobalScope) -> Ref<Self> {
         allocate(vm, |_| Self { global_scope })
     }
 
@@ -131,14 +129,4 @@ impl WorkerLocation {
         // 3. Return "#", followed by fragment.
         Ok(UsvString::from_utf8(&format!("#{fragment}")))
     }
-}
-
-/// A new WorkerLocation, whose WorkerGlobalScope object is the given one.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_worker_location_create(global_scope: *mut c_void) -> *mut c_void {
-    // SAFETY: LibWeb passes a live WorkerGlobalScope.
-    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(global_scope) };
-    // SAFETY: LibWeb passes a live WorkerGlobalScope.
-    let global_scope = unsafe { CppWorkerGlobalScope::from_raw(global_scope) };
-    cell_into_abi(WorkerLocation::create(vm, global_scope))
 }

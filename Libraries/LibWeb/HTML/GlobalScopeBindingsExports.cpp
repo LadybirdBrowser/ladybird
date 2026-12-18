@@ -74,8 +74,6 @@ enum class GlobalScopeObject : u8 {
     LocalStorage,
     SessionStorage,
     Performance,
-    WorkerLocation,
-    WorkerNavigator,
     ServiceWorkerCookieStore,
     Document,
     ServiceWorkerRegistration,
@@ -239,10 +237,6 @@ bool web_html_global_scope_object(DOM::RustFFI::HookException* exception, DOM::E
             return object_to_wrap(TRY(as_window(target).local_storage()));
         case GlobalScopeObject::SessionStorage:
             return object_to_wrap(TRY(as_window(target).session_storage()));
-        case GlobalScopeObject::WorkerLocation:
-            return object_to_wrap(as_worker_global_scope(target).location());
-        case GlobalScopeObject::WorkerNavigator:
-            return object_to_wrap(as_worker_global_scope(target).navigator());
         case GlobalScopeObject::ServiceWorkerCookieStore:
             return object_to_wrap(static_cast<ServiceWorker::ServiceWorkerGlobalScope&>(*target).cookie_store());
         case GlobalScopeObject::Document:

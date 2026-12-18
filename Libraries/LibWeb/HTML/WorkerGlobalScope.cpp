@@ -20,8 +20,6 @@
 #include <LibWeb/HTML/Scripting/ScriptAbortHandle.h>
 #include <LibWeb/HTML/StructuredSerialize.h>
 #include <LibWeb/HTML/WorkerGlobalScope.h>
-#include <LibWeb/HTML/WorkerLocation.h>
-#include <LibWeb/HTML/WorkerNavigator.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerGlobalScope.h>
 #include <LibWebCommon/ContentSecurityPolicy/Policy.h>
@@ -64,18 +62,11 @@ WorkerGlobalScope::WorkerGlobalScope(GC::Ref<Web::Page> page)
 
 WorkerGlobalScope::~WorkerGlobalScope() = default;
 
-void WorkerGlobalScope::initialize_web_interfaces_impl()
-{
-    m_navigator = WorkerNavigator::create(*this);
-}
-
 void WorkerGlobalScope::visit_edges(Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
     WindowOrWorkerGlobalScopeMixin::visit_edges(visitor);
 
-    visitor.visit(m_location);
-    visitor.visit(m_navigator);
     visitor.visit(m_internal_port);
     visitor.visit(m_page);
     visitor.visit(m_fonts);
@@ -174,21 +165,6 @@ WebIDL::ExceptionOr<void> WorkerGlobalScope::import_scripts(Vector<Utf16String> 
     }
 
     return {};
-}
-
-// https://html.spec.whatwg.org/multipage/workers.html#dom-workerglobalscope-location
-GC::Ref<WorkerLocation> WorkerGlobalScope::location() const
-{
-    // The location attribute must return the WorkerLocation object whose associated WorkerGlobalScope object is the WorkerGlobalScope object.
-    return *m_location;
-}
-
-// https://html.spec.whatwg.org/multipage/workers.html#dom-worker-navigator
-GC::Ref<WorkerNavigator> WorkerGlobalScope::navigator() const
-{
-    // The navigator attribute of the WorkerGlobalScope interface must return an instance of the WorkerNavigator interface,
-    // which represents the identity and state of the user agent (the client).
-    return *m_navigator;
 }
 
 GC::Ref<CSS::FontFaceSet> WorkerGlobalScope::fonts()

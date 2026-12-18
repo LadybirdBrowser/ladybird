@@ -5,7 +5,6 @@
  */
 
 use core::cell::Cell;
-use core::ffi::c_void;
 
 use ak::{Utf16String, Utf16StringUnits};
 use libjs_rust::api::{Gc, NativeFunction, PropertyKey, Realm, Trace, Value, Vm};
@@ -13,10 +12,9 @@ use libjs_rust::api::{Gc, NativeFunction, PropertyKey, Realm, Trace, Value, Vm};
 use crate::bindings::callback::PromiseCallbackFunction;
 #[cfg(web_idl_bindings)]
 use crate::bindings::conversions::ToJs;
-use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
 use crate::bindings::global_object::window_from_global_object;
-use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi, wrap};
+use crate::bindings::interface::{Ref, Wrappable, allocate, wrap};
 use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{Exception, WebIdlResult};
@@ -484,14 +482,4 @@ fn promise_rejected_with_exception<'w>(cx: &BrandedCallContext<'w>, exception: E
     let promise = StoredPromise::create(cx.vm(), cx.realm());
     promise.reject_with_exception(cx.vm(), exception);
     promise.load(cx)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_web_locks_create_lock_manager(
-    environment: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
-) -> *mut c_void {
-    // NB: The lock manager is created in the principal realm of the settings object, as script of every world shares
-    //     it.
-    let realm = CppEnvironmentSettingsObject::from_lent(environment).realm();
-    cell_into_abi(LockManager::create(Vm::of_this_thread(), realm))
 }

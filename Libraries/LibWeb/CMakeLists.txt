@@ -349,8 +349,6 @@ set(SOURCES
     HTML/WorkerAgentParent.cpp
     HTML/WorkerDebugConsoleClient.cpp
     HTML/WorkerGlobalScope.cpp
-    HTML/WorkerLocation.cpp
-    HTML/WorkerNavigator.cpp
     HTML/WorkletGlobalScope.cpp
     IndexedDB/IDBFactory.cpp
     IndexedDB/IndexedDBClient.cpp
@@ -464,7 +462,6 @@ set(SOURCES
     UIEvents/UIEvent.cpp
     ViewTransition/ViewTransition.cpp
     WebLocks/AbstractOperations.cpp
-    WebLocks/LockManager.cpp
     WebAuthentication/Ceremony.cpp
     WebAudio/AnalyserNode.cpp
     WebAudio/AudioWorkletGlobalScope.cpp

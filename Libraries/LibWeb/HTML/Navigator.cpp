@@ -57,8 +57,6 @@ void web_html_preferred_languages(void* context, void (*on_language)(void*, Read
 bool web_html_global_privacy_control_enabled();
 u32 web_html_hardware_concurrency();
 u64 web_html_physical_memory_bytes();
-StorageAPI::StorageManager* web_html_environment_settings_object_storage_manager(EnvironmentSettingsObject*);
-WebLocks::LockManager* web_html_environment_settings_object_lock_manager(EnvironmentSettingsObject*);
 }
 
 GC_DEFINE_ALLOCATOR(Navigator);
@@ -201,16 +199,6 @@ u32 web_html_hardware_concurrency()
 u64 web_html_physical_memory_bytes()
 {
     return Core::System::physical_memory_bytes();
-}
-
-StorageAPI::StorageManager* web_html_environment_settings_object_storage_manager(EnvironmentSettingsObject* settings)
-{
-    return settings->storage_manager().ptr();
-}
-
-WebLocks::LockManager* web_html_environment_settings_object_lock_manager(EnvironmentSettingsObject* settings)
-{
-    return settings->lock_manager().ptr();
 }
 
 }

@@ -145,9 +145,6 @@ public:
 
     SerializedEnvironmentSettingsObject serialize();
 
-    GC::Ref<StorageAPI::StorageManager> storage_manager();
-    GC::Ref<WebLocks::LockManager> lock_manager();
-
     [[nodiscard]] bool discarded() const { return m_discarded; }
     void set_discarded(bool b) { m_discarded = b; }
 
@@ -195,14 +192,6 @@ private:
     // A fetch group holds an ordered list of fetch records
     Fetch::Infrastructure::FetchRecord::List m_fetch_group;
     NonnullRefPtr<Fetch::Infrastructure::KeepaliveQuotaAccountant> m_keepalive_quota_accountant;
-
-    // https://storage.spec.whatwg.org/#api
-    // Each environment settings object has an associated StorageManager object.
-    GC::Ptr<StorageAPI::StorageManager> m_storage_manager;
-
-    // https://w3c.github.io/web-locks/#navigator-mixins
-    // Each environment settings object has a LockManager object.
-    GC::Ptr<WebLocks::LockManager> m_lock_manager;
 
     // https://w3c.github.io/ServiceWorker/#service-worker-client-discarded-flag
     // A service worker client has an associated discarded flag. It is initially unset.

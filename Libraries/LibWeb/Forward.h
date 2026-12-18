@@ -651,8 +651,6 @@ class WorkerEnvironmentSettingsObject;
 class WorkerGlobalScope;
 class WorkletEnvironmentSettingsObject;
 class WorkletGlobalScope;
-class WorkerLocation;
-class WorkerNavigator;
 
 using CanvasDirection = Bindings::CanvasDirection;
 using CanvasLineCap = Bindings::CanvasLineCap;
@@ -816,12 +814,6 @@ class ReadRequest;
 
 }
 
-namespace Web::StorageAPI {
-
-class StorageManager;
-
-}
-
 namespace Web::SVG {
 
 class SVGAnimateElement;
@@ -938,12 +930,6 @@ namespace Web::WebDriver {
 
 struct ActionObject;
 struct InputState;
-
-}
-
-namespace Web::WebLocks {
-
-class LockManager;
 
 }
 

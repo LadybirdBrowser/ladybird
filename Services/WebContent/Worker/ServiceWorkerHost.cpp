@@ -207,7 +207,7 @@ bool ServiceWorkerHost::finish_setting_up_service_worker_global_scope(GC::Ref<We
     worker_global_scope.set_type(m_request.worker_type);
 
     // 8.7. Create a new WorkerLocation object and associate it with workerGlobalScope.
-    worker_global_scope.set_location(Web::HTML::WorkerLocation::create(worker_global_scope));
+    // NB: The location getter creates it on first use, which cannot be observed from script.
 
     // 8.8. If the run CSP initialization for a global object algorithm returns "Blocked" when executed upon
     //      workerGlobalScope, set setupFailed to true and abort these steps.

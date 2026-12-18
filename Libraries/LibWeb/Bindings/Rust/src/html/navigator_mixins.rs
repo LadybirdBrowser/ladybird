@@ -18,9 +18,11 @@
 use core::ffi::c_void;
 
 use ak::Utf16String;
+use libjs_rust::api::Vm;
 
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
-use crate::bindings::interface::{NavigatorCompatibilityMode, Ref, cell_from_abi, navigator_compatibility_mode};
+use crate::bindings::interface::{NavigatorCompatibilityMode, Ref, navigator_compatibility_mode};
+use crate::html::window_or_worker_global_scope::global_scope_object_in;
 use crate::storage_api::storage_manager::StorageManager;
 use crate::web_locks::lock_manager::LockManager;
 
@@ -42,8 +44,6 @@ unsafe extern "C" {
     safe fn web_html_global_privacy_control_enabled() -> bool;
     safe fn web_html_hardware_concurrency() -> u32;
     safe fn web_html_physical_memory_bytes() -> u64;
-    fn web_html_environment_settings_object_storage_manager(settings: *mut c_void) -> *mut c_void;
-    fn web_html_environment_settings_object_lock_manager(settings: *mut c_void) -> *mut c_void;
 }
 
 unsafe extern "C" fn on_bytes(bytes: *mut c_void, value: ak::Span<'_, u8>) {
@@ -290,15 +290,29 @@ pub(crate) fn device_memory() -> f64 {
 // https://storage.spec.whatwg.org/#dom-navigatorstorage-storage
 pub(crate) fn storage(settings: &CppEnvironmentSettingsObject) -> Ref<StorageManager> {
     // The storage getter steps are to return this’s relevant settings object’s StorageManager object.
-    // SAFETY: The settings object is live, and LibWeb returns the live cell of its StorageManager.
-    unsafe { cell_from_abi(web_html_environment_settings_object_storage_manager(settings.as_ptr())) }
+    let vm = Vm::of_this_thread();
+    let realm = settings.realm();
+    global_scope_object_in(
+        vm,
+        realm,
+        |objects| &objects.storage_manager,
+        || StorageManager::create(vm, realm),
+    )
 }
 
 // https://w3c.github.io/web-locks/#dom-navigatorlocks-locks
 pub(crate) fn locks(settings: &CppEnvironmentSettingsObject) -> Ref<LockManager> {
     // The locks getter’s steps are to return this’s relevant settings object’s LockManager object.
-    // SAFETY: The settings object is live, and LibWeb returns the live cell of its LockManager.
-    unsafe { cell_from_abi(web_html_environment_settings_object_lock_manager(settings.as_ptr())) }
+    // NB: The lock manager is created in the principal realm of the settings object, as script of every world shares
+    //     it.
+    let vm = Vm::of_this_thread();
+    let realm = settings.realm();
+    global_scope_object_in(
+        vm,
+        realm,
+        |objects| &objects.lock_manager,
+        || LockManager::create(vm, realm),
+    )
 }
 
 // https://w3c.github.io/gpc/#dom-globalprivacycontrol-globalprivacycontrol

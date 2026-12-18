@@ -13,15 +13,14 @@
 //! Navigator shares.
 
 use core::cell::OnceCell;
-use core::ffi::c_void;
 
 use ak::Utf16String;
-use libjs_rust::api::Trace;
+use libjs_rust::api::{Trace, Vm};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
 use crate::bindings::global_object::CppWorkerGlobalScope;
-use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::html::navigator_mixins;
 use crate::media_capabilities_api::media_capabilities::{self, MediaCapabilities};
@@ -145,16 +144,13 @@ impl WorkerNavigator {
     }
 }
 
-/// A new WorkerNavigator of the WorkerGlobalScope.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_worker_navigator_create(global_scope: *mut c_void) -> *mut c_void {
-    // SAFETY: LibWeb passes a live WorkerGlobalScope.
-    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(global_scope) };
-    // SAFETY: LibWeb passes a live WorkerGlobalScope.
-    let global_scope = unsafe { CppWorkerGlobalScope::from_raw(global_scope) };
-    cell_into_abi(allocate(vm, |_| WorkerNavigator {
-        global_scope,
-        media_capabilities: OnceCell::new(),
-        permissions: OnceCell::new(),
-    }))
+impl WorkerNavigator {
+    /// A new WorkerNavigator of the WorkerGlobalScope.
+    pub(crate) fn create(vm: &Vm, global_scope: CppWorkerGlobalScope) -> Ref<Self> {
+        allocate(vm, |_| WorkerNavigator {
+            global_scope,
+            media_capabilities: OnceCell::new(),
+            permissions: OnceCell::new(),
+        })
+    }
 }

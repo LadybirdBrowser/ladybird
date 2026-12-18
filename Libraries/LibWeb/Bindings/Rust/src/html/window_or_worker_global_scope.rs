@@ -54,13 +54,17 @@ use crate::html::timers::{
     timers_of_settings_object_if_any,
 };
 use crate::html::user_activation::UserActivation;
+use crate::html::worker_location::WorkerLocation;
+use crate::html::worker_navigator::WorkerNavigator;
 use crate::indexed_db::idb_factory::IDBFactory;
 use crate::media_capabilities_api::media_capabilities::MediaCapabilities;
 use crate::permissions_api::permissions::Permissions;
 use crate::service_worker::cache_storage::CacheStorage;
 use crate::speech::speech_synthesis::SpeechSynthesis;
+use crate::storage_api::storage_manager::StorageManager;
 use crate::trusted_types::trusted_script::TrustedScript;
 use crate::trusted_types::trusted_type_policy_factory::TrustedTypePolicyFactory;
+use crate::web_locks::lock_manager::LockManager;
 
 // https://html.spec.whatwg.org/multipage/structured-data.html#dom-structuredclone
 pub(crate) fn structured_clone(
@@ -135,6 +139,18 @@ pub(crate) struct GlobalScopeObjects {
     pub(crate) media_capabilities: Cell<Option<Ref<MediaCapabilities>>>,
     /// The [[BatteryPromise]] internal slot of the Window's Navigator, https://w3c.github.io/battery/#dom-navigator-getbattery
     pub(crate) battery_promise: Cell<Option<StoredPromise>>,
+    /// https://html.spec.whatwg.org/multipage/workers.html#dom-workerglobalscope-location
+    // NOTE: While the WorkerLocation object is created after the WorkerGlobalScope object, this is not problematic as it
+    //       cannot be observed from script.
+    pub(crate) worker_location: Cell<Option<Ref<WorkerLocation>>>,
+    /// https://html.spec.whatwg.org/multipage/workers.html#dom-worker-navigator
+    pub(crate) worker_navigator: Cell<Option<Ref<WorkerNavigator>>>,
+    // https://storage.spec.whatwg.org/#api
+    // Each environment settings object has an associated StorageManager object.
+    pub(crate) storage_manager: Cell<Option<Ref<StorageManager>>>,
+    // https://w3c.github.io/web-locks/#navigator-mixins
+    // Each environment settings object has a LockManager object.
+    pub(crate) lock_manager: Cell<Option<Ref<LockManager>>>,
 }
 
 static GLOBAL_SCOPE_OBJECTS_CLASS: EmbedderClass<GlobalScopeObjects> = EmbedderClass::new("GlobalScopeObjects");
@@ -232,13 +248,11 @@ pub(crate) enum GlobalScopeObject {
     LocalStorage = 7,
     SessionStorage = 8,
     Performance = 9,
-    WorkerLocation = 10,
-    WorkerNavigator = 11,
-    ServiceWorkerCookieStore = 12,
-    Document = 13,
-    ServiceWorkerRegistration = 14,
-    ServiceWorker = 15,
-    ServiceWorkerClients = 16,
+    ServiceWorkerCookieStore = 10,
+    Document = 11,
+    ServiceWorkerRegistration = 12,
+    ServiceWorker = 13,
+    ServiceWorkerClients = 14,
 }
 
 /// The strings of a Window or a worker global scope that web_html_global_scope_string() reads.
