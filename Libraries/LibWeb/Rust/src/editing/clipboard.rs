@@ -10,7 +10,7 @@
 use std::collections::HashSet;
 use std::ptr::NonNull;
 
-use ak::{Utf16FlyString, Utf16String, Utf16StringUnits};
+use ak::{Utf16String, Utf16StringUnits};
 
 use crate::css::computed_value_views::ComputedValuesView;
 use crate::css::css_enums::{float, keyword, positioning, user_select, visibility, white_space_collapse};
@@ -777,7 +777,7 @@ fn insert_interchange_newline(
     history::set_staging_attribute_value(
         main_thread,
         line_break,
-        &Utf16FlyString::from_utf8("class"),
+        &ak::fly_string!("class"),
         Utf16String::from_utf8("Apple-interchange-newline"),
     );
     history::insert_staging_node_before(main_thread, line_break, parent, child);
@@ -877,7 +877,7 @@ fn normalize_content_after_interchange_newline(
         style.extend_from_slice(&color);
         style.push(u16::from(b';'));
         let style = Utf16String::from_utf16(&style);
-        let style_name = Utf16FlyString::from_utf8("style");
+        let style_name = ak::fly_string!("style");
         history::set_staging_attribute_value(main_thread, span, &style_name, style.clone());
         let parent = font.parent().expect("the font element has a parent");
         history::insert_staging_node_before(main_thread, span, parent, Some(font));
@@ -1642,7 +1642,7 @@ fn serialize_accumulated_fragment(
             history::set_staging_attribute_value(
                 main_thread,
                 span,
-                &Utf16FlyString::from_utf8("style"),
+                &ak::fly_string!("style"),
                 Utf16String::from_utf16(&style),
             );
             while let Some(child) = fragment.first_child() {

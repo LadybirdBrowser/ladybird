@@ -10,7 +10,7 @@
 
 use core::ptr::NonNull;
 
-use ak::{Utf16FlyString, Utf16String, Utf16StringUnits};
+use ak::{Utf16String, Utf16StringUnits};
 
 use crate::css::property_metadata::property_id;
 use crate::dom::editability::{editing_host, is_editable, is_editing_host};
@@ -1460,7 +1460,7 @@ fn remove_redundant_styles_from_inserted_content(
     main_thread: &mut MainThread<'_>,
     inserted_content: &mut InsertedContent<'_, '_>,
 ) {
-    let style = Utf16FlyString::from_utf8("style");
+    let style = ak::fly_string!("style");
     with_rooted_nodes(main_thread, |main_thread, styled_elements| {
         for current in connected(inserted_content.nodes).flat_map(NodeRef::inclusive_descendants) {
             if current.is_element() && has_attribute(main_thread, current, &style) {

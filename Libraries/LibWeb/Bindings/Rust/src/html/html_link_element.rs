@@ -14,7 +14,7 @@
 
 use core::ffi::c_void;
 
-use ak::{Utf16FlyString, Utf16String};
+use ak::Utf16String;
 use libhttp_rust::header::get_decode_and_split_link_header_value;
 use libhttp_rust::link_header::{Link, parse_link_field_value};
 use libjs_rust::api::{Trace, Vm};
@@ -296,7 +296,7 @@ fn create_link_options_from_element(el: &CppElement) -> LinkProcessingOptions {
 
     // 4. If el has an integrity attribute, then set options's integrity to the value of el's integrity content
     //    attribute.
-    if let Some(integrity) = el.get_attribute_ns(None, &Utf16FlyString::from_utf8("integrity")) {
+    if let Some(integrity) = el.get_attribute_ns(None, &ak::fly_string!("integrity")) {
         options.integrity = integrity;
     }
 

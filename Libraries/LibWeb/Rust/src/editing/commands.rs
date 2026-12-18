@@ -336,7 +336,7 @@ fn create_link_action(main_thread: &mut MainThread<'_>, document: NodeRef, value
                 true
             });
         }
-        let href = ak::Utf16FlyString::from_utf8("href");
+        let href = ak::fly_string!("href");
         for index in 0..anchors.len() {
             let anchor = anchors.get(index);
             if is_anchor(anchor)
@@ -773,7 +773,11 @@ pub(crate) fn default_single_line_container_name(document: NodeRef) -> ak::Utf16
     let is_p = document
         .document_core()
         .has_editing_flag(DOCUMENT_EDITING_DEFAULT_SINGLE_LINE_CONTAINER_IS_P);
-    ak::Utf16FlyString::from_utf8(if is_p { "p" } else { "div" })
+    if is_p {
+        ak::fly_string!("p")
+    } else {
+        ak::fly_string!("div")
+    }
 }
 
 /// The CSS styling flag of `document`.
@@ -1004,7 +1008,7 @@ pub(crate) fn insert_image_action(
     let img = create_html_element(main_thread, document, "img");
 
     // 7. Run setAttribute("src", value) on img.
-    history::set_attribute_value(main_thread, img, &ak::Utf16FlyString::from_utf8("src"), value.clone());
+    history::set_attribute_value(main_thread, img, &ak::fly_string!("src"), value.clone());
 
     // AD-HOC: Gecko/WebKit/Blink all split ancestor inline elements around the insertion point, instead of inserting
     //         the image into them as the spec's step 8 specifies. WPT expectations follow the Gecko/WebKit/Blink

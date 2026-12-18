@@ -123,7 +123,7 @@ fn for_each_exported_part(
     host: NodeRef,
     mut callback: impl FnMut(Utf16StringUnits<'_>, Utf16StringUnits<'_>),
 ) {
-    let exportparts = ak::Utf16FlyString::from_utf8("exportparts");
+    let exportparts = ak::fly_string!("exportparts");
     let Some(index) = attributes::get_an_attribute_by_name(main_thread, host, BorrowedString::of(&exportparts)) else {
         return;
     };

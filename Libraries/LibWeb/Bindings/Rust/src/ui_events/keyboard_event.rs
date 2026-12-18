@@ -948,7 +948,7 @@ pub(crate) fn create_keyboard_event_for_create_event(vm: &Vm, time_stamp: f64) -
         key_code: 0,
     };
     let ui_event = UIEvent::new_for_create_event::<KeyboardEvent>(EventKind::Other, time_stamp);
-    KeyboardEvent::create(vm, ui_event, init, Utf16FlyString::from_utf8(""))
+    KeyboardEvent::create(vm, ui_event, init, ak::fly_string!(""))
 }
 
 /// Returns false if the event is not a KeyboardEvent.

@@ -486,7 +486,7 @@ pub(crate) fn set_value(
     // https://html.spec.whatwg.org/multipage/input.html#dom-input-value-default
     // https://html.spec.whatwg.org/multipage/input.html#dom-input-value-default-on
     // On setting, set the value of the element's value content attribute to the new value.
-    let local_name = ak::Utf16FlyString::from_utf8("value");
+    let local_name = ak::fly_string!("value");
     crate::dom::attributes::set_an_attribute_value(main_thread, input, local_name.raw_identity(), value, 0, 0);
     Ok(())
 }

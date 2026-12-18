@@ -16,8 +16,6 @@ use crate::bindings::world::BrandedCallContext;
 use crate::dom::element::CppElement;
 use crate::svg::reflection::reflected_object;
 
-const XLINK_NAMESPACE: &str = "http://www.w3.org/1999/xlink";
-
 /// The deprecated attribute that an SVGAnimatedString additionally reflects: ‘xlink:href’, the only one there is.
 #[derive(Clone)]
 struct DeprecatedReflectedAttribute {
@@ -29,9 +27,9 @@ struct DeprecatedReflectedAttribute {
 impl DeprecatedReflectedAttribute {
     fn xlink_href() -> Self {
         Self {
-            local_name: Utf16FlyString::from_utf8("href"),
-            prefix: Utf16FlyString::from_utf8("xlink"),
-            namespace: Utf16FlyString::from_utf8(XLINK_NAMESPACE),
+            local_name: ak::fly_string!("href"),
+            prefix: ak::fly_string!("xlink"),
+            namespace: ak::fly_string!("http://www.w3.org/1999/xlink"),
         }
     }
 

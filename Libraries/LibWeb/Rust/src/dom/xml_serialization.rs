@@ -193,10 +193,7 @@ fn xml_serialization(
     let mut prefix_map = NamespacePrefixMap::default();
 
     // 3. Add the XML namespace with prefix value "xml" to prefix map.
-    prefix_map.add(
-        Some(Utf16FlyString::from_utf8("xml")),
-        Some(Utf16FlyString::from_utf8(XML_NAMESPACE)),
-    );
+    prefix_map.add(Some(ak::fly_string!("xml")), Some(crate::namespace::XML.clone()));
 
     // 4. Let prefix index be a generated namespace prefix index with value 1. The generated namespace prefix index is
     //    used to generate a new unique prefix value when no suitable existing namespace prefix is available to

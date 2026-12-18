@@ -52,8 +52,8 @@ impl DataTransfer {
         let count = store.len();
         let transfer = allocate(vm, |_| Self {
             store: RefCell::new(Some(store)),
-            drop_effect: RefCell::new(Utf16FlyString::from_utf8("none")),
-            effect_allowed: RefCell::new(Utf16FlyString::from_utf8("none")),
+            drop_effect: RefCell::new(ak::fly_string!("none")),
+            effect_allowed: RefCell::new(ak::fly_string!("none")),
             items: Cell::default(),
             item_list: GcRefCell::new(Vec::with_capacity(count)),
             files: Cell::default(),

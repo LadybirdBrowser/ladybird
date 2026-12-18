@@ -9,7 +9,6 @@
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
-use ak::Utf16FlyString;
 use libjs_rust::api::Trace;
 use libweb_rust::parse_svg_view_box;
 
@@ -54,7 +53,7 @@ impl SVGAnimatedRect {
         // 2. Let x, y, width and height be those corresponding components of value.
         let [x, y, width, height] = self
             .element
-            .get_attribute_ns(None, &Utf16FlyString::from_utf8("viewBox"))
+            .get_attribute_ns(None, &ak::fly_string!("viewBox"))
             .and_then(|value| parse_svg_view_box(value.as_units()))
             .unwrap_or_default();
 

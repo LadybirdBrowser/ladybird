@@ -122,7 +122,7 @@ impl UIEvent {
 
     pub(crate) fn new_for_create_event<T: EventInterface>(kind: EventKind, time_stamp: f64) -> Self {
         let init = EventInit::default();
-        let event = Event::new_of_kind::<T>(kind, Utf16FlyString::from_utf8(""), &init, time_stamp);
+        let event = Event::new_of_kind::<T>(kind, ak::fly_string!(""), &init, time_stamp);
         Self::from_event(event, 0)
     }
 

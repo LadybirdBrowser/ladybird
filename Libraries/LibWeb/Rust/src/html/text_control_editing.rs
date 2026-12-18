@@ -439,27 +439,26 @@ pub(crate) fn edit_text_control(
     // NB: See the note at reveal_cursor_if_pending() in HTML/FormAssociatedElement.h.
     text_control_core(&control).set(TEXT_CONTROL_CURSOR_REVEAL_IN_NEXT_RENDERING_UPDATE, true);
 
-    let input_type = |name: &str| ak::Utf16FlyString::from_utf8(name);
     match command {
-        EditingCommand::Delete => handle_delete(main_thread, control, &input_type("deleteContentBackward")),
-        EditingCommand::ForwardDelete => handle_delete(main_thread, control, &input_type("deleteContentForward")),
-        EditingCommand::InsertText => handle_insert(main_thread, control, &input_type("insertText"), value),
+        EditingCommand::Delete => handle_delete(main_thread, control, &ak::fly_string!("deleteContentBackward")),
+        EditingCommand::ForwardDelete => handle_delete(main_thread, control, &ak::fly_string!("deleteContentForward")),
+        EditingCommand::InsertText => handle_insert(main_thread, control, &ak::fly_string!("insertText"), value),
         EditingCommand::InsertHTML => {
             // NB: A text control can only contain text, so insert the text of the HTML. Parse it with a div as the
             //     context element, since a textarea as the context element would parse it as text.
             let text = hooks::text_content_of_html_fragment(main_thread, control.document(), value);
-            handle_insert(main_thread, control, &input_type("insertText"), &text);
+            handle_insert(main_thread, control, &ak::fly_string!("insertText"), &text);
         }
         EditingCommand::InsertLineBreak => handle_insert(
             main_thread,
             control,
-            &input_type("insertLineBreak"),
+            &ak::fly_string!("insertLineBreak"),
             &ak::Utf16String::from_ascii(b"\n"),
         ),
         EditingCommand::InsertParagraph => handle_insert(
             main_thread,
             control,
-            &input_type("insertParagraph"),
+            &ak::fly_string!("insertParagraph"),
             &ak::Utf16String::from_ascii(b"\n"),
         ),
         EditingCommand::SelectAll => InputEventsTarget::of_node(control).select_all(main_thread),

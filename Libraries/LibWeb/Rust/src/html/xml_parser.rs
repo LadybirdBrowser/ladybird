@@ -34,8 +34,6 @@ use crate::dom::pre_insert::PreInsertValidity;
 use crate::dom::pre_insert::pre_insert;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::qualified_name::ValidationContext;
-use crate::dom::qualified_name::XML_NAMESPACE;
-use crate::dom::qualified_name::XMLNS_NAMESPACE;
 use crate::dom::qualified_name::validate_and_extract;
 use crate::dom::queries::for_each_namespace_declaration_in_scope;
 use crate::dom::rooted_nodes::RootedNodes;
@@ -197,7 +195,7 @@ impl<'a> XmlDocumentBuilder<'a> {
         // NB: The xml prefix is bound to the XML namespace by definition (Namespaces in XML 1.0 §3), whether or not
         //     anything declares it, and a declaration of it can only say the same.
         if prefix == Some("xml") {
-            return Some(ak::Utf16FlyString::from_utf8(XML_NAMESPACE));
+            return Some(crate::namespace::XML.clone());
         }
 
         self.namespace_stack
@@ -404,7 +402,7 @@ impl<'a> XmlDocumentBuilder<'a> {
             assert!(validity == PreInsertValidity::Valid, "the parser appends a valid child");
         });
 
-        let xmlns_namespace = ak::Utf16FlyString::from_utf8(XMLNS_NAMESPACE);
+        let xmlns_namespace = crate::namespace::XMLNS.clone();
         for &(attribute_row, value) in attributes {
             let name_string = rows.name(attribute_row);
             let name = self.name(rows, attribute_row);

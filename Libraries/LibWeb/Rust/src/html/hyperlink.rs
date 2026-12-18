@@ -339,9 +339,14 @@ fn update_href(main_thread: &mut MainThread<'_>, element: NodeRef) {
     if element.class_id() == NodeClassId::SVGAElement {
         let element_view = as_element(main_thread, element);
         if attribute(element_view, "href").is_none() && xlink_href_value(element_view).is_some() {
-            let namespace =
-                ak::Utf16FlyString::from_utf16_string(&ak::Utf16String::from_ascii(XLINK_NAMESPACE.as_bytes()));
-            set_an_attribute_value(main_thread, element, HREF, serialized, XLINK, namespace.raw_identity());
+            set_an_attribute_value(
+                main_thread,
+                element,
+                HREF,
+                serialized,
+                XLINK,
+                crate::namespace::XLINK.raw_identity(),
+            );
             return;
         }
     }

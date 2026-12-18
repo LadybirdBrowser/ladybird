@@ -566,7 +566,7 @@ pub(crate) fn closed_by(main_thread: &MainThread<'_>, this: NodeRef) -> ak::Utf1
 /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#xattr-reflectsetter
 pub(crate) fn set_closed_by(main_thread: &mut MainThread<'_>, this: NodeRef, value: ak::Utf16String) {
     // NB: closedBy is [ReflectSetter], whose setter steps set the closedby content attribute to the given value.
-    let local_name = ak::Utf16FlyString::from_utf8("closedby");
+    let local_name = ak::fly_string!("closedby");
     set_an_attribute_value(main_thread, this, local_name.raw_identity(), value, 0, 0);
 }
 

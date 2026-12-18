@@ -122,7 +122,7 @@ impl DragEvent {
         //    the current drag operation if e is drop or dragend; and to a value based on the effectAllowed attribute's
         //    value and the drag-and-drop source, as given by the following table, otherwise (i.e. if e is dragenter or dragover):
         let effect = if is_drag_start || name == "drag" || name == "dragleave" {
-            Utf16FlyString::from_utf8("none")
+            ak::fly_string!("none")
         } else if is_drop || name == "dragend" {
             current_drag_operation.clone()
         } else {
@@ -221,7 +221,7 @@ impl DragEvent {
         if permitted {
             drop_effect
         } else {
-            Utf16FlyString::from_utf8("none")
+            ak::fly_string!("none")
         }
     }
 }

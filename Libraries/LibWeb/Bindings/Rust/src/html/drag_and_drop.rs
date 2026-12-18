@@ -198,7 +198,7 @@ fn is_element(node: DomNode) -> bool {
 }
 
 fn none() -> Utf16FlyString {
-    Utf16FlyString::from_utf8("none")
+    ak::fly_string!("none")
 }
 
 impl DragAndDropOperation {
@@ -440,7 +440,7 @@ impl DragAndDropOperation {
                     if self.allow_text_drop(on_main_thread(vm), current_target_element) {
                         // Set the current drag operation to either "copy" or "move", as appropriate given the platform
                         // conventions.
-                        Utf16FlyString::from_utf8("copy")
+                        ak::fly_string!("copy")
                     }
                     // -> Otherwise
                     else {

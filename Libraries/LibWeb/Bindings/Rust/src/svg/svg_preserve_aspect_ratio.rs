@@ -42,7 +42,7 @@ fn meet_or_slice_keyword(meet_or_slice: u16) -> &'static str {
 }
 
 fn preserve_aspect_ratio_name() -> Utf16FlyString {
-    Utf16FlyString::from_utf8("preserveAspectRatio")
+    ak::fly_string!("preserveAspectRatio")
 }
 
 // https://svgwg.org/svg2-draft/coords.html#InterfaceSVGPreserveAspectRatio

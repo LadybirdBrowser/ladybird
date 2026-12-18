@@ -651,12 +651,12 @@ fn split_the_paragraph(
             // 19. Otherwise, if the local name of container is "dt" and end of line is true, let new container name be
             //     "dd".
             else if name_is("dt") && end_of_line {
-                ak::Utf16FlyString::from_utf8("dd")
+                ak::fly_string!("dd")
             }
             // 20. Otherwise, if the local name of container is "dd" and end of line is true, let new container name be
             //     "dt".
             else if name_is("dd") && end_of_line {
-                ak::Utf16FlyString::from_utf8("dt")
+                ak::fly_string!("dt")
             }
             // 21. Otherwise, let new container name be the local name of container.
             else {
@@ -674,7 +674,7 @@ fn split_the_paragraph(
         copy_attributes(main_thread, container, new_container);
 
         // 24. If new container has an id attribute, unset it.
-        let id = ak::Utf16FlyString::from_utf8("id");
+        let id = ak::fly_string!("id");
         history::remove_attribute(main_thread, new_container, &id);
 
         // 25. Insert new container into the parent of container immediately after container.
@@ -1053,7 +1053,7 @@ fn insert_text(
     {
         ancestor = current.parent();
         if !is_anchor(current)
-            || !has_attribute(main_thread, current, &ak::Utf16FlyString::from_utf8("href"))
+            || !has_attribute(main_thread, current, &ak::fly_string!("href"))
             || is_block_node(main_thread, current)
         {
             continue;
