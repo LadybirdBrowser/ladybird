@@ -8,10 +8,8 @@
 #include <LibURL/RustIntegration.h>
 #include <LibWeb/CSS/FontFaceSet.h>
 #include <LibWeb/DOM/BindingsGlue.h>
-#include <LibWeb/DOM/DOMImplementation.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Event.h>
-#include <LibWeb/DOM/FragmentDirective.h>
 #include <LibWeb/DOM/NodeList.h>
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
 #include <LibWeb/HTML/WindowProxy.h>
@@ -50,8 +48,6 @@ enum class DocumentBoolean : u8 {
 
 // The objects of a document that web_dom_document_object() reads.
 enum class DocumentObject : u8 {
-    Implementation,
-    FragmentDirective,
     Fonts,
     Selection,
 };
@@ -147,10 +143,6 @@ Element* web_dom_document_scrolling_element(Document* document)
 void* web_dom_document_object(Document* document, DocumentObject which)
 {
     switch (which) {
-    case DocumentObject::Implementation:
-        return document->implementation();
-    case DocumentObject::FragmentDirective:
-        return document->fragment_directive().ptr();
     case DocumentObject::Fonts:
         return document->fonts().ptr();
     case DocumentObject::Selection:

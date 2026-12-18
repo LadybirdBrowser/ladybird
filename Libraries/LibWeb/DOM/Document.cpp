@@ -63,7 +63,6 @@
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/CSS/StyleSheetIdentifier.h>
 #include <LibWeb/CSS/StyleSheetImport.h>
-#include <LibWeb/CSS/StyleSheetList.h>
 #include <LibWeb/CSS/StyleSheetState.h>
 #include <LibWeb/CSS/StyleValues/ColorStyleValue.h>
 #include <LibWeb/CSS/StyleValues/ComputationContext.h>
@@ -83,7 +82,6 @@
 #include <LibWeb/DOM/Comment.h>
 #include <LibWeb/DOM/CommitMessages.h>
 #include <LibWeb/DOM/CustomEvent.h>
-#include <LibWeb/DOM/DOMImplementation.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentFragment.h>
 #include <LibWeb/DOM/DocumentObserver.h>
@@ -93,7 +91,6 @@
 #include <LibWeb/DOM/ElementFactory.h>
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/DOM/EventDispatcher.h>
-#include <LibWeb/DOM/FragmentDirective.h>
 #include <LibWeb/DOM/MutationObserver.h>
 #include <LibWeb/DOM/MutationType.h>
 #include <LibWeb/DOM/NodeList.h>
@@ -262,10 +259,6 @@ bool web_rust_paint_timing_has_reported_paint(Document const&, bool contentful);
 // Defined in Bindings/Rust/src/html/timers.rs.
 void web_html_window_timers_document_visibility_state_changed(HTML::Window&);
 void web_html_window_timers_document_audio_play_state_changed(HTML::Window&);
-
-// Called by Bindings/Rust/src/html/preload_entry.rs.
-GC::ForeignCell* web_dom_document_map_of_preloaded_resources(Document const&);
-void web_dom_document_set_map_of_preloaded_resources(Document&, GC::ForeignCell& preloads);
 
 // Defined in Bindings/Rust/src/css/image_resources.rs.
 void* web_rust_css_image_resources_create(Document&);
@@ -1086,7 +1079,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
         import->visit_edges(visitor);
     visitor.visit(m_page);
     visitor.visit(m_relevant_global_event_target);
-    visitor.visit(m_style_sheets);
     visitor.visit(m_hovered_node);
     visitor.visit(m_inspected_node);
     visitor.visit(m_highlighted_node);
@@ -1102,8 +1094,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_focus_visibility_request_target);
     visitor.visit(m_target_element);
     visitor.visit(m_accessibility_focus_target);
-    visitor.visit(m_implementation);
-    visitor.visit(m_fragment_directive);
     visitor.visit(m_text_fragment_ranges);
     visitor.visit(m_associated_inert_template_document);
     visitor.visit(m_appropriate_template_contents_owner_document);
@@ -1142,7 +1132,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
             static_cast<Cell::Visitor*>(visitor)->visit(static_cast<HTML::DecodedImageData*>(image_data));
         });
     }
-    visitor.visit(m_map_of_preloaded_resources);
 
     m_anchor_name_map.visit_edges(visitor);
     visitor.visit(m_query_selector_result_cache);
@@ -5111,21 +5100,6 @@ void Document::evaluate_media_rules()
     invalidate_dark_color_scheme_query_cache();
 }
 
-DOMImplementation* Document::implementation()
-{
-    if (!m_implementation)
-        m_implementation = DOMImplementation::create(*this);
-    return m_implementation.ptr();
-}
-
-// https://wicg.github.io/scroll-to-text-fragment/#feature-detectability
-GC::Ref<FragmentDirective> Document::fragment_directive()
-{
-    if (!m_fragment_directive)
-        m_fragment_directive = FragmentDirective::create();
-    return *m_fragment_directive;
-}
-
 // https://html.spec.whatwg.org/multipage/interaction.html#dom-document-hasfocus
 bool Document::has_focus_for_bindings() const
 {
@@ -5444,18 +5418,6 @@ void Document::update_favicon(HTML::FaviconChangeCause cause)
 void Document::set_window(HTML::Window& window)
 {
     m_document_core.window = &window;
-}
-
-CSS::StyleSheetList& Document::style_sheets()
-{
-    if (!m_style_sheets)
-        m_style_sheets = CSS::StyleSheetList::create(*this);
-    return *m_style_sheets;
-}
-
-CSS::StyleSheetList const& Document::style_sheets() const
-{
-    return const_cast<Document*>(this)->style_sheets();
 }
 
 GC::Ref<HTML::History> Document::history()
@@ -7392,16 +7354,6 @@ HashMap<HTML::SharedResourceRequest::Key, GC::Ptr<HTML::SharedResourceRequest>>&
 HashMap<HTML::SharedResourceRequest::Key, GC::Ptr<HTML::SharedResourceRequest>> const& Document::shared_resource_requests() const
 {
     return m_shared_resource_requests;
-}
-
-GC::ForeignCell* web_dom_document_map_of_preloaded_resources(Document const& document)
-{
-    return document.map_of_preloaded_resources().ptr();
-}
-
-void web_dom_document_set_map_of_preloaded_resources(Document& document, GC::ForeignCell& preloads)
-{
-    document.set_map_of_preloaded_resources(preloads);
 }
 
 GC::ForeignCell& Document::css_image_resources()
@@ -9963,15 +9915,6 @@ bool Document::tree_references_element_from_aria(Node const& root, Element const
     auto result = is_referenced(entry);
     m_elements_referenced_from_aria.set(root, move(entry));
     return result;
-}
-
-}
-
-namespace Web::Bindings {
-
-GC::Ref<CSS::StyleSheetList> style_sheets(DOM::Document& document)
-{
-    return document.style_sheets();
 }
 
 }

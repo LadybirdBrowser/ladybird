@@ -15,7 +15,7 @@ use liburl_rust::origin::{Host, Origin};
 use liburl_rust::{FfiOrigin, FfiUrlHost, Url};
 use libweb_rust::dom::bindings::{
     self as dom_bindings, AdoptNodeError, CollectionFilter, CreateCDATASectionError, CreateElementError,
-    CreateProcessingInstructionError, DocumentBodyColor, DocumentParser, HookException, ImportNodeError,
+    CreateProcessingInstructionError, DocumentBodyColor, DocumentParser, HookException, ImportNodeError, KeptObject,
     OnMainThreadByContract, SetBodyError,
 };
 use libweb_rust::dom::node::NodeCell;
@@ -44,8 +44,8 @@ use crate::bindings::conversions::{
 };
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, WeakCppCell, cpp_class, vm_of_cell};
 use crate::bindings::dom_node::{
-    DomNode, check_validity, dom_exception, hook_exception, kept_collection, validate_and_extract_exception,
-    validity_exception,
+    DomNode, check_validity, dom_exception, hook_exception, kept_collection, kept_object,
+    validate_and_extract_exception, validity_exception,
 };
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, on_url, relevant_settings_object};
 use crate::bindings::event_target::current_high_resolution_time_of_node_document;
@@ -948,10 +948,8 @@ enum DocumentSetString {
 #[derive(Clone, Copy)]
 #[repr(u8)]
 enum DocumentObject {
-    Implementation = 0,
-    FragmentDirective = 1,
-    Fonts = 2,
-    Selection = 3,
+    Fonts = 0,
+    Selection = 1,
 }
 
 /// The steps of a document without arguments that web_dom_document_run() runs.
@@ -1185,11 +1183,11 @@ fn set_document_string(this: &DomNode, which: DocumentSetString, value: &Utf16St
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-implementation
-pub(crate) fn implementation(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<DOMImplementation>> {
-    // SAFETY: The node is a live document, which keeps its DOMImplementation.
-    let implementation = unsafe { web_dom_document_object(document_ptr(this), DocumentObject::Implementation) };
-    // SAFETY: LibWeb returns the cell of a live DOMImplementation.
-    Ok(unsafe { cell_from_abi(implementation) })
+pub(crate) fn implementation(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<DOMImplementation>> {
+    Ok(kept_object(this, cx, KeptObject::Implementation, |vm| {
+        // SAFETY: The node is a live document.
+        DOMImplementation::create(vm, unsafe { CppDocument::from_raw(document_ptr(this)) })
+    }))
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-compatmode
@@ -1201,11 +1199,13 @@ pub(crate) fn compat_mode(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdl
 }
 
 /// https://wicg.github.io/scroll-to-text-fragment/#dom-document-fragmentdirective
-pub(crate) fn fragment_directive(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<FragmentDirective>> {
-    // SAFETY: The node is a live document, which keeps its FragmentDirective.
-    let fragment_directive = unsafe { web_dom_document_object(document_ptr(this), DocumentObject::FragmentDirective) };
-    // SAFETY: LibWeb returns the cell of a live FragmentDirective.
-    Ok(unsafe { cell_from_abi(fragment_directive) })
+pub(crate) fn fragment_directive(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<FragmentDirective>> {
+    Ok(kept_object(
+        this,
+        cx,
+        KeptObject::FragmentDirective,
+        FragmentDirective::create,
+    ))
 }
 
 /// https://html.spec.whatwg.org/multipage/browsers.html#dom-document-domain

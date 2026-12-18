@@ -277,6 +277,7 @@ use crate::html::title;
 use crate::stage::MainThread;
 pub use crate::stage::OnMainThread;
 use crate::svg::reflected_objects;
+pub use crate::svg::reflected_objects::KeptObject;
 pub use crate::svg::reflected_objects::SynchronizeSteps as SvgSynchronizeSteps;
 
 /// https://dom.spec.whatwg.org/#event-target
@@ -2813,6 +2814,29 @@ pub unsafe fn svg_reflected_object(
 ) -> NonNull<c_void> {
     let (mut main_thread, element) = main_thread_and_node(cx, this);
     reflected_objects::reflected_object(&mut main_thread, element, attribute, slot, synchronize, create)
+}
+
+/// The object of `this` that `which` names, which `create` makes the first time it is asked for, as the start of its
+/// cell.
+///
+/// # Safety
+///
+/// `create` must return the start of the cell of a live object of the kind that `which` names.
+#[inline(always)]
+pub unsafe fn kept_object(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    which: KeptObject,
+    create: impl FnOnce() -> NonNull<c_void>,
+) -> NonNull<c_void> {
+    let (mut main_thread, node) = main_thread_and_node(cx, this);
+    reflected_objects::kept_object(&mut main_thread, node, which, create)
+}
+
+/// The object of `this` that `which` names, if it keeps it, as the start of its cell.
+#[inline(always)]
+pub fn kept_object_if_any(cx: impl OnMainThread, this: &NodeCell, which: KeptObject) -> Option<NonNull<c_void>> {
+    reflected_objects::kept_object_if_any(node(cx, this), which)
 }
 
 /// https://svgwg.org/svg2-draft/types.html#__svg__SVGElement__ownerSVGElement

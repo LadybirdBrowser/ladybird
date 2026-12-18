@@ -9,12 +9,12 @@
 
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
-use core::ptr::NonNull;
 use std::collections::HashMap;
 
 use ak::Utf16String;
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, Trace, Vm};
 use liburl_rust::Url;
+use libweb_rust::dom::bindings::{self as dom_bindings, KeptObject, OnMainThreadByContract};
 
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::dom::document::CppDocument;
@@ -23,9 +23,6 @@ use crate::fetch::infrastructure::http::requests::{CppRequest, Destination};
 use crate::fetch::infrastructure::http::responses::CppResponse;
 
 unsafe extern "C" {
-    /// The map of preloaded resources that the document holds, a cell of the class below, or null.
-    fn web_dom_document_map_of_preloaded_resources(document: *mut c_void) -> *mut c_void;
-    fn web_dom_document_set_map_of_preloaded_resources(document: *mut c_void, preloads: *mut c_void);
     /// Calls a GC::Function<void(RefPtr<Fetch::Infrastructure::Response>)> with the response, or null.
     fn web_fetch_call_on_preloaded_response_available(on_response_available: *mut c_void, response: *mut c_void);
 }
@@ -198,10 +195,11 @@ impl EmbedderValue for MapOfPreloadedResources {
 
 /// The document's map of preloaded resources, or None if nothing was added to it yet.
 fn map_of_preloaded_resources(document: &CppDocument) -> Option<Gc<EmbedderCell<MapOfPreloadedResources>>> {
-    // SAFETY: The document is live.
-    let preloads = unsafe { web_dom_document_map_of_preloaded_resources(document.as_ptr()) };
-    // SAFETY: The document holds a live cell of the class, or none.
-    NonNull::new(preloads.cast()).map(|preloads| unsafe { Gc::from_non_null(preloads) })
+    // SAFETY: Documents live on the main thread.
+    let cx = unsafe { OnMainThreadByContract::new() };
+    let preloads = dom_bindings::kept_object_if_any(cx, document.cell(), KeptObject::MapOfPreloadedResources)?;
+    // SAFETY: The document keeps a live cell of the class as its map.
+    Some(unsafe { Gc::from_non_null(preloads.cast()) })
 }
 
 pub(crate) fn has_preloaded_resource(document: &CppDocument, key: &PreloadKey) -> bool {
@@ -209,12 +207,21 @@ pub(crate) fn has_preloaded_resource(document: &CppDocument, key: &PreloadKey) -
 }
 
 pub(crate) fn set_preloaded_resource(vm: &Vm, document: &CppDocument, key: PreloadKey, entry: PreloadEntryRef) {
-    let preloads = map_of_preloaded_resources(document).unwrap_or_else(|| {
-        let preloads = MAP_OF_PRELOADED_RESOURCES_CLASS.allocate(vm, |_| MapOfPreloadedResources::default());
-        // SAFETY: The document and the map are live.
-        unsafe { web_dom_document_set_map_of_preloaded_resources(document.as_ptr(), preloads.as_ptr().cast()) };
-        preloads
-    });
+    // SAFETY: Documents live on the main thread, and the document keeps a live cell of the class as its map.
+    let preloads: Gc<EmbedderCell<MapOfPreloadedResources>> = unsafe {
+        let preloads = dom_bindings::kept_object(
+            OnMainThreadByContract::new(),
+            document.cell(),
+            KeptObject::MapOfPreloadedResources,
+            || {
+                MAP_OF_PRELOADED_RESOURCES_CLASS
+                    .allocate(vm, |_| MapOfPreloadedResources::default())
+                    .as_non_null()
+                    .cast()
+            },
+        );
+        Gc::from_non_null(preloads.cast())
+    };
     preloads.0.borrow_mut(vm).insert(key, entry);
 }
 

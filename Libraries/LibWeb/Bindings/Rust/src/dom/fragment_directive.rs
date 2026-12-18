@@ -6,11 +6,9 @@
 
 //! FragmentDirective, https://wicg.github.io/scroll-to-text-fragment/#feature-detectability
 
-use core::ffi::c_void;
-
 use libjs_rust::api::{Trace, Vm};
 
-use crate::bindings::interface::{Wrappable, allocate, cell_into_abi};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 
 // https://wicg.github.io/scroll-to-text-fragment/#feature-detectability
 #[derive(Trace)]
@@ -18,9 +16,8 @@ pub(crate) struct FragmentDirective;
 
 impl Wrappable for FragmentDirective {}
 
-/// A new FragmentDirective.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_fragment_directive_create() -> *mut c_void {
-    let vm = Vm::of_this_thread();
-    cell_into_abi(allocate(vm, |_| FragmentDirective))
+impl FragmentDirective {
+    pub(crate) fn create(vm: &Vm) -> Ref<Self> {
+        allocate(vm, |_| FragmentDirective)
+    }
 }

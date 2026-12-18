@@ -138,7 +138,6 @@ set(SOURCES
     DOM/Event.cpp
     DOM/EventDispatcher.cpp
     DOM/EventTarget.cpp
-    DOM/FragmentDirective.cpp
     DOM/IDLEventListener.cpp
     DOM/MutationObserver.cpp
     DOM/MutationType.cpp

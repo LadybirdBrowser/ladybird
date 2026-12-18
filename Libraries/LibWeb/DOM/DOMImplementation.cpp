@@ -5,24 +5,15 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibWeb/DOM/DOMImplementation.h>
 #include <LibWeb/DOM/XMLDocument.h>
 #include <LibWeb/HTML/HTMLDocument.h>
 
 namespace Web::DOM {
 
 extern "C" {
-// Defined in Bindings/Rust/src/dom/dom_implementation.rs.
-void* web_rust_dom_implementation_create(Document*);
-
 // Called by Bindings/Rust/src/dom/dom_implementation.rs.
 XMLDocument* web_dom_implementation_new_xml_document(Document* associated_document);
 HTML::HTMLDocument* web_dom_implementation_new_html_document(Document* associated_document);
-}
-
-GC::Ref<DOMImplementation> DOMImplementation::create(Document& document)
-{
-    return GC::Ref { *static_cast<DOMImplementation*>(web_rust_dom_implementation_create(&document)) };
 }
 
 XMLDocument* web_dom_implementation_new_xml_document(Document* associated_document)

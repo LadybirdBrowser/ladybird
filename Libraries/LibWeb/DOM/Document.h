@@ -456,9 +456,6 @@ public:
     CSS::FontComputer& font_computer() { return *m_font_computer; }
     CSS::FontComputer const& font_computer() const { return *m_font_computer; }
 
-    CSS::StyleSheetList& style_sheets();
-    CSS::StyleSheetList const& style_sheets() const;
-
     Optional<Utf16String> get_style_sheet_source(CSS::StyleSheetIdentifier const&) const;
 
     virtual Utf16FlyString node_name() const override { return "#document"_utf16_fly_string; }
@@ -860,10 +857,6 @@ public:
     bool completely_loaded_deferred() const { return m_completely_loaded_deferred; }
     void queue_navigation_timing_entry();
 
-    DOMImplementation* implementation();
-
-    // https://wicg.github.io/scroll-to-text-fragment/#feature-detectability
-    GC::Ref<FragmentDirective> fragment_directive();
     // NB: The fragment directive whose text directives are pending, or the empty string where it holds none.
     Optional<String> const& pending_text_directives() const { return m_pending_text_directives; }
     void clear_pending_text_directives();
@@ -1278,10 +1271,6 @@ public:
 
     // https://html.spec.whatwg.org/multipage/images.html#list-of-available-images
     DOM::RustFFI::AvailableImages const& list_of_available_images() const { return *m_list_of_available_images; }
-
-    // https://html.spec.whatwg.org/multipage/links.html#map-of-preloaded-resources
-    GC::Ptr<GC::ForeignCell> map_of_preloaded_resources() const { return m_map_of_preloaded_resources; }
-    void set_map_of_preloaded_resources(GC::ForeignCell& preloads) { m_map_of_preloaded_resources = preloads; }
 
     bool has_intersection_observation_targets() const;
 
@@ -1867,7 +1856,6 @@ private:
     GC::Ref<Page> m_page;
     GC::Ptr<CSS::StyleComputer> m_style_computer;
     GC::Ptr<CSS::FontComputer> m_font_computer;
-    GC::Ptr<CSS::StyleSheetList> m_style_sheets;
     GC::Ptr<Node> m_active_favicon;
     struct FallbackSVGFavicon {
         GC::Ref<HTML::DecodedImageData> image;
@@ -1984,8 +1972,6 @@ private:
     bool m_ready_for_post_load_tasks { false };
     bool m_opened_contents_still_loading { false };
 
-    GC::Ptr<DOMImplementation> m_implementation;
-    GC::Ptr<FragmentDirective> m_fragment_directive;
     Optional<String> m_pending_text_directives;
     Vector<GC::Ref<Range>> m_text_fragment_ranges;
     bool m_pending_text_directive_scroll_allowed { false };
@@ -2176,9 +2162,6 @@ private:
     // https://html.spec.whatwg.org/multipage/images.html#list-of-available-images
     // NB: libweb_rust keeps the list, which the document owns.
     DOM::RustFFI::AvailableImages* m_list_of_available_images { nullptr };
-
-    // https://html.spec.whatwg.org/multipage/links.html#map-of-preloaded-resources
-    GC::Ptr<GC::ForeignCell> m_map_of_preloaded_resources;
 
     GC::Ptr<CSS::VisualViewport> m_visual_viewport;
 
