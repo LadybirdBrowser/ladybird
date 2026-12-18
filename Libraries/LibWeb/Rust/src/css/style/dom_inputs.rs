@@ -23,6 +23,7 @@ use super::projection_writes::ElementArrivalFacts;
 use super::tree::StyleNodeID;
 use crate::dom::element::Element;
 use crate::dom::element_core::ELEMENT_INITIAL_STYLE_FEATURES_PENDING;
+use crate::dom::element_kind_facts;
 use crate::dom::hooks::DIRECTIONALITY_RTL;
 use crate::dom::node::Node;
 use crate::dom::node_core::NodeType;
@@ -553,13 +554,21 @@ struct ArrivingAttributeName {
     last_value: Option<(usize, StyleAtomID)>,
 }
 
+/// The name and the facts that the name alone decides for style and layout.
+#[derive(Clone, Copy, Default)]
+struct ElementKind {
+    tag: StyleAtomID,
+    folded_tag: StyleAtomID,
+    namespace: StyleAtomID,
+    facts: element_kind_facts::Facts,
+}
+
 /// Publishes one run of arriving elements. The DOM holds their names throughout
 /// the run. Which attributes the engine reads can change between blocks.
 pub(super) struct ElementArrivals<'h> {
     host: &'h DocumentHost,
     fold_ids_and_classes: bool,
-    /// The tag, folded tag and namespace atoms of each qualified name of an element.
-    kinds: TableByName<(StyleAtomID, StyleAtomID, StyleAtomID), 64>,
+    kinds: TableByName<ElementKind, 64>,
     attribute_names: TableByName<ArrivingAttributeName, 32>,
     class_names: TableByName<StyleAtomID, 32>,
     classes: Vec<StyleAtomID>,
@@ -588,7 +597,7 @@ impl<'h> ElementArrivals<'h> {
         &mut self,
         element: Element<'_>,
         node: StyleNodeID,
-        arrival: &FfiElementArrival,
+        mut arrival: FfiElementArrival,
         custom_states: &[u32],
         arriving: Option<(u64, u32)>,
     ) {
@@ -600,11 +609,14 @@ impl<'h> ElementArrivals<'h> {
         });
         // Interning a name can itself write the projection. Borrow it only while
         // writing this row, which consumes the slices before the next element.
-        let (facts, id_name) = self.of(element);
+        let kind = self.kind_of(element);
+        arrival.adjustment_facts |= kind.facts.adjustment;
+        arrival.construction_facts |= kind.facts.construction;
+        let (facts, id_name) = self.facts_of(element, kind);
         memo.projection
             .borrow_mut()
             .writes()
-            .record_element_arrival(node, arrival, &facts, custom_states, relations);
+            .record_element_arrival(node, &arrival, &facts, custom_states, relations);
         if arrival.associated_pseudo_kind_plus_one != 0 {
             memo.note_backing_element(node);
         }
@@ -626,12 +638,10 @@ impl<'h> ElementArrivals<'h> {
         }
     }
 
-    /// Borrow the class and attribute buffers for one element. The selector ID
-    /// may be folded, so return the ID as written for the engine's index too.
-    fn of(&mut self, element: Element<'_>) -> (ElementArrivalFacts<'_>, Option<StyleAtomID>) {
+    fn kind_of(&mut self, element: Element<'_>) -> ElementKind {
         let host = self.host;
         let name = element.core().qualified_name();
-        let (tag, folded_tag, namespace) = *self.kinds.get_or_insert(name.identity(), || {
+        *self.kinds.get_or_insert(name.identity(), || {
             // SAFETY: The element's name lives for the call, and its parts with it.
             unsafe {
                 let tag = host_atoms::intern(host, name.local_name().raw_identity());
@@ -644,10 +654,20 @@ impl<'h> ElementArrivals<'h> {
                     Some(namespace) => host_atoms::intern(host, namespace.raw_identity()),
                     None => StyleAtomID::NONE,
                 };
-                (tag, folded_tag, namespace)
+                ElementKind {
+                    tag,
+                    folded_tag,
+                    namespace,
+                    facts: element_kind_facts::kind_facts(element),
+                }
             }
-        });
+        })
+    }
 
+    /// Borrow the class and attribute buffers for one element. The selector ID
+    /// may be folded, so return the ID as written for the engine's index too.
+    fn facts_of(&mut self, element: Element<'_>, kind: ElementKind) -> (ElementArrivalFacts<'_>, Option<StyleAtomID>) {
+        let host = self.host;
         let (id, id_name) = match element.id() {
             Some(id) => {
                 // SAFETY: The element's ID lives for the call.
@@ -717,9 +737,9 @@ impl<'h> ElementArrivals<'h> {
 
         (
             ElementArrivalFacts {
-                tag,
-                folded_tag,
-                namespace,
+                tag: kind.tag,
+                folded_tag: kind.folded_tag,
+                namespace: kind.namespace,
                 id,
                 has_text_content: element.node().children().any(|child| {
                     matches!(child.node_type(), NodeType::TEXT_NODE | NodeType::CDATA_SECTION_NODE)
