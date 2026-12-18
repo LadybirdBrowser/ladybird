@@ -117,38 +117,6 @@ public:
         set_height(height() + top + bottom);
     }
 
-    void inflate(Size<T> const& size)
-    {
-        set_x(x() - size.width() / 2);
-        set_width(width() + size.width());
-        set_y(y() - size.height() / 2);
-        set_height(height() + size.height());
-    }
-
-    void shrink(T w, T h)
-    {
-        set_x(x() + w / 2);
-        set_width(width() - w);
-        set_y(y() + h / 2);
-        set_height(height() - h);
-    }
-
-    void shrink(T top, T right, T bottom, T left)
-    {
-        set_x(x() + left);
-        set_width(width() - (left + right));
-        set_y(y() + top);
-        set_height(height() - (top + bottom));
-    }
-
-    void shrink(Size<T> const& size)
-    {
-        set_x(x() + size.width() / 2);
-        set_width(width() - size.width());
-        set_y(y() + size.height() / 2);
-        set_height(height() - size.height());
-    }
-
     [[nodiscard]] Rect<T> translated(T dx, T dy) const
     {
         Rect<T> rect = *this;
@@ -188,48 +156,6 @@ public:
     {
         Rect<T> rect = *this;
         rect.scale_by(s);
-        return rect;
-    }
-
-    [[nodiscard]] Rect<T> shrunken(T w, T h) const
-    {
-        Rect<T> rect = *this;
-        rect.shrink(w, h);
-        return rect;
-    }
-
-    [[nodiscard]] Rect<T> shrunken(T top, T right, T bottom, T left) const
-    {
-        Rect<T> rect = *this;
-        rect.shrink(top, right, bottom, left);
-        return rect;
-    }
-
-    [[nodiscard]] Rect<T> shrunken(Size<T> const& size) const
-    {
-        Rect<T> rect = *this;
-        rect.shrink(size);
-        return rect;
-    }
-
-    [[nodiscard]] Rect<T> inflated(T w, T h) const
-    {
-        Rect<T> rect = *this;
-        rect.inflate(w, h);
-        return rect;
-    }
-
-    [[nodiscard]] Rect<T> inflated(T top, T right, T bottom, T left) const
-    {
-        Rect<T> rect = *this;
-        rect.inflate(top, right, bottom, left);
-        return rect;
-    }
-
-    [[nodiscard]] Rect<T> inflated(Size<T> const& size) const
-    {
-        Rect<T> rect = *this;
-        rect.inflate(size);
         return rect;
     }
 
