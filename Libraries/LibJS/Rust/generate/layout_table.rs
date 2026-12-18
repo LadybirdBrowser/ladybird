@@ -448,9 +448,7 @@ pub fn generate(configuration: &LayoutConfiguration) -> LayoutWriter {
     field!(w, "EXECUTABLE_CALL_METADATA", "Executable.call_metadata", "u64", ExecutableHead, call_metadata, 8, "nullable", "scalar");
     w.section("ObjectShapeCache layout");
     offset!(w, "EXECUTABLE_OBJECT_SHAPE_CACHES", ExecutableHead, object_shape_caches.data);
-    w.line("field Executable.object_shape_caches u64 EXECUTABLE_OBJECT_SHAPE_CACHES nonnull scalar");
-    size!(w, "OBJECT_SHAPE_CACHE_SIZE", ObjectShapeCache);
-    field!(w, "OBJECT_SHAPE_CACHE_SHAPE", "ObjectShapeCache.shape", "Shape", ObjectShapeCache, shape, 8, "nullable", "cell");
+    w.line("field Executable.object_shape_caches Sequence<Shape> EXECUTABLE_OBJECT_SHAPE_CACHES nonnull scalar");
 
     w.section("CallCache layout");
     offset!(w, "CALL_CACHE_CALLEE", CallCache, callee);

@@ -6284,28 +6284,26 @@ asm_handler_IteratorNextUnpack_hot_end:
 
 .p2align 4
 asm_handler_InitObjectLiteralProperty:
-    ldurh w0, [x21, #5]
-    ldr x1, [x28, #88]
-    ldr x1, [x1, #240]
-    cbz x1, .Lasm_InitObjectLiteralProperty.assert_failure_0
-    lsl x0, x0, #3
-    adds x1, x1, x0
+    ldr x0, [x28, #88]
+    ldr x0, [x0, #240]
+    cbz x0, .Lasm_InitObjectLiteralProperty.assert_failure_0
+    ldurh w1, [x21, #5]
+    ldr x2, [x0, x1, lsl #3]
     ldrb w0, [x21, #1]
-    ldr x2, [x27, x0, lsl #3]
-    and x2, x2, #0x7ffffffff
-    add x2, x2, x24
-    ldr w0, [x2, #20]
+    ldr x1, [x27, x0, lsl #3]
+    and x1, x1, #0x7ffffffff
+    add x1, x1, x24
+    ldr w0, [x1, #20]
     cbz x0, .Lasm_InitObjectLiteralProperty.assert_failure_1
     add x0, x24, w0, uxtw #3
-    ldr x9, [x1]
-    cmp x9, x0
+    cmp x0, x2
     b.ne .Lasm_InitObjectLiteralProperty.ssa_block_1
-    ldrb w1, [x21, #7]
-    ldr x0, [x2, #24]
+    ldrb w2, [x21, #7]
+    ldr x0, [x1, #24]
     cbz x0, .Lasm_InitObjectLiteralProperty.assert_failure_2
-    ldrb w2, [x21, #4]
-    ldr x2, [x27, x2, lsl #3]
-    str x2, [x0, x1, lsl #3]
+    ldrb w1, [x21, #4]
+    ldr x1, [x27, x1, lsl #3]
+    str x1, [x0, x2, lsl #3]
     ldrb w9, [x21, #9]
     add x21, x21, #9
     ldr x10, [x19, x9, lsl #3]

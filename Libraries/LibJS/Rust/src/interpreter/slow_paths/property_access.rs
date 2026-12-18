@@ -844,7 +844,7 @@ pub fn new_object(vm: &Vm, pc: u32, instruction: &op::NewObject, values: &mut op
     if instruction.cache != NO_CACHE_INDEX {
         let executable = vm.current_executable();
         let cache = executable.object_shape_cache(instruction.cache.into());
-        if let Some(cached_shape) = cache.shape.get() {
+        if let Some(cached_shape) = cache.get() {
             values.dst = Value::from_object(Object::create_with_premade_shape(vm, cached_shape));
             return SlowPathControl::continue_at(pc + op::NewObject::LENGTH);
         }
@@ -876,7 +876,7 @@ pub fn init_object_literal_property(
     let cache = executable.object_shape_cache(instruction.shape_cache_index.into());
     let offset = u32::from(instruction.property_offset);
 
-    let cached_shape = cache.shape.get();
+    let cached_shape = cache.get();
     if let Some(cached_shape) = cached_shape
         && object.shape() == cached_shape
     {
@@ -898,7 +898,7 @@ pub fn init_object_literal_property(
         Some(offset)
     );
     if instruction.is_last && cached_shape.is_none() {
-        cache.shape.set(Some(object.shape()));
+        cache.set(Some(object.shape()));
     }
 
     SlowPathControl::continue_at(pc + op::InitObjectLiteralProperty::LENGTH)

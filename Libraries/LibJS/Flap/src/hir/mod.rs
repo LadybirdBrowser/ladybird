@@ -3053,7 +3053,6 @@ fn field_width(ty: &Type, allow_pointer: bool) -> Option<FieldWidth> {
         | Type::PrivateEnvironment
         | Type::DeclarativeEnvironment
         | Type::GlobalVariableCache
-        | Type::ObjectShapeCache
         | Type::CallCache
         | Type::PropertyLookupCache
         | Type::ObjectPropertyIteratorCacheData

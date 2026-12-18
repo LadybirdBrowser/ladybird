@@ -4363,11 +4363,9 @@ handler InitObjectLiteralProperty(
 
     # NewObject can allocate the literal with its final shape. No code can see
     # the object yet, so initialize its slot without a property lookup.
-    let index: u64 = alias(load(shape_cache_index));
-    let caches = exec_ctx.executable.object_shape_caches;
-    let cache: ObjectShapeCache = alias(caches + index * OBJECT_SHAPE_CACHE_SIZE);
+    let cached_shape = exec_ctx.executable.object_shape_caches[load(shape_cache_index)];
     let literal: Object = unbox_object(load(object));
-    guard literal.shape == cache.shape else slow;
+    guard literal.shape == cached_shape else slow;
     let offset: u32 = alias(load(property_offset));
     literal.named_properties[offset] = load(src);
     dispatch_next;

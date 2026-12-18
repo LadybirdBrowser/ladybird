@@ -6307,31 +6307,30 @@ asm_handler_IteratorNextUnpack_hot_end:
 
 .p2align 6
 asm_handler_InitObjectLiteralProperty:
-    movzx eax, WORD PTR [r14 + r13 + 5]
-    mov rcx, QWORD PTR [rbx - 48]
-    mov rcx, QWORD PTR [rcx + 240]
-    test rcx, rcx
+    mov rax, QWORD PTR [rbx - 48]
+    mov rax, QWORD PTR [rax + 240]
+    test rax, rax
     jz .Lasm_InitObjectLiteralProperty.assert_failure_0
-    shl rax, 3
-    add rcx, rax
+    movzx ecx, WORD PTR [r14 + r13 + 5]
+    mov rdx, QWORD PTR [rax + rcx * 8]
     movzx eax, BYTE PTR [r14 + r13 + 1]
-    mov rdx, QWORD PTR [rbx + rax * 8]
+    mov rcx, QWORD PTR [rbx + rax * 8]
     movabs r11, 34359738367
-    and rdx, r11
-    add rdx, r15
-    mov eax, DWORD PTR [rdx + 20]
+    and rcx, r11
+    add rcx, r15
+    mov eax, DWORD PTR [rcx + 20]
     test rax, rax
     jz .Lasm_InitObjectLiteralProperty.assert_failure_1
     lea rax, [r15 + rax * 8]
-    cmp QWORD PTR [rcx], rax
+    cmp rax, rdx
     jne .Lasm_InitObjectLiteralProperty.ssa_block_1
-    movzx ecx, BYTE PTR [r14 + r13 + 7]
-    mov rax, QWORD PTR [rdx + 24]
+    movzx edx, BYTE PTR [r14 + r13 + 7]
+    mov rax, QWORD PTR [rcx + 24]
     test rax, rax
     jz .Lasm_InitObjectLiteralProperty.assert_failure_2
-    movzx edx, BYTE PTR [r14 + r13 + 4]
-    mov rdx, QWORD PTR [rbx + rdx * 8]
-    mov QWORD PTR [rax + rcx * 8], rdx
+    movzx ecx, BYTE PTR [r14 + r13 + 4]
+    mov rcx, QWORD PTR [rbx + rcx * 8]
+    mov QWORD PTR [rax + rdx * 8], rcx
     add r13d, 9
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]

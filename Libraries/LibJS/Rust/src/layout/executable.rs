@@ -61,10 +61,7 @@ const _: () = assert!(size_of::<ExecutableHead>() == 120);
 pub const WIDE_NAME_INDEX_MARK: u16 = 0xff00;
 
 /// The final shape of an object literal. The VM's sweep callback clears it when it dies or moves.
-#[repr(C)]
-pub struct ObjectShapeCache {
-    pub shape: Cell<Option<Gc<Shape>>>,
-}
+pub type ObjectShapeCache = Cell<Option<Gc<Shape>>>;
 
 /// The bits of `CallCache::callee` while the cache is empty: a reserved tag that no value has.
 pub const CALL_CACHE_EMPTY_CALLEE: u64 = super::feedback::value_feedback::EMPTY_VALUE_BUCKET;
