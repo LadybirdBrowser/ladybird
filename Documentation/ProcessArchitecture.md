@@ -34,7 +34,7 @@ Ladybird uses a multi-process architecture to improve stability and security in 
 | **MediaServer** | `ladybird-media` | One per renderer | When the renderer first needs one |
 | **AudioServer** | `ladybird-audio` | One per renderer | When the renderer first needs one |
 | **CameraServer** | `ladybird-camera` | One per renderer | When a page of the renderer first looks for a camera |
-| **ScreenCaptureServer** | `ladybird-screen` | One per renderer | Not yet, see [below](#process-screencaptureserver) |
+| **ScreenCaptureServer** | `ladybird-screen` | One per renderer | When a page of the renderer first asks to capture a display |
 | **VideoDecoderServer** | `ladybird-video` | One per MediaServer | When its **MediaServer** asks for one |
 | **WebRTCClient** | `ladybird-webrtc` | One per **WebContent** process | When the renderer first needs one |
 
@@ -98,7 +98,9 @@ A decoder sees the images of every process it serves, so a malicious image that 
 
 ### Process: ScreenCaptureServer
 
-**ScreenCaptureServer** captures monitors and windows for a renderer. **Hub** has it ask the user to select each source, since a system may only capture what its own picker selected, and only in the process that showed the picker. **Hub** alone learns what was selected and what it is called, such as the title of a window, and grants the renderer a session by number. The renderer opens streams of the session on its own connection to the process, and connects its **MediaServer** to each stream that a page plays or sends. The frames go from the process to **MediaServer** alone, in memory that the two share. A headless instance has a synthetic monitor and window instead, which tests script over the connection of **Hub**. No system has a way to capture the screen in it yet, so nothing launches it for now.
+**ScreenCaptureServer** captures monitors and windows for a renderer. **Hub** launches it when a page of the renderer first asks to capture a display, and has it ask the user to select each source, since a system may only capture what its own picker selected, and only in the process that showed the picker. Before that, **Hub** checks that the asking document is allowed the `display-capture` feature, is a secure context and is in the tab that the user is looking at, and that no selection is under way anywhere in the browser, as the picker is shown once. The user's choice in the picker is the consent, so **Hub** keeps no permission for it and shows no prompt of its own.
+
+**Hub** alone learns what was selected and what it is called, such as the title of a window, and grants the renderer a session by number. The renderer opens streams of the session on its own connection to the process, which **Hub** hands out once for each process, and connects its **MediaServer** to each stream that a page plays or sends. The frames go from the process to **MediaServer** alone, in memory that the two share. **Hub** ends a session when its document goes away, when its page or tab closes, when the user stops it, or when the renderer says that a capture it was granted did not start, and the process ends with its renderer. `WebView::DisplayCaptureManager` keeps the sessions. A headless instance has a synthetic monitor and window instead, which tests script over the connection of **Hub**. No system has a way to capture the screen in it yet, so a page that asks is told that capture is not available.
 
 ### Process: WebRTCClient
 
