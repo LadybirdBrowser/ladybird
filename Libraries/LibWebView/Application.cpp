@@ -3160,6 +3160,7 @@ PlatformFeatures::ProcessFeatures Application::platform_features_for(FeatureProc
 ErrorOr<void> Application::launch_compositor_process()
 {
     VERIFY(!m_compositor_client);
+    m_compositor_launch_time = MonotonicTime::now();
     auto features = m_platform_feature_decisions->features_for(FeatureProcess::Compositor);
     m_compositor_launched_features = features.to_byte_string();
     auto gpu_painting_enabled = features.is_enabled(PlatformFeatures::Feature::GpuPainting);
@@ -3305,6 +3306,11 @@ void Application::recover_compositor_process()
         return;
 
     bool counts_as_crash = !exchange(m_compositor_relaunch_is_planned, false);
+
+    // A Compositor that ran for a while before it crashed starts the count over, so that only crashes in quick
+    // succession add up to the restart limit.
+    if (counts_as_crash && MonotonicTime::now() - m_compositor_launch_time >= m_compositor_stable_uptime)
+        m_compositor_restart_count = 0;
 
     // A Compositor started from cached facts may have died because the system changed. Wait for the probe or the
     // startup deadline, and only count a crash if the features are the same.
