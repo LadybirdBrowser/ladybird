@@ -1759,6 +1759,9 @@ fn snapshot_fragment(
         return std::sync::Arc::new(previous.with_scrollable_overflow(fragment.scrollable_overflow));
     }
     fragment.identity = next_unique_identity(pass.worker_scratch());
+    // OPTIMIZATION: Links pushed one at a time leave the vector room to spare that the committed fragment would hold
+    //               for as long as it lives. Where they were collected at their exact count, this does nothing.
+    fragment.children.shrink_to_fit();
     std::sync::Arc::new(fragment)
 }
 
@@ -1782,6 +1785,8 @@ fn rebuilt_fragment(pass: &LayoutPass<'_>, mut rebuilt: Fragment) -> std::sync::
         return previous;
     }
     rebuilt.identity = next_unique_identity(pass.worker_scratch());
+    // OPTIMIZATION: The fragment lives on, so it doesn't keep the room its children were gathered with.
+    rebuilt.children.shrink_to_fit();
     std::sync::Arc::new(rebuilt)
 }
 
@@ -1835,15 +1840,11 @@ fn fragment_of_placed_box(
         })
     };
     let Some(arrived) = arrived else {
-        return snapshot_fragment(
-            pass,
-            node,
-            placed_children(children).collect(),
-            geometry,
-            breaks,
-            payload,
-            false,
-        );
+        // OPTIMIZATION: Collected into an allocation of their exact count, as collecting in place would keep the room of
+        //               the larger pending links, which the committed fragment would shrink away with a copy.
+        let mut links = Vec::with_capacity(children.len());
+        links.extend(placed_children(children));
+        return snapshot_fragment(pass, node, links, geometry, breaks, payload, false);
     };
     let shows_box_as_placed = children.is_empty()
         && contents_shift == FfiCssPixelPoint::default()
@@ -1941,23 +1942,23 @@ impl RunContents {
             .in_frame(pass.frame, geometry::Frame::PHYSICAL)
             .content_size;
         let mut awaits_containing_block_size = false;
-        let mut links: Vec<FragmentLink> = scoped_descendants
-            .into_iter()
-            .map(|link| {
-                let containing_block_size = match link.containing_block_size {
-                    Some(size) => size,
-                    None if effective_containing_block(pass, &link) == node => content_size,
-                    None => {
-                        // NB: A table box holds the rows and cells its wrapper contains, whose fragment is built after
-                        //     the table box's.
-                        awaits_containing_block_size |= !link.placement.containing_block.is_invalid()
-                            && (link.frame.vertical_axis_is_reversed() || link.frame.horizontal_axis_is_reversed());
-                        FfiCssPixelSize::default()
-                    }
-                };
-                link.into_link(containing_block_size)
-            })
-            .collect();
+        // OPTIMIZATION: Collected into an allocation of their exact count rather than in place, as the fragment keeps
+        //               them for as long as it lives, and the pending links are larger.
+        let mut links: Vec<FragmentLink> = Vec::with_capacity(scoped_descendants.len());
+        links.extend(scoped_descendants.into_iter().map(|link| {
+            let containing_block_size = match link.containing_block_size {
+                Some(size) => size,
+                None if effective_containing_block(pass, &link) == node => content_size,
+                None => {
+                    // NB: A table box holds the rows and cells its wrapper contains, whose fragment is built after
+                    //     the table box's.
+                    awaits_containing_block_size |= !link.placement.containing_block.is_invalid()
+                        && (link.frame.vertical_axis_is_reversed() || link.frame.horizontal_axis_is_reversed());
+                    FfiCssPixelSize::default()
+                }
+            };
+            link.into_link(containing_block_size)
+        }));
         if holds_links_beside_their_sealed_containing_blocks {
             fragment_overflow::include_links_held_beside_their_containing_blocks(pass.arena(), node, &mut links);
         }
