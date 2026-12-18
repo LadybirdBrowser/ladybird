@@ -1,0 +1,10 @@
+Ladybird reports arm64 on Apple silicon and x86-64 on 64-bit Intel
+Linux, with no native client field. It also recognizes riscv64.
+
+Firefox’s ExtensionParent.PlatformInfo maps the ABI to those names.
+Chromium’s ChromeRuntimeAPIDelegate::GetPlatformInfo agrees on the
+architecture but can add nacl_arch. On Apple silicon WebKit reports
+arm64 in WebExtensionAPIRuntime::getPlatformInfo. Ladybird follows
+Firefox’s two-field result.
+
+The comparison is based on reading the engine sources only.
