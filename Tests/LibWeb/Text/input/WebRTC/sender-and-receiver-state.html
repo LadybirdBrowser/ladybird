@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+asyncTest(async done => {
+    const attempt = async (label, steps) => {
+        try {
+            println(`${label}: ${await steps()}`);
+        } catch (error) {
+            println(`${label}: ${error.name} ${error.message}`);
+        }
+    };
+
+    const context = new AudioContext();
+    const makeTrack = () => context.createMediaStreamDestination().stream.getAudioTracks()[0];
+    const connection = new RTCPeerConnection();
+    const worker = new Worker(URL.createObjectURL(new Blob([""], { type: "text/javascript" })));
+
+    const transceiver = connection.addTransceiver("audio");
+    const { sender, receiver } = transceiver;
+    println(`initial sender track and transform: ${sender.track} ${sender.transform}`);
+    println(`initial receiver transform: ${receiver.transform}`);
+
+    const parameters = sender.getParameters();
+    println(`parameters: ${Object.keys(parameters).join(", ")}`);
+    println(`transaction ID: "${parameters.transactionId}"`);
+    println(`codecs, header extensions and rtcp: ${JSON.stringify([parameters.codecs, parameters.headerExtensions, parameters.rtcp])}`);
+    println(`encoding: ${Object.keys(parameters.encodings[0]).join(", ")}, active ${parameters.encodings[0].active}`);
+    println(`new object each time: ${sender.getParameters() !== parameters}`);
+
+    parameters.encodings[0].active = false;
+    println(`active after changing the returned object: ${sender.getParameters().encodings[0].active}`);
+    const pending = sender.setParameters({
+        ...parameters,
+        encodings: [{ rid: "a", active: false, maxBitrate: 1000, maxFramerate: 2.5, scaleResolutionDownBy: 2, codec: { mimeType: "audio/opus", clockRate: 48000, channels: 2 } }],
+    });
+    println(`active before setParameters() settles: ${sender.getParameters().encodings[0].active}`);
+    println(`setParameters() resolves with: ${await pending}`);
+    println(`encodings after setParameters(): ${JSON.stringify(sender.getParameters().encodings)}`);
+    await attempt("setParameters() without encodings", () => sender.setParameters({}));
+    await attempt("setParameters() with no encoding", () => sender.setParameters({ ...parameters, encodings: [] }));
+    println(`number of encodings: ${sender.getParameters().encodings.length}`);
+
+    println(`sources: ${JSON.stringify([receiver.getContributingSources(), receiver.getSynchronizationSources()])}`);
+
+    const transform = new RTCRtpScriptTransform(worker);
+    await attempt("receiver transform", () => {
+        receiver.transform = transform;
+        return receiver.transform === transform;
+    });
+    await attempt("the receiver's transform on its receiver again", () => receiver.transform = transform);
+    await attempt("the receiver's transform on the sender", () => sender.transform = transform);
+    println(`sender transform after the failure: ${sender.transform}`);
+    await attempt("receiver transform of null", () => {
+        receiver.transform = null;
+        return receiver.transform;
+    });
+    await attempt("the removed transform on the sender", () => sender.transform = transform);
+    await attempt("sender transform of a number", () => sender.transform = 1);
+    await attempt("sender transform of undefined", () => {
+        sender.transform = undefined;
+        return sender.transform;
+    });
+
+    const track = makeTrack();
+    println(`addTrack() reuses the sender: ${connection.addTrack(track) === sender} ${sender.track === track}`);
+    println(`direction: ${transceiver.direction}`);
+    await attempt("addTrack() of the same track", () => connection.addTrack(track));
+    connection.removeTrack(sender);
+    println(`after removeTrack(): ${sender.track} ${transceiver.direction}`);
+    connection.addTrack(makeTrack());
+    println(`direction after adding another track: ${transceiver.direction}, ${connection.getTransceivers().length} transceiver`);
+    await attempt("removeTrack() of another connection's sender", () => new RTCPeerConnection().removeTrack(sender));
+
+    const video = connection.addTransceiver("video");
+    await attempt("replaceTrack() with the other kind", () => video.sender.replaceTrack(track));
+    await attempt("replaceTrack() with null", () => video.sender.replaceTrack(null));
+    let ended = false;
+    video.receiver.track.onended = () => ended = true;
+    video.stop();
+    println(`ended event on stop(): ${ended}`);
+    println(`senders, receivers and transceivers after stop(): ${connection.getSenders().length} ${connection.getReceivers().length} ${connection.getTransceivers().length}`);
+
+    let endedOnClose = false;
+    receiver.track.onended = () => endedOnClose = true;
+    connection.close();
+    println(`ended event on close(): ${endedOnClose} ${receiver.track.readyState}`);
+    println(`after close(): ${connection.getSenders().length} ${connection.getReceivers().length} ${connection.getTransceivers().length}`);
+    println(`encodings after close(): ${sender.getParameters().encodings.length}`);
+    await attempt("setParameters() after close()", () => sender.setParameters(parameters));
+    await attempt("setCodecPreferences() after close()", () => transceiver.setCodecPreferences([]));
+
+    worker.terminate();
+    await context.close();
+    done();
+});
+</script>
