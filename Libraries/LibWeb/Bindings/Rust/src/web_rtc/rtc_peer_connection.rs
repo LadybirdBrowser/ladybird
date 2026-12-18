@@ -16,11 +16,14 @@ use libweb_rust::dom::hooks::HookException;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
-use crate::bindings::cpp_cell::CppCell;
+use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::dom_node::hook_exception_in_realm;
-use crate::bindings::interface::{Interface, Ref, cell_from_abi};
+use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
+use crate::bindings::interface::{Interface, Ref, cell_from_abi, cell_into_abi};
 use crate::bindings::promise::promise_from_abi;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, ToWorldValue};
+use crate::web_rtc::rtc_rtp_sender::RTCRtpSender;
+use crate::web_rtc::rtc_rtp_transceiver::RTCRtpTransceiver;
 use crate::web_rtc::rtc_sctp_transport::RTCSctpTransport;
 use crate::web_rtc::rtc_session_description::RTCSessionDescription;
 
@@ -66,6 +69,68 @@ pub(crate) enum RTCIceConnectionState {
     Connected,
 }
 
+/// A WebRTC::RTCPeerConnection, which this keeps alive.
+#[derive(Trace)]
+pub(crate) struct CppPeerConnection(CppCell);
+
+impl CppPeerConnection {
+    pub(super) fn from_lent(connection: &LentCppCell<cpp_class::RTCPeerConnection>) -> Self {
+        Self(CppCell::from_lent(connection))
+    }
+
+    pub(super) fn as_ptr(&self) -> *mut c_void {
+        self.0.as_ptr()
+    }
+
+    /// https://html.spec.whatwg.org/multipage/webappapis.html#relevant-settings-object
+    pub(super) fn settings_object(&self) -> CppEnvironmentSettingsObject {
+        // SAFETY: The connection is live, and C++ returns its live settings object.
+        unsafe {
+            CppEnvironmentSettingsObject::from_raw(web_rtc_peer_connection_relevant_settings_object(self.as_ptr()))
+        }
+    }
+
+    // [[IsClosed]]
+    pub(super) fn is_closed(&self) -> bool {
+        // SAFETY: The connection is live.
+        unsafe { web_rtc_peer_connection_is_closed(self.as_ptr()) }
+    }
+
+    /// The ID under which the WebRTC process knows the connection.
+    pub(super) fn pc_id(&self) -> u64 {
+        // SAFETY: The connection is live.
+        unsafe { web_rtc_peer_connection_id(self.as_ptr()) }
+    }
+
+    pub(super) fn transceiver_of_sender(&self, sender: Ref<RTCRtpSender>) -> Option<Ref<RTCRtpTransceiver>> {
+        // SAFETY: The connection and the sender are live.
+        let transceiver =
+            unsafe { web_rtc_peer_connection_transceiver_of_sender(self.as_ptr(), cell_into_abi(sender)) };
+        // SAFETY: C++ returns a live transceiver, or null.
+        (!transceiver.is_null()).then(|| unsafe { cell_from_abi::<RTCRtpTransceiver>(transceiver) })
+    }
+
+    pub(super) fn stop_sender(&self, sender: Ref<RTCRtpSender>) {
+        // SAFETY: The connection and the sender are live.
+        unsafe { web_rtc_peer_connection_stop_sender(self.as_ptr(), cell_into_abi(sender)) };
+    }
+
+    pub(super) fn update_negotiation_needed_flag(&self) {
+        // SAFETY: The connection is live.
+        unsafe { web_rtc_peer_connection_update_negotiation_needed_flag(self.as_ptr()) };
+    }
+
+    pub(super) fn on_sender_track_changed(&self, sender: Ref<RTCRtpSender>) {
+        // SAFETY: The connection and the sender are live.
+        unsafe { web_rtc_peer_connection_on_sender_track_changed(self.as_ptr(), cell_into_abi(sender)) };
+    }
+
+    pub(super) fn on_sender_transform_changed(&self, sender: Ref<RTCRtpSender>) {
+        // SAFETY: The connection and the sender are live.
+        unsafe { web_rtc_peer_connection_on_sender_transform_changed(self.as_ptr(), cell_into_abi(sender)) };
+    }
+}
+
 /// The steps that web_rtc_peer_connection_steps() runs.
 #[derive(Clone, Copy)]
 #[repr(u8)]
@@ -87,6 +152,16 @@ enum ConnectionSteps {
 
 unsafe extern "C" {
     fn web_rtc_peer_connection_steps(connection: *mut c_void, steps: ConnectionSteps) -> usize;
+
+    fn web_rtc_peer_connection_relevant_settings_object(connection: *mut c_void) -> *mut c_void;
+    fn web_rtc_peer_connection_is_closed(connection: *mut c_void) -> bool;
+    fn web_rtc_peer_connection_id(connection: *mut c_void) -> u64;
+    /// The transceiver of the sender, or null.
+    fn web_rtc_peer_connection_transceiver_of_sender(connection: *mut c_void, sender: *mut c_void) -> *mut c_void;
+    fn web_rtc_peer_connection_stop_sender(connection: *mut c_void, sender: *mut c_void);
+    fn web_rtc_peer_connection_update_negotiation_needed_flag(connection: *mut c_void);
+    fn web_rtc_peer_connection_on_sender_track_changed(connection: *mut c_void, sender: *mut c_void);
+    fn web_rtc_peer_connection_on_sender_transform_changed(connection: *mut c_void, sender: *mut c_void);
 
     /// Performs the steps that setLocalDescription() takes with the SDP of the description that it generated, which
     /// the call lends. Writes the promise that they return, or puts what they threw into the slot of the exception if

@@ -339,7 +339,7 @@ impl MediaStreamTrack {
     }
 
     /// https://w3c.github.io/mediacapture-main/#track-ended
-    fn end(&self, vm: &Vm) {
+    pub(crate) fn end(&self, vm: &Vm) {
         // 1. If the track's [[ReadyState]] slot has the value "ended", abort these steps.
         if !self.is_live() {
             return;

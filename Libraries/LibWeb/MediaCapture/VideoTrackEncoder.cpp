@@ -27,6 +27,16 @@ ReadonlySpan<Media::CodecID> VideoTrackEncoder::supported_codecs()
     return SUPPORTED_CODECS;
 }
 
+extern "C" {
+// Called by Bindings/Rust/src/web_rtc/rtc_rtp_capabilities.rs.
+void web_video_track_encoder_supported_codecs(ReadonlySpan<Media::CodecID>* codecs);
+}
+
+void web_video_track_encoder_supported_codecs(ReadonlySpan<Media::CodecID>* codecs)
+{
+    *codecs = VideoTrackEncoder::supported_codecs();
+}
+
 // Roughly what other browsers spend on a camera of the same size: 0.7 Mbit/s at 640x360, 2.5 Mbit/s at 1280x720.
 static int bitrate_for_size(u32 width, u32 height)
 {

@@ -92,6 +92,11 @@ impl GetTheParent for Worker {
 }
 
 impl Worker {
+    /// The WorkerAgentParent that runs the worker, until the worker is terminated.
+    pub(crate) fn agent(&self) -> Option<CppCell> {
+        self.agent.borrow().clone()
+    }
+
     // https://html.spec.whatwg.org/multipage/workers.html#dom-worker
     pub(crate) fn construct(
         cx: &BrandedCallContext<'_>,
@@ -217,8 +222,6 @@ impl Worker {
 pub extern "C" fn web_rust_worker_agent(worker: &InterfaceCell) -> *mut c_void {
     worker
         .implementation::<Worker>()
-        .agent
-        .borrow()
-        .as_ref()
-        .map_or(core::ptr::null_mut(), CppCell::as_ptr)
+        .agent()
+        .map_or(core::ptr::null_mut(), |agent| agent.as_ptr())
 }

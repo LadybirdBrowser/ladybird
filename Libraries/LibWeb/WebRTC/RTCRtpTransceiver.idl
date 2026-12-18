@@ -1,14 +1,14 @@
 
 // https://w3c.github.io/webrtc-pc/#rtcrtptransceiver-interface
 
-[Exposed=Window, RustBindings]
+[Exposed=Window, ImplementedIn=Rust]
 interface RTCRtpTransceiver {
-    [ImplementedIn=Rust] readonly attribute DOMString? mid;
-    [SameObject, ImplementedIn=Rust] readonly attribute RTCRtpSender sender;
-    [SameObject, ImplementedIn=Rust] readonly attribute RTCRtpReceiver receiver;
-    [ImplementedIn=Rust] attribute RTCRtpTransceiverDirection direction;
-    [ImplementedIn=Rust] readonly attribute RTCRtpTransceiverDirection? currentDirection;
-    [ImplementedIn=Rust] undefined stop();
+    readonly attribute DOMString? mid;
+    [SameObject] readonly attribute RTCRtpSender sender;
+    [SameObject] readonly attribute RTCRtpReceiver receiver;
+    attribute RTCRtpTransceiverDirection direction;
+    readonly attribute RTCRtpTransceiverDirection? currentDirection;
+    undefined stop();
     undefined setCodecPreferences(sequence<RTCRtpCodec> codecs);
 };
 

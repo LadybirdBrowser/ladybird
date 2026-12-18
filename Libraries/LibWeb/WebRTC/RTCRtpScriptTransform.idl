@@ -11,9 +11,9 @@ dictionary WorkerAndParameters {
 
 typedef (Worker or WorkerAndParameters) WorkerOrWorkerAndParameters;
 
-[Exposed=Window]
+[Exposed=Window, ImplementedIn=Rust]
 interface RTCRtpScriptTransform {
-    [ImplementedIn=Rust] constructor(WorkerOrWorkerAndParameters workerOrWorkerAndParameters, optional any options, optional sequence<object> transfer);
+    constructor(WorkerOrWorkerAndParameters workerOrWorkerAndParameters, optional any options, optional sequence<object> transfer);
 };
 
 typedef (RTCSFrameSenderTransform or RTCRtpScriptTransform) RTCRtpSenderTransform;

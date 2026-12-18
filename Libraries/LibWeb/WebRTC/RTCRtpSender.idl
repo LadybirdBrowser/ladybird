@@ -1,15 +1,15 @@
 
 // https://w3c.github.io/webrtc-pc/#rtcrtpsender-interface
 
-[Exposed=Window, RustBindings]
+[Exposed=Window, ImplementedIn=Rust]
 interface RTCRtpSender {
-    [ImplementedIn=Rust] readonly attribute MediaStreamTrack? track;
+    readonly attribute MediaStreamTrack? track;
     [FIXME] readonly attribute RTCDtlsTransport? transport;
     static RTCRtpCapabilities? getCapabilities(DOMString kind);
-    Promise<undefined> setParameters(RTCRtpSendParameters parameters,
+    [CreatesPromise] Promise<undefined> setParameters(RTCRtpSendParameters parameters,
             optional RTCSetParameterOptions setParameterOptions = {});
     RTCRtpSendParameters getParameters();
-    Promise<undefined> replaceTrack(MediaStreamTrack? withTrack);
+    [CreatesPromise] Promise<undefined> replaceTrack(MediaStreamTrack? withTrack);
     [FIXME] undefined setStreams(MediaStream... streams);
     [FIXME] Promise<RTCStatsReport> getStats();
 };

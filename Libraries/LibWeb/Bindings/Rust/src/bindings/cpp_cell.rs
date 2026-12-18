@@ -64,6 +64,8 @@ pub(crate) mod cpp_class {
     pub(crate) enum NavigationParams {}
     /// A GC::Function<GC::Ref<WebIDL::Promise>()>, a Streams::PullAlgorithm.
     pub(crate) enum PromiseAlgorithm {}
+    /// A WebRTC::RTCPeerConnection.
+    pub(crate) enum RTCPeerConnection {}
     /// A Streams::ReadRequest.
     pub(crate) enum ReadRequest {}
     /// A Fetch::Infrastructure::ResponseView.

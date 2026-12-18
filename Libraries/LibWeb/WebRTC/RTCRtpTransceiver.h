@@ -6,81 +6,42 @@
 
 #pragma once
 
+#include <AK/Optional.h>
+#include <AK/Utf16String.h>
+#include <LibGC/Ptr.h>
 #include <LibWeb/Bindings/MediaStreamTrack.h>
-#include <LibWeb/Bindings/RTCRtpSender.h>
 #include <LibWeb/Bindings/RTCRtpTransceiver.h>
-#include <LibWeb/Bindings/Wrappable.h>
-#include <LibWeb/WebIDL/ExceptionOr.h>
+#include <LibWeb/Bindings/RustInterface.h>
+#include <LibWeb/Forward.h>
 
 namespace Web::WebRTC {
 
-class RTCPeerConnection;
-class RTCRtpReceiver;
-class RTCRtpSender;
-
-class RTCRtpTransceiver final : public Bindings::GCAllocatedWrappable {
-    WEB_WRAPPABLE(RTCRtpTransceiver, Bindings::GCAllocatedWrappable);
-    GC_DECLARE_ALLOCATOR(RTCRtpTransceiver);
+// https://w3c.github.io/webrtc-pc/#rtcrtptransceiver-interface
+// RTCRtpTransceiver is implemented in Bindings/Rust/src/web_rtc/rtc_rtp_transceiver.rs.
+class RTCRtpTransceiver final : public Bindings::RustInterfaceCell {
+    WEB_RUST_INTERFACE(RTCRtpTransceiver, rtc_rtp_transceiver)
 
 public:
-    static GC::Ref<RTCRtpTransceiver> create(RTCPeerConnection&, GC::Ref<RTCRtpSender>, GC::Ref<RTCRtpReceiver>, Bindings::RTCRtpTransceiverDirection, Bindings::MediaStreamTrackKind);
-    virtual ~RTCRtpTransceiver() override;
+    [[nodiscard]] static GC::Ref<RTCRtpTransceiver> create(RTCPeerConnection&, GC::Ref<RTCRtpSender>, GC::Ref<RTCRtpReceiver>, Bindings::RTCRtpTransceiverDirection, Bindings::MediaStreamTrackKind);
 
-    Optional<Utf16String> const& mid() const { return m_mid; }
-    void set_mid(Optional<Utf16String> mid) { m_mid = move(mid); }
-    GC::Ref<RTCRtpSender> sender() const { return m_sender; }
-    GC::Ref<RTCRtpReceiver> receiver() const { return m_receiver; }
-    Bindings::RTCRtpTransceiverDirection direction() const { return m_direction; }
+    void set_mid(Optional<Utf16String>);
+    GC::Ref<RTCRtpSender> sender() const;
+    GC::Ref<RTCRtpReceiver> receiver() const;
+    Bindings::RTCRtpTransceiverDirection direction() const;
     void set_direction(Bindings::RTCRtpTransceiverDirection);
-    Bindings::MediaStreamTrackKind kind() const { return m_kind; }
-    Optional<Bindings::RTCRtpTransceiverDirection> current_direction() const { return m_current_direction; }
-    void set_current_direction(Optional<Bindings::RTCRtpTransceiverDirection> direction) { m_current_direction = direction; }
-    bool is_stopped() const { return m_stopped; }
-    bool is_stopping() const { return m_stopping; }
+    Bindings::MediaStreamTrackKind kind() const;
+    Optional<Bindings::RTCRtpTransceiverDirection> current_direction() const;
+    void set_current_direction(Optional<Bindings::RTCRtpTransceiverDirection>);
+    Optional<Bindings::RTCRtpTransceiverDirection> fired_direction() const;
+    void set_fired_direction(Bindings::RTCRtpTransceiverDirection);
+    bool is_stopping() const;
+    bool is_stopped() const;
+    void set_receptive(bool);
 
-    u64 transceiver_id() const { return m_transceiver_id; }
-    void set_transceiver_id(u64 id) { m_transceiver_id = id; }
+    u64 transceiver_id() const;
+    void set_transceiver_id(u64);
 
-    Optional<Bindings::RTCRtpTransceiverDirection> fired_direction() const { return m_fired_direction; }
-    void set_fired_direction(Optional<Bindings::RTCRtpTransceiverDirection> d) { m_fired_direction = d; }
-
-    void set_receptive(bool v) { m_receptive = v; }
-
-    WebIDL::ExceptionOr<void> stop_method();
-    WebIDL::ExceptionOr<void> set_codec_preferences(Vector<Bindings::RTCRtpCodec>);
-
-    void stop_sending_and_receiving(bool disappear = false);
-    void stop(bool disappear = false);
-
-private:
-    explicit RTCRtpTransceiver(RTCPeerConnection&, GC::Ref<RTCRtpSender>, GC::Ref<RTCRtpReceiver>, Bindings::RTCRtpTransceiverDirection, Bindings::MediaStreamTrackKind);
-    virtual void visit_edges(Cell::Visitor&) override;
-
-    // [[Connection]]
-    GC::Ref<RTCPeerConnection> m_connection;
-    // [[Mid]]
-    Optional<Utf16String> m_mid;
-    // [[Sender]]
-    GC::Ref<RTCRtpSender> m_sender;
-    // [[Receiver]]
-    GC::Ref<RTCRtpReceiver> m_receiver;
-    // [[Direction]]
-    Bindings::RTCRtpTransceiverDirection m_direction;
-    // [[CurrentDirection]]
-    Optional<Bindings::RTCRtpTransceiverDirection> m_current_direction;
-    // [[Stopping]]
-    bool m_stopping { false };
-    // [[Stopped]]
-    bool m_stopped { false };
-    // [[Receptive]]
-    bool m_receptive { false };
-    // [[PreferredCodecs]]
-    Vector<Bindings::RTCRtpCodec> m_preferred_codecs;
-
-    Bindings::MediaStreamTrackKind m_kind;
-    u64 m_transceiver_id { 0 };
-    // [[FiredDirection]]
-    Optional<Bindings::RTCRtpTransceiverDirection> m_fired_direction;
+    void stop(bool disappear);
 };
 
 }
