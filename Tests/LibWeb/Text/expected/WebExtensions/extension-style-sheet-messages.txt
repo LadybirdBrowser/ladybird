@@ -1,0 +1,3 @@
+backgroundImage: url("moz-extension://c0ffee00-0000-4000-8000-000000000001/popup/size.svg")
+content: "$5 __MSG_unknown__"
+script: __MSG_price__

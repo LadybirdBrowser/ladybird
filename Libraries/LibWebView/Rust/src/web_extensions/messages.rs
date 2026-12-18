@@ -21,6 +21,8 @@ pub const MAX_MESSAGE_LENGTH: usize = 1024 * 1024;
 pub const MAX_CATALOG_LENGTH: usize = 16 * 1024 * 1024;
 /// The most bytes that a string of the manifest may take once its messages are put in.
 pub const MAX_LOCALIZED_LENGTH: usize = 1024 * 1024;
+/// What the name of a message follows in a text that localize() replaces it in, as in "__MSG_name__".
+pub const MESSAGE_PREFIX: &str = "__MSG_";
 
 /// The messages of one locale, by name in lowercase, as names are matched without regard to case. A message's named
 /// placeholders are already replaced by their content, which leaves only its `$1` to `$9` substitutions and `$$`.
@@ -246,12 +248,17 @@ impl LocalizedMessages {
     /// Replaces each "__MSG_name__" of the text by the message with that name, and keeps one with no such message.
     /// Nothing if the text would be longer than MAX_LOCALIZED_LENGTH.
     pub fn localize(&self, text: &str) -> Option<String> {
-        const PREFIX: &str = "__MSG_";
+        self.localize_within(text, MAX_LOCALIZED_LENGTH)
+    }
+
+    /// As localize() does, for a text that may be as long as the length.
+    pub fn localize_within(&self, text: &str, max_length: usize) -> Option<String> {
+        const PREFIX: &str = MESSAGE_PREFIX;
         const SUFFIX: &str = "__";
 
-        let mut result = String::with_capacity(text.len().min(MAX_LOCALIZED_LENGTH));
+        let mut result = String::with_capacity(text.len().min(max_length));
         let push = |result: &mut String, text: &str| {
-            if result.len() + text.len() > MAX_LOCALIZED_LENGTH {
+            if result.len() + text.len() > max_length {
                 return None;
             }
             result.push_str(text);

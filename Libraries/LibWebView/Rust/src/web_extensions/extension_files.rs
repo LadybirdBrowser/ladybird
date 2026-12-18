@@ -9,6 +9,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use super::messages::{LocalizedMessages, MESSAGE_PREFIX};
 use super::resource_path::{self, ResourcePathError};
 use super::zip_archive::{self, ArchiveError, ZipArchive};
 
@@ -36,6 +37,11 @@ pub enum FileReader {
         archive: Arc<ZipArchive>,
         name: String,
     },
+    /// A style sheet, which is read with each "__MSG_name__" in it replaced by the message with that name.
+    LocalizedStyleSheet {
+        reader: Box<FileReader>,
+        messages: Arc<LocalizedMessages>,
+    },
 }
 
 impl FileReader {
@@ -44,10 +50,20 @@ impl FileReader {
         match self {
             Self::File(path) => std::fs::metadata(path).map_or(0, |metadata| metadata.len()),
             Self::ArchiveEntry { archive, name } => archive.file_length(name).unwrap_or(0),
+            Self::LocalizedStyleSheet { reader, .. } => reader.length(),
         }
     }
 
-    /// Reads the file, if it is no longer than the length.
+    /// Whether there is a file to read, and not a directory.
+    pub fn is_file(&self) -> bool {
+        match self {
+            Self::File(path) => path.is_file(),
+            Self::ArchiveEntry { .. } => true,
+            Self::LocalizedStyleSheet { reader, .. } => reader.is_file(),
+        }
+    }
+
+    /// Reads the file, if what is read is no longer than the length.
     pub fn read_at_most(&self, max_length: u64) -> Result<Vec<u8>, ResourcePathError> {
         match self {
             Self::File(path) => resource_path::read_at_most(path, max_length),
@@ -61,6 +77,30 @@ impl FileReader {
                     None => Err(ResourcePathError::NotFound),
                 }
             }
+            Self::LocalizedStyleSheet { reader, messages } => {
+                let contents = reader.read_at_most(max_length)?;
+                if !contents
+                    .windows(MESSAGE_PREFIX.len())
+                    .any(|window| window == MESSAGE_PREFIX.as_bytes())
+                {
+                    return Ok(contents);
+                }
+                // The bytes that are not UTF-8 stay as they are, which keeps a style sheet in the encoding that it has.
+                // The name of a message is ASCII, so no such byte is within one.
+                let max_length = usize::try_from(max_length).unwrap_or(usize::MAX);
+                let mut localized = Vec::with_capacity(contents.len());
+                for chunk in contents.utf8_chunks() {
+                    let text = messages
+                        .localize_within(chunk.valid(), max_length.saturating_sub(localized.len()))
+                        .ok_or(ResourcePathError::TooLarge)?;
+                    localized.extend_from_slice(text.as_bytes());
+                    localized.extend_from_slice(chunk.invalid());
+                }
+                if localized.len() > max_length {
+                    return Err(ResourcePathError::TooLarge);
+                }
+                Ok(localized)
+            }
         }
     }
 }
@@ -72,6 +112,25 @@ impl FileReader {
 pub struct ResolvedFile {
     pub reader: FileReader,
     pub relative_path: String,
+}
+
+impl ResolvedFile {
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/Internationalization#locale-dependent_css
+    /// Has a style sheet read with the messages of the extension in it, which is how it names another file of its
+    /// extension, as "url(moz-extension://__MSG_@@extension_id__/icon.svg)". As in Firefox, a style sheet is a file
+    /// with a name that ends in ".css".
+    pub fn localized(mut self, messages: &Arc<LocalizedMessages>) -> Self {
+        let is_style_sheet = Path::new(&self.relative_path)
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("css"));
+        if is_style_sheet {
+            self.reader = FileReader::LocalizedStyleSheet {
+                reader: Box::new(self.reader),
+                messages: messages.clone(),
+            };
+        }
+        self
+    }
 }
 
 impl ExtensionFiles {
