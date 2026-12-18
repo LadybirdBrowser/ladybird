@@ -21,9 +21,14 @@
             },
             true
         );
-        button.addEventListener("test", report);
+        button.addEventListener("test", event => {
+            report(event);
+            // The same applies to the bubbling listeners as the event leaves the shadow tree.
+            section.addEventListener("test", report);
+            outer.addEventListener("test", report);
+        });
 
-        const event = new Event("test", { composed: true });
+        const event = new Event("test", { bubbles: true, composed: true });
         button.dispatchEvent(event);
         println(event.target.localName);
     });

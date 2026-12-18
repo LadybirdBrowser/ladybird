@@ -1315,6 +1315,9 @@ pub(crate) fn dispatch(
         }
 
         // 14. For each item of event's path:
+        // OPTIMIZATION: Check for listeners as we reach each ancestor. Always invoke at targets, since even an
+        //               empty invocation there can change the target that survives dispatch.
+        let can_skip_empty_ancestors = can_skip_empty_captures && event_related_target.is_none();
         let mut item_index = 0;
         let mut target_item = 0;
         while let Some(item) = event.core().path().item(item_index) {
@@ -1329,6 +1332,15 @@ pub(crate) fn dispatch(
                 if !event.core().bubbles() {
                     item_index += 1;
                     continue;
+                }
+
+                if can_skip_empty_ancestors {
+                    // SAFETY: The event's path keeps the invocation target alive.
+                    let invocation_target = unsafe { item.invocation_target() };
+                    if !invocation_target.core().may_have_listeners(types.bits, false) {
+                        item_index += 1;
+                        continue;
+                    }
                 }
 
                 // 2. Set event's eventPhase attribute to BUBBLING_PHASE.
