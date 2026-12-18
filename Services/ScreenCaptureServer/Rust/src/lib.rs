@@ -19,7 +19,11 @@ mod rust_panic;
 
 pub mod backend;
 mod entry;
+pub mod frame_rate;
 pub mod ipc_types;
+pub mod pixels;
 pub mod scaling;
+#[cfg(target_os = "macos")]
+mod screen_capture_kit;
 pub mod service;
 pub mod synthetic_backend;

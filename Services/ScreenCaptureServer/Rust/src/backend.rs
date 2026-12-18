@@ -132,11 +132,19 @@ pub trait TestHooks {
     fn resize_source(&mut self, source: &mut dyn SelectedSource, width: u32, height: u32);
 }
 
-/// The backend of a platform that has no way to capture the screen, which every platform is for now.
+/// The backend of a platform that has no way to capture the screen, which every platform but macOS is for now, and
+/// macOS too where ScreenCaptureKit cannot be loaded.
 pub struct UnavailableBackend;
 
 impl Backend for UnavailableBackend {}
 
+/// The backend that captures what the user selects in the system's picker, where the platform has one. Called on the
+/// main thread, before the sandbox applies.
 pub fn create_platform_backend() -> Box<dyn Backend> {
+    #[cfg(target_os = "macos")]
+    match crate::screen_capture_kit::ScreenCaptureKitBackend::create() {
+        Ok(backend) => return Box::new(backend),
+        Err(error) => ak::warnln!("ScreenCaptureServer: Cannot capture with ScreenCaptureKit: {error}"),
+    }
     Box::new(UnavailableBackend)
 }

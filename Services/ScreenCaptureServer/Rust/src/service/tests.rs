@@ -507,7 +507,7 @@ impl Harness {
         session_id: u64,
         configuration: StreamConfiguration,
     ) -> SurfaceKind {
-        let expected_frame_rate = crate::synthetic_backend::frame_rate(&configuration);
+        let expected_frame_rate = crate::frame_rate::frame_rate(&configuration);
         self.post_open_stream(stream_id, session_id, configuration);
         let (opened_stream_id, kind, frame_rate) = expect_stream_opened(self.next_renderer_message());
         assert_eq!(opened_stream_id, stream_id);

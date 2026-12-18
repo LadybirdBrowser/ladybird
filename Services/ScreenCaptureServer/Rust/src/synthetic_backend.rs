@@ -11,8 +11,9 @@ use crate::backend::{
     PendingSelection, SelectedSource, Selection, SelectionCompletion, SelectionError, SelectionOptions, SourceEnd,
     StreamConfiguration, StreamSink, SurfaceKind, SyntheticSelection, TestHooks,
 };
+use crate::frame_rate::frame_interval;
 use crate::scaling::scaled_frame_size;
-use ak::time::{Duration, MonotonicTime};
+use ak::time::MonotonicTime;
 use libmedia_rust::gfx::Size;
 use libmedia_rust::picture_feed::frame_storage::{FrameStorage, WeakFrameStorage};
 use std::any::Any;
@@ -36,22 +37,6 @@ pub struct Yuv {
 pub const MONITOR_COLOR: Yuv = Yuv { y: 97, u: 187, v: 69 };
 /// sRGB (215, 120, 0).
 pub const WINDOW_COLOR: Yuv = Yuv { y: 132, u: 61, v: 178 };
-
-/// The frame rate of a stream whose configuration has none.
-pub const DEFAULT_FRAME_RATE: f64 = 30.0;
-const MIN_FRAME_RATE: f64 = 1.0;
-const MAX_FRAME_RATE: f64 = 60.0;
-
-pub fn frame_rate(configuration: &StreamConfiguration) -> f64 {
-    configuration
-        .max_frame_rate
-        .unwrap_or(DEFAULT_FRAME_RATE)
-        .clamp(MIN_FRAME_RATE, MAX_FRAME_RATE)
-}
-
-fn frame_interval(configuration: &StreamConfiguration) -> Duration {
-    Duration::from_seconds_f64(frame_rate(configuration).recip())
-}
 
 #[derive(Clone)]
 enum FrameClock {
