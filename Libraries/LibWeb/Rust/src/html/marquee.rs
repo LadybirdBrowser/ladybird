@@ -233,11 +233,10 @@ pub(crate) fn set_loop(main_thread: &mut MainThread<'_>, marquee: NodeRef, value
     if value == loop_count(main_thread, marquee) || (value <= 0 && value != -1) {
         return;
     }
-    const LOOP: usize = ak::utf16_short_string_raw("loop").expect("loop is a short string");
     set_an_attribute_value(
         main_thread,
         marquee,
-        LOOP,
+        ak::fly_string_raw!("loop"),
         ak::Utf16String::from_utf8(&value.to_string()),
         0,
         0,

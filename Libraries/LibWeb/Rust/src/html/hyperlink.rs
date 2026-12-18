@@ -63,10 +63,10 @@ use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
-/// The href attribute, a short string, which is its own interned string.
-const HREF: usize = ak::utf16_short_string_raw("href").expect("href is a short string");
-/// The xlink prefix, a short string, which is its own interned string.
-const XLINK: usize = ak::utf16_short_string_raw("xlink").expect("xlink is a short string");
+/// The raw word of the interned string of the href attribute.
+const HREF: usize = ak::fly_string_raw!("href");
+/// The raw word of the interned string of the xlink prefix.
+const XLINK: usize = ak::fly_string_raw!("xlink");
 /// https://infra.spec.whatwg.org/#xlink-namespace
 pub(crate) const XLINK_NAMESPACE: &str = "http://www.w3.org/1999/xlink";
 

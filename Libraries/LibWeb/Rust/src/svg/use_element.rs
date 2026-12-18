@@ -69,8 +69,8 @@ unsafe extern "C" {
     fn web_svg_resource_document_document(resource_document: NonNull<c_void>) -> RawNullableNodeRef;
 }
 
-const WIDTH: usize = ak::utf16_short_string_raw("width").expect("width is a short string");
-const HEIGHT: usize = ak::utf16_short_string_raw("height").expect("height is a short string");
+const WIDTH: usize = ak::fly_string_raw!("width");
+const HEIGHT: usize = ak::fly_string_raw!("height");
 
 #[derive(Clone, Copy)]
 enum Dimension {
