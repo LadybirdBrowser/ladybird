@@ -480,11 +480,9 @@ set(SOURCES
     WebIDL/CallbackType.cpp
     WebIDL/DOMException.cpp
     WebIDL/Promise.cpp
-    WebIDL/QuotaExceededError.cpp
     WebRTC/RTCDataChannel.cpp
     WebRTC/RTCEncodedAudioFrame.cpp
     WebRTC/RTCEncodedVideoFrame.cpp
-    WebRTC/RTCError.cpp
     WebRTC/RTCPeerConnection.cpp
     WebRTC/RTCRtpCapabilities.cpp
     WebRTC/RTCRtpReceiver.cpp

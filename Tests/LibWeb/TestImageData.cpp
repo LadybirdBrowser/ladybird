@@ -30,9 +30,9 @@ TEST_CASE(construct_rejects_detached_uint8_clamped_array)
     )~~~"_utf16);
 
     EXPECT(thrown.type == Web::Bindings::ScriptResultForTesting::Type::Object);
-    auto* exception = as_if<Web::WebIDL::DOMException>(thrown.wrappable.ptr());
-    EXPECT(exception);
-    EXPECT_EQ(exception->name(), "InvalidStateError"_utf16_fly_string);
+    EXPECT_EQ(thrown.string, "[object DOMException]"_utf16);
+    VERIFY(thrown.rust_interface_cell);
+    EXPECT_EQ(static_cast<Web::WebIDL::DOMException&>(*thrown.rust_interface_cell).name(), "InvalidStateError"_utf16);
 }
 
 TEST_CASE(construct_views_the_pixels_of_its_data)

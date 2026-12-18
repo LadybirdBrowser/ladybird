@@ -15,7 +15,7 @@ use crate::bindings::conversions::BufferSource;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::promise::promise_from_abi;
 use crate::bindings::world::StoredPromise;
-use crate::webidl::dom_exception::DOMExceptionFields;
+use crate::webidl::dom_exception::AnyDOMException;
 
 unsafe extern "C" {
     /// Calls a GC::Function<GC::Ref<WebIDL::Promise>()>.
@@ -131,9 +131,8 @@ enum StreamError {
 
 impl StreamError {
     fn of(error: Value) -> Self {
-        let is_abort_error = error.is_object()
-            && DOMExceptionFields::of_if_dom_exception(error.as_object())
-                .is_some_and(|fields| fields.name == "AbortError");
+        let is_abort_error =
+            AnyDOMException::of_value(error).is_some_and(|exception| *exception.name_string() == "AbortError");
         if is_abort_error { Self::AbortError } else { Self::Other }
     }
 }

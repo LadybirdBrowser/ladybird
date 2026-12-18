@@ -100,6 +100,10 @@ impl<'a, 'memory> SerializationWriter<'a, 'memory> {
         self.serialized().encode_i64(value);
     }
 
+    pub(crate) fn write_optional_f64(&mut self, value: Option<f64>) {
+        self.serialized().encode_optional_f64(value);
+    }
+
     pub(crate) fn write_optional_u64(&mut self, value: Option<u64>) {
         self.serialized().encode_optional_u64(value);
     }
@@ -214,6 +218,10 @@ impl<'a, 'vm, 'memory> SerializationReader<'a, 'vm, 'memory> {
 
     pub(crate) fn read_i64(&mut self) -> WebIdlResult<i64> {
         self.serialized().decode_i64()
+    }
+
+    pub(crate) fn read_optional_f64(&mut self) -> WebIdlResult<Option<f64>> {
+        self.serialized().decode_optional_f64()
     }
 
     pub(crate) fn read_optional_u64(&mut self) -> WebIdlResult<Option<u64>> {

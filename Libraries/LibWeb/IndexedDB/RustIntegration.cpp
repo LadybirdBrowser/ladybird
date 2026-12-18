@@ -17,8 +17,6 @@
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/Page/Page.h>
-#include <LibWeb/WebIDL/DOMException.h>
-#include <LibWeb/WebIDL/QuotaExceededError.h>
 #include <LibWebCommon/IndexedDB/TransactionChanges.h>
 
 // What the Rust implementation of IndexedDB asks of LibWeb's C++ code, declared on the Rust side in
@@ -30,8 +28,6 @@ extern "C" {
 
 void web_rust_indexed_db_close_collected_connections();
 void web_indexed_db_enqueue_close_collected_connections();
-void* web_indexed_db_create_dom_exception(ReadonlyBytes name, FlatPtr message);
-void* web_indexed_db_dom_exception_of_wrappable(Bindings::Wrappable*);
 void web_indexed_db_queue_a_database_task(void* cell, void (*steps)(void*));
 void* web_indexed_db_current_event_loop();
 bool web_indexed_db_devtools_client_is_active(HTML::EnvironmentSettingsObject*);
@@ -52,20 +48,6 @@ void web_indexed_db_enqueue_close_collected_connections()
     GC::Heap::the().enqueue_post_gc_task([] {
         web_rust_indexed_db_close_collected_connections();
     });
-}
-
-void* web_indexed_db_create_dom_exception(ReadonlyBytes name, FlatPtr message)
-{
-    auto message_string = Utf16String::from_raw(message);
-    // NB: QuotaExceededError is an interface of its own, rather than a name a DOMException can have.
-    if (name == "QuotaExceededError"sv.bytes())
-        return WebIDL::QuotaExceededError::create(message_string).ptr();
-    return WebIDL::DOMException::create(Utf16FlyString::from_utf8_without_validation(name), message_string).ptr();
-}
-
-void* web_indexed_db_dom_exception_of_wrappable(Bindings::Wrappable* wrappable)
-{
-    return as_if<WebIDL::DOMException>(wrappable);
 }
 
 // https://w3c.github.io/IndexedDB/#queue-a-database-task

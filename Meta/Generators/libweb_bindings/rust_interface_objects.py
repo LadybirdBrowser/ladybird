@@ -308,14 +308,9 @@ fn initialize_{name}_constructor(vm: &Vm, _realm: Gc<Realm>, object: Gc<Object>)
             return
 
         out.write(f"fn initialize_{name}_prototype(vm: &Vm, realm: Gc<Realm>, object: Gc<Object>) {{\n")
-        if interface.name == "DOMException":
-            # https://webidl.spec.whatwg.org/#es-DOMException-specialness
-            # Object.getPrototypeOf(DOMException.prototype) === Error.prototype
-            out.write("    object.set_prototype(vm, Some(realm.intrinsics().error_prototype(vm)));\n")
-        else:
-            out.write(
-                f"    set_interface_prototype_object_prototype(vm, realm, object, {self.interface_name_of(interface.parent_name)});\n"
-            )
+        out.write(
+            f"    set_interface_prototype_object_prototype(vm, realm, object, {self.interface_name_of(interface.parent_name)});\n"
+        )
         if interface_supports_named_properties(interface):
             out.write(f"    object.set_prototype(vm, Some(named_properties_object(vm, realm, {id})));\n")
         if "Global" not in interface.extended_attributes:

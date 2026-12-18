@@ -15,13 +15,12 @@ use ak::Utf16String;
 use libjs_rust::api::{Gc, GcRefCell, MarkedVec, Realm, Trace, Vm};
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::html::dom_string_list::DOMStringList;
-use crate::indexed_db::cpp::{DomException, devtools_client_is_active, notify_devtools_of_committed_changes};
+use crate::indexed_db::cpp::{devtools_client_is_active, notify_devtools_of_committed_changes};
 use crate::indexed_db::idb_database::{IDBDatabase, IDBTransactionDurability};
 use crate::indexed_db::idb_index::IDBIndex;
 use crate::indexed_db::idb_object_store::{IDBObjectStore, invalid_state_error, not_found_error};
@@ -31,6 +30,7 @@ use crate::indexed_db::internal::mutation_log::{MutationLog, MutationLogRef, Tra
 use crate::indexed_db::internal::object_store::ObjectStoreRef;
 use crate::indexed_db::internal::request_list::RequestList;
 use crate::indexed_db::remote;
+use crate::webidl::dom_exception::AnyDOMException;
 use libwebcommon_rust::indexed_db::backend::{Mode, Request};
 
 /// The enumeration IDBTransactionMode of IndexedDB/IDBTransaction.idl.
@@ -77,7 +77,7 @@ pub(crate) struct IDBTransaction {
     state: Cell<TransactionState>,
 
     // A transaction has a error which is set if the transaction is aborted.
-    error: GcRefCell<Option<DomException>>,
+    error: GcRefCell<Option<AnyDOMException>>,
 
     // A transaction has an associated upgrade request
     associated_request: Cell<Option<AnyIDBRequest>>,
@@ -204,7 +204,7 @@ impl IDBTransaction {
         self.state.get()
     }
 
-    pub(crate) fn error_object(&self) -> Option<DomException> {
+    pub(crate) fn error_object(&self) -> Option<AnyDOMException> {
         self.error.borrow().clone()
     }
 
@@ -238,7 +238,7 @@ impl IDBTransaction {
         self.cleanup_event_loop.borrow().as_ref().map(CppCell::as_ptr)
     }
 
-    pub(crate) fn set_error(&self, vm: &Vm, error: Option<DomException>) {
+    pub(crate) fn set_error(&self, vm: &Vm, error: Option<AnyDOMException>) {
         *self.error.borrow_mut(vm) = error;
     }
 
@@ -431,8 +431,8 @@ impl IDBTransaction {
         Ok(self.connection)
     }
 
-    pub(crate) fn error(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<CppInterface>> {
-        Ok(self.error_object().map(|error| error.wrapper(cx)))
+    pub(crate) fn error(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<AnyDOMException>> {
+        Ok(self.error_object())
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbtransaction-abort

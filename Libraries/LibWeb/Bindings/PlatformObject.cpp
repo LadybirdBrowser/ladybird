@@ -7,21 +7,14 @@
 #include <AK/TypeCasts.h>
 #include <LibWeb/Bindings/PlatformObject.h>
 #include <LibWeb/Bindings/Wrappable.h>
-#include <LibWeb/WebIDL/DOMException.h>
 
 namespace Web::Bindings {
 
 // What the internal methods of platform objects, which the Rust bindings define in
 // Libraries/LibWeb/Bindings/Rust/src/bindings/platform_object.rs, ask LibWeb's C++ for.
 extern "C" {
-void* web_bindings_dom_exception_error_data(WebIDL::DOMException*);
 bool web_bindings_wrappable_for_each_supported_property_name(Wrappable*, void* context, bool (*callback)(void* context, FlatPtr name));
 bool web_bindings_wrappable_is_supported_property_name(Wrappable*, FlatPtr name);
-}
-
-void* web_bindings_dom_exception_error_data(WebIDL::DOMException* exception)
-{
-    return &exception->error_data();
 }
 
 // Calls the callback with each supported property name, which it lends as the raw word of an AK::Utf16FlyString, until

@@ -4,36 +4,31 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibWeb/Bindings/DOMException.h>
-#include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/WebIDL/DOMException.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
 
 namespace Web::WebIDL {
 
-GC_DEFINE_ALLOCATOR(DOMException);
-
-// Called on the Rust bindings, in Bindings/Rust/src/webidl/dom_exception.rs.
-extern "C" GC::ForeignCell* web_dom_exception_capture_error_data();
+// Defined in Bindings/Rust/src/webidl/dom_exception.rs.
+extern "C" {
+DOMException* web_dom_exception_create(FlatPtr name, FlatPtr message);
+FlatPtr web_dom_exception_name(DOMException const*);
+FlatPtr web_dom_exception_message(DOMException const*);
+}
 
 GC::Ref<DOMException> DOMException::create(Utf16FlyString name, Utf16String const& message)
 {
-    return GC::Heap::the().allocate<DOMException>(move(name), message);
+    return *web_dom_exception_create(name.to_utf16_string().into_raw(), Utf16String { message }.into_raw());
 }
 
-DOMException::DOMException(Utf16FlyString name, Utf16String const& message)
-    : m_error_data(*web_dom_exception_capture_error_data())
-    , m_name(move(name))
-    , m_message(message)
+Utf16String DOMException::name() const
 {
+    return Utf16String::from_raw(web_dom_exception_name(this));
 }
 
-DOMException::~DOMException() = default;
-
-void DOMException::visit_edges(GC::Cell::Visitor& visitor)
+Utf16String DOMException::message() const
 {
-    Base::visit_edges(visitor);
-    visitor.visit(m_error_data);
+    return Utf16String::from_raw(web_dom_exception_message(this));
 }
 
 }
@@ -57,44 +52,4 @@ Utf16String pending_javascript_exception_message()
     return Utf16String::adopt_raw(web_bindings_pending_exception_message());
 }
 
-}
-
-// What the serialization steps of DOMException, which run in Rust (Libraries/LibWeb/Bindings/Rust/src/webidl), read of a
-// DOMException and create one with. Rust owns the strings that it reads, and lends those that it creates one with.
-extern "C" {
-
-bool web_dom_exception_name_and_message(Web::Bindings::Wrappable*, FlatPtr* name, FlatPtr* message);
-
-// Called by the Rust bindings of DOMException, which own the string this returns and lend those it takes.
-WEB_API FlatPtr web_dom_exception_name(Web::WebIDL::DOMException const*);
-WEB_API FlatPtr web_dom_exception_message(Web::WebIDL::DOMException const*);
-WEB_API Web::WebIDL::DOMException* web_dom_exception_create_for_constructor(FlatPtr message, FlatPtr name);
-}
-
-FlatPtr web_dom_exception_name(Web::WebIDL::DOMException const* exception)
-{
-    return exception->name().to_utf16_string().into_raw();
-}
-
-FlatPtr web_dom_exception_message(Web::WebIDL::DOMException const* exception)
-{
-    return exception->message().to_utf16_string().into_raw();
-}
-
-Web::WebIDL::DOMException* web_dom_exception_create_for_constructor(FlatPtr message, FlatPtr name)
-{
-    auto name_string = Utf16String::from_raw(name);
-    auto exception = Web::WebIDL::DOMException::create(Utf16FlyString::from_utf16(name_string.utf16_view()), Utf16String::from_raw(message));
-    return exception.ptr();
-}
-
-// Writes the name and the message of the wrappable if it is a DOMException, and returns whether it is one.
-bool web_dom_exception_name_and_message(Web::Bindings::Wrappable* wrappable, FlatPtr* name, FlatPtr* message)
-{
-    auto const* exception = as_if<Web::WebIDL::DOMException>(wrappable);
-    if (!exception)
-        return false;
-    *name = exception->name().to_utf16_string().into_raw();
-    *message = exception->message().to_utf16_string().into_raw();
-    return true;
 }

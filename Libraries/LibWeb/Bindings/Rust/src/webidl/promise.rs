@@ -22,6 +22,7 @@ use crate::bindings::callback::CallbackFunction;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::dom_node::{hook_exception_in_realm, wrap_wrappable};
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
+use crate::bindings::interface::InterfaceCell;
 use crate::bindings::pending_exception::take_pending_exception;
 use crate::bindings::promise::{
     ReactionSteps, WebIdlPromise, create_promise, create_rejected_promise, create_resolved_promise,
@@ -31,6 +32,7 @@ use crate::bindings::promise::{
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::with_call_context;
 use crate::bindings::wrapper::wrap_rust_interface_object;
+use crate::webidl::dom_exception::AnyDOMException;
 
 unsafe extern "C" {
     /// Performs the WebIDL::ReactionSteps. Writes the promise that they return, or puts what the steps threw into the
@@ -88,17 +90,16 @@ pub extern "C" fn web_webidl_create_promise_resolved_with_undefined(
     promise_into_abi(create_resolved_promise(vm, realm, Value::UNDEFINED))
 }
 
-/// create_rejected_promise(), for C++, with the wrapper of a DOMException, whose cell starts at `exception`, in the
-/// wrapper world of the realm: https://webidl.spec.whatwg.org/#a-promise-rejected-with
+/// create_rejected_promise(), for C++, with the wrapper of a DOMException in the wrapper world of the realm:
+/// https://webidl.spec.whatwg.org/#a-promise-rejected-with
 #[unsafe(no_mangle)]
 pub extern "C" fn web_webidl_create_promise_rejected_with_dom_exception(
     settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
-    exception: NonNull<c_void>,
+    exception: &InterfaceCell,
 ) -> *mut c_void {
     let vm = Vm::of_this_thread();
     let realm = realm_of_settings(settings);
-    // SAFETY: C++ lends the start of the cell of a live DOMException.
-    let wrapper = unsafe { with_call_context(vm, realm, |cx| wrap_wrappable(cx, exception)) };
+    let wrapper = with_call_context(vm, realm, |cx| AnyDOMException::of_cell(exception).wrap(cx));
     promise_into_abi(create_rejected_promise(vm, realm, Value::from_object(wrapper)))
 }
 
@@ -237,21 +238,19 @@ pub extern "C" fn web_webidl_create_promise_resolved_with_wrappable(
     promise_into_abi(create_resolved_promise(vm, realm, Value::from_object(wrapper)))
 }
 
-/// reject_promise(), for C++, with the wrapper of a DOMException, whose cell starts at `exception`, in the wrapper
-/// world of the realm of the settings object, or of the realm of the promise if there is no settings object:
-/// https://webidl.spec.whatwg.org/#reject
+/// reject_promise(), for C++, with the wrapper of a DOMException in the wrapper world of the realm of the settings
+/// object, or of the realm of the promise if there is no settings object: https://webidl.spec.whatwg.org/#reject
 #[unsafe(no_mangle)]
 pub extern "C" fn web_webidl_reject_promise_with_dom_exception(
     settings: Option<&LentCppCell<cpp_class::EnvironmentSettingsObject>>,
     promise: *mut c_void,
-    exception: NonNull<c_void>,
+    exception: &InterfaceCell,
 ) {
     let vm = Vm::of_this_thread();
     // SAFETY: C++ lends a live promise.
     let promise = unsafe { promise_from_abi(promise) };
     let realm = settings.map_or_else(|| promise_realm(promise), realm_of_settings);
-    // SAFETY: C++ lends the start of the cell of a live DOMException.
-    let wrapper = unsafe { with_call_context(vm, realm, |cx| wrap_wrappable(cx, exception)) };
+    let wrapper = with_call_context(vm, realm, |cx| AnyDOMException::of_cell(exception).wrap(cx));
     reject_promise(vm, promise, Value::from_object(wrapper));
 }
 

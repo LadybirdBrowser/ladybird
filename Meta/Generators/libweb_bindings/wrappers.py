@@ -202,9 +202,6 @@ LOCATION_WRAPPER_HOOKS = "web_html_location_wrapper_hooks"
 def wrapper_host_class_hooks(context: GenerationContext, interface: Interface) -> str:
     if interface.name == "Location":
         return LOCATION_WRAPPER_HOOKS
-    interfaces = interface_and_inherited_interfaces(context, interface)
-    if any(interface_in_chain.name == "DOMException" for interface_in_chain in interfaces):
-        return "web_bindings_dom_exception_wrapper_hooks"
     legacy_platform_object_info_fields_of_wrapper = legacy_platform_object_info_fields(context, interface)
     if legacy_platform_object_info_fields_of_wrapper is None:
         return "web_bindings_platform_object_hooks"

@@ -18,17 +18,17 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::{EmbedderCell, Gc, GcRefCell, GcWeak, Realm, Trace, Value, Vm};
 
-use crate::bindings::conversions::{CppInterface, ToJs};
+use crate::bindings::conversions::ToJs;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Inherits, Ref, Wrappable, Wrapped, allocate};
 use crate::bindings::world::{self, BrandedCallContext, StoredValue};
 use crate::bindings::{Exception, WebIdlResult};
-use crate::indexed_db::cpp::DomException;
 use crate::indexed_db::idb_cursor::AnyIDBCursor;
 use crate::indexed_db::idb_index::IDBIndex;
 use crate::indexed_db::idb_object_store::IDBObjectStore;
 use crate::indexed_db::idb_open_db_request::IDBOpenDBRequest;
 use crate::indexed_db::idb_transaction::IDBTransaction;
+use crate::webidl::dom_exception::AnyDOMException;
 
 /// The enumeration IDBRequestReadyState of IndexedDB/IDBRequest.idl.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -70,7 +70,7 @@ pub(crate) struct IDBRequest {
 
     // A request has a result and an error
     result: Cell<StoredValue>,
-    error: GcRefCell<Option<DomException>>,
+    error: GcRefCell<Option<AnyDOMException>>,
 
     // A request has a source object.
     source: Cell<IDBRequestSource>,
@@ -160,7 +160,7 @@ impl IDBRequest {
         self.result.set(result.into());
     }
 
-    pub(crate) fn set_error(&self, vm: &Vm, error: Option<DomException>) {
+    pub(crate) fn set_error(&self, vm: &Vm, error: Option<AnyDOMException>) {
         *self.error.borrow_mut(vm) = error;
     }
 
@@ -185,7 +185,7 @@ impl IDBRequest {
     }
 
     /// The error, without the done flag check of the getter.
-    pub(crate) fn error_object(&self) -> Option<DomException> {
+    pub(crate) fn error_object(&self) -> Option<AnyDOMException> {
         self.error.borrow().clone()
     }
 
@@ -211,7 +211,7 @@ impl IDBRequest {
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbrequest-error
-    pub(crate) fn error(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<CppInterface>> {
+    pub(crate) fn error(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<AnyDOMException>> {
         // 1. If this's done flag is false, then throw an "InvalidStateError" DOMException.
         if !self.done.get() {
             return Err(Exception::Dom(
@@ -221,7 +221,7 @@ impl IDBRequest {
         }
 
         // 2. Return this's error, or null if no error occurred.
-        Ok(self.error_object().map(|error| error.wrapper(cx)))
+        Ok(self.error_object())
     }
 
     pub(crate) fn source(

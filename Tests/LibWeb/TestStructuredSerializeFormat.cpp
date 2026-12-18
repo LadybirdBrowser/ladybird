@@ -21,7 +21,6 @@
 #include <LibWeb/HTML/ImageBitmap.h>
 #include <LibWeb/HTML/MessagePort.h>
 #include <LibWeb/WebIDL/DOMException.h>
-#include <LibWeb/WebIDL/QuotaExceededError.h>
 
 #if !defined(AK_OS_WINDOWS)
 #    include <fcntl.h>
@@ -869,7 +868,7 @@ TEST_CASE(webidl_serializables_encode_to_frozen_bytes)
     }
 
     {
-        auto error = Web::WebIDL::QuotaExceededError::create("over"_utf16);
+        auto error = create_test_value(test_settings(), "new QuotaExceededError(\"over\")"sv);
         Vector<u8> body;
         append_storage_string(body, "QuotaExceededError"sv);
         append_storage_string(body, "over"sv);

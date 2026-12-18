@@ -63,7 +63,7 @@ use libweb_rust::dom::bindings::{
 };
 
 use crate::bindings::world::BrandedCallContext;
-use crate::webidl::dom_exception::{self, DOMExceptionFields};
+use crate::webidl::dom_exception;
 
 /// Runs the steps of a [CEReactions] construct, https://html.spec.whatwg.org/multipage/custom-elements.html#cereactions
 /// An exception of the steps is in the result, which the caller rethrows after the reactions ran.
@@ -161,13 +161,11 @@ impl Exception {
             Self::Thrown(throw) => Throw::new(world::value_for_world_of_realm(vm, cx.realm(), throw.value())),
             Self::TypeError(message) => thrown(vm.throw_completion_with_utf16_message(ErrorKind::TypeError, message)),
             Self::RangeError(message) => thrown(vm.throw_completion_with_utf16_message(ErrorKind::RangeError, message)),
-            Self::Dom(name, message) => {
-                let fields = DOMExceptionFields {
-                    name: Utf16String::from_utf8(name),
-                    message,
-                };
-                Throw::new(Value::from_object(dom_exception::create(cx.realm(), &fields)))
-            }
+            Self::Dom(name, message) => Throw::new(Value::from_object(dom_exception::create(
+                cx.realm(),
+                Utf16String::from_utf8(name),
+                message,
+            ))),
         }
     }
 }

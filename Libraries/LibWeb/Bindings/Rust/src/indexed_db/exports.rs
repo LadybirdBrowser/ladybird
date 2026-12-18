@@ -23,7 +23,6 @@ use crate::bindings::lent_string::LentUtf16String;
 use crate::bindings::world::with_call_context;
 use crate::html::structured_serialize::{structured_deserialize_for_storage, structured_serialize_for_storage};
 use crate::indexed_db::client;
-use crate::indexed_db::cpp::DomException;
 use crate::indexed_db::cpp::json_value_of_key;
 use crate::indexed_db::idb_record::StorageSerializationRecord;
 use crate::indexed_db::idb_transaction::TransactionState;
@@ -34,6 +33,7 @@ use crate::indexed_db::internal::algorithms::{
 use crate::indexed_db::remote::{self, key_path_from, name_from, string_from};
 use crate::indexed_db::remote_ops::inject_a_generated_key;
 use crate::infra::json::serialize_a_javascript_value_to_a_json_string;
+use crate::webidl::dom_exception::AnyDOMException;
 use std::rc::Rc;
 
 /// https://w3c.github.io/IndexedDB/#cleanup-indexed-database-transactions
@@ -73,7 +73,7 @@ pub extern "C" fn web_rust_indexed_db_close_all_connections(
         abort_a_transaction(
             vm,
             transaction,
-            Some(DomException::create("AbortError", "The document unloaded")),
+            Some(AnyDOMException::create("AbortError", "The document unloaded")),
         );
     }
     for connection in remote::connections_of_realm(vm, realm).values().iter().copied() {

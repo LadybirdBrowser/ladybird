@@ -1072,7 +1072,7 @@ def rust_type(idl_type: IDLType, context: GenerationContext, what: str, is_resul
         return callback_interface_rust_type()
     interface = rust_interface(idl_type, context)
     if interface is not None:
-        if interface.name == "Event":
+        if interface.name in ("DOMException", "Event"):
             return rust_any_interface_path(interface)
         if inheriting_interfaces(interface, context) and not is_result:
             # NB: An object of such a type is a cell of any of several classes, which Ref<T> cannot express. An object

@@ -35,7 +35,6 @@ use crate::file_api::blob::{AnyBlob, Blob};
 use crate::file_api::file::File;
 use crate::html::dom_string_list::DOMStringList;
 use crate::html::structured_serialize::{structured_deserialize_for_storage, structured_serialize_for_storage};
-use crate::indexed_db::cpp::DomException;
 use crate::indexed_db::idb_cursor::IDBCursorDirection;
 use crate::indexed_db::idb_database::{ConnectionState, IDBDatabase, IDBTransactionDurability};
 use crate::indexed_db::idb_key_range::{IDBKeyRange, key_range_from_value};
@@ -53,6 +52,7 @@ use crate::indexed_db::internal::object_store::ObjectStoreRef;
 use crate::indexed_db::remote;
 use crate::indexed_db::remote_ops;
 use crate::storage_api::storage_key::StorageKey;
+use crate::webidl::dom_exception::AnyDOMException;
 use libwebcommon_rust::indexed_db::backend::{Error as BackendError, Operation as BackendOperation, OperationResult};
 
 /// A key path, https://w3c.github.io/IndexedDB/#key-path-construct: a string or a list of strings.
@@ -70,7 +70,7 @@ fn strictly_split_key_path(key_path: &Utf16String) -> Vec<Utf16String> {
         .collect()
 }
 
-pub(crate) type OpenResult = Result<Ref<IDBDatabase>, DomException>;
+pub(crate) type OpenResult = Result<Ref<IDBDatabase>, AnyDOMException>;
 
 // https://w3c.github.io/IndexedDB/#open-a-database-connection
 pub(crate) fn open_a_database_connection(
@@ -85,7 +85,10 @@ pub(crate) fn open_a_database_connection(
     let Some(client_id) = remote::client_for(vm, realm) else {
         on_complete.call(
             vm,
-            Err(DomException::create("UnknownError", "The databases can't be reached")),
+            Err(AnyDOMException::create(
+                "UnknownError",
+                "The databases can't be reached",
+            )),
         );
         return;
     };
@@ -120,7 +123,7 @@ pub(crate) fn run_upgrade_for_backend(
                 // NB: A connection that close() was called on during the upgrade closes once the upgrade transaction
                 //     finishes, which is now, so its close pending flag counts here.
                 if connection.state() == ConnectionState::Closed || connection.close_pending() {
-                    on_complete.call(vm, Err(DomException::create("AbortError", "Connection was closed")));
+                    on_complete.call(vm, Err(AnyDOMException::create("AbortError", "Connection was closed")));
                     return;
                 }
 
@@ -133,7 +136,7 @@ pub(crate) fn run_upgrade_for_backend(
                         Some(create_function(vm, on_complete, |vm, &on_complete, ()| {
                             on_complete.call(
                                 vm,
-                                Err(DomException::create("AbortError", "Upgrade transaction was aborted")),
+                                Err(AnyDOMException::create("AbortError", "Upgrade transaction was aborted")),
                             );
                         })),
                         false,
@@ -338,7 +341,7 @@ pub(crate) fn close_a_database_connection(
             abort_a_transaction(
                 vm,
                 *transaction,
-                Some(DomException::create("AbortError", "Connection was closed")),
+                Some(AnyDOMException::create("AbortError", "Connection was closed")),
             );
         }
     }
@@ -443,7 +446,7 @@ pub(crate) fn upgrade_a_database(
                     request.set_done(true);
                     request.set_error(
                         vm,
-                        Some(DomException::create("AbortError", "Upgrade transaction was aborted")),
+                        Some(AnyDOMException::create("AbortError", "Upgrade transaction was aborted")),
                     );
                     connection.wait_for_transactions_to_finish(vm, &[transaction], on_complete);
                     return;
@@ -485,7 +488,7 @@ pub(crate) fn upgrade_a_database(
                         abort_a_transaction(
                             vm,
                             transaction,
-                            Some(DomException::create(
+                            Some(AnyDOMException::create(
                                 "AbortError",
                                 "Version change event threw an exception",
                             )),
@@ -511,7 +514,7 @@ pub(crate) fn upgrade_a_database(
     );
 }
 
-pub(crate) type DeleteResult = Result<u64, DomException>;
+pub(crate) type DeleteResult = Result<u64, AnyDOMException>;
 
 // https://w3c.github.io/IndexedDB/#delete-a-database
 pub(crate) fn delete_a_database(
@@ -525,7 +528,10 @@ pub(crate) fn delete_a_database(
     let Some(client_id) = remote::client_for(vm, realm) else {
         on_complete.call(
             vm,
-            Err(DomException::create("UnknownError", "The databases can't be reached")),
+            Err(AnyDOMException::create(
+                "UnknownError",
+                "The databases can't be reached",
+            )),
         );
         return;
     };
@@ -584,7 +590,7 @@ fn abort_an_upgrade_transaction(vm: &Vm, transaction: Ref<IDBTransaction>) {
 }
 
 // https://w3c.github.io/IndexedDB/#abort-a-transaction
-pub(crate) fn abort_a_transaction(vm: &Vm, transaction: Ref<IDBTransaction>, error: Option<DomException>) {
+pub(crate) fn abort_a_transaction(vm: &Vm, transaction: Ref<IDBTransaction>, error: Option<AnyDOMException>) {
     // NOTE: This is not spec'ed anywhere, but we need to know IF the transaction was aborted.
     transaction.set_aborted(true);
 
@@ -634,7 +640,10 @@ pub(crate) fn abort_a_transaction(vm: &Vm, transaction: Ref<IDBTransaction>, err
                 request.set_result(Value::UNDEFINED);
 
                 // 6.3. Set request’s error to a newly created "AbortError" DOMException.
-                request.set_error(vm, Some(DomException::create("AbortError", "Transaction was aborted")));
+                request.set_error(
+                    vm,
+                    Some(AnyDOMException::create("AbortError", "Transaction was aborted")),
+                );
 
                 // 6.4. Fire an event named error at request with its bubbles and cancelable
                 //      attributes initialized to true.
@@ -685,7 +694,7 @@ pub(crate) fn abort_a_transaction(vm: &Vm, transaction: Ref<IDBTransaction>, err
                 // x. Set transaction's associated request's error to a newly created "AbortError" DOMException.
                 request.set_error(
                     vm,
-                    Some(DomException::create("AbortError", "Upgrade transaction was aborted")),
+                    Some(AnyDOMException::create("AbortError", "Upgrade transaction was aborted")),
                 );
 
                 // 7.3.4. Set request’s processed flag to false.
@@ -1282,7 +1291,7 @@ pub(crate) fn fire_an_error_event(vm: &Vm, request: AnyIDBRequest) {
             abort_a_transaction(
                 vm,
                 transaction,
-                Some(DomException::create(
+                Some(AnyDOMException::create(
                     "AbortError",
                     "Error event interrupted by exception",
                 )),
@@ -1334,7 +1343,7 @@ pub(crate) fn fire_a_success_event(vm: &Vm, request: AnyIDBRequest) {
             abort_a_transaction(
                 vm,
                 transaction,
-                Some(DomException::create("AbortError", "An error occurred")),
+                Some(AnyDOMException::create("AbortError", "An error occurred")),
             );
             return;
         }
@@ -1393,7 +1402,7 @@ pub(crate) fn asynchronously_execute_a_remote_request(
                     return;
                 }
                 let result = match result {
-                    Ok(result) => convert_result(vm, conversion, result).map_err(DomException::from_exception),
+                    Ok(result) => convert_result(vm, conversion, result).map_err(AnyDOMException::from_exception),
                     Err(error) => Err(remote::dom_exception_from(&error)),
                 };
 
@@ -1432,7 +1441,7 @@ pub(crate) fn asynchronously_execute_a_remote_request(
                                 abort_a_transaction(
                                     vm,
                                     transaction,
-                                    Some(DomException::create(
+                                    Some(AnyDOMException::create(
                                         "AbortError",
                                         "The document is no longer fully active",
                                     )),
@@ -1628,7 +1637,7 @@ pub(crate) fn queue_the_creation_of_an_index(vm: &Vm, handle: Ref<IDBObjectStore
                                         ))
                                     })
                                     .collect::<WebIdlResult<Vec<_>>>()
-                                    .map_err(DomException::from_exception)
+                                    .map_err(AnyDOMException::from_exception)
                             })
                         })
                     }
@@ -1695,7 +1704,12 @@ pub(crate) fn queue_the_creation_of_an_index(vm: &Vm, handle: Ref<IDBObjectStore
 /// backend performed the failed operation only after those events.
 // NB: The failed request stays unprocessed until the abort runs, so the commit wait is dropped at once: Nothing may
 //     commit the transaction once one of its requests has failed this way, even if the request is collected first.
-fn abort_after_queued_events(vm: &Vm, transaction: Ref<IDBTransaction>, request: AnyIDBRequest, error: DomException) {
+fn abort_after_queued_events(
+    vm: &Vm,
+    transaction: Ref<IDBTransaction>,
+    request: AnyIDBRequest,
+    error: AnyDOMException,
+) {
     transaction.request_list().clear_on_all_processed();
     queue_a_database_task(
         vm,

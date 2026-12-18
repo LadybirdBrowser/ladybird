@@ -56,8 +56,7 @@ use crate::html::structured_serialize::memory::{DeserializationMemory, Serializa
 use crate::html::structured_serialize::message_record::MessageRecord;
 use crate::html::structured_serialize::reader::StructuredSerializeReader;
 use crate::html::structured_serialize::serializable::{
-    SERIALIZABLE_PAYLOAD_VERSION, SerializableSteps, serializable_interface_name,
-    serializable_interface_storage_identifier, serializable_steps,
+    SERIALIZABLE_PAYLOAD_VERSION, serializable_interface_name, serializable_interface_storage_identifier,
 };
 use crate::html::structured_serialize::transfer_data_holder::TransferDataHolder;
 use crate::html::structured_serialize::transfer_record::{TransferRecord, TransferRecordRef};
@@ -65,8 +64,6 @@ use crate::html::structured_serialize::writer::StructuredSerializeWriter;
 use crate::streams::readable_stream::ReadableStream;
 use crate::streams::transform_stream::TransformStream;
 use crate::streams::writable_stream::WritableStream;
-use crate::webidl::dom_exception::{self, DOMExceptionFields};
-use crate::webidl::quota_exceeded_error::{self, QuotaExceededErrorFields};
 
 /// HTML::ValueTag, the tags of the values of a record, which are part of the stable storage serialization format.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1046,26 +1043,16 @@ impl<'memory> Serializer<'_, '_, 'memory> {
             }
             // 3. Otherwise, if value is a platform object that is a serializable object, then perform the serialization steps for value's primary interface, given value, serialized, and forStorage.
             else if let Some(interface_name) = serializable_interface_name(object) {
-                match serializable_steps(interface_name) {
-                    SerializableSteps::DOMException => {
-                        dom_exception::serialization_steps(&DOMExceptionFields::of(object), serialized);
-                    }
-                    SerializableSteps::QuotaExceededError => {
-                        quota_exceeded_error::serialization_steps(&QuotaExceededErrorFields::of(object), serialized);
-                    }
-                    SerializableSteps::Rust => {
-                        let realm = self.realm.expect("an object is serialized in a realm");
-                        with_call_context(vm, realm, |cx| {
-                            serializable::serialization_steps(
-                                interface_name,
-                                cx,
-                                object,
-                                &mut SerializationWriter::new(self),
-                                self.for_storage,
-                            )
-                        })?;
-                    }
-                }
+                let realm = self.realm.expect("an object is serialized in a realm");
+                with_call_context(vm, realm, |cx| {
+                    serializable::serialization_steps(
+                        interface_name,
+                        cx,
+                        object,
+                        &mut SerializationWriter::new(self),
+                        self.for_storage,
+                    )
+                })?;
             }
             // 4. Otherwise, for each key in ! EnumerableOwnProperties(value, key):
             else {
@@ -1649,24 +1636,13 @@ impl Deserializer<'_, '_, '_> {
 
                 // 3. Set value to a new instance of the interface identified by interfaceName, created in targetRealm.
                 // 4. Set deep to true.
-                // NB: The deserialization steps of an interface implemented in Rust, and those that run here for
-                //     C++ objects, create the new instance from what they read, so
-                //     they run here, at the position in memory that the instance has, rather than in step 25.4.
+                // NB: The deserialization steps create the new instance from what they read, so they run here, at the
+                //     position in memory that the instance has, rather than in step 25.4.
                 let memory_index = self.memory.size();
                 self.memory.append(Value::UNDEFINED);
-                let value = match serializable_steps(interface_name) {
-                    SerializableSteps::DOMException => {
-                        let fields = dom_exception::deserialization_steps(self.serialized)?;
-                        Value::from_object(dom_exception::create(realm, &fields))
-                    }
-                    SerializableSteps::QuotaExceededError => {
-                        let fields = quota_exceeded_error::deserialization_steps(self.serialized)?;
-                        Value::from_object(quota_exceeded_error::create(realm, &fields))
-                    }
-                    SerializableSteps::Rust => self.cx.with_brand(|cx| {
-                        serializable::deserialization_steps(interface_name, cx, &mut SerializationReader::new(self))
-                    })?,
-                };
+                let value = self.cx.with_brand(|cx| {
+                    serializable::deserialization_steps(interface_name, cx, &mut SerializationReader::new(self))
+                })?;
                 self.memory.set(memory_index, value);
                 return Ok(value);
             }

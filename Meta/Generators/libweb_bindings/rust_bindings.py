@@ -507,7 +507,11 @@ def write_rust_wrapper_host_class(out: TextIO, context: GenerationContext, inter
         documentation = """/// The wrappers are platform objects with ordinary internal methods, whose implementation is a cell in their host data.
 /// The hooks preserve the wrappers outside the main world, which their implementation does not keep alive.
 """
-        hooks = "(&raw const web_bindings_platform_object_hooks).cast()"
+        # https://webidl.spec.whatwg.org/#js-DOMException-specialness
+        if any(ancestor.name == "DOMException" for ancestor in context.inheritance_stack(interface)):
+            hooks = "(&raw const web_bindings_dom_exception_wrapper_hooks).cast()"
+        else:
+            hooks = "(&raw const web_bindings_platform_object_hooks).cast()"
         flags = "JS_HOST_CLASS_IS_PLATFORM_OBJECT | JS_HOST_CLASS_REQUIRES_SLOW_ADD_OWN_PROPERTY"
     else:
         if has_cpp_ancestor and has_indexed_property_setter:
@@ -1678,11 +1682,19 @@ def write_rust_interface(
 """
         )
 
+    if interface.name == "DOMException":
+        # https://webidl.spec.whatwg.org/#js-DOMException-specialness
+        # Object.getPrototypeOf(DOMException.prototype) === Error.prototype
+        prototype_definition = "prototype.set_prototype(vm, Some(realm.intrinsics().error_prototype(vm)));"
+    else:
+        prototype_definition = (
+            f"set_interface_prototype_object_prototype(vm, realm, prototype, {inherited_interface_name});"
+        )
     out.write(
         f"""
     /// Defines the properties of the interface prototype object.
     pub(crate) fn initialize_prototype(vm: &Vm, realm: Gc<Realm>, prototype: Gc<Object>) {{
-        set_interface_prototype_object_prototype(vm, realm, prototype, {inherited_interface_name});
+        {prototype_definition}
 """
     )
     # NB: The properties are defined in the order of the C++ bindings: the attributes, the operations, the operations

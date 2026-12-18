@@ -51,8 +51,7 @@ use crate::html::video_track_list::VideoTrackList;
 use crate::media_source_extensions::managed_media_source::ManagedMediaSource;
 use crate::media_source_extensions::source_buffer::{AnySourceBuffer, SourceBuffer};
 use crate::media_source_extensions::source_buffer_list::SourceBufferList;
-use crate::webidl::dom_exception::DOMExceptionFields;
-use crate::webidl::quota_exceeded_error::{self, QuotaExceededErrorFields};
+use crate::webidl::quota_exceeded_error;
 
 /// The kinds of the lists of tracks of a media element, as MediaSourceExtensions/MediaSource.cpp numbers them.
 #[repr(u8)]
@@ -665,15 +664,8 @@ impl MediaSource {
         //    abort these steps.
         // FIXME: Check whether type would result in an unsupported SourceBuffer configuration.
         if !self.can_create_source_buffer() {
-            let fields = QuotaExceededErrorFields {
-                dom_exception: DOMExceptionFields {
-                    name: Utf16String::from_ascii(b"QuotaExceededError"),
-                    message: Utf16String::from_ascii(b"Too many SourceBuffers"),
-                },
-                quota: None,
-                requested: None,
-            };
-            return Err(Throw::new(Value::from_object(quota_exceeded_error::create(cx.realm(), &fields))).into());
+            let message = Utf16String::from_ascii(b"Too many SourceBuffers");
+            return Err(Throw::new(Value::from_object(quota_exceeded_error::create(cx.realm(), message))).into());
         }
 
         // 4. If the readyState attribute is not in the "open" state then throw an InvalidStateError exception and abort these steps.

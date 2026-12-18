@@ -19,7 +19,6 @@
 #include <LibWeb/Geometry/DOMRectReadOnly.h>
 #include <LibWeb/HTML/ImageBitmap.h>
 #include <LibWeb/WebIDL/DOMException.h>
-#include <LibWeb/WebIDL/QuotaExceededError.h>
 
 using Web::Crypto::HandleTag;
 using Web::Crypto::KeyAlgorithmTag;
@@ -492,13 +491,12 @@ TEST_CASE(webidl_serializables_round_trip)
         append_little_endian_double(body, 100.0);
         body.append(1); // requested present
         append_little_endian_double(body, 200.0);
-        auto& error = unwrap_wrappable<Web::WebIDL::QuotaExceededError>(MUST(storage_deserialize(serializable_storage_record("QuotaExceededError"sv, 1, body))));
-        EXPECT(error.name() == "QuotaExceededError"sv);
-        EXPECT(error.message() == "over"sv);
-        EXPECT(error.quota().has_value());
-        EXPECT_EQ(error.quota().value(), 100.0);
-        EXPECT(error.requested().has_value());
-        EXPECT_EQ(error.requested().value(), 200.0);
+        auto error = MUST(storage_deserialize(serializable_storage_record("QuotaExceededError"sv, 1, body)));
+        EXPECT(error.boolean("error => error instanceof QuotaExceededError"sv));
+        EXPECT_EQ(string_property(error, "name"sv), "QuotaExceededError"_utf16);
+        EXPECT_EQ(string_property(error, "message"sv), "over"_utf16);
+        EXPECT_EQ(number_property(error, "quota"sv), 100.0);
+        EXPECT_EQ(number_property(error, "requested"sv), 200.0);
     }
 }
 
