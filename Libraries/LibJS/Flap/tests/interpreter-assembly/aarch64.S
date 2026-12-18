@@ -3219,7 +3219,7 @@ asm_handler_DynamicGetBinding:
     cmp w1, w9
     b.eq .Lasm_DynamicGetBinding.ssa_block_1
     ldr x0, [x28, #32]
-    cbz x0, .Lasm_DynamicGetBinding.assert_predicate_failure_19
+    cbz x0, .Lasm_DynamicGetBinding.assert_predicate_failure_15
     cbz w1, .Lasm_DynamicGetBinding.ssa_block_4
 .Lasm_DynamicGetBinding.ssa_block_5:
     ldrb w9, [x0, #13]
@@ -3234,7 +3234,7 @@ asm_handler_DynamicGetBinding:
     subs x1, x1, #1
     cbnz w1, .Lasm_DynamicGetBinding.ssa_block_5
 .Lasm_DynamicGetBinding.ssa_block_4:
-    cbz x0, .Lasm_DynamicGetBinding.assert_predicate_failure_22
+    cbz x0, .Lasm_DynamicGetBinding.assert_predicate_failure_18
     ldrb w9, [x0, #13]
     cbz w9, .Lasm_DynamicGetBinding.ssa_block_1
     ldrb w9, [x0, #12]
@@ -3322,7 +3322,7 @@ asm_handler_DynamicInitializeLexicalBinding:
     cmp w1, w9
     b.eq .Lasm_DynamicInitializeLexicalBinding.ssa_block_1
     ldr x0, [x28, #32]
-    cbz x0, .Lasm_DynamicInitializeLexicalBinding.assert_predicate_failure_19
+    cbz x0, .Lasm_DynamicInitializeLexicalBinding.assert_predicate_failure_15
     cbz w1, .Lasm_DynamicInitializeLexicalBinding.ssa_block_4
 .Lasm_DynamicInitializeLexicalBinding.ssa_block_5:
     ldrb w9, [x0, #13]
@@ -3337,7 +3337,7 @@ asm_handler_DynamicInitializeLexicalBinding:
     subs x1, x1, #1
     cbnz w1, .Lasm_DynamicInitializeLexicalBinding.ssa_block_5
 .Lasm_DynamicInitializeLexicalBinding.ssa_block_4:
-    cbz x0, .Lasm_DynamicInitializeLexicalBinding.assert_predicate_failure_22
+    cbz x0, .Lasm_DynamicInitializeLexicalBinding.assert_predicate_failure_18
     ldrb w9, [x0, #13]
     cbz w9, .Lasm_DynamicInitializeLexicalBinding.ssa_block_1
     ldrb w9, [x0, #12]
@@ -3426,7 +3426,7 @@ asm_handler_DynamicSetLexicalBinding:
     cmp w1, w9
     b.eq .Lasm_DynamicSetLexicalBinding.ssa_block_1
     ldr x0, [x28, #32]
-    cbz x0, .Lasm_DynamicSetLexicalBinding.assert_predicate_failure_19
+    cbz x0, .Lasm_DynamicSetLexicalBinding.assert_predicate_failure_15
     cbz w1, .Lasm_DynamicSetLexicalBinding.ssa_block_4
 .Lasm_DynamicSetLexicalBinding.ssa_block_5:
     ldrb w9, [x0, #13]
@@ -3441,7 +3441,7 @@ asm_handler_DynamicSetLexicalBinding:
     subs x1, x1, #1
     cbnz w1, .Lasm_DynamicSetLexicalBinding.ssa_block_5
 .Lasm_DynamicSetLexicalBinding.ssa_block_4:
-    cbz x0, .Lasm_DynamicSetLexicalBinding.assert_predicate_failure_22
+    cbz x0, .Lasm_DynamicSetLexicalBinding.assert_predicate_failure_18
     ldrb w9, [x0, #13]
     cbz w9, .Lasm_DynamicSetLexicalBinding.ssa_block_1
     ldrb w9, [x0, #12]
@@ -4218,7 +4218,7 @@ asm_handler_DynamicGetCalleeAndThisFromEnvironment:
     cmp w1, w9
     b.eq .Lasm_DynamicGetCalleeAndThisFromEnvironment.ssa_block_1
     ldr x0, [x28, #32]
-    cbz x0, .Lasm_DynamicGetCalleeAndThisFromEnvironment.assert_predicate_failure_19
+    cbz x0, .Lasm_DynamicGetCalleeAndThisFromEnvironment.assert_predicate_failure_15
     cbz w1, .Lasm_DynamicGetCalleeAndThisFromEnvironment.ssa_block_4
 .Lasm_DynamicGetCalleeAndThisFromEnvironment.ssa_block_5:
     ldrb w9, [x0, #13]
@@ -4233,7 +4233,7 @@ asm_handler_DynamicGetCalleeAndThisFromEnvironment:
     subs x1, x1, #1
     cbnz w1, .Lasm_DynamicGetCalleeAndThisFromEnvironment.ssa_block_5
 .Lasm_DynamicGetCalleeAndThisFromEnvironment.ssa_block_4:
-    cbz x0, .Lasm_DynamicGetCalleeAndThisFromEnvironment.assert_predicate_failure_22
+    cbz x0, .Lasm_DynamicGetCalleeAndThisFromEnvironment.assert_predicate_failure_18
     ldrb w9, [x0, #13]
     cbz w9, .Lasm_DynamicGetCalleeAndThisFromEnvironment.ssa_block_1
     ldrb w9, [x0, #12]
@@ -19301,9 +19301,9 @@ asm_assertion_failure_traps:
     brk #0
 .Lasm_GetBinding.assert_failure_0:
     brk #0
-.Lasm_DynamicGetBinding.assert_predicate_failure_19:
+.Lasm_DynamicGetBinding.assert_predicate_failure_15:
     brk #0
-.Lasm_DynamicGetBinding.assert_predicate_failure_22:
+.Lasm_DynamicGetBinding.assert_predicate_failure_18:
     brk #0
 .Lasm_DynamicGetBinding.assert_failure_0:
     brk #0
@@ -19323,9 +19323,9 @@ asm_assertion_failure_traps:
     brk #0
 .Lasm_InitializeLexicalBinding.assert_failure_0:
     brk #0
-.Lasm_DynamicInitializeLexicalBinding.assert_predicate_failure_19:
+.Lasm_DynamicInitializeLexicalBinding.assert_predicate_failure_15:
     brk #0
-.Lasm_DynamicInitializeLexicalBinding.assert_predicate_failure_22:
+.Lasm_DynamicInitializeLexicalBinding.assert_predicate_failure_18:
     brk #0
 .Lasm_DynamicInitializeLexicalBinding.assert_failure_0:
     brk #0
@@ -19345,9 +19345,9 @@ asm_assertion_failure_traps:
     brk #0
 .Lasm_SetInitializedBinding.assert_failure_0:
     brk #0
-.Lasm_DynamicSetLexicalBinding.assert_predicate_failure_19:
+.Lasm_DynamicSetLexicalBinding.assert_predicate_failure_15:
     brk #0
-.Lasm_DynamicSetLexicalBinding.assert_predicate_failure_22:
+.Lasm_DynamicSetLexicalBinding.assert_predicate_failure_18:
     brk #0
 .Lasm_DynamicSetLexicalBinding.assert_failure_0:
     brk #0
@@ -19355,9 +19355,9 @@ asm_assertion_failure_traps:
     brk #0
 .Lasm_StrictlyInequals.assert_predicate_failure_8:
     brk #0
-.Lasm_DynamicGetCalleeAndThisFromEnvironment.assert_predicate_failure_19:
+.Lasm_DynamicGetCalleeAndThisFromEnvironment.assert_predicate_failure_15:
     brk #0
-.Lasm_DynamicGetCalleeAndThisFromEnvironment.assert_predicate_failure_22:
+.Lasm_DynamicGetCalleeAndThisFromEnvironment.assert_predicate_failure_18:
     brk #0
 .Lasm_DynamicGetCalleeAndThisFromEnvironment.assert_failure_0:
     brk #0
