@@ -1,0 +1,31 @@
+Ladybird treats an empty extension ID as the sender’s own ID. In
+both forms of sendMessage that take options, includeTlsChannelId
+can be a boolean, null or undefined. The last two omit the option.
+
+Firefox’s sendRuntimeMessage and Chromium’s GetTargetExtensionId
+both default an empty ID to the sender. Firefox’s parseBonkersArgs
+allows only empty options objects. Ladybird keeps its preference
+for options in ambiguous calls, and accepts the field Chromium
+defines. Chromium’s MassageSendMessageArguments prefers an ID when
+the first of two arguments is a string. Its ArgumentSpec skips null
+and undefined for optional fields. WebKit ignores the options in
+WebExtensionAPIRuntime::sendMessage.
+
+Ladybird checks connectInfo before opening a port. Both namespaces
+follow Firefox’s CallEntry.checkParameters and ObjectType.normalize
+for argument types, port names and unknown keys. Ladybird loads
+Firefox extensions, so it throws the Error that Context.makeError
+creates, with the same messages, which scripts can compare.
+
+Chromium’s ArgumentSpec::IsCorrectType and ParseArgumentToObject
+reject the same inputs, but APIBinding::HandleCall throws a TypeError
+with the method signature. Both engines accept null for omitted
+options. WebKit’s WebExtensionAPIRuntime and WebExtensionAPITabs
+each check the name in parseConnectOptions.
+
+The connect cases were run in Firefox 162.0.1 and in Chromium
+149.0.7827.55, which threw the errors described here. Both read
+only the own enumerable properties of connectInfo, as Ladybird
+does: An inherited or non-enumerable name gave a port with an
+empty name. The rest of the comparison is based on reading the
+engine sources only.
