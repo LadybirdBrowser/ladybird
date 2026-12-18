@@ -9,7 +9,7 @@
 //! they are used.
 
 use super::frameworks::{CFStringRef, CFTypeRef, CGAffineTransform, CGColorRef, CGFloat, CGPathRef, CGPoint, CGRect};
-use super::objc::{Class, Id, ObjcBool, address_of_symbol, sel, send};
+use ladybird_objc::{Class, Id, ObjcBool, address_of_symbol, sel, send};
 use std::ffi::{CStr, c_char, c_void};
 use std::sync::OnceLock;
 

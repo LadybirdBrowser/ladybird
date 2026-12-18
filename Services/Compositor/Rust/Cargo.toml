@@ -23,6 +23,9 @@ libipc_rust = { path = "../../../Libraries/LibIPC/Rust" }
 libmedia_rust = { path = "../../../Libraries/LibMedia/Rust" }
 rustc-demangle = "0.1"
 
+[target.'cfg(target_os = "macos")'.dependencies]
+ladybird_objc = { path = "../../../Libraries/RustObjectiveC" }
+
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [
     "Win32_Foundation",
