@@ -2933,11 +2933,12 @@
             // NB: The Hub checks the activation too, as it knows of the input that it delivered.
             request: promiseFunction(takesCallbacks, args => {
                 const permissions = permissionArguments("request", args);
-                if (userActivation === undefined || !call(userActivationIsActive, userActivation)) {
+                if (!handlingClick && (userActivation === undefined || !call(userActivationIsActive, userActivation))) {
                     return new PromiseConstructor(() => {
                         throw new ErrorConstructor("permissions.request may only be called from a user input handler");
                     });
                 }
+                handlingClick = false;
                 return request("permissions", "request", permissions);
             }),
             remove: permissionsFunction("remove", args => permissionArguments("remove", args)),

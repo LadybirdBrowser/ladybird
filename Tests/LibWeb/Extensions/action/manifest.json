@@ -1,6 +1,7 @@
 {
     "manifest_version": 3,
     "name": "Action test extension",
+    "optional_permissions": ["cookies"],
     "version": "1.0",
     "background": {
         "scripts": ["background.js"]

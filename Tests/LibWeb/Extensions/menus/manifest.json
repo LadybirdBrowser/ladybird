@@ -1,6 +1,8 @@
 {
     "manifest_version": 2,
     "name": "Menus test extension",
+    "browser_action": {},
+    "optional_permissions": ["cookies"],
     "version": "1.0",
     "permissions": ["menus", "http://*.shared.localhost/*"],
     "web_accessible_resources": ["war/*"]

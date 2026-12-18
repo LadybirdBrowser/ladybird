@@ -55,9 +55,12 @@ async function testDispatch(send) {
     browser.commands.onCommand.addListener(async (name, tab) => {
         events.push([name, tab.id === current.id, tab.active, !!tab.url]);
         try {
-            await browser.sidePanel.open({ windowId: tab.windowId });
+            const [, permission] = await Promise.all([
+                browser.sidePanel.open({ windowId: tab.windowId }),
+                browser.permissions.request({ permissions: ["cookies"] }).catch(error => error.message),
+            ]);
             await commandsForClick();
-            send({ command: true, gesture: true });
+            send({ command: true, gesture: true, permission });
         } catch {
             send({ command: true, gesture: false });
         }

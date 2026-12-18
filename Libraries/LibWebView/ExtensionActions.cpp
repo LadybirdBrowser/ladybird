@@ -303,10 +303,10 @@ bool dispatch_command(ViewImplementation& source, StringView shortcut, bool repe
     if (!tab_json.has_value())
         return false;
     auto arguments = MUST(String::formatted("[{},{}]", JsonValue(name).serialized(), *tab_json));
-    auto token = Extension::allocate_event_token();
+    auto click = make_ref_counted<WebContentPage::ExtensionClick>(Extension::allocate_event_token());
     WebContentPage::for_each_extension_document(*extension, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) {
-        page.note_extension_click(document_id, token);
-        page.async_deliver_extension_event(document_id, {}, token, "commands.onCommand"_string, arguments); }, WebContentPage::IncludeDocumentsToCommit::Yes);
+        page.note_extension_click(document_id, click);
+        page.async_deliver_extension_event(document_id, {}, click->token, "commands.onCommand"_string, arguments); }, WebContentPage::IncludeDocumentsToCommit::Yes);
     return true;
 }
 
@@ -342,7 +342,6 @@ ErrorOr<void, String> click(ViewImplementation& tab, StringView extension_id)
     if (!state->enabled)
         return {};
     extension->grant_active_tab(tab);
-    // FIXME: Let a call of permissions.request() that the click handles ask the user.
     // NB: The click granted activeTab, so the tab of the event may tell more.
     auto tab_json = ExtensionTabs::tab_json(*extension, tab);
     if (!tab_json.has_value())
@@ -355,10 +354,11 @@ ErrorOr<void, String> click(ViewImplementation& tab, StringView extension_id)
     //     may listen already, as its scripts run before it commits.
     auto event_name = MUST(String::formatted("{}.onClicked", *extension->action_namespace()));
     auto arguments = MUST(String::formatted("[{},{{\"modifiers\":[],\"button\":0}}]", *tab_json));
-    ClickAwaitingListeners click { .token = Extension::allocate_event_token(), .event_name = event_name, .awaited_documents = {} };
+    auto activation = make_ref_counted<WebContentPage::ExtensionClick>(Extension::allocate_event_token());
+    ClickAwaitingListeners click { .token = activation->token, .event_name = event_name, .awaited_documents = {} };
     WebContentPage::for_each_extension_document(*extension, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) {
         click.awaited_documents.set(document_id, &page);
-        page.note_extension_click(document_id, click.token);
+        page.note_extension_click(document_id, activation);
         page.async_deliver_extension_event(document_id, {}, click.token, event_name, arguments); }, WebContentPage::IncludeDocumentsToCommit::Yes);
     if (click.awaited_documents.is_empty()) {
         clicks_awaiting_listeners().remove(extension->id());

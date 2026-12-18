@@ -72,10 +72,16 @@
             await items("image", { srcUrl: "https://a.example/a.png", mediaType: "image" });
             // NB: A click names an item of the last menu.
             const selectionItems = (await items("selection", { selectionText: "  hello world  ", editable: true })).own;
+            await internals.answerNextExtensionPermissionPrompt(id, "allow");
             await click(selectionItems.find(item => item.title === "Box"));
+            println(`menu request: ${(await nextMessage(message => message.menuRequest)).menuRequest}`);
             await items("selection after the click", { selectionText: "hello" });
             const pageItems = (await items("page", {})).own;
             await click(pageItems[0]);
+            println(`item request: ${(await nextMessage(message => message.itemRequest)).itemRequest}`);
+            println(`same click: ${(await nextMessage(message => message.menuRequest)).menuRequest}`);
+            await internals.clickExtensionAction(id);
+            println(`browser action request: ${(await nextMessage(message => message.action)).action}`);
             await run("update");
             const renamed = (await items("page after update", {})).own;
             println(`click disabled: "${await internals.extensionMenuItemClickForTesting(renamed[0].id)}"`);

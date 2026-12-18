@@ -227,7 +227,21 @@ public:
     // The user activation the UI process gives a page when it delivers input the user produced. Unlike the activation
     // a renderer reports, a compromised renderer cannot claim it.
     void give_user_activation();
-    void note_extension_click(Web::HTML::CrossProcessId, u64 token, MonotonicTime = MonotonicTime::now());
+    struct ExtensionClick final : public RefCounted<ExtensionClick> {
+        explicit ExtensionClick(u64 token, MonotonicTime now = MonotonicTime::now())
+            : token(token)
+            , expires(now + AK::Duration::from_seconds(30))
+        {
+        }
+
+        bool is_active() const { return !consumed && MonotonicTime::now() < expires; }
+
+        u64 const token;
+        MonotonicTime const expires;
+        bool consumed { false };
+    };
+    void note_extension_click(Web::HTML::CrossProcessId document_id, NonnullRefPtr<ExtensionClick> click) { m_extension_clicks.set(document_id, move(click)); }
+    bool consume_extension_user_activation(Web::HTML::CrossProcessId document_id);
     void forget_extension_click(Web::HTML::CrossProcessId document_id) { m_extension_clicks.remove(document_id); }
     bool has_extension_user_activation(Web::HTML::CrossProcessId document_id) const;
     void give_sticky_activation_to_window_of(Web::HTML::CrossProcessId document_id);
@@ -613,11 +627,7 @@ private:
     HashTable<OwedReply> m_owed_replies;
     ResourceRequesterID m_resource_requester_id { next_resource_requester_id() };
     Optional<MonotonicTime> m_last_user_activation;
-    struct ExtensionClick {
-        u64 token;
-        MonotonicTime expires;
-    };
-    HashMap<Web::HTML::CrossProcessId, ExtensionClick> m_extension_clicks;
+    HashMap<Web::HTML::CrossProcessId, NonnullRefPtr<ExtensionClick>> m_extension_clicks;
 
     // The grants a file: page's documents got, which have no origin to be kept for.
     struct FilePermissionGrant {

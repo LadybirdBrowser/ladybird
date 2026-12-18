@@ -9,9 +9,17 @@ const describe = async promise => {
     }
 };
 
-const onclick = name => () => parent.postMessage({ onclick: name }, "*");
+const request = () => describe(browser.permissions.request({ permissions: ["cookies"] }));
+browser.browserAction.onClicked.addListener(async () => parent.postMessage({ action: await request() }, "*"));
+
+const onclick = name => () => {
+    if (name === "page") request().then(result => parent.postMessage({ itemRequest: result }, "*"));
+    parent.postMessage({ onclick: name }, "*");
+};
 
 browser.menus.onClicked.addListener((info, tab) => {
+    if (info.menuItemId === "box" || info.menuItemId === "page")
+        request().then(result => parent.postMessage({ menuRequest: result }, "*"));
     parent.postMessage({ clicked: info, tabIsNumber: typeof tab?.id === "number" }, "*");
 });
 
