@@ -28,35 +28,52 @@ struct Element::RareData
     mutable OwnPtr<PseudoElementData> pseudo_element_data;
     // NB: Few elements have an ARIA element reference, and many have rare data, so the references are a block of their own.
     OwnPtr<ARIA::ARIAMixin::RareData> aria;
-    CustomHighlightStyles custom_highlight_styles;
 
-    // The presentational hints the element last published to its style engine, which only elements whose attributes
-    // map to hints have.
-    Vector<CSS::PresentationalHint> published_presentational_hint_properties;
+    // NB: Elements with only a class list or pseudo-elements need no additional allocation.
+    struct AdditionalData {
+        AK_ALLOC_WITH_KMALLOC;
 
-    // https://drafts.csswg.org/css-anchor-position-1/#implicit-anchor-element
-    GC::Weak<Element> implicit_anchor_element;
-    GC::WeakHashSet<Element> implicit_anchor_dependents;
+        void visit_edges(Cell::Visitor&);
 
-    // https://www.w3.org/TR/intersection-observer/#dom-element-registeredintersectionobservers-slot
-    // Element objects have an internal [[RegisteredIntersectionObservers]] slot, which is initialized to an empty list.
-    // NB: A cell of the Rust implementation of IntersectionObserver, which keeps the observers alive, or null.
-    GC::Ptr<GC::ForeignCell> registered_intersection_observers;
+        CustomHighlightStyles custom_highlight_styles;
 
-    // https://drafts.csswg.org/resize-observer-1/#lifetime
-    // NB: An observer observing this element must stay alive, so the element holds it.
-    GC::Ptr<GC::ForeignCell> registered_resize_observers;
+        // The presentational hints the element last published to its style engine, which only elements whose
+        // attributes map to hints have.
+        Vector<CSS::PresentationalHint> published_presentational_hint_properties;
 
-    CSS::ParkedRandomBaseValues random_base_values_without_style_node;
+        // https://drafts.csswg.org/css-anchor-position-1/#implicit-anchor-element
+        GC::Weak<Element> implicit_anchor_element;
+        GC::WeakHashSet<Element> implicit_anchor_dependents;
 
-    // https://html.spec.whatwg.org/multipage/dom.html#dom-dataset-dev
-    GC::Ptr<HTML::DOMStringMap> dataset;
+        // https://www.w3.org/TR/intersection-observer/#dom-element-registeredintersectionobservers-slot
+        // Element objects have an internal [[RegisteredIntersectionObservers]] slot, which is initialized to an empty
+        // list.
+        // NB: A cell of the Rust implementation of IntersectionObserver, which keeps the observers alive, or null.
+        GC::Ptr<GC::ForeignCell> registered_intersection_observers;
 
-    // https://html.spec.whatwg.org/multipage/urls-and-fetching.html#cryptographicnonce
-    Utf16String cryptographic_nonce;
+        // https://drafts.csswg.org/resize-observer-1/#lifetime
+        // NB: An observer observing this element must stay alive, so the element holds it.
+        GC::Ptr<GC::ForeignCell> registered_resize_observers;
 
-    // The stamp Element::animation_style_generation() gives, or 0 while nothing has read one, see Element.cpp.
-    u64 animation_style_generation { 0 };
+        CSS::ParkedRandomBaseValues random_base_values_without_style_node;
+
+        // https://html.spec.whatwg.org/multipage/dom.html#dom-dataset-dev
+        GC::Ptr<HTML::DOMStringMap> dataset;
+
+        // https://html.spec.whatwg.org/multipage/urls-and-fetching.html#cryptographicnonce
+        Utf16String cryptographic_nonce;
+
+        // The stamp Element::animation_style_generation() gives, or 0 while nothing has read one, see Element.cpp.
+        u64 animation_style_generation { 0 };
+    };
+    OwnPtr<AdditionalData> additional_data;
+
+    AdditionalData& ensure_additional_data()
+    {
+        if (!additional_data)
+            additional_data = make<AdditionalData>();
+        return *additional_data;
+    }
 
     Optional<Utf16FlyString> name;
 

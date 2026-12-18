@@ -23,27 +23,27 @@ namespace Web::HTML {
 template<typename ElementBase>
 GC::Ptr<DOMStringMap>& HTMLOrSVGOrMathMLElement<ElementBase>::dataset_storage()
 {
-    return static_cast<ElementBase*>(this)->ensure_element_rare_data().dataset;
+    return static_cast<ElementBase*>(this)->ensure_element_rare_data().ensure_additional_data().dataset;
 }
 
 template<typename ElementBase>
 Utf16String* HTMLOrSVGOrMathMLElement<ElementBase>::cryptographic_nonce_storage()
 {
     auto* rare_data = static_cast<ElementBase*>(this)->element_rare_data();
-    return rare_data ? &rare_data->cryptographic_nonce : nullptr;
+    return rare_data && rare_data->additional_data ? &rare_data->additional_data->cryptographic_nonce : nullptr;
 }
 
 template<typename ElementBase>
 Utf16String const* HTMLOrSVGOrMathMLElement<ElementBase>::cryptographic_nonce_storage() const
 {
     auto const* rare_data = static_cast<ElementBase const*>(this)->element_rare_data();
-    return rare_data ? &rare_data->cryptographic_nonce : nullptr;
+    return rare_data && rare_data->additional_data ? &rare_data->additional_data->cryptographic_nonce : nullptr;
 }
 
 template<typename ElementBase>
 Utf16String& HTMLOrSVGOrMathMLElement<ElementBase>::ensure_cryptographic_nonce_storage()
 {
-    return static_cast<ElementBase*>(this)->ensure_element_rare_data().cryptographic_nonce;
+    return static_cast<ElementBase*>(this)->ensure_element_rare_data().ensure_additional_data().cryptographic_nonce;
 }
 
 // https://html.spec.whatwg.org/multipage/dom.html#dom-dataset-dev
