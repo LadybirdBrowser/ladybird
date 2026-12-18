@@ -23,8 +23,8 @@ namespace Web {
 
 // The link a page asks its client to show the URL of, as the pointer hovers it. No script takes part in this, so what
 // is hovered may be told from any thread: the main thread tells as it handles the pointer, and a hover of the render
-// clock tells while a task runs, on the Render thread. Each asks under one lock, so the client is left showing the link
-// asked for last.
+// clock tells while a task runs, on the Render thread. An older move mustn't undo a newer move's report, even if the
+// newer move asked for the same URL.
 class WEB_API PageHoverLink final : public AtomicRefCounted<PageHoverLink> {
 public:
     // Asks the client to show the URL of a link, or none, from any thread.
@@ -37,20 +37,23 @@ public:
 
     // Asks the client to show `url`, or no link, where the link asked for last is another. `document` is the document
     // the pointer is over, if any.
-    void request(Optional<URL::URL> url, Optional<UniqueNodeID> document);
+    void request(Optional<URL::URL> url, Optional<UniqueNodeID> document, u64 input_event_id);
 
     // Asks the client to show no link, where what it shows was asked for over the document `document`.
-    void withdraw(UniqueNodeID document);
+    void withdraw(UniqueNodeID document, u64 input_event_id = 0);
 
     // What asks the client from now on. None asks nothing.
     void set_send(Send);
+    void reset_for_testing();
 
 private:
     PageHoverLink() = default;
 
+    bool accept_input_event(u64 input_event_id);
     void update(Optional<URL::URL> url);
 
     mutable Mutex m_mutex;
+    u64 m_latest_input_event_id { 0 };
     Optional<URL::URL> m_current;
     Optional<UniqueNodeID> m_document;
     Send m_send;
@@ -73,10 +76,10 @@ public:
     bool is_link(u32 element) const;
 
     // Tells the page of the link `element` is, or of no link where it is none. From any thread.
-    void report(u32 element);
+    void report(u32 element, u64 input_event_id);
 
     // Tells the page that the pointer left the document. From any thread.
-    void withdraw();
+    void withdraw(u64 input_event_id);
 
     // Tells the page of no more links, as the document is being replaced. A hover of the render clock shows the frame on
     // screen, which may still be of this document after the client has heard that its hover ended.

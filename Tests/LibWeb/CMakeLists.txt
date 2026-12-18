@@ -32,6 +32,7 @@ set(TEST_SOURCES
     TestLoaderConfig.cpp
     TestMimeSniff.cpp
     TestNumbers.cpp
+    TestPageHoverLink.cpp
     TestSecureContexts.cpp
     TestSessionHistoryEntry.cpp
     TestSharedCompiledStyleSheet.cpp

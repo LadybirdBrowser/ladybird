@@ -195,5 +195,42 @@ function navigate_frame() { frame.srcdoc = frame.getAttribute("srcdoc") + "<!-- 
     Core::EventLoop::current().spin_until([&]() { return loads_finished >= 5; });
     VERIFY(!hovered_url.has_value());
 
-    outln("PASS: a MouseLeave or a document replacement ends the link hover, and the next move over the link reports it again");
+    view->load_html(R"~~~(<!DOCTYPE html>
+<iframe style="position:fixed;inset:0;border:0" srcdoc="
+    <a href='https://example.org/child' style='position:fixed;inset:0'>Link</a>
+    <script>
+        const link = document.querySelector('a');
+        // Give the iframe's render clock time to hover the move before the click.
+        link.onmousemove = () => {
+            setTimeout(() => requestAnimationFrame(() => parent.document.title = 'over child link'), 100);
+        };
+        link.onclick = function(event) {
+            event.preventDefault();
+            this.style.display = 'none';
+        };
+        link.onmouseout = () => {
+            requestAnimationFrame(() => parent.document.title = 'left child link');
+        };
+    </script>"></iframe>)~~~"sv);
+    Core::EventLoop::current().spin_until([&]() { return loads_finished >= 6; });
+    move_mouse_to(*view, { 20, 20 });
+    Core::EventLoop::current().spin_until([&]() { return last_title == "over child link"sv; });
+    VERIFY(hovered_url.has_value());
+    VERIFY(hovered_url->serialize() == "https://example.org/child"sv);
+
+    for (auto type : { Web::MouseEvent::Type::MouseDown, Web::MouseEvent::Type::MouseUp }) {
+        view->enqueue_input_event(Web::MouseEvent {
+            .type = type,
+            .position = { 20, 20 },
+            .screen_position = { 20, 20 },
+            .button = Web::UIEvents::MouseButton::Primary,
+            .buttons = type == Web::MouseEvent::Type::MouseDown ? Web::UIEvents::MouseButton::Primary : Web::UIEvents::MouseButton::None,
+            .click_count = type == Web::MouseEvent::Type::MouseDown ? 1 : 0,
+            .browser_data = nullptr,
+        });
+    }
+    Core::EventLoop::current().spin_until([&]() { return last_title == "left child link"sv; });
+    VERIFY(!hovered_url.has_value());
+
+    outln("PASS: a MouseLeave, a document replacement or hiding a clicked iframe link ends the hover");
 }

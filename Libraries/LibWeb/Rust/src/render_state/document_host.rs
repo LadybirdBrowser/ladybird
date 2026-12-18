@@ -1808,6 +1808,12 @@ pub extern "C" fn document_host_read_scope_view(host: &DocumentHost) -> FfiReadS
     }
 }
 
+/// The last pointer input the host took in, excluding moves only the render clock has heard of.
+#[unsafe(no_mangle)]
+pub extern "C" fn document_host_last_handled_pointer_input_event(host: &DocumentHost) -> u64 {
+    host.newest_pointer_input_event.get()
+}
+
 /// Whether the frame of `host`'s document flies, where the host has not taken it in yet, whether or not it landed.
 #[unsafe(no_mangle)]
 pub extern "C" fn document_host_frame_flies(host: &DocumentHost) -> bool {
