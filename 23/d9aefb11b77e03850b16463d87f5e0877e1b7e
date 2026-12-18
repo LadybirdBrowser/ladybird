@@ -1,0 +1,46 @@
+Ladybird can lay out a counter on its own when changing its text
+leaves its size and position alone. In a column flex container, a
+fixed height caps the automatic minimum. If the line has room for
+the items and the flex basis is auto, the minimum can’t shrink or
+enlarge the counter. Centering affects its offset, but its width
+still resolves against the width of the column.
+
+With a fixed track minimum and definite available space, the grid
+distributes the space among flexible tracks without measuring the
+text in that track. The grid itself can still be content-sized, so
+Ladybird follows its width through stretched and percentage-width
+items in single-line flex columns. On zed.dev the row item has a
+definite flex basis, a 1120px minimum and a 1080px maximum. So, the
+grid gets 1120px even if its intrinsic width changes.
+
+Chrome 159.0.8154.59, Firefox 151.0 and WebKit 26.5 kept all four
+counters at 248px by 32px in 280px columns on all four frames of
+the flexible-track reduction. With an auto width the centered item
+sized to its text. A 1fr track or one with an auto or min-content
+minimum grew from 100px to 200px. In all three engines and Ladybird,
+all 10 samples and the 27 sizing cases matched a fresh layout.
+
+The fixed-track reduction kept each counter at 246px by 32px in a
+280px column. As the overflow shrank, the scroll offset dropped
+from 100px to 40px and then to zero. Each engine painted the same
+pixels as it did with the final text in place from the start.
+
+From source, Blink’s ObjectIsRelayoutBoundary excludes flex items
+and WebKit’s isLayoutBoundary rejects visible overflow on ordinary
+blocks. Gecko’s nsIFrame::CanBeDynamicReflowRoot rules out percentage
+widths on its dynamic sizing path. Ladybird uses the item’s committed
+placement to allow more cases with the same geometry.
+
+Ladybird keeps the used width of an in-flow block across a partial
+layout, but drops the intrinsic sizes of its ancestors. Appending text
+can change the max-content width that a percentage-sized block adds to
+an ancestor. An extension popup measures the document in a full layout
+before it reports its preferred size.
+
+From source, Blink and WebKit stop invalidating ancestor widths at
+out-of-flow boxes. See the two walks in the respective layout trees,
+LayoutObject::InvalidateContainerIntrinsicLogicalWidths in Blink and
+RenderObject::invalidateContainerContentLogicalWidths in WebKit. In
+Gecko, PresShell::FrameNeedsReflow calls MarkIntrinsicISizesDirty on
+ancestors until it reaches an absolutely positioned frame or a frame
+where CanStopClearingAncestorIntrinsics returns true.
