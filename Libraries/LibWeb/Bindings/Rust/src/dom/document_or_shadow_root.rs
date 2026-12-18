@@ -22,6 +22,7 @@ use crate::bindings::interface::{Interface, Ref, allocate, cell_from_abi};
 use crate::bindings::world::{self, BrandedCallContext, ToWorldValue, on_main_thread};
 use crate::css::style_sheet_list::StyleSheetList;
 use crate::dom::collection::{new_collection, nodes_of};
+use crate::dom::element::CppElement;
 use crate::dom::html_collection::HTMLCollection;
 use crate::dom::node::node_of;
 use crate::dom::node_list::NodeList;
@@ -42,7 +43,6 @@ enum NodeElement {
 pub(crate) enum NodeObject {
     CustomElementRegistry = 0,
     Labels = 1,
-    CustomStateSet = 2,
 }
 
 unsafe extern "C" {
@@ -128,13 +128,13 @@ pub(crate) fn style_sheets(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebId
     }))
 }
 
-/// The states set of the element, which LibWeb makes on first use.
+/// The states set of the element, which it makes on first use.
 /// https://html.spec.whatwg.org/multipage/custom-elements.html#states-set
-pub(crate) fn states_set(this: &DomNode) -> Ref<CustomStateSet> {
-    // SAFETY: The node is a live element, which keeps its states set.
-    let states_set = unsafe { web_dom_node_object(this.as_ptr(), NodeObject::CustomStateSet) };
-    // SAFETY: LibWeb returns the cell of a live CustomStateSet.
-    unsafe { cell_from_abi(states_set) }
+pub(crate) fn states_set(this: &DomNode, cx: &BrandedCallContext<'_>) -> Ref<CustomStateSet> {
+    kept_object(this, cx, KeptObject::CustomStateSet, |vm| {
+        // SAFETY: The node is a live element.
+        CustomStateSet::create(vm, unsafe { CppElement::from_raw(this.as_ptr()) })
+    })
 }
 
 /// https://drafts.csswg.org/cssom/#dom-documentorshadowroot-adoptedstylesheets

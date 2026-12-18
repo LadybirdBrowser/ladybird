@@ -208,7 +208,6 @@ public:
     Optional<GC::RootVector<GC::Ref<DOM::Element>>> get_the_attribute_associated_elements(Utf16FlyString const& content_attribute, Optional<Vector<GC::Weak<DOM::Element>> const&> explicitly_set_attribute_elements) const;
 
     GC::Ref<DOMTokenList> class_list();
-    GC::Ref<DOMTokenList> part_list();
 
     // https://dom.spec.whatwg.org/#dictdef-shadowrootinit
     struct ShadowRootOptions {
@@ -655,8 +654,6 @@ public:
     bool is_referenced() const;
     bool has_referenced_and_hidden_ancestor(Layout::BegunRead const& read) const;
 
-    HTML::CustomStateSet& ensure_custom_state_set();
-
     GC::Ptr<HTML::CustomElementDefinition> custom_element_definition() const;
     bool has_custom_element_definition() const { return !!custom_element_definition(); }
 
@@ -756,8 +753,6 @@ public:
 
     void set_had_duplicate_attribute_during_tokenization(Badge<HTML::HTMLParser>);
     bool had_duplicate_attribute_during_tokenization() const;
-
-    GC::Ref<CSS::StylePropertyMapReadOnly> computed_style_map();
 
     // https://html.spec.whatwg.org/multipage/dom.html#block-rendering
     void block_rendering();

@@ -45,7 +45,6 @@
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/CSS/StyleInvalidation.h>
 #include <LibWeb/CSS/StylePropertyMap.h>
-#include <LibWeb/CSS/StylePropertyMapReadOnly.h>
 #include <LibWeb/CSS/StyleValues/ColorStyleValue.h>
 #include <LibWeb/CSS/StyleValues/KeywordStyleValue.h>
 #include <LibWeb/CSS/StyleValues/LengthStyleValue.h>
@@ -75,7 +74,6 @@
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/CustomElements/CustomElementDefinition.h>
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
-#include <LibWeb/HTML/CustomElements/CustomStateSet.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/FormAssociatedElement.h>
@@ -161,9 +159,6 @@ void Element::RareData::visit_edges(Cell::Visitor& visitor)
     Node::RareData::visit_edges(visitor);
     SlottableMixin::RareData::visit_edges(visitor);
     visitor.visit(class_list);
-    visitor.visit(part_list);
-    visitor.visit(custom_state_set);
-    visitor.visit(computed_style_map_cache);
     visitor.visit(attribute_style_map);
     visitor.visit(dataset);
     if (pseudo_element_data) {
@@ -1744,17 +1739,6 @@ GC::Ref<DOMTokenList> Element::class_list()
         m_element_core.extra_flags |= RustFFI::ELEMENT_EXTRA_HAS_CLASS_LIST;
     }
     return *rare_data.class_list;
-}
-
-// https://drafts.csswg.org/css-shadow-1/#dom-element-part
-GC::Ref<DOMTokenList> Element::part_list()
-{
-    // The part attribute’s getter must return a DOMTokenList object whose associated element is the context object and
-    // whose associated attribute’s local name is part.
-    auto& rare_data = ensure_element_rare_data();
-    if (!rare_data.part_list)
-        rare_data.part_list = DOMTokenList::create(*this, HTML::AttributeNames::part);
-    return *rare_data.part_list;
 }
 
 // https://dom.spec.whatwg.org/#concept-attach-a-shadow-root
@@ -3959,8 +3943,6 @@ void Element::attribute_changed(Utf16FlyString const& local_name, Optional<Utf16
     } else if (local_name == HTML::AttributeNames::lang) {
         CSS::StyleEngineFFI::style_engine_record_element_input_changed(this, CSS::StyleEngineFFI::ElementInputChange::Language);
     } else if (local_name == HTML::AttributeNames::part) {
-        if (auto* rare_data = element_rare_data(); rare_data && rare_data->part_list)
-            rare_data->part_list->associated_attribute_changed();
         // NB: libweb_rust parses the part names of the element before it publishes them, see
         //     Rust/src/css/style/element_parts.rs.
         CSS::StyleEngineFFI::style_engine_record_element_input_changed(this, CSS::StyleEngineFFI::ElementInputChange::Part);
@@ -3999,14 +3981,6 @@ Optional<Utf16FlyString> Element::name() const
     VERIFY(rare_data);
     VERIFY(rare_data->name.has_value());
     return rare_data->name;
-}
-
-HTML::CustomStateSet& Element::ensure_custom_state_set()
-{
-    auto& custom_state_set = ensure_element_rare_data().custom_state_set;
-    if (!custom_state_set)
-        custom_state_set = HTML::CustomStateSet::create(*this);
-    return *custom_state_set;
 }
 
 Optional<Utf16FlyString> Element::is_value() const
@@ -4361,30 +4335,6 @@ bool Element::had_duplicate_attribute_during_tokenization() const
 {
     auto const* rare_data = element_rare_data();
     return rare_data && rare_data->had_duplicate_attribute_during_tokenization;
-}
-
-// https://drafts.css-houdini.org/css-typed-om-1/#dom-element-computedstylemap
-GC::Ref<CSS::StylePropertyMapReadOnly> Element::computed_style_map()
-{
-    // The computedStyleMap() method must, when called on an Element this, perform the following steps:
-
-    // 1. If this’s [[computedStyleMapCache]] internal slot is set to null, set its value to a new
-    //    StylePropertyMapReadOnly object, whose [[declarations]] internal slot are the name and computed value of
-    //    every longhand CSS property supported by the User Agent, every registered custom property, and every
-    //    non-registered custom property which is not set to its initial value on this, in the standard order.
-    //
-    //    The computed values in the [[declarations]] of this object must remain up-to-date, changing as style
-    //    resolution changes the properties on this and how they’re computed.
-    //
-    // NOTE: In practice, since the values are "hidden" behind a .get() method call, UAs can delay computing anything
-    //    until a given property is actually requested.
-    auto& computed_style_map_cache = ensure_element_rare_data().computed_style_map_cache;
-    if (computed_style_map_cache == nullptr) {
-        computed_style_map_cache = CSS::StylePropertyMapReadOnly::create_computed_style(*this);
-    }
-
-    // 2. Return this’s [[computedStyleMapCache]] internal slot.
-    return *computed_style_map_cache;
 }
 
 // The element to inherit style from.

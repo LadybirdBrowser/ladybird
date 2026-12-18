@@ -30,7 +30,8 @@ use crate::animations::animation::AnyAnimation;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::dom_node::{
-    DomNode, check_validity, dom_exception, hook_exception, validate_and_extract_exception, validity_exception,
+    DomNode, check_validity, dom_exception, hook_exception, kept_object, validate_and_extract_exception,
+    validity_exception,
 };
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::{Interface, Ref, allocate, cell_from_abi, cell_into_abi};
@@ -46,7 +47,7 @@ use crate::css::css::{
     ScrollToOptions,
 };
 use crate::css::style_property_map_read_only::StylePropertyMapReadOnly;
-use crate::dom::dom_token_list::DOMTokenList;
+use crate::dom::dom_token_list::{DOMTokenList, reflected_token_list};
 use crate::dom::named_node_map::NamedNodeMap;
 use crate::dom::shadow_root::{ShadowRootMode, SlotAssignmentMode};
 use crate::geometry::dom_rect::DOMRect;
@@ -75,8 +76,8 @@ use crate::trusted_types::trusted_type_policy::{
 use crate::trusted_types::trusted_type_policy_factory::HTML_NAMESPACE;
 use libweb_rust::dom::attributes;
 use libweb_rust::dom::bindings::{
-    self as dom_bindings, ElementNamePart, HookException, OnMainThread, PreInsertValidity, SetAnAttributeResult,
-    SetAttributeNsError, TreeLink,
+    self as dom_bindings, ElementNamePart, HookException, KeptObject, OnMainThread, PreInsertValidity,
+    SetAnAttributeResult, SetAttributeNsError, TokenListAttribute, TreeLink,
 };
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::{NodeClassId, node_classes};
@@ -743,8 +744,6 @@ pub(crate) enum BooleanOrScrollIntoViewOptions {
 #[repr(u8)]
 enum ElementObject {
     ClassList = 0,
-    Part = 1,
-    ComputedStyleMap = 2,
 }
 
 /// The steps with a pointer ID that web_dom_element_pointer_capture() runs.
@@ -805,16 +804,34 @@ pub(crate) fn class_list(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlRe
 }
 
 /// https://drafts.csswg.org/css-shadow-1/#dom-element-part
-pub(crate) fn part(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<DOMTokenList>> {
-    Ok(element_object(this, ElementObject::Part))
+pub(crate) fn part(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<DOMTokenList>> {
+    // The part attribute’s getter must return a DOMTokenList object whose associated element is the context object and
+    // whose associated attribute’s local name is part.
+    reflected_token_list(this, cx, TokenListAttribute::Part)
 }
 
 /// https://drafts.css-houdini.org/css-typed-om-1/#dom-element-computedstylemap
 pub(crate) fn computed_style_map(
     this: &DomNode,
-    _: &BrandedCallContext<'_>,
+    cx: &BrandedCallContext<'_>,
 ) -> WebIdlResult<Ref<StylePropertyMapReadOnly>> {
-    Ok(element_object(this, ElementObject::ComputedStyleMap))
+    // The computedStyleMap() method must, when called on an Element this, perform the following steps:
+
+    // 1. If this’s [[computedStyleMapCache]] internal slot is set to null, set its value to a new
+    //    StylePropertyMapReadOnly object, whose [[declarations]] internal slot are the name and computed value of
+    //    every longhand CSS property supported by the User Agent, every registered custom property, and every
+    //    non-registered custom property which is not set to its initial value on this, in the standard order.
+    //
+    //    The computed values in the [[declarations]] of this object must remain up-to-date, changing as style
+    //    resolution changes the properties on this and how they’re computed.
+    //
+    // NOTE: In practice, since the values are "hidden" behind a .get() method call, UAs can delay computing anything
+    //    until a given property is actually requested.
+    // 2. Return this’s [[computedStyleMapCache]] internal slot.
+    Ok(kept_object(this, cx, KeptObject::ComputedStyleMap, |vm| {
+        // SAFETY: The node is a live element.
+        StylePropertyMapReadOnly::create_computed_style(vm, unsafe { CppCell::from_raw(this.as_ptr()) })
+    }))
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-element-getboundingclientrect

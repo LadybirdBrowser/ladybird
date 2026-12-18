@@ -61,6 +61,12 @@ pub enum KeptObject {
     /// The map of preloaded resources of a document.
     /// https://html.spec.whatwg.org/multipage/links.html#map-of-preloaded-resources
     MapOfPreloadedResources,
+    /// The CustomStateSet of an element.
+    /// https://html.spec.whatwg.org/multipage/custom-elements.html#states-set
+    CustomStateSet,
+    /// The [[computedStyleMapCache]] internal slot of an element.
+    /// https://drafts.css-houdini.org/css-typed-om-1/#dom-element-computedstylemapcache-slot
+    ComputedStyleMap,
 }
 
 /// An object that a reflecting IDL attribute of an element returned, and the key it is kept under.

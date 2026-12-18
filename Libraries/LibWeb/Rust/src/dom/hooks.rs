@@ -3217,6 +3217,7 @@ pub enum TokenListAttribute {
     Sizes,
     Blocking,
     Sandbox,
+    Part,
 }
 
 impl TokenListAttribute {
@@ -3229,6 +3230,7 @@ impl TokenListAttribute {
             Self::Sizes => "sizes",
             Self::Blocking => "blocking",
             Self::Sandbox => "sandbox",
+            Self::Part => "part",
         }
     }
 }

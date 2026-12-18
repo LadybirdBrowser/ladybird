@@ -47,7 +47,6 @@ use super::highlight_registry::HighlightRegistry;
 use super::media_list::MediaList;
 use super::media_query_list::MediaQueryList;
 use super::style_property_map::StylePropertyMap;
-use super::style_property_map_read_only::StylePropertyMapReadOnly;
 use super::visual_viewport::VisualViewport;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class, vm_of_cell};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
@@ -283,14 +282,6 @@ pub unsafe extern "C" fn web_style_property_map_create(declaration: *mut c_void)
     // SAFETY: LibWeb passes the live cell of the object that owns a CSSStyleProperties.
     let (vm, declaration) = unsafe { (vm_of_cell(declaration), cell_from_abi(declaration)) };
     cell_into_abi(StylePropertyMap::create(vm, declaration))
-}
-
-/// A new StylePropertyMapReadOnly of the computed style of the element.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_style_property_map_read_only_create(element: &LentCppCell<cpp_class::Element>) -> *mut c_void {
-    let vm = element.vm();
-    let element = CppCell::from_lent(element);
-    cell_into_abi(StylePropertyMapReadOnly::create_computed_style(vm, element))
 }
 
 /// The object of the rule whose cell C++ holds, which C++ names by any of the interfaces it is an object of.

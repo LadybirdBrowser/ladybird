@@ -6,9 +6,9 @@
 
 //! The DOMTokenLists of the reflected IDL attributes of the elements whose classes Rust defines no payload for: the
 //! relList, sizes and blocking attributes of link elements, the blocking attributes of script and style elements, the
-//! sandbox attribute of iframe elements and the relList attribute of SVG a elements. Their node keeps them in its
-//! rarer extras, in the field of svg/reflected_objects.rs, from the first time one is asked for, and the attribute
-//! change steps of every element keep them in step with their content attributes.
+//! sandbox attribute of iframe elements, the relList attribute of SVG a elements, and the part attribute of every
+//! element. Their node keeps them in its rarer extras, in the field of svg/reflected_objects.rs, from the first time
+//! one is asked for, and the attribute change steps of every element keep them in step with their content attributes.
 //! https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#reflecting-content-attributes-in-idl-attributes
 
 use core::ffi::c_void;
