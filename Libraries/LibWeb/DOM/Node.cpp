@@ -51,7 +51,6 @@
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/DOM/EventDispatcher.h>
 #include <LibWeb/DOM/HTMLCollection.h>
-#include <LibWeb/DOM/IDLEventListener.h>
 #include <LibWeb/DOM/MutationObserver.h>
 #include <LibWeb/DOM/MutationType.h>
 #include <LibWeb/DOM/NamedNodeMap.h>
@@ -3728,7 +3727,7 @@ public:
                 RustFFI::ListBoxModifiers modifiers { mouse_event->ctrl_key(), mouse_event->meta_key(), mouse_event->shift_key() };
                 RustFFI::rust_html_select_list_box_mousedown(&self, as_if<Node>(event->target().ptr()), mouse_event->button, modifiers);
             }));
-            as<Element>(*other).add_event_listener(UIEvents::EventNames::mousedown, IDLEventListener::create(mousedown_callback), {});
+            as<Element>(*other).add_event_listener(UIEvents::EventNames::mousedown, mousedown_callback, {});
             return false;
         }
         case RustFFI::SelectStep::ForgetTypeAhead:

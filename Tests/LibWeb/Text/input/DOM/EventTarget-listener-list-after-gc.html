@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const target = new EventTarget();
+        const controller = new AbortController();
+        const calls = [];
+
+        target.addEventListener("test", () => {
+            calls.push("once");
+            controller.abort();
+            // Grow the list while dispatch still holds the original listeners.
+            for (let i = 0; i < 8; ++i)
+                target.addEventListener("test", () => calls.push(i));
+            internals.gc();
+        }, { once: true });
+        target.addEventListener("test", () => calls.push("aborted"), { signal: controller.signal });
+        target.addEventListener("test", { handleEvent() { calls.push("object"); } });
+
+        await internals.gcAsync();
+        target.dispatchEvent(new Event("test"));
+        println(calls.join(" "));
+
+        calls.length = 0;
+        await internals.gcAsync();
+        target.dispatchEvent(new Event("test"));
+        println(calls.join(" "));
+        done();
+    });
+</script>

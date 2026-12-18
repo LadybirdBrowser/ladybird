@@ -16,7 +16,6 @@
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/ElementFactory.h>
 #include <LibWeb/DOM/Event.h>
-#include <LibWeb/DOM/IDLEventListener.h>
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/HTML/AudioTrackList.h>
 #include <LibWeb/HTML/EventNames.h>
@@ -34,6 +33,7 @@
 #include <LibWeb/UIEvents/EventNames.h>
 #include <LibWeb/UIEvents/KeyboardEvent.h>
 #include <LibWeb/UIEvents/MouseEvent.h>
+#include <LibWeb/WebIDL/CallbackType.h>
 #include <LibWebCommon/Clipboard/SystemClipboard.h>
 
 namespace Web::HTML {
@@ -119,12 +119,12 @@ void MediaControls::create_shadow_tree()
 }
 
 template<typename T, CallableAs<bool, MediaControls&, T&> Handler>
-GC::Ref<DOM::IDLEventListener> MediaControls::add_event_listener(EnvironmentSettingsObject& settings_object, DOM::EventTarget& target, Utf16FlyString const& event_name, ListenOnce listen_once, Handler)
+GC::Ref<WebIDL::CallbackType> MediaControls::add_event_listener(EnvironmentSettingsObject& settings_object, DOM::EventTarget& target, Utf16FlyString const& event_name, ListenOnce listen_once, Handler)
 {
     // NB: A handler captures nothing and is handed these controls, which it holds weakly so that it does nothing once the
     //     controls are gone.
     static_assert(__is_empty(Handler) && IsConstructible<Handler>, "A media controls handler captures nothing");
-    auto callback = WebIDL::create_native_callback(settings_object, GC::create_function(GC::Heap::the(), GC::captures(make_weak_ptr<MediaControls>()), [](WeakPtr<MediaControls>& controls, DOM::Event* event) {
+    auto listener = WebIDL::create_native_callback(settings_object, GC::create_function(GC::Heap::the(), GC::captures(make_weak_ptr<MediaControls>()), [](WeakPtr<MediaControls>& controls, DOM::Event* event) {
         if (!controls || !event)
             return;
         if (auto* typed_event = as_if<T>(*event)) {
@@ -132,7 +132,6 @@ GC::Ref<DOM::IDLEventListener> MediaControls::add_event_listener(EnvironmentSett
                 typed_event->prevent_default();
         }
     }));
-    auto listener = DOM::IDLEventListener::create(callback);
 
     DOM::EventTarget::AddEventListenerOptions options;
     options.once = listen_once == ListenOnce::Yes;
@@ -143,7 +142,7 @@ GC::Ref<DOM::IDLEventListener> MediaControls::add_event_listener(EnvironmentSett
 }
 
 template<CallableAs<bool, MediaControls&> Handler>
-GC::Ref<DOM::IDLEventListener> MediaControls::add_event_listener(EnvironmentSettingsObject& settings_object, DOM::EventTarget& target, Utf16FlyString const& event_name, Handler)
+GC::Ref<WebIDL::CallbackType> MediaControls::add_event_listener(EnvironmentSettingsObject& settings_object, DOM::EventTarget& target, Utf16FlyString const& event_name, Handler)
 {
     return add_event_listener<DOM::Event>(settings_object, target, event_name, ListenOnce::No, [](MediaControls& controls, DOM::Event&) {
         return Handler {}(controls);
@@ -151,13 +150,13 @@ GC::Ref<DOM::IDLEventListener> MediaControls::add_event_listener(EnvironmentSett
 }
 
 template<CallableAs<bool, MediaControls&, UIEvents::MouseEventData const&> Handler>
-GC::Ref<DOM::IDLEventListener> MediaControls::add_event_listener(EnvironmentSettingsObject& settings_object, DOM::EventTarget& target, Utf16FlyString const& event_name, Handler handler)
+GC::Ref<WebIDL::CallbackType> MediaControls::add_event_listener(EnvironmentSettingsObject& settings_object, DOM::EventTarget& target, Utf16FlyString const& event_name, Handler handler)
 {
     return add_event_listener(settings_object, target, event_name, ListenOnce::No, handler);
 }
 
 template<CallableAs<bool, MediaControls&, UIEvents::MouseEventData const&> Handler>
-GC::Ref<DOM::IDLEventListener> MediaControls::add_event_listener(EnvironmentSettingsObject& settings_object, DOM::EventTarget& target, Utf16FlyString const& event_name, ListenOnce listen_once, Handler)
+GC::Ref<WebIDL::CallbackType> MediaControls::add_event_listener(EnvironmentSettingsObject& settings_object, DOM::EventTarget& target, Utf16FlyString const& event_name, ListenOnce listen_once, Handler)
 {
     return add_event_listener<DOM::Event>(settings_object, target, event_name, listen_once, [](MediaControls& controls, DOM::Event& event) {
         auto mouse_event = UIEvents::mouse_event_attributes(event);

@@ -17,7 +17,6 @@
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Event.h>
-#include <LibWeb/DOM/IDLEventListener.h>
 #include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
@@ -95,11 +94,10 @@ MediaDevices::MediaDevices(HTML::Window& window)
 
 void MediaDevices::initialize_pending_request_state_change_listener()
 {
-    auto pending_request_state_change_callback = WebIDL::create_native_callback(m_window->relevant_settings_object(), GC::create_function(GC::Heap::the(), GC::captures(*this), [](MediaDevices& media_devices, DOM::Event*) {
+    m_pending_request_state_change_listener = WebIDL::create_native_callback(m_window->relevant_settings_object(), GC::create_function(GC::Heap::the(), GC::captures(*this), [](MediaDevices& media_devices, DOM::Event*) {
         media_devices.process_pending_enumerate_devices_requests();
         media_devices.process_pending_get_user_media_requests();
     }));
-    m_pending_request_state_change_listener = DOM::IDLEventListener::create(pending_request_state_change_callback);
 
     m_window->associated_document().add_event_listener(HTML::EventNames::visibilitychange, m_pending_request_state_change_listener, {});
     m_window->add_event_listener(HTML::EventNames::focus, m_pending_request_state_change_listener, {});
