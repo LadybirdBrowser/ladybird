@@ -14,7 +14,7 @@ use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::layout_forward::RawNativeFunctionPointer;
 use crate::runtime::abstract_operations::{
-    call_function_object, construct, get_prototype_from_constructor, length_of_array_like,
+    SYMBOL_SPECIES_GETTER, call_function_object, construct, get_prototype_from_constructor, length_of_array_like,
 };
 use crate::runtime::array::Array;
 use crate::runtime::array_iterator::packed_array_iteration_is_unobservable;
@@ -38,9 +38,6 @@ use crate::runtime::regexp_constructor::is_raw_native_function_running;
 use crate::runtime::set::Set;
 use crate::runtime::set_iterator::set_iteration_is_unobservable;
 use crate::runtime::value_conversions::MAX_ARRAY_LIKE_INDEX;
-
-/// The getter of Array[@@species], which has_intrinsic_symbol_species_getter() looks for.
-static SYMBOL_SPECIES_GETTER: RawNativeFunctionPointer = raw_native!(ArrayConstructor::symbol_species_getter);
 
 pub(crate) static IS_ARRAY_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayConstructor::is_array);
 
@@ -483,12 +480,5 @@ impl ArrayConstructor {
             return false;
         };
         is_raw_native_function_running(vm, getter, SYMBOL_SPECIES_GETTER)
-    }
-
-    // 23.1.2.5 get Array [ @@species ], https://tc39.es/ecma262/#sec-get-array-@@species
-    #[allow(clippy::unnecessary_wraps, reason = "native functions can throw")]
-    fn symbol_species_getter(vm: &Vm) -> ThrowCompletionOr<Value> {
-        // 1. Return the this value.
-        Ok(vm.this_value())
     }
 }
