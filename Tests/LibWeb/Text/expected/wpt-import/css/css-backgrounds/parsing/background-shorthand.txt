@@ -1,0 +1,59 @@
+Harness status: OK
+
+Found 54 tests
+
+54 Pass
+Pass	e.style['background'] = "purple url(\"https://example.com/\") repeat-x top left" should set background-attachment
+Pass	e.style['background'] = "purple url(\"https://example.com/\") repeat-x top left" should set background-clip
+Pass	e.style['background'] = "purple url(\"https://example.com/\") repeat-x top left" should set background-color
+Pass	e.style['background'] = "purple url(\"https://example.com/\") repeat-x top left" should set background-image
+Pass	e.style['background'] = "purple url(\"https://example.com/\") repeat-x top left" should set background-origin
+Pass	e.style['background'] = "purple url(\"https://example.com/\") repeat-x top left" should set background-position
+Pass	e.style['background'] = "purple url(\"https://example.com/\") repeat-x top left" should set background-repeat
+Pass	e.style['background'] = "purple url(\"https://example.com/\") repeat-x top left" should set background-size
+Pass	e.style['background'] = "purple url(\"https://example.com/\") repeat-x top left" should not set unrelated longhands
+Pass	e.style['background'] = "purple url(\"https://example.com/\") repeat-y 50% 50%" should set background-attachment
+Pass	e.style['background'] = "purple url(\"https://example.com/\") repeat-y 50% 50%" should set background-clip
+Pass	e.style['background'] = "purple url(\"https://example.com/\") repeat-y 50% 50%" should set background-color
+Pass	e.style['background'] = "purple url(\"https://example.com/\") repeat-y 50% 50%" should set background-image
+Pass	e.style['background'] = "purple url(\"https://example.com/\") repeat-y 50% 50%" should set background-origin
+Pass	e.style['background'] = "purple url(\"https://example.com/\") repeat-y 50% 50%" should set background-position
+Pass	e.style['background'] = "purple url(\"https://example.com/\") repeat-y 50% 50%" should set background-repeat
+Pass	e.style['background'] = "purple url(\"https://example.com/\") repeat-y 50% 50%" should set background-size
+Pass	e.style['background'] = "purple url(\"https://example.com/\") repeat-y 50% 50%" should not set unrelated longhands
+Pass	e.style['background'] = "purple url(\"https://example.com/\") repeat center" should set background-attachment
+Pass	e.style['background'] = "purple url(\"https://example.com/\") repeat center" should set background-clip
+Pass	e.style['background'] = "purple url(\"https://example.com/\") repeat center" should set background-color
+Pass	e.style['background'] = "purple url(\"https://example.com/\") repeat center" should set background-image
+Pass	e.style['background'] = "purple url(\"https://example.com/\") repeat center" should set background-origin
+Pass	e.style['background'] = "purple url(\"https://example.com/\") repeat center" should set background-position
+Pass	e.style['background'] = "purple url(\"https://example.com/\") repeat center" should set background-repeat
+Pass	e.style['background'] = "purple url(\"https://example.com/\") repeat center" should set background-size
+Pass	e.style['background'] = "purple url(\"https://example.com/\") repeat center" should not set unrelated longhands
+Pass	e.style['background'] = "purple url(\"https://example.com/\") no-repeat 12px" should set background-attachment
+Pass	e.style['background'] = "purple url(\"https://example.com/\") no-repeat 12px" should set background-clip
+Pass	e.style['background'] = "purple url(\"https://example.com/\") no-repeat 12px" should set background-color
+Pass	e.style['background'] = "purple url(\"https://example.com/\") no-repeat 12px" should set background-image
+Pass	e.style['background'] = "purple url(\"https://example.com/\") no-repeat 12px" should set background-origin
+Pass	e.style['background'] = "purple url(\"https://example.com/\") no-repeat 12px" should set background-position
+Pass	e.style['background'] = "purple url(\"https://example.com/\") no-repeat 12px" should set background-repeat
+Pass	e.style['background'] = "purple url(\"https://example.com/\") no-repeat 12px" should set background-size
+Pass	e.style['background'] = "purple url(\"https://example.com/\") no-repeat 12px" should not set unrelated longhands
+Pass	e.style['background'] = "purple url(\"https://example.com/\") round left 50px" should set background-attachment
+Pass	e.style['background'] = "purple url(\"https://example.com/\") round left 50px" should set background-clip
+Pass	e.style['background'] = "purple url(\"https://example.com/\") round left 50px" should set background-color
+Pass	e.style['background'] = "purple url(\"https://example.com/\") round left 50px" should set background-image
+Pass	e.style['background'] = "purple url(\"https://example.com/\") round left 50px" should set background-origin
+Pass	e.style['background'] = "purple url(\"https://example.com/\") round left 50px" should set background-position
+Pass	e.style['background'] = "purple url(\"https://example.com/\") round left 50px" should set background-repeat
+Pass	e.style['background'] = "purple url(\"https://example.com/\") round left 50px" should set background-size
+Pass	e.style['background'] = "purple url(\"https://example.com/\") round left 50px" should not set unrelated longhands
+Pass	e.style['background'] = "purple url(\"https://example.com/\") space 25px 25px" should set background-attachment
+Pass	e.style['background'] = "purple url(\"https://example.com/\") space 25px 25px" should set background-clip
+Pass	e.style['background'] = "purple url(\"https://example.com/\") space 25px 25px" should set background-color
+Pass	e.style['background'] = "purple url(\"https://example.com/\") space 25px 25px" should set background-image
+Pass	e.style['background'] = "purple url(\"https://example.com/\") space 25px 25px" should set background-origin
+Pass	e.style['background'] = "purple url(\"https://example.com/\") space 25px 25px" should set background-position
+Pass	e.style['background'] = "purple url(\"https://example.com/\") space 25px 25px" should set background-repeat
+Pass	e.style['background'] = "purple url(\"https://example.com/\") space 25px 25px" should set background-size
+Pass	e.style['background'] = "purple url(\"https://example.com/\") space 25px 25px" should not set unrelated longhands

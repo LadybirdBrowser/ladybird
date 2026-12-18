@@ -1,0 +1,9 @@
+Harness status: OK
+
+Found 4 tests
+
+4 Pass
+Pass	all initial values
+Pass	mask-size with every earlier component omitted
+Pass	mask-size with a mask-image
+Pass	the serialized shorthand parses back to itself

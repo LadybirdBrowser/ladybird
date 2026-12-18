@@ -270,6 +270,19 @@ fn layer(value: &StyleValueData, index: usize) -> &StyleValueData {
     }
 }
 
+fn write_background_position(sink: &mut TextSink, x: &StyleValueData, y: &StyleValueData, mode: SerializationMode) {
+    let has_offset = |value: &StyleValueData| matches!(value, StyleValueData::Edge { has_edge: true, offset, .. } if offset.optional_data().is_some());
+    if has_offset(y) && !matches!(x, StyleValueData::Edge { has_edge: true, .. }) {
+        sink.push_ascii("left ");
+    }
+    write(sink, x, mode);
+    sink.push_ascii(" ");
+    if has_offset(x) && !matches!(y, StyleValueData::Edge { has_edge: true, .. }) {
+        sink.push_ascii("top ");
+    }
+    write(sink, y, mode);
+}
+
 pub(super) fn serialize(
     sink: &mut TextSink,
     whole: &StyleValueData,
@@ -413,9 +426,7 @@ pub(super) fn serialize(
                 if index != 0 {
                     sink.push_ascii(", ");
                 }
-                write(sink, if count == 1 { x } else { layer(x, index) }, mode);
-                sink.push_ascii(" ");
-                write(sink, if count == 1 { y } else { layer(y, index) }, mode);
+                write_background_position(sink, layer(x, index), layer(y, index), mode);
             }
         }
         property_id::BACKGROUND | property_id::MASK => {
@@ -430,7 +441,6 @@ pub(super) fn serialize(
             }
             let ids = if background {
                 &[
-                    property_id::BACKGROUND_COLOR,
                     property_id::BACKGROUND_IMAGE,
                     property_id::BACKGROUND_POSITION_X,
                     property_id::BACKGROUND_POSITION_Y,
@@ -439,6 +449,7 @@ pub(super) fn serialize(
                     property_id::BACKGROUND_ATTACHMENT,
                     property_id::BACKGROUND_ORIGIN,
                     property_id::BACKGROUND_CLIP,
+                    property_id::BACKGROUND_COLOR,
                 ][..]
             } else {
                 &[
@@ -465,7 +476,7 @@ pub(super) fn serialize(
                 .collect::<Vec<_>>();
             let count = values
                 .iter()
-                .skip(usize::from(background))
+                .take(ids.len() - usize::from(background))
                 .map(|value| layer_count(value))
                 .max()
                 .unwrap_or(1);
@@ -482,12 +493,12 @@ pub(super) fn serialize(
                     // NB: Computed backgrounds include every component, with the color on the last layer, in the
                     //     order: color image repeat attachment position-x position-y / size origin clip.
                     let mut first = true;
-                    for index in [0, 1, 5, 6, 2, 3, 4, 7, 8] {
-                        if index == 0 && entry + 1 != count {
+                    for index in [8, 0, 4, 5, 1, 2, 3, 6, 7] {
+                        if index == 8 && entry + 1 != count {
                             continue;
                         }
                         if !first {
-                            sink.push_ascii(if index == 4 { " / " } else { " " });
+                            sink.push_ascii(if index == 3 { " / " } else { " " });
                         }
                         sink.push_sink(&texts[index]);
                         first = false;
@@ -496,31 +507,34 @@ pub(super) fn serialize(
                 }
                 let initial_at = |index: usize| texts[index].content_equals(&initials[index]);
                 let mut first = true;
-                for index in 0..ids.len() {
-                    if background {
-                        if (index == 0 && entry + 1 != count) || initial_at(index) {
-                            continue;
+                for (index, &id) in ids.iter().enumerate() {
+                    let omit = match id {
+                        property_id::BACKGROUND_COLOR => entry + 1 != count || initial_at(index),
+                        property_id::BACKGROUND_POSITION_X => initial_at(1) && initial_at(2) && initial_at(3),
+                        property_id::BACKGROUND_POSITION_Y => true,
+                        property_id::MASK_POSITION => initial_at(1) && initial_at(2),
+                        property_id::BACKGROUND_ORIGIN | property_id::MASK_ORIGIN => {
+                            initial_at(index)
+                                && (initial_at(index + 1) || sink_is_ascii_str(&texts[index + 1], "no-clip"))
                         }
-                    } else {
-                        if index == 2 {
-                            continue;
+                        property_id::BACKGROUND_CLIP | property_id::MASK_CLIP => {
+                            (initial_at(index - 1) && initial_at(index))
+                                || texts[index].content_equals(&texts[index - 1])
                         }
-                        let can_skip = match index {
-                            1 => initial_at(2),
-                            4 => initial_at(5) || sink_is_ascii_str(&texts[5], "no-clip"),
-                            _ => true,
-                        };
-                        if (initial_at(index) && can_skip) || (index == 5 && texts[5].content_equals(&texts[4])) {
-                            continue;
-                        }
+                        _ => initial_at(index),
+                    };
+                    if omit {
+                        continue;
                     }
-                    if !first {
+                    if matches!(id, property_id::BACKGROUND_SIZE | property_id::MASK_SIZE) {
+                        sink.push_ascii(" / ");
+                    } else if !first {
                         sink.push_ascii(" ");
                     }
-                    sink.push_sink(&texts[index]);
-                    if !background && index == 1 && !initial_at(2) {
-                        sink.push_ascii(" / ");
-                        sink.push_sink(&texts[2]);
+                    if id == property_id::BACKGROUND_POSITION_X {
+                        write_background_position(sink, layer(values[1], entry), layer(values[2], entry), mode);
+                    } else {
+                        sink.push_sink(&texts[index]);
                     }
                     first = false;
                 }

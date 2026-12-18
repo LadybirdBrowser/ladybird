@@ -1,0 +1,21 @@
+background: center / cover -> center center / cover
+background: 0% 0% / cover -> 0% 0% / cover
+background: url(a.png) no-repeat left top / 50% auto red -> url("a.png") left top / 50% auto no-repeat red
+background: top 10px left / contain -> left top 10px / contain
+background: red -> red
+background: url(a.png), linear-gradient(red, blue) center / 10px 20px -> url("a.png"), linear-gradient(red, blue) center center / 10px 20px
+background: 0% 20px -> 0% 20px
+background: left 0% / contain -> left 0% / contain
+background: content-box border-box -> content-box border-box
+background: padding-box content-box -> padding-box content-box
+mask: center / cover -> center center / cover
+mask: 0% 0% / cover -> 0% 0% / cover
+mask: url(a.png) no-repeat left top / 50% auto -> url("a.png") left top / 50% auto no-repeat
+mask: left 0px top 10px / contain -> left 0px top 10px / contain
+mask: none -> none
+mask: url(a.png), linear-gradient(red, blue) center / 10px 20px -> url("a.png"), linear-gradient(red, blue) center center / 10px 20px
+mask: 0% 20px -> 0% 20px
+mask: left 0% / contain -> left 0% / contain
+mask: content-box border-box -> content-box border-box
+mask: padding-box content-box -> padding-box content-box
+Three-value mask position: invalid
