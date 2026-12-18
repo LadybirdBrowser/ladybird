@@ -2559,8 +2559,8 @@ pub(crate) enum GroupFieldKind {
     /// An enum stored as u8: the keyword's code through the converter. A keyword it rejects stays
     /// at the payload default for the Rust group builder to complete.
     EnumKeyword(fn(u16) -> Option<u8>),
-    /// A number stored as f64.
-    F64,
+    /// A number stored as f32.
+    F32,
     /// A nonnegative pixel length stored without fixed-point rounding.
     PixelLengthF64,
     /// A pixel length stored as raw CSSPixels (i32).
@@ -2827,7 +2827,7 @@ pub(crate) fn group_field_descriptors(group: usize) -> &'static [GroupFieldDescr
             STROKE_LINEJOIN @ stroke_linejoin => EnumKeyword(enums::keyword_to_stroke_linejoin),
             STROKE_DASHARRAY => RequireKeyword(k::NONE),
             STROKE_DASHOFFSET => RequireInitialValue,
-            STROKE_MITERLIMIT @ stroke_miterlimit => F64,
+            STROKE_MITERLIMIT @ stroke_miterlimit => F32,
             STROKE_WIDTH => RequireInitialValue,
             COLOR_INTERPOLATION @ color_interpolation => EnumKeyword(enums::keyword_to_color_interpolation),
             COLOR_INTERPOLATION_FILTERS @ color_interpolation_filters => EnumKeyword(enums::keyword_to_color_interpolation),
@@ -5699,11 +5699,11 @@ fn decode_group_field_pokes<'a>(
                     _ => {}
                 }
             }
-            Kind::F64 => {
+            Kind::F32 => {
                 let StyleValueData::Number { value } = data else {
                     return None;
                 };
-                pokes.push(Poke::F64(offset, *value));
+                pokes.push(Poke::F32(offset, *value as f32));
             }
             Kind::PixelLengthF64 => {
                 let length = match data {

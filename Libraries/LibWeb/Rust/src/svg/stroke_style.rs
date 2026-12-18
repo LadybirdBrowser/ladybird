@@ -78,7 +78,7 @@ pub(crate) fn svg_stroke_style_for_percentage_basis(
             stroke_linejoin::BEVEL => JoinStyle::Bevel,
             _ => JoinStyle::Miter,
         },
-        miter_limit: svg.stroke_miterlimit as f32,
+        miter_limit: svg.stroke_miterlimit,
         width: resolve(&svg.stroke_width, 1.0),
         dash_array,
         dash_offset: resolve(&svg.stroke_dashoffset, 0.0),
