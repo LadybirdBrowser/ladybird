@@ -737,18 +737,6 @@ OwnPtr<Segmenter> Segmenter::try_create_for_ascii_line(Utf16View const& text)
     return segmenter;
 }
 
-bool Segmenter::should_continue_beyond_word(Utf16View const& word)
-{
-    bool has_base = false;
-    for (auto code_point : word) {
-        if (code_point_has_punctuation_general_category(code_point) || code_point_has_symbol_general_category(code_point) || code_point_has_separator_general_category(code_point))
-            has_base = true;
-        else if (!code_point_extends_grapheme_cluster(code_point))
-            return false;
-    }
-    return has_base;
-}
-
 // INTEROP: Like in other browsers, deleting backward deletes one code point at a time from a grapheme cluster that is
 //          typed that way, such as a letter with combining marks or a syllable of an Indic script. An emoji is deleted
 //          as a whole. UAX #29 gives this as an example of where grapheme clusters are not the unit of editing.

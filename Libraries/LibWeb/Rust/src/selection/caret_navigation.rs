@@ -163,9 +163,8 @@ fn code_point_extends_grapheme_cluster(code_point: u32) -> bool {
     code_point >= 0x80 && unicode_code_point_extends_grapheme_cluster(code_point)
 }
 
-/// Whether moving or deleting by words goes on past `word`, a segment that a word segmenter found: a segment of
-/// punctuation, symbols or separators, along with what extends their grapheme clusters, as LibUnicode's
-/// Segmenter::should_continue_beyond_word() decides.
+/// Word movement and deletion skip segments made up of punctuation, symbols or separators and the code points
+/// that extend their grapheme clusters.
 pub(crate) fn should_continue_beyond_word(word: Utf16StringUnits<'_>) -> bool {
     let mut has_base = false;
     for code_point in char::decode_utf16((0..word.len()).map(|index| word.code_unit_at(index)))
