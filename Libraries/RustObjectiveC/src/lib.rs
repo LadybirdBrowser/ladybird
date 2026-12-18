@@ -1,0 +1,23 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! The Objective-C runtime of macOS, as Rust drives it: objects and the messages sent to them.
+//!
+//! Everything is declared by hand from the C interfaces of libobjc and libSystem, which are all that this links. Each
+//! module states the rules that keep its part sound.
+
+#![cfg(target_os = "macos")]
+
+mod encoding;
+mod runtime;
+#[cfg(test)]
+mod test_support;
+
+pub use encoding::{Bool, Encode};
+pub use runtime::{
+    AutoreleasePool, Class, Id, MessageArguments, ObjcBool, RawId, Sel, ThreadSafeId, address_of_symbol,
+    cached_selector, send,
+};
