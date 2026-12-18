@@ -1973,6 +1973,9 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                     return Ok(None);
                 }
             }
+            Instruction::CallFieldInitializer { dst, object, index } => {
+                return self.try_inline_field_initializer(dst, object, index);
+            }
             Instruction::DefineField {
                 object,
                 index,
