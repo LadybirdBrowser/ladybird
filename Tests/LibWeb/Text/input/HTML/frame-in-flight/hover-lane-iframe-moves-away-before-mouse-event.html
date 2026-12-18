@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<iframe style="position: fixed; inset: 0; border: 0" srcdoc="<a href='https://example.org/link' style='position: fixed; inset: 0'>Link</a>"></iframe>
+<script>
+    asyncTest(async done => {
+        const iframe = document.querySelector("iframe");
+        await srcdocLoaded(iframe);
+        const link = iframe.contentDocument.querySelector("a");
+        let leaves = 0;
+        link.addEventListener("mouseleave", () => ++leaves);
+
+        const id = internals.queueMouseMove(30, 30);
+        await twoFramesLanded();
+        println("Before the move: " + internals.hoveredLink());
+
+        // The render clock hears the next move before its mouse event reaches the main thread. Only one frame lands
+        // in between, moving the iframe away from the pointer.
+        internals.setManualRenderingOpportunities(true);
+        await nextTask();
+        const time = performance.now();
+        internals.injectHoverPointer(40, 30, time + 16, id + 1);
+        iframe.contentWindow.internals.injectClockTick(time + 32);
+        iframe.style.left = "450px";
+        internals.injectRenderingOpportunity(time + 48);
+        do await nextTask();
+        while (internals.frameSchedulerState() !== "idle");
+        await nextTask();
+        println("After the iframe moved: " + internals.hoveredLink());
+        println("Leaves: " + leaves);
+
+        internals.queueMouseMove(40, 30);
+        internals.setManualRenderingOpportunities(false);
+        await twoFramesLanded();
+        println("After the mouse event: " + internals.hoveredLink());
+        println("Leaves: " + leaves);
+        done();
+    });
+</script>

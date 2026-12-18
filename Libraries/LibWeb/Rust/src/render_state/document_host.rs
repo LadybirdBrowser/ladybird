@@ -1058,14 +1058,15 @@ impl DocumentHost {
         if let Some(newest) = newest
             && (newest.input_event_id == 0 || newest.input_event_id >= handled)
             && (newest.input_event_id > handled || waits || lane_move.is_some())
-            && !lane_move.is_some_and(|last| last.handed && last.input_event_id == newest.input_event_id && !waits)
         {
             self.newest_pointer_input_event.set(handled.max(newest.input_event_id));
+            let lane_move = lane_move.filter(|last| last.input_event_id == newest.input_event_id && !waits);
+            if lane_move.is_some_and(|last| last.handed) {
+                return presented;
+            }
             self.hover_events_owed.set(Some(HoverOwed {
                 pointer: newest.position,
-                target: lane_move
-                    .filter(|last| last.input_event_id == newest.input_event_id && !waits)
-                    .and_then(|last| last.target),
+                target: lane_move.and_then(|last| last.target),
             }));
         }
         presented
