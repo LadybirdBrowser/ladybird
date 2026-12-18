@@ -5488,8 +5488,8 @@ void Application::listen_for_network_events(DevTools::TabDescription const& desc
         on_response_body(request_id, move(data));
     };
 
-    view->on_network_request_finished = [on_request_finished = move(on_request_finished)](u64 request_id, u64 body_size, Requests::RequestTimingInfo const& timing_info, Optional<Requests::NetworkError> const& network_error) {
-        on_request_finished({ request_id, body_size, timing_info, network_error });
+    view->on_network_request_finished = [on_request_finished = move(on_request_finished)](u64 request_id, u64 body_size, Requests::RequestTimingInfo const& timing_info, Optional<Requests::NetworkError> const&) {
+        on_request_finished({ request_id, body_size, timing_info });
     };
 }
 
