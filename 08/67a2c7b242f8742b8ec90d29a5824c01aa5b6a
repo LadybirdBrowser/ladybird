@@ -1,0 +1,19 @@
+Ladybird runs idle scripts after DOMContentLoaded or at completion
+if that comes first. After document.open(), the replacement parser
+has to reach that point itself. Each idle task checks that its parser
+generation is still current.
+
+Firefox’s Script::injectInto races promiseDocumentIdle against
+promiseDocumentLoaded. Chromium schedules its idle scripts to run
+on load or 200ms after DOMContentLoaded, whichever comes first.
+ScriptInjectionManager::RFOHelper::RunIdle runs them once. WebKit’s
+toImpl in WebExtensionContext.cpp maps idle to document end. Both
+manifest versions use the Firefox extension APIs in Ladybird.
+
+With an image held for three seconds, Firefox 162.0.1 and Chromium
+149.0.7827.55 both ran a declared idle script while the document was
+still interactive, and once only.
+
+Firefox ran a pending tabs.executeScript at that point as well. The
+WebKit comparison is from reading its source only. Neither engine run
+covered replacement with document.open().
