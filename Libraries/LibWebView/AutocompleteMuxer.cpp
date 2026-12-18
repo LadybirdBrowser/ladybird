@@ -418,6 +418,8 @@ static bool are_equivalent_origin_presentations(AutocompleteSuggestion const& le
     auto left_url = URL::Parser::basic_parse(left.text);
     auto right_url = URL::Parser::basic_parse(right.text);
     VERIFY(left_url.has_value() && right_url.has_value());
+    if (left_url->includes_credentials() || right_url->includes_credentials())
+        return false;
     if (!left_url->scheme().is_one_of("http"sv, "https"sv) || !right_url->scheme().is_one_of("http"sv, "https"sv))
         return false;
 
@@ -455,6 +457,8 @@ static void coalesce_equivalent_origin_presentations(Vector<AutocompleteSuggesti
 
         // NB: A remote address has no title or favicon, so a local presentation of the same origin is kept over it.
         auto& existing = representatives[*existing_index];
+        auto can_be_automatically_selected = existing.can_be_automatically_selected || candidate.can_be_automatically_selected;
+        auto can_be_inline_completed = existing.can_be_inline_completed || candidate.can_be_inline_completed;
         if (is_remote_address_meeting_local_row(existing, candidate)) {
             auto relevance = relevance_of_local_row_for_remote_address(existing, candidate);
             if (existing.source == AutocompleteSuggestionSource::RemoteURL)
@@ -463,6 +467,8 @@ static void coalesce_equivalent_origin_presentations(Vector<AutocompleteSuggesti
         } else if (suggestion_is_better(candidate, existing)) {
             swap(existing, candidate);
         }
+        existing.can_be_automatically_selected = can_be_automatically_selected;
+        existing.can_be_inline_completed = can_be_inline_completed;
 
         // NB: A learned row has no favicon or title, so the row kept takes those of the folded row.
         if (!existing.favicon_png.has_value() && candidate.favicon_png.has_value())
