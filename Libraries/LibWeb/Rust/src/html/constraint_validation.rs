@@ -8,8 +8,7 @@
 //! https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#constraints
 //!
 //! An element keeps its custom validity error message, and a form-associated custom element its validity flags, its
-//! validation message and its validation anchor, in its rarer extras. Input elements work out whether they suffer from
-//! a pattern mismatch in C++, which the steps here reach through hooks::constraint_flags().
+//! validation message and its validation anchor, in its rarer extras.
 
 use crate::dom::bindings;
 use crate::dom::dispatch::{EVENT_INIT_CANCELABLE, INVALID, fire_an_event};
@@ -219,8 +218,11 @@ pub(crate) fn validity_flags(main_thread: &mut MainThread<'_>, element: NodeRef,
             {
                 flags |= VALIDITY_TYPE_MISMATCH;
             }
-            if !(stop_at_first && flags != 0) && wanted & VALIDITY_PATTERN_MISMATCH != 0 {
-                flags |= hooks::constraint_flags(main_thread, element, VALIDITY_PATTERN_MISMATCH);
+            if !(stop_at_first && flags != 0)
+                && wanted & VALIDITY_PATTERN_MISMATCH != 0
+                && input::suffering_from_a_pattern_mismatch(main_thread, element)
+            {
+                flags |= VALIDITY_PATTERN_MISMATCH;
             }
             if !(stop_at_first && flags != 0) && wanted & RANGE_AND_STEP_FLAGS != 0 {
                 flags |= input::range_and_step_validity_flags(main_thread, element, wanted);

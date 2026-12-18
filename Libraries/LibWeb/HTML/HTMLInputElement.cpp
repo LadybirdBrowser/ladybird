@@ -231,40 +231,6 @@ bool HTMLInputElement::indeterminate() const
     return has_text_control_flag(DOM::RustFFI::INPUT_INDETERMINATE);
 }
 
-// https://html.spec.whatwg.org/multipage/input.html#compiled-pattern-regular-expression
-Optional<regex::ECMAScriptRegex> HTMLInputElement::compiled_pattern_regular_expression() const
-{
-    // 1. If the element does not have a pattern attribute specified, then return nothing. The element has no compiled pattern regular expression.
-    auto maybe_pattern = get_attribute(HTML::AttributeNames::pattern);
-    if (!maybe_pattern.has_value())
-        return {};
-
-    // 2. Let pattern be the value of the pattern attribute of the element.
-    auto pattern = maybe_pattern.release_value();
-
-    // 3. Let regexpCompletion be RegExpCreate(pattern, "v").
-    regex::ECMAScriptCompileFlags compile_flags {};
-    compile_flags.unicode_sets = true;
-    auto regexp_completion = regex::ECMAScriptRegex::compile(pattern.utf16_view(), compile_flags);
-
-    // 4. If regexpCompletion is an abrupt completion, then return nothing. The element has no compiled pattern regular expression.
-    if (regexp_completion.is_error())
-        return {};
-
-    // 5. Let anchoredPattern be the string "^(?:", followed by pattern, followed by ")$".
-    Utf16StringBuilder anchored_pattern_builder;
-    anchored_pattern_builder.append_ascii("^(?:"sv);
-    anchored_pattern_builder.append(pattern.utf16_view());
-    anchored_pattern_builder.append_ascii(")$"sv);
-    auto anchored_pattern = anchored_pattern_builder.to_string();
-
-    // 6. Return ! RegExpCreate(anchoredPattern, "v").
-    auto anchored = regex::ECMAScriptRegex::compile(anchored_pattern.utf16_view(), compile_flags);
-    if (anchored.is_error())
-        return {};
-    return anchored.release_value();
-}
-
 // NB: A file input elides the name of its one selected file, or the text that says no file is selected, in the middle
 //     of its line, which keeps the name's extension in view.
 bool HTMLInputElement::should_apply_middle_ellipsis() const
@@ -1269,50 +1235,6 @@ bool HTMLInputElement::is_focusable() const
     return type_state() != TypeAttributeState::Hidden
         && enabled()
         && meets_focusable_area_rendering_requirements();
-}
-
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#suffering-from-being-missing
-// NB: libweb_rust works out whether the element is suffering from being missing in the other states, see
-//     Rust/src/html/input_state.rs.
-// https://html.spec.whatwg.org/multipage/input.html#the-pattern-attribute%3Asuffering-from-a-pattern-mismatch
-bool HTMLInputElement::suffering_from_a_pattern_mismatch() const
-{
-    // If the element's value is not the empty string, and either the element's multiple attribute is not specified or
-    // it does not apply to the input element given its type attribute's current state, and the element has a compiled
-    // pattern regular expression but that regular expression does not match the element's value, then the element is
-    // suffering from a pattern mismatch.
-
-    // If the element's value is not the empty string, and the element's multiple attribute is specified and applies to
-    // the input element, and the element has a compiled pattern regular expression but that regular expression does not
-    // match each of the element's values, then the element is suffering from a pattern mismatch.
-
-    if (!pattern_applies())
-        return false;
-
-    auto value = this->value();
-    if (value.is_empty())
-        return false;
-
-    auto regexp_object = compiled_pattern_regular_expression();
-    if (!regexp_object.has_value())
-        return false;
-
-    if (has_attribute(HTML::AttributeNames::multiple) && multiple_applies()) {
-        VERIFY(type_state() == HTMLInputElement::TypeAttributeState::Email);
-        bool valid = true;
-
-        value.for_each_split_view(',', SplitBehavior::Nothing, [&](auto const& value) {
-            if (regexp_object->exec(value, 0) == regex::MatchResult::Match)
-                return IterationDecision::Continue;
-
-            valid = false;
-            return IterationDecision::Break;
-        });
-
-        return !valid;
-    }
-
-    return regexp_object->exec(value.utf16_view(), 0) != regex::MatchResult::Match;
 }
 
 void HTMLInputElement::did_pick_date(Optional<Utf16String> picked_value)
