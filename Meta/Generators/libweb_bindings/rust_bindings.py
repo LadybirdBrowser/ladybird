@@ -38,6 +38,7 @@ from Generators.libweb_bindings.json_conversions import write_rust_dictionary_js
 from Generators.libweb_bindings.operations import idl_type_is_json_type
 from Generators.libweb_bindings.operations import operation_is_default_to_json
 from Generators.libweb_bindings.overload_resolution import parameter_list_length
+from Generators.libweb_bindings.property_keys import rust_property_key
 from Generators.libweb_bindings.rust_cpp_steps import SlotValue
 from Generators.libweb_bindings.rust_cpp_steps import cpp_steps_members
 from Generators.libweb_bindings.rust_cpp_steps import key_of_member
@@ -2054,7 +2055,7 @@ def write_default_to_json(out: TextIO, context: GenerationContext, interface: In
             # NB: Only the attributes that are exposed in the realm are collected.
             definition = (
                 f"let value = {module}{attribute.getter_function}(vm)?; "
-                f'set_dictionary_member(cx, result, &PropertyKey::from_utf8("{attribute.attribute.name}"), value)?;'
+                f"set_dictionary_member(cx, result, {rust_property_key(attribute.attribute.name)}, value)?;"
             )
             values.write(
                 member_exposure_definition(
@@ -2890,6 +2891,7 @@ def write_rust_put_forwards_setter(
 ) -> None:
     """The native function of the setter of a [PutForwards] attribute, which sets the attribute that it names on the
     value of the attribute: https://webidl.spec.whatwg.org/#dfn-attribute-setter"""
+    assert attribute.put_forwards is not None
     this_check = f'let (object, _) = this_object(vm, Implementation::wrapper_class(), Implementation::NAME, "{attribute.attribute.name}", SecurityCheckType::Setter)?;'
     if not implementation_is_rust_interface:
         # NB: The this value of a member of an interface implemented in C++, or of a node, is a wrapper that passed the
@@ -2905,13 +2907,13 @@ def write_rust_put_forwards_setter(
     fn {attribute.setter_function}(vm: &Vm) -> ThrowCompletionOr<Value> {{
         let value = vm.argument(0);
         {this_check}
-        let receiver = object.get(vm, &PropertyKey::from_utf8("{attribute.attribute.name}"))?;
+        let receiver = object.get(vm, {rust_property_key(attribute.attribute.name)})?;
         if !receiver.is_object() {{
             return vm.throw_completion(ErrorKind::TypeError, ErrorType::NotAnObject, &[&"{attribute.attribute.name}"]);
         }}
         receiver.as_object().set(
             vm,
-            &PropertyKey::from_utf8("{attribute.put_forwards}"),
+            {rust_property_key(attribute.put_forwards)},
             value,
             ShouldThrowExceptions::No,
         )?;
@@ -2942,7 +2944,7 @@ def write_rust_replaceable_setter(
             true => vm.current_realm().expect("a native function runs in a realm").global_object(),
             false => this_value.as_object(),
         }};
-        object.create_data_property_or_throw(vm, &PropertyKey::from_utf8("{name}"), value)?;
+        object.create_data_property_or_throw(vm, {rust_property_key(name)}, value)?;
         Ok(Value::UNDEFINED)
     }}
 """
@@ -3342,8 +3344,6 @@ def write_rust_definitions(out: TextIO, context: GenerationContext, usage: Defin
 /// IDL files define next to the implementations.
 pub(crate) mod definitions {
     #![allow(unused_imports)]
-
-    use std::sync::LazyLock;
 
     use ak::Utf16String;
     use libjs_rust::api::{

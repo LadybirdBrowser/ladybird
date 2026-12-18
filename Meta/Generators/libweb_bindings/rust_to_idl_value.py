@@ -13,6 +13,7 @@ from typing import TextIO
 from typing import Union
 
 from Generators.libweb_bindings.context import GenerationContext
+from Generators.libweb_bindings.property_keys import rust_property_key
 from Generators.libweb_bindings.rust_names import rust_identifier
 from Generators.libweb_bindings.rust_names import rust_local_name
 from Generators.libweb_bindings.rust_types import DECIMAL_LITERAL
@@ -522,7 +523,6 @@ def write_dictionary_from_js(out: TextIO, context: GenerationContext, dictionary
     one that does not match the members of the dictionary does not compile."""
     path = rust_dictionary_path(dictionary, context)
     holds_sequence_of_cells = dictionary_holds_sequence_of_cells(dictionary, context)
-    keys = []
     conversions = []
     empty_fields = []
     parent_field = []
@@ -543,10 +543,6 @@ def write_dictionary_from_js(out: TextIO, context: GenerationContext, dictionary
     for member in dictionary.members:
         what = f"{dictionary.name}.{member.name}"
         local = rust_local_name(member.name)
-        key = f"{rust_identifier(member.name).removeprefix('r#').rstrip('_').upper()}_KEY"
-        keys.append(
-            f'            static {key}: LazyLock<PropertyKey> = LazyLock::new(|| PropertyKey::from_utf8("{member.name}"));\n'
-        )
         conversion = rust_to_idl_value(
             member.type,
             member.extended_attributes,
@@ -572,7 +568,7 @@ def write_dictionary_from_js(out: TextIO, context: GenerationContext, dictionary
             present = f"Some({conversion}?)"
             empty_fields.append(f"{rust_identifier(member.name)}: None")
         conversions.append(
-            f"""            let {local} = match dictionary_member(vm, object, &{key})? {{
+            f"""            let {local} = match dictionary_member(vm, object, {rust_property_key(member.name)})? {{
                 Some(member) => {present},
                 None => {missing},
             }};
@@ -601,7 +597,7 @@ def write_dictionary_from_js(out: TextIO, context: GenerationContext, dictionary
     /// whose struct keeps the sequences of its members alive for as long as the reference to the VM lives.
     impl<'vm> {path}<'vm> {{
         pub(crate) fn from_js(vm: &'vm Vm, value: Value) -> ThrowCompletionOr<Self> {{
-{"".join(keys)}            let {object} = dictionary_object(vm, value, "{dictionary.name}")?;
+            let {object} = dictionary_object(vm, value, "{dictionary.name}")?;
 {parent_conversion}{"".join(conversions)}            Ok(Self {{ {fields} }})
         }}
 {empty}    }}
@@ -613,7 +609,7 @@ def write_dictionary_from_js(out: TextIO, context: GenerationContext, dictionary
     /// The conversion of a JS value to the dictionary {dictionary.name}, https://webidl.spec.whatwg.org/#js-dictionary
     impl FromJs for {path} {{
         fn from_js(vm: &Vm, value: Value) -> ThrowCompletionOr<Self> {{
-{"".join(keys)}            let {object} = dictionary_object(vm, value, "{dictionary.name}")?;
+            let {object} = dictionary_object(vm, value, "{dictionary.name}")?;
 {parent_conversion}{"".join(conversions)}            Ok(Self {{ {fields} }})
         }}
     }}

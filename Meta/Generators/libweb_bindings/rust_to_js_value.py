@@ -10,6 +10,7 @@
 from typing import TextIO
 
 from Generators.libweb_bindings.context import GenerationContext
+from Generators.libweb_bindings.property_keys import rust_property_key
 from Generators.libweb_bindings.rust_names import rust_identifier
 from Generators.libweb_bindings.rust_names import rust_local_name
 from Generators.libweb_bindings.rust_types import UnsupportedByRustBindings
@@ -153,10 +154,9 @@ def has_sequence_of_cells(idl_type: IDLType, context: GenerationContext) -> bool
 def write_dictionary_to_js(out: TextIO, context: GenerationContext, dictionary: Dictionary) -> None:
     """The conversion of the dictionary's struct, which the implementation defines with a field per member: the type
     of a required member or of one with a default value, and an Option of it otherwise. The fields are bound to locals
-    with names of their own, so that a member can have any name, and the keys of the members are interned once."""
+    with names of their own, so that a member can have any name."""
     path = rust_dictionary_path(dictionary, context)
     fields = []
-    keys = []
     conversions = []
     prepared_members = []
     borrows_dictionary = dictionary_holds_sequence_of_cells(dictionary, context)
@@ -194,22 +194,19 @@ def write_dictionary_to_js(out: TextIO, context: GenerationContext, dictionary: 
                 )
         elif borrows_dictionary:
             prepared_members.append(f"            let {local} = ToOwned::to_owned({local});\n")
-        key = f"{rust_identifier(member.name).removeprefix('r#').rstrip('_').upper()}_KEY"
-        keys.append(
-            f'            static {key}: LazyLock<PropertyKey> = LazyLock::new(|| PropertyKey::from_utf8("{member.name}"));\n'
-        )
+        key = rust_property_key(member.name)
         always_present = member.required or member.default_value is not None
         field_type = member_type if always_present else f"Option<{member_type}>"
         if is_own_member:
             fields.append(f"    //   {field}: {field_type},\n")
         if always_present:
             conversion = rust_to_js_value(member.type, local, "cx", context, what)
-            conversions.append(f"            set_dictionary_member(cx, object, &{key}, {conversion}?)?;\n")
+            conversions.append(f"            set_dictionary_member(cx, object, {key}, {conversion}?)?;\n")
         else:
             conversion = rust_to_js_value(member.type, "value", "cx", context, what)
             conversions.append(
                 f"""            if let Some(value) = {local} {{
-                set_dictionary_member(cx, object, &{key}, {conversion}?)?;
+                set_dictionary_member(cx, object, {key}, {conversion}?)?;
             }}
 """
             )
@@ -225,7 +222,7 @@ def write_dictionary_to_js(out: TextIO, context: GenerationContext, dictionary: 
     /// The conversion of the dictionary {dictionary.name}, a struct with the fields:
 {"".join(fields)}    impl ToJs for {impl_type} {{
         fn to_js(self, cx: &BrandedCallContext<'_>) -> ThrowCompletionOr<Value> {{
-{"".join(keys)}            let {pattern} = self;
+            let {pattern} = self;
 {"".join(prepared_members)}            let object = create_dictionary_object(cx);
 {"".join(conversions)}            Ok(Value::from_object(object))
         }}
