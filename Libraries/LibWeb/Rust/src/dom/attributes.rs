@@ -1414,6 +1414,15 @@ impl SharedElementData {
     }
 }
 
+/// Whether the HTML parser can install the whole list before running the attribute
+/// change steps. The steps common to elements and HTML elements only read the attribute
+/// being appended on a new, disconnected element. A class with steps of its own may
+/// need to see just the attributes that came before it.
+pub(crate) fn can_batch_parser_attributes(element: NodeRef) -> bool {
+    element.class_id().steps() & NODE_CLASS_HAS_PARENTLESS_ATTRIBUTE_CHANGE_STEPS == 0
+        && adoption_is_unobserved(element)
+}
+
 /// "Append an attribute" for each of the attributes of the element the parser just made.
 ///
 /// The fragment parser also passes the index of the first attribute on the scanner's tape
@@ -1431,8 +1440,7 @@ pub(crate) unsafe fn append_attributes_to_new_element(
     element: NodeRef,
     attributes: &[ParserAttribute],
     shared_lists: *mut core::ffi::c_void,
-    start: u32,
-    repeated: &mut Option<RepeatedAttributes>,
+    repeated_run: Option<(u32, &mut Option<RepeatedAttributes>)>,
 ) {
     let count = attributes.len();
     let core = element.element_core().expect("only an element has attributes");
@@ -1491,7 +1499,10 @@ pub(crate) unsafe fn append_attributes_to_new_element(
         // OPTIMIZATION: The same run on the tape can skip building and looking up the list
         //               altogether. If just the last attribute has steps, get its name and
         //               value directly from the list when we run them.
-        if repeated.is_none() && count - skip <= 1 {
+        if let Some((start, repeated)) = repeated_run
+            && repeated.is_none()
+            && count - skip <= 1
+        {
             *repeated = core.data().share().map(|list| RepeatedAttributes {
                 start,
                 class: element.class_id(),

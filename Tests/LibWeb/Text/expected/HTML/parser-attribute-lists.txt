@@ -1,0 +1,11 @@
+[0,["id","first",2,"example"],["class","example",2,"example"]]
+5
+id,class,style,contenteditable,slot,title
+id,class,style,contenteditable,slot,title
+red/true/a b/label/long café title
+red/true/a b/label/long café title
+blue/true/a b/label/long café title
+red/true/b/label/long café title
+red/true/a b/label/changed
+5
+class,title

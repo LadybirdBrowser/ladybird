@@ -46,9 +46,13 @@ use libweb_html_tokenizer::parser::TreeConstruction;
 use libweb_html_tokenizer::parser::TreeHost;
 use libweb_html_tokenizer::tokenizer::HtmlTokenizer;
 use libweb_html_tokenizer::tokenizer::State;
+use smallvec::SmallVec;
 
 use crate::dom::adopt::adopt;
+use crate::dom::attributes::ParserAttribute;
 use crate::dom::attributes::append_an_attribute_with_interned_name;
+use crate::dom::attributes::append_attributes_to_new_element;
+use crate::dom::attributes::can_batch_parser_attributes;
 use crate::dom::attributes::release_qualified_name;
 use crate::dom::attributes::reserve_attributes;
 use crate::dom::attributes::synchronize_attribute;
@@ -150,6 +154,8 @@ pub enum EncodingConfidence {
 }
 
 unsafe extern "C" {
+    /// The lists of attributes that the elements of `document` with the same attributes share.
+    pub(super) fn web_html_parser_shared_element_data_cache(document: &NodeCell) -> *mut c_void;
     /// Lets `document` know that its parser made progress.
     fn web_html_parser_did_run(document: &NodeCell);
     fn web_html_parser_perform_a_microtask_checkpoint_if_the_javascript_execution_context_stack_is_empty();
@@ -472,7 +478,17 @@ unsafe extern "C" fn create_an_element_for_the_token(
     }
 
     // 18. For each attribute of token's attributes:
-    reserve_attributes(element, token_attributes.len());
+    // A custom element constructor can expose the element before its first attribute.
+    // Element-specific change steps can also read other attributes, so keep appending
+    // them one at a time in those cases.
+    let batch = !token_attributes.is_empty()
+        && namespace_ == RustFfiHtmlNamespace::Html
+        && !has_definition
+        && can_batch_parser_attributes(element);
+    let mut attributes = SmallVec::<[ParserAttribute; 4]>::new();
+    if !batch {
+        reserve_attributes(element, token_attributes.len());
+    }
     for attribute in token_attributes {
         // SAFETY: Tree construction passes attributes with live strings.
         let (attribute_local_name, value) = unsafe {
@@ -505,14 +521,40 @@ unsafe extern "C" fn create_an_element_for_the_token(
         // 2. Append attribute to element.
         // SAFETY: Tree construction lends the prefix for the call.
         let prefix = (attribute.prefix.length != 0).then(|| unsafe { fly_string_from_ffi(attribute.prefix) });
-        append_an_attribute_with_interned_name(
-            &mut main_thread,
-            element,
-            &attribute_local_name,
-            prefix.as_ref(),
-            attribute_namespace.as_ref(),
-            value,
-        );
+        if batch {
+            // SAFETY: The names are interned and live for the call.
+            let name = unsafe {
+                qualified_name::ensure(
+                    &mut main_thread,
+                    attribute_local_name.raw_identity(),
+                    raw_of(prefix.as_ref()),
+                    raw_of(attribute_namespace.as_ref()),
+                )
+            };
+            attributes.push(ParserAttribute { name, value });
+        } else {
+            append_an_attribute_with_interned_name(
+                &mut main_thread,
+                element,
+                &attribute_local_name,
+                prefix.as_ref(),
+                attribute_namespace.as_ref(),
+                value,
+            );
+        }
+    }
+
+    if !attributes.is_empty() {
+        // SAFETY: The element is new, detached and unobserved, and only has the common
+        // attribute change steps, which can't run script here. We hold the names across
+        // those steps. Only this call borrows the cache.
+        unsafe {
+            let shared_lists = web_html_parser_shared_element_data_cache(document.cell());
+            append_attributes_to_new_element(&mut main_thread, element, &attributes, shared_lists, None);
+        }
+        for attribute in attributes {
+            release_qualified_name(&mut main_thread, attribute.name);
+        }
     }
 
     // 19. If willExecuteScript is true:

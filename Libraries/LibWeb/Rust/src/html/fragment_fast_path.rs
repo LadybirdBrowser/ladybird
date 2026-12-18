@@ -7,7 +7,6 @@
 //! The nodes of the fragment fast path, which the scanner in the parser crate wrote down the operations for.
 
 use core::cell::OnceCell;
-use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
@@ -49,6 +48,7 @@ use crate::html::form_controls::is_resettable_html_element_class;
 use crate::html::form_controls::run_reset_algorithm_of_new_element;
 use crate::html::parser::insert_node_for_parser;
 use crate::html::parser::utf16_view_from_ffi;
+use crate::html::parser::web_html_parser_shared_element_data_cache;
 use crate::html::text_control::INPUT_PARSER_IS_APPENDING_ATTRIBUTES;
 use crate::html::text_control::text_control_core;
 use crate::html::the_end::run_the_end_without_an_html_parser;
@@ -58,8 +58,6 @@ use crate::stage::MainThread;
 crate::stage::main_thread_ffi_entries!(without_host);
 
 unsafe extern "C" {
-    /// The lists of attributes that the elements of `document` with the same attributes share, which it keeps for them.
-    fn web_html_fragment_fast_path_shared_element_data_cache(document: &NodeCell) -> *mut c_void;
     /// Sets the encoding of `document` to UTF-8, its source to `source`, and its mode to "quirks".
     fn web_html_fragment_fast_path_begin_document(document: &NodeCell, source: RustFfiHtmlUtf16View);
 }
@@ -232,7 +230,7 @@ fn build(
 ) {
     // OPTIMIZATION: Elements with the same attributes share one attribute list, which the document keeps for them.
     // SAFETY: The document is live, and this runs on the main thread.
-    let shared_lists = unsafe { web_html_fragment_fast_path_shared_element_data_cache(document.cell()) };
+    let shared_lists = unsafe { web_html_parser_shared_element_data_cache(document.cell()) };
 
     // OPTIMIZATION: The nodes and their parents are new and detached. Link them without the checks or
     //               insertion steps that can do nothing for a tree no one has seen. Inserting the roots
@@ -358,8 +356,7 @@ fn build(
                                 element,
                                 &element_attributes,
                                 shared_lists,
-                                operation.start,
-                                &mut tag_interface.repeated_attributes,
+                                Some((operation.start, &mut tag_interface.repeated_attributes)),
                             );
                         }
                         // NB: The element holds references of its own to the names.
