@@ -1787,19 +1787,19 @@ pub enum StyleValueData {
     Number { value: f64 },
     /// A CSS `<integer>`.
     Integer { value: i32 },
-    /// A CSS `<angle>`. The unit is the C++ `enum class AngleUnit : u8`, opaque to Rust.
+    /// A CSS `<angle>`. The unit is its index in the corresponding list in Units.json.
     Angle { unit: u8, value: f64 },
-    /// A CSS `<flex>`. The unit is the C++ `enum class FlexUnit : u8`, opaque to Rust.
+    /// A CSS `<flex>`. The unit is its index in the corresponding list in Units.json.
     Flex { unit: u8, value: f64 },
-    /// A CSS `<frequency>`. The unit is the C++ `enum class FrequencyUnit : u8`, opaque to Rust.
+    /// A CSS `<frequency>`. The unit is its index in the corresponding list in Units.json.
     Frequency { unit: u8, value: f64 },
-    /// A CSS `<length>`. The unit is the C++ `enum class LengthUnit : u8`, opaque to Rust.
+    /// A CSS `<length>`. The unit is its index in the corresponding list in Units.json.
     Length { unit: u8, value: f64 },
     /// A CSS `<percentage>`.
     Percentage { value: f64 },
-    /// A CSS `<resolution>`. The unit is the C++ `enum class ResolutionUnit : u8`, opaque to Rust.
+    /// A CSS `<resolution>`. The unit is its index in the corresponding list in Units.json.
     Resolution { unit: u8, value: f64 },
-    /// A CSS `<time>`. The unit is the C++ `enum class TimeUnit : u8`, opaque to Rust.
+    /// A CSS `<time>`. The unit is its index in the corresponding list in Units.json.
     Time { unit: u8, value: f64 },
     /// A basic shape. Kinds: inset (0), xywh (1) and rect (2) use five retained value slots;
     /// circle (3) and ellipse (4) use two; polygon (5) uses the fill rule and points; path (6)
