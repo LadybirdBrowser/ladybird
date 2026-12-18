@@ -165,11 +165,6 @@ public:
 
     Type type() const { return m_type; }
 
-    bool is_abstract_image() const
-    {
-        return AK::first_is_one_of(type(), Type::Image, Type::ImageSet, Type::LinearGradient, Type::ConicGradient, Type::RadialGradient);
-    }
-
 #define __ENUMERATE_CSS_STYLE_VALUE_TYPE(title_case, snake_case, style_value_class_name) \
     bool is_##snake_case() const { return type() == Type::title_case; }                  \
     style_value_class_name const& as_##snake_case() const;                               \
