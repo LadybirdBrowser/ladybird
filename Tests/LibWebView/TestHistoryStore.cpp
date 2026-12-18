@@ -59,6 +59,11 @@ static void expect_history_autocomplete_ignores_url_boilerplate(WebView::History
     auto https_goo_entries = store.autocomplete_entries("https://goo"sv, 8);
     VERIFY(https_goo_entries.size() == 1);
     EXPECT_EQ(https_goo_entries[0].url, "https://www.google.com/"_string);
+
+    store.record_visit(parse_url("https://git:8443/docs"sv), {}, UnixDateTime::from_seconds_since_epoch(5));
+    auto exact_host = store.autocomplete_entries("GIT"sv, 1);
+    VERIFY(exact_host.size() == 1);
+    EXPECT_EQ(exact_host.first().url, "https://git:8443/docs"sv);
 }
 
 static void expect_history_autocomplete_requires_three_characters_for_title_matches(WebView::HistoryStore& store)
@@ -349,6 +354,58 @@ TEST_CASE(history_autocomplete_prefers_url_prefix_then_recency)
     EXPECT_EQ(entries[0].url, "https://alpha.example.com/"_string);
     EXPECT_EQ(entries[1].url, "https://docs.example.com/"_string);
     EXPECT_EQ(entries[2].url, "https://beta.example.com/"_string);
+}
+
+static void expect_history_autocomplete_prefers_exact_url(WebView::HistoryStore& store)
+{
+    store.record_visit(parse_url("https://example.com/docs"sv), {}, UnixDateTime::from_seconds_since_epoch(10));
+    store.record_visit(parse_url("https://example.com/docs/child"sv), {}, UnixDateTime::from_seconds_since_epoch(20));
+    store.record_visit(parse_url("https://example.com/docs/child"sv), {}, UnixDateTime::from_seconds_since_epoch(30));
+
+    auto entries = store.autocomplete_entries("example.com/docs"sv, 1);
+    VERIFY(entries.size() == 1);
+    EXPECT_EQ(entries.first().url, "https://example.com/docs"sv);
+}
+
+TEST_CASE(history_autocomplete_prefers_exact_url)
+{
+    auto store = WebView::HistoryStore::create();
+    expect_history_autocomplete_prefers_exact_url(*store);
+}
+
+TEST_CASE(persisted_history_autocomplete_prefers_exact_url)
+{
+    auto database = TRY_OR_FAIL(Database::Database::create_memory_backed());
+    auto store = create_persisted_store(*database);
+    expect_history_autocomplete_prefers_exact_url(*store);
+}
+
+static void expect_history_autocomplete_prefers_host_root(WebView::HistoryStore& store)
+{
+    store.record_visit(parse_url("http://db/"sv), {}, UnixDateTime::from_seconds_since_epoch(10));
+    for (int i = 0; i < 8; ++i) {
+        auto url = MUST(String::formatted("https://www.db/page-{}", i));
+        auto page = parse_url(url.bytes_as_string_view());
+        store.record_visit(page, {}, UnixDateTime::from_seconds_since_epoch(20));
+        store.record_visit(page, {}, UnixDateTime::from_seconds_since_epoch(30));
+    }
+
+    auto entries = store.autocomplete_entries("db"sv, 8);
+    VERIFY(entries.size() == 8);
+    EXPECT_EQ(entries.first().url, "http://db/"sv);
+}
+
+TEST_CASE(history_autocomplete_prefers_host_root)
+{
+    auto store = WebView::HistoryStore::create();
+    expect_history_autocomplete_prefers_host_root(*store);
+}
+
+TEST_CASE(persisted_history_autocomplete_prefers_host_root)
+{
+    auto database = TRY_OR_FAIL(Database::Database::create_memory_backed());
+    auto store = create_persisted_store(*database);
+    expect_history_autocomplete_prefers_host_root(*store);
 }
 
 TEST_CASE(history_autocomplete_trims_whitespace)

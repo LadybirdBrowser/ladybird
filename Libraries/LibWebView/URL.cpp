@@ -111,18 +111,21 @@ static bool is_abbreviated_ipv4_hostname(StringView text)
     return parts.size() != 4 || any_of(parts, [](auto part) { return part.is_empty(); });
 }
 
-static bool is_single_label_hostname(StringView input)
+Optional<String> single_label_hostname(StringView input)
 {
     if (input.is_empty() || input.contains('.') || input.starts_with('-') || input.ends_with('-'))
-        return false;
+        return {};
     constexpr Unicode::IDNA::ToAsciiOptions options {
         .check_hyphens = Unicode::IDNA::CheckHyphens::No,
         .use_std3_ascii_rules = Unicode::IDNA::UseStd3AsciiRules::Yes,
     };
     auto ascii = Unicode::IDNA::to_ascii(Utf8View { input }, options);
     if (ascii.is_error() || ascii.value().contains('.') || ascii.value().starts_with('-') || ascii.value().ends_with('-'))
-        return false;
-    return true;
+        return {};
+    auto host = URL::Parser::parse_host(ascii.value());
+    if (!host.has_value() || !host->is_domain())
+        return {};
+    return ascii.release_value();
 }
 
 static bool has_single_label_host_and_path(StringView input)
@@ -132,7 +135,7 @@ static bool has_single_label_host_and_path(StringView input)
         return false;
     if (!input.ends_with('/') && !input.contains('?') && !input.contains('#'))
         return false;
-    return is_single_label_hostname(input.substring_view(0, *slash));
+    return single_label_hostname(input.substring_view(0, *slash)).has_value();
 }
 
 static Optional<URL::URL> file_url_for_existing_path(StringView path)

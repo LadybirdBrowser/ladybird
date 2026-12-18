@@ -77,6 +77,7 @@ struct WEBVIEW_API AutocompleteSuggestion {
     i32 bookmark_relevance { 0 };
     i32 adaptive_relevance { 0 };
     bool is_verbatim { false };
+    bool is_visited_host { false };
     bool can_be_automatically_selected { true };
     bool can_be_inline_completed { false };
 };

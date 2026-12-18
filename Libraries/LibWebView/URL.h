@@ -31,6 +31,7 @@ struct ClassifiedUserInput {
     Optional<URL::URL> url;
 };
 
+WEBVIEW_API Optional<String> single_label_hostname(StringView);
 WEBVIEW_API ClassifiedUserInput classify_user_input(StringView, AppendTLD = AppendTLD::No);
 WEBVIEW_API ClassifiedUserInput classify_user_input_ignoring_local_files(StringView, AppendTLD = AppendTLD::No);
 WEBVIEW_API Optional<URL::URL> sanitize_url(StringView, Optional<SearchEngine> const& search_engine = {}, AppendTLD = AppendTLD::No);
