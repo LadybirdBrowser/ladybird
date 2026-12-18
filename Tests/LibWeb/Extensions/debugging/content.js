@@ -18,6 +18,7 @@ if (location.hostname === new URL(browser.runtime.getURL("")).hostname + ".debug
     queueMicrotask(() => {
         throw "plain throw";
     });
+    browser.runtime.sendMessage("missing@example.org", "test");
     window.postMessage("ran", "*");
     throw new Error("isolated throw");
 }

@@ -24,6 +24,7 @@ use crate::bindings::conversions::{BufferSource, window_proxy_of_realm};
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::environment_settings_object::current_settings_object;
+use crate::bindings::realm_data::{realm_data, weak_map_in};
 use crate::bindings::world::with_call_context;
 use crate::html::exception_reporting::report_the_exception;
 use crate::html::scripts::javascript_state_of;
@@ -613,6 +614,10 @@ pub unsafe extern "C" fn web_extensions_run_surface_script(
             None,
         );
         arguments.push(Value::from_object(decode_message.upcast::<Object>()));
+        if is_content_script {
+            let sites = weak_map_in(vm, realm, &realm_data(vm, realm).extension_request_sites);
+            arguments.push(Value::from_object(sites.upcast::<Object>()));
+        }
         call(vm, function, Value::UNDEFINED, &arguments.values())
     });
     if let Err(throw) = result {

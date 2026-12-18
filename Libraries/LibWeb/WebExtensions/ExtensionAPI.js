@@ -24,7 +24,8 @@
     nextMenuItemId,
     controlFilter,
     encodeMessage,
-    decodeMessage
+    decodeMessage,
+    requestSites
 ) {
     "use strict";
 
@@ -47,6 +48,7 @@
     const MapPrototypeGetSize = Object.getOwnPropertyDescriptor(Map.prototype, "size").get;
     const MapPrototypeHas = Map.prototype.has;
     const MapPrototypeSet = Map.prototype.set;
+    const WeakMapPrototypeSet = WeakMap.prototype.set;
     const NumberIsInteger = Number.isInteger;
     const NumberMaxSafeInteger = Number.MAX_SAFE_INTEGER;
     const ObjectCreate = Object.create;
@@ -156,7 +158,8 @@
         return new PromiseConstructor((resolve, reject) => {
             const json = typeof argumentsJSON === "function" ? argumentsJSON() : argumentsJSON;
             const requestId = send(namespaceName, functionName, json);
-            call(MapPrototypeSet, pendingRequests, requestId, { resolve, reject });
+            const site = isContentScript ? new ErrorConstructor() : null;
+            call(MapPrototypeSet, pendingRequests, requestId, { resolve, reject, site });
         });
     }
 
@@ -164,8 +167,11 @@
         const pendingRequest = call(MapPrototypeGet, pendingRequests, requestId);
         if (pendingRequest === undefined) return;
         call(MapPrototypeDelete, pendingRequests, requestId);
-        if (error !== null) pendingRequest.reject(new ErrorConstructor(error));
-        else pendingRequest.resolve(resultJSON === null ? undefined : JSONParse(resultJSON));
+        if (error !== null) {
+            const reason = new ErrorConstructor(error);
+            if (pendingRequest.site) call(WeakMapPrototypeSet, requestSites, reason, pendingRequest.site);
+            pendingRequest.reject(reason);
+        } else pendingRequest.resolve(resultJSON === null ? undefined : JSONParse(resultJSON));
     }
 
     // An event of the API, whose listeners run in the order they were added.
