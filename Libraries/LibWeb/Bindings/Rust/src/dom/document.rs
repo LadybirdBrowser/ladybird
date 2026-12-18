@@ -950,9 +950,8 @@ enum DocumentSetString {
 enum DocumentObject {
     Implementation = 0,
     FragmentDirective = 1,
-    All = 2,
-    Fonts = 3,
-    Selection = 4,
+    Fonts = 2,
+    Selection = 3,
 }
 
 /// The steps of a document without arguments that web_dom_document_run() runs.
@@ -1275,11 +1274,8 @@ pub(crate) fn visibility_state(this: &DomNode, cx: &BrandedCallContext<'_>) -> W
 }
 
 /// https://html.spec.whatwg.org/multipage/obsolete.html#dom-document-all
-pub(crate) fn all(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<HTMLAllCollection>> {
-    // SAFETY: The node is a live document, which keeps its HTMLAllCollection.
-    let all = unsafe { web_dom_document_object(document_ptr(this), DocumentObject::All) };
-    // SAFETY: LibWeb returns the cell of a live HTMLAllCollection.
-    Ok(unsafe { cell_from_abi(all) })
+pub(crate) fn all(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<HTMLAllCollection>> {
+    Ok(crate::html::html_all_collection::all(this, cx))
 }
 
 /// https://w3c.github.io/picture-in-picture/#dom-document-pictureinpictureenabled

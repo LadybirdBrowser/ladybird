@@ -14,7 +14,6 @@
 #include <LibWeb/DOM/FragmentDirective.h>
 #include <LibWeb/DOM/NodeList.h>
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
-#include <LibWeb/HTML/HTMLAllCollection.h>
 #include <LibWeb/HTML/WindowProxy.h>
 #include <LibWeb/Selection/Selection.h>
 #include <LibWeb/WebIDL/Promise.h>
@@ -53,7 +52,6 @@ enum class DocumentBoolean : u8 {
 enum class DocumentObject : u8 {
     Implementation,
     FragmentDirective,
-    All,
     Fonts,
     Selection,
 };
@@ -153,8 +151,6 @@ void* web_dom_document_object(Document* document, DocumentObject which)
         return document->implementation();
     case DocumentObject::FragmentDirective:
         return document->fragment_directive().ptr();
-    case DocumentObject::All:
-        return document->all().ptr();
     case DocumentObject::Fonts:
         return document->fonts().ptr();
     case DocumentObject::Selection:

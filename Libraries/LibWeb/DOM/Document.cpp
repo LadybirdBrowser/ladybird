@@ -123,7 +123,6 @@
 #include <LibWeb/HTML/DocumentState.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/EventNames.h>
-#include <LibWeb/HTML/HTMLAllCollection.h>
 #include <LibWeb/HTML/HTMLAnchorElement.h>
 #include <LibWeb/HTML/HTMLAreaElement.h>
 #include <LibWeb/HTML/HTMLBaseElement.h>
@@ -1116,7 +1115,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_font_computer);
     visitor.visit(m_browsing_context);
 
-    visitor.visit(m_all);
     visitor.visit(m_fonts);
     visitor.visit(m_highlight_registry);
     visitor.visit(m_find_in_page_active_match);
@@ -3683,17 +3681,6 @@ void Document::dispatch_boundary_events(GC::Ptr<Node> old_hovered_node, GC::Ptr<
             }
         }
     }
-}
-
-// https://html.spec.whatwg.org/multipage/dom.html#dom-document-getelementsbyname
-// https://html.spec.whatwg.org/multipage/dom.html#dom-document-all
-GC::Ref<HTML::HTMLAllCollection> Document::all()
-{
-    if (!m_all) {
-        // The all attribute must return an HTMLAllCollection rooted at the Document node, whose filter matches all elements.
-        m_all = HTML::HTMLAllCollection::create(*this);
-    }
-    return *m_all;
 }
 
 // https://drafts.csswg.org/css-font-loading/#font-source

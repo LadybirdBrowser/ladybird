@@ -2322,6 +2322,19 @@ pub fn kept_collection(cx: impl OnMainThread, this: &NodeCell, filter: Collectio
     cached_collection(&mut main_thread, root, filter).cast()
 }
 
+/// The start of the cell of document.all of `this`, a document, which `this` keeps and returns each time, and which
+/// `make` makes the first time.
+#[inline(always)]
+pub fn all_collection(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    make: impl FnOnce() -> NonNull<c_void>,
+) -> NonNull<c_void> {
+    let (mut main_thread, root) = main_thread_and_node(cx, this);
+    // NB: A document keeps no other collection with this filter.
+    collection::cached_collection_made_by(&mut main_thread, root, CollectionFilter::All, |_| make().cast()).cast()
+}
+
 /// The start of the cell of the collection `which` of `this`, which `this` keeps and returns each time, and which `make`
 /// makes the first time.
 #[inline(always)]

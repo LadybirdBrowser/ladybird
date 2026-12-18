@@ -251,7 +251,6 @@ set(SOURCES
     HTML/HashChangeEvent.cpp
     HTML/History.cpp
     HTML/HistoryExecutor.cpp
-    HTML/HTMLAllCollection.cpp
     HTML/HTMLCanvasElement.cpp
     HTML/HTMLDocument.cpp
     HTML/HTMLElement.cpp
