@@ -4111,7 +4111,7 @@ Optional<Utf16FlyString> Element::document_scoped_view_transition_name()
     // Return a unique string starting with "-ua-". The string should remain consistent and unique for this element and
     // Document, at least for the lifetime of element's node document's active view transition.
     // NB: This is the used value of match-element.
-    if (values->view_transition_name_is_match_element())
+    if (values->view_transition_name_is_match_element() && in_a_document_tree())
         return Utf16FlyString { Utf16String::formatted("-ua-match-element-{}", unique_id().value()) };
 
     auto scoped_view_transition_name = values->view_transition_name_value();
@@ -4120,9 +4120,9 @@ Optional<Utf16FlyString> Element::document_scoped_view_transition_name()
     //    scopedViewTransitionName.
     // FIXME: Properly handle tree-scoping of the name here.
     //        (see https://drafts.csswg.org/css-view-transitions-1/#propdef-view-transition-name , "Each view transition name is a tree-scoped name.")
-    if (true) {
+    // NB: Until then, the name of an element in a shadow tree is taken as a name of that tree.
+    if (scoped_view_transition_name.has_value() && in_a_document_tree())
         return scoped_view_transition_name;
-    }
 
     // 3. Otherwise, return none.
     return {};

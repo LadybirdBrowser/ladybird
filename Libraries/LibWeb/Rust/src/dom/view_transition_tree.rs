@@ -483,3 +483,44 @@ pub(crate) fn for_each_view_transition_tree_element(element: NodeRef, mut visit:
 fn view_transition_tree_of(element: NodeRef) -> Option<NodeRef> {
     view_transition_tree_root(element.document()).filter(|root| root.host() == Some(element))
 }
+
+/// Hands `append` each element of `document` that has a box, in paint order: where painting first reaches one of its
+/// boxes. Layout must be up to date. The element is only guaranteed to stay alive until `append` next calls into C++,
+/// so it must root it before then.
+/// https://drafts.csswg.org/css-view-transitions-1/#capture-old-state-algorithm
+pub fn elements_in_paint_order(cx: impl OnMainThread, document: &NodeCell, mut append: impl FnMut(&NodeCell)) {
+    use crate::painting::paint_read::{GeometryRead, PaintRow};
+    let (mut main_thread, document) = super::bindings::main_thread_and_node(cx, document);
+    let Some(host) = document.document_core().style_engine_host() else {
+        return;
+    };
+    let read = host.begun_read_of_script_call(super::cssom_view::forced_read());
+    crate::painting::paint_passes::prepare_paint_properties(&mut main_thread, host, read);
+    let mut style_nodes = Vec::new();
+    host.read_rows_from_viewport(read, |rows, viewport| {
+        if !rows.paintable_row_is_populated(viewport) {
+            return;
+        }
+        crate::painting::paint_order_plan::for_each_box_in_paint_order(rows, viewport, |slot| {
+            if let Some(style_node) = rows
+                .node(slot)
+                .filter(|row| row.is_dom_backed())
+                .and_then(PaintRow::style_node)
+            {
+                style_nodes.push(style_node);
+            }
+        });
+    });
+    // NB: An element with several boxes is reached at the first of them.
+    let mut appended = crate::fast_hash::FastSet::default();
+    for style_node in style_nodes {
+        if !appended.insert(style_node) {
+            continue;
+        }
+        if let Some(element) = crate::css::style::style_nodes::node_for_style_node(document, style_node.raw())
+            .filter(|node| node.is_element())
+        {
+            append(element.cell());
+        }
+    }
+}

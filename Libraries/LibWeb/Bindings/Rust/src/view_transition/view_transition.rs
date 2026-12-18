@@ -15,7 +15,7 @@ use libweb_rust::dom::bindings::{self as dom_bindings, TreeLink};
 use libweb_rust::dom::cssom_view::border_box_transform_to_viewport;
 use libweb_rust::dom::node_class::node_classes;
 use libweb_rust::dom::view_transition_tree::{
-    ViewTransitionGroupEntry, clear_view_transition_tree, set_up_view_transition_tree,
+    self, ViewTransitionGroupEntry, clear_view_transition_tree, set_up_view_transition_tree,
     set_view_transition_new_natural_sizes, view_transition_tree_has_active_animations,
 };
 use libweb_rust::typed_om::serialize_an_identifier;
@@ -182,11 +182,6 @@ pub(super) enum SkipReason {
 }
 
 pub(super) struct Failure;
-
-enum TraversalDecision {
-    Continue,
-    SkipChildrenAndContinue,
-}
 
 // https://drafts.csswg.org/css-view-transitions-1/#viewtransition
 #[derive(Trace)]
@@ -464,19 +459,19 @@ impl ViewTransition {
 
         // 7. For each element of every element that is connected, and has a node document equal to document, in paint
         //    order:
-        // FIXME: Actually do this in paint order
-        for_each_element(vm, document, |element| {
-            // NB: Step 1 is handled at the end of this function.
+        // NB: An element that is not rendered has no box, so painting never reaches it.
+        for element in elements_in_paint_order(vm, document).values().iter() {
+            // NB: Step 1 is checked once the element is known to have a view transition name.
 
             // OPTIMIZATION: Continue early if the element is not rendered, so we don't have to ensure the computed
             //               properties are up to date.
             if !element.is_rendered() {
-                return Ok(TraversalDecision::Continue);
+                continue;
             }
 
             // 2. If element has more than one box fragment, then continue.
             if element.has_more_than_one_box_fragment() {
-                return Ok(TraversalDecision::Continue);
+                continue;
             }
 
             // 3. Let transitionName be the element’s document-scoped view transition name.
@@ -484,8 +479,13 @@ impl ViewTransition {
 
             // 4. If transitionName is none, or element is not rendered, then continue.
             let Some(transition_name) = transition_name else {
-                return Ok(TraversalDecision::Continue);
+                continue;
             };
+
+            // 1. If any flat tree ancestor of this element skips its contents, then continue.
+            if has_flat_tree_ancestor_that_skips_its_contents(element) {
+                continue;
+            }
 
             // 5. If usedTransitionNames contains transitionName, then:
             if used_transition_names.contains(&transition_name) {
@@ -507,14 +507,7 @@ impl ViewTransition {
 
             // 8. Append element to captureElements.
             capture_elements.push(element.clone());
-
-            // 1. If any flat tree ancestor of this element skips its contents, then continue.
-            if element.skips_its_contents() {
-                return Ok(TraversalDecision::SkipChildrenAndContinue);
-            }
-
-            Ok(TraversalDecision::Continue)
-        })?;
+        }
 
         // 8. For each element in captureElements:
         for element in capture_elements.values().iter() {
@@ -583,14 +576,14 @@ impl ViewTransition {
 
         // 4. For each element of every element that is connected, and has a node document equal to document, in paint
         //    order:
-        // FIXME: Actually do this in paint order
-        for_each_element(vm, document, |element| {
-            // NB: Step 1 is handled at the end of this function.
+        // NB: An element that is not rendered has no box, so painting never reaches it.
+        for element in elements_in_paint_order(vm, document).values().iter() {
+            // NB: Step 1 is checked once the element is known to have a view transition name.
 
             // OPTIMIZATION: Continue early if the element is not rendered, so we don't have to ensure the computed
             //               properties are up to date.
             if !element.is_rendered() {
-                return Ok(TraversalDecision::Continue);
+                continue;
             }
 
             // 2. Let transitionName be element’s document-scoped view transition name.
@@ -598,12 +591,17 @@ impl ViewTransition {
 
             // 3. If transitionName is none, or element is not rendered, then continue.
             let Some(transition_name) = transition_name else {
-                return Ok(TraversalDecision::Continue);
+                continue;
             };
+
+            // 1. If any flat tree ancestor of this element skips its contents, then continue.
+            if has_flat_tree_ancestor_that_skips_its_contents(element) {
+                continue;
+            }
 
             // 4. If element has more than one box fragment, then continue.
             if element.has_more_than_one_box_fragment() {
-                return Ok(TraversalDecision::Continue);
+                continue;
             }
 
             // 5. If usedTransitionNames contains transitionName, then return failure.
@@ -624,14 +622,7 @@ impl ViewTransition {
 
             // NB: Level 2 captures the class list along with the rest of the new state.
             capture_the_class_list(captured_element, element);
-
-            // 1. If any flat tree ancestor of this element skips its contents, then continue.
-            if element.skips_its_contents() {
-                return Ok(TraversalDecision::SkipChildrenAndContinue);
-            }
-
-            Ok(TraversalDecision::Continue)
-        })?;
+        }
 
         self.publish_class_lists();
         Ok(())
@@ -1073,12 +1064,8 @@ impl ViewTransition {
                     }
 
                     //    - capturedElement’s new element has a flat tree ancestor that skips its contents.
-                    let mut ancestor = new_element.flat_tree_parent_element();
-                    while let Some(element) = ancestor {
-                        if element.skips_its_contents() {
-                            return Err(Failure);
-                        }
-                        ancestor = element.flat_tree_parent_element();
+                    if has_flat_tree_ancestor_that_skips_its_contents(new_element) {
+                        return Err(Failure);
                     }
 
                     //    - capturedElement has more than one box fragment.
@@ -1284,39 +1271,25 @@ fn is_document_element(vm: &Vm, element: &CppElement) -> bool {
         .is_some_and(|parent| parent.as_ptr() == element.document().as_ptr())
 }
 
-fn for_each_element(
-    vm: &Vm,
-    document: &CppDocument,
-    mut steps: impl FnMut(&CppElement) -> Result<TraversalDecision, Failure>,
-) -> Result<(), Failure> {
-    // SAFETY: The node is held on the stack before anything calls into C++.
-    let document_element = unsafe { dom_bindings::document_element(on_main_thread(vm), document.cell()) };
-    let Some(root) = document_element.map(node_of) else {
-        return Ok(());
-    };
-
-    let mut current = Some(root);
-    while let Some(node) = current {
-        let decision = match node.downcast::<node_classes::Element>() {
-            Some(element) => steps(&element.into())?,
-            None => TraversalDecision::Continue,
-        };
-        let first_child = match decision {
-            TraversalDecision::Continue => tree_link(vm, node, TreeLink::FirstChild),
-            TraversalDecision::SkipChildrenAndContinue => None,
-        };
-        current = first_child.or_else(|| next_after_subtree(vm, node, root));
-    }
-    Ok(())
+/// The elements of `document` that have a box, in paint order.
+fn elements_in_paint_order<'vm>(vm: &'vm Vm, document: &CppDocument) -> MarkedVec<'vm, CppElement> {
+    let elements = MarkedVec::new(vm);
+    view_transition_tree::elements_in_paint_order(on_main_thread(vm), document.cell(), |element| {
+        if let Some(element) = node_of(element).downcast::<node_classes::Element>() {
+            elements.push(element.into());
+        }
+    });
+    elements
 }
 
-fn next_after_subtree(vm: &Vm, node: DomNode, root: DomNode) -> Option<DomNode> {
-    let mut current = node;
-    while current != root {
-        if let Some(next_sibling) = tree_link(vm, current, TreeLink::NextSibling) {
-            return Some(next_sibling);
+/// Whether a flat tree ancestor of `element` skips its contents.
+fn has_flat_tree_ancestor_that_skips_its_contents(element: &CppElement) -> bool {
+    let mut ancestor = element.flat_tree_parent_element();
+    while let Some(element) = ancestor {
+        if element.skips_its_contents() {
+            return true;
         }
-        current = tree_link(vm, current, TreeLink::Parent)?;
+        ancestor = element.flat_tree_parent_element();
     }
-    None
+    false
 }

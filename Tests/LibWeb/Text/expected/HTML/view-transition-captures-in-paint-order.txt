@@ -1,0 +1,7 @@
+::view-transition-group(negative)
+::view-transition-group(in-flow)
+::view-transition-group(third)
+::view-transition-group(second)
+::view-transition-group(first)
+::view-transition-group(parent)
+::view-transition-group(child)

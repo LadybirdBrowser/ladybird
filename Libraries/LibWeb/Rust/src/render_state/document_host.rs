@@ -1443,6 +1443,20 @@ impl DocumentHost {
         read(&rows, &PaintSource::over_rows(&rows.paintable, &self.absolute_rects))
     }
 
+    /// Answers `read` from the rows as of every write the host made, through the paint side's reads, and the row the
+    /// document's paint order starts at, spending `wait` where the rows have to be published again.
+    pub(crate) fn read_rows_from_viewport<R>(
+        &self,
+        wait: impl RenderWait,
+        read: impl FnOnce(&PaintSource<'_>, crate::layout::node_data::NodeSlotId) -> R,
+    ) -> R {
+        let rows = self.rows_as_of_writes(wait, MeasuredOverflow::None);
+        read(
+            &PaintSource::over_rows(&rows.paintable, &self.absolute_rects),
+            rows.viewport,
+        )
+    }
+
     /// Answers `read` from the rows as of every write the host made, through the paint side's reads, spending `wait`
     /// where the rows have to be published again, with every row's scrollable overflow settled where
     /// `settle_overflow`.
