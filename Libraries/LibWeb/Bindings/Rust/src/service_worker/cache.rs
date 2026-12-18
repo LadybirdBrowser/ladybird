@@ -12,6 +12,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
+use libhttp_rust::header_list::HeaderList;
 use libjs_rust::api::{
     Array, EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, Object, PrimitiveString, PropertyKey,
     Realm, Throw, Trace, Value, Visitor, Vm,
@@ -30,6 +31,7 @@ use crate::bindings::{Exception, MustNotThrow, WebIdlResult};
 use crate::dom::abort_signal::AbortSignal;
 use crate::fetch::headers::Guard;
 use crate::fetch::infrastructure::fetch_controller::CppFetchController;
+use crate::fetch::infrastructure::http::bodies::CppBody;
 use crate::fetch::infrastructure::http::requests::{CppRequest, describe, materialize};
 use crate::fetch::infrastructure::http::response_view::CppResponseView;
 use crate::fetch::request::{Request, RequestInfo, RequestInit};
@@ -45,11 +47,6 @@ unsafe extern "C" {
     fn web_service_worker_request_method_is_get(request: *mut c_void) -> bool;
     fn web_service_worker_request_url_is_http_or_https(request: *mut c_void) -> bool;
     fn web_service_worker_request_opt_out_of_service_workers_if_needed(request: *mut c_void);
-    fn web_service_worker_response_for_each_vary_header(
-        response: *mut c_void,
-        context: *mut c_void,
-        callback: unsafe extern "C" fn(*mut c_void, ak::Span<'_, u8>) -> bool,
-    ) -> bool;
     fn web_service_worker_response_is_blocked_by_cross_origin_resource_policy(
         settings_object: *mut c_void,
         response: *mut c_void,
@@ -116,22 +113,15 @@ fn url_is_http_or_https(request: &CppRequest) -> bool {
     unsafe { web_service_worker_request_url_is_http_or_https(request.as_ptr()) }
 }
 
-/// Runs the callback on each field-value of the Vary headers of the response until it returns false, and says whether
-/// it never did.
-fn for_each_vary_header<F: FnMut(&[u8]) -> bool>(response: &CppResponseView, mut callback: F) -> bool {
-    unsafe extern "C" fn call<F: FnMut(&[u8]) -> bool>(context: *mut c_void, field_value: ak::Span<'_, u8>) -> bool {
-        // SAFETY: The context is the callback of the caller, and LibWeb lends the field-value for the call.
-        unsafe { (*context.cast::<F>())(field_value.as_slice()) }
-    }
-    // SAFETY: The response is live, and the callback outlives the call.
-    unsafe {
-        web_service_worker_response_for_each_vary_header(response.as_ptr(), (&raw mut callback).cast(), call::<F>)
-    }
-}
-
-/// The stream of the body of the response, if it has a body.
-fn body_stream(response: &CppResponseView) -> Option<Ref<ReadableStream>> {
-    response.body().map(|body| body.stream())
+/// Calls `callback` with each field-value of the Vary headers of the header list until it returns false, and returns
+/// whether it never did.
+fn for_each_vary_header(header_list: &HeaderList, mut callback: impl FnMut(&[u8]) -> bool) -> bool {
+    let mut completed = true;
+    libhttp_rust::cache::for_each_vary_header(header_list, |field_value| {
+        completed = callback(field_value);
+        completed
+    });
+    completed
 }
 
 /// Resolves the promise with an array of new Response objects for the responses, whose headers are immutable.
@@ -663,10 +653,10 @@ impl Cache {
         }
 
         // 5. Let innerResponse be response’s response.
-        let inner_response = response.engine_response();
+        let inner_response = response.record();
 
         // 6. If innerResponse’s status is 206, return a promise rejected with a TypeError.
-        if response.record().status == 206 {
+        if inner_response.status == 206 {
             promise.reject_with_exception(vm, Exception::type_error("Partial responses are not supported"));
             return Ok(());
         }
@@ -675,13 +665,13 @@ impl Cache {
         //     1. Let fieldValues be the list containing the items corresponding to the Vary header’s field-values.
         //     2. For each fieldValue in fieldValues:
         //         1. If fieldValue matches "*", return a promise rejected with a TypeError.
-        if !for_each_vary_header(&inner_response, |field_value| field_value != b"*") {
+        if !for_each_vary_header(&inner_response.header_list.borrow(), |field_value| field_value != b"*") {
             promise.reject_with_exception(vm, Exception::type_error("Vary '*' is not supported"));
             return Ok(());
         }
 
         // 8. If innerResponse’s body is disturbed or locked, return a promise rejected with a TypeError.
-        if let Some(stream) = body_stream(&inner_response)
+        if let Some(stream) = inner_response.body.as_ref().map(CppBody::stream)
             && (stream.disturbed() || is_readable_stream_locked(stream))
         {
             promise.reject_with_exception(
@@ -692,12 +682,12 @@ impl Cache {
         }
 
         // 9. Let clonedResponse be a clone of innerResponse.
-        let cloned_response = inner_response.clone_response(realm);
+        let cloned_response = inner_response.clone_with_body(|body| body.clone_body(realm));
 
         // 10. Let bodyReadPromise be a promise resolved with undefined.
         // 11. If innerResponse’s body is non-null, run these substeps:
         // NB: Cloning tees the body, so this is the stream of innerResponse’s body after the clone.
-        let body_read_promise = match body_stream(&inner_response) {
+        let body_read_promise = match inner_response.body.as_ref().map(CppBody::stream) {
             None => StoredPromise::create_resolved(vm, realm, world::Value::UNDEFINED),
             // 1. Let stream be innerResponse’s body’s stream.
             Some(stream) => {
@@ -720,7 +710,8 @@ impl Cache {
             // 15. Set operation’s request to innerRequest.
             request: operation_request,
             // 16. Set operation’s response to clonedResponse.
-            response: Some(cloned_response),
+            // NB: The Hub caches responses of LibFetch's C++ fetch engine.
+            response: Some(CppResponseView::materialize(&cloned_response)),
             options: CacheQueryOptions::default(),
         };
 
@@ -1072,7 +1063,7 @@ pub extern "C" fn web_rust_service_worker_cache_process_response(
         //        header.
         //     2. For each fieldValue of fieldValues:
         //         1. If fieldValue matches "*", then:
-        if !for_each_vary_header(&response, |field_value| field_value != b"*") {
+        if !for_each_vary_header(&record.header_list.borrow(), |field_value| field_value != b"*") {
             // 1. Reject responsePromise with a TypeError.
             response_promise.reject_with_exception(vm, Exception::type_error("Vary '*' is not supported"));
 

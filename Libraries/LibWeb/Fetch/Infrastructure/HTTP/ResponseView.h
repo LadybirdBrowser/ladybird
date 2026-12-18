@@ -36,6 +36,8 @@ public:
     [[nodiscard]] ByteString const& status_message() const { return m_record->status_message(); }
     [[nodiscard]] NonnullRefPtr<HTTP::HeaderList> const& header_list() const { return m_record->header_list(); }
     [[nodiscard]] GC::Ptr<Body> body() const { return m_record->body().has_value() ? m_body_view : nullptr; }
+    // https://html.spec.whatwg.org/multipage/urls-and-fetching.html#unsafe-response
+    [[nodiscard]] GC::Ptr<Body> unsafe_body() const { return m_body_view; }
     [[nodiscard]] Optional<u64> body_length() const;
     [[nodiscard]] Optional<Core::ImmutableBytes> body_source() const;
     [[nodiscard]] Optional<Response::CacheState> const& cache_state() const { return m_record->cache_state(); }
@@ -55,7 +57,6 @@ public:
     [[nodiscard]] Optional<Response::NetworkTransport> const& network_transport() const { return m_record->network_transport(); }
 
     [[nodiscard]] GC::Ref<ResponseView> unsafe_response();
-    [[nodiscard]] GC::Ref<ResponseView> clone(HTML::EnvironmentSettingsObject&) const;
 
     void release_request_transfer_lease() const { m_record->release_request_transfer_lease(); }
     void resume_body_delivery() const { m_record->resume_body_delivery(); }

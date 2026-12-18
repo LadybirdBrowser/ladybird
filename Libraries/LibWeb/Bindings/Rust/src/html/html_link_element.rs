@@ -455,7 +455,8 @@ impl ProcessResponseConsumeBody for DefaultFetch {
         set_fetch_controller(&self.element, None);
 
         // NB: The unsafe response below is always CORS-same-origin, so determine the origin-clean flag beforehand.
-        let origin_clean = response.describe().is_cors_same_origin();
+        let described = response.describe();
+        let origin_clean = described.is_cors_same_origin();
 
         // FIXME: If the response is CORS cross-origin, we must use its internal response to query any of its data. See:
         //        https://github.com/whatwg/html/issues/9355
@@ -470,7 +471,7 @@ impl ProcessResponseConsumeBody for DefaultFetch {
         // then set success to false.
         let mut successful_body_bytes = core::ptr::null();
         match body_bytes {
-            BodyBytes::ByteSequence(body_bytes) if is_ok_status(response.describe().status) => {
+            BodyBytes::ByteSequence(body_bytes) if is_ok_status(described.unsafe_response().status) => {
                 successful_body_bytes = core::ptr::from_ref(body_bytes);
             }
             _ => success = false,

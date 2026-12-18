@@ -218,7 +218,7 @@ pub unsafe fn request_from_ffi<E: Embedder>(
 }
 
 /// A response, whose fields are lent. A field that is null or an enumeration value has a flag that says whether it is
-/// non-null. The body crosses next to it.
+/// non-null. The body of its unsafe response crosses next to it, and it says whether it has that body.
 #[repr(C)]
 pub struct FfiResponse<'a> {
     pub r#type: ResponseType,
@@ -227,6 +227,7 @@ pub struct FfiResponse<'a> {
     pub status: u16,
     pub status_message: Span<'a, u8>,
     pub header_list: Span<'a, FfiHeader<'a>>,
+    pub has_body: bool,
     pub has_cache_state: bool,
     pub cache_state: CacheState,
     pub cors_exposed_header_name_list: Span<'a, Span<'a, u8>>,
@@ -234,9 +235,13 @@ pub struct FfiResponse<'a> {
     pub request_includes_credentials: bool,
     pub timing_allow_passed: bool,
     pub redirect_taint: RedirectTaint,
+    pub has_padding: bool,
+    pub padding: u32,
     pub has_network_error_message: bool,
     /// UTF-8.
     pub network_error_message: Span<'a, u8>,
+    /// Null unless the response is a filtered response.
+    pub internal_response: *const FfiResponse<'a>,
 }
 
 fn lend_header_list(header_list: &HeaderList) -> Vec<FfiHeader<'_>> {
@@ -261,8 +266,34 @@ pub fn header_list_from_ffi(header_list: &Span<'_, FfiHeader<'_>>) -> Rc<RefCell
     )))
 }
 
+/// Whether the lent headers are those of the header list.
+fn is_header_list(headers: &Span<'_, FfiHeader<'_>>, header_list: &HeaderList) -> bool {
+    headers.as_slice().len() == header_list.headers().len()
+        && headers
+            .as_slice()
+            .iter()
+            .zip(header_list.headers())
+            .all(|(lent, header)| lent.name.as_slice() == header.name && lent.value.as_slice() == header.value)
+}
+
 /// Calls `f` with the response lent, except for its body.
 pub fn lend_response<E: Embedder, R>(response: &Response<E>, f: impl FnOnce(&FfiResponse<'_>) -> R) -> R {
+    match &response.internal_response {
+        // NB: The internal response of a filtered response is never a filtered response itself.
+        Some(internal_response) => {
+            lend_response_with_internal_response(internal_response, core::ptr::null(), |internal_response| {
+                lend_response_with_internal_response(response, internal_response, f)
+            })
+        }
+        None => lend_response_with_internal_response(response, core::ptr::null(), f),
+    }
+}
+
+fn lend_response_with_internal_response<E: Embedder, R>(
+    response: &Response<E>,
+    internal_response: *const FfiResponse<'_>,
+    f: impl FnOnce(&FfiResponse<'_>) -> R,
+) -> R {
     let header_list = response.header_list.borrow();
     let headers = lend_header_list(&header_list);
     let url_list: Vec<RustUrl> = response.url_list.iter().map(RustUrl::from_url).collect();
@@ -279,6 +310,7 @@ pub fn lend_response<E: Embedder, R>(response: &Response<E>, f: impl FnOnce(&Ffi
         status: response.status,
         status_message: Span::new(&response.status_message),
         header_list: Span::new(&headers),
+        has_body: response.body.is_some(),
         has_cache_state: response.cache_state.is_some(),
         cache_state: response.cache_state.unwrap_or(CacheState::Local),
         cors_exposed_header_name_list: Span::new(&cors_exposed_header_name_list),
@@ -286,17 +318,23 @@ pub fn lend_response<E: Embedder, R>(response: &Response<E>, f: impl FnOnce(&Ffi
         request_includes_credentials: response.request_includes_credentials,
         timing_allow_passed: response.timing_allow_passed,
         redirect_taint: response.redirect_taint,
+        has_padding: response.padding.is_some(),
+        padding: response.padding.unwrap_or(0),
         has_network_error_message: response.network_error_message.is_some(),
         network_error_message: Span::new(response.network_error_message.as_deref().unwrap_or("").as_bytes()),
+        internal_response,
     })
 }
 
-/// A response whose fields are copies of those of the lent response, with the body.
+/// A response whose fields are copies of those of the lent response, with the body of its unsafe response.
 ///
 /// # Safety
 ///
-/// What `response` lends must be live for the call: its spans, and the URLs they hold.
+/// What `response` lends must be live for the call: its spans, the URLs they hold, and its internal response.
 pub unsafe fn response_from_ffi<E: Embedder>(response: &FfiResponse<'_>, body: Option<E::Body>) -> Response<E> {
+    // SAFETY: Guaranteed by the caller.
+    let internal_response = unsafe { response.internal_response.as_ref() }
+        .map(|internal_response| Box::new(unsafe { response_from_ffi(internal_response, body.clone()) }));
     Response {
         r#type: response.r#type,
         aborted: response.aborted,
@@ -309,8 +347,16 @@ pub unsafe fn response_from_ffi<E: Embedder>(response: &FfiResponse<'_>, body: O
             .collect(),
         status: response.status,
         status_message: response.status_message.as_slice().to_vec(),
-        header_list: header_list_from_ffi(&response.header_list),
-        body,
+        header_list: match &internal_response {
+            // NB: A filtered response that hides no header shares the header list of its internal response.
+            Some(internal_response)
+                if is_header_list(&response.header_list, &internal_response.header_list.borrow()) =>
+            {
+                internal_response.header_list.clone()
+            }
+            _ => header_list_from_ffi(&response.header_list),
+        },
+        body: body.filter(|_| response.has_body),
         cache_state: response.has_cache_state.then_some(response.cache_state),
         cors_exposed_header_name_list: response
             .cors_exposed_header_name_list
@@ -322,8 +368,10 @@ pub unsafe fn response_from_ffi<E: Embedder>(response: &FfiResponse<'_>, body: O
         request_includes_credentials: response.request_includes_credentials,
         timing_allow_passed: response.timing_allow_passed,
         redirect_taint: response.redirect_taint,
+        padding: response.has_padding.then_some(response.padding),
         network_error_message: response.has_network_error_message.then(|| {
             String::from_utf8(response.network_error_message.as_slice().to_vec()).expect("the message is UTF-8")
         }),
+        internal_response,
     }
 }

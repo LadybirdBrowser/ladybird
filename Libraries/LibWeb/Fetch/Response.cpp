@@ -6,6 +6,7 @@
  */
 
 #include <LibFetch/Fetch/Infrastructure/HTTP/Responses.h>
+#include <LibFetch/ServiceWorker/FetchEventTypes.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/Bodies.h>
 #include <LibWeb/Fetch/Response.h>
 #include <LibWeb/Fetch/RustFFI.h>
@@ -26,10 +27,8 @@ ResponseView* web_rust_fetch_response_response(Response const*);
 ResponseView* web_fetch_response_materialize(FFI::FfiResponse const*, Infrastructure::Body*);
 void web_fetch_response_describe(ResponseView*, void* response, void (*on_response)(void*, FFI::FfiResponse const*, Infrastructure::Body*));
 Infrastructure::Body* web_fetch_response_body(ResponseView*);
-Infrastructure::Body* web_fetch_response_unsafe_body(ResponseView*);
 bool web_fetch_response_body_length(ResponseView*, u64* out_length);
 bool web_fetch_response_body_source(ResponseView*, void* bytes, void (*on_bytes)(void* bytes, ReadonlyBytes));
-ResponseView* web_fetch_response_clone(HTML::EnvironmentSettingsObject*, ResponseView*);
 
 // Declared in Bindings/Rust/src/fetch/infrastructure/http/responses.rs.
 Infrastructure::Response* web_fetch_response_record_clone(ResponseView const*);
@@ -60,10 +59,13 @@ static_assert(to_underlying(InfrastructureResponse::Type::OpaqueRedirect) == to_
 static_assert(to_underlying(InfrastructureResponse::CacheState::Validated) == to_underlying(FFI::CacheState::Validated));
 static_assert(to_underlying(Infrastructure::RedirectTaint::CrossSite) == to_underlying(FFI::RedirectTaint::CrossSite));
 
-// A response of the C++ fetch engine with the fields of the response of Rust, and the body.
-ResponseView* web_fetch_response_materialize(FfiResponse const* ffi_response, Infrastructure::Body* body)
+// A response of the C++ fetch engine with the fields of the response of Rust, and the body of its unsafe response.
+static NonnullRefPtr<InfrastructureResponse> materialize(FfiResponse const& from, Infrastructure::Body* body)
 {
-    auto const& from = *ffi_response;
+    // NB: The engine's filtered responses compute their view of the internal response, as when the engine made them.
+    if (from.internal_response)
+        return ServiceWorker::response_of_type(static_cast<InfrastructureResponse::Type>(from.type), materialize(*from.internal_response, body));
+
     auto response = from.has_network_error_message
         ? InfrastructureResponse::network_error(MUST(String::from_utf8(StringView { from.network_error_message })))
         : InfrastructureResponse::create();
@@ -90,7 +92,7 @@ ResponseView* web_fetch_response_materialize(FfiResponse const* ffi_response, In
     response->set_status(from.status);
     response->set_status_message(ByteString { from.status_message });
     response->set_header_list(HTTP::HeaderList::create(move(headers)));
-    if (body)
+    if (from.has_body)
         response->set_body(Infrastructure::ResponseBody::from_fetch_body(body->fetch_body()));
     if (from.has_cache_state)
         response->set_cache_state(static_cast<InfrastructureResponse::CacheState>(from.cache_state));
@@ -99,19 +101,24 @@ ResponseView* web_fetch_response_materialize(FfiResponse const* ffi_response, In
     response->set_request_includes_credentials(from.request_includes_credentials);
     response->set_timing_allow_passed(from.timing_allow_passed);
     response->set_redirect_taint(static_cast<Infrastructure::RedirectTaint>(from.redirect_taint));
+    if (from.has_padding)
+        response->set_padding(from.padding);
 
-    // NB: The other fields of a response of the C++ engine have no counterpart in the response of Rust, which only holds
-    //     responses that script created: the internal response of a filtered response, the body info, the navigation
-    //     timing allow values list, the padding, the method, the response time and the network transport. The engine
-    //     sets them on the responses it delivers, which the Response objects keep.
-    return ResponseView::create(response, body).ptr();
+    // NB: The other fields of a response of the C++ engine have no counterpart in the response of Rust: the body info,
+    //     the navigation timing allow values list, the method, the response time and the network transport. Only the
+    //     engine reads them, from its own responses.
+    return response;
 }
 
-// Lends the fields of a response of the C++ fetch engine to on_response, for a response of Rust.
-void web_fetch_response_describe(ResponseView* response, void* context, void (*on_response)(void*, FfiResponse const*, Infrastructure::Body*))
+ResponseView* web_fetch_response_materialize(FfiResponse const* response, Infrastructure::Body* body)
 {
-    auto const& from = *response;
+    return ResponseView::create(materialize(*response, body), body).ptr();
+}
 
+// Lends the fields of a response of the C++ fetch engine to on_response, with those of its internal response.
+template<typename Callback>
+static void lend(InfrastructureResponse const& from, FfiResponse const* internal_response, Callback on_response)
+{
     Vector<URL::FFI::RustUrl> url_list;
     url_list.ensure_capacity(from.url_list().size());
     for (auto const& url : from.url_list())
@@ -120,15 +127,13 @@ void web_fetch_response_describe(ResponseView* response, void* context, void (*o
     headers.ensure_capacity(from.header_list()->headers().size());
     for (auto const& header : *from.header_list())
         headers.unchecked_append({ header.name.bytes(), header.value.bytes() });
-    auto const& record = *from.record();
     Vector<ReadonlyBytes> cors_exposed_header_name_list;
-    cors_exposed_header_name_list.ensure_capacity(record.cors_exposed_header_name_list().size());
-    for (auto const& name : record.cors_exposed_header_name_list())
+    cors_exposed_header_name_list.ensure_capacity(from.cors_exposed_header_name_list().size());
+    for (auto const& name : from.cors_exposed_header_name_list())
         cors_exposed_header_name_list.unchecked_append(name.bytes());
     auto const& network_error_message = from.network_error_message();
 
-    // NB: The body crosses as the body of the view. The fields that only the engine reads stay with the view: see
-    //     web_fetch_response_materialize().
+    // NB: The fields that only the engine reads stay with it: see materialize().
     FfiResponse ffi_response {
         .type = static_cast<FFI::ResponseType>(from.type()),
         .aborted = from.aborted(),
@@ -136,27 +141,42 @@ void web_fetch_response_describe(ResponseView* response, void* context, void (*o
         .status = from.status(),
         .status_message = from.status_message().bytes(),
         .header_list = headers.span(),
+        .has_body = from.body().has_value(),
         .has_cache_state = from.cache_state().has_value(),
         .cache_state = static_cast<FFI::CacheState>(from.cache_state().value_or({})),
         .cors_exposed_header_name_list = cors_exposed_header_name_list.span(),
-        .range_requested = record.range_requested(),
-        .request_includes_credentials = record.request_includes_credentials(),
+        .range_requested = from.range_requested(),
+        .request_includes_credentials = from.request_includes_credentials(),
         .timing_allow_passed = from.timing_allow_passed(),
         .redirect_taint = static_cast<FFI::RedirectTaint>(from.redirect_taint()),
+        .has_padding = from.padding().has_value(),
+        .padding = from.padding().value_or(0),
         .has_network_error_message = network_error_message.has_value(),
         .network_error_message = network_error_message.has_value() ? network_error_message->bytes() : ReadonlyBytes {},
+        .internal_response = internal_response,
     };
-    on_response(context, &ffi_response, from.body().ptr());
+    on_response(ffi_response);
+}
+
+// Lends the fields of a response of the C++ fetch engine to on_response, for a response of Rust, with the body of its
+// unsafe response.
+void web_fetch_response_describe(ResponseView* response, void* context, void (*on_response)(void*, FfiResponse const*, Infrastructure::Body*))
+{
+    auto const& record = *response->record();
+    auto describe = [&](FfiResponse const* internal_response) {
+        lend(record, internal_response, [&](FfiResponse const& ffi_response) {
+            on_response(context, &ffi_response, response->unsafe_body().ptr());
+        });
+    };
+    if (auto const* filtered_response = as_if<Infrastructure::FilteredResponse>(record))
+        lend(*filtered_response->internal_response(), nullptr, [&](FfiResponse const& internal_response) { describe(&internal_response); });
+    else
+        describe(nullptr);
 }
 
 Infrastructure::Body* web_fetch_response_body(ResponseView* response)
 {
     return response->body().ptr();
-}
-
-Infrastructure::Body* web_fetch_response_unsafe_body(ResponseView* response)
-{
-    return response->unsafe_response()->body().ptr();
 }
 
 bool web_fetch_response_body_length(ResponseView* response, u64* out_length)
@@ -175,11 +195,6 @@ bool web_fetch_response_body_source(ResponseView* response, void* bytes, void (*
         return false;
     on_bytes(bytes, source->bytes());
     return true;
-}
-
-ResponseView* web_fetch_response_clone(HTML::EnvironmentSettingsObject* settings_object, ResponseView* response)
-{
-    return response->clone(*settings_object).ptr();
 }
 
 Infrastructure::Response* web_fetch_response_record_clone(ResponseView const* response)

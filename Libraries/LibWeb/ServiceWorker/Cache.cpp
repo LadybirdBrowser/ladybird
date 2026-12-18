@@ -50,7 +50,6 @@ Streams::ReadableStream* web_rust_service_worker_cache_create_body_stream(void* 
 bool web_service_worker_request_method_is_get(Request*);
 bool web_service_worker_request_url_is_http_or_https(Request*);
 void web_service_worker_request_opt_out_of_service_workers_if_needed(Request*);
-bool web_service_worker_response_for_each_vary_header(ResponseView*, void* context, bool (*callback)(void*, ReadonlyBytes field_value));
 Fetch::Infrastructure::FetchController* web_service_worker_fetch(HTML::EnvironmentSettingsObject*, Request*, void* fetch);
 
 struct FfiCacheBatchOperation {
@@ -92,18 +91,6 @@ void web_service_worker_request_opt_out_of_service_workers_if_needed(Request* re
     auto client = Fetch::Fetching::resolve_client(*request);
     if (client && is<Web::ServiceWorker::ServiceWorkerGlobalScope>(client->global_object_impl()))
         request->set_service_workers_mode(Request::ServiceWorkersMode::None);
-}
-
-bool web_service_worker_response_for_each_vary_header(ResponseView* response, void* context, bool (*callback)(void*, ReadonlyBytes field_value))
-{
-    auto completed = true;
-    response->header_list()->for_each_vary_header([&](StringView field_value) {
-        if (callback(context, field_value.bytes()))
-            return IterationDecision::Continue;
-        completed = false;
-        return IterationDecision::Break;
-    });
-    return completed;
 }
 
 // Fetches the request, and hands the response to processResponse of the fetch, a cell of the Rust caller, which also

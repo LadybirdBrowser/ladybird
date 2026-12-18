@@ -85,13 +85,6 @@ GC::Ref<ResponseView> ResponseView::unsafe_response()
     return create(unsafe_response, m_body_view);
 }
 
-// https://fetch.spec.whatwg.org/#concept-response-clone
-GC::Ref<ResponseView> ResponseView::clone(HTML::EnvironmentSettingsObject& settings_object) const
-{
-    auto body_view = m_body_view ? m_body_view->clone(settings_object) : GC::Ptr<Body> {};
-    return create(m_record->clone(), body_view);
-}
-
 // Reads the unsafe response's header list, since a filtered one may leave Content-Encoding out.
 bool web_fetch_response_has_content_coding(ResponseView* response)
 {

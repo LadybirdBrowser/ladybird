@@ -7,9 +7,7 @@
 
 //! Response, https://fetch.spec.whatwg.org/#response-class
 
-use core::cell::RefCell;
 use core::ffi::c_void;
-use std::rc::Rc;
 
 use ak::Utf16String;
 use libfetch_rust::infrastructure::http::response::ResponseType as RecordResponseType;
@@ -84,20 +82,17 @@ pub(crate) struct Response {
     // NB: The body of the response is the body of the object, with its stream.
     response: InfrastructureResponse,
 
-    /// The response of LibFetch's C++ fetch engine that the response is a record of, if the engine delivered it.
-    engine_response: Option<CppResponseView>,
-
     // https://fetch.spec.whatwg.org/#response-headers
     // A Response object also has an associated headers (null or a Headers object), initially null.
     headers: Ref<Headers>,
 }
 
-// SAFETY: This visits every cell that the object refers to: the body of its response, the response of the engine and
-//         its headers.
+// SAFETY: This visits every cell that the object refers to: the bodies of its response and of its response's unsafe
+//         response, and its headers.
 unsafe impl Trace for Response {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
         self.response.body.trace(visitor);
-        self.engine_response.trace(visitor);
+        self.response.unsafe_response().body.trace(visitor);
         self.headers.trace(visitor);
     }
 }
@@ -121,27 +116,23 @@ impl Response {
     // https://fetch.spec.whatwg.org/#response-create
     // NB: This creates a Response object for a response that the fetch engine delivered, which the object reads once.
     pub(crate) fn create(vm: &Vm, response: CppResponseView, guard: Guard) -> Ref<Self> {
-        Self::create_with_record(vm, response.describe(), Some(response), guard)
+        Self::create_with_record(vm, response.describe(), guard)
     }
 
     // https://fetch.spec.whatwg.org/#response-create
-    pub(crate) fn create_with_record(
-        vm: &Vm,
-        response: InfrastructureResponse,
-        engine_response: Option<CppResponseView>,
-        guard: Guard,
-    ) -> Ref<Self> {
+    pub(crate) fn create_with_record(vm: &Vm, mut response: InfrastructureResponse, guard: Guard) -> Ref<Self> {
+        // NB: Headers that script can change are the response's own.
+        if guard != Guard::Immutable {
+            response.unshare_header_list();
+        }
+
         // 1. Let responseObject be a new Response object with realm.
         // 2. Set responseObject’s response to response.
         // 3. Set responseObject’s headers to a new Headers object with realm, whose headers list is response’s headers
         //    list and guard is guard.
         // 4. Return responseObject.
         let headers = Headers::create(vm, response.header_list.clone(), guard);
-        allocate(vm, |_| Self {
-            response,
-            engine_response,
-            headers,
-        })
+        allocate(vm, |_| Self { response, headers })
     }
 
     // https://fetch.spec.whatwg.org/#initialize-a-response
@@ -202,11 +193,7 @@ impl Response {
             }
         }
 
-        Ok(Self {
-            response,
-            engine_response: None,
-            headers,
-        })
+        Ok(Self { response, headers })
     }
 
     /// https://fetch.spec.whatwg.org/#concept-response-response
@@ -214,15 +201,9 @@ impl Response {
         &self.response
     }
 
-    /// The response of LibFetch's C++ fetch engine for the response, which C++ reads: the one the engine delivered, or
-    /// a new one with the fields of a response that script created.
-    /// NB: The headers of a response that the engine delivered are immutable, except those of the response of the PDF
-    ///     viewer, which no C++ code reads back.
+    /// A response of LibFetch's C++ fetch engine with the fields of the response, which C++ reads.
     pub(crate) fn engine_response(&self) -> CppResponseView {
-        match &self.engine_response {
-            Some(engine_response) => engine_response.clone(),
-            None => CppResponseView::materialize(&self.response),
-        }
+        CppResponseView::materialize(&self.response)
     }
 
     // https://fetch.spec.whatwg.org/#dom-response
@@ -252,7 +233,6 @@ impl Response {
         Ok(Self::create_with_record(
             cx.vm(),
             InfrastructureResponse::network_error("Response created via `Response.error()`".to_owned()),
-            None,
             Guard::Immutable,
         ))
     }
@@ -293,7 +273,7 @@ impl Response {
         // 4. Let responseObject be the result of creating a Response object, given a new response, "immutable", and
         //    the current realm.
         // 8. Return responseObject.
-        Ok(Self::create_with_record(vm, response, None, Guard::Immutable))
+        Ok(Self::create_with_record(vm, response, Guard::Immutable))
     }
 
     // https://fetch.spec.whatwg.org/#dom-response-json
@@ -392,27 +372,11 @@ impl Response {
         // 2. Let clonedResponse be the result of cloning this’s response.
         // 3. Return the result of creating a Response object, given clonedResponse, this’s headers’s guard, and this’s
         //    relevant realm.
-        // NB: The fetch engine clones the responses it delivered. The clone's header list is a copy of this one's,
-        //     which script may have changed if the guard allows it.
-        Ok(match &self.engine_response {
-            Some(engine_response) => {
-                let cloned_engine_response = engine_response.clone_response(cx.realm());
-                let mut cloned_response = cloned_engine_response.describe();
-                cloned_response.header_list = Rc::new(RefCell::new(self.response.header_list.borrow().clone()));
-                Self::create_with_record(
-                    cx.vm(),
-                    cloned_response,
-                    Some(cloned_engine_response),
-                    self.headers.guard(),
-                )
-            }
-            None => Self::create_with_record(
-                cx.vm(),
-                self.response.clone_with_body(|body| body.clone_body(cx.realm())),
-                None,
-                self.headers.guard(),
-            ),
-        })
+        Ok(Self::create_with_record(
+            cx.vm(),
+            self.response.clone_with_body(|body| body.clone_body(cx.realm())),
+            self.headers.guard(),
+        ))
     }
 
     // https://fetch.spec.whatwg.org/#dom-body-body
