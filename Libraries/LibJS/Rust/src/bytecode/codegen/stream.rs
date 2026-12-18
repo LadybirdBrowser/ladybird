@@ -44,7 +44,6 @@ use crate::u32_from_usize;
 use crate::utf16::Utf16View;
 
 use libjs_abi::ArgumentsKind;
-use libjs_abi::FunctionNamePrefix;
 use libjs_parser::columns::result_use;
 
 use super::bindings::*;
@@ -3392,16 +3391,11 @@ impl Generator<'_> {
     pub(super) fn object_computed_property(&mut self, kind: libjs_abi::PutKind, set_function_name: bool) {
         let (value, _) = self.pop_operand();
         let (key, _) = self.pop_operand();
-        if set_function_name {
-            let prefix = match kind {
-                libjs_abi::PutKind::Getter => FunctionNamePrefix::Get,
-                libjs_abi::PutKind::Setter => FunctionNamePrefix::Set,
-                _ => FunctionNamePrefix::None,
-            };
+        // NB: Defining an accessor names it.
+        if set_function_name && kind == libjs_abi::PutKind::Own {
             self.put(op::SetFunctionName {
                 function: value,
                 name: key,
-                prefix: prefix as u8,
             });
         }
         let object = self.object_below(0);

@@ -126,14 +126,6 @@ pub enum ArgumentsKind {
     Unmapped,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u32)]
-pub enum FunctionNamePrefix {
-    None,
-    Get,
-    Set,
-}
-
 /// From LibJS/Runtime/Iterator.h.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]

@@ -420,11 +420,7 @@ impl Generator<'_> {
                 self.sweep_value(first_row, initializer)?
             } else {
                 let value = self.sweep_value(first_row, initializer)?;
-                self.put(op::SetFunctionName {
-                    function: value,
-                    name,
-                    prefix: libjs_abi::FunctionNamePrefix::None as u8,
-                });
+                self.put(op::SetFunctionName { function: value, name });
                 value
             }
         } else {

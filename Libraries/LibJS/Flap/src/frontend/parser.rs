@@ -783,10 +783,7 @@ impl<'a> Parser<'a> {
             "ObjectPropertyIteratorCacheIndex" | "TemplateObjectCacheIndex"
         ) {
             Type::U32
-        } else if matches!(
-            name.as_str(),
-            "ArgumentsKind" | "FunctionNamePrefix" | "GetIteratorMode" | "PutKind"
-        ) {
+        } else if matches!(name.as_str(), "ArgumentsKind" | "GetIteratorMode" | "PutKind") {
             Type::U8
         } else {
             let constructor = match name.as_str() {
