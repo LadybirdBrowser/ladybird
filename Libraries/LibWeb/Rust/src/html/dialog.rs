@@ -42,7 +42,6 @@ use crate::dom::rare_extras::ensure_rare_extras;
 use crate::dom::rare_extras::rare_extras;
 use crate::dom::slots::NodeListField;
 use crate::dom::strings::BorrowedString;
-use crate::dom::strings::units_equal_ascii;
 use crate::dom::top_layer;
 use crate::html::button;
 use crate::html::button::command_is;
@@ -969,7 +968,7 @@ pub(crate) fn attribute_change_steps(
     }
 
     // 2. If localName is not open, then return.
-    if !units_equal_ascii(name.local_name().units(), "open") {
+    if name.local_name().raw_identity() != ak::fly_string_raw!("open") {
         return;
     }
 

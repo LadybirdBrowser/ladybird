@@ -31,7 +31,6 @@ use crate::dom::node_objects::create_text;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
-use crate::dom::strings::units_equal_ascii;
 use crate::html::html_element::remove_attribute;
 use crate::html::html_element::set_attribute_value;
 use crate::html::microsyntaxes::code_units;
@@ -362,9 +361,9 @@ pub(crate) fn attribute_change_steps(
     if name.namespace().is_some() || !value_changed {
         return;
     }
-    let local_name = name.local_name().units();
+    let local_name = name.local_name().raw_identity();
     // A new behavior or direction starts the animation over.
-    if units_equal_ascii(local_name, "behavior") || units_equal_ascii(local_name, "direction") {
+    if local_name == ak::fly_string_raw!("behavior") || local_name == ak::fly_string_raw!("direction") {
         let core = marquee_core(&element);
         core.position.set(None);
         core.moved_from.set(None);
@@ -376,9 +375,9 @@ pub(crate) fn attribute_change_steps(
         }
     }
     // A new speed moves the contents on from where they are.
-    else if units_equal_ascii(local_name, "scrollamount")
-        || units_equal_ascii(local_name, "scrolldelay")
-        || units_equal_ascii(local_name, "truespeed")
+    else if local_name == ak::fly_string_raw!("scrollamount")
+        || local_name == ak::fly_string_raw!("scrolldelay")
+        || local_name == ak::fly_string_raw!("truespeed")
     {
         marquee_core(&element).moved_from.set(None);
     }

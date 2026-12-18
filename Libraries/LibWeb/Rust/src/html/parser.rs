@@ -1054,7 +1054,7 @@ unsafe extern "C" fn add_missing_attribute(
     let element = unsafe { node_from_handle(element, &main_thread) };
     // NB: The style attribute is written out first where script changed its declarations, as reading it does.
     synchronize_attribute(&mut main_thread, element, || {
-        units_equal_ascii(local_name.as_units(), "style")
+        local_name.raw_identity() == ak::fly_string_raw!("style")
     });
     let (element_local_name, element_namespace, has_attribute_already) = {
         let element = element
@@ -2365,25 +2365,21 @@ pub(crate) fn create_script_created_parser(main_thread: &mut MainThread<'_>, doc
 
 /// The namespace of tree construction that `namespace` is.
 fn namespace_for_tree_construction(namespace: Option<&FlyStringField>) -> RustFfiHtmlNamespace {
-    match namespace.map(FlyStringField::units) {
-        Some(units) if units_equal_ascii(units, "http://www.w3.org/1999/xhtml") => RustFfiHtmlNamespace::Html,
-        Some(units) if units_equal_ascii(units, "http://www.w3.org/1998/Math/MathML") => RustFfiHtmlNamespace::MathMl,
-        Some(units) if units_equal_ascii(units, "http://www.w3.org/2000/svg") => RustFfiHtmlNamespace::Svg,
+    match namespace.map(FlyStringField::raw_identity) {
+        Some(ak::fly_string_raw!("http://www.w3.org/1999/xhtml")) => RustFfiHtmlNamespace::Html,
+        Some(ak::fly_string_raw!("http://www.w3.org/1998/Math/MathML")) => RustFfiHtmlNamespace::MathMl,
+        Some(ak::fly_string_raw!("http://www.w3.org/2000/svg")) => RustFfiHtmlNamespace::Svg,
         _ => RustFfiHtmlNamespace::Other,
     }
 }
 
 /// The namespace of tree construction that the attribute namespace `namespace` is.
 fn attribute_namespace_for_tree_construction(namespace: Option<&FlyStringField>) -> RustFfiHtmlAttributeNamespace {
-    match namespace.map(FlyStringField::units) {
+    match namespace.map(FlyStringField::raw_identity) {
         None => RustFfiHtmlAttributeNamespace::None,
-        Some(units) if units_equal_ascii(units, "http://www.w3.org/1999/xlink") => RustFfiHtmlAttributeNamespace::XLink,
-        Some(units) if units_equal_ascii(units, "http://www.w3.org/XML/1998/namespace") => {
-            RustFfiHtmlAttributeNamespace::Xml
-        }
-        Some(units) if units_equal_ascii(units, "http://www.w3.org/2000/xmlns/") => {
-            RustFfiHtmlAttributeNamespace::Xmlns
-        }
+        Some(ak::fly_string_raw!("http://www.w3.org/1999/xlink")) => RustFfiHtmlAttributeNamespace::XLink,
+        Some(ak::fly_string_raw!("http://www.w3.org/XML/1998/namespace")) => RustFfiHtmlAttributeNamespace::Xml,
+        Some(ak::fly_string_raw!("http://www.w3.org/2000/xmlns/")) => RustFfiHtmlAttributeNamespace::Xmlns,
         Some(_) => RustFfiHtmlAttributeNamespace::Other,
     }
 }

@@ -39,7 +39,6 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::queries::child_text_content;
 use crate::dom::strings::BorrowedString;
-use crate::dom::strings::units_equal_ascii;
 use crate::editing::document_editing::WeakNode;
 use crate::html::body::changed_attribute_value;
 use crate::html::link::HeldSheet;
@@ -561,8 +560,8 @@ pub(crate) fn attribute_change_steps(
     _old_value: Option<BorrowedString>,
     _value_changed: bool,
 ) {
-    let local_name = name.local_name().units();
-    if units_equal_ascii(local_name, "media") {
+    let local_name = name.local_name().raw_identity();
+    if local_name == ak::fly_string_raw!("media") {
         let core = style_core(main_thread, element);
         let Some(sheet) = core.associated_css_style_sheet.get() else {
             return;
@@ -574,7 +573,7 @@ pub(crate) fn attribute_change_steps(
         // SAFETY: The steps run on the main thread.
         sheet_input::media_changed(unsafe { OnMainThreadByContract::new() }, &sheet, false);
         associated_style_sheet_media_attribute_changed(element, core);
-    } else if units_equal_ascii(local_name, "type") {
+    } else if local_name == ak::fly_string_raw!("type") {
         update_a_style_block_for_dynamic_change(main_thread, element);
     }
 }

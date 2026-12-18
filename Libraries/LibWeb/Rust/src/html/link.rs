@@ -40,7 +40,6 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
 use crate::dom::strings::StringField;
-use crate::dom::strings::units_equal_ascii;
 use crate::dom::strings::units_slice;
 use crate::html::body::changed_attribute_value;
 use crate::html::presentational_hints::attribute;
@@ -483,12 +482,12 @@ pub(crate) fn attribute_change_steps(
     value_changed: bool,
 ) {
     let core = link_core(&link);
-    let local_name = name.local_name().units();
-    let is = |attribute_name: &str| units_equal_ascii(local_name, attribute_name);
+    let local_name = name.local_name().raw_identity();
+    let is = |attribute_name: usize| local_name == attribute_name;
 
     // 4.6.7 Link types - https://html.spec.whatwg.org/multipage/links.html#linkTypes
     let old_relationship = core.relationship.get();
-    if is("rel") {
+    if is(ak::fly_string_raw!("rel")) {
         let relationship =
             changed_attribute_value(main_thread, link, name, |value| link_types(value.units())).unwrap_or(0);
         core.relationship.set(relationship);
@@ -502,7 +501,7 @@ pub(crate) fn attribute_change_steps(
 
     // https://html.spec.whatwg.org/multipage/semantics.html#the-link-element:explicitly-enabled
     // Whenever the disabled attribute is removed, set the link element's explicitly enabled attribute to true.
-    let is_disabled = is("disabled");
+    let is_disabled = is(ak::fly_string_raw!("disabled"));
     let disabled_was_removed = is_disabled && changed_attribute_value(main_thread, link, name, |_| ()).is_none();
     if disabled_was_removed {
         core.set(LINK_EXPLICITLY_ENABLED, true);
@@ -511,7 +510,7 @@ pub(crate) fn attribute_change_steps(
     if relationship & LINK_TYPE_STYLESHEET != 0 {
         if is_disabled {
             remove_style_sheet_of_disabled_link(link);
-        } else if is("media")
+        } else if is(ak::fly_string_raw!("media"))
             && let Some(sheet) = core.loaded_style_sheet().get()
         {
             changed_attribute_value(main_thread, link, name, |media| {
@@ -536,18 +535,18 @@ pub(crate) fn attribute_change_steps(
 
     if should_fetch_and_process_resource_type(relationship) && is_browsing_context_connected(link) {
         let has_namespace = name.namespace().is_some();
-        let attribute = if is("href") {
+        let attribute = if is(ak::fly_string_raw!("href")) {
             LinkAttribute::Href
-        } else if is("crossorigin") {
+        } else if is(ak::fly_string_raw!("crossorigin")) {
             LinkAttribute::Crossorigin
-        } else if is("as") {
+        } else if is(ak::fly_string_raw!("as")) {
             LinkAttribute::As
-        } else if is("rel") {
+        } else if is(ak::fly_string_raw!("rel")) {
             LinkAttribute::Rel
         } else if is_disabled {
             LinkAttribute::Disabled
         } else if !has_namespace
-            && is("type")
+            && is(ak::fly_string_raw!("type"))
             && value_changed
             && !(is_supported_style_sheet_type_attribute(old_value.as_ref().map(BorrowedString::units))
                 && changed_attribute_value(main_thread, link, name, |value| {
@@ -556,7 +555,11 @@ pub(crate) fn attribute_change_steps(
                 .unwrap_or_else(|| is_supported_style_sheet_type_attribute(None)))
         {
             LinkAttribute::TypeOfOtherStyleSheet
-        } else if !has_namespace && is("media") && value_changed && core.has(LINK_PRELOAD_NOT_OBTAINED_DUE_TO_MEDIA) {
+        } else if !has_namespace
+            && is(ak::fly_string_raw!("media"))
+            && value_changed
+            && core.has(LINK_PRELOAD_NOT_OBTAINED_DUE_TO_MEDIA)
+        {
             LinkAttribute::MediaOfResourceNotObtained
         } else {
             LinkAttribute::Other

@@ -19,7 +19,6 @@ use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
-use crate::dom::strings::units_equal_ascii;
 use crate::html::media;
 use crate::html::media::NETWORK_EMPTY;
 use crate::html::media::media_core;
@@ -139,12 +138,16 @@ pub(crate) fn attribute_change_steps(
     _old_value: Option<BorrowedString>,
     _value_changed: bool,
 ) {
-    let local_name = name.local_name().units();
-    let is_dimension = units_equal_ascii(local_name, "width") || units_equal_ascii(local_name, "height");
+    let local_name = name.local_name().raw_identity();
+    let is_dimension = local_name == ak::fly_string_raw!("width") || local_name == ak::fly_string_raw!("height");
     if !is_dimension
-        && !["srcset", "sizes", "media", "type"]
-            .iter()
-            .any(|attribute| units_equal_ascii(local_name, attribute))
+        && !matches!(
+            local_name,
+            ak::fly_string_raw!("srcset")
+                | ak::fly_string_raw!("sizes")
+                | ak::fly_string_raw!("media")
+                | ak::fly_string_raw!("type")
+        )
     {
         return;
     }

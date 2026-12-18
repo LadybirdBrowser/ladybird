@@ -11,7 +11,6 @@ use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
-use crate::dom::strings::units_equal_ascii;
 use crate::html::select_rendering;
 use crate::stage::MainThread;
 
@@ -24,7 +23,7 @@ pub(crate) fn li(
     _value_changed: bool,
 ) {
     // NB: The value attribute of a list item gives its ordinal value, which renumbers the list of its list owner.
-    if units_equal_ascii(name.local_name().units(), "value") {
+    if name.local_name().raw_identity() == ak::fly_string_raw!("value") {
         hooks::schedule_list_item_renumbering_for_list_owner(main_thread, element);
     }
 }
@@ -42,11 +41,10 @@ pub(crate) fn optgroup(
     if name.namespace().is_some() || !value_changed {
         return;
     }
-    let local_name = name.local_name().units();
-    if !["label", "hidden", "disabled"]
-        .iter()
-        .any(|attribute| units_equal_ascii(local_name, attribute))
-    {
+    if !matches!(
+        name.local_name().raw_identity(),
+        ak::fly_string_raw!("label") | ak::fly_string_raw!("hidden") | ak::fly_string_raw!("disabled")
+    ) {
         return;
     }
     if let Some(select) = element

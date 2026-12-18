@@ -21,7 +21,6 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
 use crate::dom::strings::StringField;
-use crate::dom::strings::units_equal_ascii;
 use crate::html::base::is_in_a_document_tree;
 use crate::stage::MainThread;
 use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
@@ -291,6 +290,6 @@ pub(crate) fn attribute_change_steps(
         return;
     }
     // NB: A change to the name can take the element out of the metadata its old name gave.
-    let old_name = old_value.filter(|_| units_equal_ascii(name.local_name().units(), "name"));
+    let old_name = old_value.filter(|_| name.local_name().raw_identity() == ak::fly_string_raw!("name"));
     update_metadata(main_thread, element, old_name);
 }

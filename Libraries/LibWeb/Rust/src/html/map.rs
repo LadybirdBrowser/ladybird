@@ -10,7 +10,6 @@ use crate::dom::hooks::IsSubtreeRoot;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
-use crate::dom::strings::units_equal_ascii;
 use crate::stage::MainThread;
 
 // NB: Which images a map is associated with hangs on its name or id and on where it is in the tree, so inserting or
@@ -47,8 +46,8 @@ pub(crate) fn attribute_change_steps(
     _old_value: Option<BorrowedString>,
     _value_changed: bool,
 ) {
-    let local_name = name.local_name().units();
-    if units_equal_ascii(local_name, "name") || units_equal_ascii(local_name, "id") {
+    let local_name = name.local_name().raw_identity();
+    if local_name == ak::fly_string_raw!("name") || local_name == ak::fly_string_raw!("id") {
         element
             .read(main_thread)
             .document_core()
