@@ -361,7 +361,7 @@ impl<'a> XmlDocumentBuilder<'a> {
         //        marked as "already started" also.
         // AD-HOC: SVG script elements are processed like HTML script elements, since SVG defines them as equivalent.
         if script::is_script_element_class(class_id) && self.scripting_enabled {
-            script::set_parser_document(main_thread, element, self.document);
+            script::set_parser_document(main_thread, element, self.document, true);
             script::set_force_async(main_thread, element, false);
         }
 

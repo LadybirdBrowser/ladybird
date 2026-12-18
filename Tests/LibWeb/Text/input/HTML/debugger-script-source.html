@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<iframe id="frame"></iframe>
+<script>
+    promiseTest(async () => {
+        const code = "window.ran = true;";
+        function checkInsertedScript(label) {
+            const doc = frame.contentDocument;
+            frame.contentWindow.ran = false;
+            const script = doc.createElement("script");
+            script.textContent = code;
+            doc.body.append(script);
+            println(`${label}: ${frame.contentWindow.ran && internals.debuggerSources(doc).at(-1) === code}`);
+        }
+
+        const url = URL.createObjectURL(new Blob([`<script>${code}<\/script>`], { type: "text/plain" }));
+        await new Promise(resolve => {
+            frame.onload = resolve;
+            frame.src = url;
+        });
+        URL.revokeObjectURL(url);
+        checkInsertedScript("Plain text");
+
+        async function loadHTML(html) {
+            await new Promise(resolve => {
+                frame.onload = resolve;
+                frame.srcdoc = html;
+            });
+        }
+        await loadHTML(internals.highlightedSource(frame.contentDocument));
+        checkInsertedScript("View Page Source");
+
+        const html = `<!DOCTYPE html><body><script>${code}<\/script>`;
+        await loadHTML(html);
+        println(`Parsed script: ${internals.debuggerSources(frame.contentDocument)[0] === html}`);
+        checkInsertedScript("Same text as parsed script");
+
+        const module = frame.contentDocument.createElement("script");
+        module.type = "module";
+        module.textContent = "window.moduleRan();";
+        await new Promise(resolve => {
+            frame.contentWindow.moduleRan = resolve;
+            frame.contentDocument.body.append(module);
+        });
+        println(`Inserted module: ${internals.debuggerSources(frame.contentDocument).at(-1) === module.textContent}`);
+
+        const written = `<script>${code}<\/script>`;
+        await loadHTML(`<script>document.write(${JSON.stringify(written).replace("</", "<\\/")})<\/script>`);
+        println(`Written script: ${internals.debuggerSources(frame.contentDocument).at(-1) === code}`);
+    });
+</script>
