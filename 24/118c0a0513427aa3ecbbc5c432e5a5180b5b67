@@ -1,0 +1,26 @@
+Ladybird checks the keys of tabs.query against the list the Hub
+supplies. It matches the window type, the default cookie store and
+the properties shared by all tabs. It rejects openerTabId since the
+Hub keeps no record of openers.
+
+Ladybird uses the tab’s active camera and microphone streams for
+queries, Tab.sharingState and tabs.onUpdated. Firefox gets those
+booleans from Tabbrowser.getTabSharingState. TabBase.matches checks
+each one, and TabBase.convert includes both in the tab. Chromium’s
+ArgumentSpec::ParseArgumentToObject rejects both keys. WebKit’s
+WebExtensionAPITabs::parseTabQueryOptions ignores them. Ladybird
+supports the two filters and follows Firefox for both.
+
+Firefox checks the window type in WindowBase.matches and uses the
+native opener in Tab.openerTabId. TabBase.matches omits attention
+despite the schema. Ladybird checks it against the false value it
+reports. Chromium checks frozen in TabsQueryFunction::MatchesTab.
+Both engines use -1 for tabs in no group or split view. WebKit
+checks a smaller set of properties.
+
+Ladybird uses the exact error messages from Firefox’s CallEntry and
+ObjectType for a missing query or unexpected keys, since scripts
+can compare them. The Hub keeps its own value errors, which reach
+the caller as a rejected promise.
+
+The comparison is based on reading the engine sources only.
