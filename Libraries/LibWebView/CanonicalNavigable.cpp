@@ -142,13 +142,13 @@ Web::HTML::PreparedNavigationDescriptor prepare_navigation_to_retry(Web::HTML::P
     return navigation;
 }
 
-Web::HTML::PreparedNavigationDescriptor prepare_navigation_to_retry(Web::HTML::NavigationStartRequest const& request)
+static Web::HTML::PreparedNavigationDescriptor prepare_navigation_to_retry(URL::URL const& url, Web::HTML::NavigationStartRequest const& request)
 {
     auto history_handling = request.history_handling == Web::HTML::HistoryHandlingBehavior::Push
         ? Web::Bindings::NavigationHistoryBehavior::Push
         : Web::Bindings::NavigationHistoryBehavior::Replace;
     return prepare_navigation_to_retry({
-        .url = request.url,
+        .url = url,
         .document_resource = {},
         .history_handling = history_handling,
         .navigation_api_state = {},
@@ -390,8 +390,6 @@ void CanonicalNavigable::begin_navigation(Web::HTML::PreparedNavigationDescripto
         return;
     }
     auto start_request = Web::HTML::NavigationStartRequest {
-        .navigable_id = id(),
-        .url = url,
         .document_resource = move(navigation.document_resource),
         .request_referrer = Web::Fetch::Infrastructure::RequestReferrer::Client,
         .request_referrer_policy = navigation.referrer_policy,
@@ -402,19 +400,16 @@ void CanonicalNavigable::begin_navigation(Web::HTML::PreparedNavigationDescripto
         .csp_navigation_type = navigation.csp_navigation_type,
         .history_handling = to_history_handling_behavior(history_handling),
         .user_involvement = user_involvement,
-        .navigation_id = navigation_id,
     };
     worker->async_set_ongoing_navigation(id(), navigation_id);
-    admit_navigation(move(start_request), move(source), *worker, started_in_browser_ui);
+    admit_navigation(move(navigation.url), move(navigation.navigation_id), move(start_request), move(source), *worker, started_in_browser_ui);
 }
 
-void CanonicalNavigable::admit_navigation(Web::HTML::NavigationStartRequest start_request, Optional<WebContentPage::SourceOfNavigation> source, WebContentPage& worker, StartedInBrowserUI started_in_browser_ui)
+void CanonicalNavigable::admit_navigation(URL::URL url, Utf16String navigation_id, Web::HTML::NavigationStartRequest start_request, Optional<WebContentPage::SourceOfNavigation> source, WebContentPage& worker, StartedInBrowserUI started_in_browser_ui)
 {
-    auto retry = prepare_navigation_to_retry(start_request);
+    auto retry = prepare_navigation_to_retry(url, start_request);
     if (source.has_value())
         retry.source_page_id = source->page->id();
-    auto url = start_request.url;
-    auto navigation_id = start_request.navigation_id;
 
     // AD-HOC: Step 25 waits while a navigation being finalized is to activate a document in another page, so that it
     //         runs in the page hosting the navigable once that is settled.

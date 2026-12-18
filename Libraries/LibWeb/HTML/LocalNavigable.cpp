@@ -2094,8 +2094,7 @@ void LocalNavigable::begin_navigation(PreparedNavigation navigation)
 
     // 22. If url's scheme is "javascript":
     if (url.scheme() == "javascript"sv) {
-        auto target = is_top_level_traversable() ? NavigationTarget::TopLevel : NavigationTarget::IFrame;
-        active_browsing_context()->page().client().request_navigation_start(*this, target, url, navigation_id, {});
+        active_browsing_context()->page().client().request_navigation_start(*this, url, navigation_id, {});
 
         // 1. Let request be a new request, with
         //    URL: url
@@ -2188,8 +2187,6 @@ void LocalNavigable::begin_navigation(PreparedNavigation navigation)
     source_snapshot.browsing_context_group_has_remote_contexts = active_document.browsing_context_group_has_remote_contexts();
 
     auto start_request = NavigationStartRequest {
-        .navigable_id = id(),
-        .url = url,
         .document_resource = document_resource,
         .request_referrer = Fetch::Infrastructure::Request::Referrer::Client,
         .request_referrer_policy = referrer_policy,
@@ -2200,12 +2197,10 @@ void LocalNavigable::begin_navigation(PreparedNavigation navigation)
         .csp_navigation_type = csp_navigation_type,
         .history_handling = to_history_handling_behavior(history_handling),
         .user_involvement = user_involvement,
-        .navigation_id = navigation_id,
     };
     park_navigation_for_population(navigation_id);
 
-    auto target = is_top_level_traversable() ? NavigationTarget::TopLevel : NavigationTarget::IFrame;
-    active_browsing_context()->page().client().request_navigation_start(*this, target, url, navigation_id, move(start_request));
+    active_browsing_context()->page().client().request_navigation_start(*this, url, navigation_id, move(start_request));
     return;
 }
 

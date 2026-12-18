@@ -4194,58 +4194,47 @@ void WebContentPage::did_request_set_system_visibility_state(Web::HTML::Visibili
     view().set_system_visibility_state(visibility_state);
 }
 
-void WebContentPage::did_request_navigation_start(Web::HTML::CrossProcessId navigable_id, Web::NavigationTarget target, URL::URL url, Utf16String navigation_id, Optional<Web::HTML::NavigationStartRequest> start_request)
+void WebContentPage::did_request_navigation_start(Web::HTML::CrossProcessId navigable_id, URL::URL url, Utf16String navigation_id, Optional<Web::HTML::NavigationStartRequest> start_request)
 {
-    CanonicalNavigable* target_navigable = &traversable();
-    if (target == Web::NavigationTarget::IFrame) {
-        auto child_frame = traversable().top_level_traversable().find(navigable_id);
-        target_navigable = child_frame.has_value() ? &*child_frame : nullptr;
-    }
+    auto target_navigable = hosted_navigable(navigable_id);
 
     // https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate
     // 20. If navigable's ongoing navigation is "traversal":
     //     2. Return.
     // NB: The page ran this step against the ongoing navigation it knew of, which the traversal queue can have set to
     //     "traversal" since.
-    auto navigation_is_blocked_by_history_traversal = target_navigable
-        && target_navigable->ongoing_navigation().has<OngoingTraversal>();
+    if (!target_navigable.has_value() || target_navigable->ongoing_navigation().has<OngoingTraversal>()) {
+        async_navigation_ended(navigable_id, navigation_id);
+        return;
+    }
+
     Optional<SourceOfNavigation> source;
-    Optional<URL::Origin> initiator_origin;
     if (start_request.has_value()) {
         if (auto const& fetch_client = start_request->source_snapshot_params.fetch_client; fetch_client.has_value()) {
             source = find_source_of_navigation(client(), *fetch_client);
-            if (source.has_value())
-                initiator_origin = source->client_context->origin;
+            if (!source.has_value()) {
+                async_navigation_ended(navigable_id, navigation_id);
+                return;
+            }
+            start_request->initiator_origin = source->client_context->origin;
+            // NB: The Hub's record of the source document says whether it allows downloading, which its process does not.
+            start_request->source_snapshot_params.allows_downloading = source->allows_downloading;
         }
         // NB: A page names the source document of a navigation it starts, but for one that internals.loadURL() starts
         //     in test mode, which is a navigation from the browser's UI.
         else if (Application::web_content_options().is_test_mode == IsTestMode::Yes) {
             start_request->source_snapshot_params = Web::HTML::create_navigation_source_snapshot_without_a_source_document();
-            initiator_origin = URL::Origin::create_opaque();
+            start_request->initiator_origin = URL::Origin::create_opaque();
+        } else {
+            async_navigation_ended(navigable_id, navigation_id);
+            return;
         }
     }
-    if (!target_navigable
-        || target_navigable->id() != navigable_id
-        || !traversable().hosts(*target_navigable, *this)
-        || (start_request.has_value() && start_request->navigable_id != navigable_id)
-        || (start_request.has_value() && !initiator_origin.has_value())
-        || (start_request.has_value() && start_request->source_snapshot_params.fetch_client.has_value() && !source.has_value())
-        || navigation_is_blocked_by_history_traversal) {
-        async_navigation_ended(navigable_id, navigation_id);
-        return;
-    }
+
     // NB: The steps of a navigation that this page's process takes name it by its ID, so a navigation that the process
     //     starts must not take the ID of one that the navigable has, as one that the browser's UI started.
     if (target_navigable->navigation_with_id(navigation_id)) {
         client().did_misbehave("did_request_navigation_start"sv, "navigation ID is taken"sv);
-        return;
-    }
-    // NB: The Hub's record of the source document says whether it allows downloading, which its process does not.
-    if (source.has_value())
-        start_request->source_snapshot_params.allows_downloading = source->allows_downloading;
-    // NB: Population takes the start request's URL and navigation ID, so they must be the ones this check names.
-    if (start_request.has_value() && (start_request->url != url || start_request->navigation_id != navigation_id)) {
-        client().did_misbehave("did_request_navigation_start"sv, "start request names another URL or navigation"sv);
         return;
     }
     if (start_request.has_value() && url.scheme() == "file"sv && !may_navigate_to_a_local_file(client())) {
@@ -4259,8 +4248,6 @@ void WebContentPage::did_request_navigation_start(Web::HTML::CrossProcessId navi
         async_navigation_ended(navigable_id, navigation_id);
         return;
     }
-    if (start_request.has_value())
-        start_request->initiator_origin = initiator_origin.release_value();
 
     if (!start_request.has_value()) {
         if (url.scheme() != "javascript"sv) {
@@ -4271,7 +4258,7 @@ void WebContentPage::did_request_navigation_start(Web::HTML::CrossProcessId navi
         return;
     }
 
-    target_navigable->admit_navigation(start_request.release_value(), move(source), *this, StartedInBrowserUI::No);
+    target_navigable->admit_navigation(move(url), move(navigation_id), start_request.release_value(), move(source), *this, StartedInBrowserUI::No);
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate
@@ -4479,7 +4466,7 @@ void WebContentPage::did_complete_navigation_unload_check(Web::HTML::CrossProces
 
     auto source = move(checking->source);
     auto population_request = Web::HTML::create_navigation_population_request(
-        move(checking->start_request),
+        navigable_id, ongoing_navigation->url, navigation_id, move(checking->start_request),
         Application::the().allocate_ui_process_cross_process_id(),
         navigable->target_name());
     population_request.target_snapshot_params.sandboxing_flags |= navigable->snapshot_target_snapshot_params().sandboxing_flags;

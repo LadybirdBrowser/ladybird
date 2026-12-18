@@ -23,7 +23,6 @@
 #include <LibURL/Site.h>
 #include <LibWebCommon/HTML/NavigationParamsDescriptor.h>
 #include <LibWebCommon/HTML/NavigationPopulationRequest.h>
-#include <LibWebCommon/Page/NavigationTarget.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/CanonicalNavigation.h>
 #include <LibWebView/CanonicalTraversable.h>

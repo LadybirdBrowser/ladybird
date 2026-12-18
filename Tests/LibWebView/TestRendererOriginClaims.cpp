@@ -11,7 +11,6 @@
 #include <LibTest/TestCase.h>
 #include <LibURL/Parser.h>
 #include <LibWebCommon/HTML/NavigationPopulationRequest.h>
-#include <LibWebCommon/Page/NavigationTarget.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/CanonicalDocument.h>
 #include <LibWebView/CanonicalEnvironmentSettingsObject.h>
@@ -90,8 +89,6 @@ TEST_CASE(renderer_origin_claims)
         auto uuid = generate_random_uuid();
         auto navigation_id = Utf16String::from_utf8_without_validation(uuid.bytes());
         Web::HTML::NavigationStartRequest request {
-            .navigable_id = traversable.id(),
-            .url = url,
             .document_resource = {},
             .request_referrer = Web::Fetch::Infrastructure::RequestReferrer::Client,
             .request_referrer_policy = Web::ReferrerPolicy::ReferrerPolicy::EmptyString,
@@ -102,9 +99,8 @@ TEST_CASE(renderer_origin_claims)
             .csp_navigation_type = Web::ContentSecurityPolicy::Directives::NavigationType::Other,
             .history_handling = Web::HTML::HistoryHandlingBehavior::Replace,
             .user_involvement = Web::HTML::UserNavigationInvolvement::None,
-            .navigation_id = navigation_id,
         };
-        stub.did_request_navigation_start(page_id, traversable.id(), Web::NavigationTarget::TopLevel, url, navigation_id, move(request));
+        stub.did_request_navigation_start(page_id, traversable.id(), url, navigation_id, move(request));
         return traversable.navigation_with_id(navigation_id);
     };
 
@@ -152,8 +148,6 @@ TEST_CASE(renderer_download_permission_claims)
     auto navigation_id = Utf16String::from_utf8_without_validation(uuid.bytes());
     auto url = URL::Parser::basic_parse("http://a.test/"sv).release_value();
     Web::HTML::NavigationStartRequest request {
-        .navigable_id = traversable.id(),
-        .url = url,
         .document_resource = {},
         .request_referrer = Web::Fetch::Infrastructure::RequestReferrer::Client,
         .request_referrer_policy = Web::ReferrerPolicy::ReferrerPolicy::EmptyString,
@@ -164,9 +158,8 @@ TEST_CASE(renderer_download_permission_claims)
         .csp_navigation_type = Web::ContentSecurityPolicy::Directives::NavigationType::Other,
         .history_handling = Web::HTML::HistoryHandlingBehavior::Replace,
         .user_involvement = Web::HTML::UserNavigationInvolvement::None,
-        .navigation_id = navigation_id,
     };
-    stub.did_request_navigation_start(page_id, traversable.id(), Web::NavigationTarget::TopLevel, url, navigation_id, move(request));
+    stub.did_request_navigation_start(page_id, traversable.id(), url, navigation_id, move(request));
 
     auto navigation = traversable.navigation_with_id(navigation_id);
     VERIFY(navigation);

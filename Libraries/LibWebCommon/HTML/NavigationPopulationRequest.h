@@ -28,8 +28,6 @@ namespace Web::HTML {
 // The serializable values captured before entering the navigate algorithm's in-parallel steps.
 // The UI process uses these to create the pending history entry after the unload check.
 struct NavigationStartRequest {
-    CrossProcessId navigable_id;
-    URL::URL url;
     DocumentResource document_resource;
     Fetch::Infrastructure::RequestReferrerType request_referrer;
     ReferrerPolicy::ReferrerPolicy request_referrer_policy;
@@ -40,7 +38,6 @@ struct NavigationStartRequest {
     ContentSecurityPolicy::Directives::NavigationType csp_navigation_type;
     HistoryHandlingBehavior history_handling;
     UserNavigationInvolvement user_involvement;
-    Utf16String navigation_id;
 };
 
 // The inputs to attempting to populate the history entry's document in the UI process.
@@ -109,7 +106,7 @@ struct NavigationPopulation {
 };
 
 WEBCOMMON_API Optional<String> remove_the_fragment_directive(URL::URL&);
-WEBCOMMON_API NavigationPopulationRequest create_navigation_population_request(NavigationStartRequest, CrossProcessId document_state_id, Utf16String navigable_target_name);
+WEBCOMMON_API NavigationPopulationRequest create_navigation_population_request(CrossProcessId navigable_id, URL::URL, Utf16String navigation_id, NavigationStartRequest, CrossProcessId document_state_id, Utf16String navigable_target_name);
 
 }
 
