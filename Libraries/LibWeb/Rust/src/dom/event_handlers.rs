@@ -877,7 +877,7 @@ pub(crate) fn element_event_handler_attribute_changed(
 }
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#erase-all-event-listeners-and-handlers
-fn erase_all_event_listeners_and_handlers(main_thread: &mut MainThread<'_>, event_target: EventTargetRef) {
+pub(super) fn erase_all_event_listeners_and_handlers(main_thread: &mut MainThread<'_>, event_target: EventTargetRef) {
     let Some(maps) = event_handler_maps(&event_target) else {
         return;
     };

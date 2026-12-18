@@ -69,6 +69,7 @@ pub use super::element::CustomElementState;
 use super::element_factory::create_element_in_html_namespace;
 pub use super::event::EventCell;
 use super::event::EventRef;
+use super::event_handlers::erase_all_event_listeners_and_handlers;
 use super::event_listeners::callback_object_identity;
 use super::event_listeners::contains_matching_event_listener;
 use super::event_listeners::default_passive_value_of_type;
@@ -85,7 +86,11 @@ use super::insert::with_nodes_to_insert;
 use super::node::NodeCell;
 use super::node::decompress;
 use super::node_class::NodeClassId;
+use super::node_core::DOCUMENT_EDITING_CSS_STYLING_FLAG;
+use super::node_core::DOCUMENT_EDITING_DEFAULT_SINGLE_LINE_CONTAINER_IS_P;
+use super::node_core::DOCUMENT_EDITING_HAS_COMMAND_OVERRIDES;
 use super::node_core::DOCUMENT_IS_HTML_DOCUMENT;
+use super::node_core::DOCUMENT_OPEN_WRITE_LIMIT_REACHED;
 use super::node_core::DocumentLoadingFlag;
 use super::node_core::DocumentReadyState;
 use super::node_core::NodeType;
@@ -170,6 +175,7 @@ use super::strings::BorrowedString;
 use super::strings::StringField;
 use super::strings::units_contain_ascii_string;
 use super::strings::units_equal_ascii;
+use super::tree::for_each_shadow_including_inclusive_descendant;
 use super::tree::shadow_including_inclusive_descendants;
 pub use super::xml_serialization::XmlSerializationException;
 use super::xml_serialization::serialize_to_string as xml_serialization_serialize_to_string;
@@ -2266,6 +2272,72 @@ pub fn document_set_is_initial_about_blank(cx: impl OnMainThread, this: &NodeCel
     node(cx, this)
         .document_core()
         .set_loading_flag(DocumentLoadingFlag::IsInitialAboutBlank, value);
+}
+
+/// https://html.spec.whatwg.org/multipage/browsing-the-web.html#unload-counter
+#[inline(always)]
+pub fn document_unload_counter(cx: impl OnMainThread, this: &NodeCell) -> u32 {
+    node(cx, this).document_core().unload_counter()
+}
+
+/// How deeply calls of document.write() on `this`, a document, nest, and whether a nested call went past the limit.
+#[inline(always)]
+pub fn document_write_depth(cx: impl OnMainThread, this: &NodeCell) -> (u8, bool) {
+    let document = node(cx, this);
+    let core = document.document_core();
+    (
+        core.document_write_depth().get(),
+        core.has_open_flag(DOCUMENT_OPEN_WRITE_LIMIT_REACHED),
+    )
+}
+
+/// Sets how deeply calls of document.write() on `this`, a document, nest, and whether a nested call went past the
+/// limit.
+#[inline(always)]
+pub fn set_document_write_depth(cx: impl OnMainThread, this: &NodeCell, depth: u8, limit_reached: bool) {
+    let document = node(cx, this);
+    let core = document.document_core();
+    core.document_write_depth().set(depth);
+    core.set_open_flag(DOCUMENT_OPEN_WRITE_LIMIT_REACHED, limit_reached);
+}
+
+/// Whether the DOCUMENT_OPEN_* flag `flag` of `this`, a document, is set.
+#[inline(always)]
+pub fn document_has_open_flag(cx: impl OnMainThread, this: &NodeCell, flag: u8) -> bool {
+    node(cx, this).document_core().has_open_flag(flag)
+}
+
+/// Sets the DOCUMENT_OPEN_* flag `flag` of `this`, a document, where `value` holds, and clears it otherwise.
+#[inline(always)]
+pub fn set_document_open_flag(cx: impl OnMainThread, this: &NodeCell, flag: u8, value: bool) {
+    node(cx, this).document_core().set_open_flag(flag, value);
+}
+
+/// Erases all event listeners and handlers given each shadow-including inclusive descendant of `this`, as step 9 of the
+/// document open steps does.
+/// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#document-open-steps
+pub fn erase_all_event_listeners_and_handlers_of_shadow_including_inclusive_descendants(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+) {
+    let (mut main_thread, document) = main_thread_and_node(cx, this);
+    for_each_shadow_including_inclusive_descendant(document, &mut |node| {
+        erase_all_event_listeners_and_handlers(&mut main_thread, node.into());
+    });
+}
+
+/// https://w3c.github.io/editing/docs/execCommand/#state-override
+/// When document.open() is called and a document's singleton objects are all replaced by new instances of those
+/// objects, editing state associated with that document (including the CSS styling flag, default single-line container
+/// name, and any state overrides or value overrides) must be reset.
+pub fn document_reset_editing_state_for_open(cx: impl OnMainThread, this: &NodeCell) {
+    let document = node(cx, this);
+    let core = document.document_core();
+    core.set_editing_flag(DOCUMENT_EDITING_CSS_STYLING_FLAG, false);
+    core.set_editing_flag(DOCUMENT_EDITING_DEFAULT_SINGLE_LINE_CONTAINER_IS_P, false);
+    if core.has_editing_flag(DOCUMENT_EDITING_HAS_COMMAND_OVERRIDES) {
+        crate::editing::history::reset_overrides(document);
+    }
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-readystate

@@ -836,19 +836,9 @@ public:
     void set_window(HTML::Window&);
 
     WebIDL::ExceptionOr<GC::Ptr<HTML::WindowProxy>> open(Utf16View url, Utf16View name, Utf16View features);
-    size_t document_write_depth() const { return m_document_write_depth; }
-    bool document_write_limit_reached() const { return m_document_write_limit_reached; }
-    void set_document_write_depth(size_t depth, bool limit_reached)
-    {
-        m_document_write_depth = depth;
-        m_document_write_limit_reached = limit_reached;
-    }
-
     // NB: Steps of LibWeb that the document open steps run, see Bindings/Rust/src/dom/document.rs.
-    void erase_all_event_listeners_and_handlers_of_shadow_including_inclusive_descendants();
     void erase_all_event_listeners_and_handlers_of_relevant_global_object_if_associated();
     void abort_pending_navigation_parser_for_open();
-    void reset_editing_state_for_open();
     void run_the_url_and_history_update_steps_for_open(Document const& entry_document);
     void reset_load_completion_for_open();
 
@@ -1121,11 +1111,12 @@ public:
     void set_during_loading_navigation_id_for_webdriver_bidi(Optional<Utf16String> navigation_id) { m_navigation_id = move(navigation_id); }
     void set_is_initial_about_blank(bool b) { set_loading_flag(RustFFI::DocumentLoadingFlag::IsInitialAboutBlank, b); }
 
-    bool iframe_load_in_progress() const { return m_iframe_load_in_progress; }
-    void set_iframe_load_in_progress(bool value) { m_iframe_load_in_progress = value; }
+    // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#iframe-load-in-progress
+    bool iframe_load_in_progress() const { return has_open_flag(RustFFI::DOCUMENT_OPEN_IFRAME_LOAD_IN_PROGRESS); }
+    void set_iframe_load_in_progress(bool value) { set_open_flag(RustFFI::DOCUMENT_OPEN_IFRAME_LOAD_IN_PROGRESS, value); }
 
-    bool mute_iframe_load() const { return m_mute_iframe_load; }
-    void set_mute_iframe_load(bool value) { m_mute_iframe_load = value; }
+    // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#mute-iframe-load
+    bool mute_iframe_load() const { return has_open_flag(RustFFI::DOCUMENT_OPEN_MUTE_IFRAME_LOAD); }
 
     HTML::CrossProcessId id() const { return m_id.value(); }
     // The ID, which a Document that is no navigable's, such as that of a decoded SVG image, does not have.
@@ -1348,7 +1339,8 @@ public:
     void scroll_to_the_fragment(IndicatedPart const&, bool allow_text_directive_scroll = false);
     void update_text_fragment_indication_visibility(bool visible);
 
-    u32 unload_counter() const { return m_unload_counter; }
+    // https://html.spec.whatwg.org/multipage/browsing-the-web.html#unload-counter
+    u32 unload_counter() const { return m_document_core.unload_counter; }
 
     void update_for_history_step_application(NonnullRefPtr<HTML::SessionHistoryEntry>, bool do_not_reactivate, size_t script_history_length, size_t script_history_index, Optional<HTML::NavigationType> navigation_type, Optional<Vector<NonnullRefPtr<HTML::SessionHistoryEntry>>> entries_for_navigation_api = {}, RefPtr<HTML::SessionHistoryEntry> previous_entry_for_activation = {}, bool previous_entry_for_activation_document_is_initial_about_blank = false, bool allow_text_directive_scroll = false, Optional<URL::Origin> initiator_origin = {}, Optional<HTML::UserNavigationInvolvement> user_involvement = {});
 
@@ -1395,7 +1387,7 @@ public:
     // embedder releases it.
     void hold_parser_start();
     void release_held_parser_start();
-    bool navigation_parser_was_aborted() const { return m_navigation_parser_was_aborted; }
+    bool navigation_parser_was_aborted() const { return has_open_flag(RustFFI::DOCUMENT_OPEN_NAVIGATION_PARSER_WAS_ABORTED); }
     void set_navigation_parser_is_pending(bool pending) { set_loading_flag(RustFFI::DocumentLoadingFlag::NavigationParserIsPending, pending); }
 
     RefPtr<HTML::SessionHistoryEntry> latest_entry() const { return m_latest_entry; }
@@ -1877,6 +1869,9 @@ private:
 
     void create_style_computer();
 
+    bool has_open_flag(u8 flag) const { return m_document_core.open_flags & flag; }
+    void set_open_flag(u8 flag, bool value) { m_document_core.open_flags = static_cast<u8>(value ? (m_document_core.open_flags | flag) : (m_document_core.open_flags & ~flag)); }
+
     bool has_loading_flag(RustFFI::DocumentLoadingFlag flag) const { return m_document_core.loading_flags & to_underlying(flag); }
     void set_loading_flag(RustFFI::DocumentLoadingFlag flag, bool value)
     {
@@ -2032,12 +2027,6 @@ private:
     HTTP::CacheMode m_navigation_cache_mode { HTTP::CacheMode::Default };
     bool m_created_for_a_history_traversal { false };
 
-    size_t m_document_write_depth { 0 };
-    bool m_document_write_limit_reached { false };
-
-    // https://html.spec.whatwg.org/multipage/browsing-the-web.html#unload-counter
-    u32 m_unload_counter { 0 };
-
     // The answer is_fully_active() last gave, and the value of s_full_activity_epoch it's valid for.
     mutable bool m_is_fully_active { false };
     mutable u64 m_full_activity_epoch { 0 };
@@ -2118,12 +2107,6 @@ private:
     // Document should not visit DocumentObserver to avoid leaks.
     // It's responsibility of object that requires DocumentObserver to keep it alive.
     GC::WeakHashSet<DocumentObserver> m_document_observers;
-
-    // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#iframe-load-in-progress
-    bool m_iframe_load_in_progress { false };
-
-    // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#mute-iframe-load
-    bool m_mute_iframe_load { false };
 
     Optional<HTML::CrossProcessId> m_id;
 
@@ -2289,7 +2272,6 @@ private:
 
     bool m_needs_to_call_page_did_load { false };
 
-    bool m_navigation_parser_was_aborted { false };
     GC::Ptr<GC::Function<void()>> m_deferred_parser_start;
     enum class ParserStartHold : u8 {
         None,

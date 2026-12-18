@@ -20,6 +20,7 @@ use libweb_rust::dom::bindings::{
 };
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::node_classes;
+use libweb_rust::dom::node_core::{DOCUMENT_OPEN_IFRAME_LOAD_IN_PROGRESS, DOCUMENT_OPEN_MUTE_IFRAME_LOAD};
 use libweb_rust::editing::exec_command::{self, ExecCommandError, QueryCommand};
 use libweb_rust::html::custom_element_registry::RawCustomElementRegistry;
 use libweb_rust::web_animations::TimelineRecordRef;
@@ -988,28 +989,19 @@ unsafe extern "C" {
     pub(crate) fn web_dom_document_element(document: *mut c_void, which: DocumentElement) -> *mut NodeCell;
     fn web_dom_document_object(document: *mut c_void, which: DocumentObject) -> *mut c_void;
     fn web_dom_document_default_view(document: *mut c_void) -> *mut c_void;
-    fn web_dom_document_unload_counter(document: *mut c_void) -> u32;
-    fn web_dom_document_document_write_depth(document: *mut c_void, depth: *mut usize, limit_reached: *mut bool);
-    fn web_dom_document_set_document_write_depth(document: *mut c_void, depth: usize, limit_reached: bool);
     fn web_dom_document_entry_document() -> *mut c_void;
     pub(crate) fn web_dom_document_is_same_origin(document: *mut c_void, other: *mut c_void) -> bool;
     fn web_dom_document_node_navigable(document: *mut c_void) -> *mut c_void;
-    fn web_dom_document_erase_all_event_listeners_and_handlers_of_shadow_including_inclusive_descendants(
-        document: *mut c_void,
-    );
     fn web_dom_document_erase_all_event_listeners_and_handlers_of_relevant_global_object_if_associated(
         document: *mut c_void,
     );
     fn web_dom_document_abort_pending_navigation_parser_for_open(document: *mut c_void);
-    fn web_dom_document_reset_editing_state_for_open(document: *mut c_void);
     fn web_dom_document_is_fully_active(document: *mut c_void) -> bool;
     fn web_dom_document_run_the_url_and_history_update_steps_for_open(
         document: *mut c_void,
         entry_document: *mut c_void,
     );
     fn web_dom_document_set_was_initial_about_blank_opened(document: *mut c_void);
-    fn web_dom_document_iframe_load_in_progress(document: *mut c_void) -> bool;
-    fn web_dom_document_set_mute_iframe_load(document: *mut c_void, value: bool);
     fn web_dom_document_set_no_quirks_mode(document: *mut c_void);
     fn web_dom_document_reset_load_completion_for_open(document: *mut c_void);
     fn web_dom_document_set_page_showing(document: *mut c_void, value: bool);
@@ -1618,8 +1610,7 @@ fn document_open_steps(document: &DomNode, cx: &BrandedCallContext<'_>) -> WebId
     // 6. Similarly, if document's unload counter is greater than 0, then return document.
     // NOTE: This basically causes document.open() to be ignored when it's called from a beforeunload, pagehide, or
     //       unload event handler while the Document is being unloaded.
-    // SAFETY: The node is a live document, and the bindings run on the main thread.
-    if unsafe { web_dom_document_unload_counter(document_pointer) } > 0 {
+    if dom_bindings::document_unload_counter(cx, document.cell()) > 0 {
         return Ok(*document);
     }
 
@@ -1649,12 +1640,7 @@ fn document_open_steps(document: &DomNode, cx: &BrandedCallContext<'_>) -> WebId
 
     // 9. For each shadow-including inclusive descendant node of document, erase all event listeners and handlers
     //    given node.
-    // SAFETY: The node is a live document, and the bindings run on the main thread.
-    unsafe {
-        web_dom_document_erase_all_event_listeners_and_handlers_of_shadow_including_inclusive_descendants(
-            document_pointer,
-        );
-    }
+    dom_bindings::erase_all_event_listeners_and_handlers_of_shadow_including_inclusive_descendants(cx, document.cell());
 
     // 10. If document is the associated Document of document's relevant global object, then erase all event
     //     listeners and handlers given document's relevant global object.
@@ -1684,8 +1670,7 @@ fn document_open_steps(document: &DomNode, cx: &BrandedCallContext<'_>) -> WebId
     // When document.open() is called and a document's singleton objects are all replaced by new instances of those
     // objects, editing state associated with that document (including the CSS styling flag, default single-line
     // container name, and any state overrides or value overrides) must be reset.
-    // SAFETY: The node is a live document, and the bindings run on the main thread.
-    unsafe { web_dom_document_reset_editing_state_for_open(document_pointer) };
+    dom_bindings::document_reset_editing_state_for_open(cx, document.cell());
 
     // 13. If document is fully active, then:
     // SAFETY: The node is a live document, and the bindings run on the main thread.
@@ -1711,13 +1696,12 @@ fn document_open_steps(document: &DomNode, cx: &BrandedCallContext<'_>) -> WebId
     // 15. If document's iframe load in progress flag is set, then set document's mute iframe load flag.
     // AD-HOC: Other engines only skip the load of a document opened during its iframe load, so opening it again
     //         later unmutes it. See https://github.com/whatwg/html/issues/4292
-    // SAFETY: The node is a live document, and the bindings run on the main thread.
-    unsafe {
-        web_dom_document_set_mute_iframe_load(
-            document_pointer,
-            web_dom_document_iframe_load_in_progress(document_pointer),
-        );
-    }
+    dom_bindings::set_document_open_flag(
+        cx,
+        document.cell(),
+        DOCUMENT_OPEN_MUTE_IFRAME_LOAD,
+        dom_bindings::document_has_open_flag(cx, document.cell(), DOCUMENT_OPEN_IFRAME_LOAD_IN_PROGRESS),
+    );
 
     // 16. Set document to no-quirks mode.
     // SAFETY: The node is a live document, and the bindings run on the main thread.
@@ -1898,7 +1882,6 @@ fn run_the_document_write_steps(
     }
 
     let document = this;
-    let document_pointer = document_ptr(document);
 
     // 5. If lineFeed is true, append U+000A LINE FEED to string.
     if is_writeln {
@@ -1928,24 +1911,17 @@ fn run_the_document_write_steps(
 
     // AD-HOC: The document write steps don't bound recursive parser invocations. Limit nested writes so a script
     //         can't keep writing itself indefinitely, and suppress further writes until the outermost call returns.
-    const MAXIMUM_WRITE_DEPTH: usize = 21;
-    let (mut depth, mut limit_reached) = (0, false);
-    // SAFETY: The node is a live document, and the bindings run on the main thread.
-    unsafe { web_dom_document_document_write_depth(document_pointer, &raw mut depth, &raw mut limit_reached) };
+    const MAXIMUM_WRITE_DEPTH: u8 = 21;
+    let (depth, limit_reached) = dom_bindings::document_write_depth(cx, document.cell());
     if depth >= MAXIMUM_WRITE_DEPTH || limit_reached {
-        // SAFETY: The node is a live document, and the bindings run on the main thread.
-        unsafe { web_dom_document_set_document_write_depth(document_pointer, depth, true) };
+        dom_bindings::set_document_write_depth(cx, document.cell(), depth, true);
         return Ok(());
     }
-    // SAFETY: The node is a live document, and the bindings run on the main thread.
-    unsafe { web_dom_document_set_document_write_depth(document_pointer, depth + 1, limit_reached) };
+    dom_bindings::set_document_write_depth(cx, document.cell(), depth + 1, limit_reached);
     let result = run_the_document_write_steps_from_step_9(document, cx, &string);
-    // SAFETY: The node is a live document, and the bindings run on the main thread.
-    unsafe {
-        web_dom_document_document_write_depth(document_pointer, &raw mut depth, &raw mut limit_reached);
-        depth -= 1;
-        web_dom_document_set_document_write_depth(document_pointer, depth, limit_reached && depth != 0);
-    }
+    let (depth, limit_reached) = dom_bindings::document_write_depth(cx, document.cell());
+    let depth = depth - 1;
+    dom_bindings::set_document_write_depth(cx, document.cell(), depth, limit_reached && depth != 0);
     result
 }
 
@@ -1955,19 +1931,15 @@ fn run_the_document_write_steps_from_step_9(
     cx: &BrandedCallContext<'_>,
     string: &Utf16String,
 ) -> WebIdlResult<()> {
-    let document_pointer = document_ptr(document);
-
     // 9. If the insertion point is undefined, then:
     // SAFETY: The stack keeps the parser.
     let parser = unsafe { dom_bindings::document_parser(cx, document.cell()) };
     if !parser.is_some_and(DocumentParser::is_insertion_point_defined) {
         // 1. If document's unload counter is greater than 0 or document's ignore-destructive-writes counter is greater
         //    than 0, then return.
-        // SAFETY: The node is a live document, and the bindings run on the main thread.
-        if unsafe {
-            web_dom_document_unload_counter(document_pointer) > 0
-                || dom_bindings::document_ignore_destructive_writes_counter(cx, document.cell()) > 0
-        } {
+        if dom_bindings::document_unload_counter(cx, document.cell()) > 0
+            || dom_bindings::document_ignore_destructive_writes_counter(cx, document.cell()) > 0
+        {
             return Ok(());
         }
 
