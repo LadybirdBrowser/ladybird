@@ -14,29 +14,28 @@ use crate::painting::node_painting;
 use crate::painting::paint_read::{GeometryRead, PaintRead};
 use crate::painting::paintable_data::*;
 
-pub(crate) fn committed_offset(arena: &impl GeometryRead, slot: NodeSlotId) -> used_values::FfiCssPixelPoint {
+/// The first fragment's content rect, relative to its containing block.
+#[inline]
+fn committed_content_rect(arena: &impl GeometryRead, slot: NodeSlotId) -> CssPixelRect {
     // NB: An inline box without pieces keeps the geometry its link gives it.
     if node_painting::is_fragmented_inline(arena, slot)
         && let Some(unions) = crate::painting::inline_box_geometry::unions(arena, slot)
     {
-        return unions.content.location().into();
+        return unions.content;
     }
     arena.with_committed_fragment_link(slot, |link| {
-        link.map_or_else(used_values::FfiCssPixelPoint::default, |link| link.offset)
+        link.map_or_else(CssPixelRect::default, |link| {
+            CssPixelRect::from_location_and_size(link.offset.into(), link.fragment.sides.content_size.into())
+        })
     })
 }
 
+pub(crate) fn committed_offset(arena: &impl GeometryRead, slot: NodeSlotId) -> used_values::FfiCssPixelPoint {
+    committed_content_rect(arena, slot).location().into()
+}
+
 pub(crate) fn committed_content_size(arena: &impl GeometryRead, slot: NodeSlotId) -> used_values::FfiCssPixelSize {
-    if node_painting::is_fragmented_inline(arena, slot)
-        && let Some(unions) = crate::painting::inline_box_geometry::unions(arena, slot)
-    {
-        return unions.content.size().into();
-    }
-    arena.with_committed_fragment_link(slot, |link| {
-        link.map_or_else(used_values::FfiCssPixelSize::default, |link| {
-            link.fragment.sides.content_size
-        })
-    })
+    committed_content_rect(arena, slot).size().into()
 }
 
 pub(crate) fn committed_margin(arena: &impl GeometryRead, slot: NodeSlotId) -> FfiPixelBox {
@@ -378,16 +377,13 @@ pub(crate) fn absolute_rect(arena: &impl GeometryRead, slot: NodeSlotId) -> CssP
         return rect;
     }
     let data = arena.paintable_data(slot);
-    let mut rect = CssPixelRect::from_location_and_size(
-        committed_offset(arena, slot).into(),
-        committed_content_size(arena, slot).into(),
-    );
+    let mut rect = committed_content_rect(arena, slot);
     if arena.node_kind_if_live(slot).is_some_and(node_painting::is_svg) {
         arena.memoize_absolute_rect(slot, rect);
         return rect;
     }
     let mut block = data.containing_block;
-    let mut block_fragment = containing_block_fragment(arena, slot);
+    let mut block_fragment = containing_block_fragment(arena, slot, data);
     while !block.is_invalid() && arena.paintable_row_is_populated(block) {
         if block_fragment != 0 {
             rect = rect.translated_by(absolute_fragment_rect(arena, block, block_fragment as usize).location());
@@ -410,18 +406,15 @@ pub(crate) fn absolute_rect(arena: &impl GeometryRead, slot: NodeSlotId) -> CssP
             break;
         }
         rect = rect.translated_by(committed_offset(arena, block).into());
-        block_fragment = containing_block_fragment(arena, block);
+        block_fragment = containing_block_fragment(arena, block, block_data);
         block = block_data.containing_block;
     }
     arena.memoize_absolute_rect(slot, rect);
     rect
 }
 
-fn containing_block_fragment(arena: &impl GeometryRead, slot: NodeSlotId) -> u32 {
-    if !arena
-        .paintable_data(slot)
-        .has_flag(crate::painting::paintable_data::PaintableFlag::InLaterContainingBlockFragment)
-    {
+fn containing_block_fragment(arena: &impl GeometryRead, slot: NodeSlotId, data: &PaintableData) -> u32 {
+    if !data.has_flag(PaintableFlag::InLaterContainingBlockFragment) {
         return 0;
     }
     arena.committed_side_data(slot).containing_block_fragment
