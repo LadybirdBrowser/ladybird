@@ -18,6 +18,7 @@ use libjs_rust::api::{
 use crate::bindings::async_iterable::{AsyncIterable, END_OF_ITERATION};
 use crate::bindings::conversions::{ArrayBufferView, BufferSource, FromJs};
 use crate::bindings::interface::{Ref, Wrappable, allocate, with_temporary_execution_context_and_callbacks};
+use crate::bindings::promise::exception_value;
 use crate::bindings::structured_data::{TransferDataReader, TransferDataWriter, Transferable};
 use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValue};
@@ -739,6 +740,22 @@ impl ReadableStream {
                 .current_view()
                 .expect("a BYOB request of a controller has a view"),
         ))
+    }
+
+    /// ReadableByteStreamControllerEnqueue on the controller of the stream, a ReadableByteStreamController, with a
+    /// chunk of the bytes, and if that throws, errors the stream with the exception and returns false.
+    pub(crate) fn enqueue_native_bytes_or_error(this: Ref<Self>, vm: &Vm, bytes: &[u8]) -> bool {
+        this.with_context(vm, |cx| {
+            let Some(ReadableStreamController::ReadableByteStreamController(controller)) = this.controller() else {
+                panic!("bytes are enqueued into a stream with a ReadableByteStreamController");
+            };
+            let Err(exception) = readable_byte_stream_controller_enqueue_native_bytes(cx, controller, bytes) else {
+                return true;
+            };
+            let error = exception_value(vm, this.realm(), exception);
+            Self::error(this, vm, error);
+            false
+        })
     }
 
     // https://streams.spec.whatwg.org/#readablestream-enqueue

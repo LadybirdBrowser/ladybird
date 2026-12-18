@@ -42,8 +42,6 @@ public:
     // https://w3c.github.io/FileAPI/#slice-blob
     GC::Ref<Blob> slice_blob(Optional<i64> start, Optional<i64> end, Optional<Utf16String> content_type) const;
 
-    GC::Ref<Streams::ReadableStream> get_stream(HTML::EnvironmentSettingsObject&) const;
-
     template<typename T>
     bool fast_is() const
     requires(IsSame<T, File>)

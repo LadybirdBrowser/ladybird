@@ -10,6 +10,7 @@ use core::cell::{Ref as CellRef, RefCell};
 use core::ffi::c_void;
 use core::ops::Deref;
 use core::ptr::NonNull;
+use std::rc::Rc;
 
 use ak::{Utf16String, Utf16StringUnits};
 use libjs_rust::api::{
@@ -21,11 +22,15 @@ use super::file::File;
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::{BufferSource, ToJs, UsvString};
 use crate::bindings::environment_settings_object::settings_object_of_realm;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, cell_if_abi, cell_into_abi};
+use crate::bindings::interface::{
+    Inherits, Ref, Wrappable, allocate, cell_if_abi, cell_into_abi, with_temporary_execution_context_and_callbacks,
+};
+use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::bindings::structured_data::{Serializable, SerializationReader, SerializationWriter};
-use crate::bindings::world::{self, BrandedCallContext, StoredPromise, ToWorldValue};
+use crate::bindings::world::{self, BrandedCallContext, StoredPromise, ToWorldValue, with_call_context};
 use crate::encoding::text_decoder_stream::TextDecoderStream;
 use crate::encoding::utf8;
+use crate::streams::algorithms::{CancelAlgorithm, PullAlgorithm};
 use crate::streams::readable_stream::ReadableStream;
 use crate::streams::readable_stream_default_reader::ReadableStreamDefaultReader;
 
@@ -35,11 +40,60 @@ fn web_blob_get_stream_of(realm: Gc<Realm>, bytes: &[u8]) -> Ref<ReadableStream>
     // 1. Let stream be a new ReadableStream created in blob’s relevant Realm.
     // NB: The realm may be that of another world than the main one, which the settings object does not tell apart.
     let stream = allocate(vm, |_| ReadableStream::new(realm));
-    let settings_object = settings_object_of_realm(vm, realm);
-    // SAFETY: The stream and the settings object are live, and LibWeb copies the bytes.
-    unsafe { web_blob_set_up_stream(cell_into_abi(stream), settings_object.as_ptr(), ak::Span::new(bytes)) };
+
+    // 2. Set up stream with byte reading support.
+    with_call_context(vm, realm, |cx| {
+        ReadableStream::set_up_with_byte_reading_support(
+            stream,
+            cx,
+            PullAlgorithm::WithByteReadingSupport(None),
+            CancelAlgorithm::ReturnsResolvedUndefined,
+            0.0,
+        );
+    });
+
+    // FIXME: 3. Run the following steps in parallel:
+    //    1. While not all bytes of blob have been read:
+    //       NOTE: for simplicity the chunk is the entire buffer for now.
+    //       1. Let bytes be the byte sequence that results from reading a chunk from blob, or failure if a chunk cannot
+    //          be read.
+    let bytes = ChunkBytes(Rc::from(bytes));
+
+    //       2. Queue a global task on the file reading task source given blob’s relevant global object to perform the
+    //          following steps:
+    // NB: The global object is that of the principal realm, whose settings object the steps run with.
+    let settings_realm = settings_object_of_realm(vm, realm).realm();
+    queue_a_global_task(
+        vm,
+        settings_realm.global_object(),
+        TaskSource::FileReading,
+        (stream, bytes, settings_realm),
+        |vm, (stream, bytes, settings_realm)| {
+            with_temporary_execution_context_and_callbacks(settings_realm, || {
+                // 1. If bytes is failure, then error stream with a failure reason and abort these steps.
+                // 2. Let chunk be a new Uint8Array wrapping an ArrayBuffer containing bytes. If creating the
+                //    ArrayBuffer throws an exception, then error stream with that exception and abort these steps.
+                // 3. Enqueue chunk in stream.
+                // NB: The stream enqueues a chunk of the bytes, and errors itself with what that throws.
+                if !ReadableStream::enqueue_native_bytes_or_error(stream, vm, &bytes.0) {
+                    return;
+                }
+
+                // FIXME: Spec bug: https://github.com/w3c/FileAPI/issues/206
+                //
+                // We need to close the stream so that the stream will finish reading.
+                ReadableStream::close(stream, vm);
+            });
+        },
+    );
+
+    // 4. Return stream.
     stream
 }
+
+/// The bytes of a chunk of a blob, which the task that enqueues them captures without copying them.
+#[derive(Clone, Trace)]
+struct ChunkBytes(#[gc(untraced)] Rc<[u8]>);
 
 /// The ArrayBuffer that reading all bytes fulfills its promise with.
 fn array_buffer_of(value: Value) -> Gc<ArrayBuffer> {
@@ -54,7 +108,6 @@ unsafe extern "C" {
     fn web_blob_bytes_to_immutable(owner: *const c_void, bytes: ak::Span<'_, u8>) -> *mut c_void;
     fn web_blob_bytes_contents(owner: *const c_void, out_length: &mut usize) -> *const u8;
     fn web_blob_bytes_holder_count(owner: *const c_void) -> usize;
-    fn web_blob_set_up_stream(stream: *mut c_void, settings_object: *mut c_void, bytes: ak::Span<'_, u8>);
 }
 
 /// The enumeration EndingType of FileAPI/Blob.idl.

@@ -156,29 +156,6 @@ pub extern "C" fn web_rust_readable_stream_enqueue_native_bytes(
     })
 }
 
-/// ReadableByteStreamControllerEnqueue on the controller of the stream, a ReadableByteStreamController, with a chunk of
-/// the bytes, and if that throws, errors the stream with the exception and returns false.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_readable_stream_enqueue_native_bytes_or_error(
-    stream: &InterfaceCell,
-    bytes: ak::Span<'_, u8>,
-) -> bool {
-    let vm = stream.vm();
-    let stream = stream.object::<ReadableStream>();
-    stream.with_context(vm, |cx| {
-        let Some(ReadableStreamController::ReadableByteStreamController(controller)) = stream.controller() else {
-            panic!("C++ enqueues bytes into a stream with a ReadableByteStreamController");
-        };
-        let Err(exception) = readable_byte_stream_controller_enqueue_native_bytes(cx, controller, bytes.as_slice())
-        else {
-            return true;
-        };
-        let error = exception_value(vm, stream.realm(), exception);
-        ReadableStream::error(stream, vm, error);
-        false
-    })
-}
-
 /// The byte length of the current BYOB request view of the stream, if it has one,
 /// https://streams.spec.whatwg.org/#readablestream-current-byob-request-view
 #[unsafe(no_mangle)]
