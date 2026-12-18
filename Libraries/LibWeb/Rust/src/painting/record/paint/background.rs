@@ -9,8 +9,7 @@ use crate::painting::paint_read::{GeometryRead, PaintRead};
 use crate::painting::record::trace::{Observer, Operation};
 
 use crate::css::css_enums;
-use crate::css::css_pixels::CssPixelRect;
-use crate::css::css_pixels::CssPixels;
+use crate::css::css_pixels::{CssPixelRect, CssPixelSize, CssPixels};
 use crate::layout::node_data::{NodeKind, NodeSlotId};
 use crate::layout::node_facts;
 use crate::painting::border_radii::BorderRadii;
@@ -27,13 +26,16 @@ use crate::painting::record::paint::background_resolution::{
     BackgroundPaintInputs, ResolvedBackgroundLayer, operator_erases_destination_outside_the_drawn_geometry,
     resolve_background_for_paint, resolve_background_layers,
 };
-use crate::painting::record::paint::gradient_resolution::{gradient_paint_value, record_gradient_fill};
+use crate::painting::record::paint::gradient_resolution::{
+    gradient_paint_value, record_gradient_fill, resolve_gradient_paint,
+};
 use crate::painting::record::paint::table_backgrounds;
 use crate::painting::record::paint::text_decoration;
 use crate::painting::visual_context::SpatialData;
 use crate::painting::visual_context::{BackgroundPart, ClipPathData};
 use libgfx_rust::{
-    CompositingAndBlendingOperator, FloatRect, FloatSize, IntRect, IntSize, MaskKind, ScalingMode, WindingRule,
+    AffineTransform, CompositingAndBlendingOperator, FloatRect, FloatSize, IntRect, IntSize, MaskKind, ScalingMode,
+    WindingRule,
 };
 
 const MAX_DIRECT_GRADIENT_TILES: f64 = 1000.0;
@@ -831,17 +833,20 @@ fn paint_image_layer<O: Observer>(
     let initial_image_x = image_rect.x;
     let image_y = image_rect.y;
 
-    let resolved_gradient = gradient_paint_value(&image).map(|gradient_value| {
+    let gradient = gradient_paint_value(&image).map(|gradient_value| {
         let style = recorder
             .source
             .node_style_if_live(paintable)
             .expect("a painted layer's layout node is live");
-        crate::painting::record::paint::gradient_resolution::resolve_gradient_paint(
-            style,
-            gradient_value,
-            crate::css::css_pixels::CssPixelSize::new(image_rect.width, image_rect.height),
-        )
+        (style, gradient_value)
     });
+    let snapped_size = |width: i32, height: i32| {
+        let scale = converter.device_pixels_per_css_pixel();
+        CssPixelSize::new(
+            CssPixels::nearest_value_for(f64::from(width) / scale),
+            CssPixels::nearest_value_for(f64::from(height) / scale),
+        )
+    };
 
     let tile_device_rect = |rect: CssPixelRect| -> IntRect {
         let mut rect = converter.rounded_device_rect(rect);
@@ -893,7 +898,7 @@ fn paint_image_layer<O: Observer>(
     };
     let tile_count = tile_columns * tile_rows;
 
-    if let (None, Some(single_pixel_color)) = (&resolved_gradient, facts.single_pixel_color)
+    if let (None, Some(single_pixel_color)) = (&gradient, facts.single_pixel_color)
         && !repeat_x_has_gap
         && !repeat_y_has_gap
     {
@@ -1175,17 +1180,11 @@ fn paint_image_layer<O: Observer>(
                 );
             }
         }
-    } else if let Some(gradient) = &resolved_gradient
+    } else if let Some((style, value)) = gradient
         && (tile_count > MAX_DIRECT_GRADIENT_TILES
             || (repeat_x && css_clip_rect.width.to_double() >= 2.0 * image_rect.width.to_double())
             || (repeat_y && css_clip_rect.height.to_double() >= 2.0 * image_rect.height.to_double()))
-        && let Some(tile_size) = cached_gradient_tile_size(
-            converter.rounded_device_size(crate::css::css_pixels::CssPixelSize::new(
-                image_rect.width,
-                image_rect.height,
-            )),
-            tile_count,
-        )
+        && let Some(tile_size) = cached_gradient_tile_size(converter.rounded_device_size(image_rect.size()), tile_count)
     {
         if clip_rect.is_empty() {
             return;
@@ -1214,15 +1213,24 @@ fn paint_image_layer<O: Observer>(
                 dest_rect.height
             },
         };
+        let gradient = resolve_gradient_paint(style, value, image_rect.size());
+        // The image pattern scales the raster back to the destination tile. Apply the inverse scale here so absolute
+        // lengths in the gradient stay in place.
+        let transform = AffineTransform::identity().scaled(
+            tile_size.width as f32 / dest_rect.width,
+            tile_size.height as f32 / dest_rect.height,
+        );
         let group = recorder.recorder.begin_repeated_tile();
+        let previous_transform = recorder.recorder.set_ambient_inline_transform(Some(transform));
         recorder.trace_paint(Operation::Named(Some(paintable), "background-tile"), |recorder| {
             record_gradient_fill(
                 recorder,
-                gradient,
-                FloatRect::new(0.0, 0.0, tile_size.width as f32, tile_size.height as f32),
+                &gradient,
+                FloatRect::new(0.0, 0.0, dest_rect.width, dest_rect.height),
                 ImageBlend::NORMAL,
             );
         });
+        recorder.recorder.set_ambient_inline_transform(previous_transform);
         recorder.recorder.finish_repeated_tile(
             group,
             dest_rect,
@@ -1257,8 +1265,10 @@ fn paint_image_layer<O: Observer>(
         };
         for image_device_rect in device_rects(image_rect) {
             let dest_rect = image_device_rect.to_float();
-            if let Some(gradient) = &resolved_gradient {
-                record_gradient_fill(recorder, gradient, dest_rect, blend);
+            if let Some((style, value)) = gradient {
+                let size = snapped_size(image_device_rect.width, image_device_rect.height);
+                let gradient = resolve_gradient_paint(style, value, size);
+                record_gradient_fill(recorder, &gradient, dest_rect, blend);
                 continue;
             }
             paint_image_content(
