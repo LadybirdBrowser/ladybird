@@ -618,10 +618,11 @@ pub(crate) fn absolute_position(arena: &impl GeometryRead, slot: NodeSlotId) -> 
 
 pub(crate) fn absolute_padding_box_rect(arena: &impl GeometryRead, slot: NodeSlotId) -> CssPixelRect {
     let mut rect = first_fragment_padding_box_rect(arena, slot);
-    if node_painting::is_fragmented_inline(arena, slot) {
+    let count = fragment_count(arena, slot);
+    if count == 1 || node_painting::is_fragmented_inline(arena, slot) {
         return rect;
     }
-    for index in 1..fragment_count(arena, slot) {
+    for index in 1..count {
         rect.unite(absolute_fragment_padding_box_rect(arena, slot, index));
     }
     rect
@@ -649,13 +650,7 @@ pub(crate) fn first_fragment_padding_box_rect(arena: &impl GeometryRead, slot: N
         return inline_box_union_at(arena, slot, absolute, |unions| unions.padding);
     }
     let padding = committed_padding(arena, slot);
-    let content_size = committed_content_size(arena, slot);
-    CssPixelRect::new(
-        absolute.x - padding.left,
-        absolute.y - padding.top,
-        content_size.width + padding.left + padding.right,
-        content_size.height + padding.top + padding.bottom,
-    )
+    absolute.inflated(padding.top, padding.right, padding.bottom, padding.left)
 }
 
 /// The border widths that lie within the box's border box. In the collapsing borders model, a collapsed border is
@@ -674,10 +669,11 @@ pub(crate) fn committed_border_box_edges(arena: &impl GeometryRead, slot: NodeSl
 
 pub(crate) fn absolute_border_box_rect(arena: &impl GeometryRead, slot: NodeSlotId) -> CssPixelRect {
     let mut rect = first_fragment_border_box_rect(arena, slot);
-    if node_painting::is_fragmented_inline(arena, slot) {
+    let count = fragment_count(arena, slot);
+    if count == 1 || node_painting::is_fragmented_inline(arena, slot) {
         return rect;
     }
-    for index in 1..fragment_count(arena, slot) {
+    for index in 1..count {
         rect.unite(absolute_fragment_border_box_rect(arena, slot, index));
     }
     rect
@@ -689,7 +685,7 @@ pub(crate) fn absolute_border_box_rects_of_fragments(
 ) -> smallvec::SmallVec<[CssPixelRect; 1]> {
     let count = fragment_count(arena, slot);
     if count == 1 || node_painting::is_fragmented_inline(arena, slot) {
-        return smallvec::smallvec![absolute_border_box_rect(arena, slot)];
+        return smallvec::smallvec![first_fragment_border_box_rect(arena, slot)];
     }
     (0..count)
         .map(|index| absolute_fragment_border_box_rect(arena, slot, index))
@@ -697,17 +693,15 @@ pub(crate) fn absolute_border_box_rects_of_fragments(
 }
 
 pub(crate) fn first_fragment_border_box_rect(arena: &impl GeometryRead, slot: NodeSlotId) -> CssPixelRect {
+    let absolute = absolute_rect(arena, slot);
     if node_painting::is_fragmented_inline(arena, slot) {
-        return inline_box_union_at(arena, slot, absolute_rect(arena, slot), |unions| unions.border);
+        return inline_box_union_at(arena, slot, absolute, |unions| unions.border);
     }
-    let padded = first_fragment_padding_box_rect(arena, slot);
-    let border = committed_border_box_edges(arena, slot);
-    CssPixelRect::new(
-        padded.x - border.left,
-        padded.y - border.top,
-        padded.width + border.left + border.right,
-        padded.height + border.top + border.bottom,
-    )
+    arena.with_committed_fragment_link(slot, |link| {
+        link.map_or(absolute, |link| {
+            crate::layout::fragment_overflow::physical_border_box_around(absolute, &link.fragment)
+        })
+    })
 }
 
 /// The scrollable overflow of the box in `slot`, united over its fragments, where its committed fragments hold one. An
