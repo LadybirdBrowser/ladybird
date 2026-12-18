@@ -38,7 +38,7 @@ use crate::encrypted_media_extensions::algorithms::{
 };
 use crate::encrypted_media_extensions::media_key_system_access::{MediaKeySystemAccess, MediaKeySystemConfiguration};
 use crate::fetch::body_init::{BodyInit, extract_body};
-use crate::fetch::headers::{is_cors_safelisted_request_header, isomorphic_encode};
+use crate::fetch::headers::isomorphic_encode;
 use crate::fetch::infrastructure::http::bodies::CppBody;
 use crate::fetch::infrastructure::http::header_list::CppHeaderList;
 use crate::fetch::request::RequestMode;
@@ -57,6 +57,7 @@ use crate::permissions_policy::permissions_policy::PolicyControlledFeature;
 use crate::service_worker::service_worker_container::ServiceWorkerContainer;
 use crate::storage_api::storage_manager::StorageManager;
 use crate::web_locks::lock_manager::LockManager;
+use libwebcommon_rust::fetch::cors::is_cors_safelisted_request_header;
 
 /// The objects of a Navigator that web_html_navigator_object() reads.
 #[derive(Clone, Copy)]
