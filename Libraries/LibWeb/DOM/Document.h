@@ -955,7 +955,8 @@ public:
     void set_page_showing(bool);
 
     bool hidden() const;
-    HTML::VisibilityState visibility_state() const { return m_visibility_state; }
+    // https://html.spec.whatwg.org/multipage/interaction.html#visibility-state
+    HTML::VisibilityState visibility_state() const { return static_cast<HTML::VisibilityState>(m_document_core.visibility_state); }
 
     // Whether the document has painted anything other than the default background, and whether it has painted content.
     // https://w3c.github.io/paint-timing/#first-paint
@@ -2154,7 +2155,6 @@ private:
     mutable RefPtr<HTML::PolicyContainer> m_policy_container;
 
     // https://html.spec.whatwg.org/multipage/interaction.html#visibility-state
-    HTML::VisibilityState m_visibility_state { HTML::VisibilityState::Hidden };
 
     // https://html.spec.whatwg.org/multipage/dom.html#load-timing-info
     DocumentLoadTimingInfo m_load_timing_info;

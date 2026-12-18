@@ -48,7 +48,6 @@ enum class DocumentSetString : u8 {
 
 // The booleans of a document that web_dom_document_boolean() reads.
 enum class DocumentBoolean : u8 {
-    Hidden,
     HasFocus,
     Fullscreen,
     FullscreenEnabled,
@@ -148,8 +147,6 @@ bool web_dom_document_set_string(RustFFI::HookException* exception, Document* do
 bool web_dom_document_boolean(Document* document, DocumentBoolean which)
 {
     switch (which) {
-    case DocumentBoolean::Hidden:
-        return document->hidden();
     case DocumentBoolean::HasFocus:
         return document->has_focus_for_bindings();
     case DocumentBoolean::Fullscreen:

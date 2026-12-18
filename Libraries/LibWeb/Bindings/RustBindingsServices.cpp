@@ -123,7 +123,6 @@ HTML::LocalNavigable* web_bindings_document_navigable(DOM::Document*);
 HTML::Window* web_bindings_document_window(DOM::Document*);
 bool web_bindings_document_is_fully_active(DOM::Document*);
 bool web_bindings_document_is_allowed_to_use_feature(DOM::Document*, u8 feature);
-u8 web_bindings_document_visibility_state(DOM::Document*);
 void web_bindings_document_origin(DOM::Document*, void* origin, void (*on_origin)(void*, URL::FFI::FfiOrigin const*));
 bool web_bindings_document_has_focus(DOM::Document*);
 bool web_bindings_document_is_fully_active_descendant_of_a_top_level_traversable_with_user_attention(DOM::Document*);
@@ -349,14 +348,6 @@ static_assert(to_underlying(DOM::PolicyControlledFeature::PublickeyCredentialsGe
 bool web_bindings_document_is_allowed_to_use_feature(DOM::Document* document, u8 feature)
 {
     return document->is_allowed_to_use_feature(static_cast<DOM::PolicyControlledFeature>(feature));
-}
-
-static_assert(to_underlying(HTML::VisibilityState::Visible) == 0);
-static_assert(to_underlying(HTML::VisibilityState::Hidden) == 1);
-
-u8 web_bindings_document_visibility_state(DOM::Document* document)
-{
-    return to_underlying(document->visibility_state());
 }
 
 void web_bindings_document_origin(DOM::Document* document, void* origin, void (*on_origin)(void*, URL::FFI::FfiOrigin const*))

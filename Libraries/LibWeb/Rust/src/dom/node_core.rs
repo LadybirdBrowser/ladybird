@@ -524,6 +524,11 @@ pub const DOCUMENT_OPEN_MUTE_IFRAME_LOAD: u8 = 1 << 2;
 /// Whether document.open() aborted the parser that a navigation that loads the document was to create.
 pub const DOCUMENT_OPEN_NAVIGATION_PARSER_WAS_ABORTED: u8 = 1 << 3;
 
+// The values of a document's visibility state, which C++ sets, laid out as Bindings::DocumentVisibilityState.
+// https://html.spec.whatwg.org/multipage/interaction.html#visibility-state
+pub const DOCUMENT_VISIBILITY_STATE_VISIBLE: u8 = 0;
+pub const DOCUMENT_VISIBILITY_STATE_HIDDEN: u8 = 1;
+
 // The flags of a document's core that concern its style engine, a bit each in its style flags byte, which C++ keeps but
 // where noted.
 
@@ -682,6 +687,9 @@ pub struct DocumentCore {
     document_write_depth: Cell<u8>,
     /// The DOCUMENT_OPEN_* flags.
     open_flags: Cell<u8>,
+    /// The visibility state of the document, a DOCUMENT_VISIBILITY_STATE_* value.
+    /// https://html.spec.whatwg.org/multipage/interaction.html#visibility-state
+    visibility_state: Cell<u8>,
     /// https://html.spec.whatwg.org/multipage/semantics.html#pragma-set-default-language
     pragma_set_default_language: OptionalStringField,
     /// The language the Content-Language header of the response the document was created from gave, which C++ sets as
@@ -704,8 +712,8 @@ const _: () = assert!(
     core::mem::offset_of!(DocumentCore, registered_observer_appends) == 12
         && core::mem::offset_of!(DocumentCore, live_ranges) == 16
 );
-// NB: The unload counter, the depth of document.write() calls and the open flags take what was padding, so the core
-//     keeps its size.
+// NB: The unload counter, the depth of document.write() calls, the open flags and the visibility state take what was
+//     padding, so the core keeps its size.
 const _: () = assert!(size_of::<DocumentCore>() == 256);
 
 impl DocumentCore {
@@ -760,6 +768,7 @@ impl DocumentCore {
             parser: HtmlParserMember::null(),
             document_write_depth: Cell::new(0),
             open_flags: Cell::new(0),
+            visibility_state: Cell::new(DOCUMENT_VISIBILITY_STATE_HIDDEN),
             pragma_set_default_language: OptionalStringField::none(),
             http_content_language: OptionalStringField::none(),
             style_sheet_set_generation: Cell::new(0),
@@ -949,6 +958,12 @@ impl DocumentCore {
     #[inline(always)]
     pub(crate) fn document_write_depth(&self) -> &Cell<u8> {
         &self.document_write_depth
+    }
+
+    /// https://html.spec.whatwg.org/multipage/interaction.html#visibility-state
+    #[inline(always)]
+    pub(crate) fn is_hidden(&self) -> bool {
+        self.visibility_state.get() == DOCUMENT_VISIBILITY_STATE_HIDDEN
     }
 
     /// Whether the DOCUMENT_OPEN_* flag `flag` is set.

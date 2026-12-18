@@ -2274,6 +2274,13 @@ pub fn document_set_is_initial_about_blank(cx: impl OnMainThread, this: &NodeCel
         .set_loading_flag(DocumentLoadingFlag::IsInitialAboutBlank, value);
 }
 
+/// Whether the visibility state of `this`, a document, is "hidden".
+/// https://html.spec.whatwg.org/multipage/interaction.html#visibility-state
+#[inline(always)]
+pub fn document_is_hidden(cx: impl OnMainThread, this: &NodeCell) -> bool {
+    node(cx, this).document_core().is_hidden()
+}
+
 /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#unload-counter
 #[inline(always)]
 pub fn document_unload_counter(cx: impl OnMainThread, this: &NodeCell) -> u32 {

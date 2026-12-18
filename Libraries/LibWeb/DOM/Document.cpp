@@ -4883,7 +4883,7 @@ GC::Ptr<HTML::Location> Document::location()
 // https://html.spec.whatwg.org/multipage/interaction.html#dom-document-hidden
 bool Document::hidden() const
 {
-    return m_visibility_state == HTML::VisibilityState::Hidden;
+    return visibility_state() == HTML::VisibilityState::Hidden;
 }
 
 bool Document::has_reported_first_paint() const
@@ -4926,11 +4926,11 @@ void Document::queue_a_new_visibility_state_entry(HTML::VisibilityState visibili
 void Document::update_the_visibility_state(HTML::VisibilityState visibility_state)
 {
     // 1. If document's visibility state equals visibilityState, then return.
-    if (m_visibility_state == visibility_state)
+    if (this->visibility_state() == visibility_state)
         return;
 
     // 2. Set document's visibility state to visibilityState.
-    m_visibility_state = visibility_state;
+    m_document_core.visibility_state = to_underlying(visibility_state);
     rendering_pending_document_changed(*this);
 
     // 3. Queue a new VisibilityStateEntry whose visibility state is visibilityState and whose timestamp is the current
@@ -4947,7 +4947,7 @@ void Document::update_the_visibility_state(HTML::VisibilityState visibility_stat
     notify_each_document_observer([&](auto const& document_observer) {
         return document_observer.document_visibility_state_observer();
     },
-        m_visibility_state);
+        this->visibility_state());
     // The page visibility change steps for timers (see Bindings/Rust/src/html/timers.rs).
     if (auto window = this->window(); window && &window->associated_document() == this)
         web_html_window_timers_document_visibility_state_changed(*window);
@@ -4959,7 +4959,7 @@ void Document::update_the_visibility_state(HTML::VisibilityState visibility_stat
     event->set_bubbles(true);
     dispatch_event(event);
 
-    if (m_visibility_state == HTML::VisibilityState::Visible) {
+    if (this->visibility_state() == HTML::VisibilityState::Visible) {
         flush_throttled_animation_style_update();
         set_rendering_pending(*this, RenderingPendingReason::NeedsRenderingUpdate, 1);
         page().client().request_frame_for(*this);
@@ -6938,14 +6938,14 @@ void Document::make_active()
 void Document::set_initial_visibility_state(HTML::VisibilityState visibility_state)
 {
     // 1. Set document's visibility state to visibility state.
-    m_visibility_state = visibility_state;
+    m_document_core.visibility_state = to_underlying(visibility_state);
     rendering_pending_document_changed(*this);
     // The Window's timers follow the document's visibility from here on (see Bindings/Rust/src/html/timers.rs).
     if (auto window = this->window(); window && &window->associated_document() == this)
         web_html_window_timers_document_visibility_state_changed(*window);
 
     // 2. Queue a new VisibilityStateEntry whose visibility state is document's visibility state and whose timestamp is 0.
-    queue_a_new_visibility_state_entry(m_visibility_state, 0);
+    queue_a_new_visibility_state_entry(this->visibility_state(), 0);
 
     // AD-HOC: Record the initial viewport and visual viewport state so that if the viewport changes before the
     //         first rendering update (e.g. in our fullscreen tests), change events are still fired.
@@ -8828,6 +8828,9 @@ void Document::remove_render_blocking_element(GC::Ref<Element> element)
     set_rendering_pending(*this, RenderingPendingReason::NeedsRenderingUpdate, 1);
     page().client().request_frame_for(*this);
 }
+
+static_assert(to_underlying(HTML::VisibilityState::Visible) == RustFFI::DOCUMENT_VISIBILITY_STATE_VISIBLE);
+static_assert(to_underlying(HTML::VisibilityState::Hidden) == RustFFI::DOCUMENT_VISIBILITY_STATE_HIDDEN);
 
 static_assert(to_underlying(Fullscreen::RequestType::Standard) == to_underlying(RustFFI::FullscreenRequestType::Standard));
 static_assert(to_underlying(Fullscreen::RequestType::WebKit) == to_underlying(RustFFI::FullscreenRequestType::WebKit));

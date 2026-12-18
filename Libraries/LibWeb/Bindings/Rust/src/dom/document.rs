@@ -15,8 +15,8 @@ use liburl_rust::origin::{Host, Origin};
 use liburl_rust::{FfiOrigin, FfiUrlHost, Url};
 use libweb_rust::dom::bindings::{
     self as dom_bindings, AdoptNodeError, CollectionFilter, CreateCDATASectionError, CreateElementError,
-    CreateProcessingInstructionError, DocumentBodyColor, DocumentParser, HookException, ImportNodeError, RangeCell,
-    SetBodyError,
+    CreateProcessingInstructionError, DocumentBodyColor, DocumentParser, HookException, ImportNodeError,
+    OnMainThreadByContract, RangeCell, SetBodyError,
 };
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::node_classes;
@@ -119,7 +119,6 @@ unsafe extern "C" {
     fn web_bindings_document_window(document: *mut c_void) -> *mut c_void;
     fn web_bindings_document_is_fully_active(document: *mut c_void) -> bool;
     fn web_bindings_document_is_allowed_to_use_feature(document: *mut c_void, feature: u8) -> bool;
-    fn web_bindings_document_visibility_state(document: *mut c_void) -> u8;
     fn web_bindings_document_origin(
         document: *mut c_void,
         origin: *mut c_void,
@@ -290,11 +289,11 @@ impl CppDocument {
 
     /// https://html.spec.whatwg.org/multipage/interaction.html#visibility-state
     pub(crate) fn visibility_state(&self) -> VisibilityState {
-        // SAFETY: The Document is live.
-        match unsafe { web_bindings_document_visibility_state(self.0.as_ptr()) } {
-            0 => VisibilityState::Visible,
-            1 => VisibilityState::Hidden,
-            _ => unreachable!("LibWeb returns a VisibilityState"),
+        // SAFETY: A Document is only used on the main thread.
+        if dom_bindings::document_is_hidden(unsafe { OnMainThreadByContract::new() }, self.cell()) {
+            VisibilityState::Hidden
+        } else {
+            VisibilityState::Visible
         }
     }
 
@@ -932,11 +931,10 @@ enum DocumentString {
 #[derive(Clone, Copy)]
 #[repr(u8)]
 enum DocumentBoolean {
-    Hidden = 0,
-    HasFocus = 1,
-    Fullscreen = 2,
-    FullscreenEnabled = 3,
-    PictureInPictureEnabled = 4,
+    HasFocus = 0,
+    Fullscreen = 1,
+    FullscreenEnabled = 2,
+    PictureInPictureEnabled = 3,
 }
 
 /// The elements of a document that web_dom_document_element() reads.
@@ -1076,8 +1074,9 @@ pub(crate) fn last_modified(this: &DomNode, _: &BrandedCallContext<'_>) -> WebId
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#dom-document-hidden
-pub(crate) fn hidden(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
-    document_boolean(this, DocumentBoolean::Hidden)
+pub(crate) fn hidden(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
+    // The hidden getter steps are to return true if this's visibility state is "hidden", otherwise false.
+    Ok(dom_bindings::document_is_hidden(cx, this.cell()))
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#dom-document-hasfocus
@@ -1282,15 +1281,13 @@ pub(crate) fn set_design_mode(this: &DomNode, _: &BrandedCallContext<'_>, value:
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#dom-document-visibilitystate
-pub(crate) fn visibility_state(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<DocumentVisibilityState> {
-    // SAFETY: The node is a live document.
-    Ok(
-        match unsafe { web_bindings_document_visibility_state(document_ptr(this)) } {
-            0 => DocumentVisibilityState::Visible,
-            1 => DocumentVisibilityState::Hidden,
-            _ => unreachable!("LibWeb returns a VisibilityState"),
-        },
-    )
+pub(crate) fn visibility_state(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<DocumentVisibilityState> {
+    // The visibilityState getter steps are to return this's visibility state.
+    Ok(if dom_bindings::document_is_hidden(cx, this.cell()) {
+        DocumentVisibilityState::Hidden
+    } else {
+        DocumentVisibilityState::Visible
+    })
 }
 
 /// https://html.spec.whatwg.org/multipage/obsolete.html#dom-document-all
