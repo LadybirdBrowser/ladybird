@@ -25,6 +25,7 @@ use smallvec::SmallVec;
 
 use super::attr;
 use super::collection::collection_attributes_changed;
+use super::element_core::Attribute;
 use super::element_core::ELEMENT_EXTRA_HAS_CLASS_LIST;
 use super::element_core::ELEMENT_EXTRA_HAS_REFLECTED_TOKEN_LISTS;
 use super::element_core::ELEMENT_EXTRA_HAS_SVG_REFLECTED_OBJECTS;
@@ -341,29 +342,36 @@ pub(crate) fn append_an_attribute_with_interned_name(
 pub(super) fn copy_attributes(main_thread: &mut MainThread<'_>, node: NodeRef, copy: NodeRef) {
     // NB: The style attribute is written out first where script changed its declarations, as reading it does.
     synchronize_attribute(main_thread, node, || true);
-    let count = node
-        .element_core()
-        .expect("only an element has attributes")
-        .attributes()
-        .len();
+    let source = node.element_core().expect("only an element has attributes");
+    let count = source.attributes().len();
     if count == 0 {
         return;
     }
-    // NB: The copy takes all of the attributes, so its list is made with room for them at once.
-    copy.element_core()
-        .expect("only an element has attributes")
-        .data()
-        .reserve(count);
+
+    // As in the fragment parser, no collection can have seen the new element yet. Share the
+    // attributes, ID and classes until either element writes to them. Inline style can depend
+    // on the source document, and an element with a NamedNodeMap cannot share its list.
+    let mut index = if adoption_is_unobserved(copy)
+        && source.data().inline_declarations().is_none()
+        && let Some(steps) = SharedAttributeSteps::for_copy(source, copy)
+        && let Some(list) = source.data().share()
+    {
+        // Extra filter bits from descendants of the source can only give false positives.
+        steps.adopt(main_thread, copy, &list, source.subtree_name_filter());
+        list.release(main_thread);
+        count
+    } else {
+        copy.element_core()
+            .expect("only an element has attributes")
+            .data()
+            .reserve(count);
+        0
+    };
 
     // 5. For each attribute of node's attribute list:
     // NB: Handling an attribute change can run script that changes node's attributes, so the list is read anew for
     //     each attribute.
-    let mut index = 0;
-    loop {
-        let core = node.element_core().expect("only an element has attributes");
-        let Some(attribute) = core.attributes().get(index) else {
-            break;
-        };
+    while let Some(attribute) = source.attributes().get(index) {
         index += 1;
 
         // 1. Let copyAttribute be the result of cloning a single node given attribute, document, and null.
@@ -1308,6 +1316,28 @@ enum SharedAttributeSteps {
 }
 
 impl SharedAttributeSteps {
+    /// An attribute change step can read earlier attributes. Once the list supplies their IDs and
+    /// classes, only the last attribute may have steps left, as only it sees the complete list.
+    fn for_copy(source: &ElementCore, copy: NodeRef) -> Option<Self> {
+        let (last, preceding) = source.attributes().split_last()?;
+        let steps = copy.class_id().steps();
+        let needs_steps = |attribute: &Attribute| {
+            let name = attribute.name().parts();
+            if name.local_name_facts() & (LOCAL_NAME_IS_ID | LOCAL_NAME_IS_CLASS) != 0 {
+                steps & NODE_CLASS_HAS_ID_OR_CLASS_CHANGE_STEPS != 0
+            } else {
+                steps & NODE_CLASS_HAS_PARENTLESS_ATTRIBUTE_CHANGE_STEPS != 0
+                    || !name_needs_no_attribute_changes_on_adoption(name)
+            }
+        };
+        if preceding.iter().any(needs_steps) {
+            return None;
+        }
+        Some(Self::for_last_attribute(copy, source, needs_steps(last)))
+    }
+
+    // A new input that has only seen its ID and classes starts in the same state as one
+    // made by the fragment parser. Neither its checkedness nor its value has changed yet.
     fn for_last_attribute(element: NodeRef, source: &ElementCore, needs_steps: bool) -> Self {
         if !needs_steps {
             Self::None
