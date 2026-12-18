@@ -12,6 +12,7 @@ use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Completion, CompletionType, ThrowCompletionOr};
 use crate::runtime::generator_object::GeneratorState;
 use crate::runtime::iterator::create_iterator_result_object;
@@ -57,7 +58,7 @@ impl IteratorHelperPrototype {
         object.define_native_function(
             vm,
             realm,
-            &vm.names.next,
+            &NAMES.next,
             raw_native!(IteratorHelperPrototype::next),
             0,
             attr,
@@ -66,7 +67,7 @@ impl IteratorHelperPrototype {
         object.define_native_function(
             vm,
             realm,
-            &vm.names.return_,
+            &NAMES.return_,
             raw_native!(IteratorHelperPrototype::return_),
             0,
             attr,

@@ -37,6 +37,7 @@ use crate::runtime::class_construction::ClassHeritage;
 use crate::runtime::class_construction::class_proto_parent;
 use crate::runtime::class_construction::construct_class;
 use crate::runtime::class_field_definition::ClassElementName;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::ecmascript_function_object::{
     EcmascriptFunctionObject, as_ecmascript_function_object, value_as_ecmascript_function_object,
@@ -1102,7 +1103,7 @@ pub fn create_arguments(
         return SlowPathControl::continue_at(pc + op::CreateArguments::LENGTH);
     }
 
-    let arguments_name = vm.names.arguments.as_string();
+    let arguments_name = NAMES.arguments.as_string();
     environment
         .initialize_binding(
             vm,
@@ -1139,9 +1140,9 @@ pub fn get_argument(
             Some(argument) => Some(argument.get()),
             None => object_prototype_value(vm, realm, &property_key),
         }
-    } else if property_key == vm.names.length {
+    } else if property_key == NAMES.length {
         Some(Value::from_f64(passed_arguments.len() as f64))
-    } else if property_key == vm.names.callee {
+    } else if property_key == NAMES.callee {
         // NB: The callee of an unmapped arguments object is an accessor that throws, which the object made below runs.
         is_mapped.then(|| Value::from_object(function()))
     } else if property_key == PropertyKey::from(vm.well_known_symbols().iterator) {
@@ -1160,7 +1161,7 @@ pub fn get_argument(
     if is_mapped {
         arguments_object.define_direct_property(
             vm,
-            &vm.names.callee,
+            &NAMES.callee,
             Value::from_object(function()),
             PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE),
         );

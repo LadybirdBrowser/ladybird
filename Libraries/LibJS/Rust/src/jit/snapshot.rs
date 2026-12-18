@@ -54,6 +54,7 @@ use crate::runtime::array_prototype;
 use crate::runtime::boolean_constructor::BooleanConstructor;
 use crate::runtime::bound_function::BoundFunction;
 use crate::runtime::class_field_definition::{ClassElementName, ClassFieldInitializer};
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::ecmascript_function_object::as_ecmascript_function_object;
 use crate::runtime::function_prototype::{self, FunctionPrototype};
 use crate::runtime::map_prototype;
@@ -286,7 +287,7 @@ static NATIVE_INTRINSICS: [(&RawNativeFunctionPointer, Intrinsic); 31] = [
 fn array_iterator_next(vm: &Vm, realm: Gc<Realm>) -> Option<Gc<FunctionObject>> {
     let next = realm
         .array_iterator_prototype()
-        .get_without_side_effects(vm, &vm.names.next);
+        .get_without_side_effects(vm, &NAMES.next);
     if !next.is_function() {
         return None;
     }
@@ -783,14 +784,14 @@ impl SnapshotBuilder<'_> {
         let function = value.as_object();
         let shape = function.shape();
         let has_instance = PropertyKey::from(self.vm.well_known_symbols().has_instance);
-        if !function.has_ordinary_get_own_property_for(self.vm, &has_instance)
+        if !function.has_ordinary_get_own_property_for(&has_instance)
             || shape.prototype() != Some(realm.function_prototype())
             || shape.lookup(&has_instance).is_some()
         {
             return None;
         }
         // NB: ECMAScript functions create their prototype property lazily, but one in their shape is the one they have.
-        let prototype = shape.lookup(&self.vm.names.prototype)?;
+        let prototype = shape.lookup(&NAMES.prototype)?;
         if function.get_direct(prototype.offset).is_accessor() {
             return None;
         }
@@ -1051,7 +1052,7 @@ impl SnapshotBuilder<'_> {
         if function_shape.is_dictionary() {
             return None;
         }
-        let metadata = function_shape.lookup(&self.vm.names.prototype)?;
+        let metadata = function_shape.lookup(&NAMES.prototype)?;
         let prototype = function.get_direct(metadata.offset);
         if !prototype.is_object() {
             return None;

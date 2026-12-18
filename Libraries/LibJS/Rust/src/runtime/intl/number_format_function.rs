@@ -14,6 +14,7 @@ use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::intl::number_format::{NumberFormat, format_numeric, to_intl_mathematical_value};
@@ -71,13 +72,13 @@ impl NumberFormatFunction {
         (NATIVE_FUNCTION_METHODS.initialize)(object, vm, realm);
         object.define_direct_property(
             vm,
-            &vm.names.length,
+            &NAMES.length,
             Value::from_i32(1),
             PropertyAttributes::new(Attribute::CONFIGURABLE),
         );
         object.define_direct_property(
             vm,
-            &vm.names.name,
+            &NAMES.name,
             Value::from_string(vm.empty_string()),
             PropertyAttributes::new(Attribute::CONFIGURABLE),
         );

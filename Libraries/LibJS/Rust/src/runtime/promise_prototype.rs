@@ -12,6 +12,7 @@ use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{call, species_constructor};
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Throw, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -71,7 +72,7 @@ impl PromisePrototype {
     }
 
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &vm.names;
+        let names = &NAMES;
 
         let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
         object.define_native_function(vm, realm, &names.then, then_native_function(), 2, attr, None);
@@ -137,7 +138,7 @@ impl PromisePrototype {
         let this_value = vm.this_value();
 
         // 2. Return ? Invoke(promise, "then", « undefined, onRejected »).
-        this_value.invoke(vm, &vm.names.then, &[Value::UNDEFINED, on_rejected])
+        this_value.invoke(vm, &NAMES.then, &[Value::UNDEFINED, on_rejected])
     }
 
     // 27.2.5.3 Promise.prototype.finally ( onFinally ), https://tc39.es/ecma262/#sec-promise.prototype.finally
@@ -198,7 +199,7 @@ impl PromisePrototype {
                     );
 
                     // v. Return ? Invoke(promise, "then", « valueThunk »).
-                    Value::from_object(promise).invoke(vm, &vm.names.then, &[Value::from_object(value_thunk)])
+                    Value::from_object(promise).invoke(vm, &NAMES.then, &[Value::from_object(value_thunk)])
                 },
                 1,
             );
@@ -231,7 +232,7 @@ impl PromisePrototype {
                     );
 
                     // v. Return ? Invoke(promise, "then", « thrower »).
-                    Value::from_object(promise).invoke(vm, &vm.names.then, &[Value::from_object(thrower)])
+                    Value::from_object(promise).invoke(vm, &NAMES.then, &[Value::from_object(thrower)])
                 },
                 1,
             );
@@ -240,6 +241,6 @@ impl PromisePrototype {
         };
 
         // 7. Return ? Invoke(promise, "then", « thenFinally, catchFinally »).
-        promise.invoke(vm, &vm.names.then, &[then_finally, catch_finally])
+        promise.invoke(vm, &NAMES.then, &[then_finally, catch_finally])
     }
 }

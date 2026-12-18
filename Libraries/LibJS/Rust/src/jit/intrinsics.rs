@@ -121,13 +121,13 @@ fn has_ordinary_lookups(object: Gc<Object>) -> bool {
 }
 
 /// Whether the object is an ECMAScript function that has the property `key` without having made it yet.
-fn has_lazy_function_property(vm: &Vm, object: Gc<Object>, key: &PropertyKey) -> bool {
-    as_ecmascript_function_object(object).is_some_and(|function| function.has_lazy_property(vm, key))
+fn has_lazy_function_property(object: Gc<Object>, key: &PropertyKey) -> bool {
+    as_ecmascript_function_object(object).is_some_and(|function| function.has_lazy_property(key))
 }
 
 /// Whether looking up the property `key` of the object creates nothing.
-fn lookup_creates_nothing(vm: &Vm, object: Gc<Object>, key: &PropertyKey) -> bool {
-    if has_lazy_function_property(vm, object, key) {
+fn lookup_creates_nothing(object: Gc<Object>, key: &PropertyKey) -> bool {
+    if has_lazy_function_property(object, key) {
         return false;
     }
     if key.is_number() {
@@ -140,10 +140,10 @@ fn lookup_creates_nothing(vm: &Vm, object: Gc<Object>, key: &PropertyKey) -> boo
 }
 
 /// Whether looking up the property `key` creates nothing in the object or in its prototypes.
-fn prototype_chain_lookup_creates_nothing(vm: &Vm, object: Gc<Object>, key: &PropertyKey) -> bool {
+fn prototype_chain_lookup_creates_nothing(object: Gc<Object>, key: &PropertyKey) -> bool {
     let mut holder = Some(object);
     while let Some(current) = holder {
-        if !lookup_creates_nothing(vm, current, key) {
+        if !lookup_creates_nothing(current, key) {
             return false;
         }
         holder = current.prototype();
@@ -222,10 +222,10 @@ pub extern "C" fn libjs_jit_has_own_property(vm: &Vm, object: u64, key: u64) -> 
         return Value::EMPTY.0;
     };
     let object = object.as_object();
-    if has_lazy_function_property(vm, object, &key) {
+    if has_lazy_function_property(object, &key) {
         return Value::TRUE.0;
     }
-    if !lookup_creates_nothing(vm, object, &key) {
+    if !lookup_creates_nothing(object, &key) {
         return Value::EMPTY.0;
     }
     object
@@ -255,7 +255,7 @@ pub extern "C" fn libjs_jit_has_property(vm: &Vm, key: u64, object: u64) -> u64 
     }
     if index_key {
         let key = PropertyKey::from(key_value.as_i32().cast_unsigned());
-        if !prototype_chain_lookup_creates_nothing(vm, object.as_object(), &key) {
+        if !prototype_chain_lookup_creates_nothing(object.as_object(), &key) {
             return Value::EMPTY.0;
         }
         return object
@@ -277,10 +277,10 @@ pub extern "C" fn libjs_jit_has_property(vm: &Vm, key: u64, object: u64) -> u64 
                 let Some(key) = string_or_symbol_key(vm, key_value) else {
                     return Value::EMPTY.0;
                 };
-                if has_lazy_function_property(vm, current, &key) {
+                if has_lazy_function_property(current, &key) {
                     return Value::TRUE.0;
                 }
-                if !prototype_chain_lookup_creates_nothing(vm, current, &key) {
+                if !prototype_chain_lookup_creates_nothing(current, &key) {
                     return Value::EMPTY.0;
                 }
                 return current.has_property(vm, &key).map_or(Value::EMPTY, Value::from_bool).0;

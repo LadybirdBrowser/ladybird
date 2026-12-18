@@ -16,6 +16,7 @@ use crate::runtime::abstract_operations::{
     add_disposable_resource, call_function_object, ordinary_create_from_constructor_of,
 };
 use crate::runtime::async_disposable_stack::{AsyncDisposableStack, AsyncDisposableState};
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Completion, CompletionType, Must, ThrowCompletionOr};
 use crate::runtime::disposable_resource_stack::{AsyncDisposeResourcesStep, DisposableResourceStack};
 use crate::runtime::environment::InitializeBindingHint;
@@ -65,7 +66,7 @@ impl AsyncDisposableStackPrototype {
     }
 
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &vm.names;
+        let names = &NAMES;
         let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
         let define = |property_key: &PropertyKey, function, length| {
             object.define_native_function(vm, realm, property_key, function, length, attr, None);

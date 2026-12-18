@@ -20,6 +20,7 @@ use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::call_function_object;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::error::TypeError;
 use crate::runtime::function_object::FunctionObject;
@@ -162,7 +163,7 @@ fn requires_deferred_promise_resolution(vm: &Vm, value: Value) -> bool {
     }
 
     // 2. If PropertyAccessCouldRunUserCode(value, "then", get) is true, return true.
-    if property_access_could_run_user_code(vm, object, &vm.names.then, PropertyAccessKind::Get) {
+    if property_access_could_run_user_code(vm, object, &NAMES.then, PropertyAccessKind::Get) {
         return true;
     }
 

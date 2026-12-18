@@ -12,6 +12,7 @@ use crate::gc::class::{GcCell, define_cell};
 use crate::gc::root::MarkedVec;
 use crate::interpreter::slow_paths::feedback::record_forwarded_call_from_native;
 use crate::interpreter::vm::Vm;
+use crate::runtime::common_property_names::NAMES;
 
 /// How Function.prototype.toString writes a built-in function's body: on one line, as "() { [native code] }", or on
 /// three, as "() {\n    [native code]\n}". The embedder picks the syntax, since scripts read it to tell engines apart.
@@ -129,7 +130,7 @@ impl FunctionPrototype {
     }
 
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &vm.names;
+        let names = &NAMES;
         let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
         object.define_native_function(vm, realm, &names.apply, APPLY_FUNCTION, 2, attr, None);
         object.define_native_function(
@@ -325,15 +326,15 @@ impl FunctionPrototype {
         // 5. Let targetHasLength be ? HasOwnProperty(Target, "length").
         // OPTIMIZATION: When Target has an own "length" data property, which functions usually do, HasOwnProperty is
         //               true and Get returns its value.
-        let own_length = own_data_property_value(vm, &target, &vm.names.length);
-        let target_has_length = own_length.is_some() || target.has_own_property(vm, &vm.names.length)?;
+        let own_length = own_data_property_value(vm, &target, &NAMES.length);
+        let target_has_length = own_length.is_some() || target.has_own_property(vm, &NAMES.length)?;
 
         // 6. If targetHasLength is true, then
         if target_has_length {
             // a. Let targetLen be ? Get(Target, "length").
             let target_length = match own_length {
                 Some(length) => length,
-                None => target.get(vm, &vm.names.length)?,
+                None => target.get(vm, &NAMES.length)?,
             };
 
             // b. If targetLen is a Number, then
@@ -374,9 +375,9 @@ impl FunctionPrototype {
         }
 
         // 8. Let targetName be ? Get(Target, "name").
-        let target_name = match own_data_property_value(vm, &target, &vm.names.name) {
+        let target_name = match own_data_property_value(vm, &target, &NAMES.name) {
             Some(name) => name,
-            None => target.get(vm, &vm.names.name)?,
+            None => target.get(vm, &NAMES.name)?,
         };
 
         // 9. If targetName is not a String, set targetName to the empty String.
@@ -504,7 +505,7 @@ pub(crate) const STACK_ARGUMENT_CAPACITY: usize = 16;
 /// ordinary one for that key and finds such a property. Then HasOwnProperty is true and Get returns that value, and
 /// reading it runs no code.
 fn own_data_property_value(vm: &Vm, object: &Object, property_key: &PropertyKey) -> Option<Value> {
-    if !object.has_ordinary_get_own_property_for(vm, property_key) {
+    if !object.has_ordinary_get_own_property_for(property_key) {
         return None;
     }
     let property = object.storage_get(vm, property_key)?;

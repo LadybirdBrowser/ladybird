@@ -17,6 +17,7 @@ use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::aggregate_error::AggregateError;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::error_data::{CompactTraceback, ErrorData};
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, ObjectMethods};
@@ -213,12 +214,12 @@ impl Error {
     // 20.5.8.1 InstallErrorCause ( O, options ), https://tc39.es/ecma262/#sec-installerrorcause
     pub fn install_error_cause(&self, vm: &Vm, options: Value) -> ThrowCompletionOr<()> {
         // 1. If Type(options) is Object and ? HasProperty(options, "cause") is true, then
-        if options.is_object() && options.as_object().has_property(vm, &vm.names.cause)? {
+        if options.is_object() && options.as_object().has_property(vm, &NAMES.cause)? {
             // a. Let cause be ? Get(options, "cause").
-            let cause = options.as_object().get(vm, &vm.names.cause)?;
+            let cause = options.as_object().get(vm, &NAMES.cause)?;
 
             // b. Perform CreateNonEnumerableDataPropertyOrThrow(O, "cause", cause).
-            self.create_non_enumerable_data_property_or_throw(vm, &vm.names.cause, cause);
+            self.create_non_enumerable_data_property_or_throw(vm, &NAMES.cause, cause);
         }
 
         // 2. Return unused.
@@ -229,7 +230,7 @@ impl Error {
         let attributes = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
         self.define_direct_property(
             vm,
-            &vm.names.message,
+            &NAMES.message,
             Value::from_string(PrimitiveString::create(vm, message)),
             attributes,
         );

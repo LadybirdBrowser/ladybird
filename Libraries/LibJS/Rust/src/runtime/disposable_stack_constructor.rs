@@ -12,6 +12,7 @@ use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::ordinary_create_from_constructor_of;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::disposable_stack::DisposableStack;
 use crate::runtime::error::ErrorKind;
@@ -43,7 +44,7 @@ impl DisposableStackConstructor {
                 Self::CLASS,
                 realm,
                 realm.function_prototype(),
-                Some(vm.names.DisposableStack.as_string().clone()),
+                Some(NAMES.DisposableStack.as_string().clone()),
             ),
         })
     }
@@ -52,14 +53,14 @@ impl DisposableStackConstructor {
         // 12.3.2.1 DisposableStack.prototype, https://tc39.es/proposal-explicit-resource-management/#sec-disposablestack.prototype
         object.define_direct_property(
             vm,
-            &vm.names.prototype,
+            &NAMES.prototype,
             Value::from_object(realm.intrinsics().disposable_stack_prototype(vm)),
             PropertyAttributes::new(0),
         );
 
         object.define_direct_property(
             vm,
-            &vm.names.length,
+            &NAMES.length,
             Value::from_i32(0),
             PropertyAttributes::new(Attribute::CONFIGURABLE),
         );
@@ -71,7 +72,7 @@ impl DisposableStackConstructor {
         vm.throw_completion(
             ErrorKind::TypeError,
             ErrorType::ConstructorWithoutNew,
-            &[&vm.names.DisposableStack],
+            &[&NAMES.DisposableStack],
         )
     }
 

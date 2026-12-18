@@ -11,6 +11,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
+use libjs_rust::api::NAMES;
 use libjs_rust::api::{
     CompactTraceback, Error, ErrorKind, Gc, Object, Realm, ScriptOrModule, Utf16View, Value, Vm, escape_for_terminal,
     utf16_formatted, wrappable_of,
@@ -153,13 +154,13 @@ pub(crate) fn extract_error_information(vm: &Vm, exception: Value) -> ErrorInfor
             // NB: Whatever script threw must not get to run here, so stay away from the traps of a proxy. What is left
             //     is a module namespace object whose binding of that name is not initialized yet.
             let has_message =
-                !object.is_proxy_object() && matches!(object.has_own_property(vm, &vm.names.message), Ok(true));
+                !object.is_proxy_object() && matches!(object.has_own_property(vm, &NAMES.message), Ok(true));
             if has_message {
                 let message = object
-                    .get_without_side_effects(vm, &vm.names.message)
+                    .get_without_side_effects(vm, &NAMES.message)
                     .to_utf16_string_without_side_effects();
                 if object.is::<Error>() {
-                    let name = object.get_without_side_effects(vm, &vm.names.name);
+                    let name = object.get_without_side_effects(vm, &NAMES.name);
                     if name.is_string() {
                         break 'message prefix_with_name(name.to_utf16_string_without_side_effects(), message);
                     }
@@ -232,8 +233,8 @@ pub(crate) fn report_exception_to_console(vm: &Vm, value: Value, realm: Gc<Realm
 
     if value.is_object() {
         let object = value.as_object();
-        let name = object.get_without_side_effects(vm, &vm.names.name);
-        let message = object.get_without_side_effects(vm, &vm.names.message);
+        let name = object.get_without_side_effects(vm, &NAMES.name);
+        let message = object.get_without_side_effects(vm, &NAMES.message);
         let dom_exception = AnyDOMException::of_value(value);
         if name.is_accessor() || message.is_accessor() {
             // NB: The result is not going to be useful, let's just print the value. This affects DOMExceptions, for

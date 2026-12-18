@@ -23,6 +23,7 @@ use crate::runtime::abstract_operations::{
 };
 use crate::runtime::big_fraction::BigFraction;
 use crate::runtime::big_int::{BigInt, SignedBigInteger};
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::date::{parse_date_time_utc_offset, parse_date_time_utc_offset_or_throw};
 use crate::runtime::error::ErrorKind;
@@ -420,7 +421,7 @@ pub fn get_temporal_overflow_option(vm: &Vm, options: &Object) -> ThrowCompletio
     let string_value = string_option(
         vm,
         options,
-        &vm.names.overflow,
+        &NAMES.overflow,
         &["constrain", "reject"],
         OptionDefault::String(ascii_view("constrain")),
     )?;
@@ -440,7 +441,7 @@ pub fn get_temporal_disambiguation_option(vm: &Vm, options: &Object) -> ThrowCom
     let string_value = string_option(
         vm,
         options,
-        &vm.names.disambiguation,
+        &NAMES.disambiguation,
         &["compatible", "earlier", "later", "reject"],
         OptionDefault::String(ascii_view("compatible")),
     )?;
@@ -501,7 +502,7 @@ pub fn get_temporal_offset_option(
     let string_value = string_option(
         vm,
         options,
-        &vm.names.offset,
+        &NAMES.offset,
         &["prefer", "use", "ignore", "reject"],
         OptionDefault::String(ascii_view(string_fallback)),
     )?;
@@ -531,7 +532,7 @@ pub fn get_temporal_show_calendar_name_option(vm: &Vm, options: &Object) -> Thro
     let string_value = string_option(
         vm,
         options,
-        &vm.names.calendarName,
+        &NAMES.calendarName,
         &["auto", "always", "never", "critical"],
         OptionDefault::String(ascii_view("auto")),
     )?;
@@ -561,7 +562,7 @@ pub fn get_temporal_show_time_zone_name_option(vm: &Vm, options: &Object) -> Thr
     let string_value = string_option(
         vm,
         options,
-        &vm.names.timeZoneName,
+        &NAMES.timeZoneName,
         &["auto", "never", "critical"],
         OptionDefault::String(ascii_view("auto")),
     )?;
@@ -586,7 +587,7 @@ pub fn get_temporal_show_offset_option(vm: &Vm, options: &Object) -> ThrowComple
     let string_value = string_option(
         vm,
         options,
-        &vm.names.offset,
+        &NAMES.offset,
         &["auto", "never"],
         OptionDefault::String(ascii_view("auto")),
     )?;
@@ -606,7 +607,7 @@ pub fn get_direction_option(vm: &Vm, options: &Object) -> ThrowCompletionOr<Dire
     let string_value = string_option(
         vm,
         options,
-        &vm.names.direction,
+        &NAMES.direction,
         &["next", "previous"],
         OptionDefault::Required,
     )?;
@@ -666,7 +667,7 @@ pub fn validate_temporal_rounding_increment(
 // 13.15 GetTemporalFractionalSecondDigitsOption ( options ), https://tc39.es/proposal-temporal/#sec-temporal-gettemporalfractionalseconddigitsoption
 pub fn get_temporal_fractional_second_digits_option(vm: &Vm, options: &Object) -> ThrowCompletionOr<Precision> {
     // 1. Let digitsValue be ? Get(options, "fractionalSecondDigits").
-    let digits_value = options.get(vm, &vm.names.fractionalSecondDigits)?;
+    let digits_value = options.get(vm, &NAMES.fractionalSecondDigits)?;
 
     // 2. If digitsValue is undefined, return AUTO.
     if digits_value.is_undefined() {
@@ -682,7 +683,7 @@ pub fn get_temporal_fractional_second_digits_option(vm: &Vm, options: &Object) -
             return vm.throw_completion(
                 ErrorKind::RangeError,
                 ErrorType::OptionIsNotValidValue,
-                &[&digits_value, &vm.names.fractionalSecondDigits],
+                &[&digits_value, &NAMES.fractionalSecondDigits],
             );
         }
 
@@ -695,7 +696,7 @@ pub fn get_temporal_fractional_second_digits_option(vm: &Vm, options: &Object) -
         return vm.throw_completion(
             ErrorKind::RangeError,
             ErrorType::OptionIsNotValidValue,
-            &[&digits_value, &vm.names.fractionalSecondDigits],
+            &[&digits_value, &NAMES.fractionalSecondDigits],
         );
     }
 
@@ -707,7 +708,7 @@ pub fn get_temporal_fractional_second_digits_option(vm: &Vm, options: &Object) -
         return vm.throw_completion(
             ErrorKind::RangeError,
             ErrorType::OptionIsNotValidValue,
-            &[&digits_value, &vm.names.fractionalSecondDigits],
+            &[&digits_value, &NAMES.fractionalSecondDigits],
         );
     }
 
@@ -923,7 +924,7 @@ pub fn validate_temporal_unit_value(
 // 13.19 GetTemporalRelativeToOption ( options ), https://tc39.es/proposal-temporal/#sec-temporal-gettemporalrelativetooption
 pub fn get_temporal_relative_to_option(vm: &Vm, options: &Object) -> ThrowCompletionOr<RelativeTo> {
     // 1. Let value be ? Get(options, "relativeTo").
-    let value = options.get(vm, &vm.names.relativeTo)?;
+    let value = options.get(vm, &NAMES.relativeTo)?;
 
     // 2. If value is undefined, return the Record { [[PlainRelativeTo]]: undefined, [[ZonedRelativeTo]]: undefined }.
     if value.is_undefined() {
@@ -1036,7 +1037,7 @@ pub fn get_temporal_relative_to_option(vm: &Vm, options: &Object) -> ThrowComple
     else {
         // a. If value is not a String, throw a TypeError exception.
         if !value.is_string() {
-            return vm.throw_completion(ErrorKind::TypeError, ErrorType::NotAString, &[&vm.names.relativeTo]);
+            return vm.throw_completion(ErrorKind::TypeError, ErrorType::NotAString, &[&NAMES.relativeTo]);
         }
 
         // b. Let result be ? ParseISODateTime(value, « TemporalDateTimeString[+Zoned], TemporalDateTimeString[~Zoned] »).
@@ -1250,7 +1251,7 @@ pub fn is_partial_temporal_object(vm: &Vm, value: Value) -> ThrowCompletionOr<bo
     }
 
     // 3. Let calendarProperty be ? Get(value, "calendar").
-    let calendar_property = object.get(vm, &vm.names.calendar)?;
+    let calendar_property = object.get(vm, &NAMES.calendar)?;
 
     // 4. If calendarProperty is not undefined, return false.
     if !calendar_property.is_undefined() {
@@ -1258,7 +1259,7 @@ pub fn is_partial_temporal_object(vm: &Vm, value: Value) -> ThrowCompletionOr<bo
     }
 
     // 5. Let timeZoneProperty be ? Get(value, "timeZone").
-    let time_zone_property = object.get(vm, &vm.names.timeZone)?;
+    let time_zone_property = object.get(vm, &NAMES.timeZone)?;
 
     // 6. If timeZoneProperty is not undefined, return false.
     if !time_zone_property.is_undefined() {
@@ -2297,7 +2298,7 @@ pub fn get_difference_settings(
     // 1. NOTE: The following steps read options and perform independent validation in alphabetical order.
 
     // 2. Let largestUnit be ? GetTemporalUnitValuedOption(options, "largestUnit", UNSET).
-    let mut largest_unit = get_temporal_unit_valued_option(vm, options, &vm.names.largestUnit, UnitDefault::Unset)?;
+    let mut largest_unit = get_temporal_unit_valued_option(vm, options, &NAMES.largestUnit, UnitDefault::Unset)?;
 
     // 3. Let roundingIncrement be ? GetRoundingIncrementOption(options).
     let rounding_increment = get_rounding_increment_option(vm, options)?;
@@ -2306,10 +2307,10 @@ pub fn get_difference_settings(
     let mut rounding_mode = get_rounding_mode_option(vm, options, RoundingMode::Trunc)?;
 
     // 5. Let smallestUnit be ? GetTemporalUnitValuedOption(options, "smallestUnit", UNSET).
-    let smallest_unit = get_temporal_unit_valued_option(vm, options, &vm.names.smallestUnit, UnitDefault::Unset)?;
+    let smallest_unit = get_temporal_unit_valued_option(vm, options, &NAMES.smallestUnit, UnitDefault::Unset)?;
 
     // 6. Perform ? ValidateTemporalUnitValue(largestUnit, unitGroup, « AUTO »).
-    validate_temporal_unit_value(vm, &vm.names.largestUnit, largest_unit, unit_group, &[UnitValue::Auto])?;
+    validate_temporal_unit_value(vm, &NAMES.largestUnit, largest_unit, unit_group, &[UnitValue::Auto])?;
 
     // 7. If largestUnit is UNSET, then
     if largest_unit == UnitValue::Unset {
@@ -2324,12 +2325,12 @@ pub fn get_difference_settings(
         return vm.throw_completion(
             ErrorKind::RangeError,
             ErrorType::OptionIsNotValidValue,
-            &[&temporal_unit_to_string(unit), &vm.names.largestUnit],
+            &[&temporal_unit_to_string(unit), &NAMES.largestUnit],
         );
     }
 
     // 9. Perform ? ValidateTemporalUnitValue(smallestUnit, unitGroup).
-    validate_temporal_unit_value(vm, &vm.names.smallestUnit, smallest_unit, unit_group, &[])?;
+    validate_temporal_unit_value(vm, &NAMES.smallestUnit, smallest_unit, unit_group, &[])?;
 
     // 10. If smallestUnit is UNSET, then
     //     a. Set smallestUnit to fallbackSmallestUnit.
@@ -2343,7 +2344,7 @@ pub fn get_difference_settings(
         return vm.throw_completion(
             ErrorKind::RangeError,
             ErrorType::OptionIsNotValidValue,
-            &[&temporal_unit_to_string(smallest_unit_value), &vm.names.smallestUnit],
+            &[&temporal_unit_to_string(smallest_unit_value), &NAMES.smallestUnit],
         );
     }
 

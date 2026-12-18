@@ -12,6 +12,7 @@ use core::marker::{PhantomData, PhantomPinned};
 use core::ptr::NonNull;
 
 use ak::Span;
+use libjs_rust::api::NAMES;
 use libjs_rust::api::{
     Array, EmbedderCell, EmbedderClass, EmbedderValue, Gc, MarkedVec, Object, PrimitiveString, PropertyKey, Realm,
     Root, ShouldThrowExceptions, Trace, Utf16View, Value, Vm, call,
@@ -355,7 +356,7 @@ impl<'a> Session<'a> {
         }
 
         // -> has an own property named "toJSON" that is a Function
-        let to_json = object.get_without_side_effects(vm, &vm.names.toJSON);
+        let to_json = object.get_without_side_effects(vm, &NAMES.toJSON);
         if to_json.is_function() {
             // Return success with the value returned by Function.[[Call]](toJSON) with value as the this value.
             let to_json_result = call(vm, to_json, value, &[]).map_err(|_| self.script_returned_an_error())?;
@@ -480,7 +481,7 @@ impl<'a> Session<'a> {
         }
         // A new Array which length property is equal to the result of getting the property length of value.
         let length_property = value
-            .get(vm, &vm.names.length)
+            .get(vm, &NAMES.length)
             .map_err(|_| self.script_returned_an_error())?;
         let length = length_property
             .to_length(vm)

@@ -19,6 +19,7 @@ use crate::runtime::array_buffer::{ElementType, Order, clone_array_buffer};
 use crate::runtime::array_iterator::ArrayIterator;
 use crate::runtime::array_prototype::array_merge_sort;
 use crate::runtime::canonical_index::{CanonicalIndex, CanonicalIndexType};
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::{AkDouble, ErrorType};
@@ -596,7 +597,7 @@ impl TypedArrayPrototype {
     }
 
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &vm.names;
+        let names = &NAMES;
         let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
         let configurable = PropertyAttributes::new(Attribute::CONFIGURABLE);
 
@@ -2410,7 +2411,7 @@ impl TypedArrayPrototype {
             // c. If nextElement is not undefined or null, then
             if !next_element.is_nullish() {
                 // i. Let S be ? ToString(? Invoke(nextElement, "toLocaleString", « locales, options »)).
-                let locale_string_value = next_element.invoke(vm, &vm.names.toLocaleString, &[locales, options])?;
+                let locale_string_value = next_element.invoke(vm, &NAMES.toLocaleString, &[locales, options])?;
                 let locale_string = locale_string_value.to_utf16_string(vm)?;
 
                 // ii. Set R to the string-concatenation of R and S.
@@ -2626,7 +2627,7 @@ impl TypedArrayPrototype {
         // 6. Return name.
         Ok(Value::from_string(PrimitiveString::create_from_fly_string(
             vm,
-            &typed_array_of_object(&this_object).element_name(vm),
+            &typed_array_of_object(&this_object).element_name(),
         )))
     }
 }

@@ -12,6 +12,7 @@ use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::iterator::create_iterator_result_object;
 use crate::runtime::native_function::raw_native;
@@ -57,7 +58,7 @@ impl RegExpStringIteratorPrototype {
         object.define_native_function(
             vm,
             realm,
-            &vm.names.next,
+            &NAMES.next,
             raw_native!(RegExpStringIteratorPrototype::next),
             0,
             attributes,
@@ -142,7 +143,7 @@ impl RegExpStringIteratorPrototype {
         // 13. If matchStr is the empty String, then
         if Utf16View::of_string(&match_string).is_empty() {
             // a. Let thisIndex be ℝ(? ToLength(? Get(R, "lastIndex"))).
-            let this_index = regexp.get(vm, &vm.names.lastIndex)?.to_length(vm)?;
+            let this_index = regexp.get(vm, &NAMES.lastIndex)?.to_length(vm)?;
 
             // b. Let nextIndex be AdvanceStringIndex(S, thisIndex, fullUnicode).
             let string_data = string.utf16_string();
@@ -151,7 +152,7 @@ impl RegExpStringIteratorPrototype {
             // c. Perform ? Set(R, "lastIndex", 𝔽(nextIndex), true).
             regexp.set(
                 vm,
-                &vm.names.lastIndex,
+                &NAMES.lastIndex,
                 Value::from_f64(next_index as f64),
                 ShouldThrowExceptions::Yes,
             )?;

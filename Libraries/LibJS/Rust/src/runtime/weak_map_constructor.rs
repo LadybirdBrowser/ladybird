@@ -12,6 +12,7 @@ use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{call_function_object, ordinary_create_from_constructor_of};
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Completion, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -46,7 +47,7 @@ impl WeakMapConstructor {
                 Self::CLASS,
                 realm,
                 realm.function_prototype(),
-                Some(vm.names.WeakMap.as_string().clone()),
+                Some(NAMES.WeakMap.as_string().clone()),
             ),
         })
     }
@@ -55,14 +56,14 @@ impl WeakMapConstructor {
         // 24.3.2.1 WeakMap.prototype, https://tc39.es/ecma262/#sec-weakmap.prototype
         object.define_direct_property(
             vm,
-            &vm.names.prototype,
+            &NAMES.prototype,
             Value::from_object(realm.intrinsics().weak_map_prototype(vm)),
             PropertyAttributes::new(0),
         );
 
         object.define_direct_property(
             vm,
-            &vm.names.length,
+            &NAMES.length,
             Value::from_i32(0),
             PropertyAttributes::new(Attribute::CONFIGURABLE),
         );
@@ -95,7 +96,7 @@ impl WeakMapConstructor {
         }
 
         // 5. Let adder be ? Get(map, "set").
-        let adder = map.get(vm, &vm.names.set)?;
+        let adder = map.get(vm, &NAMES.set)?;
 
         // 6. If IsCallable(adder) is false, throw a TypeError exception.
         if !adder.is_function() {

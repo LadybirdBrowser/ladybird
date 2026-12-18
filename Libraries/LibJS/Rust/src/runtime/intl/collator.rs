@@ -15,6 +15,7 @@ use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::runtime::abstract_operations::OptionType;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::intl::collator_compare_function::CollatorCompareFunction;
 use crate::runtime::intl::intl_object::{IntlObject, ResolutionOptionDescriptor};
 use crate::runtime::object::MayInterfereWithIndexedPropertyAccess;
@@ -201,19 +202,19 @@ impl IntlObject for Collator {
     }
 
     // 10.2.3 Internal slots, https://tc39.es/ecma402/#sec-intl-collator-internal-slots
-    fn resolution_option_descriptors<'vm>(&self, vm: &'vm Vm) -> Vec<ResolutionOptionDescriptor<'vm>> {
+    fn resolution_option_descriptors(&self) -> Vec<ResolutionOptionDescriptor> {
         // The value of the [[ResolutionOptionDescriptors]] internal slot is « { [[Key]]: "co", [[Property]]: "collation" }, { [[Key]]: "kn", [[Property]]: "numeric", [[Type]]: boolean }, { [[Key]]: "kf", [[Property]]: "caseFirst", [[Values]]: « "upper", "lower", "false" » } ».
         vec![
-            ResolutionOptionDescriptor::string("co", &vm.names.collation),
+            ResolutionOptionDescriptor::string("co", &NAMES.collation),
             ResolutionOptionDescriptor {
                 key: "kn",
-                property: &vm.names.numeric,
+                property: &NAMES.numeric,
                 type_: OptionType::Boolean,
                 values: &[],
             },
             ResolutionOptionDescriptor {
                 key: "kf",
-                property: &vm.names.caseFirst,
+                property: &NAMES.caseFirst,
                 type_: OptionType::String,
                 values: &["upper", "lower", "false"],
             },

@@ -9,6 +9,7 @@
 
 use core::cell::Cell;
 
+use libjs_rust::api::NAMES;
 use libjs_rust::api::{
     Array, Attribute, EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, ErrorType, Gc, HostObject, JSHostClass,
     Must, NativeFunction, Object, Promise, PropertyAttributes, PropertyKey, RawNativeFunctionPointer, Realm, Throw,
@@ -97,7 +98,7 @@ pub(crate) fn define_async_iterator_properties(
     prototype.define_direct_property(
         vm,
         &PropertyKey::from(vm.well_known_symbols().async_iterator),
-        prototype.get_without_side_effects(vm, &vm.names.values),
+        prototype.get_without_side_effects(vm, &NAMES.values),
         PropertyAttributes::new(Attribute::CONFIGURABLE | Attribute::WRITABLE),
     );
 }
@@ -117,7 +118,7 @@ pub(crate) fn define_pair_async_iterator_properties(
     prototype.define_direct_property(
         vm,
         &PropertyKey::from(vm.well_known_symbols().async_iterator),
-        prototype.get_without_side_effects(vm, &vm.names.entries),
+        prototype.get_without_side_effects(vm, &NAMES.entries),
         PropertyAttributes::new(Attribute::CONFIGURABLE | Attribute::WRITABLE),
     );
     define_operation(vm, realm, prototype, "keys", keys, length);

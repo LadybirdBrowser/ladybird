@@ -17,6 +17,7 @@ use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{
     CanonicalIndexMode, canonical_numeric_index_string, is_compatible_property_descriptor,
 };
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, ObjectMethods};
 use crate::runtime::primitive_string::PrimitiveString;
@@ -122,8 +123,8 @@ impl StringObject {
         let shape = object.shape();
         // NB: Every String object has an own "length", so one with no other own property has none of the others.
         let has_own_conversion_method = shape.property_count() > 1
-            && (shape.lookup(&vm.names.valueOf).is_some()
-                || shape.lookup(&vm.names.toString).is_some()
+            && (shape.lookup(&NAMES.valueOf).is_some()
+                || shape.lookup(&NAMES.toString).is_some()
                 || shape
                     .lookup(&PropertyKey::from(vm.well_known_symbols().to_primitive))
                     .is_some());
@@ -140,7 +141,7 @@ impl StringObject {
         let string_object = as_string_object(object);
         object.define_direct_property(
             vm,
-            &vm.names.length,
+            &NAMES.length,
             Value::from_f64(string_object.string.length_in_utf16_code_units() as f64),
             PropertyAttributes::new(0),
         );

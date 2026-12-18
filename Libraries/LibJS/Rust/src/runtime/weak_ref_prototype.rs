@@ -11,6 +11,7 @@ use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
@@ -50,7 +51,7 @@ impl WeakRefPrototype {
         object.define_native_function(
             vm,
             realm,
-            &vm.names.deref,
+            &NAMES.deref,
             raw_native!(WeakRefPrototype::deref),
             0,
             PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE),
@@ -60,10 +61,7 @@ impl WeakRefPrototype {
         object.define_direct_property(
             vm,
             &PropertyKey::from(vm.well_known_symbols().to_string_tag),
-            Value::from_string(PrimitiveString::create_from_fly_string(
-                vm,
-                vm.names.WeakRef.as_string(),
-            )),
+            Value::from_string(PrimitiveString::create_from_fly_string(vm, NAMES.WeakRef.as_string())),
             PropertyAttributes::new(Attribute::CONFIGURABLE),
         );
     }

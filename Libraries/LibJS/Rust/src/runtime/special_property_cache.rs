@@ -23,6 +23,7 @@ use crate::interpreter::vm::Vm;
 use crate::layout::cell::{CellHeader, Gc};
 use crate::layout::object::Object;
 use crate::layout::value::Value;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::object_prototype::ObjectPrototype;
@@ -53,12 +54,12 @@ impl SpecialPropertyKey {
     fn property_key(self, vm: &Vm) -> PropertyKey {
         match self {
             Self::ToPrimitive => PropertyKey::from(vm.well_known_symbols().to_primitive),
-            Self::ToString => vm.names.toString.clone(),
-            Self::ValueOf => vm.names.valueOf.clone(),
+            Self::ToString => NAMES.toString.clone(),
+            Self::ValueOf => NAMES.valueOf.clone(),
             Self::ToStringTag => PropertyKey::from(vm.well_known_symbols().to_string_tag),
-            Self::ToJson => vm.names.toJSON.clone(),
-            Self::Then => vm.names.then.clone(),
-            Self::Constructor => vm.names.constructor.clone(),
+            Self::ToJson => NAMES.toJSON.clone(),
+            Self::Then => NAMES.then.clone(),
+            Self::Constructor => NAMES.constructor.clone(),
         }
     }
 

@@ -17,6 +17,7 @@ use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{
     RoundingMode, get_options_object, get_rounding_increment_option, get_rounding_mode_option,
 };
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -75,7 +76,7 @@ impl PlainTimePrototype {
     }
 
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &vm.names;
+        let names = &NAMES;
 
         // 4.3.2 Temporal.PlainTime.prototype[ %Symbol.toStringTag% ], https://tc39.es/proposal-temporal/#sec-temporal.plaintime.prototype-%symbol.tostringtag%
         object.define_direct_property(
@@ -352,7 +353,7 @@ impl PlainTimePrototype {
 
             // c. Perform ! CreateDataPropertyOrThrow(roundTo, "smallestUnit", paramString).
             round_to
-                .create_data_property_or_throw(vm, &vm.names.smallestUnit, param_string)
+                .create_data_property_or_throw(vm, &NAMES.smallestUnit, param_string)
                 .must();
             round_to
         }
@@ -372,11 +373,10 @@ impl PlainTimePrototype {
         let rounding_mode = get_rounding_mode_option(vm, &round_to, RoundingMode::HalfExpand)?;
 
         // 9. Let smallestUnit be ? GetTemporalUnitValuedOption(roundTo, "smallestUnit", REQUIRED).
-        let smallest_unit =
-            get_temporal_unit_valued_option(vm, &round_to, &vm.names.smallestUnit, UnitDefault::Required)?;
+        let smallest_unit = get_temporal_unit_valued_option(vm, &round_to, &NAMES.smallestUnit, UnitDefault::Required)?;
 
         // 10. Perform ? ValidateTemporalUnitValue(smallestUnit, TIME).
-        validate_temporal_unit_value(vm, &vm.names.smallestUnit, smallest_unit, UnitGroup::Time, &[])?;
+        validate_temporal_unit_value(vm, &NAMES.smallestUnit, smallest_unit, UnitGroup::Time, &[])?;
         let UnitValue::Unit(smallest_unit_value) = smallest_unit else {
             unreachable!("the smallest unit was validated");
         };
@@ -437,17 +437,17 @@ impl PlainTimePrototype {
 
         // 7. Let smallestUnit be ? GetTemporalUnitValuedOption(resolvedOptions, "smallestUnit", UNSET).
         let smallest_unit =
-            get_temporal_unit_valued_option(vm, &resolved_options, &vm.names.smallestUnit, UnitDefault::Unset)?;
+            get_temporal_unit_valued_option(vm, &resolved_options, &NAMES.smallestUnit, UnitDefault::Unset)?;
 
         // 8. Perform ? ValidateTemporalUnitValue(smallestUnit, TIME).
-        validate_temporal_unit_value(vm, &vm.names.smallestUnit, smallest_unit, UnitGroup::Time, &[])?;
+        validate_temporal_unit_value(vm, &NAMES.smallestUnit, smallest_unit, UnitGroup::Time, &[])?;
 
         // 9. If smallestUnit is HOUR, throw a RangeError exception.
         if smallest_unit == UnitValue::Unit(Unit::Hour) {
             return vm.throw_completion(
                 ErrorKind::RangeError,
                 ErrorType::OptionIsNotValidValue,
-                &[&temporal_unit_to_string(Unit::Hour), &vm.names.smallestUnit],
+                &[&temporal_unit_to_string(Unit::Hour), &NAMES.smallestUnit],
             );
         }
 

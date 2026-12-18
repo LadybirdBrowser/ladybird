@@ -8,6 +8,7 @@
 
 use core::cell::Cell;
 
+use libjs_rust::api::NAMES;
 use libjs_rust::api::{
     EmbedderCell, EmbedderClass, EmbedderValue, Gc, Must, NativeFunction, Object, PrimitiveString, PropertyKey, Realm,
     Trace, Value, Vm,
@@ -109,13 +110,11 @@ fn pack_and_post_message(
     // 2. Perform ! CreateDataProperty(message, "type", type).
     let r#type = Value::from_string(PrimitiveString::create_from_ascii(vm, r#type.as_bytes()));
     message
-        .create_data_property(vm, &vm.names.type_, r#type, None, None)
+        .create_data_property(vm, &NAMES.type_, r#type, None, None)
         .must();
 
     // 3. Perform ! CreateDataProperty(message, "value", value).
-    message
-        .create_data_property(vm, &vm.names.value, value, None, None)
-        .must();
+    message.create_data_property(vm, &NAMES.value, value, None, None).must();
 
     // 4. Let targetPort be the port with which port is entangled, if any; otherwise let it be null.
     let target_port = port.entangled_port();
@@ -231,10 +230,10 @@ fn type_and_value_of_message(vm: &Vm, data: Value) -> (Gc<PrimitiveString>, Valu
     let data = data.as_object();
 
     // 3. Let type be ! Get(data, "type").
-    let r#type = data.get(vm, &vm.names.type_).must();
+    let r#type = data.get(vm, &NAMES.type_).must();
 
     // 4. Let value be ! Get(data, "value").
-    let value = data.get(vm, &vm.names.value).must();
+    let value = data.get(vm, &NAMES.value).must();
 
     // 5. Assert: type is a String.
     assert!(r#type.is_string());

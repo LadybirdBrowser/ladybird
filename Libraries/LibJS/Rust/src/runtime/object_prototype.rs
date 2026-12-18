@@ -16,6 +16,7 @@ use crate::layout::value::Value;
 use crate::layout_forward::RawNativeFunctionPointer;
 use crate::runtime::abstract_operations::require_object_coercible;
 use crate::runtime::boolean_object::BooleanObject;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -137,7 +138,7 @@ impl ObjectPrototype {
     }
 
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &vm.names;
+        let names = &NAMES;
 
         // This must be called after the constructor has returned, so that the below code
         // can find the ObjectPrototype through normal paths.
@@ -250,7 +251,7 @@ impl ObjectPrototype {
         let this_value = vm.this_value();
 
         // 2. Return ? Invoke(O, "toString").
-        this_value.invoke(vm, &vm.names.toString, &[])
+        this_value.invoke(vm, &NAMES.toString, &[])
     }
 
     // 20.1.3.6 Object.prototype.toString ( ), https://tc39.es/ecma262/#sec-object.prototype.tostring

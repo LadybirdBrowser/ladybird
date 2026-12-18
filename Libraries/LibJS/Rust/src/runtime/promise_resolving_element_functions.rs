@@ -21,6 +21,7 @@ use crate::layout::value::Value;
 use crate::runtime::abstract_operations::call_function_object;
 use crate::runtime::aggregate_error::AggregateError;
 use crate::runtime::array::Array;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::native_function::{
@@ -333,7 +334,7 @@ fn promise_all_settled_resolve_element(
     object
         .create_data_property_or_throw(
             vm,
-            &vm.names.status,
+            &NAMES.status,
             Value::from_string(PrimitiveString::create_from_fly_string(
                 vm,
                 &Utf16FlyString::from_utf8("fulfilled"),
@@ -343,7 +344,7 @@ fn promise_all_settled_resolve_element(
 
     // 11. Perform ! CreateDataPropertyOrThrow(obj, "value", x).
     object
-        .create_data_property_or_throw(vm, &vm.names.value, vm.argument(0))
+        .create_data_property_or_throw(vm, &NAMES.value, vm.argument(0))
         .must();
 
     // 12. Set values[index] to obj.
@@ -389,7 +390,7 @@ fn promise_all_settled_reject_element(function: &PromiseResolvingElementFunction
     object
         .create_data_property_or_throw(
             vm,
-            &vm.names.status,
+            &NAMES.status,
             Value::from_string(PrimitiveString::create_from_fly_string(
                 vm,
                 &Utf16FlyString::from_utf8("rejected"),
@@ -399,7 +400,7 @@ fn promise_all_settled_reject_element(function: &PromiseResolvingElementFunction
 
     // 11. Perform ! CreateDataPropertyOrThrow(obj, "reason", x).
     object
-        .create_data_property_or_throw(vm, &vm.names.reason, vm.argument(0))
+        .create_data_property_or_throw(vm, &NAMES.reason, vm.argument(0))
         .must();
 
     // 12. Set values[index] to obj.
@@ -449,7 +450,7 @@ fn promise_any_reject_element(function: &PromiseResolvingElementFunction, vm: &V
             ..Default::default()
         };
         error
-            .define_property_or_throw(vm, &vm.names.errors, &mut descriptor)
+            .define_property_or_throw(vm, &NAMES.errors, &mut descriptor)
             .must();
 
         // c. Return ? Call(promiseCapability.[[Reject]], undefined, « error »).

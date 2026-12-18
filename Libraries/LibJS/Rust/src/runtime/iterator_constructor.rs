@@ -18,6 +18,7 @@ use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{call_function_object, get_options_object, ordinary_create_from_constructor};
 use crate::runtime::array::Array;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Completion, Must, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -63,13 +64,13 @@ impl IteratorConstructor {
                 Self::CLASS,
                 realm,
                 realm.function_prototype(),
-                Some(vm.names.Iterator.as_string().clone()),
+                Some(NAMES.Iterator.as_string().clone()),
             ),
         })
     }
 
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &vm.names;
+        let names = &NAMES;
 
         // 27.1.3.2.3 Iterator.prototype Iterator.prototype, https://tc39.es/ecma262/#sec-iterator.prototype
         object.define_direct_property(
@@ -865,7 +866,7 @@ fn iterator_zip(vm: &Vm, realm: Gc<Realm>, zip_iterator: Gc<ZipIterator>) -> Gc<
 
 fn get_zip_mode(vm: &Vm, options: Gc<Object>) -> ThrowCompletionOr<ZipMode> {
     // 3. Let mode be ? Get(options, "mode").
-    let mode = options.get(vm, &vm.names.mode)?;
+    let mode = options.get(vm, &NAMES.mode)?;
 
     // 4. If mode is undefined, set mode to "shortest".
     if mode.is_undefined() {
@@ -891,7 +892,7 @@ fn get_zip_mode(vm: &Vm, options: Gc<Object>) -> ThrowCompletionOr<ZipMode> {
     vm.throw_completion(
         ErrorKind::TypeError,
         ErrorType::OptionIsNotValidValue,
-        &[&mode, &vm.names.mode],
+        &[&mode, &NAMES.mode],
     )
 }
 
@@ -902,7 +903,7 @@ fn get_padding_option(vm: &Vm, options: Gc<Object>, mode: ZipMode) -> ThrowCompl
     // 7. If mode is "longest", then
     if mode == ZipMode::Longest {
         // a. Set paddingOption to ? Get(options, "padding").
-        let padding_value = options.get(vm, &vm.names.padding)?;
+        let padding_value = options.get(vm, &NAMES.padding)?;
 
         // b. If paddingOption is not undefined and paddingOption is not an Object, throw a TypeError exception.
         if !padding_value.is_undefined() {
@@ -910,7 +911,7 @@ fn get_padding_option(vm: &Vm, options: Gc<Object>, mode: ZipMode) -> ThrowCompl
                 return vm.throw_completion(
                     ErrorKind::TypeError,
                     ErrorType::OptionIsNotValidValue,
-                    &[&padding_value, &vm.names.padding],
+                    &[&padding_value, &NAMES.padding],
                 );
             }
 

@@ -7,6 +7,7 @@
 //! The maplike declarations of the interfaces implemented in Rust, https://webidl.spec.whatwg.org/#idl-maplike
 
 use ak::Utf16String;
+use libjs_rust::api::NAMES;
 use libjs_rust::api::{
     Attribute, ErrorKind, ErrorType, Gc, Map, MapIterator, Object, PropertyAttributes, PropertyKey, PropertyKind,
     RawNativeFunctionPointer, Realm, ThrowCompletionOr, Value, Vm, call,
@@ -74,7 +75,7 @@ pub(crate) fn define_maplike_properties(
     prototype.define_direct_property(
         vm,
         &PropertyKey::from(vm.well_known_symbols().iterator),
-        prototype.get_without_side_effects(vm, &vm.names.entries),
+        prototype.get_without_side_effects(vm, &NAMES.entries),
         PropertyAttributes::new(Attribute::CONFIGURABLE | Attribute::WRITABLE),
     );
     define_operation(vm, realm, prototype, "keys", keys, 0);

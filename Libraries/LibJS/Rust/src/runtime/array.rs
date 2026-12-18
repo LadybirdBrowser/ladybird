@@ -14,6 +14,7 @@ use crate::layout::object::array_flags;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::call_function_object;
 use crate::runtime::array_prototype::array_merge_sort;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -65,7 +66,7 @@ pub static ARRAY_OBJECT_METHODS: ObjectMethods = ObjectMethods {
             object.indexed_has(key.as_number())
         }
     }),
-    is_cacheable_for_absence_of: |_, vm, property_key| !property_key.is_number() && *property_key != vm.names.length,
+    is_cacheable_for_absence_of: |_, _, property_key| !property_key.is_number() && *property_key != NAMES.length,
     internal_set: Array::internal_set,
     internal_define_own_property: Array::internal_define_own_property,
     internal_has_property: Array::internal_has_property,
@@ -375,7 +376,7 @@ impl Array {
             }));
         }
 
-        if property_key.is_string() && property_key.as_string() == vm.names.length.as_string() {
+        if property_key.is_string() && property_key.as_string() == NAMES.length.as_string() {
             return Ok(Some(PropertyDescriptor {
                 value: Some(Value::from_f64(f64::from(array.indexed_array_like_size()))),
                 writable: Some(array.length_is_writable()),
@@ -428,7 +429,7 @@ impl Array {
                     }
                     Some(_) => {}
                 }
-            } else if *property_key == vm.names.length {
+            } else if *property_key == NAMES.length {
                 let mut property_descriptor = array
                     .internal_get_own_property(vm, property_key)?
                     .expect("an array has a length");
@@ -454,7 +455,7 @@ impl Array {
         let array = as_array(object);
 
         // 1. If P is "length", then
-        if property_key.is_string() && property_key.as_string() == vm.names.length.as_string() {
+        if property_key.is_string() && property_key.as_string() == NAMES.length.as_string() {
             // a. Return ? ArraySetLength(A, Desc).
             return array.set_length(vm, property_descriptor);
         }
@@ -530,7 +531,7 @@ impl Array {
     // NON-STANDARD: Used to reject deletes to ephemeral (non-configurable) length property
     fn internal_delete(object: &Object, vm: &Vm, property_key: &PropertyKey) -> ThrowCompletionOr<bool> {
         let array = as_array(object);
-        if property_key.is_string() && property_key.as_string() == vm.names.length.as_string() {
+        if property_key.is_string() && property_key.as_string() == NAMES.length.as_string() {
             return Ok(false);
         }
         array.ordinary_delete(vm, property_key)
@@ -543,7 +544,7 @@ impl Array {
         // FIXME: This is pretty expensive, find a better way to do this
         keys.insert(
             array.indexed_real_size(),
-            Value::from_string(PrimitiveString::create_from_fly_string(vm, vm.names.length.as_string())),
+            Value::from_string(PrimitiveString::create_from_fly_string(vm, NAMES.length.as_string())),
         );
         Ok(keys)
     }

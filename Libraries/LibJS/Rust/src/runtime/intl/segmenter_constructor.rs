@@ -12,6 +12,7 @@ use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{OptionDefault, OptionType, get_option, ordinary_create_from_constructor_of};
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -49,7 +50,7 @@ impl SegmenterConstructor {
                 Self::CLASS,
                 realm,
                 realm.function_prototype(),
-                Some(vm.names.Segmenter.as_string().clone()),
+                Some(NAMES.Segmenter.as_string().clone()),
             ),
         })
     }
@@ -58,13 +59,13 @@ impl SegmenterConstructor {
         // 19.2.1 Intl.Segmenter.prototype, https://tc39.es/ecma402/#sec-intl.segmenter.prototype
         object.define_direct_property(
             vm,
-            &vm.names.prototype,
+            &NAMES.prototype,
             Value::from_object(realm.intrinsics().intl_segmenter_prototype(vm)),
             PropertyAttributes::new(0),
         );
         object.define_direct_property(
             vm,
-            &vm.names.length,
+            &NAMES.length,
             Value::from_i32(0),
             PropertyAttributes::new(Attribute::CONFIGURABLE),
         );
@@ -72,7 +73,7 @@ impl SegmenterConstructor {
         object.define_native_function(
             vm,
             realm,
-            &vm.names.supportedLocalesOf,
+            &NAMES.supportedLocalesOf,
             raw_native!(SegmenterConstructor::supported_locales_of),
             1,
             PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE),
@@ -130,7 +131,7 @@ impl SegmenterConstructor {
         let granularity = get_option(
             vm,
             &options,
-            &vm.names.granularity,
+            &NAMES.granularity,
             OptionType::String,
             &["grapheme", "word", "sentence"],
             OptionDefault::string("grapheme"),

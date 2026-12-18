@@ -15,6 +15,7 @@ use crate::interpreter::execution_context::OwnedExecutionContext;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::{CellHeader, Gc};
 use crate::layout::value::Value;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Completion, CompletionType, ThrowCompletionOr};
 use crate::runtime::native_function::NativeFunction;
 use crate::runtime::promise::{Promise, PromiseState, promise_resolve};
@@ -40,7 +41,7 @@ fn is_settled_intrinsic_promise(vm: &Vm, realm: Gc<Realm>, promise: &Promise) ->
     promise.state() != PromiseState::Pending
         && promise.shape().property_count() == 0
         && promise.shape().prototype() == Some(promise_prototype)
-        && promise_prototype.get_without_side_effects(vm, &vm.names.constructor)
+        && promise_prototype.get_without_side_effects(vm, &NAMES.constructor)
             == Value::from_object(realm.intrinsics().promise_constructor(vm))
 }
 

@@ -26,6 +26,7 @@ use crate::runtime::array_iterator::{
     ArrayIterator, iterated_array_like_element, iterated_array_like_length, uses_builtin_array_iterator,
 };
 use crate::runtime::async_from_sync_iterator_prototype::create_async_from_sync_iterator;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Completion, CompletionType, Must, ThrowCompletionOr};
 use crate::runtime::disposable_resource_stack::{AsyncDisposeResourcesStep, DisposableResourceStack};
 use crate::runtime::environment::InitializeBindingHint;
@@ -298,7 +299,7 @@ pub fn get_template_object(
     raw_object.set_integrity_level(vm, IntegrityLevel::Frozen).must();
     template_object.define_direct_property(
         vm,
-        &vm.names.raw,
+        &NAMES.raw,
         Value::from_object(raw_object),
         PropertyAttributes::default(),
     );
@@ -604,19 +605,19 @@ pub fn create_async_from_sync_iterator_slow_path(
     let iterator_object = Object::create(vm, realm, None);
     iterator_object.define_direct_property(
         vm,
-        &vm.names.iterator,
+        &NAMES.iterator,
         Value::from_object(async_from_sync_iterator.iterator()),
         DEFAULT_ATTRIBUTES,
     );
     iterator_object.define_direct_property(
         vm,
-        &vm.names.nextMethod,
+        &NAMES.nextMethod,
         async_from_sync_iterator.next_method(),
         DEFAULT_ATTRIBUTES,
     );
     iterator_object.define_direct_property(
         vm,
-        &vm.names.done,
+        &NAMES.done,
         Value::from_bool(async_from_sync_iterator.done()),
         DEFAULT_ATTRIBUTES,
     );

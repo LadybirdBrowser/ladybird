@@ -14,6 +14,7 @@ use crate::layout::value::Value;
 use crate::runtime::abstract_operations::get_prototype_from_constructor;
 use crate::runtime::aggregate_error::AggregateError;
 use crate::runtime::array::Array;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::intrinsics::Intrinsics;
@@ -54,14 +55,14 @@ impl AggregateErrorConstructor {
         // 20.5.7.2.1 AggregateError.prototype, https://tc39.es/ecma262/#sec-aggregate-error.prototype
         object.define_direct_property(
             vm,
-            &vm.names.prototype,
+            &NAMES.prototype,
             Value::from_object(realm.intrinsics().aggregate_error_prototype(vm)),
             PropertyAttributes::new(0),
         );
 
         object.define_direct_property(
             vm,
-            &vm.names.length,
+            &NAMES.length,
             Value::from_i32(2),
             PropertyAttributes::new(Attribute::CONFIGURABLE),
         );
@@ -99,7 +100,7 @@ impl AggregateErrorConstructor {
             // b. Perform CreateNonEnumerableDataPropertyOrThrow(O, "message", msg).
             aggregate_error.create_non_enumerable_data_property_or_throw(
                 vm,
-                &vm.names.message,
+                &NAMES.message,
                 Value::from_string(PrimitiveString::create(vm, msg)),
             );
         }
@@ -119,7 +120,7 @@ impl AggregateErrorConstructor {
             ..Default::default()
         };
         aggregate_error
-            .define_property_or_throw(vm, &vm.names.errors, &mut descriptor)
+            .define_property_or_throw(vm, &NAMES.errors, &mut descriptor)
             .must();
 
         // 7. Return O.

@@ -16,6 +16,7 @@ use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::array::Array;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::iterator::{BuiltinIteratorNext, BuiltinIteratorStep};
@@ -43,7 +44,7 @@ pub fn map_iteration_is_unobservable(vm: &Vm, realm: Gc<Realm>, iterator_method:
     //     is observable, so it makes the caller take the generic path.
     let next_method = get_own_property_without_side_effects(
         &realm.intrinsics().map_iterator_prototype(),
-        &vm.names.next,
+        &NAMES.next,
         vm.static_property_lookup_cache(StaticPropertyLookupCacheSite::MapIterationIsUnobservableNextMethod),
     );
     next_method.is_function() && {

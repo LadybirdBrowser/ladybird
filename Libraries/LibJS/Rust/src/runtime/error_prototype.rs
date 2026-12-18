@@ -12,6 +12,7 @@ use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_data::{CompactTraceback, ErrorData, StackFrameSyntax};
@@ -49,7 +50,7 @@ impl ErrorPrototype {
     }
 
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &vm.names;
+        let names = &NAMES;
         let attributes = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
         object.define_direct_property(
             vm,
@@ -95,7 +96,7 @@ impl ErrorPrototype {
         let this_object = this_object(vm)?;
 
         // 3. Let name be ? Get(O, "name").
-        let name_property = this_object.get(vm, &vm.names.name)?;
+        let name_property = this_object.get(vm, &NAMES.name)?;
 
         // 4. If name is undefined, set name to "Error"; otherwise set name to ? ToString(name).
         let name = if name_property.is_undefined() {
@@ -105,7 +106,7 @@ impl ErrorPrototype {
         };
 
         // 5. Let msg be ? Get(O, "message").
-        let message_property = this_object.get(vm, &vm.names.message)?;
+        let message_property = this_object.get(vm, &NAMES.message)?;
 
         // 6. If msg is undefined, set msg to the empty String; otherwise set msg to ? ToString(msg).
         let message = if message_property.is_undefined() {
@@ -186,7 +187,7 @@ impl ErrorPrototype {
         // 5. Return ? CreateDataPropertyOrThrow(E, "stack", value);
         Ok(Value::from_bool(this_object.create_data_property_or_throw(
             vm,
-            &vm.names.stack,
+            &NAMES.stack,
             vm.argument(0),
         )?))
     }
@@ -201,14 +202,14 @@ pub fn stack_string_of(vm: &Vm, object: &Object, error_data: &ErrorData) -> Thro
         return Ok(frames);
     }
 
-    let name_property = object.get(vm, &vm.names.name)?;
+    let name_property = object.get(vm, &NAMES.name)?;
     let name = if !name_property.is_undefined() {
         name_property.to_utf16_string(vm)?
     } else {
         Utf16String::from_utf8("Error")
     };
 
-    let message_property = object.get(vm, &vm.names.message)?;
+    let message_property = object.get(vm, &NAMES.message)?;
     let message = if !message_property.is_undefined() {
         message_property.to_utf16_string(vm)?
     } else {
@@ -262,7 +263,7 @@ macro_rules! define_native_error_prototypes {
                     let attributes = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
                     object.define_direct_property(
                         vm,
-                        &vm.names.name,
+                        &NAMES.name,
                         Value::from_string(PrimitiveString::create_from_fly_string(
                             vm,
                             &Utf16FlyString::from_utf8($class_name),
@@ -271,7 +272,7 @@ macro_rules! define_native_error_prototypes {
                     );
                     object.define_direct_property(
                         vm,
-                        &vm.names.message,
+                        &NAMES.message,
                         Value::from_string(PrimitiveString::create(vm, Utf16String::default())),
                         attributes,
                     );

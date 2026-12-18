@@ -13,6 +13,7 @@ use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::layout_forward::RawNativeFunctionPointer;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -100,14 +101,14 @@ impl RegExpConstructor {
                 Self::CLASS,
                 realm,
                 realm.function_prototype(),
-                Some(vm.names.RegExp.as_string().clone()),
+                Some(NAMES.RegExp.as_string().clone()),
             ),
             legacy_static_properties: RegExpLegacyStaticProperties::default(),
         })
     }
 
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &vm.names;
+        let names = &NAMES;
 
         // 22.2.5.2 RegExp.prototype, https://tc39.es/ecma262/#sec-regexp.prototype
         object.define_direct_property(
@@ -231,7 +232,7 @@ impl RegExpConstructor {
         // b. If patternIsRegExp is true and flags is undefined, then
         if pattern_is_regexp && flags.is_undefined() {
             // i. Let patternConstructor be ? Get(pattern, "constructor").
-            let pattern_constructor = pattern.as_object().get(vm, &vm.names.constructor)?;
+            let pattern_constructor = pattern.as_object().get(vm, &NAMES.constructor)?;
 
             // ii. If SameValue(newTarget, patternConstructor) is true, return pattern.
             if same_value(Value::from_object(new_target), pattern_constructor) {
@@ -291,12 +292,12 @@ impl RegExpConstructor {
         // 5. Else if patternIsRegExp is true, then
         else if pattern_is_regexp {
             // a. Let P be ? Get(pattern, "source").
-            pattern_value = pattern.as_object().get(vm, &vm.names.source)?;
+            pattern_value = pattern.as_object().get(vm, &NAMES.source)?;
 
             // b. If flags is undefined, then
             if flags.is_undefined() {
                 // i. Let F be ? Get(pattern, "flags").
-                flags_value = pattern.as_object().get(vm, &vm.names.flags)?;
+                flags_value = pattern.as_object().get(vm, &NAMES.flags)?;
             }
             // c. Else, let F be flags.
             else {

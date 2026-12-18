@@ -13,6 +13,7 @@ use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{get_prototype_from_constructor, length_of_array_like};
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -47,13 +48,13 @@ impl StringConstructor {
                 Self::CLASS,
                 realm,
                 realm.function_prototype(),
-                Some(vm.names.String.as_string().clone()),
+                Some(NAMES.String.as_string().clone()),
             ),
         })
     }
 
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &vm.names;
+        let names = &NAMES;
 
         // 22.1.2.3 String.prototype, https://tc39.es/ecma262/#sec-string.prototype
         object.define_direct_property(
@@ -217,7 +218,7 @@ impl StringConstructor {
         let cooked = template.to_object(vm)?;
 
         // 3. Let literals be ? ToObject(? Get(cooked, "raw")).
-        let literals = cooked.get(vm, &vm.names.raw)?.to_object(vm)?;
+        let literals = cooked.get(vm, &NAMES.raw)?.to_object(vm)?;
 
         // 4. Let literalCount be ? LengthOfArrayLike(literals).
         let literal_count = length_of_array_like(vm, &literals)?;

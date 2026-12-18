@@ -11,6 +11,7 @@ use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::intl::segment_iterator::SegmentIterator;
 use crate::runtime::intl::segmenter::{Direction, create_segment_data_object, find_boundary};
@@ -61,7 +62,7 @@ impl SegmentIteratorPrototype {
         object.define_native_function(
             vm,
             realm,
-            &vm.names.next,
+            &NAMES.next,
             raw_native!(SegmentIteratorPrototype::next),
             0,
             PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE),

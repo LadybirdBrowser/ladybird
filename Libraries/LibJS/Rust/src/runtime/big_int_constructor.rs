@@ -13,6 +13,7 @@ use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::big_int::{BigInt, number_to_bigint};
 use crate::runtime::big_int_algorithms;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -43,7 +44,7 @@ impl BigIntConstructor {
                 Self::CLASS,
                 realm,
                 realm.function_prototype(),
-                Some(vm.names.BigInt.as_string().clone()),
+                Some(NAMES.BigInt.as_string().clone()),
             ),
         })
     }
@@ -52,7 +53,7 @@ impl BigIntConstructor {
         // 21.2.2.3 BigInt.prototype, https://tc39.es/ecma262/#sec-bigint.prototype
         object.define_direct_property(
             vm,
-            &vm.names.prototype,
+            &NAMES.prototype,
             Value::from_object(realm.intrinsics().bigint_prototype(vm)),
             PropertyAttributes::new(0),
         );
@@ -61,7 +62,7 @@ impl BigIntConstructor {
         object.define_native_function(
             vm,
             realm,
-            &vm.names.asIntN,
+            &NAMES.asIntN,
             raw_native!(BigIntConstructor::as_int_n),
             2,
             attr,
@@ -70,7 +71,7 @@ impl BigIntConstructor {
         object.define_native_function(
             vm,
             realm,
-            &vm.names.asUintN,
+            &NAMES.asUintN,
             raw_native!(BigIntConstructor::as_uint_n),
             2,
             attr,
@@ -79,7 +80,7 @@ impl BigIntConstructor {
 
         object.define_direct_property(
             vm,
-            &vm.names.length,
+            &NAMES.length,
             Value::from_i32(1),
             PropertyAttributes::new(Attribute::CONFIGURABLE),
         );

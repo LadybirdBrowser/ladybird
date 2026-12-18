@@ -65,7 +65,6 @@ use crate::runtime::accessor::NativeAccessorRecords;
 use crate::runtime::agent::AgentRecord;
 use crate::runtime::array_buffer::{ArrayBuffer, ZeroFillNewBytes};
 use crate::runtime::big_int::SignedBigInteger;
-use crate::runtime::common_property_names::CommonPropertyNames;
 use crate::runtime::completion::{Must, Throw, ThrowCompletionOr};
 use crate::runtime::cyclic_module::{CyclicModule, promise_of};
 use crate::runtime::declarative_environment::DeclarativeEnvironment;
@@ -692,7 +691,6 @@ pub struct Vm {
         RefCell<HashMap<Gc<Object>, Gc<IndexedDictionary>, foldhash::fast::RandomState>>,
     roots: RootSet,
 
-    pub names: CommonPropertyNames,
     /// The fly strings of short ASCII strings that became property keys before they had storage, found by a hash of
     /// their characters. Every collection empties this cache, so that it keeps no fly string alive for long.
     characters_to_atom_cache: RefCell<Box<[CharactersToAtomCacheEntry; CHARACTERS_TO_ATOM_CACHE_SIZE]>>,
@@ -883,7 +881,6 @@ impl Vm {
             native_function_indices: RefCell::new(HashMap::new()),
             function_indexed_dictionaries: RefCell::default(),
             roots: RootSet::default(),
-            names: CommonPropertyNames::new(),
             string_to_atom_cache: RefCell::new(Box::new(core::array::from_fn(|_| StringToAtomCacheEntry::default()))),
             characters_to_atom_cache: RefCell::new(Box::new(core::array::from_fn(|_| {
                 CharactersToAtomCacheEntry::default()

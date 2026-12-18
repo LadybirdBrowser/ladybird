@@ -12,6 +12,7 @@ use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{OptionDefault, OptionType, get_option, ordinary_create_from_constructor_of};
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -50,7 +51,7 @@ impl PluralRulesConstructor {
                 Self::CLASS,
                 realm,
                 realm.function_prototype(),
-                Some(vm.names.PluralRules.as_string().clone()),
+                Some(NAMES.PluralRules.as_string().clone()),
             ),
         })
     }
@@ -59,13 +60,13 @@ impl PluralRulesConstructor {
         // 17.2.1 Intl.PluralRules.prototype, https://tc39.es/ecma402/#sec-intl.pluralrules.prototype
         object.define_direct_property(
             vm,
-            &vm.names.prototype,
+            &NAMES.prototype,
             Value::from_object(realm.intrinsics().intl_plural_rules_prototype(vm)),
             PropertyAttributes::new(0),
         );
         object.define_direct_property(
             vm,
-            &vm.names.length,
+            &NAMES.length,
             Value::from_i32(0),
             PropertyAttributes::new(Attribute::CONFIGURABLE),
         );
@@ -73,7 +74,7 @@ impl PluralRulesConstructor {
         object.define_native_function(
             vm,
             realm,
-            &vm.names.supportedLocalesOf,
+            &NAMES.supportedLocalesOf,
             raw_native!(PluralRulesConstructor::supported_locales_of),
             1,
             PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE),
@@ -94,7 +95,7 @@ impl PluralRulesConstructor {
     // 17.1.1 Intl.PluralRules ( [ locales [ , options ] ] ), https://tc39.es/ecma402/#sec-intl.pluralrules
     fn construct(_: &NativeFunction, vm: &Vm, new_target: Gc<FunctionObject>) -> ThrowCompletionOr<Gc<Object>> {
         let realm = vm.current_realm().expect("a constructor runs in a realm");
-        let names = &vm.names;
+        let names = &NAMES;
 
         let locales_value = vm.argument(0);
         let options_value = vm.argument(1);

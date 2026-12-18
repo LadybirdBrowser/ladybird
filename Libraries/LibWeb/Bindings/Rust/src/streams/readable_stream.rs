@@ -10,6 +10,7 @@
 use core::cell::Cell;
 use core::ffi::c_void;
 
+use libjs_rust::api::NAMES;
 use libjs_rust::api::{
     Array, Gc, IteratorHint, IteratorRecord, MarkedVec, Object, Realm, Trace, Value, Vm, call, get_iterator,
     iterator_complete, iterator_next, iterator_value,
@@ -1162,7 +1163,7 @@ pub(crate) fn readable_stream_from_iterable_cancel_algorithm(
     let iterator = iterator_record.iterator();
 
     // 2. Let returnMethod be GetMethod(iterator, "return").
-    let return_method = Value::from_object(iterator).get_method(vm, &vm.names.return_);
+    let return_method = Value::from_object(iterator).get_method(vm, &NAMES.return_);
 
     // 3. If returnMethod is an abrupt completion, return a promise rejected with returnMethod.[[Value]].
     let return_method = match return_method {

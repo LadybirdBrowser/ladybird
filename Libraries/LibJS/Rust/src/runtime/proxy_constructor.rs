@@ -12,6 +12,7 @@ use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -77,7 +78,7 @@ impl ProxyConstructor {
                 Self::CLASS,
                 realm,
                 realm.function_prototype(),
-                Some(vm.names.Proxy.as_string().clone()),
+                Some(NAMES.Proxy.as_string().clone()),
             ),
         })
     }
@@ -87,7 +88,7 @@ impl ProxyConstructor {
         object.define_native_function(
             vm,
             realm,
-            &vm.names.revocable,
+            &NAMES.revocable,
             raw_native!(ProxyConstructor::revocable),
             2,
             attributes,
@@ -96,7 +97,7 @@ impl ProxyConstructor {
 
         object.define_direct_property(
             vm,
-            &vm.names.length,
+            &NAMES.length,
             Value::from_i32(2),
             PropertyAttributes::new(Attribute::CONFIGURABLE),
         );
@@ -105,11 +106,7 @@ impl ProxyConstructor {
     // 28.2.1.1 Proxy ( target, handler ), https://tc39.es/ecma262/#sec-proxy-target-handler
     fn call(_: &NativeFunction, vm: &Vm) -> ThrowCompletionOr<Value> {
         // 1. If NewTarget is undefined, throw a TypeError exception.
-        vm.throw_completion(
-            ErrorKind::TypeError,
-            ErrorType::ConstructorWithoutNew,
-            &[&vm.names.Proxy],
-        )
+        vm.throw_completion(ErrorKind::TypeError, ErrorType::ConstructorWithoutNew, &[&NAMES.Proxy])
     }
 
     // 28.2.1.1 Proxy ( target, handler ), https://tc39.es/ecma262/#sec-proxy-target-handler
@@ -168,12 +165,12 @@ impl ProxyConstructor {
 
         // 6. Perform ! CreateDataPropertyOrThrow(result, "proxy", p).
         result
-            .create_data_property_or_throw(vm, &vm.names.proxy, Value::from_object(proxy))
+            .create_data_property_or_throw(vm, &NAMES.proxy, Value::from_object(proxy))
             .must();
 
         // 7. Perform ! CreateDataPropertyOrThrow(result, "revoke", revoker).
         result
-            .create_data_property_or_throw(vm, &vm.names.revoke, Value::from_object(revoker))
+            .create_data_property_or_throw(vm, &NAMES.revoke, Value::from_object(revoker))
             .must();
 
         // 8. Return result.

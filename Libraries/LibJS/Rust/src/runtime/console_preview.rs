@@ -10,6 +10,7 @@ use crate::interpreter::vm::Vm;
 use crate::layout::value::Value;
 use crate::runtime::array::Array;
 use crate::runtime::boolean_object::BooleanObject;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::date::Date;
 use crate::runtime::date_prototype::to_date_string;
 use crate::runtime::ecmascript_function_object::EcmascriptFunctionObject;
@@ -258,7 +259,7 @@ impl Preview<'_> {
         }
 
         // An error leads with its message, so that the properties stored ahead of it can't push it past the item limit.
-        let message_key = &self.vm.names.message;
+        let message_key = &NAMES.message;
         let is_error = object.is::<Error>();
         let mut message_shown = false;
         if is_error && let Some(metadata) = object.shape().lookup(message_key) {

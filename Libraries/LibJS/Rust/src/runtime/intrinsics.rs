@@ -41,6 +41,7 @@ use crate::runtime::big_int_constructor::BigIntConstructor;
 use crate::runtime::big_int_prototype::BigIntPrototype;
 use crate::runtime::boolean_constructor::BooleanConstructor;
 use crate::runtime::boolean_prototype::BooleanPrototype;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::console_object::ConsoleObject;
 use crate::runtime::data_view_constructor::DataViewConstructor;
@@ -668,7 +669,7 @@ macro_rules! initialize_builtin_types {
 
                     initialize_constructor(
                         vm,
-                        &vm.names.$name,
+                        &NAMES.$name,
                         &constructor,
                         Some(prototype.upcast()),
                         PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE),
@@ -728,7 +729,7 @@ macro_rules! initialize_builtin_function_types {
 
                     initialize_constructor(
                         vm,
-                        &vm.names.$name,
+                        &NAMES.$name,
                         &constructor,
                         Some(prototype.upcast()),
                         PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE),
@@ -781,7 +782,7 @@ macro_rules! initialize_typed_array_types {
 
                     initialize_constructor(
                         vm,
-                        &vm.names.$name,
+                        &NAMES.$name,
                         &constructor,
                         Some(prototype.upcast()),
                         PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE),
@@ -1030,7 +1031,7 @@ impl Intrinsics {
 
         initialize_constructor(
             vm,
-            &vm.names.Iterator,
+            &NAMES.Iterator,
             &constructor,
             None,
             PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE),
@@ -1072,14 +1073,14 @@ fn initialize_constructor(
 ) {
     constructor.define_direct_property(
         vm,
-        &vm.names.name,
+        &NAMES.name,
         Value::from_string(PrimitiveString::create_from_fly_string(vm, property_key.as_string())),
         PropertyAttributes::new(Attribute::CONFIGURABLE),
     );
     if let Some(prototype) = prototype {
         prototype.define_direct_property(
             vm,
-            &vm.names.constructor,
+            &NAMES.constructor,
             Value::from_object(constructor.as_gc()),
             constructor_property_attributes,
         );
@@ -1120,7 +1121,7 @@ impl Intrinsics {
     }
 
     fn initialize_intrinsics(&self, vm: &Vm, realm: Gc<Realm>) {
-        let names = &vm.names;
+        let names = &NAMES;
         let attributes = PropertyAttributes::new;
         let configurable = attributes(Attribute::CONFIGURABLE);
         let writable_configurable = attributes(Attribute::WRITABLE | Attribute::CONFIGURABLE);
@@ -1553,7 +1554,7 @@ impl Intrinsics {
         let shape = self
             .empty_object_shape()
             .create_prototype_transition(vm, Some(self.regexp_prototype(vm)))
-            .create_put_transition(vm, &vm.names.lastIndex, PropertyAttributes::new(Attribute::WRITABLE));
+            .create_put_transition(vm, &NAMES.lastIndex, PropertyAttributes::new(Attribute::WRITABLE));
         self.new_regexp_object_shape.set(Some(shape));
         shape
     }
@@ -1574,28 +1575,18 @@ impl Intrinsics {
         let shape = self
             .empty_object_shape()
             .create_prototype_transition(vm, Some(self.realm.function_prototype()))
-            .create_put_transition(vm, &vm.names.length, attributes)
-            .create_put_transition(vm, &vm.names.name, attributes);
+            .create_put_transition(vm, &NAMES.length, attributes)
+            .create_put_transition(vm, &NAMES.name, attributes);
         self.bound_function_shape.set(Some(shape));
         shape
     }
 
     pub(super) fn data_property_descriptor_shape(&self, vm: &Vm) -> Gc<Shape> {
-        self.property_descriptor_shape(
-            vm,
-            &self.data_property_descriptor_shape,
-            &vm.names.value,
-            &vm.names.writable,
-        )
+        self.property_descriptor_shape(vm, &self.data_property_descriptor_shape, &NAMES.value, &NAMES.writable)
     }
 
     pub(super) fn accessor_property_descriptor_shape(&self, vm: &Vm) -> Gc<Shape> {
-        self.property_descriptor_shape(
-            vm,
-            &self.accessor_property_descriptor_shape,
-            &vm.names.get,
-            &vm.names.set,
-        )
+        self.property_descriptor_shape(vm, &self.accessor_property_descriptor_shape, &NAMES.get, &NAMES.set)
     }
 
     /// The shape the four CreateDataProperty calls in FromPropertyDescriptor reach for a complete descriptor.
@@ -1613,8 +1604,8 @@ impl Intrinsics {
             .new_object_shape()
             .create_put_transition(vm, first, DEFAULT_ATTRIBUTES)
             .create_put_transition(vm, second, DEFAULT_ATTRIBUTES)
-            .create_put_transition(vm, &vm.names.enumerable, DEFAULT_ATTRIBUTES)
-            .create_put_transition(vm, &vm.names.configurable, DEFAULT_ATTRIBUTES);
+            .create_put_transition(vm, &NAMES.enumerable, DEFAULT_ATTRIBUTES)
+            .create_put_transition(vm, &NAMES.configurable, DEFAULT_ATTRIBUTES);
         slot.set(Some(shape));
         shape
     }

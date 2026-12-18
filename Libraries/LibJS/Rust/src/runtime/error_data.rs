@@ -16,6 +16,7 @@ use crate::layout::cell::{CellHeader, Gc};
 use crate::layout::object::Object;
 use crate::layout::realm::Realm;
 use crate::layout::value::Value;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::weak_map::WeakMap;
@@ -86,7 +87,7 @@ pub fn stack_trace_limit(vm: &Vm, realm: Option<Gc<Realm>>) -> Option<usize> {
         return Some(DEFAULT_STACK_TRACE_LIMIT as usize);
     };
     let error_constructor = realm.intrinsics().error_constructor(vm);
-    let value = error_constructor.storage_get(vm, &vm.names.stackTraceLimit)?.value;
+    let value = error_constructor.storage_get(vm, &NAMES.stackTraceLimit)?.value;
     if value.is_int32() {
         return Some(usize::try_from(value.as_i32()).unwrap_or(0));
     }

@@ -12,6 +12,7 @@ use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::function_constructor::FunctionConstructor;
 use crate::runtime::function_object::FunctionObject;
@@ -41,7 +42,7 @@ impl AsyncFunctionConstructor {
                 Self::CLASS,
                 realm,
                 realm.intrinsics().function_constructor(vm).upcast(),
-                Some(vm.names.AsyncFunction.as_string().clone()),
+                Some(NAMES.AsyncFunction.as_string().clone()),
             ),
         })
     }
@@ -50,14 +51,14 @@ impl AsyncFunctionConstructor {
         // 27.7.2.2 AsyncFunction.prototype, https://tc39.es/ecma262/#sec-async-function-constructor-prototype
         object.define_direct_property(
             vm,
-            &vm.names.prototype,
+            &NAMES.prototype,
             Value::from_object(realm.intrinsics().async_function_prototype(vm)),
             PropertyAttributes::new(0),
         );
 
         object.define_direct_property(
             vm,
-            &vm.names.length,
+            &NAMES.length,
             Value::from_i32(1),
             PropertyAttributes::new(Attribute::CONFIGURABLE),
         );

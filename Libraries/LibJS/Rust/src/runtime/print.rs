@@ -18,6 +18,7 @@ use crate::runtime::array::Array;
 use crate::runtime::array_buffer::{ArrayBuffer, Order};
 use crate::runtime::async_generator::AsyncGenerator;
 use crate::runtime::boolean_object::BooleanObject;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::Must;
 use crate::runtime::data_view::{
     DataView, get_view_byte_length, is_view_out_of_bounds, make_data_view_with_buffer_witness_record,
@@ -279,8 +280,8 @@ fn print_error(
     seen_objects: &mut SeenObjects<'_>,
 ) -> io::Result<()> {
     let vm = print_context.vm;
-    let name = object.get_without_side_effects(vm, &vm.names.name);
-    let message = object.get_without_side_effects(vm, &vm.names.message);
+    let name = object.get_without_side_effects(vm, &NAMES.name);
+    let message = object.get_without_side_effects(vm, &NAMES.message);
     if name.is_accessor() || message.is_accessor() {
         // NB: The object is among the seen objects already, so this prints it as an already printed object.
         print_value(print_context, Value::from_object(object), seen_objects)?;
@@ -719,7 +720,7 @@ fn print_intl_date_time_format(
     }
 
     let mut fields: Vec<(Utf16String, CalendarPatternFieldValue)> = Vec::new();
-    for_each_calendar_field(print_context.vm, |row| {
+    for_each_calendar_field(|row| {
         if let Some(value) = format.field(row.field) {
             fields.push((row.property.to_utf16_string(), value));
         }

@@ -12,6 +12,7 @@ use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{OptionDefault, OptionType, get_option, ordinary_create_from_constructor_of};
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -47,7 +48,7 @@ impl DisplayNamesConstructor {
                 Self::CLASS,
                 realm,
                 realm.function_prototype(),
-                Some(vm.names.DisplayNames.as_string().clone()),
+                Some(NAMES.DisplayNames.as_string().clone()),
             ),
         })
     }
@@ -56,7 +57,7 @@ impl DisplayNamesConstructor {
         // 12.2.1 Intl.DisplayNames.prototype, https://tc39.es/ecma402/#sec-Intl.DisplayNames.prototype
         object.define_direct_property(
             vm,
-            &vm.names.prototype,
+            &NAMES.prototype,
             Value::from_object(realm.intrinsics().intl_display_names_prototype(vm)),
             PropertyAttributes::new(0),
         );
@@ -64,7 +65,7 @@ impl DisplayNamesConstructor {
         object.define_native_function(
             vm,
             realm,
-            &vm.names.supportedLocalesOf,
+            &NAMES.supportedLocalesOf,
             raw_native!(DisplayNamesConstructor::supported_locales_of),
             1,
             PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE),
@@ -73,7 +74,7 @@ impl DisplayNamesConstructor {
 
         object.define_direct_property(
             vm,
-            &vm.names.length,
+            &NAMES.length,
             Value::from_i32(2),
             PropertyAttributes::new(Attribute::CONFIGURABLE),
         );
@@ -92,7 +93,7 @@ impl DisplayNamesConstructor {
     // 12.1.1 Intl.DisplayNames ( locales, options ), https://tc39.es/ecma402/#sec-Intl.DisplayNames
     fn construct(_: &NativeFunction, vm: &Vm, new_target: Gc<FunctionObject>) -> ThrowCompletionOr<Gc<Object>> {
         let realm = vm.current_realm().expect("a constructor runs in a realm");
-        let names = &vm.names;
+        let names = &NAMES;
 
         let locales_value = vm.argument(0);
         let options_value = vm.argument(1);

@@ -30,6 +30,7 @@ use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::ordinary_create_from_constructor_of;
 use crate::runtime::big_int::BigInt;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -1741,7 +1742,7 @@ pub fn get_array_buffer_max_byte_length_option(vm: &Vm, options: Value) -> Throw
     }
 
     // 2. Let maxByteLength be ? Get(options, "maxByteLength").
-    let max_byte_length = options.as_object().get(vm, &vm.names.maxByteLength)?;
+    let max_byte_length = options.as_object().get(vm, &NAMES.maxByteLength)?;
 
     // 3. If maxByteLength is undefined, return empty.
     if max_byte_length.is_undefined() {

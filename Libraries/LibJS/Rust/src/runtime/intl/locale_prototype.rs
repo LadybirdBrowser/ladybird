@@ -14,6 +14,7 @@ use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::array::Array;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::intl::locale::{
     Locale, calendars_of_locale, collations_of_locale, get_locale_variants, hour_cycles_of_locale,
@@ -67,7 +68,7 @@ impl LocalePrototype {
     }
 
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &vm.names;
+        let names = &NAMES;
 
         let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
         let define_native_function = |name: &PropertyKey, function: RawNativeFunctionPointer| {
@@ -302,7 +303,7 @@ impl LocalePrototype {
             .unwrap_or(Value::UNDEFINED);
 
         // 5. Perform ! CreateDataPropertyOrThrow(info, "direction", dir).
-        info.create_data_property_or_throw(vm, &vm.names.direction, direction)
+        info.create_data_property_or_throw(vm, &NAMES.direction, direction)
             .must();
 
         // 6. Return info.
@@ -324,7 +325,7 @@ impl LocalePrototype {
         let week_info = week_info_of_locale(&locale_object);
 
         // 5. Perform ! CreateDataPropertyOrThrow(info, "firstDay", wi.[[FirstDay]]).
-        info.create_data_property_or_throw(vm, &vm.names.firstDay, Value::from_i32(i32::from(week_info.first_day)))
+        info.create_data_property_or_throw(vm, &NAMES.firstDay, Value::from_i32(i32::from(week_info.first_day)))
             .must();
 
         // 6. Perform ! CreateDataPropertyOrThrow(info, "weekend", CreateArrayFromList(wi.[[Weekend]])).
@@ -333,7 +334,7 @@ impl LocalePrototype {
             weekend_days.push(Value::from_i32(i32::from(*day)));
         }
         let weekend = Array::create_from_list(vm, realm, &weekend_days);
-        info.create_data_property_or_throw(vm, &vm.names.weekend, Value::from_object(weekend))
+        info.create_data_property_or_throw(vm, &NAMES.weekend, Value::from_object(weekend))
             .must();
 
         // 7. Return info.

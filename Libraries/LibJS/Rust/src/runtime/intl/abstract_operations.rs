@@ -16,6 +16,7 @@ use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{OptionDefault, OptionType, get_option, get_options_object};
 use crate::runtime::array::Array;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::date::TimeZoneIdentifier;
 use crate::runtime::error::ErrorKind;
@@ -484,7 +485,7 @@ pub fn canonicalize_locale_list(vm: &Vm, locales: Value) -> ThrowCompletionOr<Ve
     };
 
     // 5. Let len be ? ToLength(? Get(O, "length")).
-    let length_value = object.get(vm, &vm.names.length)?;
+    let length_value = object.get(vm, &NAMES.length)?;
     let length = length_value.to_length(vm)?;
 
     // 6. Let k be 0.
@@ -905,7 +906,7 @@ pub fn resolve_options(
     let matcher = get_option(
         vm,
         &options,
-        &vm.names.localeMatcher,
+        &NAMES.localeMatcher,
         OptionType::String,
         &["lookup", "best fit"],
         OptionDefault::string("best fit"),
@@ -918,7 +919,7 @@ pub fn resolve_options(
     };
 
     // 6. For each Resolution Option Descriptor desc of constructor.[[ResolutionOptionDescriptors]], do
-    for descriptor in object.resolution_option_descriptors(vm) {
+    for descriptor in object.resolution_option_descriptors() {
         // a. If desc has a [[Type]] field, let type be desc.[[Type]]. Otherwise, let type be STRING.
         let type_ = descriptor.type_;
 
@@ -947,7 +948,7 @@ pub fn resolve_options(
         let key = descriptor.key;
 
         // f. Set opt.[[<key>]] to value.
-        if *descriptor.property == vm.names.hour12 {
+        if *descriptor.property == NAMES.hour12 {
             opt.hour12 = value;
         } else {
             *find_key_in_locale_options(&mut opt, key) = locale_key;
@@ -985,7 +986,7 @@ pub fn filter_locales(
     let matcher = get_option(
         vm,
         &options,
-        &vm.names.localeMatcher,
+        &NAMES.localeMatcher,
         OptionType::String,
         &["lookup", "best fit"],
         OptionDefault::string("best fit"),

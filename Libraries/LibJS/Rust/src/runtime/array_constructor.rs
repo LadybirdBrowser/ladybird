@@ -18,6 +18,7 @@ use crate::runtime::abstract_operations::{
 };
 use crate::runtime::array::Array;
 use crate::runtime::array_iterator::packed_array_iteration_is_unobservable;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -112,13 +113,13 @@ impl ArrayConstructor {
                 Self::CLASS,
                 realm,
                 realm.function_prototype(),
-                Some(vm.names.Array.as_string().clone()),
+                Some(NAMES.Array.as_string().clone()),
             ),
         })
     }
 
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &vm.names;
+        let names = &NAMES;
 
         // 23.1.2.4 Array.prototype, https://tc39.es/ecma262/#sec-array.prototype
         object.define_direct_property(
@@ -319,12 +320,7 @@ impl ArrayConstructor {
                 // iv. If next is DONE, then
                 let Some(next) = next else {
                     // 1. Perform ? Set(A, "length", 𝔽(k), true).
-                    array.set(
-                        vm,
-                        &vm.names.length,
-                        Value::from_f64(k as f64),
-                        ShouldThrowExceptions::Yes,
-                    )?;
+                    array.set(vm, &NAMES.length, Value::from_f64(k as f64), ShouldThrowExceptions::Yes)?;
 
                     // 2. Return A.
                     return Ok(Value::from_object(array));
@@ -408,7 +404,7 @@ impl ArrayConstructor {
         // 13. Perform ? Set(A, "length", 𝔽(len), true).
         array.set(
             vm,
-            &vm.names.length,
+            &NAMES.length,
             Value::from_f64(length as f64),
             ShouldThrowExceptions::Yes,
         )?;
@@ -468,7 +464,7 @@ impl ArrayConstructor {
         }
 
         // 8. Perform ? Set(A, "length", lenNumber, true).
-        array.set(vm, &vm.names.length, length_number, ShouldThrowExceptions::Yes)?;
+        array.set(vm, &NAMES.length, length_number, ShouldThrowExceptions::Yes)?;
 
         // 9. Return A.
         Ok(Value::from_object(array))

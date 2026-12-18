@@ -34,6 +34,7 @@ use crate::runtime::arguments_object::ArgumentsObject;
 use crate::runtime::big_int::SignedBigInteger;
 use crate::runtime::bound_function::BoundFunction;
 use crate::runtime::canonical_index::{CanonicalIndex, CanonicalIndexType};
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Completion, Must, Throw, ThrowCompletionOr};
 use crate::runtime::cyclic_module::CyclicModule;
 use crate::runtime::declarative_environment::DeclarativeEnvironment;
@@ -273,7 +274,7 @@ pub fn length_of_array_like(vm: &Vm, object: &Object) -> ThrowCompletionOr<u64> 
     object
         .get_with_cache(
             vm,
-            &vm.names.length,
+            &NAMES.length,
             vm.static_property_lookup_cache(StaticPropertyLookupCacheSite::LengthOfArrayLike),
         )?
         .to_length(vm)
@@ -366,7 +367,7 @@ pub fn species_constructor(
     // 1. Let C be ? Get(O, "constructor").
     let constructor = object.get_with_cache(
         vm,
-        &vm.names.constructor,
+        &NAMES.constructor,
         vm.static_property_lookup_cache(StaticPropertyLookupCacheSite::SpeciesConstructorConstructor),
     )?;
 
@@ -851,7 +852,7 @@ pub fn get_prototype_from_constructor(
     // 2. Let proto be ? Get(constructor, "prototype").
     let mut prototype = constructor.get_with_cache(
         vm,
-        &vm.names.prototype,
+        &NAMES.prototype,
         vm.static_property_lookup_cache(StaticPropertyLookupCacheSite::GetPrototypeFromConstructorPrototype),
     )?;
 
@@ -2430,10 +2431,10 @@ pub fn dispose_resources(
                         SuppressedError::create(vm, vm.current_realm().expect("DisposeResources runs in a realm"));
 
                     // d. Perform CreateNonEnumerableDataPropertyOrThrow(error, "error", result).
-                    error.create_non_enumerable_data_property_or_throw(vm, &vm.names.error, result);
+                    error.create_non_enumerable_data_property_or_throw(vm, &NAMES.error, result);
 
                     // e. Perform CreateNonEnumerableDataPropertyOrThrow(error, "suppressed", suppressed).
-                    error.create_non_enumerable_data_property_or_throw(vm, &vm.names.suppressed, suppressed);
+                    error.create_non_enumerable_data_property_or_throw(vm, &NAMES.suppressed, suppressed);
 
                     // f. Set outputCompletion to ThrowCompletion(error).
                     crate::embedding::completion::log_exception_if_enabled(vm, Value::from_object(error));
@@ -2624,7 +2625,7 @@ pub fn perform_import_call(vm: &Vm, specifier: Value, options: Value) -> ThrowCo
 
         // b. Let attributesObj be Completion(Get(options, "with")).
         // c. IfAbruptRejectPromise(attributesObj, promiseCapability).
-        let attributes_obj = try_or_reject!(vm, promise_capability, options.get(vm, &vm.names.with));
+        let attributes_obj = try_or_reject!(vm, promise_capability, options.get(vm, &NAMES.with));
 
         // d. If attributesObj is not undefined, then
         if !attributes_obj.is_undefined() {
@@ -2864,7 +2865,7 @@ pub fn get_rounding_mode_option(vm: &Vm, options: &Object, fallback: RoundingMod
     let string_value = get_option(
         vm,
         options,
-        &vm.names.roundingMode,
+        &NAMES.roundingMode,
         OptionType::String,
         &allowed_strings,
         OptionDefault::String(Utf16View::Ascii(string_fallback.as_bytes())),
@@ -2883,7 +2884,7 @@ pub fn get_rounding_mode_option(vm: &Vm, options: &Object, fallback: RoundingMod
 // 14.5.2.4 GetRoundingIncrementOption ( options ), https://tc39.es/proposal-temporal/#sec-temporal-getroundingincrementoption
 pub fn get_rounding_increment_option(vm: &Vm, options: &Object) -> ThrowCompletionOr<u64> {
     // 1. Let value be ? Get(options, "roundingIncrement").
-    let value = options.get(vm, &vm.names.roundingIncrement)?;
+    let value = options.get(vm, &NAMES.roundingIncrement)?;
 
     // 2. If value is undefined, return 1𝔽.
     if value.is_undefined() {

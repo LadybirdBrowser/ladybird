@@ -109,6 +109,15 @@ impl PropertyKey {
         Self::from(Utf16FlyString::from_utf8(string))
     }
 
+    /// Returns the string key of a string that is a constant fly string: a static string or a short string, which
+    /// owns no reference. The string is a string key even if it looks like an array index.
+    pub const fn from_constant_string(string: &str) -> Self {
+        match ak::utf16_constant_fly_string_raw(string) {
+            Some(raw) => Self(NonZeroUsize::new(raw).expect("a raw AK string is never zero")),
+            None => panic!("the string is not a static string, and does not fit a short string"),
+        }
+    }
+
     pub fn from_symbol(symbol: Gc<Symbol>) -> Self {
         let address = symbol.as_ptr().expose_provenance();
         debug_assert!(address & Self::FLAG_MASK == 0);

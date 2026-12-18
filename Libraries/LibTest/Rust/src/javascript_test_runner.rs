@@ -20,6 +20,7 @@ use libjs_rust::parser_error::ParserError;
 use libjs_rust::raw_native;
 use libjs_rust::runtime::abstract_operations::call;
 use libjs_rust::runtime::array::Array;
+use libjs_rust::runtime::common_property_names::NAMES;
 use libjs_rust::runtime::completion::{Must, ThrowCompletionOr};
 use libjs_rust::runtime::error::Error;
 use libjs_rust::runtime::error_data::CompactTraceback;
@@ -246,8 +247,8 @@ fn describe_top_level_error(vm: &Vm, error: Value) -> Vec<u8> {
     let mut detail_builder = Vec::new();
 
     let error_object = error.as_object();
-    let name = error_object.get_without_side_effects(vm, &vm.names.name);
-    let message = error_object.get_without_side_effects(vm, &vm.names.message);
+    let name = error_object.get_without_side_effects(vm, &NAMES.name);
+    let message = error_object.get_without_side_effects(vm, &NAMES.message);
 
     if name.is_accessor() || message.is_accessor() {
         detail_builder.extend(wtf8_of(&error.to_utf16_string_without_side_effects()));

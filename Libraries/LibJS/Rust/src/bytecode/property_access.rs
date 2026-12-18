@@ -20,6 +20,7 @@ use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{call_function_object, call_getter};
 use crate::runtime::accessor::Accessor;
 use crate::runtime::class_field_definition::ClassElementName;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::ecmascript_function_object::as_ecmascript_function_object;
 use crate::runtime::error::ErrorKind;
@@ -77,11 +78,11 @@ pub(crate) fn call_cached_getter(
 }
 
 /// Whether an addition to `object` can go through a cache. Objects with a magical length need to know `property_key`.
-pub fn property_addition_is_cacheable(vm: &Vm, object: &Object, property_key: Option<&PropertyKey>) -> bool {
+pub fn property_addition_is_cacheable(object: &Object, property_key: Option<&PropertyKey>) -> bool {
     !object.may_interfere_with_indexed_property_access()
         && !object.requires_slow_add_own_property()
         && (!object.has_magical_length_property()
-            || property_key.is_some_and(|key| !key.is_string() || key.as_string() != vm.names.length.as_string()))
+            || property_key.is_some_and(|key| !key.is_string() || key.as_string() != NAMES.length.as_string()))
 }
 
 /// Remembers a keyed lookup that the VM's keyed property lookup cache describes in the per-site cache of the
@@ -568,13 +569,12 @@ pub(crate) enum CachedPut {
 /// initializes the new slot immediately, before the object can be observed.
 #[inline(always)]
 pub(crate) fn prepare_cached_property_addition(
-    vm: &Vm,
     object: Gc<Object>,
     entry: &PropertyLookupCacheEntry,
     property_key: Option<&PropertyKey>,
 ) -> bool {
     debug_assert_eq!(entry.entry_type.get(), PropertyLookupCacheEntryType::AddOwnProperty);
-    if !property_addition_is_cacheable(vm, &object, property_key) {
+    if !property_addition_is_cacheable(&object, property_key) {
         return false;
     }
     // NB: A mutation of the prototype chain could have added a setter for the property.
@@ -596,7 +596,6 @@ pub(crate) fn prepare_cached_property_addition(
 /// `property_addition_is_cacheable()`.
 #[inline(always)]
 pub(crate) fn put_through_cache(
-    vm: &Vm,
     object: Gc<Object>,
     value: Value,
     cache: &PropertyLookupCache,
@@ -622,7 +621,7 @@ pub(crate) fn put_through_cache(
                 return CachedPut::Done;
             }
             PropertyLookupCacheEntryType::AddOwnProperty => {
-                if !prepare_cached_property_addition(vm, object, entry, property_key) {
+                if !prepare_cached_property_addition(object, entry, property_key) {
                     continue;
                 }
                 object.initialize_direct(property_offset, value);
@@ -770,7 +769,7 @@ pub fn put_by_property_key(
             //     value of a super property reference need not be.
             let caches = caches.filter(|_| this_value.is_object() && this_value.as_object() == object);
             if let Some(caches) = caches {
-                match put_through_cache(vm, object, value, caches, cache_key, Some(name)) {
+                match put_through_cache(object, value, caches, cache_key, Some(name)) {
                     CachedPut::Done => return Ok(()),
                     CachedPut::Accessor(accessor) => {
                         if let Some(setter) = accessor.setter(vm) {
@@ -792,7 +791,7 @@ pub fn put_by_property_key(
         }
         PutKind::Own => {
             if let Some(caches) = caches
-                && let CachedPut::Done = put_through_cache(vm, object, value, caches, cache_key, Some(name))
+                && let CachedPut::Done = put_through_cache(object, value, caches, cache_key, Some(name))
             {
                 return Ok(());
             }
