@@ -260,7 +260,7 @@ WebIDL::ExceptionOr<void> Navigable::navigate(NavigateParams params)
             source_document->page().client().page_did_retain_blob_url_token(id(), blob->token);
     }
 
-    // 8. If the surrounding agent is equal to navigable's active document's relevant agent, then continue these
+    // 9. If the surrounding agent is equal to navigable's active document's relevant agent, then continue these
     //    steps. Otherwise, queue a global task on the navigation and traversal task source given navigable's active
     //    window to continue these steps.
     // NB: Steps 1 to 7 took everything the remaining steps need from sourceDocument, so they carry no reference to it.

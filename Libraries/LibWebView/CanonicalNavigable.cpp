@@ -203,7 +203,7 @@ Web::HTML::PreparedNavigationDescriptor CanonicalNavigable::prepare_navigation(U
     // 7. Let navigationId be the result of generating a random UUID.
     auto navigation_id = generate_a_random_uuid();
 
-    // 8. If the surrounding agent is equal to navigable's active document's relevant agent, then continue these steps.
+    // 9. If the surrounding agent is equal to navigable's active document's relevant agent, then continue these steps.
     //    Otherwise, queue a global task on the navigation and traversal task source given navigable's active window to
     //    continue these steps.
     // NB: The remaining steps run here, but for those that need navigable's active document, which run in the process
@@ -225,7 +225,6 @@ Web::HTML::PreparedNavigationDescriptor CanonicalNavigable::prepare_navigation(U
     };
 }
 
-// Continue the navigate algorithm at step 9 with the values prepared by steps 1-7.
 // AD-HOC: The browser shows the popup of a WebExtension as the extension's, so the popup only shows pages of the extension.
 //         Its navigations to other pages fail, and the popup stays where it was. Frames in the popup may go anywhere.
 bool CanonicalNavigable::is_navigation_refused_by_extension_popup(URL::URL const& url) const
@@ -240,6 +239,7 @@ bool CanonicalNavigable::is_navigation_refused_by_extension_popup(URL::URL const
     return view->is_extension_popup() && !Application::the().extension_popup_may_show(view->view_id(), url);
 }
 
+// https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate
 void CanonicalNavigable::begin_navigation(Web::HTML::PreparedNavigationDescriptor navigation, RefPtr<WebContentPage> source_page, Optional<WebContentPage::SourceOfNavigation> held_source, StartedInBrowserUI started_in_browser_ui)
 {
     auto& traversable = top_level_traversable();
@@ -253,26 +253,29 @@ void CanonicalNavigable::begin_navigation(Web::HTML::PreparedNavigationDescripto
         return;
     }
 
-    // AD-HOC: Step 8 continues these steps given navigable's active window, which no page holds while the navigable is
-    //         handed to another page. They continue against the document activated next.
+    // AD-HOC: While the navigable is handed to another page, continue against the document activated next.
     if (m_handoff.has_value()) {
         m_handoff->waiting_navigations.append({ move(navigation), move(source_page), move(held_source), started_in_browser_ui });
         return;
     }
 
-    // 9. If navigable's active document's unload counter is greater than 0, then invoke WebDriver BiDi navigation failed
-    //    with navigable and a WebDriver BiDi navigation status whose id is navigationId, status is "canceled", and url
-    //    is url, and return.
+    // 10. If navigable's active document's unload counter is greater than 0, then invoke WebDriver BiDi navigation failed
+    //     with navigable and a WebDriver BiDi navigation status whose id is navigationId, status is "canceled", and url
+    //     is url, and return.
     if (active_document().unload_counter() > 0) {
         if (auto* webdriver_bidi = WebDriverBiDi::the())
             webdriver_bidi->navigation_failed(*this, { .id = navigation_id, .status = WebDriverBiDi::NavigationStatusType::Canceled, .url = url });
         return;
     }
 
-    // NB: The page hosting navigable's active document, which has its container if any process does, runs steps 10,
-    //     11, and 15.
+    // NB: The page hosting navigable's active document, which has its container if any process does, runs steps 11,
+    //     12, and 17.
 
-    // 12. If historyHandling is "auto", then:
+    // FIXME: 13. If navigable's allowed to perform a navigation or history update returns blocked, then invoke
+    //            WebDriver BiDi navigation failed with navigable and a WebDriver BiDi navigation status whose
+    //            id is navigationId, status is "canceled", and url is url, and return.
+
+    // 14. If historyHandling is "auto":
     auto history_handling = navigation.history_handling;
     if (history_handling == Web::Bindings::NavigationHistoryBehavior::Auto) {
         // 1. If url equals navigable's active document's URL, and either userInvolvement is "browser UI" or
@@ -289,12 +292,12 @@ void CanonicalNavigable::begin_navigation(Web::HTML::PreparedNavigationDescripto
         }
     }
 
-    // 13. If the navigation must be a replace given url and navigable's active document, then set historyHandling to
+    // 15. If the navigation must be a replace given url and navigable's active document, then set historyHandling to
     //     "replace".
     if (navigation_must_be_a_replace(url, active_document()))
         history_handling = Web::Bindings::NavigationHistoryBehavior::Replace;
 
-    // 14. If all of the following are true:
+    // 16. If all of the following are true:
     //     - documentResource is null;
     //     - response is null;
     //     - url equals navigable's active session history entry's URL with exclude fragments set to true; and
@@ -314,15 +317,15 @@ void CanonicalNavigable::begin_navigation(Web::HTML::PreparedNavigationDescripto
         return;
     }
 
-    // 16. Let targetSnapshotParams be the result of snapshotting target snapshot params given navigable.
+    // 18. Let targetSnapshotParams be the result of snapshotting target snapshot params given navigable.
     auto target_snapshot_params = snapshot_target_snapshot_params();
 
-    // 17. Invoke WebDriver BiDi navigation started with navigable and a new WebDriver BiDi navigation status whose id is
+    // 19. Invoke WebDriver BiDi navigation started with navigable and a new WebDriver BiDi navigation status whose id is
     //     navigationId, status is "pending", and url is url.
     if (auto* webdriver_bidi = WebDriverBiDi::the())
         webdriver_bidi->navigation_started(*this, { .id = navigation_id, .status = WebDriverBiDi::NavigationStatusType::Pending, .url = url });
 
-    // 18. If navigable's ongoing navigation is "traversal", then:
+    // 20. If navigable's ongoing navigation is "traversal":
     // AD-HOC: A navigation from the browser's UI goes on, and takes the navigable over from the traversal.
     if (m_ongoing_navigation.has<OngoingTraversal>() && user_involvement != Web::HTML::UserNavigationInvolvement::BrowserUI) {
         // 1. Invoke WebDriver BiDi navigation failed with navigable and a new WebDriver BiDi navigation status whose id
@@ -334,7 +337,7 @@ void CanonicalNavigable::begin_navigation(Web::HTML::PreparedNavigationDescripto
         return;
     }
 
-    // NB: The process hosting navigable's active document evaluates a javascript: URL at step 20. A lost document is
+    // NB: The process hosting navigable's active document evaluates a javascript: URL at step 22. A lost document is
     //     not there to evaluate it against, and the navigation does nothing.
     auto is_javascript_url = url.scheme() == "javascript"sv;
     if (is_javascript_url && !host) {
@@ -343,32 +346,34 @@ void CanonicalNavigable::begin_navigation(Web::HTML::PreparedNavigationDescripto
         return;
     }
 
-    // 19. Set the ongoing navigation for navigable to navigationId.
-    // NB: It is set with the navigation's steps: evaluating a javascript: URL from step 20, or those step 23 runs.
+    // 21. Set the ongoing navigation for navigable to navigationId.
+    // NB: It is set with the navigation's steps: evaluating a javascript: URL from step 22, or those step 25 runs.
 
-    // 20. If url's scheme is "javascript", then:
+    // 22. If url's scheme is "javascript":
     if (is_javascript_url) {
         begin_evaluating_javascript_url(url, navigation_id, *host);
 
-        // 1. Let request be a new request whose URL is url and whose policy container is sourceSnapshotParams's source
-        //    policy container.
-        // 2. Queue a global task on the navigation and traversal task source given navigable's active window to
-        //    navigate to a javascript: URL given navigable, request, historyHandling, initiatorOriginSnapshot,
-        //    userInvolvement, cspNavigationType, initialInsertion, and navigationId.
+        // 1. Let request be a new request, with
+        //    URL: url
+        //    client: sourceSnapshotParams's fetch client
+        //    policy container: sourceSnapshotParams's source policy container
+        // 2. Queue a global task on the navigation and traversal task source given navigable's active window to navigate
+        //    to a javascript: URL given navigable, request, historyHandling, initiatorOriginSnapshot, userInvolvement,
+        //    cspNavigationType, initialInsertion, and navigationId.
         host->async_navigate_to_a_javascript_url(id(), url, to_history_handling_behavior(history_handling), navigation.initiator_origin_snapshot, navigation.source_snapshot_params, user_involvement, navigation.csp_navigation_type, navigation_id);
 
         // 3. Return.
         return;
     }
 
-    // NB: Step 21 fires the navigate event at navigable's active window, which is gone with a lost document. It is not
+    // NB: Step 23 fires the navigate event at navigable's active window, which is gone with a lost document. It is not
     //     fired for a navigation from the browser's UI, nor for a sourceDocument in another agent, which is never same
     //     origin-domain with navigable's active document.
 
-    // FIXME: 22. If sourceDocument is navigable's container document, then reserve deferred fetch quota for navigable's
+    // FIXME: 24. If sourceDocument is navigable's container document, then reserve deferred fetch quota for navigable's
     //            container given url's origin.
 
-    // 23. In parallel, run these steps:
+    // 25. In parallel, run these steps:
     // NB: The page hosting navigable's active document, or standing in for it, runs the unload check and population's
     //     first steps.
     auto worker = traversable.page_hosting(*this);
@@ -411,7 +416,7 @@ void CanonicalNavigable::admit_navigation(Web::HTML::NavigationStartRequest star
     auto url = start_request.url;
     auto navigation_id = start_request.navigation_id;
 
-    // AD-HOC: Step 23 waits while a navigation being finalized is to activate a document in another page, so that it
+    // AD-HOC: Step 25 waits while a navigation being finalized is to activate a document in another page, so that it
     //         runs in the page hosting the navigable once that is settled.
     auto waits_for_worker = has_document_to_activate_in_another_page();
     auto state = waits_for_worker
@@ -2184,7 +2189,7 @@ void CanonicalNavigable::set_ongoing_navigation(CanonicalNavigation::Start navig
         bidi->navigation_superseded_reload(*this);
 }
 
-// Navigate, step 20, in the page hosting navigable's active document.
+// Navigate, step 22, in the page hosting navigable's active document.
 void CanonicalNavigable::begin_evaluating_javascript_url(URL::URL const& url, Utf16String const& navigation_id, WebContentPage& host)
 {
     set_ongoing_navigation({

@@ -97,9 +97,9 @@ public:
     void did_receive_beforeunload_check_result(WebContentPage& source_page, Web::HTML::CrossProcessId check_id, Web::HTML::CheckIfUnloadingIsCanceledResult, Web::HTML::UnloadPromptShown);
 
     // https://html.spec.whatwg.org/multipage/browsing-the-web.html#checking-if-unloading-is-canceled
-    Optional<Web::HTML::CrossProcessId> check_if_unloading_is_canceled(Vector<Web::HTML::CrossProcessId> navigables_that_need_before_unload, RefPtr<CanonicalSessionHistoryEntry> target_entry, Optional<Web::HTML::UserNavigationInvolvement> user_involvement_for_navigate_event, RefPtr<WebContentPage> skipped_endpoint, Web::HTML::UnloadPromptShown, Function<void(Web::HTML::CheckIfUnloadingIsCanceledResult, Web::HTML::UnloadPromptShown)> on_complete);
+    Optional<Web::HTML::CrossProcessId> check_if_unloading_is_canceled(CanonicalNavigable&, Function<void(Web::HTML::CheckIfUnloadingIsCanceledResult)> on_complete, Optional<Utf16String> navigation_id = {});
     // Whether a document of the tab is checking if unloading is canceled, for a navigation, a history step or a close.
-    bool is_checking_if_unloading_is_canceled() const;
+    bool is_checking_if_unloading_is_canceled() const { return !m_pending_beforeunload_checks.is_empty(); }
     // Whether a document of the tab shows a dialog, which blocks the whole tab.
     bool has_open_dialog() const { return m_dialog_page != nullptr; }
     void set_dialog_page(WebContentPage const* page) { m_dialog_page = page; }
@@ -300,15 +300,17 @@ private:
         bool is_traversable_host { false };
     };
     struct PendingBeforeunloadCheck {
+        Optional<Utf16String> navigation_id;
         RefPtr<CanonicalSessionHistoryEntry> target_entry;
         Optional<Web::HTML::UserNavigationInvolvement> user_involvement_for_navigate_event;
         Vector<BeforeunloadGroup> groups;
         Web::HTML::UnloadPromptShown unload_prompt_shown { Web::HTML::UnloadPromptShown::No };
         Web::HTML::CheckIfUnloadingIsCanceledResult final_status { Web::HTML::CheckIfUnloadingIsCanceledResult::Continue };
         bool awaits_traversable_host { false };
-        Function<void(Web::HTML::CheckIfUnloadingIsCanceledResult, Web::HTML::UnloadPromptShown)> on_complete;
+        Function<void(Web::HTML::CheckIfUnloadingIsCanceledResult)> on_complete;
     };
     HashMap<Web::HTML::CrossProcessId, PendingBeforeunloadCheck> m_pending_beforeunload_checks;
+    Optional<Web::HTML::CrossProcessId> check_if_unloading_is_canceled(Vector<Web::HTML::CrossProcessId>, PendingBeforeunloadCheck);
     void dispatch_next_beforeunload_group(Web::HTML::CrossProcessId check_id);
 
     // NB: Only compared, never dereferenced: it is cleared as the page is lost.

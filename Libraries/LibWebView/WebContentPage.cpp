@@ -4222,7 +4222,7 @@ void WebContentPage::did_request_navigation_start(Web::HTML::CrossProcessId navi
     }
 
     // https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate
-    // 18. If navigable's ongoing navigation is "traversal", then:
+    // 20. If navigable's ongoing navigation is "traversal":
     //     2. Return.
     // NB: The page ran this step against the ongoing navigation it knew of, which the traversal queue can have set to
     //     "traversal" since.
@@ -4293,33 +4293,15 @@ void WebContentPage::did_request_navigation_start(Web::HTML::CrossProcessId navi
     target_navigable->admit_navigation(start_request.release_value(), move(source), *this, StartedInBrowserUI::No);
 }
 
-// Navigate, step 25.1: checking if unloading is canceled for navigable's active document's inclusive descendant
-// navigables. The pages hosting the documents this page, the population worker, does not run their checks first; this
-// page's own, with the navigation's bookkeeping, comes last, told whether a prompt was shown.
+// https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate
 void WebContentPage::begin_navigation_unload_check(CanonicalNavigable& target_navigable, Utf16String const& navigation_id)
 {
-    Vector<Web::HTML::CrossProcessId> inclusive_descendants;
-    target_navigable.for_each_in_inclusive_subtree([&](CanonicalNavigable const& navigable) {
-        inclusive_descendants.append(navigable.id());
-        return IterationDecision::Continue;
-    });
-    (void)target_navigable.top_level_traversable().check_if_unloading_is_canceled(move(inclusive_descendants), {}, {}, *this, Web::HTML::UnloadPromptShown::No,
-        [page = NonnullRefPtr<WebContentPage>(*this), weak_navigable = target_navigable.make_weak_ptr(), navigable_id = target_navigable.id(), navigation_id](Web::HTML::CheckIfUnloadingIsCanceledResult unload_prompt_canceled, Web::HTML::UnloadPromptShown unload_prompt_shown) {
-            // 2. If unloadPromptCanceled is not "continue", or navigable's ongoing navigation is no longer navigationId:
-            if (unload_prompt_canceled != Web::HTML::CheckIfUnloadingIsCanceledResult::Continue) {
-                auto navigation = weak_navigable ? weak_navigable->navigation_with_id(navigation_id) : nullptr;
-                if (!navigation || !navigation->state.has<CanonicalNavigation::CheckingIfUnloadingIsCanceled>())
-                    return;
-
-                // 1. Invoke WebDriver BiDi navigation failed with navigable and a new WebDriver BiDi navigation status
-                //    whose id is navigationId, status is "canceled", and url is url.
-                // 2. Abort these steps.
-                // NB: Canceling the navigation does both.
-                weak_navigable->did_cancel_navigation(navigation_id);
-                return;
-            }
-            page->async_run_navigation_unload_check(navigable_id, navigation_id, unload_prompt_shown);
-        });
+    // 25.1. Let unloadPromptCanceled be the result of checking if unloading is canceled for navigable's active
+    //       document's inclusive descendant navigables.
+    auto on_complete = [page = NonnullRefPtr<WebContentPage>(*this), navigable_id = target_navigable.id(), navigation_id](Web::HTML::CheckIfUnloadingIsCanceledResult result) {
+        page->did_complete_navigation_unload_check(navigable_id, navigation_id, result);
+    };
+    (void)target_navigable.top_level_traversable().check_if_unloading_is_canceled(target_navigable, move(on_complete), navigation_id);
 }
 
 Optional<WebContentPage::SourceOfNavigation> WebContentPage::source_of_navigation(CanonicalNavigable const& navigable, WebContentPage& page, Web::HTML::SerializedEnvironmentSettingsObject const& fetch_client)
@@ -4492,7 +4474,7 @@ RefPtr<NavigationParamsCreation> WebContentPage::start_creating_navigation_param
     return NavigationParamsCreation::start(session, navigable, request, move(expected_ongoing_navigation), move(source_client_context), allow_POST, move(other_process_steps), move(network_loader), move(completion_steps));
 }
 
-void WebContentPage::did_complete_navigation_unload_check(Web::HTML::CrossProcessId navigable_id, Utf16String navigation_id, bool should_continue)
+void WebContentPage::did_complete_navigation_unload_check(Web::HTML::CrossProcessId navigable_id, Utf16String navigation_id, Web::HTML::CheckIfUnloadingIsCanceledResult unload_prompt_canceled)
 {
     auto navigable = population_worker_navigable(navigable_id);
     if (!navigable.has_value())
@@ -4505,10 +4487,7 @@ void WebContentPage::did_complete_navigation_unload_check(Web::HTML::CrossProces
 
     // https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate
     // 25.2. If unloadPromptCanceled is not "continue", or navigable's ongoing navigation is no longer navigationId:
-    if (!should_continue) {
-        // NB: This page has already let go of the navigation, and is not told to again.
-        ongoing_navigation->page = nullptr;
-
+    if (unload_prompt_canceled != Web::HTML::CheckIfUnloadingIsCanceledResult::Continue) {
         // 1. Invoke WebDriver BiDi navigation failed with navigable and a new WebDriver BiDi navigation status whose
         //    id is navigationId, status is "canceled", and url is url.
         // 2. Abort these steps.
@@ -5591,13 +5570,8 @@ void WebContentPage::request_unload_check(Web::HTML::CrossProcessId navigable_id
         async_unload_check_result(check_id, Web::HTML::CheckIfUnloadingIsCanceledResult::Continue);
         return;
     }
-    Vector<Web::HTML::CrossProcessId> inclusive_descendants;
-    navigable->for_each_in_inclusive_subtree([&](CanonicalNavigable const& descendant) {
-        inclusive_descendants.append(descendant.id());
-        return IterationDecision::Continue;
-    });
-    (void)navigable->top_level_traversable().check_if_unloading_is_canceled(move(inclusive_descendants), {}, {}, {}, Web::HTML::UnloadPromptShown::No,
-        [page = NonnullRefPtr<WebContentPage>(*this), check_id](Web::HTML::CheckIfUnloadingIsCanceledResult result, Web::HTML::UnloadPromptShown) {
+    (void)navigable->top_level_traversable().check_if_unloading_is_canceled(*navigable,
+        [page = NonnullRefPtr<WebContentPage>(*this), check_id](Web::HTML::CheckIfUnloadingIsCanceledResult result) {
             page->async_unload_check_result(check_id, result);
         });
 }

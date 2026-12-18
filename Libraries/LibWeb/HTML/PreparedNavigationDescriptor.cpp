@@ -93,7 +93,7 @@ PreparedNavigationDescriptor prepare_navigation_from_document(DOM::Document& sou
     //    2. If sourceDocument's node navigable is not allowed by sandboxing to navigate navigable given
     //       sourceSnapshotParams, then return.
     // NB: The user chose the navigable in the browser's UI, rather than the page choosing it, so its sandboxing has
-    //     no say in it. And the UI process starts the navigation, so no navigate event is fired for it (step 21).
+    //     no say in it. And the UI process starts the navigation, so no navigate event is fired for it (step 23).
 
     return {
         .url = move(url),
