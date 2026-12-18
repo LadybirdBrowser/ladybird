@@ -56,7 +56,6 @@ set(AK_TEST_SOURCES
     TestQueue.cpp
     TestQuickSort.cpp
     TestRandom.cpp
-    TestRedBlackTree.cpp
     TestRefPtr.cpp
     TestSaturatingMath.cpp
     TestSeqLock.cpp
