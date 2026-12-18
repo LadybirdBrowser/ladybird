@@ -29,6 +29,7 @@ use crate::layout::cell::Gc;
 use crate::layout::execution_context::ScriptOrModule;
 use crate::layout::function_object::{EcmascriptFunctionObject, FunctionObject, RawNativeFunction};
 use crate::layout::value::Value;
+use crate::layout_forward::RawNativeFunctionPointer;
 use crate::runtime::accessor::Accessor;
 use crate::runtime::arguments_object::ArgumentsObject;
 use crate::runtime::big_int::SignedBigInteger;
@@ -49,7 +50,7 @@ use crate::runtime::intrinsics::Intrinsics;
 use crate::runtime::iterator::{IteratorHint, get_iterator, iterator_step_value, try_or_close_iterator};
 use crate::runtime::module_loading::{ImportedModulePayload, ImportedModuleReferrer};
 use crate::runtime::module_request::{ImportAttribute, ModuleRequest};
-use crate::runtime::native_function::NativeFunction;
+use crate::runtime::native_function::{NativeFunction, raw_native};
 use crate::runtime::native_javascript_backed_function::NativeJavaScriptBackedFunction;
 use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, Object, PropertyKind, StackFrameInfo};
 use crate::runtime::object_environment::{IsWithEnvironment, ObjectEnvironment};
@@ -356,6 +357,22 @@ fn list_from_array_like<'vm>(
 
     // 7. Return list.
     Ok(list)
+}
+
+pub(crate) static SYMBOL_SPECIES_GETTER: RawNativeFunctionPointer = raw_native!(symbol_species_getter);
+
+// 22.2.5.3 get RegExp [ %Symbol.species% ], https://tc39.es/ecma262/#sec-get-regexp-@@species
+// 23.1.2.5 get Array [ @@species ], https://tc39.es/ecma262/#sec-get-array-@@species
+// 23.2.2.4 get %TypedArray% [ @@species ], https://tc39.es/ecma262/#sec-get-%typedarray%-@@species
+// 24.1.2.3 get Map [ @@species ], https://tc39.es/ecma262/#sec-get-map-@@species
+// 24.2.2.2 get Set [ @@species ], https://tc39.es/ecma262/#sec-get-set-@@species
+// 25.1.5.3 get ArrayBuffer [ @@species ], https://tc39.es/ecma262/#sec-get-arraybuffer-@@species
+// 25.2.4.2 get SharedArrayBuffer [ @@species ], https://tc39.es/ecma262/#sec-sharedarraybuffer-@@species
+// 27.2.4.10 get Promise [ @@species ], https://tc39.es/ecma262/#sec-get-promise-@@species
+#[allow(clippy::unnecessary_wraps, reason = "native functions return a completion")]
+fn symbol_species_getter(vm: &Vm) -> ThrowCompletionOr<Value> {
+    // 1. Return the this value.
+    Ok(vm.this_value())
 }
 
 // 7.3.23 SpeciesConstructor ( O, defaultConstructor ), https://tc39.es/ecma262/#sec-speciesconstructor

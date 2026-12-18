@@ -13,6 +13,7 @@ use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::layout_forward::RawNativeFunctionPointer;
+use crate::runtime::abstract_operations::SYMBOL_SPECIES_GETTER;
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
@@ -75,9 +76,6 @@ pub fn is_raw_native_function_running(
         _ => false,
     }
 }
-
-/// The getter of RegExp[@@species], which has_intrinsic_symbol_species_getter() looks for.
-static SYMBOL_SPECIES_GETTER: RawNativeFunctionPointer = raw_native!(RegExpConstructor::symbol_species_getter);
 
 #[repr(C)]
 #[derive(Trace)]
@@ -370,13 +368,6 @@ impl RegExpConstructor {
             vm,
             escaped.to_utf16_string(),
         )))
-    }
-
-    // 22.2.5.3 get RegExp [ %Symbol.species% ], https://tc39.es/ecma262/#sec-get-regexp-@@species
-    #[allow(clippy::unnecessary_wraps, reason = "native functions return a completion")]
-    fn symbol_species_getter(vm: &Vm) -> ThrowCompletionOr<Value> {
-        // 1. Return the this value.
-        Ok(vm.this_value())
     }
 
     // Whether @@species still resolves to the intrinsic getter, which hands back its this value — so a

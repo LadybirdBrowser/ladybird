@@ -15,7 +15,7 @@ use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{
-    KeyedGroups, call_function_object, group_by, ordinary_create_from_constructor_of,
+    KeyedGroups, SYMBOL_SPECIES_GETTER, call_function_object, group_by, ordinary_create_from_constructor_of,
 };
 use crate::runtime::array::Array;
 use crate::runtime::common_property_names::NAMES;
@@ -160,7 +160,7 @@ impl MapConstructor {
             vm,
             realm,
             &PropertyKey::from(vm.well_known_symbols().species),
-            raw_native!(MapConstructor::symbol_species_getter),
+            SYMBOL_SPECIES_GETTER,
             None,
             PropertyAttributes::new(Attribute::CONFIGURABLE),
         );
@@ -262,11 +262,5 @@ impl MapConstructor {
 
         // 4. Return map.
         Ok(Value::from_object(map))
-    }
-
-    // 24.1.2.3 get Map [ @@species ], https://tc39.es/ecma262/#sec-get-map-@@species
-    #[allow(clippy::unnecessary_wraps, reason = "native functions can throw")]
-    fn symbol_species_getter(vm: &Vm) -> ThrowCompletionOr<Value> {
-        Ok(vm.this_value())
     }
 }
