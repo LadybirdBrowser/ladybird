@@ -14,7 +14,6 @@
 
 use core::ffi::c_void;
 
-use ak::Utf16StringUnits;
 use smallvec::SmallVec;
 
 use super::clone::CloneError;
@@ -94,8 +93,9 @@ use crate::svg::conditional_processing::conditional_processing_attributes_evalua
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
-/// Whether an attribute of an element, whose qualified name is given, is a presentational hint for the element.
-pub(crate) type IsPresentationalHintStep = fn(Element<'_>, Utf16StringUnits<'_>) -> bool;
+/// Whether an attribute of an element, whose qualified name is given as the raw word of the interned string, is a
+/// presentational hint for the element.
+pub(crate) type IsPresentationalHintStep = fn(Element<'_>, usize) -> bool;
 
 /// Appends the presentational hints of the attributes of an element.
 pub(crate) type PresentationalHintsStep = fn(Element<'_>, &mut PresentationalHints);
@@ -1400,18 +1400,16 @@ fn presentational_hints_for_cxx(
 pub unsafe extern "C" fn rust_dom_element_is_presentational_hint(element: &NodeCell, name: usize) -> bool {
     // SAFETY: Guaranteed by the caller.
     let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
-    // SAFETY: The string is live for the call.
-    let name = unsafe { BorrowedString::from_raw(name) };
     let class = element.class_id();
     if let Some(is_presentational_hint) = element_steps(class).is_presentational_hint {
         let element = element
             .read(&main_thread)
             .as_element()
             .expect("only an element has presentational hints");
-        return is_presentational_hint(element, name.units());
+        return is_presentational_hint(element, name);
     }
     class.steps() & NODE_CLASS_HAS_PRESENTATIONAL_HINTS != 0
-        && hooks::is_presentational_hint(&mut main_thread, element, name.raw())
+        && hooks::is_presentational_hint(&mut main_thread, element, name)
 }
 
 /// Whether any attribute of `element` is a presentational hint for it.
@@ -1436,7 +1434,7 @@ pub(crate) fn has_presentational_hint_attribute(main_thread: &mut MainThread<'_>
         return element
             .attributes()
             .iter()
-            .any(|attribute| is_presentational_hint(element, attribute.name().as_string().units()));
+            .any(|attribute| is_presentational_hint(element, attribute.name().as_string().raw_identity()));
     }
     if class.steps() & NODE_CLASS_HAS_PRESENTATIONAL_HINTS == 0 {
         return false;
