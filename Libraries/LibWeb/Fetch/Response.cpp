@@ -24,9 +24,7 @@ ResponseView* web_rust_fetch_response_response(Response const*);
 
 // Declared in Bindings/Rust/src/fetch/infrastructure/http/response_view.rs.
 ResponseView* web_fetch_response_materialize(FFI::FfiResponse const*, Infrastructure::Body*);
-void web_fetch_response_describe(ResponseView*, void* response, void (*on_response)(void*, FFI::FfiResponse const*));
-HTTP::HeaderList* web_fetch_response_header_list(ResponseView*);
-u8 web_fetch_response_type(ResponseView*);
+void web_fetch_response_describe(ResponseView*, void* response, void (*on_response)(void*, FFI::FfiResponse const*, Infrastructure::Body*));
 Infrastructure::Body* web_fetch_response_body(ResponseView*);
 Infrastructure::Body* web_fetch_response_unsafe_body(ResponseView*);
 bool web_fetch_response_body_length(ResponseView*, u64* out_length);
@@ -110,7 +108,7 @@ ResponseView* web_fetch_response_materialize(FfiResponse const* ffi_response, In
 }
 
 // Lends the fields of a response of the C++ fetch engine to on_response, for a response of Rust.
-void web_fetch_response_describe(ResponseView* response, void* context, void (*on_response)(void*, FfiResponse const*))
+void web_fetch_response_describe(ResponseView* response, void* context, void (*on_response)(void*, FfiResponse const*, Infrastructure::Body*))
 {
     auto const& from = *response;
 
@@ -129,8 +127,8 @@ void web_fetch_response_describe(ResponseView* response, void* context, void (*o
         cors_exposed_header_name_list.unchecked_append(name.bytes());
     auto const& network_error_message = from.network_error_message();
 
-    // NB: The body is not lent: it is the body of the view. Nor are the fields that only the engine reads, which stay
-    //     with the view: see web_fetch_response_materialize().
+    // NB: The body crosses as the body of the view. The fields that only the engine reads stay with the view: see
+    //     web_fetch_response_materialize().
     FfiResponse ffi_response {
         .type = static_cast<FFI::ResponseType>(from.type()),
         .aborted = from.aborted(),
@@ -148,17 +146,7 @@ void web_fetch_response_describe(ResponseView* response, void* context, void (*o
         .has_network_error_message = network_error_message.has_value(),
         .network_error_message = network_error_message.has_value() ? network_error_message->bytes() : ReadonlyBytes {},
     };
-    on_response(context, &ffi_response);
-}
-
-HTTP::HeaderList* web_fetch_response_header_list(ResponseView* response)
-{
-    return &NonnullRefPtr { *response->header_list() }.leak_ref();
-}
-
-u8 web_fetch_response_type(ResponseView* response)
-{
-    return to_underlying(response->type());
+    on_response(context, &ffi_response, from.body().ptr());
 }
 
 Infrastructure::Body* web_fetch_response_body(ResponseView* response)

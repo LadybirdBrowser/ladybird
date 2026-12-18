@@ -18,6 +18,7 @@ use std::rc::Rc;
 use ak::Utf16String;
 use libfetch_rust::infrastructure::http::request::{Destination as RecordDestination, RequestPolicyContainer};
 use libhttp_rust::header::get_decode_and_split_link_header_value;
+use libhttp_rust::header_list::HeaderListView;
 use libhttp_rust::link_header::{Link, parse_link_field_value};
 use libjs_rust::api::{Trace, Vm};
 use liburl_rust::url::ExcludeFragment;
@@ -454,7 +455,7 @@ impl ProcessResponseConsumeBody for DefaultFetch {
         set_fetch_controller(&self.element, None);
 
         // NB: The unsafe response below is always CORS-same-origin, so determine the origin-clean flag beforehand.
-        let origin_clean = response.is_cors_same_origin();
+        let origin_clean = response.describe().is_cors_same_origin();
 
         // FIXME: If the response is CORS cross-origin, we must use its internal response to query any of its data. See:
         //        https://github.com/whatwg/html/issues/9355
@@ -469,7 +470,7 @@ impl ProcessResponseConsumeBody for DefaultFetch {
         // then set success to false.
         let mut successful_body_bytes = core::ptr::null();
         match body_bytes {
-            BodyBytes::ByteSequence(body_bytes) if is_ok_status(response.status()) => {
+            BodyBytes::ByteSequence(body_bytes) if is_ok_status(response.describe().status) => {
                 successful_body_bytes = core::ptr::from_ref(body_bytes);
             }
             _ => success = false,
@@ -729,7 +730,7 @@ impl ProcessResponseConsumeBody for PrefetchFetch {
         set_fetch_controller(&self.element, None);
 
         // 1. If response is a network error, fire an event named error at el.
-        if response.is_network_error() {
+        if response.describe().is_network_error() {
             fire_an_event(&self.element, "error");
         }
         // 2. Otherwise, fire an event named load at el.
@@ -984,7 +985,7 @@ fn modulepreload(vm: &Vm, options: &LinkProcessingOptions) {
 }
 
 /// https://html.spec.whatwg.org/multipage/semantics.html#extract-links-from-headers
-fn extract_links_from_headers(headers: &CppHeaderList, response_url: &Url) -> Vec<Link> {
+fn extract_links_from_headers(headers: &(impl HeaderListView + ?Sized), response_url: &Url) -> Vec<Link> {
     // 1. Let links be a new list.
     let mut links = Vec::new();
 
@@ -1053,7 +1054,7 @@ pub unsafe extern "C" fn web_html_process_link_headers(
     process_link_headers(
         document.vm(),
         &CppDocument::from_lent(document),
-        &response_header_list,
+        &response_header_list.to_header_list(),
         &response_url,
         phase,
     );
@@ -1063,7 +1064,7 @@ pub unsafe extern "C" fn web_html_process_link_headers(
 pub(crate) fn process_link_headers(
     vm: &Vm,
     document: &CppDocument,
-    response_header_list: &CppHeaderList,
+    response_header_list: &(impl HeaderListView + ?Sized),
     response_url: &Url,
     phase: LinkHeaderPhase,
 ) {

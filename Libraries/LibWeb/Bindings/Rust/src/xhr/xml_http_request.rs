@@ -14,16 +14,20 @@
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 use core::ptr::NonNull;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use ak::Utf16String;
 use encoding_rs::{Encoding, UTF_8};
+use libhttp_rust::header_list::{ExtractedLength, HeaderListView};
 use libhttp_rust::http::{is_header_name, is_header_value, normalize_header_value};
 use libjs_rust::api::{
     ArrayBuffer, ArrayBufferShared, EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, JSONObject, Object,
     PrimitiveString, Realm, Trace, Utf16View, Value, Visitor, Vm,
 };
+use liburl_rust::url::ExcludeFragment;
 use liburl_rust::{RustUrl, Url};
+use libwebcommon_rust::fetch::mime::extract_mime_type;
 use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
 use super::form_data::FormData;
@@ -54,7 +58,7 @@ use crate::fetch::body_init::{XMLHttpRequestBodyInit, new_stream_with_byte_readi
 use crate::fetch::infrastructure::fetch_controller::CppFetchController;
 use crate::fetch::infrastructure::http::bodies::CppBody;
 use crate::fetch::infrastructure::http::requests::CppRequest;
-use crate::fetch::infrastructure::http::response_view::CppResponseView;
+use crate::fetch::infrastructure::http::response_view::{CppResponseView, ResponseFields};
 use crate::file_api::blob::{AnyBlob, Blob};
 use crate::platform::timer::CppTimer;
 use libhttp_rust::header::is_forbidden_request_header;
@@ -141,16 +145,18 @@ enum State {
     Done = 4,
 }
 
+/// NB: A response that the fetch handed over keeps its fields next to it, which are read once when it is handed over,
+///     since they do not change after that.
 #[derive(Clone)]
 enum Response {
     NetworkError { message: &'static str, aborted: bool },
-    Fetched(CppResponseView),
+    Fetched(CppResponseView, Rc<ResponseFields>),
 }
 
 // SAFETY: A response that the fetch handed over is the only cell this reaches.
 unsafe impl Trace for Response {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
-        if let Self::Fetched(response) = self {
+        if let Self::Fetched(response, _) = self {
             response.trace(visitor);
         }
     }
@@ -171,37 +177,52 @@ impl Response {
         }
     }
 
-    fn fetched(&self) -> Option<&CppResponseView> {
+    fn fetched_response(response: CppResponseView) -> Self {
+        let record = Rc::new(response.describe_without_body());
+        Self::Fetched(response, record)
+    }
+
+    fn fetched_view(&self) -> Option<&CppResponseView> {
         match self {
             Self::NetworkError { .. } => None,
-            Self::Fetched(response) => Some(response),
+            Self::Fetched(response, _) => Some(response),
+        }
+    }
+
+    fn fetched(&self) -> Option<&ResponseFields> {
+        match self {
+            Self::NetworkError { .. } => None,
+            Self::Fetched(_, record) => Some(record),
         }
     }
 
     fn is_network_error(&self) -> bool {
-        self.fetched().is_none_or(CppResponseView::is_network_error)
+        self.fetched().is_none_or(ResponseFields::is_network_error)
     }
 
     fn aborted(&self) -> bool {
         match self {
             Self::NetworkError { aborted, .. } => *aborted,
-            Self::Fetched(response) => response.aborted(),
+            Self::Fetched(_, record) => record.aborted,
         }
     }
 
     fn has_body(&self) -> bool {
-        self.fetched().is_some_and(CppResponseView::has_body)
+        self.fetched_view().is_some_and(|response| response.body().is_some())
     }
 
     fn network_error_message(&self) -> Option<Utf16String> {
         match self {
             Self::NetworkError { message, .. } => Some(Utf16String::from_ascii(message.as_bytes())),
-            Self::Fetched(response) => response.network_error_message(),
+            Self::Fetched(_, record) => record.network_error_message.as_deref().map(Utf16String::from_utf8),
         }
     }
 
     fn extract_length(&self) -> Option<u64> {
-        self.fetched().and_then(CppResponseView::extract_length)
+        match self.fetched()?.header_list.borrow().extract_length() {
+            ExtractedLength::Length(length) => Some(length),
+            ExtractedLength::Null | ExtractedLength::Failure => None,
+        }
     }
 
     /// The length progress events report: the extracted length, or 0 (unknown) for a body with a content coding.
@@ -219,7 +240,7 @@ impl Response {
     }
 
     fn has_content_coding(&self) -> bool {
-        self.fetched().is_some_and(CppResponseView::has_content_coding)
+        self.fetched_view().is_some_and(CppResponseView::has_content_coding)
     }
 }
 
@@ -998,7 +1019,7 @@ impl XMLHttpRequest {
             return;
         }
         let response = response
-            .fetched()
+            .fetched_view()
             .expect("a response with a body is one that the fetch handed over");
 
         // 2. Let finalMIME be the result of get a final MIME type for xhr.
@@ -1060,7 +1081,7 @@ impl XMLHttpRequest {
             .response
             .borrow()
             .fetched()
-            .and_then(CppResponseView::extract_mime_type);
+            .and_then(|record| extract_mime_type(&*record.header_list.borrow()));
 
         // 2. If mimeType is failure, then set mimeType to text/xml.
         // 3. Return mimeType.
@@ -1694,7 +1715,7 @@ impl XMLHttpRequest {
     // https://xhr.spec.whatwg.org/#dom-xmlhttprequest-send
     pub(crate) fn process_response(this: Ref<Self>, vm: &Vm, request: *mut c_void, response: CppResponseView) {
         // 1. Set this’s response to response.
-        this.set_response(Response::Fetched(response));
+        this.set_response(Response::fetched_response(response));
 
         // 2. Handle errors for this.
         // NOTE: This cannot throw, as `handle_errors` only throws in a synchronous context.
@@ -1718,7 +1739,7 @@ impl XMLHttpRequest {
         }
 
         // 7. If this’s response’s body is null, then run handle response end-of-body for this and return.
-        let body = this.response.borrow().fetched().and_then(CppResponseView::body);
+        let body = this.response.borrow().fetched_view().and_then(CppResponseView::body);
         let Some(body) = body else {
             // NOTE: This cannot throw, as `handle_response_end_of_body` only throws in a synchronous context.
             this.handle_response_end_of_body(vm).must();
@@ -1814,7 +1835,7 @@ impl XMLHttpRequest {
 
         // 1. If nullOrFailureOrBytes is not failure, then set this’s response to response.
         if !matches!(null_or_failure_or_bytes, NullOrFailureOrBytes::Failure) {
-            self.set_response(Response::Fetched(response));
+            self.set_response(Response::fetched_response(response));
         }
 
         // 2. If nullOrFailureOrBytes is a byte sequence, then append nullOrFailureOrBytes to this’s received bytes.
@@ -1855,7 +1876,7 @@ impl XMLHttpRequest {
             .response
             .borrow()
             .fetched()
-            .and_then(|response| response.get_header(name.as_bytes()))
+            .and_then(|record| record.header_list.borrow().get(name.as_bytes()))
             .map(ByteString::from_bytes))
     }
 
@@ -1869,7 +1890,15 @@ impl XMLHttpRequest {
             .response
             .borrow()
             .fetched()
-            .map(CppResponseView::sort_and_combine)
+            .map(|record| {
+                record
+                    .header_list
+                    .borrow()
+                    .sort_and_combine()
+                    .into_iter()
+                    .map(|header| (header.name, header.value))
+                    .collect::<Vec<_>>()
+            })
             .unwrap_or_default();
 
         // 3. Let headers be the result of sorting initialHeaders in ascending order, with a being less than b if a’s name is legacy-uppercased-byte less than b’s name.
@@ -2019,7 +2048,7 @@ impl XMLHttpRequest {
     // https://xhr.spec.whatwg.org/#dom-xmlhttprequest-status
     pub(crate) fn status(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u16> {
         // The status getter steps are to return this’s response’s status.
-        Ok(self.response.borrow().fetched().map_or(0, CppResponseView::status))
+        Ok(self.response.borrow().fetched().map_or(0, |record| record.status))
     }
 
     // https://xhr.spec.whatwg.org/#dom-xmlhttprequest-statustext
@@ -2029,7 +2058,7 @@ impl XMLHttpRequest {
             .response
             .borrow()
             .fetched()
-            .map(CppResponseView::status_message)
+            .map(|record| record.status_message.clone())
             .unwrap_or_default();
         Ok(ByteString::from_bytes(status_message))
     }
@@ -2203,7 +2232,11 @@ impl XMLHttpRequest {
     pub(crate) fn response_url(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
         // The responseURL getter steps are to return the empty string if this’s response’s URL is null;
         // otherwise its serialization with the exclude fragment flag set.
-        let url = self.response.borrow().fetched().and_then(|response| response.url(true));
-        Ok(url.map_or_else(|| UsvString::from_ascii(b""), |url| UsvString::from_utf16_string(&url)))
+        let url = self
+            .response
+            .borrow()
+            .fetched()
+            .and_then(|record| record.url().map(|url| url.serialize(ExcludeFragment::Yes).to_owned()));
+        Ok(url.map_or_else(|| UsvString::from_ascii(b""), |url| UsvString::from_utf8(&url)))
     }
 }

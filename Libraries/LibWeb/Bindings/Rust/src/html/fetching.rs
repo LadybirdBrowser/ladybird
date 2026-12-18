@@ -27,6 +27,7 @@ use libjs_rust::api::{
 use libtextcodec_rust::encoding_for_label;
 use liburl_rust::url::ExcludeFragment;
 use liburl_rust::{RustUrl, Url};
+use libwebcommon_rust::fetch::mime::extract_mime_type;
 use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
@@ -841,22 +842,23 @@ impl ProcessResponseConsumeBody for ClassicScriptFetch {
     fn process_response(&self, vm: &Vm, response: &CppResponseView, body_bytes: BodyBytes<'_>) {
         // NB: Whether response was CORS-cross-origin must be determined before unwrapping it, since the internal
         //     response of an opaque filtered response is never CORS-cross-origin itself.
-        let response_was_cors_cross_origin = response.is_cors_cross_origin();
+        let response_was_cors_cross_origin = response.describe().is_cors_cross_origin();
 
         // 1. Set response to response's unsafe response.
         let response = response.unsafe_response();
+        let record = response.describe();
 
         // 2. If either of the following conditions are met:
         // - bodyBytes is null or failure; or
         // - response's status is not an ok status,
-        let Some(body_bytes) = body_bytes.byte_sequence().filter(|_| is_ok_status(response.status())) else {
+        let Some(body_bytes) = body_bytes.byte_sequence().filter(|_| is_ok_status(record.status)) else {
             // then run onComplete given null, and abort these steps.
             OnFetchScriptComplete::Cpp(self.on_complete.clone()).run(vm, None);
             return;
         };
 
         // 3. Let potentialMIMETypeForEncoding be the result of extracting a MIME type given response's header list.
-        let potential_mime_type_for_encoding = response.extract_mime_type();
+        let potential_mime_type_for_encoding = extract_mime_type(&*record.header_list.borrow());
 
         // 4. Set character encoding to the result of legacy extracting an encoding given potentialMIMETypeForEncoding
         //    and character encoding.
@@ -888,7 +890,7 @@ impl ProcessResponseConsumeBody for ClassicScriptFetch {
             compilation: RefCell::new(None),
             settings_object: self.settings_object.clone(),
             filename,
-            base_url: response.parsed_url().unwrap_or_default(),
+            base_url: record.url().cloned().unwrap_or_default(),
             options: self.options.clone(),
             kind: CompiledScriptKind::Classic {
                 muted_errors,
@@ -984,12 +986,12 @@ impl ProcessResponseConsumeBody for ClassicWorkerScriptFetch {
         let on_complete = OnFetchScriptComplete::Cpp(self.on_complete.clone());
 
         // 1. Set response to response's unsafe response.
-        let response = response.unsafe_response();
+        let response = response.unsafe_response().describe();
 
         // 2. If either of the following conditions are met:
         // - bodyBytes is null or failure; or
         // - response's status is not an ok status,
-        let Some(body_bytes) = body_bytes.byte_sequence().filter(|_| is_ok_status(response.status())) else {
+        let Some(body_bytes) = body_bytes.byte_sequence().filter(|_| is_ok_status(response.status)) else {
             // then run onComplete given null, and abort these steps.
             on_complete.run(vm, None);
             return;
@@ -998,11 +1000,11 @@ impl ProcessResponseConsumeBody for ClassicWorkerScriptFetch {
         // 3. If all of the following are true:
         // - response's URL's scheme is an HTTP(S) scheme; and
         // - the result of extracting a MIME type from response's header list is not a JavaScript MIME type,
-        let response_url = response.parsed_url();
+        let response_url = response.url().cloned();
         if let Some(response_url) = &response_url
             && matches!(response_url.scheme(), "http" | "https")
         {
-            let mime_type = response.extract_mime_type();
+            let mime_type = extract_mime_type(&*response.header_list.borrow());
             if !mime_type
                 .as_ref()
                 .is_some_and(|mime_type| mime_type.essence().is_javascript())
@@ -1144,10 +1146,10 @@ fn fetch_a_classic_worker_imported_script(
 
     // NB: Whether response was CORS-cross-origin must be determined before unwrapping it, since the internal response of
     //     an opaque filtered response is never CORS-cross-origin itself.
-    let response_was_cors_cross_origin = response.is_cors_cross_origin();
+    let response_was_cors_cross_origin = response.describe().is_cors_cross_origin();
 
     // 6. Set response to response's unsafe response.
-    let response = response.unsafe_response();
+    let response = response.unsafe_response().describe();
 
     // 7. If any of the following are true:
     //    - bodyBytes is null or failure;
@@ -1155,9 +1157,8 @@ fn fetch_a_classic_worker_imported_script(
     //    - the result of extracting a MIME type from response's header list is not a JavaScript MIME type,
     //    then throw a "NetworkError" DOMException.
     let body_bytes = body_bytes?;
-    if !is_ok_status(response.status())
-        || !response
-            .extract_mime_type()
+    if !is_ok_status(response.status)
+        || !extract_mime_type(&*response.header_list.borrow())
             .is_some_and(|mime_type| mime_type.essence().is_javascript())
     {
         return None;
@@ -1177,7 +1178,7 @@ fn fetch_a_classic_worker_imported_script(
         Utf16String::from_utf8(url.as_str()),
         source_text,
         settings_object,
-        response.parsed_url().unwrap_or_default(),
+        response.url().cloned().unwrap_or_default(),
         ScriptFetchOptions::default(),
         muted_errors,
         1,
@@ -1492,10 +1493,12 @@ impl ProcessResponseConsumeBody for SingleModuleScriptFetch {
 
     /// Step 13 of https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-single-module-script
     fn process_response(&self, vm: &Vm, response: &CppResponseView, body_bytes: BodyBytes<'_>) {
+        let record = response.describe();
+
         // 1. If any of the following are true:
         //    - bodyBytes is null or failure; or
         //    - response's status is not an ok status,
-        let Some(body_bytes) = body_bytes.byte_sequence().filter(|_| is_ok_status(response.status())) else {
+        let Some(body_bytes) = body_bytes.byte_sequence().filter(|_| is_ok_status(record.status)) else {
             // then:
             // 1. Let callbacks be moduleMap[(url, moduleType)].
             // 2. Remove moduleMap[(url, moduleType)].
@@ -1510,7 +1513,7 @@ impl ProcessResponseConsumeBody for SingleModuleScriptFetch {
         let filename = Utf16String::from_utf8(url.as_str());
 
         // 2. Let mimeType be the result of extracting a MIME type from response's header list.
-        let mime_type = response.extract_mime_type();
+        let mime_type = extract_mime_type(&*record.header_list.borrow());
         let mime_type_essence = mime_type.as_ref().map(MimeType::essence);
 
         // 3. Let moduleScript be null.
@@ -1539,7 +1542,7 @@ impl ProcessResponseConsumeBody for SingleModuleScriptFetch {
                 filename,
                 body_bytes,
                 &self.settings_object,
-                &response.parsed_url().unwrap_or_default(),
+                &record.url().cloned().unwrap_or_default(),
                 options,
                 self.world_realm,
             ));
@@ -1577,7 +1580,7 @@ impl ProcessResponseConsumeBody for SingleModuleScriptFetch {
                     compilation: RefCell::new(None),
                     settings_object: self.settings_object.clone(),
                     filename,
-                    base_url: response.parsed_url().unwrap_or_default(),
+                    base_url: record.url().cloned().unwrap_or_default(),
                     options,
                     kind: CompiledScriptKind::Module {
                         module_map_realm: self.module_map_realm,

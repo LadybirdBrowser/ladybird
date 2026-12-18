@@ -16,7 +16,8 @@ use ak::Utf16String;
 use libjs_rust::api::{EmbedderCell, Gc, GcRefCell, GcWeak, MarkedVec, PrimitiveString, Realm, Trace, Value, Vm};
 use liburl_rust::origin::Origin;
 use liburl_rust::url::ExcludeFragment;
-use liburl_rust::{BasicParseOptions, RustUrl, Url, basic_parse};
+use liburl_rust::{RustUrl, Url};
+use libwebcommon_rust::fetch::mime::extract_mime_type;
 
 use crate::bindings::conversions::UsvString;
 use crate::bindings::environment_settings_object::{relevant_settings_object, settings_object_of_realm};
@@ -26,7 +27,6 @@ use crate::bindings::promise::{TaskSource, queue_a_task};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::event::Event;
-use crate::domurl::url_input;
 use crate::fetch::body::{ProcessBodyIncrementally, incrementally_read};
 use crate::fetch::infrastructure::fetch_controller::CppFetchController;
 use crate::fetch::infrastructure::http::requests::CppRequest;
@@ -313,15 +313,16 @@ impl EventSource {
 
     // https://html.spec.whatwg.org/multipage/server-sent-events.html#dom-eventsource
     pub(crate) fn process_event_source_end_of_body(this: Ref<Self>, vm: &Vm, response: CppResponseView) {
-        if !response.is_network_error() {
+        if !response.describe().is_network_error() {
             Self::reestablish_the_connection(this, vm);
         }
     }
 
     // https://html.spec.whatwg.org/multipage/server-sent-events.html#dom-eventsource
-    pub(crate) fn process_response(this: Ref<Self>, vm: &Vm, response: CppResponseView) {
+    pub(crate) fn process_response(this: Ref<Self>, vm: &Vm, response_view: CppResponseView) {
+        let response = response_view.describe();
         let content_type_is_text_event_stream = || {
-            response.extract_mime_type().is_some_and(|content_type| {
+            extract_mime_type(&*response.header_list.borrow()).is_some_and(|content_type| {
                 let essence = content_type.essence();
                 essence.type_ == "text" && essence.subtype == "event-stream"
             })
@@ -330,7 +331,7 @@ impl EventSource {
         let is_network_error = response.is_network_error();
 
         // 1. If res is an aborted network error, then fail the connection.
-        if is_network_error && response.aborted() {
+        if is_network_error && response.aborted {
             Self::fail_the_connection(this, vm);
         }
         // 2. Otherwise, if res is a network error, then reestablish the connection, unless the user agent knows that
@@ -340,7 +341,7 @@ impl EventSource {
         }
         // 3. Otherwise, if res's status is not 200, or if res's `Content-Type` is not `text/event-stream`, then fail
         //    the connection.
-        else if response.status() != 200 || !content_type_is_text_event_stream() {
+        else if response.status != 200 || !content_type_is_text_event_stream() {
             Self::fail_the_connection(this, vm);
         }
         // 4. Otherwise, announce the connection and interpret res's body line by line.
@@ -348,10 +349,8 @@ impl EventSource {
             Self::announce_the_connection(this, vm);
 
             let final_url = response
-                .url(false)
+                .url()
                 .expect("A response that is not a network error has a URL");
-            let final_url = basic_parse(url_input(final_url.as_units()), BasicParseOptions::new())
-                .expect("The URL of a response parses");
             this.final_url_origin.replace(Some(final_url.origin()));
 
             this.pending_data.borrow_mut().clear();
@@ -365,7 +364,7 @@ impl EventSource {
             this.event_type.borrow_mut().clear();
             *this.last_event_id_buffer.borrow_mut() = this.last_event_id.borrow().clone();
 
-            let body = response.body().expect("the response's body is not null");
+            let body = response.body.clone().expect("the response's body is not null");
             incrementally_read(
                 vm,
                 &body,

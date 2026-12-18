@@ -10,29 +10,15 @@
 #include <LibWeb/Fetch/Infrastructure/HTTP/Bodies.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>
 #include <LibWeb/Streams/ReadableStream.h>
-#include <LibWebCommon/Fetch/Infrastructure/HTTP/MIME.h>
 
 namespace Web::Fetch::Infrastructure {
 
 extern "C" {
 
 // Called by Bindings/Rust/src/fetch/infrastructure/http/response_view.rs.
-bool web_fetch_response_is_network_error(ResponseView*);
-bool web_fetch_response_aborted(ResponseView*);
-u16 web_fetch_response_status(ResponseView*);
-void web_fetch_response_status_message(ResponseView*, void* bytes, void (*on_bytes)(void*, ReadonlyBytes));
-bool web_fetch_response_get_header(ResponseView*, ReadonlyBytes name, void* bytes, void (*on_bytes)(void*, ReadonlyBytes));
-void web_fetch_response_sort_and_combine(ResponseView*, void* headers, void (*on_header)(void*, ReadonlyBytes name, ReadonlyBytes value));
-bool web_fetch_response_extract_length(ResponseView*, u64* out_length);
 bool web_fetch_response_has_content_coding(ResponseView*);
-bool web_fetch_response_is_cors_same_origin(ResponseView*);
-FlatPtr web_fetch_response_extract_mime_type(ResponseView*);
-FlatPtr web_fetch_response_url(ResponseView*, bool exclude_fragment);
-void web_fetch_response_parsed_url(ResponseView*, void* url, void (*on_url)(void*, URL::FFI::RustUrl const*));
 ResponseView* web_fetch_response_unsafe_response(ResponseView*);
 u8 web_fetch_response_parse_referrer_policy(ResponseView*);
-bool web_fetch_response_has_body(ResponseView*);
-FlatPtr web_fetch_response_network_error_message(ResponseView*);
 }
 
 GC_DEFINE_ALLOCATOR(ResponseView);
@@ -106,50 +92,6 @@ GC::Ref<ResponseView> ResponseView::clone(HTML::EnvironmentSettingsObject& setti
     return create(m_record->clone(), body_view);
 }
 
-bool web_fetch_response_is_network_error(ResponseView* response)
-{
-    return response->is_network_error();
-}
-
-bool web_fetch_response_aborted(ResponseView* response)
-{
-    return response->aborted();
-}
-
-u16 web_fetch_response_status(ResponseView* response)
-{
-    return response->status();
-}
-
-void web_fetch_response_status_message(ResponseView* response, void* bytes, void (*on_bytes)(void*, ReadonlyBytes))
-{
-    on_bytes(bytes, response->status_message().bytes());
-}
-
-bool web_fetch_response_get_header(ResponseView* response, ReadonlyBytes name, void* bytes, void (*on_bytes)(void*, ReadonlyBytes))
-{
-    auto value = response->header_list()->get(StringView { name });
-    if (!value.has_value())
-        return false;
-    on_bytes(bytes, value->bytes());
-    return true;
-}
-
-void web_fetch_response_sort_and_combine(ResponseView* response, void* headers, void (*on_header)(void*, ReadonlyBytes name, ReadonlyBytes value))
-{
-    for (auto const& header : response->header_list()->sort_and_combine())
-        on_header(headers, header.name.bytes(), header.value.bytes());
-}
-
-bool web_fetch_response_extract_length(ResponseView* response, u64* out_length)
-{
-    auto length = response->header_list()->extract_length();
-    if (!length.has<u64>())
-        return false;
-    *out_length = length.get<u64>();
-    return true;
-}
-
 // Reads the unsafe response's header list, since a filtered one may leave Content-Encoding out.
 bool web_fetch_response_has_content_coding(ResponseView* response)
 {
@@ -164,36 +106,6 @@ bool web_fetch_response_has_content_coding(ResponseView* response)
     return false;
 }
 
-bool web_fetch_response_is_cors_same_origin(ResponseView* response)
-{
-    return response->is_cors_same_origin();
-}
-
-FlatPtr web_fetch_response_extract_mime_type(ResponseView* response)
-{
-    auto mime_type = extract_mime_type(response->header_list());
-    if (!mime_type.has_value())
-        return 0;
-    return Utf16String::from_utf8(mime_type->serialized()).into_raw();
-}
-
-FlatPtr web_fetch_response_url(ResponseView* response, bool exclude_fragment)
-{
-    auto url = response->url();
-    if (!url.has_value())
-        return 0;
-    return Utf16String::from_utf8(url->serialize(exclude_fragment ? URL::ExcludeFragment::Yes : URL::ExcludeFragment::No)).into_raw();
-}
-
-void web_fetch_response_parsed_url(ResponseView* response, void* url, void (*on_url)(void*, URL::FFI::RustUrl const*))
-{
-    auto response_url = response->url();
-    if (!response_url.has_value())
-        return;
-    auto rust_url = response_url->to_rust();
-    on_url(url, &rust_url);
-}
-
 ResponseView* web_fetch_response_unsafe_response(ResponseView* response)
 {
     return response->unsafe_response().ptr();
@@ -202,19 +114,6 @@ ResponseView* web_fetch_response_unsafe_response(ResponseView* response)
 u8 web_fetch_response_parse_referrer_policy(ResponseView* response)
 {
     return to_underlying(ReferrerPolicy::parse_a_referrer_policy_from_a_referrer_policy_header(response->record()));
-}
-
-bool web_fetch_response_has_body(ResponseView* response)
-{
-    return response->body() != nullptr;
-}
-
-FlatPtr web_fetch_response_network_error_message(ResponseView* response)
-{
-    auto const& message = response->network_error_message();
-    if (!message.has_value())
-        return 0;
-    return Utf16String::from_utf8(*message).into_raw();
 }
 
 }

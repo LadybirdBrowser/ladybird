@@ -207,13 +207,14 @@ pub unsafe extern "C" fn web_rust_fetch_method_process_response(
         return;
     }
 
+    let record = response.describe();
     let relevant_realm = fetch_call.relevant_realm;
     let promise = fetch_call.promise;
 
     // AD-HOC: Promise reactions need an execution context and incumbent callback settings.
     with_temporary_execution_context_and_callbacks(relevant_realm, || {
         // 2. If response’s aborted flag is set, then:
-        if response.aborted() {
+        if record.aborted {
             // 1. Let deserializedError be the result of deserialize a serialized abort reason given controller’s
             //    serialized abort reason and relevantRealm.
             // SAFETY: The controller is live, and holds the record, which nothing can replace while it is deserialized.
@@ -239,17 +240,18 @@ pub unsafe extern "C" fn web_rust_fetch_method_process_response(
         }
 
         // 3. If response is a network error, then reject p with a TypeError and abort these steps.
-        if response.is_network_error() {
-            let message = response
-                .network_error_message()
-                .unwrap_or_else(|| Utf16String::from_ascii(b"Response is a network error"));
+        if record.is_network_error() {
+            let message = record.network_error_message.as_deref().map_or_else(
+                || Utf16String::from_ascii(b"Response is a network error"),
+                Utf16String::from_utf8,
+            );
             promise.reject_with_exception(vm, Exception::TypeError(message));
             return;
         }
 
         // 4. Set responseObject to the result of creating a Response object, given response, "immutable", and
         //    relevantRealm.
-        let response_object = Response::create(vm, response, Guard::Immutable);
+        let response_object = Response::create_with_record(vm, record, Some(response), Guard::Immutable);
         fetch_call.response_object.set(Some(response_object));
 
         // 5. Resolve p with responseObject.

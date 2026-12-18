@@ -135,6 +135,34 @@ impl<E: Embedder> Response<E> {
         }
     }
 
+    /// https://fetch.spec.whatwg.org/#concept-network-error
+    /// NB: The body info of a response stays with the engine, which only sets the body sizes of a response with a body,
+    ///     so a response whose other fields are those of a network error has the body info of one.
+    pub fn is_network_error(&self) -> bool {
+        // A network error is a response whose type is "error", status is 0, status message is the empty byte sequence,
+        // header list is « », body is null, and body info is a new response body info.
+        self.r#type == ResponseType::Error
+            && self.status == 0
+            && self.status_message.is_empty()
+            && self.header_list.borrow().is_empty()
+            && self.body.is_none()
+    }
+
+    /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#cors-same-origin
+    pub fn is_cors_same_origin(&self) -> bool {
+        // A response whose type is "basic", "cors", or "default" is CORS-same-origin.
+        matches!(
+            self.r#type,
+            ResponseType::Basic | ResponseType::Cors | ResponseType::Default
+        )
+    }
+
+    /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#cors-cross-origin
+    pub fn is_cors_cross_origin(&self) -> bool {
+        // A response whose type is "opaque" or "opaqueredirect" is CORS-cross-origin.
+        matches!(self.r#type, ResponseType::Opaque | ResponseType::OpaqueRedirect)
+    }
+
     /// https://fetch.spec.whatwg.org/#concept-response-url
     pub fn url(&self) -> Option<&Url> {
         // A response has an associated URL. It is a pointer to the last URL in response’s URL list and null if
