@@ -22,12 +22,22 @@ public:
     using GetTheParent = RustEventTarget* (*)(RustInterfaceCell * owner);
     using EventListenerListChanged = void (*)(RustInterfaceCell* owner);
 
+    // NB: What every owner of one Rust type has in common, which libweb_rust keeps in a static of the type, so that
+    //     the target holds one pointer to it rather than a copy of each part. Laid out as EventTargetOwnerSteps in
+    //     Bindings/Rust/src/bindings/event_target.rs.
+    struct OwnerSteps {
+        u16 interface_name;
+        GetTheParent get_the_parent;
+        EventListenerListChanged event_listener_list_changed;
+    };
+
     static GC::Ref<RustEventTarget> create();
 
-    void set_owner(InterfaceName, RustInterfaceCell&, GetTheParent);
-    void set_event_listener_list_changed_steps(EventListenerListChanged steps)
+    void set_owner(RustInterfaceCell&, OwnerSteps const&);
+    void set_event_listener_list_changed_steps(OwnerSteps const& steps)
     {
-        m_event_listener_list_changed = steps;
+        VERIFY(steps.event_listener_list_changed);
+        m_owner_steps = &steps;
         set_event_target_core_flag(DOM::RustFFI::EVENT_TARGET_HAS_EVENT_LISTENER_LIST_CHANGED_STEPS);
     }
 
@@ -40,10 +50,8 @@ private:
     virtual RustInterfaceCell* rust_interface_owner(InterfaceName&) override;
     virtual void visit_edges(Visitor&) override;
 
-    InterfaceName m_owner_interface_name { InterfaceName::Unknown };
     GC::Ptr<RustInterfaceCell> m_owner;
-    GetTheParent m_get_the_parent { nullptr };
-    EventListenerListChanged m_event_listener_list_changed { nullptr };
+    OwnerSteps const* m_owner_steps { nullptr };
 };
 
 }
