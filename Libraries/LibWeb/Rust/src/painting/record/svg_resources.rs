@@ -196,6 +196,47 @@ impl<O: Observer> PaintRecorder<'_, O> {
         let Some(resource_box) = self.first_child_paintable_of_kind(target, resource_kind) else {
             return;
         };
+        self.record_svg_resource_box_content(
+            target,
+            resource_box,
+            draws_clip_path_geometry,
+            producer,
+            target_to_enclosing_space,
+            consumer_clip_rect,
+        );
+    }
+
+    /// Records the content of `mask_box`, the box of the SVG mask that a mask layer of `target`, a CSS box, names, as
+    /// the image of that layer: clipped to its masking area.
+    pub(crate) fn record_css_mask_layer_svg_mask(&mut self, target: NodeSlotId, mask_box: NodeSlotId) {
+        let Some(area) = crate::painting::svg_masking::css_box_mask_area(self.source, target, mask_box) else {
+            return;
+        };
+        if area.is_empty() {
+            return;
+        }
+        let device_area = self.converter.enclosing_device_rect(area).to_float();
+        self.record_with_inline_clips(&[PendingInlineClip::intersecting_float_rect(device_area)], |this| {
+            this.record_svg_resource_box_content(
+                target,
+                mask_box,
+                false,
+                "svg-mask-layer",
+                AffineTransform::identity(),
+                device_area,
+            );
+        });
+    }
+
+    fn record_svg_resource_box_content(
+        &mut self,
+        target: NodeSlotId,
+        resource_box: NodeSlotId,
+        draws_clip_path_geometry: bool,
+        producer: &'static str,
+        target_to_enclosing_space: AffineTransform,
+        consumer_clip_rect: FloatRect,
+    ) {
         let content_units_object_bbox =
             crate::painting::paintable_geometry::committed_svg_resource_content_units_are_object_bounding_box(
                 self.source,

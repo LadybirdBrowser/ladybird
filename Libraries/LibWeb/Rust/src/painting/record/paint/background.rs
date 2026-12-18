@@ -371,20 +371,47 @@ fn paint_background_layers<O: Observer>(
 
     let mut painted_mask_layer = false;
 
+    let source = recorder.source;
+    let layer_clip_rect = |layer: &ResolvedBackgroundLayer<'_>| {
+        // https://drafts.fxtf.org/css-masking-1/#the-mask-clip
+        // NB: mask-clip determines the mask painting area of mask layer images that do not reference a mask element.
+        //     A layer that names one paints as the mask element draws it, clipped to its masking area alone.
+        if let Some(mask_box) = layer.svg_mask {
+            let mut rect = border_box.rect;
+            if let Some(mask_area) = crate::painting::svg_masking::css_box_mask_area(source, paintable, mask_box) {
+                rect.unite(mask_area);
+            }
+            return rect;
+        }
+        let mut rect = background_box_for(layer.clip, border_box, padding, border).rect;
+        if !layer.clip_follows_corners {
+            crate::painting::visual_context::node_values::include_mask_overflow(source, paintable, &mut rect);
+        }
+        rect
+    };
+    // https://drafts.fxtf.org/css-masking-1/#the-mask-composite
+    // NB: The masking area of a mask element can reach past the painting area of the other layers, so a composite
+    //     that erases what a layer leaves uncovered erases over the area of all of them.
+    let all_layers_rect = layers
+        .iter()
+        .any(|layer| layer.svg_mask.is_some())
+        .then(|| {
+            layers.iter().map(layer_clip_rect).reduce(|mut all, rect| {
+                all.unite(rect);
+                all
+            })
+        })
+        .flatten()
+        .map(|rect| converter.rounded_device_rect(rect));
+
     // Background layers are ordered front-to-back, so we paint them in reverse.
     for layer in layers.iter().rev() {
         if omit_text_clipped && layer.clip == css_enums::background_box::TEXT {
             continue;
         }
         let clip_box = background_box_for(layer.clip, border_box, padding, border);
-        let mut css_clip_rect = clip_box.rect;
-        if !layer.clip_follows_corners {
-            crate::painting::visual_context::node_values::include_mask_overflow(
-                recorder.source,
-                paintable,
-                &mut css_clip_rect,
-            );
-        }
+        let css_clip_rect = layer_clip_rect(layer);
+        let clips_to_mask_clip = layer.svg_mask.is_none();
         let unshrunken_clip_rect = converter.rounded_device_rect(css_clip_rect);
         let mut clip_rect = unshrunken_clip_rect;
         if !is_root_element && layer.mask_composite.is_none() && layer.clip == css_enums::background_box::BORDER_BOX {
@@ -438,7 +465,7 @@ fn paint_background_layers<O: Observer>(
         let mut layer_inline_clips = Vec::new();
         if !is_root_element {
             let unshrunken_clip_float_rect = unshrunken_clip_rect.to_float();
-            if layer.clip_follows_corners {
+            if layer.clip_follows_corners && clips_to_mask_clip {
                 let corner_radii = clip_box.radii.corners_unconditionally(&converter);
                 if let Some(clip) = contour_clip(css_clip_rect) {
                     layer_inline_clips.push(PendingInlineClip::intersecting_path(&clip.path, clip.fill_rule));
@@ -454,13 +481,26 @@ fn paint_background_layers<O: Observer>(
 
         let layer_erases_uncovered_destination =
             operator_erases_destination_outside_the_drawn_geometry(compositing_and_blending_operator);
-        if layer_erases_uncovered_destination || layer.mask_luminance {
+        if layer_erases_uncovered_destination || layer.mask_luminance || layer.svg_mask.is_some() {
             // https://drafts.fxtf.org/css-masking-1/#the-mask-composite
             // The composite must erase the accumulated mask outside the drawn geometry, but only
             // within the layer's clip: the layer plays as an isolated group composited with the
             // operator, and the command's own clip bounds the erase. The group takes the layer's
             // inline clips as its own, so a rounded clip bounds the erase to the box's curve.
-            recorder.record_with_inline_clips(&layer_inline_clips, |recorder| {
+            // NB: Where the layers of a mask element reach past this layer's clip, the erase covers them all, and the
+            //     layer's inline clips bound its content alone.
+            let all_layers_clip = all_layers_rect
+                .filter(|_| layer_erases_uncovered_destination)
+                .map(|rect| [PendingInlineClip::intersecting_float_rect(rect.to_float())]);
+            let (group_clips, content_clips, group_rect) = match &all_layers_clip {
+                Some(clip) => (
+                    &clip[..],
+                    &layer_inline_clips[..],
+                    all_layers_rect.unwrap_or(unshrunken_clip_rect),
+                ),
+                None => (&layer_inline_clips[..], &[][..], unshrunken_clip_rect),
+            };
+            recorder.record_with_inline_clips(group_clips, |recorder| {
                 let mut group = recorder.recorder.begin_isolated_group();
                 // https://drafts.fxtf.org/css-masking-1/#the-mask-mode
                 // luminance: The luminance values of the mask layer image should be used as the mask values.
@@ -476,23 +516,27 @@ fn paint_background_layers<O: Observer>(
                     // NB: A layer image that draws nothing still masks the fill away.
                     recorder.recorder.fill_rect_transparent(unshrunken_clip_rect);
                 }
-                recorder.trace_paint(Operation::Named(Some(paintable), "mask-layer"), |recorder| {
-                    if layer.image.is_some() {
-                        paint_image_layer(
-                            recorder,
-                            paintable,
-                            layer,
-                            inputs.image_rendering,
-                            css_clip_rect,
-                            clip_rect,
-                            ImageBlend::NORMAL,
-                            inputs.visible_device_rect,
-                        );
-                    }
+                recorder.record_with_inline_clips(content_clips, |recorder| {
+                    recorder.trace_paint(Operation::Named(Some(paintable), "mask-layer"), |recorder| {
+                        if layer.image.is_some() {
+                            paint_image_layer(
+                                recorder,
+                                paintable,
+                                layer,
+                                inputs.image_rendering,
+                                css_clip_rect,
+                                clip_rect,
+                                ImageBlend::NORMAL,
+                                inputs.visible_device_rect,
+                            );
+                        } else if let Some(mask_box) = layer.svg_mask {
+                            recorder.record_css_mask_layer_svg_mask(paintable, mask_box);
+                        }
+                    });
                 });
                 recorder.recorder.finish_isolated_group(
                     group,
-                    unshrunken_clip_rect.to_float(),
+                    group_rect.to_float(),
                     compositing_and_blending_operator,
                     if layer.mask_luminance {
                         MaskKind::Luminance

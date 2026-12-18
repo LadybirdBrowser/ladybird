@@ -25,6 +25,31 @@ pub(crate) fn first_child_paintable_of_kind(
     arena.paintable_row_is_populated(node).then_some(node)
 }
 
+/// The masking area of `mask_box`, the box of a mask that a mask layer of `target`, a CSS box, names, in absolute layout
+/// pixels.
+pub(crate) fn css_box_mask_area(
+    arena: &impl PaintRead,
+    target: NodeSlotId,
+    mask_box: NodeSlotId,
+) -> Option<CssPixelRect> {
+    let area = paintable_geometry::committed_svg_mask_area_in_target_user_space(arena, mask_box)?;
+    // A CSS box's user space has its origin at the top left of its border box.
+    let origin = paintable_geometry::absolute_border_box_rect(arena, target).location();
+    Some(css_pixel_rect_of(area).translated_by(origin))
+}
+
+/// The box of the mask that the mask layer at `index` of `target`, a CSS box with more than one mask layer, names.
+pub(crate) fn css_mask_layer_box(arena: &impl PaintRead, target: NodeSlotId, index: usize) -> Option<NodeSlotId> {
+    if index >= u32::BITS as usize {
+        return None;
+    }
+    arena.children(target).find(|&node| {
+        arena.node_kind_if_live(node) == Some(NodeKind::SVGMaskBox)
+            && arena.paintable_row_is_populated(node)
+            && paintable_geometry::committed_svg_css_mask_layers(arena, node) & (1 << index) != 0
+    })
+}
+
 /// The transform from objectBoundingBox content units of `resource_box`, a mask, clip path or pattern box, to the user
 /// space of the element it was laid out for.
 pub(crate) fn object_bounding_box_content_units_transform(
@@ -261,6 +286,12 @@ pub(crate) fn mask_kind(arena: &impl PaintRead, target: NodeSlotId) -> MaskKind 
     let Some(mask_box) = first_child_paintable_of_kind(arena, target, NodeKind::SVGMaskBox) else {
         return MaskKind::Alpha;
     };
+    mask_type_kind(arena, mask_box)
+}
+
+/// What the mask of `mask_box` masks by as its mask-type gives it.
+pub(crate) fn mask_type_kind(arena: &impl PaintRead, mask_box: NodeSlotId) -> MaskKind {
+    use crate::css::css_enums::keyword;
     let Some(style) = arena.node_style_if_live(mask_box) else {
         return MaskKind::Alpha;
     };

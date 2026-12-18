@@ -311,6 +311,14 @@ pub(crate) fn committed_svg_mask_area_in_target_user_space(
     })
 }
 
+/// The mask layers of the CSS box that a mask box was laid out for that paint the mask, one bit per layer.
+pub(crate) fn committed_svg_css_mask_layers(arena: &impl GeometryRead, slot: NodeSlotId) -> u32 {
+    arena.with_committed_fragment_link(slot, |link| {
+        link.and_then(|link| link.fragment.svg().map(|svg| svg.facts.css_mask_layers))
+            .unwrap_or_default()
+    })
+}
+
 /// The object bounding box of the element that a mask, clip path or pattern box was laid out for, as the box committed
 /// it, in that element's user space.
 pub(crate) fn committed_object_bounding_box_of_svg_resource_target(

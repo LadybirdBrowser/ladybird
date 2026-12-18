@@ -1104,6 +1104,9 @@ struct StyleNodeTables {
     svg_points: CowMap<StyleNodeID, std::sync::Arc<[super::svg_formatting_context::FfiFloatPoint]>>,
     /// One entry per addressable character covered by a text positioning element's attribute lists.
     svg_text_positions: CowMap<StyleNodeID, std::sync::Arc<[super::svg_formatting_context::FfiSvgTextPosition]>>,
+    /// The masks the mask layers of a CSS box with more than one mask layer name, one atom per layer, as its style
+    /// publication named them.
+    css_box_mask_layer_references: CowMap<StyleNodeID, std::sync::Arc<[u32]>>,
     /// The elements carrying each anchor name, in tree order. The DOM's registry republishes a
     /// name's list whenever it changes.
     anchor_name_elements: CowMap<ScopedAnchorName, Vec<StyleNodeID>>,
@@ -2780,6 +2783,7 @@ impl LayoutNodeArena {
             math_attribute_facts,
             svg_points,
             svg_text_positions,
+            css_box_mask_layer_references,
             anchor_name_elements,
             implicit_anchor_elements,
             implicit_anchor_candidates,
@@ -2797,6 +2801,7 @@ impl LayoutNodeArena {
             let removed_svg_attribute_facts = svg_attribute_facts.remove(&style_node);
             svg_points.remove(&style_node);
             svg_text_positions.remove(&style_node);
+            let removed_mask_layer_references = css_box_mask_layer_references.remove(&style_node);
             math_attribute_facts.remove(&style_node);
             implicit_anchor_elements.retain(|element, anchor| *element != style_node && *anchor != style_node);
             let removed_implicit_anchor = implicit_anchor_candidates.remove(&style_node);
@@ -2814,6 +2819,9 @@ impl LayoutNodeArena {
                     [0; PUBLISHED_REFERENCE_ATOM_COUNT],
                     Self::published_reference_atoms(&removed),
                 );
+            }
+            if let Some(removed) = removed_mask_layer_references {
+                self.retain_published_reference_atom_list(&[], &removed);
             }
         } else if writing_suggestion
             .as_ref()
@@ -3991,6 +3999,30 @@ impl LayoutNodeArena {
         self.retain_published_reference_atoms(retained, replaced);
     }
 
+    /// Replace the masks the mask layers of a CSS box with more than one mask layer name.
+    pub(crate) fn set_style_node_css_box_mask_layer_references(
+        &mut self,
+        style_node: StyleNodeID,
+        references: Box<[u32]>,
+    ) {
+        let published = &mut self.style_node_tables.css_box_mask_layer_references;
+        let replaced = if references.iter().all(|&atom| atom == 0) {
+            published.remove(&style_node)
+        } else {
+            published.insert(style_node, references.clone().into())
+        };
+        self.retain_published_reference_atom_list(&references, replaced.as_deref().unwrap_or_default());
+    }
+
+    /// The masks the mask layers of a CSS box with more than one mask layer name, one atom per layer, or none where the
+    /// box has no such layers.
+    pub(crate) fn style_node_css_box_mask_layer_references(&self, style_node: StyleNodeID) -> &[u32] {
+        self.style_node_tables
+            .css_box_mask_layer_references
+            .get(&style_node)
+            .map_or(&[], |references| references)
+    }
+
     /// Replace only the clip paths the styles of an element's `::before` and `::after` name.
     pub(crate) fn set_style_node_pseudo_element_clip_path_references(
         &mut self,
@@ -4070,6 +4102,21 @@ impl LayoutNodeArena {
                 engine.retain_published_atom(crate::css::style::index::StyleAtomID(atom));
             }
             for atom in released {
+                engine.release_published_atom(crate::css::style::index::StyleAtomID(atom));
+            }
+        });
+    }
+
+    /// As [`Self::retain_published_reference_atoms`], for a list of atoms of any length.
+    fn retain_published_reference_atom_list(&mut self, retained: &[u32], released: &[u32]) {
+        if retained == released || !self.has_style_engine() {
+            return;
+        }
+        self.with_style_engine(|engine| {
+            for &atom in retained {
+                engine.retain_published_atom(crate::css::style::index::StyleAtomID(atom));
+            }
+            for &atom in released {
                 engine.release_published_atom(crate::css::style::index::StyleAtomID(atom));
             }
         });

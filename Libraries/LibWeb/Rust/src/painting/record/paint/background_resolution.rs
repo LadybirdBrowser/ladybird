@@ -64,6 +64,10 @@ struct ComputedLayer<'a> {
     mask_composite: u8,
     // Whether a mask layer's image masks by its luminance rather than its alpha.
     mask_luminance: bool,
+    // Whether a mask layer has mask-mode: match-source, which masks by the mask-type of an SVG mask it names.
+    mask_mode_matches_source: bool,
+    // Whether a mask layer names an SVG mask by URL, in a box with more than one mask layer.
+    names_svg_mask: bool,
 }
 
 pub(crate) struct ResolvedBackgroundLayer<'a> {
@@ -80,6 +84,8 @@ pub(crate) struct ResolvedBackgroundLayer<'a> {
     pub compositing_and_blending_operator: CompositingAndBlendingOperator,
     pub mask_composite: Option<CompositingAndBlendingOperator>,
     pub mask_luminance: bool,
+    /// The box of the SVG mask that the layer paints, rather than an image.
+    pub svg_mask: Option<NodeSlotId>,
 }
 
 pub(crate) struct ResolvedBackground<'a> {
@@ -537,6 +543,8 @@ fn computed_background_layers(style: ComputedValuesView<'_>, facts_owner: NodeSl
             size: computed_layer_size(cycled(&size_items, index)),
             mask_composite: css_enums::compositing_operator::ADD,
             mask_luminance: false,
+            mask_mode_matches_source: false,
+            names_svg_mask: false,
         });
     }
     layers
@@ -582,6 +590,7 @@ fn computed_mask_layers(style: ComputedValuesView<'_>, facts_owner: NodeSlotId) 
     let repeat_items = items(&mask.mask_repeat);
     let size_items = items(&mask.mask_size);
     let mode_items = items(&mask.mask_mode);
+    let names_svg_masks = style_queries::is_multi_layer_mask_with_url(mask);
 
     let mut layers = Vec::with_capacity(image_items.len());
     for (index, image_item) in image_items.iter().enumerate() {
@@ -614,6 +623,8 @@ fn computed_mask_layers(style: ComputedValuesView<'_>, facts_owner: NodeSlotId) 
             // match-source: If the <mask-reference> of the mask-image property is of type <image>, the alpha values
             // of the mask layer image should be used as the mask values.
             mask_luminance: keyword_of(cycled(&mode_items, index)) == css_enums::keyword::LUMINANCE,
+            mask_mode_matches_source: keyword_of(cycled(&mode_items, index)) == css_enums::keyword::MATCH_SOURCE,
+            names_svg_mask: names_svg_masks && matches!(image_item, StyleValueData::Url { .. }),
         });
     }
     layers
@@ -660,7 +671,7 @@ fn resolve_layers<'a, O: Observer>(
     // A mask reference that is an empty image (zero width or zero height), that fails to download, is not a reference
     // to an mask element, is non-existent, or that cannot be displayed (e.g. because it is not in a supported image
     // format) still counts as an image layer of transparent black.
-    for layer in layers {
+    for (layer_index, layer) in layers.into_iter().enumerate() {
         let is_mask = matches!(layer_type, LayerType::Mask);
         let blend_mode = mix_blend_mode_to_compositing_and_blending_operator(layer.blend_mode);
         let mask_composite = is_mask.then(|| mask_composite_to_compositing_and_blending_operator(layer.mask_composite));
@@ -682,10 +693,44 @@ fn resolve_layers<'a, O: Observer>(
                 compositing_and_blending_operator: blend_mode,
                 mask_composite,
                 mask_luminance: false,
+                svg_mask: None,
             });
         };
 
         let Some(mut image) = layer.image else {
+            // https://drafts.fxtf.org/css-masking-1/#the-mask-image
+            // A <mask-source> is a reference to a mask element, which paints as the mask layer image.
+            if let Some(index) = layer.names_svg_mask.then_some(layer_index)
+                && let Some(mask_box) =
+                    crate::painting::svg_masking::css_mask_layer_box(recorder.source, paintable, index)
+            {
+                // https://drafts.fxtf.org/css-masking-1/#the-mask-mode
+                // match-source: If the <mask-reference> of the mask-image property is of type <mask-source>, the value
+                // specified by the referenced mask element's mask-type property must be used.
+                let mask_luminance = layer.mask_luminance
+                    || (layer.mask_mode_matches_source
+                        && matches!(
+                            crate::painting::svg_masking::mask_type_kind(recorder.source, mask_box),
+                            libgfx_rust::MaskKind::Luminance
+                        ));
+                resolved_layers.push(ResolvedBackgroundLayer {
+                    image: None,
+                    attachment: 0,
+                    clip: layer.clip,
+                    clip_follows_corners: layer.clip_follows_corners,
+                    position_x: CssPixels::from_raw(0),
+                    position_y: CssPixels::from_raw(0),
+                    background_positioning_area: CssPixelRect::default(),
+                    image_rect: CssPixelRect::default(),
+                    repeat_x: repetition::NO_REPEAT,
+                    repeat_y: repetition::NO_REPEAT,
+                    compositing_and_blending_operator: blend_mode,
+                    mask_composite,
+                    mask_luminance,
+                    svg_mask: Some(mask_box),
+                });
+                continue;
+            }
             transparent_mask_layer(&mut resolved_layers);
             continue;
         };
@@ -885,6 +930,7 @@ fn resolve_layers<'a, O: Observer>(
             compositing_and_blending_operator: blend_mode,
             mask_composite,
             mask_luminance: layer.mask_luminance,
+            svg_mask: None,
         });
     }
 

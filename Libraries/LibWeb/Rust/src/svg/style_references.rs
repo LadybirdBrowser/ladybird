@@ -11,16 +11,20 @@ use crate::css::computed_value_types::{ComputedSvgPaint, SVG_PAINT_URL};
 use crate::css::computed_value_views::{ComputedValuesView, StyleRecordGroups};
 use crate::css::style::host_atoms;
 use crate::css::style::index::StyleAtomID;
+use crate::css::style::tree::StyleNodeID;
 use crate::css::style_value::{RetainedString, StyleValueData};
+use crate::dom::hooks::encoding_parse_url;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
-use crate::layout::layout_changes::set_svg_style_references;
+use crate::html::speculative_html_parser::document_url;
+use crate::layout::layout_changes::{set_css_box_mask_layer_references, set_svg_style_references};
 use crate::layout::svg_formatting_context::SvgAttributeFacts;
 use crate::painting::style_queries::{SEPARATOR_COMMA, handle_value};
 use crate::render_state::DocumentHost;
 use crate::stage::MainThread;
 use crate::svg::referrers::set_referenced_marker_ids;
+use liburl_rust::url::ExcludeFragment;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
@@ -130,6 +134,10 @@ fn reference_fragment_atom(host: &DocumentHost, url: Option<&RetainedString>) ->
     };
     let mut units = Vec::new();
     url.units().append_to(&mut units);
+    reference_fragment_atom_of_units(host, &units)
+}
+
+fn reference_fragment_atom_of_units(host: &DocumentHost, units: &[u16]) -> u32 {
     let Some(fragment_offset) = units.iter().position(|&unit| unit == u16::from(b'#')) else {
         return 0;
     };
@@ -140,6 +148,71 @@ fn reference_fragment_atom(host: &DocumentHost, url: Option<&RetainedString>) ->
     let fragment = ak::Utf16FlyString::from_utf16(&fragment);
     // SAFETY: The name is a live Utf16FlyString.
     unsafe { host_atoms::intern(host, fragment.raw_identity()) }.0
+}
+
+/// The atoms of the masks that the mask layers of the CSS box of `element` name, one per layer, or 0 for a layer that
+/// names no mask in the element's document. Empty unless the box has more than one mask layer and one of them names a
+/// mask by URL: a lone mask layer is published as the mask reference of [`set_svg_style_references`].
+///
+/// # Safety
+///
+/// `host` must be the host of the element's document, and the call must be made on the main thread.
+pub(crate) unsafe fn css_box_mask_layer_reference_atoms(host: &DocumentHost, element: StyleNodeID) -> Box<[u32]> {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    let Some(node) = host.engine_memo().style_nodes.node(element) else {
+        return Box::default();
+    };
+    mask_layer_reference_atoms(&mut main_thread, host, node)
+}
+
+/// See [`css_box_mask_layer_reference_atoms`].
+fn mask_layer_reference_atoms(main_thread: &mut MainThread<'_>, host: &DocumentHost, node: NodeRef) -> Box<[u32]> {
+    let urls: Vec<Option<Vec<u16>>> = {
+        let read = node.read(main_thread);
+        let Some(style) = read
+            .as_element()
+            .and_then(|element| element.installed_style())
+            .map(|record| record.computed_values())
+        else {
+            return Box::default();
+        };
+        let mask = style.mask();
+        if !crate::painting::style_queries::is_multi_layer_mask_with_url(mask) {
+            return Box::default();
+        }
+        let Some(value) = handle_value(&mask.mask_image) else {
+            return Box::default();
+        };
+        crate::painting::style_queries::comma_items(value)
+            .iter()
+            .map(|item| {
+                url_of(item).map(|url| {
+                    let mut units = Vec::new();
+                    url.units().append_to(&mut units);
+                    units
+                })
+            })
+            .collect()
+    };
+    let document = node.document();
+    let document_url = document_url(document.cell());
+    let document_url = document_url.serialize(ExcludeFragment::Yes);
+    urls.into_iter()
+        .map(|url| {
+            let Some(url) = url else {
+                return 0;
+            };
+            // NB: Only a mask in the element's own document can be referenced.
+            let is_local = url.first() == Some(&u16::from(b'#'))
+                || encoding_parse_url(main_thread, node, &ak::Utf16String::from_utf16(&url))
+                    .is_some_and(|resolved| resolved.serialize(ExcludeFragment::Yes) == document_url);
+            if !is_local {
+                return 0;
+            }
+            reference_fragment_atom_of_units(host, &url)
+        })
+        .collect()
 }
 
 /// The atoms of the resources the SVG element `element` names in its style.
@@ -193,7 +266,19 @@ fn style_references_differ(element: NodeRef, old: ComputedValuesView<'_>, new: O
         return false;
     }
     let markable = is_markable(element.class_id());
+    fn mask_layer_urls(style: Option<ComputedValuesView<'_>>) -> Vec<Option<&RetainedString>> {
+        style
+            .and_then(|style| handle_value(&style.mask().mask_image))
+            .map(|value| {
+                crate::painting::style_queries::comma_items(value)
+                    .iter()
+                    .map(|item| url_of(item))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
     style_reference_urls(Some(old), markable) != style_reference_urls(new, markable)
+        || mask_layer_urls(Some(old)) != mask_layer_urls(new)
 }
 
 /// Writes the atoms of the resources the style of the SVG element `element` names into `facts`.
@@ -247,10 +332,22 @@ pub unsafe extern "C" fn rust_svg_publish_style_references(
         .as_element()
         .and_then(|element| element.installed_style())
         .map(|record| record.computed_values());
-    let atoms = style_reference_atoms(host, element, style);
-    set_svg_style_references(host, style_node, atoms);
+    let mut atoms = style_reference_atoms(host, element, style);
     let differ =
         old.is_some_and(|old| style_references_differ(element, ComputedValuesView::of_record_groups(old), style));
+    // NB: An outermost svg element is a CSS box to its mask, so its mask layers name masks as a CSS box's do.
+    let mask_layer_references = if element.class_id() == NodeClassId::SVGSVGElement
+        && crate::dom::svg_graphics_element::owner_svg_element(element).is_none()
+    {
+        mask_layer_reference_atoms(&mut main_thread, host, element)
+    } else {
+        Box::default()
+    };
+    if !mask_layer_references.is_empty() {
+        atoms[0] = 0;
+    }
+    set_svg_style_references(host, style_node, atoms);
+    set_css_box_mask_layer_references(host, style_node, mask_layer_references);
     note_referenced_marker_ids(&mut main_thread, host, element, atoms);
     differ
 }
