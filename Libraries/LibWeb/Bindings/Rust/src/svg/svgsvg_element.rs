@@ -12,7 +12,7 @@ use libweb_rust::svg_animation;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::DomNode;
-use crate::bindings::interface::{Ref, allocate};
+use crate::bindings::interface::{Ref, allocate, upcast, wrap};
 use crate::bindings::world::BrandedCallContext;
 use crate::dom::node_list::NodeList;
 use crate::geometry::dictionaries::DOMMatrix2DInit;
@@ -32,12 +32,16 @@ use crate::svg::svg_transform::{self, SVGTransform};
 use crate::svg::svg_transform_list;
 
 // https://svgwg.org/svg2-draft/struct.html#__svg__SVGSVGElement__currentTranslate
-pub(crate) fn current_translate(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<DOMPointReadOnly>> {
+pub(crate) fn current_translate(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<DOMPointReadOnly>> {
     // On getting currentTranslate, the SVGSVGElement object's current translate point object is returned.
     // NB: The element keeps the point with the objects of its reflecting IDL attributes, under the name of this one.
-    Ok(reflected_object(this, "currentTranslate", 0, None, |vm, _, _| {
-        allocate(vm, |_| DOMPointReadOnly::new(0.0, 0.0, 0.0, 1.0))
-    }))
+    // NB: The point is a DOMPoint, whose coordinates can be set to pan the content of an outermost svg element.
+    let point: Ref<DOMPoint> = reflected_object(this, "currentTranslate", 0, None, |vm, element, _| {
+        allocate(vm, |_| DOMPoint::new_current_translate(element))
+    });
+    // NB: Wrapping the point as a DOMPoint first gives it the wrapper the DOMPointReadOnly it is returned as finds.
+    wrap(cx, point);
+    Ok(upcast(point))
 }
 
 // https://svgwg.org/svg2-draft/struct.html#__svg__SVGSVGElement__createSVGNumber

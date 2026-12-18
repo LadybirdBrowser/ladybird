@@ -4870,11 +4870,11 @@ mod baseline_tests {
     }
 }
 
-/// Whether `node` is the box of an outermost svg element, one that no SVG box contains.
+/// Whether `node` is the box of an outermost svg element, one that no SVG content contains.
 pub(super) fn is_outermost_svg_box(pass: &LayoutPass<'_>, node: Node) -> bool {
     if pass.node_data(node).kind.get() != NodeKind::SVGSVGBox {
         return false;
     }
     let parent = pass.parent(node);
-    parent.is_invalid() || !crate::painting::style_queries::kind_is_svg_element_box(pass.node_data(parent).kind.get())
+    parent.is_invalid() || !crate::painting::style_queries::kind_nests_svg_element(pass.node_data(parent).kind.get())
 }

@@ -34,7 +34,8 @@ impl SVGListInterface for SVGPointList {
     fn copy_if_not_detached(this: &Ref<Self>, vm: &Vm, point: Ref<DOMPoint>) -> Ref<DOMPoint> {
         // FIXME: A DOMPoint does not know which list it is an element of, so only a point that is an element of this
         //        list is known not to be detached. Also copy a point that is an element of another list.
-        if !this.list.contains(&point) {
+        // NB: The current translate point object of an svg element is not detached either.
+        if !this.list.contains(&point) && !point.is_current_translate() {
             return point;
         }
 
