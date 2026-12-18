@@ -2579,6 +2579,16 @@ impl<'context> InlineFormattingContext<'context> {
         node_facts::node_applies_text_overflow_ellipsis(facts.computed_values_view_if_styled())
     }
 
+    fn apply_text_overflow(&self, reused_line_count: usize) {
+        if self.text_overflow_applies() {
+            for line in &mut self.line_data_mut().line_boxes[reused_line_count..] {
+                if line.inline_length_before_block_ellipsis.is_none() {
+                    apply_text_overflow_to_line(line, self);
+                }
+            }
+        }
+    }
+
     fn reusable_atomic_line_prefix(
         &self,
         previous: &inline_content::InlineContent,
@@ -4503,23 +4513,12 @@ impl<'context> InlineFormattingContext<'context> {
         if self.parent.has_line_clamp() || !self.bidi_paragraphs.is_empty() {
             line_builder.update_last_line(false);
         }
-        let line_count = self.line_data().line_boxes.len();
         for line in &mut self.line_data_mut().line_boxes[reused_line_count..] {
             if !line.bidi_reordered && line.inline_length_before_block_ellipsis.is_none() {
                 line.trim_trailing_whitespace();
             }
         }
-        if self.text_overflow_applies() {
-            for line_index in reused_line_count..line_count {
-                if self.line_data().line_boxes[line_index]
-                    .inline_length_before_block_ellipsis
-                    .is_none()
-                {
-                    let mut line_data = self.line_data_mut();
-                    apply_text_overflow_to_line(&mut line_data.line_boxes[line_index], self);
-                }
-            }
-        }
+        self.apply_text_overflow(reused_line_count);
         if !self.parent.has_line_clamp() {
             line_builder.update_last_line(false);
         }
@@ -4910,7 +4909,6 @@ impl<'context> InlineFormattingContext<'context> {
             || self.text_box_trim_sides.start
             || self.text_box_trim_sides.end
             || self.facts(self.containing_block).display().is_math_inside()
-            || self.text_overflow_applies()
         {
             return false;
         }
@@ -4919,7 +4917,10 @@ impl<'context> InlineFormattingContext<'context> {
             return false;
         }
         let style = self.style(self.containing_block);
-        if style.text_wrap_mode() != text_wrap_mode::WRAP
+        // A single run with wrapping disabled stays together even where
+        // it overflows the line. It can still need an ellipsis.
+        let wraps = style.text_wrap_mode() == text_wrap_mode::WRAP;
+        if (!wraps && prepared.items.len() != 1)
             || style.text_wrap_style() == text_wrap_style::BALANCE
             || line_builder::may_justify_lines(style)
             || TextIndentation::of(style, self.input.containing_block_constraints.inline_basis())
@@ -4941,7 +4942,7 @@ impl<'context> InlineFormattingContext<'context> {
                 return false;
             }
             let width = CssPixels::nearest_value_for_f32(item.shape().width());
-            if width < CssPixels::default() || width > remaining {
+            if width < CssPixels::default() || (wraps && width > remaining) {
                 return false;
             }
             if index % 2 == 1 {
@@ -4970,6 +4971,7 @@ impl<'context> InlineFormattingContext<'context> {
 
         let mut builder = line_builder::LineBuilder::new(self);
         builder.append_prepared_line(prepared, style);
+        self.apply_text_overflow(0);
         builder.update_last_line(false);
         builder.remove_last_line_if_empty();
         true
