@@ -34,7 +34,6 @@
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/ElementFactory.h>
 #include <LibWeb/DOM/Event.h>
-#include <LibWeb/DOM/IDLEventListener.h>
 #include <LibWeb/DOM/Node.h>
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/DOMURL/DOMURL.h>
@@ -61,6 +60,7 @@
 #include <LibWeb/UIEvents/InputEvent.h>
 #include <LibWeb/UIEvents/InputTypes.h>
 #include <LibWeb/UIEvents/MouseEvent.h>
+#include <LibWeb/WebIDL/CallbackType.h>
 #include <LibWeb/WebIDL/DOMException.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
 #include <LibWebCommon/HTML/SelectedFile.h>
@@ -468,7 +468,7 @@ bool HTMLInputElement::run_input_step(DOM::RustFFI::InputStep step, bool flag, D
             if (event)
                 DOM::RustFFI::rust_html_input_date_time_fields_mousedown(&self, as_if<DOM::Node>(event->target().ptr()));
         }));
-        other->add_event_listener(UIEvents::EventNames::mousedown, DOM::IDLEventListener::create(mousedown_callback), {});
+        other->add_event_listener(UIEvents::EventNames::mousedown, mousedown_callback, {});
         return false;
     }
     case DOM::RustFFI::InputStep::ListenForStepperButtonEvents: {
@@ -479,15 +479,15 @@ bool HTMLInputElement::run_input_step(DOM::RustFFI::InputStep step, bool flag, D
         auto step_callback = WebIDL::create_native_callback(settings_object, GC::create_function(GC::Heap::the(), GC::captures(*this, flag), [](auto& self, auto& step_down, DOM::Event*) {
             DOM::RustFFI::rust_html_input_step_for_user_interaction(&self, step_down, false);
         }));
-        other->add_event_listener(UIEvents::EventNames::mousedown, DOM::IDLEventListener::create(step_callback), {});
-        other->add_event_listener(UIEvents::EventNames::mouseup, DOM::IDLEventListener::create(mouseup_callback), {});
+        other->add_event_listener(UIEvents::EventNames::mousedown, step_callback, {});
+        other->add_event_listener(UIEvents::EventNames::mouseup, mouseup_callback, {});
         return false;
     }
     case DOM::RustFFI::InputStep::ListenForPickerIndicatorClick: {
         auto open_picker_callback = WebIDL::create_native_callback(HTML::relevant_settings_object(*this), GC::create_function(GC::Heap::the(), GC::captures(*this), [](auto& self, DOM::Event*) {
             DOM::RustFFI::rust_html_input_show_the_picker_if_applicable(&self);
         }));
-        other->add_event_listener(UIEvents::EventNames::click, DOM::IDLEventListener::create(open_picker_callback), {});
+        other->add_event_listener(UIEvents::EventNames::click, open_picker_callback, {});
         return false;
     }
     case DOM::RustFFI::InputStep::CheckednessChanged:

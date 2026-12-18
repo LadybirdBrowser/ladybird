@@ -22,7 +22,6 @@
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentLoading.h>
 #include <LibWeb/DOM/ElementFactory.h>
-#include <LibWeb/DOM/IDLEventListener.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/Bodies.h>
 #include <LibWeb/Fetch/Response.h>
@@ -75,7 +74,7 @@ static void add_pdf_viewer_ready_listener(DOM::Document& document, GC::Ref<Fetch
         auto& settings_object = document.relevant_settings_object();
         document.dispatch_event(*DOM::create_custom_event(HighResolutionTime::current_high_resolution_time(settings_object), "ladybirdpdf"_utf16_fly_string, settings_object, *js_response));
     }));
-    document.add_event_listener("ladybirdviewerready"_utf16_fly_string, DOM::IDLEventListener::create(*callback), {});
+    document.add_event_listener("ladybirdviewerready"_utf16_fly_string, *callback, {});
 }
 
 StringView determine_xml_encoding(ReadonlyBytes data)

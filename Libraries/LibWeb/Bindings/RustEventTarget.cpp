@@ -9,7 +9,6 @@
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/DOM/AbortSignal.h>
 #include <LibWeb/DOM/EventDispatcher.h>
-#include <LibWeb/DOM/IDLEventListener.h>
 #include <LibWeb/HTML/RemoteWindow.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WindowProxy.h>
@@ -103,12 +102,12 @@ bool web_bindings_has_event_listeners(DOM::EventTarget* event_target)
 
 void web_bindings_add_event_listener_without_options(DOM::EventTarget* target, ReadonlyBytes type, WebIDL::CallbackType* callback)
 {
-    target->add_event_listener(Utf16FlyString::from_utf8_without_validation(type), DOM::IDLEventListener::create(*callback), {});
+    target->add_event_listener(Utf16FlyString::from_utf8_without_validation(type), *callback, {});
 }
 
 void web_bindings_remove_event_listener_without_options(DOM::EventTarget* target, ReadonlyBytes type, WebIDL::CallbackType* callback)
 {
-    target->remove_event_listener(Utf16FlyString::from_utf8_without_validation(type), DOM::IDLEventListener::create(*callback), {});
+    target->remove_event_listener(Utf16FlyString::from_utf8_without_validation(type), *callback, {});
 }
 
 bool web_bindings_dispatch_event(DOM::EventTarget* target, DOM::Event* event)
@@ -150,7 +149,7 @@ void web_bindings_append_event_listener(DOM::EventTarget* target, size_t type, W
 {
     auto listener = GC::Heap::the().allocate<DOM::DOMEventListener>();
     listener->type = Utf16FlyString::from_raw(static_cast<FlatPtr>(type));
-    listener->callback = DOM::IDLEventListener::create(*callback);
+    listener->callback = *callback;
     listener->signal = signal;
     listener->set_capture(capture);
     listener->set_passive(passive);

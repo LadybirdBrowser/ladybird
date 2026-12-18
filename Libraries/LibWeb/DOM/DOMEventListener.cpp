@@ -6,8 +6,8 @@
 
 #include <LibWeb/DOM/AbortSignal.h>
 #include <LibWeb/DOM/DOMEventListener.h>
-#include <LibWeb/DOM/IDLEventListener.h>
 #include <LibWeb/DOM/RustFFI.h>
+#include <LibWeb/WebIDL/CallbackType.h>
 
 namespace Web::DOM {
 
@@ -20,7 +20,7 @@ static_assert(GC::Cell::embedder_flags_offset() == RustFFI::EVENT_LISTENER_FLAGS
 static_assert(offsetof(DOMEventListener, callback) == RustFFI::EVENT_LISTENER_CALLBACK_OFFSET);
 static_assert(offsetof(DOMEventListener, type) == RustFFI::EVENT_LISTENER_TYPE_OFFSET);
 static_assert(offsetof(DOMEventListener, callback) >= sizeof(GC::Cell));
-static_assert(sizeof(GC::Member<IDLEventListener>) == 4 && sizeof(Utf16FlyString) == 8);
+static_assert(sizeof(GC::Member<WebIDL::CallbackType>) == 4 && sizeof(Utf16FlyString) == 8);
 
 GC_DEFINE_ALLOCATOR(DOMEventListener);
 

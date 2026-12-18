@@ -34,7 +34,7 @@ public:
     void set_capture(bool value) { set_flag(RustFFI::EVENT_LISTENER_CAPTURE, value); }
 
     // callback (null or an EventListener object)
-    GC::Member<IDLEventListener> callback;
+    GC::Member<WebIDL::CallbackType> callback;
 
     // signal (null or an AbortSignal object)
     GC::Member<DOM::AbortSignal> signal;

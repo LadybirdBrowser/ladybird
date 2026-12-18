@@ -377,7 +377,6 @@ class Event;
 class EventHandler;
 class EventTarget;
 class HTMLCollection;
-class IDLEventListener;
 class MutationObserver;
 class NamedNodeMap;
 class Node;

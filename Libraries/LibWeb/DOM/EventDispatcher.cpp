@@ -15,7 +15,6 @@
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/DOM/EventDispatcher.h>
 #include <LibWeb/DOM/EventTarget.h>
-#include <LibWeb/DOM/IDLEventListener.h>
 #include <LibWeb/EventTiming/EventTiming.h>
 #include <LibWeb/HTML/AttributeNames.h>
 #include <LibWeb/HTML/EventNames.h>
@@ -23,6 +22,7 @@
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/UIEvents/EventNames.h>
+#include <LibWeb/WebIDL/CallbackType.h>
 
 namespace Web::DOM {
 
@@ -128,7 +128,7 @@ bool web_dom_run_listener_with_window(Event& event, WebIDL::CallbackType& callba
 struct RustEventHooks {
     static bool listener_is_of_world_of_event(Event* event, DOMEventListener* listener)
     {
-        return web_dom_listener_is_of_world_of_event(*event, listener->callback->callback());
+        return web_dom_listener_is_of_world_of_event(*event, *listener->callback);
     }
 
     static void event_listener_list_changed(EventTarget* target, u8 steps)
@@ -179,7 +179,7 @@ struct RustEventHooks {
         //    eventHandler and callback is callback.
         auto listener = GC::Heap::the().allocate<DOMEventListener>();
         listener->type = Utf16FlyString::from_raw(name);
-        listener->callback = IDLEventListener::create(callback);
+        listener->callback = callback;
         return listener.ptr();
     }
 

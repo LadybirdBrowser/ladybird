@@ -40,7 +40,6 @@
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/ElementFactory.h>
 #include <LibWeb/DOM/Event.h>
-#include <LibWeb/DOM/IDLEventListener.h>
 #include <LibWeb/DOM/Position.h>
 #include <LibWeb/DOM/Range.h>
 #include <LibWeb/DOM/StaticRange.h>
@@ -1748,7 +1747,7 @@ static void add_go_back_listener(DOM::Document& document)
             .user_involvement = UserNavigationInvolvement::Activation,
         }));
     }));
-    button->add_event_listener(UIEvents::EventNames::click, DOM::IDLEventListener::create(*callback), {});
+    button->add_event_listener(UIEvents::EventNames::click, *callback, {});
 }
 
 static void populate_navigation_error_document(GC::Ref<DOM::Document> document, NavigationParams const& navigation_params, URL::URL const& url, Utf16String const& error_message)

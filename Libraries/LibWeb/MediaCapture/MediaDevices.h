@@ -18,8 +18,8 @@
 #include <LibGC/Weak.h>
 #include <LibWeb/Bindings/MediaStreamConstraints.h>
 #include <LibWeb/DOM/EventTarget.h>
-#include <LibWeb/DOM/IDLEventListener.h>
 #include <LibWeb/MediaCapture/MediaStreamTrack.h>
+#include <LibWeb/WebIDL/CallbackType.h>
 #include <LibWeb/WebIDL/Promise.h>
 
 namespace Web::MediaCapture {
@@ -165,7 +165,7 @@ private:
     Vector<PendingGetUserMediaRequest> m_pending_get_user_media_requests;
     Vector<GC::Ref<GC::Function<void()>>> m_awaiting_fresh_audio_device_list;
     Vector<GC::Ref<GC::Function<void()>>> m_awaiting_camera_device_list;
-    GC::Ptr<DOM::IDLEventListener> m_pending_request_state_change_listener;
+    GC::Ptr<WebIDL::CallbackType> m_pending_request_state_change_listener;
     Optional<u64> m_audio_device_cache_listener_id;
     Optional<u64> m_camera_device_list_listener_id;
 };
