@@ -6,14 +6,11 @@
 
 #pragma once
 
-#include <math.h>
-
 #include <AK/Assertions.h>
 #include <AK/Format.h>
 #include <AK/Forward.h>
 #include <AK/Math.h>
 #include <AK/StdLibExtras.h>
-#include <LibGfx/ColorConversion.h>
 #include <LibIPC/Forward.h>
 
 namespace Gfx {
@@ -36,12 +33,6 @@ inline bool is_valid_alpha_type(u32 alpha_type)
     }
     return false;
 }
-
-struct HSV {
-    double hue { 0 };
-    double saturation { 0 };
-    double value { 0 };
-};
 
 class Color {
 public:
@@ -94,21 +85,6 @@ public:
         return Color::from_bgra(bgra);
     }
     static constexpr Color from_rgbx(unsigned rgbx) { return Color::from_rgba(rgbx | 0xff000000); }
-
-    static constexpr Color from_hsl(float h_degrees, float s, float l) { return from_hsla(h_degrees, s, l, 1.0); }
-    static constexpr Color from_hsla(float h_degrees, float s, float l, float a)
-    {
-        auto srgb = hsl_to_srgb({ h_degrees, clamp(s, 0.0f, 1.0f), clamp(l, 0.0f, 1.0f), a });
-        u8 r_u8 = clamp(lroundf(srgb[0] * 255.0f), 0, 255);
-        u8 g_u8 = clamp(lroundf(srgb[1] * 255.0f), 0, 255);
-        u8 b_u8 = clamp(lroundf(srgb[2] * 255.0f), 0, 255);
-        u8 a_u8 = clamp(lroundf(srgb.alpha() * 255.0f), 0, 255);
-        return Color(r_u8, g_u8, b_u8, a_u8);
-    }
-
-    static Color from_lab(float L, float a, float b, float alpha = 1.0f);
-    static Color from_xyz50(float x, float y, float z, float alpha = 1.0f);
-    static Color from_xyz65(float x, float y, float z, float alpha = 1.0f);
 
     constexpr u8 red() const { return (m_value >> 16) & 0xff; }
     constexpr u8 green() const { return (m_value >> 8) & 0xff; }
@@ -196,12 +172,6 @@ public:
     double relative_luminance() const;
     double contrast_ratio(Color other) const;
 
-    constexpr Color with_opacity(float opacity) const
-    {
-        VERIFY(opacity >= 0 && opacity <= 1);
-        return with_alpha(static_cast<u8>(round(alpha() * opacity)));
-    }
-
     constexpr Color lightened(float amount = 1.2f) const
     {
         return Color(min(255, (int)((float)red() * amount)), min(255, (int)((float)green() * amount)), min(255, (int)((float)blue() * amount)), alpha());
@@ -225,35 +195,6 @@ public:
     ByteString to_byte_string_without_alpha() const;
     static Optional<Color> from_string(StringView);
     static Optional<Color> from_named_css_color_string(StringView);
-
-    constexpr HSV to_hsv() const
-    {
-        auto hsv = srgb_to_hsv({ red() / 255.0f, green() / 255.0f, blue() / 255.0f });
-
-        VERIFY(hsv[0] >= 0.0f && hsv[0] < 360.0f);
-        VERIFY(hsv[1] >= 0.0f && hsv[1] <= 1.0f);
-        VERIFY(hsv[2] >= 0.0f && hsv[2] <= 1.0f);
-
-        return { hsv[0], hsv[1], hsv[2] };
-    }
-
-    static constexpr Color from_hsv(double hue, double saturation, double value)
-    {
-        return from_hsv({ hue, saturation, value });
-    }
-
-    static constexpr Color from_hsv(HSV const& hsv)
-    {
-        VERIFY(hsv.hue >= 0.0 && hsv.hue < 360.0);
-        VERIFY(hsv.saturation >= 0.0 && hsv.saturation <= 1.0);
-        VERIFY(hsv.value >= 0.0 && hsv.value <= 1.0);
-
-        auto srgb = hsv_to_srgb({ static_cast<float>(hsv.hue), static_cast<float>(hsv.saturation), static_cast<float>(hsv.value) });
-        auto out_r = static_cast<u8>(round(srgb[0] * 255));
-        auto out_g = static_cast<u8>(round(srgb[1] * 255));
-        auto out_b = static_cast<u8>(round(srgb[2] * 255));
-        return Color(out_r, out_g, out_b);
-    }
 
     Color suggested_foreground_color() const;
 
@@ -372,11 +313,6 @@ public:
 template<>
 struct Formatter<Gfx::Color> : public Formatter<StringView> {
     ErrorOr<void> format(FormatBuilder&, Gfx::Color);
-};
-
-template<>
-struct Formatter<Gfx::HSV> : public Formatter<FormatString> {
-    ErrorOr<void> format(FormatBuilder&, Gfx::HSV);
 };
 
 }
