@@ -145,11 +145,6 @@ String Color::to_string() const
     return serialize_a_srgb_value();
 }
 
-String Color::to_string_without_alpha() const
-{
-    return MUST(String::formatted("#{:02x}{:02x}{:02x}", red(), green(), blue()));
-}
-
 Utf16String Color::to_utf16_string_without_alpha() const
 {
     return Utf16String::formatted("#{:02x}{:02x}{:02x}", red(), green(), blue());
@@ -158,11 +153,6 @@ Utf16String Color::to_utf16_string_without_alpha() const
 ByteString Color::to_byte_string() const
 {
     return to_string().to_byte_string();
-}
-
-ByteString Color::to_byte_string_without_alpha() const
-{
-    return to_string_without_alpha().to_byte_string();
 }
 
 static Optional<Color> parse_rgb_color(StringView string)
