@@ -51,11 +51,6 @@ const MIN_BUCKETS: usize = 16;
 /// How many elements of a document a cache makes room for one entry per.
 const ELEMENTS_PER_ENTRY: usize = 2;
 
-/// How many of the elements with declarations of their own a thread remembers the hashes of. One is
-/// stored only once its hash recurs, so the many whose inline style is their own cost a hash
-/// rather than an entry.
-const SEEN_CAPACITY: usize = 64;
-
 /// How many lookups the hit counts of elements with declarations of their own cover before they
 /// start over.
 const COUNT_PERIOD: u32 = 1024;
@@ -315,26 +310,12 @@ fn tag_of(hash: u64) -> u32 {
     (hash >> 32) as u32 | 1
 }
 
-/// What of a thread's lookups for elements with declarations of their own says whether they are
-/// worth their cost, and which of those elements recur.
+/// Track how often this thread finds a match for elements with declarations of their own.
+#[derive(Default)]
 pub(super) struct OwnDeclarationLookups {
-    seen: [u64; SEEN_CAPACITY],
-    next_seen: usize,
     hits: u32,
     misses: u32,
     lookups: u32,
-}
-
-impl Default for OwnDeclarationLookups {
-    fn default() -> Self {
-        Self {
-            seen: [0; SEEN_CAPACITY],
-            next_seen: 0,
-            hits: 0,
-            misses: 0,
-            lookups: 0,
-        }
-    }
 }
 
 impl OwnDeclarationLookups {
@@ -347,7 +328,9 @@ impl OwnDeclarationLookups {
             self.misses = 0;
         }
         // A hit saves a cascade and a computation, which cost some twenty lookups that miss.
-        self.misses < 64 || self.hits * 20 >= self.misses
+        // Each miss can now store both a matched and a cascaded entry. Keep the
+        // initial sample small when every element has a different inline style.
+        self.misses < 16 || self.hits * 20 >= self.misses
     }
 
     pub(super) fn note_answer(&mut self, found: bool) {
@@ -355,17 +338,6 @@ impl OwnDeclarationLookups {
             true => self.hits += 1,
             false => self.misses += 1,
         }
-    }
-
-    /// Whether the element of `key` is worth an entry: one with declarations of its own is once
-    /// its hash recurs.
-    fn worth_storing(&mut self, key: &MatchedKey<'_>) -> bool {
-        if !key.declares_own || self.seen.contains(&key.hash) {
-            return true;
-        }
-        self.seen[self.next_seen] = key.hash;
-        self.next_seen = (self.next_seen + 1) % SEEN_CAPACITY;
-        false
     }
 }
 
@@ -468,10 +440,8 @@ impl MatchedDeclarationsCache {
     }
 
     /// Keep `record` for the elements of `key`, where one of its buckets has room. Styling goes on
-    /// without it where none is, where the element is unlikely to recur, or where another thread
-    /// that computed the same stored it first, which would only take a way from other keys. Threads
-    /// storing at the very same time can still each take one.
-    #[allow(clippy::too_many_arguments)]
+    /// without it when the buckets are full or another thread already stored the same result.
+    /// Two threads storing at the same time can still each take a way.
     pub(super) fn insert(
         &self,
         state: &RetainedState,
@@ -480,11 +450,7 @@ impl MatchedDeclarationsCache {
         key: MatchedKey<'_>,
         conditions: MatchedConditions,
         record: Arc<Record>,
-        lookups: &mut OwnDeclarationLookups,
     ) {
-        if !lookups.worth_storing(&key) {
-            return;
-        }
         let buckets = self.buckets.get_or_init(|| new_buckets(MIN_BUCKETS));
         let mut candidates = probe(buckets, key.hash);
         let bucket = loop {
@@ -1223,10 +1189,9 @@ mod tests {
                 for writer in 0..WRITERS {
                     let (writing, start, key_of, record_of) = (&writing, &start, &key_of, &record_of);
                     scope.spawn(move || {
-                        let mut lookups = OwnDeclarationLookups::default();
                         start.wait();
-                        // Twice, as a key declaring its own is stored only once it recurs. Every
-                        // writer goes through the keys from elsewhere, so that they meet everywhere.
+                        // Give every writer another chance to encounter already stored keys,
+                        // starting at a different key in each thread.
                         for index in 0..KEYS * 2 {
                             let index = (index + writer * KEYS / WRITERS) % KEYS;
                             let (node, key) = key_of(index);
@@ -1240,7 +1205,6 @@ mod tests {
                                     reads_parent_reset_values: false,
                                 },
                                 record_of(index).clone(),
-                                &mut lookups,
                             );
                         }
                         writing.fetch_sub(1, Ordering::Release);
@@ -1326,7 +1290,6 @@ mod tests {
         let record = live_record(&engine, nodes[1]);
         let state = &engine.retained;
         let mut cache = MatchedDeclarationsCache::default();
-        let mut lookups = OwnDeclarationLookups::default();
         let declared = Declared::Matched(&[]);
         let conditions = MatchedConditions {
             root_font: None,
@@ -1342,7 +1305,7 @@ mod tests {
             })
             .collect::<Vec<_>>();
         for &key in &keys {
-            cache.insert(state, nodes[1], declared, key, conditions, record.clone(), &mut lookups);
+            cache.insert(state, nodes[1], declared, key, conditions, record.clone());
         }
         for elements in [0, 1000] {
             cache.prepare(elements);
@@ -1363,8 +1326,7 @@ mod tests {
         let record = live_record(&engine, nodes[1]);
         let cache = MatchedDeclarationsCache::default();
         let state = &engine.retained;
-        let mut lookups = OwnDeclarationLookups::default();
-        let mut insert = |index: u32, root_font: Option<Option<RootFontInputs>>| {
+        let insert = |index: u32, root_font: Option<Option<RootFontInputs>>| {
             let key = MatchedKey::new(
                 state,
                 nodes[2],
@@ -1377,15 +1339,7 @@ mod tests {
                 root_font,
                 reads_parent_reset_values: false,
             };
-            cache.insert(
-                state,
-                nodes[2],
-                Declared::Matched(&[]),
-                key,
-                conditions,
-                record.clone(),
-                &mut lookups,
-            );
+            cache.insert(state, nodes[2], Declared::Matched(&[]), key, conditions, record.clone());
             cache.entry_count()
         };
         assert_eq!(insert(0, None), 1);
