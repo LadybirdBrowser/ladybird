@@ -11,7 +11,6 @@
 #ifdef AK_OS_MACOS
 
 #    include <AK/Optional.h>
-#    include <AK/Vector.h>
 #    include <LibCore/IOSurface.h>
 #    include <LibGfx/Color.h>
 #    include <LibGfx/Forward.h>
@@ -34,9 +33,6 @@ struct VideoSurfacePixelFormat {
 };
 
 Optional<VideoSurfacePixelFormat> video_surface_pixel_format(u32 pixel_format);
-
-// The formats that hold a picture of the given bit depth and subsampling, one per range. Empty if there are none.
-Vector<VideoSurfacePixelFormat, 2> video_surface_pixel_formats_holding(u8 bit_depth, Media::Subsampling, bool has_alpha = false);
 
 ErrorOr<void> validate_video_surface(Core::IOSurfaceHandle const&);
 

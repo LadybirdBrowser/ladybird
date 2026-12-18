@@ -41,18 +41,6 @@ Optional<VideoSurfacePixelFormat> video_surface_pixel_format(u32 pixel_format)
     return {};
 }
 
-Vector<VideoSurfacePixelFormat, 2> video_surface_pixel_formats_holding(u8 bit_depth, Media::Subsampling subsampling, bool has_alpha)
-{
-    // A picture deeper than any format is held in the deepest one.
-    auto format_bit_depth = bit_depth > 8 ? 10 : 8;
-    Vector<VideoSurfacePixelFormat, 2> formats;
-    for (auto const& format : video_surface_pixel_formats) {
-        if (format.bit_depth == format_bit_depth && format.subsampling == subsampling && format.has_alpha == has_alpha)
-            formats.append(format);
-    }
-    return formats;
-}
-
 ErrorOr<void> validate_video_surface(Core::IOSurfaceHandle const& io_surface)
 {
     auto format = video_surface_pixel_format(io_surface.pixel_format());
