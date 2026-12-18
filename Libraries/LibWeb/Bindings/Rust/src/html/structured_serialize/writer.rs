@@ -18,10 +18,11 @@ use std::sync::Arc;
 
 use ak::{Utf16String, Utf16StringUnits};
 use libjs_rust::api::{
-    ArrayBuffer, BigInt, DataBlockStorage, DeferGc, Gc, MarkedVec, SharedByMessage, SharedStorePin, Vm,
+    ArrayBuffer, BigInt, DataBlockStorage, DeferGc, Gc, MarkedVec, SharedByMessage, SharedStorePin, Value, Vm,
 };
 use libwebcommon_rust::html::serialization_records::{RecordEncoder, SerializationType};
 
+use crate::bindings::Exception;
 use crate::file_api::blob::SharedBytes;
 use crate::html::structured_serialize::cpp::{IPCSerializationRecord, StorageSerializationRecord};
 use crate::html::structured_serialize::message_record::{MessageRecord, SharedMemory};
@@ -31,6 +32,8 @@ use crate::web_assembly::memory::shared_memory_of_buffer;
 /// The record of a structured serialization, which the serialization writes its values to.
 pub(crate) struct StructuredSerializeWriter<'vm> {
     encoder: RefCell<RecordEncoder>,
+    pub(crate) uncloneable: Option<fn(Value) -> Exception>,
+    pub(crate) include_data_property: Option<fn(Value) -> bool>,
     /// The SharedArrayBuffers that an IPC record shares with a deserialization in the same agent, by their index in
     /// this same-agent side table.
     shared_array_buffers: MarkedVec<'vm, Gc<ArrayBuffer>>,
@@ -49,6 +52,8 @@ impl<'vm> StructuredSerializeWriter<'vm> {
     pub(crate) fn new(vm: &'vm Vm, serialization_type: SerializationType) -> Self {
         Self {
             encoder: RefCell::new(RecordEncoder::new(serialization_type)),
+            uncloneable: None,
+            include_data_property: None,
             shared_array_buffers: MarkedVec::new(vm),
             shared_memory: None,
             shared_bytes: None,

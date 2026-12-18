@@ -1268,7 +1268,7 @@ impl TabAccess {
                 Ok(Action::SendMessage {
                     tab_id,
                     frame_id,
-                    message_json: message.to_string(),
+                    message_json: api::message_json(message)?,
                 })
             }
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/connect
@@ -1990,11 +1990,11 @@ mod tests {
             access(&[]).handle("sendMessage", &arguments, &tabs(), &windows(), None)
         };
         assert_eq!(
-            send(json!([2, {"a": [1]}, null])),
+            send(json!([2, "YWJj", null])),
             Ok(Action::SendMessage {
                 tab_id: 2,
                 frame_id: None,
-                message_json: r#"{"a":[1]}"#.to_owned()
+                message_json: r#""YWJj""#.to_owned()
             })
         );
         assert_eq!(
@@ -2005,6 +2005,7 @@ mod tests {
                 message_json: r#""hi""#.to_owned()
             })
         );
+        assert!(send(json!([2, {}, null])).is_err());
         assert!(send(json!([7, "hi", null])).is_err());
         assert!(send(json!([2, "hi", {"frameId": -1}])).is_err());
         assert!(send(json!([2, "hi", {"documentId": "A"}])).is_err());

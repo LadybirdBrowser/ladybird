@@ -1,0 +1,8 @@
+{
+    "manifest_version": 3,
+    "name": "Message cloning",
+    "version": "1",
+    "background": { "scripts": ["cases.js", "background.js"] },
+    "content_scripts": [{ "matches": ["http://clone.localhost/*"], "js": ["cases.js", "content.js"] }],
+    "web_accessible_resources": [{ "resources": ["page.html"], "matches": ["http://clone.localhost/*"] }]
+}

@@ -1,0 +1,236 @@
+runtime view Uint8Array/Uint8Array 3,5
+runtime buffer ArrayBuffer/ArrayBuffer 7,11
+runtime date Date/Date 1970-01-01T00:00:00.123Z
+runtime map Map/Map [["b",2],["a",1]]
+runtime set Set/Set [3,1]
+runtime regexp RegExp/RegExp /ab/gi 0
+runtime bigint BigInt/BigInt 12345678901234567890
+runtime undefined Undefined/- undefined
+runtime members Object/Object {a=undefined,b=null}
+runtime nan Number/Number NaN
+runtime zero Number/Number -0
+runtime sparse Array/Array length=3 {1=undefined,2=3}
+runtime cycle Object/Object self
+runtime error Error/TypeError TypeError oops
+runtime blob Blob/Blob - - text/plain abc
+runtime file File/File a.txt 7 - xyz
+runtime getter Object/Object {x=1,y=2}
+runtime instance Object/Object {x=1}
+runtime toJSON Object/Object {x=1}
+runtime bare Object/Object {x=1}
+runtime large Uint8Array/Uint8Array 4194304 3,5 sum=8
+runtime deep Object/Object 160 7
+runtime function reject DOMException DataCloneError Function object could not be cloned. local
+runtime node reject Error Error HTMLDivElement object could not be cloned. local
+runtime symbol reject Error Error An unexpected error occurred local
+runtime proxy reject DOMException DataCloneError Proxy object could not be cloned. local
+runtime detached reject DOMException DataCloneError ArrayBuffer object could not be cloned. local
+runtime shared reject DOMException DataCloneError The SharedArrayBuffer object cannot be serialized. The Cross-Origin-Opener-Policy and Cross-Origin-Embedder-Policy HTTP headers can be used to enable this. local
+runtime mixed reject DOMException DataCloneError Function object could not be cloned. local
+runtime callback lastError DOMException DataCloneError Function object could not be cloned. local
+getter threw undefined: rejected true An unexpected error occurred
+getter threw undefined: lastError true An unexpected error occurred
+getter threw null: rejected true An unexpected error occurred
+getter threw null: lastError true An unexpected error occurred
+getter threw failure: rejected true An unexpected error occurred
+getter threw failure: lastError true An unexpected error occurred
+runtime.connect view Uint8Array/Uint8Array 3,5
+runtime.connect buffer ArrayBuffer/ArrayBuffer 7,11
+runtime.connect date Date/Date 1970-01-01T00:00:00.123Z
+runtime.connect map Map/Map [["b",2],["a",1]]
+runtime.connect set Set/Set [3,1]
+runtime.connect regexp RegExp/RegExp /ab/gi 0
+runtime.connect bigint BigInt/BigInt 12345678901234567890
+runtime.connect undefined Undefined/- undefined
+runtime.connect members Object/Object {a=undefined,b=null}
+runtime.connect nan Number/Number NaN
+runtime.connect zero Number/Number -0
+runtime.connect sparse Array/Array length=3 {1=undefined,2=3}
+runtime.connect cycle Object/Object self
+runtime.connect error Error/TypeError TypeError oops
+runtime.connect blob Blob/Blob - - text/plain abc
+runtime.connect file File/File a.txt 7 - xyz
+runtime.connect getter Object/Object {x=1,y=2}
+runtime.connect instance Object/Object {x=1}
+runtime.connect toJSON Object/Object {x=1}
+runtime.connect bare Object/Object {x=1}
+runtime.connect large Uint8Array/Uint8Array 4194304 3,5 sum=8
+runtime.connect deep Object/Object 160 7
+runtime.connect function throw DOMException DataCloneError Function object could not be cloned. local
+runtime.connect node throw DOMException DataCloneError HTMLDivElement object could not be cloned. local
+runtime.connect symbol throw DOMException InvalidStateError An exception was thrown local
+runtime.connect proxy throw DOMException DataCloneError Proxy object could not be cloned. local
+runtime.connect detached throw DOMException DataCloneError ArrayBuffer object could not be cloned. local
+runtime.connect shared throw DOMException DataCloneError The SharedArrayBuffer object cannot be serialized. The Cross-Origin-Opener-Policy and Cross-Origin-Embedder-Policy HTTP headers can be used to enable this. local
+runtime.connect mixed throw DOMException DataCloneError Function object could not be cloned. local
+tabs view Uint8Array/Uint8Array 3,5
+tabs buffer ArrayBuffer/ArrayBuffer 7,11
+tabs date Date/Date 1970-01-01T00:00:00.123Z
+tabs map Map/Map [["b",2],["a",1]]
+tabs set Set/Set [3,1]
+tabs regexp RegExp/RegExp /ab/gi 0
+tabs bigint BigInt/BigInt 12345678901234567890
+tabs undefined Undefined/- undefined
+tabs members Object/Object {a=undefined,b=null}
+tabs nan Number/Number NaN
+tabs zero Number/Number -0
+tabs sparse Array/Array length=3 {1=undefined,2=3}
+tabs cycle Object/Object self
+tabs error Error/TypeError TypeError oops
+tabs blob Blob/Blob - - text/plain abc
+tabs file File/File a.txt 7 - xyz
+tabs getter Object/Object {x=1,y=2}
+tabs instance Object/Object {x=1}
+tabs toJSON Object/Object {x=1}
+tabs bare Object/Object {x=1}
+tabs large Uint8Array/Uint8Array 4194304 3,5 sum=8
+tabs deep Object/Object 160 7
+tabs function reject DOMException DataCloneError Function object could not be cloned. local
+tabs node reject DOMException DataCloneError HTMLDivElement object could not be cloned. local
+tabs symbol reject Error Error An unexpected error occurred local
+tabs proxy reject DOMException DataCloneError Proxy object could not be cloned. local
+tabs detached reject DOMException DataCloneError ArrayBuffer object could not be cloned. local
+tabs shared reject DOMException DataCloneError The SharedArrayBuffer object cannot be serialized. The Cross-Origin-Opener-Policy and Cross-Origin-Embedder-Policy HTTP headers can be used to enable this. local
+tabs mixed reject DOMException DataCloneError Function object could not be cloned. local
+tabs callback lastError DOMException DataCloneError Function object could not be cloned. local
+tabs.connect view Uint8Array/Uint8Array 3,5
+tabs.connect buffer ArrayBuffer/ArrayBuffer 7,11
+tabs.connect date Date/Date 1970-01-01T00:00:00.123Z
+tabs.connect map Map/Map [["b",2],["a",1]]
+tabs.connect set Set/Set [3,1]
+tabs.connect regexp RegExp/RegExp /ab/gi 0
+tabs.connect bigint BigInt/BigInt 12345678901234567890
+tabs.connect undefined Undefined/- undefined
+tabs.connect members Object/Object {a=undefined,b=null}
+tabs.connect nan Number/Number NaN
+tabs.connect zero Number/Number -0
+tabs.connect sparse Array/Array length=3 {1=undefined,2=3}
+tabs.connect cycle Object/Object self
+tabs.connect error Error/TypeError TypeError oops
+tabs.connect blob Blob/Blob - - text/plain abc
+tabs.connect file File/File a.txt 7 - xyz
+tabs.connect getter Object/Object {x=1,y=2}
+tabs.connect instance Object/Object {x=1}
+tabs.connect toJSON Object/Object {x=1}
+tabs.connect bare Object/Object {x=1}
+tabs.connect large Uint8Array/Uint8Array 4194304 3,5 sum=8
+tabs.connect deep Object/Object 160 7
+tabs.connect function throw DOMException DataCloneError Function object could not be cloned. local
+tabs.connect node throw DOMException DataCloneError HTMLDivElement object could not be cloned. local
+tabs.connect symbol throw DOMException InvalidStateError An exception was thrown local
+tabs.connect proxy throw DOMException DataCloneError Proxy object could not be cloned. local
+tabs.connect detached throw DOMException DataCloneError ArrayBuffer object could not be cloned. local
+tabs.connect shared throw DOMException DataCloneError The SharedArrayBuffer object cannot be serialized. The Cross-Origin-Opener-Policy and Cross-Origin-Embedder-Policy HTTP headers can be used to enable this. local
+tabs.connect mixed throw DOMException DataCloneError Function object could not be cloned. local
+sendResponse view Uint8Array/Uint8Array 3,5
+sendResponse buffer ArrayBuffer/ArrayBuffer 7,11
+sendResponse date Date/Date 1970-01-01T00:00:00.123Z
+sendResponse map Map/Map [["b",2],["a",1]]
+sendResponse set Set/Set [3,1]
+sendResponse regexp RegExp/RegExp /ab/gi 0
+sendResponse bigint BigInt/BigInt 12345678901234567890
+sendResponse undefined Undefined/- undefined
+sendResponse members Object/Object {a=undefined,b=null}
+sendResponse nan Number/Number NaN
+sendResponse zero Number/Number -0
+sendResponse sparse Array/Array length=3 {1=undefined,2=3}
+sendResponse cycle Object/Object self
+sendResponse error Error/TypeError TypeError oops
+sendResponse blob Blob/Blob - - text/plain abc
+sendResponse file File/File a.txt 7 - xyz
+sendResponse getter Object/Object {}
+sendResponse instance Object/Object {x=1}
+sendResponse toJSON Object/Object {x=1}
+sendResponse bare Object/Object {x=1}
+sendResponse large Uint8Array/Uint8Array 4194304 3,5 sum=8
+sendResponse deep Object/Object 160 7
+sendResponse function reject Error Error Could not establish connection. Receiving end does not exist. local
+sendResponse node reject Error Error Could not establish connection. Receiving end does not exist. local
+sendResponse symbol reject Error Error Could not establish connection. Receiving end does not exist. local
+sendResponse proxy reject Error Error Could not establish connection. Receiving end does not exist. local
+sendResponse detached reject Error Error Could not establish connection. Receiving end does not exist. local
+sendResponse shared reject Error Error Could not establish connection. Receiving end does not exist. local
+sendResponse mixed Object/Object {x=1}
+sendResponse nested Object/Object inner Object/Object {x=1}
+sendResponse inherited Object/Object {x=1}
+sendResponse arrayFunction Array/Array length=3 {0=1,2=3}
+sendResponse mapFunction reject Error Error Could not establish connection. Receiving end does not exist. local
+sendResponse callback success
+promise view Uint8Array/Uint8Array 3,5
+promise buffer ArrayBuffer/ArrayBuffer 7,11
+promise date Date/Date 1970-01-01T00:00:00.123Z
+promise map Map/Map [["b",2],["a",1]]
+promise set Set/Set [3,1]
+promise regexp RegExp/RegExp /ab/gi 0
+promise bigint BigInt/BigInt 12345678901234567890
+promise undefined Undefined/- undefined
+promise members Object/Object {a=undefined,b=null}
+promise nan Number/Number NaN
+promise zero Number/Number -0
+promise sparse Array/Array length=3 {1=undefined,2=3}
+promise cycle Object/Object self
+promise error Error/TypeError TypeError oops
+promise blob Blob/Blob - - text/plain abc
+promise file File/File a.txt 7 - xyz
+promise getter Object/Object {}
+promise instance Object/Object {x=1}
+promise toJSON Object/Object {x=1}
+promise bare Object/Object {x=1}
+promise large Uint8Array/Uint8Array 4194304 3,5 sum=8
+promise deep Object/Object 160 7
+promise function reject Error Error Could not establish connection. Receiving end does not exist. local
+promise node reject Error Error Could not establish connection. Receiving end does not exist. local
+promise symbol reject Error Error Could not establish connection. Receiving end does not exist. local
+promise proxy reject Error Error Could not establish connection. Receiving end does not exist. local
+promise detached reject Error Error Could not establish connection. Receiving end does not exist. local
+promise shared reject Error Error Could not establish connection. Receiving end does not exist. local
+promise mixed Object/Object {x=1}
+promise nested Object/Object inner Object/Object {x=1}
+promise inherited Object/Object {x=1}
+promise arrayFunction Array/Array length=3 {0=1,2=3}
+promise mapFunction reject Error Error Could not establish connection. Receiving end does not exist. local
+promise callback success
+background.sendResponse getter Object/Object {}
+background.sendResponse mixed Object/Object {x=1}
+background.sendResponse nested Object/Object inner Object/Object {x=1}
+background.sendResponse inherited Object/Object {x=1}
+background.sendResponse arrayFunction Array/Array length=3 {0=1,2=3}
+background.sendResponse mapFunction reject Error Error Could not establish connection. Receiving end does not exist. local
+background.sendResponse callback success
+background.promise getter Object/Object {}
+background.promise mixed Object/Object {x=1}
+background.promise nested Object/Object inner Object/Object {x=1}
+background.promise inherited Object/Object {x=1}
+background.promise arrayFunction Array/Array length=3 {0=1,2=3}
+background.promise mapFunction reject Error Error Could not establish connection. Receiving end does not exist. local
+background.promise callback success
+page view Uint8Array/Uint8Array 3,5
+page buffer ArrayBuffer/ArrayBuffer 7,11
+page date Date/Date 1970-01-01T00:00:00.123Z
+page map Map/Map [["b",2],["a",1]]
+page set Set/Set [3,1]
+page regexp RegExp/RegExp /ab/gi 0
+page bigint BigInt/BigInt 12345678901234567890
+page undefined Undefined/- undefined
+page members Object/Object {a=undefined,b=null}
+page nan Number/Number NaN
+page zero Number/Number -0
+page sparse Array/Array length=3 {1=undefined,2=3}
+page cycle Object/Object self
+page error Error/TypeError TypeError oops
+page blob Blob/Blob - - text/plain abc
+page file File/File a.txt 7 - xyz
+page getter Object/Object {x=1,y=2}
+page instance Object/Object {x=1}
+page toJSON Object/Object {x=1}
+page bare Object/Object {x=1}
+page large Uint8Array/Uint8Array 4194304 3,5 sum=8
+page deep Object/Object 160 7
+page function reject Error Error Function object could not be cloned. local
+page node reject Error Error HTMLDivElement object could not be cloned. local
+page symbol reject Error Error An unexpected error occurred local
+page proxy reject Error Error Proxy object could not be cloned. local
+page detached reject Error Error ArrayBuffer object could not be cloned. local
+page shared reject Error Error The SharedArrayBuffer object cannot be serialized. The Cross-Origin-Opener-Policy and Cross-Origin-Embedder-Policy HTTP headers can be used to enable this. local
+page mixed reject Error Error Function object could not be cloned. local
+page callback lastError Error Error Function object could not be cloned. local
