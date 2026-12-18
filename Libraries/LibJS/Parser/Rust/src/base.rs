@@ -325,8 +325,6 @@ pub struct Parser<'a, 'k, U: Unit> {
     /// The mark of the block being parsed, for the functions it declares, and the function that it declared last.
     pub(crate) block_mark: u32,
     pub(crate) last_function_of_block: u32,
-    /// Whether the list of arguments that was parsed last is evaluated into an array for a sweep.
-    pub(crate) arguments_in_array: bool,
     /// How many arguments a sweep can keep as separate operands before putting them into an array.
     pub inline_argument_limit: usize,
     /// Whether anything uses what scopes declare and what code refers to, which a sweep with a summary does not.
@@ -603,7 +601,6 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
             pseudo_function_flags: 0,
             block_mark: NONE,
             last_function_of_block: 0,
-            arguments_in_array: false,
             inline_argument_limit: 0,
             tracks_scopes: true,
             validate_regex,
