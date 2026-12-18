@@ -26,12 +26,9 @@ class WEB_API ServiceWorkerGlobalScope : public HTML::WorkerGlobalScope {
 public:
     virtual ~ServiceWorkerGlobalScope() override;
 
-    [[nodiscard]] GC::Ref<CookieStore::CookieStore> cookie_store();
-
     GC::Ref<WebIDL::Promise> skip_waiting();
     void skip_waiting_finished(ServiceWorkerRequestId);
 
-    GC::Ref<Clients> clients();
     GC::Ref<ServiceWorkerRegistration> registration();
     GC::Ref<ServiceWorker> service_worker();
 
@@ -57,9 +54,6 @@ protected:
 private:
     virtual void initialize_web_interfaces_impl() override;
     virtual void visit_edges(Cell::Visitor&) override;
-
-    GC::Ptr<CookieStore::CookieStore> m_cookie_store;
-    GC::Ptr<Clients> m_clients;
 
     // https://w3c.github.io/ServiceWorker/#serviceworkerglobalscope-service-worker
     ServiceWorkerDescriptor m_service_worker;

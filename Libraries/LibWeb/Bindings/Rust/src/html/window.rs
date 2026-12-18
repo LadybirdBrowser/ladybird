@@ -37,6 +37,7 @@ use crate::bindings::realm_data::{realm_data, wrapper_world_of};
 use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValue, ToWorldValue};
 use crate::bindings::{Exception, WebIdlResult};
+use crate::cookie_store::cookie_store::CookieStore;
 use crate::css::css::ScrollToOptions;
 use crate::css::css_style_properties::CSSStyleProperties;
 use crate::css::media_query_list::MediaQueryList;
@@ -584,8 +585,6 @@ object_attributes! {
     frame_element => FrameElement,
     /// https://html.spec.whatwg.org/multipage/system-state.html#dom-navigator
     navigator => Navigator,
-    /// https://cookiestore.spec.whatwg.org/#dom-window-cookiestore
-    cookie_store => CookieStore,
     /// https://drafts.csswg.org/cssom-view/#dom-window-visualviewport
     visual_viewport => VisualViewport,
     /// https://dom.spec.whatwg.org/#dom-window-event
@@ -594,6 +593,12 @@ object_attributes! {
     local_storage => LocalStorage,
     /// https://html.spec.whatwg.org/multipage/webstorage.html#dom-sessionstorage
     session_storage => SessionStorage,
+}
+
+/// https://cookiestore.spec.whatwg.org/#dom-window-cookiestore
+pub(crate) fn cookie_store(this: &DomEventTarget, cx: &BrandedCallContext<'_>) -> WebIdlResult<Value> {
+    // The cookieStore getter steps are to return this’s associated CookieStore.
+    wrapped_global_scope_object(this, cx, |objects| &objects.cookie_store, CookieStore::create)
 }
 
 macro_rules! bar_prop_attributes {

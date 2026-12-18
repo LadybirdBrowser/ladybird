@@ -146,7 +146,6 @@ public:
     GC::Ptr<Navigator> navigator_if_created() const { return m_navigator; }
     // https://html.spec.whatwg.org/multipage/interaction.html#close-watcher-manager
     DOM::RustFFI::CloseWatcherManagerField& close_watcher_manager() { return m_close_watcher_manager; }
-    [[nodiscard]] GC::Ref<CookieStore::CookieStore> cookie_store();
 
     void print();
 
@@ -235,7 +234,6 @@ private:
     GC::Ptr<Navigator> m_navigator;
     GC::Ptr<Location> m_location;
     DOM::RustFFI::CloseWatcherManagerField m_close_watcher_manager {};
-    GC::Ptr<CookieStore::CookieStore> m_cookie_store;
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#window-navigation-api
     GC::Ptr<Navigation> m_navigation;

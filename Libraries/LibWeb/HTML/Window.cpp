@@ -24,7 +24,6 @@
 #include <LibWeb/CSS/CSSStyleProperties.h>
 #include <LibWeb/CSS/MediaQueryList.h>
 #include <LibWeb/CSS/Parser/Parser.h>
-#include <LibWeb/CookieStore/CookieStore.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/Event.h>
@@ -229,7 +228,6 @@ void Window::visit_edges(GC::Cell::Visitor& visitor)
     visitor.visit(m_navigator);
     visitor.visit(m_navigation);
     DOM::RustFFI::rust_html_trace_close_watcher_manager(&m_close_watcher_manager, reinterpret_cast<GCVisitor*>(&visitor));
-    visitor.visit(m_cookie_store);
 }
 
 void Window::finalize()
@@ -1067,15 +1065,6 @@ GC::Ref<Navigator> Window::navigator()
     if (!m_navigator)
         m_navigator = Navigator::create(*this);
     return GC::Ref { *m_navigator };
-}
-
-// https://cookiestore.spec.whatwg.org/#Window
-GC::Ref<CookieStore::CookieStore> Window::cookie_store()
-{
-    // The cookieStore getter steps are to return this’s associated CookieStore.
-    if (!m_cookie_store)
-        m_cookie_store = CookieStore::CookieStore::create(relevant_settings_object());
-    return *m_cookie_store;
 }
 
 // https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#dom-print

@@ -47,7 +47,6 @@ WEB_API void time_out_extended_event(u64 event_id);
 WEB_API void set_on_extended_event_left_set(void* ctx, void (*on_extended_event_left_set)(void*, u64 event_id));
 
 WEB_API ServiceWorkerId service_worker_id(ServiceWorker const&);
-WEB_API GC::Ref<Clients> create_clients(HTML::EnvironmentSettingsObject&);
 WEB_API void service_worker_clients_matched(ServiceWorkerRequestId, Vector<ServiceWorkerClientSnapshot> const&);
 WEB_API void service_worker_claim_finished(ServiceWorkerRequestId, bool succeeded);
 WEB_API Vector<ServiceWorkerClientSnapshot> service_worker_client_snapshots(Vector<HTML::EnvironmentId> const&);
