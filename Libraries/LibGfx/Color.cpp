@@ -8,12 +8,10 @@
 
 #include <AK/Assertions.h>
 #include <AK/ByteString.h>
-#include <AK/CharacterTypes.h>
 #include <AK/Math.h>
 #include <AK/Optional.h>
 #include <AK/StringConversions.h>
 #include <AK/Utf16String.h>
-#include <AK/Utf16View.h>
 #include <AK/Vector.h>
 #include <LibGfx/Color.h>
 #include <LibGfx/ColorConversion.h>
@@ -54,24 +52,6 @@ char nth_digit(u32 value, u8 digit)
     }
 
     return '0' + value % 10;
-}
-
-static bool color_name_matches(StringView string, StringView name)
-{
-    return string.equals_ignoring_ascii_case(name);
-}
-
-static bool color_name_matches(Utf16View const& string, StringView name)
-{
-    if (string.length_in_code_units() != name.length())
-        return false;
-
-    for (size_t i = 0; i < string.length_in_code_units(); ++i) {
-        if (AK::to_ascii_lowercase(string.code_unit_at(i)) != AK::to_ascii_lowercase(name[i]))
-            return false;
-    }
-
-    return true;
 }
 
 Array<char, 4> format_to_8bit_compatible(u8 value)
@@ -250,8 +230,7 @@ static Optional<Color> parse_rgba_color(StringView string)
     return Color(*r, *g, *b, a);
 }
 
-template<typename StringType>
-static Optional<Color> color_from_named_css_color_string(StringType const& string)
+Optional<Color> Color::from_named_css_color_string(StringView string)
 {
     if (string.is_empty())
         return {};
@@ -417,21 +396,11 @@ static Optional<Color> color_from_named_css_color_string(StringType const& strin
     };
 
     for (auto const& web_color : web_colors) {
-        if (color_name_matches(string, web_color.name))
+        if (string.equals_ignoring_ascii_case(web_color.name))
             return Color::from_bgrx(web_color.color);
     }
 
     return {};
-}
-
-Optional<Color> Color::from_named_css_color_string(StringView string)
-{
-    return color_from_named_css_color_string(string);
-}
-
-Optional<Color> Color::from_named_css_color_string(Utf16View const& string)
-{
-    return color_from_named_css_color_string(string);
 }
 
 static Optional<Color> hex_string_to_color(StringView string)
@@ -502,15 +471,7 @@ Optional<Color> Color::from_string(StringView string)
     if (string.equals_ignoring_ascii_case("transparent"sv))
         return Color::from_bgra(0x00000000);
 
-    if (auto const color = from_named_css_color_string(string); color.has_value())
-        return color;
-
-    return {};
-}
-
-Optional<Color> Color::from_utf16_string(Utf16View const& string)
-{
-    return from_string(string.to_utf8_but_should_be_ported_to_utf16());
+    return from_named_css_color_string(string);
 }
 
 static Color color_from_linear_srgb(ColorComponents const& linear)
