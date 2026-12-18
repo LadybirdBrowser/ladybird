@@ -531,6 +531,7 @@ impl<O: Observer> AssemblyHost for PaintRecorder<'_, O> {
         self.source
             .node_style_if_live(owner)
             .is_some_and(|style| style.overflow_x() != overflow::VISIBLE || style.overflow_y() != overflow::VISIBLE)
+            || crate::painting::style_queries::is_svg_document_element(self.source, owner)
     }
 
     // SVG content is recorded by its root.
