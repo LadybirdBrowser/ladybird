@@ -74,37 +74,40 @@ pub(crate) fn fork_candidates<T: Copy>(
         return Vec::new();
     }
     let arena = pass.arena();
-    let mut candidates = Vec::new();
+    let candidates: Vec<_> = items
+        .into_iter()
+        .filter(|&item| !arena.data(root_of(item)).first_child.get().is_invalid())
+        .collect();
+    if forces_forks(pass) {
+        return candidates;
+    }
+    if candidates.len() < 2 {
+        return Vec::new();
+    }
+
+    // Only count until we have enough work for a fork. When starting
+    // outside the pool we also accept a few large jobs if each supplies
+    // its share of the threshold. Give them that budget on the first walk.
+    let (threshold, limit) = if on_style_layout_thread {
+        (MINIMUM_BOXES_FORKED_FROM_A_STYLE_LAYOUT_THREAD, BOXES_COUNTED_PER_JOB)
+    } else {
+        let threshold = MINIMUM_BOXES_FORKED_ONTO_STYLE_LAYOUT_THREADS;
+        (
+            threshold,
+            BOXES_COUNTED_PER_JOB.max(threshold.div_ceil(candidates.len())),
+        )
+    };
     let mut boxes = 0;
     let mut sizeable_jobs = 0;
-    for item in items {
-        let root = root_of(item);
-        if arena.data(root).first_child.get().is_invalid() {
-            continue;
-        }
-        let counted = boxes_in_subtree_up_to(arena, root, BOXES_COUNTED_PER_JOB);
+    for &item in &candidates {
+        let counted = boxes_in_subtree_up_to(arena, root_of(item), limit);
         boxes += counted;
         sizeable_jobs += usize::from(counted >= BOXES_COUNTED_PER_JOB);
-        candidates.push(item);
+        if boxes >= threshold || (on_style_layout_thread && sizeable_jobs >= 2) {
+            return candidates;
+        }
     }
-    if !on_style_layout_thread && sizeable_jobs >= 2 && boxes < MINIMUM_BOXES_FORKED_ONTO_STYLE_LAYOUT_THREADS {
-        let limit = MINIMUM_BOXES_FORKED_ONTO_STYLE_LAYOUT_THREADS.div_ceil(candidates.len());
-        boxes = candidates
-            .iter()
-            .map(|&item| boxes_in_subtree_up_to(arena, root_of(item), limit))
-            .sum();
-    }
-    let worth_forking = forces_forks(pass)
-        || (candidates.len() >= 2
-            && if on_style_layout_thread {
-                sizeable_jobs >= 2 || boxes >= MINIMUM_BOXES_FORKED_FROM_A_STYLE_LAYOUT_THREAD
-            } else {
-                boxes >= MINIMUM_BOXES_FORKED_ONTO_STYLE_LAYOUT_THREADS
-            });
-    if !worth_forking {
-        candidates.clear();
-    }
-    candidates
+    Vec::new()
 }
 
 pub(crate) fn lay_out_shapes_ahead(pass: &LayoutPass<'_>, shapes: Vec<formatting_context::ChildRunShape>) {
