@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="host"></div>
+<script>
+    class FieldOnElement extends HTMLElement {
+        #field = "field";
+        static has(element) {
+            return #field in element;
+        }
+    }
+    class MethodOnElement extends HTMLElement {
+        #method() {}
+        static has(element) {
+            return #method in element;
+        }
+    }
+    customElements.define("field-on-element", FieldOnElement);
+    customElements.define("method-on-element", MethodOnElement);
+
+    class ReturnsItsArgument {
+        constructor(object) {
+            return object;
+        }
+    }
+    class Stamp extends ReturnsItsArgument {
+        #stamp = 1;
+        static has(object) {
+            return #stamp in object;
+        }
+    }
+    class MethodStamp extends ReturnsItsArgument {
+        #stamp() {}
+        static has(object) {
+            return #stamp in object;
+        }
+    }
+
+    function append(element, id) {
+        element.id = id;
+        host.appendChild(element);
+    }
+
+    test(() => {
+        for (let i = 0; i < 100; ++i) {
+            (() => {
+                append(new FieldOnElement(), `field-${i}`);
+                append(new MethodOnElement(), `method-${i}`);
+                new Stamp(Object.create(HTMLSpanElement.prototype));
+                append(new Stamp(document.createElement("span")), `stamp-${i}`);
+                append(new MethodStamp(document.createElement("span")), `method-stamp-${i}`);
+            })();
+        }
+
+        internals.gc();
+
+        for (const [name, has] of [
+            ["field", FieldOnElement.has],
+            ["method", MethodOnElement.has],
+            ["stamp", Stamp.has],
+            ["method-stamp", MethodStamp.has],
+        ]) {
+            let count = 0;
+            for (let i = 0; i < 100; ++i) count += has(document.getElementById(`${name}-${i}`));
+            println(`${name}: ${count} of 100 elements`);
+        }
+    });
+</script>
