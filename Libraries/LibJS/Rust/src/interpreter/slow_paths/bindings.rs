@@ -415,12 +415,7 @@ pub fn get_import(vm: &Vm, pc: u32, instruction: &op::GetImport, values: &mut op
     let module = module
         .downcast::<SourceTextModule>()
         .expect("GetImport only runs in the code of a Source Text Module Record");
-    let identifier = get_identifier(vm, &instruction.identifier);
-    values.dst = asm_try!(
-        vm,
-        pc,
-        module.get_imported_binding_value(vm, instruction.import_index, &identifier)
-    );
+    values.dst = asm_try!(vm, pc, module.get_imported_binding_value(vm, instruction.import_index));
     SlowPathControl::continue_at(pc + op::GetImport::LENGTH)
 }
 

@@ -221,7 +221,7 @@ impl BytecodeDumper<'_> {
         ));
     }
 
-    /// The name of the binding that the instruction has the coordinate of.
+    /// The name of the binding that the instruction addresses by coordinate or import index.
     pub fn append_binding_name_quoted(&mut self) {
         let name = self.binding_names.next().expect("a name per binding");
         self.append_identifier_quoted(name.0);

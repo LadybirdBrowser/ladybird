@@ -35,11 +35,10 @@ pub(super) fn emit_get_binding_at(
     // remain necessary for script and eval code, eval-poisoned scopes, and
     // `with`.
     match location {
-        Some(BindingLocation::Import(import_index)) => generator.put(op::GetImport {
-            dst,
-            identifier,
-            import_index,
-        }),
+        Some(BindingLocation::Import(import_index)) => {
+            generator.note_binding_name(identifier);
+            generator.put(op::GetImport { dst, import_index });
+        }
         Some(binding @ (BindingLocation::Mutable(cache) | BindingLocation::Immutable(cache))) => {
             let value_feedback = generator.next_value_feedback();
             generator.note_binding_name(identifier);

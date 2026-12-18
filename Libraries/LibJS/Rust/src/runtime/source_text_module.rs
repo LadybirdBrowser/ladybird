@@ -565,13 +565,7 @@ impl SourceTextModule {
         }
     }
 
-    pub fn get_imported_binding_value(
-        &self,
-        vm: &Vm,
-        import_index: u32,
-        local_name: &Utf16FlyString,
-    ) -> ThrowCompletionOr<Value> {
-        assert!(self.import_entries[import_index as usize].local_name == *local_name);
+    pub fn get_imported_binding_value(&self, vm: &Vm, import_index: u32) -> ThrowCompletionOr<Value> {
         let Some(target) = self.import_target(vm, import_index) else {
             return vm.throw_completion(ErrorKind::ReferenceError, ErrorType::ModuleNoEnvironment, &[]);
         };
