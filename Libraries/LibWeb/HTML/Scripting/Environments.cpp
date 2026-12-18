@@ -62,12 +62,6 @@ size_t const web_html_environment_settings_object_realm_execution_context_offset
 
 GC_DEFINE_ALLOCATOR(Environment);
 
-GC::Ref<Environment> Environment::create(EnvironmentId id, URL::URL creation_url, Optional<URL::URL> top_level_creation_url,
-    Optional<URL::Origin> top_level_origin, GC::Ptr<BrowsingContext> target_browsing_context)
-{
-    return GC::Heap::the().allocate<Environment>(move(id), move(creation_url), move(top_level_creation_url), move(top_level_origin), move(target_browsing_context));
-}
-
 Environment::Environment(EnvironmentId id, URL::URL creation_url, Optional<URL::URL> top_level_creation_url, Optional<URL::Origin> top_level_origin, GC::Ptr<BrowsingContext> target_browsing_context)
     : id(move(id))
     , creation_url(move(creation_url))
