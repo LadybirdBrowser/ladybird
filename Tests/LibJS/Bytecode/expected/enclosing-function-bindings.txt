@@ -134,19 +134,16 @@ block0:
   [  10] Return value:reg5
 
 
-read$0e3babf7 enclosing-function-bindings.js:31:13
+read$738243f0 enclosing-function-bindings.js:31:17
   Registers: 6
   Blocks:    1
   Locals:    a~0, b~1, c~2
 
 block0:
   [   0] Enter
-  [   1] GetInitializedBinding value_feedback:0, dst:reg5, `x`
-  [   8] Mov dst:a~0, src:reg5
-  [   b] GetImmutableBinding value_feedback:1, dst:reg5, `y`
-  [  12] Mov dst:b~1, src:reg5
-  [  15] GetInitializedBinding value_feedback:2, dst:reg5, `x`
-  [  1c] Typeof dst:reg5, src:reg5
-  [  1f] Mov dst:c~2, src:reg5
-  [  22] NewArray dst:reg5, elements:[a~0, b~1, c~2]
-  [  28] Return value:reg5
+  [   1] GetInitializedBinding value_feedback:0, dst:a~0, `x`
+  [   8] GetImmutableBinding value_feedback:1, dst:b~1, `y`
+  [   f] GetInitializedBinding value_feedback:2, dst:reg5, `x`
+  [  16] Typeof dst:c~2, src:reg5
+  [  19] NewArray dst:reg5, elements:[a~0, b~1, c~2]
+  [  1f] Return value:reg5

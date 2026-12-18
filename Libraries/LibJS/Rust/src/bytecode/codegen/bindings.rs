@@ -37,25 +37,25 @@ pub(super) fn emit_get_binding_at(
     match location {
         Some(BindingLocation::Import(import_index)) => {
             generator.note_binding_name(identifier);
-            generator.put(op::GetImport { dst, import_index });
+            generator.put_with_destination(op::GetImport { dst, import_index });
         }
         Some(binding @ (BindingLocation::Mutable(cache) | BindingLocation::Immutable(cache))) => {
             let value_feedback = generator.next_value_feedback();
             generator.note_binding_name(identifier);
             if !known_initialized {
-                generator.put(op::GetBinding {
+                generator.put_with_destination(op::GetBinding {
                     value_feedback,
                     dst,
                     cache,
                 });
             } else if matches!(binding, BindingLocation::Immutable(_)) {
-                generator.put(op::GetImmutableBinding {
+                generator.put_with_destination(op::GetImmutableBinding {
                     value_feedback,
                     dst,
                     cache,
                 });
             } else {
-                generator.put(op::GetInitializedBinding {
+                generator.put_with_destination(op::GetInitializedBinding {
                     value_feedback,
                     dst,
                     cache,
@@ -65,7 +65,7 @@ pub(super) fn emit_get_binding_at(
         None => {
             let cache = generator.next_environment_coordinate_cache();
             let value_feedback = generator.next_value_feedback();
-            generator.put(op::DynamicGetBinding {
+            generator.put_with_destination(op::DynamicGetBinding {
                 value_feedback,
                 dst,
                 identifier,
@@ -152,11 +152,11 @@ pub(super) fn emit_typeof_binding(
     let location = generator.binding_location_for_identifier(identifier);
     if location.is_none() {
         let cache = generator.next_environment_coordinate_cache();
-        generator.put(op::DynamicTypeofBinding { dst, identifier, cache });
+        generator.put_with_destination(op::DynamicTypeofBinding { dst, identifier, cache });
         return;
     }
     emit_get_binding_at(generator, dst, identifier, location, known_initialized);
-    generator.put(op::Typeof { dst, src: dst });
+    generator.put_with_destination(op::Typeof { dst, src: dst });
 }
 
 /// Store through the result of ResolveGlobalBinding, which records whether the name was resolvable before the RHS.
