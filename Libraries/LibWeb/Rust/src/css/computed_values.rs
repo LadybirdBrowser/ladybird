@@ -789,6 +789,7 @@ pub(crate) fn style_payloads_position_fallback_inputs_equal(
         && alignment_a.align_self_is_last_baseline == alignment_b.align_self_is_last_baseline
         && alignment_a.align_self_overflow == alignment_b.align_self_overflow
         && alignment_a.justify_self == alignment_b.justify_self
+        && alignment_a.justify_self_is_last_baseline == alignment_b.justify_self_is_last_baseline
         && alignment_a.justify_self_overflow == alignment_b.justify_self_overflow
         && anchor_a.position_anchor_type == anchor_b.position_anchor_type
         && anchor_a.position_anchor_name == anchor_b.position_anchor_name
@@ -6092,6 +6093,8 @@ impl AlignmentValues {
             align_items_is_last_baseline: false,
             align_self_is_last_baseline: false,
             align_content_is_last_baseline: false,
+            justify_items_is_last_baseline: false,
+            justify_self_is_last_baseline: false,
             justify_content: justify_content::FLEX_START,
             justify_items: justify_items::LEGACY,
             justify_self: justify_self::AUTO,
@@ -7078,6 +7081,8 @@ pub(crate) fn rust_build_alignment_group(
             align_items_is_last_baseline: alignment_is_last_baseline(align_items),
             align_self_is_last_baseline: alignment_is_last_baseline(align_self),
             align_content_is_last_baseline: alignment_is_last_baseline(align_content),
+            justify_items_is_last_baseline: alignment_is_last_baseline(justify_items),
+            justify_self_is_last_baseline: alignment_is_last_baseline(justify_self),
             justify_content: alignment_code(justify_content, css_enums::keyword_to_justify_content, true)?,
             justify_items: alignment_code(justify_items, css_enums::keyword_to_justify_items, false)?,
             justify_self: alignment_code(justify_self, css_enums::keyword_to_justify_self, false)?,
@@ -7716,6 +7721,7 @@ pub(crate) fn copy_fieldset_content_alignment(source: &AlignmentValues, target: 
     target.justify_content = source.justify_content;
     target.justify_content_overflow = source.justify_content_overflow;
     target.justify_items = source.justify_items;
+    target.justify_items_is_last_baseline = source.justify_items_is_last_baseline;
     target.justify_items_overflow = source.justify_items_overflow;
     target.row_gap = source.row_gap.clone();
     target.column_gap = source.column_gap.clone();

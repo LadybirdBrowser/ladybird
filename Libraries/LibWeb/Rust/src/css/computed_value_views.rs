@@ -708,6 +708,8 @@ scalar_accessors! {
         align_items_is_last_baseline: bool => align_items_is_last_baseline,
         align_self_is_last_baseline: bool => align_self_is_last_baseline,
         align_content_is_last_baseline: bool => align_content_is_last_baseline,
+        justify_items_is_last_baseline: bool => justify_items_is_last_baseline,
+        justify_self_is_last_baseline: bool => justify_self_is_last_baseline,
         align_content: u8 => align_content,
         justify_content: u8 => justify_content,
         justify_items: u8 => justify_items,

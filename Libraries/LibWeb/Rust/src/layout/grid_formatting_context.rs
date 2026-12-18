@@ -7276,7 +7276,7 @@ impl<'pass> GridFormattingContext<'pass> {
         //       and that, as in most other layout models, the absolutely-positioned child has no effect on the size of
         //       the containing block or layout of its contents.
         let static_position_alignment = |child: Node, axis: Axis| {
-            let alignment = self.item_alignment_of(child, axis);
+            let alignment = self.abspos_item_alignment_of(child, axis);
             match alignment.position {
                 SelfPosition::Edge(edge) => edge,
                 _ => alignment.container_start,
@@ -7284,7 +7284,7 @@ impl<'pass> GridFormattingContext<'pass> {
         };
         // NB: A safe alignment falls back to the start of the grid area where the child overflows it.
         let static_position_safe_fallback = |child: Node, axis: Axis| {
-            let alignment = self.item_alignment_of(child, axis);
+            let alignment = self.abspos_item_alignment_of(child, axis);
             (alignment.safety == OverflowSafety::Safe).then_some(alignment.container_start)
         };
         let (horizontal_axis, vertical_axis) = if self.grid_axes_are_transposed {
@@ -7344,12 +7344,26 @@ impl<'pass> GridFormattingContext<'pass> {
         }
     }
 
+    fn abspos_item_alignment_of(&self, node: Node, axis: Axis) -> SelfAlignment {
+        let style = self.style(node);
+        let alignment = self.item_alignment_of(node, axis);
+        let is_last_baseline = self.select_grid_axis(
+            axis,
+            SelfKeyword::justify_self_is_last_baseline(*style, Some(*self.container_style)),
+            SelfKeyword::align_self_is_last_baseline(*style, Some(*self.container_style)),
+        );
+        if is_last_baseline {
+            return alignment.with_last_baseline_fallback();
+        }
+        alignment
+    }
+
     /// The placement of an absolutely positioned item in its grid area. Normal and stretch alignment do not stretch
     /// such an item, so they align it to the start of its area, as for an unstretched in-flow item.
     fn abspos_item_placement(&self, node: Node, axis: Axis) -> abspos_inputs::AxisPlacement {
         abspos_inputs::AxisPlacement {
             mode: abspos_inputs::AbsposAxisMode::InsetFromRect,
-            alignment: Some(AbsposAxisAlignment::Grid(self.item_alignment_of(node, axis))),
+            alignment: Some(AbsposAxisAlignment::Grid(self.abspos_item_alignment_of(node, axis))),
         }
     }
 
