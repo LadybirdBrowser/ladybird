@@ -17,6 +17,7 @@ use libweb_html_tokenizer::code_units::RustFfiHtmlUtf16View;
 use libweb_html_tokenizer::fragment::RustFfiHtmlFragmentOperationKind;
 use libweb_html_tokenizer::fragment::ScannedFragment;
 
+use crate::dom::attributes::ParserAttribute;
 use crate::dom::attributes::RepeatedAttributes;
 use crate::dom::attributes::append_attributes_to_new_element;
 use crate::dom::attributes::release_qualified_name;
@@ -254,8 +255,7 @@ fn build(
     //     it names has taken it.
     let mut known_attribute_names: Vec<KnownAttributeName> = Vec::new();
     let mut uncached_attribute_names: Vec<NonNull<QualifiedNameImpl>> = Vec::new();
-    let mut attribute_names: Vec<*mut QualifiedNameImpl> = Vec::new();
-    let mut attribute_values: Vec<usize> = Vec::new();
+    let mut element_attributes = Vec::new();
 
     // Every tag name on the tape belongs to an element we will make, and the scanner
     // numbers them in order of appearance. Resolve them in that order once.
@@ -302,8 +302,7 @@ fn build(
                         .as_ref()
                         .is_some_and(|run| run.try_adopt(main_thread, element, operation.start))
                     {
-                        attribute_names.clear();
-                        attribute_values.clear();
+                        element_attributes.clear();
                         let start = operation.start as usize;
                         for attribute in &attributes[start..start + operation.length as usize] {
                             let value = find_or_make_string(
@@ -342,21 +341,22 @@ fn build(
                                     qualified_name
                                 }
                             };
-                            attribute_names.push(qualified_name.as_ptr());
-                            attribute_values.push(value.into_raw());
+                            element_attributes.push(ParserAttribute {
+                                name: qualified_name,
+                                value,
+                            });
                         }
                         // OPTIMIZATION: The element is new and has no parent yet, and no script runs until it is inserted,
                         //               so the steps for the change that can do nothing for it are left out. All of its
                         //               attributes are appended in one call, which makes its list with room for them at
                         //               once.
-                        // SAFETY: The element is new, the names are held for the call, and each value is a reference
-                        //         that passes to the call. The document keeps the lists, which nothing else borrows.
+                        // SAFETY: The element is new and the names are held for the call.
+                        //         The document keeps the lists, which nothing else borrows.
                         unsafe {
                             append_attributes_to_new_element(
                                 main_thread,
                                 element,
-                                &attribute_names,
-                                &attribute_values,
+                                &element_attributes,
                                 shared_lists,
                                 operation.start,
                                 &mut tag_interface.repeated_attributes,
