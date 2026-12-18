@@ -4,8 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The Objective-C runtime of macOS, as Rust drives it: objects and the messages sent to them, and blocks that run Rust
-//! closures.
+//! The Objective-C runtime of macOS, as Rust drives it: objects and the messages sent to them, blocks that run Rust
+//! closures, and classes whose methods are Rust closures.
 //!
 //! Everything is declared by hand from the C interfaces of libobjc and libSystem, which are all that this links. Each
 //! module states the rules that keep its part sound.
@@ -13,6 +13,7 @@
 #![cfg(target_os = "macos")]
 
 mod block;
+mod class;
 mod encoding;
 mod runtime;
 mod signature;
@@ -20,6 +21,7 @@ mod signature;
 mod test_support;
 
 pub use block::{Block, BlockFunction, OnceBlockFunction};
+pub use class::{ClassDefinition, DefinedClass, MethodFunction};
 pub use encoding::{Bool, Encode};
 pub use runtime::{
     AutoreleasePool, Class, Id, MessageArguments, ObjcBool, RawId, Sel, ThreadSafeId, address_of_symbol,
