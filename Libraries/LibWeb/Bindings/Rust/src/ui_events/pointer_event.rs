@@ -82,10 +82,17 @@ pub(crate) struct PointerEvent {
     data: PointerEventData,
     #[gc(untraced)]
     pointer_type: Utf16FlyString,
+    /// Allocated only for events with coalesced or predicted events.
+    lists: Option<Box<PointerEventLists>>,
+}
+
+/// The lists of events of a PointerEvent that has any.
+#[derive(Trace)]
+struct PointerEventLists {
     // https://w3c.github.io/pointerevents/#dom-pointerevent-getcoalescedevents
-    coalesced_events: Vec<Ref<PointerEvent>>,
+    coalesced_events: Box<[Ref<PointerEvent>]>,
     // https://w3c.github.io/pointerevents/#dom-pointerevent-getpredictedevents
-    predicted_events: Vec<Ref<PointerEvent>>,
+    predicted_events: Box<[Ref<PointerEvent>]>,
 }
 
 impl Inherits<MouseEvent> for PointerEvent {
@@ -287,9 +294,21 @@ impl PointerEvent {
             mouse_event,
             data,
             pointer_type,
-            coalesced_events: coalesced_events.to_vec(),
-            predicted_events: predicted_events.to_vec(),
+            lists: (!coalesced_events.is_empty() || !predicted_events.is_empty()).then(|| {
+                Box::new(PointerEventLists {
+                    coalesced_events: coalesced_events.into(),
+                    predicted_events: predicted_events.into(),
+                })
+            }),
         })
+    }
+
+    fn coalesced_events(&self) -> &[Ref<PointerEvent>] {
+        self.lists.as_deref().map_or(&[][..], |lists| &*lists.coalesced_events)
+    }
+
+    fn predicted_events(&self) -> &[Ref<PointerEvent>] {
+        self.lists.as_deref().map_or(&[][..], |lists| &*lists.predicted_events)
     }
 
     pub(crate) fn construct(
@@ -386,8 +405,8 @@ impl PointerEvent {
         &self,
         cx: &BrandedCallContext<'vm>,
     ) -> WebIdlResult<MarkedVec<'vm, Ref<PointerEvent>>> {
-        let events = MarkedVec::with_capacity(cx.vm(), self.coalesced_events.len());
-        events.extend_from_slice(&self.coalesced_events);
+        let events = MarkedVec::with_capacity(cx.vm(), self.coalesced_events().len());
+        events.extend_from_slice(self.coalesced_events());
         Ok(events)
     }
 
@@ -395,8 +414,8 @@ impl PointerEvent {
         &self,
         cx: &BrandedCallContext<'vm>,
     ) -> WebIdlResult<MarkedVec<'vm, Ref<PointerEvent>>> {
-        let events = MarkedVec::with_capacity(cx.vm(), self.predicted_events.len());
-        events.extend_from_slice(&self.predicted_events);
+        let events = MarkedVec::with_capacity(cx.vm(), self.predicted_events().len());
+        events.extend_from_slice(self.predicted_events());
         Ok(events)
     }
 }
@@ -450,7 +469,7 @@ pub(crate) extern "C" fn web_dom_set_target_of_coalesced_events(event: &EventCel
         .downcast::<PointerEvent>()
         .expect("the event is a pointer event");
     let target = dom_bindings::target_of_event(on_main_thread(Vm::of_this_thread()), event.event().core());
-    for coalesced_event in &event.coalesced_events {
+    for coalesced_event in event.coalesced_events() {
         // SAFETY: The event keeps its target alive.
         coalesced_event
             .event()
