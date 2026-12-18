@@ -14,7 +14,7 @@ use crate::layout::cell::{CellHeader, Gc};
 use crate::layout::member::{Member, NullableMember};
 use crate::layout::object::Object;
 use crate::layout::value::Value;
-use crate::runtime::abstract_operations::{construct, ordinary_create_from_constructor_of};
+use crate::runtime::abstract_operations::{call_function_object, construct, ordinary_create_from_constructor_of};
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -22,6 +22,7 @@ use crate::runtime::function_object::FunctionObject;
 use crate::runtime::native_function::NativeFunction;
 use crate::runtime::promise::Promise;
 use crate::runtime::realm::Realm;
+use crate::runtime::special_property_cache::{self, SpecialPropertyKey};
 
 // 27.2.1.1 PromiseCapability Records, https://tc39.es/ecma262/#sec-promisecapability-records
 #[repr(C)]
@@ -76,9 +77,27 @@ impl PromiseCapability {
         })
     }
 
-    /// The realm to settle the promise from, for a capability that has no resolving functions.
-    pub fn realm_without_resolving_functions(&self) -> Option<Gc<Realm>> {
-        self.realm.get()
+    fn as_intrinsic(&self) -> Option<IntrinsicPromiseCapability> {
+        let realm = self.realm.get()?;
+        let promise = self
+            .promise()
+            .downcast::<Promise>()
+            .expect("a capability without resolving functions has a Promise");
+        Some(IntrinsicPromiseCapability { promise, realm })
+    }
+
+    pub fn call_resolve(&self, vm: &Vm, resolution: Value) -> ThrowCompletionOr<Value> {
+        match self.as_intrinsic() {
+            Some(capability) => capability.call_resolve(vm, resolution),
+            None => call_function_object(vm, self.resolve(), Value::UNDEFINED, &[resolution]),
+        }
+    }
+
+    pub fn call_reject(&self, vm: &Vm, reason: Value) -> ThrowCompletionOr<Value> {
+        match self.as_intrinsic() {
+            Some(capability) => capability.call_reject(vm, reason),
+            None => call_function_object(vm, self.reject(), Value::UNDEFINED, &[reason]),
+        }
     }
 
     pub fn promise(&self) -> Gc<Object> {
@@ -94,6 +113,54 @@ impl PromiseCapability {
     }
 }
 
+/// A PromiseCapability Record of %Promise% whose [[Resolve]] and [[Reject]] nothing else can reach.
+///
+/// OPTIMIZATION: The resolving functions are only created when the host may look for the running one.
+#[derive(Clone, Copy, Trace)]
+pub struct IntrinsicPromiseCapability {
+    promise: Gc<Promise>,
+    realm: Gc<Realm>,
+}
+
+impl IntrinsicPromiseCapability {
+    pub fn new(vm: &Vm, realm: Gc<Realm>) -> Self {
+        Self {
+            promise: Promise::create(vm, realm),
+            realm,
+        }
+    }
+
+    pub fn promise(&self) -> Gc<Promise> {
+        self.promise
+    }
+
+    pub fn call_resolve(&self, vm: &Vm, resolution: Value) -> ThrowCompletionOr<Value> {
+        // NB: Resolving the promise only rejects it right away with the promise itself, or when getting "then" throws.
+        let may_reject = resolution.is_object()
+            && (resolution == Value::from_object(self.promise)
+                || special_property_cache::known(&resolution.as_object(), SpecialPropertyKey::Then).is_none());
+        if self.needs_resolving_functions(vm, may_reject) {
+            let resolve = self.promise.create_resolving_functions_in_realm(vm, self.realm).resolve;
+            return call_function_object(vm, resolve, Value::UNDEFINED, &[resolution]);
+        }
+        self.promise.resolve(vm, resolution);
+        Ok(Value::UNDEFINED)
+    }
+
+    pub fn call_reject(&self, vm: &Vm, reason: Value) -> ThrowCompletionOr<Value> {
+        if self.needs_resolving_functions(vm, true) {
+            let reject = self.promise.create_resolving_functions_in_realm(vm, self.realm).reject;
+            return call_function_object(vm, reject, Value::UNDEFINED, &[reason]);
+        }
+        self.promise.reject(vm, reason);
+        Ok(Value::UNDEFINED)
+    }
+
+    fn needs_resolving_functions(&self, vm: &Vm, may_reject: bool) -> bool {
+        vm.current_realm() != Some(self.realm) || (may_reject && !self.promise.is_handled())
+    }
+}
+
 // 27.2.1.1.1 IfAbruptRejectPromise ( value, capability ), https://tc39.es/ecma262/#sec-ifabruptrejectpromise
 /// TRY_OR_REJECT(vm, capability, expression), for a function that returns ThrowCompletionOr<Value>.
 macro_rules! try_or_reject {
@@ -104,12 +171,7 @@ macro_rules! try_or_reject {
             Err(throw) => {
                 let throw: $crate::runtime::completion::Throw = throw;
                 // a. Perform ? Call(capability.[[Reject]], undefined, « value.[[Value]] »).
-                $crate::runtime::abstract_operations::call_function_object(
-                    $vm,
-                    $capability.reject(),
-                    $crate::layout::value::Value::UNDEFINED,
-                    &[throw.value()],
-                )?;
+                $capability.call_reject($vm, throw.value())?;
 
                 // b. Return capability.[[Promise]].
                 return Ok($crate::layout::value::Value::from_object($capability.promise()));
@@ -130,12 +192,7 @@ macro_rules! try_or_must_reject {
             Err(throw) => {
                 let throw: $crate::runtime::completion::Throw = throw;
                 // a. Perform ? Call(capability.[[Reject]], undefined, « value.[[Value]] »).
-                $crate::runtime::completion::Must::must($crate::runtime::abstract_operations::call_function_object(
-                    $vm,
-                    $capability.reject(),
-                    $crate::layout::value::Value::UNDEFINED,
-                    &[throw.value()],
-                ));
+                $crate::runtime::completion::Must::must($capability.call_reject($vm, throw.value()));
 
                 // b. Return capability.[[Promise]].
                 return $capability.promise();
