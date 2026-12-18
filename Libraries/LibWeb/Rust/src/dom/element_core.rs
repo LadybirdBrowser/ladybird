@@ -1121,7 +1121,7 @@ impl ElementDataField {
     }
 
     /// Moves the list into one with room for more attributes: one for a list that never had any, and twice as many
-    /// as it holds, and at least four, after that.
+    /// as it holds after that.
     #[inline(never)]
     fn grow(&self) {
         let capacity = self.capacity();
@@ -1133,9 +1133,12 @@ impl ElementDataField {
     }
 
     /// The room that grow() makes for a list with room for `capacity` attributes.
+    // NB: A list with room for 1, 2 and 4 attributes takes 56, 72 and 104 bytes, each in an allocation size class of
+    //     its own, so an element that script gives two attributes keeps room for two rather than four. Parsers make
+    //     room for all the attributes of a tag at once.
     #[inline(always)]
     fn grown_capacity(capacity: usize) -> usize {
-        (capacity * 2).max(4)
+        (capacity * 2).max(2)
     }
 
     /// Takes the attribute at `index` out of the list, moving the attributes after it down by one, and gives back its
