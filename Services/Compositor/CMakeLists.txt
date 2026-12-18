@@ -86,7 +86,7 @@ if (HAS_DIRECTX)
 endif()
 
 if (APPLE)
-    target_sources(compositorservice PRIVATE MainDispatchQueue.mm VideoFrameSkia.mm)
+    target_sources(compositorservice PRIVATE VideoFrameSkia.mm)
     target_link_libraries(compositorservice PUBLIC "-framework AVFoundation" "-framework CoreGraphics" "-framework CoreMedia" "-framework CoreVideo" "-framework IOSurface" "-framework QuartzCore")
 endif()
 
