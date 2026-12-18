@@ -892,8 +892,7 @@ fn test_hooks_are_refused_without_synthetic_sources() {
 
 #[test]
 fn a_renderer_cannot_open_a_session_that_hub_never_granted() {
-    let scripts: [fn(&mut Harness); 3] = [
-        |_| {},
+    let scripts: [fn(&mut Harness); 2] = [
         |harness| harness.start_pending_selection(1),
         |harness| {
             harness.hub.post(hub_messages::SetNextSyntheticSelection {
@@ -908,8 +907,10 @@ fn a_renderer_cannot_open_a_session_that_hub_never_granted() {
     ];
     for script in scripts {
         let mut harness = Harness::new();
-        harness.connect_renderer();
+        // NB: The server handles Hub's messages in order, so it has started the session by the time it answers the
+        //     connection of the renderer, while a session it never started is no misbehaviour to name.
         script(&mut harness);
+        harness.connect_renderer();
         harness.post_open_stream(1, 1, unconstrained());
         harness.wait_until_renderer_is_disconnected();
         harness.assert_hub_heard_nothing_more();
@@ -936,6 +937,28 @@ fn opening_a_session_that_ended_fails() {
     // The renderer was not found out for it.
     harness.select(2, SyntheticSelection::Monitor);
     harness.open_stream(2, 2, unconstrained());
+}
+
+#[test]
+fn opening_a_session_that_this_server_never_started_fails_as_one_that_ended() {
+    // Session 1 was granted on a server that went away, which this one replaced before the renderer opened it.
+    let mut harness = Harness::new();
+    harness.connect_renderer();
+    harness.select(2, SyntheticSelection::Monitor);
+    harness.open_stream(1, 2, unconstrained());
+
+    harness.post_open_stream(2, 1, unconstrained());
+    assert_eq!(
+        expect_stream_open_failed(harness.next_renderer_message()),
+        (2, ScreenCapture_StreamOpenFailure::SessionEnded)
+    );
+
+    // The renderer was not found out for it, and this server's own session goes on.
+    harness.tick();
+    assert_eq!(harness.next_frame().stream_id, 1);
+    harness.open_stream(3, 2, unconstrained());
+    assert!(!harness.service.renderer_is_gone.get());
+    harness.assert_hub_heard_nothing_more();
 }
 
 #[test]
