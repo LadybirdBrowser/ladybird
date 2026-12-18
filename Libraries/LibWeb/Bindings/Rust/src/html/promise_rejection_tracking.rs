@@ -19,8 +19,7 @@ use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::bindings::realm_data::{PendingRejection, RealmData, realm_data};
 use crate::dom::event::EventInit;
 use crate::html::environments::realm_execution_context;
-use crate::html::exception_reporting::report_exception_at;
-use crate::html::exception_reporting::web_html_script_has_muted_errors;
+use crate::html::exception_reporting::{ExceptionLocation, report_exception_at, web_html_script_has_muted_errors};
 use crate::html::microtask_queue::did_reject_promise_without_handler;
 use crate::html::promise_rejection_event::{PromiseRejectionEvent, PromiseRejectionEventInit};
 
@@ -248,7 +247,12 @@ fn fire_unhandled_rejection_events(vm: &Vm, (realm, list): (Gc<Realm>, Vec<Pendi
         // parallel handled and not handled script errors. If a rejection is still not handled after this, then the
         // rejection may be reported to a developer console.
         if not_handled {
-            let location = location.as_deref().map(|(file, line, column)| (file, *line, *column));
+            let location = location.as_deref().map(|(filename, line, column)| ExceptionLocation {
+                filename,
+                line: *line,
+                column: *column,
+                is_parse_error: false,
+            });
             report_exception_at(vm, promise.result(), realm, true, location);
         }
     }
