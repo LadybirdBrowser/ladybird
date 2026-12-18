@@ -1094,7 +1094,31 @@ mod tests {
         assert_eq!(arena.text_content(node).unwrap().rendering_key.as_ref(), Some(&new_key));
         assert_eq!(arena.text_content(node).unwrap().text.as_ptr(), storage);
         assert_eq!(arena.data(node).fragment_cache_epoch, epoch);
-        assert!(arena.pending_text_nodes_for_content_sync().is_empty());
+        assert!(arena.text_rows_awaiting_sync().is_empty());
+    }
+
+    #[test]
+    fn only_detached_and_unread_text_stays_enrolled_after_a_sync() {
+        let mut arena = LayoutNodeArena::new();
+        let [detached, read, removed] = std::array::from_fn(|_| {
+            let node = arena.allocate_for_test().slot;
+            arena.write_shape(node).set_kind(NodeKind::TextNode);
+            node
+        });
+        arena.enroll_built_text_rows_for_content_sync([detached, read, removed].into_iter());
+        let mut rendered = content("123", 0, 3, Vec::new());
+        rendered.rendering_key = Some(rendering_key_for_three_digits());
+        arena.set_text_content(read, rendered);
+        arena.finish_text_content_sync(read);
+        arena
+            .free_subtree(removed)
+            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+
+        crate::layout::layout_node_arena::sync_enrolled_content_for_layout(&mut arena);
+        assert!(arena.text_rows_awaiting_sync().iter().copied().eq([detached]));
+        arena.enroll_text_node_for_content_sync(detached);
+        crate::layout::layout_node_arena::sync_enrolled_content_for_layout(&mut arena);
+        assert!(arena.text_rows_awaiting_sync().iter().copied().eq([detached]));
     }
 
     #[test]
@@ -1105,13 +1129,12 @@ mod tests {
         arena.enroll_text_node_for_content_sync(node);
         arena.invalidate_text_content(node);
         arena.enroll_text_node_for_content_sync(node);
-        let pending = arena.pending_text_nodes_for_content_sync();
-        assert_eq!(pending.len(), 1);
-        assert!(pending.contains(&node));
+        let pending = arena.text_rows_awaiting_sync();
+        assert!(pending.iter().copied().eq([node]));
 
         arena.enroll_text_node_for_content_sync(node);
         arena.finish_text_content_sync(node);
-        assert!(arena.pending_text_nodes_for_content_sync().is_empty());
+        assert!(arena.text_rows_awaiting_sync().is_empty());
     }
 
     #[test]
@@ -1141,8 +1164,8 @@ mod tests {
         assert!(!arena.text_content_needs_sync(node));
 
         arena.set_node_style(parent, 1, None);
-        let pending = arena.pending_text_nodes_for_content_sync();
-        assert_eq!(pending, [node]);
+        let pending = arena.text_rows_awaiting_sync();
+        assert!(pending.iter().copied().eq([node]));
         assert!(arena.text_content_needs_sync(node));
         assert_eq!(length_in_code_units(&arena.published_text_source(node, false).data), 5);
         arena.finish_text_content_sync(node);
