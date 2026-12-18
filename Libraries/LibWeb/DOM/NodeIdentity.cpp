@@ -7,7 +7,6 @@
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/NodeIdentity.h>
-#include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/Layout/LayoutRustFFI.h>
 #include <LibWeb/Layout/Node.h>
 #include <LibWeb/Layout/NodeArena.h>
@@ -25,9 +24,7 @@ NodeIdentity NodeIdentity::of(Node const& node)
 {
     if (node.is_document())
         return of_document();
-    if (auto const* shadow_root = as_if<ShadowRoot>(node))
-        return of_style_node(shadow_root->style_node_id());
-    return of_style_node(Layout::Node::style_node_of(&node));
+    return of_style_node(node.style_node_id());
 }
 
 GC::Ptr<Node> NodeIdentity::resolve(Document& document) const

@@ -1256,22 +1256,6 @@ GC::Ptr<Node> Node::editing_host()
     return {};
 }
 
-// The identity the layout arena files this node's layout tree update marks under. Only an element, a text node, the
-// document and a shadow root ever reach the build as something that keeps or gets a box, and the style mirror names
-// each of them once it tracks the tree; a comment, a doctype or a processing instruction it never names.
-static CSS::StyleNodeID mirror_identity_of(Node const& node)
-{
-    if (auto const* element = as_if<Element>(node))
-        return element->style_node_id();
-    if (auto const* text = as_if<Text>(node))
-        return text->style_node_id();
-    if (auto const* shadow_root = as_if<ShadowRoot>(node))
-        return shadow_root->style_node_id();
-    if (auto const* document = as_if<Document>(node))
-        return document->style_node_id();
-    return {};
-}
-
 // A document that has made no layout arena has made no layout tree update mark either.
 static Layout::RustFFI::DocumentHost* layout_tree_update_marks_of(Document const& document)
 {
@@ -1281,14 +1265,14 @@ static Layout::RustFFI::DocumentHost* layout_tree_update_marks_of(Document const
 
 bool Node::needs_layout_tree_update() const
 {
-    auto identity = mirror_identity_of(*this);
+    auto identity = style_node_id();
     auto* marks = layout_tree_update_marks_of(document());
     return identity != 0 && marks && Layout::RustFFI::render_state_needs_layout_tree_update(marks, identity.value());
 }
 
 u8 Node::layout_tree_update_reuse_reasons() const
 {
-    auto identity = mirror_identity_of(*this);
+    auto identity = style_node_id();
     auto* marks = layout_tree_update_marks_of(document());
     if (identity == 0 || !marks)
         return 0;
@@ -1320,7 +1304,7 @@ void Node::set_needs_layout_tree_update(bool value, SetNeedsLayoutTreeUpdateReas
     // has nowhere to hold one. That is every node a build can produce nothing for, whose mutation has already dirtied
     // its parent, and of the rest only a node in a document whose tree the style engine does not track, or one whose
     // subtree is still arriving, which the arrival that names it marks.
-    auto identity = mirror_identity_of(*this);
+    auto identity = style_node_id();
     if (identity == 0)
         return;
 
