@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/view-transition-layer-stays-in-scrolled-viewport-ref.html">
+<style>
+    :root { view-transition-name: none; }
+    body { margin: 0; height: 3000px; }
+    #a { position: absolute; top: 450px; left: 20px; width: 100px; height: 100px; visibility: hidden; view-transition-name: a; }
+    ::view-transition { background: yellow; }
+    ::view-transition-group(a) { background: blue; animation-play-state: paused; }
+</style>
+<div id="a"></div>
+<script>
+    scrollTo(0, 400);
+    document.startViewTransition().ready.then(() => {
+        requestAnimationFrame(() => document.documentElement.classList.remove("reftest-wait"));
+    });
+</script>
+</html>
