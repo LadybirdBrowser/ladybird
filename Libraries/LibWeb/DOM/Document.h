@@ -1963,7 +1963,6 @@ private:
     u64 m_animated_custom_property_moves_in_stabilization_epoch { 0 };
     HashMap<CSS::StyleNodeID, u64> m_size_container_moves_in_stabilization_epoch;
     GC::Ptr<Document> m_associated_inert_template_document;
-    GC::Ptr<Document> m_appropriate_template_contents_owner_document;
 
     bool m_has_service_worker_jobs_waiting_for_dom_content_loaded { false };
     Utf16FlyString m_content_type { "application/xml"_utf16_fly_string };
