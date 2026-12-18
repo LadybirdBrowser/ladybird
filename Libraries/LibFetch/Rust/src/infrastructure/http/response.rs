@@ -48,9 +48,9 @@ pub enum RedirectTaint {
 
 /// https://fetch.spec.whatwg.org/#concept-response
 ///
-/// NB: The internal response of a filtered response, its body info and its service worker timing info stay with the
-///     response of LibFetch's C++ fetch engine, which the embedder keeps next to a record of a response it delivered.
-///     Only the engine reads them.
+/// NB: The body info, the service worker timing info and the navigation timing allow values list of a response are
+///     not part of the record. Only LibFetch's C++ fetch engine reads them, from its own responses: the engine sets the
+///     body sizes once the body has been delivered, which is after a record of the response has been made.
 pub struct Response<E: Embedder> {
     /// https://fetch.spec.whatwg.org/#concept-response-type
     pub r#type: ResponseType,
@@ -68,7 +68,8 @@ pub struct Response<E: Embedder> {
     pub status_message: Vec<u8>,
 
     /// https://fetch.spec.whatwg.org/#concept-response-header-list
-    /// NB: The Headers object of a Response object shares it.
+    /// NB: The Headers object of a Response object shares it. A filtered response that hides no header of its internal
+    ///     response shares the header list of its internal response, which nothing changes while they share it.
     pub header_list: Rc<RefCell<HeaderList>>,
 
     /// https://fetch.spec.whatwg.org/#concept-response-body
@@ -92,8 +93,15 @@ pub struct Response<E: Embedder> {
     /// https://fetch.spec.whatwg.org/#response-redirect-taint
     pub redirect_taint: RedirectTaint,
 
+    /// AD-HOC: What a cache charges for the response beyond its size. See the padding of LibFetch's C++ response.
+    pub padding: Option<u32>,
+
     /// AD-HOC: The message of a network error.
     pub network_error_message: Option<String>,
+
+    /// https://fetch.spec.whatwg.org/#concept-internal-response
+    /// NB: A filtered response has one. Its other fields are those of the filtered view of the internal response.
+    pub internal_response: Option<Box<Response<E>>>,
 }
 
 impl<E: Embedder> Default for Response<E> {
@@ -119,7 +127,9 @@ impl<E: Embedder> Response<E> {
             request_includes_credentials: true,
             timing_allow_passed: false,
             redirect_taint: RedirectTaint::SameOrigin,
+            padding: None,
             network_error_message: None,
+            internal_response: None,
         }
     }
 
@@ -170,31 +180,68 @@ impl<E: Embedder> Response<E> {
         self.url_list.last()
     }
 
+    /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#unsafe-response
+    pub fn unsafe_response(&self) -> &Self {
+        // The unsafe response of a response is its internal response if it has one, and the response itself otherwise.
+        self.internal_response.as_deref().unwrap_or(self)
+    }
+
     /// https://fetch.spec.whatwg.org/#concept-response-clone
     /// NB: Cloning a body needs the realm of its stream, which the caller clones it in.
     pub fn clone_with_body(&self, clone_body: impl FnOnce(&E::Body) -> E::Body) -> Self {
         // 1. If response is a filtered response, then return a new identical filtered response whose internal
         //    response is a clone of response’s internal response.
-        // NB: The engine clones the responses it delivers, which are the filtered responses.
+        if let Some(internal_response) = &self.internal_response {
+            let shares_header_list = Rc::ptr_eq(&self.header_list, &internal_response.header_list);
+            let internal_response = internal_response.clone_with_body(clone_body);
+            let header_list = shares_header_list.then(|| internal_response.header_list.clone());
+            // NB: The body of a filtered response is that of its internal response, or null.
+            let body = self.body.as_ref().and(internal_response.body.clone());
+            return self.copy_with(header_list, body, Some(Box::new(internal_response)));
+        }
 
         // 2. Let newResponse be a copy of response, except for its body.
         // 3. If response’s body is non-null, then set newResponse’s body to the result of cloning response’s body.
         // 4. Return newResponse.
+        self.copy_with(None, self.body.as_ref().map(clone_body), None)
+    }
+
+    /// Gives the response a header list of its own, if it shares that of its internal response.
+    pub fn unshare_header_list(&mut self) {
+        if self
+            .internal_response
+            .as_ref()
+            .is_some_and(|internal_response| Rc::ptr_eq(&self.header_list, &internal_response.header_list))
+        {
+            let header_list = self.header_list.borrow().clone();
+            self.header_list = Rc::new(RefCell::new(header_list));
+        }
+    }
+
+    /// A copy of the response, with the body and the internal response, and with the header list if one is given.
+    fn copy_with(
+        &self,
+        header_list: Option<Rc<RefCell<HeaderList>>>,
+        body: Option<E::Body>,
+        internal_response: Option<Box<Self>>,
+    ) -> Self {
         Self {
             r#type: self.r#type,
             aborted: self.aborted,
             url_list: self.url_list.clone(),
             status: self.status,
             status_message: self.status_message.clone(),
-            header_list: Rc::new(RefCell::new(self.header_list.borrow().clone())),
-            body: self.body.as_ref().map(clone_body),
+            header_list: header_list.unwrap_or_else(|| Rc::new(RefCell::new(self.header_list.borrow().clone()))),
+            body,
             cache_state: self.cache_state,
             cors_exposed_header_name_list: self.cors_exposed_header_name_list.clone(),
             range_requested: self.range_requested,
             request_includes_credentials: self.request_includes_credentials,
             timing_allow_passed: self.timing_allow_passed,
             redirect_taint: self.redirect_taint,
+            padding: self.padding,
             network_error_message: self.network_error_message.clone(),
+            internal_response,
         }
     }
 }

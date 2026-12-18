@@ -842,11 +842,12 @@ impl ProcessResponseConsumeBody for ClassicScriptFetch {
     fn process_response(&self, vm: &Vm, response: &CppResponseView, body_bytes: BodyBytes<'_>) {
         // NB: Whether response was CORS-cross-origin must be determined before unwrapping it, since the internal
         //     response of an opaque filtered response is never CORS-cross-origin itself.
-        let response_was_cors_cross_origin = response.describe().is_cors_cross_origin();
+        let described = response.describe();
+        let response_was_cors_cross_origin = described.is_cors_cross_origin();
 
         // 1. Set response to response's unsafe response.
         let response = response.unsafe_response();
-        let record = response.describe();
+        let record = described.unsafe_response();
 
         // 2. If either of the following conditions are met:
         // - bodyBytes is null or failure; or
@@ -986,7 +987,8 @@ impl ProcessResponseConsumeBody for ClassicWorkerScriptFetch {
         let on_complete = OnFetchScriptComplete::Cpp(self.on_complete.clone());
 
         // 1. Set response to response's unsafe response.
-        let response = response.unsafe_response().describe();
+        let described = response.describe();
+        let response = described.unsafe_response();
 
         // 2. If either of the following conditions are met:
         // - bodyBytes is null or failure; or
@@ -1146,10 +1148,11 @@ fn fetch_a_classic_worker_imported_script(
 
     // NB: Whether response was CORS-cross-origin must be determined before unwrapping it, since the internal response of
     //     an opaque filtered response is never CORS-cross-origin itself.
-    let response_was_cors_cross_origin = response.describe().is_cors_cross_origin();
+    let described = response.describe();
+    let response_was_cors_cross_origin = described.is_cors_cross_origin();
 
     // 6. Set response to response's unsafe response.
-    let response = response.unsafe_response().describe();
+    let response = described.unsafe_response();
 
     // 7. If any of the following are true:
     //    - bodyBytes is null or failure;

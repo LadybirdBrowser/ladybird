@@ -299,7 +299,10 @@ mod keys {
 pub use keys::{cache_entry_file_name, create_cache_key, create_vary_key, path_for_cache_entry};
 
 /// Calls `callback` with each member of the Vary headers, until it returns false.
-fn for_each_vary_header<'a>(headers: &'a (impl HeaderListView + ?Sized), mut callback: impl FnMut(&'a [u8]) -> bool) {
+pub fn for_each_vary_header<'a>(
+    headers: &'a (impl HeaderListView + ?Sized),
+    mut callback: impl FnMut(&'a [u8]) -> bool,
+) {
     for value in headers.values_of(b"Vary") {
         for header in value.split(|&byte| byte == b',').filter(|header| !header.is_empty()) {
             if !callback(normalize_header_value(header)) {

@@ -18,5 +18,5 @@ pub trait Embedder {
     type PolicyContainer: Clone;
 
     /// https://fetch.spec.whatwg.org/#concept-body
-    type Body;
+    type Body: Clone;
 }

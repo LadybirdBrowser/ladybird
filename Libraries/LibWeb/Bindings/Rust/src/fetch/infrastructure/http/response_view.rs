@@ -17,7 +17,6 @@ use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
-use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::fetch::body_init::{XMLHttpRequestBodyInit, safely_extract_body};
 use crate::fetch::infrastructure::http::bodies::CppBody;
 use crate::fetch::infrastructure::http::requests::WebFetch;
@@ -50,14 +49,12 @@ unsafe extern "C" {
         on_response: unsafe extern "C" fn(*mut c_void, &FfiResponse<'_>, *mut c_void),
     );
     fn web_fetch_response_body(response: *mut c_void) -> *mut c_void;
-    fn web_fetch_response_unsafe_body(response: *mut c_void) -> *mut c_void;
     fn web_fetch_response_body_length(response: *mut c_void, out_length: *mut u64) -> bool;
     fn web_fetch_response_body_source(
         response: *mut c_void,
         bytes: *mut c_void,
         on_bytes: unsafe extern "C" fn(*mut c_void, ak::Span<'_, u8>),
     ) -> bool;
-    fn web_fetch_response_clone(settings_object: *mut c_void, response: *mut c_void) -> *mut c_void;
     fn web_fetch_response_has_content_coding(response: *mut c_void) -> bool;
     fn web_fetch_response_unsafe_response(response: *mut c_void) -> *mut c_void;
     fn web_fetch_response_parse_referrer_policy(response: *mut c_void) -> u8;
@@ -113,7 +110,11 @@ impl CppResponseView {
 
     /// A response of LibFetch's C++ fetch engine with the fields of the response of the Fetch API.
     pub(crate) fn materialize(response: &InfrastructureResponse) -> Self {
-        let body = response.body.as_ref().map_or(core::ptr::null_mut(), CppBody::as_ptr);
+        let body = response
+            .unsafe_response()
+            .body
+            .as_ref()
+            .map_or(core::ptr::null_mut(), CppBody::as_ptr);
         lend_response(response, |ffi_response| {
             // SAFETY: The response lends its fields for the call, its body is live, and LibWeb returns a live response.
             unsafe { Self::from_raw(web_fetch_response_materialize(ffi_response, body)) }
@@ -125,7 +126,7 @@ impl CppResponseView {
     pub(crate) fn describe(&self) -> InfrastructureResponse {
         unsafe extern "C" fn on_response(described: *mut c_void, response: &FfiResponse<'_>, body: *mut c_void) {
             // SAFETY: described is the response of the caller, LibWeb lends the fields of the response for the call, and
-            //         the body is null or the live body of the response.
+            //         the body is null or the live body of its unsafe response.
             unsafe {
                 let body = (!body.is_null()).then(|| CppBody::from_raw(body));
                 *described.cast::<Option<InfrastructureResponse>>() = Some(response_from_ffi(response, body));
@@ -172,22 +173,6 @@ impl CppResponseView {
         let mut bytes = Vec::new();
         // SAFETY: The response is live, and the bytes outlive the call.
         unsafe { web_fetch_response_body_source(self.as_ptr(), (&raw mut bytes).cast(), on_bytes) }.then_some(bytes)
-    }
-
-    /// The body of the response's unsafe response,
-    /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#unsafe-response
-    pub(crate) fn unsafe_body(&self) -> Option<CppBody> {
-        // SAFETY: The response is live, and LibWeb returns null or its live body.
-        let body = unsafe { web_fetch_response_unsafe_body(self.as_ptr()) };
-        // SAFETY: A body that LibWeb returns is live.
-        (!body.is_null()).then(|| unsafe { CppBody::from_raw(body) })
-    }
-
-    /// A copy of the response, https://fetch.spec.whatwg.org/#concept-response-clone
-    pub(crate) fn clone_response(&self, realm: Gc<Realm>) -> Self {
-        let settings_object = settings_object_of_realm(Vm::of_this_thread(), realm);
-        // SAFETY: The settings object and the response are live, and LibWeb returns a live clone.
-        unsafe { Self::from_raw(web_fetch_response_clone(settings_object.as_ptr(), self.as_ptr())) }
     }
 
     /// Whether the body has a content coding, i.e. Content-Encoding names a coding other than identity. That's read from

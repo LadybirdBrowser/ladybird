@@ -116,7 +116,8 @@ impl ProcessResponseConsumeBody for SpeculativeResourceFetch {
         let BodyBytes::ByteSequence(byte_sequence) = body_bytes else {
             return;
         };
-        if response.describe().is_network_error() {
+        let described = response.describe();
+        if described.is_network_error() {
             return;
         }
 
@@ -135,7 +136,7 @@ impl ProcessResponseConsumeBody for SpeculativeResourceFetch {
         }
 
         // NB: The server may have changed a failed or no-store response since, so fetch it again.
-        let internal_response = response.unsafe_response().describe();
+        let internal_response = described.unsafe_response();
         if !is_ok_status(internal_response.status) {
             return;
         }

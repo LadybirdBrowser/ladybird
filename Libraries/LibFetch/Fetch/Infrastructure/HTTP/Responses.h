@@ -237,7 +237,7 @@ public:
 };
 
 // https://fetch.spec.whatwg.org/#concept-filtered-response
-class FilteredResponse : public Response {
+class FETCH_API FilteredResponse : public Response {
 public:
     FilteredResponse(NonnullRefPtr<Response>, NonnullRefPtr<HTTP::HeaderList>);
     virtual ~FilteredResponse() = 0;

@@ -251,7 +251,7 @@ pub unsafe extern "C" fn web_rust_fetch_method_process_response(
 
         // 4. Set responseObject to the result of creating a Response object, given response, "immutable", and
         //    relevantRealm.
-        let response_object = Response::create_with_record(vm, record, Some(response), Guard::Immutable);
+        let response_object = Response::create_with_record(vm, record, Guard::Immutable);
         fetch_call.response_object.set(Some(response_object));
 
         // 5. Resolve p with responseObject.

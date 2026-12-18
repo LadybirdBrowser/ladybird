@@ -24,6 +24,7 @@ use crate::bindings::promise::promise_from_abi;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{Exception, MustNotThrow, WebIdlResult};
 use crate::dom::event::{Event, EventInit, EventInterface};
+use crate::fetch::infrastructure::http::bodies::CppBody;
 use crate::fetch::infrastructure::http::response_view::CppResponseView;
 use crate::fetch::request::Request;
 use crate::fetch::response::Response;
@@ -278,9 +279,11 @@ impl FetchEvent {
 
             // NB: An opaque filtered response has no body, and the body of its internal response is the one to read.
             let stream = response_object
-                .engine_response()
-                .unsafe_body()
-                .map(|body| body.stream());
+                .record()
+                .unsafe_response()
+                .body
+                .as_ref()
+                .map(CppBody::stream);
 
             // AD-HOC: A response whose body is disturbed or locked gives a network error, matching other engines.
             if stream.is_some_and(|stream| stream.disturbed() || is_readable_stream_locked(stream)) {
