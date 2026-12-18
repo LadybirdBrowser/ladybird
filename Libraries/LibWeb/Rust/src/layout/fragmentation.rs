@@ -249,10 +249,16 @@ impl ColumnBoxLayouts {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct EarlyBreak {
+    pub(crate) node: Node,
+    pub(crate) space_shortage: Option<CssPixels>,
+}
+
 #[derive(Clone, Debug, Default)]
 pub(crate) struct FragmentainerOutcome {
     pub(crate) outgoing: Option<Rc<BlockBreakToken>>,
-    pub(crate) needs_early_break_before: Option<Node>,
+    pub(crate) needs_early_break_before: Option<EarlyBreak>,
     pub(crate) minimal_space_shortage: Option<CssPixels>,
     pub(crate) tallest_unbreakable_block_size: CssPixels,
     pub(crate) violates_break_avoidance: bool,
@@ -273,12 +279,13 @@ pub(crate) struct FragmentainerSpace {
     pub(crate) has_content: bool,
     pub(crate) break_before_is_avoided: bool,
     pub(crate) honors_forced_breaks: bool,
+    pub(crate) fresh_column_block_size: Option<CssPixels>,
     pub(crate) incoming: Option<Rc<BlockBreakToken>>,
     pub(crate) inline_items: Rc<inline_level_iterator::InlineItemCache>,
     pub(crate) box_layouts: Rc<ColumnBoxLayouts>,
     /// Whether this run keeps the layouts of its boxes for the passes after it, which place them instead.
     pub(crate) keeps_box_layouts: bool,
-    pub(crate) early_break_before: Option<Node>,
+    pub(crate) early_break_before: Option<EarlyBreak>,
     pub(crate) allows_early_break_requests: bool,
 }
 
@@ -313,20 +320,20 @@ impl<'run> Fragmentainer<'run> {
         self.outcome.borrow_mut()
     }
 
-    pub(crate) fn request_early_break_before(&self, node: Node) -> bool {
+    pub(crate) fn request_early_break_before(&self, node: Node, space_shortage: Option<CssPixels>) -> bool {
         if !self.allows_early_break_requests {
             return false;
         }
         let mut outcome = self.outcome.borrow_mut();
         if outcome.needs_early_break_before.is_none() {
-            outcome.needs_early_break_before = Some(node);
+            outcome.needs_early_break_before = Some(EarlyBreak { node, space_shortage });
         }
         true
     }
 
     pub(super) fn include_child(&self, child: &FragmentainerOutcome, offset: CssPixels) {
-        if let Some(node) = child.needs_early_break_before {
-            self.request_early_break_before(node);
+        if let Some(early_break) = child.needs_early_break_before {
+            self.request_early_break_before(early_break.node, early_break.space_shortage);
         }
         if let Some(shortage) = child.minimal_space_shortage {
             self.record_shortage(shortage);

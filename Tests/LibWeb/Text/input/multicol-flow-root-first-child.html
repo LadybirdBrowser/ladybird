@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    main { columns: 2; column-gap: 16px; column-fill: auto; inline-size: 336px; block-size: 160px; }
+    section { display: flow-root; padding-block-start: 8px; font: 16px/160px monospace; }
+    img { display: block; inline-size: 80px; block-size: 160px; }
+    header { block-size: 10px; }
+    .clone { box-decoration-break: clone; padding-block-start: 8px; }
+    .collapse img { block-size: 150px; margin-block-start: 20px; }
+</style>
+<main id="image"><section><img src="../../Assets/120.png"></section></main>
+<main id="line"><section><span>X</span></section></main>
+<main id="nested"><section><section><img src="../../Assets/120.png"></section></section></main>
+<main id="preceded-image"><header></header><section><img src="../../Assets/120.png"></section></main>
+<main id="preceded-line"><header></header><section><span>X</span></section></main>
+<main id="preceded-balanced" style="column-fill: balance"><header></header><section><img src="../../Assets/120.png"></section></main>
+<main id="preceded-balanced-line" style="column-fill: balance"><header></header><section><span>X</span></section></main>
+<main id="preceded-exact"><header></header><section><img style="height: 152px" src="../../Assets/120.png"></section></main>
+<main id="preceded-block"><header></header><section style="display: block"><img src="../../Assets/120.png"></section></main>
+<main id="preceded-nested"><header></header><section><section><img src="../../Assets/120.png"></section></section></main>
+<main id="preceded-inner-fits"><header></header><section><section><img style="height: 152px" src="../../Assets/120.png"></section></section></main>
+<main id="preceded-vertical" style="writing-mode: vertical-rl"><header></header><section><img src="../../Assets/120.png"></section></main>
+<main id="preceded-clone"><header></header><section class="clone"><img src="../../Assets/120.png"></section></main>
+<main id="preceded-cloned-parent"><header></header><div class="clone"><section><img style="height: 152px" src="../../Assets/120.png"></section></div></main>
+<main id="preceded-cloned-line"><header></header><div class="clone"><section style="line-height: 152px"><span>X</span></section></div></main>
+<main id="oversized"><section><img style="height: 180px" src="../../Assets/120.png"></section></main>
+<main id="cloned-root"><section class="clone"><img src="../../Assets/120.png"></section></main>
+<main id="cloned-parent"><div class="clone"><section><img src="../../Assets/120.png"></section></div></main>
+<main id="fits-after-clone"><div class="clone"><section><img style="height: 152px" src="../../Assets/120.png"></section></div></main>
+<main class="with-margin" id="margin"><header></header><section><img style="block-size: 152px; margin-block-start: 8px" src="../../Assets/120.png"></section></main>
+<main class="with-margin" id="margin-exact"><header></header><section><img style="block-size: 144px; margin-block-start: 8px" src="../../Assets/120.png"></section></main>
+<main class="with-margin" id="margin-nested"><header></header><section><div style="margin-block-start: 8px"><img style="block-size: 152px" src="../../Assets/120.png"></div></section></main>
+<main class="with-margin" id="margin-negative"><header></header><section><img style="margin-block-start: -8px" src="../../Assets/120.png"></section></main>
+<main class="with-margin" id="margin-clone"><header></header><section class="clone"><img style="block-size: 152px; margin-block-start: 8px" src="../../Assets/120.png"></section></main>
+<main class="with-margin" id="margin-vertical" style="writing-mode: vertical-rl"><header></header><section><img style="block-size: 152px; margin-block-start: 8px" src="../../Assets/120.png"></section></main>
+<main class="collapse" id="collapse"><header></header><div><img src="../../Assets/120.png"></div></main>
+<main class="collapse" id="collapse-exact"><header></header><div><img style="block-size: 160px" src="../../Assets/120.png"></div></main>
+<main class="collapse" id="collapse-nested"><header></header><div><div><img src="../../Assets/120.png"></div></div></main>
+<main class="collapse" id="collapse-root"><header></header><div style="display: flow-root"><img src="../../Assets/120.png"></div></main>
+<script>
+    test(() => {
+        for (const main of document.querySelectorAll("main")) {
+            const [origin] = main.getClientRects();
+            if (main.matches(".collapse")) {
+                const fragments = item => Array.from(item.getClientRects(), rect =>
+                    [rect.x - origin.x, rect.y - origin.y, rect.height].join(",")
+                ).join("/");
+                println(`${main.id}: box ${fragments(main.querySelector("div"))} img ${fragments(main.querySelector("img"))}`);
+                continue;
+            }
+            const positions = item => Array.from(item.getClientRects(), rect =>
+                item.matches("span") ? rect.x - origin.x : [rect.x - origin.x, rect.y - origin.y].join(",")
+            ).join("/");
+            const item = positions(main.querySelector("img, span"));
+            const root = main.matches(".with-margin") ? ` root ${positions(main.querySelector("section"))}` : "";
+            println(`${main.id}: ${item}${root}`);
+        }
+    });
+</script>
