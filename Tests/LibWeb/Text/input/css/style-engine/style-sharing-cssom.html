@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="../../work-test.js"></script>
+<style>
+    em { color: green !important; }
+</style>
+<main id="container"></main>
+<script>
+    test(() => {
+        internals.updateStyle();
+        function add(color, priority) {
+            const row = document.createElement("em");
+            row.style.setProperty("color", color, priority);
+            container.append(row);
+            return row;
+        }
+
+        let first;
+        const work = styleWork(() => {
+            first = add("red", "important");
+            add("red", "important");
+            add("blue", "important");
+            add("red", "");
+        });
+        const shared = work.events.filter(event => event.event === "restyle" && event.outcome === "shared");
+        println(`shared: ${shared.map(event => event.element.replace(/@\d+$/, "")).join(", ")}`);
+
+        function report() {
+            for (const row of container.children)
+                println(getComputedStyle(row).color);
+        }
+        report();
+        first.style.removeProperty("color");
+        report();
+    });
+</script>

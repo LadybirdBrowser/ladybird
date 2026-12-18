@@ -1693,7 +1693,6 @@ impl<'a> Scratch<'a> {
                 matched_key,
                 matched_conditions(context, computed.reads),
                 record.clone(),
-                &mut self.own_declaration_lookups,
             );
         }
         PseudoElementOutcome::Computed {
@@ -1907,7 +1906,6 @@ impl<'a> Scratch<'a> {
                     *key,
                     conditions,
                     record.clone(),
-                    &mut self.own_declaration_lookups,
                 );
                 return Ok((
                     record,
@@ -2196,16 +2194,7 @@ impl<'a> Scratch<'a> {
                 false => &self.matches,
             };
             let cache = context.matched_declarations();
-            let lookups = &mut self.own_declaration_lookups;
-            cache.insert(
-                state,
-                node,
-                Declared::Matched(matches),
-                key,
-                conditions,
-                record.clone(),
-                lookups,
-            );
+            cache.insert(state, node, Declared::Matched(matches), key, conditions, record.clone());
             if let Some(picked_key) = picked_key {
                 let declared = Declared::Picked {
                     winners: &self.cascade.winners,
@@ -2213,7 +2202,7 @@ impl<'a> Scratch<'a> {
                     animation_name_scope: self.cascade.animation_name_scope,
                     position_try_fallbacks_scope: self.cascade.position_try_fallbacks_scope,
                 };
-                cache.insert(state, node, declared, picked_key, conditions, record.clone(), lookups);
+                cache.insert(state, node, declared, picked_key, conditions, record.clone());
             }
         }
         Ok((

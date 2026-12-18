@@ -318,7 +318,7 @@ impl SharingCache {
             .iter()
             .flat_map(|table| table.slots(bucket).map_while(OnceLock::get));
         for candidate in recent.chain(parallel) {
-            if candidate.key != *key || !state.element_declarations.share_declarations(node, candidate.identity) {
+            if candidate.key != *key || !state.element_declarations.same_declarations(node, candidate.identity) {
                 continue;
             }
             // An animation name or a position fallback can refer to the tree the declaration
