@@ -3721,6 +3721,11 @@ bool RustFFI::web_dom_document_content_type_is_xhtml(Node* document)
     return as<Document>(*document).content_type() == u"application/xhtml+xml"sv;
 }
 
+bool RustFFI::web_dom_document_is_temporary_for_fragment_parsing(Node* document)
+{
+    return as<Document>(*document).is_temporary_document_for_fragment_parsing();
+}
+
 GC::Ref<Text> Document::create_text_node(Utf16String data)
 {
     return Text::create(*this, move(data));
