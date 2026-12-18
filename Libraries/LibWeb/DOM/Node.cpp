@@ -3135,13 +3135,6 @@ public:
         return as<HTML::HTMLButtonElement>(*button).associated_shadow_host_pseudo_element() == CSS::PseudoElement::WebkitSearchCancelButton;
     }
 
-    static u16 constraint_flags(Node* element, u16 wanted)
-    {
-        if ((wanted & RustFFI::VALIDITY_PATTERN_MISMATCH) && as<HTML::HTMLInputElement>(*element).suffering_from_a_pattern_mismatch())
-            return RustFFI::VALIDITY_PATTERN_MISMATCH;
-        return 0;
-    }
-
     static bool input_step(Node* input, RustFFI::InputStep step, bool flag, Node* other)
     {
         return as<HTML::HTMLInputElement>(*input).run_input_step(step, flag, other);
@@ -4071,7 +4064,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .is_fully_active = RustDOMHooks::is_fully_active,
         .is_search_cancel_button = RustDOMHooks::is_search_cancel_button,
         .set_associated_shadow_host_pseudo_element = HTML::set_associated_shadow_host_pseudo_element,
-        .constraint_flags = RustDOMHooks::constraint_flags,
         .input_step = RustDOMHooks::input_step,
         .input_type_changed = RustDOMHooks::input_type_changed,
         .format_date_time_parts = HTML::HTMLInputElement::format_date_time_parts,

@@ -2407,6 +2407,8 @@ dependencies = [
  "libjs_abi",
  "libmedia_rust",
  "libmediaclient_rust",
+ "libregex_compiler",
+ "libregex_rust",
  "libtextcodec_rust",
  "liburl_rust",
  "libweb_html_tokenizer",

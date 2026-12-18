@@ -720,8 +720,6 @@ pub struct ElementStepHooks {
     /// See [`set_associated_shadow_host_pseudo_element`].
     pub set_associated_shadow_host_pseudo_element:
         unsafe extern "C" fn(element: RawNodeRef, pseudo_element: ShadowHostPseudoElement),
-    /// See [`constraint_flags`].
-    pub constraint_flags: unsafe extern "C" fn(element: RawNodeRef, wanted: u16) -> u16,
     /// See [`input_step`].
     pub input_step:
         unsafe extern "C" fn(input: RawNodeRef, step: InputStep, flag: bool, other: RawNullableNodeRef) -> bool,
@@ -1337,17 +1335,6 @@ pub(crate) fn set_associated_shadow_host_pseudo_element(
             .element_steps
             .set_associated_shadow_host_pseudo_element)(element, pseudo_element);
     }
-}
-
-/// Which of the VALIDITY_* bits of html/constraint_validation.rs in `wanted` `element`, an input element, is suffering
-/// from, of which C++ works out only a pattern mismatch.
-/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#definitions
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn constraint_flags(main_thread: &mut MainThread<'_>, element: NodeRef, wanted: u16) -> u16 {
-    // SAFETY: The callback is called on the main thread with a live element.
-    unsafe { (hooks(main_thread).element_steps.constraint_flags)(element, wanted) }
 }
 
 /// A step that C++ takes for an input element, whose user interface, selected files and radio button group C++ keeps,
