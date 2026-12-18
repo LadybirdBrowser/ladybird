@@ -16,7 +16,7 @@ use core::ptr::NonNull;
 use std::borrow::Cow;
 
 use ak::{Base64Alphabet, LastChunkHandling, Utf16String, Utf16StringUnits, decode_base64, encode_base64};
-use libjs_rust::api::{EmbedderClass, EmbedderValue, Gc, MarkedVec, Object, Realm, Trace, Value, Vm};
+use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, MarkedVec, Object, Realm, Trace, Value, Vm};
 use libweb_rust::dom::bindings::{self as dom_bindings, HookException};
 
 use crate::bindings::callback::CallbackFunction;
@@ -31,15 +31,20 @@ use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValu
 use crate::bindings::wrapper::main_world_wrapper;
 use crate::bindings::wrapper::wrap_rust_interface_object;
 use crate::bindings::{Exception, WebIdlResult};
+use crate::clipboard::clipboard::Clipboard;
+use crate::credential_management::credentials_container::CredentialsContainer;
 use crate::crypto::crypto::Crypto;
 use crate::css::screen::Screen;
 use crate::fetch::request::{RequestInfo, RequestInit, fetch_steps};
+use crate::geolocation::geolocation::Geolocation;
 use crate::html::animation_frame_callbacks;
 use crate::html::bar_prop::BarProp;
 use crate::html::exception_reporting::{OmitError, report_an_exception};
 use crate::html::external::External;
 use crate::html::message_port::StructuredSerializeOptions;
 use crate::html::microtask_queue;
+use crate::html::mime_type_array::MimeTypeArray;
+use crate::html::plugin_array::PluginArray;
 use crate::html::structured_serialize::transfer_record::TransferRecord;
 use crate::html::structured_serialize::{
     TransferListEntry, structured_deserialize_with_transfer, structured_serialize_with_transfer,
@@ -48,7 +53,10 @@ use crate::html::timers::{
     GlobalTimers, TimerArguments, run_timer_initialization_steps, timers_of, timers_of_global_if_any,
     timers_of_settings_object_if_any,
 };
+use crate::html::user_activation::UserActivation;
 use crate::indexed_db::idb_factory::IDBFactory;
+use crate::media_capabilities_api::media_capabilities::MediaCapabilities;
+use crate::permissions_api::permissions::Permissions;
 use crate::service_worker::cache_storage::CacheStorage;
 use crate::speech::speech_synthesis::SpeechSynthesis;
 use crate::trusted_types::trusted_script::TrustedScript;
@@ -109,6 +117,24 @@ pub(crate) struct GlobalScopeObjects {
     caches: Cell<Option<Ref<CacheStorage>>>,
     indexed_db: Cell<Option<Ref<IDBFactory>>>,
     trusted_types: Cell<Option<Ref<TrustedTypePolicyFactory>>>,
+    /// https://html.spec.whatwg.org/multipage/system-state.html#dom-navigator-plugins
+    pub(crate) plugins: Cell<Option<Ref<PluginArray>>>,
+    /// https://html.spec.whatwg.org/multipage/system-state.html#dom-navigator-mimetypes
+    pub(crate) mime_types: Cell<Option<Ref<MimeTypeArray>>>,
+    /// https://w3c.github.io/clipboard-apis/#dom-navigator-clipboard
+    pub(crate) clipboard: Cell<Option<Ref<Clipboard>>>,
+    /// https://w3c.github.io/geolocation/#navigator_interface
+    pub(crate) geolocation: Cell<Option<Ref<Geolocation>>>,
+    /// https://html.spec.whatwg.org/multipage/interaction.html#dom-navigator-useractivation
+    pub(crate) user_activation: Cell<Option<Ref<UserActivation>>>,
+    /// https://w3c.github.io/webappsec-credential-management/#framework-credential-management
+    pub(crate) credentials: Cell<Option<Ref<CredentialsContainer>>>,
+    /// https://w3c.github.io/permissions/#navigator-and-workernavigator-extension
+    pub(crate) permissions: Cell<Option<Ref<Permissions>>>,
+    /// https://w3c.github.io/media-capabilities/#dom-navigator-mediacapabilities
+    pub(crate) media_capabilities: Cell<Option<Ref<MediaCapabilities>>>,
+    /// The [[BatteryPromise]] internal slot of the Window's Navigator, https://w3c.github.io/battery/#dom-navigator-getbattery
+    pub(crate) battery_promise: Cell<Option<StoredPromise>>,
 }
 
 static GLOBAL_SCOPE_OBJECTS_CLASS: EmbedderClass<GlobalScopeObjects> = EmbedderClass::new("GlobalScopeObjects");
@@ -117,20 +143,25 @@ impl EmbedderValue for GlobalScopeObjects {
     const CLASS: &'static EmbedderClass<Self> = &GLOBAL_SCOPE_OBJECTS_CLASS;
 }
 
+/// The objects of the global scope whose relevant realm the realm is.
+pub(crate) fn global_scope_objects(vm: &Vm, realm: Gc<Realm>) -> Gc<EmbedderCell<GlobalScopeObjects>> {
+    let data = realm_data(vm, realm);
+    data.global_scope_objects.get().unwrap_or_else(|| {
+        let objects = GLOBAL_SCOPE_OBJECTS_CLASS.allocate(vm, |_| GlobalScopeObjects::default());
+        data.global_scope_objects.set(Some(objects));
+        objects
+    })
+}
+
 /// The object in the slot of the objects of the global scope whose relevant realm the realm is, which `create` creates
 /// on first use.
-fn global_scope_object_in<T: Interface>(
+pub(crate) fn global_scope_object_in<T: Interface>(
     vm: &Vm,
     realm: Gc<Realm>,
     slot: fn(&GlobalScopeObjects) -> &Cell<Option<Ref<T>>>,
     create: impl FnOnce() -> Ref<T>,
 ) -> Ref<T> {
-    let data = realm_data(vm, realm);
-    let objects = data.global_scope_objects.get().unwrap_or_else(|| {
-        let objects = GLOBAL_SCOPE_OBJECTS_CLASS.allocate(vm, |_| GlobalScopeObjects::default());
-        data.global_scope_objects.set(Some(objects));
-        objects
-    });
+    let objects = global_scope_objects(vm, realm);
     if let Some(object) = slot(&objects).get() {
         return object;
     }

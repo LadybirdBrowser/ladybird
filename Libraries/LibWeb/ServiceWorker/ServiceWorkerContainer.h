@@ -18,16 +18,6 @@
 
 namespace Web::ServiceWorker {
 
-// https://w3c.github.io/ServiceWorker/#serviceworkercontainer-interface
-// ServiceWorkerContainer is implemented in Bindings/Rust/src/service_worker/service_worker_container.rs.
-class ServiceWorkerContainer final : public Bindings::RustInterfaceCell {
-    WEB_RUST_INTERFACE(ServiceWorkerContainer, service_worker_container)
-
-public:
-    // The ServiceWorkerContainer whose service worker client is the environment settings object.
-    [[nodiscard]] static GC::Ref<ServiceWorkerContainer> of_service_worker_client(HTML::EnvironmentSettingsObject&);
-};
-
 WEB_API void service_worker_job_settled(ServiceWorkerRequestId, ServiceWorkerJobResult);
 WEB_API void service_worker_registration_lookup_finished(ServiceWorkerRequestId, Vector<ServiceWorkerRegistrationSnapshot>);
 WEB_API void service_worker_registration_state_changed(ServiceWorkerRegistrationId, ServiceWorkerRegistrationSlot target, Optional<ServiceWorkerDescriptor> source);

@@ -77,7 +77,6 @@ bool web_service_worker_global_scope_is_installing(HTML::EnvironmentSettingsObje
 bool web_service_worker_response_is_blocked_by_cross_origin_resource_policy(HTML::EnvironmentSettingsObject* settings_object, Fetch::Infrastructure::ResponseView*);
 
 // Defined on the Rust side.
-void* web_rust_service_worker_container_of_service_worker_client(HTML::EnvironmentSettingsObject&);
 void web_rust_service_worker_job_settled(u64 request_id, u8 kind, FfiServiceWorkerRegistrationSnapshot const*, bool boolean);
 void web_rust_service_worker_registration_lookup_finished(u64 request_id, ReadonlySpan<FfiServiceWorkerRegistrationSnapshot>);
 void web_rust_service_worker_registration_state_changed(u64 registration_id, u8 target, FfiServiceWorkerDescriptor const*);
@@ -107,11 +106,6 @@ void* web_rust_service_worker_service_worker_object(HTML::EnvironmentSettingsObj
 static Page& page_of(HTML::EnvironmentSettingsObject& settings)
 {
     return settings.page();
-}
-
-GC::Ref<ServiceWorkerContainer> ServiceWorkerContainer::of_service_worker_client(HTML::EnvironmentSettingsObject& settings)
-{
-    return *static_cast<ServiceWorkerContainer*>(web_rust_service_worker_container_of_service_worker_client(settings));
 }
 
 void web_service_worker_service_worker_client(HTML::EnvironmentSettingsObject* settings_object, void* ctx, void (*on_client)(void*, ReadonlyBytes, URL::FFI::FfiOrigin const*))

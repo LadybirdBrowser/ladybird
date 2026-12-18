@@ -7,14 +7,11 @@
 
 //! UserActivation, https://html.spec.whatwg.org/multipage/interaction.html#the-useractivation-interface
 
-use core::ffi::c_void;
-
-use libjs_rust::api::Trace;
+use libjs_rust::api::{Trace, Vm};
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::global_object::CppWindow;
-use crate::bindings::interface::{Wrappable, allocate, cell_into_abi};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 
 // https://html.spec.whatwg.org/multipage/interaction.html#useractivation
@@ -39,10 +36,9 @@ impl UserActivation {
     }
 }
 
-/// A new UserActivation of the Window.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_user_activation_create(window: &LentCppCell<cpp_class::Window>) -> *mut c_void {
-    let vm = window.vm();
-    let window = CppWindow::from_lent(window);
-    cell_into_abi(allocate(vm, |_| UserActivation { window }))
+impl UserActivation {
+    /// A new UserActivation of the Window.
+    pub(crate) fn create(vm: &Vm, window: CppWindow) -> Ref<Self> {
+        allocate(vm, |_| UserActivation { window })
+    }
 }

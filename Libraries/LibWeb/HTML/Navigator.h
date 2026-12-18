@@ -9,9 +9,6 @@
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/Gamepad/NavigatorGamepad.h>
-#include <LibWeb/HTML/MimeTypeArray.h>
-#include <LibWeb/HTML/PluginArray.h>
-#include <LibWeb/HTML/UserActivation.h>
 #include <LibWeb/MediaCapture/MediaDevices.h>
 
 namespace Web::HTML {
@@ -33,20 +30,6 @@ public:
 
     Window& window() const { return *m_window; }
 
-    [[nodiscard]] GC::Ref<MimeTypeArray> mime_types();
-    [[nodiscard]] GC::Ref<PluginArray> plugins();
-    [[nodiscard]] GC::Ref<Clipboard::Clipboard> clipboard();
-    [[nodiscard]] GC::Ref<Geolocation::Geolocation> geolocation();
-    [[nodiscard]] GC::Ref<UserActivation> user_activation();
-    [[nodiscard]] GC::Ref<Bindings::RustInterfaceCell> credentials();
-    [[nodiscard]] GC::Ref<PermissionsAPI::Permissions> permissions();
-
-    GC::Ptr<WebIDL::Promise> battery_promise() const { return m_battery_promise; }
-    void set_battery_promise(GC::Ref<WebIDL::Promise> promise) { m_battery_promise = promise; }
-
-    GC::Ref<ServiceWorker::ServiceWorkerContainer> service_worker();
-
-    GC::Ref<Bindings::RustInterfaceCell> media_capabilities();
     GC::Ref<MediaSession::MediaSession> media_session();
     GC::Ref<MediaCapture::MediaDevices> media_devices();
     void webkit_get_user_media(MediaCapture::MediaStreamConstraints const&, GC::Ref<WebIDL::CallbackType> success_callback, GC::Ref<WebIDL::CallbackType> error_callback);
@@ -62,40 +45,11 @@ private:
 
     GC::Ref<Window> m_window;
 
-    GC::Ptr<PluginArray> m_plugin_array;
-    GC::Ptr<MimeTypeArray> m_mime_type_array;
-
-    // https://w3c.github.io/clipboard-apis/#dom-navigator-clipboard
-    GC::Ptr<Clipboard::Clipboard> m_clipboard;
-
-    // https://w3c.github.io/geolocation/#navigator_interface
-    GC::Ptr<Geolocation::Geolocation> m_geolocation;
-
-    // https://html.spec.whatwg.org/multipage/interaction.html#dom-navigator-useractivation
-    GC::Ptr<UserActivation> m_user_activation;
-
-    // https://w3c.github.io/ServiceWorker/#navigator-serviceworker
-    GC::Ptr<ServiceWorker::ServiceWorkerContainer> m_service_worker_container;
-
-    // https://w3c.github.io/media-capabilities/#dom-navigator-mediacapabilities
-    GC::Ptr<Bindings::RustInterfaceCell> m_media_capabilities;
-
     // https://w3c.github.io/mediasession/#dom-navigator-mediasession
     GC::Ptr<MediaSession::MediaSession> m_media_session;
 
     // https://w3c.github.io/mediacapture-main/#dom-navigator-mediadevices
     GC::Ptr<MediaCapture::MediaDevices> m_media_devices;
-
-    // https://w3c.github.io/webappsec-credential-management/#framework-credential-management
-    GC::Ptr<Bindings::RustInterfaceCell> m_credentials;
-
-    // https://w3c.github.io/permissions/#navigator-and-workernavigator-extension
-    GC::Ptr<PermissionsAPI::Permissions> m_permissions;
-
-    // https://w3c.github.io/battery/#dom-navigator-getbattery
-    // The [[BatteryPromise]] internal slot, which Bindings/Rust/src/html/navigator.rs sets. Held strongly (and
-    // visited) so its identity stays stable across getBattery() calls for the Navigator's lifetime.
-    GC::Ptr<WebIDL::Promise> m_battery_promise;
 };
 
 }

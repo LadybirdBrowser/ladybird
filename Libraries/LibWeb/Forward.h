@@ -181,12 +181,6 @@ class RTCSFrameSenderTransform;
 
 }
 
-namespace Web::Clipboard {
-
-class Clipboard;
-
-}
-
 namespace Web::ContentSecurityPolicy {
 
 class Policy;
@@ -627,7 +621,6 @@ class Location;
 class MediaError;
 class MediaStreamPlayback;
 class MessagePort;
-class MimeTypeArray;
 class Navigable;
 class NavigableContainer;
 class Navigation;
@@ -635,7 +628,6 @@ struct NavigationAPIMethodTracker;
 class NavigationObserver;
 class Navigator;
 class OffscreenCanvas;
-class PluginArray;
 class RemoteNavigable;
 class RemoteWindow;
 class ScriptCompilation;
@@ -647,7 +639,6 @@ class Storage;
 class TextTrack;
 class TextTrackList;
 class TimeRanges;
-class UserActivation;
 class VideoTrack;
 class VideoTrackList;
 class VisibilityStateEntry;
@@ -774,12 +765,6 @@ class PerformanceEntry;
 
 }
 
-namespace Web::PermissionsAPI {
-
-class Permissions;
-
-}
-
 namespace Web::PictureInPicture {
 
 class PictureInPictureController;
@@ -815,7 +800,6 @@ struct CacheStorageRequest;
 
 class Clients;
 class ServiceWorker;
-class ServiceWorkerContainer;
 class ServiceWorkerRegistration;
 
 using ServiceWorkerState = Bindings::ServiceWorkerState;

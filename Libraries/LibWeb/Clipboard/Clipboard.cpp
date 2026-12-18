@@ -5,7 +5,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibWeb/Clipboard/Clipboard.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWebCommon/Clipboard/SystemClipboard.h>
@@ -18,20 +17,12 @@ struct SystemClipboardRepresentationABI {
 };
 
 extern "C" {
-// Defined in Bindings/Rust/src/clipboard/exports.rs.
-void* web_rust_clipboard_create_clipboard(HTML::EnvironmentSettingsObject&);
-
 // Called by Bindings/Rust/src/clipboard/clipboard.rs. The steps get null if the window may not read the system clipboard.
 bool web_clipboard_system_clipboard_data_being_pasted(HTML::Window*, void* data, void (*on_item)(void*), void (*on_representation)(void*, ReadonlyBytes, ReadonlyBytes));
 void web_clipboard_request_system_clipboard_data(HTML::Window*, GC::Cell* request, void (*steps)(GC::Cell*, Vector<SystemClipboardItem> const*));
 void web_clipboard_for_each_system_clipboard_item(Vector<SystemClipboardItem> const*, void* data, void (*on_item)(void*), void (*on_representation)(void*, ReadonlyBytes, ReadonlyBytes));
 void web_clipboard_insert_clipboard_item(HTML::Window*, ReadonlySpan<SystemClipboardRepresentationABI>, ReadonlyBytes presentation_style);
 bool web_clipboard_access_granted_by_embedder(HTML::Window*, bool write);
-}
-
-GC::Ref<Clipboard> Clipboard::create(HTML::EnvironmentSettingsObject& settings_object)
-{
-    return *static_cast<Clipboard*>(web_rust_clipboard_create_clipboard(settings_object));
 }
 
 void web_clipboard_for_each_system_clipboard_item(Vector<SystemClipboardItem> const* system_clipboard_data, void* data, void (*on_item)(void*), void (*on_representation)(void*, ReadonlyBytes, ReadonlyBytes))

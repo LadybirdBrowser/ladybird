@@ -11,7 +11,6 @@
 //! What the user agent can decode is a question for the media process, which the media client asks.
 
 use core::cell::{Cell, RefCell};
-use core::ffi::c_void;
 use std::rc::Rc;
 
 use ak::Utf16String;
@@ -28,9 +27,7 @@ use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
 #[cfg(web_idl_bindings)]
 use crate::bindings::conversions::ToJs;
-use crate::bindings::interface::{
-    Ref, Wrappable, allocate, cell_into_abi, with_temporary_execution_context_and_callbacks,
-};
+use crate::bindings::interface::{Ref, Wrappable, allocate, with_temporary_execution_context_and_callbacks};
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredPromise;
@@ -685,13 +682,6 @@ impl MediaCapabilities {
             },
         );
     }
-}
-
-/// A new MediaCapabilities.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_media_capabilities_create() -> *mut c_void {
-    let vm = Vm::of_this_thread();
-    cell_into_abi(create(vm))
 }
 
 pub(crate) fn create(vm: &Vm) -> Ref<MediaCapabilities> {

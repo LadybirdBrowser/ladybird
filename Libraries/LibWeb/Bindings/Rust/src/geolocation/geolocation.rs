@@ -17,7 +17,7 @@ use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell,
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::callback::CallbackFunction;
-use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
+use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
 use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::{
@@ -1022,21 +1022,20 @@ impl VisibilityWait {
     }
 }
 
-/// A new Geolocation of the window.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_geolocation_create_geolocation(window: &LentCppCell<cpp_class::Window>) -> *mut c_void {
-    let vm = window.vm();
-    let window = CppWindow::from_lent(window);
-    cell_into_abi(allocate(vm, |_| Geolocation {
-        window,
-        watch_ids: RefCell::new(HashSet::new()),
-        watch_position_data: GcRefCell::new(HashMap::new()),
-        pending_watch_position_requests: GcRefCell::new(HashMap::new()),
-        cached_position: GcRefCell::new(None),
-        timeout_timers: GcRefCell::new(Vec::new()),
-        visibility_waits: GcRefCell::new(Vec::new()),
-        next_timeout_timer: Cell::new(0),
-    }))
+impl Geolocation {
+    /// A new Geolocation of the window.
+    pub(crate) fn create(vm: &Vm, window: CppWindow) -> Ref<Self> {
+        allocate(vm, |_| Geolocation {
+            window,
+            watch_ids: RefCell::new(HashSet::new()),
+            watch_position_data: GcRefCell::new(HashMap::new()),
+            pending_watch_position_requests: GcRefCell::new(HashMap::new()),
+            cached_position: GcRefCell::new(None),
+            timeout_timers: GcRefCell::new(Vec::new()),
+            visibility_waits: GcRefCell::new(Vec::new()),
+            next_timeout_timer: Cell::new(0),
+        })
+    }
 }
 
 /// The page's answer to a request for a position.

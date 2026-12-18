@@ -7,15 +7,12 @@
 
 //! https://html.spec.whatwg.org/multipage/system-state.html#mimetypearray
 
-use core::ffi::c_void;
-
 use ak::Utf16String;
-use libjs_rust::api::{Gc, Realm, Trace};
+use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::global_object::CppWindow;
-use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::html::mime_type::MimeType;
 use crate::html::window::{PDF_VIEWER_MIME_TYPES, with_pdf_viewer_mime_type_objects};
@@ -76,9 +73,8 @@ impl MimeTypeArray {
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_mime_type_array_create(window: &LentCppCell<cpp_class::Window>) -> *mut c_void {
-    let vm = window.vm();
-    let window = CppWindow::from_lent(window);
-    cell_into_abi(allocate(vm, |_| MimeTypeArray { window }))
+impl MimeTypeArray {
+    pub(crate) fn create(vm: &Vm, window: CppWindow) -> Ref<Self> {
+        allocate(vm, |_| MimeTypeArray { window })
+    }
 }

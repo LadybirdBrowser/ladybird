@@ -4,32 +4,20 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The entry points through which LibWeb's C++ code creates the Clipboard objects, declared in
-//! Libraries/LibWeb/Clipboard/Clipboard.cpp and ClipboardEvent.cpp.
+//! The entry point through which LibWeb's C++ code creates a ClipboardEvent, declared in
+//! Libraries/LibWeb/Clipboard/ClipboardEvent.cpp.
 
 use core::ffi::c_void;
 
 use ak::Utf16String;
 use libjs_rust::api::Vm;
 
-use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
-use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::cell_into_abi;
 use crate::bindings::lent_string::LentUtf16FlyString;
-use crate::clipboard::clipboard::Clipboard;
 use crate::clipboard::clipboard_event::ClipboardEvent;
 use crate::dom::event::EventInit;
 use crate::html::data_transfer::DataTransfer;
 use crate::html::drag_data_store::LentDragDataStore;
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_clipboard_create_clipboard(
-    settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
-) -> *mut c_void {
-    let vm = settings_object.vm();
-    let realm = CppEnvironmentSettingsObject::from_lent(settings_object).realm();
-    cell_into_abi(Clipboard::create(vm, realm))
-}
 
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_clipboard_create_clipboard_event(
