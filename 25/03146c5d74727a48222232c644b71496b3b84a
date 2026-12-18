@@ -1,0 +1,9 @@
+Ladybird reports a normal installation for a package the user installs
+and lists the permissions the extension has when it asks about itself.
+
+Firefox uses installType and getExtensionInfoForAddon to distinguish
+temporary installs and list active permissions. Chromium makes the
+same distinction in CreateExtensionInfo. WebKit has no corresponding
+management API in its extension bindings.
+
+The comparison is based on reading the engine sources only.
