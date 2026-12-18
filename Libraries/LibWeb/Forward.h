@@ -259,7 +259,6 @@ class NumericType;
 class Percentage;
 class PercentageStyleValue;
 class PropertyNameAndID;
-class Resolution;
 class Screen;
 class Selector;
 class StyleComputer;
