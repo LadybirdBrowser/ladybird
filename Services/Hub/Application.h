@@ -28,7 +28,6 @@ public:
     View& create_view(View::InitialState, WebView::CanonicalTraversable&);
     View* create_view_for_new_tab(View::InitialState);
     void destroy_view(u64 view_id);
-    void destroy_all_views();
 
     void set_active_view(Optional<u64> view_id);
 
