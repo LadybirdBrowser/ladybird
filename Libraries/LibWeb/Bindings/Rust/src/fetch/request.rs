@@ -191,7 +191,7 @@ impl RequestMode {
 }
 
 impl RequestCredentials {
-    fn to_record(self) -> CredentialsMode {
+    pub(crate) fn to_record(self) -> CredentialsMode {
         match self {
             Self::Omit => CredentialsMode::Omit,
             Self::SameOrigin => CredentialsMode::SameOrigin,
@@ -251,7 +251,7 @@ impl RequestRedirect {
 }
 
 impl RequestPriority {
-    fn to_record(self) -> Priority {
+    pub(crate) fn to_record(self) -> Priority {
         match self {
             Self::High => Priority::High,
             Self::Low => Priority::Low,
@@ -261,7 +261,7 @@ impl RequestPriority {
 }
 
 impl ReferrerPolicy {
-    fn to_record(self) -> RequestReferrerPolicy {
+    pub(crate) fn to_record(self) -> RequestReferrerPolicy {
         match self {
             Self::Empty => RequestReferrerPolicy::EmptyString,
             Self::NoReferrer => RequestReferrerPolicy::NoReferrer,

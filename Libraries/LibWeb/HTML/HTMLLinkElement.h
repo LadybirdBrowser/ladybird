@@ -28,7 +28,7 @@ namespace Web::HTML {
 extern "C" {
 // Called by Bindings/Rust/src/html/html_link_element.rs.
 void web_html_link_element_set_fetch_controller(HTMLLinkElement&, Fetch::Infrastructure::FetchController*);
-bool web_html_link_element_stylesheet_linked_resource_fetch_setup_steps(HTMLLinkElement&, Fetch::Infrastructure::Request&);
+bool web_html_link_element_stylesheet_linked_resource_fetch_setup_steps(HTMLLinkElement&, bool* render_blocking);
 void web_html_link_element_stop_blocking_on_style_sheet(HTMLLinkElement&);
 void web_html_link_element_process_linked_resource(HTMLLinkElement&, bool success, URL::FFI::RustUrl const* request_url, Fetch::Infrastructure::ResponseView const&, bool origin_clean, Core::ImmutableBytes const*);
 }
@@ -95,7 +95,7 @@ public:
 
 private:
     friend void web_html_link_element_set_fetch_controller(HTMLLinkElement&, Fetch::Infrastructure::FetchController*);
-    friend bool web_html_link_element_stylesheet_linked_resource_fetch_setup_steps(HTMLLinkElement&, Fetch::Infrastructure::Request&);
+    friend bool web_html_link_element_stylesheet_linked_resource_fetch_setup_steps(HTMLLinkElement&, bool* render_blocking);
     friend void web_html_link_element_stop_blocking_on_style_sheet(HTMLLinkElement&);
     friend void web_html_link_element_process_linked_resource(HTMLLinkElement&, bool success, URL::FFI::RustUrl const* request_url, Fetch::Infrastructure::ResponseView const&, bool origin_clean, Core::ImmutableBytes const*);
 
@@ -111,7 +111,7 @@ private:
 
     void finish_fetching_and_processing_linked_resource(DOM::RustFFI::LinkStep, size_t argument);
 
-    bool stylesheet_linked_resource_fetch_setup_steps(Fetch::Infrastructure::Request&);
+    bool stylesheet_linked_resource_fetch_setup_steps(bool& render_blocking);
 
     void process_linked_resource(bool success, URL::URL const& request_url, Fetch::Infrastructure::ResponseView const&, CSS::StyleScope::OriginClean, Core::ImmutableBytes const*);
     void process_icon_resource(bool success, URL::URL const& request_url, Fetch::Infrastructure::ResponseView const&, ByteBuffer);

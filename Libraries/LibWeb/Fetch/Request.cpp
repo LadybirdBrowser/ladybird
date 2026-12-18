@@ -32,29 +32,7 @@ void web_fetch_request_describe(InfrastructureRequest const*, void* request, voi
 bool web_fetch_request_has_body(InfrastructureRequest const*);
 
 // Called by the Rust-started fetches of Bindings/Rust/src/html and Bindings/Rust/src/service_worker.
-InfrastructureRequest* web_fetch_request_create();
 void web_fetch_request_parsed_url(InfrastructureRequest const*, void* url, void (*on_url)(void*, URL::FFI::RustUrl const*));
-bool web_fetch_request_concept_destination(InfrastructureRequest const*, u8* destination);
-void web_fetch_request_set_referrer_policy(InfrastructureRequest*, u8);
-u8 web_fetch_request_mode(InfrastructureRequest const*);
-void web_fetch_request_set_mode(InfrastructureRequest*, u8);
-u8 web_fetch_request_credentials_mode(InfrastructureRequest const*);
-void web_fetch_request_set_credentials_mode(InfrastructureRequest*, u8);
-FlatPtr web_fetch_request_integrity_metadata(InfrastructureRequest const*);
-void web_fetch_request_set_integrity_metadata(InfrastructureRequest*, FlatPtr);
-void web_fetch_request_set_priority(InfrastructureRequest*, u8);
-void web_fetch_request_set_url(InfrastructureRequest*, URL::FFI::RustUrl const*);
-void web_fetch_request_set_client(InfrastructureRequest*, HTML::EnvironmentSettingsObject*);
-void web_fetch_request_set_remote_client(InfrastructureRequest*, HTML::RemoteEnvironmentSettings const*);
-void web_fetch_request_set_destination(InfrastructureRequest*, u8);
-void web_fetch_request_set_initiator(InfrastructureRequest*, u8);
-void web_fetch_request_set_policy_container(InfrastructureRequest*, HTML::PolicyContainer*);
-void web_fetch_request_set_initiator_type(InfrastructureRequest*, u8);
-void web_fetch_request_set_referrer_url(InfrastructureRequest*, URL::FFI::RustUrl const*);
-void web_fetch_request_set_cryptographic_nonce_metadata(InfrastructureRequest*, FlatPtr);
-void web_fetch_request_set_parser_metadata(InfrastructureRequest*, u8);
-void web_fetch_request_set_render_blocking(InfrastructureRequest*, bool);
-void web_fetch_request_set_use_url_credentials(InfrastructureRequest*, bool);
 InfrastructureRequest* web_fetch_request_clone(InfrastructureRequest const*);
 bool web_fetch_body_has_source(Infrastructure::Body*);
 Infrastructure::Body* web_fetch_body_create_with_stream(Infrastructure::Body*, Streams::ReadableStream*);
@@ -281,11 +259,6 @@ bool web_fetch_request_has_body(InfrastructureRequest const* request)
     return !request->body().has<Empty>();
 }
 
-InfrastructureRequest* web_fetch_request_create()
-{
-    return &InfrastructureRequest::create().leak_ref();
-}
-
 void web_fetch_request_parsed_url(InfrastructureRequest const* request, void* url, void (*on_url)(void*, URL::FFI::RustUrl const*))
 {
     auto const& request_url = request->url();
@@ -293,143 +266,10 @@ void web_fetch_request_parsed_url(InfrastructureRequest const* request, void* ur
     on_url(url, &rust_url);
 }
 
-bool web_fetch_request_concept_destination(InfrastructureRequest const* request, u8* destination)
-{
-    if (!request->destination().has_value())
-        return false;
-    *destination = static_cast<u8>(*request->destination());
-    return true;
-}
-
-void web_fetch_request_set_referrer_policy(InfrastructureRequest* request, u8 referrer_policy)
-{
-    request->set_referrer_policy(static_cast<ReferrerPolicy::ReferrerPolicy>(referrer_policy));
-}
-
-u8 web_fetch_request_mode(InfrastructureRequest const* request)
-{
-    switch (request->mode()) {
-    case InfrastructureRequest::Mode::Navigate:
-        return 0;
-    case InfrastructureRequest::Mode::SameOrigin:
-        return 1;
-    case InfrastructureRequest::Mode::NoCORS:
-        return 2;
-    case InfrastructureRequest::Mode::CORS:
-        return 3;
-    case InfrastructureRequest::Mode::WebSocket:
-        VERIFY_NOT_REACHED();
-    }
-    VERIFY_NOT_REACHED();
-}
-
 InfrastructureRequest::Mode request_mode_from_idl_index(u8 mode)
 {
     static constexpr Array modes { InfrastructureRequest::Mode::Navigate, InfrastructureRequest::Mode::SameOrigin, InfrastructureRequest::Mode::NoCORS, InfrastructureRequest::Mode::CORS };
     return modes[mode];
-}
-
-void web_fetch_request_set_mode(InfrastructureRequest* request, u8 mode)
-{
-    request->set_mode(request_mode_from_idl_index(mode));
-}
-
-u8 web_fetch_request_credentials_mode(InfrastructureRequest const* request)
-{
-    return to_underlying(request->credentials_mode());
-}
-
-void web_fetch_request_set_credentials_mode(InfrastructureRequest* request, u8 credentials_mode)
-{
-    request->set_credentials_mode(static_cast<InfrastructureRequest::CredentialsMode>(credentials_mode));
-}
-
-FlatPtr web_fetch_request_integrity_metadata(InfrastructureRequest const* request)
-{
-    return Utf16String { request->integrity_metadata() }.into_raw();
-}
-
-void web_fetch_request_set_integrity_metadata(InfrastructureRequest* request, FlatPtr integrity_metadata)
-{
-    request->set_integrity_metadata(Utf16String::from_raw(integrity_metadata));
-}
-
-void web_fetch_request_set_priority(InfrastructureRequest* request, u8 priority)
-{
-    request->set_priority(static_cast<InfrastructureRequest::Priority>(priority));
-}
-
-void web_fetch_request_set_url(InfrastructureRequest* request, URL::FFI::RustUrl const* rust_url)
-{
-    URL::URL url;
-    url.set_from_rust(*rust_url);
-    request->set_url(move(url));
-}
-
-void web_fetch_request_set_client(InfrastructureRequest* request, HTML::EnvironmentSettingsObject* settings_object)
-{
-    request->set_client(settings_object->address());
-}
-
-void web_fetch_request_set_remote_client(InfrastructureRequest* request, HTML::RemoteEnvironmentSettings const* settings)
-{
-    request->set_client(NonnullRefPtr { *settings });
-}
-
-void web_fetch_request_set_destination(InfrastructureRequest* request, u8 destination)
-{
-    static_assert(to_underlying(InfrastructureRequest::Destination::Script) == 13);
-    static_assert(to_underlying(InfrastructureRequest::Destination::XSLT) == 22);
-    request->set_destination(static_cast<InfrastructureRequest::Destination>(destination));
-}
-
-void web_fetch_request_set_initiator(InfrastructureRequest* request, u8 initiator)
-{
-    static_assert(to_underlying(InfrastructureRequest::Initiator::Prefetch) == 3);
-    request->set_initiator(static_cast<InfrastructureRequest::Initiator>(initiator));
-}
-
-void web_fetch_request_set_policy_container(InfrastructureRequest* request, HTML::PolicyContainer* policy_container)
-{
-    request->set_policy_container(NonnullRefPtr { *policy_container });
-}
-
-void web_fetch_request_set_initiator_type(InfrastructureRequest* request, u8 initiator_type)
-{
-    static_assert(to_underlying(InfrastructureRequest::InitiatorType::CSS) == 3);
-    static_assert(to_underlying(InfrastructureRequest::InitiatorType::EarlyHint) == 4);
-    static_assert(to_underlying(InfrastructureRequest::InitiatorType::Link) == 13);
-    static_assert(to_underlying(InfrastructureRequest::InitiatorType::Script) == 16);
-    static_assert(to_underlying(InfrastructureRequest::InitiatorType::Other) == 20);
-    request->set_initiator_type(static_cast<InfrastructureRequest::InitiatorType>(initiator_type));
-}
-
-void web_fetch_request_set_referrer_url(InfrastructureRequest* request, URL::FFI::RustUrl const* rust_url)
-{
-    URL::URL url;
-    url.set_from_rust(*rust_url);
-    request->set_referrer(move(url));
-}
-
-void web_fetch_request_set_cryptographic_nonce_metadata(InfrastructureRequest* request, FlatPtr nonce)
-{
-    request->set_cryptographic_nonce_metadata(Utf16String::from_raw(nonce));
-}
-
-void web_fetch_request_set_parser_metadata(InfrastructureRequest* request, u8 parser_metadata)
-{
-    static_assert(to_underlying(InfrastructureRequest::ParserMetadata::NotParserInserted) == 1);
-    request->set_parser_metadata(static_cast<InfrastructureRequest::ParserMetadata>(parser_metadata));
-}
-
-void web_fetch_request_set_render_blocking(InfrastructureRequest* request, bool render_blocking)
-{
-    request->set_render_blocking(render_blocking);
-}
-
-void web_fetch_request_set_use_url_credentials(InfrastructureRequest* request, bool use_url_credentials)
-{
-    request->set_use_url_credentials(use_url_credentials);
 }
 
 InfrastructureRequest* web_fetch_request_clone(InfrastructureRequest const* request)

@@ -276,7 +276,7 @@ void HTMLLinkElement::finish_fetching_and_processing_linked_resource(DOM::RustFF
 }
 
 // https://html.spec.whatwg.org/multipage/links.html#link-type-stylesheet:linked-resource-fetch-setup-steps
-bool HTMLLinkElement::stylesheet_linked_resource_fetch_setup_steps(Fetch::Infrastructure::Request& request)
+bool HTMLLinkElement::stylesheet_linked_resource_fetch_setup_steps(bool& render_blocking)
 {
     // NB: Rust checks the type attribute before the default fetch and process the linked resource steps.
 
@@ -302,12 +302,8 @@ bool HTMLLinkElement::stylesheet_linked_resource_fetch_setup_steps(Fetch::Infras
     m_document_load_event_delayer.emplace(document(), DOM::DocumentLoadEventDelayerReason::StyleSheetRequest);
 
     // 4. If el is currently render-blocking, then set request's render-blocking to true.
-    if (document().is_render_blocking_element(*this))
-        request.set_render_blocking(true);
-
-    // FIXME: We currently don't set the destination for stylesheets, so we do it here.
-    //        File a spec issue that the destination for stylesheets is not actually set if the `as` attribute is missing.
-    request.set_destination(Fetch::Infrastructure::Request::Destination::Style);
+    // NB: Rust sets the render-blocking of the request it builds.
+    render_blocking = document().is_render_blocking_element(*this);
 
     // 5. Return true.
     return true;
@@ -318,9 +314,9 @@ void web_html_link_element_set_fetch_controller(HTMLLinkElement& link, Fetch::In
     link.m_fetch_controller = controller;
 }
 
-bool web_html_link_element_stylesheet_linked_resource_fetch_setup_steps(HTMLLinkElement& link, Fetch::Infrastructure::Request& request)
+bool web_html_link_element_stylesheet_linked_resource_fetch_setup_steps(HTMLLinkElement& link, bool* render_blocking)
 {
-    return link.stylesheet_linked_resource_fetch_setup_steps(request);
+    return link.stylesheet_linked_resource_fetch_setup_steps(*render_blocking);
 }
 
 void web_html_link_element_stop_blocking_on_style_sheet(HTMLLinkElement& link)

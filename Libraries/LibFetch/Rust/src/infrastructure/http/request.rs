@@ -22,7 +22,7 @@ use crate::Embedder;
 
 /// https://fetch.spec.whatwg.org/#concept-request-credentials-mode
 #[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum CredentialsMode {
     Omit = 0,
     SameOrigin = 1,
@@ -31,7 +31,7 @@ pub enum CredentialsMode {
 
 /// https://fetch.spec.whatwg.org/#concept-request-destination
 #[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Destination {
     Audio = 0,
     AudioWorklet = 1,
@@ -99,7 +99,7 @@ pub enum InitiatorType {
 
 /// https://fetch.spec.whatwg.org/#concept-request-mode
 #[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Mode {
     SameOrigin = 0,
     Cors = 1,
