@@ -206,61 +206,12 @@ TEST_CASE(frame_layouts_beyond_the_size_limits_are_refused)
     EXPECT(Media::frame_plane_layout({ 23171, 23171 }, 8, subsampling).is_error());
 }
 
-TEST_CASE(received_frames_take_attached_alpha_only_as_their_metadata_describes_it)
-{
-    auto pool = make_pool();
-    auto color_slot = pool->try_acquire(resolved_frame_byte_count()).release_value();
-    auto alpha_slot = pool->try_acquire(resolved_frame_byte_count()).release_value();
-    auto color_pixels = [&] { return received_copy_of(color_slot.storage->pixel_buffer()); };
-    auto alpha_pixels = [&] { return Optional<Media::VideoFramePixels> { received_copy_of(alpha_slot.storage->pixel_buffer()) }; };
-
-    auto metadata = make_metadata();
-    metadata.alpha_type = Gfx::AlphaType::Unpremultiplied;
-    metadata.attached_alpha_bit_depth = RESOLVED_FRAME_BIT_DEPTH;
-    auto frame = MUST(Media::create_received_video_frame(metadata, color_pixels(), alpha_pixels(), 0, [] { }));
-    EXPECT(frame->attached_alpha().has_value());
-    EXPECT(frame->alpha_type() == Gfx::AlphaType::Unpremultiplied);
-    EXPECT(!frame->alpha_type_in_storage().has_value());
-    EXPECT(Media::VideoFrameMetadata::for_frame(*frame).attached_alpha_bit_depth == RESOLVED_FRAME_BIT_DEPTH);
-
-    // The pixels and the metadata have to agree that alpha is attached.
-    EXPECT(Media::create_received_video_frame(metadata, color_pixels(), {}, 0, [] { }).is_error());
-    EXPECT(Media::create_received_video_frame(make_metadata(), color_pixels(), alpha_pixels(), 0, [] { }).is_error());
-
-    // Attached alpha has to say how it relates to the colour, and be large enough for the frame.
-    auto without_alpha_type = metadata;
-    without_alpha_type.alpha_type = {};
-    EXPECT(Media::create_received_video_frame(without_alpha_type, color_pixels(), alpha_pixels(), 0, [] { }).is_error());
-    auto too_small = MUST(Core::AnonymousBuffer::create_with_size(16));
-    EXPECT(Media::create_received_video_frame(metadata, color_pixels(), Optional<Media::VideoFramePixels> { too_small }, 0, [] { }).is_error());
-}
-
-TEST_CASE(the_pixels_of_a_received_frame_stay_held_while_its_attached_alpha_is)
-{
-    auto pool = make_pool();
-    auto color_slot = pool->try_acquire(resolved_frame_byte_count()).release_value();
-    auto alpha_slot = pool->try_acquire(resolved_frame_byte_count()).release_value();
-
-    auto metadata = make_metadata();
-    metadata.alpha_type = Gfx::AlphaType::Unpremultiplied;
-    metadata.attached_alpha_bit_depth = RESOLVED_FRAME_BIT_DEPTH;
-    auto released = false;
-    RefPtr<Media::VideoFrame> frame = MUST(Media::create_received_video_frame(metadata, received_copy_of(color_slot.storage->pixel_buffer()), Optional<Media::VideoFramePixels> { received_copy_of(alpha_slot.storage->pixel_buffer()) }, 0, [&] { released = true; }));
-
-    // The sender takes the release to cover the alpha too, so it may not come while the alpha can still be read.
-    RefPtr<Media::VideoFrameStorage> alpha_storage = frame->attached_alpha().value().storage;
-    frame = nullptr;
-    EXPECT(!released);
-    alpha_storage = nullptr;
-    EXPECT(released);
-}
-
 TEST_CASE(shed_storage_frees_all_but_held_slots)
 {
     auto pool = make_pool();
     auto held = pool->try_acquire(resolved_frame_byte_count());
     held->bytes.fill(0x42);
-    auto frame = MUST(Media::create_received_video_frame(make_metadata(), received_copy_of(held->storage->pixel_buffer()), {}, 0, [] { }));
+    auto received = received_copy_of(held->storage->pixel_buffer());
 
     (void)pool->try_acquire(FRAME_BYTE_COUNT).release_value();
 
@@ -268,12 +219,12 @@ TEST_CASE(shed_storage_frees_all_but_held_slots)
 
     // Only the held slot's buffer remains.
     EXPECT_EQ(pool->allocated_byte_count(), measured_slot_buffer_size(resolved_frame_byte_count()));
-    EXPECT_EQ(frame->yuv_data()->y_data()[0], 0x42);
+    EXPECT_EQ(received.bytes()[0], 0x42);
 
-    // The held buffer is freed once its last hold releases, while a frame received from it keeps reading it.
+    // The held buffer is freed once its last hold releases, but the second mapping remains readable.
     held.clear();
     EXPECT_EQ(pool->allocated_byte_count(), 0u);
-    EXPECT_EQ(frame->yuv_data()->y_data()[0], 0x42);
+    EXPECT_EQ(received.bytes()[0], 0x42);
 }
 
 TEST_CASE(acquisition_ends_shedding_of_held_buffers)
@@ -373,76 +324,49 @@ TEST_CASE(slot_freed_callback_wakes_a_waiting_acquirer)
     EXPECT(buffers_share_memory(acquired->storage->pixel_buffer(), released_buffer));
 }
 
-TEST_CASE(received_frames_read_their_buffer_and_release_it_once_dropped)
+TEST_CASE(frame_storage_releases_a_received_buffer_once)
 {
     auto pool = make_pool();
     auto slot = pool->try_acquire(resolved_frame_byte_count()).release_value();
-    slot.bytes.fill(0x33);
-
-    bool released = false;
-    {
-        auto frame = MUST(Media::create_received_video_frame(make_metadata(), received_copy_of(slot.storage->pixel_buffer()), {}, 7, [&] { released = true; }));
-        EXPECT_NE(frame->yuv_data()->y_data().data(), static_cast<u8 const*>(slot.bytes.data()));
-        EXPECT_EQ(frame->yuv_data()->y_data()[0], 0x33);
-        EXPECT_EQ(frame->timestamp(), AK::Duration::from_milliseconds(40));
-        EXPECT_EQ(frame->storage()->sender_id(), 7u);
-        EXPECT(!released);
-    }
-    EXPECT(released);
-}
-
-// The storage comes from another process, so a frame it could not hold is refused, and the storage released at once.
-TEST_CASE(received_frames_must_fit_their_storage)
-{
-    auto pool = make_pool();
-    auto slot = pool->try_acquire(resolved_frame_byte_count()).release_value();
-
     auto release_count = 0u;
-    auto oversized = make_metadata();
-    oversized.bit_depth = 10;
-    EXPECT(Media::create_received_video_frame(oversized, received_copy_of(slot.storage->pixel_buffer()), {}, 0, [&] { release_count++; }).is_error());
+    {
+        auto storage = make_ref_counted<Media::VideoFrameStorage>(received_copy_of(slot.storage->pixel_buffer()), 7, [&] { release_count++; });
+        auto buffer = storage->pixel_buffer();
+        EXPECT_NE(buffer.data<u8>(), slot.bytes.data());
+        slot.bytes.fill(0x33);
+        EXPECT_EQ(buffer.bytes()[0], 0x33);
+        EXPECT_EQ(storage->sender_id(), 7u);
+        EXPECT(!storage->surface());
+        EXPECT_EQ(release_count, 0u);
+    }
     EXPECT_EQ(release_count, 1u);
-
-    auto too_small = MUST(Core::AnonymousBuffer::create_with_size(16));
-    EXPECT(Media::create_received_video_frame(make_metadata(), too_small, {}, 0, [&] { release_count++; }).is_error());
-    EXPECT_EQ(release_count, 2u);
-
-    EXPECT(Media::create_received_video_frame(make_metadata(), Core::AnonymousBuffer {}, {}, 0, [&] { release_count++; }).is_error());
-    EXPECT_EQ(release_count, 3u);
 }
 
-// Metadata comes from another process, so metadata describing a frame no decoder produces is refused, even when the
-// storage could hold it.
-TEST_CASE(received_frames_must_be_ones_a_decoder_could_produce)
+TEST_CASE(frame_planes_must_fit_the_slot)
 {
     auto pool = make_pool();
-    auto slot = pool->try_acquire(MUST(Media::frame_plane_layout(RESOLVED_FRAME_SIZE, 12, Media::Subsampling::yuv444())).total_byte_count).release_value();
-    auto receive = [&](Media::VideoFrameMetadata const& metadata) {
-        return Media::create_received_video_frame(metadata, received_copy_of(slot.storage->pixel_buffer()), {}, 0, [] { });
+    auto metadata = make_metadata();
+    auto slot = pool->try_acquire(resolved_frame_byte_count()).release_value();
+    auto view = [&](Bytes bytes, u8 bit_depth, Optional<Gfx::AlphaType> alpha_type = {}) {
+        return Media::yuv_data_in_slot(bytes, metadata.size, bit_depth, metadata.subsampling, metadata.color_metadata.cicp, alpha_type);
     };
-    EXPECT(!receive(make_metadata()).is_error());
 
-    auto thirteen_bit = make_metadata();
-    thirteen_bit.bit_depth = 13;
-    EXPECT(receive(thirteen_bit).is_error());
+    auto planes = MUST(view(slot.bytes, metadata.bit_depth));
+    EXPECT_EQ(planes.y_data().data(), slot.bytes.data());
+    EXPECT(!planes.alpha_plane().has_value());
+    EXPECT(view({}, metadata.bit_depth).is_error());
+    EXPECT(view(slot.bytes.trim(slot.bytes.size() - 1), metadata.bit_depth).is_error());
+    EXPECT(view(slot.bytes, 10).is_error());
+    EXPECT(view(slot.bytes, metadata.bit_depth, Gfx::AlphaType::Unpremultiplied).is_error());
 
-    auto negative_duration = make_metadata();
-    negative_duration.duration = AK::Duration::from_milliseconds(-20);
-    EXPECT(receive(negative_duration).is_error());
-
-    auto reserved_color = make_metadata();
-    reserved_color.color_metadata.cicp = { Media::ColorPrimaries::Reserved, Media::TransferCharacteristics::Reserved, Media::MatrixCoefficients::Reserved, Media::VideoFullRangeFlag::Unknown };
-    EXPECT(!receive(reserved_color).is_error());
-
-    auto too_wide = make_metadata();
-    too_wide.size = { static_cast<int>(Media::MAX_VIDEO_FRAME_DIMENSION) + 1, 1 };
-    EXPECT(!too_wide.is_valid());
-
-    auto subsampled_rgb = make_metadata();
-    subsampled_rgb.color_metadata.cicp.set_matrix_coefficients(Media::MatrixCoefficients::Identity);
-    EXPECT(receive(subsampled_rgb).is_error());
-    subsampled_rgb.subsampling = Media::Subsampling::yuv444();
-    EXPECT(!receive(subsampled_rgb).is_error());
+    auto layout = MUST(Media::frame_plane_layout(metadata.size, metadata.bit_depth, metadata.subsampling, true));
+    auto with_alpha = pool->try_acquire(layout.total_byte_count).release_value();
+    auto alpha_planes = MUST(view(with_alpha.bytes, metadata.bit_depth, Gfx::AlphaType::Unpremultiplied));
+    VERIFY(alpha_planes.alpha_plane().has_value());
+    EXPECT_EQ(alpha_planes.alpha_plane()->data.data(), with_alpha.bytes.data() + layout.alpha_offset);
+    EXPECT_EQ(alpha_planes.alpha_plane()->data.size(), layout.y_size);
+    EXPECT_EQ(alpha_planes.alpha_plane()->type, Gfx::AlphaType::Unpremultiplied);
+    EXPECT(view(with_alpha.bytes.trim(layout.total_byte_count - 1), metadata.bit_depth, Gfx::AlphaType::Unpremultiplied).is_error());
 }
 
 // Only a picture without chroma subsampling can hold RGB.
@@ -460,35 +384,66 @@ TEST_CASE(frames_keep_an_identity_matrix_only_without_subsampling)
     EXPECT_EQ(make_frame(Media::Subsampling::yuv422())->cicp().matrix_coefficients(), Media::MatrixCoefficients::Unspecified);
 }
 
+static ErrorOr<Media::VideoFrameMetadata> round_trip_metadata(Media::VideoFrameMetadata const& metadata)
+{
+    IPC::MessageBuffer message;
+    IPC::Encoder encoder { message };
+    MUST(encoder.encode(metadata));
+    Queue<IPC::Attachment> attachments;
+    FixedMemoryStream stream { message.data().span() };
+    IPC::Decoder decoder { stream, attachments };
+    return decoder.decode<Media::VideoFrameMetadata>();
+}
+
 TEST_CASE(metadata_with_reserved_color_code_points_goes_over_ipc)
 {
     auto metadata = make_metadata();
     metadata.color_metadata.cicp = { Media::ColorPrimaries::Reserved, Media::TransferCharacteristics::Reserved, Media::MatrixCoefficients::Reserved, Media::VideoFullRangeFlag::Unknown };
+    auto decoded = MUST(round_trip_metadata(metadata));
+    EXPECT(decoded.color_metadata.cicp == metadata.color_metadata.cicp);
+}
 
-    IPC::MessageBuffer message;
-    IPC::Encoder encoder { message };
-    MUST(encoder.encode(metadata));
-    Queue<IPC::Attachment> attachments;
-    FixedMemoryStream stream { message.data().span() };
-    IPC::Decoder decoder { stream, attachments };
-    auto decoded = decoder.decode<Media::VideoFrameMetadata>();
-    EXPECT(!decoded.is_error());
-    if (!decoded.is_error())
-        EXPECT(decoded.value().color_metadata.cicp == metadata.color_metadata.cicp);
+TEST_CASE(attached_alpha_metadata_goes_over_ipc_only_with_a_valid_depth_and_alpha_type)
+{
+    auto metadata = make_metadata();
+    metadata.attached_alpha_bit_depth = 10;
+    EXPECT(round_trip_metadata(metadata).is_error());
+
+    metadata.alpha_type = Gfx::AlphaType::Unpremultiplied;
+    auto decoded = MUST(round_trip_metadata(metadata));
+    EXPECT(decoded.alpha_type == metadata.alpha_type);
+    EXPECT(decoded.attached_alpha_bit_depth == metadata.attached_alpha_bit_depth);
+    EXPECT_EQ(decoded.bit_depth, metadata.bit_depth);
+
+    metadata.attached_alpha_bit_depth = 13;
+    EXPECT(round_trip_metadata(metadata).is_error());
 }
 
 TEST_CASE(metadata_that_could_not_have_been_decoded_is_refused_over_ipc)
 {
-    auto metadata = make_metadata();
-    metadata.bit_depth = 13;
+    auto decoded = MUST(round_trip_metadata(make_metadata()));
+    EXPECT_EQ(decoded.timestamp, AK::Duration::from_milliseconds(40));
+    EXPECT_EQ(decoded.duration, AK::Duration::from_milliseconds(20));
 
-    IPC::MessageBuffer message;
-    IPC::Encoder encoder { message };
-    MUST(encoder.encode(metadata));
-    Queue<IPC::Attachment> attachments;
-    FixedMemoryStream stream { message.data().span() };
-    IPC::Decoder decoder { stream, attachments };
-    EXPECT(decoder.decode<Media::VideoFrameMetadata>().is_error());
+    auto thirteen_bit = make_metadata();
+    thirteen_bit.bit_depth = 13;
+    EXPECT(round_trip_metadata(thirteen_bit).is_error());
+
+    auto negative_duration = make_metadata();
+    negative_duration.duration = AK::Duration::from_milliseconds(-20);
+    EXPECT(round_trip_metadata(negative_duration).is_error());
+
+    auto too_wide = make_metadata();
+    too_wide.size = { static_cast<int>(Media::MAX_VIDEO_FRAME_DIMENSION) + 1, 1 };
+    EXPECT(round_trip_metadata(too_wide).is_error());
+
+    auto rgb = make_metadata();
+    rgb.color_metadata.cicp.set_matrix_coefficients(Media::MatrixCoefficients::Identity);
+    EXPECT(round_trip_metadata(rgb).is_error());
+    rgb.subsampling = Media::Subsampling::yuv422();
+    EXPECT(round_trip_metadata(rgb).is_error());
+    rgb.subsampling = Media::Subsampling::yuv444();
+    EXPECT(!round_trip_metadata(rgb).is_error());
 }
 
 #if defined(AK_OS_MACOS) || defined(AK_OS_LINUX)
@@ -547,6 +502,7 @@ TEST_CASE(surface_budget_lets_go_of_a_surface_with_its_last_hold)
     auto storage = budget->try_hold(surface, make_contents(live_contents));
     EXPECT_NE(storage, nullptr);
     EXPECT_EQ(storage->surface()->id(), surface->id());
+    EXPECT(!storage->pixel_buffer().is_valid());
     EXPECT_EQ(live_contents.load(), 1u);
 
     auto second_reference = storage;
@@ -588,22 +544,6 @@ TEST_CASE(surfaces_survive_a_mach_port_round_trip)
     EXPECT_EQ(reimported.height(), 16u);
 }
 #    endif
-
-TEST_CASE(received_surface_frames_read_their_surface)
-{
-    auto surface = make_surface();
-    auto metadata = make_metadata();
-    metadata.size = { 16, 16 };
-
-    auto frame = MUST(Media::create_received_video_frame(metadata, surface, {}, 0, [] { }));
-    EXPECT_EQ(frame->surface()->id(), surface->id());
-    // The planes of a surface-backed frame are in the surface, so no view into a buffer is offered.
-    EXPECT(!frame->yuv_data().has_value());
-
-    auto larger_than_the_surface = metadata;
-    larger_than_the_surface.size = { 32, 16 };
-    EXPECT(Media::create_received_video_frame(larger_than_the_surface, surface, {}, 0, [] { }).is_error());
-}
 
 TEST_CASE(surface_budget_reports_each_released_surface)
 {
