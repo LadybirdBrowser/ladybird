@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    @font-face {
+        font-family: Ahem;
+        src: url("../../../Ref/data/fonts/Ahem.ttf");
+    }
+    div {
+        font: 1024px/1px Ahem;
+        letter-spacing: 0.5px;
+        overflow-wrap: break-word;
+        width: 3200px;
+    }
+</style>
+<div></div>
+<script>
+    promiseTest(async () => {
+        await document.fonts.load("1024px Ahem");
+        const word = document.querySelector("div");
+        word.textContent = "x".repeat(65536);
+        const range = document.createRange();
+        range.selectNodeContents(word);
+        const lines = [...range.getClientRects()];
+        println(`Lines: ${lines.length}`);
+        const width = word.clientWidth;
+        println(`Every line fits: ${lines.every(line => line.width <= width)}`);
+    });
+</script>

@@ -1975,7 +1975,7 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
                 fragment.length_in_code_units() - 1,
             )
         };
-        let inline_size = CssPixels::nearest_value_for_f32(hyphen.width);
+        let inline_size = CssPixels::nearest_value_for_f32(hyphen.width());
         let mut line = self.line_mut(line_index);
         for fragment in &mut line.fragments[fragment_index + 1..] {
             fragment.inline_offset += inline_size;
@@ -1992,14 +1992,14 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
                 font: &font,
                 language,
                 text_type,
-                width: hyphen.width,
+                width: hyphen.width(),
                 is_upright,
             },
             inline_size,
             soft_hyphen_offset,
         );
         if let Some(glyphs) = fragment.glyphs.as_mut() {
-            glyphs.width += hyphen.width;
+            glyphs.width += hyphen.width();
         }
         line.inline_length += inline_size;
     }
