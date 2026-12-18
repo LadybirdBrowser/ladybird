@@ -1813,11 +1813,7 @@ fn cursor_for_hit(state: &mut RenderState, hit: CursorHit) -> Option<u8> {
 
 /// Hands the clock lanes of `host`'s document that the pointer rests where the compositor's animations move what is
 /// under it, ticks them at `frame_time_nanoseconds`, and waits as [`document_host_inject_pointer`] does. For a test.
-#[unsafe(no_mangle)]
-pub extern "C" fn document_host_inject_pointer_rest(
-    host: &crate::render_state::DocumentHost,
-    frame_time_nanoseconds: i64,
-) {
+pub(crate) fn inject_pointer_rest_for_testing(host: &crate::render_state::DocumentHost, frame_time_nanoseconds: i64) {
     super::settle_lanes_for_testing();
     host.clock_ticks().inject_pointer_rest(frame_time_nanoseconds);
     super::settle_lanes_for_testing();
@@ -1868,11 +1864,7 @@ pub extern "C" fn document_host_inject_pointer(
 
 /// Hands the clock lanes of `host`'s document the pointer leaving it, ticks them at `frame_time_nanoseconds`, and waits
 /// as [`document_host_inject_pointer`] does. For a test.
-#[unsafe(no_mangle)]
-pub extern "C" fn document_host_inject_pointer_left(
-    host: &crate::render_state::DocumentHost,
-    frame_time_nanoseconds: i64,
-) {
+pub(crate) fn inject_pointer_left_for_testing(host: &crate::render_state::DocumentHost, frame_time_nanoseconds: i64) {
     super::settle_lanes_for_testing();
     host.clock_ticks().inject_pointer(
         PendingPointer {

@@ -25,8 +25,12 @@ use crate::bindings::dom_node::{hook_exception, wrap_node_in_realm};
 use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::global_object::{CppWindow, realm_window_associated_document};
 use crate::bindings::interface::Ref;
+use crate::bindings::interface::allocate;
 use crate::bindings::world::{self, BrandedCallContext, StoredValue, ToWorldValue, ValueOfOtherWorlds};
 use crate::bindings::wrapper::wrap_wrappable_in_realm;
+use crate::dom::node_iterator::node_of_wrapper;
+use crate::geometry::dom_point_read_only::DOMPointReadOnly;
+use crate::geometry::dom_rect::DOMRect;
 use crate::html::devtools_object_table::{DebuggerObjectProperties, LoggedObjects, OwnedObjectTable, PropertiesError};
 use crate::html::environments::realm_execution_context_of_cell;
 use crate::html::scripts::javascript_state_of;
@@ -932,4 +936,154 @@ pub(crate) fn panic_render_state_for_testing(_this: &CppInterface, cx: &BrandedC
 
 pub(crate) fn discard_decoded_image_frames(_this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<u64> {
     Ok(libweb_rust::html::bitmap_image::discard_all_discardable_frames(cx) as u64)
+}
+
+/// The time `frame_time_ms` milliseconds after the time origin of the window of the Internals object, in nanoseconds.
+fn frame_time_nanoseconds(cx: &BrandedCallContext<'_>, frame_time_ms: f64) -> i64 {
+    let frame_time = settings_object_of_realm(cx.vm(), cx.realm()).time_origin() + frame_time_ms;
+    (frame_time * 1_000_000.0) as i64
+}
+
+pub(crate) fn inject_clock_tick(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    frame_time_ms: f64,
+    viewport_scroll_y: Option<f64>,
+) -> WebIdlResult<()> {
+    let document = associated_document(cx);
+    let scroll_offset = viewport_scroll_y.map(|y| (document, 0.0, y));
+    render_state_testing::inject_clock_tick(cx, document, frame_time_nanoseconds(cx, frame_time_ms), scroll_offset);
+    Ok(())
+}
+
+pub(crate) fn inject_clock_tick_scrolling_element(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    frame_time_ms: f64,
+    scroller: CppInterface,
+    x: f64,
+    y: f64,
+) -> WebIdlResult<()> {
+    let scroller = node_of_wrapper(scroller);
+    let scroll_offset = Some((scroller.cell(), x, y));
+    render_state_testing::inject_clock_tick(
+        cx,
+        associated_document(cx),
+        frame_time_nanoseconds(cx, frame_time_ms),
+        scroll_offset,
+    );
+    Ok(())
+}
+
+pub(crate) fn inject_hover_pointer_left(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    frame_time_ms: f64,
+) -> WebIdlResult<()> {
+    render_state_testing::inject_pointer_left(cx, associated_document(cx), frame_time_nanoseconds(cx, frame_time_ms));
+    Ok(())
+}
+
+pub(crate) fn inject_pointer_rests_on_moving_content(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    frame_time_ms: f64,
+) -> WebIdlResult<()> {
+    render_state_testing::inject_pointer_rest(cx, associated_document(cx), frame_time_nanoseconds(cx, frame_time_ms));
+    Ok(())
+}
+
+pub(crate) fn clock_lane_state(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    document: CppInterface,
+) -> WebIdlResult<Utf16String> {
+    Ok(Utf16String::from_utf8(render_state_testing::clock_lane_state(
+        cx,
+        node_of_wrapper(document).cell(),
+    )))
+}
+
+pub(crate) fn clock_lane_is_coming(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    document: CppInterface,
+) -> WebIdlResult<bool> {
+    Ok(render_state_testing::clock_lane_is_coming(
+        cx,
+        node_of_wrapper(document).cell(),
+    ))
+}
+
+pub(crate) fn presented_color(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    element: CppInterface,
+    pseudo_element: Option<Utf16String>,
+) -> WebIdlResult<Option<Utf16String>> {
+    Ok(render_state_testing::presented_color(
+        cx,
+        node_of_wrapper(element).cell(),
+        pseudo_element.as_ref(),
+    ))
+}
+
+pub(crate) fn presented_selection(_this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+    Ok(render_state_testing::selection(cx, associated_document(cx), true))
+}
+
+pub(crate) fn painted_selection(_this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+    Ok(render_state_testing::selection(cx, associated_document(cx), false))
+}
+
+pub(crate) fn presented_border_box(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    element: CppInterface,
+) -> WebIdlResult<Option<Ref<DOMRect>>> {
+    Ok(
+        render_state_testing::presented_border_box(cx, node_of_wrapper(element).cell()).map(|rect| {
+            allocate(cx.vm(), |_| {
+                DOMRect::new(
+                    rect.x.to_double(),
+                    rect.y.to_double(),
+                    rect.width.to_double(),
+                    rect.height.to_double(),
+                )
+            })
+        }),
+    )
+}
+
+pub(crate) fn presented_scroll_offset(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    scroller: CppInterface,
+) -> WebIdlResult<Option<Ref<DOMPointReadOnly>>> {
+    Ok(
+        render_state_testing::presented_scroll_offset(cx, node_of_wrapper(scroller).cell()).map(|offset| {
+            allocate(cx.vm(), |_| {
+                DOMPointReadOnly::new(offset.x.to_double(), offset.y.to_double(), 0.0, 1.0)
+            })
+        }),
+    )
+}
+
+pub(crate) fn presented_compositor_animations(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    element: CppInterface,
+) -> WebIdlResult<Option<Vec<Utf16String>>> {
+    Ok(
+        render_state_testing::presented_compositor_animations(cx, node_of_wrapper(element).cell())
+            .map(|properties| properties.into_iter().map(Utf16String::from_utf8).collect()),
+    )
+}
+
+pub(crate) fn presented_opacity(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    element: CppInterface,
+) -> WebIdlResult<Option<f64>> {
+    Ok(render_state_testing::presented_opacity(cx, node_of_wrapper(element).cell()).map(f64::from))
 }
