@@ -63,120 +63,17 @@ fn as_text(sections: &[MediaStatisticsSection]) -> String {
     text
 }
 
-fn idle_element() -> MediaElementState {
-    MediaElementState {
-        ready_state: ReadyState::HaveNothing,
-        network_state: NetworkState::Empty,
-        error: None,
-        playback_rate: 1.0,
-        video_frame_counts: None,
-    }
-}
-
-#[test]
-fn an_element_without_playback_has_only_its_states() {
-    let sections = describe_media_statistics(&idle_element(), &PlaybackDebugInfo::default());
-    assert_eq!(
-        sections,
-        [MediaStatisticsSection {
-            title: "Element".to_owned(),
-            rows: vec![
-                MediaStatisticsRow {
-                    label: "Ready state".to_owned(),
-                    value: "HAVE_NOTHING".to_owned(),
-                },
-                MediaStatisticsRow {
-                    label: "Network state".to_owned(),
-                    value: "NETWORK_EMPTY".to_owned(),
-                },
-            ],
-            groups: Vec::new(),
-        }]
-    );
-}
-
-#[test]
-fn every_state_has_its_name() {
-    let states = [
-        (
-            ReadyState::HaveNothing,
-            NetworkState::Empty,
-            "HAVE_NOTHING",
-            "NETWORK_EMPTY",
-        ),
-        (
-            ReadyState::HaveMetadata,
-            NetworkState::Idle,
-            "HAVE_METADATA",
-            "NETWORK_IDLE",
-        ),
-        (
-            ReadyState::HaveCurrentData,
-            NetworkState::Loading,
-            "HAVE_CURRENT_DATA",
-            "NETWORK_LOADING",
-        ),
-        (
-            ReadyState::HaveFutureData,
-            NetworkState::NoSource,
-            "HAVE_FUTURE_DATA",
-            "NETWORK_NO_SOURCE",
-        ),
-    ];
-    for (ready_state, network_state, ready_state_name, network_state_name) in states {
-        let element = MediaElementState {
-            ready_state,
-            network_state,
-            ..idle_element()
-        };
-        let sections = describe_media_statistics(&element, &PlaybackDebugInfo::default());
-        assert_eq!(sections[0].rows[0].value, ready_state_name);
-        assert_eq!(sections[0].rows[1].value, network_state_name);
-    }
-    let element = MediaElementState {
-        ready_state: ReadyState::HaveEnoughData,
-        ..idle_element()
-    };
-    let sections = describe_media_statistics(&element, &PlaybackDebugInfo::default());
-    assert_eq!(sections[0].rows[0].value, "HAVE_ENOUGH_DATA");
-}
-
-#[test]
-fn playback_rates_are_formatted_in_their_shortest_form() {
-    for (playback_rate, expected) in [
-        (0.5, "0.5"),
-        (2.0, "2"),
-        (1.25, "1.25"),
-        (1.0 / 3.0, "0.3333333333333333"),
-        (0.0, "0"),
-    ] {
-        let element = MediaElementState {
-            playback_rate,
-            ..idle_element()
-        };
-        let sections = describe_media_statistics(&element, &PlaybackDebugInfo::default());
-        assert_eq!(
-            sections[0].rows[2],
-            MediaStatisticsRow {
-                label: "Playback rate".to_owned(),
-                value: expected.to_owned(),
-            }
-        );
-    }
-}
-
 #[test]
 fn the_audio_output_is_described_by_its_state() {
+    assert_eq!(describe_audio_output(&PlaybackDebugInfo::default()), None);
     let describe_output = |output: AudioOutputDebugInfo| {
         let info = PlaybackDebugInfo {
             demuxers: Vec::new(),
             audio_output: Some(output),
         };
-        let sections = describe_media_statistics(&idle_element(), &info);
-        assert_eq!(sections.len(), 1);
-        assert_eq!(sections[0].rows.len(), 3);
-        assert_eq!(sections[0].rows[2].label, "Audio output");
-        sections[0].rows[2].value.clone()
+        let row = describe_audio_output(&info).unwrap();
+        assert_eq!(row.label, "Audio output");
+        row.value
     };
     assert_eq!(describe_output(AudioOutputDebugInfo::default()), "Opening");
     assert_eq!(
@@ -206,21 +103,7 @@ fn the_audio_output_is_described_by_its_state() {
 }
 
 #[test]
-fn a_playing_video_is_described_by_its_element_its_sources_and_their_tracks() {
-    let element = MediaElementState {
-        ready_state: ReadyState::HaveEnoughData,
-        network_state: NetworkState::Idle,
-        error: Some(MediaElementError {
-            code: 3,
-            message: "Decoding failed".to_owned(),
-        }),
-        playback_rate: 1.5,
-        video_frame_counts: Some(VideoFrameCounts {
-            presented: 120,
-            dropped: 3,
-        }),
-    };
-
+fn a_playing_video_is_described_by_its_sources_and_their_tracks() {
     let scan_state = DemuxerScanState {
         track_buffered_ranges: vec![
             TrackBufferedRanges {
@@ -311,19 +194,13 @@ fn a_playing_video_is_described_by_its_element_its_sources_and_their_tracks() {
         }),
     };
 
-    let sections = describe_media_statistics(&element, &info);
-    assert_eq!(sections.len(), 3);
+    assert_eq!(describe_audio_output(&info).unwrap().value, "Speakers, 48 kHz, stereo");
+    let sections = describe_demuxers(&info);
+    assert_eq!(sections.len(), 2);
     assert_eq!(as_text(&sections), EXPECTED_PLAYING_VIDEO);
 }
 
 const EXPECTED_PLAYING_VIDEO: &str = concat!(
-    "Element\n",
-    "  Ready state: HAVE_ENOUGH_DATA\n",
-    "  Network state: NETWORK_IDLE\n",
-    "  Error: 3: Decoding failed\n",
-    "  Playback rate: 1.5\n",
-    "  Frames: 123 total, 3 dropped\n",
-    "  Audio output: Speakers, 48 kHz, stereo\n",
     "Matroska\n",
     "  Video track 1\n",
     "    Codec: vp09.02.10.10.01.09.16.09.00\n",

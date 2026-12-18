@@ -10,9 +10,6 @@
 #![allow(clippy::missing_safety_doc)]
 
 use crate::client::Client;
-use crate::media_statistics::{
-    MediaElementError, MediaElementState, NetworkState, ReadyState, VideoFrameCounts, describe_media_statistics,
-};
 use crate::remote_live_source::RemoteLiveSource;
 use crate::remote_media_stream::RemoteMediaStream;
 use crate::remote_playback_manager::RemotePlaybackManager;
@@ -35,7 +32,6 @@ use libmedia_rust::demuxer_registry::is_supported_file_container;
 use libmedia_rust::frame_flags::FrameFlags;
 use libmedia_rust::gfx::IntSize;
 use libmedia_rust::media_support::MediaSupport;
-use libmedia_rust::playback_debug_info::PlaybackDebugInfo;
 use libmedia_rust::playback_mode::PlaybackMode;
 use libmedia_rust::playback_states::playback_state::PlaybackState;
 use libmedia_rust::track::{Kind, Track, VideoData};
@@ -584,101 +580,6 @@ pub extern "C" fn media_client_playback_manager_set_volume(playback_manager: &Re
 #[unsafe(no_mangle)]
 pub extern "C" fn media_client_playback_manager_set_playback_rate(playback_manager: &RemotePlaybackManager, rate: f32) {
     playback_manager.set_playback_rate(rate);
-}
-
-// The state of a media element that its statistics read, lent for a call. The states are the values of the IDL
-// constants of HTMLMediaElement.
-#[repr(C)]
-pub struct FfiMediaElementState<'a> {
-    pub ready_state: u8,
-    pub network_state: u8,
-    pub has_error: bool,
-    pub error_code: u16,
-    pub error_message: ak::Span<'a, u8>,
-    pub playback_rate: f64,
-    pub is_video: bool,
-    pub presented_video_frame_count: u64,
-    pub dropped_video_frame_count: u64,
-}
-
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FfiMediaStatisticsEntry {
-    // The title of a section, whose rows and groups follow it.
-    Section,
-    // The title of a group of the latest section, whose rows follow it.
-    Group,
-    // A label and its value, in the latest group, or in the latest section if it has no group yet.
-    Row,
-}
-
-// Hands C++ the statistics of a media element, an entry at a time, in order. The playback manager is null while the
-// element has none.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn media_client_describe_media_statistics(
-    media_element: &FfiMediaElementState<'_>,
-    playback_manager: Option<&RemotePlaybackManager>,
-    context: *mut c_void,
-    receive: unsafe extern "C" fn(*mut c_void, FfiMediaStatisticsEntry, ak::Span<'_, u8>, ak::Span<'_, u8>),
-) {
-    let ready_state = match media_element.ready_state {
-        0 => ReadyState::HaveNothing,
-        1 => ReadyState::HaveMetadata,
-        2 => ReadyState::HaveCurrentData,
-        3 => ReadyState::HaveFutureData,
-        4 => ReadyState::HaveEnoughData,
-        _ => unreachable!(),
-    };
-    let network_state = match media_element.network_state {
-        0 => NetworkState::Empty,
-        1 => NetworkState::Idle,
-        2 => NetworkState::Loading,
-        3 => NetworkState::NoSource,
-        _ => unreachable!(),
-    };
-    let element = MediaElementState {
-        ready_state,
-        network_state,
-        error: media_element.has_error.then(|| MediaElementError {
-            code: media_element.error_code,
-            message: String::from_utf8_lossy(media_element.error_message.as_slice()).into_owned(),
-        }),
-        playback_rate: media_element.playback_rate,
-        video_frame_counts: media_element.is_video.then_some(VideoFrameCounts {
-            presented: media_element.presented_video_frame_count,
-            dropped: media_element.dropped_video_frame_count,
-        }),
-    };
-    let latest_debug_info = playback_manager.map(RemotePlaybackManager::latest_debug_info);
-    let no_report = PlaybackDebugInfo::default();
-    let info = latest_debug_info
-        .as_deref()
-        .and_then(Option::as_ref)
-        .unwrap_or(&no_report);
-
-    let hand_over = |entry: FfiMediaStatisticsEntry, first: &str, second: &str| {
-        // SAFETY: The caller keeps the context alive for the call, and the strings outlive each call of the receiver.
-        unsafe {
-            receive(
-                context,
-                entry,
-                ak::Span::new(first.as_bytes()),
-                ak::Span::new(second.as_bytes()),
-            );
-        }
-    };
-    for section in describe_media_statistics(&element, info) {
-        hand_over(FfiMediaStatisticsEntry::Section, &section.title, "");
-        for row in &section.rows {
-            hand_over(FfiMediaStatisticsEntry::Row, &row.label, &row.value);
-        }
-        for group in &section.groups {
-            hand_over(FfiMediaStatisticsEntry::Group, &group.title, "");
-            for row in &group.rows {
-                hand_over(FfiMediaStatisticsEntry::Row, &row.label, &row.value);
-            }
-        }
-    }
 }
 
 #[unsafe(no_mangle)]

@@ -5,57 +5,33 @@
  */
 
 #include <AK/StringBuilder.h>
+#include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/HTML/HTMLMediaElement.h>
-#include <LibWeb/HTML/HTMLVideoElement.h>
 #include <LibWeb/HTML/MediaError.h>
 #include <LibWeb/HTML/MediaStatistics.h>
-#include <LibWeb/MediaClient/RemotePlaybackManager.h>
 
 namespace Web::HTML {
 
-static_assert(to_underlying(HTMLMediaElement::ReadyState::HaveNothing) == 0);
-static_assert(to_underlying(HTMLMediaElement::ReadyState::HaveEnoughData) == 4);
-static_assert(to_underlying(HTMLMediaElement::NetworkState::Empty) == 0);
-static_assert(to_underlying(HTMLMediaElement::NetworkState::NoSource) == 3);
-
 Vector<MediaStatisticsSection> describe_media_statistics(HTMLMediaElement const& media_element)
 {
-    MediaClient::RustFFI::FfiMediaElementState element_state {};
-    element_state.ready_state = to_underlying(media_element.ready_state());
-    element_state.network_state = to_underlying(media_element.network_state());
-    String error_message;
-    if (auto error = media_element.error(); error != nullptr) {
-        error_message = error->message().to_utf8();
-        element_state.has_error = true;
-        element_state.error_code = to_underlying(error->code());
-        element_state.error_message = error_message.bytes();
-    }
-    element_state.playback_rate = media_element.playback_rate();
-    if (is<HTMLVideoElement>(media_element)) {
-        auto frame_counts = media_element.video_frame_counts_since_last_load();
-        element_state.is_video = true;
-        element_state.presented_video_frame_count = frame_counts.presented;
-        element_state.dropped_video_frame_count = frame_counts.dropped;
-    }
-
-    MediaClient::RustFFI::RemotePlaybackManager const* playback_manager = nullptr;
-    if (media_element.has_playback_manager())
-        playback_manager = &media_element.playback_manager().rust_playback_manager();
-
+    Utf16String error_message;
+    if (auto error = media_element.error())
+        error_message = error->message();
+    auto frame_counts = media_element.video_frame_counts_since_last_load();
     Vector<MediaStatisticsSection> sections;
-    MediaClient::RustFFI::media_client_describe_media_statistics(
-        &element_state, playback_manager, &sections,
-        [](void* context, MediaClient::RustFFI::FfiMediaStatisticsEntry entry, ReadonlyBytes first, ReadonlyBytes second) {
+    DOM::RustFFI::rust_html_media_describe_statistics(
+        &media_element, error_message.raw_identity(), frame_counts.presented, frame_counts.dropped, &sections,
+        [](void* context, DOM::RustFFI::MediaStatisticsEntry entry, ReadonlyBytes first, ReadonlyBytes second) {
             auto& sections = *static_cast<Vector<MediaStatisticsSection>*>(context);
             auto first_string = MUST(String::from_utf8(StringView { first }));
             switch (entry) {
-            case MediaClient::RustFFI::FfiMediaStatisticsEntry::Section:
+            case DOM::RustFFI::MediaStatisticsEntry::Section:
                 sections.append({ move(first_string), {}, {} });
                 return;
-            case MediaClient::RustFFI::FfiMediaStatisticsEntry::Group:
+            case DOM::RustFFI::MediaStatisticsEntry::Group:
                 sections.last().groups.append({ move(first_string), {} });
                 return;
-            case MediaClient::RustFFI::FfiMediaStatisticsEntry::Row: {
+            case DOM::RustFFI::MediaStatisticsEntry::Row: {
                 MediaStatisticsRow row { move(first_string), MUST(String::from_utf8(StringView { second })) };
                 auto& section = sections.last();
                 if (section.groups.is_empty())
