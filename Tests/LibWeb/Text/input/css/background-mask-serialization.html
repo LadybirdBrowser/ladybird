@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const property of ["background", "mask"]) {
+            for (const input of [
+                "center / cover",
+                "0% 0% / cover",
+                "url(a.png) no-repeat left top / 50% auto" + (property === "background" ? " red" : ""),
+                property === "background" ? "top 10px left / contain" : "left 0px top 10px / contain",
+                property === "background" ? "red" : "none",
+                "url(a.png), linear-gradient(red, blue) center / 10px 20px",
+                "0% 20px",
+                "left 0% / contain",
+                "content-box border-box",
+                "padding-box content-box",
+            ]) {
+                const style = document.createElement("div").style;
+                style[property] = input;
+                const value = style[property];
+                const copy = document.createElement("div").style;
+                copy[property] = value;
+                println(`${property}: ${input} -> ${value}`);
+                if (!value || copy[property] !== value)
+                    println(`Reparsed as: ${copy[property]}`);
+            }
+        }
+        const style = document.createElement("div").style;
+        style.mask = "top 10px left / contain";
+        println(`Three-value mask position: ${style.mask || "invalid"}`);
+    });
+</script>

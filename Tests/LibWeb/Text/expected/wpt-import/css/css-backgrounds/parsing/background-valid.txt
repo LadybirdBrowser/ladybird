@@ -1,0 +1,52 @@
+Harness status: OK
+
+Found 46 tests
+
+28 Pass
+18 Fail
+Pass	e.style['background'] = "url(\"https://example.com/\") 1px 2px / 3px 4px space round local padding-box content-box, rgb(5, 6, 7) url(\"https://example.com/\") 1px 2px / 3px 4px space round local padding-box content-box" should set the property value
+Pass	e.style['background'] = "none" should set background-attachment
+Pass	e.style['background'] = "none" should set background-clip
+Pass	e.style['background'] = "none" should set background-color
+Pass	e.style['background'] = "none" should set background-image
+Pass	e.style['background'] = "none" should set background-origin
+Pass	e.style['background'] = "none" should set background-position
+Pass	e.style['background'] = "none" should set background-repeat
+Pass	e.style['background'] = "none" should set background-size
+Pass	e.style['background'] = "none" should not set unrelated longhands
+Pass	e.style['background'] = "url(\"https://example.com/\") 1px 2px / 3px 4px space round local padding-box content-box, rgb(5, 6, 7) url(\"https://example.com/\") 1px 2px / 3px 4px space round local padding-box content-box" should set background-attachment
+Pass	e.style['background'] = "url(\"https://example.com/\") 1px 2px / 3px 4px space round local padding-box content-box, rgb(5, 6, 7) url(\"https://example.com/\") 1px 2px / 3px 4px space round local padding-box content-box" should set background-clip
+Pass	e.style['background'] = "url(\"https://example.com/\") 1px 2px / 3px 4px space round local padding-box content-box, rgb(5, 6, 7) url(\"https://example.com/\") 1px 2px / 3px 4px space round local padding-box content-box" should set background-color
+Pass	e.style['background'] = "url(\"https://example.com/\") 1px 2px / 3px 4px space round local padding-box content-box, rgb(5, 6, 7) url(\"https://example.com/\") 1px 2px / 3px 4px space round local padding-box content-box" should set background-image
+Pass	e.style['background'] = "url(\"https://example.com/\") 1px 2px / 3px 4px space round local padding-box content-box, rgb(5, 6, 7) url(\"https://example.com/\") 1px 2px / 3px 4px space round local padding-box content-box" should set background-origin
+Pass	e.style['background'] = "url(\"https://example.com/\") 1px 2px / 3px 4px space round local padding-box content-box, rgb(5, 6, 7) url(\"https://example.com/\") 1px 2px / 3px 4px space round local padding-box content-box" should set background-position
+Pass	e.style['background'] = "url(\"https://example.com/\") 1px 2px / 3px 4px space round local padding-box content-box, rgb(5, 6, 7) url(\"https://example.com/\") 1px 2px / 3px 4px space round local padding-box content-box" should set background-repeat
+Pass	e.style['background'] = "url(\"https://example.com/\") 1px 2px / 3px 4px space round local padding-box content-box, rgb(5, 6, 7) url(\"https://example.com/\") 1px 2px / 3px 4px space round local padding-box content-box" should set background-size
+Pass	e.style['background'] = "url(\"https://example.com/\") 1px 2px / 3px 4px space round local padding-box content-box, rgb(5, 6, 7) url(\"https://example.com/\") 1px 2px / 3px 4px space round local padding-box content-box" should not set unrelated longhands
+Pass	e.style['background'] = "border-box content-box" should set background-attachment
+Pass	e.style['background'] = "border-box content-box" should set background-clip
+Pass	e.style['background'] = "border-box content-box" should set background-color
+Pass	e.style['background'] = "border-box content-box" should set background-image
+Pass	e.style['background'] = "border-box content-box" should set background-origin
+Pass	e.style['background'] = "border-box content-box" should set background-position
+Pass	e.style['background'] = "border-box content-box" should set background-repeat
+Pass	e.style['background'] = "border-box content-box" should set background-size
+Pass	e.style['background'] = "border-box content-box" should not set unrelated longhands
+Fail	e.style['background'] = "border-area" should set background-attachment
+Fail	e.style['background'] = "border-area" should set background-clip
+Fail	e.style['background'] = "border-area" should set background-color
+Fail	e.style['background'] = "border-area" should set background-image
+Fail	e.style['background'] = "border-area" should set background-origin
+Fail	e.style['background'] = "border-area" should set background-position
+Fail	e.style['background'] = "border-area" should set background-repeat
+Fail	e.style['background'] = "border-area" should set background-size
+Fail	e.style['background'] = "border-area" should not set unrelated longhands
+Fail	e.style['background'] = "border-area text" should set background-attachment
+Fail	e.style['background'] = "border-area text" should set background-clip
+Fail	e.style['background'] = "border-area text" should set background-color
+Fail	e.style['background'] = "border-area text" should set background-image
+Fail	e.style['background'] = "border-area text" should set background-origin
+Fail	e.style['background'] = "border-area text" should set background-position
+Fail	e.style['background'] = "border-area text" should set background-repeat
+Fail	e.style['background'] = "border-area text" should set background-size
+Fail	e.style['background'] = "border-area text" should not set unrelated longhands

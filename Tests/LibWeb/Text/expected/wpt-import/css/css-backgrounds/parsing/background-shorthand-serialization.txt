@@ -1,0 +1,30 @@
+Harness status: OK
+
+Found 24 tests
+
+19 Pass
+5 Fail
+Pass	single value
+Pass	multiple values
+Pass	multiple backgrounds
+Pass	background-size with non-initial background-position
+Pass	multiple backgrounds with varying values
+Pass	all initial values
+Pass	initial background-position
+Pass	initial background-size
+Pass	initial background-repeat
+Pass	initial background-attachment
+Pass	initial background-color
+Pass	initial component beside a non-initial one
+Pass	initial attachment beside an image
+Pass	an all-initial layer between two others
+Pass	initial keyword not surviving an override
+Fail	border-area border-box
+Fail	border-area padding-box
+Fail	border-area text sets background-clip
+Fail	text border-area serializes as border-area text
+Fail	border-area text sets background-origin to border-box
+Pass	background-size with every earlier component omitted
+Pass	horizontal offset from an edge with the initial vertical offset
+Pass	vertical offset from an edge with the initial horizontal offset
+Pass	the serialized shorthand parses back to itself
