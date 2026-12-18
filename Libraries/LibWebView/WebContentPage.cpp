@@ -552,9 +552,9 @@ Optional<WebContentPage::ViewPosition> WebContentPage::view_position(Web::HTML::
 }
 
 // A dialog blocks the whole tab, so every other page of the tab is told of the one a document of this page opened.
-void WebContentPage::did_open_dialog(Web::PendingDialog dialog, Utf16String const& message)
+void WebContentPage::did_open_dialog(Web::PendingDialog dialog, Utf16String const& message, Optional<Web::HTML::CrossProcessId> check_id)
 {
-    traversable().set_dialog_page(this);
+    traversable().set_dialog_page(this, check_id);
     traversable().for_each_hosting_page([&](WebContentPage& page) {
         if (&page != this)
             page.async_did_open_dialog_in_another_process(dialog, message);
@@ -4301,7 +4301,7 @@ void WebContentPage::begin_navigation_unload_check(CanonicalNavigable& target_na
     auto on_complete = [page = NonnullRefPtr<WebContentPage>(*this), navigable_id = target_navigable.id(), navigation_id](Web::HTML::CheckIfUnloadingIsCanceledResult result) {
         page->did_complete_navigation_unload_check(navigable_id, navigation_id, result);
     };
-    (void)target_navigable.top_level_traversable().check_if_unloading_is_canceled(target_navigable, move(on_complete), navigation_id);
+    target_navigable.top_level_traversable().check_if_unloading_is_canceled(target_navigable, move(on_complete), navigation_id);
 }
 
 Optional<WebContentPage::SourceOfNavigation> WebContentPage::source_of_navigation(CanonicalNavigable const& navigable, WebContentPage& page, Web::HTML::SerializedEnvironmentSettingsObject const& fetch_client)
@@ -5276,17 +5276,22 @@ void WebContentPage::answer_before_unload_prompt_for_testing(String const& origi
     answer(String::number(held->value.count));
 }
 
-void WebContentPage::did_request_before_unload(String source)
+void WebContentPage::did_request_before_unload(Web::HTML::CrossProcessId check_id, String source)
 {
+    // A close may already have moved on while this process was unresponsive.
+    if (!m_owed_replies.contains({ OwedReply::Kind::BeforeunloadCheck, check_id, {} })) {
+        routed_proxy()->async_before_unload_closed(id(), false);
+        return;
+    }
     if (Application::web_content_options().is_test_mode == IsTestMode::Yes)
         origins_with_before_unload_prompts_for_testing().set(source);
-    did_open_dialog(Web::PendingDialog::BeforeUnload, {});
+    did_open_dialog(Web::PendingDialog::BeforeUnload, {}, check_id);
     auto weak_traversable = m_traversable;
     auto origin_page_id = id();
-    auto close_prompt = [weak_traversable, origin_page_id](bool accepted) {
+    auto close_prompt = [weak_traversable, origin_page_id, check_id](bool accepted) {
         if (!weak_traversable)
             return;
-        weak_traversable->set_dialog_page(nullptr);
+        accepted = weak_traversable->answer_beforeunload_prompt(check_id, accepted);
 
         weak_traversable->for_each_hosting_page([&](WebContentPage& page) {
             if (page.id() != origin_page_id)
@@ -5444,12 +5449,6 @@ void WebContentPage::did_close_browsing_context()
         if (view.on_close)
             view.on_close();
     }
-}
-
-void WebContentPage::did_complete_close_preflight(u64 request_id, bool approved)
-{
-    if (displays_tab())
-        view().did_complete_close_preflight({}, request_id, approved);
 }
 
 void WebContentPage::did_show_validation_message(Web::HTML::CrossProcessId local_root_id, Gfx::IntPoint position, Utf16String message)

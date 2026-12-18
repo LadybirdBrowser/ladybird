@@ -725,7 +725,6 @@ public:
 
     void request_close();
     void request_close_preflight(Function<void(bool)> on_complete);
-    void did_complete_close_preflight(Badge<WebContentPage>, u64 request_id, bool approved);
     Function<void()> prepare_for_close_without_prompting();
     void force_close();
     void prepare_for_immediate_close();

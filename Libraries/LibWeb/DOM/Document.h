@@ -1585,7 +1585,7 @@ public:
         bool unload_prompt_shown { false };
         bool unload_prompt_canceled { false };
     };
-    StepsToFireBeforeunloadResult steps_to_fire_beforeunload(bool unload_prompt_shown);
+    StepsToFireBeforeunloadResult steps_to_fire_beforeunload(bool unload_prompt_shown, HTML::CrossProcessId check_id);
 
     GC::Ptr<GC::ForeignCell> view_transitions() const { return m_view_transitions; }
     void set_view_transitions(GC::Ref<GC::ForeignCell> view_transitions) { m_view_transitions = view_transitions; }

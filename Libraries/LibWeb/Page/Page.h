@@ -384,7 +384,7 @@ public:
     void did_request_alert(Utf16String const& message);
     void alert_closed();
 
-    bool did_request_before_unload(String const& source, HTML::EventLoop&);
+    bool did_request_before_unload(HTML::CrossProcessId check_id, String const& source, HTML::EventLoop&);
     void before_unload_closed(bool accepted);
 
     bool did_request_confirm(Utf16String const& message);
@@ -1074,7 +1074,7 @@ public:
     virtual void page_did_change_favicon(HTML::CrossProcessId, Optional<URL::URL> const&, Optional<Gfx::Bitmap const&>, HTML::FaviconChangeCause) { }
     virtual void page_did_change_media_session_state(Optional<MediaSession::MediaSessionState> const&) { }
     virtual void page_did_request_alert(Utf16String const&) { }
-    virtual void page_did_request_before_unload(String const&) { }
+    virtual void page_did_request_before_unload(HTML::CrossProcessId, String const&) { }
     virtual void page_did_request_confirm(Utf16String const&) { }
     virtual void page_did_request_prompt(Utf16String const&, Utf16String const&) { }
     virtual void page_did_request_set_prompt_text(Utf16String const&) { }

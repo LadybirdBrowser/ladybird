@@ -100,10 +100,7 @@ void ApplyHistoryStep::apply_the_history_step()
         return;
     }
 
-    auto* target_entry = m_session_history.get_the_target_history_entry(m_traversable, m_target_step);
-    VERIFY(target_entry);
-
-    m_traversable.check_if_unloading_is_canceled(*this, move(navigables_crossing_documents), *target_entry, m_user_involvement,
+    m_traversable.check_if_unloading_is_canceled(*this, move(navigables_crossing_documents),
         [this](Web::HTML::CheckIfUnloadingIsCanceledResult result) {
             switch (result) {
             case Web::HTML::CheckIfUnloadingIsCanceledResult::CanceledByBeforeUnload:

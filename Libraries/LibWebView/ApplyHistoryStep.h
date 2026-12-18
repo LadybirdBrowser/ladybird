@@ -151,6 +151,7 @@ public:
     Optional<i32> committed_step() const { return m_committed_step; }
 
     HistoryOperation& operation() const { return m_operation; }
+    i32 target_step() const { return m_target_step; }
     Web::HTML::UserNavigationInvolvement user_involvement() const { return m_user_involvement; }
     Optional<Web::Bindings::NavigationType> navigation_type() const { return m_navigation_type; }
     Optional<Web::HTML::NavigationSourceSnapshot> const& source_snapshot_params() const { return m_source_snapshot_params; }
