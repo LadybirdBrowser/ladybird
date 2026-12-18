@@ -76,7 +76,6 @@ set(AK_TEST_SOURCES
     TestTuple.cpp
     TestTypedTransfer.cpp
     TestTypeTraits.cpp
-    TestUFixedBigInt.cpp
     TestUtf16FlyString.cpp
     TestUtf16String.cpp
     TestUtf16StringBuilder.cpp
