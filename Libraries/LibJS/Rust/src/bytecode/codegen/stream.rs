@@ -38,6 +38,7 @@ use crate::bytecode::operand::*;
 use crate::bytecode::source_map::SourceOffset;
 use crate::bytecode::source_map::SourceOffsetEntry;
 use crate::bytecode::source_map::encode_source_map;
+use crate::layout::shape::MAX_TRANSITIONS_BEFORE_CONVERTING_TO_DICTIONARY;
 use crate::slice_block::SliceBlock;
 use crate::slice_block::SliceBlockBuilder;
 use crate::u32_from_usize;
@@ -76,6 +77,8 @@ pub enum ValKind {
     ObjectLiteral {
         object: Operand,
         shape_cache: u32,
+        /// Where its keys start in `Stream::object_literal_keys`.
+        first_key: u32,
         properties_left: u32,
     },
     ArrayList {
@@ -789,6 +792,8 @@ pub struct Stream {
     has_left_entry: bool,
     /// The operands of a call or an array literal being put together.
     operands: Vec<Operand>,
+    /// The keys of the object literals being put together, in the order of their offsets.
+    object_literal_keys: Vec<PropertyKeyTableIndex>,
     /// Reused by copy_from_stack().
     spare_local_copies: Vec<(Operand, Operand)>,
     handler: Option<Handler>,
@@ -822,6 +827,7 @@ impl Stream {
         self.has_backward_jump = false;
         self.values.clear();
         self.controls.clear();
+        self.object_literal_keys.clear();
         self.last_jump = None;
         self.last_comparison = None;
         self.has_resolved_this = false;
@@ -3301,13 +3307,18 @@ impl Generator<'_> {
 
     /// An object literal starts, with the number of its members if they are all plain properties, and 0 otherwise.
     pub(super) fn object_begin(&mut self, simple_property_count: u32) {
+        // NB: InitObjectLiteralProperty has one byte for the offset.
+        const _: () = assert!(MAX_TRANSITIONS_BEFORE_CONVERTING_TO_DICTIONARY <= u8::MAX as u32 + 1);
         let first_temporary = self.next_temporary();
         let dst = self.temporary();
-        let (cache, kind) = if simple_property_count != 0 {
+        let can_cache_shape = (1..=MAX_TRANSITIONS_BEFORE_CONVERTING_TO_DICTIONARY).contains(&simple_property_count)
+            && self.cache_counts.object_shape < UNCACHED_SITE;
+        let (cache, kind) = if can_cache_shape {
             let shape_cache = self.next_object_shape_cache();
             let kind = ValKind::ObjectLiteral {
                 object: dst,
                 shape_cache,
+                first_key: u32_from_usize(self.context.stream.object_literal_keys.len()),
                 properties_left: simple_property_count,
             };
             (shape_cache, kind)
@@ -3321,28 +3332,39 @@ impl Generator<'_> {
     /// `name: value`, with the value and the object on top of the stack.
     pub(super) fn object_property(&mut self, key: PropertyKeyTableIndex) {
         let (value, _) = self.pop_operand();
-        let object = self.context.stream.values.last_mut().expect("an object is being built");
+        let stream = &mut self.context.stream;
+        let object = stream.values.last_mut().expect("an object is being built");
         let dst = object.operand();
-        let shape_cache_and_slot = if let ValKind::ObjectLiteral {
+        if let ValKind::ObjectLiteral {
             shape_cache,
+            first_key,
             properties_left,
             ..
         } = &mut object.kind
         {
+            let shape_cache_index = *shape_cache;
+            let first_key = *first_key as usize;
             *properties_left -= 1;
-            u16::try_from(*properties_left).ok().map(|slot| (*shape_cache, slot))
-        } else {
-            None
-        };
-        // NB: The slots count down to 0 for the last property, which is how the runtime tells that the shape is complete.
-        //     All but the last 65536 properties of a literal are put like those of a literal that is not simple.
-        if let Some((shape_cache_index, slot)) = shape_cache_and_slot {
+            let is_last = *properties_left == 0;
+            // NB: A key that repeats keeps the offset it got first.
+            let keys = &mut stream.object_literal_keys;
+            let offset = keys[first_key..]
+                .iter()
+                .position(|other| other.0 == key.0)
+                .unwrap_or_else(|| {
+                    keys.push(key);
+                    keys.len() - 1 - first_key
+                });
+            if is_last {
+                keys.truncate(first_key);
+            }
             self.put(op::InitObjectLiteralProperty {
                 object: dst,
                 property: key,
                 src: value,
                 shape_cache_index,
-                property_slot: slot,
+                property_offset: u32_from_usize(offset),
+                is_last,
             });
         } else {
             emit_put(self, dst, PropertyKey::Named(key), value, libjs_abi::PutKind::Own);

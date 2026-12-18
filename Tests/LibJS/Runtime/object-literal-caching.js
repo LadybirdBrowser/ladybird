@@ -316,6 +316,27 @@ describe("__proto__ property", () => {
 });
 
 describe("duplicate keys", () => {
+    test("nested literals assign offsets independently and overwrite the first occurrence", () => {
+        function make(a) {
+            return {
+                a,
+                ab: a++,
+                nested: { ab: a, a: a + 1, ab: a + 2 },
+                a: a++,
+                later: a++,
+                "a\u0062": a,
+            };
+        }
+        for (let i = 0; i < 10; ++i) {
+            const object = make(i);
+            expect(Object.keys(object)).toEqual(["a", "ab", "nested", "later"]);
+            expect(object.a).toBe(i + 1);
+            expect(object.ab).toBe(i + 3);
+            expect(object.nested).toEqual({ ab: i + 3, a: i + 2 });
+            expect(object.later).toBe(i + 2);
+        }
+    });
+
     test("duplicate keys (last wins)", () => {
         const obj = { a: 1, a: 2, a: 3 };
         expect(obj.a).toBe(3);
@@ -493,6 +514,20 @@ describe("cache invalidation scenarios", () => {
 });
 
 describe("object literals that become dictionaries", () => {
+    test("plain literals on either side of the shape transition limit", () => {
+        for (const size of [128, 129]) {
+            const properties = Array.from({ length: size }, (_, i) => `p${i}: x + ${i}`);
+            const make = new Function("x", `return { ${properties.join(", ")} };`);
+            const first = make(0);
+            const second = make(1);
+            expect(haveSameShape(first, second)).toBe(size === 128);
+            expect(Object.keys(second)).toHaveLength(size);
+            expect(first.p127).toBe(127);
+            expect(second.p127).toBe(128);
+            expect(second.p128).toBe(size === 129 ? 129 : undefined);
+        }
+    });
+
     test("do not get the dictionary shape of an earlier object", () => {
         // NB: The spread makes the literal add its named properties with PutById.
         const properties = Array.from({ length: 140 }, (_, i) => `p${i}: ${i}`);

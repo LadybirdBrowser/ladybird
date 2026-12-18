@@ -1774,10 +1774,10 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                 object,
                 src,
                 shape_cache_index,
-                property_slot,
+                property_offset,
                 ..
             } => {
-                if !self.try_build_init_object_literal_property(object, src, shape_cache_index, property_slot.into())? {
+                if !self.try_build_init_object_literal_property(object, src, shape_cache_index, property_offset)? {
                     return Ok(None);
                 }
             }

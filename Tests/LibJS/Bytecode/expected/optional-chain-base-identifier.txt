@@ -10,8 +10,8 @@ block0:
   [   1] Mov dst:reg5, src:Undefined
   [   4] NewObject dst:reg6
   [   8] NewObject dst:reg7
-  [   c] InitObjectLiteralProperty object:reg7, `b`, src:Int32(44), shape_cache_index:1, property_slot:0
-  [  15] InitObjectLiteralProperty object:reg6, `a`, src:reg7, shape_cache_index:0, property_slot:0
+  [   c] InitObjectLiteralProperty object:reg7, `b`, src:Int32(44), shape_cache_index:1, property_offset:0, is_last:true
+  [  15] InitObjectLiteralProperty object:reg6, `a`, src:reg7, shape_cache_index:0, property_offset:0, is_last:true
   [  1e] SetGlobal `obj`, src:reg6
   [  24] GetGlobal value_feedback:0, dst:reg6, `obj`
   [  2c] GetById dst:reg6, base:reg6, `a`
