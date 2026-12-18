@@ -166,7 +166,7 @@ fn for_each_inline_fragment_border_box_rect(
     let rects_after_clamp = root_side
         .inline_content
         .as_ref()
-        .and_then(|content| content.inline_box_rects_after_clamp.as_deref());
+        .and_then(|content| content.inline_box_rects_after_clamp());
     // NB: An inline box whose content is all past the clamp point has a placeholder piece that isn't on any line.
     let is_on_lines_after_clamp =
         rects_after_clamp.is_some_and(|rects| rects.iter().any(|rect| rect.node == inline_paintable));
@@ -229,7 +229,7 @@ pub(crate) fn border_box_rect_of_fragments(arena: &impl PaintRead, node: NodeSlo
             .committed_side_data(root)
             .inline_content
             .as_ref()
-            .and_then(|content| content.inline_box_rects_after_clamp.as_deref())
+            .and_then(|content| content.inline_box_rects_after_clamp())
             .is_some_and(|rects| rects.iter().any(|rect| rect.node == node))
     });
     if !has_clamped_lines {
