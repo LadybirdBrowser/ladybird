@@ -12,6 +12,11 @@ use super::object::Object;
 use super::realm::Realm;
 use crate::layout_forward::{DescriptorArray, ShapeStorage, WatchpointSetStorage};
 
+/// How many named properties an object gets one by one before its shape becomes a dictionary shape, which no other
+/// object has. Property lookup caches and compiled code know objects by their shapes, so the objects that a large
+/// constructor makes should stay below this.
+pub(crate) const MAX_TRANSITIONS_BEFORE_CONVERTING_TO_DICTIONARY: u32 = 128;
+
 /// A shape starts with the realm and the prototype in the first word of its cell header, which LibGC leaves to the
 /// cell, followed by the rest of the header.
 #[repr(C)]
