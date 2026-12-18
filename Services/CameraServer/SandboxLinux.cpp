@@ -45,6 +45,8 @@ ErrorOr<void> apply_sandbox(StringView)
     policy.broker_unix_socket_connections();
     // PipeWire names its threads by writing to /proc, and carries on when it can't.
     policy.refuse_writable_file_opens();
+    // If /etc/passwd lacks the user, glibc may load an NSS module. PipeWire can continue without the username.
+    policy.refuse_executable_mappings();
     policy.allow_common_runtime();
     TRY(policy.install());
     return {};
