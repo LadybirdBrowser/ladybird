@@ -5,7 +5,6 @@
  */
 
 #include <LibGC/Heap.h>
-#include <LibWeb/CookieStore/CookieStore.h>
 #include <LibWeb/Fetch/Fetching/Fetching.h>
 #include <LibWeb/Fetch/Infrastructure/FetchAlgorithms.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
@@ -13,7 +12,6 @@
 #include <LibWeb/HTML/Scripting/ModuleScript.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/Page/Page.h>
-#include <LibWeb/ServiceWorker/Clients.h>
 #include <LibWeb/ServiceWorker/EventNames.h>
 #include <LibWeb/ServiceWorker/ServiceWorker.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerContainer.h>
@@ -38,31 +36,11 @@ void ServiceWorkerGlobalScope::visit_edges(Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
 
-    visitor.visit(m_cookie_store);
-    visitor.visit(m_clients);
     for (auto const& [url, resource] : m_script_resource_map)
         visitor.visit(resource.response);
     if (m_module_script_resource.has_value())
         visitor.visit(m_module_script_resource->response);
     visitor.visit(m_skip_waiting_promises);
-}
-
-// https://cookiestore.spec.whatwg.org/#ServiceWorkerGlobalScope
-GC::Ref<CookieStore::CookieStore> ServiceWorkerGlobalScope::cookie_store()
-{
-    // The cookieStore getter steps are to return this’s associated CookieStore.
-    if (!m_cookie_store)
-        m_cookie_store = CookieStore::CookieStore::create(relevant_settings_object(*this));
-    return *m_cookie_store;
-}
-
-// https://w3c.github.io/ServiceWorker/#service-worker-global-scope-clients
-GC::Ref<Clients> ServiceWorkerGlobalScope::clients()
-{
-    // The clients getter steps are to return the Clients object that is associated with this.
-    if (!m_clients)
-        m_clients = create_clients(HTML::relevant_settings_object(*this));
-    return *m_clients;
 }
 
 // https://w3c.github.io/ServiceWorker/#service-worker-global-scope-registration

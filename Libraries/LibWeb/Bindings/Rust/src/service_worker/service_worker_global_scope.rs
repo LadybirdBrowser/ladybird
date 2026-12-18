@@ -15,7 +15,11 @@ use crate::bindings::WebIdlResult;
 use crate::bindings::dom_event_target::DomEventTarget;
 use crate::bindings::promise::promise_from_abi;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
-use crate::html::window_or_worker_global_scope::{GlobalScopeObject, global_scope_cell, global_scope_object};
+use crate::cookie_store::cookie_store::CookieStore;
+use crate::html::window_or_worker_global_scope::{
+    GlobalScopeObject, global_scope_cell, global_scope_object, wrapped_global_scope_object,
+};
+use crate::service_worker::clients::Clients;
 
 unsafe extern "C" {
     /// Runs the skipWaiting() method steps of the ServiceWorkerGlobalScope, and returns their promise, a
@@ -25,12 +29,14 @@ unsafe extern "C" {
 
 /// https://cookiestore.spec.whatwg.org/#dom-serviceworkerglobalscope-cookiestore
 pub(crate) fn cookie_store(this: &DomEventTarget, cx: &BrandedCallContext<'_>) -> WebIdlResult<Value> {
-    global_scope_object(this, cx, GlobalScopeObject::ServiceWorkerCookieStore)
+    // The cookieStore getter steps are to return this’s associated CookieStore.
+    wrapped_global_scope_object(this, cx, |objects| &objects.cookie_store, CookieStore::create)
 }
 
 /// https://w3c.github.io/ServiceWorker/#service-worker-global-scope-clients
 pub(crate) fn clients(this: &DomEventTarget, cx: &BrandedCallContext<'_>) -> WebIdlResult<Value> {
-    global_scope_object(this, cx, GlobalScopeObject::ServiceWorkerClients)
+    // The clients getter steps are to return the Clients object that is associated with this.
+    wrapped_global_scope_object(this, cx, |objects| &objects.service_worker_clients, Clients::create)
 }
 
 /// https://w3c.github.io/ServiceWorker/#service-worker-global-scope-registration

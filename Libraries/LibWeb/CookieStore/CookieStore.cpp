@@ -39,27 +39,21 @@ struct ParsedCookieABI {
 
 extern "C" {
 // Defined in Bindings/Rust/src/cookie_store/exports.rs.
-void* web_rust_cookie_store_create_cookie_store(HTML::EnvironmentSettingsObject&);
-void web_rust_cookie_store_process_cookie_changes(CookieStore*, ReadonlySpan<CookieABI>);
+void web_rust_cookie_store_process_cookie_changes(HTML::Window*, ReadonlySpan<CookieABI>);
 
 // Called by Bindings/Rust/src/cookie_store/cookie_store.rs.
 void web_cookie_store_request_all_cookies(HTML::EnvironmentSettingsObject*, URL::FFI::RustUrl const*, void* ctx, void (*on_cookie)(void*, ReadonlyBytes name, ReadonlyBytes value, bool http_only));
 void web_cookie_store_set_cookie(HTML::EnvironmentSettingsObject*, URL::FFI::RustUrl const*, ParsedCookieABI const*);
 }
 
-GC::Ref<CookieStore> CookieStore::create(HTML::EnvironmentSettingsObject& settings_object)
-{
-    return *static_cast<CookieStore*>(web_rust_cookie_store_create_cookie_store(settings_object));
-}
-
-void CookieStore::process_cookie_changes(Vector<HTTP::Cookie::Cookie> const& cookies)
+void process_cookie_changes(HTML::Window& window, Vector<HTTP::Cookie::Cookie> const& cookies)
 {
     Vector<CookieABI> changes;
     changes.ensure_capacity(cookies.size());
     for (auto const& cookie : cookies)
         changes.unchecked_append({ cookie.name.bytes(), cookie.value.bytes(), cookie.expiry_time.milliseconds_since_epoch() });
 
-    web_rust_cookie_store_process_cookie_changes(this, changes);
+    web_rust_cookie_store_process_cookie_changes(&window, changes);
 }
 
 static PageClient& page_client(HTML::EnvironmentSettingsObject& settings_object)

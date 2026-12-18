@@ -4214,7 +4214,7 @@ void ConnectionFromClient::cookies_changed(Web::PageId page_id, Vector<HTTP::Coo
         if (!window)
             return;
 
-        window->cookie_store()->process_cookie_changes(cookies);
+        Web::CookieStore::process_cookie_changes(*window, cookies);
     }
 }
 

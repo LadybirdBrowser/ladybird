@@ -13,7 +13,6 @@
 #include <LibWeb/CSS/CSSStyleProperties.h>
 #include <LibWeb/CSS/MediaQueryList.h>
 #include <LibWeb/CSS/VisualViewport.h>
-#include <LibWeb/CookieStore/CookieStore.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/Event.h>
@@ -37,7 +36,6 @@
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Page/RenderingStats.h>
 #include <LibWeb/Selection/Selection.h>
-#include <LibWeb/ServiceWorker/Clients.h>
 #include <LibWeb/ServiceWorker/ServiceWorker.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerGlobalScope.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerRegistration.h>
@@ -68,17 +66,14 @@ enum class GlobalScopeObject : u8 {
     Navigation,
     FrameElement,
     Navigator,
-    CookieStore,
     VisualViewport,
     Event,
     LocalStorage,
     SessionStorage,
     Performance,
-    ServiceWorkerCookieStore,
     Document,
     ServiceWorkerRegistration,
     ServiceWorker,
-    ServiceWorkerClients,
 };
 
 enum class WindowCrossOriginValue : u8 {
@@ -222,8 +217,6 @@ bool web_html_global_scope_object(DOM::RustFFI::HookException* exception, DOM::E
             return object_to_wrap(GC::Ptr { const_cast<DOM::Element*>(as_window(target).frame_element().ptr()) });
         case GlobalScopeObject::Navigator:
             return object_to_wrap(as_window(target).navigator());
-        case GlobalScopeObject::CookieStore:
-            return object_to_wrap(as_window(target).cookie_store());
         case GlobalScopeObject::VisualViewport:
             return object_to_wrap(as_window(target).visual_viewport());
         case GlobalScopeObject::Event: {
@@ -236,16 +229,12 @@ bool web_html_global_scope_object(DOM::RustFFI::HookException* exception, DOM::E
             return object_to_wrap(TRY(as_window(target).local_storage()));
         case GlobalScopeObject::SessionStorage:
             return object_to_wrap(TRY(as_window(target).session_storage()));
-        case GlobalScopeObject::ServiceWorkerCookieStore:
-            return object_to_wrap(static_cast<ServiceWorker::ServiceWorkerGlobalScope&>(*target).cookie_store());
         case GlobalScopeObject::Document:
             return object_to_wrap(GC::Ref { const_cast<DOM::Document&>(*as_window(target).document()) });
         case GlobalScopeObject::ServiceWorkerRegistration:
             return object_to_wrap(static_cast<ServiceWorker::ServiceWorkerGlobalScope&>(*target).registration());
         case GlobalScopeObject::ServiceWorker:
             return object_to_wrap(static_cast<ServiceWorker::ServiceWorkerGlobalScope&>(*target).service_worker());
-        case GlobalScopeObject::ServiceWorkerClients:
-            return object_to_wrap(static_cast<ServiceWorker::ServiceWorkerGlobalScope&>(*target).clients());
         case GlobalScopeObject::Performance:
             return object_to_wrap(as_window_or_worker_global_scope(target, is_window).performance());
         }

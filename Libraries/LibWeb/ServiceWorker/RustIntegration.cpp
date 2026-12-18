@@ -19,7 +19,6 @@
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WorkerGlobalScope.h>
 #include <LibWeb/Page/Page.h>
-#include <LibWeb/ServiceWorker/Clients.h>
 #include <LibWeb/ServiceWorker/ServiceWorker.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerContainer.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerGlobalScope.h>
@@ -98,7 +97,6 @@ void web_rust_service_worker_navigation_preload_settled(u64 request_id, bool suc
 void web_rust_service_worker_clients_matched(u64 request_id, ReadonlySpan<FfiServiceWorkerClientSnapshot>);
 void web_rust_service_worker_claim_finished(u64 request_id, bool succeeded);
 void web_rust_service_worker_client_navigated(u64 request_id, u8 error, FfiServiceWorkerClientSnapshot const*);
-void* web_rust_service_worker_create_clients(HTML::EnvironmentSettingsObject&);
 void* web_rust_service_worker_registration_object(HTML::EnvironmentSettingsObject&, FfiServiceWorkerRegistrationSnapshot const*);
 void* web_rust_service_worker_service_worker_object(HTML::EnvironmentSettingsObject&, FfiServiceWorkerDescriptor const*);
 }
@@ -516,11 +514,6 @@ void set_on_extended_event_left_set(void* ctx, void (*on_extended_event_left_set
 ServiceWorkerId service_worker_id(ServiceWorker const& worker)
 {
     return web_rust_service_worker_id(&worker);
-}
-
-GC::Ref<Clients> create_clients(HTML::EnvironmentSettingsObject& settings)
-{
-    return *static_cast<Clients*>(web_rust_service_worker_create_clients(settings));
 }
 
 struct SerializedClientSnapshotStrings {

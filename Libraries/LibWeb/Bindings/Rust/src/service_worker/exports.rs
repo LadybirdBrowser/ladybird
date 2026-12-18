@@ -16,9 +16,7 @@ use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi};
 use crate::dom::document::DocumentVisibilityState;
 use crate::html::structured_serialize::cpp::OwnedSerializedTransferRecord;
 use crate::service_worker::client::{FrameType, ServiceWorkerClientSnapshot};
-use crate::service_worker::clients::{
-    ClientType, Clients, service_worker_claim_finished, service_worker_clients_matched,
-};
+use crate::service_worker::clients::{ClientType, service_worker_claim_finished, service_worker_clients_matched};
 use crate::service_worker::navigation_preload_manager::navigation_preload_settled;
 use crate::service_worker::service_worker::{
     ServiceWorker, ServiceWorkerState, get_the_service_worker_object, service_worker_state_changed,
@@ -395,17 +393,4 @@ pub unsafe extern "C" fn web_rust_service_worker_client_navigated(
         _ => ClientNavigationOutcome::Rejected(ClientNavigationError::TypeError),
     };
     service_worker_client_navigated(vm, request_id, outcome);
-}
-
-/// The Clients object of the service worker global scope whose realm this is.
-///
-/// # Safety
-///
-/// The settings object must be live.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_service_worker_create_clients(
-    settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
-) -> *mut c_void {
-    let (vm, realm) = settings_object_argument(settings_object);
-    cell_into_abi(Clients::create(vm, realm))
 }

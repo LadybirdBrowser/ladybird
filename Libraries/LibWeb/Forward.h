@@ -195,12 +195,6 @@ class Directive;
 
 }
 
-namespace Web::CookieStore {
-
-class CookieStore;
-
-}
-
 namespace Web::Crypto {
 
 class CryptoKey;
@@ -796,7 +790,6 @@ namespace Web::ServiceWorker {
 
 struct CacheStorageRequest;
 
-class Clients;
 class ServiceWorker;
 class ServiceWorkerRegistration;
 

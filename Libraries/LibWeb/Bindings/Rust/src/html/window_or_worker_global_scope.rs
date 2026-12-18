@@ -35,6 +35,7 @@ use crate::bindings::wrapper::main_world_wrapper;
 use crate::bindings::wrapper::wrap_rust_interface_object;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::clipboard::clipboard::Clipboard;
+use crate::cookie_store::cookie_store::CookieStore;
 use crate::credential_management::credentials_container::CredentialsContainer;
 use crate::crypto::crypto::Crypto;
 use crate::css::screen::Screen;
@@ -63,6 +64,7 @@ use crate::indexed_db::idb_factory::IDBFactory;
 use crate::media_capabilities_api::media_capabilities::MediaCapabilities;
 use crate::permissions_api::permissions::Permissions;
 use crate::service_worker::cache_storage::CacheStorage;
+use crate::service_worker::clients::Clients;
 use crate::speech::speech_synthesis::SpeechSynthesis;
 use crate::storage_api::storage_manager::StorageManager;
 use crate::trusted_types::trusted_script::TrustedScript;
@@ -163,6 +165,10 @@ pub(crate) struct GlobalScopeObjects {
     // The open BroadcastChannel objects with a message or messageerror listener, which this global keeps alive. They're
     // held here rather than rooted — so a channel that's never closed can't keep its global alive.
     pub(crate) strongly_referenced_broadcast_channels: GcRefCell<Vec<CppEventTarget>>,
+    /// The associated CookieStore of a Window or a ServiceWorkerGlobalScope, https://cookiestore.spec.whatwg.org/#globals
+    pub(crate) cookie_store: Cell<Option<Ref<CookieStore>>>,
+    /// https://w3c.github.io/ServiceWorker/#service-worker-global-scope-clients
+    pub(crate) service_worker_clients: Cell<Option<Ref<Clients>>>,
 }
 
 static GLOBAL_SCOPE_OBJECTS_CLASS: EmbedderClass<GlobalScopeObjects> = EmbedderClass::new("GlobalScopeObjects");
@@ -259,17 +265,14 @@ pub(crate) enum GlobalScopeObject {
     Navigation = 1,
     FrameElement = 2,
     Navigator = 3,
-    CookieStore = 4,
-    VisualViewport = 5,
-    Event = 6,
-    LocalStorage = 7,
-    SessionStorage = 8,
-    Performance = 9,
-    ServiceWorkerCookieStore = 10,
-    Document = 11,
-    ServiceWorkerRegistration = 12,
-    ServiceWorker = 13,
-    ServiceWorkerClients = 14,
+    VisualViewport = 4,
+    Event = 5,
+    LocalStorage = 6,
+    SessionStorage = 7,
+    Performance = 8,
+    Document = 9,
+    ServiceWorkerRegistration = 10,
+    ServiceWorker = 11,
 }
 
 /// The strings of a Window or a worker global scope that web_html_global_scope_string() reads.
