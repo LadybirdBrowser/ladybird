@@ -1,0 +1,10 @@
+Ladybird resolves icon paths against the loaded extension’s base URL and
+reads the update URL from its manifest settings.
+
+Firefox’s getExtensionInfoForAddon uses the icon URLs normalized by
+Schemas and the updateURL that XPIInstall reads. Chromium asks its
+delegate in CreateExtensionInfo for icon and update URLs. Ladybird
+follows Firefox’s manifest settings because it understands both
+spellings of that key. WebKit has no management bindings.
+
+The comparison is based on reading the engine sources only.
