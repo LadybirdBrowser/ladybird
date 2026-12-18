@@ -7418,10 +7418,9 @@ impl<'pass> BlockFormattingContext<'pass> {
                 break;
             }
         }
-        let siblings: smallvec::SmallVec<[Node; 8]> = pass
+        let siblings = pass
             .siblings_from(first_child, Node::INVALID)
-            .filter(|&child| !is_clean(child) || kept_by_kind[usize::from(self.keeps_memo_ahead(child))] != Some(true))
-            .collect();
+            .filter(|&child| !is_clean(child) || kept_by_kind[usize::from(self.keeps_memo_ahead(child))] != Some(true));
         let jobs: Vec<_> = parallel_layout::fork_candidates(&pass, siblings, |child| child)
             .into_iter()
             .filter_map(|child| {
