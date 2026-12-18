@@ -568,6 +568,7 @@ SpeechGrammar
 SpeechGrammarList
 SpeechRecognition
 SpeechRecognitionAlternative
+SpeechRecognitionErrorEvent
 SpeechRecognitionEvent
 SpeechRecognitionPhrase
 SpeechRecognitionResult

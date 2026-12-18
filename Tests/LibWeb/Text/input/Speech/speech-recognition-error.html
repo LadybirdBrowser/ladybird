@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    async function run(recognition, action) {
+        const ended = Promise.withResolvers();
+        recognition.onstart = recognition.onaudiostart = recognition.onresult = event => println(event.type);
+        recognition.onerror = event => {
+            println(`${event.type}: ${event.constructor.name} ${event.error} trusted=${event.isTrusted}`);
+        };
+        recognition.onend = () => {
+            println("end");
+            ended.resolve();
+        };
+
+        recognition.start();
+        try {
+            recognition.start();
+        } catch (error) {
+            println(error.name);
+        }
+        if (action) {
+            recognition[action]();
+            recognition[action]();
+        }
+        await Promise.resolve();
+        println("after microtasks");
+        await ended.promise;
+    }
+
+    promiseTest(async () => {
+        const recognition = new SpeechRecognition();
+        await run(recognition);
+        recognition.stop();
+        recognition.abort();
+        await run(recognition, "stop");
+        await run(recognition, "abort");
+        await run(new webkitSpeechRecognition());
+
+        const restarted = Promise.withResolvers();
+        let errors = 0;
+        let ends = 0;
+        recognition.onerror = event => {
+            println(event.error);
+            if (++errors === 1) {
+                try {
+                    recognition.start();
+                } catch (error) {
+                    restarted.reject(error);
+                }
+            }
+        };
+        recognition.onend = () => {
+            println("end");
+            if (++ends === 2)
+                restarted.resolve();
+        };
+        recognition.start();
+        await restarted.promise;
+
+        const event = new SpeechRecognitionErrorEvent("error", { error: "network" });
+        println(`${event.error} message="${event.message}" trusted=${event.isTrusted}`);
+        await timeout(0);
+        await timeout(0);
+    });
+</script>
