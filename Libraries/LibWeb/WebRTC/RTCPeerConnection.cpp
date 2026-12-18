@@ -271,6 +271,7 @@ void RTCPeerConnection::on_helper_died()
     m_pending_description_requests.clear();
     m_pending_description_payloads.clear();
     m_held_ice_events.clear();
+    m_held_signaling_state.clear();
     close();
     dispatch_event(DOM::Event::create(relevant_settings_object(), HTML::EventNames::connectionstatechange));
 }
@@ -330,6 +331,7 @@ void RTCPeerConnection::close_the_connection_algorithm(bool disappear)
     m_pending_description_requests.clear();
     m_pending_description_payloads.clear();
     m_held_ice_events.clear();
+    m_held_signaling_state.clear();
     m_receiver_audio_decoders.clear();
     m_received_video.clear();
     m_script_transforms_writing_to_receiver.clear();
@@ -1060,11 +1062,28 @@ void RTCPeerConnection::on_signaling_state_event(String state)
 {
     if (m_is_closed)
         return;
-    if (auto parsed = parse_signaling_state(state); parsed.has_value()) {
-        m_signaling_state = *parsed;
-        HTML::TemporaryExecutionContext context(relevant_settings_object());
-        dispatch_event(DOM::Event::create(relevant_settings_object(), HTML::EventNames::signalingstatechange));
+    auto parsed = parse_signaling_state(state);
+    if (!parsed.has_value())
+        return;
+    // https://w3c.github.io/webrtc-pc/#set-description
+    // The helper reports the state change early. Defer it so signalingstatechange handlers see the new description.
+    if (!m_pending_description_payloads.is_empty()) {
+        m_held_signaling_state = *parsed;
+        return;
     }
+    m_signaling_state = *parsed;
+    HTML::TemporaryExecutionContext context(relevant_settings_object());
+    dispatch_event(DOM::Event::create(relevant_settings_object(), HTML::EventNames::signalingstatechange));
+}
+
+void RTCPeerConnection::apply_held_signaling_state()
+{
+    auto state = m_held_signaling_state;
+    m_held_signaling_state.clear();
+    if (!state.has_value() || m_is_closed || *state == m_signaling_state)
+        return;
+    m_signaling_state = *state;
+    dispatch_event(DOM::Event::create(relevant_settings_object(), HTML::EventNames::signalingstatechange));
 }
 
 void RTCPeerConnection::on_connection_state_event(String state)
@@ -2376,6 +2395,7 @@ void RTCPeerConnection::settle_local_description(u64 request_id, bool ok, String
     auto& promise_ref = **promise;
     HTML::TemporaryExecutionContext context(settings_object);
     if (!ok) {
+        apply_held_signaling_state();
         WebIDL::reject_promise(relevant_settings_object(), promise_ref, WebIDL::OperationError::create(Utf16String::from_utf8(error_message)));
         return;
     }
@@ -2399,6 +2419,7 @@ void RTCPeerConnection::settle_local_description(u64 request_id, bool ok, String
             break;
         }
     }
+    apply_held_signaling_state();
     WebIDL::resolve_promise(promise_ref);
 }
 
@@ -2414,6 +2435,7 @@ void RTCPeerConnection::on_set_remote_description_result_received(u64 request_id
     auto& promise_ref = **promise;
     HTML::TemporaryExecutionContext context(settings_object);
     if (!ok) {
+        apply_held_signaling_state();
         WebIDL::reject_promise(relevant_settings_object(), promise_ref, WebIDL::OperationError::create(Utf16String::from_utf8(error_message)));
         return;
     }
@@ -2437,6 +2459,7 @@ void RTCPeerConnection::on_set_remote_description_result_received(u64 request_id
             break;
         }
     }
+    apply_held_signaling_state();
     WebIDL::resolve_promise(promise_ref);
 }
 

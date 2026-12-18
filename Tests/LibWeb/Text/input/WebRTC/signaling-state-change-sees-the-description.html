@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+// https://w3c.github.io/webrtc-pc/#set-description
+// A description is set before the signaling state changes, so signalingstatechange sees it.
+promiseTest(async () => {
+    const offerer = new RTCPeerConnection();
+    const answerer = new RTCPeerConnection();
+    offerer.addTransceiver("audio");
+    for (const [name, connection] of [["offerer", offerer], ["answerer", answerer]]) {
+        connection.onsignalingstatechange = () => {
+            println(`${name} ${connection.signalingState}: local ${connection.localDescription?.type ?? null}, remote ${connection.remoteDescription?.type ?? null}`);
+        };
+    }
+
+    const offer = await offerer.createOffer();
+    await offerer.setLocalDescription(offer);
+    await answerer.setRemoteDescription(offer);
+    const answer = await answerer.createAnswer();
+    await answerer.setLocalDescription(answer);
+    await offerer.setRemoteDescription(answer);
+
+    offerer.close();
+    answerer.close();
+});
+</script>
