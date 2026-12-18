@@ -7,7 +7,6 @@
 #pragma once
 
 #include <AK/Optional.h>
-#include <LibWeb/CSS/Angle.h>
 #include <LibWeb/CSS/Enums.h>
 #include <LibWeb/CSS/Length.h>
 #include <LibWeb/CSS/StyleValues/ComputationContext.h>
@@ -17,9 +16,7 @@
 namespace Web::CSS {
 
 struct CalculationResolutionContext {
-    using PercentageBasis = Variant<Empty, Angle, Length>;
-
-    PercentageBasis percentage_basis {};
+    Optional<Length> percentage_basis {};
     Optional<Length::ResolutionContext> length_resolution_context {};
     Optional<DOM::AbstractElement> abstract_element {};
 };

@@ -8,7 +8,6 @@
  */
 
 #include "CalculatedStyleValue.h"
-#include <LibWeb/CSS/Angle.h>
 #include <LibWeb/CSS/Enums.h>
 #include <LibWeb/CSS/Percentage.h>
 #include <LibWeb/CSS/PropertyID.h>
@@ -76,18 +75,11 @@ struct CalcResolutionSnapshot {
             length_resolution_context = to_ffi_length_resolution_context(*resolution_context.length_resolution_context);
             ffi_context.length_resolution_context = &length_resolution_context.value();
         }
-        resolution_context.percentage_basis.visit(
-            [](Empty const&) { },
-            [&](Angle const& angle) {
-                ffi_context.basis_kind = 1;
-                ffi_context.basis_value = angle.raw_value();
-                ffi_context.basis_unit = to_underlying(angle.unit());
-            },
-            [&](Length const& length) {
-                ffi_context.basis_kind = 3;
-                ffi_context.basis_value = length.raw_value();
-                ffi_context.basis_unit = to_underlying(length.unit());
-            });
+        if (auto const& basis = resolution_context.percentage_basis; basis.has_value()) {
+            ffi_context.basis_kind = 3;
+            ffi_context.basis_value = basis->raw_value();
+            ffi_context.basis_unit = to_underlying(basis->unit());
+        }
     }
 
     CalcResolutionSnapshot(CalcResolutionSnapshot const&) = delete;
@@ -118,17 +110,6 @@ Optional<CalculatedStyleValue::ResolvedValue> CalculatedStyleValue::resolve_valu
     if (!rust_result.resolved)
         return {};
     return ResolvedValue { rust_result.value, from_ffi_numeric_type(rust_result.numeric_type) };
-}
-
-Optional<Angle> CalculatedStyleValue::resolve_angle(CalculationResolutionContext const& context) const
-{
-    auto calculation_context = this->calculation_context();
-    auto result = resolve_value(context);
-
-    if (result.has_value() && result->type.has_value() && result->type->matches_angle(calculation_context.percentages_resolve_as))
-        return Angle::make_degrees(result->value);
-
-    return {};
 }
 
 Optional<Length> CalculatedStyleValue::resolve_length(CalculationResolutionContext const& context) const

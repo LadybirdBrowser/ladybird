@@ -219,8 +219,6 @@ namespace Web::CSS {
 
 enum class ElementBoxKind : u8;
 
-class Angle;
-class AnglePercentage;
 class CalculatedStyleValue;
 class CustomPropertyData;
 enum class IsAnimationOverlay : bool;

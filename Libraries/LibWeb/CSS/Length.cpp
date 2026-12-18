@@ -308,15 +308,8 @@ Length Length::from_style_value(NonnullRefPtr<StyleValue const> const& style_val
     if (style_value->is_length())
         return style_value->as_length().length();
 
-    if (style_value->is_calculated()) {
-        CalculationResolutionContext::PercentageBasis resolved_percentage_basis;
-
-        if (percentage_basis.has_value()) {
-            resolved_percentage_basis = percentage_basis.value();
-        }
-
-        return style_value->as_calculated().resolve_length({ .percentage_basis = resolved_percentage_basis }).value();
-    }
+    if (style_value->is_calculated())
+        return style_value->as_calculated().resolve_length({ .percentage_basis = percentage_basis }).value();
 
     if (style_value->is_percentage()) {
         VERIFY(percentage_basis.has_value());
