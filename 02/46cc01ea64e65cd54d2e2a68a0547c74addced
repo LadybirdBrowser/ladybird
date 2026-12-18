@@ -1,0 +1,57 @@
+On macOS, Ladybird exposes the selection in UTF-16 code units for
+native text controls, including email inputs. The selectionStart and
+selectionEnd attributes don’t apply to email inputs, so Ladybird
+uses the internal selection. A caret has a zero-length range, and the
+visible range covers the whole value. A multiline textbox is an
+AXTextArea. These comparisons are from source inspection.
+
+WebKit’s AccessibilityRenderObject::selectedTextRange() reads the
+control’s selectionStart and selectionEnd. Its setSelectedTextRange()
+focuses the control before calling setSelectionRange(). The Mac
+wrapper’s handleVisibleCharacterRangeAttribute() uses textLength().
+
+Chromium’s AXPlatformNodeCocoa orders the two selection offsets in
+accessibilitySelectedTextRange(). Its “setAccessibilityValue:” sends
+a value action. BrowserAccessibilityCocoa checks the range against
+the UTF-16 text in “accessibilityStringForRange:” and reports the
+whole field in accessibilityVisibleCharacterRange.
+
+Gecko’s mozTextAccessible uses text markers in moxSelectedTextRange
+and sets DOM focus in “moxSetSelectedTextRange:”. Its “moxSetValue:”
+calls ReplaceText(), and moxVisibleCharacterRange uses the length
+of the string that moxValue returns.
+
+Ladybird requires an editable control for all setters. WebKit’s
+AXCoreObject::canSetTextRangeAttributes() only checks that it’s a
+text control. A password field keeps its masked value, and gets no
+range attributes that could expose the length of the original text.
+
+Ladybird compares the control in each accepted tree update with
+the one the bridge held, and posts value and selection changes on
+the field. A selection change reports an edit, move or extension.
+For a move between carets, the offsets also give the direction.
+A value change reports the text removed and inserted. The snapshots
+don’t identify the editing command or the unit of a move.
+
+In WebKit, AXObjectCache posts selection changes on the field with
+postTextSelectionChangePlatformNotification() and the edit details
+with postTextStateChangePlatformNotification(). In Chromium, the
+BrowserAccessibilityManagerMac methods that supply the details are
+GetUserInfoForSelectedTextChangedNotification() for selections and
+GetUserInfoForValueChangedNotification() for edits. Both engines can
+notify the web area too. In Gecko, MOXTextMarkerDelegate supplies
+the change type and direction in selectionChangeInfo. Ladybird omits
+the text markers those engines can supply and sends no duplicate
+notification to the document.
+
+Ladybird uses the inner text’s visual lines and glyph positions
+for range bounds. A collapsed range gets a caret, even in an empty
+field. Scrolling moves the bounds without clipping them. WebKit’s
+AccessibilityRenderObject::doAXBoundsForRangeUsingCharacterOffset()
+also handles an empty field, and AccessibilityObject::boundsForRange()
+uses absolute carets. Chromium’s BrowserAccessibilityCocoa asks for
+unclipped bounds in “frameForRange:”. Its inline text boxes give
+equal offsets a zero-width rect for horizontal text. Both engines
+can return empty rectangles for invalid ranges. Ladybird returns
+nil as it does for AXStringForRange, like Gecko’s mozTextAccessible
+in “moxBoundsForRange:” when the marker range is invalid.
