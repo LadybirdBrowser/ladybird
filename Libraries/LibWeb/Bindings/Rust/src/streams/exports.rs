@@ -123,16 +123,6 @@ pub extern "C" fn web_rust_readable_stream_close_requested(stream: &InterfaceCel
     }
 }
 
-/// Whether the stream's controller is a ReadableByteStreamController.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_readable_stream_is_readable_byte_stream(stream: &InterfaceCell) -> bool {
-    let stream = stream.object::<ReadableStream>();
-    matches!(
-        stream.controller(),
-        Some(ReadableStreamController::ReadableByteStreamController(_))
-    )
-}
-
 /// The desired size to fill the stream's internal queue, written to `desired_size`, or false if it is null because the
 /// stream is errored, https://streams.spec.whatwg.org/#readablestream-get-the-desired-size
 #[unsafe(no_mangle)]

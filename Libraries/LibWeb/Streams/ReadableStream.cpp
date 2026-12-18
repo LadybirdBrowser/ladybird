@@ -24,7 +24,6 @@ u8 web_rust_readable_stream_state(void* stream);
 bool web_rust_readable_stream_is_locked(void* stream);
 bool web_rust_readable_stream_is_disturbed(void* stream);
 bool web_rust_readable_stream_close_requested(void* stream);
-bool web_rust_readable_stream_is_readable_byte_stream(void* stream);
 bool web_rust_readable_stream_desired_size(void* stream, double* desired_size);
 bool web_rust_readable_stream_enqueue_native_bytes(void* stream, ReadonlyBytes);
 bool web_rust_readable_stream_enqueue_native_bytes_or_error(void* stream, ReadonlyBytes);
@@ -80,11 +79,6 @@ GC::Ref<WebIDL::Promise> ReadableStream::create_promise()
 void ReadableStream::set_up_with_byte_reading_support(GC::Ptr<PullAlgorithm> pull_algorithm, double high_water_mark)
 {
     web_rust_readable_stream_set_up_with_byte_reading_support(this, pull_algorithm.ptr(), high_water_mark);
-}
-
-bool ReadableStream::is_readable_byte_stream() const
-{
-    return web_rust_readable_stream_is_readable_byte_stream(const_cast<ReadableStream*>(this));
 }
 
 bool ReadableStream::is_readable() const
