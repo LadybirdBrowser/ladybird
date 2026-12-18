@@ -19,10 +19,6 @@ use super::storage_area_mirror::{
     RemoteChanges, Requester, StorageAreaConnection, StorageAreaMirror, StorageAreaMirrorClient, StorageEndpointType,
     set_storage_area_mirror_client,
 };
-use super::storage_manager::StorageManager;
-use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
-use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
-use crate::bindings::interface::cell_into_abi;
 use crate::html::storage::{StorageType, dispatch_storage_events};
 
 unsafe extern "C" {
@@ -49,16 +45,6 @@ unsafe extern "C" {
         document_url: ak::Span<'_, u8>,
     );
     fn web_storage_api_storage_area_mirror_client_clear(client: *mut c_void, id: u64, document_url: ak::Span<'_, u8>);
-}
-
-/// A new StorageManager in the realm, the StorageManager object of the realm's settings object.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_storage_api_create_storage_manager(
-    settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
-) -> *mut c_void {
-    let vm = settings_object.vm();
-    let realm = CppEnvironmentSettingsObject::from_lent(settings_object).realm();
-    cell_into_abi(StorageManager::create(vm, realm))
 }
 
 /// The StorageAPI::StorageAreaMirrorClient that LibWeb's C++ code connects the mirrors to.

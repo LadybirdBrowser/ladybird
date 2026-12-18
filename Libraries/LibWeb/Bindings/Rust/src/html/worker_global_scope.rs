@@ -15,18 +15,21 @@ use libweb_rust::dom::bindings::HookException;
 use crate::bindings::conversions::UsvString;
 use crate::bindings::dom_event_target::DomEventTarget;
 use crate::bindings::dom_node::hook_exception;
+use crate::bindings::global_object::CppWorkerGlobalScope;
 use crate::bindings::interface::{Ref, cell_from_abi};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::css::font_face_set::FontFaceSet;
 pub(crate) use crate::html::create_image_bitmap::{create_image_bitmap, create_image_bitmap_with_source_rectangle};
 use crate::html::running_scripts::run_a_classic_script;
-use crate::html::window_or_worker_global_scope::{GlobalScopeObject, global_scope_cell, global_scope_object};
 pub(crate) use crate::html::window_or_worker_global_scope::{
     atob, btoa, caches, clear_interval, clear_timeout, cross_origin_isolated, crypto, fetch, indexed_db,
     is_secure_context, origin, performance, queue_microtask, report_error, set_interval, set_timeout,
     structured_clone_member as structured_clone, trusted_types_member as trusted_types,
 };
+use crate::html::window_or_worker_global_scope::{global_scope_cell, wrapped_global_scope_object};
+use crate::html::worker_location::WorkerLocation;
+use crate::html::worker_navigator::WorkerNavigator;
 
 unsafe extern "C" {
     fn web_html_worker_global_scope_import_scripts(
@@ -49,12 +52,31 @@ pub(crate) fn self_(_: &DomEventTarget, cx: &BrandedCallContext<'_>) -> WebIdlRe
 
 /// https://html.spec.whatwg.org/multipage/workers.html#dom-workerglobalscope-location
 pub(crate) fn location(this: &DomEventTarget, cx: &BrandedCallContext<'_>) -> WebIdlResult<Value> {
-    global_scope_object(this, cx, GlobalScopeObject::WorkerLocation)
+    // The location attribute must return the WorkerLocation object whose associated WorkerGlobalScope object is the WorkerGlobalScope object.
+    wrapped_global_scope_object(
+        this,
+        cx,
+        |objects| &objects.worker_location,
+        |vm, _| WorkerLocation::create(vm, worker_global_scope(this)),
+    )
 }
 
 /// https://html.spec.whatwg.org/multipage/workers.html#dom-worker-navigator
 pub(crate) fn navigator(this: &DomEventTarget, cx: &BrandedCallContext<'_>) -> WebIdlResult<Value> {
-    global_scope_object(this, cx, GlobalScopeObject::WorkerNavigator)
+    // The navigator attribute of the WorkerGlobalScope interface must return an instance of the WorkerNavigator interface,
+    // which represents the identity and state of the user agent (the client).
+    wrapped_global_scope_object(
+        this,
+        cx,
+        |objects| &objects.worker_navigator,
+        |vm, _| WorkerNavigator::create(vm, worker_global_scope(this)),
+    )
+}
+
+/// The WorkerGlobalScope that the event target is.
+fn worker_global_scope(this: &DomEventTarget) -> CppWorkerGlobalScope {
+    // SAFETY: The event target is a live WorkerGlobalScope.
+    unsafe { CppWorkerGlobalScope::from_raw(global_scope_cell(this)) }
 }
 
 /// https://html.spec.whatwg.org/multipage/workers.html#dom-workerglobalscope-importscripts
