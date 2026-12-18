@@ -415,7 +415,7 @@ public:
     // Hands the Compositor its end of a video presentation channel for the renderer. False if the renderer has no
     // Compositor connection to pair it with.
     bool connect_video_presentation_to_compositor(WebContentClient&, IPC::TransportHandle compositor_end);
-    ErrorOr<IPC::TransportHandle> connect_new_compositor_canvas_client();
+    void connect_worker_to_compositor(WebWorkerClient&);
     // Counts the Compositor processes that were launched, so that a client can tell which one it is connected to.
     u64 compositor_generation() const { return m_compositor_generation; }
     size_t compositor_restart_count() const { return m_compositor_restart_count; }
@@ -893,6 +893,7 @@ private:
     OwnPtr<RequestServerManager> m_request_server_manager;
     OwnPtr<ImageDecoderManager> m_image_decoder_manager;
     RefPtr<CompositorClient> m_compositor_client;
+    Vector<WeakPtr<WebWorkerClient>> m_workers_awaiting_compositor;
 
     struct PendingScreenshot {
         WeakPtr<WebContentClient> client;

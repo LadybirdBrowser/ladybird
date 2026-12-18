@@ -104,12 +104,15 @@ ErrorOr<NonnullOwnPtr<IPC::Transport>> ConnectionFromClient::request_image_decod
 void ConnectionFromClient::connect_to_compositor()
 {
     // NB: This process may host a page too, so a worker without a compositor goes on without one.
-    auto response = send_sync_but_allow_failure<Messages::WebWorkerClient::RequestCompositorConnection>();
-    if (!response || !response->handle().has_value())
+    async_request_compositor_connection();
+    auto response = wait_for_specific_endpoint_message<Messages::WebWorkerServer::CompositorConnectionReady>(MayCancel::Yes);
+    if (!response)
         return;
-    m_compositor_generation = response->compositor_generation();
-    auto transport_or_error = response->take_handle()->create_transport();
+    auto previous_generation = exchange(m_compositor_generation, response->compositor_generation());
+    auto transport_or_error = response->take_handle().create_transport();
     if (transport_or_error.is_error()) {
+        if (previous_generation != m_compositor_generation)
+            m_did_ask_for_compositor_connection = false;
         dbgln("Failed to connect to the compositor: {}", transport_or_error.error());
         return;
     }
@@ -119,9 +122,14 @@ void ConnectionFromClient::connect_to_compositor()
     };
 }
 
+void ConnectionFromClient::compositor_connection_ready(IPC::TransportHandle, u64)
+{
+    dbgln("The Browser connected a compositor that nothing is waiting for");
+}
+
 void ConnectionFromClient::compositor_process_reconnected(u64 compositor_generation)
 {
-    if (!m_did_ask_for_compositor_connection || m_compositor_generation == compositor_generation)
+    if (!m_did_ask_for_compositor_connection || m_compositor_generation >= compositor_generation)
         return;
     // NB: The connection to the Compositor that went away may not have noticed yet, and must not later tell the page
     //     of a loss that this already did.

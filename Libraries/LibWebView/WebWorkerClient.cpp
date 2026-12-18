@@ -367,14 +367,9 @@ void WebWorkerClient::did_release_image_decoder()
         ImageDecoderManager::the().process_did_release_decoder(child_id(), *generation);
 }
 
-Messages::WebWorkerClient::RequestCompositorConnectionResponse WebWorkerClient::request_compositor_connection()
+void WebWorkerClient::request_compositor_connection()
 {
-    auto handle = Application::the().connect_new_compositor_canvas_client();
-    if (handle.is_error()) {
-        warnln("Unable to connect a worker to the compositor: {}", handle.error());
-        return { Optional<IPC::TransportHandle> {}, 0 };
-    }
-    return { handle.release_value(), Application::the().compositor_generation() };
+    Application::the().connect_worker_to_compositor(*this);
 }
 
 void WebWorkerClient::did_post_broadcast_channel_message(Web::HTML::PostedBroadcastChannelMessage message)
