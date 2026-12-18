@@ -314,15 +314,21 @@ impl ProcessStyle {
     }
 
     /// Build the user agent index of the documents deciding with the sheet published from the native
-    /// sheet `source_identity` alone, but for the native rules `failing`, on a thread of its own, where
-    /// no document waits for it: one that needs the index meanwhile waits for the lock it builds under.
+    /// sheet `source_identity` alone, but for the native rules `failing`, ahead of the first document
+    /// that needs it. On a thread of its own, no document waits for it: one that needs the index
+    /// meanwhile waits for the lock it builds under.
     pub(crate) fn index_user_agent_sheet_ahead(
         self: &Arc<Self>,
         source_identity: u64,
         failing: &[u64],
+        index_on: crate::css::style_sheet::UserAgentIndexThread,
     ) -> Option<std::thread::JoinHandle<()>> {
         let rules = self.user_agent_rules();
         let variant = pipeline::rule_store::UserAgentVariant::of_published_sheet(&rules, source_identity, failing)?;
+        if index_on == crate::css::style_sheet::UserAgentIndexThread::Calling {
+            self.rule_indexes.index_ahead(rules.store(), &variant);
+            return None;
+        }
         let process = Arc::clone(self);
         let thread = std::thread::Builder::new()
             .name("Style UA index".into())

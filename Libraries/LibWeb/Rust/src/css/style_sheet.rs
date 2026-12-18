@@ -782,20 +782,34 @@ pub(crate) fn user_agent_style_sheet_attach(
     sheet_id
 }
 
-/// Have the process build the user agent index of the documents deciding with `sheet` alone, as `environment` says its
-/// conditions, off the thread of the document that would otherwise build it as it first needs it.
+/// The thread that builds a user agent index ahead of the documents that need it.
+#[repr(u8)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[allow(dead_code, reason = "C++ constructs the variants")]
+pub enum UserAgentIndexThread {
+    /// One of its own, so that the calling thread goes on meanwhile.
+    OfItsOwn,
+    /// The calling one, which a process uses that must not start a thread yet.
+    Calling,
+}
+
+/// Have the process keep the rules of `sheet`, a user agent sheet, where it does not yet, and build the user agent
+/// index of the documents deciding with `sheet` alone, as `environment` says its conditions, ahead of the document
+/// that would otherwise build it as it first needs it.
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_user_agent_style_sheet_index_ahead(
+pub extern "C" fn rust_user_agent_style_sheet_prepare(
     sheet: &NativeStyleSheet,
     environment: FfiMediaEnvironment<'_>,
+    index_on: UserAgentIndexThread,
 ) {
+    crate::css::rule::compilation::user_agent_style_sheet_publish(sheet, environment);
     let mut failing = Vec::new();
     sheet.visit_conditions(environment.borrow(), true, &mut |identity, holds| {
         if !holds {
             failing.push(identity);
         }
     });
-    crate::render_state::process_style().index_user_agent_sheet_ahead(sheet.identity(), &failing);
+    crate::render_state::process_style().index_user_agent_sheet_ahead(sheet.identity(), &failing, index_on);
 }
 
 /// Lets go of the parsed sheets and sheet segments only the process keeps and nothing asked for lately.

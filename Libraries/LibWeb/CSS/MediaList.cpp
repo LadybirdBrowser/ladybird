@@ -58,6 +58,27 @@ MediaEnvironmentSnapshot::MediaEnvironmentSnapshot(DOM::Document const& document
     window->query_media_features(m_values.span());
 }
 
+MediaEnvironmentSnapshot MediaEnvironmentSnapshot::of_a_page_with_scripting()
+{
+    MediaEnvironmentSnapshot snapshot;
+    Parser::ValueParserFFI::MediaFeatureEnvironment environment {
+        .inner_width = 800,
+        .inner_height = 600,
+        .screen_width = 800,
+        .screen_height = 600,
+        .web_exposed_screen_width = 800,
+        .web_exposed_screen_height = 600,
+        .screen_shows_high_dynamic_range = false,
+        .prefers_dark_color_scheme = false,
+        .preferred_contrast = Parser::ValueParserFFI::PREFERRED_CONTRAST_NO_PREFERENCE,
+        .prefers_reduced_motion = false,
+        .device_pixel_ratio = 1,
+        .scripting_is_enabled = true,
+    };
+    Parser::ValueParserFFI::rust_css_query_media_features(&environment, snapshot.m_values.data(), snapshot.m_values.size());
+    return snapshot;
+}
+
 bool RustMediaList::evaluate(DOM::Document const& document) const
 {
     MediaEnvironmentSnapshot environment { document };

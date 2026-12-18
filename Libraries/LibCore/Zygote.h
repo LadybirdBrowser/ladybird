@@ -8,6 +8,7 @@
 
 #include <AK/ByteString.h>
 #include <AK/Error.h>
+#include <AK/Function.h>
 #include <AK/Noncopyable.h>
 #include <AK/NonnullOwnPtr.h>
 #include <AK/Optional.h>
@@ -47,11 +48,12 @@ public:
     // it has started a thread or opened anything that two processes cannot share.
     // In a process that was started on its own, this returns at once. In a zygote, it returns once in every copy, with
     // the handles of that copy in place for take_inherited_handle() and take_inherited_socket().
+    // A zygote first does `work_worth_doing_only_to_share`: what a process on its own does later, or on another thread.
     enum class StartedFrom : u8 {
         Executable,
         Zygote,
     };
-    static StartedFrom serve_if_started_as_zygote();
+    static StartedFrom serve_if_started_as_zygote(Function<void()> work_worth_doing_only_to_share = {});
 
     struct ExecutableFile {
         u64 device { 0 };

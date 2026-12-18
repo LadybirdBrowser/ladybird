@@ -265,6 +265,14 @@ static StyleSheetState& user_agent_stylesheet(UserAgentStyleSheetKind kind)
     return *sheet;
 }
 
+static bool s_user_agent_rules_were_prepared_before_any_document = false;
+
+static void prepare_user_agent_rules(MediaEnvironmentSnapshot const& environment, Parser::ValueParserFFI::UserAgentIndexThread index_on)
+{
+    auto& sheet = user_agent_stylesheet(UserAgentStyleSheetKind::Default);
+    Parser::ValueParserFFI::rust_user_agent_style_sheet_prepare(sheet.native_sheet().handle(), environment.ffi_environment(nullptr), index_on);
+}
+
 void StyleScope::prepare_user_agent_rules(DOM::Document& document)
 {
     // NB: A document outside an event loop has no task to do this in, and is only there to be looked at by a test.
@@ -272,17 +280,23 @@ void StyleScope::prepare_user_agent_rules(DOM::Document& document)
     if (prepared || !Core::EventLoop::is_running())
         return;
     prepared = true;
-    Platform::EventLoopPlugin::the().deferred_invoke(GC::create_function(document.heap(), GC::captures(GC::Ref { document }), [](auto& document) {
-        auto& sheet = user_agent_stylesheet(UserAgentStyleSheetKind::Default);
-        StyleEngineFFI::rust_sheet_publish_user_agent_sheet(sheet.native_sheet().handle(), document.ptr());
-        MediaEnvironmentSnapshot environment { document };
-        Parser::ValueParserFFI::rust_user_agent_style_sheet_index_ahead(sheet.native_sheet().handle(), environment.ffi_environment(nullptr));
-    }));
+    if (!s_user_agent_rules_were_prepared_before_any_document) {
+        Platform::EventLoopPlugin::the().deferred_invoke(GC::create_function(document.heap(), GC::captures(GC::Ref { document }), [](auto& document) {
+            CSS::prepare_user_agent_rules(MediaEnvironmentSnapshot { document }, Parser::ValueParserFFI::UserAgentIndexThread::OfItsOwn);
+        }));
+    }
 
     // What only the process keeps goes some time after its last use, however idle the process is by then.
     static auto& prune_timer = *new RefPtr<Core::Timer>;
     prune_timer = Core::Timer::create_repeating(AK::Duration::from_seconds(60), [] { Parser::ValueParserFFI::rust_style_prune_kept_data(); });
     prune_timer->start();
+}
+
+void StyleScope::prepare_user_agent_rules_before_any_document()
+{
+    VERIFY(!s_user_agent_rules_were_prepared_before_any_document);
+    s_user_agent_rules_were_prepared_before_any_document = true;
+    CSS::prepare_user_agent_rules(MediaEnvironmentSnapshot::of_a_page_with_scripting(), Parser::ValueParserFFI::UserAgentIndexThread::Calling);
 }
 
 void StyleScope::release_kept_data()

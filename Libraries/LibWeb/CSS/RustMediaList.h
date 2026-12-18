@@ -20,6 +20,9 @@ namespace Web::CSS {
 class MediaEnvironmentSnapshot {
 public:
     explicit MediaEnvironmentSnapshot(DOM::Document const&);
+    // The environment of a page that runs scripts and that nothing else is known of yet: for the queries that ask no
+    // more than that, as those of the user agent style sheets do.
+    static MediaEnvironmentSnapshot of_a_page_with_scripting();
 
     Parser::ValueParserFFI::FfiMediaEnvironment ffi_environment(Parser::ValueParserFFI::FfiSteadyViewport* steady_viewport) const
     {
@@ -32,6 +35,8 @@ public:
     }
 
 private:
+    MediaEnvironmentSnapshot() = default;
+
     static_assert(media_feature_count == to_underlying(MediaFeatureID::Width) + 1);
     Array<Parser::ValueParserFFI::FfiMediaFeatureValue, media_feature_count> m_values {};
     Optional<ComputedValuesFFI::FfiLengthResolutionContext> m_length_resolution_context;

@@ -1323,17 +1323,6 @@ pub unsafe extern "C" fn rust_sheet_flush_deferred_style_change_events(sheet: &N
     }
 }
 
-/// Has the process keep the rules of `sheet`, a user agent sheet, where it does not yet.
-///
-/// # Safety
-///
-/// As for [`rust_sheet_evaluate_media_queries`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_sheet_publish_user_agent_sheet(sheet: &NativeStyleSheet, document: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    publish_user_agent_sheet(sheet, unsafe { node(document) });
-}
-
 // The user-agent and user origins have no style sheet list to attach from, so nothing announces them the way an author
 // sheet announces itself. They still carry the rules a great deal of state invalidation depends on: `:focus-visible`
 // outlines come from the user-agent sheet, and a content blocker's `span:hover` comes from the user one. An engine that
