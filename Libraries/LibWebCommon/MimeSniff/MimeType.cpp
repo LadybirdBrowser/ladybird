@@ -40,11 +40,6 @@ static void set_string_from_ffi(void* ctx, ReadonlyBytes string)
     *static_cast<String*>(ctx) = string_from_ffi(string);
 }
 
-bool is_javascript_mime_type_essence_match(Utf16View string)
-{
-    return FFI::mime_sniff_is_javascript_mime_type_essence_match(ffi_string_input(string));
-}
-
 static bool contains_only_http_quoted_string_token_code_points(StringView string)
 {
     // https://mimesniff.spec.whatwg.org/#http-quoted-string-token-code-point
@@ -173,12 +168,6 @@ bool MimeType::is_image() const
 bool MimeType::is_audio_or_video() const
 {
     return FFI::mime_sniff_mime_type_is_in_group(FFI::MimeTypeGroup::AudioOrVideo, m_type.bytes(), m_subtype.bytes());
-}
-
-// https://mimesniff.spec.whatwg.org/#font-mime-type
-bool MimeType::is_font() const
-{
-    return FFI::mime_sniff_mime_type_is_in_group(FFI::MimeTypeGroup::Font, m_type.bytes(), m_subtype.bytes());
 }
 
 // https://mimesniff.spec.whatwg.org/#xml-mime-type

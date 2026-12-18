@@ -12,7 +12,7 @@ use core::ffi::c_void;
 
 use ak::Span;
 
-use super::mime_type::{Essence, MimeType, is_javascript_mime_type_essence_match};
+use super::mime_type::{Essence, MimeType};
 use super::resource::{SniffingContext, sniff, sniff_without_resource_header};
 use crate::rust_panic::abort_on_panic;
 
@@ -78,7 +78,6 @@ type OnString = unsafe extern "C" fn(ctx: *mut c_void, string: Span<'_, u8>);
 pub enum MimeTypeGroup {
     Image,
     AudioOrVideo,
-    Font,
     Xml,
     Html,
     JavaScript,
@@ -186,7 +185,6 @@ pub extern "C" fn mime_sniff_mime_type_is_in_group(
         match group {
             MimeTypeGroup::Image => essence.is_image(),
             MimeTypeGroup::AudioOrVideo => essence.is_audio_or_video(),
-            MimeTypeGroup::Font => essence.is_font(),
             MimeTypeGroup::Xml => essence.is_xml(),
             MimeTypeGroup::Html => essence.is_html(),
             MimeTypeGroup::JavaScript => essence.is_javascript(),
@@ -213,17 +211,6 @@ pub unsafe extern "C" fn mime_sniff_minimize_a_supported_mime_type(
         // SAFETY: The caller passes a callback for `ctx`.
         unsafe { on_minimized(ctx, Span::new(minimized.as_bytes())) };
     });
-}
-
-/// # Safety
-///
-/// `string` must lend its code units for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn mime_sniff_is_javascript_mime_type_essence_match(string: FfiStringInput) -> bool {
-    abort_on_panic(|| {
-        // SAFETY: The caller lends the code units of the string.
-        unsafe { string.code_points() }.is_some_and(|code_points| is_javascript_mime_type_essence_match(&code_points))
-    })
 }
 
 /// Calls `on_mime_type` with the computed MIME type of the resource whose data is `data`. `supplied_type` is null if
