@@ -55,6 +55,8 @@ pub use super::collection::CollectionFilter;
 pub use super::collection::CollectionNames;
 pub use super::collection::CollectionScope;
 use super::collection::cached_collection;
+pub use super::collection::{ChildCollection, CollectionRecipe};
+pub use super::collection::{elements_by_name_recipe, elements_by_tag_name_ns_recipe};
 pub use super::dispatch::EVENT_TYPES_CONSIDERED_FOR_EVENT_TIMING;
 pub use super::dispatch::PlatformInputEvent;
 pub use super::dispatch::PlatformKeyboardEvent;
@@ -2318,6 +2320,40 @@ pub unsafe fn label_element_form(cx: impl OnMainThread, this: &NodeCell) -> Opti
 pub fn kept_collection(cx: impl OnMainThread, this: &NodeCell, filter: CollectionFilter) -> NonNull<c_void> {
     let (mut main_thread, root) = main_thread_and_node(cx, this);
     cached_collection(&mut main_thread, root, filter).cast()
+}
+
+/// The start of the cell of the collection `which` of `this`, which `this` keeps and returns each time, and which `make`
+/// makes the first time.
+#[inline(always)]
+pub fn child_collection(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    which: ChildCollection,
+    make: impl FnOnce(CollectionRecipe) -> NonNull<c_void>,
+) -> NonNull<c_void> {
+    let (mut main_thread, node) = main_thread_and_node(cx, this);
+    collection::child_collection(&mut main_thread, node, which, |recipe| make(recipe).cast()).cast()
+}
+
+/// The start of the cell of the collection getElementsByTagName() returns with `this` as root, which `make` makes unless
+/// `this` keeps one it may return again.
+pub fn elements_by_tag_name(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    qualified_name: Utf16FlyString,
+    make: impl FnOnce(CollectionRecipe) -> NonNull<c_void>,
+) -> NonNull<c_void> {
+    let (mut main_thread, root) = main_thread_and_node(cx, this);
+    collection::elements_by_tag_name(&mut main_thread, root, qualified_name, |recipe| make(recipe).cast()).cast()
+}
+
+/// What the collection getElementsByClassName() returns with `this` as root is made with.
+pub fn elements_by_class_name_recipe(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    class_names: ak::Utf16StringUnits<'_>,
+) -> CollectionRecipe {
+    collection::elements_by_class_name_recipe(node(cx, this), class_names)
 }
 
 /// A child of a table that a member of HTMLTableElement gets, sets, creates or deletes.

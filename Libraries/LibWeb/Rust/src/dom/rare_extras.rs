@@ -30,6 +30,7 @@ use core::ffi::c_void;
 use libgc_api::Trace;
 
 use super::collection::CachedCollections;
+use super::collection::CollectionsByTagName;
 use super::cssom_view::ElementScrollState;
 use super::fullscreen::PendingFullscreenEventsField;
 use super::hooks;
@@ -80,6 +81,8 @@ const _: () = assert!(size_of::<RareExtrasField>() == 8 && align_of::<RareExtras
 pub(crate) struct RareExtras {
     /// The collections the node keeps.
     pub(super) collections: CachedCollections,
+    /// The collections getElementsByTagName() returned.
+    pub(super) collections_by_tag_name: OnceCell<Box<CollectionsByTagName>>,
     /// The form owner of a form-associated element, and its flags.
     pub(crate) form_association: FormAssociation,
     /// The lists of a form element, or of a document.

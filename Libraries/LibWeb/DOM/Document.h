@@ -677,8 +677,6 @@ public:
     // Whether the last layout committed a box whose `content-visibility` is `auto`.
     bool has_boxes_with_auto_content_visibility() const;
 
-    GC::Ref<NodeList> get_elements_by_name(Utf16View);
-
     GC::Ref<HTML::HTMLAllCollection> all();
 
     // https://drafts.csswg.org/css-font-loading/#font-source

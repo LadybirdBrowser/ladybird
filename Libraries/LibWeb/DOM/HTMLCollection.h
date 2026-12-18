@@ -12,7 +12,6 @@
 #include <LibGC/Ptr.h>
 #include <LibWeb/Bindings/HTMLCollection.h>
 #include <LibWeb/Bindings/RustInterface.h>
-#include <LibWeb/DOM/ClassNames.h>
 #include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/Forward.h>
 
@@ -30,19 +29,13 @@ public:
         Descendants = to_underlying(RustFFI::CollectionScope::Descendants),
     };
 
-    // See RustFFI::CollectionFilter for what each filter compares with its names.
+    // See RustFFI::CollectionFilter for what each filter compares with its name.
     struct Filter {
         RustFFI::CollectionFilter filter { RustFFI::CollectionFilter::All };
         Optional<Utf16FlyString> name {};
-        Optional<Utf16FlyString> other_name {};
-        ClassNames class_names {};
-        bool in_quirks_mode { false };
     };
 
     [[nodiscard]] static GC::Ref<HTMLCollection> create(ParentNode& root, Scope, Filter const&);
-
-    u32 length() const;
-    Element* item(u32 index) const;
 };
 
 }

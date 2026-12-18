@@ -7,7 +7,9 @@
 //! The members of Node that are implemented in Rust, https://dom.spec.whatwg.org/#interface-node
 
 use ak::Utf16String;
-use libweb_rust::dom::bindings::{self as dom_bindings, CloneNodeError, HookException, NodesOrStringsMethod, TreeLink};
+use libweb_rust::dom::bindings::{
+    self as dom_bindings, ChildCollection, CloneNodeError, HookException, NodesOrStringsMethod, TreeLink,
+};
 use libweb_rust::dom::node::NodeCell;
 
 use crate::bindings::WebIdlResult;
@@ -18,7 +20,7 @@ use crate::bindings::dom_node::{
 };
 use crate::bindings::interface::Ref;
 use crate::bindings::world::BrandedCallContext;
-use crate::dom::document_or_shadow_root::{NodeObject, node_object};
+use crate::dom::document_or_shadow_root::child_collection;
 use crate::dom::element::relevant_global_object_of_node_document;
 use crate::dom::node_list::NodeList;
 use crate::html::html_insertion::{
@@ -81,10 +83,10 @@ pub(crate) fn parent_node(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdl
 }
 
 /// https://dom.spec.whatwg.org/#dom-node-childnodes
-pub(crate) fn child_nodes(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<NodeList>> {
+pub(crate) fn child_nodes(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<NodeList>> {
     // The childNodes getter steps are to return a NodeList rooted at this matching only children.
-    // NB: A node keeps the NodeList it returns in its C++ rare data, and so returns the same one each time.
-    Ok(node_object(this, NodeObject::ChildNodes).expect("a node keeps its child nodes list"))
+    // NB: A node keeps the NodeList it returns in its rare data, and so returns the same one each time.
+    Ok(child_collection(this, cx, ChildCollection::ChildNodes))
 }
 
 /// https://dom.spec.whatwg.org/#dom-node-firstchild

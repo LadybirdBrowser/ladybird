@@ -9,11 +9,13 @@
 //! Creating the objects that represent the collections of the DOM, https://dom.spec.whatwg.org/#old-style-collections
 
 use core::ffi::c_void;
+use core::ptr::NonNull;
 
-use ak::{Span, Utf16FlyString};
+use ak::Utf16FlyString;
 use libjs_rust::api::{DeferGc, Gc, MarkedVec, Object, Vm, is_host_instance_of};
 use libweb_rust::dom::bindings::{
-    self as dom_bindings, COLLECTION_OF_NODES, Collection, CollectionFilter, CollectionNames, CollectionScope,
+    self as dom_bindings, COLLECTION_OF_NODES, Collection, CollectionFilter, CollectionNames, CollectionRecipe,
+    CollectionScope,
 };
 use libweb_rust::dom::node::NodeCell;
 
@@ -49,12 +51,45 @@ pub(crate) fn is_html_collection(object: Gc<Object>) -> bool {
     is_host_instance_of(&object, HTMLCollection::wrapper_class())
 }
 
+/// A new collection rooted at `root`, made with `recipe`, as an object of the interface that the filter's collections
+/// have.
+///
+/// # Safety
+///
+/// The root must be live, and this must run on the main thread.
+pub(crate) unsafe fn new_collection(root: &NodeCell, recipe: CollectionRecipe) -> NonNull<c_void> {
+    // SAFETY: The caller passes a live node.
+    let vm = unsafe { vm_of_cell(core::ptr::from_ref(root).cast()) };
+    let CollectionRecipe {
+        scope,
+        filter,
+        flags,
+        names,
+    } = recipe;
+    // SAFETY: The root is live, and this runs on the main thread.
+    let collection = |_: &DeferGc<'_>| unsafe { Collection::new(root, scope, filter, flags, names) };
+
+    let cell = if flags & COLLECTION_OF_NODES != 0 {
+        cell_into_abi(allocate(vm, |defer_gc| NodeList::new(collection(defer_gc))))
+    } else {
+        match filter {
+            CollectionFilter::SelectOptions => cell_into_abi(allocate(vm, |defer_gc| {
+                HTMLOptionsCollection::new(collection(defer_gc))
+            })),
+            CollectionFilter::FormControls => cell_into_abi(allocate(vm, |defer_gc| {
+                HTMLFormControlsCollection::new(collection(defer_gc))
+            })),
+            _ => cell_into_abi(allocate(vm, |defer_gc| HTMLCollection::new(collection(defer_gc)))),
+        }
+    };
+    NonNull::new(cell).expect("the heap allocates the collection")
+}
+
 /// A new collection rooted at `root`, as an object of the interface that the filter's collections have.
 ///
 /// # Safety
 ///
-/// The root must be live, `name` and `other_name` must be 0 or the raw words of live fly strings, and this must run on the main
-/// thread.
+/// The root must be live, `name` must be 0 or the raw word of a live fly string, and this must run on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_dom_create_collection(
     root: &NodeCell,
@@ -62,31 +97,18 @@ pub unsafe extern "C" fn web_dom_create_collection(
     filter: CollectionFilter,
     flags: u8,
     name: usize,
-    other_name: usize,
-    class_names: Span<'_, Utf16FlyString>,
 ) -> *mut c_void {
-    // SAFETY: The caller passes a live node.
-    let vm = unsafe { vm_of_cell(core::ptr::from_ref(root).cast()) };
-    // SAFETY: The caller passes 0 or the raw word of a live fly string.
-    let fly_string = |raw: usize| (raw != 0).then(|| unsafe { Utf16FlyString::from_raw_borrowed(raw) });
     let names = CollectionNames {
-        name: fly_string(name),
-        other_name: fly_string(other_name),
-        class_names: class_names.as_slice().into(),
+        // SAFETY: The caller passes 0 or the raw word of a live fly string.
+        name: (name != 0).then(|| unsafe { Utf16FlyString::from_raw_borrowed(name) }),
+        ..CollectionNames::default()
     };
-    // SAFETY: The root is live, and this runs on the main thread.
-    let collection = |_: &DeferGc<'_>| unsafe { Collection::new(root, scope, filter, flags, names) };
-
-    if flags & COLLECTION_OF_NODES != 0 {
-        return cell_into_abi(allocate(vm, |defer_gc| NodeList::new(collection(defer_gc))));
-    }
-    match filter {
-        CollectionFilter::SelectOptions => cell_into_abi(allocate(vm, |defer_gc| {
-            HTMLOptionsCollection::new(collection(defer_gc))
-        })),
-        CollectionFilter::FormControls => cell_into_abi(allocate(vm, |defer_gc| {
-            HTMLFormControlsCollection::new(collection(defer_gc))
-        })),
-        _ => cell_into_abi(allocate(vm, |defer_gc| HTMLCollection::new(collection(defer_gc)))),
-    }
+    let recipe = CollectionRecipe {
+        scope,
+        filter,
+        flags,
+        names,
+    };
+    // SAFETY: Guaranteed by the caller.
+    unsafe { new_collection(root, recipe) }.as_ptr()
 }
