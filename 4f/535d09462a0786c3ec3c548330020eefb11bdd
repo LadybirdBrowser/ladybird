@@ -1,0 +1,57 @@
+Ladybird continues an auto-height flow root in its own block formatting
+context within each column. Blink’s BlockLayoutAlgorithm passes a break
+token to LayoutNewFormattingContext. Gecko’s nsBlockFrame uses
+ReflowBlockFrame to reflow the child in the available space. WebKit’s
+RenderBlockFlow::adjustBlockChildForPagination accounts for column
+breaks when positioning block children.
+
+Chrome 159.0.8154.59, Firefox 151.0 and WebKit 26.5 agreed on the
+break between children, including nested flow roots and vertical-rl.
+Chrome and WebKit honored the forced break after a zero-height child
+and its sibling. Firefox kept that case in the first column. Only
+Chrome propagated a forced break on the first child to the flow root,
+as CSS Fragmentation requires.
+
+Ladybird uses the same line breaks for plain blocks and flow roots.
+Only a shortage of orphans can move the block to the next column.
+For widows, move as many lines as the orphans minimum allows. In
+Blink, BlockLayoutAlgorithm::BreakBeforeChildIfNeeded checks orphans
+and FinalizeForFragmentation limits how far back the break can go.
+WebKit checks for too few orphans in computeLineAdjustmentForPagination
+and moves spare lines in computeAdjustmentsForPagination. Gecko
+doesn’t support either property. In nsBlockFrame, PlaceLine calls
+PushTruncatedLine when the next line overflows.
+
+Chrome 159.0.8154.59, Firefox 151.0 and WebKit 26.5 gave identical
+results for both displays within each engine. With room for one
+of two lines and orphans set to one, all three split at (0,40)
+and (200,0) for widows of one or two. With orphans set to two,
+Chrome and WebKit moved both lines to (200,0) and (200,40) for
+either value of widows. Firefox split them. With break-before set
+to avoid-column, only WebKit moved both. In an empty column, Chrome
+and Firefox split at (0,0) and (200,0). WebKit reported (0,0) twice.
+
+With room for two of three lines and widows set to two, Chrome and
+WebKit split after one line for orphans of one and after two for
+orphans of two. Firefox split after two in both cases. With room for
+three of four lines, orphans of two and widows of three, Chrome and
+WebKit split after two lines and Firefox after three.
+
+When the first line starts an empty column, Ladybird can grow the
+column during balancing. With two two-line paragraphs across four
+columns, orphans of one and widows of two, Chrome and WebKit kept
+each paragraph intact, as in widows-orphans-002. Firefox used all
+four columns. For a single such paragraph across two columns, only
+WebKit kept both lines together, as Ladybird does.
+
+With no leading space in the positioned-box case, Ladybird, Chrome
+and WebKit balanced at 90px. The paragraph at (0,70) split into
+20px and 10px fragments. Firefox balanced at 83px and split after
+the first line. Chrome and WebKit also split the 90px absolutely
+positioned child into 20px and 70px fragments. Ladybird lays it
+out once at (230,0) in the second column.
+
+With leads of 45px and 60px, Ladybird and Chrome chose 105px and
+115px, Firefox 107px and 115px, and WebKit 110px and 115px. With
+collapsing margins and leads of 15px and 30px, Ladybird, Chrome and
+Firefox chose 98px and 105px. WebKit chose 100px and 105px.
