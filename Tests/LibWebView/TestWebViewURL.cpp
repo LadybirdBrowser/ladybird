@@ -355,6 +355,26 @@ TEST_CASE(location_to_search_or_url)
     expect_search_url_equals_sanitized_url("javascript:alert(1)"sv);
 }
 
+TEST_CASE(single_label_host_with_path)
+{
+    expect_url_equals_sanitized_url("http://qa--server/"sv, "qa--server/"sv);
+    expect_search_url_equals_sanitized_url("-host/"sv);
+    expect_search_url_equals_sanitized_url("host-/"sv);
+    expect_url_equals_sanitized_url("http://zabbix/"sv, "zabbix/"sv);
+    expect_url_equals_sanitized_url("http://zabbix/?x=1"sv, "zabbix/?x=1"sv);
+    expect_url_equals_sanitized_url("http://zabbix/#graphs"sv, "zabbix/#graphs"sv);
+    expect_url_equals_sanitized_url("http://zabbix/graphs?x=1"sv, "zabbix/graphs?x=1"sv);
+    expect_url_equals_sanitized_url("http://what/"sv, "what/"sv);
+    expect_url_equals_sanitized_url("http://foo/bar/"sv, "foo/bar/"sv);
+    expect_url_equals_sanitized_url("http://foo/bar#x"sv, "foo/bar#x"sv);
+    expect_url_equals_sanitized_url("http://foo/bar?q=c++"sv, "foo/bar?q=c++"sv);
+
+    for (auto input : { "zabbix"sv, "hello world"sv, "a/b c/"sv, "c/c++"sv, "foo/bar"sv, "a/b"sv, "foo/bar/baz"sv,
+             "zabbix?x=1"sv, "zabbix#graphs"sv, "why?"sv, "what#"sv,
+             "a?b/c"sv, "a#b/c"sv, "user@host/path/"sv, "127/path/"sv, "nas.local/path/"sv })
+        expect_search_url_equals_sanitized_url(input);
+}
+
 TEST_CASE(abbreviated_ipv4_user_input)
 {
     for (auto input : { "127\\notes"sv, "127\\notes:8000"sv, "0x7f"sv, "0X7F"sv, "0x7f.1"sv, "127.0x1/path"sv, "0177"sv, "%31%32%37"sv, "127.0.0.1."sv }) {
