@@ -258,7 +258,7 @@ pub fn get(vm: &Vm, object: &Object, key: SpecialPropertyKey) -> ThrowCompletion
 
 /// Has the cache of the shape of `object` know that Get(object, key) gives `value`, if that holds without running code
 /// for as long as the watchpoint sets it relies on do not fire.
-fn learn(vm: &Vm, object: &Object, key: SpecialPropertyKey, property_key: &PropertyKey, value: Value) {
+pub(crate) fn learn(vm: &Vm, object: &Object, key: SpecialPropertyKey, property_key: &PropertyKey, value: Value) {
     // NB: The objects of a dictionary shape or of a prototype shape change it in place.
     let shape = object.shape();
     if shape.is_dictionary() || shape.is_prototype_shape() || !object.has_ordinary_named_property_lookup() {
