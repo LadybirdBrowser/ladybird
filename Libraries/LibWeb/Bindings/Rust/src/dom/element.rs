@@ -38,7 +38,7 @@ use crate::bindings::interface::{Interface, Ref, allocate, cell_from_abi, cell_i
 use crate::bindings::promise::WebIdlPromise;
 use crate::bindings::services::{
     web_bindings_a_require_trusted_types_for_directive_was_made, web_bindings_element_attribute_map,
-    web_bindings_node_document, web_bindings_relevant_settings_object_of_node_document,
+    web_bindings_relevant_settings_object_of_node_document,
 };
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{Exception, WebIdlResult};
@@ -186,8 +186,11 @@ impl CppElement {
 
     /// https://dom.spec.whatwg.org/#concept-node-document
     pub(crate) fn document(&self) -> CppDocument {
-        // SAFETY: The element is live, and LibWeb returns its live node document.
-        unsafe { CppDocument::from_raw(web_bindings_node_document(self.0.as_ptr())) }
+        // SAFETY: The element is live, and so is its node document, which the handle keeps alive.
+        unsafe {
+            let document = dom_bindings::node_document(self.on_main_thread(), self.cell());
+            CppDocument::from_raw(core::ptr::from_ref(document).cast_mut().cast())
+        }
     }
 
     /// https://html.spec.whatwg.org/multipage/webappapis.html#relevant-settings-object

@@ -1199,7 +1199,6 @@ fn dispatch_pending_time_event(
     event: &PendingAnimationEvent,
     host: &PendingAnimationEventHost,
 ) {
-    use crate::bindings::services::web_bindings_node_document;
     use crate::dom::document::CppDocument;
     use crate::svg::time_event::TimeEvent;
     use libweb_rust::web_animations::TimeEventType;
@@ -1215,9 +1214,14 @@ fn dispatch_pending_time_event(
     // NB: The view is the WindowProxy of the Window of the element's node document as the event is dispatched, if it
     //     has one, which is the element's relevant Window.
     // SAFETY: The animation keeps its animation element alive, and its node document is live.
-    let has_window = unsafe { CppDocument::from_raw(web_bindings_node_document(element.as_ptr())) }
-        .window()
-        .is_some();
+    let has_window = unsafe {
+        let cx = crate::bindings::world::on_main_thread(vm);
+        let document =
+            libweb_rust::dom::bindings::node_document(cx, element.cast::<libweb_rust::dom::node::NodeCell>().as_ref());
+        CppDocument::from_raw(core::ptr::from_ref(document).cast_mut().cast())
+    }
+    .window()
+    .is_some();
     // SAFETY: As above.
     let view = has_window
         .then(|| unsafe {

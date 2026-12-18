@@ -46,12 +46,14 @@ use crate::bindings::platform_object::preserve_identity_of_wrapper;
 use crate::bindings::realm_data::{world_data, wrapper_world_of};
 use crate::bindings::services::{
     web_bindings_relevant_settings_object_of_node_document, web_bindings_settings_object_exposes_experimental_member,
-    web_bindings_with_temporary_execution_context,
 };
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world_realms::{realm_of_world_for_window, window_of_realm};
 use crate::bindings::wrapper::wrap_wrappable_in_realm;
-use crate::html::environments::run_in_realm_of_world;
+use crate::html::environments::{
+    clean_up_after_running_a_callback, clean_up_after_running_script, prepare_to_run_a_callback, prepare_to_run_script,
+    run_in_realm_of_world,
+};
 use crate::html::{cross_origin, exception_reporting};
 
 /// What an implementation can tell the bindings about its objects, as a C++ implementation object does by overriding
@@ -835,34 +837,20 @@ pub(crate) fn with_temporary_execution_context_and_callbacks<F: FnOnce() -> R, R
 }
 
 fn run_with_temporary_execution_context<F: FnOnce() -> R, R>(realm: Gc<Realm>, callbacks_enabled: bool, steps: F) -> R {
-    unsafe extern "C" fn run_steps<F: FnOnce() -> R, R>(context: *mut c_void) {
-        // SAFETY: The context is the steps, the realm, its settings object and the slot for their result, which outlive
-        //         the call.
-        let (steps, realm, settings_object, result) =
-            unsafe { &mut *context.cast::<(Option<F>, Gc<Realm>, CppEnvironmentSettingsObject, Option<R>)>() };
-        let steps = steps.take().expect("LibWeb runs the steps once");
-        *result = Some(run_in_realm_of_world(
-            Vm::of_this_thread(),
-            *realm,
-            settings_object,
-            ScriptOrModule::Empty,
-            steps,
-        ));
+    let vm = Vm::of_this_thread();
+    let settings_object = settings_object_of_realm(vm, realm);
+    prepare_to_run_script(vm, &settings_object);
+    if callbacks_enabled {
+        prepare_to_run_a_callback(vm, &settings_object);
     }
-
-    let settings_object = settings_object_of_realm(Vm::of_this_thread(), realm);
-    let settings_object_pointer = settings_object.as_ptr();
-    let mut context = (Some(steps), realm, settings_object, None);
-    // SAFETY: The settings object is live, and the context outlives the call, which runs the steps once.
-    unsafe {
-        web_bindings_with_temporary_execution_context(
-            settings_object_pointer,
-            callbacks_enabled,
-            (&raw mut context).cast(),
-            run_steps::<F, R>,
-        );
+    let result = run_in_realm_of_world(vm, realm, &settings_object, ScriptOrModule::Empty, steps);
+    // NB: In the reverse order of the preparation, so that the callback cleanup finds the topmost script-having
+    //     execution context that its preparation found.
+    if callbacks_enabled {
+        clean_up_after_running_a_callback(vm, &settings_object);
     }
-    context.3.expect("LibWeb runs the steps")
+    clean_up_after_running_script(vm, &settings_object);
+    result
 }
 
 /// The interface prototype object of the interface in the realm.
