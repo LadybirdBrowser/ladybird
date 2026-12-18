@@ -502,10 +502,20 @@ CanonicalBrowsingContext::BrowsingContextAndDocument CanonicalNavigable::obtain_
         new_browsing_context.browsing_context->group()->set_cross_origin_isolation_mode(Web::HTML::CrossOriginIsolationMode::Concrete);
 
     // 13. Let sandboxFlags be a clone of navigationParams's final sandboxing flag set.
-    // FIXME: 14. If sandboxFlags is not empty, then:
-    //            1. Assert: navigationCOOP's value is "unsafe-none".
-    //            2. Assert: newBrowsingContext's popup sandboxing flag set is empty.
-    //            3. Set newBrowsingContext's popup sandboxing flag set to sandboxFlags.
+    // AD-HOC: Leave out the flags of the response's own CSP, which apply to its document only.
+    auto sandbox_flags = browsing_context.browsing_context->popup_sandboxing_flag_set();
+
+    // 14. If sandboxFlags is not empty, then:
+    if (sandbox_flags != Web::HTML::SandboxingFlagSet {}) {
+        // 1. Assert: navigationCOOP's value is "unsafe-none".
+        VERIFY(navigation_coop.value == Web::HTML::OpenerPolicyValue::UnsafeNone);
+
+        // 2. Assert: newBrowsingContext's popup sandboxing flag set is empty.
+        VERIFY(new_browsing_context.browsing_context->popup_sandboxing_flag_set() == Web::HTML::SandboxingFlagSet {});
+
+        // 3. Set newBrowsingContext's popup sandboxing flag set to sandboxFlags.
+        new_browsing_context.browsing_context->set_popup_sandboxing_flag_set(sandbox_flags);
+    }
 
     // 15. Return newBrowsingContext.
     return new_browsing_context;
@@ -686,6 +696,7 @@ CanonicalNavigable::InitializedDocument CanonicalNavigable::create_and_initializ
         .active_service_worker = move(active_service_worker),
         .agent_cluster_is_origin_keyed = agent.agent_cluster_is_origin_keyed() || navigation_params.origin.is_opaque() || agent.agent_cluster_cross_origin_isolation_mode() != Web::HTML::CrossOriginIsolationMode::None,
         .new_browsing_context_group_id = {},
+        .popup_sandboxing_flags = browsing_context->popup_sandboxing_flag_set(),
         .referrer = referrer ? Optional<URL::URL> { *referrer } : Optional<URL::URL> {},
         .navigation_cache_mode = navigation_cache_mode,
         .text_directive_user_activation = request && request->text_directive_user_activation(),
