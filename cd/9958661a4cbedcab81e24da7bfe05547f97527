@@ -1,0 +1,27 @@
+Ladybird uses the CSS border box for objectBoundingBox units and
+places the origin of userSpaceOnUse at its top left. Blink uses
+MaskToContentTransform in SVGMaskPainter::PaintSVGMaskLayer. Gecko
+uses SVGMaskFrame::GetMaskTransform and SVGUtils::AdjustMatrixForUnits.
+WebKit uses RenderSVGResourceMasker::drawContentIntoContext.
+
+Chrome 159.0.8154.59 and Firefox 151.0 agreed on single-line inlines,
+inline blocks, padding, both unit systems, empty masks and changes
+to the mask or its ID. WebKit 26.5 left the inline boxes unmasked.
+For a wrapped inline with two equal lines, Chrome exposed the first
+line, and Firefox exposed part of both lines. Ladybird uses one
+bounding box for the two lines, including with box-decoration-break
+set to clone. Per-fragment SVG resource layout remains open.
+
+Ladybird skips SVG descendants under an empty clip path during hit
+testing. A mask never affects hit testing, even when its area is
+empty. Blink checks the clip path in LayoutSVGContainer::NodeAtPoint
+and visits the root’s children in LayoutSVGRoot::HitTestChildren.
+WebKit checks the clip path in RenderLayer::hitTestLayer and walks
+the SVG children in RenderLayer::hitTestChildrenInDOMOrderForSVG.
+Gecko checks the clip path in SVGUtils::HitTestClip, called from
+SVGIntegrationUtils::HitTestFrameForEffects.
+
+Chrome 159.0.8154.59 and WebKit 26.5 hit the child of both an outer
+svg and a div with a missing or zero-sized mask. Firefox 151.0 hit
+the child with a missing mask but the body with a zero-sized mask.
+Ladybird follows CSS Masking and the other two engines here.
