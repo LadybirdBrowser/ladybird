@@ -44,6 +44,37 @@ fn request(renderer: u64, page: u64, request_id: u64, document: Option<AskingDoc
         document,
         surface_kinds: BOTH_KINDS,
         show_cursor: true,
+        picker: SourcePicker::Server,
+    }
+}
+
+fn request_through_browser_picker(
+    renderer: u64,
+    page: u64,
+    request_id: u64,
+    document: Option<AskingDocument>,
+) -> Request {
+    Request {
+        picker: SourcePicker::Browser,
+        ..request(renderer, page, request_id, document)
+    }
+}
+
+fn chosen_window() -> Choice {
+    Choice {
+        kind: SurfaceKind::Window,
+        native_handle: 0x1234,
+        label: "Notes".to_string(),
+    }
+}
+
+fn use_chosen_window(renderer: u64, session: u64) -> Command {
+    Command::UseChosenSource {
+        renderer,
+        session,
+        kind: SurfaceKind::Window,
+        native_handle: 0x1234,
+        label: "Notes".to_string(),
     }
 }
 
@@ -716,4 +747,419 @@ fn a_document_that_goes_away_while_selecting_leaves_the_sessions_of_other_docume
         }]
     );
     assert_eq!(shared_by(&machine, TAB), vec![(live, monitor())]);
+}
+
+#[test]
+fn a_request_through_the_browsers_picker_asks_the_ui_of_its_tab_and_not_the_server() {
+    let mut machine = DisplayCapture::new();
+    let mut windows_only = request_through_browser_picker(RENDERER, PAGE, 1, Some(document(DOCUMENT, TAB)));
+    windows_only.surface_kinds = SurfaceKinds {
+        monitors: false,
+        windows: true,
+    };
+    assert_eq!(
+        machine.request(windows_only),
+        Ok(vec![Command::RequestChoice {
+            tab: TAB,
+            session: 1,
+            renderer: RENDERER,
+            page: PAGE,
+            document: DOCUMENT,
+            surface_kinds: windows_only.surface_kinds,
+        }])
+    );
+    assert!(machine.is_selecting());
+    assert_eq!(shared_by(&machine, TAB), vec![]);
+    assert_eq!(live_sessions(&machine, RENDERER, PAGE), Vec::<u64>::new());
+}
+
+#[test]
+fn a_choice_is_handed_to_the_server_and_granted_once_the_server_takes_it() {
+    let mut machine = DisplayCapture::new();
+    machine
+        .request(request_through_browser_picker(
+            RENDERER,
+            PAGE,
+            4,
+            Some(document(DOCUMENT, TAB)),
+        ))
+        .unwrap();
+    assert_eq!(
+        machine.choice_made(TAB, 1, chosen_window()),
+        vec![use_chosen_window(RENDERER, 1)]
+    );
+    // The server may still fail to take it.
+    assert!(machine.is_selecting());
+    assert_eq!(
+        machine.source_selected(RENDERER, 1, window()),
+        vec![
+            grant(RENDERER, PAGE, 4, 1, SurfaceKind::Window),
+            Command::TabSharingChanged { tab: TAB },
+        ]
+    );
+    assert!(!machine.is_selecting());
+    assert_eq!(shared_by(&machine, TAB), vec![(1, window())]);
+    assert_eq!(live_sessions(&machine, RENDERER, PAGE), vec![1]);
+}
+
+#[test]
+fn a_cancelled_choice_is_denied_as_cancelled_by_the_user_and_lets_the_next_request_start() {
+    let mut machine = DisplayCapture::new();
+    machine
+        .request(request_through_browser_picker(
+            RENDERER,
+            PAGE,
+            5,
+            Some(document(DOCUMENT, TAB)),
+        ))
+        .unwrap();
+    assert_eq!(
+        machine.choice_cancelled(TAB, 1),
+        vec![deny(RENDERER, PAGE, 5, Denial::CancelledByUser)]
+    );
+    assert!(!machine.is_selecting());
+    assert_eq!(
+        machine.request(request(RENDERER, PAGE, 6, Some(document(DOCUMENT, TAB)))),
+        Ok(vec![start_selection(RENDERER, 2)])
+    );
+}
+
+#[test]
+fn the_ui_answers_a_choice_once_and_only_for_the_tab_it_was_asked() {
+    let mut machine = DisplayCapture::new();
+    machine
+        .request(request_through_browser_picker(
+            RENDERER,
+            PAGE,
+            1,
+            Some(document(DOCUMENT, TAB)),
+        ))
+        .unwrap();
+    assert_eq!(machine.choice_made(OTHER_TAB, 1, chosen_window()), vec![]);
+    assert_eq!(machine.choice_cancelled(OTHER_TAB, 1), vec![]);
+    assert_eq!(machine.choice_made(TAB, 99, chosen_window()), vec![]);
+    assert_eq!(machine.choice_cancelled(TAB, 99), vec![]);
+    assert_eq!(
+        machine.choice_made(TAB, 1, chosen_window()),
+        vec![use_chosen_window(RENDERER, 1)]
+    );
+    assert_eq!(machine.choice_made(TAB, 1, chosen_window()), vec![]);
+    assert_eq!(machine.choice_cancelled(TAB, 1), vec![]);
+
+    // Nor does the UI choose for a selection that the server makes.
+    let mut machine = DisplayCapture::new();
+    machine
+        .request(request(RENDERER, PAGE, 1, Some(document(DOCUMENT, TAB))))
+        .unwrap();
+    assert_eq!(machine.choice_made(TAB, 1, chosen_window()), vec![]);
+    assert_eq!(machine.choice_cancelled(TAB, 1), vec![]);
+    assert!(machine.is_selecting());
+}
+
+#[test]
+fn a_choice_of_a_kind_that_was_not_offered_is_denied() {
+    let mut machine = DisplayCapture::new();
+    let mut windows_only = request_through_browser_picker(RENDERER, PAGE, 3, Some(document(DOCUMENT, TAB)));
+    windows_only.surface_kinds = SurfaceKinds {
+        monitors: false,
+        windows: true,
+    };
+    machine.request(windows_only).unwrap();
+    assert_eq!(
+        machine.choice_made(
+            TAB,
+            1,
+            Choice {
+                kind: SurfaceKind::Monitor,
+                ..chosen_window()
+            }
+        ),
+        vec![deny(RENDERER, PAGE, 3, Denial::Failed)]
+    );
+    assert!(!machine.is_selecting());
+}
+
+#[test]
+fn the_label_of_a_choice_is_cut_to_what_a_server_takes() {
+    let mut machine = DisplayCapture::new();
+    machine
+        .request(request_through_browser_picker(
+            RENDERER,
+            PAGE,
+            1,
+            Some(document(DOCUMENT, TAB)),
+        ))
+        .unwrap();
+    // Each character is two bytes, and one more would make the label longer than the server takes.
+    let commands = machine.choice_made(
+        TAB,
+        1,
+        Choice {
+            label: "\u{e9}".repeat(MAX_LABEL_BYTES / 2) + "x\u{e9}",
+            ..chosen_window()
+        },
+    );
+    let [Command::UseChosenSource { ref label, .. }] = commands[..] else {
+        panic!("expected the source to be handed to the server, got {commands:?}");
+    };
+    assert_eq!(*label, "\u{e9}".repeat(MAX_LABEL_BYTES / 2));
+}
+
+#[test]
+fn a_choice_given_up_on_is_withdrawn_and_denied_at_once() {
+    type GiveUp = fn(&mut DisplayCapture) -> Vec<Command>;
+    let cases: [(GiveUp, Denial); 4] = [
+        (|machine| machine.document_gone(DOCUMENT), Denial::Failed),
+        (|machine| machine.page_closed(RENDERER, PAGE), Denial::Failed),
+        (|machine| machine.tab_closed(TAB), Denial::Failed),
+        (|machine| machine.stop(TAB), Denial::CancelledByUser),
+    ];
+    for (give_up, denial) in cases {
+        let mut machine = DisplayCapture::new();
+        machine
+            .request(request_through_browser_picker(
+                RENDERER,
+                PAGE,
+                8,
+                Some(document(DOCUMENT, TAB)),
+            ))
+            .unwrap();
+        assert_eq!(
+            give_up(&mut machine),
+            vec![
+                Command::WithdrawChoice { tab: TAB, session: 1 },
+                deny(RENDERER, PAGE, 8, denial),
+            ]
+        );
+        assert!(!machine.is_selecting());
+        assert_eq!(give_up(&mut machine), vec![]);
+
+        // What the UI answered before it heard of the withdrawal changes nothing.
+        assert_eq!(machine.choice_made(TAB, 1, chosen_window()), vec![]);
+        assert_eq!(machine.choice_cancelled(TAB, 1), vec![]);
+        assert_eq!(
+            machine.request(request_through_browser_picker(
+                OTHER_RENDERER,
+                OTHER_PAGE,
+                1,
+                Some(document(OTHER_DOCUMENT, OTHER_TAB))
+            )),
+            Ok(vec![Command::RequestChoice {
+                tab: OTHER_TAB,
+                session: 2,
+                renderer: OTHER_RENDERER,
+                page: OTHER_PAGE,
+                document: OTHER_DOCUMENT,
+                surface_kinds: BOTH_KINDS,
+            }])
+        );
+    }
+}
+
+#[test]
+fn a_second_request_anywhere_while_one_chooses_is_denied() {
+    let mut machine = DisplayCapture::new();
+    machine
+        .request(request_through_browser_picker(
+            RENDERER,
+            PAGE,
+            1,
+            Some(document(DOCUMENT, TAB)),
+        ))
+        .unwrap();
+    assert_eq!(
+        machine.request(request_through_browser_picker(
+            RENDERER,
+            PAGE,
+            2,
+            Some(document(DOCUMENT, TAB))
+        )),
+        Ok(vec![deny(RENDERER, PAGE, 2, Denial::AnotherRequestPending)])
+    );
+    assert_eq!(
+        machine.request(request(
+            OTHER_RENDERER,
+            OTHER_PAGE,
+            1,
+            Some(document(OTHER_DOCUMENT, OTHER_TAB))
+        )),
+        Ok(vec![deny(OTHER_RENDERER, OTHER_PAGE, 1, Denial::AnotherRequestPending)])
+    );
+
+    // So is one while the server takes what was chosen.
+    machine.choice_made(TAB, 1, chosen_window());
+    assert_eq!(
+        machine.request(request_through_browser_picker(
+            RENDERER,
+            PAGE,
+            3,
+            Some(document(DOCUMENT, TAB))
+        )),
+        Ok(vec![deny(RENDERER, PAGE, 3, Denial::AnotherRequestPending)])
+    );
+}
+
+#[test]
+fn what_a_server_says_of_a_choice_changes_nothing() {
+    let mut machine = DisplayCapture::new();
+    machine
+        .request(request_through_browser_picker(
+            RENDERER,
+            PAGE,
+            1,
+            Some(document(DOCUMENT, TAB)),
+        ))
+        .unwrap();
+    assert_eq!(machine.source_selected(RENDERER, 1, window()), vec![]);
+    assert_eq!(machine.selection_failed(RENDERER, 1, SelectionFailure::Failed), vec![]);
+    assert_eq!(machine.session_ended(RENDERER, 1), vec![]);
+    // The renderer's server is not involved in the choice, which goes on without it.
+    assert_eq!(machine.server_gone(RENDERER), vec![]);
+    assert!(machine.is_selecting());
+    assert_eq!(
+        machine.choice_made(TAB, 1, chosen_window()),
+        vec![use_chosen_window(RENDERER, 1)]
+    );
+}
+
+#[test]
+fn a_chosen_source_given_up_on_before_the_server_answers_is_cancelled_as_a_selection_is() {
+    let mut machine = DisplayCapture::new();
+    machine
+        .request(request_through_browser_picker(
+            RENDERER,
+            PAGE,
+            2,
+            Some(document(DOCUMENT, TAB)),
+        ))
+        .unwrap();
+    machine.choice_made(TAB, 1, chosen_window());
+    assert_eq!(
+        machine.stop(TAB),
+        vec![Command::CancelSelection {
+            renderer: RENDERER,
+            session: 1,
+        }]
+    );
+    assert!(machine.is_selecting());
+    assert_eq!(
+        machine.selection_failed(RENDERER, 1, SelectionFailure::CancelledByHub),
+        vec![deny(RENDERER, PAGE, 2, Denial::CancelledByUser)]
+    );
+
+    // A server that took it before it heard of the cancellation has it ended.
+    let mut machine = DisplayCapture::new();
+    machine
+        .request(request_through_browser_picker(
+            RENDERER,
+            PAGE,
+            3,
+            Some(document(DOCUMENT, TAB)),
+        ))
+        .unwrap();
+    machine.choice_made(TAB, 1, chosen_window());
+    machine.document_gone(DOCUMENT);
+    assert_eq!(
+        machine.source_selected(RENDERER, 1, window()),
+        vec![
+            Command::EndSession {
+                renderer: RENDERER,
+                session: 1,
+            },
+            deny(RENDERER, PAGE, 3, Denial::Failed),
+        ]
+    );
+}
+
+#[test]
+fn a_server_that_fails_to_take_a_chosen_source_denies_the_request_for_its_reason() {
+    let mut machine = DisplayCapture::new();
+    machine
+        .request(request_through_browser_picker(
+            RENDERER,
+            PAGE,
+            6,
+            Some(document(DOCUMENT, TAB)),
+        ))
+        .unwrap();
+    machine.choice_made(TAB, 1, chosen_window());
+    assert_eq!(
+        machine.selection_failed(RENDERER, 1, SelectionFailure::NotAvailable),
+        vec![deny(RENDERER, PAGE, 6, Denial::NotAvailable)]
+    );
+    assert!(!machine.is_selecting());
+
+    // A server that goes away while it takes the source answers as a failure.
+    machine
+        .request(request_through_browser_picker(
+            RENDERER,
+            PAGE,
+            7,
+            Some(document(DOCUMENT, TAB)),
+        ))
+        .unwrap();
+    machine.choice_made(TAB, 2, chosen_window());
+    assert_eq!(
+        machine.server_gone(RENDERER),
+        vec![deny(RENDERER, PAGE, 7, Denial::Failed)]
+    );
+    assert!(!machine.is_selecting());
+}
+
+#[test]
+fn a_server_that_takes_another_kind_of_source_than_was_chosen_is_never_granted() {
+    let mut machine = DisplayCapture::new();
+    machine
+        .request(request_through_browser_picker(
+            RENDERER,
+            PAGE,
+            9,
+            Some(document(DOCUMENT, TAB)),
+        ))
+        .unwrap();
+    machine.choice_made(TAB, 1, chosen_window());
+    assert_eq!(
+        machine.source_selected(RENDERER, 1, monitor()),
+        vec![
+            Command::EndSession {
+                renderer: RENDERER,
+                session: 1,
+            },
+            deny(RENDERER, PAGE, 9, Denial::Failed),
+        ]
+    );
+    assert!(!machine.is_selecting());
+    assert_eq!(shared_by(&machine, TAB), vec![]);
+    assert_eq!(machine.session_ended(RENDERER, 1), vec![]);
+}
+
+#[test]
+fn a_stop_while_choosing_ends_the_live_sessions_of_the_tab_too() {
+    let mut machine = DisplayCapture::new();
+    let live = granted_session(&mut machine, 1, DOCUMENT, TAB);
+    machine
+        .request(request_through_browser_picker(
+            RENDERER,
+            PAGE,
+            2,
+            Some(document(OTHER_DOCUMENT, TAB)),
+        ))
+        .unwrap();
+    let choosing = live + 1;
+    assert_eq!(
+        machine.stop(TAB),
+        vec![
+            Command::EndSession {
+                renderer: RENDERER,
+                session: live,
+            },
+            Command::WithdrawChoice {
+                tab: TAB,
+                session: choosing,
+            },
+            deny(RENDERER, PAGE, 2, Denial::CancelledByUser),
+            Command::TabSharingChanged { tab: TAB },
+        ]
+    );
+    assert!(!machine.is_selecting());
 }

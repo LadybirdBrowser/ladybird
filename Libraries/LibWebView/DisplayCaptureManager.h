@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <AK/Optional.h>
 #include <AK/String.h>
 #include <AK/Vector.h>
 #include <AK/kmalloc.h>
@@ -19,10 +20,19 @@ namespace WebView {
 namespace FFI {
 
 struct DisplayCapture;
-struct FfiDisplayCaptureCommand;
 struct FfiDisplayCaptureEvent;
 
 }
+
+// What the user chose in the browser's own picker, as the UI says: the platform's handle of a monitor or a window, such
+// as an HMONITOR or an HWND on Windows, and what it is called.
+struct DisplayCaptureChoice {
+    ScreenCapture::SurfaceKind kind { ScreenCapture::SurfaceKind::Monitor };
+    u64 native_handle { 0 };
+    String label;
+};
+
+struct DisplayCaptureCommand;
 
 // The display capture sessions of the browser, which the state machine of display_capture/mod.rs keeps by the rules
 // it describes, and what reaches it from the processes: the requests of renderers, what each renderer's
@@ -35,6 +45,9 @@ public:
 
     void did_request_display_capture(WebContentPage&, u64 request_id, Web::HTML::CrossProcessId document_id, ScreenCapture::SelectionOptions, bool show_cursor);
 
+    // The UI's answer to the choice that the tab's view was asked for, which is nothing when the user cancelled it.
+    void display_capture_choice_answered(u64 view_id, u64 choice_id, Optional<DisplayCaptureChoice> const&);
+
     void source_selected(WebContentClient&, u64 session_id, ScreenCapture::SourceDescription const&);
     void selection_failed(WebContentClient&, u64 session_id, ScreenCapture::SelectionFailure);
     void session_ended(WebContentClient&, u64 session_id);
@@ -46,7 +59,7 @@ public:
     void document_did_go_away(Web::HTML::CrossProcessId);
     void page_did_close(WebContentPage&);
     void tab_will_close(u64 view_id);
-    // The user stops what the tab shares, and the selection it waits for.
+    // The user stops what the tab shares, and the selection or choice it waits for.
     void stop_sharing(u64 view_id);
 
     // What the tab shares, which is nothing while no session of its documents is live.
@@ -59,7 +72,7 @@ private:
     DisplayCaptureManager();
 
     void handle(FFI::FfiDisplayCaptureEvent const&);
-    void carry_out(Vector<FFI::FfiDisplayCaptureCommand> const&);
+    void carry_out(Vector<DisplayCaptureCommand> const&);
 
     FFI::DisplayCapture& m_machine;
 };

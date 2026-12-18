@@ -84,3 +84,13 @@ enum ScreenCapture::SyntheticSelection : u8 {
     // The selection stays pending until Hub cancels it, as if the user left the picker open.
     StaysPending,
 }
+
+// What the browser's own picker answers the next request of a page with in tests, which also has that request choose its
+// source there rather than in the server.
+enum ScreenCapture::BrowserPickerAnswerForTesting : u8 {
+    Monitor,
+    Window,
+    Cancel,
+    // The picker stays open until Hub withdraws it.
+    StaysOpen,
+}

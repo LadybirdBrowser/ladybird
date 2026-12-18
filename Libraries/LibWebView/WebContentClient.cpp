@@ -2246,6 +2246,13 @@ ErrorOr<void> WebContentClient::start_display_capture_selection(u64 session_id, 
     return {};
 }
 
+ErrorOr<void> WebContentClient::use_chosen_display_capture_source(u64 session_id, ScreenCapture::ChosenSource source)
+{
+    TRY(ensure_screen_capture_server());
+    m_screen_capture_server_client->async_use_chosen_source(session_id, move(source));
+    return {};
+}
+
 ScreenCaptureServerControlClient* WebContentClient::ensure_screen_capture_server_for_testing()
 {
     if (auto result = ensure_screen_capture_server(); result.is_error()) {

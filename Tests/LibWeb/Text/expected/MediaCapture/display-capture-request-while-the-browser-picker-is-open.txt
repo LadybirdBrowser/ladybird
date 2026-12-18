@@ -1,0 +1,9 @@
+a second request: denied another-request-pending
+the picker is open: true
+a request of a frame: denied another-request-pending
+sessions: 0, the picker is open: true
+the picker is closed once the tab stops: true
+the first request: denied cancelled-by-user
+a request after, through the picker: granted window
+a request after, selected by the server: granted monitor
+sessions: 2

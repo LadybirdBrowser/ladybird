@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // Where the browser shows a picker of its own, the user chooses there, and Hub hands the ScreenCaptureServer what was
+    // chosen, which it captures as if it had selected it. getDisplayMedia() resolves with a live track of the kind that
+    // was chosen, and the tab names what it shares by the label of the picker, which the page never sees. A choice that
+    // the user cancels rejects as a selection that the user cancels does.
+    promiseTest(async () => {
+        const state = () => JSON.parse(internals.displaySharingState());
+        const request = answer => {
+            internals.setNextDisplayCaptureChoice(answer);
+            internals.grantTransientActivation();
+            return navigator.mediaDevices.getDisplayMedia();
+        };
+
+        // A selection is under way once in the whole browser, so the tests that capture at the same time take turns.
+        await httpTestServer().withLock("display-capture", async () => {
+            for (const answer of ["monitor", "window"]) {
+                const [track] = (await request(answer)).getVideoTracks();
+                const settings = track.getSettings();
+                println(`${answer}: ${track.readyState}, label "${track.label}", ${settings.displaySurface} ${settings.width}x${settings.height}`);
+                println(`the picker is closed: ${!internals.displayCaptureChoiceIsOpen()}, the tab shares [${state().sources.join(", ")}]`);
+                track.stop();
+                println(`no session once it stops: ${await waitForCondition(() => internals.displayCaptureSessionCount() === 0)}`);
+            }
+
+            const cancelled = await request("cancel").then(() => "a stream", error => error.name);
+            println(`cancel: ${cancelled}, the picker is closed: ${!internals.displayCaptureChoiceIsOpen()}`);
+        });
+    });
+</script>

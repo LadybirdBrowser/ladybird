@@ -1624,6 +1624,19 @@ pub(crate) fn display_sharing_state(_this: &CppInterface, cx: &BrandedCallContex
     Ok(request(cx, "display-sharing-state", []))
 }
 
+pub(crate) fn set_next_display_capture_choice(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    answer: Utf16String,
+) -> WebIdlResult<()> {
+    request(cx, "set-next-display-capture-choice", [answer]);
+    Ok(())
+}
+
+pub(crate) fn display_capture_choice_is_open(_this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
+    Ok(request(cx, "display-capture-choice-is-open", []) == "true")
+}
+
 pub(crate) fn virtual_authenticator_command_for_testing(
     _this: &CppInterface,
     cx: &BrandedCallContext<'_>,

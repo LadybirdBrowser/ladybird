@@ -1603,6 +1603,19 @@ static ScreenCapture::SourceEnd display_capture_source_end_named(StringView name
     VERIFY_NOT_REACHED();
 }
 
+static ScreenCapture::BrowserPickerAnswerForTesting browser_picker_answer_named(StringView name)
+{
+    if (name == "monitor"sv)
+        return ScreenCapture::BrowserPickerAnswerForTesting::Monitor;
+    if (name == "window"sv)
+        return ScreenCapture::BrowserPickerAnswerForTesting::Window;
+    if (name == "cancel"sv)
+        return ScreenCapture::BrowserPickerAnswerForTesting::Cancel;
+    if (name == "stays-open"sv)
+        return ScreenCapture::BrowserPickerAnswerForTesting::StaysOpen;
+    VERIFY_NOT_REACHED();
+}
+
 static void exit_after_losing_test_connection(StringView message)
 {
     dbgln("WebContent client disconnected during {}. Exiting peacefully.", message);
@@ -1759,6 +1772,11 @@ String PageClient::page_did_make_request_for_testing(StringView action, Readonly
     } else if (action == "display-sharing-state"sv) {
         auto response = test_connection->send_sync_but_allow_failure<Messages::WebContentTestClient::DidRequestDisplaySharingStateForTesting>(m_id);
         return response ? response->take_state() : "{}"_string;
+    } else if (action == "set-next-display-capture-choice"sv) {
+        (void)test_connection->send_sync_but_allow_failure<Messages::WebContentTestClient::SetNextDisplayCaptureChoiceForTesting>(m_id, browser_picker_answer_named(arguments[0]));
+    } else if (action == "display-capture-choice-is-open"sv) {
+        auto response = test_connection->send_sync_but_allow_failure<Messages::WebContentTestClient::DidRequestDisplayCaptureChoiceIsOpenForTesting>(m_id);
+        return answer_for_testing(response && response->is_open());
     }
     return {};
 }

@@ -575,6 +575,11 @@ endpoint HubClient
     view_pointer_lock_change(u64 view_id, bool locked, String host) =|
     view_request_color_picker(u64 view_id, Color current_color) =|
     view_cancel_permission_prompt(u64 view_id, WebView::PermissionPromptRequest request) =|
+    // Asks the user of the tab to choose a monitor or a window of a kind that the options offer, in the browser's own
+    // picker, which the UI answers with view_answer_display_capture_choice() unless Hub withdraws the choice first. The
+    // origin is that of the document that asks, as Hub knows it, which the tab's own document may embed.
+    view_request_display_capture_choice(u64 view_id, u64 choice_id, ScreenCapture::SelectionOptions options, URL::Origin origin_of_asking_document) =|
+    view_withdraw_display_capture_choice(u64 view_id, u64 choice_id) =|
     view_request_paste_confirmation(u64 view_id, u64 answer_id) =|
     view_cancel_paste_confirmation(u64 view_id) =|
     view_tab_indicator_change(u64 view_id, WebView::TabIndicator indicator, bool visible) =|

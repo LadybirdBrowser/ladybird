@@ -13,8 +13,8 @@ use crate::ffi_bytes::FfiBytes;
 use crate::rust_panic::abort_on_panic;
 
 use super::{
-    AskingDocument, Command, Denial, DisplayCapture, DocumentId, Request, SelectionFailure, Source, SurfaceKind,
-    SurfaceKinds,
+    AskingDocument, Choice, Command, Denial, DisplayCapture, DocumentId, Request, SelectionFailure, Source,
+    SourcePicker, SurfaceKind, SurfaceKinds,
 };
 
 #[repr(u8)]
@@ -84,6 +84,22 @@ impl From<FfiDisplayCaptureSelectionFailure> for SelectionFailure {
     }
 }
 
+#[repr(u8)]
+#[derive(Clone, Copy)]
+pub enum FfiDisplayCaptureSourcePicker {
+    Server,
+    Browser,
+}
+
+impl From<FfiDisplayCaptureSourcePicker> for SourcePicker {
+    fn from(picker: FfiDisplayCaptureSourcePicker) -> Self {
+        match picker {
+            FfiDisplayCaptureSourcePicker::Server => Self::Server,
+            FfiDisplayCaptureSourcePicker::Browser => Self::Browser,
+        }
+    }
+}
+
 /// A request, see display_capture::Request and display_capture::AskingDocument.
 #[repr(C)]
 pub struct FfiDisplayCaptureRequest {
@@ -103,6 +119,7 @@ pub struct FfiDisplayCaptureRequest {
     pub offer_monitors: bool,
     pub offer_windows: bool,
     pub show_cursor: bool,
+    pub picker: FfiDisplayCaptureSourcePicker,
 }
 
 #[repr(u8)]
@@ -117,6 +134,8 @@ pub enum FfiDisplayCaptureEventKind {
     TabClosed,
     Stop,
     ServerGone,
+    ChoiceMade,
+    ChoiceCancelled,
 }
 
 /// What happened, see the function of display_capture::DisplayCapture that its kind is named after, with the fields
@@ -133,6 +152,7 @@ pub struct FfiDisplayCaptureEvent {
     pub surface_kind: FfiDisplayCaptureSurfaceKind,
     pub label: FfiBytes,
     pub selection_failure: FfiDisplayCaptureSelectionFailure,
+    pub native_handle: u64,
 }
 
 #[repr(u8)]
@@ -140,13 +160,17 @@ pub struct FfiDisplayCaptureEvent {
 pub enum FfiDisplayCaptureCommandKind {
     StartSelection,
     CancelSelection,
+    RequestChoice,
+    WithdrawChoice,
+    UseChosenSource,
     EndSession,
     Grant,
     Deny,
     TabSharingChanged,
 }
 
-/// A command, see display_capture::Command, with the fields that its kind has, and 0 or false in the others.
+/// A command, see display_capture::Command, with the fields that its kind has, and 0, false or no bytes in the others.
+/// The label is lent for the call that the command is handed to.
 #[repr(C)]
 pub struct FfiDisplayCaptureCommand {
     pub kind: FfiDisplayCaptureCommandKind,
@@ -155,12 +179,17 @@ pub struct FfiDisplayCaptureCommand {
     pub request_id: u64,
     pub session: u64,
     pub tab: u64,
+    /// The document that asks for the choice.
+    pub document_namespace_id: u64,
+    pub document_local_id: u64,
     pub offer_monitors: bool,
     pub offer_windows: bool,
     /// Whether the frames that a grant gives show the cursor.
     pub show_cursor: bool,
     pub surface_kind: FfiDisplayCaptureSurfaceKind,
     pub denial: FfiDisplayCaptureDenial,
+    pub native_handle: u64,
+    pub label: FfiBytes,
 }
 
 impl FfiDisplayCaptureCommand {
@@ -172,11 +201,15 @@ impl FfiDisplayCaptureCommand {
             request_id: 0,
             session: 0,
             tab: 0,
+            document_namespace_id: 0,
+            document_local_id: 0,
             offer_monitors: false,
             offer_windows: false,
             show_cursor: false,
             surface_kind: FfiDisplayCaptureSurfaceKind::Monitor,
             denial: FfiDisplayCaptureDenial::Failed,
+            native_handle: 0,
+            label: FfiBytes::from_slice(&[]),
         }
     }
 
@@ -198,6 +231,43 @@ impl FfiDisplayCaptureCommand {
                 renderer,
                 session,
                 ..Self::new(Kind::CancelSelection)
+            },
+            Command::RequestChoice {
+                tab,
+                session,
+                renderer,
+                page,
+                document,
+                surface_kinds,
+            } => Self {
+                tab,
+                session,
+                renderer,
+                page,
+                document_namespace_id: document.namespace_id,
+                document_local_id: document.local_id,
+                offer_monitors: surface_kinds.monitors,
+                offer_windows: surface_kinds.windows,
+                ..Self::new(Kind::RequestChoice)
+            },
+            Command::WithdrawChoice { tab, session } => Self {
+                tab,
+                session,
+                ..Self::new(Kind::WithdrawChoice)
+            },
+            Command::UseChosenSource {
+                renderer,
+                session,
+                kind,
+                native_handle,
+                ref label,
+            } => Self {
+                renderer,
+                session,
+                surface_kind: kind.into(),
+                native_handle,
+                label: FfiBytes::from_slice(label.as_bytes()),
+                ..Self::new(Kind::UseChosenSource)
             },
             Command::EndSession { renderer, session } => Self {
                 renderer,
@@ -246,7 +316,7 @@ type OnSharedSource =
 type OnSession = unsafe extern "C" fn(ctx: *mut c_void, session: u64);
 
 /// # Safety
-/// `on_command` must be safe to call with `ctx`.
+/// `on_command` must be safe to call with `ctx`, and copies the label of a command if it keeps it.
 unsafe fn report_commands(commands: &[Command], ctx: *mut c_void, on_command: OnCommand) {
     for command in commands {
         let ffi_command = FfiDisplayCaptureCommand::from_command(command);
@@ -293,6 +363,7 @@ pub unsafe extern "C" fn display_capture_request(
                 windows: request.offer_windows,
             },
             show_cursor: request.show_cursor,
+            picker: request.picker.into(),
         };
         let Ok(commands) = machine.request(request) else {
             return false;
@@ -338,6 +409,16 @@ pub unsafe extern "C" fn display_capture_handle_event(
             Kind::TabClosed => machine.tab_closed(event.tab),
             Kind::Stop => machine.stop(event.tab),
             Kind::ServerGone => machine.server_gone(event.renderer),
+            Kind::ChoiceMade => machine.choice_made(
+                event.tab,
+                event.session,
+                Choice {
+                    kind: event.surface_kind.into(),
+                    native_handle: event.native_handle,
+                    label: label(),
+                },
+            ),
+            Kind::ChoiceCancelled => machine.choice_cancelled(event.tab, event.session),
         };
         // SAFETY: The caller says so.
         unsafe { report_commands(&commands, ctx, on_command) };

@@ -110,6 +110,7 @@ struct NavigationParams;
 struct NavigationPopulationResult;
 struct ChangingNavigable;
 struct CookieStorageKey;
+struct DisplayCaptureChoice;
 struct HistoryEntry;
 struct HistoryOperation;
 struct SearchEngine;

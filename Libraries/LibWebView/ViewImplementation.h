@@ -683,6 +683,17 @@ public:
     Vector<ScreenCapture::SourceDescription> const& shared_display_sources() const { return m_shared_display_sources; }
     // Stops what the tab shares, and the selection it waits for, as the user does in the UI.
     void stop_sharing_display();
+    // Has the user of the tab choose a monitor or a window to share with the document of the origin, in the browser's
+    // own picker, which the UI answers with nothing when the user cancels it, unless the choice is withdrawn first.
+    void request_display_capture_choice(u64 choice_id, ScreenCapture::SelectionOptions, URL::Origin const& origin_of_asking_document);
+    void answer_display_capture_choice(u64 choice_id, Optional<DisplayCaptureChoice> const&);
+    void withdraw_display_capture_choice(u64 choice_id);
+    // In tests, the next display capture request of the tab chooses its source in the browser's picker, which answers it
+    // this way rather than asking.
+    void set_next_display_capture_choice_for_testing(ScreenCapture::BrowserPickerAnswerForTesting answer) { m_next_display_capture_choice_for_testing = answer; }
+    bool has_next_display_capture_choice_for_testing() const { return m_next_display_capture_choice_for_testing.has_value(); }
+    bool display_capture_choice_is_open_for_testing() const { return m_open_display_capture_choice_for_testing.has_value(); }
+    void reset_display_capture_choice_for_testing();
 
     // What the tab does that the user would notice stopping, which keeps it from being discarded unless the user unloads
     // it.
@@ -859,6 +870,9 @@ public:
     Function<void(ReadonlySpan<PermissionPromptRequest>)> on_cancel_permission_prompts;
     Function<void(Function<void(bool)>)> on_request_paste_confirmation;
     Function<void()> on_cancel_paste_confirmation;
+    // See request_display_capture_choice() and withdraw_display_capture_choice().
+    Function<void(u64 choice_id, ScreenCapture::SelectionOptions, URL::Origin const& origin_of_asking_document)> on_request_display_capture_choice;
+    Function<void(u64 choice_id)> on_withdraw_display_capture_choice;
     // Asks the user to choose among the options of a WebAuthn ceremony for the Relying Party: the accounts of the
     // passkeys to sign in with, or the authenticators to create a passkey on. The answer is the index of one, or
     // nothing when the user chooses none. With no accounts, there is no passkey for the Relying Party, which the
@@ -1425,6 +1439,8 @@ protected:
     TabIndicators m_tab_indicators;
     Vector<bool> m_playing_audio_indicator_transitions;
     Vector<ScreenCapture::SourceDescription> m_shared_display_sources;
+    Optional<ScreenCapture::BrowserPickerAnswerForTesting> m_next_display_capture_choice_for_testing;
+    Optional<u64> m_open_display_capture_choice_for_testing;
     Web::ScreenWakeLockState m_screen_wake_lock_state { Web::ScreenWakeLockState::Released };
 
     Web::HTML::MuteState m_mute_state { Web::HTML::MuteState::Unmuted };

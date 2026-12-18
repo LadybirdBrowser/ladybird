@@ -19,6 +19,7 @@
 #include <LibWebCommon/Page/PageId.h>
 #include <LibWebView/BrowsingSession.h>
 #include <LibWebView/Forward.h>
+#include <LibWebView/Options.h>
 #include <LibWebView/WebContentClient.h>
 #include <RequestServer/SiteBinding.h>
 
@@ -96,6 +97,8 @@ WEBVIEW_API ErrorOr<IPC::TransportHandle> connect_new_camera_server_client(Camer
 // Launches a ScreenCaptureServer for a renderer, listed with the renderer's process, which the owner child ID names. A
 // headless browser, and one that runs tests, gets one whose sources are synthetic.
 WEBVIEW_API ErrorOr<NonnullRefPtr<ScreenCaptureServerControlClient>> launch_screen_capture_server_process(u64 owner_child_id, IsPrivate);
+// Whether the ScreenCaptureServers that this launches have synthetic sources.
+WEBVIEW_API bool screen_capture_server_uses_synthetic_sources();
 // Launches the MediaServer for a renderer if it has none, keeping its controller connection in the given slot, and
 // connects a new client to it. The server gets its AudioServer connection through connect_audio_server, and its
 // VideoDecoderServer from the Browser, which launches one for it on request. Both servers it launches are listed with
