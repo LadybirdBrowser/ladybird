@@ -34,6 +34,7 @@ enum class DiscardBlockers : u32 {
     ChangedFaviconWhileHidden = 1 << 16,
     MayShowNotifications = 1 << 17,
     CapturingVideo = 1 << 18,
+    SharingDisplay = 1 << 19,
 };
 
 AK_ENUM_BITWISE_OPERATORS(DiscardBlockers);

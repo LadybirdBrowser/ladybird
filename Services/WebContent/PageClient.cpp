@@ -1756,6 +1756,9 @@ String PageClient::page_did_make_request_for_testing(StringView action, Readonly
     } else if (action == "display-capture-session-count"sv) {
         auto response = test_connection->send_sync_but_allow_failure<Messages::WebContentTestClient::DidRequestDisplayCaptureSessionCountForTesting>(m_id);
         return String::number(response ? response->count() : 0u);
+    } else if (action == "display-sharing-state"sv) {
+        auto response = test_connection->send_sync_but_allow_failure<Messages::WebContentTestClient::DidRequestDisplaySharingStateForTesting>(m_id);
+        return response ? response->take_state() : "{}"_string;
     }
     return {};
 }

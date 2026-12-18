@@ -52,6 +52,7 @@ enum class ChromeIcon {
     SiteSettings,
     Microphone,
     Camera,
+    Display,
     Location,
     Notifications,
     Person,

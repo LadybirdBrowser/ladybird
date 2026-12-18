@@ -2,14 +2,17 @@
 <script src="../include.js"></script>
 <script>
     // A display that the user selected but that cannot be captured rejects the request, and the browser ends the session
-    // that it granted for it.
+    // that it granted for it, so that the tab shares nothing and its sharing no longer keeps it loaded.
     promiseTest(async () => {
+        const state = () => JSON.parse(internals.displaySharingState());
+
         await httpTestServer().withLock("display-capture", async () => {
             internals.setNextDisplayCaptureSelection("window-whose-streams-fail-to-open");
             internals.grantTransientActivation();
             const outcome = await navigator.mediaDevices.getDisplayMedia().then(() => "a stream", error => error.name);
             println(`a window whose capture fails: ${outcome}`);
-            println(`no session: ${await waitForCondition(() => internals.displayCaptureSessionCount() === 0)}`);
+            println(`no session and nothing shared: ${await waitForCondition(() => internals.displayCaptureSessionCount() === 0 && !state().sharing)}`);
+            println(`keeps the tab loaded: ${state().keepsTabLoaded}`);
         });
     });
 </script>

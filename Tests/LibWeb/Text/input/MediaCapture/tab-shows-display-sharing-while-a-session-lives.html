@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // The tab shows that it shares a display, and what, while a session of its documents is live and for a while after.
+    // Only while it shares does that keep the tab from being discarded. Stopping it as the UI does ends the tracks.
+    promiseTest(async () => {
+        const state = () => JSON.parse(internals.displaySharingState());
+        const describe = ({ sharing, shown, sources, keepsTabLoaded }) =>
+            `sharing ${sharing}, shown ${shown}, sources [${sources.join(", ")}], keeps the tab loaded ${keepsTabLoaded}`;
+        const capture = async selection => {
+            internals.setNextDisplayCaptureSelection(selection);
+            internals.grantTransientActivation();
+            const [track] = (await navigator.mediaDevices.getDisplayMedia()).getVideoTracks();
+            return track;
+        };
+
+        // The tab can still show what a previous test shared, whose sessions ended with its document.
+        await waitForCondition(() => !state().shown);
+        println(`before: ${describe(state())}`);
+
+        // A selection is under way once in the whole browser, so the tests that capture at the same time take turns.
+        const [windowTrack, monitorTrack] = await httpTestServer().withLock("display-capture", async () => {
+            const windowTrack = await capture("window");
+            println(`a window: ${describe(state())}`);
+            const monitorTrack = await capture("monitor");
+            println(`and a monitor: ${describe(state())}`);
+            return [windowTrack, monitorTrack];
+        });
+
+        windowTrack.stop();
+        println(`once the window's track stops: ${await waitForCondition(() => state().sources.length === 1)}, ${describe(state())}`);
+
+        const ended = new Promise(resolve => monitorTrack.addEventListener("ended", resolve, { once: true }));
+        const stoppedAt = performance.now();
+        internals.stopDisplayCapture();
+        println(`once the tab stops sharing: ${describe(state())}`);
+        await ended;
+        println(`the monitor's track: ${monitorTrack.readyState}`);
+        println(`stops showing it a while later: ${await waitForCondition(() => !state().shown)}, ${describe(state())}`);
+        println(`went on showing it for at least two and a half seconds: ${performance.now() - stoppedAt >= 2500}`);
+    });
+</script>

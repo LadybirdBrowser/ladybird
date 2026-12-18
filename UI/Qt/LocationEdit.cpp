@@ -260,6 +260,17 @@ public:
 
     WebView::TabIndicator indicator() const { return m_indicator; }
 
+    void set_description(QString const& text, QString const& tool_tip)
+    {
+        setToolTip(tool_tip);
+        if (text == this->text())
+            return;
+        setText(text);
+        update_form();
+        if (on_size_change)
+            on_size_change();
+    }
+
     void set_in_use(bool in_use)
     {
         if (in_use == !isHidden())
@@ -348,6 +359,7 @@ static Vector<InUseChip*> create_in_use_chips(QWidget* parent)
             break;
         }
     }
+    chips.append(new InUseChip(parent, WebView::TabIndicator::SharingDisplay, ChromeIcon::Display, "Sharing your screen", "This page is sharing your screen"));
     return chips;
 }
 
@@ -467,9 +479,23 @@ LocationEdit::LocationEdit(QWidget* parent, WebView::Settings& settings, Nonnull
             update_text_margins();
             update_trailing_item_positions();
         };
-        connect(chip, &QToolButton::clicked, this, [this] {
-            if (on_site_settings_requested)
-                on_site_settings_requested();
+        connect(chip, &QToolButton::clicked, this, [this, chip] {
+            switch (chip->indicator()) {
+            case WebView::TabIndicator::PlayingAudio:
+                VERIFY_NOT_REACHED();
+            case WebView::TabIndicator::UsingLocation:
+            case WebView::TabIndicator::UsingMicrophone:
+            case WebView::TabIndicator::UsingCamera:
+                if (on_site_settings_requested)
+                    on_site_settings_requested();
+                break;
+            // NB: The user's choice in the system's picker is all the consent that sharing has, so no site setting
+            //     covers it, and the chip offers to stop it instead.
+            case WebView::TabIndicator::SharingDisplay:
+                if (on_display_sharing_menu_requested)
+                    on_display_sharing_menu_requested();
+                break;
+            }
         });
     }
     update_in_use_chip_icons();
@@ -1567,12 +1593,33 @@ void LocationEdit::update_zoom_indicator()
     update_trailing_item_positions();
 }
 
-void LocationEdit::set_in_use(WebView::TabIndicator indicator, bool in_use)
+InUseChip& LocationEdit::in_use_chip_for(WebView::TabIndicator indicator) const
 {
     for (auto* chip : m_in_use_chips) {
         if (chip->indicator() == indicator)
-            chip->set_in_use(in_use);
+            return *chip;
     }
+    VERIFY_NOT_REACHED();
+}
+
+void LocationEdit::set_in_use(WebView::TabIndicator indicator, bool in_use)
+{
+    in_use_chip_for(indicator).set_in_use(in_use);
+}
+
+void LocationEdit::describe_in_use(WebView::TabIndicator indicator, QString const& text, QString const& tool_tip)
+{
+    in_use_chip_for(indicator).set_description(text, tool_tip);
+}
+
+QWidget& LocationEdit::in_use_chip(WebView::TabIndicator indicator) const
+{
+    return in_use_chip_for(indicator);
+}
+
+void LocationEdit::follow_in_use_menu(WebView::TabIndicator indicator, QWidget& menu)
+{
+    follow_panel(*this, menu, in_use_chip_for(indicator));
 }
 
 void LocationEdit::update_in_use_chip_icons()

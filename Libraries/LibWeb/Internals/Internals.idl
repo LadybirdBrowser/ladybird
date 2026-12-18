@@ -424,8 +424,13 @@ interface Internals {
     [ImplementedIn=Rust] undefined endDisplayCaptureSources(DOMString end);
     [ImplementedIn=Rust] undefined setDisplayCaptureSourcesMuted(boolean muted);
     [ImplementedIn=Rust] undefined resizeDisplayCaptureSources(unsigned long width, unsigned long height);
-    // Stops what this window's tab shares, and the selection it waits for, as the stop control of the UI will.
+    // Stops what this window's tab shares, and the selection it waits for, as the stop control of the UI does.
     [ImplementedIn=Rust] undefined stopDisplayCapture();
+    // What the UI process holds of the display sharing of this window's tab, as JSON: whether a session of the tab is
+    // live ("sharing"), whether the tab shows that it shares, which it does while sharing and for a while after
+    // ("shown"), what it shows as shared, each as its kind and label ("sources"), and whether what it shares keeps the
+    // tab from being discarded ("keepsTabLoaded").
+    [ImplementedIn=Rust] DOMString displaySharingState();
     // Whether this process has a capture waiting on the AudioServer for its device.
     boolean audioCaptureIsPending();
     // Supply interleaved PCM to a track with an idle producer.

@@ -1385,18 +1385,23 @@ TEST_CASE(extension_window_tells_what_its_page_uses)
             texts.append(label->text());
         return texts;
     };
-    auto set_in_use = [&](bool microphone, bool camera) {
+    auto set_in_use = [&](bool microphone, bool camera, Vector<ScreenCapture::SourceDescription> shared_display_sources = {}) {
+        auto sharing_display = !shared_display_sources.is_empty();
         auto state = HubConnection::the().view_description(window->view().view_id());
         state.visible_tab_indicators.remove_all_matching([](auto indicator) {
-            return indicator == WebView::TabIndicator::UsingMicrophone || indicator == WebView::TabIndicator::UsingCamera;
+            return indicator == WebView::TabIndicator::UsingMicrophone || indicator == WebView::TabIndicator::UsingCamera || indicator == WebView::TabIndicator::SharingDisplay;
         });
         if (microphone)
             state.visible_tab_indicators.append(WebView::TabIndicator::UsingMicrophone);
         if (camera)
             state.visible_tab_indicators.append(WebView::TabIndicator::UsingCamera);
+        if (sharing_display)
+            state.visible_tab_indicators.append(WebView::TabIndicator::SharingDisplay);
+        state.shared_display_sources = move(shared_display_sources);
         window->view().set_state(move(state));
         window->view().on_tab_indicator_change(WebView::TabIndicator::UsingMicrophone, microphone);
         window->view().on_tab_indicator_change(WebView::TabIndicator::UsingCamera, camera);
+        window->view().on_tab_indicator_change(WebView::TabIndicator::SharingDisplay, sharing_display);
     };
     EXPECT(shown_texts().isEmpty());
 
@@ -1412,6 +1417,14 @@ TEST_CASE(extension_window_tells_what_its_page_uses)
         auto needed = in_use_label.fontMetrics().boundingRect(QRect { 0, 0, in_use_label.width(), 1000 }, Qt::TextWordWrap, in_use_label.text());
         return window->width() < 200 && in_use_label.height() >= needed.height();
     }));
+
+    // It says what kind of display the page shares, and a monitor shows the windows on it too.
+    ScreenCapture::SourceDescription window_source { .kind = ScreenCapture::SurfaceKind::Window, .label = "Inbox"_string };
+    ScreenCapture::SourceDescription monitor_source { .kind = ScreenCapture::SurfaceKind::Monitor, .label = "Entire screen"_string };
+    set_in_use(false, true, { window_source });
+    EXPECT_EQ(shown_texts(), QStringList { QStringLiteral("Using your camera \u00B7 Sharing a window") });
+    set_in_use(false, false, { window_source, monitor_source });
+    EXPECT_EQ(shown_texts(), QStringList { "Sharing your screen" });
 
     set_in_use(false, false);
     EXPECT(shown_texts().isEmpty());

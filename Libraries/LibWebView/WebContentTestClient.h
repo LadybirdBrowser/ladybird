@@ -67,6 +67,7 @@ private:
     virtual void resize_display_capture_sources_for_testing(Web::PageId, u32 width, u32 height) override;
     virtual void stop_display_capture_for_testing(Web::PageId) override;
     virtual Messages::WebContentTestClient::DidRequestDisplayCaptureSessionCountForTestingResponse did_request_display_capture_session_count_for_testing(Web::PageId) override;
+    virtual Messages::WebContentTestClient::DidRequestDisplaySharingStateForTestingResponse did_request_display_sharing_state_for_testing(Web::PageId) override;
     virtual void release_held_permission_prompt_for_testing(Web::PageId, u32 waiters) override;
     virtual Messages::WebContentTestClient::AdvancePermissionClockForTestingResponse advance_permission_clock_for_testing(Web::PageId, u64 milliseconds) override;
     virtual Messages::WebContentTestClient::CreateVirtualGamepadResponse create_virtual_gamepad() override;

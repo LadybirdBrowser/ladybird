@@ -1,2 +1,3 @@
 a window whose capture fails: NotReadableError
-no session: true
+no session and nothing shared: true
+keeps the tab loaded: false

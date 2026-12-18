@@ -1,0 +1,8 @@
+before: sharing false, shown false, sources [], keeps the tab loaded false
+a window: sharing true, shown true, sources [window: Synthetic window], keeps the tab loaded true
+and a monitor: sharing true, shown true, sources [window: Synthetic window, monitor: Synthetic monitor], keeps the tab loaded true
+once the window's track stops: true, sharing true, shown true, sources [monitor: Synthetic monitor], keeps the tab loaded true
+once the tab stops sharing: sharing false, shown true, sources [monitor: Synthetic monitor], keeps the tab loaded false
+the monitor's track: ended
+stops showing it a while later: true, sharing false, shown false, sources [], keeps the tab loaded false
+went on showing it for at least two and a half seconds: true

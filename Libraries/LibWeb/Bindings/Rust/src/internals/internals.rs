@@ -1620,6 +1620,10 @@ pub(crate) fn stop_display_capture(_this: &CppInterface, cx: &BrandedCallContext
     Ok(())
 }
 
+pub(crate) fn display_sharing_state(_this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+    Ok(request(cx, "display-sharing-state", []))
+}
+
 pub(crate) fn virtual_authenticator_command_for_testing(
     _this: &CppInterface,
     cx: &BrandedCallContext<'_>,

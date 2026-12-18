@@ -254,6 +254,9 @@ void Tab::initialize(Optional<u64> hub_view_id)
     m_location_edit->on_translate_requested = [this] {
         show_translation_menu();
     };
+    m_location_edit->on_display_sharing_menu_requested = [this] {
+        show_display_sharing_menu();
+    };
 
     QObject::connect(m_view, &WebContentView::crash_overlay_changed, this, [this] {
         update_tab_icon();
@@ -409,6 +412,7 @@ void Tab::initialize(Optional<u64> hub_view_id)
             emit url_changed();
         if (previous_state.page_mute_state != view().page_mute_state())
             emit audio_state_changed(tab_index());
+        describe_display_sharing();
     };
 
     view().on_tab_indicator_change = [this](WebView::TabIndicator indicator, bool visible) {
@@ -424,10 +428,17 @@ void Tab::initialize(Optional<u64> hub_view_id)
             m_location_edit->set_in_use(indicator, visible);
             emit capture_in_use_changed();
             break;
+        case WebView::TabIndicator::SharingDisplay:
+            m_location_edit->set_in_use(indicator, visible);
+            if (!visible && m_display_sharing_menu)
+                m_display_sharing_menu->close();
+            break;
         }
     };
-    // The view may be capturing already, which is only told of again when that changes.
+    // The view may be capturing or sharing already, which is only told of again when that changes.
     m_location_edit->set_in_use(WebView::TabIndicator::UsingCamera, view().tab_indicator_visible(WebView::TabIndicator::UsingCamera));
+    describe_display_sharing();
+    m_location_edit->set_in_use(WebView::TabIndicator::SharingDisplay, view().tab_indicator_visible(WebView::TabIndicator::SharingDisplay));
 
     view().on_find_in_page = [this](auto current_match_index, auto const& total_match_count) {
         if (m_find_in_page)
@@ -1151,6 +1162,22 @@ void Tab::show_translation_menu()
     }
     auto& button = m_location_edit->translate_button();
     m_translation_menu->popup(button.mapToGlobal(QPoint { 0, button.height() }));
+}
+
+void Tab::describe_display_sharing()
+{
+    m_location_edit->describe_in_use(WebView::TabIndicator::SharingDisplay, view().display_sharing_text(), view().display_sharing_tool_tip());
+}
+
+void Tab::show_display_sharing_menu()
+{
+    if (!m_display_sharing_menu) {
+        m_display_sharing_menu = new QMenu("Sharing", this);
+        add_menu_action(*m_display_sharing_menu, "Stop sharing"sv, [this] { view().stop_sharing_display(); });
+        m_location_edit->follow_in_use_menu(WebView::TabIndicator::SharingDisplay, *m_display_sharing_menu);
+    }
+    auto& chip = m_location_edit->in_use_chip(WebView::TabIndicator::SharingDisplay);
+    m_display_sharing_menu->popup(chip.mapToGlobal(QPoint { 0, chip.height() }));
 }
 
 void Tab::show_zoom_popover(QAction& zoom_level)

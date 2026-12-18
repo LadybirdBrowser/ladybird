@@ -211,6 +211,11 @@ public:
     Web::HTML::MuteState page_mute_state() const { return m_state.page_mute_state; }
     void toggle_page_mute_state() { HubConnection::the().async_view_toggle_page_mute_state(view_id()); }
     bool tab_indicator_visible(WebView::TabIndicator indicator) const { return m_state.visible_tab_indicators.contains_slow(indicator); }
+    Vector<ScreenCapture::SourceDescription> const& shared_display_sources() const { return m_state.shared_display_sources; }
+    // What the indicator of the tab's sharing says, and its tool tip, which names each source by its label.
+    QString display_sharing_text() const;
+    QString display_sharing_tool_tip() const;
+    void stop_sharing_display() { HubConnection::the().async_view_stop_sharing_display(view_id()); }
     Gfx::Color page_background_color() const { return m_state.page_background_color; }
     WebView::PageBackingStores const& backing_stores() const { return m_backing_stores; }
     void take_and_save_screenshot(ScreenshotType screenshot_type) { HubConnection::the().async_view_take_and_save_screenshot(view_id(), move(screenshot_type)); }

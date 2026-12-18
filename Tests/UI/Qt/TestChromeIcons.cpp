@@ -64,6 +64,7 @@ TEST_CASE(a_chrome_icon_that_mirrors_itself_does_so_at_every_device_pixel_ratio)
         Ladybird::ChromeIcon::NewTab,
         Ladybird::ChromeIcon::AllTabs,
         Ladybird::ChromeIcon::Microphone,
+        Ladybird::ChromeIcon::Display,
         Ladybird::ChromeIcon::Notifications,
         Ladybird::ChromeIcon::Person,
         Ladybird::ChromeIcon::SecurityKey,
