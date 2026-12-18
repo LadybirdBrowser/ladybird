@@ -1157,7 +1157,11 @@ pub(crate) fn set_opener<'w>(
             configurable: Some(true),
             ..Default::default()
         };
-        global.define_property_or_throw(cx.vm(), &PropertyKey::from_utf8("opener"), &mut descriptor)?;
+        global.define_property_or_throw(
+            cx.vm(),
+            const { &PropertyKey::from_constant_string("opener") },
+            &mut descriptor,
+        )?;
     }
     Ok(())
 }

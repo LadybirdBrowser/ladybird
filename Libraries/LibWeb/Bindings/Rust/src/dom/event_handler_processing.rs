@@ -213,6 +213,14 @@ pub(crate) fn create_other_world_event_handler_listener_function(vm: &Vm, realm:
 fn create_listener_function(vm: &Vm, realm: Gc<Realm>, steps: RawNativeFunctionPointer) -> Gc<Object> {
     // NB: The listener is eventTarget's and has type name, so the event that it is called with gives both, and the
     //     function needs no captures.
-    let function = RawNativeFunction::create(vm, steps, 0, &PropertyKey::from_utf8(""), Some(realm), None, None);
+    let function = RawNativeFunction::create(
+        vm,
+        steps,
+        0,
+        const { &PropertyKey::from_constant_string("") },
+        Some(realm),
+        None,
+        None,
+    );
     function.upcast::<Object>()
 }

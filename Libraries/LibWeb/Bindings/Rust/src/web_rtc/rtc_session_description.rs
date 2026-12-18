@@ -122,9 +122,15 @@ pub unsafe extern "C" fn web_rust_rtc_resolve_promise_with_session_description_i
             RTCSdpType::Rollback => "rollback",
         };
         let type_value = Value::from_string(PrimitiveString::create_from_ascii(vm, type_name.as_bytes()));
-        set_dictionary_member(cx, init, &PropertyKey::from_utf8("type"), type_value).must();
+        set_dictionary_member(
+            cx,
+            init,
+            const { &PropertyKey::from_constant_string("type") },
+            type_value,
+        )
+        .must();
         let sdp_value = sdp.to_js(cx).must();
-        set_dictionary_member(cx, init, &PropertyKey::from_utf8("sdp"), sdp_value).must();
+        set_dictionary_member(cx, init, const { &PropertyKey::from_constant_string("sdp") }, sdp_value).must();
         promise.resolve(vm, Value::from_object(init));
     });
 }

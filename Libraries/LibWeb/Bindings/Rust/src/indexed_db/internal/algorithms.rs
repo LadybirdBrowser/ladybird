@@ -1940,16 +1940,20 @@ pub(crate) fn create_a_request_to_retrieve_multiple_items(
         // 1. Set range to the result of converting a value to a key range with queryOrOptions["query"]. Rethrow any exceptions.
         range = convert_a_value_to_a_key_range(
             cx,
-            Some(query_or_options.get(vm, &PropertyKey::from_utf8("query"))?),
+            Some(query_or_options.get(vm, const { &PropertyKey::from_constant_string("query") })?),
             false,
         )?;
 
         // 2. Set count to queryOrOptions["count"].
-        count = Some(query_or_options.get(vm, &PropertyKey::from_utf8("count"))?.to_u32(vm)?);
+        count = Some(
+            query_or_options
+                .get(vm, const { &PropertyKey::from_constant_string("count") })?
+                .to_u32(vm)?,
+        );
 
         // 3. Set direction to queryOrOptions["direction"].
         let direction_value = query_or_options
-            .get(vm, &PropertyKey::from_utf8("direction"))?
+            .get(vm, const { &PropertyKey::from_constant_string("direction") })?
             .to_utf16_string(vm)?;
         if direction_value == Utf16String::from_utf8("next") {
             direction = IDBCursorDirection::Next;

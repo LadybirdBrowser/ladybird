@@ -200,7 +200,7 @@ fn lent_report<R>(
         if !node_keys.is_empty() && value.is_object() {
             let object = value.as_object();
             if object.is_array_exotic_object() {
-                let length = get_own(cx, object, &PropertyKey::from_utf8("length")).as_f64();
+                let length = get_own(cx, object, const { &PropertyKey::from_constant_string("length") }).as_f64();
                 for index in 0..length as u64 {
                     let item = get_own(cx, object, &PropertyKey::from_number(index));
                     replace_node_ids(cx, item.as_object(), node_keys);
@@ -321,7 +321,11 @@ pub(crate) fn layout_memory_report<'w>(
     }
     let report = Object::create(vm, cx.realm(), None);
     report
-        .create_data_property_or_throw(vm, &PropertyKey::from_utf8("owners"), Value::from_object(owners))
+        .create_data_property_or_throw(
+            vm,
+            const { &PropertyKey::from_constant_string("owners") },
+            Value::from_object(owners),
+        )
         .expect("CreateDataPropertyOrThrow does not throw on a new ordinary object");
     define(report, "slots", memory.slots);
     define(report, "liveRows", memory.live_rows);

@@ -1244,16 +1244,19 @@ impl KeyframeEffect {
             //     prototype of the object defines.
             let set = |key: &PropertyKey, value: Value| object.create_data_property_or_throw(vm, key, value);
             set(
-                &PropertyKey::from_utf8("offset"),
+                const { &PropertyKey::from_constant_string("offset") },
                 keyframe.offset.map_or(Value::NULL, Value::from_f64),
             )?;
             set(
-                &PropertyKey::from_utf8("computedOffset"),
+                const { &PropertyKey::from_constant_string("computedOffset") },
                 Value::from_f64(keyframe.computed_offset),
             )?;
-            set(&PropertyKey::from_utf8("easing"), string(keyframe.easing))?;
             set(
-                &PropertyKey::from_utf8("composite"),
+                const { &PropertyKey::from_constant_string("easing") },
+                string(keyframe.easing),
+            )?;
+            set(
+                const { &PropertyKey::from_constant_string("composite") },
                 string(Utf16String::from_ascii(keyframe.composite.as_bytes())),
             )?;
             for (key, value) in keyframe.properties {

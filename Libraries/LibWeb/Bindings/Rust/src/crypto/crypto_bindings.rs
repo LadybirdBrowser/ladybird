@@ -107,14 +107,14 @@ pub(crate) fn encapsulated_bits(
 
     object.create_data_property(
         vm,
-        &PropertyKey::from_utf8("sharedKey"),
+        const { &PropertyKey::from_constant_string("sharedKey") },
         array_buffer(vm, realm, &encapsulated_bits.shared_key),
         None,
         None,
     )?;
     object.create_data_property(
         vm,
-        &PropertyKey::from_utf8("ciphertext"),
+        const { &PropertyKey::from_constant_string("ciphertext") },
         array_buffer(vm, realm, &encapsulated_bits.ciphertext),
         None,
         None,
@@ -133,7 +133,7 @@ pub(crate) fn encapsulated_key(
 
         object.create_data_property(
             vm,
-            &PropertyKey::from_utf8("sharedKey"),
+            const { &PropertyKey::from_constant_string("sharedKey") },
             Value::from_object(wrap(cx, encapsulated_key.shared_key)),
             None,
             None,
@@ -141,7 +141,7 @@ pub(crate) fn encapsulated_key(
 
         object.create_data_property(
             vm,
-            &PropertyKey::from_utf8("ciphertext"),
+            const { &PropertyKey::from_constant_string("ciphertext") },
             array_buffer(vm, realm, &encapsulated_key.ciphertext),
             None,
             None,
@@ -161,12 +161,12 @@ pub(crate) fn crypto_key_pair(
         let object = create_dictionary_object(cx);
         object.create_data_property_or_throw(
             vm,
-            &PropertyKey::from_utf8("publicKey"),
+            const { &PropertyKey::from_constant_string("publicKey") },
             Value::from_object(wrap(cx, public_key)),
         )?;
         object.create_data_property_or_throw(
             vm,
-            &PropertyKey::from_utf8("privateKey"),
+            const { &PropertyKey::from_constant_string("privateKey") },
             Value::from_object(wrap(cx, private_key)),
         )?;
         Ok(Value::from_object(object))

@@ -41,7 +41,7 @@ pub extern "C" fn web_webidl_create_native_callback(
             Ok(Value::UNDEFINED)
         },
         0,
-        &PropertyKey::from_utf8(""),
+        const { &PropertyKey::from_constant_string("") },
         Some(settings_object.realm()),
         None,
         None,

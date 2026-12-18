@@ -138,7 +138,7 @@ pub(crate) fn define_setlike_properties(
     prototype.define_direct_property(
         vm,
         &PropertyKey::from(vm.well_known_symbols().iterator),
-        prototype.get_without_side_effects(vm, &PropertyKey::from_utf8("values")),
+        prototype.get_without_side_effects(vm, const { &PropertyKey::from_constant_string("values") }),
         PropertyAttributes::new(Attribute::CONFIGURABLE | Attribute::WRITABLE),
     );
     define_operation(vm, realm, prototype, "forEach", for_each, 1);

@@ -46,7 +46,7 @@ pub(crate) fn host_get_import_meta_properties(
         module_script,
         resolve_steps,
         1,
-        &PropertyKey::from_utf8("resolve"),
+        const { &PropertyKey::from_constant_string("resolve") },
         Some(realm),
         None,
         None,
@@ -56,11 +56,11 @@ pub(crate) fn host_get_import_meta_properties(
     //    resolveFunction } ».
     let meta = MarkedVec::new(vm);
     meta.push((
-        PropertyKey::from_utf8("url"),
+        const { PropertyKey::from_constant_string("url") },
         Value::from_string(PrimitiveString::create(vm, url_string)),
     ));
     meta.push((
-        PropertyKey::from_utf8("resolve"),
+        const { PropertyKey::from_constant_string("resolve") },
         Value::from_object(resolve_function.upcast::<Object>()),
     ));
     meta

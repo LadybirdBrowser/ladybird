@@ -312,7 +312,7 @@ pub(crate) unsafe fn initialize_location_object(wrapper: *mut JSObject) {
     let realm = wrapper.shape().realm();
 
     // 2. Let valueOf be location's relevant realm.[[Intrinsics]].[[%Object.prototype.valueOf%]].
-    let value_of_key = PropertyKey::from_utf8("valueOf");
+    let value_of_key = const { PropertyKey::from_constant_string("valueOf") };
     let value_of_function = realm
         .intrinsics()
         .object_prototype(vm)

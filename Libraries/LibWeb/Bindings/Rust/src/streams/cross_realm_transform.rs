@@ -67,7 +67,7 @@ fn add_handlers<C: Trace + Copy + 'static>(
             Ok(Value::UNDEFINED)
         },
         1,
-        &PropertyKey::from_utf8(""),
+        const { &PropertyKey::from_constant_string("") },
         Some(realm),
         None,
         None,
@@ -84,7 +84,7 @@ fn add_handlers<C: Trace + Copy + 'static>(
             Ok(Value::UNDEFINED)
         },
         1,
-        &PropertyKey::from_utf8(""),
+        const { &PropertyKey::from_constant_string("") },
         Some(realm),
         None,
         None,

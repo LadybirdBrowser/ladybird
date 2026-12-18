@@ -172,7 +172,7 @@ fn mirror_promise_for_world_of_call(cx: &CallContext, promise: Gc<Promise>, kind
         }
         PromiseState::Pending => {
             // NB: The reactions run in the realm of the mirror, which they capture.
-            let name = PropertyKey::from_utf8("");
+            let name = const { PropertyKey::from_constant_string("") };
             let on_fulfilled = NativeFunction::create(
                 vm,
                 mirror,
