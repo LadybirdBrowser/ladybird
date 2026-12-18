@@ -305,6 +305,15 @@ pub(crate) fn report_exception_at(
             }
             let stack = error_data.stack_string(CompactTraceback::Yes);
             ak::warnln!("{}", escape_for_terminal(&utf8(&stack)));
+            let site = object
+                .shape()
+                .realm()
+                .embedder_data::<crate::bindings::realm_data::RealmData>()
+                .and_then(|data| data.extension_request_sites.get())
+                .and_then(|sites| sites.weak_map_get(value.as_cell()))
+                .filter(|site| site.is_object())
+                .map(|site| site.as_object());
+            let error_data = site.as_ref().and_then(|site| site.error_data()).unwrap_or(error_data);
             console.report_exception(
                 Utf16View::of_string(&exception_name),
                 Utf16View::of_string(&exception_message),

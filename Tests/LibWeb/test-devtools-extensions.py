@@ -25,6 +25,8 @@ class Client(Connection):
 
     def receive(self):
         packet = super().receive()
+        if packet.get("error"):
+            raise AssertionError(packet)
         if packet.get("type") == "tabListChanged":
             self.tabs_changed = True
         if packet.get("type") == "resources-available-array":
@@ -68,7 +70,7 @@ def check_console(client):
     client.evaluate(target, 'postMessage("live", "*")')
     while not any("live" in entry.get("arguments", []) for entry in client.resources):
         client.receive()
-    while sum("pageError" in entry for entry in client.resources) < 5:
+    while sum("pageError" in entry for entry in client.resources) < 6:
         client.receive()
     logs = [entry for entry in client.resources if "arguments" in entry]
     assert logs[0]["arguments"] == ["before"] and logs[-2]["arguments"] == ["after"], logs
@@ -97,7 +99,8 @@ def check_console(client):
     assert "export { value }" in client.request(source["actor"], "source")["source"]
     expected = {
         "isolated rejection": (True, 16),
-        "isolated throw": (False, 22),
+        "isolated throw": (False, 23),
+        "Could not establish connection. Receiving end does not exist.": (True, 21),
         "plain rejection": (True, 17),
         "plain throw": (False, 19),
     }
