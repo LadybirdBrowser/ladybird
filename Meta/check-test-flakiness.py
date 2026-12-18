@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -20,6 +21,8 @@ from typing import Optional
 
 TEST_ROOT_RELATIVE = Path("Tests")
 WEB_TEST_ROOT_RELATIVE = TEST_ROOT_RELATIVE / "LibWeb"
+# CI uploads the test-dumps directory of test-web as an artifact.
+TIMED_OUT_RUNS_RELATIVE = WEB_TEST_ROOT_RELATIVE / "test-web" / "test-dumps" / "flakiness-timeouts"
 HARNESS_STATUS_POLL_INTERVAL_SECONDS = 0.1
 PROCESS_TERMINATION_TIMEOUT_SECONDS = 5
 SUITE_LIST_TIMEOUT_SECONDS = 60
@@ -354,6 +357,13 @@ def harness_status_has_timeout(harness_status_path):
     return (harness_status_count(harness_status_path, "timeout") or 0) > 0
 
 
+def read_harness_status(harness_status_path):
+    try:
+        return harness_status_path.read_text(errors="replace")
+    except OSError:
+        return None
+
+
 @dataclass
 class WebTest:
     name: str
@@ -363,6 +373,22 @@ class WebTest:
     @property
     def repeat(self):
         return self.args.repeat
+
+    def keep_timed_out_run(self, level, results_dir, status, stdout, stderr):
+        directory_name = re.sub(r"[^A-Za-z0-9._-]+", "_", self.name)
+        digest = hashlib.sha256(self.name.encode()).hexdigest()[:8]
+        kept_dir = self.args.build_dir / TIMED_OUT_RUNS_RELATIVE / f"{directory_name}-{digest}-j{level}"
+        try:
+            shutil.rmtree(kept_dir, ignore_errors=True)
+            shutil.copytree(results_dir, kept_dir)
+            (kept_dir / "test-web.stdout.txt").write_text(stdout or "")
+            (kept_dir / "test-web.stderr.txt").write_text(stderr or "")
+        except OSError as error:
+            log(f"  {self.name} at -j{level}: could not keep the results of the run that timed out: {error}")
+            return
+        log(f"  {self.name} at -j{level}: timed out, with its results kept in {kept_dir}")
+        if status:
+            log("\n".join(f"    {line}" for line in status.splitlines()))
 
     def run(self, level, deadline):
         results_dir = self.results_root / f"j{level}"
@@ -397,6 +423,7 @@ class WebTest:
             start_new_session=True,
         )
         detected_timeout = False
+        status_at_timeout = None
         try:
             while True:
                 remaining = None if deadline is None else deadline - time.monotonic()
@@ -415,6 +442,7 @@ class WebTest:
                 except subprocess.TimeoutExpired:
                     if harness_status_has_timeout(results_dir / "harness-status.txt"):
                         detected_timeout = True
+                        status_at_timeout = read_harness_status(results_dir / "harness-status.txt")
                         stdout, stderr = terminate_process(process)
                         break
         except BaseException:
@@ -430,6 +458,7 @@ class WebTest:
         results = load_results(results_path)
         if results is None:
             if detected_timeout:
+                self.keep_timed_out_run(level, results_dir, status_at_timeout, stdout, stderr)
                 return LevelResult(level=level, repeat=self.repeat, runs=None, failures=1, timed_out=True)
             log(stdout)
             log(stderr)
@@ -446,6 +475,9 @@ class WebTest:
             if name == result_name or ("?" not in self.name and name.startswith(result_name + "@")):
                 failures += 1
                 timed_out = timed_out or entry.get("result") == "Timeout"
+        if timed_out:
+            status = status_at_timeout or read_harness_status(results_dir / "harness-status.txt")
+            self.keep_timed_out_run(level, results_dir, status, stdout, stderr)
         return LevelResult(level=level, repeat=self.repeat, runs=runs, failures=failures, timed_out=timed_out)
 
 
