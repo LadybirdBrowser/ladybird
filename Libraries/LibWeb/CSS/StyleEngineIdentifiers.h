@@ -26,11 +26,6 @@ constexpr bool style_node_is_text(StyleNodeID style_node_id)
     return style_node_id.value() & text_style_node_bit;
 }
 
-constexpr u32 style_node_index(StyleNodeID style_node_id)
-{
-    return style_node_id.value() & ~text_style_node_bit;
-}
-
 static_assert(sizeof(StyleNodeID) == sizeof(u32));
 static_assert(alignof(StyleNodeID) == alignof(u32));
 static_assert(sizeof(StyleAtomID) == sizeof(u32));
