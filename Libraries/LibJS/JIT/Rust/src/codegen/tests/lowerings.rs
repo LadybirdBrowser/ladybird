@@ -3087,12 +3087,17 @@ extern "C" fn fake_native_getter(_vm: u64) -> FakeNativeResult {
 
 #[test]
 fn get_by_id_reads_direct_getter_wrappers_inline() {
-    get_by_id_reads_direct_getter_wrappers_inline_from(false);
+    get_by_id_reads_direct_getter_wrappers_inline_from(false, false);
 }
 
 #[test]
 fn get_by_id_reads_direct_getter_wrappers_of_compressed_fields_inline() {
-    get_by_id_reads_direct_getter_wrappers_inline_from(true);
+    get_by_id_reads_direct_getter_wrappers_inline_from(true, false);
+}
+
+#[test]
+fn get_by_id_reads_direct_getter_wrappers_with_a_receiver_wrapper_inline() {
+    get_by_id_reads_direct_getter_wrappers_inline_from(true, true);
 }
 
 fn read_direct_getter(
@@ -3186,6 +3191,7 @@ fn direct_getters_check_the_receiver_even_when_the_lookup_is_megamorphic() {
         },
         field: DirectGetterField::immutable(2, FieldKind::Uint16),
         wrappers: Default::default(),
+        receiver_wrapper: None,
     };
     let get = |fake: &FakeCachedObject, kind| read_direct_getter(fake, &[(function, fields)], kind, None);
     // The cache has one recent entry, two tables of 16 entries each and a word of counters.
@@ -3295,6 +3301,7 @@ fn property_cache_uses_the_field_of_the_matching_getter() {
         },
         field: DirectGetterField::new(offset, FieldKind::Uint16),
         wrappers: Default::default(),
+        receiver_wrapper: None,
     };
     let read = || {
         read_direct_getter(
@@ -3462,6 +3469,7 @@ fn cached_direct_getters_need_a_current_value_or_a_fixed_field() {
             },
             field: DirectGetterField::new(8, FieldKind::IndexedLength),
             wrappers: Default::default(),
+            receiver_wrapper: None,
         };
         instruction_result(run_direct_getter(
             &fake,
@@ -3508,6 +3516,7 @@ fn floating_point_getters_box_numbers_just_like_arithmetic() {
             },
             field: DirectGetterField::new(0, value),
             wrappers: Default::default(),
+            receiver_wrapper: None,
         };
         fake.object[10] = core::ptr::from_ref(&bits) as u64;
         // Exercise both an unboxed load and the tagged result of the accessor call's inline path.
@@ -3545,6 +3554,7 @@ fn direct_getters_check_the_host_class_and_unsigned_range() {
             },
             field,
             wrappers: Default::default(),
+            receiver_wrapper: None,
         };
         read_direct_getter(&fake, &[(function, fields)], PropertyCacheKind::Monomorphic, exit)
     };
@@ -3601,14 +3611,15 @@ fn direct_getters_check_the_host_class_and_unsigned_range() {
     std::hint::black_box((&accessor, &implementation, &parent_class, &host_class));
 }
 
-fn get_by_id_reads_direct_getter_wrappers_inline_from(compressed_field: bool) {
+fn get_by_id_reads_direct_getter_wrappers_inline_from(compressed_field: bool, receiver_wrapper: bool) {
     use crate::snapshot::{DirectGetter, DirectGetterField, FieldKind, PropertyCacheKind, WrapperOffsets};
 
     // A wrapper whose implementation is in its word 10, with an accessor
     // property 1 whose getter reads the implementation's word 2 (or, as a
     // compressed pointer, the high half of it), and the main world wrapper
     // of that through the implementation's word 1 and the weak reference's
-    // word 1.
+    // word 1. With `receiver_wrapper`, the wrapper's own implementation holds
+    // it in word 1 directly.
     let function = low_cell(&[0; 4]);
     let mut accessor = vec![0u64; 3];
     accessor[1] = compressed(function);
@@ -3623,7 +3634,12 @@ fn get_by_id_reads_direct_getter_wrappers_inline_from(compressed_field: bool) {
         result_implementation.as_ptr() as u64
     };
     let mut weak = vec![0, fake.object.as_ptr() as u64];
-    let mut implementation = vec![0, weak.as_ptr() as u64, result_implementation_field];
+    let wrapper_field = if receiver_wrapper {
+        fake.object.as_ptr() as u64
+    } else {
+        weak.as_ptr() as u64
+    };
+    let mut implementation = vec![0, wrapper_field, result_implementation_field];
     fake.object[1] = u64::from(FLAG_IS_PLATFORM_OBJECT);
     fake.object[9] = 0x1234;
     fake.object[10] = implementation.as_ptr() as u64;
@@ -3642,6 +3658,7 @@ fn get_by_id_reads_direct_getter_wrappers_inline_from(compressed_field: bool) {
             main_world_wrapper: 8,
             weak_impl_value: 8,
         },
+        receiver_wrapper: receiver_wrapper.then_some(8),
     };
     let get = |fake: &FakeCachedObject, exit| {
         read_direct_getter(fake, &[(function, fields)], PropertyCacheKind::Monomorphic, exit)
@@ -3673,8 +3690,13 @@ fn get_by_id_reads_direct_getter_wrappers_inline_from(compressed_field: bool) {
     result_weak[1] = 0;
     check(&fake, EXITED);
     result_weak[1] = result.as_ptr() as u64;
-    weak[1] = 0x8000;
+    if receiver_wrapper {
+        implementation[1] = 0x8000;
+    } else {
+        weak[1] = 0x8000;
+    }
     check(&fake, EXITED);
+    implementation[1] = wrapper_field;
     weak[1] = fake.object.as_ptr() as u64;
     fake.object[1] = 0;
     check(&fake, EXITED);

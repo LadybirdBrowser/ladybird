@@ -1053,6 +1053,7 @@ pub(crate) fn node_direct_getter(class: NodeClassId, field: Field) -> DirectGett
         },
         field,
         wrappers: WRAPPERS,
+        receiver_wrapper: None,
     }
 }
 
@@ -1067,6 +1068,7 @@ pub(crate) fn wrappable_direct_getter(class: &'static JSHostClass, field: Field)
         },
         field,
         wrappers: WRAPPERS,
+        receiver_wrapper: None,
     }
 }
 
@@ -1083,6 +1085,7 @@ pub(crate) fn rust_direct_getter<T: Interface>(mut field: Field, subclasses: boo
         },
         field,
         wrappers: WRAPPERS,
+        receiver_wrapper: Some(direct_getters::RUST_MAIN_WORLD_WRAPPER_OFFSET as u32),
     }
 }
 

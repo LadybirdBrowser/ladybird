@@ -16,6 +16,7 @@ pub struct DirectGetter {
     pub class: DirectGetterClass,
     pub field: DirectGetterField,
     pub wrappers: WrapperOffsets,
+    pub receiver_wrapper: Option<u32>,
 }
 
 /// The receiver must have the given host class, or an implementation in the given id range.

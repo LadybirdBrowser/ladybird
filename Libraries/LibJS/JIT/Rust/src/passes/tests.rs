@@ -427,6 +427,7 @@ fn direct_getter(field: crate::snapshot::DirectGetterField) -> &'static crate::s
         },
         wrapper_implementation: 8,
         wrappers: Default::default(),
+        receiver_wrapper: None,
         field,
     })
 }

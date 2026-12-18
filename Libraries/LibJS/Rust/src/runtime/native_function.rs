@@ -854,6 +854,7 @@ impl DirectGetterFunction {
         let aligned = |offset: u32| offset.is_multiple_of(size_of::<usize>() as u32);
         assert!(aligned(descriptor.wrapper_implementation));
         assert!(aligned(descriptor.wrappers.main_world_wrapper) && aligned(descriptor.wrappers.weak_impl_value));
+        assert!(descriptor.receiver_wrapper.is_none_or(aligned));
         let ids = descriptor.class.ids;
         assert_ne!(
             ids.first != 0,
