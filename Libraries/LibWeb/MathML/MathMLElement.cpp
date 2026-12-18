@@ -36,14 +36,29 @@ void MathMLElement::attribute_changed(Utf16FlyString const& local_name, Optional
         element_event_handler_attribute_changed(local_name, value);
 
     // NB: These attributes are read by the layout of the element's box.
-    if (old_value != value && !namespace_.has_value()
-        && local_name.is_one_of(AttributeNames::width, AttributeNames::height, AttributeNames::depth, AttributeNames::lspace, AttributeNames::rspace,
-            AttributeNames::voffset, AttributeNames::linethickness, AttributeNames::minsize, AttributeNames::maxsize, AttributeNames::form,
-            AttributeNames::stretchy, AttributeNames::symmetric, AttributeNames::largeop, AttributeNames::movablelimits, AttributeNames::accent,
-            AttributeNames::accentunder)) {
-        if (style_node_id() != 0)
-            DOM::RustFFI::rust_mathml_publish_attribute_facts(document().layout_node_arena().host(), this);
-        set_needs_layout_update(DOM::SetNeedsLayoutReason::MathMLAttributeChange);
+    if (old_value != value && !namespace_.has_value()) {
+        switch (local_name.raw_identity()) {
+        case AttributeNames::width.raw_identity():
+        case AttributeNames::height.raw_identity():
+        case AttributeNames::depth.raw_identity():
+        case AttributeNames::lspace.raw_identity():
+        case AttributeNames::rspace.raw_identity():
+        case AttributeNames::voffset.raw_identity():
+        case AttributeNames::linethickness.raw_identity():
+        case AttributeNames::minsize.raw_identity():
+        case AttributeNames::maxsize.raw_identity():
+        case AttributeNames::form.raw_identity():
+        case AttributeNames::stretchy.raw_identity():
+        case AttributeNames::symmetric.raw_identity():
+        case AttributeNames::largeop.raw_identity():
+        case AttributeNames::movablelimits.raw_identity():
+        case AttributeNames::accent.raw_identity():
+        case AttributeNames::accentunder.raw_identity():
+            if (style_node_id() != 0)
+                DOM::RustFFI::rust_mathml_publish_attribute_facts(document().layout_node_arena().host(), this);
+            set_needs_layout_update(DOM::SetNeedsLayoutReason::MathMLAttributeChange);
+            break;
+        }
     }
 
     // NB: libweb_rust keeps the url of a MathML a element, see Rust/src/html/hyperlink.rs.

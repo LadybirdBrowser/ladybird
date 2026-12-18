@@ -95,18 +95,26 @@ void HTMLTrackElement::attribute_changed(Utf16FlyString const& name, Optional<Ut
     auto attribute_changed = [&](TrackElementAttribute attribute) {
         web_rust_html_track_element_attribute_changed(m_track.ptr(), attribute, value.has_value() ? value->raw_identity() : 0);
     };
-    if (name == HTML::AttributeNames::kind)
+    switch (name.raw_identity()) {
+    case HTML::AttributeNames::kind.raw_identity():
         attribute_changed(TrackElementAttribute::Kind);
-    else if (name == HTML::AttributeNames::label)
+        break;
+    case HTML::AttributeNames::label.raw_identity():
         attribute_changed(TrackElementAttribute::Label);
-    else if (name == HTML::AttributeNames::srclang)
+        break;
+    case HTML::AttributeNames::srclang.raw_identity():
         attribute_changed(TrackElementAttribute::Srclang);
-    else if (name == HTML::AttributeNames::src)
+        break;
+    case HTML::AttributeNames::src.raw_identity():
         attribute_changed(TrackElementAttribute::Src);
-    else if (name == HTML::AttributeNames::id)
+        break;
+    case HTML::AttributeNames::id.raw_identity():
         attribute_changed(TrackElementAttribute::Id);
-    else if (name == HTML::AttributeNames::default_)
+        break;
+    case HTML::AttributeNames::default_.raw_identity():
         attribute_changed(TrackElementAttribute::Default);
+        break;
+    }
 }
 
 static void* text_tracks_of_media_element(DOM::Node* node)
