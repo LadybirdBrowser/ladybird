@@ -327,9 +327,12 @@ def rust_attribute_definition(interface: Interface, attribute: RustAttribute, co
         fields = direct_getter_fields(interface, attribute.attribute, context)
         if "LegacyUnforgeable" in extended_attributes:
             cached = "true" if "CachedAttribute" in extended_attributes else "false"
+            interface_name = (
+                "INTERFACE_NAME" if is_implemented_in_rust(interface) else cpp_interface_name_constant(interface)
+            )
             return (
                 f"crate::bindings::intrinsics::define_unforgeable_attribute(vm, realm, prototype, "
-                f'{cpp_interface_name_constant(interface)}, "{name}", {getter}, {setter}, {cached}, Some({fields}));'
+                f'{interface_name}, "{name}", {getter}, {setter}, {cached}, Some({fields}));'
             )
         return f'define_direct_getter_attribute(vm, realm, prototype, "{name}", || ({getter}, {fields}), {setter});'
     if attribute.is_cached:
@@ -590,10 +593,22 @@ def has_unforgeable_attributes(interface: Interface) -> bool:
     return any("LegacyUnforgeable" in attribute.extended_attributes for attribute in interface.regular_attributes)
 
 
-def cpp_unforgeable_attribute_interfaces(interface: Interface, context: GenerationContext) -> list[Interface]:
-    return [
-        ancestor for ancestor in reversed(context.inheritance_stack(interface)) if has_unforgeable_attributes(ancestor)
-    ]
+def unforgeable_attributes_interface_name(interface: Interface, context: GenerationContext) -> Optional[str]:
+    """The Rust constant of the name of the interface whose unforgeable attributes the bindings define on each new
+    wrapper of an interface implemented in Rust, if any."""
+    interfaces = [ancestor for ancestor in context.inheritance_stack(interface) if has_unforgeable_attributes(ancestor)]
+    if not interfaces:
+        return None
+    if len(interfaces) > 1:
+        raise UnsupportedByRustBindings(
+            f"{interface.path}: {interface.name} has the unforgeable attributes of several interfaces, which the Rust "
+            "bindings do not handle yet"
+        )
+    if interfaces[0] is interface:
+        return "INTERFACE_NAME"
+    if is_implemented_in_rust(interfaces[0]):
+        return f"super::{rust_module_name(interfaces[0])}::INTERFACE_NAME"
+    return cpp_interface_name_constant(interfaces[0])
 
 
 # Rust side
@@ -1560,13 +1575,9 @@ def write_rust_interface(
         inherited_interface_name = f"Some(super::{rust_module_name(parent)}::INTERFACE_NAME)"
     else:
         inherited_interface_name = f"Some({cpp_interface_name_constant(parent)})"
-    cpp_ancestor = parent
-    while cpp_ancestor is not None and is_implemented_in_rust(cpp_ancestor):
-        cpp_ancestor = context.interfaces.get(cpp_ancestor.parent_name)
+    unforgeable_attributes_interface = unforgeable_attributes_interface_name(interface, context)
     unforgeable_attributes_interface = (
-        f"Some({cpp_interface_name_constant(cpp_ancestor)})"
-        if cpp_ancestor is not None and cpp_unforgeable_attribute_interfaces(cpp_ancestor, context)
-        else "None"
+        f"Some({unforgeable_attributes_interface})" if unforgeable_attributes_interface is not None else "None"
     )
     method_documentation = "".join(
         f"/// - `{signature}`\n" for signature in implementation_method_signatures(context, interface, members)
@@ -1653,6 +1664,19 @@ def write_rust_interface(
     for operation_set in members.static_operation_sets:
         write_rust_operation_set(out, context, interface, operation_set, write_rust_static_operation)
 
+    if has_unforgeable_attributes(interface):
+        definitions = "".join(
+            f"        {rust_attribute_definition(interface, attribute, context)}\n"
+            for attribute in members.attributes
+            if "LegacyUnforgeable" in attribute.attribute.extended_attributes
+        )
+        out.write(
+            f"""
+    pub(crate) fn define_unforgeable_attributes(vm: &Vm, realm: Gc<Realm>, prototype: Gc<Object>) {{
+{definitions}    }}
+"""
+        )
+
     out.write(
         f"""
     /// Defines the properties of the interface prototype object.
@@ -1666,6 +1690,8 @@ def write_rust_interface(
         if isinstance(attribute, str):
             out.write(f'        define_unimplemented_property(vm, prototype, "{attribute}");\n')
             recorded_unimplemented_names.append(attribute)
+            continue
+        if "LegacyUnforgeable" in attribute.attribute.extended_attributes:
             continue
         name = attribute.attribute.name
         if isinstance(attribute, RustReflectedAttribute):

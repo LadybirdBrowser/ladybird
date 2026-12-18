@@ -473,7 +473,11 @@ class RustMembers:
     def property_names(self) -> List[str]:
         """The identifiers of the members that the interface prototype object has a property for, in the order of
         their definition."""
-        names = [attribute.attribute.name for attribute in self.attributes_in_order if not isinstance(attribute, str)]
+        names = [
+            attribute.attribute.name
+            for attribute in self.attributes_in_order
+            if not isinstance(attribute, str) and "LegacyUnforgeable" not in attribute.attribute.extended_attributes
+        ]
         names.extend(operation_set.name for operation_set in self.operation_sets)
         if self.stringifier is not None:
             names.append("toString")
@@ -701,10 +705,6 @@ def rust_members(interface: Interface) -> RustMembers:
             continue
         if "CachedAccessor" in attribute.extended_attributes and not attribute.readonly:
             fail(f"its attribute {attribute.name} is [CachedAccessor] and not read only")
-        if "LegacyUnforgeable" in attribute.extended_attributes and is_implemented_in_rust(interface):
-            fail(
-                f"its attribute {attribute.name} is [LegacyUnforgeable], which only a member of a C++ interface can be"
-            )
         if "CachedAttribute" in attribute.extended_attributes and (
             "LegacyUnforgeable" not in attribute.extended_attributes or not attribute.readonly
         ):
