@@ -254,10 +254,6 @@ def checked_direct_getter_field(
     module = "libweb_rust::dom::direct_getters"
     result = member.type if isinstance(member, Attribute) else member.return_type
     if all(member_type.name in context.interfaces for member_type in result.flattened_member_types()):
-        if is_implemented_in_rust(interface):
-            raise RuntimeError(
-                f"[DirectGetter] on {interface.name}.{member.name} cannot return a wrapper from Rust host data"
-            )
         if cpp_offset is not None:
             return f"{module}::Field::new(unsafe {{ {cpp_offset} }}, {module}::FieldKind::Pointer)"
         pattern = "Pointer | CompressedPointer"
@@ -299,8 +295,13 @@ def direct_getter_fields(
     """The implementation describes the field. The interface determines how to check and unwrap the receiver."""
     value = checked_direct_getter_field(interface, member, context, cpp_offset)
     if is_implemented_in_rust(interface):
-        subclasses = "true" if inheriting_interfaces(interface, context) else "false"
-        descriptor = f"rust_direct_getter::<Implementation>({value}, {subclasses})"
+        inheriting = inheriting_interfaces(interface, context)
+        subclasses = " && ".join(
+            f"<{rust_interface_path(other)} as "
+            f"Inherits<{rust_interface_path(context.interfaces[other.parent_name])}>>::PARENT_IS_AT_START"
+            for other in inheriting
+        )
+        descriptor = f"rust_direct_getter::<Implementation>({value}, {subclasses or 'false'})"
     else:
         node_class = node_class_name(interface, context)
         if node_class is not None:

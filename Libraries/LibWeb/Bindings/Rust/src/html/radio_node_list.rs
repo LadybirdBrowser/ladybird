@@ -33,6 +33,8 @@ const _: () = assert!(offset_of!(RadioNodeList, parent) == 0);
 impl Wrappable for RadioNodeList {}
 
 impl Inherits<NodeList> for RadioNodeList {
+    const PARENT_IS_AT_START: bool = offset_of!(Self, parent) == 0;
+
     fn parent(&self) -> &NodeList {
         &self.parent
     }
