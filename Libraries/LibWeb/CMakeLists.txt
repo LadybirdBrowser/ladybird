@@ -78,7 +78,6 @@ set(SOURCES
     CSS/Parser/RustValueParsing.cpp
     CSS/Parser/RustSyntaxParsing.cpp
     CSS/Parser/SelectorParsing.cpp
-    CSS/Resolution.cpp
     CSS/Screen.cpp
     CSS/Selector.cpp
     CSS/Serialize.cpp

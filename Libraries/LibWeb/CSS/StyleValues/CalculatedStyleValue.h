@@ -13,7 +13,6 @@
 #include <LibWeb/CSS/NumericRange.h>
 #include <LibWeb/CSS/NumericType.h>
 #include <LibWeb/CSS/Percentage.h>
-#include <LibWeb/CSS/Resolution.h>
 #include <LibWeb/CSS/StyleValues/StyleValue.h>
 
 namespace Web::CSS {
@@ -37,8 +36,6 @@ public:
 
     bool resolves_to_percentage() const { return resolved_type().matches_percentage(); }
     Optional<Percentage> resolve_percentage(CalculationResolutionContext const&) const;
-
-    Optional<Resolution> resolve_resolution(CalculationResolutionContext const&) const;
 
     bool resolves_to_number() const { return resolved_type().matches_number(calculation_context().percentages_resolve_as); }
     Optional<double> resolve_number(CalculationResolutionContext const&) const;
