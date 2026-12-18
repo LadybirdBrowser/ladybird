@@ -473,25 +473,31 @@ void SVGElement::removed_from(IsSubtreeRoot is_subtree_root, Node* old_ancestor,
 
 void SVGElement::register_resource_box_referencing_element(Badge<DOM::CommitMessages>, DOM::Element& referencing_element)
 {
-    m_resource_box_referencing_elements.remove_all_matching([&](auto& weak_element) {
+    if (!m_resource_box_referencing_elements)
+        m_resource_box_referencing_elements = make<Vector<GC::Weak<DOM::Element>>>();
+    m_resource_box_referencing_elements->remove_all_matching([&](auto& weak_element) {
         return !weak_element || weak_element == &referencing_element;
     });
-    m_resource_box_referencing_elements.append(referencing_element);
+    m_resource_box_referencing_elements->append(referencing_element);
 }
 
 void SVGElement::mark_resource_box_referencing_elements_for_layout_tree_update()
 {
-    for (auto& weak_referencing_element : m_resource_box_referencing_elements) {
+    if (!m_resource_box_referencing_elements)
+        return;
+    for (auto& weak_referencing_element : *m_resource_box_referencing_elements) {
         if (auto referencing_element = weak_referencing_element.ptr())
             referencing_element->set_needs_layout_tree_update(true, DOM::SetNeedsLayoutTreeUpdateReason::SVGResourceElementRemoved);
     }
-    m_resource_box_referencing_elements.clear();
+    m_resource_box_referencing_elements->clear();
 }
 
 void SVGElement::mark_resource_box_referencing_elements_for_content_change()
 {
-    m_resource_box_referencing_elements.remove_all_matching([](auto& weak_element) { return !weak_element; });
-    for (auto& weak_referencing_element : m_resource_box_referencing_elements)
+    if (!m_resource_box_referencing_elements)
+        return;
+    m_resource_box_referencing_elements->remove_all_matching([](auto& weak_element) { return !weak_element; });
+    for (auto& weak_referencing_element : *m_resource_box_referencing_elements)
         weak_referencing_element->set_needs_layout_tree_update(true, DOM::SetNeedsLayoutTreeUpdateReason::SVGResourceContentChange);
 }
 
@@ -509,7 +515,9 @@ void SVGElement::update_boxes_clipped_by_enclosing_clip_path_after_style_change(
         auto* clip_path = as_if<SVGClipPathElement>(*node);
         if (!clip_path)
             continue;
-        for (auto& weak_referencing_element : clip_path->m_resource_box_referencing_elements) {
+        if (!clip_path->m_resource_box_referencing_elements)
+            continue;
+        for (auto& weak_referencing_element : *clip_path->m_resource_box_referencing_elements) {
             if (auto referencing_element = weak_referencing_element.ptr())
                 document().schedule_accumulated_visual_context_update(read, *referencing_element, DOM::Document::AccumulatedVisualContextUpdateScope::Structure);
         }
@@ -518,8 +526,10 @@ void SVGElement::update_boxes_clipped_by_enclosing_clip_path_after_style_change(
 
 void SVGElement::mark_resource_box_referencing_elements_for_layout_update()
 {
-    m_resource_box_referencing_elements.remove_all_matching([](auto& weak_element) { return !weak_element; });
-    for (auto& weak_referencing_element : m_resource_box_referencing_elements)
+    if (!m_resource_box_referencing_elements)
+        return;
+    m_resource_box_referencing_elements->remove_all_matching([](auto& weak_element) { return !weak_element; });
+    for (auto& weak_referencing_element : *m_resource_box_referencing_elements)
         weak_referencing_element->set_needs_layout_update(DOM::SetNeedsLayoutReason::SVGResourceElementAttributeChange);
 }
 
