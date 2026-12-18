@@ -14,39 +14,19 @@ use std::rc::Rc;
 use ak::Utf16String;
 use libjs_rust::api::{GcRefCell, MarkedVec, Trace, Vm};
 
+use super::media_stream_track::{AnyMediaStreamTrack, MediaStreamTrackKind};
 use super::media_stream_track_event::MediaStreamTrackEvent;
 use crate::bindings::WebIdlResult;
-use crate::bindings::conversions::CppInterface;
-use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
 use crate::crypto::crypto::generate_random_uuid;
-use crate::css::css_rule::wrap_cpp_cell;
 use crate::dom::event::EventInit;
 
 unsafe extern "C" {
-    pub(super) fn web_media_stream_track_kind_is(track: *mut c_void, kind: TrackKind) -> bool;
-    pub(super) fn web_media_stream_track_id(track: *mut c_void) -> usize;
-    pub(super) fn web_media_stream_track_has_ended(track: *mut c_void) -> bool;
-    pub(super) fn web_media_stream_track_clone(track: *mut c_void) -> *mut c_void;
     fn web_media_stream_observer_notify(observer: *mut c_void);
     fn web_media_stream_observer_is_gone_or(observer: *mut c_void, target: *mut c_void) -> bool;
     fn web_media_stream_observer_destroy(observer: *mut c_void);
-}
-
-/// The kinds of tracks that C++ asks a stream for, as MediaStream.cpp numbers them.
-#[repr(u8)]
-#[derive(Clone, Copy, Eq, PartialEq)]
-pub(crate) enum TrackKind {
-    Any,
-    Audio,
-    Video,
-}
-
-fn track_is_of_kind(track: &CppCell, kind: TrackKind) -> bool {
-    // SAFETY: The track is live.
-    kind == TrackKind::Any || unsafe { web_media_stream_track_kind_is(track.as_ptr(), kind) }
 }
 
 /// A weak reference to an observer that C++ told the stream about, which C++ allocated and the stream owns.
@@ -67,7 +47,7 @@ pub(crate) struct MediaStream {
     #[gc(untraced)]
     id: Utf16String,
     /// The track set of the stream, in the order that the tracks were added.
-    tracks: GcRefCell<Vec<CppCell>>,
+    tracks: GcRefCell<Vec<AnyMediaStreamTrack>>,
     /// What renders the stream, which is told when tracks join or leave it.
     #[gc(untraced)]
     observers: RefCell<Vec<Rc<CppObserver>>>,
@@ -107,7 +87,7 @@ impl MediaStream {
     // https://w3c.github.io/mediacapture-main/#mediastream
     pub(crate) fn construct(
         cx: &BrandedCallContext<'_>,
-        tracks: MarkedVec<'_, CppInterface>,
+        tracks: MarkedVec<'_, AnyMediaStreamTrack>,
     ) -> WebIdlResult<Ref<Self>> {
         // 1. Let stream be a newly constructed MediaStream object.
         // 2. Initialize stream.id attribute to a newly generated value.
@@ -116,41 +96,33 @@ impl MediaStream {
         // 3. If the constructor's argument is present, run the following steps:
         // 3.1. Construct a set of tracks tracks based on the type of argument.
         // 3.2. For each MediaStreamTrack, track, in tracks:
-        for track in tracks.values().iter() {
+        for &track in tracks.values().iter() {
             // 3.2.1. If track is already in stream's track set, skip track.
             // 3.2.2. Otherwise, add track to stream's track set.
-            stream.add_track_steps(cx.vm(), track.cell());
+            stream.add_track_steps(cx.vm(), track);
         }
 
         // 4. Return stream.
         Ok(stream)
     }
 
-    /// The tracks of the kind in the track set of the stream.
-    pub(crate) fn tracks_of_kind<'vm>(&self, vm: &'vm Vm, kind: TrackKind) -> MarkedVec<'vm, CppCell> {
+    /// The tracks of the kind in the track set of the stream, or all of them without a kind.
+    pub(crate) fn tracks_of_kind<'vm>(
+        &self,
+        vm: &'vm Vm,
+        kind: Option<MediaStreamTrackKind>,
+    ) -> MarkedVec<'vm, AnyMediaStreamTrack> {
         let result = MarkedVec::new(vm);
-        for track in self.tracks.borrow().iter() {
-            if track_is_of_kind(track, kind) {
-                result.push(track.clone());
+        for &track in self.tracks.borrow().iter() {
+            if kind.is_none_or(|kind| track.kind_value() == kind) {
+                result.push(track);
             }
         }
         result
     }
 
-    fn contains(&self, track: &CppCell) -> bool {
-        self.tracks
-            .borrow()
-            .iter()
-            .any(|existing| existing.as_ptr() == track.as_ptr())
-    }
-
-    fn wrap_tracks<'vm>(&self, cx: &BrandedCallContext<'vm>, kind: TrackKind) -> MarkedVec<'vm, CppInterface> {
-        let tracks = self.tracks_of_kind(cx.vm(), kind);
-        let result = MarkedVec::with_capacity(cx.vm(), tracks.len());
-        for track in tracks.values().iter() {
-            result.push(wrap_cpp_cell(cx, track));
-        }
-        result
+    fn contains(&self, track: AnyMediaStreamTrack) -> bool {
+        self.tracks.borrow().contains(&track)
     }
 
     // https://w3c.github.io/mediacapture-main/#dom-mediastream-id
@@ -162,55 +134,55 @@ impl MediaStream {
     pub(crate) fn get_audio_tracks<'vm>(
         &self,
         cx: &BrandedCallContext<'vm>,
-    ) -> WebIdlResult<MarkedVec<'vm, CppInterface>> {
+    ) -> WebIdlResult<MarkedVec<'vm, AnyMediaStreamTrack>> {
         // The getAudioTracks method MUST return a sequence that represents a snapshot of all the MediaStreamTrack objects in this stream's track set whose [[Kind]] is equal to "audio".
-        Ok(self.wrap_tracks(cx, TrackKind::Audio))
+        Ok(self.tracks_of_kind(cx.vm(), Some(MediaStreamTrackKind::Audio)))
     }
 
     // https://w3c.github.io/mediacapture-main/#dom-mediastream-getvideotracks
     pub(crate) fn get_video_tracks<'vm>(
         &self,
         cx: &BrandedCallContext<'vm>,
-    ) -> WebIdlResult<MarkedVec<'vm, CppInterface>> {
+    ) -> WebIdlResult<MarkedVec<'vm, AnyMediaStreamTrack>> {
         // The getVideoTracks method MUST return a sequence that represents a snapshot of all the MediaStreamTrack objects in this stream's track set whose [[Kind]] is equal to "video".
-        Ok(self.wrap_tracks(cx, TrackKind::Video))
+        Ok(self.tracks_of_kind(cx.vm(), Some(MediaStreamTrackKind::Video)))
     }
 
     // https://w3c.github.io/mediacapture-main/#dom-mediastream-gettracks
-    pub(crate) fn get_tracks<'vm>(&self, cx: &BrandedCallContext<'vm>) -> WebIdlResult<MarkedVec<'vm, CppInterface>> {
+    pub(crate) fn get_tracks<'vm>(
+        &self,
+        cx: &BrandedCallContext<'vm>,
+    ) -> WebIdlResult<MarkedVec<'vm, AnyMediaStreamTrack>> {
         // The getTracks method MUST return a sequence that represents a snapshot of all the MediaStreamTrack objects in this stream's track set, regardless of [[Kind]].
-        Ok(self.wrap_tracks(cx, TrackKind::Any))
+        Ok(self.tracks_of_kind(cx.vm(), None))
     }
 
     // https://w3c.github.io/mediacapture-main/#dom-mediastream-gettrackbyid
     pub(crate) fn get_track_by_id(
         &self,
-        cx: &BrandedCallContext<'_>,
+        _: &BrandedCallContext<'_>,
         track_id: Utf16String,
-    ) -> WebIdlResult<Option<CppInterface>> {
+    ) -> WebIdlResult<Option<AnyMediaStreamTrack>> {
         // The getTrackById method MUST return either a MediaStreamTrack object from this stream's track set whose [[Id]] is equal to trackId, or null.
-        let tracks = self.tracks_of_kind(cx.vm(), TrackKind::Any);
-        for track in tracks.values().iter() {
-            // SAFETY: The track is live, and LibWeb hands over its ID.
-            let id = unsafe { Utf16String::from_raw_owned(web_media_stream_track_id(track.as_ptr())) };
-            if id == track_id {
-                return Ok(Some(wrap_cpp_cell(cx, track)));
-            }
-        }
-        Ok(None)
+        Ok(self
+            .tracks
+            .borrow()
+            .iter()
+            .copied()
+            .find(|track| *track.id_value() == track_id))
     }
 
     // https://w3c.github.io/mediacapture-main/#dom-mediastream-addtrack
-    pub(crate) fn add_track(&self, cx: &BrandedCallContext<'_>, track: CppInterface) -> WebIdlResult<()> {
-        self.add_track_steps(cx.vm(), track.cell());
+    pub(crate) fn add_track(&self, cx: &BrandedCallContext<'_>, track: AnyMediaStreamTrack) -> WebIdlResult<()> {
+        self.add_track_steps(cx.vm(), track);
         Ok(())
     }
 
     // https://w3c.github.io/mediacapture-main/#dom-mediastream-addtrack
-    pub(crate) fn add_track_steps(&self, vm: &Vm, track: CppCell) {
+    pub(crate) fn add_track_steps(&self, vm: &Vm, track: AnyMediaStreamTrack) {
         // 1. Let track be the methods argument and stream the MediaStream object on which the method was called.
         // 2. If track is already in stream's track set, then abort these steps.
-        if self.contains(&track) {
+        if self.contains(track) {
             return;
         }
 
@@ -222,56 +194,56 @@ impl MediaStream {
     }
 
     // https://w3c.github.io/mediacapture-main/#dfn-add-a-track
-    fn add_a_track(&self, vm: &Vm, track: CppCell) {
+    fn add_a_track(&self, vm: &Vm, track: AnyMediaStreamTrack) {
         // 1. If track is already in stream's track set, then abort these steps.
-        if self.contains(&track) {
+        if self.contains(track) {
             return;
         }
 
         // 2. Add track to stream's track set.
-        self.tracks.borrow_mut(vm).push(track.clone());
+        self.tracks.borrow_mut(vm).push(track);
         self.notify_observers();
 
         // 3. Fire a track event named addtrack with track at stream.
-        self.fire_track_event(vm, "addtrack", &track);
+        self.fire_track_event(vm, "addtrack", track);
     }
 
     // https://w3c.github.io/mediacapture-main/#dom-mediastream-removetrack
-    pub(crate) fn remove_track(&self, cx: &BrandedCallContext<'_>, track: CppInterface) -> WebIdlResult<()> {
+    pub(crate) fn remove_track(&self, cx: &BrandedCallContext<'_>, track: AnyMediaStreamTrack) -> WebIdlResult<()> {
         // 1. Let track be the methods argument and stream the MediaStream object on which the method was called.
         // 2. If track is not in stream's track set, then abort these steps.
         // 3. Remove track from stream's track set.
         // AD-HOC: The spec links this step to "remove a track", which fires a removetrack event, but removetrack is not
         //         fired when script modifies the tracks of a MediaStream.
-        if self.remove_from_track_set(cx.vm(), &track.cell()) {
+        if self.remove_from_track_set(cx.vm(), track) {
             self.notify_observers();
         }
         Ok(())
     }
 
     // https://w3c.github.io/mediacapture-main/#dfn-remove-a-track
-    fn remove_a_track(&self, vm: &Vm, track: CppCell) {
+    fn remove_a_track(&self, vm: &Vm, track: AnyMediaStreamTrack) {
         // 1. If track is not in stream's track set, then abort these steps.
         // 2. Remove track from stream's track set.
-        if !self.remove_from_track_set(vm, &track) {
+        if !self.remove_from_track_set(vm, track) {
             return;
         }
         self.notify_observers();
 
         // 3. Fire a track event named removetrack with track at stream.
-        self.fire_track_event(vm, "removetrack", &track);
+        self.fire_track_event(vm, "removetrack", track);
     }
 
-    fn remove_from_track_set(&self, vm: &Vm, track: &CppCell) -> bool {
+    fn remove_from_track_set(&self, vm: &Vm, track: AnyMediaStreamTrack) -> bool {
         let mut tracks = self.tracks.borrow_mut(vm);
-        let Some(position) = tracks.iter().position(|existing| existing.as_ptr() == track.as_ptr()) else {
+        let Some(position) = tracks.iter().position(|existing| *existing == track) else {
             return false;
         };
         tracks.remove(position);
         true
     }
 
-    fn fire_track_event(&self, vm: &Vm, event_name: &str, track: &CppCell) {
+    fn fire_track_event(&self, vm: &Vm, event_name: &str, track: AnyMediaStreamTrack) {
         let realm = vm.current_realm().expect("a track event is fired in a realm");
         let event_init = EventInit {
             bubbles: false,
@@ -283,7 +255,7 @@ impl MediaStream {
             realm,
             &Utf16String::from_ascii(event_name.as_bytes()),
             &event_init,
-            track.clone(),
+            track,
         );
         self.event_target.dispatch_event(event);
     }
@@ -294,11 +266,9 @@ impl MediaStream {
         let stream_clone = Self::create(cx.vm());
 
         // 3. Clone each track in this MediaStream object and add the result to streamClone's track set.
-        let tracks = self.tracks_of_kind(cx.vm(), TrackKind::Any);
+        let tracks = self.tracks_of_kind(cx.vm(), None);
         for track in tracks.values().iter() {
-            // SAFETY: The track is live, and LibWeb returns its live clone.
-            let clone = unsafe { CppCell::from_raw(web_media_stream_track_clone(track.as_ptr())) };
-            stream_clone.add_track_steps(cx.vm(), clone);
+            stream_clone.add_track_steps(cx.vm(), track.clone_a_track(cx.vm()));
         }
 
         // 4. Return streamClone.
@@ -312,11 +282,7 @@ impl MediaStream {
     }
 
     fn is_active(&self) -> bool {
-        self.tracks
-            .borrow()
-            .iter()
-            // SAFETY: The track is live.
-            .any(|track| !unsafe { web_media_stream_track_has_ended(track.as_ptr()) })
+        self.tracks.borrow().iter().any(|track| track.is_live())
     }
 
     fn notify_observers(&self) {
@@ -356,7 +322,7 @@ pub extern "C" fn web_rust_media_stream_active(stream: &InterfaceCell) -> bool {
     stream.implementation::<MediaStream>().is_active()
 }
 
-/// Calls `callback` with each track of the kind in the track set of the stream.
+/// Calls `callback` with each track in the track set of the stream.
 ///
 /// # Safety
 ///
@@ -364,28 +330,22 @@ pub extern "C" fn web_rust_media_stream_active(stream: &InterfaceCell) -> bool {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_media_stream_for_each_track(
     stream: &InterfaceCell,
-    kind: TrackKind,
     context: *mut c_void,
     callback: unsafe extern "C" fn(*mut c_void, *mut c_void),
 ) {
     let vm = Vm::of_this_thread();
-    let tracks = stream.implementation::<MediaStream>().tracks_of_kind(vm, kind);
+    let tracks = stream.implementation::<MediaStream>().tracks_of_kind(vm, None);
     for track in tracks.values().iter() {
         // SAFETY: The caller passes a context that is valid for the callback, and the track is live.
-        unsafe { callback(context, track.as_ptr()) };
+        unsafe { callback(context, track.as_abi()) };
     }
 }
 
 /// Runs the steps of addTrack(), or of "add a track" if `fire_event` is set, with the track.
-///
-/// # Safety
-///
-/// `track` must be a live MediaStreamTrack.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_media_stream_add_track(stream: &InterfaceCell, track: *mut c_void, fire_event: bool) {
+pub extern "C" fn web_rust_media_stream_add_track(stream: &InterfaceCell, track: &InterfaceCell, fire_event: bool) {
     let vm = Vm::of_this_thread();
-    // SAFETY: The caller passes a live track.
-    let track = unsafe { CppCell::from_raw(track) };
+    let track = AnyMediaStreamTrack::from_abi(track);
     let stream = stream.implementation::<MediaStream>();
     if fire_event {
         stream.add_a_track(vm, track);
@@ -395,16 +355,11 @@ pub unsafe extern "C" fn web_rust_media_stream_add_track(stream: &InterfaceCell,
 }
 
 /// Runs the steps of "remove a track" with the track.
-///
-/// # Safety
-///
-/// `track` must be a live MediaStreamTrack.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_media_stream_remove_a_track(stream: &InterfaceCell, track: *mut c_void) {
-    let vm = Vm::of_this_thread();
-    // SAFETY: The caller passes a live track.
-    let track = unsafe { CppCell::from_raw(track) };
-    stream.implementation::<MediaStream>().remove_a_track(vm, track);
+pub extern "C" fn web_rust_media_stream_remove_a_track(stream: &InterfaceCell, track: &InterfaceCell) {
+    stream
+        .implementation::<MediaStream>()
+        .remove_a_track(Vm::of_this_thread(), AnyMediaStreamTrack::from_abi(track));
 }
 
 /// Has the stream tell the observer when tracks join or leave it, through the weak reference that the stream takes

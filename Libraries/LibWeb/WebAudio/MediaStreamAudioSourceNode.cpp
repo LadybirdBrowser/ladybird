@@ -22,16 +22,10 @@ static void push_frames_if_enough_room(Audio::SpscAudioFrameRing& ring, Readonly
     VERIFY(frames_pushed == frame_count);
 }
 
-extern "C" bool web_audio_media_source_track_id_less(MediaCapture::MediaStreamTrack*, MediaCapture::MediaStreamTrack*);
-extern "C" u32 web_audio_media_source_track_channels(MediaCapture::MediaStreamTrack*);
-extern "C" bool web_audio_media_source_has_live_track(MediaCapture::MediaStreamTrack*);
 extern "C" RustFFI::FfiSharedCppObject web_audio_media_source_ring(u32);
 extern "C" void web_audio_media_source_ring_callbacks(RustFFI::AudioFrameRingCallbacks*);
 extern "C" RustFFI::FfiSharedCppObject web_audio_media_source_attach(MediaCapture::MediaStreamTrack*, Audio::SpscAudioFrameRing*, float);
 extern "C" void web_audio_media_source_detach(MediaCapture::MediaStreamTrack*, MediaCapture::AudioFrameSink*);
-bool web_audio_media_source_track_id_less(MediaCapture::MediaStreamTrack* a, MediaCapture::MediaStreamTrack* b) { return a->id() < b->id(); }
-u32 web_audio_media_source_track_channels(MediaCapture::MediaStreamTrack* track) { return track->channel_count(); }
-bool web_audio_media_source_has_live_track(MediaCapture::MediaStreamTrack* track) { return track->track_ready_state() == MediaCapture::MediaStreamTrackState::Live; }
 RustFFI::FfiSharedCppObject web_audio_media_source_ring(u32 channels)
 {
     return { new Audio::SpscAudioFrameRing(3 * 960, channels), [](void* ring) { static_cast<Audio::SpscAudioFrameRing*>(ring)->ref(); }, [](void* ring) { static_cast<Audio::SpscAudioFrameRing*>(ring)->unref(); } };
@@ -86,9 +80,9 @@ RustFFI::FfiSharedCppObject web_audio_media_source_attach(MediaCapture::MediaStr
             push_frames_if_enough_room(*ring, scratch);
         }
     };
-    track->add_audio_sink(*sink);
+    track->media().add_audio_sink(*sink);
     return { &sink.leak_ref(), [](void* sink) { static_cast<MediaCapture::AudioFrameSink*>(sink)->ref(); }, [](void* sink) { static_cast<MediaCapture::AudioFrameSink*>(sink)->unref(); } };
 }
-void web_audio_media_source_detach(MediaCapture::MediaStreamTrack* track, MediaCapture::AudioFrameSink* sink) { track->remove_audio_sink(*sink); }
+void web_audio_media_source_detach(MediaCapture::MediaStreamTrack* track, MediaCapture::AudioFrameSink* sink) { track->media().remove_audio_sink(*sink); }
 
 }

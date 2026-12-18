@@ -41,7 +41,7 @@ void EncodedVideoSource::deliver(EncodedVideoFrame const& frame)
     auto tracks = m_tracks;
     for (auto const& track : tracks) {
         if (track)
-            track->deliver_video_frame(frame);
+            track->media().deliver_video_frame(frame);
     }
 }
 

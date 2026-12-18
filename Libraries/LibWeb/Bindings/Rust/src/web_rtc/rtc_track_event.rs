@@ -16,17 +16,18 @@ use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, cell_from_abi, cell_into_abi};
+use crate::bindings::interface::{Inherits, InterfaceCell, Ref, Wrappable, allocate, cell_from_abi, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
 use crate::css::css_rule::wrap_cpp_cell;
 use crate::dom::event::{Event, EventInit};
 use crate::media_capture::media_stream::MediaStream;
+use crate::media_capture::media_stream_track::AnyMediaStreamTrack;
 
 /// The dictionary RTCTrackEventInit of WebRTC/RTCTrackEvent.idl.
 pub(crate) struct RTCTrackEventInit<'vm> {
     pub(crate) parent: EventInit,
     pub(crate) receiver: CppInterface,
-    pub(crate) track: CppInterface,
+    pub(crate) track: AnyMediaStreamTrack,
     pub(crate) streams: MarkedVec<'vm, Ref<MediaStream>>,
     pub(crate) transceiver: CppInterface,
 }
@@ -37,7 +38,7 @@ pub(crate) struct RTCTrackEventInit<'vm> {
 pub(crate) struct RTCTrackEvent {
     event: Event,
     receiver: CppCell,
-    track: CppCell,
+    track: AnyMediaStreamTrack,
     streams: Vec<Ref<MediaStream>>,
     transceiver: CppCell,
 }
@@ -60,7 +61,7 @@ impl RTCTrackEvent {
         event_name: &Utf16String,
         event_init: &EventInit,
         receiver: CppCell,
-        track: CppCell,
+        track: AnyMediaStreamTrack,
         streams: &MarkedVec<'_, Ref<MediaStream>>,
         transceiver: CppCell,
     ) -> Ref<RTCTrackEvent> {
@@ -81,7 +82,7 @@ impl RTCTrackEvent {
         event_init_dict: RTCTrackEventInit<'_>,
     ) -> WebIdlResult<Ref<RTCTrackEvent>> {
         let receiver = event_init_dict.receiver.cell();
-        let track = event_init_dict.track.cell();
+        let track = event_init_dict.track;
         let transceiver = event_init_dict.transceiver.cell();
         let streams = event_init_dict.streams;
         Ok(Self::create(
@@ -102,8 +103,8 @@ impl RTCTrackEvent {
     }
 
     // https://w3c.github.io/webrtc-pc/#dom-rtctrackevent-track
-    pub(crate) fn track(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<CppInterface> {
-        Ok(wrap_cpp_cell(cx, &self.track))
+    pub(crate) fn track(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<AnyMediaStreamTrack> {
+        Ok(self.track)
     }
 
     // https://w3c.github.io/webrtc-pc/#dom-rtctrackevent-streams
@@ -121,13 +122,13 @@ impl RTCTrackEvent {
 
 /// # Safety
 ///
-/// The receiver, the track, the transceiver and the `stream_count` streams at `streams` must be live cells of their
-/// classes, which the caller keeps alive for the call.
+/// The receiver, the transceiver and the `stream_count` streams at `streams` must be live cells of their classes, which
+/// the caller keeps alive for the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_rtc_track_event_create(
     settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
     receiver: *mut c_void,
-    track: *mut c_void,
+    track: &InterfaceCell,
     streams: *const *mut c_void,
     stream_count: usize,
     transceiver: *mut c_void,
@@ -135,13 +136,7 @@ pub unsafe extern "C" fn web_rust_rtc_track_event_create(
     let vm = Vm::of_this_thread();
     let realm = CppEnvironmentSettingsObject::from_lent(settings).realm();
     // SAFETY: The caller passes live cells.
-    let (receiver, track, transceiver) = unsafe {
-        (
-            CppCell::from_raw(receiver),
-            CppCell::from_raw(track),
-            CppCell::from_raw(transceiver),
-        )
-    };
+    let (receiver, transceiver) = unsafe { (CppCell::from_raw(receiver), CppCell::from_raw(transceiver)) };
     let stream_cells = MarkedVec::with_capacity(vm, stream_count);
     // SAFETY: The caller passes the streams.
     for &stream in unsafe { ak::slice_from_raw_parts(streams, stream_count) } {
@@ -159,7 +154,7 @@ pub unsafe extern "C" fn web_rust_rtc_track_event_create(
         &Utf16String::from_ascii(b"track"),
         &event_init,
         receiver,
-        track,
+        AnyMediaStreamTrack::from_abi(track),
         &stream_cells,
         transceiver,
     );

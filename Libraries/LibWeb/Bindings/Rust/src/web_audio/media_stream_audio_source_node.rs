@@ -11,7 +11,7 @@ use std::ffi::c_void;
 use std::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::Trace;
+use libjs_rust::api::{Trace, Utf16View};
 use libweb_rust::web_audio::control_message::{ControlMessage, FfiSharedCppObject};
 use libweb_rust::web_audio::rendering::audio_frame_ring::AudioFrameRingCallbacks;
 use libweb_rust::web_audio::rendering::media_stream_source_render_node::create_media_stream_source_render_node;
@@ -22,12 +22,12 @@ use super::audio_node::{
     AnyAudioNode, AudioNode, AudioNodeDefaultOptions, AudioNodeOptions, ChannelCountMode, ChannelInterpretation,
 };
 use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
-use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
-use crate::media_capture::media_stream::{MediaStream, TrackKind};
+use crate::media_capture::media_stream::MediaStream;
+use crate::media_capture::media_stream_track::{AnyMediaStreamTrack, MediaStreamTrackKind};
 
 // https://webaudio.github.io/web-audio-api/#MediaStreamAudioSourceNode
 #[derive(Trace)]
@@ -38,7 +38,7 @@ pub(crate) struct MediaStreamAudioSourceNode {
     media_stream: Ref<MediaStream>,
 
     // [[input track]]: the first audio track of the input stream, ordered by track id.
-    input_track: libjs_rust::api::GcRefCell<Option<CppCell>>,
+    input_track: libjs_rust::api::GcRefCell<Option<AnyMediaStreamTrack>>,
 
     // Carries the track's audio from the producing thread to the render thread; the sink is
     // registered on the input track and only ever references the ring, never this GC node.
@@ -68,7 +68,7 @@ impl Wrappable for MediaStreamAudioSourceNode {
         //     is safe even when the track is collected in the same garbage collection cycle.
         if let Some(track) = &*node.input_track.borrow() {
             if let Some(sink) = &*node.sink.borrow() {
-                unsafe { web_audio_media_source_detach(track.as_ptr(), sink.pointer) };
+                unsafe { web_audio_media_source_detach(track.as_abi(), sink.pointer) };
             }
         }
     }
@@ -85,9 +85,6 @@ pub(crate) struct MediaStreamAudioSourceOptions {
 }
 
 unsafe extern "C" {
-    fn web_audio_media_source_track_id_less(a: *mut c_void, b: *mut c_void) -> bool;
-    fn web_audio_media_source_track_channels(track: *mut c_void) -> u32;
-    fn web_audio_media_source_has_live_track(track: *mut c_void) -> bool;
     fn web_audio_media_source_ring(channels: u32) -> FfiSharedCppObject;
     fn web_audio_media_source_ring_callbacks(callbacks: *mut AudioFrameRingCallbacks);
     fn web_audio_media_source_attach(track: *mut c_void, ring: *mut c_void, sample_rate: f32) -> FfiSharedCppObject;
@@ -105,7 +102,7 @@ impl MediaStreamAudioSourceNode {
         //    whose kind attribute has the value "audio", throw an InvalidStateError and abort these steps. Else, let this
         //    stream be inputStream.
         let input_stream = options.media_stream;
-        let audio_tracks = input_stream.tracks_of_kind(cx.vm(), TrackKind::Audio);
+        let audio_tracks = input_stream.tracks_of_kind(cx.vm(), Some(MediaStreamTrackKind::Audio));
         if audio_tracks.is_empty() {
             return Err(Exception::Dom(
                 "InvalidStateError",
@@ -116,13 +113,9 @@ impl MediaStreamAudioSourceNode {
         // 2. Let tracks be the list of all MediaStreamTracks of inputStream that have a kind of "audio".
         // 3. Sort the elements in tracks based on their id attribute using an ordering on sequences of code unit values.
         audio_tracks.values_mut().sort_unstable_by(|a, b| {
-            if unsafe { web_audio_media_source_track_id_less(a.as_ptr(), b.as_ptr()) } {
-                std::cmp::Ordering::Less
-            } else if unsafe { web_audio_media_source_track_id_less(b.as_ptr(), a.as_ptr()) } {
-                std::cmp::Ordering::Greater
-            } else {
-                std::cmp::Ordering::Equal
-            }
+            Utf16View::of_string(a.id_value())
+                .code_units()
+                .cmp(Utf16View::of_string(b.id_value()).code_units())
         });
 
         // 4. Initialize the AudioNode this, with context and options as arguments.
@@ -173,11 +166,7 @@ impl MediaStreamAudioSourceNode {
     fn attach_input_track(&self) {
         let track = self.input_track.borrow();
         let track = track.as_ref().expect("the input track has been selected");
-        let channel_count = if unsafe { web_audio_media_source_track_channels(track.as_ptr()) } == 1 {
-            1
-        } else {
-            2
-        };
+        let channel_count = if track.channel_count() == Some(1) { 1 } else { 2 };
         let ring = unsafe { web_audio_media_source_ring(channel_count) };
         let ring = SharedCppObject {
             pointer: ring.pointer,
@@ -195,7 +184,7 @@ impl MediaStreamAudioSourceNode {
             )));
         let sink = unsafe {
             web_audio_media_source_attach(
-                track.as_ptr(),
+                track.as_abi(),
                 ring.pointer,
                 self.node.context_value().sample_rate_value(),
             )
@@ -211,10 +200,7 @@ impl MediaStreamAudioSourceNode {
     }
 
     pub(crate) fn has_live_input_track(&self) -> bool {
-        self.input_track
-            .borrow()
-            .as_ref()
-            .is_some_and(|track| unsafe { web_audio_media_source_has_live_track(track.as_ptr()) })
+        self.input_track.borrow().as_ref().is_some_and(|track| track.is_live())
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-mediastreamaudiosourcenode-mediastream

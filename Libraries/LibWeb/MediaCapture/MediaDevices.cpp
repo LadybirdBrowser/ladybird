@@ -630,14 +630,10 @@ void MediaDevices::queue_get_user_media_task(GC::Ref<WebIDL::Promise> promise, O
                     MediaStreamTrackKind::Audio,
                     Utf16String::from_utf8_with_replacement_character(granted_device.label.view()));
 
-                MediaTrackSettings settings;
-                settings.device_id = salted_identifier(media_devices->device_id_salt(), granted_device_id);
-                settings.sample_rate = granted_device.sample_rate_hz;
-                settings.channel_count = granted_device.channel_count;
-                track->set_settings(move(settings));
-                track->set_media_devices({}, *media_devices, granted_device_id);
+                track->set_microphone_settings(salted_identifier(media_devices->device_id_salt(), granted_device_id), granted_device.sample_rate_hz, granted_device.channel_count);
+                track->media().set_media_devices({}, *media_devices, granted_device_id);
 
-                track->start_audio_capture(GC::create_function(GC::Heap::the(), GC::captures(promise, media_devices, stream, track, move(granted_device_id), video_request), [](auto& promise, auto& media_devices, auto& stream, auto& track, auto& granted_device_id, auto& video_request, ErrorOr<void> access) {
+                track->media().start_audio_capture(GC::create_function(GC::Heap::the(), GC::captures(promise, media_devices, stream, track, move(granted_device_id), video_request), [](auto& promise, auto& media_devices, auto& stream, auto& track, auto& granted_device_id, auto& video_request, ErrorOr<void> access) {
                     HTML::TemporaryExecutionContext execution_context { WebIDL::promise_relevant_settings_object(*promise), HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
 
                     if (access.is_error()) {
@@ -1078,16 +1074,9 @@ void MediaDevices::acquire_video_track(GC::Ref<WebIDL::Promise> promise, GC::Ref
                         //        mediaDevices. The source of the MediaStreamTrack MUST NOT change.
                         auto track = MediaStreamTrack::create(MediaStreamTrackKind::Video, Utf16String::from_utf8_with_replacement_character(device.label.view()));
                         // NB: Use the CameraServer's output settings after cropping and scaling to the request.
-                        MediaTrackSettings settings;
-                        settings.device_id = salted_identifier(media_devices->device_id_salt(), granted_device_id);
-                        settings.width = source->width();
-                        settings.height = source->height();
-                        settings.frame_rate = source->frame_rate();
-                        if (source->height() != 0)
-                            settings.aspect_ratio = static_cast<double>(source->width()) / source->height();
-                        track->set_settings(move(settings));
-                        track->set_media_devices({}, *media_devices, granted_device_id);
-                        track->set_video_picture_source(source);
+                        track->set_camera_settings(salted_identifier(media_devices->device_id_salt(), granted_device_id), source->width(), source->height(), source->frame_rate());
+                        track->media().set_media_devices({}, *media_devices, granted_device_id);
+                        track->media().set_video_picture_source(source);
 
                         // 11.9.6 Add track to stream's track set.
                         stream->add_track(track);
@@ -1213,7 +1202,7 @@ void MediaDevices::end_tracks_of_removed_devices()
         auto track = weak_track.ptr();
         if (!track || track->track_ready_state() == MediaStreamTrackState::Ended)
             return true;
-        auto device_id = track->device_id();
+        auto device_id = track->media().device_id();
         auto const& present_device_ids = track->is_video() ? present_camera_ids : present_microphone_ids;
         if (!device_id.has_value() || present_device_ids.contains_slow(device_id.value()))
             return false;
@@ -1255,7 +1244,7 @@ bool MediaDevices::may_capture_for(MediaStreamTrack const& track) const
 
 // A clone of a device's track captures from the device too, so it ends with the permission like its original. A clone
 // made once the permission is gone (from an ended listener of another track, e.g.) ends at once.
-void MediaDevices::track_was_cloned(Badge<MediaStreamTrack>, MediaStreamTrack& clone)
+void MediaDevices::track_was_cloned(Badge<TrackMedia>, MediaStreamTrack& clone)
 {
     if (!may_capture_for(clone)) {
         GC::RootVector<GC::Ref<MediaStreamTrack>> tracks_to_end;
@@ -1266,7 +1255,7 @@ void MediaDevices::track_was_cloned(Badge<MediaStreamTrack>, MediaStreamTrack& c
     m_media_stream_track_sources.append(clone);
 }
 
-void MediaDevices::track_source_ended(Badge<MediaStreamTrack>, MediaStreamTrack& track)
+void MediaDevices::track_source_ended(Badge<TrackMedia>, MediaStreamTrack& track)
 {
     GC::RootVector<GC::Ref<MediaStreamTrack>> tracks_to_end;
     tracks_to_end.append(track);

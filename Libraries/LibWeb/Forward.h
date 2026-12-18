@@ -159,6 +159,7 @@ class CanvasCaptureMediaStreamTrack;
 class CanvasCaptureSource;
 class MediaStream;
 class MediaStreamTrack;
+class TrackMedia;
 
 }
 
