@@ -1,0 +1,23 @@
+Ladybird uses a range under the pointer for macOS dictionary lookup.
+It reads the selection if it covers the point, and otherwise finds
+the word there. Neither path changes the selection or moves focus.
+
+The comparison below comes from reading source and the reporter’s
+observation that other browsers didn’t reveal the word to the page.
+The native force-click gesture wasn’t tested here.
+
+WebKit’s DictionaryLookup::rangeAtHitTestResult() uses the hit and
+the selection as context for Reveal. In WebPageCocoa.mm, WebPage::
+performDictionaryLookupForRange() passes the resulting range to
+dictionaryPopupInfoForRange() for the text and geometry.
+
+In Chromium, RenderWidgetHostViewMac::LookUpDictionaryOverlayAtPoint()
+requests text at a point. Blink’s WebFrameWidgetImpl::GetStringAtPoint()
+calls SubstringUtil::AttributedWordAtPoint(), which expands a local
+range to a word and computes its baseline without setting the frame’s
+selection. The point query itself always asks for a word.
+
+Gecko’s nsLookUpDictionaryCommand::DoCommand() queries the character
+at the point and the selected text. It uses the selection only for a
+hit inside it, as Ladybird does. Otherwise, WordBreaker::FindWord()
+gives it the range for its text and rectangle queries.
