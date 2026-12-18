@@ -119,6 +119,14 @@ unsafe extern "C" fn ladybird_utf16_fly_string_from_utf16(data: *const u16, leng
     }
     const _: () = assert!(size_of::<Header>() == 24);
     let units = unsafe { ak::slice_from_raw_parts(data, length) };
+    // NB: A short string or a static string is the same word here as in a browser process, so that a name made here
+    //     equals the constant of that name.
+    if units.iter().all(|&unit| unit < 0x80) {
+        let ascii: String = units.iter().map(|&unit| char::from(unit as u8)).collect();
+        if let Some(raw) = ak::utf16_constant_fly_string_raw(&ascii) {
+            return raw;
+        }
+    }
     // NB: The table looks a name up without a copy of it, as the table of the engine does, so that a measurement of
     //     the parser does not count an allocation for each name.
     type Table = hashbrown::HashMap<Box<[u16]>, Box<[u64]>, foldhash::fast::FixedState>;
