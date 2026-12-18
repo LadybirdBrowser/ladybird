@@ -220,4 +220,40 @@ describe("normal behavior", () => {
         resolvePromise();
         runQueuedPromiseJobs();
     });
+
+    test("reactions of a pending promise run in the order they were added", () => {
+        for (const settle of ["resolve", "reject"]) {
+            const log = [];
+            let functions;
+            const promise = new Promise((resolve, reject) => {
+                functions = { resolve, reject };
+            });
+            for (let i = 0; i < 4; ++i) {
+                promise.then(
+                    () => log.push(`fulfilled ${i}`),
+                    () => log.push(`rejected ${i}`)
+                );
+            }
+            functions[settle]();
+            promise.then(
+                () => log.push("fulfilled after"),
+                () => log.push("rejected after")
+            );
+            runQueuedPromiseJobs();
+            const state = settle === "resolve" ? "fulfilled" : "rejected";
+            expect(log).toEqual([`${state} 0`, `${state} 1`, `${state} 2`, `${state} 3`, `${state} after`]);
+        }
+    });
+
+    test("a reaction with only one handler passes the other settlement on", () => {
+        const log = [];
+        Promise.reject(1)
+            .then(() => log.push("skipped"))
+            .then(undefined, reason => log.push(`rejected ${reason}`));
+        Promise.resolve(2)
+            .then(undefined, () => log.push("skipped"))
+            .then(value => log.push(`fulfilled ${value}`));
+        runQueuedPromiseJobs();
+        expect(log).toEqual(["rejected 1", "fulfilled 2"]);
+    });
 });

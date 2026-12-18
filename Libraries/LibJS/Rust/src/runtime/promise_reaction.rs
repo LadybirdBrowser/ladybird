@@ -13,52 +13,62 @@ use crate::layout::member::NullableMember;
 use crate::runtime::job_callback::JobCallback;
 use crate::runtime::promise_capability::PromiseCapability;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Trace)]
 pub enum PromiseReactionType {
     Fulfill,
     Reject,
 }
 
 // 27.2.1.2 PromiseReaction Records, https://tc39.es/ecma262/#sec-promisereaction-records
-// NB: The fields only take 20 bytes, and cells take at least 24.
+/// The fulfill reaction and the reject reaction of one PerformPromiseThen, which have the same [[Capability]].
 #[repr(C, align(8))]
 #[derive(Trace)]
 pub struct PromiseReaction {
     header: CellHeader,
-    #[gc(untraced)]
-    reaction_type: PromiseReactionType,
     capability: NullableMember<PromiseCapability>,
-    handler: NullableMember<JobCallback>,
+    on_fulfilled: NullableMember<JobCallback>,
+    on_rejected: NullableMember<JobCallback>,
+    /// The reactions that follow these in the list of a pending promise.
+    next: NullableMember<PromiseReaction>,
 }
 
-const _: () = assert!(size_of::<PromiseReaction>() == 24);
+const _: () = assert!(size_of::<PromiseReaction>() == 32);
 
 define_cell!(PromiseReaction, Other);
 
 impl PromiseReaction {
     pub fn create(
         vm: &Vm,
-        reaction_type: PromiseReactionType,
         capability: Option<Gc<PromiseCapability>>,
-        handler: Option<Gc<JobCallback>>,
+        on_fulfilled: Option<Gc<JobCallback>>,
+        on_rejected: Option<Gc<JobCallback>>,
     ) -> Gc<PromiseReaction> {
         vm.heap().allocate(|_| PromiseReaction {
             header: CellHeader::for_class(Self::CLASS),
-            reaction_type,
             capability: NullableMember::new(capability),
-            handler: NullableMember::new(handler),
+            on_fulfilled: NullableMember::new(on_fulfilled),
+            on_rejected: NullableMember::new(on_rejected),
+            next: NullableMember::null(),
         })
-    }
-
-    pub fn reaction_type(&self) -> PromiseReactionType {
-        self.reaction_type
     }
 
     pub fn capability(&self) -> Option<Gc<PromiseCapability>> {
         self.capability.get()
     }
 
-    pub fn handler(&self) -> Option<Gc<JobCallback>> {
-        self.handler.get()
+    /// The [[Handler]] of the reaction of `reaction_type`.
+    pub fn handler(&self, reaction_type: PromiseReactionType) -> Option<Gc<JobCallback>> {
+        match reaction_type {
+            PromiseReactionType::Fulfill => self.on_fulfilled.get(),
+            PromiseReactionType::Reject => self.on_rejected.get(),
+        }
+    }
+
+    pub fn next(&self) -> Option<Gc<PromiseReaction>> {
+        self.next.get()
+    }
+
+    pub fn set_next(&self, next: Option<Gc<PromiseReaction>>) {
+        self.next.set(next);
     }
 }

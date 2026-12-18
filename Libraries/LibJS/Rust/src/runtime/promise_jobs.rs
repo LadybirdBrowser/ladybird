@@ -24,15 +24,19 @@ pub struct PromiseJob {
 }
 
 // 27.2.2.1 NewPromiseReactionJob ( reaction, argument ), https://tc39.es/ecma262/#sec-newpromisereactionjob
-fn run_reaction_job(vm: &Vm, reaction: Gc<PromiseReaction>, argument: Value) -> ThrowCompletionOr<Value> {
+fn run_reaction_job(
+    vm: &Vm,
+    reaction: Gc<PromiseReaction>,
+    reaction_type: PromiseReactionType,
+    argument: Value,
+) -> ThrowCompletionOr<Value> {
     // a. Let promiseCapability be reaction.[[Capability]].
     let promise_capability = reaction.capability();
 
     // b. Let type be reaction.[[Type]].
-    let reaction_type = reaction.reaction_type();
 
     // c. Let handler be reaction.[[Handler]].
-    let handler = reaction.handler();
+    let handler = reaction.handler(reaction_type);
 
     let handler_result: Completion = match handler {
         // d. If handler is empty, then
@@ -124,18 +128,26 @@ fn run_reaction_job(vm: &Vm, reaction: Gc<PromiseReaction>, argument: Value) -> 
 }
 
 // 27.2.2.1 NewPromiseReactionJob ( reaction, argument ), https://tc39.es/ecma262/#sec-newpromisereactionjob
-pub fn create_promise_reaction_job(vm: &Vm, reaction: Gc<PromiseReaction>, argument: Value) -> PromiseJob {
+/// `reaction` holds the reactions of both types, and `reaction_type` is the type of the one the job is for.
+pub fn create_promise_reaction_job(
+    vm: &Vm,
+    reaction: Gc<PromiseReaction>,
+    reaction_type: PromiseReactionType,
+    argument: Value,
+) -> PromiseJob {
     // 1. Let job be a new Job Abstract Closure with no parameters that captures reaction and argument and performs the following steps when called:
     //    See run_reaction_job for "the following steps".
-    let job = create_heap_function(vm, (reaction, argument), |vm, &(reaction, argument)| {
-        run_reaction_job(vm, reaction, argument)
-    });
+    let job = create_heap_function(
+        vm,
+        (reaction, reaction_type, argument),
+        |vm, &(reaction, reaction_type, argument)| run_reaction_job(vm, reaction, reaction_type, argument),
+    );
 
     // 2. Let handlerRealm be null.
     let mut handler_realm = None;
 
     // 3. If reaction.[[Handler]] is not empty, then
-    if let Some(handler) = reaction.handler() {
+    if let Some(handler) = reaction.handler(reaction_type) {
         // a. Let getHandlerRealmResult be Completion(GetFunctionRealm(reaction.[[Handler]].[[Callback]])).
         let get_handler_realm_result = get_function_realm(vm, handler.callback());
 
