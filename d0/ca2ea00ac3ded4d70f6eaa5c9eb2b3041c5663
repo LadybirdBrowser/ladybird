@@ -1,0 +1,22 @@
+Ladybird lays out the children of an mtd together in a math row,
+and aligns that row in the cell. Blink wraps the children inside
+LayoutTableCellWithAnonymousMrow::AddChild() and sets -webkit-center
+in mathml.css. Gecko’s nsMathMLmtdInnerFrame::StyleTextForLineLayout()
+starts with the computed text alignment. WebKit’s mathml.css makes
+the children inline blocks so text-align applies.
+
+Chrome 159.0.8154.59, Firefox 151.0 and WebKit 26.5 centered the
+row by default and honored -webkit-right. Like Firefox and WebKit,
+Ladybird also honors plain right. Chrome left that row at the start.
+
+Ladybird treats the row in an mtd as the last line. With text-align
+set to justify and text-align-last set to auto or justify, the row
+starts on the left in LTR and on the right in RTL. Chrome 159.0.8154.59,
+Firefox 151.0 and WebKit 26.5 all placed the row at the same edge.
+
+Like Ladybird, Firefox and WebKit also honored center and end on
+text-align-last. Gecko resolves the last line in nsLineLayout::
+TextAlignLine(), and WebKit does so in InlineFormattingUtils::
+horizontalAlignmentOffset(). Chrome kept the row at the start in
+both cases. Blink uses WebkitTextToItemPosition() for the anonymous
+block and only takes the prefixed text-align values into account.
