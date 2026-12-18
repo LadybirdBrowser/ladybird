@@ -57,12 +57,6 @@ enum class HTMLOrSVGObject : u8 {
     AttributeStyleMap,
 };
 
-// The focus steps of an HTML, SVG or MathML element that web_html_or_svg_element_focus() runs.
-enum class FocusSteps : u8 {
-    Focus,
-    Blur,
-};
-
 // NB: Runs the callback with the element as the element class that includes the HTMLOrSVGOrMathMLElement mixin.
 template<typename Callback>
 static decltype(auto) visit_html_or_svg_or_mathml_element(Element& element, Callback callback)
@@ -90,7 +84,6 @@ void web_dom_element_request_fullscreen(Element*, WebIDL::Promise*);
 void* web_html_or_svg_element_object(Element*, HTMLOrSVGObject);
 FlatPtr web_html_or_svg_element_nonce(Element*);
 void web_html_or_svg_element_set_nonce(Element*, FlatPtr);
-void web_html_or_svg_element_focus(Element*, FocusSteps, bool prevent_scroll, bool has_focus_visible, bool focus_visible);
 
 double web_dom_element_metric(Element* element, ElementMetric metric)
 {
@@ -223,19 +216,6 @@ FlatPtr web_html_or_svg_element_nonce(Element* element)
 void web_html_or_svg_element_set_nonce(Element* element, FlatPtr nonce)
 {
     visit_html_or_svg_or_mathml_element(*element, [&](auto& element) { element.set_nonce(Utf16String::from_raw(nonce)); });
-}
-
-void web_html_or_svg_element_focus(Element* element, FocusSteps steps, bool prevent_scroll, bool has_focus_visible, bool focus_visible)
-{
-    visit_html_or_svg_or_mathml_element(*element, [&](auto& element) {
-        if (steps == FocusSteps::Blur)
-            return element.blur();
-        HTML::FocusOptions options;
-        options.prevent_scroll = prevent_scroll;
-        if (has_focus_visible)
-            options.focus_visible = focus_visible;
-        element.focus(options);
-    });
 }
 }
 

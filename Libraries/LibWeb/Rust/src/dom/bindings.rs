@@ -3637,6 +3637,30 @@ pub fn tab_index(cx: impl OnMainThread, this: &NodeCell) -> i32 {
     html_focus::tab_index(&main_thread, element)
 }
 
+/// https://html.spec.whatwg.org/multipage/interaction.html#dom-focus
+pub fn focus(cx: impl OnMainThread, this: &NodeCell, prevent_scroll: bool, focus_visible: Option<bool>) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let scroll_into_view = if prevent_scroll {
+        html_focus::ScrollIntoViewOnFocus::No
+    } else {
+        html_focus::ScrollIntoViewOnFocus::Yes
+    };
+    let focus_visible = match focus_visible {
+        None => html_focus::RequestedFocusVisibility::Unspecified,
+        Some(true) => html_focus::RequestedFocusVisibility::Visible,
+        Some(false) => html_focus::RequestedFocusVisibility::NotVisible,
+    };
+    html_focus::focus(&mut main_thread, element, scroll_into_view, focus_visible);
+}
+
+/// https://html.spec.whatwg.org/multipage/interaction.html#dom-blur
+pub fn blur(cx: impl OnMainThread, this: &NodeCell) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    // 1. The user agent should run the unfocusing steps given this.
+    //    User agents may instead selectively or uniformly do nothing, for usability reasons.
+    html_focus::run_unfocusing_steps(&mut main_thread, element);
+}
+
 /// https://html.spec.whatwg.org/multipage/interaction.html#dom-tabindex
 pub fn set_tab_index(cx: impl OnMainThread, this: &NodeCell, value: i32) {
     // NB: The tabIndex IDL attribute reflects the tabindex content attribute.

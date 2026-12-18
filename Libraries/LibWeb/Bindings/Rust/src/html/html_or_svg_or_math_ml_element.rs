@@ -31,25 +31,10 @@ pub(crate) enum HTMLOrSVGObject {
     AttributeStyleMap = 2,
 }
 
-/// The focus steps of an HTML, SVG or MathML element that web_html_or_svg_element_focus() runs.
-#[derive(Clone, Copy)]
-#[repr(u8)]
-enum FocusSteps {
-    Focus = 0,
-    Blur = 1,
-}
-
 unsafe extern "C" {
     fn web_html_or_svg_element_object(element: *mut c_void, which: HTMLOrSVGObject) -> *mut c_void;
     fn web_html_or_svg_element_nonce(element: *mut c_void) -> usize;
     fn web_html_or_svg_element_set_nonce(element: *mut c_void, nonce: usize);
-    fn web_html_or_svg_element_focus(
-        element: *mut c_void,
-        steps: FocusSteps,
-        prevent_scroll: bool,
-        has_focus_visible: bool,
-        focus_visible: bool,
-    );
 }
 
 /// The object of the element, as the start of its cell, which is null where the element has none.
@@ -100,24 +85,14 @@ pub(crate) fn set_tab_index(this: &DomNode, cx: &BrandedCallContext<'_>, value: 
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#dom-focus
-pub(crate) fn focus(this: &DomNode, _: &BrandedCallContext<'_>, options: FocusOptions) -> WebIdlResult<()> {
-    // SAFETY: The node is a live HTML, SVG or MathML element.
-    unsafe {
-        web_html_or_svg_element_focus(
-            this.as_ptr(),
-            FocusSteps::Focus,
-            options.prevent_scroll,
-            options.focus_visible.is_some(),
-            options.focus_visible.unwrap_or_default(),
-        );
-    }
+pub(crate) fn focus(this: &DomNode, cx: &BrandedCallContext<'_>, options: FocusOptions) -> WebIdlResult<()> {
+    dom_bindings::focus(cx, this.cell(), options.prevent_scroll, options.focus_visible);
     Ok(())
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#dom-blur
-pub(crate) fn blur(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
-    // SAFETY: The node is a live HTML, SVG or MathML element.
-    unsafe { web_html_or_svg_element_focus(this.as_ptr(), FocusSteps::Blur, false, false, false) };
+pub(crate) fn blur(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    dom_bindings::blur(cx, this.cell());
     Ok(())
 }
 

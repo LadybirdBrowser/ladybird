@@ -628,7 +628,7 @@ WebIDL::ExceptionOr<void> Internals::send_text_editing_command(HTML::HTMLElement
     for (auto const& command : commands) {
         if (command_name.utf16_view() != command.name)
             continue;
-        target.focus();
+        DOM::RustFFI::rust_html_focus(&target, DOM::RustFFI::ScrollIntoViewOnFocus::Yes, DOM::RustFFI::RequestedFocusVisibility::Unspecified);
         Array<TextEditingCommand, 1> editing_commands { TextEditingCommand { command.type, extend_selection } };
         page().handle_keydown(UIEvents::KeyCode::Key_A, UIEvents::Mod_Ctrl, 'a', false, false, false, editing_commands, true);
         return {};
@@ -639,7 +639,7 @@ WebIDL::ExceptionOr<void> Internals::send_text_editing_command(HTML::HTMLElement
 void Internals::send_text(HTML::HTMLElement& target, Utf16String const& text, WebIDL::UnsignedShort modifiers)
 {
     auto& page = this->page();
-    target.focus();
+    DOM::RustFFI::rust_html_focus(&target, DOM::RustFFI::ScrollIntoViewOnFocus::Yes, DOM::RustFFI::RequestedFocusVisibility::Unspecified);
 
     for (auto code_point : text) {
         if (auto data = webdriver_key_to_key_code(code_point); data.has_value()) {
@@ -933,7 +933,7 @@ void Internals::send_key(HTML::HTMLElement& target, Utf16String const& key_name,
         return;
 
     auto key_code = UIEvents::key_code_from_string(key_name.utf16_view());
-    target.focus();
+    DOM::RustFFI::rust_html_focus(&target, DOM::RustFFI::ScrollIntoViewOnFocus::Yes, DOM::RustFFI::RequestedFocusVisibility::Unspecified);
 
     for (u32 press = 0; press < repeat_count; ++press)
         page().handle_keydown(key_code, modifiers, 0, press > 0, false);
@@ -1047,7 +1047,7 @@ void Internals::send_key_at_position(HTML::HTMLElement& target, Utf16String cons
     // With Ctrl, a letter key types the control character for that letter, as the UI reports it.
     if ((modifiers & UIEvents::Mod_Ctrl) && is_ascii_alpha(code_point))
         code_point = to_ascii_uppercase(code_point) - '@';
-    target.focus();
+    DOM::RustFFI::rust_html_focus(&target, DOM::RustFFI::ScrollIntoViewOnFocus::Yes, DOM::RustFFI::RequestedFocusVisibility::Unspecified);
 
     page().handle_keydown(key_code, modifiers, code_point, false, false, false, {}, false, {}, physical_key, unmodified_key);
     page().handle_keyup(key_code, modifiers, code_point, false, physical_key, unmodified_key);
@@ -1056,7 +1056,7 @@ void Internals::send_key_at_position(HTML::HTMLElement& target, Utf16String cons
 void Internals::paste(HTML::HTMLElement& target, Utf16String const& text)
 {
     auto& page = this->page();
-    target.focus();
+    DOM::RustFFI::rust_html_focus(&target, DOM::RustFFI::ScrollIntoViewOnFocus::Yes, DOM::RustFFI::RequestedFocusVisibility::Unspecified);
 
     if (auto navigable = page.hosted_focused_navigable())
         navigable->paste(text);

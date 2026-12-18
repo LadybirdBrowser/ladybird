@@ -344,7 +344,7 @@ void HTMLInputElement::show_picker_of_supported_type()
             document().page().did_request_date_picker(weak_element, type().to_utf16_string(), value(),
                 get_attribute(AttributeNames::min).value_or({}), get_attribute(AttributeNames::max).value_or({}));
         } else if (supports_data_list_suggestions()) {
-            focus();
+            DOM::RustFFI::rust_html_focus(this, DOM::RustFFI::ScrollIntoViewOnFocus::Yes, DOM::RustFFI::RequestedFocusVisibility::Unspecified);
             show_data_list_suggestions();
         }
     }
