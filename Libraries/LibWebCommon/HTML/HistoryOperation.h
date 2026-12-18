@@ -68,10 +68,6 @@ struct ResumeTraverseHistoryOperationParameters {
     HTML::UserNavigationInvolvement user_involvement;
 };
 
-struct NavigableCreationHistoryOperationParameters {
-    HTML::CrossProcessId navigable_id;
-};
-
 // NB: What made a same-document navigation, which extensions are told of.
 enum class SameDocumentNavigationKind : u8 {
     Fragment,
@@ -104,7 +100,6 @@ using HistoryOperationParameters = Variant<
     TraverseByDeltaHistoryOperationParameters,
     NavigationAPITraverseHistoryOperationParameters,
     ResumeTraverseHistoryOperationParameters,
-    NavigableCreationHistoryOperationParameters,
     FinalizeSameDocumentNavigationHistoryOperationParameters,
     CloseTopLevelTraversableHistoryOperationParameters,
     FlushSessionHistoryTraversalQueueOperationParameters>;
@@ -148,11 +143,6 @@ template<>
 WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::ResumeTraverseHistoryOperationParameters const&);
 template<>
 WEBCOMMON_API ErrorOr<Web::ResumeTraverseHistoryOperationParameters> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::NavigableCreationHistoryOperationParameters const&);
-template<>
-WEBCOMMON_API ErrorOr<Web::NavigableCreationHistoryOperationParameters> decode(Decoder&);
 
 template<>
 WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::FinalizeSameDocumentNavigationHistoryOperationParameters const&);

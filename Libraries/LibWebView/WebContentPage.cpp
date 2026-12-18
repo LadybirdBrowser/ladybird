@@ -1125,20 +1125,7 @@ void WebContentPage::did_create_child_frame(Web::HTML::CrossProcessId parent_fra
     document_state.initiator_origin = document->origin();
     document_state.origin = document->origin();
 
-    // 7. Let navigable be a new navigable.
-    // 8. Initialize the navigable navigable given documentState and parentNavigable.
-    auto& navigable = traversable.insert(*this, *parent_navigable, *container_document, frame_id, move(hosted_state), initial_entry.release_value(), move(document));
-
-    // 10. Let historyEntry be navigable's active session history entry.
-    NonnullRefPtr history_entry = *navigable.active_session_history_entry();
-
-    // 12. Append the following session history traversal steps to traversable:
-    traversable.enqueue_history_operation(operation_id, Web::NavigableCreationHistoryOperationParameters { .navigable_id = frame_id }, *this, move(history_entry));
-
-    // 13. Invoke WebDriver BiDi navigable created with traversable.
-    // NB: This means the navigable that was created.
-    if (auto* webdriver_bidi = WebDriverBiDi::the())
-        webdriver_bidi->navigable_created(navigable);
+    traversable.insert(*this, *parent_navigable, *container_document, frame_id, move(hosted_state), initial_entry.release_value(), move(document), operation_id);
 }
 
 void WebContentPage::did_set_browser_zoom(double factor)
@@ -3769,12 +3756,6 @@ static bool document_may_have_url(WebContentPage const& page, CanonicalNavigable
 
 void WebContentPage::request_history_operation(Web::HTML::CrossProcessId operation_id, Web::HistoryOperationParameters parameters)
 {
-    // The steps creating a child navigable are appended as the page reports the child.
-    if (parameters.has<Web::NavigableCreationHistoryOperationParameters>()) {
-        client().did_misbehave("request_history_operation"sv, "child navigable creation requested apart from the child"sv);
-        return;
-    }
-
     // Only the process hosting a navigable's active document appends its synchronous navigation steps, and only for a
     // URL its document could have.
     if (auto const* same_document = parameters.get_pointer<Web::FinalizeSameDocumentNavigationHistoryOperationParameters>()) {
@@ -3795,7 +3776,7 @@ void WebContentPage::request_history_operation(Web::HTML::CrossProcessId operati
             return;
         }
     }
-    traversable().enqueue_history_operation(operation_id, move(parameters), *this, {}, move(reload_request));
+    traversable().enqueue_history_operation(operation_id, move(parameters), *this, move(reload_request));
 }
 
 void WebContentPage::revoke_history_operation(Web::HTML::CrossProcessId operation_id)
