@@ -13,8 +13,10 @@
 //! https://html.spec.whatwg.org/multipage/semantics.html#fetching-and-processing-a-resource-from-a-link-element
 
 use core::ffi::c_void;
+use std::rc::Rc;
 
 use ak::Utf16String;
+use libfetch_rust::infrastructure::http::request::{Destination as RecordDestination, RequestPolicyContainer};
 use libhttp_rust::header::get_decode_and_split_link_header_value;
 use libhttp_rust::link_header::{Link, parse_link_field_value};
 use libjs_rust::api::{Trace, Vm};
@@ -49,7 +51,8 @@ use crate::fetch::fetching::{
 use crate::fetch::infrastructure::fetch_controller::CppFetchController;
 use crate::fetch::infrastructure::http::header_list::CppHeaderList;
 use crate::fetch::infrastructure::http::requests::{
-    CppRequest, Destination, Initiator, InitiatorType, ParserMetadata, request_priority_from_string,
+    Destination, InfrastructureRequest, Initiator, InitiatorType, ParserMetadata, materialize,
+    request_priority_from_string,
 };
 use crate::fetch::infrastructure::http::response_view::CppResponseView;
 use crate::fetch::infrastructure::http::responses::{BodyBytes, CppResponse, ImmutableBytes};
@@ -77,9 +80,10 @@ unsafe extern "C" {
     fn web_html_link_element_set_fetch_controller(link: *mut c_void, controller: *mut c_void);
 
     /// https://html.spec.whatwg.org/multipage/links.html#link-type-stylesheet:linked-resource-fetch-setup-steps
+    /// NB: Sets render_blocking to whether the request's render-blocking is to be set to true.
     fn web_html_link_element_stylesheet_linked_resource_fetch_setup_steps(
         link: *mut c_void,
-        request: *mut c_void,
+        render_blocking: &mut bool,
     ) -> bool;
 
     /// Stops blocking scripts, rendering and the load event on the style sheet of the link element.
@@ -325,7 +329,7 @@ pub(crate) fn fetch_priority_state(value: Option<&Utf16String>) -> RequestPriori
 }
 
 /// https://html.spec.whatwg.org/multipage/semantics.html#create-a-link-request
-fn create_a_link_request(options: &LinkProcessingOptions) -> Option<CppRequest> {
+fn create_a_link_request(options: &LinkProcessingOptions) -> Option<InfrastructureRequest> {
     // 1. Assert: options's href is not the empty string.
     assert!(!options.href.is_empty());
 
@@ -339,27 +343,28 @@ fn create_a_link_request(options: &LinkProcessingOptions) -> Option<CppRequest> 
 
     // 4. Let request be the result of creating a potential-CORS request given url, options's destination, and
     //    options's crossorigin.
-    let request = create_a_potential_cors_request(&url, options.destination, options.crossorigin);
+    let mut request = create_a_potential_cors_request(&url, options.destination, options.crossorigin);
 
     // 5. Set request's policy container to options's policy container.
     // AD-HOC: A clone of it, so that the request and its redirects keep the policies its document had when the request
     //         was created, its CSP list included, as a request whose policy container is "client" keeps its client's.
-    request.set_policy_container(&options.policy_container.clone_policy_container());
+    request.policy_container =
+        RequestPolicyContainer::PolicyContainer(Rc::new(options.policy_container.clone_policy_container()));
 
     // 6. Set request's integrity metadata to options's integrity.
-    request.set_integrity_metadata(&options.integrity);
+    request.integrity_metadata = options.integrity.clone();
 
     // 7. Set request's cryptographic nonce metadata to options's cryptographic nonce metadata.
-    request.set_cryptographic_nonce_metadata(&options.cryptographic_nonce_metadata);
+    request.cryptographic_nonce_metadata = options.cryptographic_nonce_metadata.clone();
 
     // 8. Set request's referrer policy to options's referrer policy.
-    request.set_referrer_policy(options.referrer_policy as u8);
+    request.referrer_policy = options.referrer_policy.to_record();
 
     // 9. Set request's client to options's environment.
-    request.set_client(&FetchClient::SettingsObject(options.environment.clone()));
+    request.client = Some(FetchClient::SettingsObject(options.environment.clone()));
 
     // 10. Set request's priority to options's fetch priority.
-    request.set_priority(options.fetch_priority as u8);
+    request.priority = options.fetch_priority.to_record();
 
     // 11. Return request.
     Some(request)
@@ -390,22 +395,22 @@ fn default_fetch_and_process_the_linked_resource(vm: &Vm, el: &CppElement) {
     let request = create_a_link_request(&options);
 
     // 3. If request is null, then return.
-    let Some(request) = request else {
+    let Some(mut request) = request else {
         // AD-HOC: The style sheet of an earlier fetch no longer applies.
         remove_associated_css_style_sheet(el.on_main_thread(), el.cell());
         return;
     };
 
     // 4. Run the linked resource fetch setup steps, given el and request. If the result is false, then return.
-    if !linked_resource_fetch_setup_steps(el, &request) {
+    if !linked_resource_fetch_setup_steps(el, &mut request) {
         return;
     }
 
     // 5. Set request's initiator type to "css" if el's rel attribute contains the keyword stylesheet; "link" otherwise.
     if link_types_of(el.on_main_thread(), el.cell()) & LINK_TYPE_STYLESHEET != 0 {
-        request.set_initiator_type(InitiatorType::Css);
+        request.initiator_type = Some(InitiatorType::Css);
     } else {
-        request.set_initiator_type(InitiatorType::Link);
+        request.initiator_type = Some(InitiatorType::Link);
     }
 
     // 6. Fetch request with processResponseConsumeBody set to the following steps given response response and null,
@@ -414,11 +419,11 @@ fn default_fetch_and_process_the_linked_resource(vm: &Vm, el: &CppElement) {
     let steps = DefaultFetch {
         element: el.clone(),
         fetch_generation: fetch_generation_of(el),
-        request_url: request.parsed_url(),
+        request_url: request.url().clone(),
     };
     let controller = fetch(
         &el.relevant_settings_object(),
-        &request,
+        &materialize(&request),
         &FetchAlgorithms {
             body_intent: BodyIntent::ConsumeForCallback,
             process_response_consume_body: Some(ProcessResponseConsumeBodySteps::new(vm, steps)),
@@ -488,24 +493,35 @@ impl ProcessResponseConsumeBody for DefaultFetch {
 }
 
 /// https://html.spec.whatwg.org/multipage/semantics.html#linked-resource-fetch-setup-steps
-fn linked_resource_fetch_setup_steps(el: &CppElement, request: &CppRequest) -> bool {
+fn linked_resource_fetch_setup_steps(el: &CppElement, request: &mut InfrastructureRequest) -> bool {
     let link_types = link_types_of(el.on_main_thread(), el.cell());
     if link_types & LINK_TYPE_ICON != 0 {
         return icon_linked_resource_fetch_setup_steps(request);
     }
     if link_types & LINK_TYPE_STYLESHEET != 0 {
-        // SAFETY: The element and the request are live.
-        return unsafe {
-            web_html_link_element_stylesheet_linked_resource_fetch_setup_steps(el.as_ptr(), request.as_ptr())
-        };
+        let mut render_blocking = false;
+        // SAFETY: The element is live.
+        if !unsafe {
+            web_html_link_element_stylesheet_linked_resource_fetch_setup_steps(el.as_ptr(), &mut render_blocking)
+        } {
+            return false;
+        }
+        if render_blocking {
+            request.render_blocking = true;
+        }
+        // FIXME: We currently don't set the destination for stylesheets, so we do it here.
+        //        File a spec issue that the destination for stylesheets is not actually set if the `as` attribute is
+        //        missing.
+        request.destination = Some(RecordDestination::Style);
+        return true;
     }
     true
 }
 
 /// https://html.spec.whatwg.org/multipage/links.html#rel-icon:linked-resource-fetch-setup-steps
-fn icon_linked_resource_fetch_setup_steps(request: &CppRequest) -> bool {
+fn icon_linked_resource_fetch_setup_steps(request: &mut InfrastructureRequest) -> bool {
     // 1. Set request's destination to "image".
-    request.set_destination(Destination::Image);
+    request.destination = Some(RecordDestination::Image);
 
     // 2. Return true.
     true
@@ -673,12 +689,12 @@ pub extern "C" fn web_html_link_element_fetch_and_process_the_linked_prefetch_re
     let request = create_a_link_request(&options);
 
     // 4. If request is null, then return.
-    let Some(request) = request else {
+    let Some(mut request) = request else {
         return;
     };
 
     // 5. Set request's initiator to "prefetch".
-    request.set_initiator(Initiator::Prefetch);
+    request.initiator = Some(Initiator::Prefetch);
 
     // 6. Let processPrefetchResponse be the following steps given a response response and null, failure, or a byte
     //    sequence bytesOrNull:
@@ -693,7 +709,7 @@ pub extern "C" fn web_html_link_element_fetch_and_process_the_linked_prefetch_re
     //    document.
     let controller = fetch(
         &el.relevant_settings_object(),
-        &request,
+        &materialize(&request),
         &FetchAlgorithms {
             body_intent: BodyIntent::ConsumeForCallback,
             process_response_consume_body: Some(ProcessResponseConsumeBodySteps::new(vm, process_prefetch_response)),
@@ -805,7 +821,7 @@ fn preload(vm: &Vm, options: &mut LinkProcessingOptions, process_response: Optio
     let request = create_a_link_request(options);
 
     // 4. If request is null, then return.
-    let Some(request) = request else {
+    let Some(mut request) = request else {
         return;
     };
 
@@ -819,13 +835,13 @@ fn preload(vm: &Vm, options: &mut LinkProcessingOptions, process_response: Optio
 
     // 8. If options's document is null, then set request's initiator type to "early hint".
     if options.document.is_none() {
-        request.set_initiator_type(InitiatorType::EarlyHint);
+        request.initiator_type = Some(InitiatorType::EarlyHint);
     }
     // AD-HOC: Otherwise, set request's initiator type to "link", as the default fetch and process the linked resource
     //         steps do. Without an initiator type, the preload is never reported to Resource Timing, but other engines
     //         report it with an initiatorType of "link". Fetch then reports the timing itself once the body is read.
     else {
-        request.set_initiator_type(InitiatorType::Link);
+        request.initiator_type = Some(InitiatorType::Link);
     }
 
     // 9. Let controller be null.
@@ -845,7 +861,7 @@ fn preload(vm: &Vm, options: &mut LinkProcessingOptions, process_response: Optio
     };
     let controller = fetch(
         &options.environment,
-        &request,
+        &materialize(&request),
         &FetchAlgorithms {
             body_intent: BodyIntent::ConsumeForCallback,
             process_response_consume_body: Some(ProcessResponseConsumeBodySteps::new(vm, steps)),

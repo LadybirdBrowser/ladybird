@@ -19,7 +19,6 @@
 #include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/LocalNavigable.h>
-#include <LibWeb/HTML/PotentialCORSRequest.h>
 #include <LibWeb/HTML/Scripting/ClassicScript.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/Fetching.h>
@@ -54,8 +53,7 @@ void web_html_run_on_fetch_script_complete(GC::Function<void(GC::Ptr<Script>)>&,
 void web_html_run_perform_fetch(PerformTheFetchHookFunction&, Fetch::Infrastructure::Request&, bool is_top_level, GC::Cell& process_response_consume_body);
 bool web_html_settings_object_fails_stopped_script_fetches(EnvironmentSettingsObject&);
 void web_html_wait_for_classic_worker_imported_script(EnvironmentSettingsObject&, bool spin, GC::Cell& fetch);
-Fetch::Infrastructure::Request* web_html_create_potential_cors_request(URL::FFI::RustUrl const*, bool has_destination, u8 destination, u8 cors_attribute_state);
-void web_html_set_up_module_script_request_of_world_realm(Fetch::Infrastructure::Request&, EnvironmentSettingsObject&);
+PolicyContainer* web_html_world_realm_module_script_policy_container(EnvironmentSettingsObject&);
 bool web_html_compiled_script_cache_partition(Fetch::Infrastructure::Request const&, Fetch::Infrastructure::ResponseView const&, FlatPtr* partition);
 
 // Called by the Rust bindings, in Libraries/LibWeb/Bindings/Rust/src/html/fetch_client.rs.
@@ -163,24 +161,13 @@ void web_html_wait_for_classic_worker_imported_script(EnvironmentSettingsObject&
     Platform::EventLoopPlugin::the().spin_until(response_is_not_null);
 }
 
-Fetch::Infrastructure::Request* web_html_create_potential_cors_request(URL::FFI::RustUrl const* rust_url, bool has_destination, u8 raw_destination, u8 cors_attribute_state)
-{
-    URL::URL url;
-    url.set_from_rust(*rust_url);
-    Optional<Fetch::Infrastructure::Request::Destination> destination;
-    if (has_destination)
-        destination = static_cast<Fetch::Infrastructure::Request::Destination>(raw_destination);
-    return &create_potential_CORS_request(url, destination, static_cast<CORSSettingAttribute>(cors_attribute_state)).leak_ref();
-}
-
-void web_html_set_up_module_script_request_of_world_realm(Fetch::Infrastructure::Request& request, EnvironmentSettingsObject& settings_object)
+PolicyContainer* web_html_world_realm_module_script_policy_container(EnvironmentSettingsObject& settings_object)
 {
     auto policy_container = settings_object.policy_container()->clone();
     policy_container->csp_list = {};
     policy_container->integrity_policy = {};
     policy_container->report_only_integrity_policy = {};
-    request.set_policy_container(move(policy_container));
-    request.set_service_workers_mode(Fetch::Infrastructure::Request::ServiceWorkersMode::None);
+    return &policy_container.leak_ref();
 }
 
 bool web_html_compiled_script_cache_partition(Fetch::Infrastructure::Request const& request, Fetch::Infrastructure::ResponseView const& response, FlatPtr* raw_partition)

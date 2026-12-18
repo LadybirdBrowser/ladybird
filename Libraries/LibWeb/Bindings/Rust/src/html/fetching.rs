@@ -13,9 +13,13 @@
 use core::cell::RefCell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
+use std::rc::Rc;
 
 use ak::Utf16String;
 use encoding_rs::{Encoding, UTF_8};
+use libfetch_rust::infrastructure::http::request::{
+    CredentialsMode, Destination as RecordDestination, Mode, Referrer, RequestPolicyContainer, ServiceWorkersMode,
+};
 use libjs_rust::api::{
     EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, ModuleRequest, ProgramType, Realm, Trace, Utf16View, Vm,
     utf16_formatted,
@@ -39,10 +43,12 @@ use crate::fetch::fetching::{
 };
 use crate::fetch::infrastructure::fetch_controller::CppFetchController;
 use crate::fetch::infrastructure::http::mime::legacy_extract_an_encoding;
-use crate::fetch::infrastructure::http::requests::{CppRequest, Destination, InitiatorType, ParserMetadata};
+use crate::fetch::infrastructure::http::requests::{
+    CppRequest, Destination, InfrastructureRequest, InitiatorType, ParserMetadata, destination_to_record, materialize,
+};
 use crate::fetch::infrastructure::http::response_view::CppResponseView;
 use crate::fetch::infrastructure::http::responses::BodyBytes;
-use crate::fetch::request::{ReferrerPolicy, RequestCredentials, RequestMode, RequestPriority};
+use crate::fetch::request::{ReferrerPolicy, RequestCredentials, RequestPriority};
 use crate::fetch::response::is_ok_status;
 use crate::html::cors_setting_attribute::CORSSettingAttribute;
 use crate::html::environments::{add_module_to_resolved_module_set, module_type_allowed};
@@ -54,6 +60,7 @@ use crate::html::module_loading::{
     on_single_fetch_complete,
 };
 use crate::html::module_map::{ModuleLocationTuple, ModuleMapEntry, complete_fetch, module_script_in_module_map};
+use crate::html::policy_container::CppPolicyContainer;
 use crate::html::script_compilation::ScriptCompilation;
 use crate::html::script_fetch_options::ScriptFetchOptions;
 use crate::html::scripts::{
@@ -85,17 +92,9 @@ unsafe extern "C" {
     /// web_html_classic_worker_imported_script_has_response() is true for the cell.
     fn web_html_wait_for_classic_worker_imported_script(settings_object: *mut c_void, spin: bool, fetch: *mut c_void);
 
-    /// A potential-CORS request, which the caller gets a reference to.
-    fn web_html_create_potential_cors_request(
-        url: *const RustUrl,
-        has_destination: bool,
-        destination: Destination,
-        cors_attribute_state: CORSSettingAttribute,
-    ) -> *mut c_void;
-
-    /// Gives the request a copy of the policy container of the settings object without the Content Security Policy and
-    /// the integrity policies, and sets its service-workers mode to "none".
-    fn web_html_set_up_module_script_request_of_world_realm(request: *mut c_void, settings_object: *mut c_void);
+    /// A copy of the policy container of the settings object without the Content Security Policy and the integrity
+    /// policies, which the caller gets a reference to.
+    fn web_html_world_realm_module_script_policy_container(settings_object: *mut c_void) -> *mut c_void;
 
     /// The partition that a script compiled from the response is stored in, a string that the caller owns, if the rules
     /// of HTTP caching let a cache store the response, and the request has one.
@@ -414,31 +413,31 @@ fn utf8_decode(bytes: &[u8]) -> Utf16String {
 }
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#set-up-the-classic-script-request
-fn set_up_the_classic_script_request(request: &CppRequest, options: &ScriptFetchOptions) {
+fn set_up_the_classic_script_request(request: &mut InfrastructureRequest, options: &ScriptFetchOptions) {
     // Set request's cryptographic nonce metadata to options's cryptographic nonce, its integrity metadata to options's
     // integrity metadata, its parser metadata to options's parser metadata, its referrer policy to options's referrer
     // policy, its render-blocking to options's render-blocking, and its priority to options's fetch priority.
-    request.set_cryptographic_nonce_metadata(&options.cryptographic_nonce);
-    request.set_integrity_metadata(&options.integrity_metadata);
-    request.set_parser_metadata(options.parser_metadata);
-    request.set_referrer_policy(options.referrer_policy as u8);
-    request.set_render_blocking(options.render_blocking);
-    request.set_priority(options.fetch_priority as u8);
+    request.cryptographic_nonce_metadata = options.cryptographic_nonce.clone();
+    request.integrity_metadata = options.integrity_metadata.clone();
+    request.parser_metadata = Some(options.parser_metadata);
+    request.referrer_policy = options.referrer_policy.to_record();
+    request.render_blocking = options.render_blocking;
+    request.priority = options.fetch_priority.to_record();
 }
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#set-up-the-module-script-request
-pub(crate) fn set_up_the_module_script_request(request: &CppRequest, options: &ScriptFetchOptions) {
+pub(crate) fn set_up_the_module_script_request(request: &mut InfrastructureRequest, options: &ScriptFetchOptions) {
     // Set request's cryptographic nonce metadata to options's cryptographic nonce, its integrity metadata to options's
     // integrity metadata, its parser metadata to options's parser metadata, its credentials mode to options's credentials
     // mode, its referrer policy to options's referrer policy, its render-blocking to options's render-blocking, and its
     // priority to options's fetch priority.
-    request.set_cryptographic_nonce_metadata(&options.cryptographic_nonce);
-    request.set_integrity_metadata(&options.integrity_metadata);
-    request.set_parser_metadata(options.parser_metadata);
-    request.set_credentials_mode(options.credentials_mode as u8);
-    request.set_referrer_policy(options.referrer_policy as u8);
-    request.set_render_blocking(options.render_blocking);
-    request.set_priority(options.fetch_priority as u8);
+    request.cryptographic_nonce_metadata = options.cryptographic_nonce.clone();
+    request.integrity_metadata = options.integrity_metadata.clone();
+    request.parser_metadata = Some(options.parser_metadata);
+    request.credentials_mode = options.credentials_mode.to_record();
+    request.referrer_policy = options.referrer_policy.to_record();
+    request.render_blocking = options.render_blocking;
+    request.priority = options.fetch_priority.to_record();
 }
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#get-the-descendant-script-fetch-options
@@ -734,20 +733,37 @@ pub unsafe extern "C" fn web_html_resolve_a_module_integrity_metadata(
 }
 
 /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#create-a-potential-cors-request
+/// NB: No caller of the bindings sets the same-origin fallback flag.
 pub(crate) fn create_a_potential_cors_request(
     url: &Url,
     destination: Option<Destination>,
     cors_attribute_state: CORSSettingAttribute,
-) -> CppRequest {
-    // SAFETY: The URL is lent for the call, and LibWeb hands over a reference to the request.
-    unsafe {
-        CppRequest::adopt(web_html_create_potential_cors_request(
-            &RustUrl::from_url(url),
-            destination.is_some(),
-            destination.unwrap_or(Destination::Audio),
-            cors_attribute_state,
-        ))
-    }
+) -> InfrastructureRequest {
+    // 1. Let mode be "no-cors" if corsAttributeState is No CORS, and "cors" otherwise.
+    let mode = if matches!(cors_attribute_state, CORSSettingAttribute::NoCORS) {
+        Mode::NoCors
+    } else {
+        Mode::Cors
+    };
+
+    // 2. If same-origin fallback flag is set and mode is "no-cors", set mode to "same-origin".
+
+    // 3. Let credentialsMode be "include".
+    // 4. If corsAttributeState is Anonymous, set credentialsMode to "same-origin".
+    let credentials_mode = if matches!(cors_attribute_state, CORSSettingAttribute::Anonymous) {
+        CredentialsMode::SameOrigin
+    } else {
+        CredentialsMode::Include
+    };
+
+    // 5. Return a new request whose URL is url, destination is destination, mode is mode, credentials mode is
+    //    credentialsMode, and whose use-URL-credentials flag is set.
+    let mut request = InfrastructureRequest::new(url.clone());
+    request.destination = destination.map(destination_to_record);
+    request.mode = mode;
+    request.credentials_mode = credentials_mode;
+    request.use_url_credentials = true;
+    request
 }
 
 #[derive(Trace)]
@@ -773,16 +789,17 @@ fn fetch_a_classic_script(
     on_complete: CppCell,
 ) {
     // 1. Let request be the result of creating a potential-CORS request given url, "script", and CORS setting.
-    let request = create_a_potential_cors_request(url, Some(Destination::Script), cors_setting);
+    let mut request = create_a_potential_cors_request(url, Some(Destination::Script), cors_setting);
 
     // 2. Set request's client to settings object.
-    request.set_client(&FetchClient::SettingsObject(settings_object.clone()));
+    request.client = Some(FetchClient::SettingsObject(settings_object.clone()));
 
     // 3. Set request's initiator type to "script".
-    request.set_initiator_type(InitiatorType::Script);
+    request.initiator_type = Some(InitiatorType::Script);
 
     // 4. Set up the classic script request given request and options.
-    set_up_the_classic_script_request(&request, &options);
+    set_up_the_classic_script_request(&mut request, &options);
+    let request = materialize(&request);
 
     // 5. Fetch request with the following processResponseConsumeBody steps given response response and null, failure,
     //    or a byte sequence bodyBytes:
@@ -930,15 +947,15 @@ fn fetch_a_classic_worker_script(
     // 1. Let request be a new request whose URL is url, client is fetchClient, destination is destination, initiator
     //    type is "other", mode is "same-origin", credentials mode is "same-origin", parser metadata is
     //    "not-parser-inserted", and whose use-URL-credentials flag is set.
-    let request = CppRequest::create();
-    request.set_url(url);
-    request.set_client(fetch_client);
-    request.set_destination(destination);
-    request.set_initiator_type(InitiatorType::Other);
-    request.set_mode(RequestMode::SameOrigin as u8);
-    request.set_credentials_mode(RequestCredentials::SameOrigin as u8);
-    request.set_parser_metadata(ParserMetadata::NotParserInserted);
-    request.set_use_url_credentials(true);
+    let mut request = InfrastructureRequest::new(url.clone());
+    request.client = Some(fetch_client.clone());
+    request.destination = Some(destination_to_record(destination));
+    request.initiator_type = Some(InitiatorType::Other);
+    request.mode = Mode::SameOrigin;
+    request.credentials_mode = CredentialsMode::SameOrigin;
+    request.parser_metadata = Some(ParserMetadata::NotParserInserted);
+    request.use_url_credentials = true;
+    let request = materialize(&request);
 
     // 2. If performFetch was given, run performFetch with request, true, and with processResponseConsumeBody as defined
     //    below.
@@ -1087,13 +1104,13 @@ fn fetch_a_classic_worker_imported_script(
 
     // 3. Let request be a new request whose URL is url, client is settingsObject, destination is "script", initiator type
     //    is "other", parser metadata is "not-parser-inserted", and whose use-URL-credentials flag is set.
-    let request = CppRequest::create();
-    request.set_url(url);
-    request.set_client(&FetchClient::SettingsObject(settings_object.clone()));
-    request.set_destination(Destination::Script);
-    request.set_initiator_type(InitiatorType::Other);
-    request.set_parser_metadata(ParserMetadata::NotParserInserted);
-    request.set_use_url_credentials(true);
+    let mut request = InfrastructureRequest::new(url.clone());
+    request.client = Some(FetchClient::SettingsObject(settings_object.clone()));
+    request.destination = Some(RecordDestination::Script);
+    request.initiator_type = Some(InitiatorType::Other);
+    request.parser_metadata = Some(ParserMetadata::NotParserInserted);
+    request.use_url_credentials = true;
+    let request = materialize(&request);
 
     // 4. If performFetch was given, run performFetch with request, true, and with processResponseConsumeBody as defined
     //    below.
@@ -1377,17 +1394,19 @@ fn fetch_a_single_module_script(
 
     // 8. Let request be a new request whose URL is url, mode is "cors", referrer is referrer, and client is fetchClient.
     // NB: The referrer of a new request is "client".
-    let request = CppRequest::create();
-    request.set_url(&location.url);
-    request.set_mode(RequestMode::Cors as u8);
+    let mut request = InfrastructureRequest::new(location.url.clone());
+    request.mode = Mode::Cors;
     if let Some(referrer) = referrer {
-        request.set_referrer_url(referrer);
+        request.referrer = Referrer::Url(referrer.clone());
     }
-    request.set_client(fetch_client);
+    request.client = Some(fetch_client.clone());
 
     // 9. Set request's destination to the result of running the fetch destination from module type steps given
     //    destination and moduleType.
-    request.set_destination(fetch_destination_from_module_type(destination, &location.module_type));
+    request.destination = Some(destination_to_record(fetch_destination_from_module_type(
+        destination,
+        &location.module_type,
+    )));
 
     // 10. If destination is "worker", "sharedworker", or "serviceworker", and isTopLevel is true, then set request's mode
     //     to "same-origin".
@@ -1396,25 +1415,30 @@ fn fetch_a_single_module_script(
         Destination::Worker | Destination::SharedWorker | Destination::ServiceWorker
     ) && is_top_level
     {
-        request.set_mode(RequestMode::SameOrigin as u8);
+        request.mode = Mode::SameOrigin;
     }
 
     // 11. Set request's initiator type to "script".
-    request.set_initiator_type(InitiatorType::Script);
+    request.initiator_type = Some(InitiatorType::Script);
 
     // 12. Set up the module script request given request and options.
-    set_up_the_module_script_request(&request, &options);
+    set_up_the_module_script_request(&mut request, &options);
 
     // INTEROP: The page's policies do not govern the fetch of a module that script of a wrapper world other than the
     //          main one imports, as they do not govern what that script compiles: its request has a copy of the page's
     //          policy container without the Content Security Policy and the integrity policies. No service worker of the
     //          page handles the fetch either.
     if world_realm.is_some() {
-        // SAFETY: The request and the settings object are live.
-        unsafe {
-            web_html_set_up_module_script_request_of_world_realm(request.as_ptr(), settings_object.as_ptr());
-        }
+        // SAFETY: The settings object is live, and LibWeb hands over a reference to the policy container.
+        let policy_container = unsafe {
+            CppPolicyContainer::adopt(web_html_world_realm_module_script_policy_container(
+                settings_object.as_ptr(),
+            ))
+        };
+        request.policy_container = RequestPolicyContainer::PolicyContainer(Rc::new(policy_container));
+        request.service_workers_mode = ServiceWorkersMode::None;
     }
+    let request = materialize(&request);
 
     // 13. If performFetch was given, run performFetch with request, isTopLevel, and with processResponseConsumeBody as
     //     defined below.
