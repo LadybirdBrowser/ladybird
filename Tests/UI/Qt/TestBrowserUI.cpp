@@ -12,6 +12,7 @@
 #include <UI/Qt/Application.h>
 #include <UI/Qt/BookmarkStore.h>
 #include <UI/Qt/BrowserWindow.h>
+#include <UI/Qt/ExtensionInstall.h>
 #include <UI/Qt/ExtensionPopover.h>
 #include <UI/Qt/ExtensionWindow.h>
 #include <UI/Qt/HubConnection.h>
@@ -35,6 +36,9 @@
 #include <QMouseEvent>
 #include <QPointer>
 #include <QPushButton>
+#include <QScreen>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QToolButton>
@@ -256,25 +260,23 @@ TEST_CASE(unsigned_extension_install_requires_opt_in_and_confirmation)
     };
 
     auto notice = ask_to_install();
-    auto* message = qobject_cast<QMessageBox*>(notice.data());
+    VERIFY(notice);
+    auto* message = notice->findChild<QLabel*>("LadybirdExtensionDialogText");
     VERIFY(message);
-    EXPECT(message->informativeText().contains("Allow unsigned extensions"));
-    message->accept();
+    EXPECT(message->text().contains("Allow unsigned extensions"));
+    auto* dismiss_notice = notice->findChild<QPushButton*>("LadybirdExtensionDialogDismissButton");
+    VERIFY(dismiss_notice);
+    dismiss_notice->click();
     VERIFY(QTest::qWaitFor([&] { return !notice; }));
 
     settings.set_config_variable(allow_unsigned, true);
     auto prompt = ask_to_install();
     VERIFY(prompt);
     auto* confirmation = prompt->findChild<QCheckBox*>();
-    auto* buttons = prompt->findChild<QDialogButtonBox*>();
-    VERIFY(confirmation && buttons);
-    EXPECT(buttons->button(QDialogButtonBox::Cancel)->isDefault());
-    QAbstractButton* accept = nullptr;
-    for (auto* button : buttons->buttons()) {
-        if (buttons->buttonRole(button) == QDialogButtonBox::AcceptRole)
-            accept = button;
-    }
-    VERIFY(accept);
+    auto* cancel = prompt->findChild<QPushButton*>("LadybirdExtensionDialogDismissButton");
+    auto* accept = prompt->findChild<QPushButton*>("LadybirdExtensionDialogAcceptButton");
+    VERIFY(confirmation && cancel && accept);
+    EXPECT(cancel->isDefault());
     EXPECT(!confirmation->isChecked());
     EXPECT(!accept->isEnabled());
     confirmation->click();
@@ -284,6 +286,35 @@ TEST_CASE(unsigned_extension_install_requires_opt_in_and_confirmation)
     prompt->reject();
     VERIFY(QTest::qWaitFor([&] { return !prompt; }));
     settings.set_config_variable(allow_unsigned, false);
+}
+
+TEST_CASE(extension_install_prompt_fits_on_a_screen_that_is_too_short_for_all_permissions)
+{
+    auto& window = Application::the().new_window({ URL::about_blank() });
+    VERIFY(QTest::qWaitFor([&] { return QApplication::activeWindow() == &window; }));
+
+    Hub::ExtensionInstallPrompt prompt;
+    prompt.title = "Add Extension?"_string;
+    prompt.version_line = "Version 1.0"_string;
+    prompt.intro = "It will be able to:"_string;
+    prompt.groups.append({ "Websites"_string, {} });
+    for (int i = 0; i < 50; ++i)
+        prompt.groups.last().lines.append(MUST(String::formatted("Read and change data on site {}", i)));
+    // This is long enough that the prompt would be taller than the screen if the list did not give way.
+    prompt.notice = MUST(String::repeated("This text takes up some of the height. "_string, 20));
+    show_extension_install_prompt(prompt);
+
+    VERIFY(QTest::qWaitFor([] { return QApplication::activeModalWidget(); }));
+    QPointer<QWidget> dialog = QApplication::activeModalWidget();
+    auto* list = dialog->findChild<QScrollArea*>("LadybirdExtensionDialogList");
+    auto* accept = dialog->findChild<QPushButton*>("LadybirdExtensionDialogAcceptButton");
+    VERIFY(list && accept);
+    EXPECT(dialog->height() <= window.screen()->availableGeometry().height());
+    EXPECT(dialog->rect().contains(QRect(accept->mapTo(dialog, QPoint {}), accept->size())));
+    EXPECT(list->verticalScrollBar()->maximum() > 0);
+
+    dialog->close();
+    VERIFY(QTest::qWaitFor([&] { return !dialog; }));
 }
 
 static constexpr auto slow_popup_extension_id = "slow-popup@extensions.tests.ladybird.org"sv;
