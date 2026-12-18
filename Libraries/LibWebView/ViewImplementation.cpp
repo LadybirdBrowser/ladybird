@@ -35,6 +35,7 @@
 #include <LibWebView/CanonicalSessionHistoryEntry.h>
 #include <LibWebView/CrashReportOutbox.h>
 #include <LibWebView/CrashReportReview.h>
+#include <LibWebView/DisplayCaptureManager.h>
 #include <LibWebView/ExtensionActions.h>
 #include <LibWebView/ExtensionIdentity.h>
 #include <LibWebView/ExtensionMenus.h>
@@ -167,6 +168,7 @@ ViewImplementation::~ViewImplementation()
     ExtensionActions::view_will_close(*this);
     ExtensionMenus::view_will_close(*this);
     ExtensionWebNavigation::view_will_close(*this);
+    DisplayCaptureManager::the().tab_will_close(view_id());
     stop_counting_as_owned_view();
     Application::the().view_will_be_destroyed(view_id());
     if (m_pending_screenshot_request_id.has_value())

@@ -1,0 +1,3 @@
+a secure context: false
+request: denied not-allowed
+sessions: 0

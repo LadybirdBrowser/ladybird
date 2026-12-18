@@ -1,0 +1,9 @@
+with nothing scripted, offering both kinds: granted monitor
+with nothing scripted, offering windows: granted window
+monitor: granted monitor
+window: granted window
+cancelled-by-user: denied cancelled-by-user
+failure: denied failed
+sessions: 4
+after the sources were muted, unmuted, resized and ended: granted monitor
+sessions: 5

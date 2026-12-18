@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // The picker of the system is shown once, so a request made while a selection is under way is refused rather than
+    // queued, whichever document makes it. Stopping what the tab shares cancels the selection.
+    promiseTest(async () => {
+        await httpTestServer().withLock("display-capture", async () => {
+            internals.setNextDisplayCaptureSelection("stays-pending");
+            const pending = internals.requestDisplayCapture();
+            println(`a second request: ${await internals.requestDisplayCapture()}`);
+
+            const frame = document.createElement("iframe");
+            document.body.appendChild(frame);
+            println(`a request of a frame: ${await frame.contentWindow.internals.requestDisplayCapture()}`);
+            println(`sessions: ${internals.displayCaptureSessionCount()}`);
+
+            internals.stopDisplayCapture();
+            println(`the first request, once the tab stops: ${await pending}`);
+            println(`a request after: ${await internals.requestDisplayCapture()}`);
+            println(`sessions: ${internals.displayCaptureSessionCount()}`);
+        });
+    });
+</script>

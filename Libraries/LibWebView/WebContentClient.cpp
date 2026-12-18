@@ -35,6 +35,7 @@
 #include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/CanonicalWindow.h>
 #include <LibWebView/CookieJar.h>
+#include <LibWebView/DisplayCaptureManager.h>
 #include <LibWebView/Extension.h>
 #include <LibWebView/ExtensionActions.h>
 #include <LibWebView/ExtensionBackgroundPage.h>
@@ -56,6 +57,7 @@
 #include <LibWebView/PictureInPictureManager.h>
 #include <LibWebView/RecordingNotificationBackend.h>
 #include <LibWebView/RequestServerManager.h>
+#include <LibWebView/ScreenCaptureServerControlClient.h>
 #include <LibWebView/ServiceWorkerRegistry.h>
 #include <LibWebView/ViewImplementation.h>
 #include <LibWebView/WebContentClient.h>
@@ -311,6 +313,7 @@ WebContentClient::WebContentClient(NonnullOwnPtr<IPC::Transport> transport, Brow
 
 WebContentClient::~WebContentClient()
 {
+    forget_screen_capture_server();
     // The tree can still hold a page of a process that is gone; it reads as closed from now on.
     for (auto& page : m_pages)
         page.value->close();
@@ -816,6 +819,8 @@ void WebContentClient::did_lose_process()
 {
     // Removing pages can release the last reference to this client.
     RefPtr self = this;
+    // The ScreenCaptureServer serves this process alone, and goes with it.
+    forget_screen_capture_server();
     forget_webdriver_bidi_observed_fetches();
     // NB: A new process may already host pages of the extension, and have made items, while an old one exits.
     if (auto extension = hosted_extension()) {
@@ -2178,6 +2183,89 @@ Messages::WebContentClient::RequestCameraServerConnectionResponse WebContentClie
     auto handle = connect_camera_server_client();
     if (handle.is_error()) {
         warnln("Unable to connect a CameraServer client: {}", handle.error());
+        return OptionalNone {};
+    }
+    return handle.release_value();
+}
+
+// Display capture: the DisplayCaptureManager rules on every request and keeps the sessions, and this process's
+// ScreenCaptureServer selects and captures their sources.
+
+ErrorOr<void> WebContentClient::ensure_screen_capture_server()
+{
+    forget_screen_capture_server_if_it_is_gone();
+    if (m_screen_capture_server_client)
+        return {};
+
+    auto server = TRY(launch_screen_capture_server_process(child_id(), is_private()));
+    server->on_source_selected = [weak_self = make_weak_ptr<WebContentClient>()](u64 session_id, ScreenCapture::SourceDescription const& source) {
+        if (auto self = weak_self.strong_ref())
+            DisplayCaptureManager::the().source_selected(*self, session_id, source);
+    };
+    server->on_selection_failed = [weak_self = make_weak_ptr<WebContentClient>()](u64 session_id, ScreenCapture::SelectionFailure failure) {
+        if (auto self = weak_self.strong_ref())
+            DisplayCaptureManager::the().selection_failed(*self, session_id, failure);
+    };
+    server->on_session_ended = [weak_self = make_weak_ptr<WebContentClient>()](u64 session_id, ScreenCapture::SessionEndReason) {
+        if (auto self = weak_self.strong_ref())
+            DisplayCaptureManager::the().session_ended(*self, session_id);
+    };
+    server->on_death = [weak_self = make_weak_ptr<WebContentClient>()] {
+        auto self = weak_self.strong_ref();
+        if (!self)
+            return;
+        // NB: The server's own end calls this, which must not be what lets go of the server.
+        Core::deferred_invoke([server = self->m_screen_capture_server_client] { });
+        self->forget_screen_capture_server();
+    };
+    m_screen_capture_server_client = move(server);
+    return {};
+}
+
+void WebContentClient::forget_screen_capture_server()
+{
+    RefPtr server = move(m_screen_capture_server_client);
+    if (!server)
+        return;
+    server->on_death = nullptr;
+    // The server ends once its connection closes.
+    server->shutdown();
+    DisplayCaptureManager::the().screen_capture_server_is_gone(*this);
+}
+
+void WebContentClient::forget_screen_capture_server_if_it_is_gone()
+{
+    if (m_screen_capture_server_client && !m_screen_capture_server_client->is_open())
+        forget_screen_capture_server();
+}
+
+ErrorOr<void> WebContentClient::start_display_capture_selection(u64 session_id, ScreenCapture::SelectionOptions options)
+{
+    TRY(ensure_screen_capture_server());
+    m_screen_capture_server_client->async_start_selection(session_id, options);
+    return {};
+}
+
+ScreenCaptureServerControlClient* WebContentClient::ensure_screen_capture_server_for_testing()
+{
+    if (auto result = ensure_screen_capture_server(); result.is_error()) {
+        warnln("Unable to launch a ScreenCaptureServer: {}", result.error());
+        return nullptr;
+    }
+    return m_screen_capture_server_client.ptr();
+}
+
+// A server connects its renderer once, so the renderer gets its connection from the server that holds its sessions, and
+// none while it has no server. A renderer asks again once that server is gone and another one holds its sessions; one
+// that asks the same server again gets none.
+Messages::WebContentClient::RequestScreenCaptureServerConnectionResponse WebContentClient::request_screen_capture_server_connection()
+{
+    forget_screen_capture_server_if_it_is_gone();
+    if (!m_screen_capture_server_client)
+        return OptionalNone {};
+    auto handle = m_screen_capture_server_client->connect_renderer();
+    if (handle.is_error()) {
+        dbgln("Not connecting WebContent {} to its ScreenCaptureServer: {}", child_id(), handle.error());
         return OptionalNone {};
     }
     return handle.release_value();

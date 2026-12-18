@@ -93,6 +93,9 @@ WEBVIEW_API ErrorOr<void> ensure_camera_server_is_running(RefPtr<CameraServerCon
 // Connects a new client to a running CameraServer as a member of the given tab, or fails without launching another, so
 // that whoever launched the server can tell its replacement what it needs to know first.
 WEBVIEW_API ErrorOr<IPC::TransportHandle> connect_new_camera_server_client(CameraServerControlClient& controller, u64 tab_id);
+// Launches a ScreenCaptureServer for a renderer, listed with the renderer's process, which the owner child ID names. A
+// headless browser, and one that runs tests, gets one whose sources are synthetic.
+WEBVIEW_API ErrorOr<NonnullRefPtr<ScreenCaptureServerControlClient>> launch_screen_capture_server_process(u64 owner_child_id, IsPrivate);
 // Launches the MediaServer for a renderer if it has none, keeping its controller connection in the given slot, and
 // connects a new client to it. The server gets its AudioServer connection through connect_audio_server, and its
 // VideoDecoderServer from the Browser, which launches one for it on request. Both servers it launches are listed with

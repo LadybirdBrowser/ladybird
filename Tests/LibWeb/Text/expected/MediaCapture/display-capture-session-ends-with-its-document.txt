@@ -1,0 +1,7 @@
+this document: granted monitor
+the frame: granted monitor
+sessions: 2
+one once the frame navigated: true
+the frame's next document: granted monitor
+sessions: 2
+one once the frame is removed: true
