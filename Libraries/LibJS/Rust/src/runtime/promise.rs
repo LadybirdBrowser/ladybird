@@ -34,6 +34,7 @@ use crate::runtime::promise_reaction::{PromiseReaction, PromiseReactionType};
 use crate::runtime::promise_resolving_function::PromiseResolvingFunction;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
+use crate::runtime::shape::Shape;
 use crate::runtime::special_property_cache::{self, SpecialPropertyKey};
 use crate::runtime::value::same_value;
 
@@ -284,20 +285,17 @@ impl Deref for Promise {
 
 impl Promise {
     pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<Promise> {
-        realm.create_object(vm, |defer_gc| {
-            Promise::new(defer_gc, vm, realm, realm.intrinsics().promise_prototype(vm))
-        })
+        let shape = realm.intrinsics().new_promise_shape(vm);
+        realm.create_object(vm, |_| Promise::new_with_shape(shape))
     }
 
     pub fn new(_: &DeferGc<'_>, vm: &Vm, realm: Gc<Realm>, prototype: Gc<Object>) -> Promise {
+        Self::new_with_shape(Object::shape_for_new_object_with_prototype(vm, realm, Some(prototype)))
+    }
+
+    fn new_with_shape(shape: Gc<Shape>) -> Promise {
         Promise {
-            base: Object::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                Some(prototype),
-                MayInterfereWithIndexedPropertyAccess::No,
-            ),
+            base: Object::new_with_shape(Self::CLASS, shape, MayInterfereWithIndexedPropertyAccess::No),
             state: Cell::new(PromiseState::Pending),
             is_handled: Cell::new(false),
             has_resolver: Cell::new(false),
