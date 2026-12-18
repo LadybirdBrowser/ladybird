@@ -8,6 +8,7 @@
 #include <AK/HashMap.h>
 #include <AK/JsonArray.h>
 #include <AK/JsonObject.h>
+#include <AK/JsonValue.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/Timer.h>
 #include <LibGC/Heap.h>
@@ -988,8 +989,35 @@ void RTCPeerConnection::on_stats_received(u64 request_id, String reports, String
         WebIDL::reject_promise(relevant_settings_object(), **pending, WebIDL::OperationError::create(Utf16String::from_utf8(error)));
         return;
     }
-    if (!web_rust_rtc_stats_report_resolve_promise(**pending, reports.bytes()))
+    auto completed_reports = with_decoded_video_frame_counts(reports);
+    if (!web_rust_rtc_stats_report_resolve_promise(**pending, completed_reports.bytes()))
         WebIDL::reject_promise(relevant_settings_object(), **pending, WebIDL::OperationError::create("Invalid RTC statistics report"_utf16));
+}
+
+// https://w3c.github.io/webrtc-stats/#dom-rtcinboundrtpstreamstats-framesdecoded
+// The backend doesn't decode video, so we count frames delivered to the receiver's track as decoded.
+String RTCPeerConnection::with_decoded_video_frame_counts(String const& reports) const
+{
+    auto json = JsonValue::from_string(reports);
+    if (json.is_error() || !json.value().is_object())
+        return reports;
+    auto& entries = json.value().as_object();
+    Vector<String> ids;
+    entries.for_each_member([&](String const& id, JsonValue const&) { ids.append(id); });
+    for (auto const& id : ids) {
+        auto entry = entries.get_object(id);
+        if (!entry.has_value())
+            continue;
+        auto type = entry->get_string("type"sv);
+        auto kind = entry->get_string("kind"sv);
+        auto ssrc = entry->get_u32("ssrc"sv);
+        if (!type.has_value() || *type != "inbound-rtp"sv || !kind.has_value() || *kind != "video"sv || !ssrc.has_value())
+            continue;
+        auto delivered = m_delivered_video_frames.get(*ssrc).value_or({});
+        entry->set("framesDecoded"sv, JsonValue { delivered.frames });
+        entry->set("keyFramesDecoded"sv, JsonValue { delivered.key_frames });
+    }
+    return entries.serialized();
 }
 
 static Optional<Bindings::RTCSignalingState> parse_signaling_state(StringView s)
@@ -2027,6 +2055,7 @@ void RTCPeerConnection::on_remote_track_ended(u64 receiver_id)
     m_receivers_with_undeliverable_video.remove(receiver_id);
     m_script_transforms_writing_to_receiver.remove(receiver_id);
     m_receiver_audio_ssrcs.remove(receiver_id);
+    m_delivered_video_frames.remove_all_matching([&](u32, DeliveredVideoFrames const& delivered) { return delivered.receiver_id == receiver_id; });
 
     auto receiver = m_remote_receivers_by_id.take(receiver_id);
     if (!receiver.has_value())
@@ -2185,6 +2214,14 @@ void RTCPeerConnection::deliver_received_video_frame(u64 receiver_id, EncodedFra
     RefPtr source = (*receiver)->encoded_video_source();
     if (!source)
         return;
+    // Only a frame that a track gets can be shown.
+    if (source->has_tracks()) {
+        auto& delivered = m_delivered_video_frames.ensure(frame.ssrc);
+        delivered.receiver_id = receiver_id;
+        ++delivered.frames;
+        if (video.is_key_frame)
+            ++delivered.key_frames;
+    }
     (*receiver)->delivered_frame(frame.ssrc, frame.rtp_timestamp, HighResolutionTime::get_time_origin_timestamp(relevant_settings_object()) + HighResolutionTime::current_high_resolution_time(relevant_settings_object()));
     source->deliver({
         .codec_id = video.codec,

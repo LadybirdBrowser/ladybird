@@ -256,6 +256,13 @@ private:
         Optional<MonotonicTime> last_key_frame_request_time;
     };
     HashMap<u64, ReceivedVideo> m_received_video;
+    struct DeliveredVideoFrames {
+        u64 receiver_id { 0 };
+        u64 frames { 0 };
+        u64 key_frames { 0 };
+    };
+    HashMap<u32, DeliveredVideoFrames> m_delivered_video_frames;
+    String with_decoded_video_frame_counts(String const& reports) const;
     HashTable<u64> m_receivers_with_undeliverable_video;
     // The transform whose written frames go to each receiver ID. A receiver can be given another source under another
     // ID while its transform keeps going, and the transform's frames then go to that one.
