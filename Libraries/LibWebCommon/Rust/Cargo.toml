@@ -9,6 +9,7 @@ crate-type = ["rlib", "staticlib"]
 [dependencies]
 ak = { path = "../../../AK/Rust" }
 ladybird_allocator = { path = "../../RustAllocator", optional = true }
+libfetch_rust = { path = "../../LibFetch/Rust" }
 libhttp_rust = { path = "../../LibHTTP/Rust" }
 libipc_rust = { path = "../../LibIPC/Rust" }
 liburl_rust = { path = "../../LibURL/Rust", default-features = false }

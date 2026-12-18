@@ -8,7 +8,6 @@
 
 #include <AK/Optional.h>
 #include <AK/Utf16View.h>
-#include <AK/Vector.h>
 #include <LibWebCommon/Export.h>
 
 namespace Web::ContentSecurityPolicy::Directives {
@@ -18,15 +17,14 @@ struct SourceExpressionParseResult {
     Optional<Utf16View> host_part;
     Optional<Utf16View> port_part;
     Optional<Utf16View> path_part;
-    Optional<Utf16View> keyword_source;
     Optional<Utf16View> base64_value;
     Optional<Utf16View> hash_algorithm;
 };
 
-enum class Production {
+// NB: The values are those of Production in libfetch_rust.
+enum class Production : u8 {
     SchemeSource,
     HostSource,
-    KeywordSource,
     NonceSource,
     HashSource,
 };
