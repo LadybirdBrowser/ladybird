@@ -129,7 +129,6 @@ void TrackMedia::leave_source()
     // NB: Every track of a device holds a stream of it, and the process keeps the device's capture open while any does.
     stop_audio_capture();
     stop_video_encoders();
-    m_last_video_picture = nullptr;
     if (auto source = move(m_video_picture_source))
         source->remove_track(*m_track);
     if (auto source = move(m_encoded_video_source))
@@ -168,11 +167,9 @@ void TrackMedia::share_source_with_clone(TrackMedia& clone)
     }
     if (clone_is_live && m_track->is_audio() && m_platform_device_id.has_value())
         clone.start_audio_capture();
-    if (clone_is_live && m_video_picture_source) {
+    // NB: The clone shows the source's latest picture without waiting for a new one.
+    if (clone_is_live && m_video_picture_source)
         clone.set_video_picture_source(*m_video_picture_source);
-        // The clone shows what this track is showing, without waiting for the source to have something new.
-        clone.m_last_video_picture = m_last_video_picture;
-    }
     // NB: The clone of a track whose source gives encoded frames starts from that source's next key frame, which its
     //     sinks ask for as they are added.
     if (clone_is_live && m_encoded_video_source)
@@ -258,7 +255,7 @@ bool TrackMedia::give_video_frame_to_sinks(EncodedVideoFrame const& frame, bool 
 
 void TrackMedia::request_video_key_frame()
 {
-    if (m_video_picture_source || m_last_video_picture) {
+    if (m_video_picture_source) {
         for (auto& [_, encoder] : m_video_encoders)
             encoder->request_key_frame();
         // The source may not have another picture for a while: a canvas has one when it is next drawn to.
@@ -289,12 +286,20 @@ void TrackMedia::set_video_picture_source(NonnullRefPtr<VideoPictureSource> sour
     source->add_track(*m_track);
 }
 
-void TrackMedia::deliver_video_picture(NonnullRefPtr<Media::I420Picture> picture, MonotonicTime captured_at)
+Optional<Gfx::IntSize> TrackMedia::video_picture_size() const
+{
+    if (!m_video_picture_source)
+        return {};
+    auto const& frame = m_video_picture_source->latest_frame();
+    if (!frame.has_value())
+        return {};
+    return frame->size();
+}
+
+void TrackMedia::source_delivered_video_picture(MonotonicTime captured_at, bool size_changed)
 {
     if (m_track->track_ready_state() != MediaStreamTrackState::Live)
         return;
-    auto size_changed = !m_last_video_picture || m_last_video_picture->width() != picture->width() || m_last_video_picture->height() != picture->height();
-    m_last_video_picture = move(picture);
     // The sinks of a disabled track are given no pictures, so they hear of their size this way.
     if (!m_track->enabled() && size_changed)
         notify_video_sinks_of_output_change();
@@ -307,13 +312,18 @@ void TrackMedia::deliver_video_picture(NonnullRefPtr<Media::I420Picture> picture
 void TrackMedia::encode_last_video_picture(Optional<MonotonicTime> captured_at)
 {
     remove_detached_video_sinks();
-    if (!m_last_video_picture || m_video_sinks.is_empty())
+    if (!m_video_picture_source || m_video_sinks.is_empty())
+        return;
+    auto const& picture = m_video_picture_source->latest_frame();
+    if (!picture.has_value())
         return;
     // The sinks of a disabled track make their own black frames. A muted track has nothing new to give, so its sinks
     // keep the last picture they were given.
-    if (m_track->output_is_disabled())
+    if (m_track->output_is_disabled()) {
+        // NB: Only the source keeps a picture that its tracks don't encode.
+        discard_pending_video_frames();
         return;
-    auto picture = NonnullRefPtr { *m_last_video_picture };
+    }
 
     auto now = MonotonicTime::now();
     m_last_video_encode_time = now;
@@ -322,13 +332,13 @@ void TrackMedia::encode_last_video_picture(Optional<MonotonicTime> captured_at)
         auto codec = codec_for(sink);
         if (m_video_encoders.contains(codec))
             continue;
-        m_video_encoders.set(codec, VideoTrackEncoder::create(codec, [weak_self = GC::Weak { *this }](Media::CodecID codec_id, bool is_key_frame, MonotonicTime captured_at, ByteBuffer data) {
+        m_video_encoders.set(codec, VideoTrackEncoder::create(codec, m_video_picture_source->frame_copy_lock(), [weak_self = GC::Weak { *this }](Media::CodecID codec_id, bool is_key_frame, MonotonicTime captured_at, ByteBuffer data) {
             if (auto self = weak_self.ptr())
                 self->deliver_encoded_video_picture({ .codec_id = codec_id, .is_key_frame = is_key_frame, .captured_at = captured_at, .data = data.bytes() });
         }));
     }
     for (auto& [_, encoder] : m_video_encoders)
-        encoder->encode(picture, captured_at.value_or(now));
+        encoder->encode(*picture, captured_at.value_or(now));
 
     // Repeat the last picture of an idle source so receivers can distinguish it from a lost stream and detect gaps.
     if (!m_video_refresh_timer) {
@@ -373,6 +383,12 @@ void TrackMedia::stop_video_encoders()
     for (auto& [_, encoder] : m_video_encoders)
         encoder->stop();
     m_video_encoders.clear();
+}
+
+void TrackMedia::discard_pending_video_frames()
+{
+    for (auto& [_, encoder] : m_video_encoders)
+        encoder->discard_pending_frame();
 }
 
 void TrackMedia::start_audio_capture(GC::Ptr<GC::Function<void(ErrorOr<void>)>> on_started)
@@ -466,6 +482,7 @@ void TrackMedia::audio_source_ended()
 
 void TrackMedia::video_source_ended()
 {
+    discard_pending_video_frames();
     // A track that some MediaDevices made ends in a task, with its ended event; any other has nobody to tell.
     if (auto media_devices = m_media_devices.ptr())
         media_devices->track_source_ended({}, *m_track);

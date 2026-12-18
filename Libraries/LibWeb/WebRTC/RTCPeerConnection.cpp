@@ -15,7 +15,8 @@
 #include <LibMediaCodecs/CodecID.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegAudioConverter.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegAudioEncoder.h>
-#include <LibMediaCodecs/I420Picture.h>
+#include <LibMediaCodecs/I420Conversion.h>
+#include <LibMediaCodecs/VideoFrame.h>
 #include <LibWeb/Bindings/RTCIceCandidate.h>
 #include <LibWeb/Bindings/RTCPeerConnection.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
@@ -1587,6 +1588,15 @@ void RTCPeerConnection::on_sender_transform_changed(RTCRtpSender& sender)
 
 static constexpr auto BLACK_FRAME_INTERVAL = AK::Duration::from_seconds(1);
 
+static ErrorOr<Media::VideoFrame> create_black_video_frame(Gfx::IntSize size)
+{
+    // NB: The frame is the only one its pool gives, and the pool goes with it.
+    auto pool = TRY(Media::VideoFramePool::create());
+    auto to_fill = TRY(Media::acquire_video_frame_to_fill(*pool, Media::i420_frame_metadata(size, Media::SRGB_AS_BT601_LIMITED_RANGE)));
+    TRY(Media::fill_i420_with_black(to_fill.planes));
+    return move(to_fill.frame);
+}
+
 void RTCPeerConnection::start_outgoing_video_for_sender(GC::Ref<RTCRtpSender> sender)
 {
     auto sender_id = sender->sender_id();
@@ -1662,15 +1672,15 @@ void RTCPeerConnection::update_black_video_for_sender(u64 sender_id)
         size = track.media().video_picture_size();
     if (!size.has_value())
         return;
-    auto picture = Media::I420Picture::create_black(size.value().width(), size.value().height());
-    if (picture.is_error())
+    auto black_frame = create_black_video_frame(size.value());
+    if (black_frame.is_error())
         return;
-    auto encoder = MediaCapture::VideoTrackEncoder::create(video->codec.codec, [weak_self = GC::Weak { *this }, sender_id](Media::CodecID codec_id, bool is_key_frame, MonotonicTime captured_at, ByteBuffer data) {
+    auto encoder = MediaCapture::VideoTrackEncoder::create(video->codec.codec, MediaCapture::VideoFrameCopyLock::create(), [weak_self = GC::Weak { *this }, sender_id](Media::CodecID codec_id, bool is_key_frame, MonotonicTime captured_at, ByteBuffer data) {
         if (auto self = weak_self.ptr())
             self->send_outgoing_video_frame(sender_id, { .codec_id = codec_id, .is_key_frame = is_key_frame, .captured_at = captured_at, .data = data });
     });
-    auto timer = Core::Timer::create_repeating(BLACK_FRAME_INTERVAL, [encoder, picture = picture.release_value()] {
-        encoder->encode(picture, MonotonicTime::now());
+    auto timer = Core::Timer::create_repeating(BLACK_FRAME_INTERVAL, [encoder, black_frame = black_frame.release_value()] {
+        encoder->encode(black_frame, MonotonicTime::now());
     });
     timer->start();
     timer->on_timeout();

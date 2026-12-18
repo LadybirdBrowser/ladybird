@@ -41,6 +41,7 @@ private:
     void camera_is_gone();
 
     RefPtr<Camera::CaptureStream> m_stream;
+    RefPtr<Media::VideoFramePool> m_frame_pool;
 };
 
 }

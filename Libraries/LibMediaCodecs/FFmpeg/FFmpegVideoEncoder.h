@@ -14,11 +14,12 @@
 #include <LibMediaCodecs/DecoderError.h>
 #include <LibMediaCodecs/Export.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegForward.h>
-#include <LibMediaCodecs/I420Picture.h>
+#include <LibMediaCodecs/VideoFrame.h>
 
 namespace Media::FFmpeg {
 
 // Encodes each picture before the next arrives, using only earlier frames as references. Produces keyframes on request.
+// Takes 8-bit 4:2:0 frames in shared memory.
 class MEDIACODECS_API FFmpegVideoEncoder final {
     AK_ALLOC_WITH_KMALLOC;
 
@@ -35,14 +36,17 @@ public:
     u32 width() const;
     u32 height() const;
 
+    // Copies the picture into the encoder's own memory, so that the frame need not be held while it is encoded.
+    DecoderErrorOr<void> load_picture(VideoFrame const&);
     // Timestamps must increase. Returns no frame when the encoder drops a picture to meet its bitrate.
-    DecoderErrorOr<Optional<Frame>> encode(I420Picture const&, AK::Duration timestamp, bool as_keyframe);
+    DecoderErrorOr<Optional<Frame>> encode_loaded_picture(AK::Duration timestamp, bool as_keyframe);
 
 private:
     FFmpegFunctions const& m_functions;
     AVCodecContext* m_codec_context;
     AVPacket* m_packet;
     AVFrame* m_frame;
+    bool m_has_loaded_picture { false };
 };
 
 }

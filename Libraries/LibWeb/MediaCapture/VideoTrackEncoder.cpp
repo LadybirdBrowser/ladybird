@@ -46,9 +46,9 @@ static int bitrate_for_size(u32 width, u32 height)
     return static_cast<int>(clamp(pixels * 3, MINIMUM_BITRATE, MAXIMUM_BITRATE));
 }
 
-NonnullRefPtr<VideoTrackEncoder> VideoTrackEncoder::create(Media::CodecID codec, OnFrame on_frame)
+NonnullRefPtr<VideoTrackEncoder> VideoTrackEncoder::create(Media::CodecID codec, NonnullRefPtr<VideoFrameCopyLock> frame_copy_lock, OnFrame on_frame)
 {
-    auto encoder = adopt_ref(*new VideoTrackEncoder(codec, move(on_frame)));
+    auto encoder = adopt_ref(*new VideoTrackEncoder(codec, move(frame_copy_lock), move(on_frame)));
     // The thread keeps the encoder alive until it is told to stop.
     auto thread = Threading::Thread::construct("VideoEncoder"sv, [encoder] {
         encoder->run();
@@ -59,8 +59,9 @@ NonnullRefPtr<VideoTrackEncoder> VideoTrackEncoder::create(Media::CodecID codec,
     return encoder;
 }
 
-VideoTrackEncoder::VideoTrackEncoder(Media::CodecID codec, OnFrame on_frame)
+VideoTrackEncoder::VideoTrackEncoder(Media::CodecID codec, NonnullRefPtr<VideoFrameCopyLock> frame_copy_lock, OnFrame on_frame)
     : m_codec(codec)
+    , m_frame_copy_lock(move(frame_copy_lock))
     , m_on_frame(move(on_frame))
     , m_event_loop(Core::EventLoop::current_weak())
 {
@@ -68,12 +69,21 @@ VideoTrackEncoder::VideoTrackEncoder(Media::CodecID codec, OnFrame on_frame)
 
 VideoTrackEncoder::~VideoTrackEncoder() = default;
 
-void VideoTrackEncoder::encode(NonnullRefPtr<Media::I420Picture> picture, MonotonicTime captured_at)
+void VideoTrackEncoder::encode(Media::VideoFrame frame, MonotonicTime captured_at)
 {
+    // NB: The frame this replaces is released after the lock is let go of, as its storage may call out then.
+    Optional<Media::VideoFrame> replaced_frame;
     MutexLocker locker(m_mutex);
-    m_pending_picture = move(picture);
+    replaced_frame = exchange(m_pending_frame, move(frame));
     m_pending_captured_at = captured_at;
     m_wake.signal();
+}
+
+void VideoTrackEncoder::discard_pending_frame()
+{
+    Optional<Media::VideoFrame> discarded_frame;
+    MutexLocker locker(m_mutex);
+    discarded_frame = exchange(m_pending_frame, {});
 }
 
 void VideoTrackEncoder::request_key_frame()
@@ -85,9 +95,10 @@ void VideoTrackEncoder::request_key_frame()
 void VideoTrackEncoder::stop()
 {
     m_on_frame = nullptr;
+    Optional<Media::VideoFrame> discarded_frame;
     MutexLocker locker(m_mutex);
     m_is_stopping = true;
-    m_pending_picture = nullptr;
+    discarded_frame = exchange(m_pending_frame, {});
     m_wake.signal();
 }
 
@@ -95,39 +106,62 @@ void VideoTrackEncoder::run()
 {
     OwnPtr<Media::FFmpeg::FFmpegVideoEncoder> encoder;
     Optional<MonotonicTime> last_captured_at;
-    // A size that no encoder could be made for is passed over until the pictures come at another size.
     Optional<Gfx::IntSize> failed_size;
-    auto size_of = [](Media::I420Picture const& picture) { return Gfx::IntSize { static_cast<int>(picture.width()), static_cast<int>(picture.height()) }; };
+    bool has_reported_a_frame_it_cannot_encode = false;
 
     while (true) {
-        RefPtr<Media::I420Picture> picture;
-        MonotonicTime captured_at;
-        bool as_key_frame = false;
         {
             MutexLocker locker(m_mutex);
-            while (!m_pending_picture && !m_is_stopping)
+            while (!m_pending_frame.has_value() && !m_is_stopping)
                 m_wake.wait();
             if (m_is_stopping)
                 return;
-            picture = move(m_pending_picture);
-            captured_at = m_pending_captured_at;
-            as_key_frame = m_key_frame_is_wanted;
-            m_key_frame_is_wanted = false;
         }
-        if (failed_size == size_of(*picture))
-            continue;
-        failed_size = {};
 
-        // The encoder is made for one size of picture. Its first frame is a key frame without being asked.
-        if (!encoder || encoder->width() != picture->width() || encoder->height() != picture->height()) {
-            auto new_encoder = Media::FFmpeg::FFmpegVideoEncoder::try_create(m_codec, picture->width(), picture->height(), bitrate_for_size(picture->width(), picture->height()));
-            if (new_encoder.is_error()) {
-                dbgln("VideoTrackEncoder: No way to encode {}x{} video in {}: {}", picture->width(), picture->height(), m_codec, new_encoder.error().description());
-                failed_size = size_of(*picture);
-                encoder = nullptr;
+        MonotonicTime captured_at;
+        bool as_key_frame = false;
+        {
+            MutexLocker copy_locker(m_frame_copy_lock->mutex());
+            Optional<Media::VideoFrame> frame;
+            {
+                MutexLocker locker(m_mutex);
+                if (m_is_stopping)
+                    return;
+                if (!m_pending_frame.has_value())
+                    continue;
+                frame = exchange(m_pending_frame, {});
+                captured_at = m_pending_captured_at;
+                as_key_frame = m_key_frame_is_wanted;
+                m_key_frame_is_wanted = false;
+            }
+            auto size = frame->size();
+            if (failed_size == size)
+                continue;
+            failed_size = {};
+
+            // A new encoder makes its first frame a key frame without being asked.
+            auto width = static_cast<u32>(size.width());
+            auto height = static_cast<u32>(size.height());
+            if (!encoder || encoder->width() != width || encoder->height() != height) {
+                auto new_encoder = Media::FFmpeg::FFmpegVideoEncoder::try_create(m_codec, width, height, bitrate_for_size(width, height));
+                if (new_encoder.is_error()) {
+                    dbgln("VideoTrackEncoder: No way to encode {}x{} video in {}: {}", width, height, m_codec, new_encoder.error().description());
+                    failed_size = size;
+                    encoder = nullptr;
+                    continue;
+                }
+                encoder = new_encoder.release_value();
+            }
+
+            if (auto loaded = encoder->load_picture(*frame); loaded.is_error()) {
+                if (!has_reported_a_frame_it_cannot_encode) {
+                    dbgln("VideoTrackEncoder: Dropping frames that can't be encoded in {}: {}", m_codec, loaded.error().description());
+                    has_reported_a_frame_it_cannot_encode = true;
+                }
+                if (as_key_frame)
+                    request_key_frame();
                 continue;
             }
-            encoder = new_encoder.release_value();
         }
 
         // The encoder takes timestamps that increase, and two pictures can come in on the same tick of the clock.
@@ -135,7 +169,7 @@ void VideoTrackEncoder::run()
             captured_at = last_captured_at.value() + AK::Duration::from_milliseconds(1);
         last_captured_at = captured_at;
 
-        auto frame = encoder->encode(*picture, captured_at - MonotonicTime {}, as_key_frame);
+        auto frame = encoder->encode_loaded_picture(captured_at - MonotonicTime {}, as_key_frame);
         if (frame.is_error()) {
             dbgln("VideoTrackEncoder: Encoding failed: {}", frame.error().description());
             // After an encoding error, later frames may depend on an unusable frame.

@@ -7,6 +7,7 @@
 #include <LibCore/Timer.h>
 #include <LibGC/WeakInlines.h>
 #include <LibGfx/DecodedImageFrame.h>
+#include <LibMediaCodecs/I420Conversion.h>
 #include <LibWeb/HTML/HTMLCanvasElement.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
@@ -104,31 +105,45 @@ void CanvasCaptureSource::capture()
     if (size.is_empty())
         return;
 
-    ErrorOr<NonnullRefPtr<Media::I420Picture>> picture = Error::from_string_literal("Canvas has no bitmap");
-    if (auto frame = canvas->get_srgb_frame_from_surface(); frame.has_value()) {
-        if (!canvas->is_origin_clean()) {
-            set_tracks_muted(*canvas, true);
+    auto srgb_frame = canvas->get_srgb_frame_from_surface();
+    if (srgb_frame.has_value() && !canvas->is_origin_clean()) {
+        set_tracks_muted(*canvas, true);
+        return;
+    }
+
+    if (!m_frame_pool) {
+        auto pool = Media::VideoFramePool::create();
+        if (pool.is_error())
             return;
-        }
-        auto width = static_cast<u32>(frame->width());
-        auto height = static_cast<u32>(frame->height());
-        switch (frame->format()) {
+        m_frame_pool = pool.release_value();
+    }
+    auto picture_size = srgb_frame.has_value() ? Gfx::IntSize { srgb_frame->width(), srgb_frame->height() } : size;
+    auto to_fill = Media::acquire_video_frame_to_fill(*m_frame_pool, Media::i420_frame_metadata(picture_size, Media::SRGB_AS_BT601_LIMITED_RANGE));
+    if (to_fill.is_error()) {
+        dbgln("CanvasCaptureSource: Dropping a capture: {}", to_fill.error());
+        return;
+    }
+
+    auto& planes = to_fill.value().planes;
+    ErrorOr<void> written = Error::from_string_literal("Canvas has no bitmap");
+    if (srgb_frame.has_value()) {
+        switch (srgb_frame->format()) {
         case Gfx::BitmapFormat::BGRx8888:
         case Gfx::BitmapFormat::BGRA8888:
-            picture = Media::I420Picture::from_bgra(frame->pixels(), width, height, frame->pitch());
+            written = Media::write_bgra_as_i420(srgb_frame->pixels(), srgb_frame->pitch(), planes);
             break;
         case Gfx::BitmapFormat::RGBx8888:
         case Gfx::BitmapFormat::RGBA8888:
-            picture = Media::I420Picture::from_rgba(frame->pixels(), width, height, frame->pitch());
+            written = Media::write_rgba_as_i420(srgb_frame->pixels(), srgb_frame->pitch(), planes);
             break;
         case Gfx::BitmapFormat::Invalid:
             break;
         }
     } else {
         // A canvas that has had nothing drawn to it is transparent black, which a video shows as black.
-        picture = Media::I420Picture::create_black(static_cast<u32>(size.width()), static_cast<u32>(size.height()));
+        written = Media::fill_i420_with_black(planes);
     }
-    if (picture.is_error())
+    if (written.is_error())
         return;
 
     // Delivering the picture can stop the last of the tracks that keep this source going.
@@ -137,7 +152,7 @@ void CanvasCaptureSource::capture()
     set_tracks_muted(*canvas, false);
     if (!has_tracks())
         return;
-    deliver(picture.release_value(), captured_at);
+    deliver(move(to_fill.value().frame), captured_at);
 }
 
 extern "C" {
