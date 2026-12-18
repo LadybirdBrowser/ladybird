@@ -1691,10 +1691,8 @@ impl<'pass> formatting_context::FormattingContextAlgorithm<'pass> for BlockForma
         }
         let has_line_clamp_point = self.line_clamp_point_found.get();
         if has_line_clamp_point || self.clamped_content_is_scrollable_overflow {
-            root_payload.line_clamp = fragment_tree::LineClampFacts {
-                has_line_clamp_point,
-                clamped_content_is_scrollable_overflow: self.clamped_content_is_scrollable_overflow,
-            };
+            root_payload.line_clamp =
+                fragment_tree::LineClampFacts::new(has_line_clamp_point, self.clamped_content_is_scrollable_overflow);
         }
         // https://w3c.github.io/mathml-core/#layout-of-operators
         // NB: An operator lays out its text in a block formatting context, unless it is drawn with a stretched or large

@@ -108,7 +108,10 @@ impl LayoutMemoryReport {
                 .map_or(0, |payload| self.sizer.arc_shallow(payload));
             self.add(
                 LayoutMemoryOwner::Fragments,
-                shallow + crate::heap_size::vec_bytes(&fragment.children) + placements + payload,
+                shallow
+                    + fragment.children.len() * size_of::<super::fragment_tree::FragmentLink>()
+                    + placements
+                    + payload,
             );
             if let Some(content) = &fragment.line_data {
                 self.add_inline_content(content);
