@@ -212,8 +212,25 @@ class EditableTextTests(AccessibilityBridgeMacTestCase):
         self.assertEqual(_ax_attr(field, "AXValue"), "keep")
         self.assertEqual(_ax_attr(sample, "AXValue"), "hello world")
 
+    def test_readonly_selection(self):
+        def check_selection(title, role, value, start, selected):
+            with self.subTest(title):
+                field = self.field(title, role)
+                self.set_attribute(field, "AXSelectedTextRange", ax_range(start, len(selected)))
+                self.assertTrue(wait_for(lambda: read_range(field) == (start, len(selected))))
+                self.assertEqual(_ax_attr(field, "AXSelectedText"), selected)
+                for name in ("AXValue", "AXSelectedText"):
+                    self.assertEqual(AXUIElementIsAttributeSettable(field, name, None), (0, False))
+                    AXUIElementSetAttributeValue(field, name, "replacement")
+                self.set_attribute(field, "AXSelectedTextRange", ax_range(0, 0))
+                self.assertTrue(wait_for(lambda: read_range(field) == (0, 0)))
+                self.assertEqual(_ax_attr(field, "AXValue"), value)
+
+        check_selection("Read only", "AXTextField", "unchanged", 2, "change")
+        check_selection("Read only notes", "AXTextArea", "first\nsecond", 6, "second")
+
     def test_protected_controls(self):
-        for field in (self.field("Read only"), self.field("Disabled", "AXTextArea"), self.field("Secret")):
+        for field in (self.field("Disabled", "AXTextArea"), self.field("Secret")):
             for name in ("AXValue", "AXSelectedTextRange", "AXSelectedText"):
                 self.assertEqual(AXUIElementIsAttributeSettable(field, name, None), (0, False))
         password = self.field("Secret")

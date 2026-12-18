@@ -2326,16 +2326,22 @@ void ConnectionFromClient::perform_accessibility_action(Web::PageId page_id, i64
             input->set_slider_value_from_user(*number, Web::HTML::HTMLInputElement::CommitChange::Yes);
         } else if (action == "set_text_selection"sv || action == "set_text"sv || action == "replace_selected_text"sv) {
             auto* control = as_if<Web::HTML::FormAssociatedTextControlElement>(element);
-            if (walked_up_from_text || !control || !control->can_edit_accessible_text(page->page()))
+            if (walked_up_from_text || !control)
                 return;
             auto* range = value.get_pointer<WebView::AccessibilityTextRange>();
             auto* text = value.get_pointer<Utf16String>();
             if (action == "set_text_selection"sv ? !range : !text)
                 return;
 
+            auto can_perform_action = [&] {
+                return range ? control->can_select_accessible_text(page->page()) : control->can_edit_accessible_text(page->page());
+            };
+            if (!can_perform_action())
+                return;
+
             element.document().set_accessibility_focus_target(nullptr);
             element.document().run_focusing_steps(element, Web::HTML::FocusTrigger::Key);
-            if (!element.is_focused() || !control->can_edit_accessible_text(page->page()))
+            if (!element.is_focused() || !can_perform_action())
                 return;
 
             if (range) {

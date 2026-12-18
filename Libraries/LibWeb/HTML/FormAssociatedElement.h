@@ -86,6 +86,7 @@ public:
     // NB: Whether the selectionStart and selectionEnd IDL attributes apply to the element.
     bool selection_applies() const;
     bool supports_accessible_text_ranges() const;
+    bool can_select_accessible_text(Page const&) const;
     bool can_edit_accessible_text(Page const&) const;
 
     WebIDL::UnsignedLong selection_start() const { return min(m_text_control_core.selection_start, m_text_control_core.selection_end); }

@@ -157,13 +157,19 @@ bool FormAssociatedTextControlElement::supports_accessible_text_ranges() const
     return input->selection_or_range_applies() && input->type_state() != HTMLInputElement::TypeAttributeState::Password;
 }
 
-bool FormAssociatedTextControlElement::can_edit_accessible_text(Page const& page) const
+bool FormAssociatedTextControlElement::can_select_accessible_text(Page const& page) const
 {
     auto const& element = text_control_to_html_element();
     return &element.document().page() == &page && element.document().is_fully_active() && element.is_connected()
-        && supports_accessible_text_ranges() && element.is_mutable()
-        && element.get_attribute(ARIA::AttributeNames::aria_read_only).value_or({}) != "true"sv
+        && supports_accessible_text_ranges() && !element.is_actually_disabled()
         && element.get_attribute(ARIA::AttributeNames::aria_disabled).value_or({}) != "true"sv;
+}
+
+bool FormAssociatedTextControlElement::can_edit_accessible_text(Page const& page) const
+{
+    auto const& element = text_control_to_html_element();
+    return can_select_accessible_text(page) && element.is_mutable()
+        && element.get_attribute(ARIA::AttributeNames::aria_read_only).value_or({}) != "true"sv;
 }
 
 // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-setselectionrange
