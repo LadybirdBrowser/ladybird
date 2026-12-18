@@ -2095,8 +2095,9 @@ impl<'pass> BlockFormattingContext<'pass> {
 
     /// Folds `fold`, what `block_container` takes from `child`, into the summary of the children laid out before it.
     fn fold_in(&self, summary: &mut ChildrenSummary, block_container: Node, child: Node, fold: Option<ChildFold>) {
-        let container_facts = self.facts(block_container);
-        if container_facts.is_list_item_box() && container_facts.list_item_marker() == child {
+        // A list item can have many children and no marker. Only search for
+        // the marker when the child itself could be it.
+        if self.facts(child).is_list_item_marker_box() && self.facts(block_container).list_item_marker() == child {
             summary.includes_list_item_marker = true;
         }
         let Some(fold) = fold else {
@@ -4546,7 +4547,8 @@ impl<'pass> BlockFormattingContext<'pass> {
         inline_space_used_before_list_item_elements_formatted: inline_formatting_context::SpaceUsedByFloats,
         list_item_first_baseline: Option<CssPixels>,
     ) -> Option<CssPixels> {
-        let marker = self.layout_outside_marker(run, list_item)?;
+        let marker = self.facts(list_item.node).list_item_marker();
+        let marker = self.layout_outside_marker(run, list_item, marker)?;
         Some(self.place_outside_marker(
             marker,
             list_item,
@@ -4562,9 +4564,10 @@ impl<'pass> BlockFormattingContext<'pass> {
         &self,
         run: &FormattingContextRun<'pass>,
         list_item: BlockContainer,
+        marker: Node,
     ) -> (Option<LaidOutOutsideMarker>, Option<OutsideMarkerLine>) {
         let previous = self.outside_marker_line.get();
-        let marker = self.layout_outside_marker(run, list_item);
+        let marker = self.layout_outside_marker(run, list_item, marker);
         if let Some(line) = marker.as_ref().and_then(LaidOutOutsideMarker::line) {
             self.outside_marker_line
                 .set(Some(previous.map_or(line, |previous| previous.enclosing(line))));
@@ -4623,8 +4626,8 @@ impl<'pass> BlockFormattingContext<'pass> {
         &self,
         run: &FormattingContextRun<'pass>,
         list_item: BlockContainer,
+        marker: Node,
     ) -> Option<LaidOutOutsideMarker> {
-        let marker = self.facts(list_item.node).list_item_marker();
         if marker.is_invalid() {
             return None;
         }
@@ -5665,7 +5668,7 @@ impl<'pass> BlockFormattingContext<'pass> {
                 BlockContainer::laid_out_in(&self.run.pass, node, self.metrics_of(sized_child), block_container);
             if is_list_item_box && continuation.is_none() {
                 outside_marker_laid_out_before_contents =
-                    Some(self.layout_outside_marker_before_contents(run, node_as_block_container));
+                    Some(self.layout_outside_marker_before_contents(run, node_as_block_container, marker));
             }
             let mut children_summary = if facts.children_are_inline() {
                 self.layout_inline_children(
@@ -8944,9 +8947,12 @@ impl<'pass> BlockFormattingContext<'pass> {
             return;
         }
         // NB: A fieldset places no outside marker.
-        let outside_marker_laid_out_before_contents =
-            (root_facts.is_list_item_box() && self.run.fragmentainer.is_none() && !root_facts.is_fieldset_box())
-                .then(|| self.layout_outside_marker_before_contents(run, self.root_block_container()));
+        let outside_marker_laid_out_before_contents = (root_facts.is_list_item_box()
+            && self.run.fragmentainer.is_none()
+            && !root_facts.is_fieldset_box())
+        .then(|| {
+            self.layout_outside_marker_before_contents(run, self.root_block_container(), root_facts.list_item_marker())
+        });
         let mut children_summary = if root_facts.is_table_wrapper() {
             self.layout_table_wrapper_children(run, root_input, available_space)
         } else if root_facts.children_are_inline() {
