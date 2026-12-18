@@ -23,11 +23,8 @@ pub struct InlineContent {
     /// Boxes and text in line order, then tree order within each line. Empty when
     /// there are no boxes to interleave, so text can be painted together.
     pub items: Vec<InlineItem>,
-    pub lines_after_clamp_point_rect: Option<Box<used_values::FfiCssPixelRect>>,
-    /// Inline border boxes on suppressed lines, retained for geometry queries without adding paintable content.
-    pub(crate) inline_box_rects_after_clamp: Option<Box<[ClampedInlineBoxRect]>>,
-    /// Where the content that text-overflow elided from the end of a line would be, by line index.
-    pub elided_content_rects: Vec<(u32, used_values::FfiCssPixelRect)>,
+    /// What only clamped or elided lines have. None when there is none of it, so it never holds an empty block.
+    rare: Option<Box<RareInlineContent>>,
     /// The writing mode whose frame the lines were laid out in.
     pub writing_mode: u8,
     /// The pieces of each inline box, by box.
@@ -35,6 +32,30 @@ pub struct InlineContent {
     /// The fragments of each node, by node.
     pub text_fragments: TextFragmentIndex,
     pub(crate) glyph_ink_of_lines: GlyphInkOfLines,
+}
+
+// NB: Every block container with inline content keeps one of these, and most have no clamped or elided lines.
+const _: () = assert!(size_of::<InlineContent>() == 224);
+
+#[derive(Clone, Default, PartialEq)]
+struct RareInlineContent {
+    lines_after_clamp_point_rect: Option<used_values::FfiCssPixelRect>,
+    /// Inline border boxes on suppressed lines, retained for geometry queries without adding paintable content.
+    inline_box_rects_after_clamp: Option<Box<[ClampedInlineBoxRect]>>,
+    /// Where the content that text-overflow elided from the end of a line would be, by line index.
+    elided_content_rects: Vec<(u32, used_values::FfiCssPixelRect)>,
+}
+
+impl RareInlineContent {
+    fn is_empty(&self) -> bool {
+        self.lines_after_clamp_point_rect.is_none()
+            && self.inline_box_rects_after_clamp.is_none()
+            && self.elided_content_rects.is_empty()
+    }
+
+    fn boxed_unless_empty(self) -> Option<Box<Self>> {
+        (!self.is_empty()).then(|| Box::new(self))
+    }
 }
 
 #[derive(Default)]
@@ -708,9 +729,12 @@ impl InlineContent {
             text_fragments: TextFragmentIndex::default(),
             inline_box_pieces: pieces,
             items: Vec::new(),
-            lines_after_clamp_point_rect: data.lines_after_clamp_point_rect,
-            inline_box_rects_after_clamp: data.inline_box_rects_after_clamp,
-            elided_content_rects,
+            rare: RareInlineContent {
+                lines_after_clamp_point_rect: data.lines_after_clamp_point_rect.map(|rect| *rect),
+                inline_box_rects_after_clamp: data.inline_box_rects_after_clamp,
+                elided_content_rects,
+            }
+            .boxed_unless_empty(),
             writing_mode,
             glyph_ink_of_lines: GlyphInkOfLines::default(),
         };
@@ -785,7 +809,9 @@ impl InlineContent {
         combined.fragments.shrink_to_fit();
         combined.inline_box_pieces.shrink_to_fit();
         combined.items.shrink_to_fit();
-        combined.elided_content_rects.shrink_to_fit();
+        if let Some(rare) = combined.rare.as_deref_mut() {
+            rare.elided_content_rects.shrink_to_fit();
+        }
         combined.index_inline_boxes();
         let translated_glyph_ink_of_lines = contents
             .iter()
@@ -805,6 +831,35 @@ impl InlineContent {
                 .set(translated.into_iter().flatten().collect());
         }
         std::sync::Arc::new(combined)
+    }
+
+    /// The union of what the lines past the clamp point would have covered, if any were suppressed.
+    pub(crate) fn lines_after_clamp_point_rect(&self) -> Option<used_values::FfiCssPixelRect> {
+        self.rare.as_deref().and_then(|rare| rare.lines_after_clamp_point_rect)
+    }
+
+    /// Inline border boxes on suppressed lines, retained for geometry queries without adding paintable content.
+    pub(crate) fn inline_box_rects_after_clamp(&self) -> Option<&[ClampedInlineBoxRect]> {
+        self.rare
+            .as_deref()
+            .and_then(|rare| rare.inline_box_rects_after_clamp.as_deref())
+    }
+
+    /// Where the content that text-overflow elided from the end of a line would be, by line index.
+    pub(crate) fn elided_content_rects(&self) -> &[(u32, used_values::FfiCssPixelRect)] {
+        match self.rare.as_deref() {
+            Some(rare) => rare.elided_content_rects.as_slice(),
+            None => &[],
+        }
+    }
+
+    /// The bytes the clamped and elided lines hold on the heap.
+    pub(crate) fn rare_heap_bytes(&self) -> usize {
+        self.rare.as_deref().map_or(0, |rare| {
+            size_of::<RareInlineContent>()
+                + rare.elided_content_rects.capacity() * size_of::<(u32, used_values::FfiCssPixelRect)>()
+                + rare.inline_box_rects_after_clamp.as_deref().map_or(0, size_of_val)
+        })
     }
 
     pub(crate) fn glyph_ink_of_lines(&self) -> &[CssPixelRect] {
@@ -930,29 +985,33 @@ impl InlineContent {
             line.next_line_block_offset += offset.y;
             line
         }));
-        self.elided_content_rects
-            .extend(content.elided_content_rects.iter().map(|&(line_index, mut rect)| {
-                rect.x += offset.x;
-                rect.y += offset.y;
-                (line_index + line_offset, rect)
-            }));
-        if let Some(rect) = content.lines_after_clamp_point_rect.as_deref() {
-            let mut united = crate::css::css_pixels::CssPixelRect::from(*rect).translated(offset.x, offset.y);
-            if let Some(existing) = self.lines_after_clamp_point_rect.as_deref() {
-                united.unite((*existing).into());
+        // NB: A content holds a rare block only when something in it is set, so appending one leaves ours non-empty.
+        if let Some(content_rare) = content.rare.as_deref() {
+            let rare = self.rare.get_or_insert_with(Default::default);
+            rare.elided_content_rects
+                .extend(content_rare.elided_content_rects.iter().map(|&(line_index, mut rect)| {
+                    rect.x += offset.x;
+                    rect.y += offset.y;
+                    (line_index + line_offset, rect)
+                }));
+            if let Some(rect) = content_rare.lines_after_clamp_point_rect {
+                let mut united = crate::css::css_pixels::CssPixelRect::from(rect).translated(offset.x, offset.y);
+                if let Some(existing) = rare.lines_after_clamp_point_rect {
+                    united.unite(existing.into());
+                }
+                rare.lines_after_clamp_point_rect = Some(united.into());
             }
-            self.lines_after_clamp_point_rect = Some(Box::new(united.into()));
-        }
-        if let Some(rects) = content.inline_box_rects_after_clamp.as_deref() {
-            let mut combined = self.inline_box_rects_after_clamp.take().unwrap_or_default().into_vec();
-            combined.extend(rects.iter().map(|rect| {
-                let mut rect = *rect;
-                rect.box_fragment = box_fragment;
-                rect.rect.x += offset.x;
-                rect.rect.y += offset.y;
-                rect
-            }));
-            self.inline_box_rects_after_clamp = Some(combined.into_boxed_slice());
+            if let Some(rects) = content_rare.inline_box_rects_after_clamp.as_deref() {
+                let mut combined = rare.inline_box_rects_after_clamp.take().unwrap_or_default().into_vec();
+                combined.extend(rects.iter().map(|rect| {
+                    let mut rect = *rect;
+                    rect.box_fragment = box_fragment;
+                    rect.rect.x += offset.x;
+                    rect.rect.y += offset.y;
+                    rect
+                }));
+                rare.inline_box_rects_after_clamp = Some(combined.into_boxed_slice());
+            }
         }
         self.fragments
             .extend(content.fragments.iter().cloned().map(|mut fragment| {
@@ -1018,15 +1077,17 @@ impl InlineContent {
             line.rect = to_physical(line.rect);
             line.writing_mode = writing_mode;
         }
-        for (_, rect) in &mut content.elided_content_rects {
-            *rect = to_physical(*rect);
-        }
-        if let Some(rect) = content.lines_after_clamp_point_rect.as_deref_mut() {
-            *rect = to_physical(*rect);
-        }
-        if let Some(rects) = content.inline_box_rects_after_clamp.as_deref_mut() {
-            for rect in rects {
-                rect.rect = to_physical(rect.rect);
+        if let Some(rare) = content.rare.as_deref_mut() {
+            for (_, rect) in &mut rare.elided_content_rects {
+                *rect = to_physical(*rect);
+            }
+            if let Some(rect) = rare.lines_after_clamp_point_rect.as_mut() {
+                *rect = to_physical(*rect);
+            }
+            if let Some(rects) = rare.inline_box_rects_after_clamp.as_deref_mut() {
+                for rect in rects {
+                    rect.rect = to_physical(rect.rect);
+                }
             }
         }
         for fragment in &mut content.fragments {

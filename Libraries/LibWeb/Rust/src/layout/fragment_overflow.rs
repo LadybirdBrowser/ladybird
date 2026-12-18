@@ -316,11 +316,8 @@ pub(crate) fn scrollable_overflow_of<'link>(
             .iter()
             .filter(|line| !line.has_block_level_box)
             .map(|line| plane.rect(line.rect));
-        let elided_content_rects = content.elided_content_rects.iter().map(|&(_, rect)| plane.rect(rect));
-        let lines_after_clamp_point = content
-            .lines_after_clamp_point_rect
-            .as_deref()
-            .map(|&rect| plane.rect(rect));
+        let elided_content_rects = content.elided_content_rects().iter().map(|&(_, rect)| plane.rect(rect));
+        let lines_after_clamp_point = content.lines_after_clamp_point_rect().map(|rect| plane.rect(rect));
         for line_rect in line_rects.chain(elided_content_rects).chain(lines_after_clamp_point) {
             let line_rect = line_rect.translated_by(origin);
             scrollable_overflow_rect.unite(line_rect);

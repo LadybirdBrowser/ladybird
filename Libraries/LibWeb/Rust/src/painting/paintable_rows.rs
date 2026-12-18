@@ -100,14 +100,12 @@ mod tests {
         arena.write_shape(root).set_kind(NodeKind::BlockContainer);
         arena.populate_paintable_row(root);
         arena.paintable_rows_mut().paintable_data_mut(node).containing_block = root;
-        let mut content = InlineContent {
-            inline_box_pieces: vec![InlineBoxPieceRecord {
-                node,
-                border_box_rect: rect.into(),
-                ..InlineBoxPieceRecord::default()
-            }],
-            ..InlineContent::default()
-        };
+        let mut content = InlineContent::default();
+        content.inline_box_pieces.push(InlineBoxPieceRecord {
+            node,
+            border_box_rect: rect.into(),
+            ..InlineBoxPieceRecord::default()
+        });
         content.index_inline_boxes();
         arena.committed_side_data_mut(root).inline_content = Some(Arc::new(content));
     }
