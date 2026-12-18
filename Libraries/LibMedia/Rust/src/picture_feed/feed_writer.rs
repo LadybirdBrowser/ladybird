@@ -165,6 +165,11 @@ impl<Loan> PictureFeedWriter<Loan> {
         }
     }
 
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn loan_count(&self) -> usize {
+        self.loans.len()
+    }
+
     pub fn flush(&self) {
         self.connection.flush();
     }

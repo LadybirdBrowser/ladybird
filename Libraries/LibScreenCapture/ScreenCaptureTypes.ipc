@@ -1,0 +1,78 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+//
+// SPDX-License-Identifier: BSD-2-Clause
+
+// What the ScreenCaptureServer, the Hub that controls it and the renderer it captures for say to each other.
+
+enum ScreenCapture::SurfaceKind : u8 {
+    Monitor,
+    Window,
+}
+
+// What the frames of a stream may be at most. A frame is scaled down to fit both sizes, keeping the aspect ratio of its
+// source, and never scaled up; its dimensions are even. Without a frame rate, the source's own rate applies.
+struct ScreenCapture::StreamConfiguration {
+    Optional<u32> max_width;
+    Optional<u32> max_height;
+    Optional<double> max_frame_rate;
+    bool show_cursor;
+}
+
+enum ScreenCapture::StreamOpenFailure : u8 {
+    // The session ended before the stream could open, such as when Hub ended it or its source went away.
+    SessionEnded,
+    // The session has as many streams as it may have.
+    TooManyStreams,
+    Failed,
+}
+
+// The kinds of source that a selection offers the user, of which there is at least one.
+struct ScreenCapture::SelectionOptions {
+    bool offer_monitors;
+    bool offer_windows;
+}
+
+// What the user selected, for Hub alone: the label names the source, such as by the title of a window.
+struct ScreenCapture::SourceDescription {
+    ScreenCapture::SurfaceKind kind;
+    [MaxBytes=1024] String label;
+}
+
+enum ScreenCapture::SelectionFailure : u8 {
+    CancelledByUser,
+    CancelledByHub,
+    // The platform has no way to capture the screen, or this process may not.
+    NotAvailable,
+    Failed,
+}
+
+enum ScreenCapture::SessionEndReason : u8 {
+    EndedByHub,
+    // The renderer closed the last stream of the session.
+    LastStreamClosed,
+    RendererDisconnected,
+    // The source went away, such as a window that was closed or a monitor that was unplugged.
+    SourceEnded,
+    // The system stopped the capture, such as when the user did so outside the browser.
+    StoppedBySystem,
+    Failed,
+}
+
+// How a source ends, as a platform says and as tests make a synthetic source end.
+enum ScreenCapture::SourceEnd : u8 {
+    Gone,
+    StoppedBySystem,
+    Failed,
+}
+
+// What the next selection of a helper with synthetic sources yields, for tests.
+enum ScreenCapture::SyntheticSelection : u8 {
+    Monitor,
+    Window,
+    CancelledByUser,
+    Failure,
+    // A window is selected whose streams fail to open, as if the system could not capture it.
+    WindowWhoseStreamsFailToOpen,
+    // The selection stays pending until Hub cancels it, as if the user left the picker open.
+    StaysPending,
+}

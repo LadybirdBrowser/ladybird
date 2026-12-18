@@ -11,6 +11,7 @@
 #include <LibTest/TestCase.h>
 #include <MediaServer/SandboxPolicy.h>
 #include <RequestServer/SandboxPolicy.h>
+#include <ScreenCaptureServer/SandboxPolicy.h>
 #include <Services/RendererSandboxPolicy.h>
 #include <VideoDecoderServer/SandboxPolicy.h>
 #include <WebRTCClient/SandboxPolicy.h>
@@ -104,6 +105,16 @@ TEST_CASE(request_server_without_a_disk_cache_writes_nowhere)
     auto policy = RequestServer::sandbox_policy({}, {}, {});
     EXPECT(policy.paths.is_empty());
     EXPECT(policy.network_access == NetworkAccess::Allowed);
+}
+
+TEST_CASE(screen_capture_server_reaches_nothing_with_synthetic_sources)
+{
+    auto policy = ScreenCaptureServer::sandbox_policy();
+    EXPECT_EQ(policy.name, "screen"sv);
+    EXPECT(policy.paths.is_empty());
+    EXPECT(policy.network_access == NetworkAccess::Denied);
+    EXPECT(policy.system_services == SystemService::None);
+    EXPECT(policy.child_executables.is_empty());
 }
 
 TEST_CASE(video_decoder_server_reaches_only_the_decoders_of_the_system)
