@@ -1791,9 +1791,9 @@ void PageClient::alert_closed()
     page().alert_closed();
 }
 
-void PageClient::page_did_request_before_unload(String const& source)
+void PageClient::page_did_request_before_unload(Web::HTML::CrossProcessId check_id, String const& source)
 {
-    client().async_did_request_before_unload(m_id, source);
+    client().async_did_request_before_unload(m_id, check_id, source);
 
     if (m_webdriver)
         m_webdriver->page_did_open_dialog({});

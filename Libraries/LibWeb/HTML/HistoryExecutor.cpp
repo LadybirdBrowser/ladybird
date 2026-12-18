@@ -7,6 +7,7 @@
 #include <AK/NeverDestroyed.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/BrowsingContext.h>
+#include <LibWeb/HTML/CheckUnloadingCanceledState.h>
 #include <LibWeb/HTML/DocumentState.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/HTMLIFrameElement.h>
@@ -253,43 +254,44 @@ void HistoryExecutor::finalize_same_document_navigation(GC::Ref<LocalNavigable> 
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#checking-if-unloading-is-canceled
-// NB: The UI process has each page hosting documents to check run this for them. The traversable's host is also given
-//     the target entry, and runs step 4 for the traversable.
-void HistoryExecutor::run_ui_beforeunload_check(Vector<CrossProcessId> navigable_ids, Optional<Utf16String> navigation_id, Optional<SessionHistoryEntryDescriptor> target_entry_descriptor, Optional<UserNavigationInvolvement> user_involvement_for_navigate_event, UnloadPromptShown unload_prompt_shown, GC::Ref<GC::Function<void(CheckIfUnloadingIsCanceledResult, UnloadPromptShown)>> on_complete)
+void HistoryExecutor::run_ui_beforeunload_check(CrossProcessId check_id, Vector<CrossProcessId> document_ids, Optional<Utf16String> navigation_id, Optional<SessionHistoryEntryDescriptor> target_entry_descriptor, Optional<UserNavigationInvolvement> user_involvement_for_navigate_event, UnloadPromptShown unload_prompt_shown, GC::Ref<GC::Function<void(CheckIfUnloadingIsCanceledResult, UnloadPromptShown)>> on_complete)
 {
-    GC::Ptr<LocalTraversableNavigable> traversable;
-    RefPtr<SessionHistoryEntry> target_entry;
-    // NB: The UI process asks for the traverse navigate event of the page it records as hosting the traversable. The
-    //     traversable can already be another process's here, a remote navigable, and then this page runs the check for
-    //     its own documents only.
-    if (target_entry_descriptor.has_value() && m_page->has_top_level_traversable()) {
-        if (auto* local_traversable = as_if<LocalTraversableNavigable>(*m_page->top_level_traversable())) {
-            traversable = local_traversable;
-            target_entry = traversable->resolve_local_session_history_entry(target_entry_descriptor.release_value());
-        }
-    }
-
     Vector<GC::Root<LocalNavigable>> navigables;
-    navigables.ensure_capacity(navigable_ids.size());
-    for (auto navigable_id : navigable_ids) {
-        if (auto navigable = local_navigable_with_id(navigable_id); navigable && !navigable->has_been_destroyed() && navigable->active_document())
-            navigables.append(*navigable);
+    navigables.ensure_capacity(document_ids.size());
+    for (auto document_id : document_ids) {
+        // The navigating document may already have been replaced here, either by a stand-in after a crash or
+        // by a document being activated when the navigation started. The navigation stays with its navigable.
+        bool is_navigation_target = navigation_id.has_value() && document_id == document_ids.first();
+        for (auto& navigable : all_local_navigables()) {
+            if (navigable.has_been_destroyed() || &navigable.page() != m_page.ptr())
+                continue;
+            auto document = navigable.active_document();
+            if (document && (is_navigation_target ? navigable.has_navigation_parked_for_population(*navigation_id) : document->optional_id() == document_id)) {
+                navigables.append(navigable);
+                break;
+            }
+        }
+        if (is_navigation_target && navigables.is_empty())
+            break;
     }
 
     // https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate
     // NB: Only the last page, hosting the navigating document, can continue the navigation.
-    auto owner = traversable;
+    using Result = CheckIfUnloadingIsCanceledResult;
     if (navigation_id.has_value()) {
-        if (navigables.is_empty() || navigables.first()->id() != navigable_ids.first() || !navigables.first()->has_navigation_parked_for_population(*navigation_id)) {
-            on_complete->function()(CheckIfUnloadingIsCanceledResult::CanceledByNavigate, unload_prompt_shown);
+        if (navigables.is_empty() || !navigables.first()->active_window()) {
+            on_complete->function()(Result::CanceledByNavigate, unload_prompt_shown);
             return;
         }
         auto& navigable = *navigables.first();
-        owner = as_if<LocalTraversableNavigable>(navigable);
-        on_complete = GC::create_function(navigable.heap(), GC::captures(navigable, *navigable.active_document(), navigation_id.release_value(), on_complete), [](auto& navigable, auto& document, auto& navigation_id, auto& on_complete, CheckIfUnloadingIsCanceledResult result, UnloadPromptShown shown) {
+        on_complete = GC::create_function(navigable.heap(), GC::captures(navigable, *navigable.active_document(), navigation_id.release_value(), on_complete), [](auto& navigable, auto& document, auto& navigation_id, auto& on_complete, Result result, UnloadPromptShown shown) {
             // 25.2. If unloadPromptCanceled is not "continue", or navigable's ongoing navigation is no longer navigationId:
-            if (result != CheckIfUnloadingIsCanceledResult::Continue || navigable.has_been_destroyed() || navigable.active_document().ptr() != &document || !navigable.active_window() || navigable.ongoing_navigation() != navigation_id) {
-                on_complete->function()(result == CheckIfUnloadingIsCanceledResult::Continue ? CheckIfUnloadingIsCanceledResult::CanceledByNavigate : result, shown);
+            if (result != Result::Continue) {
+                on_complete->function()(result, shown);
+                return;
+            }
+            if (navigable.has_been_destroyed() || navigable.active_document().ptr() != &document || !navigable.active_window() || navigable.ongoing_navigation() != navigation_id) {
+                on_complete->function()(Result::CanceledByNavigate, shown);
                 return;
             }
 
@@ -302,7 +304,19 @@ void HistoryExecutor::run_ui_beforeunload_check(Vector<CrossProcessId> navigable
         });
     }
 
-    check_if_unloading_is_canceled(*m_page, move(navigables), owner, traversable, move(target_entry), user_involvement_for_navigate_event, unload_prompt_shown, on_complete);
+    auto state = GC::Heap::the().allocate<CheckUnloadingCanceledState>(*m_page, check_id, unload_prompt_shown, on_complete);
+
+    // The UI process sends a target entry only for step 4.3.4. The traversable may have changed hosts since then.
+    if (target_entry_descriptor.has_value() && m_page->has_top_level_traversable()) {
+        auto* traversable = as_if<LocalTraversableNavigable>(*m_page->top_level_traversable());
+        if (traversable && !traversable->has_been_destroyed() && traversable->active_window()) {
+            auto target_entry = traversable->resolve_local_session_history_entry(target_entry_descriptor.release_value());
+            state->run_traversal_steps(*traversable, move(target_entry), user_involvement_for_navigate_event.value(), !navigables.is_empty());
+            return;
+        }
+    }
+
+    state->fire_beforeunload(navigables);
 }
 
 static bool is_same_document_push_or_replace(Optional<Bindings::NavigationType> navigation_type, SessionHistoryEntry const& target_entry, DOM::Document const& displayed_document)

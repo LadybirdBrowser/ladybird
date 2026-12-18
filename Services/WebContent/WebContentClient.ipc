@@ -147,7 +147,7 @@ endpoint WebContentClient routed by Web::PageId page_id
     did_request_image_context_menu(Web::PageId page_id, Web::HTML::CrossProcessId local_root_id, Web::HTML::CrossProcessId navigable_id, Gfx::IntPoint content_position, Web::HTML::PreparedNavigationDescriptor navigation, ByteString target, unsigned modifiers, bool image_can_be_copied, Optional<Web::HTML::PreparedNavigationDescriptor> link_navigation, Optional<String> image_mime_type) =|
     did_request_media_context_menu(Web::PageId page_id, Web::HTML::CrossProcessId local_root_id, Web::HTML::CrossProcessId navigable_id, Gfx::IntPoint content_position, ByteString target, unsigned modifiers, Web::MediaContextMenu menu, Optional<Web::HTML::PreparedNavigationDescriptor> navigation) =|
     did_request_alert(Web::PageId page_id, Utf16String message) =|
-    did_request_before_unload(Web::PageId page_id, String source) =|
+    did_request_before_unload(Web::PageId page_id, Web::HTML::CrossProcessId check_id, String source) =|
     did_request_confirm(Web::PageId page_id, Utf16String message) =|
     did_request_prompt(Web::PageId page_id, Utf16String message, Utf16String default_) =|
     did_request_set_prompt_text(Web::PageId page_id, Utf16String message) =|
@@ -246,7 +246,6 @@ endpoint WebContentClient routed by Web::PageId page_id
     did_update_resource_count(Web::PageId page_id, i32 count_waiting) =|
     [NotRouted] did_request_new_web_view(Web::PageId page_id, Web::HTML::ActivateTab activate_tab, Web::HTML::WebViewHints hints, Web::HTML::CrossProcessId current_navigable_id, Utf16String name, bool no_opener, Optional<URL::URL> current_document_base_url) => (Optional<Web::PageId> new_page_id, Optional<Web::HTML::CrossProcessId> root_navigable_id, Optional<Web::HTML::SessionHistoryEntryDescriptor> initial_history_entry, Optional<Web::HTML::EnvironmentId> initial_environment_id, Optional<Web::HTML::CrossProcessId> initial_document_id, Optional<u64> browsing_context_group_id, Web::HTML::WindowType window_type, Web::HTML::VisibilityState system_visibility_state, String handle)
     [NotRouted] did_close_browsing_context(Web::PageId page_id) =|
-    did_complete_close_preflight(Web::PageId page_id, u64 request_id, bool approved) =|
     did_change_needs_beforeunload_check(Web::PageId page_id, bool needs_beforeunload_check) =|
     did_change_had_user_edits(Web::PageId page_id, bool had_user_edits) =|
     did_save_session_history_entry_state(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::SessionHistoryEntryPersistedState persisted_state) =|

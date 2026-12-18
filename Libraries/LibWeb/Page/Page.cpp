@@ -1518,10 +1518,10 @@ void Page::alert_closed()
     }
 }
 
-bool Page::did_request_before_unload(String const& source, HTML::EventLoop& event_loop)
+bool Page::did_request_before_unload(HTML::CrossProcessId check_id, String const& source, HTML::EventLoop& event_loop)
 {
     m_pending_dialog = PendingDialog::BeforeUnload;
-    m_client->page_did_request_before_unload(source);
+    m_client->page_did_request_before_unload(check_id, source);
 
     return spin_event_loop_until_dialog_closed<&Page::m_pending_before_unload_response>(*this, &event_loop);
 }

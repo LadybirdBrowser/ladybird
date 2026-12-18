@@ -29,7 +29,6 @@
 #include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/ExtensionTabs.h>
 #include <LibWebView/Omnibox.h>
-#include <LibWebView/ProcessResponsiveness.h>
 #include <LibWebView/RequestServerManager.h>
 #include <LibWebView/Settings.h>
 #include <LibWebView/ViewImplementation.h>
@@ -1375,8 +1374,7 @@ static ErrorOr<void, String> listen(Web::HTML::CrossProcessId document_id, Strin
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/remove
 // The check of tabs.remove() whether a tab may close, over each document of the tab in whichever process hosts it, with
 // one prompt for all of them. The tab closes once the calls that wait for the check heard its answer.
-class TabCloseCheck : public RefCounted<TabCloseCheck>
-    , public Weakable<TabCloseCheck> {
+class TabCloseCheck : public RefCounted<TabCloseCheck> {
 public:
     using OnAnswer = Function<void(bool closes)>;
 
@@ -1440,56 +1438,24 @@ private:
                 return;
             }
         }
-        // NB: Every page is asked, as its report of a handler may still be on its way. A page without one answers at once.
-        //     A page whose process does not respond cannot prompt either, so it counts as if it had let the tab close,
-        //     and the answers of the other pages still count.
-        m_document_id = traversable.active_document().id();
-        m_check_id = {};
-        m_responsiveness_watches.clear();
-        traversable.for_each_hosting_page([&](WebContentPage& page) { watch(page); });
-        auto check_id = traversable.check_if_unloading_is_canceled(traversable,
-            [self = NonnullRefPtr { *this }](Web::HTML::CheckIfUnloadingIsCanceledResult result) {
-                // NB: A check that a process which stopped responding answered meanwhile is over.
-                if (running_checks().get(self->m_view_id) != self.ptr())
-                    return;
-                if (!self->m_view) {
-                    self->answer(true);
-                    return;
-                }
-                if (result != Web::HTML::CheckIfUnloadingIsCanceledResult::Continue) {
-                    self->answer(false);
-                    return;
-                }
-                // NB: The pages approved for a document that is gone, so the one that replaced it is asked.
-                if (self->m_view->traversable().active_document().id() != self->m_document_id) {
-                    self->start();
-                    return;
-                }
-                self->answer(true);
-            });
-        if (running_checks().get(m_view_id) == this)
-            m_check_id = check_id;
-    }
 
-    // NB: The pages are asked one after another, so a page whose process stops responding before it is asked is
-    //     watched again until it is.
-    void watch(WebContentPage& page)
-    {
-        m_responsiveness_watches.append(ResponsivenessWatch::create(page, [weak_self = make_weak_ptr(), page = NonnullRefPtr { page }] {
-            // NB: The check owns its watches, so a strong reference here would keep it alive for ever.
-            RefPtr self = weak_self.strong_ref();
-            if (!self || running_checks().get(self->m_view_id) != self.ptr() || !self->m_check_id.has_value() || !self->m_view)
+        traversable.request_close_preflight([self = NonnullRefPtr { *this }, document_id = traversable.active_document().id()](bool approved) {
+            if (!self->m_view) {
+                self->answer(true);
                 return;
-            self->m_view->traversable().did_receive_beforeunload_check_result(*page, *self->m_check_id, Web::HTML::CheckIfUnloadingIsCanceledResult::Continue, Web::HTML::UnloadPromptShown::No);
-            if (running_checks().get(self->m_view_id) == self.ptr() && page->is_open())
-                self->watch(*page);
-        }));
+            }
+            // The pages approved for a document that is gone, so ask the one that replaced it.
+            if (approved && self->m_view->traversable().active_document().id() != document_id) {
+                self->start();
+                return;
+            }
+            self->answer(approved);
+        });
     }
 
     void answer(bool closes)
     {
         running_checks().remove(m_view_id);
-        m_responsiveness_watches.clear();
         auto waiters = move(m_waiters);
         for (auto& waiter : waiters)
             waiter(closes);
@@ -1499,9 +1465,6 @@ private:
 
     WeakPtr<ViewImplementation> m_view;
     u64 m_view_id { 0 };
-    Web::HTML::CrossProcessId m_document_id;
-    Optional<Web::HTML::CrossProcessId> m_check_id;
-    Vector<NonnullRefPtr<ResponsivenessWatch>> m_responsiveness_watches;
     Vector<OnAnswer> m_waiters;
 };
 

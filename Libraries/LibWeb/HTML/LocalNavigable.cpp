@@ -53,7 +53,6 @@
 #include <LibWeb/Fetch/Infrastructure/HTTP/Bodies.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>
 #include <LibWeb/HTML/BrowsingContext.h>
-#include <LibWeb/HTML/CheckUnloadingCanceledState.h>
 #include <LibWeb/HTML/DocumentState.h>
 #include <LibWeb/HTML/DragDataStore.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
@@ -2718,56 +2717,6 @@ void LocalNavigable::reload(Optional<StorageSerializationRecord> navigation_api_
 bool navigation_must_be_a_replace(URL::URL const& url, DOM::Document const& document)
 {
     return url.scheme() == "javascript"sv || document.is_initial_about_blank();
-}
-
-// https://html.spec.whatwg.org/multipage/browsing-the-web.html#checking-if-unloading-is-canceled
-void check_if_unloading_is_canceled(
-    Page& page,
-    Vector<GC::Root<LocalNavigable>> navigables_that_need_before_unload,
-    GC::Ptr<LocalTraversableNavigable> owner,
-    GC::Ptr<LocalTraversableNavigable> traversable,
-    RefPtr<SessionHistoryEntry> target_entry,
-    Optional<UserNavigationInvolvement> user_involvement_for_navigate_events,
-    UnloadPromptShown unload_prompt_shown,
-    GC::Ref<GC::Function<void(CheckIfUnloadingIsCanceledResult, UnloadPromptShown)>> callback)
-{
-    auto state = GC::Heap::the().allocate<CheckUnloadingCanceledState>(
-        page,
-        owner,
-        traversable,
-        user_involvement_for_navigate_events,
-        unload_prompt_shown,
-        callback);
-    state->start(navigables_that_need_before_unload, move(target_entry));
-}
-
-void LocalTraversableNavigable::request_close_preflight(GC::Ref<GC::Function<void(bool)>> callback)
-{
-    if (page().pending_dialog() != Page::PendingDialog::None) {
-        if (page().pending_dialog() == Page::PendingDialog::BeforeUnload && m_active_beforeunload_check) {
-            m_active_beforeunload_check->adopt_for_close(callback);
-            return;
-        }
-        callback->function()(false);
-        return;
-    }
-
-    auto document = active_document();
-    if (!document) {
-        callback->function()(true);
-        return;
-    }
-
-    auto state_callback = GC::create_function(heap(), GC::captures(callback), [](auto& callback, CheckIfUnloadingIsCanceledResult result, UnloadPromptShown) {
-        callback->function()(result == CheckIfUnloadingIsCanceledResult::Continue);
-    });
-    auto state = heap().allocate<CheckUnloadingCanceledState>(page(), GC::Ptr<LocalTraversableNavigable> { this }, GC::Ptr<LocalTraversableNavigable> {}, Optional<UserNavigationInvolvement> {}, UnloadPromptShown::No, state_callback);
-    Vector<GC::Root<LocalNavigable>> local_navigables;
-    for (auto& navigable : document->inclusive_descendant_navigables()) {
-        if (auto* local_navigable = as_if<LocalNavigable>(navigable.ptr()))
-            local_navigables.append(*local_navigable);
-    }
-    state->start(local_navigables, {});
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#finalize-a-cross-document-navigation

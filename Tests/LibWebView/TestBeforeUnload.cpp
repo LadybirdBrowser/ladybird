@@ -158,6 +158,53 @@ TEST_CASE(before_unload)
     VERIFY(view_is_at(source_url));
     VERIFY(prompt_count == prompt_count_before_adoption + 1);
 
+    // Forward can supersede Back with the prompt still open, or after Leave but before the page replies.
+    // In both cases the close must get the answer exactly once.
+    for (bool accept : { false, true }) {
+        Function<void(bool)> answer;
+        view->on_request_before_unload = [&](auto const&, auto respond) {
+            VERIFY(!answer);
+            answer = move(respond);
+        };
+        bool back_finished = false;
+        view->traverse_the_history_by_delta(-1, WebView::CheckForCancelation::Yes, [&] { back_finished = true; });
+        Core::EventLoop::current().spin_until([&] { return !!answer; });
+
+        Optional<bool> approved;
+        view->request_close_preflight([&](bool result) {
+            VERIFY(!approved.has_value());
+            approved = result;
+        });
+        if (accept)
+            answer(true);
+        view->traverse_the_history_by_delta(1);
+        VERIFY(back_finished);
+        VERIFY(!approved.has_value());
+        if (!accept)
+            answer(false);
+
+        Core::EventLoop::current().spin_until([&] { return !view->traversable().is_checking_if_unloading_is_canceled(); });
+        VERIFY(approved == accept);
+        VERIFY(view_is_at(source_url));
+    }
+
+    // Supersede Back after dispatching its check but before the prompt reaches the Hub.
+    bool checked = false;
+    view->on_title_change = [&](auto const& title) { checked = title == "checked"sv; };
+    view->run_javascript("addEventListener('beforeunload', () => setTimeout(() => document.title = 'checked'), { once: true })"_string);
+    view->on_request_before_unload = [](auto const&, auto) { VERIFY_NOT_REACHED(); };
+    RefPtr<Core::Promise<Empty>> resume_history;
+    view->traversable().append_history_queue_steps([&](auto done) { resume_history = move(done); });
+    Core::EventLoop::current().spin_until([&] { return !!resume_history; });
+    view->traverse_the_history_by_delta(-1);
+    resume_history->resolve({});
+    VERIFY(view->traversable().is_checking_if_unloading_is_canceled());
+    view->traverse_the_history_by_delta(1);
+    Core::EventLoop::current().spin_until([&] { return checked; });
+    VERIFY(view_is_at(source_url));
+    view->on_title_change = {};
+    view->on_request_before_unload = {};
+
     bool closed = false;
     view->on_close = [&] { closed = true; };
     auto close_without_prompting = view->prepare_for_close_without_prompting();
@@ -186,7 +233,14 @@ TEST_CASE(before_unload_in_remote_frame)
                     ++count;
                     event.preventDefault();
                 };
-                onmessage = () => parent.postMessage(count, "*");
+                onmessage = event => {
+                    if (event.data === "reload") {
+                        onbeforeunload = null;
+                        location.reload();
+                        return;
+                    }
+                    parent.postMessage(count, "*");
+                };
             </script>)html"sv };
     } };
     parent_page = MUST(String::formatted(R"html(<!DOCTYPE html>
@@ -228,9 +282,66 @@ TEST_CASE(before_unload_in_remote_frame)
     Core::EventLoop::current().spin_until([&] { return finished; });
     VERIFY(view->url() == parent_url);
     VERIFY(prompts == 1);
-    view->run_javascript("frames[0].postMessage('counts', '*')"_string);
-    Core::EventLoop::current().spin_until([&] { return title != "activated"sv; });
-    VERIFY(title == "1/1"sv);
+    auto check_counts = [&](StringView expected) {
+        title = {};
+        view->run_javascript("frames[0].postMessage('counts', '*')"_string);
+        Core::EventLoop::current().spin_until([&] { return !title.is_empty(); });
+        VERIFY(title == expected);
+    };
+    check_counts("1/1"sv);
+
+    // Adopt the child's prompt. Leave approves the close, but must not resume the navigation.
+    Optional<bool> approved;
+    view->on_request_before_unload = [&](auto const&, auto respond) {
+        ++prompts;
+        view->request_close_preflight([&](bool result) { approved = result; });
+        respond(true);
+    };
+    finished = false;
+    view->load_from_browser_ui(server.url("127.0.0.1"sv, "/next"sv));
+    Core::EventLoop::current().spin_until([&] { return finished && approved.has_value(); });
+    VERIFY(*approved);
+    VERIFY(prompts == 2);
+    VERIFY(view->url() == parent_url);
+    check_counts("2/2"sv);
+
+    // Replace the child's document as the original check finishes. The close must fire beforeunload
+    // in the new document even though the frame itself was already asked.
+    approved.clear();
+    auto& child = *view->traversable().children().first();
+    auto child_id = child.id();
+    view->traversable().check_if_unloading_is_canceled(child, [&](auto result) {
+        VERIFY(result == Web::HTML::CheckIfUnloadingIsCanceledResult::CanceledByNavigate);
+        view->run_javascript(R"(
+            document.querySelector("iframe").onload = () => document.title = "reloaded";
+            frames[0].postMessage("reload", "*");
+        )"_string);
+        Core::EventLoop::current().spin_until([&] { return title == "reloaded"sv; });
+    });
+    Core::EventLoop::current().spin_until([&] { return approved.has_value(); });
+    VERIFY(*approved);
+    VERIFY(prompts == 3);
+    VERIFY(child_id == view->traversable().children().first()->id());
+    check_counts("3/1"sv);
+
+    click(*view);
+    Core::EventLoop::current().spin_until([&] { return title == "activated"sv; });
+
+    // Window close and quit must consult a remote child even when it has the only handler.
+    view->run_javascript("onbeforeunload = null; document.title = 'ready'"_string);
+    Core::EventLoop::current().spin_until([&] { return title == "ready"sv; });
+    for (bool accept : { false, true }) {
+        approved.clear();
+        view->on_request_before_unload = [&, accept](auto const&, auto respond) {
+            ++prompts;
+            respond(accept);
+        };
+        view->request_close_preflight([&](bool result) { approved = result; });
+        Core::EventLoop::current().spin_until([&] { return approved.has_value(); });
+        VERIFY(*approved == accept);
+    }
+    VERIFY(prompts == 5);
+    check_counts("3/3"sv);
 }
 
 TEST_CASE(sidebar_denies_fullscreen_and_retries_a_canceled_navigation)
