@@ -250,7 +250,8 @@ fn lend_header_list(header_list: &HeaderList) -> Vec<FfiHeader<'_>> {
         .collect()
 }
 
-fn header_list_from_ffi(header_list: &Span<'_, FfiHeader<'_>>) -> Rc<RefCell<HeaderList>> {
+/// A new header list with the headers that are lent.
+pub fn header_list_from_ffi(header_list: &Span<'_, FfiHeader<'_>>) -> Rc<RefCell<HeaderList>> {
     Rc::new(RefCell::new(HeaderList::from(
         header_list
             .as_slice()

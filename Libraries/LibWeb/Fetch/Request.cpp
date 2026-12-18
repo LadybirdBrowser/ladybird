@@ -266,12 +266,6 @@ void web_fetch_request_parsed_url(InfrastructureRequest const* request, void* ur
     on_url(url, &rust_url);
 }
 
-InfrastructureRequest::Mode request_mode_from_idl_index(u8 mode)
-{
-    static constexpr Array modes { InfrastructureRequest::Mode::Navigate, InfrastructureRequest::Mode::SameOrigin, InfrastructureRequest::Mode::NoCORS, InfrastructureRequest::Mode::CORS };
-    return modes[mode];
-}
-
 InfrastructureRequest* web_fetch_request_clone(InfrastructureRequest const* request)
 {
     return &request->clone().leak_ref();

@@ -27,7 +27,4 @@ public:
     [[nodiscard]] static GC::Ref<Request> create(NonnullRefPtr<Infrastructure::Request>, Headers::Guard, GC::Ref<DOM::AbortSignal>, GC::Ptr<Infrastructure::Body>);
 };
 
-// The request mode at the index of its value in RequestMode of Fetch/Request.idl.
-Infrastructure::Request::Mode request_mode_from_idl_index(u8);
-
 }

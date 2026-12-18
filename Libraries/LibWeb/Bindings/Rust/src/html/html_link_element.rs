@@ -16,6 +16,7 @@ use core::ffi::c_void;
 use std::rc::Rc;
 
 use ak::Utf16String;
+use libfetch_rust::ffi::{FfiHeader, header_list_from_ffi};
 use libfetch_rust::infrastructure::http::request::{Destination as RecordDestination, RequestPolicyContainer};
 use libhttp_rust::header::get_decode_and_split_link_header_value;
 use libhttp_rust::header_list::HeaderListView;
@@ -50,7 +51,6 @@ use crate::fetch::fetching::{
     BodyIntent, FetchAlgorithms, ProcessResponseConsumeBody, ProcessResponseConsumeBodySteps, UseParallelQueue, fetch,
 };
 use crate::fetch::infrastructure::fetch_controller::CppFetchController;
-use crate::fetch::infrastructure::http::header_list::CppHeaderList;
 use crate::fetch::infrastructure::http::requests::{
     Destination, InfrastructureRequest, Initiator, InitiatorType, ParserMetadata, materialize,
     request_priority_from_string,
@@ -1039,22 +1039,21 @@ pub enum LinkHeaderPhase {
 ///
 /// # Safety
 ///
-/// `response_header_list` must be a header list that the caller hands over a reference to, and `response_url` a valid
-/// URL.
+/// `response_url` must be a valid URL.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_html_process_link_headers(
     document: &LentCppCell<cpp_class::Document>,
-    response_header_list: *mut c_void,
+    response_header_list: ak::Span<'_, FfiHeader<'_>>,
     response_url: &RustUrl,
     phase: LinkHeaderPhase,
 ) {
+    let response_header_list = header_list_from_ffi(&response_header_list);
     // SAFETY: Guaranteed by the caller.
-    let (response_header_list, response_url) =
-        unsafe { (CppHeaderList::adopt(response_header_list), response_url.to_url()) };
+    let response_url = unsafe { response_url.to_url() };
     process_link_headers(
         document.vm(),
         &CppDocument::from_lent(document),
-        &response_header_list.to_header_list(),
+        &*response_header_list.borrow(),
         &response_url,
         phase,
     );
