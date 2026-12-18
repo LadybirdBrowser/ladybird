@@ -15,7 +15,7 @@ use libweb_rust::dom::bindings::OnMainThread;
 use ak::Utf16String;
 use libjs_rust::api::{GcRefCell, MarkedVec, Trace, Vm};
 use libweb_rust::dom::bindings as dom_bindings;
-use libweb_rust::dom::intersection_observation::ObserverView;
+use libweb_rust::dom::intersection_observation::{self, ObserverView};
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::NodeClassId;
 
@@ -38,16 +38,15 @@ use libweb_rust::{
 };
 
 unsafe extern "C" {
-    /// The implicit root document of an observer that the window of the associated document creates.
-    fn web_intersection_observer_implicit_root_document(associated_document: *mut c_void) -> *mut c_void;
     /// What observing a target makes the document, which may be null, and the target's own document do.
     fn web_intersection_observer_did_observe(document: *mut c_void, target: *mut c_void);
 }
 
 /// The active document of the local root of the navigable of `document`, or `document` where it has no navigable.
-pub(crate) fn implicit_root_document(document: &CppDocument) -> CppDocument {
-    // SAFETY: The Document is live, and the hook returns a live Document.
-    unsafe { CppDocument::from_raw(web_intersection_observer_implicit_root_document(document.as_ptr())) }
+pub(crate) fn implicit_root_document(cx: impl OnMainThread, document: &CppDocument) -> CppDocument {
+    let root = intersection_observation::implicit_root_document(cx, element_node_cell(document.as_cell()));
+    // SAFETY: The root is a live Document.
+    unsafe { CppDocument::from_raw(root.as_ptr().cast()) }
 }
 
 /// A target in [[ObservationTargets]], with the properties of its IntersectionObserverRegistration.
@@ -236,7 +235,7 @@ impl IntersectionObserver {
         //        in, so intersections are not clipped by the viewports of the ancestors hosted there.
         // A window whose browsing context is gone (a removed iframe's) has no top-level browsing context either, so its own
         // document stands in. Nothing updates its observations.
-        let implicit_root_document = implicit_root_document(&window.associated_document());
+        let implicit_root_document = implicit_root_document(cx, &window.associated_document());
         Self::create_with_implicit_root_document(cx.vm(), callback, options, implicit_root_document)
     }
 

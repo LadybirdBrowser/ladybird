@@ -193,7 +193,7 @@ fn effective_visual_size(
     // NB: The top-level browsing context may be in another process, so this uses the active document of the local
     //     root of document's navigable.
     viewport_size(cx, element_node_cell(document.as_cell()))?;
-    let root = crate::intersection_observer::intersection_observer::implicit_root_document(document);
+    let root = crate::intersection_observer::intersection_observer::implicit_root_document(cx, document);
 
     // 5. Let rootWidth be root's visual viewport's width, excluding any scrollbars.
     // 6. Let rootHeight be root's visual viewport's height, excluding any scrollbars.

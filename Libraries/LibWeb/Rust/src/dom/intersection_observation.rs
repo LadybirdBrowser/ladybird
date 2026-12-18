@@ -10,6 +10,7 @@
 //! https://w3c.github.io/IntersectionObserver/
 
 use core::cell::RefCell;
+use core::ptr::NonNull;
 
 use crate::css::css_pixels::{CssPixelFraction, CssPixelRect, CssPixels};
 use crate::css::parser::value_parser::IntersectionObserverMargin;
@@ -194,6 +195,20 @@ fn bounding_client_rect(
     host.read_rows(forced_read(), false, |rows| {
         client_rects::bounding_client_rect(rows, principal_box(rows, slot), &viewport_mapping.mapping())
     })
+}
+
+/// The active document of the local root of the navigable of `document`, or `document` where it has no navigable.
+pub fn implicit_root_document(cx: impl OnMainThread, document: &NodeCell) -> NonNull<NodeCell> {
+    let (mut main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
+    let (facts, local_root_document) = hooks::intersection_observation_facts(&mut main_thread, document, None);
+    if !facts.has_navigable {
+        return NonNull::from(document.cell());
+    }
+    NonNull::from(
+        local_root_document
+            .expect("the local root of a navigable has an active document")
+            .cell(),
+    )
 }
 
 // https://www.w3.org/TR/intersection-observer/#intersectionobserver-intersection-root
