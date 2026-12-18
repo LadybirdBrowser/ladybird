@@ -1,0 +1,8 @@
+Ladybird keeps a positive MathML rule at least one device pixel
+thick at paint time. Blink’s MathMLPainter::PaintBar() snaps the
+bar to pixels. Gecko’s nsMathMLmrootFrame::Place() sets a minimum
+of one CSS pixel during layout. WebKit’s RenderMathMLRoot::paint()
+strokes the overbar with the thickness from the font.
+
+Chrome 159.0.8154.59, Firefox 151.0 and WebKit 26.5 all painted both
+overbars in the test with a quarter-pixel rule thickness.
