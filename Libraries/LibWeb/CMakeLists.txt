@@ -422,7 +422,6 @@ set(SOURCES
     Streams/ReadableStream.cpp
     SVG/SVGDecodedImageData.cpp
     SVG/SVGElement.cpp
-    SVG/SVGFEImageElement.cpp
     SVG/SVGGeometryElement.cpp
     SVG/SVGGraphicsElement.cpp
     SVG/SVGImageElement.cpp
@@ -701,6 +700,7 @@ generate_rust_ffi_headers(
         SVG/SVGFEFuncGElement.h
         SVG/SVGFEFuncRElement.h
         SVG/SVGFEGaussianBlurElement.h
+        SVG/SVGFEImageElement.h
         SVG/SVGFEMergeElement.h
         SVG/SVGFEMergeNodeElement.h
         SVG/SVGFEMorphologyElement.h

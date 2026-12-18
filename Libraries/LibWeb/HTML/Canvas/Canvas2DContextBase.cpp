@@ -433,9 +433,9 @@ bool web_canvas_2d_canvas_resolve_filter_reference(void* canvas_host, FlatPtr ur
         return false;
 
     for (auto const* child = filter->first_child(); child; child = child->next_sibling()) {
-        if (auto const* image = as_if<SVG::SVGFEImageElement>(*child)) {
+        if (is<SVG::SVGFEImageElement>(*child)) {
             // NB: An image that hasn't loaded yet draws nothing, since only the frames available now go to the compositor.
-            auto data = image->image_data();
+            auto const* data = static_cast<DecodedImageData const*>(DOM::RustFFI::rust_svg_fe_image_element_image_data(child));
             if (data && data->is_cors_cross_origin())
                 *origin_clean = false;
         }

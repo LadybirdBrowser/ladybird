@@ -3349,6 +3349,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/html/focus.rs"),
             manifest_dir.join("src/html/form_controls.rs"),
             manifest_dir.join("src/svg/focus.rs"),
+            manifest_dir.join("src/svg/svg_fe_image_element.rs"),
             manifest_dir.join("src/svg/use_element.rs"),
             manifest_dir.join("src/svg/referrers.rs"),
             manifest_dir.join("src/html/form.rs"),

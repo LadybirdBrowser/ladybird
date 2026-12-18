@@ -11,11 +11,13 @@ use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
+use liburl_rust::{RustUrl, Url};
+
 use crate::css::css_pixels::CssPixels;
 use crate::dom::hooks;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
-use crate::dom::node_ref::NodeRef;
+use crate::dom::node_ref::{NodeRef, RawNodeRef};
 use crate::html::bitmap_image::{BitmapImage, rust_bitmap_image_current_frame};
 use crate::html::decoded_image::{
     DecodedImageKind, SHARED_RESOURCE_REQUEST_FACTS_OFFSET, SHARED_RESOURCE_REQUEST_FACTS_STATE_OFFSET,
@@ -26,6 +28,10 @@ use crate::painting::host::{FfiImageContent, FfiImageContentKind, FfiNaturalSize
 use crate::svg::svg_svg_element::active_view_box;
 
 crate::stage::main_thread_ffi_entries!(without_host);
+
+unsafe extern "C" {
+    fn web_html_shared_resource_request_for_url(document: RawNodeRef, url: *const c_void) -> NonNull<c_void>;
+}
 
 /// The image of an element that shows the image of a shared resource request, which C++ embeds in SVGImageElement,
 /// HTMLObjectElement and HTMLEmbedElement, and at the start of the type specific state of HTMLInputElement.
@@ -97,6 +103,14 @@ pub(crate) unsafe fn image_data_of_shared_resource_request(request: NonNull<c_vo
             .cast::<*mut c_void>()
             .read()
     })
+}
+
+/// The C++ HTML::SharedResourceRequest of `document` for `url` with the crossorigin state No CORS, which is created if
+/// the document has none.
+pub(crate) fn shared_resource_request_for_url(document: NodeRef, url: &Url) -> NonNull<c_void> {
+    let url = RustUrl::from_url(url);
+    // SAFETY: The document is live, and the URL lives for the call.
+    unsafe { web_html_shared_resource_request_for_url(document, (&raw const url).cast()) }
 }
 
 /// The state of the C++ HTML::SharedResourceRequest at `request`.

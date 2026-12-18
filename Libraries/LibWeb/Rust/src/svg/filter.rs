@@ -9,6 +9,7 @@
 //! https://drafts.fxtf.org/filter-effects-1/#FilterElement
 
 use core::ffi::c_void;
+use core::ptr::NonNull;
 
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libgfx_rust::{
@@ -26,6 +27,7 @@ use crate::dom::node::{Node, NodeCell};
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::strings::units_equal_ascii;
+use crate::html::image_provider::natural_size_of_image_data;
 use crate::html::microsyntaxes::code_units;
 use crate::html::presentational_hints::{attribute_in_no_namespace, equals_ignoring_case};
 use crate::layout::node_data::NodeSlotId;
@@ -44,21 +46,14 @@ use crate::svg::attribute_parser::{
     parse_svg_integer, parse_svg_number, parse_svg_number_optional_number, parse_svg_preserve_aspect_ratio,
     parse_svg_table_values,
 };
+use crate::svg::svg_fe_image_element;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
 unsafe extern "C" {
-    /// The natural size of the image of the feImage `element`, zero along an axis where it has none, and its natural
-    /// aspect ratio, zero where it has none, or false if it has no image.
-    fn web_svg_fe_image_natural_size(
-        element: &NodeCell,
-        width: &mut f32,
-        height: &mut f32,
-        aspect_ratio: &mut f32,
-    ) -> bool;
-    /// A frame of the image of the feImage `element` of `width` by `height` pixels, allocated with `new` for the caller
-    /// to adopt, or null if it has none.
-    fn web_svg_fe_image_frame(element: &NodeCell, width: i32, height: i32) -> *mut c_void;
+    /// A frame of the C++ HTML::DecodedImageData `image_data` of `width` by `height` pixels, allocated with `new` for
+    /// the caller to adopt, or null if it has none.
+    fn web_html_decoded_image_data_frame(image_data: NonNull<c_void>, width: i32, height: i32) -> *mut c_void;
 }
 
 /// The value of the attribute of `element` in no namespace whose local name is `name`, as the code units of a filter
@@ -307,21 +302,18 @@ fn color_table(element: Element<'_>) -> Box<[u8; 256]> {
 /// The image an feImage draws, and what the builder needs to know of it, or none where it has no frame to draw.
 fn set_image(primitive: &mut SvgFilterPrimitive, element: Element<'_>, dest_width: i32, dest_height: i32) {
     let values = &mut primitive.values;
-    let mut natural_width = 0.0;
-    let mut natural_height = 0.0;
-    let mut aspect_ratio = 0.0;
-    // SAFETY: The element is a live feImage element.
-    let has_image = unsafe {
-        web_svg_fe_image_natural_size(
-            element.node().cell(),
-            &mut natural_width,
-            &mut natural_height,
-            &mut aspect_ratio,
-        )
-    };
-    if !has_image {
+    let Some(image_data) = svg_fe_image_element::image_data(NodeRef::from(element.node())) else {
         return;
-    }
+    };
+    // SAFETY: The element keeps its image data alive, and the filter graph is built on the main thread.
+    let natural_size = unsafe { natural_size_of_image_data(image_data) };
+    let mut natural_width = natural_size.width.value.to_float();
+    let mut natural_height = natural_size.height.value.to_float();
+    let aspect_ratio = if natural_size.has_aspect_ratio {
+        natural_size.aspect_ratio_numerator.to_float() / natural_size.aspect_ratio_denominator.to_float()
+    } else {
+        0.0
+    };
     // A vector image draws at whatever size it's asked for, letterboxing itself into a size of another aspect
     // ratio. So ask for a frame of the image's own aspect ratio, large enough to cover the filtered element,
     // but no larger along either axis than the largest frame that size would ask for anyway.
@@ -345,8 +337,8 @@ fn set_image(primitive: &mut SvgFilterPrimitive, element: Element<'_>, dest_widt
         frame_width = ((natural_width * scale).ceil() as i32).max(1);
         frame_height = ((natural_height * scale).ceil() as i32).max(1);
     }
-    // SAFETY: The element is a live feImage element.
-    let frame = unsafe { web_svg_fe_image_frame(element.node().cell(), frame_width, frame_height) };
+    // SAFETY: The element keeps its image data alive.
+    let frame = unsafe { web_html_decoded_image_data_frame(image_data, frame_width, frame_height) };
     if frame.is_null() {
         return;
     }

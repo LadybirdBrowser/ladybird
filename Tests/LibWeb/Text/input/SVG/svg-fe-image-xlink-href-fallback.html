@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<svg><filter><feImage></feImage></filter></svg>
+<script>
+    test(() => {
+        const XLINK_NS = "http://www.w3.org/1999/xlink";
+        const feImage = document.querySelector("feImage");
+
+        function reportRequested(description, name) {
+            const wasRequested = internals.imageRequestURLs(document).some(url => url.endsWith(name));
+            println(`${description}: ${wasRequested ? "requested" : "not requested"}`);
+        }
+
+        feImage.setAttributeNS(XLINK_NS, "xlink:href", "data:image/png,xlink");
+        reportRequested("xlink:href without href", "xlink");
+
+        feImage.setAttribute("href", "data:image/png,href");
+        reportRequested("href beside xlink:href", "href");
+
+        feImage.setAttributeNS(XLINK_NS, "xlink:href", "data:image/png,ignored");
+        reportRequested("xlink:href changed beside href", "ignored");
+
+        feImage.removeAttribute("href");
+        reportRequested("xlink:href once href is removed", "ignored");
+
+        const other = document.implementation.createHTMLDocument("");
+        other.body.append(feImage);
+        feImage.setAttribute("href", "data:image/png,other-document");
+        println(`href in another document: ${internals.imageRequestURLs(other).join(", ")}`);
+    });
+</script>

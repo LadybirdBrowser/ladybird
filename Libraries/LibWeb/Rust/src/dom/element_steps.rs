@@ -804,6 +804,12 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     (NodeClassId::SVGAnimateTransformElement, SVG_ANIMATION_ELEMENT),
     (NodeClassId::SVGSetElement, SVG_ANIMATION_ELEMENT),
     (
+        NodeClassId::SVGFEImageElement,
+        ElementSteps::box_kind(ElementBoxKind::NoBox)
+            .with_attribute_change_steps(svg::svg_fe_image_element::attribute_change_steps)
+            .with_adopting_steps(svg::svg_fe_image_element::adopting_steps),
+    ),
+    (
         NodeClassId::SVGAElement,
         ElementSteps::NONE
             .with_box_kind(BoxKindStep::Of(svg::box_kinds::a))

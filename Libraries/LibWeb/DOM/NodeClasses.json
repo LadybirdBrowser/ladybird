@@ -125,7 +125,7 @@
                     "SVG::SVGFEDropShadowElement": "shell",
                     "SVG::SVGFEFloodElement": "shell",
                     "SVG::SVGFEGaussianBlurElement": "shell",
-                    "SVG::SVGFEImageElement": {},
+                    "SVG::SVGFEImageElement": ["shell", "adopting steps"],
                     "SVG::SVGFEMergeElement": "shell",
                     "SVG::SVGFEMergeNodeElement": "shell",
                     "SVG::SVGFEMorphologyElement": "shell",

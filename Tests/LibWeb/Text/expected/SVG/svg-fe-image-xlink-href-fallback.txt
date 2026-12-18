@@ -1,0 +1,5 @@
+xlink:href without href: requested
+href beside xlink:href: requested
+xlink:href changed beside href: not requested
+xlink:href once href is removed: requested
+href in another document: data:image/png,other-document

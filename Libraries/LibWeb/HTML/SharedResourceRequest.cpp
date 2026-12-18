@@ -18,11 +18,13 @@
 #include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>
 #include <LibWeb/HTML/DecodedImageData.h>
 #include <LibWeb/HTML/LocalNavigable.h>
+#include <LibWeb/HTML/PotentialCORSRequest.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/SharedResourceRequest.h>
 #include <LibWeb/Loader/ResourceLoader.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Page/RenderingStats.h>
+#include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Platform/ImageCodecPlugin.h>
 #include <LibWeb/SVG/SVGDecodedImageData.h>
 #include <LibWebCommon/Fetch/Infrastructure/HTTP/MIME.h>
@@ -355,6 +357,41 @@ void web_html_shared_resource_request_remove_from_document(DOM::Document& docume
 void web_html_shared_resource_request_prune_image_resource_caches(DOM::Document& document)
 {
     document.prune_image_resource_caches();
+}
+
+}
+
+namespace Web::DOM::RustFFI {
+
+// NB: The SVG elements in Rust/src/svg that show an image fetch it with these.
+void* web_html_shared_resource_request_for_url(Node* document, void const* raw_url)
+{
+    URL::URL url;
+    url.set_from_rust(*static_cast<URL::FFI::RustUrl const*>(raw_url));
+    return HTML::SharedResourceRequest::get_or_create(as<Document>(*document), url, HTML::CORSSettingAttribute::NoCORS).ptr();
+}
+
+static void fetch_image_if_needed(HTML::SharedResourceRequest& resource_request, Document& document)
+{
+    if (!resource_request.needs_fetching())
+        return;
+    auto request = HTML::create_potential_CORS_request(resource_request.url(), Fetch::Infrastructure::Request::Destination::Image, HTML::CORSSettingAttribute::NoCORS);
+    request->set_client(document.relevant_settings_object().address());
+    resource_request.fetch_resource(request);
+}
+
+void web_svg_fe_image_element_fetch(Node* fe_image, void* raw_resource_request)
+{
+    auto& resource_request = *static_cast<HTML::SharedResourceRequest*>(raw_resource_request);
+    resource_request.add_callbacks(
+        GC::create_function(GC::Heap::the(), GC::captures(*fe_image), [](Node& fe_image) {
+            auto& document = fe_image.document();
+            document.note_svg_paint_resources_changed();
+            document.schedule_full_accumulated_visual_context_rebuild(Layout::RustFFI::VisualContextUpdateScope::EveryBox);
+            Painting::request_document_repaint(document, InvalidateDisplayList::PaintCommands);
+        }),
+        nullptr);
+    fetch_image_if_needed(resource_request, fe_image->document());
 }
 
 }
