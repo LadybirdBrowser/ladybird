@@ -301,6 +301,37 @@ fn exporter_reports_a_response_from_a_server_with_a_certificate_exception() {
 }
 
 #[test]
+fn exporter_reports_a_response_from_the_disk_cache_that_is_to_credentials() {
+    run_test_with_disk_cache(async |mut service| {
+        let http_server = start_dripping_server(KIB, KIB, Duration::from_millis(2));
+
+        for (path, authorization, is_to_credentials) in [
+            ("/with-credentials", Some("Basic dXNlcjpwYXNzd29yZA=="), true),
+            ("/anonymous", None, false),
+        ] {
+            let url = http_server.url(path);
+            let mut request_headers = vec![header(TEST_CACHE_ENABLED_HEADER, "1")];
+            if let Some(authorization) = authorization {
+                request_headers.push(header("Authorization", authorization));
+            }
+            let mut client = connect(&mut service).await;
+            client.post(request_server::messages::StartRequest {
+                request_headers,
+                network_isolation_key: Some(navigation_key()),
+                include_credentials: HTTP_Cookie_IncludeCredentials::No,
+                ..start_request(1, &url)
+            });
+            let finished = client.wait_for_request_to_finish(1).await;
+            assert_eq!(finished.cache_status.as_deref(), Some("written-to-cache"));
+
+            let (_navigator, _ui, exported) = fetch_and_export(&mut service, &url).await;
+            assert_eq!(exported.sent_stored_authorization, is_to_credentials, "{path}");
+        }
+        assert_eq!(http_server.connection_count(), 2);
+    });
+}
+
+#[test]
 fn imported_response_that_may_rely_on_a_certificate_exception_is_not_cached() {
     run_test_with_source_and_target(async |mut source, mut target_service| {
         let http_server = start_dripping_server(64 * KIB, 16 * KIB, Duration::from_millis(2));

@@ -54,6 +54,9 @@ struct ExportedRequest {
     // A webRequest listener of an extension changed the request or the response, so the response must not be cached.
     bool is_changed_by_extension { false };
 
+    // The request sent stored HTTP authentication credentials, which the disk cache marks the response for.
+    bool sent_stored_authorization { false };
+
     Variant<StreamedBody, BodyFile> body;
 };
 

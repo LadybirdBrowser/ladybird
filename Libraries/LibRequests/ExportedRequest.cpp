@@ -59,6 +59,7 @@ ErrorOr<void> encode(Encoder& encoder, Requests::ExportedRequest const& request)
     TRY(encoder.encode(request.response_headers));
     TRY(encoder.encode(request.may_rely_on_certificate_exception));
     TRY(encoder.encode(request.is_changed_by_extension));
+    TRY(encoder.encode(request.sent_stored_authorization));
     TRY(encoder.encode(request.body));
     return {};
 }
@@ -76,6 +77,7 @@ ErrorOr<Requests::ExportedRequest> decode(Decoder& decoder)
     auto response_headers = TRY(decoder.decode<Vector<HTTP::Header>>());
     auto may_rely_on_certificate_exception = TRY(decoder.decode<bool>());
     auto is_changed_by_extension = TRY(decoder.decode<bool>());
+    auto sent_stored_authorization = TRY(decoder.decode<bool>());
     auto body = TRY((decoder.decode<Variant<Requests::ExportedRequest::StreamedBody, Requests::ExportedRequest::BodyFile>>()));
     return Requests::ExportedRequest {
         .network_isolation_key = move(network_isolation_key),
@@ -88,6 +90,7 @@ ErrorOr<Requests::ExportedRequest> decode(Decoder& decoder)
         .response_headers = move(response_headers),
         .may_rely_on_certificate_exception = may_rely_on_certificate_exception,
         .is_changed_by_extension = is_changed_by_extension,
+        .sent_stored_authorization = sent_stored_authorization,
         .body = move(body),
     };
 }
