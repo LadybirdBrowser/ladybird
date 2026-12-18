@@ -1382,26 +1382,30 @@ pub(crate) fn mirror_shift_of_child_baseline(
     pass: &LayoutPass<'_>,
     child: Node,
     metrics: &impl BoxMetricCells,
-    mut content_baselines: DerivedBaselines,
+    content_baselines: DerivedBaselines,
     baseline_set: BaselineSet,
     source: ChildBaselineSource,
 ) -> CssPixels {
+    let shift = |content_baselines: DerivedBaselines| match baseline_set {
+        BaselineSet::First if content_baselines.first.is_some() => content_baselines.first_mirror_shift,
+        BaselineSet::Last if content_baselines.last.is_some() => content_baselines.last_mirror_shift,
+        _ => CssPixels::default(),
+    };
+    // Equal positions stay equal when clamped to the border edge.
+    let mirror_shift = shift(content_baselines);
+    if mirror_shift == CssPixels::default() || source == ChildBaselineSource::Synthesized {
+        return CssPixels::default();
+    }
     let facts = NodeFacts::new(pass, child);
     // NB: A baseline taken from the block-end margin edge comes from no line.
-    if source == ChildBaselineSource::Synthesized
-        || !baseline_set_derives_from_content(&facts, facts.style(), baseline_set)
-    {
+    if !baseline_set_derives_from_content(&facts, facts.style(), baseline_set) {
         return CssPixels::default();
     }
     // NB: box_baseline_with_content_baselines clamps the baselines of a scroll container with button layout.
     if facts.uses_button_layout() && facts.is_scroll_container() {
-        content_baselines = content_baselines.clamped_to_border_edge(metrics);
+        return shift(content_baselines.clamped_to_border_edge(metrics));
     }
-    match baseline_set {
-        BaselineSet::First if content_baselines.first.is_some() => content_baselines.first_mirror_shift,
-        BaselineSet::Last if content_baselines.last.is_some() => content_baselines.last_mirror_shift,
-        _ => CssPixels::default(),
-    }
+    mirror_shift
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
