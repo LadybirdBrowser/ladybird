@@ -1,0 +1,26 @@
+allow-scripts allow-same-origin allow-popups
+  noopener popup
+    HTTP page is sandboxed: true
+    first javascript: page is sandboxed: true
+    second javascript: page is sandboxed: true
+  popup in another process
+    HTTP page is sandboxed: true, in another process: true
+    first javascript: page is sandboxed: true, in another process: true
+    second javascript: page is sandboxed: true, in another process: true
+  popup that switches browsing context groups
+    HTTP page is sandboxed: true
+    first javascript: page is sandboxed: true
+    second javascript: page is sandboxed: true
+allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox
+  noopener popup
+    HTTP page is sandboxed: false
+    first javascript: page is sandboxed: false
+    second javascript: page is sandboxed: false
+  popup in another process
+    HTTP page is sandboxed: false, in another process: true
+    first javascript: page is sandboxed: false, in another process: true
+    second javascript: page is sandboxed: false, in another process: true
+  popup that switches browsing context groups
+    HTTP page is sandboxed: false
+    first javascript: page is sandboxed: false
+    second javascript: page is sandboxed: false
