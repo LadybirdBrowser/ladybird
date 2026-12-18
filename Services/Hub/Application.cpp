@@ -581,13 +581,6 @@ void Application::destroy_view(u64 view_id)
     m_views.remove(view_id);
 }
 
-void Application::destroy_all_views()
-{
-    close_all_extension_sidebars();
-    close_all_extension_popups();
-    m_views.clear();
-}
-
 NonnullOwnPtr<WebView::DefaultBrowser> Application::create_default_browser()
 {
     if (ui_info())
