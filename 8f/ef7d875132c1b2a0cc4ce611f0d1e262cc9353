@@ -1,0 +1,11 @@
+Ladybird delivers what a response filter writes in onstop before
+finishing the response, even if a frame adopts it after close().
+In Gecko, StreamFilterChild::MaybeStopRequest() fires the stop event
+in FinishedTransferringData, where Write() and Close() are both
+allowed. StreamFilterParent::RecvWrite() and RecvClose() use the
+same ChannelEventQueue, so the listener gets OnDataAvailable() for
+that write before it gets OnStopRequest().
+
+Chromium’s web_request.json and WebKit’s WebExtensionAPIWebRequest
+expose onHeadersReceived without a response body filter. The engine
+comparison comes from reading the engines’ sources only.
