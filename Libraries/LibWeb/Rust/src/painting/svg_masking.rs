@@ -105,11 +105,6 @@ fn svg_clip_path_geometry_bounds(
         return None;
     }
     let kind = arena.node_kind_if_live(node)?;
-    if node_painting::is_svg_path(kind) {
-        let path = paintable_geometry::committed_svg_path(arena, node)?;
-        let [x, y, width, height] = path.copy_transformed(additional_transform.values).bounding_box();
-        return Some(css_pixel_rect_of(FloatRect::new(x, y, width, height)));
-    }
     let mut bounding_box = ClipPathBoundingBox {
         min_x: CssPixels::default(),
         min_y: CssPixels::default(),
@@ -117,6 +112,23 @@ fn svg_clip_path_geometry_bounds(
         max_y: CssPixels::default(),
         has_points: false,
     };
+    if node_painting::is_svg_path(kind) {
+        let path = paintable_geometry::committed_svg_path(arena, node);
+        let bounds = |path: &libgfx_rust::path::Path| {
+            let [x, y, width, height] = path.copy_transformed(additional_transform.values).bounding_box();
+            css_pixel_rect_of(FloatRect::new(x, y, width, height))
+        };
+        if kind == NodeKind::SVGGeometryBox {
+            return Some(bounds(&path?.path));
+        }
+        // NB: The path of a text content element holds its own glyphs. Those of its child elements, like a tspan, are
+        //     in their own paths.
+        if let Some(path) = path.filter(|path| !path.is_empty()) {
+            let bounds = bounds(&path.path);
+            bounding_box.add_point(bounds.x, bounds.y);
+            bounding_box.add_point(bounds.right(), bounds.bottom());
+        }
+    }
     for child_node in arena.children(node) {
         let Some(child_kind) = arena.node_kind_if_live(child_node) else {
             continue;
