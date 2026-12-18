@@ -32,6 +32,7 @@ add_library(ladybird_impl STATIC
     ContextMenus.cpp
     CrashReportReviewWidget.cpp
     DevToolsBanner.cpp
+    DisplaySourcePicker.cpp
     ElidedLabel.cpp
     EventLoopImplementationQt.cpp
     EventLoopImplementationQtEventTarget.cpp
@@ -307,8 +308,10 @@ if (HAS_DIRECTX)
 endif()
 
 if (WIN32)
-    target_sources(ladybird_impl PRIVATE CaptureAuthorizerWindows.cpp DefaultBrowserWindows.cpp SpellCheckerWindows.cpp TouchpadGesturesWindows.cpp)
+    target_sources(ladybird_impl PRIVATE CaptureAuthorizerWindows.cpp DefaultBrowserWindows.cpp DisplaySourcesWindows.cpp SpellCheckerWindows.cpp TouchpadGesturesWindows.cpp)
     target_link_libraries(ladybird_impl PRIVATE dwmapi runtimeobject shlwapi)
+else()
+    target_sources(ladybird_impl PRIVATE DisplaySources.cpp)
 endif()
 
 qt_add_executable(ladybird main.cpp ladybird.qrc)
