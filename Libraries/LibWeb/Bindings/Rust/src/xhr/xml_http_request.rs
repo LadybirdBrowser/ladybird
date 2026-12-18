@@ -19,14 +19,19 @@ use std::time::{Duration, Instant};
 
 use ak::Utf16String;
 use encoding_rs::{Encoding, UTF_8};
+use libfetch_rust::infrastructure::http::request::{CredentialsMode, InitiatorType, Mode};
+use libhttp_rust::header::Header;
+use libhttp_rust::header_list::HeaderList;
 use libhttp_rust::header_list::{ExtractedLength, HeaderListView};
-use libhttp_rust::http::{is_header_name, is_header_value, normalize_header_value};
+use libhttp_rust::http::{
+    is_forbidden_method, is_header_name, is_header_value, is_method, normalize_header_value, normalize_method,
+};
 use libjs_rust::api::{
     ArrayBuffer, ArrayBufferShared, EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, JSONObject, Object,
     PrimitiveString, Realm, Trace, Utf16View, Value, Visitor, Vm,
 };
+use liburl_rust::Url;
 use liburl_rust::url::ExcludeFragment;
-use liburl_rust::{RustUrl, Url};
 use libwebcommon_rust::fetch::mime::extract_mime_type;
 use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
@@ -57,42 +62,19 @@ use crate::fetch::body::{ProcessBodyIncrementally, incrementally_read};
 use crate::fetch::body_init::{XMLHttpRequestBodyInit, new_stream_with_byte_reading_support, safely_extract_body};
 use crate::fetch::infrastructure::fetch_controller::CppFetchController;
 use crate::fetch::infrastructure::http::bodies::CppBody;
-use crate::fetch::infrastructure::http::requests::CppRequest;
+use crate::fetch::infrastructure::http::requests::{CppRequest, InfrastructureRequest, materialize};
 use crate::fetch::infrastructure::http::response_view::{CppResponseView, ResponseFields};
 use crate::file_api::blob::{AnyBlob, Blob};
+use crate::html::fetch_client::FetchClient;
 use crate::platform::timer::CppTimer;
 use libhttp_rust::header::is_forbidden_request_header;
 
-#[repr(C)]
-struct RequestAbi<'a> {
-    method: ak::Span<'a, u8>,
-    url: *const RustUrl,
-    header_names: *const ak::Span<'a, u8>,
-    header_values: *const ak::Span<'a, u8>,
-    header_count: usize,
-    body: *mut c_void,
-    use_cors_preflight: bool,
-    include_credentials: bool,
-    use_url_credentials: bool,
-}
-
 unsafe extern "C" {
-    fn web_xhr_is_method(method: ak::Span<'_, u8>) -> bool;
-    fn web_xhr_is_forbidden_method(method: ak::Span<'_, u8>) -> bool;
-    fn web_xhr_normalize_method(
-        method: ak::Span<'_, u8>,
-        bytes: *mut c_void,
-        on_bytes: unsafe extern "C" fn(*mut c_void, ak::Span<'_, u8>),
-    );
     fn web_xhr_document_is_html_document(document: *mut c_void) -> bool;
     fn web_xhr_document_as_body(stream: *mut c_void, document: *mut c_void) -> *mut c_void;
-    fn web_xhr_create_request(
-        settings_object: *mut c_void,
-        host_defined: *mut c_void,
-        request: *const RequestAbi<'_>,
-    ) -> *mut c_void;
     fn web_xhr_fetch(
         settings_object: *mut c_void,
+        host_defined: *mut c_void,
         request: *mut c_void,
         xhr: *mut c_void,
         sync_send: *mut c_void,
@@ -108,11 +90,6 @@ unsafe extern "C" {
         final_encoding: ak::Span<'_, u8>,
         has_final_encoding: bool,
     ) -> *mut c_void;
-}
-
-unsafe extern "C" fn on_bytes(bytes: *mut c_void, lent: ak::Span<'_, u8>) {
-    // SAFETY: bytes is the vector of the caller, and LibWeb lends the bytes for the call.
-    unsafe { *bytes.cast::<Vec<u8>>() = lent.as_slice().to_vec() };
 }
 
 // https://xhr.spec.whatwg.org/#xmlhttprequestresponsetype
@@ -1194,8 +1171,7 @@ impl XMLHttpRequest {
         }
 
         // 2. If method is not a method, then throw a "SyntaxError" DOMException.
-        // SAFETY: The method is lent for the call.
-        if !unsafe { web_xhr_is_method(ak::Span::new(method.as_bytes())) } {
+        if !is_method(method.as_bytes()) {
             return Err(Exception::Dom(
                 "SyntaxError",
                 Utf16String::from_ascii(b"An invalid or illegal string was specified."),
@@ -1203,8 +1179,7 @@ impl XMLHttpRequest {
         }
 
         // 3. If method is a forbidden method, then throw a "SecurityError" DOMException.
-        // SAFETY: The method is lent for the call.
-        if unsafe { web_xhr_is_forbidden_method(ak::Span::new(method.as_bytes())) } {
+        if is_forbidden_method(method.as_bytes()) {
             return Err(Exception::Dom(
                 "SecurityError",
                 Utf16String::from_ascii(b"Forbidden method, must not be 'CONNECT', 'TRACE', or 'TRACK'"),
@@ -1212,15 +1187,7 @@ impl XMLHttpRequest {
         }
 
         // 4. Normalize method.
-        let mut normalized_method = Vec::new();
-        // SAFETY: The method is lent for the call, and the normalized method outlives it.
-        unsafe {
-            web_xhr_normalize_method(
-                ak::Span::new(method.as_bytes()),
-                (&raw mut normalized_method).cast(),
-                on_bytes,
-            );
-        }
+        let normalized_method = normalize_method(method.as_bytes()).to_vec();
 
         // 5. Let parsedURL be the result of encoding-parsing a URL url, relative to this’s relevant settings object.
         let parsed_url =
@@ -1458,45 +1425,54 @@ impl XMLHttpRequest {
             .set(this.upload_object.event_target().has_event_listeners());
 
         // 6. Let req be a new request, initialized as follows:
-        // NB: XHR/XMLHttpRequest.cpp creates the request from these fields.
         let request_body = this.request_body.borrow().clone();
         let request = {
             let request_url = this.request_url.borrow();
             let request_url = request_url.as_ref().expect("open() set the request URL");
-            let author_request_headers = this.author_request_headers.borrow();
-            let header_names: Vec<ak::Span<'_, u8>> = author_request_headers
-                .iter()
-                .map(|(name, _)| ak::Span::new(name))
-                .collect();
-            let header_values: Vec<ak::Span<'_, u8>> = author_request_headers
-                .iter()
-                .map(|(_, value)| ak::Span::new(value))
-                .collect();
-            let rust_url = RustUrl::from_url(request_url);
-            let request = RequestAbi {
-                method: ak::Span::new(&request_method),
-                url: &raw const rust_url,
-                header_names: header_names.as_ptr(),
-                header_values: header_values.as_ptr(),
-                header_count: author_request_headers.len(),
-                body: request_body.as_ref().map_or(core::ptr::null_mut(), CppBody::as_ptr),
-                use_cors_preflight: this.upload_listener.get(),
-                include_credentials: this.cross_origin_credentials.get(),
-                use_url_credentials: request_url.includes_credentials(),
-            };
-            let settings_object = relevant_settings_object(associated_realm.global_object());
-            let host_defined = associated_realm
-                .host_defined()
-                .expect("a realm of LibWeb has host defined data");
-            // SAFETY: The settings object and the host defined data are live, the fields are lent for the call, and
-            //         LibWeb hands over a reference to the request.
-            unsafe {
-                CppRequest::adopt(web_xhr_create_request(
-                    settings_object.as_ptr(),
-                    host_defined.as_ptr(),
-                    &raw const request,
-                ))
+            // URL
+            //    This’s request URL.
+            let mut request = InfrastructureRequest::new(request_url.clone());
+            // method
+            //    This’s request method.
+            request.method.clone_from(&request_method);
+            // header list
+            //    This’s author request headers.
+            let mut header_list = HeaderList::new();
+            for (name, value) in this.author_request_headers.borrow().iter() {
+                header_list.append(Header::new(name.as_slice(), value.as_slice()));
             }
+            request.header_list = Rc::new(RefCell::new(header_list));
+            // unsafe-request flag
+            //    Set.
+            request.unsafe_request = true;
+            // body
+            //    This’s request body.
+            request.body.clone_from(&request_body);
+            // client
+            //    This’s relevant settings object.
+            request.client = Some(FetchClient::SettingsObject(relevant_settings_object(
+                associated_realm.global_object(),
+            )));
+            // mode
+            //    "cors".
+            request.mode = Mode::Cors;
+            // use-CORS-preflight flag
+            //    Set if this’s upload listener flag is set.
+            request.use_cors_preflight = this.upload_listener.get();
+            // credentials mode
+            //    If this’s cross-origin credentials is true, then "include"; otherwise "same-origin".
+            request.credentials_mode = if this.cross_origin_credentials.get() {
+                CredentialsMode::Include
+            } else {
+                CredentialsMode::SameOrigin
+            };
+            // use-URL-credentials flag
+            //    Set if this’s request URL includes credentials.
+            request.use_url_credentials = request_url.includes_credentials();
+            // initiator type
+            //    "xmlhttprequest".
+            request.initiator_type = Some(InitiatorType::XmlHttpRequest);
+            materialize(&request)
         };
 
         // 7. Unset this’s upload complete flag.
@@ -1566,10 +1542,15 @@ impl XMLHttpRequest {
             // NB: See process_response().
 
             // 10. Set this’s fetch controller to the result of fetching req with processRequestBodyChunkLength set to processRequestBodyChunkLength, processRequestEndOfBody set to processRequestEndOfBody, and processResponse set to processResponse.
-            // SAFETY: The settings object, the request and this are live, and LibWeb returns a live fetch controller.
+            // SAFETY: The settings object, the host defined data, the request and this are live, and LibWeb returns a live
+            //         fetch controller.
             let fetch_controller = unsafe {
                 CppFetchController::from_raw(web_xhr_fetch(
                     settings_object_of_realm(vm, associated_realm).as_ptr(),
+                    associated_realm
+                        .host_defined()
+                        .expect("a realm of LibWeb has host defined data")
+                        .as_ptr(),
                     request.as_ptr(),
                     cell_into_abi(*this),
                     core::ptr::null_mut(),
@@ -1601,11 +1582,15 @@ impl XMLHttpRequest {
             // NB: See process_response_consume_body().
 
             // 3. Set this’s fetch controller to the result of fetching req with processResponseConsumeBody set to processResponseConsumeBody and useParallelQueue set to true.
-            // SAFETY: The settings object, the request, this and the flags are live, and LibWeb returns a live fetch
-            //         controller.
+            // SAFETY: The settings object, the host defined data, the request, this and the flags are live, and LibWeb
+            //         returns a live fetch controller.
             let fetch_controller = unsafe {
                 CppFetchController::from_raw(web_xhr_fetch(
                     settings_object_of_realm(vm, associated_realm).as_ptr(),
+                    associated_realm
+                        .host_defined()
+                        .expect("a realm of LibWeb has host defined data")
+                        .as_ptr(),
                     request.as_ptr(),
                     cell_into_abi(*this),
                     sync_send.as_ptr().cast(),

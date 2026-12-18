@@ -13,9 +13,6 @@
 #include <AK/NeverDestroyed.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibGC/Heap.h>
-#include <LibHTTP/Header.h>
-#include <LibHTTP/HeaderList.h>
-#include <LibHTTP/Method.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentLoading.h>
@@ -40,18 +37,6 @@
 
 namespace Web::XHR {
 
-struct RequestABI {
-    ReadonlyBytes method;
-    URL::FFI::RustUrl const* url;
-    ReadonlyBytes const* header_names;
-    ReadonlyBytes const* header_values;
-    size_t header_count;
-    void* body;
-    bool use_cors_preflight;
-    bool include_credentials;
-    bool use_url_credentials;
-};
-
 extern "C" {
 
 // Defined in Bindings/Rust/src/xhr/exports.rs.
@@ -64,13 +49,9 @@ void web_rust_xhr_fetch_stopped(void* xhr, Fetch::Infrastructure::FetchControlle
 bool web_rust_xhr_sync_send_is_over(void* sync_send);
 
 // Called by Bindings/Rust/src/xhr/xml_http_request.rs.
-bool web_xhr_is_method(ReadonlyBytes method);
-bool web_xhr_is_forbidden_method(ReadonlyBytes method);
-void web_xhr_normalize_method(ReadonlyBytes method, void* bytes, void (*on_bytes)(void*, ReadonlyBytes));
 bool web_xhr_document_is_html_document(DOM::Document const& document);
 Fetch::Infrastructure::Body* web_xhr_document_as_body(Streams::ReadableStream& stream, DOM::Document& document);
-Fetch::Infrastructure::Request* web_xhr_create_request(HTML::EnvironmentSettingsObject*, Bindings::HostDefined const*, RequestABI const*);
-Fetch::Infrastructure::FetchController* web_xhr_fetch(HTML::EnvironmentSettingsObject&, Fetch::Infrastructure::Request*, void* xhr, void* sync_send, u64 request_body_length);
+Fetch::Infrastructure::FetchController* web_xhr_fetch(HTML::EnvironmentSettingsObject&, Bindings::HostDefined const&, Fetch::Infrastructure::Request*, void* xhr, void* sync_send, u64 request_body_length);
 void web_xhr_pause_until_sync_send_is_over(void* sync_send);
 DOM::Document* web_xhr_create_document_response(HTML::EnvironmentSettingsObject&, Fetch::Infrastructure::ResponseView*, ReadonlyBytes received_bytes, FlatPtr final_mime, bool final_mime_is_html, ReadonlyBytes final_encoding, bool has_final_encoding);
 }
@@ -78,22 +59,6 @@ DOM::Document* web_xhr_create_document_response(HTML::EnvironmentSettingsObject&
 GC::Ref<XMLHttpRequest> XMLHttpRequest::create(HTML::EnvironmentSettingsObject& settings_object)
 {
     return *static_cast<XMLHttpRequest*>(web_rust_xhr_create(settings_object));
-}
-
-bool web_xhr_is_method(ReadonlyBytes method)
-{
-    return HTTP::is_method(StringView { method });
-}
-
-bool web_xhr_is_forbidden_method(ReadonlyBytes method)
-{
-    return HTTP::is_forbidden_method(StringView { method });
-}
-
-void web_xhr_normalize_method(ReadonlyBytes method, void* bytes, void (*on_bytes)(void*, ReadonlyBytes))
-{
-    auto normalized_method = HTTP::normalize_method(StringView { method });
-    on_bytes(bytes, normalized_method.bytes());
 }
 
 bool web_xhr_document_is_html_document(DOM::Document const& document)
@@ -108,70 +73,6 @@ Fetch::Infrastructure::Body* web_xhr_document_as_body(Streams::ReadableStream& s
     auto string_serialized_document = document.serialize_fragment(HTML::RequireWellFormed::No).release_value();
     auto string_serialized_document_utf8 = string_serialized_document.to_well_formed_utf8();
     return Fetch::Infrastructure::byte_sequence_as_body(stream, string_serialized_document_utf8.bytes()).ptr();
-}
-
-// https://xhr.spec.whatwg.org/#dom-xmlhttprequest-send
-// NB: The host defined data is that of this's relevant realm.
-Fetch::Infrastructure::Request* web_xhr_create_request(HTML::EnvironmentSettingsObject* settings_object, Bindings::HostDefined const* host_defined, RequestABI const* request_abi)
-{
-    auto& relevant_settings_object = *settings_object;
-
-    // 6. Let req be a new request, initialized as follows:
-    auto request = Fetch::Infrastructure::Request::create();
-
-    // method
-    //    This’s request method.
-    request->set_method(ByteString { request_abi->method });
-
-    // URL
-    //    This’s request URL.
-    URL::URL url;
-    url.set_from_rust(*request_abi->url);
-    request->set_url(move(url));
-
-    // header list
-    //    This’s author request headers.
-    auto header_list = HTTP::HeaderList::create();
-    for (size_t i = 0; i < request_abi->header_count; ++i)
-        header_list->append({ ByteString { request_abi->header_names[i] }, ByteString { request_abi->header_values[i] } });
-    request->set_header_list(move(header_list));
-
-    // unsafe-request flag
-    //    Set.
-    request->set_unsafe_request(true);
-
-    // body
-    //    This’s request body.
-    if (request_abi->body)
-        request->set_body(static_cast<Fetch::Infrastructure::Body*>(request_abi->body)->fetch_body());
-
-    // client
-    //    This’s relevant settings object.
-    request->set_client(relevant_settings_object.address());
-
-    // mode
-    //    "cors".
-    request->set_mode(Fetch::Infrastructure::Request::Mode::CORS);
-
-    // use-CORS-preflight flag
-    //    Set if this’s upload listener flag is set.
-    request->set_use_cors_preflight(request_abi->use_cors_preflight);
-
-    // credentials mode
-    //    If this’s cross-origin credentials is true, then "include"; otherwise "same-origin".
-    request->set_credentials_mode(request_abi->include_credentials ? Fetch::Infrastructure::Request::CredentialsMode::Include : Fetch::Infrastructure::Request::CredentialsMode::SameOrigin);
-
-    // use-URL-credentials flag
-    //    Set if this’s request URL includes credentials.
-    request->set_use_url_credentials(request_abi->use_url_credentials);
-
-    // initiator type
-    //    "xmlhttprequest".
-    request->set_initiator_type(Fetch::Infrastructure::Request::InitiatorType::XMLHttpRequest);
-
-    Fetch::Fetching::give_request_origin_of_wrapper_world(*request, *host_defined);
-
-    return &request.leak_ref();
 }
 
 // The requests that the synchronous send() calls of the thread wait for, by the state of each call.
@@ -191,11 +92,14 @@ bool is_synchronous_request_in_progress(URL::URL const& url, StringView method)
 }
 
 // https://xhr.spec.whatwg.org/#dom-xmlhttprequest-send
-Fetch::Infrastructure::FetchController* web_xhr_fetch(HTML::EnvironmentSettingsObject& settings_object, Fetch::Infrastructure::Request* request, void* xhr, void* sync_send, u64 request_body_length)
+Fetch::Infrastructure::FetchController* web_xhr_fetch(HTML::EnvironmentSettingsObject& settings_object, Bindings::HostDefined const& host_defined, Fetch::Infrastructure::Request* request, void* xhr, void* sync_send, u64 request_body_length)
 {
     GC::Ref<GC::Cell> xhr_cell = *static_cast<GC::Cell*>(xhr);
 
     dbgln_if(SPAM_DEBUG, "{}XHR send from {} to {}", sync_send ? "\033[33;1mSynchronous\033[0m " : "", settings_object.creation_url, request->url());
+
+    // NB: The host defined data is that of this's relevant realm.
+    Fetch::Fetching::give_request_origin_of_wrapper_world(*request, host_defined);
 
     // 11. If this’s synchronous flag is unset, then:
     if (!sync_send) {
