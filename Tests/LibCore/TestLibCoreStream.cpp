@@ -5,7 +5,6 @@
  */
 
 #include <AK/Format.h>
-#include <AK/MaybeOwned.h>
 #include <AK/String.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/File.h>
