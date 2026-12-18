@@ -657,6 +657,28 @@ TEST_CASE(gpu_policy_refuses_device_node_creation_without_crashing)
     VERIFY(rmdir(directory) == 0);
 }
 
+TEST_CASE(gpu_policy_allows_residency_queries)
+{
+    auto status = run_with_policy(
+        [](auto& policy) { policy.allow_gpu_device_operations(); },
+        [] {
+            auto page_size = static_cast<size_t>(sysconf(_SC_PAGESIZE));
+            auto* page = mmap(nullptr, page_size, PROT_READ, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+            VERIFY(page != MAP_FAILED);
+            unsigned char residency = 0;
+            VERIFY(mincore(page, page_size, &residency) == 0);
+
+            // ENOMEM is how a caller tells that the pointer it's checking isn't mapped.
+            VERIFY(munmap(page, page_size) == 0);
+            VERIFY(mincore(page, page_size, &residency) == -1);
+            VERIFY(errno == ENOMEM);
+        });
+
+    EXPECT(WIFEXITED(status));
+    if (WIFEXITED(status))
+        EXPECT_EQ(WEXITSTATUS(status), 0);
+}
+
 TEST_CASE(common_runtime_refuses_memory_locking_without_crashing)
 {
     auto status = run_with_policy(
