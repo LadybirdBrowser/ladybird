@@ -210,10 +210,18 @@ void ExtensionWindow::update_in_use_label()
     QStringList in_use;
     if (m_view->tab_indicator_visible(WebView::TabIndicator::UsingLocation))
         in_use.append("Using your location");
-    if (m_view->tab_indicator_visible(WebView::TabIndicator::UsingMicrophone))
-        in_use.append("Using your microphone");
-    if (m_view->tab_indicator_visible(WebView::TabIndicator::UsingCamera))
-        in_use.append("Using your camera");
+    for (auto device : WebView::CAPTURE_DEVICES) {
+        if (!m_view->tab_indicator_visible(WebView::tab_indicator_of(device)))
+            continue;
+        switch (device) {
+        case WebView::CaptureDevice::Microphone:
+            in_use.append("Using your microphone");
+            break;
+        case WebView::CaptureDevice::Camera:
+            in_use.append("Using your camera");
+            break;
+        }
+    }
     m_in_use_label->setText(in_use.join(QStringLiteral(" \u00B7 ")));
     m_in_use_label->setVisible(!in_use.isEmpty());
 }
