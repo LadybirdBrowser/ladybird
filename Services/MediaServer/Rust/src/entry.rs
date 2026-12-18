@@ -79,6 +79,7 @@ pub extern "C" fn media_server_initialize(mach_server_name: ak::Span<'_, u8>) ->
             Ok(()) => 0,
             Err(error) => {
                 ak::warnln!("MediaServer: {error}");
+                ak::report_main_returned_error(&error);
                 1
             }
         }
