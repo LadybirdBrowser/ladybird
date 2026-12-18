@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<style>
+    section > div > span { --position: first; }
+    section > div + div > span { --position: later; }
+    section > div:nth-child(even) > span { --position: even; }
+    section:has(> div:last-child > .marker) { --end: marker; }
+</style>
+<body>
+<script>
+    test(() => {
+        function checkOrder(size) {
+            const list = document.createElement("section");
+            document.body.append(list);
+            getComputedStyle(list).display;
+
+            // Add in reverse order, then put the last item under a pending ancestor.
+            const items = [];
+            for (let i = 0; i < size; ++i) {
+                const item = document.createElement("div");
+                list.prepend(item);
+                item.append(document.createElement("span"));
+                items.push(item);
+            }
+            const last = items.pop();
+            last.firstChild.className = "marker";
+            const wrapper = document.createElement("div");
+            list.append(wrapper);
+            wrapper.append(last);
+            list.append(last);
+            wrapper.remove();
+
+            const style = element => getComputedStyle(element).getPropertyValue("--position");
+            println(Array.from(list.children, item => style(item.firstChild)).join(" "));
+            println(getComputedStyle(list).getPropertyValue("--end"));
+            list.remove();
+        }
+
+        checkOrder(2);
+        checkOrder(32);
+    });
+</script>
