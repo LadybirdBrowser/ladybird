@@ -45,6 +45,7 @@ use crate::html::custom_element_algorithms::try_to_upgrade;
 use crate::html::custom_element_reactions::enqueue_a_custom_element_callback_reaction;
 use crate::html::custom_element_registry::LifecycleCallback;
 use crate::html::custom_element_registry::look_up_a_custom_element_registry;
+use crate::html::named_properties;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -491,6 +492,7 @@ fn run_insertion_steps_for_subtree<I: Inserter>(
             }
             descendant.core().set_connected_by_insertion();
             id_map::element_connected(main_thread, descendant);
+            named_properties::element_connected(main_thread, descendant);
             note_connected_auto_directionality(main_thread, descendant);
         }
         if facts.is_some() {

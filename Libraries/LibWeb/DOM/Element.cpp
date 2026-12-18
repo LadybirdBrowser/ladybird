@@ -63,7 +63,6 @@
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/ElementFactory.h>
 #include <LibWeb/DOM/ElementRareData.h>
-#include <LibWeb/DOM/HTMLCollection.h>
 #include <LibWeb/DOM/MutationObserver.h>
 #include <LibWeb/DOM/MutationType.h>
 #include <LibWeb/DOM/NamedNodeMap.h>
@@ -2251,8 +2250,6 @@ void Element::inserted()
             document().set_needs_mathml_and_svg_user_agent_style_sheets();
         if (id().has_value())
             document().element_with_id_was_added({}, *this);
-        if (m_has_name)
-            document().element_with_name_was_added({}, *this);
         if (id().has_value() || !m_element_core.data.classes().is_empty())
             invalidate_content_blocker_style_if_needed(*this);
     }
@@ -2276,8 +2273,6 @@ void Element::removed_from(IsSubtreeRoot is_subtree_root, Node* old_ancestor, No
     if (old_root.is_connected()) {
         if (id().has_value())
             document().element_with_id_was_removed({}, *this);
-        if (m_has_name)
-            document().element_with_name_was_removed({}, *this);
         // Only an element with an installed style could have registered anchor names.
         if (m_installed_style) {
             // A shadow root leaves with its host, so an element in a shadow tree registered its names
@@ -3887,9 +3882,6 @@ void Element::attribute_changed(Utf16FlyString const& local_name, Optional<Utf16
         } else if (auto* rare_data = element_rare_data()) {
             rare_data->name = {};
         }
-
-        if (is_connected())
-            document().element_name_changed({}, *this);
     } else if (local_name == HTML::AttributeNames::class_) {
         // NB: libweb_rust has already parsed the classes, and staged those that joined or left with the style engine,
         //     see Rust/src/dom/attributes.rs.

@@ -475,7 +475,8 @@ pub unsafe extern "C" fn web_bindings_is_wrapper_with_host_data(
     host_data_of(&object) == Some(host_data)
 }
 
-/// Invalidates the property lookup caches of the wrapper of the wrappable in the main world, if it has one, for C++.
+/// Invalidates the property lookup caches of the wrapper of the wrappable in the main world, if it has one, for the DOM
+/// hooks of libweb_rust.
 ///
 /// # Safety
 ///

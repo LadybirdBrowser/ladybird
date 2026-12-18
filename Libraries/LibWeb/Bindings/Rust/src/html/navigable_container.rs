@@ -23,17 +23,21 @@ use crate::bindings::world::BrandedCallContext;
 /// The steps that web_html_navigable_container_steps() runs.
 #[derive(Clone, Copy)]
 #[repr(u8)]
-enum NavigableContainerSteps {
+pub(crate) enum NavigableContainerSteps {
     ContentDocument = 0,
     ContentWindow = 1,
     GetSVGDocument = 2,
+    /// The content navigable of the container, or null, which is only ever compared with null.
+    ContentNavigable = 3,
+    /// The active WindowProxy of the content navigable of the container, which has one.
+    ContentNavigableActiveWindowProxy = 4,
 }
 
 unsafe extern "C" {
     fn web_html_navigable_container_steps(container: *mut c_void, steps: NavigableContainerSteps) -> *mut c_void;
 }
 
-fn steps(this: &DomNode, steps: NavigableContainerSteps) -> *mut c_void {
+pub(crate) fn navigable_container_steps(this: &DomNode, steps: NavigableContainerSteps) -> *mut c_void {
     // SAFETY: The node is a live navigable container.
     unsafe { web_html_navigable_container_steps(this.as_ptr(), steps) }
 }
@@ -46,17 +50,23 @@ fn document(document: *mut c_void) -> Option<DomNode> {
 
 /// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#dom-iframe-contentdocument
 pub(crate) fn content_document(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    Ok(document(steps(this, NavigableContainerSteps::ContentDocument)))
+    Ok(document(navigable_container_steps(
+        this,
+        NavigableContainerSteps::ContentDocument,
+    )))
 }
 
 /// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#dom-iframe-contentwindow
 pub(crate) fn content_window(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<CppInterface>> {
     // NB: The bindings convert the WindowProxy to its object in the wrapper world of the realm of the call.
     // SAFETY: C++ returns a live WindowProxy, or null.
-    Ok(unsafe { window_proxy_object(steps(this, NavigableContainerSteps::ContentWindow)) })
+    Ok(unsafe { window_proxy_object(navigable_container_steps(this, NavigableContainerSteps::ContentWindow)) })
 }
 
 /// https://html.spec.whatwg.org/multipage/embedded-content-other.html#dom-media-getsvgdocument
 pub(crate) fn get_svg_document(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    Ok(document(steps(this, NavigableContainerSteps::GetSVGDocument)))
+    Ok(document(navigable_container_steps(
+        this,
+        NavigableContainerSteps::GetSVGDocument,
+    )))
 }

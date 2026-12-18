@@ -370,6 +370,8 @@ pub struct DomHooks {
         flags: u8,
         name: usize,
     ) -> NonNull<CollectionCell>,
+    /// See [`invalidate_property_lookup_caches_of_main_world_wrapper`].
+    pub invalidate_property_lookup_caches_of_main_world_wrapper: unsafe extern "C" fn(node: RawNodeRef),
     /// See [`mutation_side_effects`].
     pub mutation_side_effects: unsafe extern "C" fn(
         target: RawNodeRef,
@@ -4071,6 +4073,16 @@ pub(crate) fn create_collection(
 ) -> NonNull<CollectionCell> {
     // SAFETY: The callback is called on the main thread with a live node.
     unsafe { (hooks(main_thread).create_collection)(root, scope, filter, 0, 0) }
+}
+
+/// Has the Rust bindings invalidate the property lookup caches of the wrapper of `node` in the main world, if it has
+/// one, as a supported property name of the node joins.
+///
+/// Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn invalidate_property_lookup_caches_of_main_world_wrapper(main_thread: &mut MainThread<'_>, node: NodeRef) {
+    // SAFETY: The callback is called on the main thread with a live node.
+    unsafe { (hooks(main_thread).invalidate_property_lookup_caches_of_main_world_wrapper)(node) }
 }
 
 /// Has C++ allocate the rare data of `node`, which holds its registered observer list.
