@@ -1042,6 +1042,23 @@ inline fn box_boolean(value: u64) -> Value {
     reinterpret_u64_as_value(bits)
 }
 
+inline fn load_utf16_string_data_code_unit(
+    utf16_data: Utf16StringData,
+    index: u32,
+    out_of_bounds: Label
+) -> u32 {
+    let length = utf16_data.length_in_code_units;
+    guard length > index else out_of_bounds;
+    if utf16_data.flags has UTF16_STRING_DATA_HAS_UTF16_STORAGE {
+        let utf16_storage: Sequence<u16> = alias(utf16_data.string_storage);
+        let code_unit: u32 = alias(utf16_storage[index]);
+        code_unit
+    } else {
+        let code_unit: u32 = alias(utf16_data.string_storage[index]);
+        code_unit
+    }
+}
+
 inline fn load_primitive_string_utf16_code_unit(
     string: PrimitiveString,
     index: u32,
@@ -1063,24 +1080,26 @@ inline fn load_primitive_string_utf16_code_unit(
 
         let short_string_info = string.utf16_short_string_byte_count_and_flag;
         if short_string_info lacks UTF16_SHORT_STRING_FLAG {
-            let length = utf16_data.length_in_code_units;
-            guard length > index else out_of_bounds;
-            if utf16_data.flags has UTF16_STRING_DATA_HAS_UTF16_STORAGE {
-                let utf16_storage: Sequence<u16> = alias(utf16_data.string_storage);
-                let code_unit: u32 = alias(utf16_storage[index]);
+            let code_unit = load_utf16_string_data_code_unit(utf16_data, index, out_of_bounds);
+            code_unit
+        } else {
+            if short_string_info has UTF16_STATIC_STRING_FLAG {
+                # The data of a static string is in AK's table of static strings, at the offset in 8-byte words above
+                # its tag byte, with the layout of the data of a long string.
+                let static_string_word: u64 = alias(utf16_data);
+                let static_string_vm = current_vm();
+                let static_string_data_address: u64 = static_string_vm.utf16_static_string_data
+                    + (static_string_word >> UTF16_STATIC_STRING_OFFSET_SHIFT) * 8;
+                let static_string_data: Utf16StringData = alias(static_string_data_address);
+                let code_unit = load_utf16_string_data_code_unit(static_string_data, index, out_of_bounds);
                 code_unit
             } else {
-                let code_unit: u32 = alias(utf16_data.string_storage[index]);
+                let wide_short_string_info: u32 = alias(short_string_info);
+                let byte_count = wide_short_string_info >> UTF16_SHORT_STRING_BYTE_COUNT_SHIFT_COUNT;
+                guard index < byte_count else out_of_bounds;
+                let code_unit: u32 = alias(string.utf16_short_string_storage[index]);
                 code_unit
             }
-        } else {
-            # The characters of a static string are in AK's table of static strings, which this does not read.
-            guard short_string_info lacks UTF16_STATIC_STRING_FLAG else failure;
-            let wide_short_string_info: u32 = alias(short_string_info);
-            let byte_count = wide_short_string_info >> UTF16_SHORT_STRING_BYTE_COUNT_SHIFT_COUNT;
-            guard index < byte_count else out_of_bounds;
-            let code_unit: u32 = alias(string.utf16_short_string_storage[index]);
-            code_unit
         }
     }
 }

@@ -77,6 +77,8 @@ pub struct VmHead {
     /// enters for a call runs in the realm of its caller: they leave a call of one of another realm to the runtime. The
     /// frame of a native function they call runs in the function's realm, which they make current for the call.
     pub current_realm: Cell<Option<Gc<Realm>>>,
+    /// The address of AK's table of the data of static strings, where the interpreter reads their characters.
+    pub utf16_static_string_data: *const u8,
 }
 
 /// The storage an embedder reserves to construct a Vm in place, and its alignment. build.rs cannot see the Vm, only its

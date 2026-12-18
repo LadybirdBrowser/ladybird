@@ -154,11 +154,13 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// `string` (a `PrimitiveString` pointer), whose characters are
     /// readable, into `code_unit`, like the interpreter's
     /// `load_primitive_string_utf16_code_unit()`: from the bytes of an inline
-    /// or a short string, or the ASCII or UTF-16 storage of a long one.
+    /// or a short string, or the ASCII or UTF-16 storage of a long or a
+    /// static one.
     fn emit_string_code_unit(&mut self, string: Gpr, index: Gpr, code_unit: Gpr) {
         let scratch = self.pinned.scratch;
         let layout = self.runtime.layout;
-        let (inline, short, wide, done) = (
+        let (inline, short, long, wide, done) = (
+            self.masm.new_label(),
             self.masm.new_label(),
             self.masm.new_label(),
             self.masm.new_label(),
@@ -186,6 +188,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         );
 
         // `code_unit` points at the string's data.
+        self.masm.bind(long);
         self.masm
             .load32(scratch, &Address::new(code_unit, layout.utf16_string_data_flags as i32));
         self.masm.branch_test32(
@@ -219,8 +222,28 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         );
         self.masm.jump(done);
 
-        // The bytes of short strings follow their count in the storage word.
+        // The data of static strings is in the table of static strings, at the offset in 8-byte words above their tag
+        // byte, with the layout of the data of a long string. Without the table, no static string is readable.
         self.masm.bind(short);
+        if layout.utf16_static_string_data != 0 {
+            let not_static = self.masm.new_label();
+            self.masm.and32_imm(scratch, code_unit, 0xFF);
+            self.masm.branch32_imm(
+                Condition::NotEqual,
+                scratch,
+                i32::from(layout.utf16_static_string_tag),
+                not_static,
+            );
+            self.masm
+                .shr64_imm(code_unit, code_unit, ak::STATIC_STRING_OFFSET_SHIFT as u8);
+            self.masm.shl64_imm(code_unit, code_unit, 3);
+            self.masm.move_imm64(scratch, layout.utf16_static_string_data);
+            self.masm.add64(code_unit, code_unit, scratch);
+            self.masm.jump(long);
+            self.masm.bind(not_static);
+        }
+
+        // The bytes of short strings follow their count in the storage word.
         self.masm.move32(scratch, index);
         self.masm
             .load8(code_unit, &Address::indexed(string, scratch, Scale::One, storage + 1));
@@ -249,10 +272,12 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm
             .load64(scratch, &Address::new(string, layout.primitive_string_storage as i32));
         self.masm.branch_test64(Condition::Zero, scratch, u64::MAX, no);
-        // NB: The characters of a static string are in AK's table of static strings, which this code does not read.
-        let static_tag = u32::from(layout.utf16_static_string_tag);
-        self.masm.and32_imm(scratch, scratch, static_tag);
-        self.masm.branch32_imm(Condition::Equal, scratch, static_tag as i32, no);
+        if layout.utf16_static_string_data == 0 {
+            // NB: Without the table of static strings, the characters of a static string are not readable.
+            self.masm.and32_imm(scratch, scratch, 0xFF);
+            self.masm
+                .branch32_imm(Condition::Equal, scratch, i32::from(layout.utf16_static_string_tag), no);
+        }
     }
 
     /// Jumps to `yes` if `value` is the function object of builtin `id`, like

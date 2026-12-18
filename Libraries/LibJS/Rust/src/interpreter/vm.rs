@@ -866,6 +866,7 @@ impl Vm {
                 keyed_property_lookup_cache_entries: Cell::new(core::ptr::null()),
                 dispatch_tables: [const { Cell::new(core::ptr::null()) }; DISPATCH_TABLE_COUNT],
                 current_realm: Cell::new(None),
+                utf16_static_string_data: ak::static_string_data_address(),
             },
             jit_native_stack_limit: AtomicUsize::new(0),
             interrupt_requested: AtomicBool::new(false),
