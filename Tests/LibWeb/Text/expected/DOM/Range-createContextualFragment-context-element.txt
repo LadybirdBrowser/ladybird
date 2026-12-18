@@ -1,0 +1,5 @@
+Text: p:x, namespace urn:p
+Comment: p:x, namespace urn:p
+CDATASection: p:x, namespace urn:p
+html element in an XML document: p:x, namespace urn:p
+html element in an HTML document: P:X, namespace http://www.w3.org/1999/xhtml

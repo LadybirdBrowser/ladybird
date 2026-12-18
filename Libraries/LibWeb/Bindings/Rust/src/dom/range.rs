@@ -33,6 +33,7 @@ use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, cell_into_a
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::abstract_range::{AbstractRange, cell_of_range};
+use crate::dom::element::is_html_element_of_html_document;
 use crate::dom::node::node_of;
 use crate::geometry::dom_rect::DOMRect;
 use crate::geometry::dom_rect_list::DOMRectList;
@@ -509,28 +510,24 @@ fn create_contextual_fragment_from_compliant_input(
 
     // 3. Let element be null.
     // 4. If node implements Element, set element to node.
-    // 5. Otherwise, if node implements Text or Comment node, set element to node's parent element.
-    // NB: LibWeb leaves element null for a CDATASection node, which implements Text.
-    let is_text_or_comment =
-        (node_is_a(NodeClassId::Text) && !node_is_a(NodeClassId::CDATASection)) || node_is_a(NodeClassId::Comment);
+    // 5. Otherwise, if node implements Text or Comment, set element to node's parent element.
     let element = if node_is_a(NodeClassId::Element) {
         Some(*node)
-    } else if is_text_or_comment {
+    } else if node_is_a(NodeClassId::Text) || node_is_a(NodeClassId::Comment) {
         // SAFETY: The node is wrapped before anything calls into C++.
         unsafe { dom_bindings::parent_element(cx, node.cell()) }.map(node_of)
     } else {
         None
     };
 
-    // 6. If either element is null or all of the following are true:
+    // 6. If element is null or all of the following are true:
     //    - element's node document is an HTML document;
     //    - element's local name is "html"; and
     //    - element's namespace is the HTML namespace,
     //    then set element to the result of creating an element given node's node document, "body", and the HTML
     //    namespace.
-    // NB: LibWeb checks that element is an html element, which it also is in an XML document.
     let element = match element {
-        Some(element) if !dom_bindings::node_is_a(cx, element.cell(), NodeClassId::HTMLHtmlElement) => element,
+        Some(element) if !is_html_element_of_html_document(&element, cx) => element,
         _ => create_body_element(node)?,
     };
 
