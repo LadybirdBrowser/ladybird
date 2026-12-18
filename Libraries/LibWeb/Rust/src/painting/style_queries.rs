@@ -326,6 +326,12 @@ pub(crate) fn node_is_root_element(arena: &impl PaintRead, node: NodeSlotId) -> 
         && flags & NodeFlag::IsDocumentElement as u32 != 0
 }
 
+/// Whether `node` is the box of an svg element that is the document element, as of a standalone SVG document.
+pub(crate) fn is_svg_document_element(arena: &impl PaintRead, node: NodeSlotId) -> bool {
+    arena.node_kind_if_live(node) == Some(NodeKind::SVGSVGBox)
+        && arena.node_flags_if_live(node) & NodeFlag::IsDocumentElement as u32 != 0
+}
+
 fn style_establishes_fixed_positioning_containing_block(
     arena: &impl PaintRead,
     node: NodeSlotId,

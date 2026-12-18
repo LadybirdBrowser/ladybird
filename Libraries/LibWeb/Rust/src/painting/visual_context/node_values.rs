@@ -717,8 +717,10 @@ fn overflow_clip_extents(layout_arena: &impl PaintRead, node: NodeSlotId) -> (Cl
     let Some(style) = layout_arena.node_style_if_live(node) else {
         return (None, None);
     };
-    let clips_x = style.overflow_x() != overflow::VISIBLE;
-    let clips_y = style.overflow_y() != overflow::VISIBLE;
+    // NB: The svg element of a standalone SVG document clips as used_overflow() tells.
+    let is_svg_document_element = style_queries::is_svg_document_element(layout_arena, node);
+    let clips_x = style.overflow_x() != overflow::VISIBLE || is_svg_document_element;
+    let clips_y = style.overflow_y() != overflow::VISIBLE || is_svg_document_element;
     if (!clips_x && !clips_y) || !overflow_property_applies(layout_arena, node) {
         return (None, None);
     }
@@ -1236,6 +1238,7 @@ pub(crate) fn may_have_clip(layout_arena: &impl PaintRead, node: NodeSlotId) -> 
         || style.overflow_y() != overflow::VISIBLE
         || box_values.paint_containment
         || style.content_visibility() == content_visibility::AUTO
+        || style_queries::is_svg_document_element(layout_arena, node)
 }
 
 /// Whether a box's overflow clips in both axes, which is when its clipping region follows its corners.
@@ -1258,6 +1261,17 @@ fn used_overflow(
     let box_values = style.box_values();
     let mut overflow_x = style.overflow_x();
     let mut overflow_y = style.overflow_y();
+
+    // INTEROP: The overflow of the root element propagates to the viewport, which leaves the svg element of a
+    //          standalone SVG document unclipped, but other engines clip it to its viewport all the same.
+    if style_queries::is_svg_document_element(layout_arena, node) {
+        if overflow_x == overflow::VISIBLE {
+            overflow_x = overflow::HIDDEN;
+        }
+        if overflow_y == overflow::VISIBLE {
+            overflow_y = overflow::HIDDEN;
+        }
+    }
 
     let style_has_paint_containment =
         box_values.paint_containment || style.content_visibility() == content_visibility::AUTO;
