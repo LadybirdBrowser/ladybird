@@ -424,6 +424,9 @@ pub(crate) struct SvgAttributeFacts {
     pub has_view_box_aspect_ratio: bool,
     pub view_box_aspect_ratio_numerator: CssPixels,
     pub view_box_aspect_ratio_denominator: CssPixels,
+    /// The current translate of an `<svg>`, which pans the content of an outermost svg element.
+    pub current_translate_x: f32,
+    pub current_translate_y: f32,
     pub marker: SvgMarkerAttributes,
 }
 
@@ -529,6 +532,8 @@ pub(crate) const DEFAULT_SVG_ATTRIBUTE_FACTS: SvgAttributeFacts = SvgAttributeFa
     has_view_box_aspect_ratio: false,
     view_box_aspect_ratio_numerator: CssPixels::from_raw(0),
     view_box_aspect_ratio_denominator: CssPixels::from_raw(0),
+    current_translate_x: 0.0,
+    current_translate_y: 0.0,
     marker: {
         const NO_LENGTH: FfiSvgLengthValue = FfiSvgLengthValue {
             value: 0.0,
@@ -3916,13 +3921,19 @@ impl<'pass> SvgFormattingContext<'pass> {
             // FIXME: This should allow just one of width or height to be specified.
             // E.g. We should be able to layout <svg width="100%"> where height is unspecified/auto.
             // The initial value for preserveAspectRatio is xMidYMid meet.
-            let viewport_transform = active_view_box.map_or_else(FfiAffineTransform::default, |_| {
+            let mut viewport_transform = active_view_box.map_or_else(FfiAffineTransform::default, |_| {
                 let viewport = match marker_viewport {
                     Some(size) => SvgViewportSize::Marker(size),
                     None => SvgViewportSize::Layout(cells.content_inline_size(), cells.content_block_size()),
                 };
                 view_box_transform(attributes, viewport)
             });
+            // https://svgwg.org/svg2-draft/struct.html#__svg__SVGSVGElement__currentTranslate
+            // The current translate pans the content of the outermost svg element, after its viewBox transform.
+            if formatting_context::is_outermost_svg_box(&self.run.pass, self.run.box_) {
+                viewport_transform.e += attributes.current_translate_x;
+                viewport_transform.f += attributes.current_translate_y;
+            }
             self.set_svg_viewport_transform(self.run.box_, viewport_transform);
         }
 

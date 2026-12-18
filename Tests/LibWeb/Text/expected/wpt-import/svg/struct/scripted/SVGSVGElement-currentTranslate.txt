@@ -1,0 +1,12 @@
+Harness status: OK
+
+Found 7 tests
+
+7 Pass
+Pass	currentTranslate initial value is (0, 0) on outermost svg
+Pass	currentTranslate satisfies [SameObject] on outermost svg
+Pass	currentTranslate attribute is readonly (not replaceable)
+Pass	currentTranslate is (0, 0) on inner (non-outermost) svg
+Pass	currentTranslate satisfies [SameObject] on inner svg
+Pass	currentTranslate point is writable on outermost svg
+Pass	currentTranslate point is read only on non-outermost svg

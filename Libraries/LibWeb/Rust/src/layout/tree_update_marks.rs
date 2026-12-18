@@ -854,7 +854,7 @@ pub(crate) fn repaint(arena: &mut LayoutNodeArena, row: NodeSlotId, includes_hit
     }
 }
 
-fn queue_marks(host: &DocumentHost, target: MarkedBox, marks: FfiBoxMarks) {
+pub(crate) fn queue_marks(host: &DocumentHost, target: MarkedBox, marks: FfiBoxMarks) {
     if marks.is_empty() {
         return;
     }

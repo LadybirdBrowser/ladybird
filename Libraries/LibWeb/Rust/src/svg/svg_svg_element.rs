@@ -13,6 +13,7 @@ use crate::css::property_metadata::property_id;
 use crate::css::style::scope_sheets::with_document_length_resolution_context;
 use crate::css::style_compute::{FfiLengthResolutionContext, absolutize_length};
 use crate::css::style_value::StyleValueData;
+use crate::dom::bindings::main_thread_and_node as bindings_main_thread_and_node;
 use crate::dom::element::{Element, as_element};
 use crate::dom::element_steps::ChildrenChangeKind;
 use crate::dom::id_map::get_an_element_by_id;
@@ -28,7 +29,7 @@ use crate::html::speculative_html_parser::document_url;
 use crate::layout::svg_formatting_context::{
     FfiSvgLengthValue, FfiSvgViewBox, SVG_LENGTH_KIND_LENGTH, SvgAttributeFacts,
 };
-use crate::stage::MainThread;
+use crate::stage::{MainThread, OnMainThread};
 use crate::svg::attribute_parser::parse_view_specification;
 use crate::svg::geometry::republish_attribute_facts;
 use crate::svg::use_element::{decode_fragment_identifier, ensure_svg_svg_state, svg_svg_state};
@@ -38,8 +39,8 @@ use core::cell::Cell;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
-/// The active SVG view of an svg element, and its fallback view box for when it is used as an image, which the rarer
-/// extras of the element hold once it has had either.
+/// The active SVG view of an svg element, its fallback view box for when it is used as an image, and its current
+/// translate, which the rarer extras of the element hold once it has had any of them.
 pub(crate) struct ActiveSvgView {
     /// The view element of the active SVG view, if a view element gives it.
     pub(crate) view_element: NodeMember,
@@ -47,6 +48,8 @@ pub(crate) struct ActiveSvgView {
     view_specification_view_box: Cell<Option<FfiSvgViewBox>>,
     /// The fallback view box, as the width and height attributes resolved when they last changed.
     fallback_view_box_for_svg_as_image: Cell<Option<FfiSvgViewBox>>,
+    /// The x and y coordinates of the current translate point object.
+    current_translate: Cell<(f32, f32)>,
 }
 
 impl Default for ActiveSvgView {
@@ -55,6 +58,7 @@ impl Default for ActiveSvgView {
             view_element: NodeMember::null(),
             view_specification_view_box: Cell::new(None),
             fallback_view_box_for_svg_as_image: Cell::new(None),
+            current_translate: Cell::new((0.0, 0.0)),
         }
     }
 }
@@ -230,6 +234,45 @@ pub(crate) fn write_viewport_facts(main_thread: &MainThread<'_>, element: NodeRe
     if let Some(active_view_box) = active_view_box(main_thread, element) {
         facts.has_active_view_box = true;
         facts.active_view_box = active_view_box;
+    }
+    if let Some(view) = svg_svg_state(element) {
+        (facts.current_translate_x, facts.current_translate_y) = view.current_translate.get();
+    }
+}
+
+/// https://svgwg.org/svg2-draft/struct.html#__svg__SVGSVGElement__currentTranslate
+/// Whether the current translate point object of the svg element `svg` is writable, which it is only for the outermost
+/// svg element.
+pub fn current_translate_is_writable(cx: impl OnMainThread, svg: &NodeCell) -> bool {
+    let (_, svg) = bindings_main_thread_and_node(cx, svg);
+    crate::dom::svg_graphics_element::owner_svg_element(svg).is_none()
+}
+
+/// https://svgwg.org/svg2-draft/struct.html#__svg__SVGSVGElement__currentTranslate
+/// Notes that the current translate point object of the svg element `svg` was modified to (`x`, `y`).
+pub fn set_current_translate(cx: impl OnMainThread, svg: &NodeCell, x: f32, y: f32) {
+    let (mut main_thread, svg) = bindings_main_thread_and_node(cx, svg);
+    if svg_svg_state(svg).map_or((0.0, 0.0), |view| view.current_translate.get()) == (x, y) {
+        return;
+    }
+    // Whenever the current translate point object is modified, the user agent must update the rendering.
+    ensure_svg_svg_state(&mut main_thread, svg)
+        .current_translate
+        .set((x, y));
+    republish_attribute_facts(&mut main_thread, svg);
+    // NB: Layout makes the translate part of the viewport transform of the svg element's box.
+    if let Some(style_node) = svg.style_node_id()
+        && let Some(host) = svg.document_core().style_engine_host()
+    {
+        let marks = crate::layout::tree_update_marks::FfiBoxMarks {
+            layout_update: true,
+            ..Default::default()
+        };
+        crate::layout::tree_update_marks::queue_marks(
+            host,
+            crate::layout::tree_update_marks::MarkedBox::Node(Some(style_node)),
+            marks,
+        );
     }
 }
 

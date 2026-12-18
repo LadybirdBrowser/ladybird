@@ -287,6 +287,12 @@ pub(crate) fn kind_is_svg_element_box(kind: NodeKind) -> bool {
     node_facts::kind_is_svg_box(kind) || matches!(kind, NodeKind::SVGSVGBox | NodeKind::SVGForeignObjectBox)
 }
 
+/// Whether an svg element whose parent box is of kind `kind` is nested in SVG content, rather than the outermost svg
+/// element. Like ownerSVGElement, this takes an svg element in a foreignObject for an outermost one.
+pub(crate) fn kind_nests_svg_element(kind: NodeKind) -> bool {
+    kind_is_svg_element_box(kind) && kind != NodeKind::SVGForeignObjectBox
+}
+
 /// Whether `node` is clipped by a clip-path as a CSS box is: in its own border box space rather than an SVG user space.
 /// An outermost svg element, one that no SVG box contains, is a CSS box to its clip path.
 pub(crate) fn is_clipped_as_css_box(arena: &impl PaintRead, node: NodeSlotId) -> bool {
@@ -300,7 +306,7 @@ pub(crate) fn is_clipped_as_css_box(arena: &impl PaintRead, node: NodeSlotId) ->
         && arena
             .node_parent_if_live(node)
             .and_then(|parent| arena.node_kind_if_live(parent))
-            .is_none_or(|parent_kind| !kind_is_svg_element_box(parent_kind))
+            .is_none_or(|parent_kind| !kind_nests_svg_element(parent_kind))
 }
 
 /// The document element's box among `parent`'s children, looking through anonymous wrappers.
