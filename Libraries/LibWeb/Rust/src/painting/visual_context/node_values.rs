@@ -568,9 +568,9 @@ pub(crate) fn set_svg_filter_bounds(
 ) {
     let previous = std::mem::replace(
         &mut layout_arena.committed_side_data_mut(slot).svg_filter_bounds,
-        bounds,
+        bounds.map(Box::new),
     );
-    if previous != bounds {
+    if previous.as_deref().copied() != bounds {
         use crate::painting::record::change_ticks::RowPaintChange;
         layout_arena.note_paint_change(slot, RowPaintChange::DRAWING);
     }

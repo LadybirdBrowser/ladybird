@@ -191,13 +191,36 @@ impl PartialEq for CommittedFragmentLinkSlot {
 // for, so a slot that has been recycled since answers for the new row and not the old one.
 #[derive(Clone, Default)]
 pub(crate) struct UniqueNodeIdColumn {
-    ids: crate::fork_vec::ForkVec<(NodeSlotId, i64)>,
+    ids: crate::fork_vec::ForkVec<StampedUniqueNodeId>,
+}
+
+/// OPTIMIZATION: The id is held as two halves, so an entry packs into 12 bytes, not 16.
+#[derive(Clone, Copy, Default)]
+struct StampedUniqueNodeId {
+    stamped_for: NodeSlotId,
+    id: [u32; 2],
+}
+
+const _: () = assert!(std::mem::size_of::<StampedUniqueNodeId>() == 12);
+
+impl StampedUniqueNodeId {
+    fn new(stamped_for: NodeSlotId, id: i64) -> Self {
+        let id = id as u64;
+        Self {
+            stamped_for,
+            id: [id as u32, (id >> 32) as u32],
+        }
+    }
+
+    fn id(self) -> i64 {
+        (u64::from(self.id[0]) | (u64::from(self.id[1]) << 32)) as i64
+    }
 }
 
 impl UniqueNodeIdColumn {
     pub(crate) fn id(&self, slot: NodeSlotId) -> i64 {
         match self.ids.get(slot.slot_index() as usize) {
-            Some(&(stamped_for, id)) if !slot.is_invalid() && stamped_for == slot => id,
+            Some(entry) if !slot.is_invalid() && entry.stamped_for == slot => entry.id(),
             _ => 0,
         }
     }
@@ -219,12 +242,12 @@ impl UniqueNodeIdColumn {
         // OPTIMIZATION: The column makes room for every chunk adopted with this one at once, and for no more.
         self.ids.reserve_for_len(end_slot_index);
         self.ids.resize_with_default(first_slot_index);
-        let block: Vec<(NodeSlotId, i64)> = ids
+        let block: Vec<StampedUniqueNodeId> = ids
             .iter()
             .enumerate()
             .map(|(offset, &id)| match id {
                 0 => Default::default(),
-                id => (NodeSlotId::new((first_slot_index + offset) as u32, generation), id),
+                id => StampedUniqueNodeId::new(NodeSlotId::new((first_slot_index + offset) as u32, generation), id),
             })
             .collect();
         self.ids.extend_from_slice(&block);
@@ -238,7 +261,7 @@ impl UniqueNodeIdColumn {
         if self.ids.len() <= index {
             self.ids.resize_with_default(index + 1);
         }
-        self.ids[index] = (slot, id);
+        self.ids[index] = StampedUniqueNodeId::new(slot, id);
     }
 }
 
@@ -540,7 +563,7 @@ impl PaintableRowStore {
             + self.side_data.heap_size(&mut report.sizer, |_, _| 0)
             + self.committed_side_data.heap_size(&mut report.sizer, |row, _| {
                 contents.extend(row.inline_content.clone());
-                0
+                row.svg_filter_bounds.as_deref().map_or(0, size_of_val)
             })
             + self.paint_change_stamps.heap_size(&mut report.sizer, |_, _| 0)
             + self.stacking_context_entries.heap_size(&mut report.sizer, |_, _| 0)

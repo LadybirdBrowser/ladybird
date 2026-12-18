@@ -749,9 +749,12 @@ struct PseudoComputedRow {
     published: bool,
     /// The installed record the pseudo-element is assigned.
     installed: Option<InstalledRecordID>,
-    /// The slot of the animation overlay composed over `installed`.
-    installed_overlay_slot: Option<u32>,
+    /// One more than the slot of the animation overlay composed over `installed`, so that the row needs no
+    /// discriminant for it.
+    installed_overlay_slot: Option<std::num::NonZeroU32>,
 }
+
+const _: () = assert!(size_of::<PseudoComputedRow>() == 24);
 
 /// The rows of an element's pseudo-elements, of which it rarely has more than one.
 type PseudoComputedRows = smallvec::SmallVec<[PseudoComputedRow; 1]>;
@@ -799,6 +802,24 @@ impl PseudoComputedRow {
 
     fn is_empty(&self) -> bool {
         !self.published && self.installed.is_none()
+    }
+
+    fn installed_overlay_slot(&self) -> Option<u32> {
+        self.installed_overlay_slot.map(|slot| slot.get() - 1)
+    }
+
+    fn set_installed_overlay_slot(&mut self, slot: Option<u32>) {
+        self.installed_overlay_slot = slot.map(|slot| {
+            slot.checked_add(1)
+                .and_then(std::num::NonZeroU32::new)
+                .expect("animation overlay slot identity space exhausted")
+        });
+    }
+
+    fn take_installed_overlay_slot(&mut self) -> Option<u32> {
+        let slot = self.installed_overlay_slot();
+        self.installed_overlay_slot = None;
+        slot
     }
 
     fn target(&self) -> super::pipeline::PseudoElementTarget {
@@ -1305,7 +1326,7 @@ impl ComputedGroupSets {
         let row = self.ensure_pseudo_row(node, target);
         row.published = true;
         let previous = row.installed.replace(installed);
-        let overlay = row.installed_overlay_slot.take();
+        let overlay = row.take_installed_overlay_slot();
         if let Some(previous) = previous {
             self.installed.release(previous);
         }
@@ -1421,7 +1442,7 @@ impl ComputedGroupSets {
     ) -> Option<(InstalledRecordID, Option<u32>)> {
         if target.is_pseudo() {
             let row = self.pseudo_row(target.node, target.pseudo_element())?;
-            return Some((row.installed?, row.installed_overlay_slot));
+            return Some((row.installed?, row.installed_overlay_slot()));
         }
         let index = target.node.element_index()? as usize;
         Some((
@@ -1491,7 +1512,7 @@ impl ComputedGroupSets {
                 return;
             };
             if row.installed.is_some() {
-                row.installed_overlay_slot = slot;
+                row.set_installed_overlay_slot(slot);
             }
         } else if let Some(index) = target.node.element_index().map(|index| index as usize) {
             self.animation_overlay_column.set(index, slot);
@@ -1787,7 +1808,7 @@ impl ComputedGroupSets {
         target: super::pipeline::PseudoElementTarget,
     ) -> Option<FinalStyleRecordID> {
         let row = self.pseudo_row(node, target)?;
-        Some(self.final_style_record(row.installed?, row.installed_overlay_slot))
+        Some(self.final_style_record(row.installed?, row.installed_overlay_slot()))
     }
 
     /// Look up the element's pseudo-elements once for both the built-in and the named
@@ -1809,7 +1830,7 @@ impl ComputedGroupSets {
             }
             Some((
                 row.highlight_name,
-                self.final_style_record(row.installed?, row.installed_overlay_slot),
+                self.final_style_record(row.installed?, row.installed_overlay_slot()),
             ))
         })
     }
@@ -1820,7 +1841,7 @@ impl ComputedGroupSets {
             rows.iter().filter_map(move |row| {
                 Some((
                     node,
-                    self.final_style_record(row.installed?, row.installed_overlay_slot),
+                    self.final_style_record(row.installed?, row.installed_overlay_slot()),
                 ))
             })
         })
@@ -1886,7 +1907,7 @@ impl ComputedGroupSets {
                 if let Some(installed) = row.installed {
                     self.installed.release(installed);
                 }
-                if let Some(slot) = row.installed_overlay_slot {
+                if let Some(slot) = row.installed_overlay_slot() {
                     self.release_animation_overlay_assignment(slot);
                 }
             }
@@ -1900,7 +1921,7 @@ impl ComputedGroupSets {
     ) -> Option<FinalStyleRecordID> {
         let row = self.pseudo_row_mut(node, target)?;
         let installed = row.installed.take()?;
-        let overlay = row.installed_overlay_slot.take();
+        let overlay = row.take_installed_overlay_slot();
         row.published = false;
         let final_style_record = self.final_style_record(installed, overlay);
         if let Some(slot) = overlay {

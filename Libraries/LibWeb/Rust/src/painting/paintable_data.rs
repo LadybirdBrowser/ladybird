@@ -219,8 +219,8 @@ pub(crate) struct CommittedBoxFragment {
 pub(crate) struct CommittedSideData {
     pub(crate) inline_content: Option<std::sync::Arc<crate::layout::inline_content::InlineContent>>,
     /// The bounds of the SVG filter the box references, as the visual context update resolved
-    /// them.
-    pub(crate) svg_filter_bounds: Option<used_values::FfiCssPixelRect>,
+    /// them. Boxed since few boxes reference an SVG filter, which keeps the row at 64 bytes.
+    pub(crate) svg_filter_bounds: Option<Box<used_values::FfiCssPixelRect>>,
     // Only meaningful while is_self_painting(); assigned by the containing block's
     // assign_fragment_ownership().
     pub(crate) fragment_ownership: Option<std::sync::Arc<crate::painting::fragment_ownership::FragmentOwnershipFilter>>,
@@ -230,6 +230,9 @@ pub(crate) struct CommittedSideData {
     pub(crate) box_fragments: Option<std::sync::Arc<Vec<CommittedBoxFragment>>>,
     pub(crate) hit_test_bounds_of_lines: Option<std::sync::Arc<[crate::painting::ink_overflow::HitTestBoundOfLine]>>,
 }
+
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(std::mem::size_of::<CommittedSideData>() == 64);
 
 /// Rows are the same when they hold equal records; a shared record is compared only when the rows
 /// hold different allocations of it.
