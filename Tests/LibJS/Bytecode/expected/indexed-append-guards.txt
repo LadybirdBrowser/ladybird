@@ -44,7 +44,7 @@ block2:
   [  9a] GetById dst:reg7, base:reg6, `defineProperty`
   [  a1] GetGlobal value_feedback:5, dst:reg8, `array`
   [  a9] NewObject dst:reg9
-  [  ad] InitObjectLiteralProperty object:reg9, `writable`, src:Bool(false), shape_cache_index:0, property_slot:0
+  [  ad] InitObjectLiteralProperty object:reg9, `writable`, src:Bool(false), shape_cache_index:0, property_offset:0, is_last:true
   [  b6] Call call_feedback:3, dst:reg5, callee:reg7, this_value:reg6, arguments:[reg8, String("length"), reg9]
   [  c0] GetGlobal value_feedback:6, dst:reg6, `expect_type_error`
   [  c8] NewFunction dst:reg7, shared_function_data_index:1

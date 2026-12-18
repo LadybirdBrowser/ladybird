@@ -1211,16 +1211,7 @@ impl TemplateObjectCache {
 
 impl Default for ObjectShapeCache {
     fn default() -> Self {
-        Self {
-            shape: Cell::new(None),
-            property_offsets: InterpreterBuffer::new(),
-        }
-    }
-}
-
-impl Drop for ObjectShapeCache {
-    fn drop(&mut self) {
-        self.property_offsets.clear();
+        Self { shape: Cell::new(None) }
     }
 }
 

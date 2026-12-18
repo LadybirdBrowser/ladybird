@@ -30,8 +30,8 @@ block0:
   [   0] Enter
   [   1] GetLexicalEnvironment dst:reg4
   [   3] NewObject dst:reg5
-  [   7] InitObjectLiteralProperty object:reg5, `a`, src:Int32(1), shape_cache_index:0, property_slot:1
-  [  10] InitObjectLiteralProperty object:reg5, `b`, src:Int32(2), shape_cache_index:0, property_slot:0
+  [   7] InitObjectLiteralProperty object:reg5, `a`, src:Int32(1), shape_cache_index:0, property_offset:0, is_last:false
+  [  10] InitObjectLiteralProperty object:reg5, `b`, src:Int32(2), shape_cache_index:0, property_offset:1, is_last:true
   [  19] Mov dst:object~0, src:reg5
   [  1c] NewArray dst:readers~1
   [  1f] Mov dst:reg5, src:object~0

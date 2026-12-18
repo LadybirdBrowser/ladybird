@@ -12,8 +12,8 @@ block0:
   [   1] Mov dst:reg5, src:Undefined
   [   4] SetGlobal `a`, src:String("foo")
   [   a] NewObject dst:reg6
-  [   e] InitObjectLiteralProperty object:reg6, `foo`, src:Int32(1), shape_cache_index:0, property_slot:1
-  [  17] InitObjectLiteralProperty object:reg6, `bar`, src:Int32(2), shape_cache_index:0, property_slot:0
+  [   e] InitObjectLiteralProperty object:reg6, `foo`, src:Int32(1), shape_cache_index:0, property_offset:0, is_last:false
+  [  17] InitObjectLiteralProperty object:reg6, `bar`, src:Int32(2), shape_cache_index:0, property_offset:1, is_last:true
   [  20] ThrowIfNullish src:reg6
   [  22] GetGlobal value_feedback:0, dst:reg7, `a`
   [  2a] ToPrimitiveWithStringHint dst:reg8, value:reg7

@@ -150,7 +150,7 @@ pub struct ExecutableSnapshot {
     /// The shapes object literals reached before (`NewObject` with a cache
     /// index creates its object with that shape if there is one), indexed
     /// like `Executable::object_shape_caches`.
-    pub object_shape_caches: List<Option<ObjectShapeCacheSnapshot>>,
+    pub object_shape_caches: List<Option<ShapeSnapshot>>,
     /// For the compiled function only: the closures its `NewFunction`
     /// instructions create, indexed by `shared_function_data_index`, if JIT
     /// code can create them by copying (see `FunctionAllocationInfo`).
@@ -331,16 +331,6 @@ pub struct ClosureTemplateSnapshot {
     /// The index in `Snapshot::executables` of the closures' executable, if
     /// calls of them can be inlined.
     pub inline_executable: Option<u32>,
-}
-
-/// An `ObjectShapeCache` that has a shape.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ObjectShapeCacheSnapshot {
-    pub shape: ShapeSnapshot,
-    /// Where `InitObjectLiteralProperty` with each `property_slot` stores
-    /// its value in objects of `shape`, as far as the cache knows. A slot
-    /// without an offset here has none known.
-    pub property_offsets: List<u32>,
 }
 
 /// A shape objects can be created with. Code that does so embeds it and must
@@ -2019,7 +2009,7 @@ rows! {
     captured_bindings: (EnvironmentCoordinate, GlobalValueSnapshot),
     imports: ImportSnapshot,
     namespace_exports: NamespaceExportSnapshot,
-    object_shape_caches: Option<ObjectShapeCacheSnapshot>,
+    object_shape_caches: Option<ShapeSnapshot>,
     closure_templates: Option<ClosureTemplateSnapshot>,
     lexical_environment_templates: Option<LexicalEnvironmentTemplateSnapshot>,
     environment_templates: EnvironmentTemplateSnapshot,

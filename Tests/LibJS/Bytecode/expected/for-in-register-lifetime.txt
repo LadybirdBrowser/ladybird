@@ -14,9 +14,9 @@ block0:
   [   1] Mov dst:reg5, src:Undefined
   [   4] SetGlobal `result`, src:String("")
   [   a] NewObject dst:reg6
-  [   e] InitObjectLiteralProperty object:reg6, `a`, src:Int32(1), shape_cache_index:0, property_slot:2
-  [  17] InitObjectLiteralProperty object:reg6, `b`, src:Int32(2), shape_cache_index:0, property_slot:1
-  [  20] InitObjectLiteralProperty object:reg6, `c`, src:Int32(3), shape_cache_index:0, property_slot:0
+  [   e] InitObjectLiteralProperty object:reg6, `a`, src:Int32(1), shape_cache_index:0, property_offset:0, is_last:false
+  [  17] InitObjectLiteralProperty object:reg6, `b`, src:Int32(2), shape_cache_index:0, property_offset:1, is_last:false
+  [  20] InitObjectLiteralProperty object:reg6, `c`, src:Int32(3), shape_cache_index:0, property_offset:2, is_last:true
   [  29] SetGlobal `obj`, src:reg6
   [  2f] GetGlobal value_feedback:0, dst:reg6, `obj`
   [  37] Mov dst:reg5, src:Undefined

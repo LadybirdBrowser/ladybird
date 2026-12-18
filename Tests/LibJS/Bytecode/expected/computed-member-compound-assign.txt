@@ -14,7 +14,7 @@ block0:
   [  10] Call call_feedback:0, dst:reg5, callee:reg6, this_value:Undefined, arguments:[reg7, String("x")]
   [  19] GetGlobal value_feedback:1, dst:reg6, `compound_then_assign`
   [  21] NewObject dst:reg7
-  [  25] InitObjectLiteralProperty object:reg7, `x`, src:Int32(1), shape_cache_index:0, property_slot:0
+  [  25] InitObjectLiteralProperty object:reg7, `x`, src:Int32(1), shape_cache_index:0, property_offset:0, is_last:true
   [  2e] Call call_feedback:1, dst:reg5, callee:reg6, this_value:Undefined, arguments:[reg7, String("x")]
   [  37] End value:reg5
 
