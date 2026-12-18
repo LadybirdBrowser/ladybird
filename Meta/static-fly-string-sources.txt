@@ -4,6 +4,7 @@
 # A C++ header gives its `__ENUMERATE_FOO(name)` and `__ENUMERATE_FOO(name, "string")` entries, and a Rust file gives
 # the `name,` and `name = "string",` entries of its `define_foo! { ... }` blocks.
 
+Libraries/LibJS/Rust/src/runtime/common_property_names.rs
 Libraries/LibWeb/ARIA/AttributeNames.h
 Libraries/LibWeb/Gamepad/EventNames.h
 Libraries/LibWeb/HTML/AttributeNames.h
