@@ -6251,12 +6251,6 @@ impl LayoutNodeArena {
         self.text_nodes_enrolled_for_content_sync.remove(&id);
     }
 
-    pub(super) fn pending_text_nodes_for_content_sync(&self) -> Vec<NodeSlotId> {
-        let mut rows: Vec<NodeSlotId> = self.text_nodes_enrolled_for_content_sync.iter().copied().collect();
-        rows.extend(self.built_text_rows_still_awaiting_sync());
-        rows
-    }
-
     /// Enrolls the text rows a tree build made, `rows`, for their text to be rendered, as
     /// [`Self::enroll_text_node_for_content_sync`] enrolls one: none of them was enrolled, nor renders text yet.
     pub(crate) fn enroll_built_text_rows_for_content_sync(&mut self, rows: impl Iterator<Item = NodeSlotId>) {
@@ -6266,37 +6260,19 @@ impl LayoutNodeArena {
         }
     }
 
-    /// The rows of `built_text_rows_awaiting_sync` that still are enrolled, and are not in
-    /// `text_nodes_enrolled_for_content_sync` as well.
-    fn built_text_rows_still_awaiting_sync(&self) -> impl Iterator<Item = NodeSlotId> + '_ {
-        self.built_text_rows_awaiting_sync.iter().copied().filter(|&row| {
-            self.slot_is_live(row)
-                && !self
-                    .text_content(row)
-                    .is_some_and(|content| content.rendering_key.is_some())
-                && !self.text_nodes_enrolled_for_content_sync.contains(&row)
-        })
-    }
-
-    /// Ends the enrollment of the rows of `built_text_rows_awaiting_sync` once a sync has gone over them, keeping the
-    /// ones it left waiting enrolled one by one.
-    fn retire_built_text_rows_awaiting_sync(&mut self) {
-        if self.built_text_rows_awaiting_sync.len() == 0 {
-            return;
-        }
-        let waiting: Vec<NodeSlotId> = self.built_text_rows_still_awaiting_sync().collect();
-        self.built_text_rows_awaiting_sync = ForkVec::default();
-        for row in waiting {
-            self.text_nodes_enrolled_for_content_sync.insert(row);
-        }
-    }
-
     /// Share the pending set with the snapshot. A style update can publish the rows many times
     /// before the next text sync, and readers only need to test membership.
     pub(super) fn text_rows_awaiting_sync(&self) -> CowSet<NodeSlotId> {
         let mut rows = self.text_nodes_enrolled_for_content_sync.clone();
-        for row in self.built_text_rows_still_awaiting_sync() {
-            rows.insert(row);
+        for &row in self.built_text_rows_awaiting_sync.iter() {
+            if self.slot_is_live(row)
+                && !self
+                    .text_content(row)
+                    .is_some_and(|content| content.rendering_key.is_some())
+                && !rows.contains(&row)
+            {
+                rows.insert(row);
+            }
         }
         rows
     }
@@ -7440,14 +7416,23 @@ pub(crate) fn sync_enrolled_content_for_layout(arena: &mut LayoutNodeArena) {
     // stays put and no layout can reuse a fragment between these publications, so one
     // content change to a common ancestor invalidates it for all of them.
     arena.ancestors_invalidated_during_sync = Some([NodeSlotId::INVALID; _]);
-    for node in arena.pending_text_nodes_for_content_sync() {
-        // Detached nodes retain enrollment until a parent supplies their style.
-        if !arena.slot_is_live(node) || arena.data(node).parent.get().is_invalid() {
+    // A built row can already have been rendered or enrolled individually. In either
+    // case ensure_text_content sees the up-to-date key after the first sync.
+    let built = arena.built_text_rows_awaiting_sync.take_rows();
+    let enrolled: Vec<_> = arena.text_nodes_enrolled_for_content_sync.iter().copied().collect();
+    for node in enrolled.into_iter().chain(built) {
+        let Some(row) = arena.node_data_if_live(node) else {
+            continue;
+        };
+        if row.parent.get().is_invalid() {
+            // Detached nodes need to wait for a parent to supply their style.
+            if arena.text_content_needs_sync(node) {
+                arena.enroll_text_node_for_content_sync(node);
+            }
             continue;
         }
         super::rendered_text::ensure_text_content(arena, node);
     }
-    arena.retire_built_text_rows_awaiting_sync();
     arena.sync_enrolled_replaced_content_facts();
     arena.ancestors_invalidated_during_sync = None;
     if !arena.pending_text_box_trim.is_empty() {
