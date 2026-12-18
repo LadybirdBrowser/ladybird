@@ -1,5 +1,4 @@
 set(SOURCES
-    AffineTransform.cpp
     Bitmap.cpp
     BitmapSequence.cpp
     CMYKBitmap.cpp
