@@ -74,7 +74,8 @@ struct HTMLElement::RareData final : DOM::Element::RareData {
     GC::Ptr<DOM::NodeList> labels;
 
     // https://html.spec.whatwg.org/multipage/custom-elements.html#internal-content-attribute-map
-    OrderedHashMap<Utf16FlyString, Utf16String> internal_content_attribute_map;
+    // NB: Only elements whose internals set an ARIA attribute have one, so it is a block of its own.
+    OwnPtr<OrderedHashMap<Utf16FlyString, Utf16String>> internal_content_attribute_map;
 };
 
 void HTMLElement::RareData::visit_edges(Cell::Visitor& visitor)
@@ -632,18 +633,21 @@ bool HTMLElement::input_element_is_devolvable_widget() const
 Optional<Utf16String> HTMLElement::internal_content_attribute(Utf16FlyString const& name) const
 {
     auto const* rare_data = html_element_rare_data();
-    if (!rare_data)
+    if (!rare_data || !rare_data->internal_content_attribute_map)
         return {};
-    return rare_data->internal_content_attribute_map.get(name).copy();
+    return rare_data->internal_content_attribute_map->get(name).copy();
 }
 
 void HTMLElement::set_internal_content_attribute(Utf16FlyString const& name, Optional<Utf16String> value)
 {
     auto& internal_content_attribute_map = ensure_html_element_rare_data().internal_content_attribute_map;
-    if (value.has_value())
-        internal_content_attribute_map.set(name, value.release_value());
-    else
-        internal_content_attribute_map.remove(name);
+    if (value.has_value()) {
+        if (!internal_content_attribute_map)
+            internal_content_attribute_map = make<OrderedHashMap<Utf16FlyString, Utf16String>>();
+        internal_content_attribute_map->set(name, value.release_value());
+    } else if (internal_content_attribute_map) {
+        internal_content_attribute_map->remove(name);
+    }
 
     // AD-HOC: A change to the internal content attribute map changes the default ARIA semantics of the element, so ask
     //         the client to rebuild the accessibility tree, as a DOM mutation does in the mutation_side_effects hook of
