@@ -26,6 +26,7 @@ use core::ptr::NonNull;
 
 use ak::Utf16FlyString;
 use ak::Utf16String;
+use ak::fly_string_raw;
 use libgc_api::Trace;
 
 use super::dispatch;
@@ -661,136 +662,6 @@ fn set_other_world_event_handler_attribute(
     activate_event_handler(main_thread, event_target, name, Some(world));
 }
 
-/// The event names of the event handler content attributes of elements, by their local names: those of the
-/// GlobalEventHandlers interface mixin, the first GLOBAL_EVENT_HANDLER_COUNT, and those of the WindowEventHandlers
-/// interface mixin.
-/// https://html.spec.whatwg.org/multipage/webappapis.html#globaleventhandlers
-/// https://html.spec.whatwg.org/multipage/webappapis.html#windoweventhandlers
-const EVENT_HANDLER_CONTENT_ATTRIBUTES: [(&str, &str); 120] = [
-    ("onabort", "abort"),
-    ("onanimationcancel", "animationcancel"),
-    ("onanimationend", "animationend"),
-    ("onanimationiteration", "animationiteration"),
-    ("onanimationstart", "animationstart"),
-    ("onauxclick", "auxclick"),
-    ("onbeforeinput", "beforeinput"),
-    ("onbeforematch", "beforematch"),
-    ("onbeforetoggle", "beforetoggle"),
-    ("onblur", "blur"),
-    ("oncancel", "cancel"),
-    ("oncanplay", "canplay"),
-    ("oncanplaythrough", "canplaythrough"),
-    ("onchange", "change"),
-    ("onclick", "click"),
-    ("onclose", "close"),
-    ("oncommand", "command"),
-    ("oncontextlost", "contextlost"),
-    ("oncontextmenu", "contextmenu"),
-    ("oncontextrestored", "contextrestored"),
-    ("oncopy", "copy"),
-    ("oncuechange", "cuechange"),
-    ("oncut", "cut"),
-    ("ondblclick", "dblclick"),
-    ("ondrag", "drag"),
-    ("ondragend", "dragend"),
-    ("ondragenter", "dragenter"),
-    ("ondragleave", "dragleave"),
-    ("ondragover", "dragover"),
-    ("ondragstart", "dragstart"),
-    ("ondrop", "drop"),
-    ("ondurationchange", "durationchange"),
-    ("onemptied", "emptied"),
-    ("onended", "ended"),
-    ("onerror", "error"),
-    ("onfocus", "focus"),
-    ("onfocusin", "focusin"),
-    ("onfocusout", "focusout"),
-    ("onformdata", "formdata"),
-    ("ongotpointercapture", "gotpointercapture"),
-    ("oninput", "input"),
-    ("oninvalid", "invalid"),
-    ("onkeydown", "keydown"),
-    ("onkeypress", "keypress"),
-    ("onkeyup", "keyup"),
-    ("onload", "load"),
-    ("onloadeddata", "loadeddata"),
-    ("onloadedmetadata", "loadedmetadata"),
-    ("onloadstart", "loadstart"),
-    ("onlostpointercapture", "lostpointercapture"),
-    ("onmousedown", "mousedown"),
-    ("onmouseenter", "mouseenter"),
-    ("onmouseleave", "mouseleave"),
-    ("onmousemove", "mousemove"),
-    ("onmouseout", "mouseout"),
-    ("onmouseover", "mouseover"),
-    ("onmouseup", "mouseup"),
-    ("onmousewheel", "mousewheel"),
-    ("onpaste", "paste"),
-    ("onpause", "pause"),
-    ("onplay", "play"),
-    ("onplaying", "playing"),
-    ("onpointercancel", "pointercancel"),
-    ("onpointerdown", "pointerdown"),
-    ("onpointerenter", "pointerenter"),
-    ("onpointerleave", "pointerleave"),
-    ("onpointermove", "pointermove"),
-    ("onpointerout", "pointerout"),
-    ("onpointerover", "pointerover"),
-    ("onpointerrawupdate", "pointerrawupdate"),
-    ("onpointerup", "pointerup"),
-    ("onprogress", "progress"),
-    ("onratechange", "ratechange"),
-    ("onreset", "reset"),
-    ("onresize", "resize"),
-    ("onscroll", "scroll"),
-    ("onscrollend", "scrollend"),
-    ("onsecuritypolicyviolation", "securitypolicyviolation"),
-    ("onseeked", "seeked"),
-    ("onseeking", "seeking"),
-    ("onselect", "select"),
-    ("onselectionchange", "selectionchange"),
-    ("onselectstart", "selectstart"),
-    ("onslotchange", "slotchange"),
-    ("onstalled", "stalled"),
-    ("onsubmit", "submit"),
-    ("onsuspend", "suspend"),
-    ("ontimeupdate", "timeupdate"),
-    ("ontoggle", "toggle"),
-    ("ontransitioncancel", "transitioncancel"),
-    ("ontransitionend", "transitionend"),
-    ("ontransitionrun", "transitionrun"),
-    ("ontransitionstart", "transitionstart"),
-    ("onvolumechange", "volumechange"),
-    ("onwaiting", "waiting"),
-    ("onwebkitanimationend", "webkitAnimationEnd"),
-    ("onwebkitanimationiteration", "webkitAnimationIteration"),
-    ("onwebkitanimationstart", "webkitAnimationStart"),
-    ("onwebkittransitionend", "webkitTransitionEnd"),
-    ("onwheel", "wheel"),
-    ("onafterprint", "afterprint"),
-    ("onbeforeprint", "beforeprint"),
-    ("onbeforeunload", "beforeunload"),
-    ("ongamepadconnected", "gamepadconnected"),
-    ("ongamepaddisconnected", "gamepaddisconnected"),
-    ("onhashchange", "hashchange"),
-    ("onlanguagechange", "languagechange"),
-    ("onmessage", "message"),
-    ("onmessageerror", "messageerror"),
-    ("onoffline", "offline"),
-    ("ononline", "online"),
-    ("onpagehide", "pagehide"),
-    ("onpagereveal", "pagereveal"),
-    ("onpageshow", "pageshow"),
-    ("onpageswap", "pageswap"),
-    ("onpopstate", "popstate"),
-    ("onrejectionhandled", "rejectionhandled"),
-    ("onstorage", "storage"),
-    ("onunhandledrejection", "unhandledrejection"),
-    ("onunload", "unload"),
-];
-
-const GLOBAL_EVENT_HANDLER_COUNT: usize = 100;
-
 /// The event handler content attributes that an element has.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum EventHandlerContentAttributes {
@@ -800,33 +671,150 @@ pub(crate) enum EventHandlerContentAttributes {
     GlobalAndWindow,
 }
 
-/// The event name of the event handler content attribute among `attributes` whose local name is `local_name`, if it is
-/// one.
+/// The raw word of the event name of the event handler content attribute among `attributes` whose local name is the
+/// fly string whose raw word is `local_name`, if it is one.
+/// https://html.spec.whatwg.org/multipage/webappapis.html#globaleventhandlers
+/// https://html.spec.whatwg.org/multipage/webappapis.html#windoweventhandlers
 fn event_name_of_event_handler_content_attribute(
-    local_name: &BorrowedString,
+    local_name: usize,
     attributes: EventHandlerContentAttributes,
-) -> Option<&'static str> {
-    let units = local_name.units();
-    let count = match attributes {
-        EventHandlerContentAttributes::Global => GLOBAL_EVENT_HANDLER_COUNT,
-        EventHandlerContentAttributes::GlobalAndWindow => EVENT_HANDLER_CONTENT_ATTRIBUTES.len(),
+) -> Option<usize> {
+    let event_name = match local_name {
+        // GlobalEventHandlers
+        fly_string_raw!("onabort") => fly_string_raw!("abort"),
+        fly_string_raw!("onanimationcancel") => fly_string_raw!("animationcancel"),
+        fly_string_raw!("onanimationend") => fly_string_raw!("animationend"),
+        fly_string_raw!("onanimationiteration") => fly_string_raw!("animationiteration"),
+        fly_string_raw!("onanimationstart") => fly_string_raw!("animationstart"),
+        fly_string_raw!("onauxclick") => fly_string_raw!("auxclick"),
+        fly_string_raw!("onbeforeinput") => fly_string_raw!("beforeinput"),
+        fly_string_raw!("onbeforematch") => fly_string_raw!("beforematch"),
+        fly_string_raw!("onbeforetoggle") => fly_string_raw!("beforetoggle"),
+        fly_string_raw!("onblur") => fly_string_raw!("blur"),
+        fly_string_raw!("oncancel") => fly_string_raw!("cancel"),
+        fly_string_raw!("oncanplay") => fly_string_raw!("canplay"),
+        fly_string_raw!("oncanplaythrough") => fly_string_raw!("canplaythrough"),
+        fly_string_raw!("onchange") => fly_string_raw!("change"),
+        fly_string_raw!("onclick") => fly_string_raw!("click"),
+        fly_string_raw!("onclose") => fly_string_raw!("close"),
+        fly_string_raw!("oncommand") => fly_string_raw!("command"),
+        fly_string_raw!("oncontextlost") => fly_string_raw!("contextlost"),
+        fly_string_raw!("oncontextmenu") => fly_string_raw!("contextmenu"),
+        fly_string_raw!("oncontextrestored") => fly_string_raw!("contextrestored"),
+        fly_string_raw!("oncopy") => fly_string_raw!("copy"),
+        fly_string_raw!("oncuechange") => fly_string_raw!("cuechange"),
+        fly_string_raw!("oncut") => fly_string_raw!("cut"),
+        fly_string_raw!("ondblclick") => fly_string_raw!("dblclick"),
+        fly_string_raw!("ondrag") => fly_string_raw!("drag"),
+        fly_string_raw!("ondragend") => fly_string_raw!("dragend"),
+        fly_string_raw!("ondragenter") => fly_string_raw!("dragenter"),
+        fly_string_raw!("ondragleave") => fly_string_raw!("dragleave"),
+        fly_string_raw!("ondragover") => fly_string_raw!("dragover"),
+        fly_string_raw!("ondragstart") => fly_string_raw!("dragstart"),
+        fly_string_raw!("ondrop") => fly_string_raw!("drop"),
+        fly_string_raw!("ondurationchange") => fly_string_raw!("durationchange"),
+        fly_string_raw!("onemptied") => fly_string_raw!("emptied"),
+        fly_string_raw!("onended") => fly_string_raw!("ended"),
+        fly_string_raw!("onerror") => fly_string_raw!("error"),
+        fly_string_raw!("onfocus") => fly_string_raw!("focus"),
+        fly_string_raw!("onfocusin") => fly_string_raw!("focusin"),
+        fly_string_raw!("onfocusout") => fly_string_raw!("focusout"),
+        fly_string_raw!("onformdata") => fly_string_raw!("formdata"),
+        fly_string_raw!("ongotpointercapture") => fly_string_raw!("gotpointercapture"),
+        fly_string_raw!("oninput") => fly_string_raw!("input"),
+        fly_string_raw!("oninvalid") => fly_string_raw!("invalid"),
+        fly_string_raw!("onkeydown") => fly_string_raw!("keydown"),
+        fly_string_raw!("onkeypress") => fly_string_raw!("keypress"),
+        fly_string_raw!("onkeyup") => fly_string_raw!("keyup"),
+        fly_string_raw!("onload") => fly_string_raw!("load"),
+        fly_string_raw!("onloadeddata") => fly_string_raw!("loadeddata"),
+        fly_string_raw!("onloadedmetadata") => fly_string_raw!("loadedmetadata"),
+        fly_string_raw!("onloadstart") => fly_string_raw!("loadstart"),
+        fly_string_raw!("onlostpointercapture") => fly_string_raw!("lostpointercapture"),
+        fly_string_raw!("onmousedown") => fly_string_raw!("mousedown"),
+        fly_string_raw!("onmouseenter") => fly_string_raw!("mouseenter"),
+        fly_string_raw!("onmouseleave") => fly_string_raw!("mouseleave"),
+        fly_string_raw!("onmousemove") => fly_string_raw!("mousemove"),
+        fly_string_raw!("onmouseout") => fly_string_raw!("mouseout"),
+        fly_string_raw!("onmouseover") => fly_string_raw!("mouseover"),
+        fly_string_raw!("onmouseup") => fly_string_raw!("mouseup"),
+        fly_string_raw!("onmousewheel") => fly_string_raw!("mousewheel"),
+        fly_string_raw!("onpaste") => fly_string_raw!("paste"),
+        fly_string_raw!("onpause") => fly_string_raw!("pause"),
+        fly_string_raw!("onplay") => fly_string_raw!("play"),
+        fly_string_raw!("onplaying") => fly_string_raw!("playing"),
+        fly_string_raw!("onpointercancel") => fly_string_raw!("pointercancel"),
+        fly_string_raw!("onpointerdown") => fly_string_raw!("pointerdown"),
+        fly_string_raw!("onpointerenter") => fly_string_raw!("pointerenter"),
+        fly_string_raw!("onpointerleave") => fly_string_raw!("pointerleave"),
+        fly_string_raw!("onpointermove") => fly_string_raw!("pointermove"),
+        fly_string_raw!("onpointerout") => fly_string_raw!("pointerout"),
+        fly_string_raw!("onpointerover") => fly_string_raw!("pointerover"),
+        fly_string_raw!("onpointerrawupdate") => fly_string_raw!("pointerrawupdate"),
+        fly_string_raw!("onpointerup") => fly_string_raw!("pointerup"),
+        fly_string_raw!("onprogress") => fly_string_raw!("progress"),
+        fly_string_raw!("onratechange") => fly_string_raw!("ratechange"),
+        fly_string_raw!("onreset") => fly_string_raw!("reset"),
+        fly_string_raw!("onresize") => fly_string_raw!("resize"),
+        fly_string_raw!("onscroll") => fly_string_raw!("scroll"),
+        fly_string_raw!("onscrollend") => fly_string_raw!("scrollend"),
+        fly_string_raw!("onsecuritypolicyviolation") => fly_string_raw!("securitypolicyviolation"),
+        fly_string_raw!("onseeked") => fly_string_raw!("seeked"),
+        fly_string_raw!("onseeking") => fly_string_raw!("seeking"),
+        fly_string_raw!("onselect") => fly_string_raw!("select"),
+        fly_string_raw!("onselectionchange") => fly_string_raw!("selectionchange"),
+        fly_string_raw!("onselectstart") => fly_string_raw!("selectstart"),
+        fly_string_raw!("onslotchange") => fly_string_raw!("slotchange"),
+        fly_string_raw!("onstalled") => fly_string_raw!("stalled"),
+        fly_string_raw!("onsubmit") => fly_string_raw!("submit"),
+        fly_string_raw!("onsuspend") => fly_string_raw!("suspend"),
+        fly_string_raw!("ontimeupdate") => fly_string_raw!("timeupdate"),
+        fly_string_raw!("ontoggle") => fly_string_raw!("toggle"),
+        fly_string_raw!("ontransitioncancel") => fly_string_raw!("transitioncancel"),
+        fly_string_raw!("ontransitionend") => fly_string_raw!("transitionend"),
+        fly_string_raw!("ontransitionrun") => fly_string_raw!("transitionrun"),
+        fly_string_raw!("ontransitionstart") => fly_string_raw!("transitionstart"),
+        fly_string_raw!("onvolumechange") => fly_string_raw!("volumechange"),
+        fly_string_raw!("onwaiting") => fly_string_raw!("waiting"),
+        fly_string_raw!("onwebkitanimationend") => fly_string_raw!("webkitAnimationEnd"),
+        fly_string_raw!("onwebkitanimationiteration") => fly_string_raw!("webkitAnimationIteration"),
+        fly_string_raw!("onwebkitanimationstart") => fly_string_raw!("webkitAnimationStart"),
+        fly_string_raw!("onwebkittransitionend") => fly_string_raw!("webkitTransitionEnd"),
+        fly_string_raw!("onwheel") => fly_string_raw!("wheel"),
+        _ if attributes == EventHandlerContentAttributes::Global => return None,
+        // WindowEventHandlers
+        fly_string_raw!("onafterprint") => fly_string_raw!("afterprint"),
+        fly_string_raw!("onbeforeprint") => fly_string_raw!("beforeprint"),
+        fly_string_raw!("onbeforeunload") => fly_string_raw!("beforeunload"),
+        fly_string_raw!("ongamepadconnected") => fly_string_raw!("gamepadconnected"),
+        fly_string_raw!("ongamepaddisconnected") => fly_string_raw!("gamepaddisconnected"),
+        fly_string_raw!("onhashchange") => fly_string_raw!("hashchange"),
+        fly_string_raw!("onlanguagechange") => fly_string_raw!("languagechange"),
+        fly_string_raw!("onmessage") => fly_string_raw!("message"),
+        fly_string_raw!("onmessageerror") => fly_string_raw!("messageerror"),
+        fly_string_raw!("onoffline") => fly_string_raw!("offline"),
+        fly_string_raw!("ononline") => fly_string_raw!("online"),
+        fly_string_raw!("onpagehide") => fly_string_raw!("pagehide"),
+        fly_string_raw!("onpagereveal") => fly_string_raw!("pagereveal"),
+        fly_string_raw!("onpageshow") => fly_string_raw!("pageshow"),
+        fly_string_raw!("onpageswap") => fly_string_raw!("pageswap"),
+        fly_string_raw!("onpopstate") => fly_string_raw!("popstate"),
+        fly_string_raw!("onrejectionhandled") => fly_string_raw!("rejectionhandled"),
+        fly_string_raw!("onstorage") => fly_string_raw!("storage"),
+        fly_string_raw!("onunhandledrejection") => fly_string_raw!("unhandledrejection"),
+        fly_string_raw!("onunload") => fly_string_raw!("unload"),
+        _ => return None,
     };
-    EVENT_HANDLER_CONTENT_ATTRIBUTES[..count]
-        .iter()
-        .find(|(attribute, _)| units_equal_ascii(units, attribute))
-        .map(|(_, event_name)| *event_name)
+    Some(event_name)
 }
 
-/// Whether the attribute whose local name is the string whose raw word is `local_name` is an event handler content
-/// attribute.
-///
-/// # Safety
-///
-/// The caller must hold a reference to the string for the call.
-pub unsafe fn is_event_handler_content_attribute(local_name: usize) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let local_name = unsafe { BorrowedString::from_raw(local_name) };
-    event_name_of_event_handler_content_attribute(&local_name, EventHandlerContentAttributes::GlobalAndWindow).is_some()
+/// Whether the attribute whose local name is `local_name` is an event handler content attribute.
+pub fn is_event_handler_content_attribute(local_name: &Utf16FlyString) -> bool {
+    event_name_of_event_handler_content_attribute(
+        local_name.raw_identity(),
+        EventHandlerContentAttributes::GlobalAndWindow,
+    )
+    .is_some()
 }
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#event-handler-attributes:concept-element-attributes-change-ext
@@ -834,17 +822,15 @@ pub(crate) fn element_event_handler_attribute_changed(
     main_thread: &mut MainThread<'_>,
     element: NodeRef,
     attributes: EventHandlerContentAttributes,
-    local_name: &BorrowedString,
+    local_name: usize,
     value: Option<usize>,
 ) {
     // 1. If namespace is not null, or localName is not the name of an event handler content attribute on element, then
     //    return.
     // NB: The caller checks the namespace.
-    let Some(event_name) = event_name_of_event_handler_content_attribute(local_name, attributes) else {
+    let Some(name) = event_name_of_event_handler_content_attribute(local_name, attributes) else {
         return;
     };
-    let event_name = Utf16FlyString::from_utf8(event_name);
-    let name = event_name.raw_identity();
 
     // 2. Let eventTarget be the result of determining the target of an event handler given element and localName.
     // 3. If eventTarget is null, then return.
@@ -1036,13 +1022,11 @@ pub unsafe extern "C" fn rust_dom_element_event_handler_attribute_changed(
 ) {
     // SAFETY: Guaranteed by the caller.
     let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
-    // SAFETY: The caller holds a reference to the local name.
-    let local_name = unsafe { BorrowedString::from_raw(local_name) };
     element_event_handler_attribute_changed(
         &mut main_thread,
         element,
         EventHandlerContentAttributes::Global,
-        &local_name,
+        local_name,
         has_value.then_some(value),
     );
 }
