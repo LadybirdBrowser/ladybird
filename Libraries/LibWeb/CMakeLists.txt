@@ -484,7 +484,6 @@ set(SOURCES
     WebRTC/RTCEncodedAudioFrame.cpp
     WebRTC/RTCEncodedVideoFrame.cpp
     WebRTC/RTCPeerConnection.cpp
-    WebRTC/RTCRtpCapabilities.cpp
     WebRTC/RTCRtpReceiver.cpp
     WebRTC/RTCRtpScriptTransform.cpp
     WebRTC/RTCRtpScriptTransformer.cpp

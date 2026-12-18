@@ -7,60 +7,34 @@
 #pragma once
 
 #include <AK/Utf16String.h>
-#include <LibWeb/Bindings/Wrappable.h>
+#include <LibGC/Ptr.h>
+#include <LibWeb/Bindings/RTCRtpSender.h>
+#include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Forward.h>
-#include <LibWeb/WebRTC/RTCRtpParameters.h>
 
 namespace Web::WebRTC {
 
-using RTCRtpSenderTransform = Variant<GC::Ref<RTCSFrameSenderTransform>, GC::Ref<RTCRtpScriptTransform>, Empty>;
-
-class RTCRtpSender final : public Bindings::GCAllocatedWrappable {
-    WEB_WRAPPABLE(RTCRtpSender, Bindings::GCAllocatedWrappable);
-    GC_DECLARE_ALLOCATOR(RTCRtpSender);
+// https://w3c.github.io/webrtc-pc/#rtcrtpsender-interface
+// RTCRtpSender is implemented in Bindings/Rust/src/web_rtc/rtc_rtp_sender.rs.
+class RTCRtpSender final : public Bindings::RustInterfaceCell {
+    WEB_RUST_INTERFACE(RTCRtpSender, rtc_rtp_sender)
 
 public:
-    static GC::Ref<RTCRtpSender> create(GC::Ref<RTCPeerConnection>, u64 sender_id, u32 ssrc);
-    virtual ~RTCRtpSender() override;
+    [[nodiscard]] static GC::Ref<RTCRtpSender> create(RTCPeerConnection&, u64 sender_id, u32 ssrc);
 
-    static Optional<RTCRtpCapabilities> get_capabilities(Utf16View kind);
+    GC::Ref<RTCPeerConnection> connection() const;
+    u64 sender_id() const;
 
-    GC::Ptr<MediaCapture::MediaStreamTrack> track() const { return m_track; }
-    void set_track(GC::Ptr<MediaCapture::MediaStreamTrack> track);
-
-    void set_associated_media_stream_ids(Vector<Utf16String> ids) { m_associated_media_stream_ids = move(ids); }
-
-    RTCRtpSenderTransform transform() const;
-    WebIDL::ExceptionOr<void> set_transform(RTCRtpSenderTransform);
-    GC::Ptr<RTCRtpScriptTransform> script_transform();
-
-    GC::Ref<WebIDL::Promise> replace_track(GC::Ptr<MediaCapture::MediaStreamTrack> with_track);
-    RTCRtpSendParameters get_parameters();
-    GC::Ref<WebIDL::Promise> set_parameters(RTCRtpSendParameters const&, RTCSetParameterOptions const&);
-
-    u64 sender_id() const { return m_sender_id; }
-    u32 ssrc() const { return m_ssrc; }
+    u32 ssrc() const;
     void set_ssrc(u32 ssrc);
-    GC::Ref<RTCPeerConnection> connection() const { return m_connection; }
 
-private:
-    explicit RTCRtpSender(GC::Ref<RTCPeerConnection>, u64 sender_id, u32 ssrc);
-    virtual void visit_edges(Cell::Visitor&) override;
+    GC::Ptr<MediaCapture::MediaStreamTrack> track() const;
+    void set_track(GC::Ptr<MediaCapture::MediaStreamTrack>);
 
-    GC::Ref<RTCPeerConnection> m_connection;
-    u64 m_sender_id { 0 };
-    u32 m_ssrc { 0 };
-    bool m_ssrc_confirmed { false };
+    void set_associated_media_stream_ids(Vector<Utf16String>);
 
-    // [[SenderTrack]]
-    GC::Ptr<MediaCapture::MediaStreamTrack> m_track;
-    // [[AssociatedMediaStreamIds]]
-    Vector<Utf16String> m_associated_media_stream_ids;
-    // [[SendEncodings]]
-    Vector<RTCRtpEncodingParameters> m_send_encodings;
-    // [[LastReturnedParameters]]
-    Optional<RTCRtpSendParameters> m_last_returned_parameters;
-    RTCRtpSenderTransform m_transform { Empty {} };
+    bool has_transform() const;
+    GC::Ptr<RTCRtpScriptTransform> script_transform() const;
 };
 
 }

@@ -1270,7 +1270,7 @@ static void set_the_associated_remote_streams(RTCPeerConnection& pc, RTCRtpRecei
     }
 
     // 7. Set receiver.[[AssociatedRemoteMediaStreams]] to streams.
-    receiver.set_associated_remote_streams(move(streams));
+    receiver.set_associated_remote_streams(streams);
 }
 
 // https://www.w3.org/TR/webrtc/#process-the-addition-of-a-remote-track
@@ -1281,7 +1281,7 @@ static void process_addition_of_remote_track(RTCRtpTransceiver& transceiver, GC:
     // 2. Let track be receiver.[[ReceiverTrack]].
     auto track = receiver->track();
     // 3. Let streams be receiver.[[AssociatedRemoteMediaStreams]].
-    GC::RootVector streams { receiver->associated_remote_streams().span() };
+    auto streams = receiver->associated_remote_streams();
     // 4. Create a new RTCTrackEventInit dictionary with receiver, track, streams and
     //    transceiver as members and add it to trackEventInits.
     track_event_inits.append({ receiver, track, move(streams), GC::Ref { transceiver } });
@@ -1759,7 +1759,7 @@ void RTCPeerConnection::send_outgoing_video_frame(u64 sender_id, MediaCapture::E
         return;
     }
     // FIXME: An SFrame transform should encrypt the frame, rather than keep it from being sent.
-    if (sender->transform().has<Empty>())
+    if (!sender->has_transform())
         on_outgoing_encrypted_frame(sender_id, move(encoded_frame));
 }
 
@@ -1974,7 +1974,7 @@ void RTCPeerConnection::encode_and_route_outgoing_pcm(u64 sender_id, ByteBuffer 
 
         auto script_transform = sender->script_transform();
         if (!script_transform) {
-            if (sender->transform().has<Empty>())
+            if (!sender->has_transform())
                 on_outgoing_encrypted_frame(sender_id, { .payload = move(packet.data), .ssrc = sender->ssrc(), .payload_type = 111, .rtp_timestamp = rtp_ts, .sequence_number = seq, .video = {} });
             continue;
         }
@@ -2122,16 +2122,15 @@ void RTCPeerConnection::on_encoded_video_frame_received(u64 receiver_id, u32 ssr
         return;
 
     auto codec_id = video_codec_from_name(codec);
-    auto transform = (*receiver)->transform();
-    auto* script_transform = transform.get_pointer<GC::Ref<RTCRtpScriptTransform>>();
+    auto script_transform = (*receiver)->script_transform();
     // FIXME: Pass video through SFrame transforms too.
-    if (!codec_id.has_value() || (!script_transform && !transform.has<Empty>())) {
+    if (!codec_id.has_value() || (!script_transform && (*receiver)->has_transform())) {
         if (m_receivers_with_undeliverable_video.set(receiver_id) == HashSetResult::InsertedNewEntry)
             dbgln("RTCPeerConnection: Unable to deliver {} video of receiver {}{}", codec, receiver_id, codec_id.has_value() ? ", which has an SFrame transform"sv : ""sv);
         return;
     }
 
-    (*receiver)->received_frame(ssrc, rtp_timestamp, move(csrcs));
+    (*receiver)->received_frame(ssrc, rtp_timestamp, csrcs);
     EncodedFrame frame {
         .payload = move(payload),
         .ssrc = ssrc,
@@ -2154,7 +2153,7 @@ void RTCPeerConnection::on_encoded_video_frame_received(u64 receiver_id, u32 ssr
         if (frame.video.has_value() && frame.video->receiver_id == receiver_id)
             self.deliver_received_video_frame(receiver_id, move(frame));
     });
-    (*script_transform)->enqueue_encoded_frame(move(frame));
+    script_transform->enqueue_encoded_frame(move(frame));
 }
 
 void RTCPeerConnection::deliver_frames_written_by(RTCRtpScriptTransform& script_transform, u64 receiver_id, Function<void(RTCPeerConnection&, u64 receiver_id, EncodedFrame)> deliver)
@@ -2219,23 +2218,21 @@ void RTCPeerConnection::on_encoded_audio_frame_received(u64 receiver_id, u32 ssr
     if (!receiver_iter.has_value())
         return;
     auto receiver = *receiver_iter;
-    receiver->received_frame(ssrc, rtp_timestamp, move(csrcs), audio_level, move(csrc_levels));
+    receiver->received_frame(ssrc, rtp_timestamp, csrcs, audio_level, csrc_levels);
 
-    auto transform = receiver->transform();
-    auto* script_transform_ref = transform.get_pointer<GC::Ref<RTCRtpScriptTransform>>();
-    if (!script_transform_ref) {
-        if (transform.has<Empty>())
+    auto script_transform = receiver->script_transform();
+    if (!script_transform) {
+        if (!receiver->has_transform())
             feed_decoded_audio(receiver_id, ssrc, payload_type, move(payload), rtp_timestamp);
         return;
     }
-    auto& script_transform = **script_transform_ref;
     m_receiver_audio_ssrcs.set(receiver_id, ssrc);
-    deliver_frames_written_by(script_transform, receiver_id, [](RTCPeerConnection& self, u64 receiver_id, EncodedFrame frame) {
+    deliver_frames_written_by(*script_transform, receiver_id, [](RTCPeerConnection& self, u64 receiver_id, EncodedFrame frame) {
         if (self.m_receiver_audio_ssrcs.get(receiver_id) == frame.ssrc)
             self.feed_decoded_audio(receiver_id, frame.ssrc, frame.payload_type, move(frame.payload), frame.rtp_timestamp);
     });
 
-    script_transform.enqueue_encoded_frame({
+    script_transform->enqueue_encoded_frame({
         .payload = move(payload),
         .ssrc = ssrc,
         .payload_type = payload_type,
@@ -2558,6 +2555,60 @@ FlatPtr web_rtc_peer_connection_steps(RTCPeerConnection& connection, RTCPeerConn
     }
     VERIFY_NOT_REACHED();
 }
+
+// Called by Bindings/Rust/src/web_rtc/rtc_peer_connection.rs, for the senders and transceivers of the connection.
+HTML::EnvironmentSettingsObject* web_rtc_peer_connection_relevant_settings_object(RTCPeerConnection const&);
+bool web_rtc_peer_connection_is_closed(RTCPeerConnection const&);
+u64 web_rtc_peer_connection_id(RTCPeerConnection const&);
+RTCRtpTransceiver* web_rtc_peer_connection_transceiver_of_sender(RTCPeerConnection const&, RTCRtpSender&);
+void web_rtc_peer_connection_stop_sender(RTCPeerConnection&, RTCRtpSender&);
+void web_rtc_peer_connection_update_negotiation_needed_flag(RTCPeerConnection&);
+void web_rtc_peer_connection_on_sender_track_changed(RTCPeerConnection&, RTCRtpSender&);
+void web_rtc_peer_connection_on_sender_transform_changed(RTCPeerConnection&, RTCRtpSender&);
+}
+
+HTML::EnvironmentSettingsObject* web_rtc_peer_connection_relevant_settings_object(RTCPeerConnection const& connection)
+{
+    return &connection.relevant_settings_object();
+}
+
+bool web_rtc_peer_connection_is_closed(RTCPeerConnection const& connection)
+{
+    return connection.is_closed();
+}
+
+u64 web_rtc_peer_connection_id(RTCPeerConnection const& connection)
+{
+    return connection.pc_id();
+}
+
+RTCRtpTransceiver* web_rtc_peer_connection_transceiver_of_sender(RTCPeerConnection const& connection, RTCRtpSender& sender)
+{
+    for (auto const& transceiver : connection.get_transceivers()) {
+        if (transceiver->sender().ptr() == &sender)
+            return transceiver.ptr();
+    }
+    return nullptr;
+}
+
+void web_rtc_peer_connection_stop_sender(RTCPeerConnection& connection, RTCRtpSender& sender)
+{
+    connection.stop_sender(sender);
+}
+
+void web_rtc_peer_connection_update_negotiation_needed_flag(RTCPeerConnection& connection)
+{
+    connection.update_negotiation_needed_flag();
+}
+
+void web_rtc_peer_connection_on_sender_track_changed(RTCPeerConnection& connection, RTCRtpSender& sender)
+{
+    connection.on_sender_track_changed(sender);
+}
+
+void web_rtc_peer_connection_on_sender_transform_changed(RTCPeerConnection& connection, RTCRtpSender& sender)
+{
+    connection.on_sender_transform_changed(sender);
 }
 
 }

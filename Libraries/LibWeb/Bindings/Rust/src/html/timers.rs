@@ -77,7 +77,7 @@ fn document_state_of(window: &CppWindow) -> DocumentState {
 }
 
 /// The unsafe shared current time, https://w3c.github.io/hr-time/#dfn-unsafe-shared-current-time, in milliseconds.
-fn unsafe_shared_current_time() -> f64 {
+pub(crate) fn unsafe_shared_current_time() -> f64 {
     MonotonicTime::now().to_seconds_f64() * 1000.0
 }
 

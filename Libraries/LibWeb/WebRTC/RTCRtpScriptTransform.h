@@ -6,53 +6,26 @@
 
 #pragma once
 
+#include <AK/Function.h>
 #include <LibWeb/Bindings/RTCRtpScriptTransform.h>
-#include <LibWeb/Bindings/Wrappable.h>
+#include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Forward.h>
-#include <LibWeb/HTML/StructuredSerialize.h>
-#include <LibWeb/WebIDL/ExceptionOr.h>
 #include <LibWeb/WebRTC/EncodedFrame.h>
 
 namespace Web::WebRTC {
 
-class RTCRtpScriptTransform final : public Bindings::GCAllocatedWrappable {
-    WEB_WRAPPABLE(RTCRtpScriptTransform, Bindings::GCAllocatedWrappable);
-    GC_DECLARE_ALLOCATOR(RTCRtpScriptTransform);
+// https://w3c.github.io/webrtc-encoded-transform/#rtcrtpscripttransform
+// RTCRtpScriptTransform is implemented in Bindings/Rust/src/web_rtc/rtc_rtp_script_transform.rs.
+class RTCRtpScriptTransform final : public Bindings::RustInterfaceCell {
+    WEB_RUST_INTERFACE(RTCRtpScriptTransform, rtc_rtp_script_transform)
 
 public:
-    static GC::Ref<RTCRtpScriptTransform> create_for_constructor(GC::Ptr<HTML::Worker>, bool use_sframe, HTML::SerializedTransferRecord serialized_options);
-
-    virtual ~RTCRtpScriptTransform() override;
-
-    GC::Ptr<HTML::Worker> worker() const { return m_worker; }
-    u64 transform_id() const { return m_transform_id; }
-
     // Send a frame to the worker. Frames written to the transformer's writable
     // return to the parent through on_frame_written.
     void enqueue_encoded_frame(EncodedFrame);
 
-    using FrameWrittenCallback = AK::Function<void(EncodedFrame)>;
-    void set_on_frame_written(FrameWrittenCallback callback) { m_on_frame_written = move(callback); }
-    bool has_frame_written_callback() const { return static_cast<bool>(m_on_frame_written); }
-
-    bool has_owner() const { return m_has_owner; }
-    void set_has_owner() { m_has_owner = true; }
-
-    // Releases the transformer in the worker once the transform is no longer attached to a sender or receiver.
-    void detach();
-
-private:
-    explicit RTCRtpScriptTransform();
-    virtual void visit_edges(Cell::Visitor&) override;
-
-    GC::Ptr<HTML::Worker> m_worker;
-    bool m_use_sframe { false };
-    u64 m_transform_id { 0 };
-    bool m_callback_registered { false };
-    bool m_has_owner { false };
-    bool m_detached { false };
-
-    FrameWrittenCallback m_on_frame_written;
+    void set_on_frame_written(Function<void(EncodedFrame)>);
+    bool has_frame_written_callback() const;
 };
 
 }

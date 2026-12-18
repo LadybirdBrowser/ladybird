@@ -74,14 +74,20 @@ pub(crate) struct PerformanceTiming {
 
 impl Wrappable for PerformanceTiming {}
 
+/// https://w3c.github.io/hr-time/#dfn-estimated-monotonic-time-of-the-unix-epoch
+pub(crate) fn estimated_monotonic_time_of_the_unix_epoch() -> f64 {
+    // SAFETY: This reads the clock.
+    unsafe { web_high_resolution_time_estimated_monotonic_time_of_the_unix_epoch() }
+}
+
 // All time values are measured in milliseconds since midnight of January 1, 1970 (UTC).
 fn monotonic_timestamp_to_wall_time_milliseconds(timestamp: f64) -> u64 {
     if timestamp == 0.0 {
         return 0;
     }
 
-    // SAFETY: These read the clock.
-    let wall_time = timestamp - unsafe { web_high_resolution_time_estimated_monotonic_time_of_the_unix_epoch() };
+    let wall_time = timestamp - estimated_monotonic_time_of_the_unix_epoch();
+    // SAFETY: This reads the clock.
     let coarsened_time = unsafe { web_high_resolution_time_coarsen_time(wall_time) };
     #[expect(
         clippy::cast_possible_truncation,
