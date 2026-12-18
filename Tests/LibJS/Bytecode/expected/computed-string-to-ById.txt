@@ -86,7 +86,7 @@ block0:
 
 
 get_non_index_props$d7ffc4ec computed-string-to-ById.js:20:5
-  Registers: 12
+  Registers: 11
   Blocks:    1
 
 block0:
@@ -97,5 +97,5 @@ block0:
   [  16] GetById dst:reg8, base:arg0, `١`
   [  1d] GetById dst:reg9, base:arg0, `²`
   [  24] GetById dst:reg10, base:arg0, `１`
-  [  2b] NewArray dst:reg11, elements:[reg5, reg6, reg7, reg8, reg9, reg10]
-  [  34] Return value:reg11
+  [  2b] NewArray dst:reg5, elements:[reg5, reg6, reg7, reg8, reg9, reg10]
+  [  34] Return value:reg5

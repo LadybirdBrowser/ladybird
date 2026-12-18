@@ -24,7 +24,7 @@ block0:
 
 
 captured$2c8f712c captured-initialization.js:1:19
-  Registers: 11
+  Registers: 10
   Blocks:    3
   Function environment:
     [0] `a` Mutable = <Empty>
@@ -59,8 +59,8 @@ block2:
   [  57] GetImmutableBinding value_feedback:4, dst:reg8, `read`
   [  5e] Call call_feedback:0, dst:reg8, callee:reg8, this_value:Undefined
   [  65] NewFunction dst:reg9, shared_function_data_index:1
-  [  6a] NewArray dst:reg10, elements:[reg6, reg7, reg8, reg9]
-  [  71] Return value:reg10
+  [  6a] NewArray dst:reg6, elements:[reg6, reg7, reg8, reg9]
+  [  71] Return value:reg6
 
 
 read$57c7acb4 captured-initialization.js:3:18
@@ -74,7 +74,7 @@ block0:
 
 
 $4beb3bdc captured-initialization.js:5:34
-  Registers: 9
+  Registers: 8
   Blocks:    1
 
 block0:
@@ -82,12 +82,12 @@ block0:
   [   1] GetInitializedBinding value_feedback:0, dst:reg5, `a`
   [   8] GetInitializedBinding value_feedback:1, dst:reg6, `x`
   [   f] GetImmutableBinding value_feedback:2, dst:reg7, `read`
-  [  16] NewArray dst:reg8, elements:[reg5, reg6, reg7]
-  [  1c] Return value:reg8
+  [  16] NewArray dst:reg5, elements:[reg5, reg6, reg7]
+  [  1c] Return value:reg5
 
 
 directEntry$682c5ab8 captured-initialization.js:9:13
-  Registers: 10
+  Registers: 9
   Blocks:    5
   Environment layout 0:
     [0] `x` Mutable = <Empty>
@@ -109,16 +109,16 @@ block2:
   [  2d] InitializeLexicalBinding `x`, src:Int32(1)
   [  32] GetInitializedBinding value_feedback:0, dst:reg7, `x`
   [  39] NewFunction dst:reg8, shared_function_data_index:0
-  [  3e] NewArray dst:reg9, elements:[reg7, reg8]
+  [  3e] NewArray dst:reg7, elements:[reg7, reg8]
   [  43] SetLexicalEnvironment environment:reg4
-  [  45] Return value:reg9
+  [  45] Return value:reg7
 
 block3:
   [  47] GetBinding value_feedback:1, dst:reg7, `x`
   [  4e] NewFunction dst:reg8, shared_function_data_index:1
-  [  53] NewArray dst:reg9, elements:[reg7, reg8]
+  [  53] NewArray dst:reg7, elements:[reg7, reg8]
   [  58] SetLexicalEnvironment environment:reg4
-  [  5a] Return value:reg9
+  [  5a] Return value:reg7
 
 block4:
   [  5c] SetLexicalEnvironment environment:reg4
@@ -136,7 +136,7 @@ block0:
 
 
 captures$164139b9 captured-initialization.js:21:19
-  Registers: 11
+  Registers: 10
   Blocks:    5
   Locals:    early~0, hoisted~1, increment~2
   Function environment:
@@ -174,8 +174,8 @@ block4:
   [  4f] Call call_feedback:1, dst:reg7, callee:hoisted~1, this_value:Undefined
   [  56] Call call_feedback:2, dst:reg8, callee:increment~2, this_value:Undefined
   [  5d] Call call_feedback:3, dst:reg9, callee:arg1, this_value:Undefined
-  [  64] NewArray dst:reg10, elements:[reg6, reg7, reg8, reg9]
-  [  6b] Return value:reg10
+  [  64] NewArray dst:reg6, elements:[reg6, reg7, reg8, reg9]
+  [  6b] Return value:reg6
 
 
 early$ded62a91 captured-initialization.js:22:19

@@ -2169,6 +2169,15 @@ impl Generator<'_> {
         true
     }
 
+    /// A temporary for an array of `elements`, whose registers start at `first_temporary`.
+    fn temporary_for_array(&mut self, elements: &[Operand], first_temporary: u32) -> Operand {
+        // NB: The elements past the first instruction get read after the array is written.
+        if elements.len() <= MAX_OPERAND_LIST_LENGTH {
+            self.release_temporaries_from(first_temporary);
+        }
+        self.temporary()
+    }
+
     /// Puts what `elements` hold in a new array at `dst`, however many there are.
     fn put_new_array(&mut self, dst: Operand, elements: &[Operand]) {
         let (first, rest) = elements.split_at(elements.len().min(MAX_OPERAND_LIST_LENGTH));
@@ -2333,11 +2342,12 @@ impl Generator<'_> {
     /// after it get appended to that as they come.
     pub(super) fn array_begin(&mut self, count: usize) {
         let first_temporary = self.first_temporary_of_values(count);
-        let dst = self.temporary();
-        self.with_operands(count, |generator, elements| generator.put_new_array(dst, elements));
-        self.release_temporaries_from(dst.index() + 1);
-        let position = self.current_source_offset;
-        self.push(ValKind::ArrayList { array: dst, position }, first_temporary);
+        self.with_operands(count, |generator, elements| {
+            let dst = generator.temporary_for_array(elements, first_temporary);
+            generator.put_new_array(dst, elements);
+            let position = generator.current_source_offset;
+            generator.push(ValKind::ArrayList { array: dst, position }, first_temporary);
+        });
     }
 
     /// Appends the value on top of the stack to the array below it, or all that it iterates over if `is_spread`.
@@ -3268,15 +3278,13 @@ impl Generator<'_> {
     /// An array of the `count` values on top of the stack.
     pub(super) fn array(&mut self, count: usize) {
         let first_temporary = self.first_temporary_of_values(count);
-        // NB: The array exists before the elements go in, so that the temporaries of the elements stay as they are.
-        let dst = self.temporary();
         self.with_operands(count, |generator, elements| {
+            let dst = generator.temporary_for_array(elements, first_temporary);
             if elements.is_empty() || !generator.put_primitive_array(dst, elements) {
                 generator.put_new_array(dst, elements);
             }
+            generator.push_value(dst, first_temporary);
         });
-        self.release_temporaries_from(dst.index() + 1);
-        self.push_value(dst, first_temporary);
     }
 
     /// An array of nothing but numbers, booleans, nulls and holes comes with its values.

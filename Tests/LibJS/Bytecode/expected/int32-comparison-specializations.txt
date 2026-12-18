@@ -16,7 +16,7 @@ block0:
 
 
 comparison_results$5b1791d8 int32-comparison-specializations.js:2:5
-  Registers: 14
+  Registers: 13
   Blocks:    1
 
 block0:
@@ -29,8 +29,8 @@ block0:
   [  2e] StrictlyInequalsRhsInt32 arith_feedback:5, dst:reg10, lhs:arg0, rhs:2
   [  37] LooselyEqualsRhsInt32 arith_feedback:6, dst:reg11, lhs:arg0, rhs:2
   [  40] LooselyInequalsRhsInt32 arith_feedback:7, dst:reg12, lhs:arg0, rhs:2
-  [  49] NewArray dst:reg13, elements:[reg5, reg6, reg7, reg8, reg9, reg10, reg11, reg12]
-  [  54] Return value:reg13
+  [  49] NewArray dst:reg5, elements:[reg5, reg6, reg7, reg8, reg9, reg10, reg11, reg12]
+  [  54] Return value:reg5
 
 
 comparison_jumps$8b2a9b9a int32-comparison-specializations.js:15:9

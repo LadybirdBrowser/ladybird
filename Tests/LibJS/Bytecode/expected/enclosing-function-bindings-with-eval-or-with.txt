@@ -37,8 +37,8 @@ block0:
   [  36] NewObject dst:reg9
   [  3a] Call call_feedback:2, dst:reg8, callee:reg8, this_value:Undefined, arguments:[reg9]
   [  42] Call call_feedback:3, dst:reg8, callee:reg8, this_value:Undefined
-  [  49] NewArray dst:reg9, elements:[reg7, reg8]
-  [  4e] Return value:reg9
+  [  49] NewArray dst:reg7, elements:[reg7, reg8]
+  [  4e] Return value:reg7
 
 
 evaluates$785a5910 enclosing-function-bindings-with-eval-or-with.js:4:13
