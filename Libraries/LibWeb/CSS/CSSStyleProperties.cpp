@@ -711,10 +711,9 @@ static Optional<Layout::NodeWithStyle*> prepare_computed_style_and_layout_for_pr
 
 Optional<RefPtr<StyleValue const>> CSSStyleProperties::resolved_value_read_from_computed_style(DOM::AbstractElement abstract_element, PropertyID property_id)
 {
-    // Only properties whose resolved value is the plain computed value qualify: no used-value substitution (see
-    // property_needs_layout_for_getcomputedstyle() and property_needs_layout_node_for_resolved_value()): No color or
-    // shadow resolution, no logical alias mapping, and no shorthand reconstruction. get_direct_property() and
-    // style_value_for_computed_property() enumerate the properties that need such treatment.
+    // Only properties whose resolved value is the plain computed value qualify. Exclude properties that require
+    // used-value substitution, color or shadow resolution, logical alias mapping or shorthand reconstruction.
+    // See get_direct_property() and style_value_for_computed_property().
     switch (property_id) {
     case PropertyID::Display:
     case PropertyID::FontFamily:
