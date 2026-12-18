@@ -1,6 +1,0 @@
-before the process has a server: false
-request: granted monitor
-once it has one: true
-asked again: false
-a request after: granted monitor
-sessions: 2

@@ -71,6 +71,9 @@ void VideoPictureSource::ensure_remote_source(Subscription* joining)
 void VideoPictureSource::add_track(MediaStreamTrack& track)
 {
     m_tracks.append(track);
+    // NB: The tracks of a lost source end in tasks, and a clone made of one that has yet to end joins the source.
+    if (m_is_lost)
+        track.media().video_source_ended();
 }
 
 void VideoPictureSource::remove_track(MediaStreamTrack& track)
@@ -83,6 +86,7 @@ void VideoPictureSource::remove_track(MediaStreamTrack& track)
 
 void VideoPictureSource::end_tracks_for_lost_source()
 {
+    m_is_lost = true;
     // NB: The tracks leave the source as they end, which can be in a task.
     auto tracks = m_tracks;
     for (auto const& track : tracks) {

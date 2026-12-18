@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // A video element plays what a display capture track shows, at the size of the frames, which follows the source as
+    // it is resized, as the track's settings do.
+    promiseTest(async () => {
+        await httpTestServer().withLock("display-capture", async () => {
+            internals.grantTransientActivation();
+            const stream = await navigator.mediaDevices.getDisplayMedia();
+            const [track] = stream.getVideoTracks();
+
+            const video = document.createElement("video");
+            video.muted = true;
+            document.body.appendChild(video);
+            video.srcObject = stream;
+            await video.play();
+            await waitForCondition(() => video.videoWidth > 0);
+            println(`video: ${video.videoWidth}x${video.videoHeight}`);
+
+            // The synthetic monitor is sRGB (0, 120, 215).
+            const canvas = document.createElement("canvas");
+            canvas.width = 32;
+            canvas.height = 18;
+            const context = canvas.getContext("2d", { willReadFrequently: true });
+            const isTheColorOfTheMonitor = () => {
+                context.drawImage(video, 0, 0, canvas.width, canvas.height);
+                const [red, green, blue] = context.getImageData(16, 9, 1, 1).data;
+                return red < 40 && green > 90 && green < 150 && blue > 180;
+            };
+            println(`the video shows the monitor: ${await waitForCondition(isTheColorOfTheMonitor)}`);
+
+            internals.resizeDisplayCaptureSources(640, 480);
+            println(`once the monitor is resized: ${await waitForCondition(() => video.videoWidth === 640)}, ${video.videoWidth}x${video.videoHeight}`);
+            const settings = track.getSettings();
+            println(`settings: ${settings.width}x${settings.height}, aspect ratio ${settings.aspectRatio.toFixed(3)}`);
+
+            track.stop();
+            println(`no session once the track stops: ${await waitForCondition(() => internals.displayCaptureSessionCount() === 0)}`);
+        });
+    });
+</script>

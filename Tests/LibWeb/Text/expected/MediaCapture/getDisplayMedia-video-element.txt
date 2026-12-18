@@ -1,0 +1,5 @@
+video: 1280x720
+the video shows the monitor: true
+once the monitor is resized: true, 640x480
+settings: 640x480, aspect ratio 1.333
+no session once the track stops: true

@@ -1,0 +1,76 @@
+// https://w3c.github.io/mediacapture-screen-share/#dom-displaymediastreamoptions
+dictionary DisplayMediaStreamOptions {
+    (boolean or MediaTrackConstraints) video = true;
+    (boolean or MediaTrackConstraints) audio = false;
+    // FIXME: CaptureController controller;
+    SelfCapturePreferenceEnum selfBrowserSurface;
+    SystemAudioPreferenceEnum systemAudio;
+    WindowAudioPreferenceEnum windowAudio;
+    SurfaceSwitchingPreferenceEnum surfaceSwitching;
+    MonitorTypeSurfacesEnum monitorTypeSurfaces;
+    AudioSelectionPreferenceEnum audioSelection;
+};
+
+// https://w3c.github.io/mediacapture-screen-share/#dom-selfcapturepreferenceenum
+enum SelfCapturePreferenceEnum {
+    "include",
+    "exclude"
+};
+
+// https://w3c.github.io/mediacapture-screen-share/#dom-systemaudiopreferenceenum
+enum SystemAudioPreferenceEnum {
+    "include",
+    "exclude"
+};
+
+// https://w3c.github.io/mediacapture-screen-share/#dom-windowaudiopreferenceenum
+enum WindowAudioPreferenceEnum {
+    "system",
+    "window",
+    "exclude"
+};
+
+// https://w3c.github.io/mediacapture-screen-share/#dom-surfaceswitchingpreferenceenum
+enum SurfaceSwitchingPreferenceEnum {
+    "include",
+    "exclude"
+};
+
+// https://w3c.github.io/mediacapture-screen-share/#dom-monitortypesurfacesenum
+enum MonitorTypeSurfacesEnum {
+    "include",
+    "exclude"
+};
+
+// https://w3c.github.io/mediacapture-screen-share/#dom-audioselectionpreferenceenum
+enum AudioSelectionPreferenceEnum {
+    "preferred"
+};
+
+// https://w3c.github.io/mediacapture-screen-share/#extensions-to-mediatracksupportedconstraints
+partial dictionary MediaTrackSupportedConstraints {
+    boolean displaySurface = true;
+    boolean logicalSurface = true;
+    boolean cursor = true;
+};
+
+// https://w3c.github.io/mediacapture-screen-share/#extensions-to-mediatrackconstraintset
+partial dictionary MediaTrackConstraintSet {
+    ConstrainDOMString displaySurface;
+    ConstrainBoolean logicalSurface;
+    ConstrainDOMString cursor;
+};
+
+// https://w3c.github.io/mediacapture-screen-share/#extensions-to-mediatracksettings
+partial dictionary MediaTrackSettings {
+    DOMString displaySurface;
+    boolean logicalSurface;
+    DOMString cursor;
+};
+
+// https://w3c.github.io/mediacapture-screen-share/#extensions-to-mediatrackcapabilities
+partial dictionary MediaTrackCapabilities {
+    DOMString displaySurface;
+    boolean logicalSurface;
+    sequence<DOMString> cursor;
+};

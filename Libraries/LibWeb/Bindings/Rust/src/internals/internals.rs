@@ -1620,13 +1620,6 @@ pub(crate) fn stop_display_capture(_this: &CppInterface, cx: &BrandedCallContext
     Ok(())
 }
 
-pub(crate) fn connect_to_screen_capture_server(
-    _this: &CppInterface,
-    cx: &BrandedCallContext<'_>,
-) -> WebIdlResult<bool> {
-    Ok(request(cx, "connect-to-screen-capture-server", []) == "true")
-}
-
 pub(crate) fn virtual_authenticator_command_for_testing(
     _this: &CppInterface,
     cx: &BrandedCallContext<'_>,

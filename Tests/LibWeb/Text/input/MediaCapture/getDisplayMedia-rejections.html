@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // getDisplayMedia() refuses what it can tell is wrong before it has a selection started, and starts none: the
+    // selection scripted first is still there for the request that follows them.
+    promiseTest(async () => {
+        const outcomeOf = promise => promise.then(stream => {
+            const kinds = stream.getVideoTracks().map(track => track.getSettings().displaySurface);
+            stream.getTracks().forEach(track => track.stop());
+            return `a stream of a ${kinds.join(", ")}`;
+        }, error => error.name);
+        const request = (options, target = window) => {
+            target.internals.grantTransientActivation();
+            return outcomeOf(target.navigator.mediaDevices.getDisplayMedia(options));
+        };
+        const loadedFrame = allow => new Promise(resolve => {
+            const frame = document.createElement("iframe");
+            if (allow !== undefined)
+                frame.setAttribute("allow", allow);
+            frame.srcdoc = "<p>A frame</p>";
+            frame.addEventListener("load", () => resolve(frame), { once: true });
+            document.body.appendChild(frame);
+        });
+
+        await httpTestServer().withLock("display-capture", async () => {
+            internals.setNextDisplayCaptureSelection("window");
+
+            println(`without transient activation: ${await outcomeOf(navigator.mediaDevices.getDisplayMedia())}`);
+            for (const options of [
+                { video: false },
+                { video: false, audio: true },
+                { video: { advanced: [{ width: 320 }] } },
+                { video: { width: { min: 320 } } },
+                { video: { height: { exact: 240 } } },
+                { video: { frameRate: { min: 4 } } },
+                { video: { cursor: { exact: "never" } } },
+                { video: { displaySurface: "monitor" }, monitorTypeSurfaces: "exclude" },
+                { monitorTypeSurfaces: "invalid" },
+                { video: { width: { max: 0 } } },
+                { video: { height: { max: -1 } } },
+                { video: { frameRate: { max: 0 } } },
+                { video: { frameRate: { max: 0.5 } } },
+            ])
+                println(`${JSON.stringify(options)}: ${await request(options)}`);
+
+            const removedFrame = await loadedFrame();
+            const removedWindow = removedFrame.contentWindow;
+            removedWindow.focus();
+            removedWindow.internals.grantTransientActivation();
+            const mediaDevicesOfRemovedFrame = removedWindow.navigator.mediaDevices;
+            removedFrame.remove();
+            // NB: The handlers are of this realm, as a promise job of a document that is not fully active never runs.
+            println(`in a document that is not fully active: ${await outcomeOf(mediaDevicesOfRemovedFrame.getDisplayMedia())}`);
+
+            const unfocusedFrame = await loadedFrame();
+            println(`in a frame that does not have focus: ${await request({}, unfocusedFrame.contentWindow)}`);
+            unfocusedFrame.remove();
+
+            const disallowedFrame = await loadedFrame("display-capture 'none'");
+            disallowedFrame.contentWindow.focus();
+            println(`in a frame that may not capture a display: ${await request({}, disallowedFrame.contentWindow)}`);
+            disallowedFrame.remove();
+
+            println(`sessions: ${internals.displayCaptureSessionCount()}`);
+            window.focus();
+            println(`the request after them: ${await request()}`);
+            println(`no session once it stops: ${await waitForCondition(() => internals.displayCaptureSessionCount() === 0)}`);
+        });
+    });
+</script>

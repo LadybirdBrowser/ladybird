@@ -1,0 +1,2 @@
+a window whose capture fails: NotReadableError
+no session: true
