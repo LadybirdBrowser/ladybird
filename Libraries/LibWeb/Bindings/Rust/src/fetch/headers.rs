@@ -12,57 +12,20 @@ use core::ops::Deref;
 use std::rc::Rc;
 
 use ak::{Utf16String, Utf16StringUnits};
-use libhttp_rust::header::Header;
+use libhttp_rust::header::{Header, is_forbidden_request_header, is_forbidden_response_header_name};
 use libhttp_rust::header_list::{HeaderList, HeaderListView};
 use libhttp_rust::http::{is_header_name, is_header_value, normalize_header_value};
 use libjs_rust::api::{Gc, Object, Trace, Vm};
+use libwebcommon_rust::fetch::cors::{
+    is_no_cors_safelisted_request_header, is_no_cors_safelisted_request_header_name,
+    is_privileged_no_cors_request_header_name,
+};
 
 use crate::bindings::conversions::ByteString;
 use crate::bindings::interface::{Ref, Wrappable, allocate, implementation_of};
 use crate::bindings::iterable::{IterationKind, PairIterable};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
-
-unsafe extern "C" {
-    fn web_fetch_is_forbidden_request_header(name: ak::Span<'_, u8>, value: ak::Span<'_, u8>) -> bool;
-    fn web_fetch_is_forbidden_response_header_name(name: ak::Span<'_, u8>) -> bool;
-    fn web_fetch_is_no_cors_safelisted_request_header_name(name: ak::Span<'_, u8>) -> bool;
-    fn web_fetch_is_privileged_no_cors_request_header_name(name: ak::Span<'_, u8>) -> bool;
-    fn web_fetch_is_no_cors_safelisted_request_header(name: ak::Span<'_, u8>, value: ak::Span<'_, u8>) -> bool;
-    fn web_fetch_is_cors_safelisted_request_header(name: ak::Span<'_, u8>, value: ak::Span<'_, u8>) -> bool;
-}
-
-/// https://fetch.spec.whatwg.org/#forbidden-request-header
-pub(crate) fn is_forbidden_request_header(name: &[u8], value: &[u8]) -> bool {
-    // SAFETY: The name and the value are lent for the call.
-    unsafe { web_fetch_is_forbidden_request_header(ak::Span::new(name), ak::Span::new(value)) }
-}
-
-fn is_forbidden_response_header_name(name: &[u8]) -> bool {
-    // SAFETY: The name is lent for the call.
-    unsafe { web_fetch_is_forbidden_response_header_name(ak::Span::new(name)) }
-}
-
-fn is_no_cors_safelisted_request_header_name(name: &[u8]) -> bool {
-    // SAFETY: The name is lent for the call.
-    unsafe { web_fetch_is_no_cors_safelisted_request_header_name(ak::Span::new(name)) }
-}
-
-fn is_privileged_no_cors_request_header_name(name: &[u8]) -> bool {
-    // SAFETY: The name is lent for the call.
-    unsafe { web_fetch_is_privileged_no_cors_request_header_name(ak::Span::new(name)) }
-}
-
-fn is_no_cors_safelisted_request_header(name: &[u8], value: &[u8]) -> bool {
-    // SAFETY: The name and the value are lent for the call.
-    unsafe { web_fetch_is_no_cors_safelisted_request_header(ak::Span::new(name), ak::Span::new(value)) }
-}
-
-/// https://fetch.spec.whatwg.org/#cors-safelisted-request-header
-pub(crate) fn is_cors_safelisted_request_header(name: &[u8], value: &[u8]) -> bool {
-    // SAFETY: The name and the value are lent for the call.
-    unsafe { web_fetch_is_cors_safelisted_request_header(ak::Span::new(name), ak::Span::new(value)) }
-}
 
 /// The union (sequence<sequence<ByteString>> or record<ByteString, ByteString>) of Fetch/Headers.idl, whose members
 /// the bindings convert.

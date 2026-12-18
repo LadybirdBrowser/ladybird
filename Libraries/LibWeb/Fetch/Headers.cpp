@@ -5,8 +5,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibFetch/Fetch/Infrastructure/HTTP/CORS.h>
-#include <LibHTTP/Header.h>
 #include <LibHTTP/HeaderList.h>
 #include <LibWeb/Fetch/Headers.h>
 
@@ -19,14 +17,6 @@ void web_fetch_header_list_unref(HTTP::HeaderList*);
 bool web_fetch_header_list_get(HTTP::HeaderList const*, ReadonlyBytes name, void* bytes, void (*on_bytes)(void*, ReadonlyBytes));
 void web_fetch_header_list_append(HTTP::HeaderList*, ReadonlyBytes name, ReadonlyBytes value);
 bool web_fetch_header_list_for_each(HTTP::HeaderList const*, void* context, bool (*on_header)(void*, ReadonlyBytes name, ReadonlyBytes value));
-
-// Declared in Bindings/Rust/src/fetch/headers.rs.
-bool web_fetch_is_forbidden_request_header(ReadonlyBytes name, ReadonlyBytes value);
-bool web_fetch_is_forbidden_response_header_name(ReadonlyBytes name);
-bool web_fetch_is_no_cors_safelisted_request_header_name(ReadonlyBytes name);
-bool web_fetch_is_privileged_no_cors_request_header_name(ReadonlyBytes name);
-bool web_fetch_is_no_cors_safelisted_request_header(ReadonlyBytes name, ReadonlyBytes value);
-bool web_fetch_is_cors_safelisted_request_header(ReadonlyBytes name, ReadonlyBytes value);
 }
 
 HTTP::HeaderList* web_fetch_header_list_create()
@@ -61,36 +51,6 @@ bool web_fetch_header_list_for_each(HTTP::HeaderList const* header_list, void* c
             return false;
     }
     return true;
-}
-
-bool web_fetch_is_forbidden_request_header(ReadonlyBytes name, ReadonlyBytes value)
-{
-    return HTTP::is_forbidden_request_header(StringView { name }, StringView { value });
-}
-
-bool web_fetch_is_forbidden_response_header_name(ReadonlyBytes name)
-{
-    return HTTP::is_forbidden_response_header_name(StringView { name });
-}
-
-bool web_fetch_is_no_cors_safelisted_request_header_name(ReadonlyBytes name)
-{
-    return Infrastructure::is_no_cors_safelisted_request_header_name(StringView { name });
-}
-
-bool web_fetch_is_privileged_no_cors_request_header_name(ReadonlyBytes name)
-{
-    return Infrastructure::is_privileged_no_cors_request_header_name(StringView { name });
-}
-
-bool web_fetch_is_no_cors_safelisted_request_header(ReadonlyBytes name, ReadonlyBytes value)
-{
-    return Infrastructure::is_no_cors_safelisted_request_header(StringView { name }, StringView { value });
-}
-
-bool web_fetch_is_cors_safelisted_request_header(ReadonlyBytes name, ReadonlyBytes value)
-{
-    return Infrastructure::is_cors_safelisted_request_header(HTTP::Header { .name = ByteString { name }, .value = ByteString { value } });
 }
 
 }

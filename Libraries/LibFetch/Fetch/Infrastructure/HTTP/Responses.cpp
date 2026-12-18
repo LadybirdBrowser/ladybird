@@ -278,11 +278,11 @@ NonnullRefPtr<CORSFilteredResponse> CORSFilteredResponse::create(NonnullRefPtr<R
     // A CORS filtered response is a filtered response whose type is "cors" and header list excludes
     // any headers in internal response’s header list whose name is not a CORS-safelisted response-header
     // name, given internal response’s CORS-exposed header-name list.
-    Vector<StringView> cors_exposed_header_name_list;
+    Vector<ReadonlyBytes> cors_exposed_header_name_list;
     cors_exposed_header_name_list.ensure_capacity(internal_response->cors_exposed_header_name_list().size());
 
     for (auto const& header_name : internal_response->cors_exposed_header_name_list())
-        cors_exposed_header_name_list.unchecked_append(header_name);
+        cors_exposed_header_name_list.unchecked_append(header_name.bytes());
 
     auto header_list = HTTP::HeaderList::create();
     for (auto const& header : *internal_response->header_list()) {
