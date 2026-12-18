@@ -3142,36 +3142,6 @@ public:
             HTML::HTMLImageElement::repaint_images_associated_with_area(area_element);
     }
 
-    static Node* create_slider_shadow_tree(Node* host)
-    {
-        auto& host_element = as<Element>(*host);
-        auto& document = host_element.document();
-        auto shadow_root = ShadowRoot::create(document, host_element, ShadowRootMode::Closed);
-        shadow_root->set_user_agent_internal(true);
-        host_element.set_shadow_root(shadow_root);
-
-        auto bar = MUST(create_element(document, HTML::TagNames::div, Namespace::HTML));
-        MUST(shadow_root->append_child(*bar));
-        bar->set_associated_shadow_host_pseudo_element(CSS::PseudoElement::SliderTrack);
-
-        auto fill = MUST(create_element(document, HTML::TagNames::div, Namespace::HTML));
-        MUST(bar->append_child(*fill));
-        fill->set_associated_shadow_host_pseudo_element(CSS::PseudoElement::SliderFill);
-        return bar.ptr();
-    }
-
-    static void set_slider_fill_width(Node* fill, bool has_width, double percentage)
-    {
-        auto& fill_element = as<Element>(*fill);
-        // NB: The fill grows along the inline axis, so it follows the writing mode of its gauge.
-        if (!has_width) {
-            (void)MUST(fill_element.style()->remove_property(CSS::PropertyID::InlineSize));
-            return;
-        }
-        auto width = Utf16String::formatted("{}%", percentage);
-        MUST(fill_element.style()->set_property(CSS::PropertyID::InlineSize, width.utf16_view()));
-    }
-
     static void invalidate_style_after_validity_change(Node* element)
     {
         CSS::Invalidation::invalidate_style_after_validity_change(as<Element>(*element));
@@ -3680,54 +3650,11 @@ public:
         VERIFY_NOT_REACHED();
     }
 
-    static void marquee_step(Node* marquee, RustFFI::MarqueeStep step, double value, u64 generation)
+    static void marquee_step(Node* marquee, RustFFI::MarqueeStep step, u64 generation)
     {
         auto& element = as<HTML::HTMLElement>(*marquee);
         auto& document = element.document();
-        // The internal shadow tree holds its style, then the container, which holds the mover.
-        auto container = [&] -> Element& { return as<Element>(*element.shadow_root()->first_child()->next_sibling()); };
-        auto mover = [&] -> Element& { return as<Element>(*container().first_child()); };
         switch (step) {
-        case RustFFI::MarqueeStep::CreateShadowTree: {
-            auto shadow_root = ShadowRoot::create(document, element, ShadowRootMode::Closed);
-            shadow_root->set_user_agent_internal(true);
-            element.set_shadow_root(shadow_root);
-
-            // The container fills the content area, and a mover that runs horizontally is as wide as its contents
-            // laid out on one line.
-            auto style = MUST(create_element(document, HTML::TagNames::style, Namespace::HTML));
-            MUST(style->append_child(Text::create(document, R"~~~(
-        :host > div {
-            width: 100%;
-            height: 100%;
-        }
-        :host(:not([direction="up" i], [direction="down" i])) > div {
-            display: grid;
-            grid-template-columns: minmax(0, 1fr);
-        }
-        :host(:not([direction="up" i], [direction="down" i])) > div > div {
-            width: max-content;
-        }
-    )~~~"_utf16)));
-            MUST(shadow_root->append_child(style));
-
-            auto container = MUST(create_element(document, HTML::TagNames::div, Namespace::HTML));
-            auto mover = MUST(create_element(document, HTML::TagNames::div, Namespace::HTML));
-            MUST(mover->append_child(MUST(create_element(document, HTML::TagNames::slot, Namespace::HTML))));
-            MUST(container->append_child(mover));
-            MUST(shadow_root->append_child(container));
-            return;
-        }
-        case RustFFI::MarqueeStep::MoveHorizontally:
-            mover().set_attribute_value(HTML::AttributeNames::style, Utf16String::formatted("translate: {}px", value));
-            return;
-        case RustFFI::MarqueeStep::MoveVertically:
-            mover().set_attribute_value(HTML::AttributeNames::style, Utf16String::formatted("translate: 0 {}px", value));
-            return;
-        case RustFFI::MarqueeStep::ResetPosition:
-            if (element.shadow_root())
-                mover().remove_attribute(HTML::AttributeNames::style);
-            return;
         case RustFFI::MarqueeStep::ScheduleFrame:
             document.schedule_marquee_frame(element, generation);
             return;
@@ -3738,89 +3665,20 @@ public:
         VERIFY_NOT_REACHED();
     }
 
-    static Node* details_step(Node* details, RustFFI::DetailsStep step, bool flag)
+    static void details_step(Node* details, RustFFI::DetailsStep step)
     {
         auto& element = as<HTML::HTMLElement>(*details);
         auto& document = element.document();
         switch (step) {
-        case RustFFI::DetailsStep::CreateShadowTree: {
-            // https://html.spec.whatwg.org/multipage/rendering.html#the-details-and-summary-elements
-            // The details element is expected to have an internal shadow tree with three child elements:
-            auto shadow_root = ShadowRoot::create(document, element, ShadowRootMode::Closed);
-            shadow_root->set_user_agent_internal(true);
-            shadow_root->set_slot_assignment(SlotAssignmentMode::Manual);
-            element.set_shadow_root(shadow_root);
-
-            // - The first child element is a slot that is expected to take the details element's first summary
-            //   element child, if any. This element has a single child summary element called the default summary
-            //   which has text content that is implementation-defined (and probably locale-specific).
-            // OPTIMIZATION: Nearly every details element has a summary element child, which takes the place of the
-            //               default summary. So the default summary and the style element that styles it are made
-            //               only for an element that has no summary element child as it is prepared for style
-            //               computation, see CreateDefaultSummary below.
-            auto summary_slot = MUST(create_element(document, HTML::TagNames::slot, Namespace::HTML));
-            MUST(shadow_root->append_child(summary_slot));
-
-            // - The second child element is a slot that is expected to take the details element's remaining
-            //   descendants, if any. This element has no contents.
-            //   This element is expected to match the '::details-content' pseudo-element.
-            auto descendants_slot = MUST(create_element(document, HTML::TagNames::slot, Namespace::HTML));
-            MUST(shadow_root->append_child(descendants_slot));
-            descendants_slot->set_associated_shadow_host_pseudo_element(CSS::PseudoElement::DetailsContent);
-            return summary_slot.ptr();
-        }
-        case RustFFI::DetailsStep::CreateDefaultSummary: {
-            // NB: The default summary is the child of the first child element of the internal shadow tree, the slot
-            //     that takes the summary.
-            auto shadow_root = element.shadow_root();
-            auto& summary_slot = as<Element>(*shadow_root->first_child());
-            auto default_summary = MUST(create_element(document, HTML::TagNames::summary, Namespace::HTML));
-            MUST(default_summary->append_child(Text::create(document, "Details"_utf16)));
-            MUST(summary_slot.append_child(default_summary));
-
-            // - The third child element is either a link or style element with the following styles for the default
-            //   summary:
-            auto style = MUST(create_element(document, HTML::TagNames::style, Namespace::HTML));
-            auto style_text = Text::create(document, R"~~~(
-        :host summary {
-            display: list-item;
-            counter-increment: list-item 0;
-            list-style: disclosure-closed inside;
-        }
-        :host([open]) summary {
-            list-style-type: disclosure-open;
-        }
-    )~~~"_utf16);
-            MUST(style->append_child(style_text));
-            MUST(shadow_root->append_child(style));
-            return nullptr;
-        }
         case RustFFI::DetailsStep::DefaultSummaryMayBeNeeded:
             // NB: An element that has not arrived in the style engine yet is prepared for style computation as it
             //     arrives, see HTMLElement::prepare_for_style_computation().
             if (element.is_connected() && element.style_node_id() != 0)
                 document.style_computer().style_engine().note_element_awaiting_preparation_for_style_computation(element);
-            return nullptr;
-        case RustFFI::DetailsStep::UpdateShadowTreeStyle: {
-            // https://html.spec.whatwg.org/multipage/rendering.html#the-details-and-summary-elements:the-details-element-6
-            // This element is expected to have its style attribute set to "display: block; content-visibility: hidden;"
-            // when the details element does not have an open attribute. When it does have the open attribute, the style
-            // attribute is expected to be set to "display: block;".
-            auto shadow_root = element.shadow_root();
-            auto& descendants_slot = as<Element>(*shadow_root->first_child()->next_sibling());
-            if (flag) {
-                descendants_slot.set_attribute_value(HTML::AttributeNames::style, R"~~~(
-            display: block;
-        )~~~"_utf16);
-            } else {
-                descendants_slot.set_attribute_value(HTML::AttributeNames::style, R"~~~(
-            display: block;
-            content-visibility: hidden;
-        )~~~"_utf16);
-            }
-            shadow_root->set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::DetailsElementOpenedOrClosed);
-            return nullptr;
-        }
+            return;
+        case RustFFI::DetailsStep::ShadowTreeStyleChanged:
+            element.shadow_root()->set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::DetailsElementOpenedOrClosed);
+            return;
         }
         VERIFY_NOT_REACHED();
     }
@@ -4241,8 +4099,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .follow_the_hyperlink = RustDOMHooks::follow_the_hyperlink,
         .download_the_hyperlink = RustDOMHooks::download_the_hyperlink,
         .area_shape_changed = RustDOMHooks::area_shape_changed,
-        .create_slider_shadow_tree = RustDOMHooks::create_slider_shadow_tree,
-        .set_slider_fill_width = RustDOMHooks::set_slider_fill_width,
         .invalidate_style_after_validity_change = RustDOMHooks::invalidate_style_after_validity_change,
         .invalidate_style_after_form_control_left = [](Node* old_parent) { CSS::Invalidation::invalidate_style_after_form_control_left(*old_parent); },
         .is_fully_active = RustDOMHooks::is_fully_active,

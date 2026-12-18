@@ -7,8 +7,8 @@
 //! The marquee element, https://html.spec.whatwg.org/multipage/obsolete.html#the-marquee-element-2
 //!
 //! A marquee element keeps whether it's turned on, its loop index, and where its contents are in its payload, and takes
-//! each frame of its animation here. C++ builds its internal shadow tree, measures it, moves its contents, and runs the
-//! timer that calls the next frame, which the steps here reach through hooks.
+//! each frame of its animation here, where it also builds its internal shadow tree and moves its contents. C++ runs the
+//! rendering updates that call the next frame, which the steps here reach through hooks.
 
 use core::cell::Cell;
 
@@ -17,6 +17,8 @@ use libgc_api::Trace;
 use crate::dom::attributes::set_an_attribute_value;
 use crate::dom::cssom_view::{LayoutMetric, offset_size};
 use crate::dom::element::as_element;
+use crate::dom::element_factory;
+use crate::dom::element_factory::CreatedElementName;
 use crate::dom::element_objects::PayloadClass;
 use crate::dom::element_objects::RustPayload;
 use crate::dom::element_objects::payload_class;
@@ -25,15 +27,19 @@ use crate::dom::hooks::IsSubtreeRoot;
 use crate::dom::hooks::MarqueeStep;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
+use crate::dom::node_objects::create_text;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
 use crate::dom::strings::units_equal_ascii;
+use crate::html::html_element::remove_attribute;
+use crate::html::html_element::set_attribute_value;
 use crate::html::microsyntaxes::code_units;
 use crate::html::microsyntaxes::parse_integer;
 use crate::html::microsyntaxes::parse_non_negative_integer;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::has_attribute;
+use crate::html::select_rendering::append;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -258,7 +264,7 @@ fn cancel_pending_frame(main_thread: &mut MainThread<'_>, marquee: NodeRef) {
     let core = marquee_core(&marquee);
     core.frame_generation.set(core.frame_generation.get().wrapping_add(1));
     if core.frame_pending.replace(false) {
-        hooks::marquee_step(main_thread, marquee, MarqueeStep::CancelFrame, 0.0, 0);
+        hooks::marquee_step(main_thread, marquee, MarqueeStep::CancelFrame, 0);
     }
 }
 
@@ -271,7 +277,57 @@ fn schedule_frame_if_needed(main_thread: &mut MainThread<'_>, marquee: NodeRef) 
     }
     core.frame_pending.set(true);
     let generation = core.frame_generation.get();
-    hooks::marquee_step(main_thread, marquee, MarqueeStep::ScheduleFrame, 0.0, generation);
+    hooks::marquee_step(main_thread, marquee, MarqueeStep::ScheduleFrame, generation);
+}
+
+/// The style element of the internal shadow tree of a marquee element. The container fills the content area, and a mover
+/// that runs horizontally is as wide as its contents laid out on one line.
+const SHADOW_TREE_STYLE: &str = r#"
+        :host > div {
+            width: 100%;
+            height: 100%;
+        }
+        :host(:not([direction="up" i], [direction="down" i])) > div {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr);
+        }
+        :host(:not([direction="up" i], [direction="down" i])) > div > div {
+            width: max-content;
+        }
+    "#;
+
+/// Gives `marquee` its internal shadow tree, which it does not have yet: its style, then a container that fills its
+/// content box, holding the mover, which holds a slot for its children.
+fn create_shadow_tree(main_thread: &mut MainThread<'_>, marquee: NodeRef) {
+    let document = marquee.document();
+    let shadow_root = hooks::create_user_agent_shadow_root(main_thread, marquee, false);
+
+    let style = element_factory::create_html_element(main_thread, document, CreatedElementName::Style);
+    let style_text = create_text(
+        main_thread,
+        marquee,
+        ak::Utf16String::from_ascii(SHADOW_TREE_STYLE.as_bytes()),
+    );
+    append(main_thread, style, style_text);
+    append(main_thread, shadow_root, style);
+
+    let container = element_factory::create_html_element(main_thread, document, CreatedElementName::Div);
+    let mover = element_factory::create_html_element(main_thread, document, CreatedElementName::Div);
+    let slot = element_factory::create_html_element(main_thread, document, CreatedElementName::Slot);
+    append(main_thread, mover, slot);
+    append(main_thread, container, mover);
+    append(main_thread, shadow_root, container);
+}
+
+/// The mover of the internal shadow tree of `marquee`, which holds the slot for its children. The tree holds its style,
+/// then the container, which holds the mover.
+fn mover(marquee: NodeRef) -> NodeRef {
+    marquee
+        .shadow_root()
+        .and_then(|shadow_root| shadow_root.first_child())
+        .and_then(|style| style.next_sibling())
+        .and_then(|container| container.first_child())
+        .expect("the internal shadow tree of a marquee element holds the mover")
 }
 
 /// The insertion steps of marquee elements.
@@ -279,7 +335,7 @@ pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_node: N
     // OPTIMIZATION: Only a connected element is rendered and runs its animation, so the internal shadow tree is made as
     //               the element connects, which runs these steps again.
     if inserted_node.shadow_root().is_none() && inserted_node.is_connected() {
-        hooks::marquee_step(main_thread, inserted_node, MarqueeStep::CreateShadowTree, 0.0, 0);
+        create_shadow_tree(main_thread, inserted_node);
     }
     schedule_frame_if_needed(main_thread, inserted_node);
 }
@@ -315,7 +371,10 @@ pub(crate) fn attribute_change_steps(
         core.moved_from.set(None);
         core.extents.set(None);
         core.runs_forward.set(true);
-        hooks::marquee_step(main_thread, element, MarqueeStep::ResetPosition, 0.0, 0);
+        // Puts the mover back where its contents lay it out.
+        if element.shadow_root().is_some() {
+            remove_attribute(main_thread, mover(element), "style");
+        }
     }
     // A new speed moves the contents on from where they are.
     else if units_equal_ascii(local_name, "scrollamount")
@@ -435,12 +494,18 @@ pub(crate) fn run_frame(main_thread: &mut MainThread<'_>, marquee: NodeRef, gene
         }
     };
     core.position.set(Some(position));
-    let move_step = if direction.is_vertical() {
-        MarqueeStep::MoveVertically
+    let position_text = ak::float_format::format_f64(position);
+    let style = if direction.is_vertical() {
+        format!("translate: 0 {position_text}px")
     } else {
-        MarqueeStep::MoveHorizontally
+        format!("translate: {position_text}px")
     };
-    hooks::marquee_step(main_thread, marquee, move_step, position, 0);
+    set_attribute_value(
+        main_thread,
+        mover(marquee),
+        "style",
+        ak::Utf16String::from_ascii(style.as_bytes()),
+    );
 
     if position == end {
         // Once the animation has ended, the user agent is expected to increment the marquee current loop index.
