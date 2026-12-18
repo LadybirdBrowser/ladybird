@@ -31,5 +31,22 @@
         shadowRoot.adoptedStyleSheets = [second];
         shadowRoot.adoptedStyleSheets.unshift(first);
         println(`shadow unshift: ${getComputedStyle(shadowTarget).color}`);
+        const sheets = shadowRoot.adoptedStyleSheets;
+        sheets.push(first);
+        println(`last copy wins: ${getComputedStyle(shadowTarget).color}`);
+
+        sheets[0] = third;
+        sheets[1] = third;
+        sheets[0] = first;
+        println(`replace before last copy: ${getComputedStyle(shadowTarget).color}`);
+
+        sheets.pop();
+        println(`fall back to first copy: ${getComputedStyle(shadowTarget).color}`);
+
+        shadowRoot.adoptedStyleSheets = [first, second, first, third, second];
+        sheets.splice(2, 1);
+        println(`replace before repeated sheets: ${getComputedStyle(shadowTarget).color}`);
+        sheets.length = 3;
+        println(`truncate a repeated sheet: ${getComputedStyle(shadowTarget).color}`);
     });
 </script>
