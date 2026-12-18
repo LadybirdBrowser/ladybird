@@ -877,10 +877,16 @@ pub(crate) fn super_call_with_arguments(
     SlowPathControl::continue_at(return_pc)
 }
 
-/// Steps 7 to 12 of the evaluation of `super(...)`, after a SuperCall instruction, for the value the super constructor
-/// returned. An inline frame of a derived super constructor returns its this value (empty if super() was never called
-/// in it) for undefined, or what it returned otherwise, which steps 12 to 17 of its [[Construct]] check here.
-pub fn bind_this_from_super_call(vm: &Vm, pc: u32, values: &mut op::BindThisFromSuperCallValues) -> SlowPathControl {
+/// Steps 7 to 12 of the evaluation of `super(...)` (without step 12 if the constructor has instructions for it), after a
+/// SuperCall instruction, for the value the super constructor returned. An inline frame of a derived super constructor
+/// returns its this value (empty if super() was never called in it) for undefined, or what it returned otherwise, which
+/// steps 12 to 17 of its [[Construct]] check here.
+pub fn bind_this_from_super_call(
+    vm: &Vm,
+    pc: u32,
+    instruction: &op::BindThisFromSuperCall,
+    values: &mut op::BindThisFromSuperCallValues,
+) -> SlowPathControl {
     let result = values.result;
     if !result.is_object() {
         if result.is_empty() {
@@ -900,8 +906,14 @@ pub fn bind_this_from_super_call(vm: &Vm, pc: u32, values: &mut op::BindThisFrom
             &[],
         );
     }
-    if let Some(control) = bind_this_from_super_call_result(vm, pc, result.as_object()) {
-        return control;
+    let result = result.as_object();
+    let function = match bind_this_to_super_call_result(vm, pc, result) {
+        Ok(function) => function,
+        Err(control) => return control,
+    };
+    if instruction.initializes_instance_elements {
+        // 12. Perform ? InitializeInstanceElements(result, funcObj).
+        asm_try!(vm, pc, result.initialize_instance_elements(vm, function));
     }
     SlowPathControl::continue_at(pc + op::BindThisFromSuperCall::LENGTH)
 }
@@ -935,15 +947,19 @@ fn construct_for_super_call(
     })
 }
 
-/// Steps 7 to 12 of the evaluation of `super(...)` for `result`, what the super constructor returned. Returns the
-/// control of a thrown exception.
-fn bind_this_from_super_call_result(vm: &Vm, pc: u32, result: Gc<Object>) -> Option<SlowPathControl> {
-    let f = if let Some(function) = function_with_frame_as_this_environment(vm) {
+/// Steps 7 to 11 of the evaluation of `super(...)` for `result`, what the super constructor returned. Returns the
+/// constructor, or the control of a thrown exception.
+fn bind_this_to_super_call_result(
+    vm: &Vm,
+    pc: u32,
+    result: Gc<Object>,
+) -> Result<Gc<EcmascriptFunctionObject>, SlowPathControl> {
+    if let Some(function) = function_with_frame_as_this_environment(vm) {
         // OPTIMIZATION: BindThisValue() of the function environment, for a running function whose frame answers for
         //               it. The empty this value of the frame means that the binding is not initialized.
         let frame = vm.running_execution_context_ref();
         if !frame.this_value.get().is_empty() {
-            return Some(throw_error(
+            return Err(throw_error(
                 vm,
                 pc,
                 ErrorKind::ReferenceError,
@@ -952,7 +968,7 @@ fn bind_this_from_super_call_result(vm: &Vm, pc: u32, result: Gc<Object>) -> Opt
             ));
         }
         frame.this_value.set(Value::from_object(result));
-        function
+        Ok(function)
     } else {
         // 7. Let thisER be GetThisEnvironment().
         // 8. Assert: thisER is a Function Environment Record.
@@ -961,23 +977,13 @@ fn bind_this_from_super_call_result(vm: &Vm, pc: u32, result: Gc<Object>) -> Opt
             .expect("super() runs in a function environment");
         // 9. Perform ? BindThisValue(thisER, result).
         if let Err(throw) = this_environment.bind_this_value(vm, Value::from_object(result)) {
-            return Some(handle_asm_exception(vm, pc, throw.value()));
+            return Err(handle_asm_exception(vm, pc, throw.value()));
         }
-        as_ecmascript_function_object(this_environment.function_object())
-            .expect("super() runs in an ECMAScript function")
-    };
-    // 10. Let funcObj be thisER.[[FunctionObject]].
-    // 11. Assert: funcObj is an ECMAScript function object.
-    // 12. Perform ? InitializeInstanceElements(result, funcObj).
-    // NB: JIT code initializes objects of the shape it always had here like this does (see
-    //     EcmascriptFunctionObject::instance_elements_shape()).
-    if f.has_class_data() {
-        f.record_instance_elements_shape(vm, result.shape());
+        // 10. Let funcObj be thisER.[[FunctionObject]].
+        // 11. Assert: funcObj is an ECMAScript function object.
+        Ok(as_ecmascript_function_object(this_environment.function_object())
+            .expect("super() runs in an ECMAScript function"))
     }
-    if let Err(throw) = result.initialize_instance_elements(vm, f) {
-        return Some(handle_asm_exception(vm, pc, throw.value()));
-    }
-    None
 }
 
 /// Step 3.a of DefineField, for the field at an index of the running class constructor.

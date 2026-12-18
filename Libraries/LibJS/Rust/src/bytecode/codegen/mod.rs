@@ -75,7 +75,11 @@ pub fn compile_function(
     let function = NodeId(node);
     let flags = script.index.flags[row.0 as usize];
     use libjs_parser::columns::function_flag::*;
-    if let Some(instance_elements) = &payload.instance_elements {
+    generator.instance_elements = payload.instance_elements.as_deref();
+    // NB: A derived constructor has no `this` to add them to until super() returns.
+    if let Some(instance_elements) = generator.instance_elements
+        && flags & DERIVED_CONSTRUCTOR == 0
+    {
         generator.current_source_offset = crate::bytecode::source_map::SourceOffset(script.index.start[row.0 as usize]);
         generator.value_of_this();
         let (this_argument, _) = generator.pop_operand();
@@ -95,11 +99,7 @@ pub fn compile_function(
             .sweep_parameters(function)
             .and_then(|()| sweep::sweep_function_body(&mut generator, function))
     };
-    swept.map(|()| {
-        let mut function = generator.finish_function();
-        function.metadata.uses_this |= payload.instance_elements.is_some();
-        function
-    })
+    swept.map(|()| generator.finish_function())
 }
 
 /// What a compile needs to know of a program, which `compile.rs` works out.

@@ -264,10 +264,7 @@ impl Generator<'_> {
                 element_keys.push(operand);
             }
             let class_element = self.pending_class_element(element_data);
-            // NB: BindThisFromSuperCall adds the elements of derived classes.
-            if super_class.is_none() {
-                note_instance_element(&mut instance_elements, &class_element);
-            }
+            note_instance_element(&mut instance_elements, &class_element);
             class_elements.push(class_element);
         }
 
@@ -409,6 +406,19 @@ impl Generator<'_> {
         }
     }
 
+    /// Steps 7 to 12 of the evaluation of `super(...)`, for what the super constructor returned.
+    pub(super) fn bind_this_from_super_call(&mut self, result: Operand) {
+        // NB: Other code that calls super() does not know the class.
+        let is_constructor = self.is_derived_constructor();
+        self.put(op::BindThisFromSuperCall {
+            result,
+            initializes_instance_elements: !is_constructor,
+        });
+        if is_constructor && let Some(instance_elements) = self.instance_elements {
+            self.initialize_instance_elements(result, instance_elements);
+        }
+    }
+
     // 7.3.34 InitializeInstanceElements ( O, constructor ), https://tc39.es/ecma262/#sec-initializeinstanceelements
     /// The running function is the constructor.
     pub(super) fn initialize_instance_elements(&mut self, object: Operand, elements: &InstanceElements) {
@@ -535,7 +545,7 @@ impl Generator<'_> {
             dst,
             super_constructor,
         });
-        self.put(op::BindThisFromSuperCall { result: dst });
+        self.bind_this_from_super_call(dst);
         self.put(op::Return { value: dst });
     }
 

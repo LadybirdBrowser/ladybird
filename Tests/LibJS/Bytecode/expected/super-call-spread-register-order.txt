@@ -21,7 +21,7 @@ block0:
   [  3c] End value:reg5
 
 
-C$effda85f super-call-spread-register-order.js:2:17
+C$9fd1694e super-call-spread-register-order.js:2:17
   Registers: 7
   Blocks:    1
   Constants:
@@ -34,5 +34,5 @@ block0:
   [   9] NewArray dst:reg6
   [   c] ArrayAppend dst:reg6, src:arg0, is_spread:true
   [  10] SuperCallWithArgumentArray call_feedback:0, dst:reg5, super_constructor:reg5, arguments:reg6
-  [  16] BindThisFromSuperCall result:reg5
-  [  18] End value:Undefined
+  [  16] BindThisFromSuperCall result:reg5, initializes_instance_elements:false
+  [  19] End value:Undefined

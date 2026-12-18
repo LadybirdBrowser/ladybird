@@ -256,13 +256,12 @@ fn calls_super_once_before_returning(callee: &Function<'_>, work: &Zone) -> bool
     }
     let mut super_call_result = None;
     let mut bound_this_at = None;
-    let mut previous_opcode = None;
+    let mut result_is_this = false;
     for instruction in callee.instructions {
         let opcode = instruction.instruction.opcode();
-        // NB: Then nothing changed what super() returned.
-        let follows_bind_this =
-            previous_opcode == Some(OpCode::BindThisFromSuperCall) && !jump_targets.contains(&instruction.pc);
-        previous_opcode = Some(opcode);
+        if jump_targets.contains(&instruction.pc) {
+            result_is_this = false;
+        }
         let called_super = super_call_result.is_some();
         if bound_this_at.is_none() {
             // NB: The instructions up to the BindThisFromSuperCall run once, one after the other.
@@ -276,8 +275,12 @@ fn calls_super_once_before_returning(callee: &Function<'_>, work: &Zone) -> bool
                 _ => {}
             }
             match instruction.instruction {
-                Instruction::BindThisFromSuperCall { result } if Some(result) == super_call_result => {
+                Instruction::BindThisFromSuperCall {
+                    result,
+                    initializes_instance_elements: false,
+                } if Some(result) == super_call_result => {
                     bound_this_at = Some(instruction.pc);
+                    result_is_this = true;
                     continue;
                 }
                 _ => {}
@@ -299,13 +302,16 @@ fn calls_super_once_before_returning(callee: &Function<'_>, work: &Zone) -> bool
             SlotKind::Constant(index) => {
                 callee.snapshot[callee.executable.constants].get(index as usize) == Some(&value::UNDEFINED)
             }
-            _ => follows_bind_this && Some(value) == super_call_result,
+            _ => result_is_this && Some(value) == super_call_result,
         };
         match instruction.instruction {
             Instruction::Return { value } | Instruction::End { value } if !returns_undefined_or_this(value) => {
                 return false;
             }
-            _ => {}
+            // NB: The fields of the class leave what super() returned where it is.
+            Instruction::AddPrivateMethods { .. } | Instruction::DefineField { .. } => {}
+            Instruction::CallFieldInitializer { dst, .. } if Some(dst) != super_call_result => {}
+            _ => result_is_this = false,
         }
         if matches!(
             opcode,
@@ -1974,128 +1980,8 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
     }
 
     /// `BindThisFromSuperCall` in an inlined construct of a derived
-    /// constructor whose fields JIT code can define (see
-    /// `ExecutableSnapshot::derived_instance_fields`), whose `this` is still
-    /// empty there and whose super() created `this` in the graph: binds it
-    /// and defines the fields after checking that `this` has the shape they
-    /// start from. Returns false, having built nothing, otherwise.
-    pub(super) fn try_build_bind_this_defining_fields(&mut self, result: Operand) -> Result<bool, CompileFailure> {
-        if self
-            .function
-            .inline
-            .as_ref()
-            .and_then(InlineCall::derived_construct)
-            .is_none()
-            || !self.may_speculate(ExitKind::BadShape)
-        {
-            return Ok(false);
-        }
-        let Some(fields) = self.function.executable.derived_instance_fields else {
-            return Ok(false);
-        };
-        let snapshot = self.snapshot;
-        let added_fields = &snapshot[fields.fields];
-        let this_register = Operand::from_raw(THIS_VALUE_REGISTER);
-        let this_value = self.read(this_register)?;
-        if self.graph.constant_value(this_value) != Some(value::EMPTY) {
-            return Ok(false);
-        }
-        let object = self.read(result)?;
-        let added_count = added_fields.iter().map(|(offset, _, _)| offset + 1).max().unwrap_or(0);
-        if !self.try_reserve_properties(object, added_count) {
-            return Ok(false);
-        }
-
-        // NB: The shape check exits before `this` is bound, to the BindThisFromSuperCall in the interpreter.
-        let object = self.check_shapes(
-            object,
-            &[ShapeCheck {
-                shape: fields.shape,
-                dictionary_generation: None,
-            }],
-        );
-        // 13.3.7.1 Runtime Semantics: Evaluation, https://tc39.es/ecma262/#sec-super-keyword-runtime-semantics-evaluation
-        // 9. Perform ? BindThisValue(thisER, result).
-        // NB: The result of the inlined construct is its `this`, an object.
-        self.write(this_register, object)?;
-        // 10. Let funcObj be thisER.[[FunctionObject]].
-        // 11. Assert: funcObj is an ECMAScript function object.
-        // 12. Perform ? InitializeInstanceElements(result, funcObj).
-        // NB: The fields have literal values, so this cannot throw, and since `this` has the shape the fields start
-        //     from (checked above), which allows extensions and has none of their names, each field adds its property
-        //     or sets the value of an earlier field of the same name.
-        for (offset, value, added) in added_fields.iter().copied() {
-            let value = self.constant(value);
-            match added {
-                Some(shape) => {
-                    self.embed(shape);
-                    let address = self.cell_address(object);
-                    self.emit(
-                        Op::AddNamed {
-                            offset,
-                            shape,
-                            property_count: offset + 1,
-                        },
-                        &[object, value, address],
-                        None,
-                    );
-                }
-                None => self.store_named_holding(object, offset, value, true),
-            }
-        }
-        // 13. Return result.
-        Ok(true)
-    }
-
-    /// `BindThisFromSuperCall` in an inlined construct of a derived
-    /// constructor with fields or private methods, whose `this` is still
-    /// empty there (see `calls_super_once_before_returning()`): its slow
-    /// path, which runs in the published frames of the inlined calls, binds
-    /// `this` and initializes the instance elements. Its result is `this`
-    /// once it continues. Returns `None` for other constructors.
-    pub(super) fn try_build_bind_this_initializing_instance_elements(
-        &mut self,
-        instruction: &Instruction,
-        result: Operand,
-    ) -> Result<Option<Flow>, CompileFailure> {
-        if self
-            .function
-            .inline
-            .as_ref()
-            .and_then(InlineCall::derived_construct)
-            .is_none()
-            || !self.function.executable.has_instance_elements
-        {
-            return Ok(None);
-        }
-        let this_register = Operand::from_raw(THIS_VALUE_REGISTER);
-        let this_value = self.read(this_register)?;
-        if self.graph.constant_value(this_value) != Some(value::EMPTY) {
-            return Err(CompileFailure::InvalidBytecode {
-                pc: self.function.pc,
-                reason: "super() of an inlined derived construct with this bound",
-            });
-        }
-        let invalid = CompileFailure::InvalidBytecode {
-            pc: self.function.pc,
-            reason: "BindThisFromSuperCall has no slow path call",
-        };
-        let info = super::handling::handling(OpCode::BindThisFromSuperCall)
-            .generic()
-            .ok_or(invalid)?;
-        // NB: The published frame of the derived constructor has the empty this value of the frame state, which the
-        //     slow path binds.
-        let flow = self.try_build_slow_path_call(instruction, info)?.ok_or(invalid)?;
-        // 13.3.7.1 Runtime Semantics: Evaluation, https://tc39.es/ecma262/#sec-super-keyword-runtime-semantics-evaluation
-        // 9. Perform ? BindThisValue(thisER, result).
-        let result = self.read(result)?;
-        self.write(this_register, result)?;
-        Ok(Some(flow))
-    }
-
-    /// `BindThisFromSuperCall` in an inlined construct of a derived
     /// constructor, whose `this` is still empty there (see
-    /// `calls_super_once_before_returning()`) and which has no fields.
+    /// `calls_super_once_before_returning()`).
     pub(super) fn try_build_bind_this_from_super_call(&mut self, result: Operand) -> Result<bool, CompileFailure> {
         if self
             .function
@@ -2124,7 +2010,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         // 10. Let funcObj be thisER.[[FunctionObject]].
         // 11. Assert: funcObj is an ECMAScript function object.
         // 12. Perform ? InitializeInstanceElements(result, funcObj).
-        // NB: The derived constructor has no fields or private methods.
+        // NB: The instructions that follow do this.
         // 13. Return result.
         Ok(true)
     }

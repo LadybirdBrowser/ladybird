@@ -1,8 +1,8 @@
 // REQUIRES: inline-allocation
 // A construct of a base constructor adds its fields to the `this` it creates without a check of its shape. A derived
-// constructor with literal fields adds them to `this` once it checked the shape they start from. One with private
-// methods initializes its instance elements through the slow path of BindThisFromSuperCall, in the published frames of
-// the inlined construct. A constructor that is not inlined adds its fields through the property lookup caches.
+// constructor adds its fields to the `this` that super() returned, without a check of its shape either, also if it is a
+// default constructor. Private methods are added through a slow path, in the published frames of the inlined construct.
+// A constructor that is not inlined adds its fields through the property lookup caches.
 
 class A {
     a = 1;
@@ -23,6 +23,10 @@ class C extends A {
         super(x);
     }
 }
+class E extends A {
+    c = 3;
+    #d = [];
+}
 class D {
     a = 1;
     #b = 2;
@@ -39,6 +43,9 @@ function makeDerived(i) {
 function makeDerivedWithPrivateMethod(i) {
     return new C(i).x;
 }
+function makeDefaultDerived(i) {
+    return new E(i).x;
+}
 function makeWithPrivateField() {
     return new D().b();
 }
@@ -46,16 +53,19 @@ jit.prepare(D);
 jit.prepare(makeBase);
 jit.prepare(makeDerived);
 jit.prepare(makeDerivedWithPrivateMethod);
+jit.prepare(makeDefaultDerived);
 jit.prepare(makeWithPrivateField);
 for (let i = 0; i < 10; ++i) {
     makeBase(i);
     makeDerived(i);
     makeDerivedWithPrivateMethod(i);
+    makeDefaultDerived(i);
     makeWithPrivateField();
 }
 jit.compile(makeBase);
 jit.compile(makeDerived);
 jit.compile(makeDerivedWithPrivateMethod);
+jit.compile(makeDefaultDerived);
 jit.compile(makeWithPrivateField);
 jit.compile(D);
 
@@ -74,18 +84,37 @@ jit.compile(D);
 // CHECK-NOT: CallConstruct
 // CHECK-NOT: SuperCall
 // CHECK: AllocateObject
-// CHECK: AddNamed
-// CHECK: AddNamed
-// CHECK: CheckShape
-// CHECK: AddNamed
 // CHECK-NOT: BindThisFromSuperCall
 // CHECK-NOT: CallConstruct
+// CHECK-PASS: check elimination
+// CHECK: AllocateObject
+// CHECK-NOT: CheckShape
+// CHECK: AddNamed +0
+// CHECK-NOT: CheckShape
+// CHECK: AddNamed +1
+// CHECK-NOT: CheckShape
+// CHECK: AddNamed +2
+// CHECK-NOT: CheckShape
+// CHECK: AddNamed +3
+// CHECK-NOT: CheckShape
 
 // CHECK-FUNCTION: makeDerivedWithPrivateMethod
 // CHECK-PASS: graph building
 // CHECK-NOT: CallConstruct
 // CHECK: AllocateObject
-// CHECK: CallSlowPath BindThisFromSuperCall
+// CHECK-NOT: BindThisFromSuperCall
+// CHECK: CallSlowPath AddPrivateMethods
+// CHECK-NOT: CallConstruct
+
+// CHECK-FUNCTION: makeDefaultDerived
+// CHECK-PASS: graph building
+// CHECK-NOT: CallConstruct
+// CHECK-NOT: SuperCall
+// CHECK: AllocateObject
+// CHECK: AddNamed +3
+// CHECK-NOT: BindThisFromSuperCall
+// CHECK: AllocateArray
+// CHECK: AddNamed +4
 // CHECK-NOT: CallConstruct
 
 // CHECK-FUNCTION: makeWithPrivateField

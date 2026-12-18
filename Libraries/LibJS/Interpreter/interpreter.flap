@@ -4294,8 +4294,10 @@ handler SuperCallWithForwardedArguments(
     super_constructor: Operand
 ) @cold = call_slow_path(super_call_with_forwarded_arguments);
 
+# `initializes_instance_elements` is false if the instructions that follow do that.
 handler BindThisFromSuperCall(
-    result: Operand
+    result: Operand,
+    initializes_instance_elements: bool
 ) @cold = call_slow_path(bind_this_from_super_call);
 
 handler NewObject(
