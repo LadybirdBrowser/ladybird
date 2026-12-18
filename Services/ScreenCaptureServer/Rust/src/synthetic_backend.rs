@@ -5,11 +5,13 @@
  */
 
 // Sources that need no screen, which a headless browser and the tests capture, each filled with a colour of its own.
+// A source that the user chose elsewhere is the synthetic one of its kind, by the label that it was chosen by.
 
 use crate::backend::{
-    Backend, CancelledSelection, CaptureStream, CompletedSelection, FRAME_STORAGE_PER_STREAM, OpenStreamError,
-    PendingSelection, SelectedSource, Selection, SelectionCompletion, SelectionError, SelectionOptions, SourceEnd,
-    StreamConfiguration, StreamSink, SurfaceKind, SyntheticSelection, TestHooks,
+    Backend, CancelledSelection, CaptureStream, ChosenSource, CompletedSelection, FRAME_STORAGE_PER_STREAM,
+    OpenStreamError, PendingSelection, SelectedSource, Selection, SelectionCompletion, SelectionError,
+    SelectionOptions, SelectionResult, SourceEnd, StreamConfiguration, StreamSink, SurfaceKind, SyntheticSelection,
+    TestHooks,
 };
 use crate::frame_rate::frame_interval;
 use crate::scaling::scaled_frame_size;
@@ -178,6 +180,12 @@ impl Backend for SyntheticBackend {
         };
         completion(Ok(self.selected(kind, label.to_string())));
         Box::new(CompletedSelection)
+    }
+
+    // NB: The payload names a source of the platform, of which there is none here.
+    fn use_chosen_source(&mut self, source: &ChosenSource) -> SelectionResult {
+        let label = String::from_utf8_lossy(source.label.as_bytes()).into_owned();
+        Ok(self.selected(source.kind, label))
     }
 
     fn test_hooks(&mut self) -> Option<&mut dyn TestHooks> {

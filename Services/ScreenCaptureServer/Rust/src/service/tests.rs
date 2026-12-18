@@ -10,7 +10,7 @@ use crate::backend::{
     StreamConfiguration, SurfaceKind, SyntheticSelection, TestHooks, UnavailableBackend,
 };
 use crate::ipc_types::{
-    ScreenCapture_SelectionOptions, ScreenCapture_StreamOpenFailure,
+    ScreenCapture_ChosenSource, ScreenCapture_SelectionOptions, ScreenCapture_StreamOpenFailure,
     screen_capture_server::messages as renderer_messages, screen_capture_server_control::messages as hub_messages,
 };
 use crate::synthetic_backend::{
@@ -241,6 +241,14 @@ fn offering_both() -> ScreenCapture_SelectionOptions {
     ScreenCapture_SelectionOptions {
         offer_monitors: true,
         offer_windows: true,
+    }
+}
+
+fn chosen(kind: SurfaceKind, label: &str) -> ScreenCapture_ChosenSource {
+    ScreenCapture_ChosenSource {
+        kind,
+        label: label.into(),
+        platform_payload: Vec::new(),
     }
 }
 
@@ -685,6 +693,97 @@ fn a_server_without_a_way_to_capture_says_so() {
         expect_selection_failed(harness.next_hub_message()),
         (1, ScreenCapture_SelectionFailure::NotAvailable)
     );
+}
+
+#[test]
+fn a_source_chosen_elsewhere_is_taken_as_selected_by_its_label() {
+    let mut harness = Harness::new();
+    harness.connect_renderer();
+    harness.hub.post(hub_messages::UseChosenSource {
+        session_id: 1,
+        source: chosen(SurfaceKind::Window, "Notes"),
+    });
+    assert_eq!(
+        expect_source_selected(harness.next_hub_message()),
+        (1, SurfaceKind::Window, "Notes".to_string())
+    );
+    // The synthetic backend has no use for what names a source of the platform.
+    harness.hub.post(hub_messages::UseChosenSource {
+        session_id: 2,
+        source: ScreenCapture_ChosenSource {
+            platform_payload: vec![0x2a; 8],
+            ..chosen(SurfaceKind::Monitor, "Screen 1")
+        },
+    });
+    assert_eq!(
+        expect_source_selected(harness.next_hub_message()),
+        (2, SurfaceKind::Monitor, "Screen 1".to_string())
+    );
+
+    // Its streams capture the synthetic source of its kind, until Hub ends it as it ends a selected one.
+    assert_eq!(harness.open_stream(1, 1, unconstrained()), SurfaceKind::Window);
+    harness.tick();
+    let frame = harness.next_frame();
+    assert_eq!(frame.size, WINDOW_SIZE);
+    assert_eq!(frame.colors, [WINDOW_COLOR, WINDOW_COLOR]);
+    harness.hub.post(hub_messages::EndSession { session_id: 1 });
+    assert_eq!(expect_stream_ended(harness.next_renderer_message()), 1);
+    assert_eq!(
+        expect_session_ended(harness.next_hub_message()),
+        (1, SessionEndReason::EndedByHub)
+    );
+    assert_eq!(harness.open_stream(2, 2, unconstrained()), SurfaceKind::Monitor);
+}
+
+#[test]
+fn a_server_whose_platform_selects_in_its_own_picker_refuses_a_chosen_source() {
+    let mut harness = Harness::with_backend(Box::new(UnavailableBackend));
+    harness.hub.post(hub_messages::UseChosenSource {
+        session_id: 1,
+        source: chosen(SurfaceKind::Window, "Notes"),
+    });
+    assert_eq!(
+        expect_selection_failed(harness.next_hub_message()),
+        (1, ScreenCapture_SelectionFailure::NotAvailable)
+    );
+}
+
+#[test]
+fn chosen_sources_share_the_bound_and_the_ids_of_selected_ones() {
+    let mut harness = Harness::new();
+    for session_id in 1..=MAX_LIVE_SESSIONS as u64 {
+        harness.start_pending_selection(session_id);
+    }
+    let one_too_many = MAX_LIVE_SESSIONS as u64 + 1;
+    harness.hub.post(hub_messages::UseChosenSource {
+        session_id: one_too_many,
+        source: chosen(SurfaceKind::Monitor, "Screen 1"),
+    });
+    assert_eq!(
+        expect_selection_failed(harness.next_hub_message()),
+        (one_too_many, ScreenCapture_SelectionFailure::Failed)
+    );
+
+    harness.hub.post(hub_messages::CancelSelection { session_id: 1 });
+    expect_selection_failed(harness.next_hub_message());
+    harness.hub.post(hub_messages::UseChosenSource {
+        session_id: one_too_many + 1,
+        source: chosen(SurfaceKind::Monitor, "Screen 1"),
+    });
+    expect_source_selected(harness.next_hub_message());
+
+    // A session that was answered stays as it is when Hub cancels it.
+    harness.hub.post(hub_messages::CancelSelection {
+        session_id: one_too_many + 1,
+    });
+    harness.assert_hub_heard_nothing_more();
+
+    // An id that a selection used is not used again for a chosen source.
+    harness.hub.post(hub_messages::UseChosenSource {
+        session_id: 2,
+        source: chosen(SurfaceKind::Monitor, "Screen 1"),
+    });
+    harness.wait_until_server_ends();
 }
 
 #[test]

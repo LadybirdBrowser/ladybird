@@ -9,6 +9,9 @@ endpoint ScreenCaptureServerControl
     // Hub chooses each session id, which it never uses again. The selection is answered with source_selected or
     // selection_failed.
     start_selection(u64 session_id, ScreenCapture::SelectionOptions options) =|
+    // Starts a session as start_selection does, of a source that the user chose elsewhere rather than one that the server
+    // has the user select, and is answered the same way.
+    use_chosen_source(u64 session_id, ScreenCapture::ChosenSource source) =|
     // A pending selection is answered with selection_failed, as cancelled by Hub, once the user is no longer asked:
     // nothing takes a picker of the system down, so that is when the user answers it. A selection that was answered
     // already is left as it is.
