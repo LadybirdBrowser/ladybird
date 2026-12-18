@@ -54,7 +54,8 @@ use crate::html::structured_serialize::{
     TransferListEntry, structured_deserialize_with_transfer, structured_serialize_with_transfer,
 };
 use crate::html::window_or_worker_global_scope::{
-    GlobalScopeObject, GlobalScopeString, global_scope_object, global_scope_string, wrapped_global_scope_object,
+    GlobalScopeObject, GlobalScopeString, global_scope_object, global_scope_string, objects_of_global_scope,
+    wrapped_global_scope_object,
 };
 use crate::request_idle_callback::idle_callbacks;
 use crate::request_idle_callback::idle_request::IdleRequestOptions;
@@ -680,12 +681,14 @@ pub(crate) fn set_name(this: &DomEventTarget, _: &BrandedCallContext<'_>, value:
 
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-status
 pub(crate) fn status(this: &DomEventTarget, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-    Ok(global_scope_string(this, cx, GlobalScopeString::WindowStatus))
+    // the status attribute on the Window object must, on getting, return the last string it was set to
+    Ok(objects_of_global_scope(this, cx.vm()).status.borrow().clone())
 }
 
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-status
-pub(crate) fn set_status(this: &DomEventTarget, _: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
-    set_string(this, GlobalScopeString::WindowStatus, &value);
+pub(crate) fn set_status(this: &DomEventTarget, cx: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
+    // on setting, must set itself to the new value.
+    *objects_of_global_scope(this, cx.vm()).status.borrow_mut() = value;
     Ok(())
 }
 

@@ -20,7 +20,9 @@ use crate::bindings::conversions::UsvString;
 use crate::bindings::cpp_cell::vm_of_cell;
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
 use crate::bindings::event_target::{CppEventTarget, current_high_resolution_time};
-use crate::bindings::global_object::is_dedicated_worker_global_scope;
+use crate::bindings::global_object::{
+    is_dedicated_worker_global_scope, window_from_global_object, worker_global_scope_from_global_object,
+};
 use crate::bindings::interface::{Ref, wrap};
 use crate::bindings::lent_string::LentUtf16String;
 use crate::bindings::world::{StoredValue, with_call_context};
@@ -28,6 +30,7 @@ use crate::dom::event::EventInit;
 use crate::html::error_event::{ErrorEvent, ErrorEventInit};
 use crate::html::fetching::settings_object_of_script;
 use crate::html::scripts::javascript_state_of;
+use crate::html::window_or_worker_global_scope::global_scope_objects;
 use crate::webdriver::bidi::error_reporting_steps;
 use crate::webidl::dom_exception::DOMExceptionFields;
 
@@ -41,7 +44,6 @@ unsafe extern "C" {
     /// Sets the in error reporting mode of the global, the wrappable of a global object or null, if it is a Window or a
     /// WorkerGlobalScope. When entering the mode, returns its EventTarget if it was not in the mode already, and null
     /// otherwise.
-    fn web_html_set_in_error_reporting_mode(global: *mut c_void, enter: bool) -> *mut c_void;
 
     /// Reports the exception of the DedicatedWorkerGlobalScope to its page, which tells the Worker object of the
     /// worker. Lends the strings for the call.
@@ -368,11 +370,19 @@ pub(crate) fn report_an_exception(
     // 6. If global is not in error reporting mode:
     // NB: WorkletGlobalScope's IDL interface does not inherit from EventTarget, so nothing can observe its in error
     //     reporting mode and only Window and WorkerGlobalScope keep one.
-    // 1. Set global's in error reporting mode to true.
-    let global_wrappable = wrappable_of(&global).map_or(core::ptr::null_mut(), NonNull::as_ptr);
-    // SAFETY: The global object keeps its wrappable alive.
-    let event_target = unsafe { web_html_set_in_error_reporting_mode(global_wrappable, true) };
-    if !event_target.is_null() {
+    let global_scope = match window_from_global_object(global) {
+        Some(window) => Some(window.as_event_target()),
+        None => worker_global_scope_from_global_object(global).map(|global_scope| global_scope.as_event_target()),
+    };
+    let objects = global_scope
+        .as_ref()
+        .map(|_| global_scope_objects(vm, settings_object_of_realm(vm, realm).realm()));
+    if let (Some(global_scope), Some(objects)) = (global_scope, objects)
+        && !objects.in_error_reporting_mode.get()
+    {
+        // 1. Set global's in error reporting mode to true.
+        objects.in_error_reporting_mode.set(true);
+
         // 2. If global implements EventTarget, then set notHandled to the result of firing an event named
         //    error at global, using ErrorEvent, with the cancelable attribute initialized to true, and
         //    additional attributes initialized according to errorInfo.
@@ -381,12 +391,10 @@ pub(crate) fn report_an_exception(
         //     to the listeners of the wrapper world of that realm: script of another world must not see what that
         //     script threw, nor where.
         event.set_for_world_of(realm);
-        // SAFETY: LibWeb returns the live EventTarget of the global object.
-        not_handled = unsafe { CppEventTarget::from_raw(event_target) }.dispatch_event(event);
+        not_handled = global_scope.dispatch_event(event);
 
         // 3. Set global's in error reporting mode to false.
-        // SAFETY: As above.
-        unsafe { web_html_set_in_error_reporting_mode(global_wrappable, false) };
+        objects.in_error_reporting_mode.set(false);
     }
 
     // 7. If notHandled is true:

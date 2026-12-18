@@ -31,14 +31,10 @@ use crate::bindings::{Exception, WebIdlResult};
 use crate::html::message_event::{MessageEvent, MessageEventInit};
 use crate::html::structured_serialize::message_record::MessageRecord;
 use crate::html::structured_serialize::{structured_deserialize_message, structured_serialize_for_message};
+use crate::html::window_or_worker_global_scope::global_scope_objects;
 use crate::storage_api::storage_key::{StorageKey, obtain_a_storage_key_for_non_storage_purposes};
 
 unsafe extern "C" {
-    fn web_html_broadcast_channel_set_strongly_referenced(
-        settings_object: *mut c_void,
-        event_target: *mut c_void,
-        strongly_referenced: bool,
-    );
     fn web_html_broadcast_channel_post_message_to_other_processes(
         settings_object: *mut c_void,
         channel_name: usize,
@@ -201,14 +197,18 @@ impl BroadcastChannel {
         let strongly_referenced = !self.closed_flag.get()
             && (self.event_target.has_event_listener("message")
                 || self.event_target.has_event_listener("messageerror"));
-        let settings_object = settings_object_of_realm(Vm::of_this_thread(), self.realm);
-        // SAFETY: The settings object and the EventTarget are live.
-        unsafe {
-            web_html_broadcast_channel_set_strongly_referenced(
-                settings_object.as_ptr(),
-                self.event_target.as_ptr(),
-                strongly_referenced,
-            );
+        let vm = Vm::of_this_thread();
+        let objects = global_scope_objects(vm, settings_object_of_realm(vm, self.realm).realm());
+        let mut channels = objects.strongly_referenced_broadcast_channels.borrow_mut(vm);
+        let position = channels
+            .iter()
+            .position(|channel| channel.as_ptr() == self.event_target.as_ptr());
+        match (strongly_referenced, position) {
+            (true, None) => channels.push(self.event_target.clone()),
+            (false, Some(position)) => {
+                channels.swap_remove(position);
+            }
+            _ => {}
         }
     }
 

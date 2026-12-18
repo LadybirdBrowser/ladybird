@@ -101,7 +101,6 @@ enum class WindowCrossOriginSteps : u8 {
 
 enum class GlobalScopeString : u8 {
     WindowName,
-    WindowStatus,
     WorkerName,
 };
 
@@ -268,8 +267,6 @@ FlatPtr web_html_global_scope_string(DOM::EventTarget* target, GlobalScopeString
     switch (which) {
     case GlobalScopeString::WindowName:
         return as_window(target).name().to_raw_leaked();
-    case GlobalScopeString::WindowStatus:
-        return as_window(target).status().to_raw_leaked();
     case GlobalScopeString::WorkerName:
         return as_worker_global_scope(target).name().to_raw_leaked();
     }
@@ -282,8 +279,6 @@ void web_html_global_scope_set_string(DOM::EventTarget* target, GlobalScopeStrin
     switch (which) {
     case GlobalScopeString::WindowName:
         return as_window(target).set_name(value);
-    case GlobalScopeString::WindowStatus:
-        return as_window(target).set_status(value);
     default:
         VERIFY_NOT_REACHED();
     }

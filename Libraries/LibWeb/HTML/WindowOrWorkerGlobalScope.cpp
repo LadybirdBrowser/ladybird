@@ -65,7 +65,6 @@ void WindowOrWorkerGlobalScopeMixin::register_permission_status(DOM::EventTarget
 
 void WindowOrWorkerGlobalScopeMixin::visit_edges(GC::Cell::Visitor& visitor)
 {
-    visitor.visit(m_strongly_referenced_broadcast_channels);
     visitor.visit(m_objects_with_pending_activity);
 
     // A PermissionStatus with a change listener must stay alive while its global does, so the listener can hear of a
@@ -193,16 +192,6 @@ void WindowOrWorkerGlobalScopeMixin::forcibly_close_all_event_sources()
     web_rust_event_source_forcibly_close_all(relevant_settings_object(*this));
 }
 
-void WindowOrWorkerGlobalScopeMixin::add_strong_reference_to_broadcast_channel(GC::Ref<DOM::EventTarget> channel)
-{
-    m_strongly_referenced_broadcast_channels.set(channel);
-}
-
-void WindowOrWorkerGlobalScopeMixin::remove_strong_reference_to_broadcast_channel(GC::Ref<DOM::EventTarget> channel)
-{
-    m_strongly_referenced_broadcast_channels.remove(channel);
-}
-
 void WindowOrWorkerGlobalScopeMixin::close_all_idb_connections()
 {
     IndexedDB::close_all_database_connections(relevant_settings_object(*this));
@@ -288,30 +277,6 @@ bool WindowOrWorkerGlobalScopeMixin::expose_experimental_interface(EnvironmentSe
 }
 
 namespace Web::HTML {
-
-extern "C" DOM::EventTarget* web_html_set_in_error_reporting_mode(Bindings::Wrappable* global, bool enter);
-
-// Sets the in error reporting mode of the global, the wrappable of a global object, if it is a Window or a
-// WorkerGlobalScope. When entering the mode, returns its EventTarget if it was not in the mode already, and null
-// otherwise.
-DOM::EventTarget* web_html_set_in_error_reporting_mode(Bindings::Wrappable* global, bool enter)
-{
-    WindowOrWorkerGlobalScopeMixin* global_scope = nullptr;
-    if (auto* window = as_if<Window>(global))
-        global_scope = window;
-    else if (auto* worker_global_scope = as_if<WorkerGlobalScope>(global))
-        global_scope = worker_global_scope;
-    if (!global_scope)
-        return nullptr;
-    if (!enter) {
-        global_scope->set_in_error_reporting_mode(false);
-        return nullptr;
-    }
-    if (global_scope->is_in_error_reporting_mode())
-        return nullptr;
-    global_scope->set_in_error_reporting_mode(true);
-    return &global_scope->this_impl();
-}
 
 // What the timers of a Window, in Bindings/Rust/src/html/timers.rs, read of its associated Document.
 enum TimerDocumentState : u8 {
