@@ -193,6 +193,31 @@ impl SelfKeyword {
         (keyword, OverflowSafety::of(style.align_self_overflow()))
     }
 
+    /// Whether the justify-self of a box styled `style` is last baseline, where auto takes the justify-items value of
+    /// the container styled `container_style`, or behaves as normal for an absolutely positioned box, which passes
+    /// none.
+    pub(crate) fn justify_self_is_last_baseline(
+        style: ComputedValuesView<'_>,
+        container_style: Option<ComputedValuesView<'_>>,
+    ) -> bool {
+        if style.justify_self() == justify_self::AUTO {
+            return container_style.is_some_and(|container_style| container_style.justify_items_is_last_baseline());
+        }
+        style.justify_self_is_last_baseline()
+    }
+
+    /// Whether the align-self of a box styled `style` is last baseline, where auto takes the align-items value of the
+    /// container styled `container_style`, or behaves as normal for an absolutely positioned box, which passes none.
+    pub(crate) fn align_self_is_last_baseline(
+        style: ComputedValuesView<'_>,
+        container_style: Option<ComputedValuesView<'_>>,
+    ) -> bool {
+        if style.align_self() == align_self::AUTO {
+            return container_style.is_some_and(|container_style| container_style.align_items_is_last_baseline());
+        }
+        style.align_self_is_last_baseline()
+    }
+
     /// The alignment that the -webkit-box-align of a legacy webkit box styled `style` gives its items.
     pub(crate) fn webkit_box_align_of(style: ComputedValuesView<'_>) -> Self {
         match style.webkit_box_align() {
@@ -268,6 +293,18 @@ pub(crate) struct SelfAlignment {
 }
 
 impl SelfAlignment {
+    /// The alignment of an absolutely positioned box whose baseline alignment is last baseline. It has no baseline
+    /// sharing group, so it takes its fallback alignment, the end edge of its alignment container.
+    /// https://drafts.csswg.org/css-align-3/#valdef-justify-self-last-baseline
+    /// INTEROP: Other engines don't make this fallback safe, so the box may overflow its alignment container.
+    pub(crate) fn with_last_baseline_fallback(self) -> Self {
+        Self {
+            position: SelfPosition::Edge(self.container_start.reversed()),
+            safety: OverflowSafety::Default,
+            ..self
+        }
+    }
+
     /// The position of a subject whose alignment container leaves `free_space` beside it, in a layout mode whose
     /// overflow alignment is `layout_mode_default` where the style specifies neither safe nor unsafe.
     /// https://drafts.csswg.org/css-align-3/#overflow-values

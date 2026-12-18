@@ -494,6 +494,8 @@ impl LayoutStyle {
             target.justify_self = alignment.justify_self;
             target.align_self_overflow = alignment.align_self_overflow;
             target.justify_self_overflow = alignment.justify_self_overflow;
+            target.align_self_is_last_baseline = alignment.align_self_is_last_baseline;
+            target.justify_self_is_last_baseline = alignment.justify_self_is_last_baseline;
             target.order = alignment.order;
             // https://drafts.csswg.org/css-flexbox-1/#flex-items
             // "In the case of flex items with display: table, the table wrapper box becomes the flex item"
