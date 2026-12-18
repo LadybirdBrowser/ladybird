@@ -8,9 +8,10 @@
 #include <LibFetch/Fetch/Infrastructure/HTTP/Responses.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/Bodies.h>
 #include <LibWeb/Fetch/Response.h>
-#include <LibWebCommon/Fetch/Infrastructure/HTTP/Statuses.h>
+#include <LibWeb/Fetch/RustFFI.h>
 
-// The responses that the Response objects in Bindings/Rust/src/fetch/response.rs hold, which are C++ objects.
+// The responses of Bindings/Rust/src/fetch/response.rs are records of libfetch_rust. These build the responses of the
+// C++ fetch engine from them, and read them back from those responses.
 
 namespace Web::Fetch {
 
@@ -22,12 +23,10 @@ Response* web_rust_fetch_response_create(ResponseView*, u8 guard);
 ResponseView* web_rust_fetch_response_response(Response const*);
 
 // Declared in Bindings/Rust/src/fetch/infrastructure/http/response_view.rs.
-ResponseView* web_fetch_response_create_for_init(u16 status, ReadonlyBytes status_message, HTTP::HeaderList*, Infrastructure::Body*);
-ResponseView* web_fetch_response_create_error();
-ResponseView* web_fetch_response_create_redirect(u16 status, ReadonlyBytes location);
+ResponseView* web_fetch_response_materialize(FFI::FfiResponse const*, Infrastructure::Body*);
+void web_fetch_response_describe(ResponseView*, void* response, void (*on_response)(void*, FFI::FfiResponse const*));
 HTTP::HeaderList* web_fetch_response_header_list(ResponseView*);
 u8 web_fetch_response_type(ResponseView*);
-bool web_fetch_response_redirected(ResponseView*);
 Infrastructure::Body* web_fetch_response_body(ResponseView*);
 Infrastructure::Body* web_fetch_response_unsafe_body(ResponseView*);
 bool web_fetch_response_body_length(ResponseView*, u64* out_length);
@@ -54,44 +53,102 @@ GC::Ref<ResponseView> Response::response() const
     return *web_rust_fetch_response_response(this);
 }
 
-// Steps 3 to 6 of initialize a response, on a new response whose header list the Headers object of the Response
-// object already holds.
-ResponseView* web_fetch_response_create_for_init(u16 status, ReadonlyBytes status_message, HTTP::HeaderList* header_list, Infrastructure::Body* body)
+using FFI::FfiResponse;
+using InfrastructureResponse = Infrastructure::Response;
+
+static_assert(to_underlying(InfrastructureResponse::Type::Basic) == to_underlying(FFI::ResponseType::Basic));
+static_assert(to_underlying(InfrastructureResponse::Type::Error) == to_underlying(FFI::ResponseType::Error));
+static_assert(to_underlying(InfrastructureResponse::Type::OpaqueRedirect) == to_underlying(FFI::ResponseType::OpaqueRedirect));
+static_assert(to_underlying(InfrastructureResponse::CacheState::Validated) == to_underlying(FFI::CacheState::Validated));
+static_assert(to_underlying(Infrastructure::RedirectTaint::CrossSite) == to_underlying(FFI::RedirectTaint::CrossSite));
+
+// A response of the C++ fetch engine with the fields of the response of Rust, and the body.
+ResponseView* web_fetch_response_materialize(FfiResponse const* ffi_response, Infrastructure::Body* body)
 {
-    auto response = Infrastructure::Response::create();
-    response->set_header_list(NonnullRefPtr { *header_list });
+    auto const& from = *ffi_response;
+    auto response = from.has_network_error_message
+        ? InfrastructureResponse::network_error(MUST(String::from_utf8(StringView { from.network_error_message })))
+        : InfrastructureResponse::create();
 
-    // 3. Set response’s response’s status to init["status"].
-    response->set_status(status);
+    Vector<URL::URL> url_list;
+    url_list.ensure_capacity(from.url_list.size());
+    for (auto const& rust_url : from.url_list) {
+        URL::URL url;
+        url.set_from_rust(rust_url);
+        url_list.unchecked_append(move(url));
+    }
+    Vector<HTTP::Header> headers;
+    headers.ensure_capacity(from.header_list.size());
+    for (auto const& header : from.header_list)
+        headers.unchecked_append({ ByteString { header.name }, ByteString { header.value } });
+    Vector<ByteString> cors_exposed_header_name_list;
+    cors_exposed_header_name_list.ensure_capacity(from.cors_exposed_header_name_list.size());
+    for (auto const& name : from.cors_exposed_header_name_list)
+        cors_exposed_header_name_list.unchecked_append(ByteString { name });
 
-    // 4. Set response’s response’s status message to init["statusText"].
-    response->set_status_message(ByteString { status_message });
-
-    // 6. If body was given, then:
-    //     2. Set response’s body to body’s body.
+    response->set_type(static_cast<InfrastructureResponse::Type>(from.type));
+    response->set_aborted(from.aborted);
+    response->set_url_list(move(url_list));
+    response->set_status(from.status);
+    response->set_status_message(ByteString { from.status_message });
+    response->set_header_list(HTTP::HeaderList::create(move(headers)));
     if (body)
         response->set_body(Infrastructure::ResponseBody::from_fetch_body(body->fetch_body()));
+    if (from.has_cache_state)
+        response->set_cache_state(static_cast<InfrastructureResponse::CacheState>(from.cache_state));
+    response->set_cors_exposed_header_name_list(move(cors_exposed_header_name_list));
+    response->set_range_requested(from.range_requested);
+    response->set_request_includes_credentials(from.request_includes_credentials);
+    response->set_timing_allow_passed(from.timing_allow_passed);
+    response->set_redirect_taint(static_cast<Infrastructure::RedirectTaint>(from.redirect_taint));
 
+    // NB: The other fields of a response of the C++ engine have no counterpart in the response of Rust, which only holds
+    //     responses that script created: the internal response of a filtered response, the body info, the navigation
+    //     timing allow values list, the padding, the method, the response time and the network transport. The engine
+    //     sets them on the responses it delivers, which the Response objects keep.
     return ResponseView::create(response, body).ptr();
 }
 
-ResponseView* web_fetch_response_create_error()
+// Lends the fields of a response of the C++ fetch engine to on_response, for a response of Rust.
+void web_fetch_response_describe(ResponseView* response, void* context, void (*on_response)(void*, FfiResponse const*))
 {
-    return ResponseView::network_error("Response created via `Response.error()`"_string).ptr();
-}
+    auto const& from = *response;
 
-// Steps 5 to 7 of the static redirect(url, status) method steps, on a new response.
-ResponseView* web_fetch_response_create_redirect(u16 status, ReadonlyBytes location)
-{
-    auto response = Infrastructure::Response::create();
+    Vector<URL::FFI::RustUrl> url_list;
+    url_list.ensure_capacity(from.url_list().size());
+    for (auto const& url : from.url_list())
+        url_list.unchecked_append(url.to_rust());
+    Vector<FFI::FfiHeader> headers;
+    headers.ensure_capacity(from.header_list()->headers().size());
+    for (auto const& header : *from.header_list())
+        headers.unchecked_append({ header.name.bytes(), header.value.bytes() });
+    auto const& record = *from.record();
+    Vector<ReadonlyBytes> cors_exposed_header_name_list;
+    cors_exposed_header_name_list.ensure_capacity(record.cors_exposed_header_name_list().size());
+    for (auto const& name : record.cors_exposed_header_name_list())
+        cors_exposed_header_name_list.unchecked_append(name.bytes());
+    auto const& network_error_message = from.network_error_message();
 
-    // 5. Set responseObject’s response’s status to status.
-    response->set_status(status);
-
-    // 7. Append (`Location`, value) to responseObject’s response’s header list.
-    response->header_list()->append({ "Location"sv, ByteString { location } });
-
-    return ResponseView::create(response, nullptr).ptr();
+    // NB: The body is not lent: it is the body of the view. Nor are the fields that only the engine reads, which stay
+    //     with the view: see web_fetch_response_materialize().
+    FfiResponse ffi_response {
+        .type = static_cast<FFI::ResponseType>(from.type()),
+        .aborted = from.aborted(),
+        .url_list = url_list.span(),
+        .status = from.status(),
+        .status_message = from.status_message().bytes(),
+        .header_list = headers.span(),
+        .has_cache_state = from.cache_state().has_value(),
+        .cache_state = static_cast<FFI::CacheState>(from.cache_state().value_or({})),
+        .cors_exposed_header_name_list = cors_exposed_header_name_list.span(),
+        .range_requested = record.range_requested(),
+        .request_includes_credentials = record.request_includes_credentials(),
+        .timing_allow_passed = from.timing_allow_passed(),
+        .redirect_taint = static_cast<FFI::RedirectTaint>(from.redirect_taint()),
+        .has_network_error_message = network_error_message.has_value(),
+        .network_error_message = network_error_message.has_value() ? network_error_message->bytes() : ReadonlyBytes {},
+    };
+    on_response(context, &ffi_response);
 }
 
 HTTP::HeaderList* web_fetch_response_header_list(ResponseView* response)
@@ -102,12 +159,6 @@ HTTP::HeaderList* web_fetch_response_header_list(ResponseView* response)
 u8 web_fetch_response_type(ResponseView* response)
 {
     return to_underlying(response->type());
-}
-
-bool web_fetch_response_redirected(ResponseView* response)
-{
-    // The redirected getter steps are to return true if this’s response’s URL list has more than one item; otherwise false.
-    return response->url_list().size() > 1;
 }
 
 Infrastructure::Body* web_fetch_response_body(ResponseView* response)

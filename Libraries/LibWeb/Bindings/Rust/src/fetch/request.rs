@@ -17,6 +17,7 @@ use libfetch_rust::infrastructure::http::request::{
     ReferrerPolicy as RequestReferrerPolicy, RequestOrigin, TraversableForUserPrompts,
 };
 use libhttp_rust::cache::CacheMode;
+use libhttp_rust::header_list::HeaderListView;
 use libhttp_rust::http::{is_cors_safelisted_method, is_forbidden_method, is_method, normalize_method};
 use libjs_rust::api::{Gc, Realm, Trace, Visitor, Vm};
 use liburl_rust::Url;
@@ -35,7 +36,7 @@ use crate::dom::abort_signal::AbortSignal;
 use crate::fetch::body::{self, ConsumeBodyType};
 use crate::fetch::body_init::{BodyInit, extract_body};
 use crate::fetch::fetch_method;
-use crate::fetch::headers::{Guard, Headers, HeadersHeaderList, HeadersInit, isomorphic_encode};
+use crate::fetch::headers::{Guard, Headers, HeadersInit, isomorphic_encode};
 use crate::fetch::infrastructure::http::bodies::CppBody;
 use crate::fetch::infrastructure::http::requests::{InfrastructureRequest, describe};
 use crate::html::fetch_client::FetchClient;
@@ -385,7 +386,7 @@ impl Request {
         //    list and guard is guard.
         // 4. Set requestObject’s signal to signal.
         // 5. Return requestObject.
-        let headers = Headers::create(vm, HeadersHeaderList::Rust(request.header_list.clone()), guard);
+        let headers = Headers::create(vm, request.header_list.clone(), guard);
         allocate(vm, |_| Self {
             request,
             headers,
@@ -737,7 +738,7 @@ impl Request {
 
         // 31. Set this’s headers to a new Headers object with this’s relevant Realm, whose header list is request’s
         //     header list and guard is "request".
-        let headers = Headers::create(vm, HeadersHeaderList::Rust(request.header_list.clone()), Guard::Request);
+        let headers = Headers::create(vm, request.header_list.clone(), Guard::Request);
 
         // 32. If this’s request’s mode is "no-cors", then:
         if request.mode == Mode::NoCors {
@@ -806,7 +807,7 @@ impl Request {
             // 4. If type is non-null and this’s headers’s header list does not contain `Content-Type`, then append
             //    (`Content-Type`, type) to this’s headers.
             if let Some(r#type) = body_with_type.r#type
-                && !headers.header_list().contains(b"Content-Type")
+                && !request.header_list.borrow().contains(b"Content-Type")
             {
                 headers.append_header(b"Content-Type", &isomorphic_encode(&r#type))?;
             }
@@ -1016,14 +1017,7 @@ impl Request {
     }
 
     fn consume_body(&self, vm: &Vm, promise: StoredPromise, r#type: ConsumeBodyType) -> WebIdlResult<()> {
-        body::consume_body(
-            vm,
-            promise,
-            self.associated_body(),
-            r#type,
-            Some(&self.request.header_list),
-            None,
-        );
+        body::consume_body(vm, promise, self.associated_body(), r#type, &self.request.header_list);
         Ok(())
     }
 

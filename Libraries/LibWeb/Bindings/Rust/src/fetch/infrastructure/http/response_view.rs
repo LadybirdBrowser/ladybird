@@ -7,6 +7,8 @@
 use core::ffi::c_void;
 
 use ak::Utf16String;
+use libfetch_rust::ffi::{FfiResponse, lend_response, response_from_ffi};
+use libfetch_rust::infrastructure::http::response::Response;
 use libjs_rust::api::{Gc, Realm, Trace, Value, Vm};
 use liburl_rust::{RustUrl, Url};
 use libwebcommon_rust::mime_sniff::mime_type::MimeType;
@@ -17,22 +19,23 @@ use crate::bindings::environment_settings_object::{on_url, settings_object_of_re
 use crate::fetch::body_init::{XMLHttpRequestBodyInit, safely_extract_body};
 use crate::fetch::infrastructure::http::bodies::CppBody;
 use crate::fetch::infrastructure::http::header_list::CppHeaderList;
+use crate::fetch::infrastructure::http::requests::WebFetch;
 use crate::fetch::request::ReferrerPolicy;
 use crate::fetch::response::ResponseType;
 use crate::infra::json::serialize_a_javascript_value_to_json_bytes;
 
+/// A response of the Fetch API, https://fetch.spec.whatwg.org/#concept-response
+pub(crate) type InfrastructureResponse = Response<WebFetch>;
+
 unsafe extern "C" {
-    fn web_fetch_response_create_for_init(
-        status: u16,
-        status_message: ak::Span<'_, u8>,
-        header_list: *mut c_void,
-        body: *mut c_void,
-    ) -> *mut c_void;
-    fn web_fetch_response_create_error() -> *mut c_void;
-    fn web_fetch_response_create_redirect(status: u16, location: ak::Span<'_, u8>) -> *mut c_void;
+    fn web_fetch_response_materialize(response: &FfiResponse<'_>, body: *mut c_void) -> *mut c_void;
+    fn web_fetch_response_describe(
+        response: *mut c_void,
+        described: *mut c_void,
+        on_response: unsafe extern "C" fn(*mut c_void, &FfiResponse<'_>),
+    );
     fn web_fetch_response_header_list(response: *mut c_void) -> *mut c_void;
     fn web_fetch_response_type(response: *mut c_void) -> u8;
-    fn web_fetch_response_redirected(response: *mut c_void) -> bool;
     fn web_fetch_response_body(response: *mut c_void) -> *mut c_void;
     fn web_fetch_response_unsafe_body(response: *mut c_void) -> *mut c_void;
     fn web_fetch_response_body_length(response: *mut c_void, out_length: *mut u64) -> bool;
@@ -132,37 +135,29 @@ impl CppResponseView {
         self.0.as_ptr()
     }
 
-    /// A new response with the status, the status message, the header list and the body, as steps 3 to 6 of
-    /// https://fetch.spec.whatwg.org/#initialize-a-response set them.
-    pub(crate) fn create_for_init(
-        status: u16,
-        status_message: &[u8],
-        header_list: &CppHeaderList,
-        body: Option<&CppBody>,
-    ) -> Self {
-        // SAFETY: The header list and the body are live, the status message is lent for the call, and LibWeb returns a
-        //         live response.
-        unsafe {
-            Self::from_raw(web_fetch_response_create_for_init(
-                status,
-                ak::Span::new(status_message),
-                header_list.as_ptr(),
-                body.map_or(core::ptr::null_mut(), CppBody::as_ptr),
-            ))
+    /// A response of LibFetch's C++ fetch engine with the fields of the response of the Fetch API.
+    pub(crate) fn materialize(response: &InfrastructureResponse) -> Self {
+        let body = response.body.as_ref().map_or(core::ptr::null_mut(), CppBody::as_ptr);
+        lend_response(response, |ffi_response| {
+            // SAFETY: The response lends its fields for the call, its body is live, and LibWeb returns a live response.
+            unsafe { Self::from_raw(web_fetch_response_materialize(ffi_response, body)) }
+        })
+    }
+
+    /// A response of the Fetch API with the fields of this response, and its body.
+    /// NB: See web_fetch_response_describe() for the fields that do not cross.
+    pub(crate) fn describe(&self) -> InfrastructureResponse {
+        unsafe extern "C" fn on_response(described: *mut c_void, response: &FfiResponse<'_>) {
+            // SAFETY: described is the response of the caller, and LibWeb lends the fields of the response for the
+            //         call.
+            unsafe { *described.cast::<Option<InfrastructureResponse>>() = Some(response_from_ffi(response, None)) };
         }
-    }
-
-    /// The network error of Response.error(), https://fetch.spec.whatwg.org/#dom-response-error
-    pub(crate) fn create_error() -> Self {
-        // SAFETY: LibWeb returns a live response.
-        unsafe { Self::from_raw(web_fetch_response_create_error()) }
-    }
-
-    /// A new response whose status is the status and whose header list holds the `Location` header, as steps 5 to 7 of
-    /// https://fetch.spec.whatwg.org/#dom-response-redirect set them.
-    pub(crate) fn create_redirect(status: u16, location: &[u8]) -> Self {
-        // SAFETY: The location is lent for the call, and LibWeb returns a live response.
-        unsafe { Self::from_raw(web_fetch_response_create_redirect(status, ak::Span::new(location))) }
+        let mut described = None;
+        // SAFETY: The response is live, and the described response outlives the call.
+        unsafe { web_fetch_response_describe(self.as_ptr(), (&raw mut described).cast(), on_response) };
+        let mut described: InfrastructureResponse = described.expect("LibWeb lends the response");
+        described.body = self.body();
+        described
     }
 
     /// https://fetch.spec.whatwg.org/#concept-response-header-list
@@ -175,12 +170,6 @@ impl CppResponseView {
     pub(crate) fn response_type(&self) -> u8 {
         // SAFETY: The response is live.
         unsafe { web_fetch_response_type(self.as_ptr()) }
-    }
-
-    /// Whether the URL list of the response has more than one item.
-    pub(crate) fn redirected(&self) -> bool {
-        // SAFETY: The response is live.
-        unsafe { web_fetch_response_redirected(self.as_ptr()) }
     }
 
     /// https://fetch.spec.whatwg.org/#concept-response-body

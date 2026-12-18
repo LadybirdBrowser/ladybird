@@ -7,3 +7,4 @@
 //! HTTP, https://fetch.spec.whatwg.org/#http
 
 pub mod request;
+pub mod response;

@@ -28,7 +28,7 @@ all_features = false
 
 [export]
 # The records as LibWeb's C++ code builds and reads them, see src/ffi.rs.
-include = ["FfiRequest"]
+include = ["FfiRequest", "FfiResponse"]
 
 [export.mangle]
 rename_types = "PascalCase"

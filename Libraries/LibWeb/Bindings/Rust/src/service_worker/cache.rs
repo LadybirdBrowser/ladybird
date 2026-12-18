@@ -663,7 +663,7 @@ impl Cache {
         }
 
         // 5. Let innerResponse be response’s response.
-        let inner_response = response.response().clone();
+        let inner_response = response.engine_response();
 
         // 6. If innerResponse’s status is 206, return a promise rejected with a TypeError.
         if inner_response.status() == 206 {
