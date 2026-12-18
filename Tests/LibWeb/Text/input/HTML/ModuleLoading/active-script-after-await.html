@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script type="importmap">
+{ "imports": { "./relative.js": "data:text/javascript,export default 'resolved'" } }
+</script>
+<script type="module">
+    async function* generator(promise) {
+        await promise;
+    }
+
+    async function asyncFunction(promise) {
+        await promise;
+        return {};
+    }
+
+    asyncTest(async done => {
+        const { settle } = await import("data:text/javascript,export const settle = resolve => resolve();");
+
+        // The bound eval has no script of its own, so import() uses the script that the awaiting function completes in.
+        // A relative specifier resolves in this script, but not in the data: URL module that settles the promise.
+        const importRelative = eval.bind(undefined, `delete Object.prototype.then; globalThis.imported = import("./relative.js");`);
+
+        for (const run of [promise => generator(promise).next(), asyncFunction]) {
+            const { promise, resolve } = Promise.withResolvers();
+            const finished = run(promise);
+            Object.defineProperty(Object.prototype, "then", { configurable: true, get: importRelative });
+            settle(resolve);
+            await finished;
+            println(await imported.then(module => module.default, error => error.name));
+        }
+        done();
+    });
+</script>
