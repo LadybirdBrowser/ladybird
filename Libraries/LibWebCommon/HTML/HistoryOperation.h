@@ -88,9 +88,6 @@ struct FinalizeSameDocumentNavigationHistoryOperationParameters {
     SameDocumentNavigationKind kind;
 };
 
-struct CloseTopLevelTraversableHistoryOperationParameters {
-};
-
 struct FlushSessionHistoryTraversalQueueOperationParameters {
 };
 
@@ -101,7 +98,6 @@ using HistoryOperationParameters = Variant<
     NavigationAPITraverseHistoryOperationParameters,
     ResumeTraverseHistoryOperationParameters,
     FinalizeSameDocumentNavigationHistoryOperationParameters,
-    CloseTopLevelTraversableHistoryOperationParameters,
     FlushSessionHistoryTraversalQueueOperationParameters>;
 
 struct NavigationAPITraversalRejected {
@@ -148,11 +144,6 @@ template<>
 WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::FinalizeSameDocumentNavigationHistoryOperationParameters const&);
 template<>
 WEBCOMMON_API ErrorOr<Web::FinalizeSameDocumentNavigationHistoryOperationParameters> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::CloseTopLevelTraversableHistoryOperationParameters const&);
-template<>
-WEBCOMMON_API ErrorOr<Web::CloseTopLevelTraversableHistoryOperationParameters> decode(Decoder&);
 
 template<>
 WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::FlushSessionHistoryTraversalQueueOperationParameters const&);

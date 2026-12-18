@@ -14,7 +14,6 @@
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/DocumentState.h>
 #include <LibWeb/HTML/History.h>
-#include <LibWeb/HTML/HistoryExecutor.h>
 #include <LibWeb/HTML/LocalTraversableNavigable.h>
 #include <LibWeb/HTML/NavigableContainer.h>
 #include <LibWeb/HTML/Navigation.h>
@@ -266,37 +265,18 @@ void LocalTraversableNavigable::definitely_close_top_level_traversable(PromptToU
 {
     VERIFY(is_top_level_traversable());
 
-    auto append_close_steps = GC::create_function(heap(), GC::captures(*this), [](auto& self) {
-        if (self.m_close_steps_have_been_appended)
-            return;
-        self.m_close_steps_have_been_appended = true;
-
-        // 3. Append the following session history traversal steps to traversable:
-        // NB: The UI process runs the traversal steps' unload recursion and delivers the final unload-and-destroy task
-        //     through run_ui_traversable_close_unload_task.
-        self.page().history_executor().request_history_operation(CloseTopLevelTraversableHistoryOperationParameters {});
-    });
-
-    if (prompt_to_unload == PromptToUnload::No) {
-        append_close_steps->function()();
+    if (m_close_without_prompting_requested)
         return;
-    }
 
-    // 1. Let toUnload be traversable's active document's inclusive descendant navigables.
-    // 2. If the result of checking if unloading is canceled for toUnload is not "continue", then return.
-    // NB: The documents of toUnload are hosted by this page and by others. The UI process runs the check in each
-    //     page hosting one, this one included, with the prompt shown at most once, and reports the result.
-    page().client().page_did_request_unload_check(id(), GC::create_function(heap(), GC::captures(*this, append_close_steps), [](auto& self, auto& append_close_steps, CheckIfUnloadingIsCanceledResult result) {
-        if (result != CheckIfUnloadingIsCanceledResult::Continue) {
-            // AD-HOC: Allow a later close attempt if this one was canceled.
-            if (!self.m_close_steps_have_been_appended)
-                self.set_closing(false);
-            return;
-        }
+    m_close_without_prompting_requested = prompt_to_unload == PromptToUnload::No;
+    page().client().page_did_request_traversable_close(prompt_to_unload == PromptToUnload::Yes);
+}
 
-        // 3. Append the following session history traversal steps to traversable:
-        append_close_steps->function()();
-    }));
+void LocalTraversableNavigable::did_cancel_close()
+{
+    // A forced close can overtake the reply to a prompted close.
+    if (!m_close_without_prompting_requested)
+        set_closing(false);
 }
 
 // https://html.spec.whatwg.org/multipage/document-sequences.html#definitely-close-a-top-level-traversable

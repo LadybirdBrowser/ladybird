@@ -243,8 +243,6 @@ void PageClient::visit_edges(GC::Cell::Visitor& visitor)
         visitor.visit(range.value);
     for (auto& promise : m_pending_delete_all_cookies_promises)
         visitor.visit(promise.value);
-    for (auto& check : m_pending_unload_checks)
-        visitor.visit(check.value);
     m_pending_dom_mutations.for_each([&](auto& pending_mutation) {
         visitor.visit(pending_mutation.target);
     });
@@ -2259,19 +2257,9 @@ void PageClient::page_did_request_fully_exit_fullscreen()
     client().async_request_fully_exit_fullscreen(m_id);
 }
 
-void PageClient::page_did_request_unload_check(Web::HTML::CrossProcessId navigable_id, GC::Ref<GC::Function<void(Web::HTML::CheckIfUnloadingIsCanceledResult)>> on_complete)
+void PageClient::page_did_request_traversable_close(bool prompt_to_unload)
 {
-    auto check_id = allocate_cross_process_id();
-    m_pending_unload_checks.set(check_id, on_complete);
-    client().async_request_unload_check(m_id, navigable_id, check_id);
-}
-
-void PageClient::did_receive_unload_check_result(Web::HTML::CrossProcessId check_id, Web::HTML::CheckIfUnloadingIsCanceledResult result)
-{
-    auto on_complete = m_pending_unload_checks.take(check_id);
-    if (!on_complete.has_value())
-        return;
-    (*on_complete)->function()(result);
+    client().async_request_traversable_close(m_id, prompt_to_unload);
 }
 
 bool PageClient::page_did_request_has_populated_document_for_testing(Web::HTML::CrossProcessId navigable_id)

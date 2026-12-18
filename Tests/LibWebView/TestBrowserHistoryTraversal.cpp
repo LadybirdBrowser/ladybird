@@ -180,6 +180,21 @@ TEST_CASE(browser_history_traversal)
     VERIFY(back_menu_items[1].step == 1);
     VERIFY(back_menu_items[2].step == 0);
 
+    // Revoking the intercepted traversal to A must leave D current for the Back queued behind it.
+    auto operation_id = app->allocate_ui_process_cross_process_id();
+    auto& traversable = view->traversable();
+    Web::ResumeTraverseHistoryOperationParameters resumption {
+        .navigable_id = traversable.id(),
+        .target_step = back_menu_items.last().step,
+        .user_involvement = Web::HTML::UserNavigationInvolvement::None,
+    };
+    traversable.enqueue_history_operation(operation_id, move(resumption), view->page());
+    traversable.revoke_history_operation(view->page(), operation_id);
+    traversable.append_history_queue_steps([&](auto promise) {
+        VERIFY(view_is_at(url_d));
+        promise->resolve({});
+    });
+
     view->traverse_the_history_by_delta(-1);
     wait_until_at(url_c);
     view->traverse_the_history_by_delta(-1);
