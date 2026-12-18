@@ -1028,6 +1028,11 @@ impl<'a> Scratch<'a> {
                 )),
                 None => self.compute(context, node, matched_key),
             };
+            // Count hits on either lookup, including reuse after the cascade.
+            if matched_key.is_some_and(|key| key.declares_own()) {
+                self.own_declaration_lookups
+                    .note_answer(computed.as_ref().is_ok_and(|(_, facts)| facts.reused));
+            }
             match computed {
                 Ok((record, computed)) => {
                     if let Some(before) = &matched_before {
@@ -1400,7 +1405,7 @@ impl<'a> Scratch<'a> {
             context
                 .matched_declarations()
                 .find(state, node, Declared::Matched(matches), key, context.root_font())
-                .map(|(record, _)| record.clone())
+                .map(|(record, _)| record)
         }) {
             if self.cache_audit.is_some() {
                 self.pseudo_element_cache_hits.push(target);
@@ -1891,7 +1896,6 @@ impl<'a> Scratch<'a> {
                     .matched_declarations()
                     .find(state, node, declared, picked_key, context.root_font())
             {
-                let record = record.clone();
                 let matches = match self.gated {
                     true => &self.applied,
                     false => &self.matches,
@@ -2459,7 +2463,7 @@ impl<'a> Scratch<'a> {
 
     /// The record the matched declarations cache holds for the element `key` looks for.
     fn find_matched_declarations(
-        &mut self,
+        &self,
         context: &PassContext<'_>,
         node: StyleNodeID,
         key: &MatchedKey<'_>,
@@ -2468,7 +2472,7 @@ impl<'a> Scratch<'a> {
             true => &self.applied,
             false => &self.matches,
         };
-        let found = context
+        context
             .matched_declarations()
             .find(
                 context.state,
@@ -2477,11 +2481,7 @@ impl<'a> Scratch<'a> {
                 key,
                 context.root_font(),
             )
-            .map(|(record, _)| record.clone());
-        if key.declares_own() {
-            self.own_declaration_lookups.note_answer(found.is_some());
-        }
-        found
+            .map(|(record, _)| record)
     }
 }
 

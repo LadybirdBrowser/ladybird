@@ -1981,6 +1981,32 @@ impl StyleGroups {
         drop(self.replace(other.group(index).held()));
     }
 
+    /// Write changed SVG geometry to a private copy of each group it touches. These
+    /// longhands live in payload fields that hold their computed values directly.
+    pub(crate) fn replace_svg_geometry(&mut self, fields: &[(u16, &RetainedStyleValueData)]) -> Option<()> {
+        let mut svg = None;
+        let mut sizing = None;
+        for &(property, value) in fields {
+            let place = GROUP_VALUE_LAYOUT.place_of(property);
+            let group = self.group(StyleGroupIndex::new(place.group()));
+            let target = match place.group() {
+                group_index::SVG_RESET => &mut svg,
+                // The group can hold a separate list of the computed sizes when its
+                // typed fields alone cannot represent all of them.
+                group_index::SIZING if group.group_values()[TYPED_VALUES_SLOT].pointer().is_null() => &mut sizing,
+                _ => return None,
+            };
+            place.handle_offset()?;
+            target
+                .get_or_insert_with(|| HeldGroup::new_copy(group, group.group_values().iter()))
+                .set_payload_field(place, value);
+        }
+        for group in [svg, sizing].into_iter().flatten() {
+            drop(self.replace(group));
+        }
+        Some(())
+    }
+
     /// Puts a copy of the group of `T`, written by `write`, in place of it.
     ///
     /// # Safety

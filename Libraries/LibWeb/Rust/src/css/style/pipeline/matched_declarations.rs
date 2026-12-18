@@ -12,6 +12,9 @@
 //! An element looks first by what it matched, which saves its cascade, and then by what its cascade
 //! picked, which finds elements that matched other rules losing to the same declarations.
 //!
+//! On the second lookup we know which SVG presentation attributes won. Shapes that
+//! differ only in geometry can take the same record with those fields replaced.
+//!
 //! The cache is the document's: every thread of a pass reads what any of them stored, and it stays
 //! from one pass to the next, which is what finds the elements a small restyle adds to a list. A
 //! pass holds it shared and only adds to it, each thread claiming a way of a bucket with one
@@ -124,6 +127,26 @@ pub(super) struct MatchedConditions {
     pub(super) reads_parent_reset_values: bool,
 }
 
+/// Geometry for which the specified value can go straight into an SVG element's
+/// computed style. Pixel lengths on SVG elements compute without zoom.
+fn is_reusable_svg_geometry(property: u16, value: &RetainedStyleValueData) -> bool {
+    use crate::css::property_metadata::property_id as prop;
+    use crate::css::style_value::StyleValueData;
+    if property == prop::D {
+        return matches!(value.optional_data(), Some(StyleValueData::BasicShape { .. }));
+    }
+    let Some(StyleValueData::Length { unit, value }) = value.optional_data() else {
+        return false;
+    };
+    *unit == crate::css::style_compute::px_length_unit()
+        && value.is_finite()
+        && match property {
+            prop::X | prop::Y | prop::CX | prop::CY => true,
+            prop::R | prop::WIDTH | prop::HEIGHT => *value >= 0.0,
+            _ => false,
+        }
+}
+
 enum EntryDeclarations {
     Matched {
         matches: Box<[ElementMatch]>,
@@ -164,14 +187,22 @@ const _: fn() = || {
 fn declared_by(
     state: &RetainedState,
     node: StyleNodeID,
-) -> impl Iterator<Item = (ElementDeclarationKind, &DeclarationEntry, &RetainedStyleValueData)> {
+) -> impl Iterator<
+    Item = (
+        ElementDeclarationKind,
+        usize,
+        &DeclarationEntry,
+        &RetainedStyleValueData,
+    ),
+> {
     ElementDeclarationKind::ALL.into_iter().flat_map(move |kind| {
         state
             .element_declarations
             .declarations(node, kind)
             .unwrap_or_default()
             .iter()
-            .map(move |(declared, written)| (kind, declared, written))
+            .enumerate()
+            .map(move |(index, (declared, written))| (kind, index, declared, written))
     })
 }
 
@@ -197,11 +228,21 @@ impl<'a> MatchedKey<'a> {
         declares_own: bool,
     ) -> Self {
         let mut hasher = crate::fast_hash::fast_hasher();
+        // Only the first lookup needs an exact match on geometry. Keep these
+        // values out of the hash that for_picked() starts from.
+        let mut geometry = None;
         if declares_own {
-            for (kind, declared, written) in declared_by(state, node) {
+            for (kind, _, declared, written) in declared_by(state, node) {
                 (kind as u8).hash(&mut hasher);
                 declared.hash(&mut hasher);
-                crate::css::style_value::style_value_content_hash(written.optional_data()).hash(&mut hasher);
+                let hash = crate::css::style_value::style_value_content_hash(written.optional_data());
+                if kind == ElementDeclarationKind::SvgPresentationAttribute
+                    && is_reusable_svg_geometry(declared.property(), written)
+                {
+                    hash.hash(geometry.get_or_insert_with(crate::fast_hash::fast_hasher));
+                } else {
+                    hash.hash(&mut hasher);
+                }
             }
             for (declared, written) in custom_declared_by(state, node) {
                 declared.hash(&mut hasher);
@@ -217,6 +258,9 @@ impl<'a> MatchedKey<'a> {
         context.adjustment_facts.hash(&mut hasher);
         context.pseudo_kind.hash(&mut hasher);
         let context_hash = hasher.finish();
+        if let Some(fields) = geometry {
+            fields.finish().hash(&mut hasher);
+        }
         for matched in matches
             .iter()
             .filter(|matched| matched.pseudo_kind == context.pseudo_kind)
@@ -408,14 +452,13 @@ impl MatchedDeclarationsCache {
         declared: Declared<'_>,
         key: &MatchedKey<'_>,
         root_font: Option<RootFontInputs>,
-    ) -> Option<(&Arc<Record>, MatchedConditions)> {
+    ) -> Option<(Arc<Record>, MatchedConditions)> {
         let buckets = self.buckets.get()?;
         for bucket in probe(buckets, key.hash) {
-            if let Some(entry) = bucket
-                .tagged(key.tag())
-                .find(|entry| entry.answers(state, node, declared, key, root_font))
-            {
-                return Some((&entry.record, entry.conditions));
+            for entry in bucket.tagged(key.tag()) {
+                if let Some(record) = entry.answer(state, node, declared, key, root_font) {
+                    return Some((record, entry.conditions));
+                }
             }
             if !bucket.is_full() {
                 break;
@@ -450,7 +493,7 @@ impl MatchedDeclarationsCache {
             };
             if bucket
                 .tagged(key.tag())
-                .any(|entry| entry.stores(state, node, declared_by_cascade, &key, conditions))
+                .any(|entry| entry.stores(declared_by_cascade, &key, conditions))
             {
                 return;
             }
@@ -461,7 +504,7 @@ impl MatchedDeclarationsCache {
         let (declared, custom_declared) = match key.declares_own {
             true => (
                 declared_by(state, node)
-                    .map(|(kind, declared, written)| (kind, *declared, written.clone()))
+                    .map(|(kind, _, declared, written)| (kind, *declared, written.clone()))
                     .collect(),
                 custom_declared_by(state, node)
                     .map(|(declared, written)| (*declared, written.clone()))
@@ -647,12 +690,11 @@ impl EntryDeclarations {
 }
 
 impl Entry {
-    /// Whether this entry is one of the element of `key`, whatever its conditions.
-    fn is_of(&self, state: &RetainedState, node: StyleNodeID, declared: Declared<'_>, key: &MatchedKey<'_>) -> bool {
+    /// Whether this entry has the key and cascade of the element, before checking its own declarations.
+    fn is_of(&self, declared: Declared<'_>, key: &MatchedKey<'_>) -> bool {
         self.hash == key.hash
             && self.context == key.context
             && self.declarations.are(declared, key.context.pseudo_kind)
-            && self.declares_as(state, node, key.declares_own)
             && self.inherits_as(key.parent)
     }
 
@@ -676,48 +718,108 @@ impl Entry {
                 })
     }
 
-    /// Whether the record answers for the element of `key`.
-    fn answers(
+    /// The record for the element of `key`, if this entry can supply it.
+    fn answer(
         &self,
         state: &RetainedState,
         node: StyleNodeID,
         declared: Declared<'_>,
         key: &MatchedKey<'_>,
         root_font: Option<RootFontInputs>,
-    ) -> bool {
-        self.is_of(state, node, declared, key)
-            && self.conditions.root_font.is_none_or(|read| read == root_font)
-            && (!self.conditions.reads_parent_reset_values || Arc::ptr_eq(&self.parent, key.parent))
-    }
-
-    /// Whether this entry answers wherever an entry of the element of `key` with `conditions` would.
-    fn stores(
-        &self,
-        state: &RetainedState,
-        node: StyleNodeID,
-        declared: Declared<'_>,
-        key: &MatchedKey<'_>,
-        conditions: MatchedConditions,
-    ) -> bool {
-        self.conditions == conditions
-            && (!conditions.reads_parent_reset_values || Arc::ptr_eq(&self.parent, key.parent))
-            && self.is_of(state, node, declared, key)
-    }
-
-    /// Whether `node` declares what the element of this entry did.
-    fn declares_as(&self, state: &RetainedState, node: StyleNodeID, declares_own: bool) -> bool {
-        if !declares_own {
-            return self.declared.is_empty() && self.custom_declared.is_empty();
+    ) -> Option<Arc<Record>> {
+        if !self.is_of(declared, key)
+            || self.conditions.root_font.is_some_and(|read| read != root_font)
+            || (self.conditions.reads_parent_reset_values && !Arc::ptr_eq(&self.parent, key.parent))
+        {
+            return None;
         }
-        self.declared
-            .iter()
-            .map(|(kind, declared, written)| (*kind, *declared, written))
-            .eq(declared_by(state, node).map(|(kind, declared, written)| (kind, *declared, written)))
-            && self
+        if !key.declares_own {
+            return (self.declared.is_empty() && self.custom_declared.is_empty()).then(|| self.record.clone());
+        }
+        self.record_for_element_declarations(state, node)
+    }
+
+    /// The first lookup requires an exact match. After the cascade we can also
+    /// reuse a record if only SVG geometry differs and we know which fields won.
+    fn record_for_element_declarations(&self, state: &RetainedState, node: StyleNodeID) -> Option<Arc<Record>> {
+        let mut changes = smallvec::SmallVec::<[_; 4]>::new();
+        let mut own = declared_by(state, node);
+        for (kind, declared, old) in &self.declared {
+            let (source, index, property, value) = own.next()?;
+            if *kind != source || declared != property {
+                return None;
+            }
+            if old == value {
+                continue;
+            }
+            if source != ElementDeclarationKind::SvgPresentationAttribute {
+                return None;
+            }
+            let EntryDeclarations::Picked { winners, .. } = &self.declarations else {
+                return None;
+            };
+            let id = declared.property();
+            if declared.operator() != CascadeOperator::Declared
+                || !is_reusable_svg_geometry(id, old)
+                || !is_reusable_svg_geometry(id, value)
+            {
+                return None;
+            }
+            let won = winners.iter().any(|winner| {
+                winner.property == id && winner.source == WinnerSource::Element(source) && winner.index == index
+            });
+            if !won {
+                continue;
+            }
+            if !self.can_replace_geometry(id, old, winners) {
+                return None;
+            }
+            changes.push((id, value));
+        }
+        if own.next().is_some()
+            || !self
                 .custom_declared
                 .iter()
                 .map(|(declared, written)| (*declared, written))
                 .eq(custom_declared_by(state, node).map(|(declared, written)| (*declared, written)))
+        {
+            return None;
+        }
+        if changes.is_empty() {
+            return Some(self.record.clone());
+        }
+        let mut record = self.record.copy_without_a_name();
+        record.payloads.replace_svg_geometry(&changes)?;
+        // The new geometry leaves every group holding images unchanged.
+        record.settle_view_dependency_flags(self.record.dependency_flags_for_a_slot());
+        Some(Arc::new(record))
+    }
+
+    /// Only patch a winning attribute when the record holds its value directly in the
+    /// group we can replace. Logical sizes can still win over width and height.
+    fn can_replace_geometry(&self, property: u16, old: &RetainedStyleValueData, winners: &[Winner]) -> bool {
+        use crate::css::property_metadata::property_id as prop;
+        if matches!(property, prop::WIDTH | prop::HEIGHT)
+            && winners
+                .iter()
+                .any(|winner| matches!(winner.property, prop::INLINE_SIZE | prop::BLOCK_SIZE))
+        {
+            return false;
+        }
+        let rare = self.record.rare();
+        self.context.adjustment_facts & bridge::element_adjustment_fact::IS_SVG_ELEMENT != 0
+            && matches!(rare.longhand_home, super::records::LonghandHome::Groups)
+            && rare.value_facts.value_read_in_place(property).is_none()
+            && self.record.payloads.value(property) == old
+    }
+
+    /// Keep a single candidate for a given key and its conditions. In particular, when a rule
+    /// overrides geometry, storing each different size would fill the bucket with entries the
+    /// next element cannot use. A hit still checks all declarations in answer().
+    fn stores(&self, declared: Declared<'_>, key: &MatchedKey<'_>, conditions: MatchedConditions) -> bool {
+        self.conditions == conditions
+            && (!conditions.reads_parent_reset_values || Arc::ptr_eq(&self.parent, key.parent))
+            && self.is_of(declared, key)
     }
 }
 
@@ -787,6 +889,58 @@ mod tests {
         let mut all = nodes;
         all.extend(children);
         (engine, all)
+    }
+
+    #[test]
+    fn svg_shapes_reuse_the_style_but_keep_their_own_geometry() {
+        use crate::css::property_metadata::property_id as prop;
+        let (mut engine, nodes) = document_with_children(13);
+        let sheet = add_sheet(&mut engine, TreeScopeID::DOCUMENT);
+        add_rules(
+            &mut engine,
+            sheet,
+            ".fixed { width: 7px; } .logical { inline-size: 1px; }",
+        );
+        for (index, &node) in nodes.iter().enumerate().skip(1) {
+            engine.set_element_adjustment_facts(node, bridge::element_adjustment_fact::IS_SVG_ELEMENT);
+            set_tag(&mut engine, node, "rect");
+            let rules = super::super::test_support::parse_rules(&format!(
+                "rect {{ x: {index}px; width: {index}px; fill: red; }}"
+            ));
+            engine.set_element_declared_properties(
+                node,
+                ElementDeclarationKind::SvgPresentationAttribute,
+                super::super::super::specified_value::element_declared_properties(
+                    rules[0].declarations.properties().iter(),
+                ),
+            );
+        }
+        start_live(&mut engine, nodes[0]);
+        assert!(reused(&engine) > 0);
+        let length = |engine: &StyleEngine, node: StyleNodeID, property: u16| {
+            let record = live_record(engine, node);
+            let Some(StyleValueData::Length { value, .. }) = record.effective_value(property).optional_data() else {
+                panic!("expected a length");
+            };
+            *value
+        };
+        for (index, &node) in nodes.iter().enumerate().skip(1) {
+            assert_eq!(length(&engine, node, prop::X), index as f64);
+            assert_eq!(length(&engine, node, prop::WIDTH), index as f64);
+            add_class(&mut engine, node, "fixed");
+        }
+        run_style_update(&mut engine, nodes[0]);
+        for (index, &node) in nodes.iter().enumerate().skip(1) {
+            assert_eq!(length(&engine, node, prop::X), index as f64);
+            assert_eq!(length(&engine, node, prop::WIDTH), 7.0);
+            remove_class(&mut engine, node, "fixed");
+            add_class(&mut engine, node, "logical");
+        }
+        run_style_update(&mut engine, nodes[0]);
+        for &node in &nodes[1..] {
+            assert_eq!(length(&engine, node, prop::WIDTH), 1.0);
+        }
+        assert_live_matches_cold(&mut engine, nodes[0]);
     }
 
     #[test]
@@ -1109,7 +1263,7 @@ mod tests {
                                 let (node, key) = key_of(index);
                                 if let Some((record, _)) = table.find(state, node, Declared::Matched(&[]), &key, None) {
                                     assert!(
-                                        Arc::ptr_eq(record, record_of(index)),
+                                        Arc::ptr_eq(&record, record_of(index)),
                                         "key {index} found another's record"
                                     );
                                     // Have the refcount and the payloads of what was found raced on.
