@@ -255,7 +255,7 @@ static void reveal_cursor_in_scrolling_boxes(HTMLElement& element, DOM::Text* te
     auto offset = min<WebIDL::UnsignedLong>(selection_end, text_node->length());
     // OPTIMIZATION: A live range would stay registered with the document until it is garbage collected, and every change
     //               to the DOM would have to adjust it until then.
-    auto cursor = text_node->heap().allocate<DOM::StaticRange>(*text_node, offset, *text_node, offset);
+    auto cursor = DOM::StaticRange::create(*text_node, offset, *text_node, offset);
     // NB: A cursor on an empty line has no client rect to bring into view, and the text control already shows it.
     bool cursor_has_rect = false;
     DOM::RustFFI::rust_dom_range_client_rects(cursor.ptr(), &cursor_has_rect, [](void* has_rect, DOM::RustFFI::ClientRect) {

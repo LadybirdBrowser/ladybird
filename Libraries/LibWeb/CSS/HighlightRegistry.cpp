@@ -51,7 +51,7 @@ bool HighlightRegistry::has_ranges()
 
 bool HighlightRegistry::contains_range(DOM::AbstractRange& range)
 {
-    return web_highlight_registry_contains_range(this, static_cast<GC::Cell*>(&range));
+    return web_highlight_registry_contains_range(this, &range);
 }
 
 void HighlightRegistry::for_each_highlight_in_stacking_order(Function<void(Utf16String const& name, ReadonlySpan<GC::Ref<DOM::AbstractRange>> ranges)> const& callback)
@@ -62,7 +62,7 @@ void HighlightRegistry::for_each_highlight_in_stacking_order(Function<void(Utf16
         GC::RootVector<GC::Ref<DOM::AbstractRange>> ranges;
         ranges.ensure_capacity(range_count);
         for (size_t i = 0; i < range_count; ++i)
-            ranges.unchecked_append(*static_cast<DOM::AbstractRange*>(static_cast<GC::Cell*>(raw_ranges[i])));
+            ranges.unchecked_append(*static_cast<DOM::AbstractRange*>(raw_ranges[i]));
         callback(name, ranges.span());
     };
     web_highlight_registry_for_each_highlight_in_stacking_order(this, const_cast<void*>(static_cast<void const*>(&callback)), trampoline);
@@ -128,7 +128,7 @@ void* web_css_highlight_registry_shadow_root_at_point(void* raw_document, float 
 
 bool web_css_highlight_registry_range_is_hit(void* raw_abstract_range, float x, float y)
 {
-    auto& abstract_range = *static_cast<DOM::AbstractRange*>(static_cast<GC::Cell*>(raw_abstract_range));
+    auto& abstract_range = *static_cast<DOM::AbstractRange*>(raw_abstract_range);
 
     // 1. If abstractRange is an invalid StaticRange, then continue.
     if (auto* static_range = as_if<DOM::StaticRange>(abstract_range); static_range && !static_range->is_valid())

@@ -18,19 +18,17 @@ use libjs_rust::api::{MarkedVec, Trace, Vm};
 
 use super::ui_event::UIEventInit;
 use crate::bindings::WebIdlResult;
-use crate::bindings::conversions::CppInterface;
-use libweb_rust::dom::bindings::{InputType, PlatformInputEvent, UserInputEventType};
+use libweb_rust::dom::bindings::{InputType, OnMainThreadByContract, PlatformInputEvent, UserInputEventType};
 use libweb_rust::dom::direct_getters::Field;
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_ref::NodeRef;
 
-use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class, vm_of_cell};
-use crate::bindings::dom_node::wrap_wrappable;
+use crate::bindings::cpp_cell::{LentCppCell, cpp_class, vm_of_cell};
 use crate::bindings::event_target::{CppEvent, UIEventKind};
-use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate};
+use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_from_abi};
 use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::world::BrandedCallContext;
-use crate::dom::static_range::create_static_range;
+use crate::dom::static_range::StaticRange;
 use crate::html::data_transfer::DataTransfer;
 
 unsafe extern "C" {
@@ -44,7 +42,7 @@ pub(crate) struct InputEventInit<'vm> {
     pub(crate) data_transfer: Option<Ref<DataTransfer>>,
     pub(crate) input_type: Utf16String,
     pub(crate) is_composing: bool,
-    pub(crate) target_ranges: MarkedVec<'vm, CppInterface>,
+    pub(crate) target_ranges: MarkedVec<'vm, Ref<StaticRange>>,
 }
 
 // https://w3c.github.io/uievents/#inputevent
@@ -56,8 +54,7 @@ pub(crate) struct InputEvent {
     is_composing: bool,
     input_type: Utf16FlyString,
     data_transfer: Option<Ref<DataTransfer>>,
-    // NB: The StaticRange objects.
-    target_ranges: Vec<CppCell>,
+    target_ranges: Vec<Ref<StaticRange>>,
 }
 
 impl Wrappable for InputEvent {
@@ -77,7 +74,7 @@ impl InputEvent {
         is_composing: bool,
         input_type: Utf16FlyString,
         data_transfer: Option<Ref<DataTransfer>>,
-        target_ranges: impl Iterator<Item = CppCell>,
+        target_ranges: impl Iterator<Item = Ref<StaticRange>>,
     ) -> Ref<Self> {
         let object = allocate(vm, |_| Self {
             event,
@@ -116,7 +113,7 @@ impl InputEvent {
             event_init_dict.is_composing,
             Utf16FlyString::from_utf16_string(&event_init_dict.input_type),
             event_init_dict.data_transfer,
-            target_ranges.iter().map(|range| range.cell()),
+            target_ranges.iter().copied(),
         ))
     }
 
@@ -163,18 +160,12 @@ impl InputEvent {
     pub(crate) fn get_target_ranges<'vm>(
         &self,
         cx: &BrandedCallContext<'vm>,
-    ) -> WebIdlResult<MarkedVec<'vm, CppInterface>> {
+    ) -> WebIdlResult<MarkedVec<'vm, Ref<StaticRange>>> {
         // getTargetRanges() returns an array of StaticRanges representing the content that the event will modify if it
         // is not canceled. The returned StaticRanges MUST cover only the code points that the browser would normally
         // replace, even if they are only part of a grapheme cluster.
         let ranges = MarkedVec::with_capacity(cx.vm(), self.target_ranges.len());
-        for range in &self.target_ranges {
-            let Some(range) = NonNull::new(range.as_ptr()) else {
-                continue;
-            };
-            // SAFETY: The InputEvent keeps the StaticRange alive, which is a Bindings::GCAllocatedWrappable.
-            ranges.push(unsafe { CppInterface::from_wrapper(wrap_wrappable(cx, range)) });
-        }
+        ranges.extend_from_slice(&self.target_ranges);
         Ok(ranges)
     }
 }
@@ -200,7 +191,7 @@ pub(crate) extern "C" fn web_ui_events_initialize_input_event(
         None,
         target_ranges.as_slice().iter().map(|range| {
             // SAFETY: C++ lends live StaticRange objects.
-            unsafe { CppCell::from_raw(range.as_ptr()) }
+            unsafe { cell_from_abi(range.as_ptr()) }
         }),
     );
 }
@@ -251,11 +242,13 @@ pub(crate) extern "C" fn web_dom_create_beforeinput_event(
         Option::<NodeRef>::from(target_range.start_container),
         Option::<NodeRef>::from(target_range.end_container),
     ) {
-        (Some(start_container), Some(end_container)) => Some(create_static_range(
-            start_container.cell(),
-            target_range.start_offset,
-            end_container.cell(),
-            target_range.end_offset,
+        (Some(start_container), Some(end_container)) => Some(StaticRange::create(
+            // SAFETY: The target is live.
+            unsafe { vm_of_cell(core::ptr::from_ref(target).cast()) },
+            // SAFETY: libweb_rust dispatches events on the main thread.
+            unsafe { OnMainThreadByContract::new() },
+            (start_container.cell(), target_range.start_offset),
+            (end_container.cell(), target_range.end_offset),
         )),
         _ => None,
     };
@@ -281,10 +274,7 @@ pub(crate) extern "C" fn web_dom_create_beforeinput_event(
         false,
         input_type,
         None,
-        target_range.into_iter().map(|range| {
-            // SAFETY: The StaticRange was just made, and the stack keeps it alive until the event does.
-            unsafe { CppCell::from_raw(range.as_ptr()) }
-        }),
+        target_range.into_iter(),
     );
     cell
 }

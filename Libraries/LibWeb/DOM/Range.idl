@@ -1,46 +1,46 @@
 // https://dom.spec.whatwg.org/#interface-range
-[Exposed=Window, RustBindings]
+[Exposed=Window, ImplementedIn=Rust]
 interface Range : AbstractRange {
-    [ImplementedIn=Rust] constructor();
+    constructor();
 
-    [ImplementedIn=Rust] readonly attribute Node commonAncestorContainer;
+    readonly attribute Node commonAncestorContainer;
 
-    [ImplementedIn=Rust] undefined setStart(Node node, unsigned long offset);
-    [ImplementedIn=Rust] undefined setEnd(Node node, unsigned long offset);
-    [ImplementedIn=Rust] undefined setStartBefore(Node node);
-    [ImplementedIn=Rust] undefined setStartAfter(Node node);
-    [ImplementedIn=Rust] undefined setEndBefore(Node node);
-    [ImplementedIn=Rust] undefined setEndAfter(Node node);
-    [ImplementedIn=Rust] undefined collapse(optional boolean toStart = false);
-    [ImplementedIn=Rust] undefined selectNode(Node node);
-    [ImplementedIn=Rust] undefined selectNodeContents(Node node);
+    undefined setStart(Node node, unsigned long offset);
+    undefined setEnd(Node node, unsigned long offset);
+    undefined setStartBefore(Node node);
+    undefined setStartAfter(Node node);
+    undefined setEndBefore(Node node);
+    undefined setEndAfter(Node node);
+    undefined collapse(optional boolean toStart = false);
+    undefined selectNode(Node node);
+    undefined selectNodeContents(Node node);
 
     const unsigned short START_TO_START = 0;
     const unsigned short START_TO_END = 1;
     const unsigned short END_TO_END = 2;
     const unsigned short END_TO_START = 3;
-    [ImplementedIn=Rust] short compareBoundaryPoints(unsigned short how, Range sourceRange);
+    short compareBoundaryPoints(unsigned short how, Range sourceRange);
 
-    [CEReactions, ImplementedIn=Rust] undefined deleteContents();
-    [CEReactions, ImplementedIn=Rust, NewObject] DocumentFragment extractContents();
-    [CEReactions, ImplementedIn=Rust, NewObject] DocumentFragment cloneContents();
-    [CEReactions, ImplementedIn=Rust] undefined insertNode(Node node);
-    [CEReactions, ImplementedIn=Rust] undefined surroundContents(Node newParent);
+    [CEReactions] undefined deleteContents();
+    [CEReactions, NewObject] DocumentFragment extractContents();
+    [CEReactions, NewObject] DocumentFragment cloneContents();
+    [CEReactions] undefined insertNode(Node node);
+    [CEReactions] undefined surroundContents(Node newParent);
 
-    [NewObject, ImplementedIn=Rust] Range cloneRange();
-    [ImplementedIn=Rust] undefined detach();
+    [NewObject] Range cloneRange();
+    undefined detach();
 
-    [ImplementedIn=Rust] boolean isPointInRange(Node node, unsigned long offset);
-    [ImplementedIn=Rust] short comparePoint(Node node, unsigned long offset);
+    boolean isPointInRange(Node node, unsigned long offset);
+    short comparePoint(Node node, unsigned long offset);
 
-    [ImplementedIn=Rust] boolean intersectsNode(Node node);
+    boolean intersectsNode(Node node);
 
     // https://drafts.csswg.org/cssom-view/#extensions-to-the-range-interface
-    [ImplementedIn=Rust] DOMRectList getClientRects();
-    [NewObject, ImplementedIn=Rust] DOMRect getBoundingClientRect();
+    DOMRectList getClientRects();
+    [NewObject] DOMRect getBoundingClientRect();
 
-    [ImplementedIn=Rust] stringifier;
+    stringifier;
 
     // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-range-createcontextualfragment
-    [CEReactions, NewObject, ImplementedIn=Rust] DocumentFragment createContextualFragment((TrustedHTML or DOMString) string);
+    [CEReactions, NewObject] DocumentFragment createContextualFragment((TrustedHTML or DOMString) string);
 };

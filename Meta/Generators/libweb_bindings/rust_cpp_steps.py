@@ -73,7 +73,6 @@ from Generators.libweb_bindings.rust_types import is_sequence_of_cells
 from Generators.libweb_bindings.rust_types import is_window_proxy
 from Generators.libweb_bindings.rust_types import named_special_operations
 from Generators.libweb_bindings.rust_types import node_class_name
-from Generators.libweb_bindings.rust_types import range_interface_name
 from Generators.libweb_bindings.rust_types import runtime_union_type
 from Generators.libweb_bindings.rust_types import rust_any_interface_path
 from Generators.libweb_bindings.rust_types import rust_enumeration_path
@@ -475,10 +474,6 @@ def rust_core_slot_writes(
     if named_interface is not None:
         if receives_dom_node_handles(interface, context) and node_class_name(named_interface, context) is not None:
             return [f"slots[{offset}] = {expression}.as_ptr() as u64;"]
-        if receives_dom_node_handles(interface, context) and range_interface_name(named_interface, context) is not None:
-            raise UnsupportedByRustBindings(
-                f"{what} has the range type {idl_type}, which the C++ steps do not read yet"
-            )
         # NB: The slot holds the Bindings::Wrappable that the wrapper wraps.
         return [f"slots[{offset}] = {expression}.cell_ptr().as_ptr() as u64;"]
     named_rust_interface = rust_interface(idl_type, context)
@@ -587,13 +582,13 @@ def write_rust_cpp_steps_export_declaration(out: TextIO, interface: Interface, t
     """The declaration of the export, and the functions through which the bindings of the members call it. The type of
     the object that the members run on is None if only constructors call the export."""
     export = cpp_steps_export(interface)
-    # NB: The export receives a node, a range, an event target or an event as the start of its cell, and any other
+    # NB: The export receives a node, an event target or an event as the start of its cell, and any other
     #     object as the Bindings::Wrappable that its wrapper wraps, see cpp_receiver().
     if this_type is None:
         pointer = None
     elif this_type in ("DomNode", "DomEvent"):
         pointer = "implementation.as_ptr()"
-    elif this_type in ("DomRange", "DomEventTarget"):
+    elif this_type == "DomEventTarget":
         pointer = "core::ptr::from_ref(implementation.cell()).cast_mut().cast()"
     elif this_type == "CppInterface":
         pointer = "implementation.cell_ptr().as_ptr()"
@@ -979,9 +974,6 @@ def cpp_receiver(interface: Interface, context: GenerationContext, includes: Gen
     cpp_class = fully_qualified_name_for_interface(interface)
     if node_class_name(interface, context) is not None:
         base = "DOM::Node"
-    elif range_interface_name(interface, context) is not None:
-        includes.add("LibWeb/DOM/AbstractRange.h")
-        base = "DOM::AbstractRange"
     elif interface.name == "EventTarget" or global_scope_event_target_flag(interface) is not None:
         base = "DOM::EventTarget"
     elif interface.name == "Event":

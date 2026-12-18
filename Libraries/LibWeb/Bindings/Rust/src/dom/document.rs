@@ -16,7 +16,7 @@ use liburl_rust::{FfiOrigin, FfiUrlHost, Url};
 use libweb_rust::dom::bindings::{
     self as dom_bindings, AdoptNodeError, CollectionFilter, CreateCDATASectionError, CreateElementError,
     CreateProcessingInstructionError, DocumentBodyColor, DocumentParser, HookException, ImportNodeError,
-    OnMainThreadByContract, RangeCell, SetBodyError,
+    OnMainThreadByContract, SetBodyError,
 };
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::node_classes;
@@ -47,7 +47,6 @@ use crate::bindings::dom_node::{
     DomNode, check_validity, dom_exception, hook_exception, kept_collection, validate_and_extract_exception,
     validity_exception, wrapped_cpp_object,
 };
-use crate::bindings::dom_range::DomRange;
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, on_url, relevant_settings_object};
 use crate::bindings::event_target::{CppEvent, UIEventKind, current_high_resolution_time_of_node_document};
 use crate::bindings::global_object::{CppWindow, window_from_global_object};
@@ -61,6 +60,7 @@ use crate::dom::custom_event::create_custom_event_for_create_event;
 use crate::dom::event::create_event_for_create_event;
 use crate::dom::html_collection::HTMLCollection;
 use crate::dom::node_list::NodeList;
+use crate::dom::range::Range;
 use crate::html::before_unload_event::create_before_unload_event_for_create_event;
 use crate::html::custom_element_registry::CustomElementRegistry;
 use crate::html::drag_event::initialize_drag_event_for_create_event;
@@ -953,7 +953,6 @@ enum DocumentObject {
     All = 2,
     Fonts = 3,
     Selection = 4,
-    Range = 5,
 }
 
 /// The steps of a document without arguments that web_dom_document_run() runs.
@@ -1520,11 +1519,9 @@ pub(crate) fn create_event(
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-createrange
-pub(crate) fn create_range(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<DomRange> {
-    // SAFETY: The node is a live document, and LibWeb returns a live range.
-    let range = unsafe { web_dom_document_object(document_ptr(this), DocumentObject::Range) };
-    // SAFETY: LibWeb returns the cell of a new live Range.
-    Ok(unsafe { DomRange::from_cell(&*range.cast::<RangeCell>()) })
+pub(crate) fn create_range(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<Range>> {
+    // The createRange() method steps are to return a new Range object with (this, 0) as its start and end.
+    Ok(Range::create(cx.vm(), cx, (this.cell(), 0), (this.cell(), 0)))
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-getelementsbyname

@@ -406,14 +406,18 @@ def cpp_ancestor(interface: Interface, context: GenerationContext) -> Optional[I
     return ancestor
 
 
+# The interfaces, other than nodes and event targets, whose Rust bindings hold nodes as DomNode handles.
+NODE_HANDLE_INTERFACES = {"AbstractRange", "Range"}
+
+
 def holds_dom_node_handles(interface: Interface, context: GenerationContext) -> bool:
-    """Whether the Rust bindings of the members of an interface implemented in C++ hold the nodes they receive and
-    return as DomNode handles, and its ranges as DomRange handles, see dom_node_handles()."""
+    """Whether the Rust bindings of the members of an interface hold the nodes they receive and return as DomNode
+    handles, see dom_node_handles()."""
     return (
         node_class_name(interface, context) is not None
-        or range_interface_name(interface, context) is not None
         or interface.name == "EventTarget"
         or global_scope_event_target_flag(interface) is not None
+        or interface.name in NODE_HANDLE_INTERFACES
     )
 
 
@@ -421,8 +425,7 @@ def wrapper_host_class_checks_this(interface: Interface, context: GenerationCont
     """Whether the Rust bindings of the members of an interface implemented in C++ that are [ImplementedIn=Rust] check
     their this value against the host class of the interface's wrappers, without calling into C++: only a wrapper of an
     object of the interface has that host class or one that derives from it, the host class of the wrappers of an
-    interface that inherits from it, and its object is no global object or node or range, whose members check their
-    this value as they do on every interface of their kind."""
+    interface that inherits from it, and its object is no global object or node, whose members check their this value as they do on every interface of their kind."""
     return (
         not is_implemented_in_rust(interface)
         and rust_implemented_members(interface) is not None
@@ -430,7 +433,6 @@ def wrapper_host_class_checks_this(interface: Interface, context: GenerationCont
         and global_scope_event_target_flag(interface) is None
         and interface.name != "EventTarget"
         and node_class_name(interface, context) is None
-        and range_interface_name(interface, context) is None
     )
 
 
@@ -446,30 +448,18 @@ def node_class_name(interface: Optional[Interface], context: GenerationContext) 
     return None
 
 
-def range_interface_name(interface: Optional[Interface], context: GenerationContext) -> Optional[str]:
-    """The name of the libweb_rust RangeInterface that the ranges of the interface implement, if it is AbstractRange or
-    inherits from it."""
-    ancestor = interface
-    while ancestor is not None:
-        if ancestor.name == "AbstractRange":
-            assert interface is not None
-            return interface.name
-        ancestor = context.interfaces.get(ancestor.parent_name)
-    return None
-
-
-# Whether the bindings being written hold the nodes of the node interfaces as DomNode handles, and the ranges of the
-# range interfaces as DomRange handles, which they do in the bindings of the members of a node, range or event target
-# interface that are implemented in Rust (see dom_node_handles()).
+# Whether the bindings being written hold the nodes of the node interfaces as DomNode handles, which they do in the
+# bindings of the members of a node or event target interface, or of one of NODE_HANDLE_INTERFACES, that are implemented
+# in Rust (see dom_node_handles()).
 _holds_dom_node_handles = False
 
 
 @contextmanager
 def dom_node_handles() -> Iterator[None]:
-    """While the bindings of the members of a node, range or event target interface are written, the values of a
-    node interface are DomNode handles, the nodes themselves, and those of a range interface DomRange handles, the
-    ranges themselves, rather than wrappers that only C++ can look behind. The values of a callback interface are
-    CallbackInterfaceObjects, which make a WebIDL::CallbackType only where the implementation keeps one."""
+    """While the bindings of the members of a node or event target interface, or of one of NODE_HANDLE_INTERFACES, are
+    written, the values of a node interface are DomNode handles, the nodes themselves, rather than wrappers that only
+    C++ can look behind. The values of a callback interface are CallbackInterfaceObjects, which make a
+    WebIDL::CallbackType only where the implementation keeps one."""
     global _holds_dom_node_handles
     previous = _holds_dom_node_handles
     _holds_dom_node_handles = True
@@ -490,16 +480,6 @@ def dom_node_interface(idl_type: IDLType, context: GenerationContext) -> Optiona
         return None
     interface = cpp_interface(idl_type, context)
     if interface is None or node_class_name(interface, context) is None:
-        return None
-    return interface
-
-
-def dom_range_interface(idl_type: IDLType, context: GenerationContext) -> Optional[Interface]:
-    """The range interface that the type names, if the bindings being written hold its ranges as DomRange handles."""
-    if not _holds_dom_node_handles:
-        return None
-    interface = cpp_interface(idl_type, context)
-    if interface is None or range_interface_name(interface, context) is None:
         return None
     return interface
 
@@ -1093,8 +1073,6 @@ def rust_type(idl_type: IDLType, context: GenerationContext, what: str, is_resul
         return f"Ref<{rust_interface_path(interface)}>"
     if dom_node_interface(idl_type, context) is not None:
         return "DomNode"
-    if dom_range_interface(idl_type, context) is not None:
-        return "DomRange"
     if (
         is_window_proxy(idl_type)
         or cpp_interface(idl_type, context) is not None

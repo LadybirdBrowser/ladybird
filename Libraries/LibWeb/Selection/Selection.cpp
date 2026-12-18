@@ -73,7 +73,7 @@ static DOM::Document& document_from_abi(void* document)
 
 static GC::Ptr<DOM::Range> range_from_abi(void* range)
 {
-    return static_cast<DOM::Range*>(static_cast<GC::Cell*>(range));
+    return static_cast<DOM::Range*>(range);
 }
 
 static GC::Ptr<DOM::Node> node_from_abi(void* node)
@@ -91,16 +91,15 @@ void RustSelectionHooks::selection_range_changed(DOM::Node* document_node, DOM::
     auto& document = as<DOM::Document>(*document_node);
     GC::Ptr<DOM::Range> old_range = static_cast<DOM::Range*>(old_abstract_range);
     GC::Ptr<DOM::Range> range = static_cast<DOM::Range*>(new_abstract_range);
-    auto selection = document.selection_object();
 
     // NB: The old range is no longer the selection's.
     if (old_range)
-        old_range->set_associated_selection(nullptr);
+        old_range->set_associated_with_selection(false);
 
     document.page().clear_find_in_page_active_match();
 
     if (range)
-        range->set_associated_selection(selection);
+        range->set_associated_with_selection(true);
 
     // https://w3c.github.io/editing/docs/execCommand/#state-override
     // Whenever the number of ranges in the selection changes to something different, and whenever a boundary point of
@@ -110,7 +109,7 @@ void RustSelectionHooks::selection_range_changed(DOM::Node* document_node, DOM::
         DOM::RustFFI::rust_editing_reset_command_overrides(&document);
 
     // NB: Removing the selection ends typing coalescence in the editing history; changes to an associated range are
-    //     handled in Range::update_associated_selection().
+    //     handled in RustRangeHooks::selected_range_changed().
     if (!range) {
         if (document.has_editing_history())
             DOM::RustFFI::rust_editing_history_selection_changed(&document);

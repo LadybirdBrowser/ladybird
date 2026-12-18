@@ -1082,7 +1082,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
     m_commit_messages->visit_edges(visitor);
-    m_live_ranges.visit_edges(visitor);
     visitor.visit(m_web_extension_contexts);
     for (auto& frame : m_pending_marquee_frames)
         visitor.visit(frame.marquee);
@@ -3762,28 +3761,6 @@ GC::Ref<Text> Document::create_text_node(Utf16String data)
     return Text::create(*this, move(data));
 }
 
-GC::Ref<Range> Document::create_range()
-{
-    return Range::create(*this);
-}
-
-void Document::take_over_live_ranges(Document& old_document)
-{
-    GC::RootVector<GC::Ref<Range>> ranges_to_transfer;
-    old_document.m_live_ranges.for_each([&](Range& range) {
-        if (&range.start_container()->document() == this)
-            ranges_to_transfer.append(range);
-    });
-    for (auto range : ranges_to_transfer)
-        range->update_owner_document({});
-}
-
-// NB: What adopting a node asks of documents, see Rust/src/dom/adopt.rs.
-void RustFFI::web_dom_document_take_over_live_ranges(Node* document, Node* old_document)
-{
-    as<Document>(*document).take_over_live_ranges(as<Document>(*old_document));
-}
-
 bool RustFFI::web_dom_documents_have_same_relevant_settings_object(Node* a, Node* b)
 {
     return &as<Document>(*a).relevant_settings_object() == &as<Document>(*b).relevant_settings_object();
@@ -5260,34 +5237,6 @@ bool Document::allow_focus() const
 
     // 3. Return false.
     return false;
-}
-
-void Document::attach_range(Badge<Range>, Range& range)
-{
-    m_live_ranges.add(*this, m_document_core.live_ranges, range);
-}
-
-void Document::detach_range(Badge<Range>, Range& range)
-{
-    m_live_ranges.remove(range);
-}
-
-void Document::live_range_boundary_points_set()
-{
-    // NB: Updating a selection or highlight can allocate, and so collect garbage, which takes dead ranges out of the
-    //     registry, so the ranges whose boundary points were set are gathered before any is updated.
-    GC::RootVector<GC::Ref<Range>> ranges;
-    m_live_ranges.for_each([&](Range& range) {
-        if (!(range.m_range_core.flags & RustFFI::RANGE_BOUNDARY_POINT_SET_BY_MUTATION))
-            return;
-        range.m_range_core.flags &= ~RustFFI::RANGE_BOUNDARY_POINT_SET_BY_MUTATION;
-        ranges.append(range);
-    });
-    for (auto& range : ranges) {
-        // NB: The range's start and end stay in its owner document, so only its selection and highlights hear of it.
-        range->update_associated_selection();
-        range->update_associated_highlights(range->m_owner_document);
-    }
 }
 
 void Document::register_document_observer(Badge<DocumentObserver>, DocumentObserver& document_observer)

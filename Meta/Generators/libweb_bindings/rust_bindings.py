@@ -22,6 +22,7 @@
 import textwrap
 
 from contextlib import ExitStack
+from contextlib import nullcontext
 from io import StringIO
 from typing import Callable
 from typing import Dict
@@ -92,7 +93,6 @@ from Generators.libweb_bindings.rust_types import dictionary_holds_sequence_of_c
 from Generators.libweb_bindings.rust_types import dictionary_stores_script_values
 from Generators.libweb_bindings.rust_types import dom_node_handles
 from Generators.libweb_bindings.rust_types import dom_node_interface
-from Generators.libweb_bindings.rust_types import dom_range_interface
 from Generators.libweb_bindings.rust_types import global_scope_event_target_flag
 from Generators.libweb_bindings.rust_types import has_cpp_steps
 from Generators.libweb_bindings.rust_types import has_rust_bindings_module
@@ -110,7 +110,6 @@ from Generators.libweb_bindings.rust_types import is_sequence_of_cells
 from Generators.libweb_bindings.rust_types import is_stored_collection_type
 from Generators.libweb_bindings.rust_types import legacy_factory_function
 from Generators.libweb_bindings.rust_types import node_class_name
-from Generators.libweb_bindings.rust_types import range_interface_name
 from Generators.libweb_bindings.rust_types import rust_attribute_function
 from Generators.libweb_bindings.rust_types import rust_cpp_constructor_entry_point
 from Generators.libweb_bindings.rust_types import rust_dictionary_type
@@ -1324,7 +1323,6 @@ RUST_BINDINGS_IMPORTS = """    #![allow(unused_imports)]
     use crate::bindings::dom_node::{DomNode, this_node_of_class, to_dom_node};
     use crate::bindings::dom_event::{DomEvent, this_event};
     use crate::bindings::location::{LocationReceiver, SecurityCheck, this_location};
-    use crate::bindings::dom_range::{DomRange, this_range, to_dom_range};
     use crate::bindings::event_target::{event_handler_attribute, set_event_handler_attribute};
     use crate::bindings::global_object::{
         is_dedicated_worker_global_scope, window_or_worker_global_scope_from_global_object,
@@ -1333,7 +1331,6 @@ RUST_BINDINGS_IMPORTS = """    #![allow(unused_imports)]
     use crate::bindings::reflection::define_reflected_attribute;
     use crate::bindings::{CallContext, WebIdlResult, with_custom_element_reactions};
     use libweb_rust::dom::node_class::{NodeClassId, node_classes};
-    use libweb_rust::dom::bindings::RangeInterface;
 """
 
 
@@ -3370,11 +3367,8 @@ def write_generated_union(out: TextIO, context: GenerationContext, union_type: I
     what = f"the union {union_type}"
     variants = []
     for member_type in union_member_types(union_type, context):
-        if (
-            dom_node_interface(member_type, context) is not None
-            or dom_range_interface(member_type, context) is not None
-        ):
-            raise UnsupportedByRustBindings(f"{what} has a node or range member, which no generated enum holds yet")
+        if dom_node_interface(member_type, context) is not None:
+            raise UnsupportedByRustBindings(f"{what} has a node member, which no generated enum holds yet")
         variants.append(
             f"        {rust_union_variant(member_type, context)}({generated_rust_type(member_type, context, what)}),\n"
         )
@@ -3452,7 +3446,8 @@ def write_rust_bindings(
         if interface.is_namespace:
             write_rust_namespace(out, context, interface)
         else:
-            write_rust_interface(out, context, module, interface, values[interface.name])
+            with dom_node_handles() if holds_dom_node_handles(interface, context) else nullcontext():
+                write_rust_interface(out, context, module, interface, values[interface.name])
     write_rust_serializable_dispatch(out, intrinsics, values)
     write_rust_wrap_for_cpp(out, context, usage)
     write_rust_wrapper_in_realm(out, context)
@@ -3497,13 +3492,10 @@ pub(crate) mod {rust_module_name(interface)} {{
     members = rust_members(rust_members_of_interface)
     implementation = rust_module_path(interface.path)
     node_class = node_class_name(interface, context)
-    range_interface = range_interface_name(interface, context)
     is_event_target = interface.name == "EventTarget"
     global_scope_flag = global_scope_event_target_flag(interface)
     if node_class is not None:
         this_type = "DomNode"
-    elif range_interface is not None:
-        this_type = "DomRange"
     elif is_event_target or global_scope_flag is not None:
         this_type = "DomEventTarget"
     elif interface.name == "Location":
@@ -3582,18 +3574,6 @@ pub(crate) mod {rust_module_name(interface)} {{
     ) -> ThrowCompletionOr<(DomEventTarget, CallContext<'vm>)> {{
         let (global_scope, realm) = this_global_scope(vm, {global_scope_flag}, "{interface.namespaced_name}")?;
         Ok((global_scope, CallContext::new(vm, realm)))
-    }}
-"""
-    elif range_interface is not None:
-        this_implementation = f"""    /// The range that an attribute or an operation runs on, and the context it runs in.
-    #[inline(always)]
-    fn this_implementation<'vm>(
-        vm: &'vm Vm,
-        identifier: &str,
-        check_type: SecurityCheckType,
-    ) -> ThrowCompletionOr<(DomRange, CallContext<'vm>)> {{
-        let (range, realm) = this_range(vm, RangeInterface::{range_interface}, "{interface.namespaced_name}", identifier, check_type)?;
-        Ok((range, CallContext::new(vm, realm)))
     }}
 """
     elif interface.name == "Location":

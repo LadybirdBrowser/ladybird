@@ -8,7 +8,8 @@
 
 #pragma once
 
-#include <LibWeb/Bindings/Wrappable.h>
+#include <LibWeb/Bindings/AbstractRange.h>
+#include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/Forward.h>
 #include <LibWebCommon/WebIDL/Types.h>
@@ -22,25 +23,26 @@ struct BoundaryPoint {
 };
 
 // https://dom.spec.whatwg.org/#abstractrange
-class WEB_API AbstractRange : public Bindings::GCAllocatedWrappable {
-    WEB_WRAPPABLE(AbstractRange, Bindings::GCAllocatedWrappable);
+class WEB_API AbstractRange : public Bindings::RustInterfaceCell {
+    WEB_RUST_INTERFACE(AbstractRange, abstract_range)
 
 public:
-    virtual ~AbstractRange() override;
+    template<typename T>
+    bool fast_is() const = delete;
 
     BoundaryPoint start() const { return { start_container(), start_offset() }; }
-    GC::Ref<Node> start_container() const { return *m_range_core.start_container; }
-    WebIDL::UnsignedLong start_offset() const { return m_range_core.start_offset; }
+    GC::Ref<Node> start_container() const { return *core().start_container; }
+    WebIDL::UnsignedLong start_offset() const { return core().start_offset; }
 
     BoundaryPoint end() const { return { end_container(), end_offset() }; }
-    GC::Ref<Node> end_container() const { return *m_range_core.end_container; }
-    WebIDL::UnsignedLong end_offset() const { return m_range_core.end_offset; }
+    GC::Ref<Node> end_container() const { return *core().end_container; }
+    WebIDL::UnsignedLong end_offset() const { return core().end_offset; }
 
     // https://dom.spec.whatwg.org/#range-collapsed
     bool collapsed() const
     {
         // A range is collapsed if its start node is its end node and its start offset is its end offset.
-        return m_range_core.start_container == m_range_core.end_container && start_offset() == end_offset();
+        return start_container() == end_container() && start_offset() == end_offset();
     }
 
     GC::Ref<Node> common_ancestor_container() const;
@@ -54,14 +56,10 @@ public:
     }
 
 protected:
-    // NB: The type id is RustFFI::RANGE_TYPE_ID or RustFFI::STATIC_RANGE_TYPE_ID, which the Rust bindings read from the
-    //     cell's header to check that an object is a range, see Rust/src/dom/range.rs.
-    AbstractRange(u16 type_id, GC::Ref<Node> start_container, WebIDL::UnsignedLong start_offset, GC::Ref<Node> end_container, WebIDL::UnsignedLong end_offset);
-
-    virtual void visit_edges(GC::Cell::Visitor&) override;
-
-    // NB: libweb_rust reads and writes the boundary points in place, see Rust/src/dom/range.rs.
-    RustFFI::RangeCore m_range_core;
+    RustFFI::RangeCore const& core() const
+    {
+        return *reinterpret_cast<RustFFI::RangeCore const*>(reinterpret_cast<u8 const*>(this) + RustFFI::RANGE_CORE_OFFSET);
+    }
 };
 
 }

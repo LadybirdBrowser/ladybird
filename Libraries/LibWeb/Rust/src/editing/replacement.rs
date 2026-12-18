@@ -1999,7 +1999,7 @@ fn replace_selection_with_inline_fragment(
         set_range_boundary(main_thread, range, insertion.boundary, StartOrEnd::Start);
         // SAFETY: The selection keeps its range alive.
         crate::dom::range::collapse(unsafe { range.as_ref() }.core(), true);
-        hooks::range_collapsed(main_thread, range);
+        crate::dom::range::boundary_points_set_in_owner_document(main_thread, range);
 
         inserted_content.insert_into_range(main_thread, range, fragment);
         remove_redundant_styles_from_inserted_content(main_thread, inserted_content);

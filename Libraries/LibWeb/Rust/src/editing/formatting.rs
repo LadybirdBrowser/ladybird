@@ -27,8 +27,8 @@ use crate::dom::hooks;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::range::{
-    RangeCell, RangeException, RelativeBoundaryPointPosition, StartOrEnd, position_of_boundary_point,
-    range_boundary_points, set_the_start_or_end,
+    RangeCell, RangeException, RelativeBoundaryPointPosition, StartOrEnd, boundary_points_set,
+    position_of_boundary_point, range_boundary_points, set_the_start_or_end,
 };
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
 use crate::dom::strings::BorrowedString;
@@ -136,7 +136,7 @@ pub(crate) fn set_range_boundary(
     let core = unsafe { range.as_ref() }.core();
     let exception = set_the_start_or_end(main_thread, core, point.0.read(main_thread), point.1, start_or_end);
     assert!(exception == RangeException::None, "the boundary point is valid");
-    hooks::range_boundary_points_set(main_thread, range);
+    boundary_points_set(main_thread, range);
 }
 
 /// The boundary points of the range `range`.

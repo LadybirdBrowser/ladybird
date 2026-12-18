@@ -10,6 +10,7 @@
 #pragma once
 
 #include <LibGfx/Rect.h>
+#include <LibWeb/Bindings/Range.h>
 #include <LibWeb/DOM/AbstractRange.h>
 #include <LibWeb/DOM/Node.h>
 #include <LibWeb/Export.h>
@@ -29,12 +30,6 @@ namespace Web::DOM {
 using RelativeBoundaryPointPosition = RustFFI::RelativeBoundaryPointPosition;
 
 // https://dom.spec.whatwg.org/#concept-range-bp-position
-inline RelativeBoundaryPointPosition position_of_boundary_point_relative_to_other_boundary_point(BoundaryPoint a, BoundaryPoint b)
-{
-    // NB: libweb_rust runs the steps, see Rust/src/dom/range.rs.
-    return RustFFI::rust_dom_position_of_boundary_point(a.node.ptr(), a.offset, b.node.ptr(), b.offset);
-}
-
 Optional<RelativeBoundaryPointPosition> position_of_boundary_point_relative_to_other_boundary_point_in_flat_tree(BoundaryPoint a, BoundaryPoint b);
 
 // The DOMException a range method throws, as libweb_rust answers it, given the argument that caused it.
@@ -42,100 +37,38 @@ WebIDL::ExceptionOr<void> throw_range_exception(RustFFI::RangeException, u32 arg
 
 // The callbacks of the range algorithms in libweb_rust, which DOM::Node registers with the other DOM hooks.
 struct RustRangeHooks {
-    static void range_boundary_points_set(AbstractRange*);
-    static void range_collapsed(AbstractRange*);
+    static void selected_range_changed(Node* document);
+    static void highlighted_range_changed(Node* document, AbstractRange*);
 };
 
+// https://dom.spec.whatwg.org/#concept-live-range
 class WEB_API Range final : public AbstractRange {
-    WEB_WRAPPABLE(Range, AbstractRange);
-    GC_DECLARE_ALLOCATOR(Range);
+    WEB_RUST_INTERFACE(Range, range)
 
 public:
     [[nodiscard]] static GC::Ref<Range> create(Document&);
     [[nodiscard]] static GC::Ref<Range> create(GC::Ref<Node> start_container, WebIDL::UnsignedLong start_offset, GC::Ref<Node> end_container, WebIDL::UnsignedLong end_offset);
 
-    virtual ~Range() override;
-
     WebIDL::ExceptionOr<void> set_start(GC::Ref<Node> node, WebIDL::UnsignedLong offset);
     WebIDL::ExceptionOr<void> set_end(GC::Ref<Node> node, WebIDL::UnsignedLong offset);
-    void collapse(bool to_start);
 
     GC::Ref<Range> clone_range() const;
 
     bool intersects_node(GC::Ref<Node>) const;
-    WebIDL::ExceptionOr<bool> is_point_in_range(GC::Ref<Node>, WebIDL::UnsignedLong offset) const;
 
     Utf16String to_string() const;
 
-    void update_owner_document(Badge<Document>) { update_owner_document(); }
-
-    // The rectangles of getClientRects() and getBoundingClientRect().
-
-    bool contains_node(GC::Ref<Node>) const;
-
     // NB: Only the hooks of Selection/Selection.cpp call this.
-    void set_associated_selection(GC::Ptr<Selection::Selection>);
+    void set_associated_with_selection(bool);
 
     // NB: For WebContent, which cannot call into Rust directly.
     Gfx::DoubleRect bounding_client_rect();
 
     // NB: Null if the steps threw.
     GC::Ptr<DocumentFragment> create_contextual_fragment(Utf16String const& fragment, HTML::ParserScriptingMode = HTML::ParserScriptingMode::Fragment);
-
-    template<typename Callback>
-    void for_each_contained(Callback callback) const
-    {
-        return const_cast<Range*>(this)->for_each_contained(move(callback));
-    }
-
-    template<typename Callback>
-    void for_each_contained(Callback callback)
-    {
-        GC::Ptr<Node> end = end_container();
-        while (end && !end->next_sibling())
-            end = end->parent();
-        if (end)
-            end = end->next_sibling();
-
-        for (GC::Ptr<Node> node = start_container(); node && node != end; node = node->next_in_pre_order()) {
-            if (contains_node(*node)) {
-                if (callback(*node) == IterationDecision::Break)
-                    return;
-            }
-        }
-    }
-
-private:
-    friend class Document;
-    friend struct RustRangeHooks;
-
-    explicit Range(Document&);
-    Range(GC::Ref<Node> start_container, WebIDL::UnsignedLong start_offset, GC::Ref<Node> end_container, WebIDL::UnsignedLong end_offset);
-
-    virtual void visit_edges(GC::Cell::Visitor&) override;
-
-    GC::Ref<Node> root() const;
-
-    void update_associated_selection();
-    void update_associated_highlights(GC::Ptr<Document> previous_owner_document);
-    void boundary_points_set();
-    void boundary_points_collapsed();
-
-    // NB: libweb_rust defines the type, see Rust/src/dom/range.rs.
-    using StartOrEnd = RustFFI::StartOrEnd;
-
-    WebIDL::ExceptionOr<void> set_start_or_end(GC::Ref<Node> node, u32 offset, StartOrEnd start_or_end);
-
-    void update_owner_document();
-
-    GC::Member<Selection::Selection> m_associated_selection;
-    GC::Member<Document> m_owner_document;
-
-    // NB: The index of the range's entry in the live ranges of its owner document, see WeakCellRegistry.
-    template<typename>
-    friend class WeakCellRegistry;
-    size_t& weak_cell_registry_index() { return m_weak_cell_registry_index; }
-    size_t m_weak_cell_registry_index { 0 };
 };
+
+template<>
+inline bool AbstractRange::fast_is<Range>() const { return core().flags & RustFFI::RANGE_IS_LIVE; }
 
 }

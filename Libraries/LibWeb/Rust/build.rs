@@ -4294,8 +4294,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         .export
         .rename
         .insert("NodeCell".to_string(), "Web::DOM::Node".to_string());
-    // A recording reads the ranges of the document's text fragment directives, which C++ hands over as the cells it
-    // allocates.
+    // A recording reads the ranges of the document's text fragment directives, which C++ hands over as their cells.
     layout_config.export.exclude.push("RangeCell".to_string());
     layout_config
         .export

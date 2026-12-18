@@ -20,7 +20,6 @@ use super::character_data::substring_of_data;
 use super::clone::CloneError;
 use super::clone::Cloning;
 use super::clone::clone_a_node;
-use super::hooks;
 use super::hooks::HookException;
 use super::node::Node;
 use super::node::NodeCell;
@@ -38,6 +37,7 @@ use super::pre_insert::is_text;
 use super::range::RangeCell;
 use super::range::RangeException;
 use super::range::StartOrEnd;
+use super::range::boundary_points_set;
 use super::range::offset;
 use super::range::select;
 use super::range::set_the_start_or_end;
@@ -175,7 +175,7 @@ impl RangeRef {
             core.set_start(node.pointer(), node_offset);
             core.set_end(node.pointer(), node_offset);
         }
-        hooks::range_boundary_points_set(main_thread, self.cell);
+        boundary_points_set(main_thread, self.cell);
     }
 
     /// Sets the end of the range to `boundary_point`, and tells the range's owner document, selection and highlights of
@@ -192,7 +192,7 @@ impl RangeRef {
             set_the_start_or_end(main_thread, core, node.read(main_thread), node_offset, StartOrEnd::End)
         };
         check_range_exception(exception, node_offset)?;
-        hooks::range_boundary_points_set(main_thread, self.cell);
+        boundary_points_set(main_thread, self.cell);
         Ok(())
     }
 
@@ -205,7 +205,7 @@ impl RangeRef {
             select(core, node.read(main_thread))
         };
         check_range_exception(exception, 0)?;
-        hooks::range_boundary_points_set(main_thread, self.cell);
+        boundary_points_set(main_thread, self.cell);
         Ok(())
     }
 }

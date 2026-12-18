@@ -22,7 +22,6 @@ use super::event::EventCore;
 use super::node::heap_region_base;
 use super::node_class::NodeClassId;
 use super::prefix::EventTargetPrefix;
-use super::range::RangeCore;
 
 /// The start of the cell a GC::Member names, or none for null.
 #[inline(always)]
@@ -157,17 +156,6 @@ unsafe fn trace_core<T: Trace + 'static>(core: &T, visitor: *mut GCVisitor) {
 /// See trace_core().
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_trace_event_core(core: &EventCore, visitor: *mut GCVisitor) {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { trace_core(core, visitor) };
-}
-
-/// Traces the fields of a RangeCore, see the module.
-///
-/// # Safety
-///
-/// See trace_core().
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_trace_range_core(core: &RangeCore, visitor: *mut GCVisitor) {
     // SAFETY: Guaranteed by the caller.
     unsafe { trace_core(core, visitor) };
 }

@@ -2657,12 +2657,6 @@ public:
         static_cast<ShadowRoot&>(*shadow_root).did_start_needing_slot_assignment();
     }
 
-    // https://dom.spec.whatwg.org/#live-range-pre-remove-steps
-    static void live_range_boundary_points_set(Node* document)
-    {
-        as<Document>(*document).live_range_boundary_points_set();
-    }
-
     static void ensure_rare_data(Node* node)
     {
         (void)node->ensure_rare_data();
@@ -4043,9 +4037,8 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .slot_changed = RustDOMHooks::slot_changed,
         .shadow_root_needs_slot_assignment = RustDOMHooks::shadow_root_needs_slot_assignment,
     },
-    .live_range_boundary_points_set = RustDOMHooks::live_range_boundary_points_set,
-    .range_boundary_points_set = RustRangeHooks::range_boundary_points_set,
-    .range_collapsed = RustRangeHooks::range_collapsed,
+    .selected_range_changed = RustRangeHooks::selected_range_changed,
+    .highlighted_range_changed = RustRangeHooks::highlighted_range_changed,
     .create_range = RustDOMHooks::create_range,
     .ensure_rare_data = RustDOMHooks::ensure_rare_data,
     .create_collection = RustDOMHooks::create_collection,

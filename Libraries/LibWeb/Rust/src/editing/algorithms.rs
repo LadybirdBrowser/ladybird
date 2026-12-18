@@ -29,8 +29,9 @@ use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeType;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::range::{
-    RangeCell, RangeException, RelativeBoundaryPointPosition, StartOrEnd, position_of_boundary_point,
-    range_boundary_points, range_common_ancestor, range_contains_node, set_the_start_or_end,
+    RangeCell, RangeException, RelativeBoundaryPointPosition, StartOrEnd, boundary_points_set,
+    position_of_boundary_point, range_boundary_points, range_common_ancestor, range_contains_node,
+    set_the_start_or_end,
 };
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
 use crate::dom::strings::units_equal_ascii;
@@ -2598,7 +2599,7 @@ fn set_the_start_and_end(
     }
     // NB: C++ told the owner document, the selection and the highlights of the range after setting each of the start
     //     and the end. Telling them once after both leaves them as telling them twice did.
-    hooks::range_boundary_points_set(main_thread, range);
+    boundary_points_set(main_thread, range);
 }
 
 /// Moves the children of `node` into its parent before it, preserving ranges, then removes `node`.

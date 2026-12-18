@@ -349,12 +349,10 @@ pub struct DomHooks {
     pub cloning: CloneHooks,
     /// The callbacks of slots.
     pub slots: SlotHooks,
-    /// See [`live_range_boundary_points_set`].
-    pub live_range_boundary_points_set: unsafe extern "C" fn(document: RawNodeRef),
-    /// See [`range_boundary_points_set`].
-    pub range_boundary_points_set: unsafe extern "C" fn(range: NonNull<RangeCell>),
-    /// See [`range_collapsed`].
-    pub range_collapsed: unsafe extern "C" fn(range: NonNull<RangeCell>),
+    /// See [`selected_range_changed`].
+    pub selected_range_changed: unsafe extern "C" fn(document: RawNodeRef),
+    /// See [`highlighted_range_changed`].
+    pub highlighted_range_changed: unsafe extern "C" fn(document: RawNodeRef, range: NonNull<RangeCell>),
     /// See [`create_range`].
     pub create_range: unsafe extern "C" fn(
         start_node: RawNodeRef,
@@ -3978,38 +3976,30 @@ pub(crate) fn end_move(
     }
 }
 
-/// Tells the selection and the highlights of each live range of `document` that the live range pre-remove steps set the
-/// start or end of, which RANGE_BOUNDARY_POINT_SET_BY_MUTATION marks, of the change, and clears the marks.
+/// Tells `document` that the boundary points of the range of its selection changed.
 ///
 /// Allocates. Runs no script, and leaves the tree as it is.
 #[inline]
-pub(crate) fn live_range_boundary_points_set(main_thread: &mut MainThread<'_>, document: NodeRef) {
+pub(crate) fn selected_range_changed(main_thread: &mut MainThread<'_>, document: NodeRef) {
     // SAFETY: The callback is called on the main thread with a live node.
-    unsafe { (hooks(main_thread).live_range_boundary_points_set)(document) }
+    unsafe { (hooks(main_thread).selected_range_changed)(document) }
 }
 
-/// Tells the owner document, the selection and the highlights of `range` that a range method has set its start or end,
-/// as setting them through the range's methods does.
+/// Invalidates the custom highlights of `document` if `range`, whose boundary points changed, is a range of one.
 ///
 /// Allocates. Runs no script, and leaves the tree as it is.
 #[inline]
-pub(crate) fn range_boundary_points_set(main_thread: &mut MainThread<'_>, range: NonNull<RangeCell>) {
-    // SAFETY: The callback is called on the main thread with a live range.
-    unsafe { (hooks(main_thread).range_boundary_points_set)(range) }
-}
-
-/// Tells the selection and the highlights of `range` that collapse() has set its start or end, as collapsing it through
-/// the range's methods does.
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn range_collapsed(main_thread: &mut MainThread<'_>, range: NonNull<RangeCell>) {
-    // SAFETY: The callback is called on the main thread with a live range.
-    unsafe { (hooks(main_thread).range_collapsed)(range) }
+pub(crate) fn highlighted_range_changed(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    range: NonNull<RangeCell>,
+) {
+    // SAFETY: The callback is called on the main thread with a live node and range.
+    unsafe { (hooks(main_thread).highlighted_range_changed)(document, range) }
 }
 
 /// A new live range whose start is (`start_node`, `start_offset`) and whose end is (`end_node`, `end_offset`), which
-/// C++ allocates.
+/// the Rust bindings allocate.
 ///
 /// Allocates from the heap. Runs no script, and leaves the tree as it is.
 #[inline]
