@@ -68,7 +68,7 @@ def check_console(client):
     client.evaluate(target, 'postMessage("live", "*")')
     while not any("live" in entry.get("arguments", []) for entry in client.resources):
         client.receive()
-    while sum("pageError" in entry for entry in client.resources) < 4:
+    while sum("pageError" in entry for entry in client.resources) < 5:
         client.receive()
     logs = [entry for entry in client.resources if "arguments" in entry]
     assert logs[0]["arguments"] == ["before"] and logs[-2]["arguments"] == ["after"], logs
@@ -87,6 +87,14 @@ def check_console(client):
     assert frame["functionName"] == "traceFromContent" and frame["filename"] == url, frame
     assert frame["lineNumber"] == 10 and frame["columnNumber"] == trace["columnNumber"], frame
     errors = [entry["pageError"] for entry in client.resources if "pageError" in entry]
+    broken = f"moz-extension://{uuid}/module.js"
+    syntax = next(error for error in errors if error["exception"]["class"] == "SyntaxError")
+    errors.remove(syntax)
+    assert syntax.get("sourceName") == broken and syntax["lineNumber"] == 2 and syntax["columnNumber"] == 1, syntax
+    assert syntax["addonId"] == driver["title"]
+    sources = client.request(target["threadActor"], "sources")["sources"]
+    source = next(source for source in sources if source["url"] == broken)
+    assert "export { value }" in client.request(source["actor"], "source")["source"]
     expected = {
         "isolated rejection": (True, 16),
         "isolated throw": (False, 22),
@@ -94,12 +102,15 @@ def check_console(client):
         "plain throw": (False, 19),
     }
     for error in errors:
-        rejected, line = expected.pop(error["exception"]["preview"]["message"])
+        preview = error["exception"]["preview"]
+        if preview["message"] == "isolated throw":
+            assert f"moz-extension://{uuid}/start.js:" in preview["stack"], error
+        rejected, line = expected.pop(preview["message"])
         assert error["isPromiseRejection"] == rejected, error
         assert error.get("sourceName") == url and error["lineNumber"] == line and error["columnNumber"] > 0, error
         assert error["addonId"] == driver["title"]
     assert not expected, expected
-    return client.attach(driver), target
+    return client.attach(driver), target, broken
 
 
 def check_popup(client, driver, host):
@@ -167,7 +178,7 @@ def run_test(binary):
         with subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=log) as process:
             try:
                 client = Client(port)
-                driver, host = check_console(client)
+                driver, host, broken = check_console(client)
                 check_popup(client, driver, host)
                 client.socket.close()
                 if process.wait(timeout=30):
@@ -184,6 +195,7 @@ def run_test(binary):
                 output = log.read()
                 if process.returncode:
                     print(output)
+            assert f"{broken}:2:1" in output, output
             assert "isolated throw" in output and "isolated rejection" in output
             assert "isolated log" not in output and "isolated trace" not in output
 

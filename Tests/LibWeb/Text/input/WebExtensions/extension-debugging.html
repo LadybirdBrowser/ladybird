@@ -15,12 +15,19 @@
                         console.log("before");
                         let errors = 0;
                         addEventListener("error", () => ++errors);
+                        const waiting = new Set(["ran", "loaded"]);
                         addEventListener("message", event => {
-                            if (event.data !== "ran") return;
+                            if (!waiting.delete(event.data) || waiting.size) return;
                             console.log("after");
                             opener.postMessage([typeof isolated, errors], "*");
                             document.title = "ready";
                         });
+                        if (${location.search === "?rdp"}) {
+                            dispatchEvent(new Event("stop-parsing"));
+                            postMessage("loaded", "*");
+                        } else {
+                            addEventListener("load", () => postMessage("loaded", "*"));
+                        }
                     <\/script>`,
                 })
             );
