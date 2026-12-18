@@ -1927,7 +1927,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                     return Ok(None);
                 }
             }
-            Instruction::GetImport { dst, import_index, .. } => {
+            Instruction::GetImport { dst, import_index } => {
                 if !self.try_build_get_import(dst, import_index)? {
                     return Ok(None);
                 }

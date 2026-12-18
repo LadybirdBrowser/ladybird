@@ -2057,7 +2057,6 @@ handler GetImportMeta(
 
 handler GetImport(
     dst: out Operand,
-    identifier: IdentifierTableIndex,
     import_index: u32
 ) @cold = call_slow_path(get_import);
 

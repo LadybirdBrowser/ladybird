@@ -155,6 +155,12 @@ fn generate_instruction_dump_from_bytes(
                 continue;
             }
 
+            if ty == "EnvironmentCoordinate" || rname == "import_index" {
+                writeln!(
+                    w,
+                    "            dumper.append_piece(|dumper| dumper.append_binding_name_quoted());"
+                )?;
+            }
             match ty {
                 "Operand" => writeln!(
                     w,
@@ -203,10 +209,6 @@ fn generate_instruction_dump_from_bytes(
                     )?;
                     writeln!(w, "            }}")?;
                 }
-                "EnvironmentCoordinate" => writeln!(
-                    w,
-                    "            dumper.append_piece(|dumper| dumper.append_binding_name_quoted());"
-                )?,
                 "bool" => writeln!(
                     w,
                     "            dumper.append_piece(|dumper| dumper.append_bool(\"{rname}\", {rname}));"

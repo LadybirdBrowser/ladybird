@@ -347,8 +347,7 @@ impl ExecutableData {
             .map_or(&[], |rare_data| &rare_data.string_table)
     }
 
-    /// The names of the bindings that instructions have the coordinates of, in the order of those instructions, if
-    /// bytecode gets dumped.
+    /// For bytecode dumps, the names of the bindings addressed by coordinate or import index, in instruction order.
     pub fn binding_names(&self) -> &[IdentifierTableIndex] {
         self.rare_data
             .as_deref()
