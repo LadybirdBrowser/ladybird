@@ -364,6 +364,7 @@ mod entry {
             Ok(()) => 0,
             Err(error) => {
                 ak::warnln!("RequestServer: {error}");
+                ak::report_main_returned_error(&error);
                 1
             }
         }

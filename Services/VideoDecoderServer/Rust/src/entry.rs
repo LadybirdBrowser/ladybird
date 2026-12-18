@@ -62,6 +62,7 @@ pub extern "C" fn video_decoder_server_initialize(
             Ok(()) => 0,
             Err(error) => {
                 ak::warnln!("VideoDecoderServer: {error}");
+                ak::report_main_returned_error(&error);
                 1
             }
         }
