@@ -22,6 +22,7 @@
 #include <LibFileSystem/FileSystem.h>
 #include <LibGfx/ImageFormats/PNGWriter.h>
 #include <LibGfx/SharedImageBuffer.h>
+#include <LibURL/InternalURLs.h>
 #include <LibWebCommon/CSS/SystemColor.h>
 #include <LibWebCommon/Geolocation/GeolocationPositionErrorCode.h>
 #include <LibWebCommon/Infra/Strings.h>
@@ -1174,7 +1175,7 @@ void ViewImplementation::did_request_certificate_warning(Badge<WebContentPage>, 
     }
 
     m_certificate_warning = move(warning);
-    load(traversable().prepare_navigation(URL::URL::about("certificate"sv), {}, Web::Bindings::NavigationHistoryBehavior::Replace));
+    load(traversable().prepare_navigation(URL::about_certificate(), {}, Web::Bindings::NavigationHistoryBehavior::Replace));
 }
 
 void ViewImplementation::answer_certificate_warning(Badge<CertificateUI>, URL::URL const& url, StringView fingerprint, bool trust)
@@ -1219,7 +1220,7 @@ void ViewImplementation::reload(BypassCache bypass_cache)
         return;
     }
 
-    if (m_certificate_warning.has_value() && url().equals(URL::URL::about("certificate"sv), URL::ExcludeFragment::Yes)) {
+    if (m_certificate_warning.has_value() && url().equals(URL::about_certificate(), URL::ExcludeFragment::Yes)) {
         auto const& settings = Application::settings();
         auto const& warning = *m_certificate_warning;
         if (!settings.config_variable_as_bool(ConfigVariableID::OfferToTrustSelfSignedCertificates)
@@ -1360,7 +1361,7 @@ void ViewImplementation::did_not_apply_reload()
 void ViewImplementation::did_commit_history_step()
 {
     // A pending certificate warning belongs to the about:certificate page that shows it.
-    if (m_certificate_warning.has_value() && !url().equals(URL::URL::about("certificate"sv), URL::ExcludeFragment::Yes))
+    if (m_certificate_warning.has_value() && !url().equals(URL::about_certificate(), URL::ExcludeFragment::Yes))
         m_certificate_warning.clear();
 
     did_update_url();
