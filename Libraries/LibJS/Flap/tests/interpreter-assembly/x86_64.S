@@ -198,6 +198,9 @@ asm_dispatch_table:
     .quad asm_handler_ResolveThisBinding
     .quad asm_handler_GetPrivateById
     .quad asm_handler_PutPrivateById
+    .quad asm_handler_AddPrivateMethods
+    .quad asm_handler_CallFieldInitializer
+    .quad asm_handler_DefineField
     .quad asm_handler_GetImmutableBinding
     .quad asm_handler_AddLhsInt32
     .quad asm_handler_AddRhsInt32
@@ -232,9 +235,6 @@ asm_dispatch_table:
     .quad asm_handler_JumpGreaterThanEqualsLoopRhsInt32
     .quad asm_handler_JumpStrictlyEqualsLoopRhsInt32
     .quad asm_handler_JumpLooselyEqualsLoopRhsInt32
-    .quad asm_handler_fallback
-    .quad asm_handler_fallback
-    .quad asm_handler_fallback
     .quad asm_handler_fallback
     .quad asm_handler_fallback
     .quad asm_handler_fallback
@@ -1243,6 +1243,18 @@ CSYM(js_interpreter_handler_ranges):
     .quad asm_handler_PutPrivateById_hot_end
     .quad asm_handler_PutPrivateById_cold
     .quad asm_handler_PutPrivateById_cold_end
+    .quad asm_handler_AddPrivateMethods
+    .quad asm_handler_AddPrivateMethods_hot_end
+    .quad asm_handler_AddPrivateMethods_cold
+    .quad asm_handler_AddPrivateMethods_cold_end
+    .quad asm_handler_CallFieldInitializer
+    .quad asm_handler_CallFieldInitializer_hot_end
+    .quad asm_handler_CallFieldInitializer_cold
+    .quad asm_handler_CallFieldInitializer_cold_end
+    .quad asm_handler_DefineField
+    .quad asm_handler_DefineField_hot_end
+    .quad asm_handler_DefineField_cold
+    .quad asm_handler_DefineField_cold_end
     .quad asm_handler_GetImmutableBinding
     .quad asm_handler_GetImmutableBinding_hot_end
     .quad asm_handler_GetImmutableBinding_cold
@@ -1379,18 +1391,6 @@ CSYM(js_interpreter_handler_ranges):
     .quad asm_handler_JumpLooselyEqualsLoopRhsInt32_hot_end
     .quad asm_handler_JumpLooselyEqualsLoopRhsInt32_cold
     .quad asm_handler_JumpLooselyEqualsLoopRhsInt32_cold_end
-    .quad asm_handler_fallback
-    .quad asm_handler_fallback_hot_end
-    .quad asm_handler_fallback_cold
-    .quad asm_handler_fallback_cold_end
-    .quad asm_handler_fallback
-    .quad asm_handler_fallback_hot_end
-    .quad asm_handler_fallback_cold
-    .quad asm_handler_fallback_cold_end
-    .quad asm_handler_fallback
-    .quad asm_handler_fallback_hot_end
-    .quad asm_handler_fallback_cold
-    .quad asm_handler_fallback_cold_end
     .quad asm_handler_fallback
     .quad asm_handler_fallback_hot_end
     .quad asm_handler_fallback_cold
@@ -6413,6 +6413,70 @@ asm_handler_PutPrivateById:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 asm_handler_PutPrivateById_hot_end:
+
+.p2align 6
+asm_handler_DefineField:
+    movzx eax, BYTE PTR [r14 + r13 + 1]
+    mov rcx, QWORD PTR [rbx + rax * 8]
+    mov r11, rcx
+    shr r11, 48
+    cmp r11w, 65529
+    jne .Lasm_DefineField.ssa_block_1
+    mov rax, QWORD PTR [rbx - 48]
+    test rax, rax
+    jz .Lasm_DefineField.assert_predicate_failure_9
+    mov rax, QWORD PTR [rax + 152]
+    test rax, rax
+    jz .Lasm_DefineField.assert_failure_0
+    movzx edx, WORD PTR [r14 + r13 + 8]
+    mov rdx, QWORD PTR [rax + rdx * 8]
+    test rdx, rdx
+    jz .Lasm_DefineField.ssa_block_1
+    cmp rdx, 3
+    je .Lasm_DefineField.ssa_block_2
+    and rdx, -4
+    movabs r11, 34359738367
+    and rcx, r11
+    add rcx, r15
+    mov eax, DWORD PTR [rcx + 20]
+    test rax, rax
+    jz .Lasm_DefineField.assert_failure_1
+    lea rax, [r15 + rax * 8]
+    cmp QWORD PTR [rdx + 24], rax
+    jne .Lasm_DefineField.ssa_block_1
+    mov eax, DWORD PTR [rdx]
+    cmp eax, 1
+    jne .Lasm_DefineField.assert_predicate_failure_51
+    mov rax, QWORD PTR [rdx + 48]
+    mov rsi, rax
+    shr rsi, 48
+    cmp si, 65528
+    jne .Lasm_DefineField.ssa_block_5
+    mov rsi, QWORD PTR [rbx - 136]
+    movabs rdi, 34359738367
+    and rsi, rdi
+    movabs rdi, -2251799813685248
+    or rsi, rdi
+    cmp rax, rsi
+    jne .Lasm_DefineField.ssa_block_1
+    movzx eax, WORD PTR [rcx + 12]
+    test eax, 512
+    jnz .Lasm_DefineField.ssa_block_1
+.Lasm_DefineField.ssa_block_5:
+    movzx eax, BYTE PTR [r14 + r13 + 1]
+    mov rcx, QWORD PTR [rbx + rax * 8]
+    mov rdi, rcx
+    mov rsi, rdx
+    call CSYM(asm_try_add_own_property)
+    test rax, rax
+    jz .Lasm_DefineField.ssa_block_1
+    movzx ecx, BYTE PTR [r14 + r13 + 6]
+    mov rcx, QWORD PTR [rbx + rcx * 8]
+    mov QWORD PTR [rax], rcx
+    add r13d, 10
+    movzx eax, BYTE PTR [r14 + r13]
+    jmp [r12 + rax * 8]
+asm_handler_DefineField_hot_end:
 
 .p2align 6
 asm_handler_GetImmutableBinding:
@@ -16573,6 +16637,170 @@ asm_handler_PutPrivateById_cold:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 asm_handler_PutPrivateById_cold_end:
+.p2align 4
+asm_handler_AddPrivateMethods:
+    mov DWORD PTR [rbx + -72], r13d
+    lea r11, [r14 + r13]
+    movzx r10d, BYTE PTR [r11 + 1]
+    mov rax, QWORD PTR [rbx + r10 * 8]
+.Lasm_AddPrivateMethods.scalar_value_ready_0:
+    mov rcx, rax
+    mov rdi, QWORD PTR [rbp - 48]
+    mov esi, r13d
+    lea rdx, [r14 + r13]
+    call CSYM(asm_slow_path_add_private_methods)
+    test rax, rax
+    js .Lasm_AddPrivateMethods.scalar_result_done_1
+    bt rax, 32
+    jnc .Lasm_AddPrivateMethods.scalar_result_done_1
+    mov r13d, eax
+    movzx eax, BYTE PTR [r14 + r13]
+    jmp [r12 + rax * 8]
+.Lasm_AddPrivateMethods.scalar_result_done_1:
+    test rax, rax
+    js .Lexit
+    bt rax, 32
+    jnc .Lasm_AddPrivateMethods.slow_path_transfer_2
+    mov r13d, eax
+    movzx eax, BYTE PTR [r14 + r13]
+    jmp [r12 + rax * 8]
+.Lasm_AddPrivateMethods.slow_path_transfer_2:
+    mov rcx, QWORD PTR [rbp - 48]
+    mov rbx, QWORD PTR [rcx]
+    add rbx, 136
+    mov rcx, QWORD PTR [rbx + -48]
+    mov r14, QWORD PTR [rcx + 40]
+    mov r13d, eax
+    movzx eax, BYTE PTR [r14 + r13]
+    jmp [r12 + rax * 8]
+asm_handler_AddPrivateMethods_hot_end:
+asm_handler_AddPrivateMethods_cold:
+asm_handler_AddPrivateMethods_cold_end:
+
+.p2align 4
+asm_handler_CallFieldInitializer:
+    mov DWORD PTR [rbx + -72], r13d
+    lea r11, [r14 + r13]
+    movzx r10d, BYTE PTR [r11 + 2]
+    mov rax, QWORD PTR [rbx + r10 * 8]
+.Lasm_CallFieldInitializer.scalar_value_ready_0:
+    mov rcx, rax
+    mov rdi, QWORD PTR [rbp - 48]
+    mov esi, r13d
+    lea rdx, [r14 + r13]
+    call CSYM(asm_slow_path_call_field_initializer)
+    test rax, rax
+    js .Lasm_CallFieldInitializer.scalar_result_done_1
+    bt rax, 32
+    jnc .Lasm_CallFieldInitializer.scalar_result_done_1
+    lea rcx, [r14 + r13]
+    movzx r10d, BYTE PTR [rcx + 1]
+    mov QWORD PTR [rbx + r10 * 8], rdx
+    mov r13d, eax
+    movzx eax, BYTE PTR [r14 + r13]
+    jmp [r12 + rax * 8]
+.Lasm_CallFieldInitializer.scalar_result_done_1:
+    test rax, rax
+    js .Lexit
+    bt rax, 32
+    jnc .Lasm_CallFieldInitializer.slow_path_transfer_2
+    mov r13d, eax
+    movzx eax, BYTE PTR [r14 + r13]
+    jmp [r12 + rax * 8]
+.Lasm_CallFieldInitializer.slow_path_transfer_2:
+    mov rcx, QWORD PTR [rbp - 48]
+    mov rbx, QWORD PTR [rcx]
+    add rbx, 136
+    mov rcx, QWORD PTR [rbx + -48]
+    mov r14, QWORD PTR [rcx + 40]
+    mov r13d, eax
+    movzx eax, BYTE PTR [r14 + r13]
+    jmp [r12 + rax * 8]
+asm_handler_CallFieldInitializer_hot_end:
+asm_handler_CallFieldInitializer_cold:
+asm_handler_CallFieldInitializer_cold_end:
+
+asm_handler_DefineField_cold:
+# Cold paths for DefineField
+.Lasm_DefineField.ssa_block_2:
+    mov DWORD PTR [rbx + -72], r13d
+    lea r11, [r14 + r13]
+    movzx r10d, BYTE PTR [r11 + 1]
+    mov rax, QWORD PTR [rbx + r10 * 8]
+.Lasm_DefineField.scalar_value_ready_2:
+    mov rcx, rax
+    movzx r10d, BYTE PTR [r11 + 6]
+    mov rax, QWORD PTR [rbx + r10 * 8]
+.Lasm_DefineField.scalar_value_ready_3:
+    mov r8, rax
+    mov rdi, QWORD PTR [rbp - 48]
+    mov esi, r13d
+    lea rdx, [r14 + r13]
+    call CSYM(asm_slow_path_define_field)
+    test rax, rax
+    js .Lasm_DefineField.scalar_result_done_4
+    bt rax, 32
+    jnc .Lasm_DefineField.scalar_result_done_4
+    mov r13d, eax
+    movzx eax, BYTE PTR [r14 + r13]
+    jmp [r12 + rax * 8]
+.Lasm_DefineField.scalar_result_done_4:
+    test rax, rax
+    js .Lexit
+    bt rax, 32
+    jnc .Lasm_DefineField.slow_path_transfer_5
+    mov r13d, eax
+    movzx eax, BYTE PTR [r14 + r13]
+    jmp [r12 + rax * 8]
+.Lasm_DefineField.slow_path_transfer_5:
+    mov rcx, QWORD PTR [rbp - 48]
+    mov rbx, QWORD PTR [rcx]
+    add rbx, 136
+    mov rcx, QWORD PTR [rbx + -48]
+    mov r14, QWORD PTR [rcx + 40]
+    mov r13d, eax
+    movzx eax, BYTE PTR [r14 + r13]
+    jmp [r12 + rax * 8]
+.Lasm_DefineField.ssa_block_1:
+    mov DWORD PTR [rbx + -72], r13d
+    lea r11, [r14 + r13]
+    movzx r10d, BYTE PTR [r11 + 1]
+    mov rax, QWORD PTR [rbx + r10 * 8]
+.Lasm_DefineField.scalar_value_ready_6:
+    mov rcx, rax
+    movzx r10d, BYTE PTR [r11 + 6]
+    mov rax, QWORD PTR [rbx + r10 * 8]
+.Lasm_DefineField.scalar_value_ready_7:
+    mov r8, rax
+    mov rdi, QWORD PTR [rbp - 48]
+    mov esi, r13d
+    lea rdx, [r14 + r13]
+    call CSYM(asm_slow_path_define_field)
+    test rax, rax
+    js .Lasm_DefineField.scalar_result_done_8
+    bt rax, 32
+    jnc .Lasm_DefineField.scalar_result_done_8
+    mov r13d, eax
+    movzx eax, BYTE PTR [r14 + r13]
+    jmp [r12 + rax * 8]
+.Lasm_DefineField.scalar_result_done_8:
+    test rax, rax
+    js .Lexit
+    bt rax, 32
+    jnc .Lasm_DefineField.slow_path_transfer_9
+    mov r13d, eax
+    movzx eax, BYTE PTR [r14 + r13]
+    jmp [r12 + rax * 8]
+.Lasm_DefineField.slow_path_transfer_9:
+    mov rcx, QWORD PTR [rbp - 48]
+    mov rbx, QWORD PTR [rcx]
+    add rbx, 136
+    mov rcx, QWORD PTR [rbx + -48]
+    mov r14, QWORD PTR [rcx + 40]
+    mov r13d, eax
+    movzx eax, BYTE PTR [r14 + r13]
+    jmp [r12 + rax * 8]
+asm_handler_DefineField_cold_end:
 asm_handler_GetImmutableBinding_cold:
 asm_handler_GetImmutableBinding_cold_end:
 asm_handler_AddLhsInt32_cold:
@@ -19009,6 +19237,14 @@ asm_assertion_failure_traps:
 .Lasm_PutPrivateById.assert_predicate_failure_23:
     ud2
 .Lasm_PutPrivateById.assert_failure_2:
+    ud2
+.Lasm_DefineField.assert_predicate_failure_9:
+    ud2
+.Lasm_DefineField.assert_failure_0:
+    ud2
+.Lasm_DefineField.assert_failure_1:
+    ud2
+.Lasm_DefineField.assert_predicate_failure_51:
     ud2
 .Lasm_GetImmutableBinding.assert_predicate_failure_10:
     ud2

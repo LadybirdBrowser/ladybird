@@ -751,17 +751,10 @@ impl EcmascriptFunctionObject {
             }
 
             // b. Let initializeResult be Completion(InitializeInstanceElements(thisArgument, F)).
-            let initialize_result =
-                this_argument.initialize_instance_elements(vm, function.as_ecmascript_function_gc());
-
             // c. If initializeResult is an abrupt completion, then
-            if let Err(throw) = initialize_result {
-                // i. Remove calleeContext from the execution context stack and restore callerContext as the running execution context.
-                vm.pop_execution_context();
-
-                // ii. Return ? initializeResult.
-                return Err(throw);
-            }
+            //    i. Remove calleeContext from the execution context stack and restore callerContext as the running execution context.
+            //    ii. Return ? initializeResult.
+            // NB: The bytecode of the constructor does this before anything else.
         }
 
         // 7. Let constructorEnv be the LexicalEnvironment of calleeContext.

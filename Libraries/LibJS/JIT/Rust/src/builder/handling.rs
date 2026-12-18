@@ -128,8 +128,9 @@ pub fn handling(opcode: OpCode) -> Handling {
         | O::CallWithArgumentArray
         | O::CallConstructWithArgumentArray
         | O::SuperCallWithArgumentArray
-        | O::SuperCall => GENERIC_CALL,
-        O::BindThisFromSuperCall => GENERIC,
+        | O::SuperCall
+        | O::CallFieldInitializer => GENERIC_CALL,
+        O::BindThisFromSuperCall | O::AddPrivateMethods => GENERIC,
         // NB: CallWithRestArguments passes on the arguments of the frame where the code made no array of them.
         O::CallDirectEval
         | O::CallDirectEvalWithArgumentArray
@@ -229,7 +230,7 @@ pub fn handling(opcode: OpCode) -> Handling {
 
         // Named property access through the interpreter's property lookup
         // caches.
-        O::GetById | O::PutById => EXPANDED,
+        O::GetById | O::PutById | O::DefineField => EXPANDED,
 
         // Bindings at static environment coordinates.
         O::GetInitializedBinding | O::GetImmutableBinding | O::InitializeLexicalBinding | O::SetInitializedBinding => {

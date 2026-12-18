@@ -21,6 +21,7 @@ use crate::asm::Gpr;
 use crate::asm::Label;
 use crate::asm::PortableMacroAssembler;
 use crate::asm::Scale;
+use crate::bytecode::Instruction;
 use crate::ir::NodeId;
 use crate::ir::value;
 use crate::regalloc::Location;
@@ -585,8 +586,8 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// The most recently used entry is checked first; the entry for the
     /// object's shape is found among the others (see `probe_cache_entry()`)
     /// otherwise. The runtime probes the entries out of line where the
-    /// inline probe finds none, except in inlined callees, whose caches are
-    /// not the running frame's.
+    /// inline probe finds none, except for `DefineField` and in inlined
+    /// callees, whose caches are not the running frame's.
     pub(in crate::codegen) fn emit_probe_property_store(
         &mut self,
         node: NodeId,
@@ -602,7 +603,8 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let (failure, stored, done) = (self.probe_failure_label(), self.masm.new_label(), self.masm.new_label());
         let (others, change, transition) = (self.masm.new_label(), self.masm.new_label(), self.masm.new_label());
         let no_data_write = self.masm.new_label();
-        let probe = if executable == 0 {
+        let is_put = matches!(self.decoded(executable, pc)?.instruction, Instruction::PutById { .. });
+        let probe = if executable == 0 && is_put {
             let probe = self.masm.new_label();
             self.deferred_cache_probes.push(DeferredCacheProbe {
                 node,

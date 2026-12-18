@@ -1341,12 +1341,12 @@ define_ops! {
         /// Stores input 1 into the writable own data property of the object in
         /// input 0 (or adds it) that an entry of property lookup cache `cache`
         /// of executable `executable` has for the object's shape, like the
-        /// interpreter's handler of the `PutById` instruction at `pc`, as a
-        /// `Repr::Bool` telling whether it did. Other values than objects are not stored to. `property` is the
-        /// index of the property's name in the executable's property key table,
-        /// or `u32::MAX` for puts of another kind than a normal one:
-        /// megamorphic caches with one also look in the VM's keyed store cache,
-        /// which the runtime fills for them.
+        /// interpreter's handler of the `PutById` or `DefineField` instruction
+        /// at `pc`, as a `Repr::Bool` telling whether it did. Other values than
+        /// objects are not stored to. `property` is the index of the property's
+        /// name in the executable's property key table, or `u32::MAX` for
+        /// anything but normal puts: megamorphic caches with one also look in
+        /// the VM's keyed store cache, which the runtime fills for them.
         ProbePropertyStore {
             executable: u32,
             pc: u32,
@@ -1359,6 +1359,15 @@ define_ops! {
         /// VM's keyed store cache has it, as a `Repr::Bool` telling whether it
         /// did.
         ProbeKeyedStore {
+            executable: u32,
+            cache: u32,
+        },
+        /// Adds a property holding input 2 to the object in input 0 where
+        /// property lookup cache `cache` of executable `executable` has the
+        /// addition for its shape and the constructor in input 1, like the
+        /// interpreter's handler of `DefineField` does, as a `Repr::Bool`
+        /// telling whether it did.
+        ProbeFieldDefinition {
             executable: u32,
             cache: u32,
         },

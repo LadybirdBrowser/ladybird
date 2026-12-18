@@ -2225,6 +2225,16 @@ impl Object {
             ClassFieldInitializer::Empty => {}
         }
 
+        self.define_field_with_value(vm, field_name, init_value)
+    }
+
+    /// Steps 5 to 7 of DefineField.
+    pub fn define_field_with_value(
+        &self,
+        vm: &Vm,
+        field_name: &ClassElementName,
+        init_value: Value,
+    ) -> ThrowCompletionOr<()> {
         match field_name {
             // 5. If fieldName is a Private Name, then
             ClassElementName::PrivateName(private_name) => {

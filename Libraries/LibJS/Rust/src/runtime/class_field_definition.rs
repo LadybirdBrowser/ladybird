@@ -19,6 +19,16 @@ pub enum ClassElementName {
     PrivateName(PrivateName),
 }
 
+impl ClassElementName {
+    /// The key of the property that holds the element in an object, which is a symbol of its own for a private name.
+    pub fn storage_key(&self) -> PropertyKey {
+        match self {
+            Self::PropertyKey(property_key) => property_key.clone(),
+            Self::PrivateName(private_name) => private_name.property_key(),
+        }
+    }
+}
+
 /// [[Initializer]]: Variant<GC::Ref<ECMAScriptFunctionObject>, Value, Empty>.
 #[derive(Clone, Copy, Debug, Trace)]
 pub enum ClassFieldInitializer {

@@ -97,31 +97,41 @@ Exception handlers:
   [ 120 ..  168] => handler block3
 
 
-Base$32ded6ae class-field-setup.js:10:17
+Base$c6b372f8 class-field-setup.js:10:5
   Registers: 6
   Blocks:    5
   Constants:
-    [0] = Undefined
+    [0] = Int32(1)
+    [1] = Undefined
+    [2] = Int32(4)
 
 block0:
   [   0] Enter
-  [   1] JumpUndefined condition:arg0, true_target:block1, false_target:block2
+  [   1] AddPrivateMethods object:this
+  [   3] DefineField object:this, index:0, value:Int32(1), has_fixed_name:true
+  [   d] DefineField object:this, index:1, value:Undefined, has_fixed_name:true
+  [  17] CallFieldInitializer dst:reg5, object:this, index:2
+  [  1e] DefineField object:this, index:2, value:reg5, has_fixed_name:true
+  [  28] CallFieldInitializer dst:reg5, object:this, index:3
+  [  2f] DefineField object:this, index:3, value:reg5, has_fixed_name:false
+  [  39] DefineField object:this, index:4, value:Int32(4), has_fixed_name:false
+  [  43] JumpUndefined condition:arg0, true_target:block1, false_target:block2
 
 block1:
-  [   b] GetById dst:arg0, base:this, `literal`
+  [  4d] GetById dst:arg0, base:this, `literal`
 
 block2:
-  [  12] PutById base:this, `a`, src:arg0, kind:Normal
-  [  1a] Jump target:block4
+  [  54] PutById base:this, `a`, src:arg0, kind:Normal
+  [  5c] Jump target:block4
 
 block3:
-  [  1f] Catch value_feedback:0, dst:reg5
+  [  61] Catch value_feedback:0, dst:reg5
 
 block4:
-  [  23] End value:Undefined
+  [  65] End value:Undefined
 
 Exception handlers:
-  [  12 ..   1f] => handler block3
+  [  54 ..   61] => handler block3
 
 
 field$db4f05d4 class-field-setup.js:5:12
@@ -150,15 +160,19 @@ block0:
   [   4] Return value:reg5
 
 
-DefaultBase$40a95a68
-  Registers: 5
+DefaultBase$af8eaa94 class-field-setup.js:16:1
+  Registers: 6
   Blocks:    1
   Constants:
-    [0] = Undefined
+    [0] = Int32(1)
+    [1] = Undefined
 
 block0:
   [   0] Enter
-  [   1] End value:Undefined
+  [   1] DefineField object:this, index:0, value:Int32(1), has_fixed_name:true
+  [   b] CallFieldInitializer dst:reg5, object:this, index:1
+  [  12] DefineField object:this, index:1, value:reg5, has_fixed_name:true
+  [  1c] End value:Undefined
 
 
 field$3a72854a class-field-setup.js:18:9

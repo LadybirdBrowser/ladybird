@@ -24,7 +24,7 @@ block0:
   [  44] End value:reg5
 
 
-C$16234245
+C$767ae9f3 private-method-call-description.js:1:1
   Registers: 5
   Blocks:    1
   Constants:
@@ -32,7 +32,8 @@ C$16234245
 
 block0:
   [   0] Enter
-  [   1] End value:Undefined
+  [   1] AddPrivateMethods object:this
+  [   3] End value:Undefined
 
 
 call$8d797b91 private-method-call-description.js:6:9

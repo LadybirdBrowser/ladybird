@@ -1973,6 +1973,17 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                     return Ok(None);
                 }
             }
+            Instruction::DefineField {
+                object,
+                index,
+                value,
+                cache,
+                ..
+            } => {
+                if !self.try_build_define_field(object, index, value, cache)? {
+                    return Ok(None);
+                }
+            }
             Instruction::GetPrivateById { dst, base, cache, .. } => {
                 if !self.try_build_get_private_by_id(dst, base, cache)? {
                     return Ok(None);

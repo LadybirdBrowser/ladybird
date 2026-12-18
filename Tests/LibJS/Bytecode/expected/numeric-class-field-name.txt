@@ -22,15 +22,17 @@ block0:
   [  40] End value:reg5
 
 
-C$16234245
-  Registers: 5
+C$29129bf2 numeric-class-field-name.js:1:1
+  Registers: 6
   Blocks:    1
   Constants:
     [0] = Undefined
 
 block0:
   [   0] Enter
-  [   1] End value:Undefined
+  [   1] CallFieldInitializer dst:reg5, object:this, index:0
+  [   8] DefineField object:this, index:0, value:reg5, has_fixed_name:true
+  [  12] End value:Undefined
 
 
 field$6cbfcfbe numeric-class-field-name.js:2:10

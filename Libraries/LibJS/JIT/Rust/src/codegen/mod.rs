@@ -805,7 +805,10 @@ fn fused_probe_branch(graph: &Graph, allocation: &Allocation, block: BlockId) ->
             },
         ) if graph.constant_value(inputs[1]) == Some(value::EMPTY) => (*if_true, *if_false),
         (
-            Op::ProbeKeyedStore { .. } | Op::ProbePropertyStore { .. } | Op::ProbeGlobalStore { .. },
+            Op::ProbeKeyedStore { .. }
+            | Op::ProbeFieldDefinition { .. }
+            | Op::ProbePropertyStore { .. }
+            | Op::ProbeGlobalStore { .. },
             Op::Branch {
                 condition: BranchCondition::Bool,
                 if_true,
@@ -2079,6 +2082,9 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             Op::ProbeKeyedCache { executable, cache } => self.emit_probe_keyed_cache(node_id, *executable, *cache)?,
             Op::ProbeDirectIndexedGetter => self.emit_direct_indexed_getter(node_id),
             Op::ProbeKeyedStore { executable, cache } => self.emit_probe_keyed_store(node_id, *executable, *cache)?,
+            Op::ProbeFieldDefinition { executable, cache } => {
+                self.emit_probe_field_definition(node_id, *executable, *cache)?;
+            }
             Op::ProbeGlobalCache { cache } => self.emit_probe_global_cache(node_id, *cache)?,
             Op::ProbeHasProperty { own } => self.emit_probe_has_property(node_id, *own),
             Op::ProbeGlobalStore { cache } => self.emit_probe_global_store(node_id, *cache)?,

@@ -172,12 +172,6 @@ pub struct ExecutableSnapshot {
     /// Whether the function is a class constructor with instance fields or
     /// private methods, which InitializeInstanceElements adds to `this`.
     pub has_instance_elements: bool,
-    /// For a base constructor with instance elements among the inlining
-    /// candidates whose constructs JIT code can inline: the values its
-    /// fields give `this`, by property offset, in the order
-    /// InitializeInstanceElements defines them. `this` is created with the
-    /// shape it has after that (see `ConstructTarget::this_shape`).
-    pub literal_instance_fields: Option<List<(u32, u64)>>,
     /// For a derived constructor with instance elements among the inlining
     /// candidates whose constructs JIT code can inline: its fields, if they
     /// can be added to `this` like literal fields of a base constructor,
@@ -543,13 +537,11 @@ pub struct CallFeedbackSnapshot {
 }
 
 /// A constructor whose construct JIT code can inline: a base constructor
-/// without private methods whose fields have string or symbol names and
-/// literal initial values (see `ExecutableSnapshot::literal_instance_fields`)
-/// if any, whose function object (of `function_shape`) holds `prototype` as
-/// the data property at `prototype_offset`. Its construct creates `this` as
-/// a plain object of `this_shape`, an empty object shape with that prototype
-/// plus the fields, and runs the body of the snapshot executable
-/// `executable` (with no function environment).
+/// whose function object (of `function_shape`) holds `prototype` as the data
+/// property at `prototype_offset`. Its construct creates `this` as a plain
+/// object of `this_shape`, an empty object shape with that prototype, and
+/// runs the body of the snapshot executable `executable` (with no function
+/// environment).
 ///
 /// Or a derived constructor whose super() constructs with
 /// `super_constructor`. Its construct runs its body, and super() constructs
@@ -566,10 +558,24 @@ pub struct ConstructTarget {
     /// `SharedFunctionInstanceData::construct_reserve()`): those of the
     /// super constructor for a derived constructor.
     pub reserve: u32,
+    /// The definitions of the fields of the base constructor, in order, up
+    /// to the first one whose effect on `this` is not known.
+    pub field_definitions: List<FieldDefinitionSnapshot>,
     pub super_constructor: Option<SuperConstructTarget>,
 }
 
-/// The constructor without fields that super() in a derived constructor
+/// What the `DefineField` instruction of a field does to a plain object of
+/// `shape`: it stores the value of the field as the property at `offset`,
+/// which it adds if there is a `new_shape`. Otherwise the object has the
+/// property from an earlier field of the same name.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct FieldDefinitionSnapshot {
+    pub shape: CellId,
+    pub offset: u32,
+    pub new_shape: Option<CellId>,
+}
+
+/// The constructor that super() in a derived constructor
 /// JIT code can inline constructs with: `function`, the [[Prototype]] of the
 /// derived constructor while that has `function_shape`, whose body is the
 /// snapshot executable `executable`. If `function` is `derived` itself, the
@@ -2012,7 +2018,7 @@ rows! {
     lexical_environment_templates: Option<LexicalEnvironmentTemplateSnapshot>,
     environment_templates: EnvironmentTemplateSnapshot,
     global_caches: Option<GlobalCacheSnapshot>,
-    literal_fields: (u32, u64),
+    field_definitions: FieldDefinitionSnapshot,
     derived_fields: (u32, u64, Option<CellId>),
     object_size_classes: ObjectSizeClass,
     storage_size_classes: StorageSizeClass,

@@ -35,7 +35,7 @@ use crate::ast::SyntaxTree;
 use crate::bytecode::executable_data::ExecutableData;
 use crate::bytecode::executable_data::PrecompiledFunction;
 use crate::bytecode::instruction::typed as op;
-use crate::parser::EnclosingCode;
+use crate::compile::FunctionPayload;
 use crate::parser::TopLevelRows;
 use ak::Zone;
 pub(super) use constants::ConstantTable;
@@ -54,29 +54,33 @@ pub(crate) fn inline_argument_limit(builtin_abstract_operations_enabled: bool) -
     }
 }
 
-/// Compiles the function at `row`, which gets parsed again for that, into a tree in `zone`.
+/// Compiles the function of `payload`, which gets parsed again for that, into a tree in `zone`.
 pub fn compile_function(
     zone: &Zone,
-    script: &Arc<crate::parser::ScriptData>,
-    row: crate::parser::FunctionRow,
-    enclosing_environment_scope: Option<Arc<EnclosingEnvironmentScope>>,
-    enclosing_code: &Arc<EnclosingCode>,
+    payload: &FunctionPayload,
     builtin_abstract_operations_enabled: bool,
     stack_limit: usize,
 ) -> Result<PrecompiledFunction, OutOfStack> {
+    let (script, row) = (&payload.script, payload.row);
     let (tree, node) = script.reparse_for_sweep(
         zone,
         row,
         stack_limit,
         inline_argument_limit(builtin_abstract_operations_enabled),
     )?;
-    let mut generator = Generator::new(&tree, Some(enclosing_code.clone()), stack_limit);
-    generator.enclosing_environment_scope = enclosing_environment_scope;
+    let mut generator = Generator::new(&tree, Some(payload.enclosing_code.clone()), stack_limit);
+    generator.enclosing_environment_scope = payload.enclosing_environment_scope.clone();
     generator.builtin_abstract_operations_enabled = builtin_abstract_operations_enabled;
     generator.begin_function_scope(row);
     let function = NodeId(node);
     let flags = script.index.flags[row.0 as usize];
     use libjs_parser::columns::function_flag::*;
+    if let Some(instance_elements) = &payload.instance_elements {
+        generator.current_source_offset = crate::bytecode::source_map::SourceOffset(script.index.start[row.0 as usize]);
+        generator.value_of_this();
+        let (this_argument, _) = generator.pop_operand();
+        generator.initialize_instance_elements(this_argument, instance_elements);
+    }
     let swept = if flags & FIELD_INITIALIZER != 0 {
         generator.sweep_field_initializer(function)
     } else if flags & STATIC_BLOCK != 0 {
@@ -91,7 +95,11 @@ pub fn compile_function(
             .sweep_parameters(function)
             .and_then(|()| sweep::sweep_function_body(&mut generator, function))
     };
-    swept.map(|()| generator.finish_function())
+    swept.map(|()| {
+        let mut function = generator.finish_function();
+        function.metadata.uses_this |= payload.instance_elements.is_some();
+        function
+    })
 }
 
 /// What a compile needs to know of a program, which `compile.rs` works out.
