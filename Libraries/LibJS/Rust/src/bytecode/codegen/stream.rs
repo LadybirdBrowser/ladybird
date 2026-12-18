@@ -646,6 +646,8 @@ pub(super) struct Segment {
     /// Where the handler changes, in order.
     handler_changes: Vec<(u32, Option<Handler>)>,
     last_destination: Option<LastDestination>,
+    last_jump: Option<LastJump>,
+    last_comparison: Option<LastComparison>,
     dead: bool,
 }
 
@@ -660,6 +662,8 @@ impl Segment {
         self.binding_names.clear();
         self.handler_changes.clear();
         self.last_destination = None;
+        self.last_jump = None;
+        self.last_comparison = None;
         self.dead = false;
     }
 }
@@ -779,8 +783,6 @@ pub struct Stream {
     first_temporary: u32,
     next_temporary: u32,
     temporary_count: u32,
-    last_jump: Option<LastJump>,
-    last_comparison: Option<LastComparison>,
     has_resolved_this: bool,
     /// Whether `this` got resolved in code that everything else comes after.
     has_resolved_this_for_good: bool,
@@ -825,8 +827,6 @@ impl Stream {
         self.values.clear();
         self.controls.clear();
         self.object_literal_keys.clear();
-        self.last_jump = None;
-        self.last_comparison = None;
         self.has_resolved_this = false;
         self.has_resolved_this_for_good = false;
         self.has_left_entry = false;
@@ -860,8 +860,8 @@ impl Stream {
     }
 
     fn begin_block(&mut self) {
-        self.last_jump = None;
-        self.last_comparison = None;
+        self.current.last_jump = None;
+        self.current.last_comparison = None;
         self.current.last_destination = None;
         self.note_control_flow();
     }
@@ -930,8 +930,6 @@ impl Generator<'_> {
         std::mem::swap(&mut stream.current, &mut stream.parameters);
         stream.current.dead = stream.parameters.dead;
         stream.first_body_label = Some(stream.labels.len());
-        stream.last_jump = None;
-        stream.last_comparison = None;
     }
 
     /// The registers that the code before the temporaries uses stay out of the way of the temporaries.
@@ -1580,7 +1578,7 @@ impl Generator<'_> {
     pub(super) fn bind_label(&mut self, label: Label) {
         let stream = &mut self.context.stream;
         let segment = &mut stream.current;
-        if let Some(jump) = stream.last_jump
+        if let Some(jump) = segment.last_jump
             && jump.target == label
             && jump.end as usize == segment.bytes.len()
         {
@@ -1608,7 +1606,7 @@ impl Generator<'_> {
         let label_position_count = u32_from_usize(stream.current.label_positions.len());
         self.put(op::Jump { target });
         let stream = &mut self.context.stream;
-        stream.last_jump = Some(LastJump {
+        stream.current.last_jump = Some(LastJump {
             start,
             end: u32_from_usize(stream.current.bytes.len()),
             target,
@@ -1620,7 +1618,7 @@ impl Generator<'_> {
     #[inline(always)]
     fn take_last_comparison(&mut self, condition: Operand) -> Option<Comparison> {
         let stream = &mut self.context.stream;
-        let comparison = stream.last_comparison?;
+        let comparison = stream.current.last_comparison?;
         if comparison.dst != condition || comparison.end as usize != stream.current.bytes.len() {
             return None;
         }
@@ -1630,7 +1628,7 @@ impl Generator<'_> {
             .current
             .operand_positions
             .truncate(comparison.operand_position_count as usize);
-        stream.last_comparison = None;
+        stream.current.last_comparison = None;
         stream.current.last_destination = None;
         Some(comparison.comparison)
     }
@@ -2430,7 +2428,7 @@ impl Generator<'_> {
         emit_binary_op(self, operator, dst, lhs, rhs);
         if is_comparison {
             let stream = &mut self.context.stream;
-            stream.last_comparison = Some(LastComparison {
+            stream.current.last_comparison = Some(LastComparison {
                 start,
                 end: u32_from_usize(stream.current.bytes.len()),
                 operand_position_count,
@@ -2741,7 +2739,7 @@ impl Generator<'_> {
                 self.move_value_to(dst, left);
                 self.release_temporaries_from(dst.index() + 1);
                 // NB: The value of a comparison is what the expression gives if it short-circuits.
-                self.context.stream.last_comparison = None;
+                self.context.stream.current.last_comparison = None;
                 self.jump_if_short_circuited(operator, dst, expression.pending);
             }
             BranchResult::Discard | BranchResult::Test => {
