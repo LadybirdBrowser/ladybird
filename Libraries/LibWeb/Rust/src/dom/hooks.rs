@@ -711,8 +711,6 @@ pub struct ElementStepHooks {
     pub invalidate_style_after_form_control_left: unsafe extern "C" fn(old_parent: RawNodeRef),
     /// See [`is_fully_active`].
     pub is_fully_active: unsafe extern "C" fn(document: RawNodeRef) -> bool,
-    /// See [`is_search_cancel_button`].
-    pub is_search_cancel_button: unsafe extern "C" fn(button: RawNodeRef) -> bool,
     /// See [`set_associated_shadow_host_pseudo_element`].
     pub set_associated_shadow_host_pseudo_element:
         unsafe extern "C" fn(element: RawNodeRef, pseudo_element: ShadowHostPseudoElement),
@@ -1274,16 +1272,6 @@ pub(super) fn invalidate_style_after_form_control_left(main_thread: &mut MainThr
 pub(crate) fn is_fully_active(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
     // SAFETY: The callback is called on the main thread with a live document.
     unsafe { (hooks(main_thread).element_steps.is_fully_active)(document) }
-}
-
-/// Whether `button`, a button element, is the cancel button of a search field, which is the
-/// ::-webkit-search-cancel-button of its shadow host.
-///
-/// Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn is_search_cancel_button(main_thread: &mut MainThread<'_>, button: NodeRef) -> bool {
-    // SAFETY: The callback is called on the main thread with a live element.
-    unsafe { (hooks(main_thread).element_steps.is_search_cancel_button)(button) }
 }
 
 /// A pseudo-element of a shadow host that an element of its internal shadow tree can be, see

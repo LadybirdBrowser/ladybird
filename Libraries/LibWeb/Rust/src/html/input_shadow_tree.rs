@@ -203,6 +203,11 @@ fn part(member: &NodeMember) -> Option<NodeRef> {
     unsafe { NodeRef::from_member(member) }
 }
 
+/// Whether `node` is the button that clears `input`, a search field, which is its ::-webkit-search-cancel-button.
+pub(crate) fn is_search_clear_button(input: NodeRef, node: NodeRef) -> bool {
+    shadow_parts(input).and_then(|parts| part(&parts.search_clear_button)) == Some(node)
+}
+
 fn set_part(member: &NodeMember, node: Option<NodeRef>) {
     member.set(node.map(NodeRef::pointer));
 }

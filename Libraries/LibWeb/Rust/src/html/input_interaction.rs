@@ -152,16 +152,14 @@ fn clear_search_value(main_thread: &mut MainThread<'_>, input: NodeRef) {
 /// Clears the search field whose shadow tree holds `button`, where `button` is the cancel button of a search field,
 /// and answers whether it is one.
 pub(crate) fn clear_search_input_of_cancel_button(main_thread: &mut MainThread<'_>, button: NodeRef) -> bool {
-    if !hooks::is_search_cancel_button(main_thread, button) {
+    let root = button.root();
+    let Some(input) = root.is_shadow_root().then(|| root.host()).flatten() else {
+        return false;
+    };
+    if input.class_id() != NodeClassId::HTMLInputElement || !input_shadow_tree::is_search_clear_button(input, button) {
         return false;
     }
-    let root = button.root();
-    if root.is_shadow_root()
-        && let Some(input) = root.host()
-    {
-        assert!(input.class_id() == NodeClassId::HTMLInputElement);
-        clear_search_value(main_thread, input);
-    }
+    clear_search_value(main_thread, input);
     true
 }
 
