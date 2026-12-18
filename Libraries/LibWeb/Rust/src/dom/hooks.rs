@@ -634,8 +634,6 @@ pub struct ElementStepHooks {
     pub document_title_changed: unsafe extern "C" fn(document: RawNodeRef),
     /// See [`disabled_state_may_have_changed`].
     pub disabled_state_may_have_changed: unsafe extern "C" fn(element: RawNodeRef),
-    /// See [`form_owner_changed`].
-    pub form_owner_changed: unsafe extern "C" fn(element: RawNodeRef, old_form: RawNullableNodeRef),
     /// See [`click_labeled_control`].
     pub click_labeled_control: unsafe extern "C" fn(label: RawNodeRef, event: RawEventRef, control: RawNodeRef) -> bool,
     /// See [`create_dom_token_list`].
@@ -643,8 +641,6 @@ pub struct ElementStepHooks {
         unsafe extern "C" fn(element: RawNodeRef, attribute: TokenListAttribute) -> NonNull<c_void>,
     /// See [`dom_token_list_attribute_changed`].
     pub dom_token_list_attribute_changed: unsafe extern "C" fn(list: NonNull<c_void>),
-    /// See [`run_reset_algorithm`].
-    pub run_reset_algorithm: unsafe extern "C" fn(element: RawNodeRef),
     /// See [`create_user_agent_shadow_root`].
     pub create_user_agent_shadow_root:
         unsafe extern "C" fn(host: RawNodeRef, manual_slot_assignment: bool) -> RawNodeRef,
@@ -1229,17 +1225,6 @@ pub(crate) fn document_title_changed(main_thread: &mut MainThread<'_>, document:
 pub(crate) fn disabled_state_may_have_changed(main_thread: &mut MainThread<'_>, element: NodeRef) {
     // SAFETY: The callback is called on the main thread with a live form-associated element.
     unsafe { (hooks(main_thread).element_steps.disabled_state_may_have_changed)(element) };
-}
-
-/// Tells the systems whose state C++ keeps that the form owner of `element`, a form-associated element, went from
-/// `old_form` to another: the past names map of `old_form`, the version of the form controls of the document, and the
-/// radio button group of an input element.
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn form_owner_changed(main_thread: &mut MainThread<'_>, element: NodeRef, old_form: Option<NodeRef>) {
-    // SAFETY: The callback is called on the main thread with live nodes.
-    unsafe { (hooks(main_thread).element_steps.form_owner_changed)(element, old_form.into()) };
 }
 
 /// Fires a click event at `control`, the labeled control of `label`, a label element whose activation behavior runs for
@@ -3225,16 +3210,6 @@ pub(crate) fn create_dom_token_list(
 pub(crate) fn dom_token_list_attribute_changed(main_thread: &mut MainThread<'_>, list: NonNull<c_void>) {
     // SAFETY: The callback is called on the main thread with a live DOMTokenList.
     unsafe { (hooks(main_thread).element_steps.dom_token_list_attribute_changed)(list) };
-}
-
-/// Runs the reset algorithm of `element`, a resettable element whose C++ class has one.
-/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-form-reset-control
-///
-/// Allocates and can change the tree. Runs no script.
-#[inline]
-pub(crate) fn run_reset_algorithm(main_thread: &mut MainThread<'_>, element: NodeRef) {
-    // SAFETY: The callback is called on the main thread with a live element whose C++ class has a reset algorithm.
-    unsafe { (hooks(main_thread).element_steps.run_reset_algorithm)(element) };
 }
 
 /// The result of encoding-parsing-and-serializing `url` relative to the node document of `node`, or none where that

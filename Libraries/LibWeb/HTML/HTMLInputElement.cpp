@@ -1114,11 +1114,6 @@ void HTMLInputElement::moved_from(IsSubtreeRoot is_subtree_root, GC::Ptr<DOM::No
     update_radio_button_group_registration();
 }
 
-void HTMLInputElement::form_owner_changed()
-{
-    update_radio_button_group_registration();
-}
-
 GC::Ptr<DecodedImageData> HTMLInputElement::image_data() const
 {
     if (auto const* state = m_type_specific_state.ptr(); state && state->resource_request())

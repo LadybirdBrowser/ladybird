@@ -37,7 +37,6 @@ use super::node_class::NODE_CLASS_HAS_PARENTLESS_ATTRIBUTE_CHANGE_STEPS;
 use super::node_class::NODE_CLASS_HAS_POST_CONNECTION_STEPS;
 use super::node_class::NODE_CLASS_HAS_PRESENTATIONAL_HINTS;
 use super::node_class::NODE_CLASS_HAS_REMOVING_STEPS;
-use super::node_class::NODE_CLASS_HAS_RESET_ALGORITHM;
 use super::node_class::NODE_CLASS_ID_COUNT;
 use super::node_class::NodeClassId;
 use super::node_class::SHELL_FORWARDED_STEPS;
@@ -970,9 +969,6 @@ pub(super) const RUST_CLASS_STEPS: [u16; NODE_CLASS_ID_COUNT] = {
             if !steps.attribute_change_steps_ignore_id_and_class {
                 bits[index] |= NODE_CLASS_HAS_ID_OR_CLASS_CHANGE_STEPS;
             }
-        }
-        if steps.reset_algorithm.is_some() {
-            bits[index] |= NODE_CLASS_HAS_RESET_ALGORITHM;
         }
         index += 1;
     }

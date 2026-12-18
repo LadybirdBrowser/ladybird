@@ -3860,12 +3860,6 @@ public:
             node->document().invalidate_cached_accessibility_data(*node);
     }
 
-    static void form_owner_changed(Node* element, Node*)
-    {
-        if (auto* input = as_if<HTML::HTMLInputElement>(*element))
-            input->form_owner_changed();
-    }
-
     static bool click_labeled_control(Node* label, Event* event, Node* control)
     {
         auto& document = label->document();
@@ -3901,11 +3895,6 @@ public:
         click_event->set_is_trusted(event->is_trusted());
         control_element.dispatch_event(click_event);
         return true;
-    }
-
-    static void run_reset_algorithm(Node* element)
-    {
-        as<HTML::HTMLElement>(*element).reset_algorithm();
     }
 
     static void append_presentational_hints(void* list, ReadonlySpan<RustFFI::FfiPresentationalHint> hints)
@@ -4027,11 +4016,9 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .element_steps = {
         .document_title_changed = RustDOMHooks::document_title_changed,
         .disabled_state_may_have_changed = RustDOMHooks::disabled_state_may_have_changed,
-        .form_owner_changed = RustDOMHooks::form_owner_changed,
         .click_labeled_control = RustDOMHooks::click_labeled_control,
         .create_dom_token_list = web_dom_token_list_create_reflected,
         .dom_token_list_attribute_changed = web_dom_token_list_attribute_changed,
-        .run_reset_algorithm = RustDOMHooks::run_reset_algorithm,
         .create_user_agent_shadow_root = RustDOMHooks::create_user_agent_shadow_root,
         .obtain_theme_color = RustDOMHooks::obtain_theme_color,
         .obtain_supported_color_schemes = RustDOMHooks::obtain_supported_color_schemes,

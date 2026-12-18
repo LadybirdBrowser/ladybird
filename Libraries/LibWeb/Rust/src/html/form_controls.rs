@@ -20,7 +20,6 @@ use crate::dom::element_kind_facts::ladybird_html_element_categories;
 use crate::dom::element_steps;
 use crate::dom::hooks;
 use crate::dom::node::NodeCell;
-use crate::dom::node_class::NODE_CLASS_HAS_RESET_ALGORITHM;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::rooted_nodes::with_rooted_node_list;
@@ -58,16 +57,12 @@ pub(crate) fn is_resettable(element: NodeRef) -> bool {
     is_resettable_html_element_class(element.class_id()) || is_form_associated_custom_element(element)
 }
 
-/// Invokes the reset algorithm of `element`, a resettable element, which its class defines, in Rust or in C++.
+/// Invokes the reset algorithm of `element`, a resettable element, which its class defines.
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-form-reset-control
 pub(crate) fn reset_algorithm(main_thread: &mut MainThread<'_>, element: NodeRef) {
     let class = element.class_id();
     if let Some(reset_algorithm) = element_steps::reset_algorithm(class) {
         reset_algorithm(main_thread, element);
-        return;
-    }
-    if class.steps() & NODE_CLASS_HAS_RESET_ALGORITHM != 0 {
-        hooks::run_reset_algorithm(main_thread, element);
         return;
     }
     if is_form_associated_custom_element(element) {
