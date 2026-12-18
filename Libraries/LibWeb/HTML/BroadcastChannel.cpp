@@ -24,20 +24,10 @@ namespace Web::HTML {
 
 extern "C" {
 
-void web_html_broadcast_channel_set_strongly_referenced(EnvironmentSettingsObject*, DOM::EventTarget*, bool strongly_referenced);
 void web_html_broadcast_channel_post_message_to_other_processes(EnvironmentSettingsObject*, FlatPtr channel_name, ReadonlyBytes serialized_message, Core::Handle::NativeType shared_store_lifeline);
 
 // Defined on the Rust side.
 void web_rust_broadcast_channel_deliver_message_locally(URL::FFI::FfiOrigin const* storage_key_origin, FlatPtr channel_name, URL::FFI::FfiOrigin const* source_origin, ReadonlyBytes serialized_message, Core::Handle::NativeType shared_store_lifeline);
-}
-
-void web_html_broadcast_channel_set_strongly_referenced(EnvironmentSettingsObject* settings_object, DOM::EventTarget* event_target, bool strongly_referenced)
-{
-    auto& global_scope = global_window_or_worker_global_scope(*settings_object);
-    if (strongly_referenced)
-        global_scope.add_strong_reference_to_broadcast_channel(*event_target);
-    else
-        global_scope.remove_strong_reference_to_broadcast_channel(*event_target);
 }
 
 void web_html_broadcast_channel_post_message_to_other_processes(EnvironmentSettingsObject* settings_object, FlatPtr channel_name, ReadonlyBytes serialized_message, Core::Handle::NativeType shared_store_lifeline)

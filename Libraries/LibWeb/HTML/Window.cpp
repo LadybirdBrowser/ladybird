@@ -844,13 +844,6 @@ void Window::set_name(Utf16View name)
         navigable->id(), session_history_entry_identity(*active_session_history_entry), navigable_target_name);
 }
 
-// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-status
-Utf16String Window::status() const
-{
-    // the status attribute on the Window object must, on getting, return the last string it was set to
-    return m_status;
-}
-
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-close
 void Window::close()
 {
@@ -909,13 +902,6 @@ bool Window::closed() const
         return true;
 
     return false;
-}
-
-// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-status
-void Window::set_status(Utf16View status)
-{
-    // on setting, must set itself to the new value.
-    m_status = Utf16String::from_utf16(status);
 }
 
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-location

@@ -10,13 +10,15 @@
 
 //! WindowOrWorkerGlobalScope, https://html.spec.whatwg.org/multipage/webappapis.html#windoworworkerglobalscope
 
-use core::cell::Cell;
+use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 use core::ptr::NonNull;
 use std::borrow::Cow;
 
 use ak::{Base64Alphabet, LastChunkHandling, Utf16String, Utf16StringUnits, decode_base64, encode_base64};
-use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, MarkedVec, Object, Realm, Trace, Value, Vm};
+use libjs_rust::api::{
+    EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, Object, Realm, Trace, Value, Vm,
+};
 use libweb_rust::dom::bindings::{self as dom_bindings, HookException};
 
 use crate::bindings::callback::CallbackFunction;
@@ -24,6 +26,7 @@ use crate::bindings::conversions::{ByteString, UsvString};
 use crate::bindings::dom_event_target::DomEventTarget;
 use crate::bindings::dom_node::{hook_exception, wrap_wrappable};
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
+use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{Interface, Ref, wrap};
 use crate::bindings::promise::OnceSteps;
 use crate::bindings::realm_data::{realm_data, wrapper_world_of};
@@ -151,12 +154,26 @@ pub(crate) struct GlobalScopeObjects {
     // https://w3c.github.io/web-locks/#navigator-mixins
     // Each environment settings object has a LockManager object.
     pub(crate) lock_manager: Cell<Option<Ref<LockManager>>>,
+    /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-status
+    #[gc(untraced)]
+    pub(crate) status: RefCell<Utf16String>,
+    /// https://html.spec.whatwg.org/multipage/webappapis.html#in-error-reporting-mode
+    pub(crate) in_error_reporting_mode: Cell<bool>,
+    // https://html.spec.whatwg.org/multipage/web-messaging.html#broadcasting-to-other-browsing-contexts
+    // The open BroadcastChannel objects with a message or messageerror listener, which this global keeps alive. They're
+    // held here rather than rooted — so a channel that's never closed can't keep its global alive.
+    pub(crate) strongly_referenced_broadcast_channels: GcRefCell<Vec<CppEventTarget>>,
 }
 
 static GLOBAL_SCOPE_OBJECTS_CLASS: EmbedderClass<GlobalScopeObjects> = EmbedderClass::new("GlobalScopeObjects");
 
 impl EmbedderValue for GlobalScopeObjects {
     const CLASS: &'static EmbedderClass<Self> = &GLOBAL_SCOPE_OBJECTS_CLASS;
+}
+
+/// The objects of the global scope, a Window or a WorkerGlobalScope.
+pub(crate) fn objects_of_global_scope(this: &DomEventTarget, vm: &Vm) -> Gc<EmbedderCell<GlobalScopeObjects>> {
+    global_scope_objects(vm, global_object_of(this).shape().realm())
 }
 
 /// The objects of the global scope whose relevant realm the realm is.
@@ -260,8 +277,7 @@ pub(crate) enum GlobalScopeObject {
 #[repr(u8)]
 pub(crate) enum GlobalScopeString {
     WindowName = 0,
-    WindowStatus = 1,
-    WorkerName = 2,
+    WorkerName = 1,
 }
 
 unsafe extern "C" {

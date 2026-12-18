@@ -252,4 +252,11 @@ impl CppWorkerGlobalScope {
         // SAFETY: The WorkerGlobalScope is live.
         unsafe { web_bindings_worker_global_scope_is_closing(self.0.as_ptr()) }
     }
+
+    /// The WorkerGlobalScope as an EventTarget.
+    pub(crate) fn as_event_target(&self) -> CppEventTarget {
+        // SAFETY: The WorkerGlobalScope is live, and is an EventTarget whose cell starts where the WorkerGlobalScope's
+        //         does, as EventTarget is its primary base class.
+        unsafe { CppEventTarget::from_raw(self.0.as_ptr()) }
+    }
 }

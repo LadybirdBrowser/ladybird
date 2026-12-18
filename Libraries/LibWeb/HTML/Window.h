@@ -124,10 +124,8 @@ public:
     GC::Ref<DOM::Document const> document() const;
     Utf16String name() const;
     void set_name(Utf16View);
-    Utf16String status() const;
     void close();
     bool closed() const;
-    void set_status(Utf16View);
     [[nodiscard]] GC::Ref<Location> location();
     GC::Ref<History> history() const;
     GC::Ref<Navigation> navigation();
@@ -255,7 +253,6 @@ private:
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-status
     // When the Window object is created, the attribute must be set to the empty string. It does not do anything else.
-    Utf16String m_status;
 
     // https://w3c.github.io/largest-contentful-paint/#has-dispatched-scroll-event
     // Each Window has has dispatched scroll event, a boolean which is initially set to false.
