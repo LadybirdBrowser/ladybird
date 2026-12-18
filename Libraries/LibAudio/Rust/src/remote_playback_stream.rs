@@ -95,13 +95,7 @@ impl RemotePlaybackStream {
         });
         stream.connection().register_stream(stream_id, Arc::downgrade(&stream));
         if initial_state == OutputState::Playing {
-            {
-                let mut locker = stream.mutex.lock().unwrap();
-                stream.start_playing_locked(&mut locker);
-            }
-            stream
-                .connection()
-                .send_request(stream.stream_id, StreamRequest::Resume, Box::new(|_| {}));
+            stream.resume(Box::new(|_| {}));
         }
         stream
     }
@@ -124,9 +118,10 @@ impl RemotePlaybackStream {
             .expect("the stream is alive while it is called")
     }
 
-    fn ensure_ring_locked(&self, locked: &mut LockedState) {
+    // Returns the message that tells the server of the ring if this made one.
+    fn ensure_ring_locked(&self, locked: &mut LockedState) -> Option<messages::AttachStreamRing> {
         if locked.ring.is_some() {
-            return;
+            return None;
         }
         // Room for the fill target plus the slack of one pump period before the ring is full.
         let ring = SharedAudioFrameRingWriter::create(
@@ -136,17 +131,61 @@ impl RemotePlaybackStream {
                 .wrapping_add(self.fill_target_frames.checked_div(4).unwrap()),
         )
         .unwrap();
-        self.connection().post(messages::AttachStreamRing {
+        let attach_ring = messages::AttachStreamRing {
             stream_id: self.stream_id,
             ring: ring.duplicate_ring().unwrap(),
-        });
+        };
         locked.ring = Some(ring);
+        Some(attach_ring)
     }
 
-    fn start_playing_locked(&self, locked: &mut LockedState) {
-        self.ensure_ring_locked(locked);
-        locked.state = State::Playing;
-        locked.waiting_for_data = false;
+    // Pump thread, which keeps the data callback from running meanwhile. The control thread then sends the request to
+    // the server, or completes it if there is nothing for the server to do.
+    pub(crate) fn apply_request(self: Arc<Self>, request: StreamRequest, completion: PlaybackStreamRequestCompletion) {
+        let mut attach_ring = None;
+        let server_is_needed;
+        {
+            let mut locker = self.mutex.lock().unwrap();
+            server_is_needed = match request {
+                StreamRequest::Resume => locker.state != State::Lost,
+                StreamRequest::Drain => matches!(locker.state, State::Playing | State::Draining),
+                StreamRequest::Discard => locker.state != State::Lost && locker.ring.is_some(),
+            };
+            if server_is_needed {
+                match request {
+                    StreamRequest::Resume => {
+                        attach_ring = self.ensure_ring_locked(&mut locker);
+                        locker.state = State::Playing;
+                        locker.waiting_for_data = false;
+                    }
+                    StreamRequest::Drain => locker.state = State::Draining,
+                    StreamRequest::Discard => locker.state = State::Suspended,
+                }
+            }
+        }
+
+        let control_loop = self.control_loop().clone();
+        control_loop.deferred_invoke(move || {
+            if !server_is_needed {
+                completion(Ok(()));
+                return;
+            }
+            if let Some(attach_ring) = attach_ring {
+                self.connection().post(attach_ring);
+            }
+            self.connection().send_request(
+                self.stream_id,
+                request,
+                Box::new(move |stream| {
+                    if request == StreamRequest::Drain
+                        && let Some(stream) = stream
+                    {
+                        stream.drain_completed();
+                    }
+                    completion(Ok(()));
+                }),
+            );
+        });
     }
 
     // Pump thread. Tops the ring up to the target latency; stops asking after an empty return until notified.
@@ -177,7 +216,7 @@ impl RemotePlaybackStream {
             locker.callback_is_running = true;
         }
 
-        // The callback runs unlocked so control calls never wait on it. The ring's producer side is only touched here,
+        // The callback runs unlocked so control calls never block on it. The ring's producer side is only touched here,
         // and the ring itself lives as long as this stream does.
         scratch.resize(room_frames.wrapping_mul(channel_count), 0.0);
         let written = {
@@ -198,13 +237,9 @@ impl RemotePlaybackStream {
         if written == 0 {
             // Data that was announced while the callback ran gets asked for on the next round instead of waiting on a
             // notification that already came.
-            if locker.state == State::Playing && locker.data_notification_count == notifications_before_request {
+            if locker.data_notification_count == notifications_before_request {
                 locker.waiting_for_data = true;
             }
-            return;
-        }
-        // A discard that landed while the callback ran means these frames were never wanted.
-        if locker.state != State::Playing {
             return;
         }
         let ring = locker.ring.as_ref().expect("a playing stream has a ring");
@@ -286,69 +321,22 @@ impl PlaybackStream for RemotePlaybackStream {
     }
 
     fn resume(&self, completion: PlaybackStreamRequestCompletion) {
-        let this = self.strong_self();
-        run_on_control_loop(self.control_loop(), move || {
-            {
-                let mut locker = this.mutex.lock().unwrap();
-                if locker.state == State::Lost {
-                    drop(locker);
-                    completion(Ok(()));
-                    return;
-                }
-                this.start_playing_locked(&mut locker);
-            }
-            this.connection().wake_pump();
-            this.connection().send_request(
-                this.stream_id,
-                StreamRequest::Resume,
-                Box::new(move |_| completion(Ok(()))),
-            );
-        });
+        if self.mutex.lock().unwrap().state == State::Lost {
+            run_on_control_loop(self.control_loop(), move || completion(Ok(())));
+            return;
+        }
+        self.connection()
+            .queue_request(self.strong_self(), StreamRequest::Resume, completion);
     }
 
     fn drain_buffer_and_suspend(&self, completion: PlaybackStreamRequestCompletion) {
-        let this = self.strong_self();
-        run_on_control_loop(self.control_loop(), move || {
-            {
-                let mut locker = this.mutex.lock().unwrap();
-                if locker.state != State::Playing && locker.state != State::Draining {
-                    drop(locker);
-                    completion(Ok(()));
-                    return;
-                }
-                locker.state = State::Draining;
-            }
-            this.connection().send_request(
-                this.stream_id,
-                StreamRequest::Drain,
-                Box::new(move |stream| {
-                    if let Some(stream) = stream {
-                        stream.drain_completed();
-                    }
-                    completion(Ok(()));
-                }),
-            );
-        });
+        self.connection()
+            .queue_request(self.strong_self(), StreamRequest::Drain, completion);
     }
 
     fn discard_buffer_and_suspend(&self, completion: PlaybackStreamRequestCompletion) {
-        let this = self.strong_self();
-        run_on_control_loop(self.control_loop(), move || {
-            {
-                let mut locker = this.mutex.lock().unwrap();
-                if locker.state == State::Lost || locker.ring.is_none() {
-                    drop(locker);
-                    completion(Ok(()));
-                    return;
-                }
-                locker.state = State::Suspended;
-            }
-            this.connection().send_request(
-                this.stream_id,
-                StreamRequest::Discard,
-                Box::new(move |_| completion(Ok(()))),
-            );
-        });
+        self.connection()
+            .queue_request(self.strong_self(), StreamRequest::Discard, completion);
     }
 
     fn notify_data_available(&self) {

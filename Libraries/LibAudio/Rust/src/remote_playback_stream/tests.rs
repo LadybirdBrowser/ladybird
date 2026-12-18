@@ -683,6 +683,81 @@ fn a_loss_is_reported_once_the_running_data_callback_has_returned() {
 }
 
 #[test]
+fn suspensions_complete_once_the_running_data_callback_has_returned() {
+    let source = ParkingSource::new();
+    let fixture = RemoteFixture::create();
+    let stream = fixture.create_stream_with_callback(source.callback());
+    stream.resume(ignore_completion());
+    source.wait_until_parked();
+
+    let (discarded, discard_completion) = completion_flag();
+    stream.discard_buffer_and_suspend(discard_completion);
+    // The discard suspends the stream first, so the drain is not sent to the server.
+    let (drained, drain_completion) = completion_flag();
+    stream.drain_buffer_and_suspend(drain_completion);
+    fixture.pump_until_with_timeout(|| false, Duration::from_milliseconds(50));
+    assert!(!is_set(&discarded));
+    assert!(!is_set(&drained));
+
+    source.release();
+    assert!(fixture.pump_until(|| is_set(&discarded) && is_set(&drained)));
+    fixture.pump_until_with_timeout(|| false, Duration::from_milliseconds(50));
+    assert_eq!(source.invocation_count(), 1);
+}
+
+#[test]
+fn a_resume_after_a_discard_waits_for_the_running_data_callback() {
+    const DISCARDED_VALUE: f32 = 1.0;
+    const RESUMED_VALUE: f32 = 0.5;
+
+    let source = ParkingSource::new();
+    let fixture = RemoteFixture::create();
+    let stream = fixture.create_stream_with_callback({
+        let source = source.clone();
+        let mut callback = source.callback();
+        Box::new(move |buffer, buffer_starts_playing_at| {
+            let written = callback(buffer, buffer_starts_playing_at);
+            let is_first_invocation = source.invocation_count() == 1;
+            buffer[..written].fill(if is_first_invocation {
+                DISCARDED_VALUE
+            } else {
+                RESUMED_VALUE
+            });
+            written
+        })
+    });
+    stream.resume(ignore_completion());
+    source.wait_until_parked();
+
+    let completed = Arc::new(Mutex::new(Vec::new()));
+    let record_completion = |name: &'static str| -> PlaybackStreamRequestCompletion {
+        let completed = completed.clone();
+        Box::new(move |_| completed.lock().unwrap().push(name))
+    };
+    stream.discard_buffer_and_suspend(record_completion("discard"));
+    stream.resume(record_completion("resume"));
+    fixture.pump_until_with_timeout(|| false, Duration::from_milliseconds(50));
+    let completed_while_running = completed.lock().unwrap().clone();
+
+    source.release();
+    // Frames may still be heard until the discard completes, so nothing is rendered before then.
+    assert!(fixture.pump_until(|| completed.lock().unwrap().len() == 2));
+    let mut heard_discarded_frames = false;
+    let heard_resumed_frames = fixture.pump_until(|| {
+        if !fixture.server_fixture.device_is_playing() {
+            return false;
+        }
+        let rendered = fixture.server_fixture.render(480);
+        heard_discarded_frames |= rendered.contains(&DISCARDED_VALUE);
+        rendered.iter().all(|sample| *sample == RESUMED_VALUE)
+    });
+    assert!(heard_resumed_frames);
+    assert!(!heard_discarded_frames);
+    assert!(completed_while_running.is_empty());
+    assert_eq!(*completed.lock().unwrap(), ["discard", "resume"]);
+}
+
+#[test]
 fn each_stream_hears_of_a_loss_as_soon_as_its_data_callback_is_not_running() {
     let suspended_source = Source::new();
     let starved_source = Source::new();
