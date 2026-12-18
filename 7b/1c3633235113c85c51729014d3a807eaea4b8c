@@ -1,0 +1,9 @@
+Ladybird drains the probe’s pipe without blocking the main thread’s
+event loop before deciding the probe timed out. In Gecko, GfxInfo::
+GetData calls ManageChildProcess, which polls the pipe and reads the
+GLX test results in nonblocking mode.
+
+Chromium’s GPU process sends updates to GpuDataManagerImplPrivate::
+UpdateGpuInfo. WebKit’s GPUProcessProxy::didFinishLaunching checks
+the IPC connection and didBecomeUnresponsive terminates a GPU process
+that stops responding. This comparison is based on source code alone.
