@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // A popup that inherits a sandbox keeps it for every page it goes on to load. Each page here leads to the next: an
+    // HTTP page, then two from javascript: URLs, which the process hosting the popup loads by itself.
+    promiseTest(async () => {
+        async function pagesOfPopup(sandbox, { features = "", crossSite = false, openerPolicy }) {
+            const runId = crypto.randomUUID();
+            const serve = (name, script, headers = {}) =>
+                httpTestServer().createEcho("GET", `/sandboxed-popup-${name}-${runId}`, {
+                    status: 200,
+                    headers: { "Content-Type": "text/html", ...headers },
+                    body: `<!DOCTYPE html><body><script>${script}<\/script>`,
+                });
+
+            // A popup that has an opener reports to it, as a cross-site one can't use the channel.
+            const page = (name, next) => `
+                let isSandboxed = false;
+                try {
+                    // Setting document.domain throws in a sandboxed document.
+                    document.domain = document.domain;
+                } catch {
+                    isSandboxed = true;
+                }
+                const message = { name: "${name}", isSandboxed, processId: internals.webContentProcessId() };
+                if (opener)
+                    opener.postMessage(message, "*");
+                else
+                    new BroadcastChannel("${runId}").postMessage(message);
+                ${next}
+            `;
+            const navigateToJavaScriptURL = script => `
+                window.markup = "<script>" + ${JSON.stringify(script)} + "<\\/script>";
+                location.href = "javascript:markup";
+            `;
+            const lastPage = page("second javascript:", "close();");
+            const middlePage = page("first javascript:", navigateToJavaScriptURL(lastPage));
+            const popupUrl = new URL(await serve("page", page("HTTP", navigateToJavaScriptURL(middlePage))));
+            if (crossSite)
+                popupUrl.hostname = uniqueLocalhostHostname("sandboxed-popup");
+
+            const iframeUrl = await serve("iframe", `
+                const channel = new BroadcastChannel("${runId}");
+                onmessage = event => {
+                    const isInAnotherProcess = event.data.processId !== internals.webContentProcessId();
+                    channel.postMessage({ ...event.data, isInAnotherProcess });
+                };
+                internals.grantTransientActivation();
+                window.open(${JSON.stringify(popupUrl.href)}, "_blank", "${features}");
+            `);
+
+            const channel = new BroadcastChannel(runId);
+            const pages = [];
+            const done = new Promise(resolve => {
+                channel.onmessage = event => {
+                    pages.push(event.data);
+                    if (pages.length === 3)
+                        resolve();
+                };
+            });
+
+            const iframe = document.createElement("iframe");
+            iframe.sandbox = sandbox;
+            iframe.src = iframeUrl;
+            if (openerPolicy) {
+                const topUrl = await serve(
+                    "top",
+                    `
+                    document.write(${JSON.stringify(iframe.outerHTML)});
+                    new BroadcastChannel("${runId}").onmessage = event => {
+                        if (event.data === "close")
+                            close();
+                    };
+                    `,
+                    { "Cross-Origin-Opener-Policy": openerPolicy }
+                );
+                internals.grantTransientActivation();
+                window.open(topUrl);
+            } else {
+                document.body.append(iframe);
+            }
+
+            await done;
+            channel.postMessage("close");
+            channel.close();
+            iframe.remove();
+            return pages;
+        }
+
+        for (const sandbox of [
+            "allow-scripts allow-same-origin allow-popups",
+            "allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox",
+        ]) {
+            println(sandbox);
+            for (const [name, options] of Object.entries({
+                "noopener popup": { features: "noopener" },
+                "popup in another process": { crossSite: true },
+                "popup that switches browsing context groups": { openerPolicy: "same-origin" },
+            })) {
+                println(`  ${name}`);
+                for (const page of await pagesOfPopup(sandbox, options)) {
+                    const process = options.crossSite ? `, in another process: ${page.isInAnotherProcess}` : "";
+                    println(`    ${page.name} page is sandboxed: ${page.isSandboxed}${process}`);
+                }
+            }
+        }
+    });
+</script>

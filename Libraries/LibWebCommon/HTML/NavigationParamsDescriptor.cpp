@@ -148,6 +148,7 @@ ErrorOr<void> encode(Encoder& encoder, Web::HTML::DocumentInitialization const& 
     TRY(encoder.encode(initialization.active_service_worker));
     TRY(encoder.encode(initialization.agent_cluster_is_origin_keyed));
     TRY(encoder.encode(initialization.new_browsing_context_group_id));
+    TRY(encoder.encode(initialization.popup_sandboxing_flags));
     TRY(encoder.encode(initialization.referrer));
     TRY(encoder.encode(initialization.navigation_cache_mode));
     TRY(encoder.encode(initialization.text_directive_user_activation));
@@ -205,6 +206,7 @@ ErrorOr<Web::HTML::DocumentInitialization> decode(Decoder& decoder)
         .active_service_worker = TRY(decoder.decode<Optional<Web::ServiceWorker::ServiceWorkerDescriptor>>()),
         .agent_cluster_is_origin_keyed = TRY(decoder.decode<bool>()),
         .new_browsing_context_group_id = TRY(decoder.decode<Optional<u64>>()),
+        .popup_sandboxing_flags = TRY(decoder.decode<Web::HTML::SandboxingFlagSet>()),
         .referrer = TRY(decoder.decode<Optional<URL::URL>>()),
         .navigation_cache_mode = TRY(decoder.decode<Optional<HTTP::CacheMode>>()),
         .text_directive_user_activation = TRY(decoder.decode<bool>()),

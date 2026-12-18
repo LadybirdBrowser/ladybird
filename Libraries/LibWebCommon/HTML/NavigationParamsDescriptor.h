@@ -155,6 +155,7 @@ struct DocumentInitialization {
     Optional<ServiceWorker::ServiceWorkerDescriptor> active_service_worker;
     bool agent_cluster_is_origin_keyed { false };
     Optional<u64> new_browsing_context_group_id;
+    SandboxingFlagSet popup_sandboxing_flags {};
 
     Optional<URL::URL> referrer;
     Optional<HTTP::CacheMode> navigation_cache_mode;

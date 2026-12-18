@@ -217,6 +217,44 @@ TEST_CASE(initial_documents_take_the_container_policy_that_the_container_holder_
     EXPECT(is_enabled(Web::PermissionsPolicy::PolicyControlledFeature::Camera));
 }
 
+TEST_CASE(browsing_context_group_switch_keeps_the_popup_sandboxing_flags)
+{
+    auto popup_flags = Web::HTML::SandboxingFlagSet::SandboxedNavigation | Web::HTML::SandboxingFlagSet::SandboxPropagatesToAuxiliaryBrowsingContexts;
+    auto flags_of_the_response = Web::HTML::SandboxingFlagSet::SandboxedForms;
+
+    for (auto flags : { popup_flags, Web::HTML::SandboxingFlagSet {} }) {
+        WebView::CanonicalTraversable traversable { {}, initial_history_entry() };
+        traversable.set_active_session_history_entry(WebView::CanonicalSessionHistoryEntry::create(WebView::CanonicalDocumentState::create({}, WebView::CanonicalBrowsingContext::create_a_new_top_level_browsing_context_and_document({}, {}, {}, flags).document)));
+
+        auto url = URL::Parser::basic_parse("https://ladybird.org/"sv).release_value();
+        auto response = Web::Fetch::Infrastructure::Response::create();
+        response->set_url_list({ url });
+        WebView::NavigationParams navigation_params {
+            .request = {},
+            .response = move(response),
+            .fetch_timing_info = {},
+            .coop_enforcement_result = {
+                .needs_a_browsing_context_group_switch = true,
+                .url = url,
+                .origin = url.origin(),
+                .opener_policy = {},
+            },
+            .reserved_environment = {},
+            .origin = url.origin(),
+            .policy_container = Web::HTML::PolicyContainer::create(),
+            .final_sandboxing_flag_set = flags | flags_of_the_response,
+            .opener_policy = {},
+            .about_base_url = {},
+        };
+        auto [document, initialization] = traversable.create_and_initialize_a_document(navigation_params, {});
+
+        EXPECT_NE(&document->browsing_context(), &traversable.active_browsing_context());
+        EXPECT(document->active_sandboxing_flag_set() == (flags | flags_of_the_response));
+        EXPECT(document->browsing_context().popup_sandboxing_flag_set() == flags);
+        EXPECT(initialization.popup_sandboxing_flags == flags);
+    }
+}
+
 TEST_CASE(response_browsing_context_is_activated_only_at_commit)
 {
     WebView::CanonicalTraversable traversable { {}, initial_history_entry() };
