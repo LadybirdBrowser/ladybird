@@ -9,18 +9,16 @@
 use core::ffi::c_void;
 
 use ak::{Utf16FlyString, Utf16String};
-use libweb_rust::dom::bindings::{self as dom_bindings, DispatchEventError, EventTargetCell};
+use libweb_rust::dom::bindings::{self as dom_bindings, EventTargetCell};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::callback::{CallbackInterfaceObject, create_callback_type};
-use crate::bindings::conversions::CppInterface;
-use crate::bindings::dom_event::DomEvent;
-use crate::bindings::dom_event::is_mouse_event;
 use crate::bindings::dom_event_target::DomEventTarget;
 use crate::bindings::dom_node::dom_exception;
 use crate::bindings::interface::{ConstructedCppCell, Ref, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
 use crate::dom::abort_signal::AbortSignal;
+use crate::dom::event::AnyEvent;
 use crate::html::environments::incumbent_settings_object;
 
 unsafe extern "C" {
@@ -206,39 +204,30 @@ pub(crate) fn remove_event_listener(
 pub(crate) fn dispatch_event(
     this: &DomEventTarget,
     cx: &BrandedCallContext<'_>,
-    event: CppInterface,
+    event: AnyEvent,
 ) -> WebIdlResult<bool> {
-    let event_wrapper = event;
-    let event = DomEvent::of_wrapper(&event_wrapper).expect("a wrapper of an Event wraps one");
-
     // 1. If event's dispatch flag is set, or if its initialized flag is not set, then throw an "InvalidStateError"
     //    DOMException.
-    // 2. Initialize event's isTrusted attribute to false.
-    match dom_bindings::prepare_to_dispatch_event_for_bindings(cx, event.cell()) {
-        Ok(()) => {}
-        Err(DispatchEventError::BeingDispatched) => {
-            return Err(dom_exception(
-                "InvalidStateError",
-                "The event is already being dispatched.",
-            ));
-        }
-        Err(DispatchEventError::NotInitialized) => {
-            return Err(dom_exception(
-                "InvalidStateError",
-                "Cannot dispatch an uninitialized event.",
-            ));
-        }
+    if event.core().dispatch() {
+        return Err(dom_exception(
+            "InvalidStateError",
+            "The event is already being dispatched.",
+        ));
     }
+    if !event.core().initialized() {
+        return Err(dom_exception(
+            "InvalidStateError",
+            "Cannot dispatch an uninitialized event.",
+        ));
+    }
+
+    // 2. Initialize event's isTrusted attribute to false.
+    event.core().set_is_trusted(false);
 
     // 3. Return the result of dispatching event to this.
     // NB: The event is not trusted, so EventTarget::dispatch_event() has no activation notification steps to run
     //     before it dispatches it, and libweb_rust dispatches it without C++.
-    Ok(dom_bindings::dispatch_untrusted_event(
-        cx,
-        event.cell(),
-        this.cell(),
-        || is_mouse_event(&event_wrapper),
-    ))
+    Ok(dom_bindings::dispatch_untrusted_event(cx, event.cell(), this.cell()))
 }
 
 /// https://dom.spec.whatwg.org/#dom-eventtarget-eventtarget

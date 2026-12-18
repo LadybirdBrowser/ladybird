@@ -98,7 +98,7 @@ pub(crate) fn fire_webgl_context_event(vm: &Vm, canvas: Canvas, event_type: &str
         status_message: Utf16String::from_utf8(""),
     };
     let event = WebGLContextEvent::create(vm, realm, &Utf16String::from_utf8(event_type), &event_init);
-    canvas.event_target().dispatch_event(event.event())
+    canvas.event_target().dispatch_event(event)
 }
 
 pub(crate) fn lose_contexts_of_this_thread(vm: &Vm) {

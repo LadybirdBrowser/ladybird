@@ -28,12 +28,13 @@ use liburl_rust::{BasicParseOptions, RustUrl, Url, basic_parse};
 use crate::bindings::conversions::{DOMStringOrDOMStringSequence, UsvString};
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
-use crate::bindings::event_target::{CppEvent, CppEventTarget, EventListenerListChanged, GetTheParent};
+use crate::bindings::event_target::{CppEventTarget, EventListenerListChanged, GetTheParent};
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, Wrapped, allocate, cell_into_abi, wrap};
 use crate::bindings::promise::{TaskSource, queue_a_task};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::with_call_context;
 use crate::bindings::{Exception, WebIdlResult};
+use crate::dom::event::Event;
 use crate::dom::event::EventInit;
 use crate::domurl::url_input;
 use crate::file_api::blob::{Blob, BlobPart};
@@ -491,7 +492,7 @@ impl WebSocket {
 
     fn dispatch_simple_event(&self, event_name: &str) {
         self.event_target
-            .dispatch_event(&CppEvent::create(self.realm, event_name, false, false, false));
+            .dispatch_event(Event::create(self.realm, event_name, false, false, false));
     }
 
     // https://websockets.spec.whatwg.org/#feedback-from-the-protocol
@@ -565,7 +566,7 @@ impl WebSocket {
                 let origin = this.url.get().expect("The constructor sets the URL").origin();
                 let event =
                     MessageEvent::create(vm, realm, &Utf16String::from_utf8("message"), event_init, Some(origin));
-                this.event_target.dispatch_event(event.event());
+                this.event_target.dispatch_event(event);
             },
         );
     }
@@ -656,7 +657,7 @@ impl WebSocket {
                         was_clean,
                     },
                 );
-                this.event_target.dispatch_event(event.event());
+                this.event_target.dispatch_event(event);
             },
         );
     }

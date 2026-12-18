@@ -19,7 +19,8 @@ use std::rc::Rc;
 
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, Trace, Vm};
-use libweb_rust::dom::bindings as dom_bindings;
+use libweb_rust::dom::bindings::{self as dom_bindings, event_target_of_node};
+use libweb_rust::dom::event::EventKind;
 use libweb_rust::dom::node_class::NodeClassId;
 use libweb_rust::html::drag_and_drop as dom_steps;
 
@@ -27,13 +28,15 @@ use super::drag_data_store::{DragDataStore, DragImage, FileBytes, NativeFileByte
 use super::drag_event::DragEvent;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::dom_node::DomNode;
-use crate::bindings::event_target::{
-    CppEvent, UIEventKind, current_high_resolution_time_of_node_document, web_bindings_dispatch_event,
-};
-use crate::bindings::interface::Ref;
+use crate::bindings::event_target::{current_high_resolution_time_of_node_document, web_bindings_dispatch_event};
+use crate::bindings::interface::{Ref, cell_into_abi};
 use crate::bindings::lent_string::LentUtf16String;
 use crate::bindings::services::web_bindings_node_document;
-use crate::ui_events::mouse_event::{MODIFIER_ALT, MODIFIER_CTRL, MODIFIER_META, MODIFIER_SHIFT, MouseEventData};
+use crate::dom::event::EventInterface;
+use crate::ui_events::mouse_event::{
+    MODIFIER_ALT, MODIFIER_CTRL, MODIFIER_META, MODIFIER_SHIFT, MouseEvent, MouseEventData,
+};
+use crate::ui_events::ui_event::{UIEvent, UIEventData};
 
 unsafe extern "C" {
     /// The WindowProxy of the relevant Window of the node, which it writes to `window` if that is not null.
@@ -232,38 +235,36 @@ impl DragAndDropOperation {
         // NB: The event is composed, as the "create an event" AO in step 9 should make it.
         // SAFETY: The document is live.
         let time_stamp = unsafe { current_high_resolution_time_of_node_document(document.as_ptr()) };
-        let r#type = Utf16String::from_utf8(name);
+        let r#type = Utf16FlyString::from_utf8(name);
         let cancelable = name != "dragleave" && name != "dragend";
-        // SAFETY: The view is null or the relevant WindowProxy of a live node, which LibWeb returns live.
-        let event = unsafe {
-            CppEvent::create_ui_event_for_owner_at(
-                time_stamp,
-                &r#type,
-                true,
-                cancelable,
-                true,
-                view,
-                0,
-                UIEventKind::MouseEvent,
-            )
+        let event = UIEventData {
+            r#type: r#type.raw_identity(),
+            time_stamp,
+            view,
+            detail: 0,
+            bubbles: true,
+            cancelable,
+            composed: true,
         };
-        // SAFETY: The related target is a live node.
-        unsafe { event.set_related_target_raw(related_target.map_or(core::ptr::null_mut(), |node| node.as_ptr())) };
+        // SAFETY: The view is null or the relevant WindowProxy of a live node, which LibWeb returns live.
+        let ui_event = unsafe { UIEvent::from_data::<DragEvent>(EventKind::MouseEvent, &event) };
 
         // 11. Initialize event's mouse and key attributes according to the state of the input devices as they would be
         //     for user interaction events.
         let drag_event = DragEvent::create_for_drag_data_store(
             vm,
-            event.clone(),
-            input.mouse_event_data(),
+            MouseEvent::new(ui_event, input.mouse_event_data()),
             &self.drag_data_store(),
             &self.current_drag_operation.borrow(),
         );
+        drag_event
+            .event()
+            .set_related_target(related_target.as_ref().map(|node| event_target_of_node(node.cell())));
 
         // 12. Dispatch event at the specified target element.
         if let Some(target) = target {
             // SAFETY: The target and the event are live.
-            unsafe { web_bindings_dispatch_event(target.as_ptr(), event.as_ptr()) };
+            unsafe { web_bindings_dispatch_event(target.as_ptr(), cell_into_abi(drag_event)) };
         }
 
         drag_event.finish(vm);
@@ -367,7 +368,7 @@ impl DragAndDropOperation {
         // 2. Fire a DND event named drag at the source node. If this event is canceled, the user agent must set the
         //    current drag operation to "none" (no drag operation).
         let drag_event = fire(self.source_node, "drag", None);
-        let drag_event_cancelled = drag_event.event().canceled();
+        let drag_event_cancelled = drag_event.event().core().canceled();
         if drag_event_cancelled {
             *self.current_drag_operation.borrow_mut() = none();
         }
@@ -432,7 +433,7 @@ impl DragAndDropOperation {
                 let drag_event = fire(Some(current_target_element), "dragover", None);
 
                 // If the dragover event is not canceled, run the appropriate step from the following list:
-                let operation = if !drag_event.event().canceled() {
+                let operation = if !drag_event.event().core().canceled() {
                     // -> If the current target element is a text control (e.g., textarea, or an input element whose
                     //    type attribute is in the Text state) or an editing host or editable element, and the drag
                     //    data store item list has an item with the drag data item type string "text/plain" and the drag
@@ -553,7 +554,7 @@ impl DragAndDropOperation {
 
             // 3. If the event is canceled, set the current drag operation to the value of the dropEffect attribute of
             //    the DragEvent object's dataTransfer object as it stood after the event dispatch finished.
-            if let Some(drag_event) = drag_event.filter(|drag_event| drag_event.event().canceled()) {
+            if let Some(drag_event) = drag_event.filter(|drag_event| drag_event.event().core().canceled()) {
                 *self.current_drag_operation.borrow_mut() = drag_event.drop_effect();
             }
             // Otherwise, the event is not canceled; perform the event's default action, which depends on the exact
@@ -796,7 +797,7 @@ fn fire_drag_start(
         operation.fire_a_drag_and_drop_event(vm, document, operation.source_node, "dragstart", input, None);
 
     // If the event is canceled, then the drag-and-drop operation should not occur; return.
-    if drag_event.event().canceled() {
+    if drag_event.event().core().canceled() {
         operation.reset();
         return DragAndDropResult::Cancelled;
     }

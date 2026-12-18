@@ -24,7 +24,6 @@ pub(crate) mod conversions;
 pub(crate) mod cpp_cell;
 pub(crate) mod cpp_steps;
 pub(crate) mod custom_element_prototype;
-pub(crate) mod dom_event;
 pub(crate) mod dom_event_target;
 pub(crate) mod dom_node;
 pub(crate) mod environment_settings_object;

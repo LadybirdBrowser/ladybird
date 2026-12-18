@@ -4,9 +4,10 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibWeb/Bindings/RustEventTarget.h>
+#include <LibWeb/DOM/EventTarget.h>
 #include <LibWeb/HTML/WindowProxy.h>
 #include <LibWeb/UIEvents/Touch.h>
+#include <LibWeb/UIEvents/UIEvent.h>
 #include <LibWebCommon/UIEvents/KeyCode.h>
 
 namespace Web::UIEvents {
@@ -25,11 +26,7 @@ extern "C" {
 Touch* web_ui_events_create_touch(DOM::EventTarget*, TouchData const*);
 DOM::EventTarget* web_ui_events_touch_target(Touch const*);
 void web_ui_events_touch_data(Touch const*, TouchData*);
-void web_ui_events_initialize_touch_event(DOM::Event*, ReadonlySpan<GC::Ref<Touch>> touches, ReadonlySpan<GC::Ref<Touch>> target_touches, ReadonlySpan<GC::Ref<Touch>> changed_touches, TouchEventModifiers);
-void web_ui_events_touch_event_retarget_touch_lists(Bindings::RustInterfaceCell*, ReadonlySpan<GC::Ptr<DOM::EventTarget>> touch_targets);
-
-// Called by Bindings/Rust/src/ui_events/touch_event.rs.
-void web_ui_events_set_touch_target_list(DOM::Event*, ReadonlySpan<DOM::EventTarget*> touch_targets);
+DOM::Event* web_ui_events_create_touch_event(UIEventData const*, ReadonlySpan<GC::Ref<Touch>> touches, ReadonlySpan<GC::Ref<Touch>> target_touches, ReadonlySpan<GC::Ref<Touch>> changed_touches, TouchEventModifiers);
 }
 
 GC::Ref<Touch> Touch::create(GC::Ref<DOM::EventTarget> target, TouchData const& data)
@@ -56,29 +53,14 @@ GC::Ref<DOM::Event> create_touch_event(Utf16FlyString const& type, bool cancelab
     event_init.cancelable = cancelable;
     event_init.composed = true;
     event_init.view = view;
-    auto event = Bindings::RustUIEvent::create(type, event_init, time_stamp);
+    auto event = ui_event_data(type, event_init, time_stamp);
     TouchEventModifiers touch_event_modifiers {
         .alt_key = (modifiers & Mod_Alt) != 0,
         .meta_key = (modifiers & Mod_Super) != 0,
         .ctrl_key = (modifiers & Mod_Ctrl) != 0,
         .shift_key = (modifiers & Mod_Shift) != 0,
     };
-    web_ui_events_initialize_touch_event(event.ptr(), touches, target_touches, changed_touches, touch_event_modifiers);
-    return event;
-}
-
-void retarget_touch_lists(DOM::Event& event)
-{
-    if (auto* owner = event.rust_event_owner(Bindings::InterfaceName::TouchEvent))
-        web_ui_events_touch_event_retarget_touch_lists(owner, event.touch_target_list().span());
-}
-
-void web_ui_events_set_touch_target_list(DOM::Event* event, ReadonlySpan<DOM::EventTarget*> touch_targets)
-{
-    auto& touch_target_list = event->touch_target_list();
-    touch_target_list.ensure_capacity(touch_target_list.size() + touch_targets.size());
-    for (auto* touch_target : touch_targets)
-        touch_target_list.unchecked_append(touch_target);
+    return *web_ui_events_create_touch_event(&event, touches, target_touches, changed_touches, touch_event_modifiers);
 }
 
 }

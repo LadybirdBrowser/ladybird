@@ -8,18 +8,16 @@
 
 //! CloseEvent, https://websockets.spec.whatwg.org/#the-closeevent-interface
 
-use core::ffi::c_void;
-use core::ptr::NonNull;
+use core::mem::offset_of;
 
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::UsvString;
-use crate::bindings::event_target::CppEvent;
-use crate::bindings::interface::{Ref, Wrappable, allocate};
+use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
-use crate::dom::event::EventInit;
+use crate::dom::event::{Event, EventInit};
 
 // https://websockets.spec.whatwg.org/#dictdef-closeeventinit
 pub(crate) struct CloseEventInit {
@@ -31,8 +29,9 @@ pub(crate) struct CloseEventInit {
 
 // https://websockets.spec.whatwg.org/#the-closeevent-interface
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct CloseEvent {
-    event: CppEvent,
+    event: Event,
     #[gc(untraced)]
     was_clean: bool,
     #[gc(untraced)]
@@ -40,11 +39,15 @@ pub(crate) struct CloseEvent {
     reason: UsvString,
 }
 
-impl Wrappable for CloseEvent {
-    fn cpp_parent(&self) -> Option<NonNull<c_void>> {
-        self.event.as_cpp_parent()
+impl Inherits<Event> for CloseEvent {
+    const PARENT_IS_AT_START: bool = offset_of!(Self, event) == 0;
+
+    fn parent(&self) -> &Event {
+        &self.event
     }
 }
+
+impl Wrappable for CloseEvent {}
 
 impl CloseEvent {
     /// A new CloseEvent in the realm, which is trusted unless the bindings construct it for script.
@@ -54,21 +57,13 @@ impl CloseEvent {
         event_name: &Utf16String,
         event_init: CloseEventInit,
     ) -> Ref<CloseEvent> {
-        let event = CppEvent::create_for_owner(
-            realm,
-            event_name,
-            event_init.parent.bubbles,
-            event_init.parent.cancelable,
-            event_init.parent.composed,
-        );
-        let object = allocate(vm, |_| CloseEvent {
+        let event = Event::new::<CloseEvent>(realm, event_name, &event_init.parent);
+        allocate(vm, |_| CloseEvent {
             event,
             was_clean: event_init.was_clean,
             code: event_init.code,
             reason: event_init.reason,
-        });
-        object.event.set_owner(object);
-        object
+        })
     }
 
     pub(crate) fn construct(
@@ -77,10 +72,6 @@ impl CloseEvent {
         event_init_dict: CloseEventInit,
     ) -> WebIdlResult<Ref<CloseEvent>> {
         Ok(Self::create(cx.vm(), cx.realm(), &r#type, event_init_dict))
-    }
-
-    pub(crate) fn event(&self) -> &CppEvent {
-        &self.event
     }
 
     // https://websockets.spec.whatwg.org/#dom-closeevent-wasclean

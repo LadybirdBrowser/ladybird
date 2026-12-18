@@ -7,7 +7,7 @@
 //! RTCDataChannelEvent, https://w3c.github.io/webrtc-pc/#rtcdatachannelevent
 
 use core::ffi::c_void;
-use core::ptr::NonNull;
+use core::mem::offset_of;
 
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
@@ -15,10 +15,9 @@ use libjs_rust::api::{Gc, Realm, Trace, Vm};
 use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
-use crate::bindings::event_target::CppEvent;
-use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Inherits, InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
-use crate::dom::event::EventInit;
+use crate::dom::event::{Event, EventInit};
 use crate::web_rtc::rtc_data_channel::RTCDataChannel;
 
 /// The dictionary RTCDataChannelEventInit of WebRTC/RTCDataChannelEvent.idl.
@@ -29,16 +28,21 @@ pub(crate) struct RTCDataChannelEventInit {
 
 // https://w3c.github.io/webrtc-pc/#rtcdatachannelevent
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct RTCDataChannelEvent {
-    event: CppEvent,
+    event: Event,
     channel: Ref<RTCDataChannel>,
 }
 
-impl Wrappable for RTCDataChannelEvent {
-    fn cpp_parent(&self) -> Option<NonNull<c_void>> {
-        self.event.as_cpp_parent()
+impl Inherits<Event> for RTCDataChannelEvent {
+    const PARENT_IS_AT_START: bool = offset_of!(Self, event) == 0;
+
+    fn parent(&self) -> &Event {
+        &self.event
     }
 }
+
+impl Wrappable for RTCDataChannelEvent {}
 
 impl RTCDataChannelEvent {
     fn create(
@@ -47,19 +51,11 @@ impl RTCDataChannelEvent {
         event_name: &Utf16String,
         event_init: RTCDataChannelEventInit,
     ) -> Ref<RTCDataChannelEvent> {
-        let event = CppEvent::create_for_owner(
-            realm,
-            event_name,
-            event_init.parent.bubbles,
-            event_init.parent.cancelable,
-            event_init.parent.composed,
-        );
-        let object = allocate(vm, |_| RTCDataChannelEvent {
+        let event = Event::new::<RTCDataChannelEvent>(realm, event_name, &event_init.parent);
+        allocate(vm, |_| RTCDataChannelEvent {
             event,
             channel: event_init.channel,
-        });
-        object.event.set_owner(object);
-        object
+        })
     }
 
     // https://w3c.github.io/webrtc-pc/#dom-rtcdatachannelevent-constructor
@@ -71,18 +67,12 @@ impl RTCDataChannelEvent {
         Ok(Self::create(cx.vm(), cx.realm(), &r#type, event_init_dict))
     }
 
-    pub(crate) fn event(&self) -> &CppEvent {
-        &self.event
-    }
-
     // https://w3c.github.io/webrtc-pc/#dom-datachannelevent-channel
     pub(crate) fn channel(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<RTCDataChannel>> {
         Ok(self.channel)
     }
 }
 
-/// The Event of a new datachannel event in the realm of the settings object, for an RTCPeerConnection to fire, of the
-/// channel.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_rtc_data_channel_event_create(
     settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
@@ -103,5 +93,5 @@ pub extern "C" fn web_rust_rtc_data_channel_event_create(
             channel: channel.object::<RTCDataChannel>(),
         },
     );
-    event.event().as_ptr()
+    cell_into_abi(event)
 }

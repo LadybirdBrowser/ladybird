@@ -13,11 +13,11 @@ use ak::Utf16String;
 use libjs_rust::api::{Array, Gc, Must, Object, PrimitiveString, PropertyKey, Realm, Trace, Value, Vm};
 
 use crate::bindings::environment_settings_object::relevant_settings_object;
-use crate::bindings::event_target::CppEvent;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{Exception, WebIdlResult};
+use crate::dom::event::Event;
 use crate::indexed_db::idb_open_db_request::IDBOpenDBRequest;
 use crate::indexed_db::idb_request::AnyIDBRequest;
 use crate::indexed_db::internal::algorithms::{
@@ -115,7 +115,7 @@ impl IDBFactory {
                                 request.set_done(true);
 
                                 // 4. Fire an event named error at request with its bubbles and cancelable attributes initialized to true.
-                                request.event_target().dispatch_event(&CppEvent::create(
+                                request.event_target().dispatch_event(Event::create(
                                     request.realm(),
                                     "error",
                                     true,
@@ -132,7 +132,7 @@ impl IDBFactory {
                                 request.set_done(true);
 
                                 // 3. Fire an event named success at request.
-                                request.event_target().dispatch_event(&CppEvent::create(
+                                request.event_target().dispatch_event(Event::create(
                                     request.realm(),
                                     "success",
                                     false,
@@ -235,7 +235,7 @@ impl IDBFactory {
                             Err(error) => {
                                 request.set_error(vm, Some(error.clone()));
                                 request.set_done(true);
-                                request.event_target().dispatch_event(&CppEvent::create(
+                                request.event_target().dispatch_event(Event::create(
                                     request.realm(),
                                     "error",
                                     true,

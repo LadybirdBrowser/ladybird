@@ -8,18 +8,18 @@
 //! SecurityPolicyViolationEvent, https://w3c.github.io/webappsec-csp/#securitypolicyviolationevent
 
 use core::ffi::c_void;
-use core::ptr::NonNull;
+use core::mem::offset_of;
 
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::UsvString;
-use crate::bindings::event_target::{CppEvent, current_high_resolution_time};
-use crate::bindings::interface::{Ref, Wrappable, allocate};
+use crate::bindings::event_target::current_high_resolution_time;
+use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::world::BrandedCallContext;
-use crate::dom::event::EventInit;
+use crate::dom::event::{Event, EventInit};
 
 // https://w3c.github.io/webappsec-csp/#enumdef-securitypolicyviolationeventdisposition
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -83,17 +83,22 @@ struct SecurityPolicyViolationEventAttributes {
 
 // https://w3c.github.io/webappsec-csp/#securitypolicyviolationevent
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct SecurityPolicyViolationEvent {
-    event: CppEvent,
+    event: Event,
     #[gc(untraced)]
     attributes: SecurityPolicyViolationEventAttributes,
 }
 
-impl Wrappable for SecurityPolicyViolationEvent {
-    fn cpp_parent(&self) -> Option<NonNull<c_void>> {
-        self.event.as_cpp_parent()
+impl Inherits<Event> for SecurityPolicyViolationEvent {
+    const PARENT_IS_AT_START: bool = offset_of!(Self, event) == 0;
+
+    fn parent(&self) -> &Event {
+        &self.event
     }
 }
+
+impl Wrappable for SecurityPolicyViolationEvent {}
 
 impl SecurityPolicyViolationEvent {
     pub(crate) fn create(
@@ -102,14 +107,8 @@ impl SecurityPolicyViolationEvent {
         event_name: &Utf16String,
         event_init: SecurityPolicyViolationEventInit,
     ) -> Ref<SecurityPolicyViolationEvent> {
-        let event = CppEvent::create_for_owner_at(
-            time_stamp,
-            event_name,
-            event_init.parent.bubbles,
-            event_init.parent.cancelable,
-            event_init.parent.composed,
-        );
-        let object = allocate(vm, |_| SecurityPolicyViolationEvent {
+        let event = Event::new_at::<SecurityPolicyViolationEvent>(time_stamp, event_name, &event_init.parent);
+        allocate(vm, |_| SecurityPolicyViolationEvent {
             event,
             attributes: SecurityPolicyViolationEventAttributes {
                 document_uri: event_init.document_uri,
@@ -125,9 +124,7 @@ impl SecurityPolicyViolationEvent {
                 line_number: event_init.line_number,
                 column_number: event_init.column_number,
             },
-        });
-        object.event.set_owner(object);
-        object
+        })
     }
 
     pub(crate) fn construct(
@@ -141,10 +138,6 @@ impl SecurityPolicyViolationEvent {
             &r#type,
             event_init_dict,
         ))
-    }
-
-    pub(crate) fn event(&self) -> &CppEvent {
-        &self.event
     }
 
     pub(crate) fn document_uri(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
@@ -199,8 +192,6 @@ impl SecurityPolicyViolationEvent {
     }
 }
 
-/// The Event of a new SecurityPolicyViolationEvent, for the implementation to fire.
-///
 /// # Safety
 ///
 /// The type and the strings of the dictionary are lent for the call.
@@ -234,7 +225,7 @@ pub unsafe extern "C" fn web_rust_security_policy_violation_event_create(
         column_number: event_init.column_number,
     };
     let r#type: Utf16String = r#type.to_utf16_fly_string().into();
-    SecurityPolicyViolationEvent::create(vm, time_stamp, &r#type, event_init)
-        .event()
-        .as_ptr()
+    cell_into_abi(SecurityPolicyViolationEvent::create(
+        vm, time_stamp, &r#type, event_init,
+    ))
 }

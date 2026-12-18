@@ -7,28 +7,29 @@
 //! ExtendableEvent, https://w3c.github.io/ServiceWorker/#extendableevent-interface
 
 use core::cell::Cell;
-use core::ffi::c_void;
-use core::ptr::NonNull;
+use core::mem::offset_of;
 
 use ak::Utf16String;
-use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, Realm, Trace, Vm};
+use libjs_rust::api::{Gc, GcRefCell, MarkedVec, Realm, Trace, Vm};
 
-use crate::bindings::event_target::CppEvent;
-use crate::bindings::interface::{Ref, Wrappable, allocate};
+use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
 use crate::bindings::promise::{WebIdlPromise, queue_a_microtask};
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{Exception, WebIdlResult};
-use crate::dom::event::EventInit;
+use crate::dom::event::{Event, EventInit};
 
 /// The dictionary ExtendableEventInit of ServiceWorker/ExtendableEvent.idl.
 pub(crate) struct ExtendableEventInit {
     pub(crate) parent: EventInit,
 }
 
-/// The state of an ExtendableEvent that the reactions to its lifetime promises hold, as they cannot hold the event.
+pub(crate) type InactiveSteps = fn(&Vm, Ref<ExtendableEvent>);
+
+// https://w3c.github.io/ServiceWorker/#extendableevent-interface
 #[derive(Trace)]
-pub(crate) struct ExtendableEventLifetime {
-    event: CppEvent,
+#[repr(C)]
+pub(crate) struct ExtendableEvent {
+    event: Event,
 
     // https://w3c.github.io/ServiceWorker/#extendableevent-extend-lifetime-promises
     extend_lifetime_promises: GcRefCell<Vec<StoredPromise>>,
@@ -44,27 +45,59 @@ pub(crate) struct ExtendableEventLifetime {
     on_inactive: Cell<Option<InactiveSteps>>,
 }
 
-static EXTENDABLE_EVENT_LIFETIME_CLASS: EmbedderClass<ExtendableEventLifetime> =
-    EmbedderClass::new("ExtendableEventLifetime");
+impl Inherits<Event> for ExtendableEvent {
+    const PARENT_IS_AT_START: bool = offset_of!(Self, event) == 0;
 
-impl EmbedderValue for ExtendableEventLifetime {
-    const CLASS: &'static EmbedderClass<Self> = &EXTENDABLE_EVENT_LIFETIME_CLASS;
+    fn parent(&self) -> &Event {
+        &self.event
+    }
 }
 
-pub(crate) type ExtendableEventLifetimeRef = Gc<EmbedderCell<ExtendableEventLifetime>>;
+impl Wrappable for ExtendableEvent {}
 
-pub(crate) type InactiveSteps = fn(&Vm, ExtendableEventLifetimeRef);
+impl ExtendableEvent {
+    #[cfg_attr(
+        ladybird_gc_lints,
+        expect(gc_container_on_stack, reason = "a new event has no extend lifetime promises")
+    )]
+    pub(crate) fn new(event: Event) -> Self {
+        Self {
+            event,
+            extend_lifetime_promises: GcRefCell::new(Vec::new()),
+            pending_promises_count: Cell::new(0),
+            timed_out_flag: Cell::new(false),
+            on_inactive: Cell::new(None),
+        }
+    }
 
-impl ExtendableEventLifetime {
+    pub(crate) fn create(
+        vm: &Vm,
+        realm: Gc<Realm>,
+        event_type: &Utf16String,
+        event_init: &ExtendableEventInit,
+    ) -> Ref<Self> {
+        let event = Event::new::<Self>(realm, event_type, &event_init.parent);
+        allocate(vm, |_| Self::new(event))
+    }
+
+    // https://w3c.github.io/ServiceWorker/#dom-extendableevent-extendableevent
+    pub(crate) fn construct(
+        cx: &BrandedCallContext<'_>,
+        r#type: Utf16String,
+        event_init_dict: ExtendableEventInit,
+    ) -> WebIdlResult<Ref<Self>> {
+        Ok(Self::create(cx.vm(), cx.realm(), &r#type, &event_init_dict))
+    }
+
     // https://w3c.github.io/ServiceWorker/#extendableevent-active
     pub(crate) fn is_active(&self) -> bool {
         // An ExtendableEvent object is said to be active when its timed out flag is unset and either its pending
         // promises count is greater than zero or its dispatch flag is set.
-        !self.timed_out_flag.get() && (self.pending_promises_count.get() > 0 || self.event.dispatched())
+        !self.timed_out_flag.get() && (self.pending_promises_count.get() > 0 || self.event.core().dispatch())
     }
 
     pub(crate) fn dispatch_flag(&self) -> bool {
-        self.event.dispatched()
+        self.event.core().dispatch()
     }
 
     pub(crate) fn timed_out_flag(&self) -> bool {
@@ -79,7 +112,7 @@ impl ExtendableEventLifetime {
         promises
     }
 
-    pub(crate) fn wait_until_not_active(this: ExtendableEventLifetimeRef, vm: &Vm, steps: InactiveSteps) {
+    pub(crate) fn wait_until_not_active(this: Ref<Self>, vm: &Vm, steps: InactiveSteps) {
         if !this.is_active() {
             steps(vm, this);
             return;
@@ -87,12 +120,12 @@ impl ExtendableEventLifetime {
         this.on_inactive.set(Some(steps));
     }
 
-    pub(crate) fn time_out(this: ExtendableEventLifetimeRef, vm: &Vm) {
+    pub(crate) fn time_out(this: Ref<Self>, vm: &Vm) {
         this.timed_out_flag.set(true);
         Self::run_steps_if_inactive(this, vm);
     }
 
-    fn run_steps_if_inactive(this: ExtendableEventLifetimeRef, vm: &Vm) {
+    fn run_steps_if_inactive(this: Ref<Self>, vm: &Vm) {
         if this.is_active() {
             return;
         }
@@ -100,83 +133,18 @@ impl ExtendableEventLifetime {
             steps(vm, this);
         }
     }
-}
-
-// https://w3c.github.io/ServiceWorker/#extendableevent-interface
-#[derive(Trace)]
-pub(crate) struct ExtendableEvent {
-    lifetime: ExtendableEventLifetimeRef,
-}
-
-impl Wrappable for ExtendableEvent {
-    fn cpp_parent(&self) -> Option<NonNull<c_void>> {
-        self.lifetime.event.as_cpp_parent()
-    }
-}
-
-impl ExtendableEvent {
-    /// The ExtendableEvent of an event of an interface that inherits from ExtendableEvent, which owns the event.
-    pub(crate) fn new(vm: &Vm, event: CppEvent) -> Self {
-        let lifetime = EXTENDABLE_EVENT_LIFETIME_CLASS.allocate(vm, |_| ExtendableEventLifetime {
-            event,
-            extend_lifetime_promises: GcRefCell::new(Vec::new()),
-            pending_promises_count: Cell::new(0),
-            timed_out_flag: Cell::new(false),
-            on_inactive: Cell::new(None),
-        });
-        Self { lifetime }
-    }
-
-    pub(crate) fn create(
-        vm: &Vm,
-        realm: Gc<Realm>,
-        event_type: &Utf16String,
-        event_init: &ExtendableEventInit,
-    ) -> Ref<Self> {
-        let event = CppEvent::create_for_owner(
-            realm,
-            event_type,
-            event_init.parent.bubbles,
-            event_init.parent.cancelable,
-            event_init.parent.composed,
-        );
-        let object = allocate(vm, |_| Self::new(vm, event));
-        object.lifetime.event.set_owner(object);
-        object
-    }
-
-    // https://w3c.github.io/ServiceWorker/#dom-extendableevent-extendableevent
-    pub(crate) fn construct(
-        cx: &BrandedCallContext<'_>,
-        r#type: Utf16String,
-        event_init_dict: ExtendableEventInit,
-    ) -> WebIdlResult<Ref<Self>> {
-        Ok(Self::create(cx.vm(), cx.realm(), &r#type, &event_init_dict))
-    }
-
-    pub(crate) fn event(&self) -> &CppEvent {
-        &self.lifetime.event
-    }
-
-    pub(crate) fn lifetime(&self) -> ExtendableEventLifetimeRef {
-        self.lifetime
-    }
 
     // https://w3c.github.io/ServiceWorker/#dom-extendableevent-waituntil
-    pub(crate) fn wait_until(&self, cx: &mut BrandedCallContext<'_>, f: StoredPromise) -> WebIdlResult<()> {
+    pub(crate) fn wait_until(this: &Ref<Self>, cx: &mut BrandedCallContext<'_>, f: StoredPromise) -> WebIdlResult<()> {
         // The waitUntil(f) method steps are to add lifetime promise f to this.
-        add_lifetime_promise(cx.vm(), self.lifetime, f)
+        add_lifetime_promise(cx.vm(), *this, f)
     }
 }
 
 // https://w3c.github.io/ServiceWorker/#extendableevent-add-lifetime-promise
-pub(crate) fn add_lifetime_promise(
-    vm: &Vm,
-    event: ExtendableEventLifetimeRef,
-    promise: StoredPromise,
-) -> WebIdlResult<()> {
+pub(crate) fn add_lifetime_promise(vm: &Vm, event: Ref<ExtendableEvent>, promise: StoredPromise) -> WebIdlResult<()> {
     // 1. If event's isTrusted attribute is false, throw an "InvalidStateError" DOMException.
-    if !event.event.is_trusted() {
+    if !event.event.core().is_trusted() {
         return Err(Exception::Dom(
             "InvalidStateError",
             Utf16String::from_utf8("waitUntil() was called on an event that the user agent did not dispatch"),
@@ -204,7 +172,7 @@ pub(crate) fn add_lifetime_promise(
     // 5. Upon fulfillment or rejection of promise, queue a microtask to run these substeps:
     fn on_settled<'p>(
         cx: &BrandedCallContext<'p>,
-        event: ExtendableEventLifetimeRef,
+        event: Ref<ExtendableEvent>,
         _: world::Value<'p>,
     ) -> WebIdlResult<world::Value<'p>> {
         queue_a_microtask(cx.vm(), cx.realm(), event, |vm, event| {
@@ -219,7 +187,7 @@ pub(crate) fn add_lifetime_promise(
                 // 3. If registration is not null, invoke Try Activate with registration.
                 // NB: The worker's process tells the Hub once the worker has no pending events, which runs these
                 //     steps then.
-                ExtendableEventLifetime::run_steps_if_inactive(event, vm);
+                ExtendableEvent::run_steps_if_inactive(event, vm);
             }
         });
         Ok(world::Value::UNDEFINED)

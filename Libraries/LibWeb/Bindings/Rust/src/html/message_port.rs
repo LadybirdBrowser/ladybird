@@ -538,7 +538,7 @@ impl MessagePort {
                     MessageEventInit::new(vm),
                     None,
                 );
-                message_event_target.dispatch_event(event.event());
+                message_event_target.dispatch_event(event);
                 return;
             };
 
@@ -559,7 +559,7 @@ impl MessagePort {
             event_init.data = message_clone.into();
             event_init.ports = new_ports;
             let event = MessageEvent::create(vm, target_realm, &Utf16String::from_utf8("message"), event_init, None);
-            message_event_target.dispatch_event(event.event());
+            message_event_target.dispatch_event(event);
         });
     }
 

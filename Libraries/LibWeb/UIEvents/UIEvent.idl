@@ -1,15 +1,15 @@
 // https://w3c.github.io/uievents/#uievent
-[Exposed=Window, RustBindings]
+[Exposed=Window, ImplementedIn=Rust]
 interface UIEvent : Event {
-    [ImplementedIn=Rust] constructor(DOMString type, optional UIEventInit eventInitDict = {});
+    constructor(DOMString type, optional UIEventInit eventInitDict = {});
     // FIXME: Spec issue: We use a WindowProxy instead of a Window: https://github.com/w3c/uievents/issues/388
-    [ImplementedIn=Rust] readonly attribute WindowProxy? view;
-    [ImplementedIn=Rust, DirectGetter] readonly attribute long detail;
+    readonly attribute WindowProxy? view;
+    [DirectGetter] readonly attribute long detail;
 
     // Obsolete
     // FIXME: Spec issue: We use a WindowProxy instead of a Window: https://github.com/w3c/uievents/issues/388
-    [ImplementedIn=Rust] undefined initUIEvent([FlyString] DOMString typeArg, optional boolean bubblesArg = false, optional boolean cancelableArg = false, optional WindowProxy? viewArg = null, optional long detailArg = 0);
-    [ImplementedIn=Rust] readonly attribute unsigned long which;
+    undefined initUIEvent([FlyString] DOMString typeArg, optional boolean bubblesArg = false, optional boolean cancelableArg = false, optional WindowProxy? viewArg = null, optional long detailArg = 0);
+    readonly attribute unsigned long which;
 };
 
 // https://w3c.github.io/uievents/#idl-uieventinit

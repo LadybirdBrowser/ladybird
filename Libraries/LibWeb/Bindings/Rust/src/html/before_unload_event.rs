@@ -9,51 +9,44 @@
 
 use core::cell::RefCell;
 use core::ffi::c_void;
-use core::ptr::NonNull;
+use core::mem::offset_of;
 
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
+use libweb_rust::dom::event::EventCell;
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::event_target::CppEvent;
-use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::world::BrandedCallContext;
-use crate::dom::event::EventInit;
+use crate::dom::event::{AnyEvent, Event, EventInit};
 
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#beforeunloadevent
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct BeforeUnloadEvent {
-    event: CppEvent,
+    event: Event,
     #[gc(untraced)]
     return_value: RefCell<Utf16String>,
 }
 
-impl Wrappable for BeforeUnloadEvent {
-    fn cpp_parent(&self) -> Option<NonNull<c_void>> {
-        self.event.as_cpp_parent()
+impl Inherits<Event> for BeforeUnloadEvent {
+    const PARENT_IS_AT_START: bool = offset_of!(Self, event) == 0;
+
+    fn parent(&self) -> &Event {
+        &self.event
     }
 }
 
+impl Wrappable for BeforeUnloadEvent {}
+
 impl BeforeUnloadEvent {
     fn create(vm: &Vm, time_stamp: f64, event_name: &Utf16String, event_init: &EventInit) -> Ref<BeforeUnloadEvent> {
-        let event = CppEvent::create_for_owner_at(
-            time_stamp,
-            event_name,
-            event_init.bubbles,
-            event_init.cancelable,
-            event_init.composed,
-        );
-        let object = allocate(vm, |_| BeforeUnloadEvent {
+        let event = Event::new_at::<BeforeUnloadEvent>(time_stamp, event_name, event_init);
+        allocate(vm, |_| BeforeUnloadEvent {
             event,
             return_value: RefCell::new(Utf16String::from_utf8("")),
-        });
-        object.event.set_owner(object);
-        object
-    }
-
-    pub(crate) fn event(&self) -> &CppEvent {
-        &self.event
+        })
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-beforeunloadevent-returnvalue
@@ -78,7 +71,6 @@ impl BeforeUnloadEvent {
     }
 }
 
-/// The Event of a new trusted BeforeUnloadEvent, for the implementation to fire.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_before_unload_event_create(
     time_stamp: f64,
@@ -95,20 +87,20 @@ pub extern "C" fn web_rust_before_unload_event_create(
     };
     let r#type: Utf16String = r#type.to_utf16_fly_string().into();
     let event = BeforeUnloadEvent::create(vm, time_stamp, &r#type, &event_init);
-    event.event().as_ptr()
+    cell_into_abi(event)
 }
 
-/// The Event of a new BeforeUnloadEvent whose type is the empty string, for createEvent().
-pub(crate) fn create_before_unload_event_for_create_event(vm: &Vm, time_stamp: f64) -> *mut c_void {
+pub(crate) fn create_before_unload_event_for_create_event(vm: &Vm, time_stamp: f64) -> Ref<BeforeUnloadEvent> {
     let event_init = EventInit::default();
     BeforeUnloadEvent::create(vm, time_stamp, &Utf16String::from_utf8(""), &event_init)
-        .event()
-        .as_ptr()
 }
 
-/// The returnValue of the BeforeUnloadEvent, which the caller adopts.
+/// Returns false if the event is not a BeforeUnloadEvent. The caller adopts `return_value`.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_before_unload_event_return_value(event: &InterfaceCell) -> usize {
-    let event = event.implementation::<BeforeUnloadEvent>();
-    event.return_value.borrow().clone().into_raw()
+pub extern "C" fn web_rust_before_unload_event_return_value(event: &EventCell, return_value: &mut usize) -> bool {
+    let Some(event) = AnyEvent::of_cell(event).downcast::<BeforeUnloadEvent>() else {
+        return false;
+    };
+    *return_value = event.return_value.borrow().clone().into_raw();
+    true
 }

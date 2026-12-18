@@ -382,7 +382,7 @@ pub(crate) fn report_an_exception(
         //     script threw, nor where.
         event.set_for_world_of(realm);
         // SAFETY: LibWeb returns the live EventTarget of the global object.
-        not_handled = unsafe { CppEventTarget::from_raw(event_target) }.dispatch_event(event.event());
+        not_handled = unsafe { CppEventTarget::from_raw(event_target) }.dispatch_event(event);
 
         // 3. Set global's in error reporting mode to false.
         // SAFETY: As above.
@@ -501,7 +501,7 @@ pub unsafe extern "C" fn web_html_fire_worker_error_event(
     //    cancelable attribute initialized to true, and additional attributes initialized according to errorInfo.
     let event = error_info.create_error_event(vm, realm, "error", true);
     // SAFETY: The caller passes the live EventTarget of the Worker object.
-    let not_handled = unsafe { CppEventTarget::from_raw(worker) }.dispatch_event(event.event());
+    let not_handled = unsafe { CppEventTarget::from_raw(worker) }.dispatch_event(event);
 
     // 3. If notHandled is true, then report exception for workerObject's relevant global object with omitError set
     //    to true.

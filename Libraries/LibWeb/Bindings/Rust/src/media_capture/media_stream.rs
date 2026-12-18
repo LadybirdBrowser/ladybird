@@ -285,7 +285,7 @@ impl MediaStream {
             &event_init,
             track.clone(),
         );
-        self.event_target.dispatch_event(event.event());
+        self.event_target.dispatch_event(event);
     }
 
     // https://w3c.github.io/mediacapture-main/#dom-mediastream-clone

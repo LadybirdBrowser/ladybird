@@ -15,7 +15,6 @@ pub use libjs_abi::direct_getter::{DirectGetterField as Field, FieldKind};
 
 use super::attr::AttrCore;
 use super::collection::{RARE_DATA_CHILD_NODES_OFFSET, RARE_DATA_CHILDREN_OFFSET};
-use super::event::EVENT_TARGET_MEMBER_OFFSET;
 use super::node_class::NodeClassId;
 use super::node_core::{DocumentCore, NODE_IS_CONNECTED, NodeCore};
 use super::prefix::{AttrPrefix, DocumentPrefix, NodePrefix, WrappablePrefix};
@@ -114,7 +113,6 @@ impl Fields {
     pub const DOCUMENT_CURRENT_SCRIPT: Field =
         member(offset_of!(DocumentPrefix, core) + DocumentCore::CURRENT_SCRIPT_OFFSET);
     pub const ATTR_OWNER_ELEMENT: Field = member(offset_of!(AttrPrefix, core) + AttrCore::OWNER_ELEMENT_OFFSET);
-    pub const EVENT_TARGET: Field = member(EVENT_TARGET_MEMBER_OFFSET);
     pub const HTML_INPUT_ELEMENT_CHECKED: Field = flag16(INPUT_FLAGS, INPUT_CHECKED);
     pub const HTML_INPUT_ELEMENT_INDETERMINATE: Field = flag16(INPUT_FLAGS, INPUT_INDETERMINATE);
 }

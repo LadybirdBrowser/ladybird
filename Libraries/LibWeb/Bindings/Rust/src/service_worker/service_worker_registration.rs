@@ -16,11 +16,12 @@ use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
 use crate::bindings::conversions::UsvString;
 use crate::bindings::environment_settings_object::settings_object_of_realm;
-use crate::bindings::event_target::{CppEvent, CppEventTarget, GetTheParent};
+use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::realm_data::realm_data;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{Exception, WebIdlResult};
+use crate::dom::event::Event;
 use crate::html::worker::WorkerType;
 use crate::service_worker::navigation_preload_manager::NavigationPreloadManager;
 use crate::service_worker::service_worker::{ServiceWorker, get_the_service_worker_object};
@@ -317,9 +318,9 @@ pub(crate) fn service_worker_update_found(vm: &Vm, registration_id: u64) {
 
     // 2. For each registrationObject of registrationObjects, fire an event on registrationObject named updatefound.
     for registration_object in objects.values().iter() {
-        let event = CppEvent::create(registration_object.realm, "updatefound", false, false, false);
-        event.set_is_trusted(true);
-        registration_object.event_target.dispatch_event(&event);
+        let event = Event::create(registration_object.realm, "updatefound", false, false, false);
+        event.core().set_is_trusted(true);
+        registration_object.event_target.dispatch_event(event);
     }
 }
 

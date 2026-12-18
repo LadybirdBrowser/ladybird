@@ -8,17 +8,15 @@
 
 //! WebGLContextEvent, https://registry.khronos.org/webgl/specs/latest/1.0/#5.15
 
-use core::ffi::c_void;
-use core::ptr::NonNull;
+use core::mem::offset_of;
 
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::event_target::CppEvent;
-use crate::bindings::interface::{Ref, Wrappable, allocate};
+use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
-use crate::dom::event::EventInit;
+use crate::dom::event::{Event, EventInit};
 
 pub(crate) struct WebGLContextEventInit {
     pub(crate) parent: EventInit,
@@ -26,16 +24,21 @@ pub(crate) struct WebGLContextEventInit {
 }
 
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct WebGLContextEvent {
-    event: CppEvent,
+    event: Event,
     status_message: Utf16String,
 }
 
-impl Wrappable for WebGLContextEvent {
-    fn cpp_parent(&self) -> Option<NonNull<c_void>> {
-        self.event.as_cpp_parent()
+impl Inherits<Event> for WebGLContextEvent {
+    const PARENT_IS_AT_START: bool = offset_of!(Self, event) == 0;
+
+    fn parent(&self) -> &Event {
+        &self.event
     }
 }
+
+impl Wrappable for WebGLContextEvent {}
 
 impl WebGLContextEvent {
     pub(crate) fn create(
@@ -44,19 +47,11 @@ impl WebGLContextEvent {
         event_name: &Utf16String,
         event_init: &WebGLContextEventInit,
     ) -> Ref<WebGLContextEvent> {
-        let event = CppEvent::create_for_owner(
-            realm,
-            event_name,
-            event_init.parent.bubbles,
-            event_init.parent.cancelable,
-            event_init.parent.composed,
-        );
-        let object = allocate(vm, |_| WebGLContextEvent {
+        let event = Event::new::<WebGLContextEvent>(realm, event_name, &event_init.parent);
+        allocate(vm, |_| WebGLContextEvent {
             event,
             status_message: event_init.status_message.clone(),
-        });
-        object.event.set_owner(object);
-        object
+        })
     }
 
     pub(crate) fn construct(
@@ -65,10 +60,6 @@ impl WebGLContextEvent {
         event_init: WebGLContextEventInit,
     ) -> WebIdlResult<Ref<WebGLContextEvent>> {
         Ok(Self::create(cx.vm(), cx.realm(), &r#type, &event_init))
-    }
-
-    pub(crate) fn event(&self) -> &CppEvent {
-        &self.event
     }
 
     pub(crate) fn status_message(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {

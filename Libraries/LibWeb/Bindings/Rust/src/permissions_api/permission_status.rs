@@ -16,11 +16,12 @@ use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::environment_settings_object::{relevant_settings_object, settings_object_of_realm};
-use crate::bindings::event_target::{CppEvent, CppEventTarget, GetTheParent};
+use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::bindings::world::BrandedCallContext;
+use crate::dom::event::Event;
 use crate::permissions::permissions::PermissionName;
 use crate::permissions_api::permission_store::register_status;
 use crate::permissions_api::permissions::{PermissionDescriptor, permission_query_algorithm, permission_state};
@@ -158,8 +159,8 @@ impl PermissionStatus {
 
         // 4. Queue a task on the permissions task source to fire an event named change at status.
         queue_a_global_task(vm, global, TaskSource::Permissions, this, |_, this| {
-            let event = CppEvent::create(this.realm, "change", false, false, false);
-            this.event_target.dispatch_event(&event);
+            let event = Event::create(this.realm, "change", false, false, false);
+            this.event_target.dispatch_event(event);
         });
     }
 }

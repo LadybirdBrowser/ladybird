@@ -803,7 +803,7 @@ pub(crate) unsafe fn script_arguments_from_raw(arguments: *mut c_void) -> Gc<Emb
     unsafe { Gc::from_non_null(NonNull::new(arguments.cast()).expect("C++ passes the arguments")) }
 }
 
-/// The Event of a new trusted CustomEvent of the type whose detail is the JSON deserialized JSON value that C++ lends,
+/// A new trusted CustomEvent of the type whose detail is the JSON deserialized JSON value that C++ lends,
 /// in the realm of the settings object, or null and the error in the slot.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_webdriver_json_deserialize_into_custom_event(

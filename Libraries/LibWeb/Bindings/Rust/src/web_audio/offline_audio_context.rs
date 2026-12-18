@@ -25,7 +25,7 @@ use super::audio_listener::AudioListener;
 use super::base_audio_context::{AnyBaseAudioContext, AudioContextState, BaseAudioContext};
 use super::offline_audio_completion_event::OfflineAudioCompletionEvent;
 use crate::bindings::cpp_cell::CppCell;
-use crate::bindings::event_target::{CppEvent, CppEventTarget, GetTheParent};
+use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::{
     Inherits, Ref, Wrappable, Wrapped, allocate, with_temporary_execution_context_and_callbacks,
@@ -34,6 +34,7 @@ use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, StoredPromise};
 use crate::bindings::{Exception, WebIdlResult};
+use crate::dom::event::{Event, EventInit};
 
 pub(crate) struct OfflineAudioContextOptions {
     pub number_of_channels: u32,
@@ -343,16 +344,14 @@ impl OfflineAudioContext {
                         // NB: The context was closed when rendering completed.
                         // 4.5.2. Queue a media element task to fire an event named complete at the OfflineAudioContext using OfflineAudioCompletionEvent whose renderedBuffer property is set to buffer.
                         context.context.queue_a_media_element_task(vm, context, |vm, context| {
-                            let event = CppEvent::create_for_owner(
+                            let event = Event::new::<OfflineAudioCompletionEvent>(
                                 context.context.realm(),
                                 &Utf16String::from_ascii(b"complete"),
-                                false,
-                                false,
-                                false,
+                                &EventInit::default(),
                             );
                             let event =
                                 OfflineAudioCompletionEvent::create(vm, event, context.rendered_buffer.get().unwrap());
-                            context.context.event_target().dispatch_event(&event.event);
+                            context.context.event_target().dispatch_event(event);
                         });
                     });
                 });

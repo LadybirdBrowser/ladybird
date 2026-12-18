@@ -5,32 +5,27 @@
  */
 
 //! TouchEvent, https://w3c.github.io/touch-events/#touchevent-interface
-//!
-//! A TouchEvent owns the UIEvent of the C++ code that it is, a Bindings::RustUIEvent. The event's touch target list
-//! holds the targets of its touches, which dispatch retargets for each event path entry; dispatch then has this module
-//! retarget the touch lists. C++ creates the touch events of the platform with create_touch_event() of
-//! UIEvents/Touch.h, which calls into this module.
 
 use core::cell::Cell;
 use core::ffi::c_void;
+use core::mem::offset_of;
 use core::ptr::NonNull;
 use std::collections::HashMap;
 
 use ak::Utf16String;
 use libjs_rust::api::{GcRefCell, MarkedVec, Trace, Vm};
+use libweb_rust::dom::bindings::{self as dom_bindings, EventCell, EventTargetCell};
+use libweb_rust::dom::event::EventKind;
 
 use super::event_modifier::EventModifierInit;
 use super::touch::Touch;
 use super::touch_list::TouchList;
+use super::ui_event::{UIEvent, UIEventData};
 use crate::bindings::WebIdlResult;
-use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
-use crate::bindings::event_target::{CppEvent, CppEventTarget, UIEventKind};
-use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_from_abi};
-use crate::bindings::world::BrandedCallContext;
-
-unsafe extern "C" {
-    fn web_ui_events_set_touch_target_list(event: *mut c_void, touch_targets: ak::Span<'_, *mut c_void>);
-}
+use crate::bindings::event_target::CppEventTarget;
+use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, cell_from_abi, cell_into_abi};
+use crate::bindings::world::{BrandedCallContext, on_main_thread};
+use crate::dom::event::{AnyEvent, EventInterface};
 
 /// The dictionary TouchEventInit of UIEvents/TouchEvent.idl.
 pub(crate) struct TouchEventInit<'vm> {
@@ -52,8 +47,9 @@ pub(crate) struct TouchEventModifiers {
 
 // https://w3c.github.io/touch-events/#touchevent-interface
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct TouchEvent {
-    event: CppEvent,
+    ui_event: UIEvent,
     touches: Cell<Ref<TouchList>>,
     target_touches: Cell<Ref<TouchList>>,
     changed_touches: Cell<Ref<TouchList>>,
@@ -65,38 +61,41 @@ pub(crate) struct TouchEvent {
     modifiers: TouchEventModifiers,
 }
 
-impl Wrappable for TouchEvent {
-    fn cpp_parent(&self) -> Option<NonNull<c_void>> {
-        self.event.as_cpp_parent()
+impl Inherits<UIEvent> for TouchEvent {
+    const PARENT_IS_AT_START: bool = offset_of!(Self, ui_event) == 0;
+
+    fn parent(&self) -> &UIEvent {
+        &self.ui_event
     }
 }
+
+impl Wrappable for TouchEvent {}
 
 fn is_same_target(target: Option<&CppEventTarget>, other: *mut c_void) -> bool {
     target.map_or(core::ptr::null_mut(), CppEventTarget::as_ptr) == other
 }
 
 impl TouchEvent {
-    /// Makes the object of `event`, a RustUIEvent, a TouchEvent, and sets the event's touch target list to the
-    /// targets of its touches.
     fn create(
         vm: &Vm,
-        event: CppEvent,
+        ui_event: UIEvent,
         touches: &[Ref<Touch>],
         target_touches: &[Ref<Touch>],
         changed_touches: &[Ref<Touch>],
         modifiers: TouchEventModifiers,
     ) -> Ref<Self> {
-        let touch_targets: Vec<*mut c_void> = touches
+        let touch_targets: Vec<&EventTargetCell> = touches
             .iter()
             .chain(target_touches)
             .chain(changed_touches)
-            .map(|touch| touch.target_cell().as_ptr())
+            // SAFETY: The touch keeps its target alive.
+            .map(|touch| unsafe { &*touch.target_cell().as_ptr().cast() })
             .collect();
         let original_touches = TouchList::create(vm, touches);
         let original_target_touches = TouchList::create(vm, target_touches);
         let original_changed_touches = TouchList::create(vm, changed_touches);
         let object = allocate(vm, |_| Self {
-            event,
+            ui_event,
             touches: Cell::new(original_touches),
             target_touches: Cell::new(original_target_touches),
             changed_touches: Cell::new(original_changed_touches),
@@ -113,10 +112,7 @@ impl TouchEvent {
             ),
             modifiers,
         });
-        // SAFETY: The event is the RustUIEvent of the object, whose which attribute is the one of UIEvent.
-        unsafe { object.event.set_ui_event_owner(object, None) };
-        // SAFETY: The event and the targets, which its touches keep alive, are live.
-        unsafe { web_ui_events_set_touch_target_list(object.event.as_ptr(), ak::Span::new(&touch_targets)) };
+        dom_bindings::set_touch_target_list(on_main_thread(vm), object.event().core(), &touch_targets);
         object
     }
 
@@ -126,20 +122,10 @@ impl TouchEvent {
         event_init_dict: TouchEventInit<'_>,
     ) -> WebIdlResult<Ref<Self>> {
         let modifiers = &event_init_dict.parent;
-        let ui = &modifiers.parent;
-        let event = CppEvent::create_ui_event_for_owner(
-            cx.realm(),
-            &r#type,
-            ui.parent.bubbles,
-            ui.parent.cancelable,
-            ui.parent.composed,
-            ui.view,
-            ui.detail,
-            UIEventKind::UIEvent,
-        );
+        let ui_event = UIEvent::new::<Self>(cx.realm(), &r#type, &modifiers.parent);
         Ok(Self::create(
             cx.vm(),
-            event,
+            ui_event,
             &event_init_dict.touches.values(),
             &event_init_dict.target_touches.values(),
             &event_init_dict.changed_touches.values(),
@@ -152,20 +138,20 @@ impl TouchEvent {
         ))
     }
 
-    pub(crate) fn event(&self) -> &CppEvent {
-        &self.event
-    }
-
     // https://dom.spec.whatwg.org/#concept-event-dispatch
     // NB: Each event path entry has retargeted touch targets. Clone changed Touch objects so that snapshots retained by
     //     another listener remain immutable, and reuse each clone across the three lists.
-    fn retarget_touch_lists(&self, vm: &Vm, targets: &[*mut c_void]) {
+    fn retarget_touch_lists(&self, vm: &Vm) {
+        let targets: Vec<*mut c_void> = dom_bindings::touch_target_list(on_main_thread(vm), self.event().core())
+            .into_iter()
+            .map(|target| target.map_or(core::ptr::null_mut(), |target| target.as_ptr().cast()))
+            .collect();
         {
             let last_touch_targets = self.last_touch_targets.borrow();
             if last_touch_targets.len() == targets.len()
                 && last_touch_targets
                     .iter()
-                    .zip(targets)
+                    .zip(&targets)
                     .all(|(last, &target)| is_same_target(last.as_ref(), target))
             {
                 return;
@@ -248,28 +234,29 @@ impl TouchEvent {
     }
 }
 
-/// Makes the RustUIEvent a TouchEvent whose touch lists are empty and whose modifier keys are not pressed, for
-/// createEvent().
-pub(crate) fn initialize_touch_event_for_create_event(vm: &Vm, event: CppEvent) {
+pub(crate) fn create_touch_event_for_create_event(vm: &Vm, time_stamp: f64) -> Ref<TouchEvent> {
     let modifiers = TouchEventModifiers {
         alt_key: false,
         meta_key: false,
         ctrl_key: false,
         shift_key: false,
     };
-    TouchEvent::create(vm, event, &[], &[], &[], modifiers);
+    let ui_event = UIEvent::new_for_create_event::<TouchEvent>(EventKind::Other, time_stamp);
+    TouchEvent::create(vm, ui_event, &[], &[], &[], modifiers)
 }
 
-/// Makes the RustUIEvent a TouchEvent with the touch lists, whose Touch objects C++ lends, and the modifier keys.
+/// # Safety
+///
+/// The type and the view of `event` must be live.
 #[unsafe(no_mangle)]
-pub(crate) extern "C" fn web_ui_events_initialize_touch_event(
-    event: &LentCppCell<cpp_class::Event>,
+pub(crate) unsafe extern "C" fn web_ui_events_create_touch_event(
+    event: &UIEventData,
     touches: ak::Span<'_, NonNull<c_void>>,
     target_touches: ak::Span<'_, NonNull<c_void>>,
     changed_touches: ak::Span<'_, NonNull<c_void>>,
     modifiers: TouchEventModifiers,
-) {
-    let vm = event.vm();
+) -> *mut c_void {
+    let vm = Vm::of_this_thread();
     let to_touches = |cells: ak::Span<'_, NonNull<c_void>>| {
         let touches = MarkedVec::with_capacity(vm, cells.as_slice().len());
         for &cell in cells.as_slice() {
@@ -281,24 +268,20 @@ pub(crate) extern "C" fn web_ui_events_initialize_touch_event(
     let touches = to_touches(touches);
     let target_touches = to_touches(target_touches);
     let changed_touches = to_touches(changed_touches);
-    TouchEvent::create(
+    cell_into_abi(TouchEvent::create(
         vm,
-        CppEvent::from_lent(event),
+        // SAFETY: Guaranteed by the caller.
+        unsafe { UIEvent::from_data::<TouchEvent>(EventKind::Other, event) },
         &touches.values(),
         &target_touches.values(),
         &changed_touches.values(),
         modifiers,
-    );
+    ))
 }
 
-/// Retargets the touch lists of the TouchEvent to the event's touch target list, which C++ lends.
 #[unsafe(no_mangle)]
-pub(crate) extern "C" fn web_ui_events_touch_event_retarget_touch_lists(
-    owner: &InterfaceCell,
-    touch_targets: ak::Span<'_, *mut c_void>,
-) {
-    let vm = owner.vm();
-    if let Some(touch_event) = owner.implementation_if::<TouchEvent>() {
-        touch_event.retarget_touch_lists(vm, touch_targets.as_slice());
+pub(crate) extern "C" fn web_dom_retarget_touch_lists(event: &EventCell) {
+    if let Some(event) = AnyEvent::of_cell(event).downcast::<TouchEvent>() {
+        event.retarget_touch_lists(Vm::of_this_thread());
     }
 }

@@ -17,13 +17,13 @@ use ak::Utf16String;
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, Realm, Trace, Vm};
 
 use crate::bindings::environment_settings_object::relevant_settings_object;
-use crate::bindings::event_target::CppEvent;
 use crate::bindings::interface::{
     Ref, realm_is_window, report_an_exception, with_temporary_execution_context_and_callbacks,
 };
 use crate::bindings::promise::{TaskSource, queue_a_global_task, queue_a_task};
 use crate::bindings::realm_data::realm_data;
 use crate::bindings::world::BrandedCallContext;
+use crate::dom::event::Event;
 use crate::high_resolution_time::performance::Performance;
 use crate::performance_timeline::entry_types::supported_entry_types;
 use crate::performance_timeline::performance_entry::{
@@ -466,8 +466,8 @@ impl PerformanceTimeline {
 
             // 2. If can add resource timing entry returns false, then fire an event named resourcetimingbufferfull at the Performance object.
             if !self.can_add_resource_timing_entry() {
-                let full_event = CppEvent::create(self.realm, "resourcetimingbufferfull", false, false, false);
-                self.performance(vm).event_target().dispatch_event(&full_event);
+                let full_event = Event::create(self.realm, "resourcetimingbufferfull", false, false, false);
+                self.performance(vm).event_target().dispatch_event(full_event);
             }
 
             // 3. Run copy secondary buffer.

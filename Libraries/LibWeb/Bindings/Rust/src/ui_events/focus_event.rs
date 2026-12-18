@@ -5,28 +5,28 @@
  */
 
 //! FocusEvent, https://w3c.github.io/uievents/#interface-focusevent
-//!
-//! A FocusEvent owns the UIEvent of the C++ code that it is, a Bindings::RustUIEvent, whose related target is the
-//! relatedTarget of the FocusEvent.
 
 use core::ffi::c_void;
+use core::mem::offset_of;
 use core::ptr::NonNull;
 
 use std::sync::LazyLock;
 
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{Trace, Vm};
+use libweb_rust::dom::bindings::event_target_of_node;
 use libweb_rust::dom::dispatch::FocusEventType;
+use libweb_rust::dom::event::EventKind;
 use libweb_rust::dom::node::NodeCell;
 
-use super::ui_event::UIEventInit;
+use super::ui_event::{UIEvent, UIEventData, UIEventInit};
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
-use crate::bindings::cpp_cell::vm_of_cell;
 use crate::bindings::dom_node::wrap_wrappable;
-use crate::bindings::event_target::{CppEvent, UIEventKind, current_high_resolution_time_of_node_document};
-use crate::bindings::interface::{Ref, Wrappable, allocate};
+use crate::bindings::event_target::current_high_resolution_time_of_node_document;
+use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
+use crate::dom::event::EventInterface;
 
 unsafe extern "C" {
     /// The WindowProxy of the relevant Window of the node, which it writes to `window` if that is not null.
@@ -41,23 +41,26 @@ pub(crate) struct FocusEventInit {
 
 // https://w3c.github.io/uievents/#interface-focusevent
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct FocusEvent {
-    event: CppEvent,
+    ui_event: UIEvent,
 }
 
-impl Wrappable for FocusEvent {
-    fn cpp_parent(&self) -> Option<NonNull<c_void>> {
-        self.event.as_cpp_parent()
+impl Inherits<UIEvent> for FocusEvent {
+    const PARENT_IS_AT_START: bool = offset_of!(Self, ui_event) == 0;
+
+    fn parent(&self) -> &UIEvent {
+        &self.ui_event
     }
 }
 
+impl Wrappable for FocusEvent {}
+
 impl FocusEvent {
-    /// Makes the object of `event`, a RustUIEvent, a FocusEvent.
-    fn create(vm: &Vm, event: CppEvent) -> Ref<Self> {
-        let object = allocate(vm, |_| Self { event });
-        // SAFETY: The event is the RustUIEvent of the object, whose which attribute is the one of UIEvent.
-        unsafe { object.event.set_ui_event_owner(object, None) };
-        object
+    pub(crate) fn create_for_create_event(vm: &Vm, time_stamp: f64) -> Ref<Self> {
+        allocate(vm, |_| Self {
+            ui_event: UIEvent::new_for_create_event::<Self>(EventKind::Other, time_stamp),
+        })
     }
 
     pub(crate) fn construct(
@@ -65,38 +68,22 @@ impl FocusEvent {
         r#type: Utf16String,
         event_init_dict: FocusEventInit,
     ) -> WebIdlResult<Ref<Self>> {
-        let ui = &event_init_dict.parent;
-        let event = CppEvent::create_ui_event_for_owner(
-            cx.realm(),
-            &r#type,
-            ui.parent.bubbles,
-            ui.parent.cancelable,
-            ui.parent.composed,
-            ui.view,
-            ui.detail,
-            UIEventKind::UIEvent,
-        );
-        event.set_related_target(event_init_dict.related_target);
-        Ok(Self::create(cx.vm(), event))
-    }
-
-    pub(crate) fn event(&self) -> &CppEvent {
-        &self.event
+        let ui_event = UIEvent::new::<Self>(cx.realm(), &r#type, &event_init_dict.parent);
+        let object = allocate(cx.vm(), |_| Self { ui_event });
+        object
+            .event()
+            .set_related_target_to_wrapped(event_init_dict.related_target);
+        Ok(object)
     }
 
     // https://w3c.github.io/uievents/#dom-focusevent-relatedtarget
     pub(crate) fn related_target(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<CppInterface>> {
-        Ok(self.event.related_target().map(|target| {
+        Ok(self.event().related_target().map(|target| {
             // SAFETY: The event keeps its related target alive, an EventTarget, which is a
             //         Bindings::GCAllocatedWrappable.
-            unsafe { CppInterface::from_wrapper(wrap_wrappable(cx, target)) }
+            unsafe { CppInterface::from_wrapper(wrap_wrappable(cx, target.cast())) }
         }))
     }
-}
-
-/// Makes the RustUIEvent a FocusEvent.
-pub(crate) fn initialize_focus_event(vm: &Vm, event: CppEvent) {
-    FocusEvent::create(vm, event);
 }
 
 /// The raw word of the interned string "focus", which is short.
@@ -131,18 +118,21 @@ pub(crate) extern "C" fn web_dom_create_focus_event(
         FocusEventType::Focusin => (FOCUSIN, true),
         FocusEventType::Focusout => (FOCUSOUT.raw_identity(), true),
     };
-    // SAFETY: The string is interned, and the static or the constant keeps it alive.
-    let r#type = unsafe { Utf16String::from_raw_borrowed(r#type) };
-    // SAFETY: The view is the live WindowProxy that LibWeb returned.
-    let event = unsafe {
-        CppEvent::create_ui_event_for_owner_at(time_stamp, &r#type, bubbles, false, true, view, 0, UIEventKind::UIEvent)
+    let event = UIEventData {
+        r#type,
+        time_stamp,
+        view,
+        detail: 0,
+        bubbles,
+        cancelable: false,
+        composed: true,
     };
-    let related_target = related_target.map_or(core::ptr::null_mut(), |node| core::ptr::from_ref(node).cast_mut());
-    // SAFETY: The related target is null or a live node.
-    unsafe { event.set_related_target_raw(related_target.cast()) };
-    let cell = NonNull::new(event.as_ptr()).expect("LibWeb returns an event");
-    // SAFETY: The event is live, as the CppEvent keeps it.
-    let vm = unsafe { vm_of_cell(cell.as_ptr()) };
-    initialize_focus_event(vm, event);
-    cell
+    // SAFETY: The static or the constant keeps the interned string alive, and the view is the live WindowProxy that
+    //         LibWeb returned.
+    let ui_event = unsafe { UIEvent::from_data::<FocusEvent>(EventKind::Other, &event) };
+    let object = allocate(Vm::of_this_thread(), |_| FocusEvent { ui_event });
+    object
+        .event()
+        .set_related_target(related_target.map(event_target_of_node));
+    object.as_non_null().cast()
 }

@@ -31,7 +31,6 @@ pub extern "C" fn web_rust_clipboard_create_clipboard(
     cell_into_abi(Clipboard::create(vm, realm))
 }
 
-/// The Event of a new ClipboardEvent whose time stamp is the given one.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_clipboard_create_clipboard_event(
     time_stamp: f64,
@@ -49,7 +48,11 @@ pub extern "C" fn web_rust_clipboard_create_clipboard_event(
         composed,
     };
     let clipboard_data = DataTransfer::create(vm, store.to_rc());
-    ClipboardEvent::create(vm, time_stamp, &event_name, &event_init, Some(clipboard_data))
-        .event()
-        .as_ptr()
+    cell_into_abi(ClipboardEvent::create(
+        vm,
+        time_stamp,
+        &event_name,
+        &event_init,
+        Some(clipboard_data),
+    ))
 }

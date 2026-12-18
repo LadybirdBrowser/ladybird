@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibWeb/Bindings/RustEventTarget.h>
+#include <LibWeb/DOM/Event.h>
 #include <LibWeb/HTML/ErrorEvent.h>
 
 namespace Web::HTML {

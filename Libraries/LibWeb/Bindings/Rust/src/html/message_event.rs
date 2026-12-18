@@ -10,8 +10,7 @@
 
 //! MessageEvent, https://html.spec.whatwg.org/multipage/comms.html#messageevent
 
-use core::ffi::c_void;
-use core::ptr::NonNull;
+use core::mem::offset_of;
 
 use ak::Utf16String;
 use libjs_rust::api::{Gc, GcRefCell, MarkedVec, Must, Object, Realm, Trace, Value, Vm};
@@ -19,11 +18,11 @@ use liburl_rust::origin::Origin;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::{CppInterface, UsvString, frozen_array_to_js, rooted_sequence_to_js};
-use crate::bindings::event_target::{CppEvent, current_high_resolution_time};
-use crate::bindings::interface::{Ref, Wrappable, allocate, wrap};
+use crate::bindings::event_target::current_high_resolution_time;
+use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, wrap};
 use crate::bindings::setlike::WorldEntries;
 use crate::bindings::world::{self, BrandedCallContext, StoredValue};
-use crate::dom::event::EventInit;
+use crate::dom::event::{Event, EventInit};
 use crate::html::message_port::MessagePort;
 use crate::service_worker::service_worker::ServiceWorker;
 
@@ -80,17 +79,22 @@ struct MessageEventState {
 
 // https://html.spec.whatwg.org/multipage/comms.html#messageevent
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct MessageEvent {
-    event: CppEvent,
+    event: Event,
     state: GcRefCell<MessageEventState>,
     ports_arrays: WorldEntries<Object>,
 }
 
-impl Wrappable for MessageEvent {
-    fn cpp_parent(&self) -> Option<NonNull<c_void>> {
-        self.event.as_cpp_parent()
+impl Inherits<Event> for MessageEvent {
+    const PARENT_IS_AT_START: bool = offset_of!(Self, event) == 0;
+
+    fn parent(&self) -> &Event {
+        &self.event
     }
 }
+
+impl Wrappable for MessageEvent {}
 
 impl MessageEvent {
     /// A new MessageEvent in the realm, whose origin is the origin if there is one, and the origin member of the
@@ -159,14 +163,8 @@ impl MessageEvent {
         source: Option<MessageEventSource>,
         ports: &MarkedVec<'_, Ref<MessagePort>>,
     ) -> Ref<MessageEvent> {
-        let event = CppEvent::create_for_owner_at(
-            time_stamp,
-            event_name,
-            event_init.bubbles,
-            event_init.cancelable,
-            event_init.composed,
-        );
-        let object = allocate(vm, |_| MessageEvent {
+        let event = Event::new_at::<MessageEvent>(time_stamp, event_name, &event_init);
+        allocate(vm, |_| MessageEvent {
             event,
             state: GcRefCell::new(MessageEventState {
                 data,
@@ -176,9 +174,7 @@ impl MessageEvent {
                 ports: ports.to_vec(),
             }),
             ports_arrays: WorldEntries::default(),
-        });
-        object.event.set_owner(object);
-        object
+        })
     }
 
     pub(crate) fn construct(
@@ -187,10 +183,6 @@ impl MessageEvent {
         event_init_dict: MessageEventInit<'_>,
     ) -> WebIdlResult<Ref<MessageEvent>> {
         Ok(Self::create(cx.vm(), cx.realm(), &r#type, event_init_dict, None))
-    }
-
-    pub(crate) fn event(&self) -> &CppEvent {
-        &self.event
     }
 
     /// The data attribute as it was stored, for the implementation.
@@ -255,12 +247,12 @@ impl MessageEvent {
 
         // https://dom.spec.whatwg.org/#dom-event-initevent
         // 1. If this’s dispatch flag is set, then return.
-        if self.event.dispatched() {
+        if self.event.core().dispatch() {
             return Ok(());
         }
 
         // 2. Initialize this with type, bubbles, and cancelable.
-        self.event.initialize_event(&r#type, bubbles, cancelable);
+        self.event.initialize(&r#type, bubbles, cancelable);
 
         *self.state.borrow_mut(cx.vm()) = MessageEventState {
             data: StoredValue::store(data),

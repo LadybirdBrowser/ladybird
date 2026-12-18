@@ -15,10 +15,11 @@ use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
-use crate::bindings::event_target::{CppEvent, CppEventTarget, GetTheParent};
+use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
 use crate::dom::element::CppElement;
+use crate::dom::event::Event;
 
 const RESIZE: &str = "resize";
 
@@ -89,7 +90,7 @@ impl PictureInPictureWindow {
     fn fire_resize_event(&self) {
         let realm = self.video.relevant_settings_object().realm();
         self.event_target
-            .dispatch_event(&CppEvent::create(realm, RESIZE, false, false, false));
+            .dispatch_event(Event::create(realm, RESIZE, false, false, false));
     }
 
     /// https://w3c.github.io/picture-in-picture/#dom-pictureinpicturewindow-width

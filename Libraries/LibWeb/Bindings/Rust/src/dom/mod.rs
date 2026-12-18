@@ -42,6 +42,7 @@ pub(crate) mod dom_implementation;
 pub(crate) mod dom_token_list;
 #[cfg(not(test))]
 pub(crate) mod element;
+#[cfg(not(test))]
 pub(crate) mod event;
 #[cfg(not(test))]
 pub(crate) mod event_handler_processing;

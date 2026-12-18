@@ -23,7 +23,7 @@ use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::environment_settings_object::{
     CppEnvironmentSettingsObject, current_settings_object, relevant_settings_object,
 };
-use crate::bindings::event_target::{CppEvent, CppEventTarget, GetTheParent};
+use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::global_object::{CppWindow, is_service_worker_global_scope, window_from_global_object};
 use crate::bindings::interface::{
     InterfaceCell, Ref, Wrappable, allocate, cell_into_abi, with_temporary_execution_context_and_callbacks,
@@ -32,6 +32,7 @@ use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValue, ToWorldValue};
 use crate::bindings::{Exception, WebIdlResult};
+use crate::dom::event::Event;
 use crate::domurl::url_input;
 use crate::html::structured_serialize::{structured_deserialize_for_storage, structured_serialize_for_storage};
 use crate::notifications_api::notification_permission::get_the_notifications_permission_state;
@@ -736,8 +737,8 @@ impl Notification {
                 if let Some(window) = &this.window {
                     window.give_transient_activation();
                 }
-                let event = CppEvent::create(this.realm, "click", false, true, false);
-                let into_focus = this.event_target.dispatch_event(&event);
+                let event = Event::create(this.realm, "click", false, true, false);
+                let into_focus = this.event_target.dispatch_event(event);
 
                 // 2. If intoFocus is true, then the user agent should bring the notification's related browsing context's
                 //    viewport into focus.
@@ -799,8 +800,8 @@ impl Notification {
             TaskSource::Unspecified,
             (this, event_name),
             |_, (this, event_name)| {
-                let event = CppEvent::create(this.realm, event_name, false, false, false);
-                this.event_target.dispatch_event(&event);
+                let event = Event::create(this.realm, event_name, false, false, false);
+                this.event_target.dispatch_event(event);
             },
         );
     }

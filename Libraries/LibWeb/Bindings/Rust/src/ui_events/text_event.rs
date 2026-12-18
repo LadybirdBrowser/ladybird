@@ -5,11 +5,10 @@
  */
 
 //! TextEvent, https://w3c.github.io/uievents/#textevent
-//!
-//! A TextEvent owns the UIEvent of the C++ code that it is, a Bindings::RustUIEvent.
 
 use core::cell::RefCell;
 use core::ffi::c_void;
+use core::mem::offset_of;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
@@ -18,28 +17,41 @@ use libjs_rust::api::{Trace, Vm};
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
 use libweb_rust::dom::bindings::{InputType, UserInputEventType};
+use libweb_rust::dom::event::EventKind;
 use libweb_rust::dom::node::NodeCell;
 
-use crate::bindings::cpp_cell::vm_of_cell;
-use crate::bindings::event_target::CppEvent;
-use crate::bindings::interface::{Wrappable, allocate};
+use super::ui_event::UIEvent;
+use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
+use crate::dom::event::EventInterface;
 
 // https://w3c.github.io/uievents/#textevent
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct TextEvent {
-    event: CppEvent,
+    ui_event: UIEvent,
     #[gc(untraced)]
     data: RefCell<Utf16String>,
 }
 
-impl Wrappable for TextEvent {
-    fn cpp_parent(&self) -> Option<NonNull<c_void>> {
-        self.event.as_cpp_parent()
+impl Inherits<UIEvent> for TextEvent {
+    const PARENT_IS_AT_START: bool = offset_of!(Self, ui_event) == 0;
+
+    fn parent(&self) -> &UIEvent {
+        &self.ui_event
     }
 }
 
+impl Wrappable for TextEvent {}
+
 impl TextEvent {
+    pub(crate) fn create_for_create_event(vm: &Vm, time_stamp: f64) -> Ref<Self> {
+        allocate(vm, |_| Self {
+            ui_event: UIEvent::new_for_create_event::<Self>(EventKind::Other, time_stamp),
+            data: RefCell::new(Utf16String::default()),
+        })
+    }
+
     // https://w3c.github.io/uievents/#dom-textevent-data
     pub(crate) fn data(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.data.borrow().clone())
@@ -59,47 +71,31 @@ impl TextEvent {
         // The value of detail remains undefined.
 
         // 1. If this’s dispatch flag is set, then return.
-        if self.event.dispatched() {
+        if self.event().core().dispatch() {
             return Ok(());
         }
 
         // 2. Initialize this with type, bubbles, and cancelable.
-        self.event.initialize_event(&r#type, bubbles, cancelable);
+        self.event().initialize(&r#type, bubbles, cancelable);
 
         // Implementation Defined: Initialise other values.
-        // SAFETY: The event of a TextEvent is a RustUIEvent.
-        unsafe { self.event.set_ui_event_view(view) };
+        self.ui_event.set_view(view);
         *self.data.borrow_mut() = data;
         Ok(())
     }
-}
-
-/// Makes the RustUIEvent a TextEvent whose data is the empty string, for createEvent().
-pub(crate) fn initialize_text_event_for_create_event(vm: &Vm, event: CppEvent) {
-    let object = allocate(vm, |_| TextEvent {
-        event,
-        data: RefCell::new(Utf16String::default()),
-    });
-    // SAFETY: The event is the RustUIEvent of the object, whose which attribute is the one of UIEvent.
-    unsafe { object.event.set_ui_event_owner(object, None) };
 }
 
 /// Creates the trusted textInput event of user input whose data is the string whose raw word is `data`, which is to be
 /// fired at `target`, and which the dispatch in libweb_rust calls through its event hooks.
 #[unsafe(no_mangle)]
 pub(crate) extern "C" fn web_dom_create_text_input_event(target: &NodeCell, data: usize) -> NonNull<c_void> {
-    let (event, _, _) =
-        CppEvent::create_user_input_event(target, UserInputEventType::TextInput, InputType::InsertText, false);
-    let cell = NonNull::new(event.as_ptr()).expect("LibWeb returns an event");
-    // SAFETY: The event is live, as the CppEvent keeps it.
-    let vm = unsafe { vm_of_cell(cell.as_ptr()) };
+    let (ui_event, _) =
+        UIEvent::new_for_user_input::<TextEvent>(target, UserInputEventType::TextInput, InputType::InsertText, false);
     // SAFETY: libweb_rust keeps the data alive for the call.
     let data = unsafe { Utf16String::from_raw_borrowed(data) };
-    let object = allocate(vm, |_| TextEvent {
-        event,
+    let object = allocate(Vm::of_this_thread(), |_| TextEvent {
+        ui_event,
         data: RefCell::new(data),
     });
-    // SAFETY: The event is the RustUIEvent of the object, whose which attribute is the one of UIEvent.
-    unsafe { object.event.set_ui_event_owner(object, None) };
-    cell
+    object.as_non_null().cast()
 }

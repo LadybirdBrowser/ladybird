@@ -13,10 +13,8 @@
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/DOM/DOMEventListener.h>
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/DOM/Event.h>
 #include <LibWeb/DOM/EventTarget.h>
 #include <LibWeb/DOM/IDLEventListener.h>
-#include <LibWeb/HTML/MessageEvent.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/WebIDL/CallbackType.h>
@@ -204,9 +202,9 @@ TEST_CASE(wrappers_with_expandos_are_preserved)
 TEST_CASE(wrappers_of_objects_of_rust_interfaces_with_expandos_are_preserved)
 {
     TwoWorlds worlds;
-    // MessageEvent is implemented in Rust, and its object owns the C++ event that it wraps.
-    auto event = GC::make_root(Web::HTML::create_message_event(0, "message"_utf16_fly_string, {}));
-    expect_wrappers_with_expandos_are_preserved(worlds, *event);
+    // AbortSignal is implemented in Rust, and its object owns a C++ EventTarget, which its wrappers wrap.
+    auto signal = GC::make_root(*worlds.main("new AbortController().signal"_utf16).wrappable);
+    expect_wrappers_with_expandos_are_preserved(worlds, *signal);
 }
 
 // NB: What the listener gets as it is called is covered by

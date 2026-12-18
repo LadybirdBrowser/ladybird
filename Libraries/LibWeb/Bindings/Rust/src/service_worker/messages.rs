@@ -18,10 +18,12 @@ use liburl_rust::origin::Origin;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::settings_object_argument;
 use crate::bindings::event_target::CppEventTarget;
-use crate::bindings::interface::{Inherits, Interface, implementation_of, with_temporary_execution_context};
+use crate::bindings::interface::{
+    Interface, Ref, Wrapped, implementation_of, upcast, with_temporary_execution_context,
+};
 use crate::bindings::world::StoredValue;
 use crate::bindings::world::with_call_context;
-use crate::dom::event::EventInit;
+use crate::dom::event::{EventInit, EventInterface};
 use crate::html::message_port::MessagePort;
 use crate::html::structured_serialize::cpp::OwnedSerializedTransferRecord;
 use crate::html::structured_serialize::structured_deserialize_with_transfer;
@@ -29,9 +31,7 @@ use crate::html::structured_serialize::transfer_record::TransferRecord;
 use crate::service_worker::client::{AnyClient, Client, ServiceWorkerClientSnapshot};
 use crate::service_worker::clients::ClientType;
 use crate::service_worker::exports::{FfiServiceWorkerClientSnapshot, FfiServiceWorkerDescriptor};
-use crate::service_worker::extendable_event::{
-    ExtendableEventInit, ExtendableEventLifetime, ExtendableEventLifetimeRef,
-};
+use crate::service_worker::extendable_event::{ExtendableEvent, ExtendableEventInit};
 use crate::service_worker::extendable_message_event::{
     ClientOrServiceWorkerOrMessagePort, ExtendableMessageEvent, ExtendableMessageEventFields,
     ExtendableMessageEventOrigin,
@@ -51,7 +51,7 @@ type OnExtendedEventLeftSet = unsafe extern "C" fn(*mut c_void, u64);
 
 struct ExtendedEvent {
     id: u64,
-    lifetime: CellRoot<EmbedderCell<ExtendableEventLifetime>>,
+    event: CellRoot<EmbedderCell<Wrapped<ExtendableEvent>>>,
     on_ended: Option<(*mut c_void, OnExtendedEventEnded)>,
 }
 
@@ -101,21 +101,21 @@ fn report_pending_events(has_pending_events: bool) {
     unsafe { on_pending_events_changed(ctx, has_pending_events) };
 }
 
-fn extended_event_is_not_active(_: &Vm, lifetime: ExtendableEventLifetimeRef) {
+fn extended_event_is_not_active(_: &Vm, event: Ref<ExtendableEvent>) {
     let (became_empty, ended, ids, on_extended_event_left_set) = SET_OF_EXTENDED_EVENTS.with(|set| {
         let mut items = set.items.borrow_mut();
         let had_items = !items.is_empty();
         let ended: Vec<_> = items
             .iter()
-            .filter(|item| item.lifetime.cell() == lifetime)
+            .filter(|item| item.event.cell() == event)
             .filter_map(|item| item.on_ended)
             .collect();
         let ids: Vec<_> = items
             .iter()
-            .filter(|item| item.lifetime.cell() == lifetime)
+            .filter(|item| item.event.cell() == event)
             .map(|item| item.id)
             .collect();
-        items.retain(|item| item.lifetime.cell() != lifetime);
+        items.retain(|item| item.event.cell() != event);
         (
             had_items && items.is_empty(),
             ended,
@@ -141,25 +141,25 @@ fn extended_event_is_not_active(_: &Vm, lifetime: ExtendableEventLifetimeRef) {
 }
 
 /// Returns the id of the event if the event is in the set afterwards.
-pub(crate) fn update_service_worker_extended_events_set(vm: &Vm, lifetime: ExtendableEventLifetimeRef) -> Option<u64> {
-    update_service_worker_extended_events_set_with_end_steps(vm, lifetime, None)
+pub(crate) fn update_service_worker_extended_events_set(vm: &Vm, event: Ref<ExtendableEvent>) -> Option<u64> {
+    update_service_worker_extended_events_set_with_end_steps(vm, event, None)
 }
 
 // https://w3c.github.io/ServiceWorker/#update-service-worker-extended-events-set-algorithm
 pub(crate) fn update_service_worker_extended_events_set_with_end_steps(
     vm: &Vm,
-    lifetime: ExtendableEventLifetimeRef,
+    event: Ref<ExtendableEvent>,
     on_ended: Option<(*mut c_void, OnExtendedEventEnded)>,
 ) -> Option<u64> {
     // 1. Assert: event's dispatch flag is unset.
-    assert!(!lifetime.dispatch_flag());
+    assert!(!event.dispatch_flag());
 
     // 2. For each item of worker's set of extended events:
     //    1. If item is not active, remove item from worker's set of extended events.
     // NB: An item is removed as soon as it is no longer active.
 
     // 3. If event is active, append event to worker's set of extended events.
-    if !lifetime.is_active() {
+    if !event.is_active() {
         if let Some((ctx, on_ended)) = on_ended {
             // SAFETY: The context and the function are what C++ passed with the event.
             unsafe { on_ended(ctx) };
@@ -173,7 +173,7 @@ pub(crate) fn update_service_worker_extended_events_set_with_end_steps(
         let became_non_empty = items.is_empty();
         items.push(ExtendedEvent {
             id,
-            lifetime: CellRoot::new(lifetime),
+            event: CellRoot::new(event),
             on_ended,
         });
         (id, became_non_empty)
@@ -181,7 +181,7 @@ pub(crate) fn update_service_worker_extended_events_set_with_end_steps(
     if became_non_empty {
         report_pending_events(true);
     }
-    ExtendableEventLifetime::wait_until_not_active(lifetime, vm, extended_event_is_not_active);
+    ExtendableEvent::wait_until_not_active(event, vm, extended_event_is_not_active);
     Some(id)
 }
 
@@ -285,14 +285,13 @@ fn dispatch_message_event(
                 )
             }
         };
-        let cpp_event = event.parent().event().clone();
-        cpp_event.set_is_trusted(true);
+        event.event().core().set_is_trusted(true);
 
         // 6.2.6. Dispatch e at destination.
-        destination.dispatch_event(&cpp_event);
+        destination.dispatch_event(event);
 
         // 6.2.7. Invoke Update Service Worker Extended Events Set with serviceWorker and e.
-        update_service_worker_extended_events_set(vm, event.parent().lifetime())
+        update_service_worker_extended_events_set(vm, upcast(event))
     })
 }
 
@@ -358,15 +357,15 @@ pub unsafe extern "C" fn web_rust_service_worker_set_on_extended_event_left_set(
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_service_worker_time_out_extended_event(id: u64) {
     let vm = Vm::of_this_thread();
-    let lifetime = SET_OF_EXTENDED_EVENTS.with(|set| {
+    let event = SET_OF_EXTENDED_EVENTS.with(|set| {
         set.items
             .borrow()
             .iter()
             .find(|item| item.id == id)
-            .map(|item| item.lifetime.cell())
+            .map(|item| item.event.cell())
     });
-    if let Some(lifetime) = lifetime {
-        ExtendableEventLifetime::time_out(lifetime, vm);
+    if let Some(event) = event {
+        ExtendableEvent::time_out(event, vm);
     }
     time_out_fetch_event(vm, id);
 }

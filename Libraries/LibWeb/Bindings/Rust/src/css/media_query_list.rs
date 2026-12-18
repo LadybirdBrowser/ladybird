@@ -137,7 +137,7 @@ impl MediaQueryList {
             };
             let event =
                 MediaQueryListEvent::create(vm, self.realm, &Utf16String::from_ascii(CHANGE.as_bytes()), event_init);
-            self.event_target.dispatch_event(event.event());
+            self.event_target.dispatch_event(event);
         }
     }
 

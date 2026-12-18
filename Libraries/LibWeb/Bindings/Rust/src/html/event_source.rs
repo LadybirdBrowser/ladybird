@@ -20,11 +20,12 @@ use liburl_rust::{BasicParseOptions, RustUrl, Url, basic_parse};
 
 use crate::bindings::conversions::UsvString;
 use crate::bindings::environment_settings_object::{relevant_settings_object, settings_object_of_realm};
-use crate::bindings::event_target::{CppEvent, CppEventTarget, GetTheParent};
+use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Ref, Wrappable, Wrapped, allocate, cell_into_abi};
 use crate::bindings::promise::{TaskSource, queue_a_task};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
+use crate::dom::event::Event;
 use crate::domurl::url_input;
 use crate::fetch::infrastructure::fetch_controller::CppFetchController;
 use crate::fetch::infrastructure::http::requests::CppRequest;
@@ -453,7 +454,7 @@ impl EventSource {
         queue_a_task(vm, TaskSource::RemoteEvent, this, |_, this| {
             if this.ready_state.get() != ReadyState::Closed {
                 this.set_ready_state(ReadyState::Open);
-                this.event_target.dispatch_event(&this.create_associated_event("open"));
+                this.event_target.dispatch_event(this.create_associated_event("open"));
             }
         });
     }
@@ -479,7 +480,7 @@ impl EventSource {
             this.set_ready_state(ReadyState::Connecting);
 
             // 3. Fire an event named error at the EventSource object.
-            this.event_target.dispatch_event(&this.create_associated_event("error"));
+            this.event_target.dispatch_event(this.create_associated_event("error"));
 
             // NB: Step 4 waits for this task to finish, and an error event handler can spin a nested event loop. So the
             //     timer for the rest of the delay of step 2 starts only once this task has finished.
@@ -552,7 +553,7 @@ impl EventSource {
         queue_a_task(vm, TaskSource::RemoteEvent, this, |_, this| {
             if this.ready_state.get() != ReadyState::Closed {
                 this.set_ready_state(ReadyState::Closed);
-                this.event_target.dispatch_event(&this.create_associated_event("error"));
+                this.event_target.dispatch_event(this.create_associated_event("error"));
             }
         });
     }
@@ -697,12 +698,12 @@ impl EventSource {
         //    event at the EventSource object.
         queue_a_task(vm, TaskSource::RemoteEvent, (this, event), |_, (this, event)| {
             if this.ready_state.get() != ReadyState::Closed {
-                this.event_target.dispatch_event(event.event());
+                this.event_target.dispatch_event(event);
             }
         });
     }
 
-    fn create_associated_event(&self, event_name: &str) -> CppEvent {
-        CppEvent::create(self.realm, event_name, false, false, false)
+    fn create_associated_event(&self, event_name: &str) -> Ref<Event> {
+        Event::create(self.realm, event_name, false, false, false)
     }
 }

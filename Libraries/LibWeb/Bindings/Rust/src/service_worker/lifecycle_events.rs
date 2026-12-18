@@ -16,13 +16,11 @@ use libjs_rust::api::{CellRoot, EmbedderCell, Gc, Realm, Vm};
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::settings_object_argument;
 use crate::bindings::event_target::CppEventTarget;
-use crate::bindings::interface::{Inherits, with_temporary_execution_context_and_callbacks};
+use crate::bindings::interface::{Ref, Wrapped, upcast, with_temporary_execution_context_and_callbacks};
 use crate::bindings::promise::get_promise_for_wait_for_all;
 use crate::bindings::world::{self, StoredPromise};
-use crate::dom::event::EventInit;
-use crate::service_worker::extendable_event::{
-    ExtendableEvent, ExtendableEventInit, ExtendableEventLifetime, ExtendableEventLifetimeRef,
-};
+use crate::dom::event::{EventInit, EventInterface};
+use crate::service_worker::extendable_event::{ExtendableEvent, ExtendableEventInit};
 use crate::service_worker::install_event::InstallEvent;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -36,8 +34,8 @@ type OnLifecycleEventFinished = unsafe extern "C" fn(*mut c_void, bool);
 
 struct LifecycleEventInFlight {
     kind: LifecycleEvent,
-    lifetime: ExtendableEventLifetimeRef,
-    _root: CellRoot<EmbedderCell<ExtendableEventLifetime>>,
+    event: Ref<ExtendableEvent>,
+    _root: CellRoot<EmbedderCell<Wrapped<ExtendableEvent>>>,
     ctx: *mut c_void,
     on_finished: OnLifecycleEventFinished,
 }
@@ -59,27 +57,27 @@ fn finish(failed: bool) {
     unsafe { (in_flight.on_finished)(in_flight.ctx, failed) };
 }
 
-fn kind_of(lifetime: ExtendableEventLifetimeRef) -> Option<LifecycleEvent> {
+fn kind_of(event: Ref<ExtendableEvent>) -> Option<LifecycleEvent> {
     LIFECYCLE_EVENT_IN_FLIGHT.with_borrow(|in_flight| {
         in_flight
             .as_ref()
-            .filter(|in_flight| in_flight.lifetime == lifetime)
+            .filter(|in_flight| in_flight.event == event)
             .map(|in_flight| in_flight.kind)
     })
 }
 
-fn event_is_not_active(vm: &Vm, lifetime: ExtendableEventLifetimeRef) {
-    match kind_of(lifetime) {
+fn event_is_not_active(vm: &Vm, event: Ref<ExtendableEvent>) {
+    match kind_of(event) {
         Some(LifecycleEvent::Install) => {
             // https://w3c.github.io/ServiceWorker/#installation-algorithm
             // 11.3.1.4.2. If e's timed out flag is set, set installFailed to true.
-            if lifetime.timed_out_flag() {
+            if event.timed_out_flag() {
                 finish(true);
                 return;
             }
 
             // 11.3.1.4.3. Let p be the result of getting a promise to wait for all of e's extend lifetime promises.
-            let promises = lifetime.extend_lifetime_promises(vm);
+            let promises = event.extend_lifetime_promises(vm);
             let Some(first_promise) = promises.get(0) else {
                 finish(false);
                 return;
@@ -126,29 +124,28 @@ fn dispatch(
         },
     };
 
-    let (event, lifetime) = match kind {
+    let event: Ref<ExtendableEvent> = match kind {
         // https://w3c.github.io/ServiceWorker/#installation-algorithm
         // 11.3.1.1. Let e be the result of creating an event with InstallEvent.
         // 11.3.1.2. Initialize e's type attribute to install.
         LifecycleEvent::Install => {
             let event = InstallEvent::create(vm, realm, &Utf16String::from_ascii(b"install"), &event_init);
-            (event.parent().event().clone(), event.parent().lifetime())
+            upcast(event)
         }
         // https://w3c.github.io/ServiceWorker/#activation-algorithm
         // 10.1.1.1. Let e be the result of creating an event with ExtendableEvent.
         // 10.1.1.2. Initialize e's type attribute to activate.
         LifecycleEvent::Activate => {
-            let event = ExtendableEvent::create(vm, realm, &Utf16String::from_ascii(b"activate"), &event_init);
-            (event.event().clone(), event.lifetime())
+            ExtendableEvent::create(vm, realm, &Utf16String::from_ascii(b"activate"), &event_init)
         }
     };
-    event.set_is_trusted(true);
+    event.event().core().set_is_trusted(true);
 
     LIFECYCLE_EVENT_IN_FLIGHT.with_borrow_mut(|in_flight| {
         *in_flight = Some(LifecycleEventInFlight {
             kind,
-            lifetime,
-            _root: CellRoot::new(lifetime),
+            event,
+            _root: CellRoot::new(event),
             ctx,
             on_finished,
         });
@@ -156,11 +153,11 @@ fn dispatch(
 
     // 11.3.1.3. Dispatch e at installingWorker's global object.
     // 10.1.1.3. Dispatch e at activeWorker's global object.
-    global.dispatch_event(&event);
+    global.dispatch_event(event);
 
     // 11.3.1.4. WaitForAsynchronousExtensions: Run the following substeps in parallel:
     //     1. Wait until e is not active.
-    ExtendableEventLifetime::wait_until_not_active(lifetime, vm, event_is_not_active);
+    ExtendableEvent::wait_until_not_active(event, vm, event_is_not_active);
 }
 
 /// Dispatches the lifecycle event that `kind` names, a Web::ServiceWorker::ServiceWorkerLifecycleEvent, at the global
@@ -195,9 +192,8 @@ pub unsafe extern "C" fn web_rust_service_worker_dispatch_lifecycle_event(
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_service_worker_time_out_lifecycle_event() {
     let vm = Vm::of_this_thread();
-    let lifetime =
-        LIFECYCLE_EVENT_IN_FLIGHT.with_borrow(|in_flight| in_flight.as_ref().map(|in_flight| in_flight.lifetime));
-    if let Some(lifetime) = lifetime {
-        ExtendableEventLifetime::time_out(lifetime, vm);
+    let event = LIFECYCLE_EVENT_IN_FLIGHT.with_borrow(|in_flight| in_flight.as_ref().map(|in_flight| in_flight.event));
+    if let Some(event) = event {
+        ExtendableEvent::time_out(event, vm);
     }
 }

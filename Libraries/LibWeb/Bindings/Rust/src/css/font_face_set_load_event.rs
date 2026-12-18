@@ -7,18 +7,16 @@
 
 //! FontFaceSetLoadEvent, https://drafts.csswg.org/css-font-loading/#fontfacesetloadevent
 
-use core::ffi::c_void;
-use core::ptr::NonNull;
+use core::mem::offset_of;
 
 use ak::Utf16String;
 use libjs_rust::api::{Gc, MarkedVec, Realm, Trace, Vm};
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::event_target::CppEvent;
-use crate::bindings::interface::{Ref, Wrappable, allocate};
+use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::css::font_face::{CppFontFaceState, FontFace};
-use crate::dom::event::EventInit;
+use crate::dom::event::{Event, EventInit};
 
 /// The dictionary FontFaceSetLoadEventInit of CSS/FontFaceSetLoadEvent.idl.
 pub(crate) struct FontFaceSetLoadEventInit<'vm> {
@@ -28,16 +26,21 @@ pub(crate) struct FontFaceSetLoadEventInit<'vm> {
 
 // https://drafts.csswg.org/css-font-loading/#fontfacesetloadevent
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct FontFaceSetLoadEvent {
-    event: CppEvent,
+    event: Event,
     fontfaces: Vec<CppFontFaceState>,
 }
 
-impl Wrappable for FontFaceSetLoadEvent {
-    fn cpp_parent(&self) -> Option<NonNull<c_void>> {
-        self.event.as_cpp_parent()
+impl Inherits<Event> for FontFaceSetLoadEvent {
+    const PARENT_IS_AT_START: bool = offset_of!(Self, event) == 0;
+
+    fn parent(&self) -> &Event {
+        &self.event
     }
 }
+
+impl Wrappable for FontFaceSetLoadEvent {}
 
 impl FontFaceSetLoadEvent {
     pub(crate) fn create(
@@ -47,19 +50,11 @@ impl FontFaceSetLoadEvent {
         event_init: EventInit,
         fontfaces: &MarkedVec<'_, CppFontFaceState>,
     ) -> Ref<FontFaceSetLoadEvent> {
-        let event = CppEvent::create_for_owner(
-            realm,
-            event_name,
-            event_init.bubbles,
-            event_init.cancelable,
-            event_init.composed,
-        );
-        let object = allocate(vm, |_| FontFaceSetLoadEvent {
+        let event = Event::new::<FontFaceSetLoadEvent>(realm, event_name, &event_init);
+        allocate(vm, |_| FontFaceSetLoadEvent {
             event,
             fontfaces: fontfaces.to_vec(),
-        });
-        object.event.set_owner(object);
-        object
+        })
     }
 
     // https://drafts.csswg.org/css-font-loading/#dom-fontfacesetloadevent-fontfacesetloadevent
@@ -79,10 +74,6 @@ impl FontFaceSetLoadEvent {
             event_init_dict.parent,
             &fontfaces,
         ))
-    }
-
-    pub(crate) fn event(&self) -> &CppEvent {
-        &self.event
     }
 
     // https://drafts.csswg.org/css-font-loading/#dom-fontfacesetloadevent-fontfaces

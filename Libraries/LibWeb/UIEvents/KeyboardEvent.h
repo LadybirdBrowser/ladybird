@@ -17,10 +17,9 @@
 namespace Web::UIEvents {
 
 // https://w3c.github.io/uievents/#interface-keyboardevent
-// KeyboardEvent is implemented in Rust (Bindings/Rust/src/ui_events/keyboard_event.rs). C++ creates the keyboard events
-// of the platform as the UIEvent that a KeyboardEvent owns, and reads and writes them through these functions.
+// Implemented in Bindings/Rust/src/ui_events/keyboard_event.rs.
 
-// The UIEvent of a new KeyboardEvent for a key event from the platform, which bubbles, is cancelable and is composed.
+// A new KeyboardEvent for a key event from the platform, which bubbles, is cancelable and is composed.
 GC::Ref<DOM::Event> create_keyboard_event_from_platform_event(HighResolutionTime::DOMHighResTimeStamp time_stamp, Utf16FlyString const& event_name, KeyCode, unsigned modifiers, u32 code_point, bool repeat, KeyCode physical_key = KeyCode::Key_Invalid, KeyCode unmodified_key = KeyCode::Key_Invalid);
 
 // The keyCode of the event, if it is a KeyboardEvent.

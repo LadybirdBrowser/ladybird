@@ -143,7 +143,6 @@
 #include <LibWeb/UIEvents/EventNames.h>
 #include <LibWeb/UIEvents/InputTypes.h>
 #include <LibWeb/UIEvents/MouseEvent.h>
-#include <LibWeb/UIEvents/UIEvent.h>
 #include <LibWeb/WebExtensions/ContentScripts.h>
 #include <LibWeb/WebIDL/CallbackType.h>
 #include <LibWebCommon/ContentSecurityPolicy/Directives/Names.h>
@@ -3897,13 +3896,12 @@ public:
     static bool click_labeled_control(Node* label, Event* event, Node* control)
     {
         auto& document = label->document();
-        auto const& mouse_event = as<UIEvents::UIEvent>(*event);
-        auto mouse_event_attributes = UIEvents::mouse_event_attributes(mouse_event);
+        auto mouse_event_attributes = UIEvents::mouse_event_attributes(*event);
         VERIFY(mouse_event_attributes.has_value());
 
         // NB: If a click was fired after a drag selection was made on the label element, do not propagate the click
         //     event to the input element. This allows the user to e.g. copy the label's text.
-        if (event->type() == HTML::EventNames::click && mouse_event.detail() == 1) {
+        if (event->type() == HTML::EventNames::click && UIEvents::mouse_event_detail(*event) == 1) {
             auto navigable = document.navigable();
             auto selection = document.get_selection();
             if (navigable && navigable->event_handler().is_handling_mouse_selection() && selection && !selection->is_collapsed())
@@ -3911,7 +3909,7 @@ public:
         }
 
         auto& control_element = as<HTML::HTMLElement>(*control);
-        auto click_event = UIEvents::create_mouse_event_from_mouse_event(mouse_event, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*label)));
+        auto click_event = UIEvents::create_mouse_event_from_mouse_event(*event, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*label)));
 
         // NB: Ensure layout is up to date before accessing the control's committed box.
         Layout::ForcedReadScope read { document };
