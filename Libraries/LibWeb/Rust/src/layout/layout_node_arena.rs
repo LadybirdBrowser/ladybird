@@ -105,22 +105,55 @@ pub(crate) struct IntrinsicSizeCacheKey {
     pub(crate) measured_in_transposed_frame: bool,
 }
 
-impl IntrinsicSizeCacheKey {
+/// An [`IntrinsicSizeCacheKey`] as a cache entry keeps it: the four sizes, zero where absent, and a byte saying which
+/// are present and whether the frame was transposed. `CssPixels` has no niche, so four `Option`s take 32 bytes where
+/// this takes 20, and every box that was measured keeps a key per measurement.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct PackedIntrinsicSizeCacheKey {
+    sizes: [CssPixels; 4],
+    flags: u8,
+}
+
+const _: () = assert!(size_of::<PackedIntrinsicSizeCacheKey>() == 20);
+
+impl PackedIntrinsicSizeCacheKey {
+    const TRANSPOSED: u8 = 1 << 4;
+
+    fn new(key: &IntrinsicSizeCacheKey) -> Self {
+        let parts = [
+            key.measured_at_other_axis_size,
+            key.percentage_basis_inline_size,
+            key.percentage_basis_block_size,
+            key.quirks_mode_percentage_basis_block_size,
+        ];
+        let mut sizes = [CssPixels::default(); 4];
+        let mut flags = if key.measured_in_transposed_frame {
+            Self::TRANSPOSED
+        } else {
+            0
+        };
+        for (index, part) in parts.into_iter().enumerate() {
+            if let Some(size) = part {
+                sizes[index] = size;
+                flags |= 1 << index;
+            }
+        }
+        Self { sizes, flags }
+    }
+
+    /// Whether the parts at `indices` agree, as the `Option`s they were packed from would compare.
+    fn parts_agree(&self, other: &Self, indices: &[usize]) -> bool {
+        indices
+            .iter()
+            .all(|&index| (self.flags ^ other.flags) & (1 << index) == 0 && self.sizes[index] == other.sizes[index])
+    }
+
     /// Whether a measurement made under this key answers `probe`: the keys agree on every part the measurement observed.
     fn answers(&self, probe: &Self, observed: ObservedKeyParts) -> bool {
-        let Self {
-            measured_at_other_axis_size,
-            percentage_basis_inline_size,
-            percentage_basis_block_size,
-            quirks_mode_percentage_basis_block_size,
-            measured_in_transposed_frame,
-        } = *self;
-        measured_in_transposed_frame == probe.measured_in_transposed_frame
-            && (!observed.other_axis_size || measured_at_other_axis_size == probe.measured_at_other_axis_size)
-            && (!observed.percentage_inline_basis || percentage_basis_inline_size == probe.percentage_basis_inline_size)
-            && (!observed.percentage_block_bases
-                || (percentage_basis_block_size == probe.percentage_basis_block_size
-                    && quirks_mode_percentage_basis_block_size == probe.quirks_mode_percentage_basis_block_size))
+        (self.flags ^ probe.flags) & Self::TRANSPOSED == 0
+            && (!observed.other_axis_size || self.parts_agree(probe, &[0]))
+            && (!observed.percentage_inline_basis || self.parts_agree(probe, &[1]))
+            && (!observed.percentage_block_bases || self.parts_agree(probe, &[2, 3]))
     }
 }
 
@@ -158,7 +191,7 @@ trait IntrinsicMeasurement: Copy {
 /// order, which reads one cache line where a hash map reads several. As a cache it may forget: past a few keys, the
 /// oldest goes.
 struct IntrinsicMeasurements<V> {
-    entries: smallvec::SmallVec<[(IntrinsicSizeCacheKey, V); 1]>,
+    entries: smallvec::SmallVec<[(PackedIntrinsicSizeCacheKey, V); 1]>,
 }
 
 impl<V> Default for IntrinsicMeasurements<V> {
@@ -176,13 +209,15 @@ impl<V> IntrinsicMeasurements<V> {
     where
         V: IntrinsicMeasurement,
     {
+        let probe = PackedIntrinsicSizeCacheKey::new(probe);
         self.entries.iter().find_map(|(key, measurement)| {
-            key.answers(probe, measurement.observed_key_parts())
+            key.answers(&probe, measurement.observed_key_parts())
                 .then_some(*measurement)
         })
     }
 
     fn insert(&mut self, key: IntrinsicSizeCacheKey, value: V) {
+        let key = PackedIntrinsicSizeCacheKey::new(&key);
         if let Some(entry) = self.entries.iter_mut().find(|(entry_key, _)| *entry_key == key) {
             entry.1 = value;
             return;
@@ -1282,8 +1317,10 @@ pub(crate) struct LayoutNodeArena {
     /// The style record the host pinned for its readers of a row that outlive the row's place in
     /// the tree (a detached box is read until its row is freed), or zero. A pin is counted, so this
     /// is a pin of its own beside the arena's, and it names the record it took rather than whichever
-    /// record the row holds when it goes.
-    style_records_pinned_by_host: ForkVec<u64>,
+    /// record the row holds when it goes. Few rows hold one, so a row says only whether it does, and
+    /// `host_pinned_style_records` holds the record by slot index for those that do.
+    style_records_pinned_by_host: ForkVec<bool>,
+    host_pinned_style_records: CowMap<u32, u64>,
     derived_styles_shown_before_host_installs: CowMap<NodeSlotId, DerivedStyleRecord>,
     /// The StyleNodeID of the element or text node each row is bound to, or of the element it is
     /// generated for. Rows carrying one identity are chained through `next_rows_with_same_style_node`
@@ -1535,6 +1572,7 @@ impl LayoutNodeArena {
             + self.image_resources_owed.row_bytes()
             + self.style_record_pins.row_bytes()
             + self.style_records_pinned_by_host.row_bytes()
+            + self.host_pinned_style_records.heap_size()
     }
 
     pub(crate) fn new() -> Self {
@@ -1549,6 +1587,7 @@ impl LayoutNodeArena {
             image_resources_owed: ForkVec::default(),
             style_record_pins: ForkVec::default(),
             style_records_pinned_by_host: ForkVec::default(),
+            host_pinned_style_records: CowMap::default(),
             derived_styles_shown_before_host_installs: Default::default(),
             style_nodes: ForkVec::default(),
             next_rows_with_same_style_node: ForkVec::default(),
@@ -1889,7 +1928,7 @@ impl LayoutNodeArena {
             self.style_records.push(0);
             self.image_resources_owed.push(false);
             self.style_record_pins.push(ArenaStylePin::None);
-            self.style_records_pinned_by_host.push(0);
+            self.style_records_pinned_by_host.push(false);
             self.style_nodes.push(None);
             self.next_rows_with_same_style_node.push(NodeSlotId::INVALID);
             self.next_rows_built_for_same_node.push(NodeSlotId::INVALID);
@@ -1988,7 +2027,7 @@ impl LayoutNodeArena {
             if self.style_record_pins[slot.slot_index() as usize] != ArenaStylePin::None {
                 arena_pinned_style_records.push(self.style_records[slot.slot_index() as usize]);
             }
-            let host_pinned_style_record = self.style_records_pinned_by_host[slot.slot_index() as usize];
+            let host_pinned_style_record = self.take_style_record_pinned_by_host(slot.slot_index() as usize);
             if host_pinned_style_record != 0 {
                 arena_pinned_style_records.push(host_pinned_style_record);
             }
@@ -2101,7 +2140,7 @@ impl LayoutNodeArena {
         self.replace_style_record(index as usize, 0);
         self.image_resources_owed[index as usize] = false;
         self.style_record_pins[index as usize] = ArenaStylePin::None;
-        self.style_records_pinned_by_host[index as usize] = 0;
+        self.take_style_record_pinned_by_host(index as usize);
 
         if let Some(slot) = self.default_scroll_shift_anchors.get_mut(index as usize) {
             *slot = DefaultScrollShiftAnchorSlot::default();
@@ -3571,9 +3610,10 @@ impl LayoutNodeArena {
     pub(crate) fn pin_node_style_record_for_host(&mut self, id: NodeSlotId, record: u64) {
         assert!(record != 0, "a row pinned a null style record for its host");
         let index = id.slot_index() as usize;
-        let pinned = self.style_records_pinned_by_host[index];
+        let pinned = self.node_style_record_pinned_by_host(id);
         if pinned == 0 {
-            self.style_records_pinned_by_host[index] = record;
+            self.style_records_pinned_by_host[index] = true;
+            self.host_pinned_style_records.insert(index as u32, record);
             self.with_style_engine(|engine| engine.pin_layout_style_record(record));
             return;
         }
@@ -3588,7 +3628,7 @@ impl LayoutNodeArena {
 
     /// Releases the pin the host holds on `id`'s style record, if it holds one.
     pub(crate) fn release_node_style_record_pin_for_host(&mut self, id: NodeSlotId) {
-        let record = std::mem::replace(&mut self.style_records_pinned_by_host[id.slot_index() as usize], 0);
+        let record = self.take_style_record_pinned_by_host(id.slot_index() as usize);
         if record != 0 {
             self.with_style_engine(|engine| engine.unpin_layout_style_record(record));
         }
@@ -3596,7 +3636,22 @@ impl LayoutNodeArena {
 
     /// The style record the host pinned for `id`, or zero.
     pub(crate) fn node_style_record_pinned_by_host(&self, id: NodeSlotId) -> u64 {
-        self.style_records_pinned_by_host[id.slot_index() as usize]
+        let index = id.slot_index() as usize;
+        if !self.style_records_pinned_by_host[index] {
+            return 0;
+        }
+        self.host_pinned_style_records
+            .get(&(index as u32))
+            .copied()
+            .unwrap_or(0)
+    }
+
+    /// Clears the host's pin of the row at `index` without releasing it, and answers the record it named, or zero.
+    fn take_style_record_pinned_by_host(&mut self, index: usize) -> u64 {
+        if !std::mem::replace(&mut self.style_records_pinned_by_host[index], false) {
+            return 0;
+        }
+        self.host_pinned_style_records.remove(&(index as u32)).unwrap_or(0)
     }
 
     pub(crate) fn set_style_engine(&mut self, style_engine: crate::css::style::StyleEngineHandle) {
@@ -8306,7 +8361,8 @@ mod tests {
         let mut arena = LayoutNodeArena::new();
         let element = arena.allocate(test_construction_facts_with_kind(NodeKind::InlineNode));
         // The host's pin, as pin_node_style_record_for_host takes it, without an engine to count it.
-        arena.style_records_pinned_by_host[element.slot_index() as usize] = 11;
+        arena.style_records_pinned_by_host[element.slot_index() as usize] = true;
+        arena.host_pinned_style_records.insert(element.slot_index(), 11);
         assert_eq!(arena.node_style_record_pinned_by_host(element), 11);
 
         let freed = arena.free_subtree(element);
