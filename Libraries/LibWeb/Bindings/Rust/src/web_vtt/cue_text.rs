@@ -4,72 +4,35 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use core::ffi::c_void;
-
 use ak::{GenericLexer, Utf16String};
 use libweb_html_tokenizer::tokenizer::{CharacterReferenceContext, decode_character_references};
+use libweb_rust::dom::bindings::{CueNode, CueNodeKind, create_cue_fragment};
+use libweb_rust::dom::node::NodeCell;
 use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
 
 use super::parser::collect_a_webvtt_timestamp;
 use crate::bindings::conversions::CppInterface;
-use crate::bindings::cpp_cell::CppCell;
+use crate::bindings::dom_node::wrap_node;
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::world::BrandedCallContext;
-use crate::css::css_rule::wrap_cpp_cell;
+use crate::dom::node::node_of;
 
-// Each node names its parent by index, with index zero reserved for the fragment.
-#[repr(C)]
-struct DomNode {
-    parent: usize,
-    kind: Kind,
-    value: usize,
-    classes: usize,
-}
-
-unsafe extern "C" {
-    fn web_vtt_create_fragment(document: *mut c_void, nodes: *const DomNode, length: usize) -> *mut c_void;
-}
-
-#[derive(Clone, Copy, PartialEq)]
-#[repr(u8)]
-enum Kind {
-    Text,
-    Timestamp,
-    Class,
-    Italic,
-    Bold,
-    Underline,
-    Ruby,
-    RubyText,
-    Voice,
-    Language,
-}
-
-impl Kind {
-    fn from_tag(name: &[u16]) -> Option<Self> {
-        // The longest recognized tag name is four ASCII characters.
-        if name.len() > 4 {
-            return None;
-        }
-        Some(match String::from_utf16(name).ok()?.as_str() {
-            "c" => Self::Class,
-            "i" => Self::Italic,
-            "b" => Self::Bold,
-            "u" => Self::Underline,
-            "ruby" => Self::Ruby,
-            "rt" => Self::RubyText,
-            "v" => Self::Voice,
-            "lang" => Self::Language,
-            _ => return None,
-        })
+fn kind_from_tag(name: &[u16]) -> Option<CueNodeKind> {
+    // The longest recognized tag name is four ASCII characters.
+    if name.len() > 4 {
+        return None;
     }
-}
-
-struct Node {
-    kind: Kind,
-    parent: usize,
-    value: Utf16String,
-    classes: Utf16String,
+    Some(match String::from_utf16(name).ok()?.as_str() {
+        "c" => CueNodeKind::Class,
+        "i" => CueNodeKind::Italic,
+        "b" => CueNodeKind::Bold,
+        "u" => CueNodeKind::Underline,
+        "ruby" => CueNodeKind::Ruby,
+        "rt" => CueNodeKind::RubyText,
+        "v" => CueNodeKind::Voice,
+        "lang" => CueNodeKind::Language,
+        _ => return None,
+    })
 }
 
 fn normalized_annotation(input: &[u16]) -> Utf16String {
@@ -184,9 +147,9 @@ fn next_token<'a>(input: &mut &'a [u16]) -> Token<'a> {
 }
 
 // https://w3c.github.io/webvtt/#webvtt-cue-text-parsing-rules
-fn parse(mut input: &[u16]) -> Vec<Node> {
+fn parse(mut input: &[u16]) -> Vec<CueNode> {
     // 3. Let result be a list of WebVTT Node Objects, initially empty.
-    let mut result: Vec<Node> = Vec::new();
+    let mut result: Vec<CueNode> = Vec::new();
     // 4. Let current be the WebVTT Internal Node Object result.
     let mut current = 0;
     // NB: For getCueAsHTML(), the DOM's lang attributes represent the language scopes.
@@ -198,8 +161,8 @@ fn parse(mut input: &[u16]) -> Vec<Node> {
         match next_token(&mut input) {
             Token::Text(value) => {
                 // Append the newly created WebVTT Text Object to current.
-                result.push(Node {
-                    kind: Kind::Text,
+                result.push(CueNode {
+                    kind: CueNodeKind::Text,
                     parent: current,
                     value,
                     classes: Utf16String::default(),
@@ -210,24 +173,24 @@ fn parse(mut input: &[u16]) -> Vec<Node> {
                 mut classes,
                 annotation,
             } => {
-                let Some(kind) = Kind::from_tag(name) else {
+                let Some(kind) = kind_from_tag(name) else {
                     continue;
                 };
                 // If current is a WebVTT Ruby Object, then attach a WebVTT Ruby Text Object.
-                if kind == Kind::RubyText && (current == 0 || result[current - 1].kind != Kind::Ruby) {
+                if kind == CueNodeKind::RubyText && (current == 0 || result[current - 1].kind != CueNodeKind::Ruby) {
                     continue;
                 }
                 // Set the new object's list of applicable classes to the list of classes in the token,
                 // excluding any classes that are the empty string.
                 classes.retain(|class| !class.is_empty());
                 let classes = Utf16String::from_utf16(&classes.join(&u16::from(b' ')));
-                let value = if matches!(kind, Kind::Voice | Kind::Language) {
+                let value = if matches!(kind, CueNodeKind::Voice | CueNodeKind::Language) {
                     annotation
                 } else {
                     Utf16String::default()
                 };
                 // Append the newly created node object to current.
-                result.push(Node {
+                result.push(CueNode {
                     kind,
                     parent: current,
                     value,
@@ -241,10 +204,10 @@ fn parse(mut input: &[u16]) -> Vec<Node> {
                     continue;
                 }
                 let node = &result[current - 1];
-                if let Some(kind) = Kind::from_tag(name) {
+                if let Some(kind) = kind_from_tag(name) {
                     if kind == node.kind {
                         current = node.parent;
-                    } else if kind == Kind::Ruby && node.kind == Kind::RubyText {
+                    } else if kind == CueNodeKind::Ruby && node.kind == CueNodeKind::RubyText {
                         current = result[node.parent - 1].parent;
                     }
                 }
@@ -252,8 +215,8 @@ fn parse(mut input: &[u16]) -> Vec<Node> {
             Token::Timestamp(text) => {
                 // Collect a WebVTT timestamp.
                 if let Some(value) = timestamp(text) {
-                    result.push(Node {
-                        kind: Kind::Timestamp,
+                    result.push(CueNode {
+                        kind: CueNodeKind::Timestamp,
                         parent: current,
                         value,
                         classes: Utf16String::default(),
@@ -267,21 +230,14 @@ fn parse(mut input: &[u16]) -> Vec<Node> {
 
 pub(super) fn create_fragment(cx: &BrandedCallContext<'_>, text: &Utf16String) -> CppInterface {
     let nodes = parse(&text.to_utf16());
-    let dom: Vec<_> = nodes
-        .iter()
-        .map(|node| DomNode {
-            parent: node.parent,
-            kind: node.kind,
-            value: node.value.raw_identity(),
-            classes: node.classes.raw_identity(),
-        })
-        .collect();
     // https://w3c.github.io/webvtt/#dom-vttcue-getcueashtml
     // AD-HOC: The spec uses the entry document. Use the cue's document so borrowing the method across windows
     // preserves the owner document of the fragment and all of its children.
     let window = window_from_global_object(cx.realm().global_object()).expect("VTTCue is exposed only on Window");
     let document = window.associated_document();
-    // SAFETY: The document and the strings in nodes stay live while LibWeb builds and returns the fragment.
-    let fragment = unsafe { CppCell::from_raw(web_vtt_create_fragment(document.as_ptr(), dom.as_ptr(), dom.len())) };
-    wrap_cpp_cell(cx, &fragment)
+    // SAFETY: The window keeps its associated Document alive, and the fragment is wrapped before anything calls into
+    //         C++.
+    let fragment = node_of(unsafe { create_cue_fragment(cx, &*document.as_ptr().cast::<NodeCell>(), nodes) });
+    // SAFETY: The wrapper is a wrapper of a DocumentFragment.
+    unsafe { CppInterface::from_wrapper(wrap_node(cx, fragment)) }
 }
