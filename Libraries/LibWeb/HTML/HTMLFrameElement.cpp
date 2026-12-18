@@ -70,13 +70,6 @@ void HTMLFrameElement::attribute_changed(Utf16FlyString const& name, Optional<Ut
     }
 }
 
-// https://html.spec.whatwg.org/multipage/interaction.html#dom-tabindex
-i32 HTMLFrameElement::default_tab_index_value() const
-{
-    // See the base function for the spec comments.
-    return 0;
-}
-
 // https://html.spec.whatwg.org/multipage/obsolete.html#process-the-frame-attributes
 void HTMLFrameElement::process_the_frame_attributes(InitialInsertion initial_insertion)
 {

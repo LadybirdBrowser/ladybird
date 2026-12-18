@@ -210,6 +210,7 @@ use crate::html::custom_element_registry::RawCustomElementDefinition;
 use crate::html::custom_element_registry::RawCustomElementRegistry;
 use crate::html::dialog;
 pub use crate::html::dialog::DialogException;
+use crate::html::focus as html_focus;
 use crate::html::form;
 pub use crate::html::form::RequestSubmitError;
 pub use crate::html::form_associated_custom_element::{FormValue, set_face_state, set_face_submission_value};
@@ -3746,6 +3747,21 @@ pub fn insert_adjacent_text(
             )
         })
     }
+}
+
+/// https://html.spec.whatwg.org/multipage/interaction.html#dom-tabindex
+#[inline(always)]
+pub fn tab_index(cx: impl OnMainThread, this: &NodeCell) -> i32 {
+    let (main_thread, element) = main_thread_and_node(cx, this);
+    html_focus::tab_index(&main_thread, element)
+}
+
+/// https://html.spec.whatwg.org/multipage/interaction.html#dom-tabindex
+pub fn set_tab_index(cx: impl OnMainThread, this: &NodeCell, value: i32) {
+    // NB: The tabIndex IDL attribute reflects the tabindex content attribute.
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let value = ak::Utf16String::from_ascii(value.to_string().as_bytes());
+    html_element::set_attribute_value(&mut main_thread, element, "tabindex", value);
 }
 
 /// A part of the qualified name of an element that an attribute of Element returns.

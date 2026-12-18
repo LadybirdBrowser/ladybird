@@ -78,13 +78,6 @@ void HTMLTextAreaElement::did_lose_focus()
     DOM::RustFFI::rust_html_text_area_commit_user_edit(this);
 }
 
-// https://html.spec.whatwg.org/multipage/interaction.html#dom-tabindex
-i32 HTMLTextAreaElement::default_tab_index_value() const
-{
-    // See the base function for the spec comments.
-    return 0;
-}
-
 void HTMLTextAreaElement::inserted()
 {
     Base::inserted();

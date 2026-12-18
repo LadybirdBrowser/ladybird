@@ -692,6 +692,38 @@ pub(crate) fn tabindex_value(main_thread: &MainThread<'_>, element: NodeRef) -> 
     parse_integer_units(attribute(element, "tabindex")?.units())
 }
 
+/// https://html.spec.whatwg.org/multipage/interaction.html#dom-tabindex
+pub(crate) fn tab_index(main_thread: &MainThread<'_>, element: NodeRef) -> i32 {
+    // The tabIndex getter steps are:
+    // 1. Let attribute be this's tabindex attribute.
+    // 2. If attribute is not null:
+    //    1. Let parsedValue be the result of integer parsing attribute's value.
+    //    2. If parsedValue is not an error and is within the long range, then return parsedValue.
+    if let Some(parsed_value) = tabindex_value(main_thread, element) {
+        return parsed_value;
+    }
+
+    // 3. Return 0 if this is an a, area, button, frame, iframe, input, object, select, textarea, or SVG a element, or
+    //    MathML a element, or is a summary element that is a summary for its parent details; otherwise −1.
+    let class = element.class_id();
+    let is_one_of = [
+        NodeClassId::HTMLAnchorElement,
+        NodeClassId::HTMLAreaElement,
+        NodeClassId::HTMLButtonElement,
+        NodeClassId::HTMLFrameElement,
+        NodeClassId::HTMLIFrameElement,
+        NodeClassId::HTMLInputElement,
+        NodeClassId::HTMLObjectElement,
+        NodeClassId::HTMLSelectElement,
+        NodeClassId::HTMLTextAreaElement,
+        NodeClassId::SVGAElement,
+        NodeClassId::MathMLAnchorElement,
+    ]
+    .into_iter()
+    .any(|id| class.is_a(id));
+    if is_one_of { 0 } else { -1 }
+}
+
 /// https://html.spec.whatwg.org/multipage/interaction.html#sequentially-focusable
 fn is_sequentially_focusable(main_thread: &mut MainThread<'_>, node: NodeRef) -> bool {
     // NB: A focusable area is sequentially focusable unless its tabindex value is a negative integer.
