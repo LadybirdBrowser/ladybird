@@ -17,7 +17,7 @@ use ak::Utf16FlyString;
 use crate::breakpoint::BreakpointID;
 use crate::bytecode::class_blueprint::ClassBlueprint;
 use crate::bytecode::constant::{AbstractOperationKind, WellKnownSymbolKind};
-use crate::bytecode::dump::{count_basic_blocks, dump_bytecode};
+use crate::bytecode::dump::{collect_basic_block_start_offsets, dump_bytecode};
 use crate::bytecode::encoding::{IdentifierTableIndex, PropertyKeyTableIndex, StringTableIndex};
 use crate::bytecode::executable_data::{ConstantValue, ExceptionHandler, MAXIMUM_INTERNED_CONSTANT_LENGTH};
 use crate::bytecode::executable_data::{ExecutableData, LocalVariableMetadata};
@@ -2297,10 +2297,11 @@ impl Executable {
 
     pub fn dump(&self, function: Option<&SharedFunctionInstanceData>) {
         let mut output = Vec::new();
+        let block_offsets = collect_basic_block_start_offsets(self.bytecode(), self.exception_handlers());
         dump_header(&mut output, self);
-        dump_metadata(&mut output, self, function);
+        dump_metadata(&mut output, self, function, block_offsets.len());
         output.push(b'\n');
-        dump_bytecode(&mut output, self);
+        dump_bytecode(&mut output, self, &block_offsets);
         output.extend_from_slice(b"\n\n");
         let _ = std::io::stderr().write_all(&output);
     }
@@ -2381,7 +2382,12 @@ fn dump_header(output: &mut Vec<u8>, executable: &Executable) {
     output.push(b'\n');
 }
 
-fn dump_metadata(output: &mut Vec<u8>, executable: &Executable, function: Option<&SharedFunctionInstanceData>) {
+fn dump_metadata(
+    output: &mut Vec<u8>,
+    executable: &Executable,
+    function: Option<&SharedFunctionInstanceData>,
+    block_count: usize,
+) {
     const GREEN: &str = "\x1b[32m";
     const YELLOW: &str = "\x1b[33m";
     const BLUE: &str = "\x1b[34m";
@@ -2393,7 +2399,7 @@ fn dump_metadata(output: &mut Vec<u8>, executable: &Executable, function: Option
         "  {GREEN}Registers{RESET}: {}",
         executable.number_of_registers()
     );
-    let _ = writeln!(output, "  {GREEN}Blocks{RESET}:    {}", count_basic_blocks(executable));
+    let _ = writeln!(output, "  {GREEN}Blocks{RESET}:    {block_count}");
 
     if !executable.local_variable_names().is_empty() {
         let _ = write!(output, "  {GREEN}Locals{RESET}:    ");
