@@ -481,10 +481,7 @@ unsafe extern "C" fn create_an_element_for_the_token(
     // A custom element constructor can expose the element before its first attribute.
     // Element-specific change steps can also read other attributes, so keep appending
     // them one at a time in those cases.
-    let batch = !token_attributes.is_empty()
-        && namespace_ == RustFfiHtmlNamespace::Html
-        && !has_definition
-        && can_batch_parser_attributes(element);
+    let batch = !token_attributes.is_empty() && !has_definition && can_batch_parser_attributes(element);
     let mut attributes = SmallVec::<[ParserAttribute; 4]>::new();
     if !batch {
         reserve_attributes(element, token_attributes.len());
@@ -545,9 +542,8 @@ unsafe extern "C" fn create_an_element_for_the_token(
     }
 
     if !attributes.is_empty() {
-        // SAFETY: The element is new, detached and unobserved, and only has the common
-        // attribute change steps, which can't run script here. We hold the names across
-        // those steps. Only this call borrows the cache.
+        // SAFETY: The element is new, detached and unobserved. Its steps cannot run
+        // script here. We hold the names across them. Only this call borrows the cache.
         unsafe {
             let shared_lists = web_html_parser_shared_element_data_cache(document.cell());
             append_attributes_to_new_element(&mut main_thread, element, &attributes, shared_lists, None);

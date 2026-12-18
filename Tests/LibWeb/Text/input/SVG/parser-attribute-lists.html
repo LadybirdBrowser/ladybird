@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<svg id="shapes"></svg>
+<script>
+    test(() => {
+        const path = '<path class="a b" d="M0 0 H10" style="fill: red"/>';
+        const rect = '<rect width="5" height="10" x="1" class="b"/>';
+        shapes.innerHTML = (path + rect).repeat(5);
+        const paths = shapes.querySelectorAll("path.a");
+        const rects = shapes.querySelectorAll("rect.b");
+        const fill = element => getComputedStyle(element).fill;
+        println([paths.length, rects.length, paths[4].getTotalLength(), fill(paths[4])].join("/"));
+
+        paths[2].style.fill = "blue";
+        paths[3].setAttribute("d", "M0 0 H20");
+        paths[4].classList.remove("a");
+        rects[2].width.baseVal.value = 15;
+        rects[3].getAttributeNode("x").value = "4";
+        for (const element of paths)
+            println([element.className.baseVal, element.getTotalLength(), fill(element)].join("/"));
+        for (const element of rects) {
+            const box = element.getBBox();
+            println([element.width.baseVal.value, box.x, box.width, box.height].join("/"));
+        }
+    });
+</script>

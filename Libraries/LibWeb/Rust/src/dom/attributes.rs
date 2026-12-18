@@ -1414,13 +1414,18 @@ impl SharedElementData {
     }
 }
 
-/// Whether the HTML parser can install the whole list before running the attribute
-/// change steps. The steps common to elements and HTML elements only read the attribute
-/// being appended on a new, disconnected element. A class with steps of its own may
-/// need to see just the attributes that came before it.
+/// The common Element and HTMLElement steps only read the attribute being
+/// appended on a new, disconnected element. SVG shapes also run their own
+/// steps, but have no instances or presentation style to update yet. Their
+/// geometry is read from the finished list.
+fn parser_needs_partial_attribute_list(class: NodeClassId) -> bool {
+    class.steps() & NODE_CLASS_HAS_PARENTLESS_ATTRIBUTE_CHANGE_STEPS != 0
+        && !class.is_a(NodeClassId::SVGGeometryElement)
+}
+
+/// Whether the HTML parser can install the whole list before running the steps.
 pub(crate) fn can_batch_parser_attributes(element: NodeRef) -> bool {
-    element.class_id().steps() & NODE_CLASS_HAS_PARENTLESS_ATTRIBUTE_CHANGE_STEPS == 0
-        && adoption_is_unobserved(element)
+    !parser_needs_partial_attribute_list(element.class_id()) && adoption_is_unobserved(element)
 }
 
 /// "Append an attribute" for each of the attributes of the element the parser just made.
@@ -1463,7 +1468,7 @@ pub(crate) unsafe fn append_attributes_to_new_element(
     } else {
         0
     };
-    if !unobserved || (class_has_steps && count - skip > 1) {
+    if !unobserved || (count - skip > 1 && parser_needs_partial_attribute_list(element.class_id())) {
         // Earlier steps can observe a partial list. Append one attribute at a time.
         core.data().reserve(count);
         for (index, attribute) in attributes.iter().enumerate() {
