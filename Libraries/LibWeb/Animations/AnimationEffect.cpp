@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/ScopeGuard.h>
 #include <LibGC/RootVector.h>
 #include <LibWeb/Animations/AnimationEffect.h>
 #include <LibWeb/Bindings/Wrappable.h>
@@ -66,11 +65,8 @@ AnimationUpdateContext::AnimationUpdateContext() = default;
 
 extern "C" {
 
-// Declared in Bindings/Rust/src/animations/animation_effect.rs and keyframe_effect.rs, and in
-// Bindings/Rust/src/dom/document.rs.
+// Declared in Bindings/Rust/src/animations/animation_effect.rs.
 void web_animation_effect_visit_host_cells(RustFFI::AnimationEffectCell const*, void* visitor);
-void web_animation_effect_set_target(RustFFI::AnimationEffectCell const*, DOM::Element*, bool update);
-void web_animation_effect_set_keyframe_set(RustFFI::AnimationEffectCell const*, RustFFI::KeyframeSet const*);
 }
 
 void EffectRef::visit_edges(GC::Cell::Visitor& visitor) const
@@ -89,40 +85,6 @@ void web_animation_effect_visit_host_cells(RustFFI::AnimationEffectCell const* r
     if (auto animation = effect.associated_animation(); animation.has_value())
         animation->visit_edges(cell_visitor);
     cell_visitor.visit(effect.target());
-}
-
-// Sets the target element, and where `update`, notes what the keyframes read of it and invalidates the style the effect
-// produces.
-void web_animation_effect_set_target(RustFFI::AnimationEffectCell const* record, DOM::Element* target, bool update)
-{
-    EffectRef effect { *record };
-    // NB: The record associates the associated animation with the new target rather than the old.
-    RustFFI::animations_effect_set_target_element(record, target, web_animation_perform_host_effect);
-    if (!update)
-        return;
-
-    if (target)
-        CSS::record_attr_names_read_by_keyframes(*target, effect.keyframe_set());
-    effect.invalidate();
-    // FIXME: We don't remove the animated style from the old target element as part of normal animated style update and
-    //        it will remain "stuck" until its style is fully invalidated for some other reason.
-}
-
-// Sets the keyframes the effect runs, invalidating the style it produces where they change.
-void web_animation_effect_set_keyframe_set(RustFFI::AnimationEffectCell const* record, RustFFI::KeyframeSet const* keyframe_set)
-{
-    EffectRef effect { *record };
-    ScopeGuard release_keyframe_set = [&] {
-        if (keyframe_set)
-            RustFFI::animations_keyframe_set_release(keyframe_set);
-    };
-    if (effect.keyframe_set() == keyframe_set)
-        return;
-
-    RustFFI::animations_effect_set_keyframe_set(record, keyframe_set);
-    if (auto* target = effect.target())
-        CSS::record_attr_names_read_by_keyframes(*target, effect.keyframe_set());
-    effect.invalidate();
 }
 
 AnimationUpdateContext::~AnimationUpdateContext()

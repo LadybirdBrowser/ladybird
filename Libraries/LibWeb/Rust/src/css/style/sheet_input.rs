@@ -39,6 +39,8 @@ crate::stage::main_thread_ffi_entries!(without_host);
 
 unsafe extern "C" {
     fn web_css_flush_deferred_style_change_event(document: &NodeCell);
+    /// Submits what was recorded of `document` to its style engine and flushes it.
+    fn web_css_flush_style_engine(document: &NodeCell);
     /// The Layout::RustFFI::DocumentHost of the style engine of `document`.
     fn web_css_style_engine_host(document: &NodeCell) -> *const c_void;
     /// Lends the media environment of `document` to `call`, which it makes with `context`.
@@ -141,6 +143,11 @@ pub(super) fn flush_deferred_style_change_event(document: NodeRef) {
         // SAFETY: The document is live.
         unsafe { web_css_flush_deferred_style_change_event(document.cell()) };
     }
+}
+
+pub(crate) fn flush_style_engine(document: NodeRef) {
+    // SAFETY: The document is live.
+    unsafe { web_css_flush_style_engine(document.cell()) };
 }
 
 fn with_media_environment(document: NodeRef, visit: &mut dyn FnMut(FfiMediaEnvironment<'_>)) {
@@ -1432,6 +1439,8 @@ mod ffi_test_stubs {
 
     #[unsafe(no_mangle)]
     extern "C" fn web_css_flush_deferred_style_change_event(_: &NodeCell) {}
+    #[unsafe(no_mangle)]
+    extern "C" fn web_css_flush_style_engine(_: &NodeCell) {}
     #[unsafe(no_mangle)]
     extern "C" fn web_css_style_engine_host(_: &NodeCell) -> *const c_void {
         std::ptr::null()
