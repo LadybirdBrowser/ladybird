@@ -6,13 +6,10 @@
 
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibGC/Heap.h>
-#include <LibURL/URL.h>
 #include <LibWeb/Fetch/Fetching/Fetching.h>
 #include <LibWeb/Fetch/Infrastructure/FetchAlgorithms.h>
 #include <LibWeb/Fetch/Infrastructure/FetchController.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>
-#include <LibWeb/HTML/CORSSettingAttribute.h>
-#include <LibWeb/HTML/PotentialCORSRequest.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 
 namespace Web::HTML {
@@ -24,32 +21,7 @@ void web_rust_event_source_process_response(void* event_source, Fetch::Infrastru
 void web_rust_event_source_process_response_end_of_body(void* event_source, Fetch::Infrastructure::ResponseView*);
 
 // Called by Bindings/Rust/src/html/event_source.rs.
-Fetch::Infrastructure::Request* web_html_event_source_create_request(EnvironmentSettingsObject*, URL::FFI::RustUrl const*, bool use_credentials);
 Fetch::Infrastructure::FetchController* web_html_event_source_fetch(EnvironmentSettingsObject&, Fetch::Infrastructure::Request*, void* event_source);
-}
-
-// https://html.spec.whatwg.org/multipage/server-sent-events.html#dom-eventsource
-Fetch::Infrastructure::Request* web_html_event_source_create_request(EnvironmentSettingsObject* settings, URL::FFI::RustUrl const* url, bool use_credentials)
-{
-    URL::URL url_record;
-    url_record.set_from_rust(*url);
-
-    // 8. Let request be the result of creating a potential-CORS request given urlRecord, the empty string, and corsAttributeState.
-    auto request = create_potential_CORS_request(url_record, {}, use_credentials ? CORSSettingAttribute::UseCredentials : CORSSettingAttribute::Anonymous);
-
-    // 9. Set request's client to settings.
-    request->set_client(settings->address());
-
-    // 10. User agents may set (`Accept`, `text/event-stream`) in request's header list.
-    request->header_list()->set({ "Accept"sv, "text/event-stream"sv });
-
-    // 11. Set request's cache mode to "no-store".
-    request->set_cache_mode(HTTP::CacheMode::NoStore);
-
-    // 12. Set request's initiator type to "other".
-    request->set_initiator_type(Fetch::Infrastructure::Request::InitiatorType::Other);
-
-    return &request.leak_ref();
 }
 
 // https://html.spec.whatwg.org/multipage/server-sent-events.html#dom-eventsource
