@@ -166,7 +166,7 @@ impl Boundary {
 
 /// A node a selection highlights: its style node, its selection state, where the selection starts and ends, and the
 /// background and text colors its `::selection` styles give it, as ARGB, zero for none. For a test.
-pub(in crate::render_state) type SelectionRowForTesting = (u32, u8, usize, usize, u32, u32);
+pub(crate) type SelectionRowForTesting = (u32, u8, usize, usize, u32, u32);
 
 /// The background and text colors the `::selection` styles of `row` give it, as ARGB, zero for none.
 fn selection_colors_for_testing(arena: &LayoutNodeArena, row: NodeSlotId) -> (u32, u32) {

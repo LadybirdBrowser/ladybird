@@ -27,7 +27,14 @@ mod wait;
 
 pub use clock::hover::FfiHoverPlanInputs;
 pub(crate) use clock::hover::{HoverPlan, StandardCursor, standard_cursor_for_css_cursor};
+pub(crate) use clock::hover::{inject_pointer_left_for_testing, inject_pointer_rest_for_testing};
 pub(crate) use clock::{ClockPlan, CommittedContent, CommittedFrame, LaneDelivery, SampledFrame};
+pub(crate) use clock::{
+    FfiClockLaneState, FfiScrollOffset, clock_lane_is_coming_for_testing, clock_lane_state_for_testing,
+    inject_clock_tick_for_testing, presented_border_box_for_testing, presented_color_for_testing,
+    presented_compositor_animation_properties_for_testing, presented_opacity_for_testing,
+    presented_scroll_offset_for_testing, selection_for_testing,
+};
 pub use document_host::DocumentHost;
 pub(crate) use document_host::OwedWorkPayment;
 #[cfg(test)]

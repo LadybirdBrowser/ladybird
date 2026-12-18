@@ -64,7 +64,6 @@
 #include <LibWeb/Fetch/Fetching/ClientContextSnapshots.h>
 #include <LibWeb/Fetch/Fetching/Fetching.h>
 #include <LibWeb/Geolocation/Geolocation.h>
-#include <LibWeb/Geometry/DOMPointReadOnly.h>
 #include <LibWeb/Geometry/DOMRect.h>
 #include <LibWeb/HTML/AutoplaySettings.h>
 #include <LibWeb/HTML/BrowsingContext.h>
@@ -3344,25 +3343,6 @@ void Internals::disconnect_audio_server()
     WebAudio::disconnect_audio_server();
 }
 
-static void inject_clock_tick_at_scroll_offset(DOM::Document& document, double frame_time_ms, Layout::RustFFI::FfiScrollOffset const* scroll_offset)
-{
-    auto frame_time = document.relevant_settings_object().time_origin() + frame_time_ms;
-    Layout::RustFFI::document_host_inject_clock_tick(document.layout_node_arena().host(), static_cast<i64>(frame_time * 1'000'000.0), scroll_offset);
-}
-
-void Internals::inject_clock_tick(double frame_time_ms, Optional<double> viewport_scroll_y)
-{
-    auto& document = window().associated_document();
-    auto scroll_offset = viewport_scroll_y.map([&](double y) { return Layout::RustFFI::FfiScrollOffset { document.unique_id().value(), 0, y }; });
-    inject_clock_tick_at_scroll_offset(document, frame_time_ms, scroll_offset.has_value() ? &*scroll_offset : nullptr);
-}
-
-void Internals::inject_clock_tick_scrolling_element(double frame_time_ms, DOM::Element& scroller, double x, double y)
-{
-    Layout::RustFFI::FfiScrollOffset scroll_offset { scroller.unique_id().value(), x, y };
-    inject_clock_tick_at_scroll_offset(window().associated_document(), frame_time_ms, &scroll_offset);
-}
-
 void Internals::inject_hover_pointer(double x, double y, Optional<double> frame_time_ms, Optional<u64> input_event_id, u32 buttons)
 {
     auto& document = window().associated_document();
@@ -3371,26 +3351,12 @@ void Internals::inject_hover_pointer(double x, double y, Optional<double> frame_
     Layout::RustFFI::document_host_inject_pointer(document.layout_node_arena().host(), static_cast<float>(x * device_pixels_per_css_pixel), static_cast<float>(y * device_pixels_per_css_pixel), buttons, static_cast<i64>(frame_time * 1'000'000.0), input_event_id.value_or(0));
 }
 
-void Internals::inject_hover_pointer_left(double frame_time_ms)
-{
-    auto& document = window().associated_document();
-    auto frame_time = document.relevant_settings_object().time_origin() + frame_time_ms;
-    Layout::RustFFI::document_host_inject_pointer_left(document.layout_node_arena().host(), static_cast<i64>(frame_time * 1'000'000));
-}
-
 void Internals::note_animated_content_moved_under_pointer(double frame_time_ms)
 {
     auto& document = window().associated_document();
     auto frame_time = document.relevant_settings_object().time_origin() + frame_time_ms;
     if (auto navigable = document.navigable())
         navigable->event_handler().note_animated_content_moved_under_pointer(static_cast<i64>(frame_time * 1'000'000.0));
-}
-
-void Internals::inject_pointer_rests_on_moving_content(double frame_time_ms)
-{
-    auto& document = window().associated_document();
-    auto frame_time = document.relevant_settings_object().time_origin() + frame_time_ms;
-    Layout::RustFFI::document_host_inject_pointer_rest(document.layout_node_arena().host(), static_cast<i64>(frame_time * 1'000'000.0));
 }
 
 u64 Internals::queue_mouse_move(double x, double y, u32 buttons)
@@ -3415,136 +3381,6 @@ void Internals::move_hover_pointer(double x, double y, Optional<u64> input_event
     auto& document = window().associated_document();
     auto device_pixels_per_css_pixel = page().client().device_pixels_per_css_pixel();
     Layout::RustFFI::document_host_move_pointer(document.layout_node_arena().host(), static_cast<float>(x * device_pixels_per_css_pixel), static_cast<float>(y * device_pixels_per_css_pixel), input_event_id.value_or(0));
-}
-
-Utf16String Internals::clock_lane_state(DOM::Document& document)
-{
-    switch (Layout::RustFFI::document_host_clock_lane_state(document.layout_node_arena().host())) {
-    case Layout::RustFFI::FfiClockLaneState::None:
-        return "none"_utf16;
-    case Layout::RustFFI::FfiClockLaneState::Ticking:
-        return "ticking"_utf16;
-    case Layout::RustFFI::FfiClockLaneState::Parked:
-        return "parked"_utf16;
-    case Layout::RustFFI::FfiClockLaneState::Hovering:
-        return "hovering"_utf16;
-    }
-    VERIFY_NOT_REACHED();
-}
-
-bool Internals::clock_lane_is_coming(DOM::Document& document)
-{
-    return Layout::RustFFI::document_host_clock_lane_is_coming(document.layout_node_arena().host());
-}
-
-struct SelectionForTesting {
-    GC::Ref<DOM::Document> document;
-    Utf16StringBuilder text {};
-};
-
-static void push_selection_for_testing(void* context, u32 style_node, u8 state, size_t start_offset, size_t end_offset, u32 background_color, u32 text_color)
-{
-    auto& selection = *static_cast<SelectionForTesting*>(context);
-    auto node = selection.document->style_computer().node_for_style_node(CSS::StyleNodeID { style_node });
-    if (!node)
-        return;
-    if (!selection.text.is_empty())
-        selection.text.append_ascii(" | "sv);
-    auto const* text = as_if<DOM::Text>(*node);
-    auto append_selection_colors = [&] {
-        if (background_color != 0 || text_color != 0)
-            selection.text.appendff(" ({} on {})", Color::from_bgra(text_color).serialize_a_srgb_value(), Color::from_bgra(background_color).serialize_a_srgb_value());
-    };
-    if (!text) {
-        selection.text.appendff("<{}>", node->node_name());
-        append_selection_colors();
-        return;
-    }
-    auto data = text->data().utf16_view();
-    auto selection_state = static_cast<Painting::SelectionState>(state);
-    auto start = first_is_one_of(selection_state, Painting::SelectionState::Start, Painting::SelectionState::StartAndEnd) ? min(start_offset, data.length_in_code_units()) : 0;
-    auto end = first_is_one_of(selection_state, Painting::SelectionState::End, Painting::SelectionState::StartAndEnd) ? min(end_offset, data.length_in_code_units()) : data.length_in_code_units();
-    selection.text.append(data.substring_view(start, max(start, end) - start));
-    append_selection_colors();
-}
-
-enum class SelectionShownBy : u8 {
-    Lane,
-    Host,
-};
-
-static Utf16String selection_for_testing(DOM::Document& document, SelectionShownBy shown_by)
-{
-    SelectionForTesting selection { document };
-    Layout::RustFFI::document_host_selection_for_testing(document.layout_node_arena().host(), shown_by == SelectionShownBy::Lane, &selection, push_selection_for_testing);
-    return selection.text.to_string();
-}
-
-Utf16String Internals::presented_selection()
-{
-    return selection_for_testing(window().associated_document(), SelectionShownBy::Lane);
-}
-
-Utf16String Internals::painted_selection()
-{
-    return selection_for_testing(window().associated_document(), SelectionShownBy::Host);
-}
-
-GC::Ptr<Geometry::DOMRect> Internals::presented_border_box(DOM::Element& element)
-{
-    CSSPixelRect rect;
-    if (!element.style_node_id() || !Layout::RustFFI::document_host_presented_border_box(element.document().layout_node_arena().host(), element.style_node_id().value(), &rect))
-        return nullptr;
-    return Geometry::DOMRect::create(rect.x().to_double(), rect.y().to_double(), rect.width().to_double(), rect.height().to_double());
-}
-
-GC::Ptr<Geometry::DOMPointReadOnly> Internals::presented_scroll_offset(DOM::Element& scroller)
-{
-    CSSPixelPoint offset;
-    if (!scroller.style_node_id() || !Layout::RustFFI::document_host_presented_scroll_offset(scroller.document().layout_node_arena().host(), scroller.style_node_id().value(), &offset))
-        return nullptr;
-    return Geometry::DOMPointReadOnly::create(offset.x().to_double(), offset.y().to_double());
-}
-
-Optional<Vector<String>> Internals::presented_compositor_animations(DOM::Element& element)
-{
-    u32 properties = 0;
-    if (!element.style_node_id() || !Layout::RustFFI::document_host_presented_compositor_animation_properties(element.document().layout_node_arena().host(), element.style_node_id().value(), &properties))
-        return {};
-    static constexpr Array property_names { "opacity"sv, "background-color"sv, "filter"sv, "transform"sv };
-    Vector<String> animated;
-    for (size_t index = 0; index < property_names.size(); ++index) {
-        if (properties & (1u << index))
-            animated.append(MUST(String::from_utf8(property_names[index])));
-    }
-    return animated;
-}
-
-Optional<double> Internals::presented_opacity(DOM::Element& element)
-{
-    float opacity = 0;
-    if (!element.style_node_id() || !Layout::RustFFI::document_host_presented_opacity(element.document().layout_node_arena().host(), element.style_node_id().value(), &opacity))
-        return {};
-    return opacity;
-}
-
-Optional<String> Internals::presented_color(DOM::Element& element, Optional<Utf16String> const& pseudo_element)
-{
-    u8 generated_for = 0;
-    if (pseudo_element.has_value()) {
-        if (*pseudo_element == "::before"sv)
-            generated_for = Layout::RustFFI::GENERATED_FOR_BEFORE;
-        else if (*pseudo_element == "::after"sv)
-            generated_for = Layout::RustFFI::GENERATED_FOR_AFTER;
-        else if (*pseudo_element == "::marker"sv)
-            generated_for = Layout::RustFFI::GENERATED_FOR_MARKER;
-        else
-            return {};
-    }
-    u32 argb = 0;
-    if (!element.style_node_id() || !Layout::RustFFI::document_host_presented_color(element.document().layout_node_arena().host(), element.style_node_id().value(), generated_for, &argb))
-        return {};
-    return Color::from_bgra(argb).serialize_a_srgb_value();
 }
 
 void Internals::set_manual_rendering_opportunities(bool enabled)
