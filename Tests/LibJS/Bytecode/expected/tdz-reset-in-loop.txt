@@ -51,7 +51,7 @@ block3:
   [  5b] End value:Undefined
 
 
-nested$549c285a tdz-reset-in-loop.js:14:5
+nested$a4c8676b tdz-reset-in-loop.js:14:5
   Registers: 10
   Blocks:    8
   Locals:    value~0, item~1
@@ -85,16 +85,16 @@ block4:
 
 block5:
   [  3f] Catch value_feedback:0, dst:reg9
-  [  43] IteratorClose iterator_object:reg6, iterator_next:reg7, completion_value:reg9
-  [  4a] Throw src:reg9
+  [  43] IteratorClose iterator_object:reg6, iterator_next:reg7, exception:reg9
+  [  49] Throw src:reg9
 
 block6:
-  [  4c] GetById dst:reg5, base:arg0, `pop`
-  [  53] Call call_feedback:1, dst:value~0, callee:reg5, this_value:arg0
-  [  5a] JumpLoop target:block1
+  [  4b] GetById dst:reg5, base:arg0, `pop`
+  [  52] Call call_feedback:1, dst:value~0, callee:reg5, this_value:arg0
+  [  59] JumpLoop target:block1
 
 block7:
-  [  5f] End value:Undefined
+  [  5e] End value:Undefined
 
 Exception handlers:
   [  2a ..   3f] => handler block5

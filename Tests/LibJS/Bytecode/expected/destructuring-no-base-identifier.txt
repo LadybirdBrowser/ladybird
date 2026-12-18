@@ -1,4 +1,4 @@
-$574fba92 destructuring-no-base-identifier.js:1:5
+$b6f73c70 destructuring-no-base-identifier.js:1:5
   Registers: 13
   Blocks:    10
   Constants:
@@ -25,22 +25,22 @@ block4:
   [  39] JumpTrue condition:reg10, target:block9
 
 block5:
-  [  3f] IteratorClose iterator_object:reg8, iterator_next:reg9, completion_value:Undefined
-  [  46] Jump target:block9
+  [  3f] IteratorClose iterator_object:reg8, iterator_next:reg9
+  [  45] Jump target:block9
 
 block6:
-  [  4b] Catch value_feedback:1, dst:reg11
-  [  4f] JumpTrue condition:reg10, target:block8
+  [  4a] Catch value_feedback:1, dst:reg11
+  [  4e] JumpTrue condition:reg10, target:block8
 
 block7:
-  [  55] IteratorClose iterator_object:reg8, iterator_next:reg9, completion_value:reg11
+  [  54] IteratorClose iterator_object:reg8, iterator_next:reg9, exception:reg11
 
 block8:
-  [  5c] Throw src:reg11
+  [  5a] Throw src:reg11
 
 block9:
-  [  5e] Mov dst:reg5, src:reg7
-  [  61] End value:reg5
+  [  5c] Mov dst:reg5, src:reg7
+  [  5f] End value:reg5
 
 Exception handlers:
   [  24 ..   2c] => handler block6

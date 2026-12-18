@@ -13,7 +13,7 @@ block0:
   [  2a] End value:reg5
 
 
-f$a4e5399c generator-yield-star.js:4:5
+f$9569f6cf generator-yield-star.js:4:5
   Registers: 12
   Blocks:    16
   Constants:
@@ -57,27 +57,27 @@ block9:
   [  6c] JumpLoop target:block3
 
 block10:
-  [  71] IteratorClose iterator_object:reg5, iterator_next:reg6, completion_value:Undefined
-  [  78] NewTypeError dst:reg11, yield* protocol violation: iterator must have a throw method
-  [  7c] Throw src:reg11
+  [  71] IteratorClose iterator_object:reg5, iterator_next:reg6
+  [  77] NewTypeError dst:reg11, yield* protocol violation: iterator must have a throw method
+  [  7b] Throw src:reg11
 
 block11:
-  [  7e] GetMethod dst:reg10, object:reg5, `return`
-  [  85] JumpUndefined condition:reg10, true_target:block12, false_target:block13
+  [  7d] GetMethod dst:reg10, object:reg5, `return`
+  [  84] JumpUndefined condition:reg10, true_target:block12, false_target:block13
 
 block12:
-  [  8f] Return value:reg3
+  [  8e] Return value:reg3
 
 block13:
-  [  91] Call call_feedback:2, dst:reg7, callee:reg10, this_value:reg5, arguments:[reg3]
-  [  99] ThrowIfNotObject src:reg7
-  [  9b] GetById dst:reg8, base:reg7, `done`
-  [  a2] JumpFalseLoop condition:reg8, target:block5
+  [  90] Call call_feedback:2, dst:reg7, callee:reg10, this_value:reg5, arguments:[reg3]
+  [  98] ThrowIfNotObject src:reg7
+  [  9a] GetById dst:reg8, base:reg7, `done`
+  [  a1] JumpFalseLoop condition:reg8, target:block5
 
 block14:
-  [  a8] GetById dst:reg11, base:reg7, `value`
-  [  af] Return value:reg11
+  [  a7] GetById dst:reg11, base:reg7, `value`
+  [  ae] Return value:reg11
 
 block15:
-  [  b1] Mov dst:reg5, src:reg9
-  [  b4] End value:Undefined
+  [  b0] Mov dst:reg5, src:reg9
+  [  b3] End value:Undefined

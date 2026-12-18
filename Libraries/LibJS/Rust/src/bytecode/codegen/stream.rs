@@ -1442,13 +1442,11 @@ impl Generator<'_> {
                 target: after,
             });
         }
-        let undefined = self.context.constants.add_undefined();
         let cache = self.next_property_lookup_cache();
         self.put(op::IteratorClose {
             iterator_object: iterator.object,
             iterator_next: iterator.next,
-            completion_type: libjs_abi::CompletionType::Normal as u8,
-            completion_value: undefined,
+            exception: None,
             cache,
         });
         self.jump(after);

@@ -1231,8 +1231,7 @@ impl Generator<'_> {
         self.put(op::IteratorClose {
             iterator_object: iterator.object,
             iterator_next: iterator.next,
-            completion_type: libjs_abi::CompletionType::Throw as u8,
-            completion_value: error,
+            exception: Some(error),
             cache,
         });
         self.bind_label(rethrow);

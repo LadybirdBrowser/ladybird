@@ -13,7 +13,7 @@ block0:
   [  15] End value:reg5
 
 
-f$24afa23e for-of-cond-rhs-block-order.js:2:15
+f$b2c8ec83 for-of-cond-rhs-block-order.js:2:15
   Registers: 13
   Blocks:    17
   Locals:    r~0, n~1
@@ -61,29 +61,29 @@ block9:
   [  5f] JumpTrue condition:reg11, target:block14
 
 block10:
-  [  65] IteratorClose iterator_object:reg9, iterator_next:reg10, completion_value:Undefined
-  [  6c] Jump target:block14
+  [  65] IteratorClose iterator_object:reg9, iterator_next:reg10
+  [  6b] Jump target:block14
 
 block11:
-  [  71] Catch value_feedback:1, dst:reg12
-  [  75] JumpTrue condition:reg11, target:block13
+  [  70] Catch value_feedback:1, dst:reg12
+  [  74] JumpTrue condition:reg11, target:block13
 
 block12:
-  [  7b] IteratorClose iterator_object:reg9, iterator_next:reg10, completion_value:reg12
+  [  7a] IteratorClose iterator_object:reg9, iterator_next:reg10, exception:reg12
 
 block13:
-  [  82] Throw src:reg12
+  [  80] Throw src:reg12
 
 block14:
-  [  84] JumpLoop target:block3
+  [  82] JumpLoop target:block3
 
 block15:
-  [  89] Catch value_feedback:2, dst:reg9
-  [  8d] IteratorClose iterator_object:reg6, iterator_next:reg7, completion_value:reg9
-  [  94] Throw src:reg9
+  [  87] Catch value_feedback:2, dst:reg9
+  [  8b] IteratorClose iterator_object:reg6, iterator_next:reg7, exception:reg9
+  [  91] Throw src:reg9
 
 block16:
-  [  96] End value:Undefined
+  [  93] End value:Undefined
 
 Exception handlers:
   [  47 ..   4f] => handler block15
@@ -91,4 +91,4 @@ Exception handlers:
   [  54 ..   57] => handler block11
   [  57 ..   5c] => handler block15
   [  5c ..   5f] => handler block11
-  [  5f ..   89] => handler block15
+  [  5f ..   87] => handler block15

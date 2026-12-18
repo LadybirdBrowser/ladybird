@@ -42,7 +42,7 @@ block0:
   [  49] Return value:reg5
 
 
-middle$45a5c9c5 enclosing-binding-declared-after-function.js:6:25
+middle$95d208d6 enclosing-binding-declared-after-function.js:6:25
   Registers: 13
   Blocks:    5
   Function environment:
@@ -75,13 +75,13 @@ block2:
 block3:
   [  47] Catch value_feedback:1, dst:reg9
   [  4b] SetLexicalEnvironment environment:reg4
-  [  4d] IteratorClose iterator_object:reg6, iterator_next:reg7, completion_value:reg9
-  [  54] Throw src:reg9
+  [  4d] IteratorClose iterator_object:reg6, iterator_next:reg7, exception:reg9
+  [  53] Throw src:reg9
 
 block4:
-  [  56] InitializeLexicalBinding `late`, src:Int32(1)
-  [  5b] NewFunction dst:reg5, shared_function_data_index:1
-  [  60] Return value:reg5
+  [  55] InitializeLexicalBinding `late`, src:Int32(1)
+  [  5a] NewFunction dst:reg5, shared_function_data_index:1
+  [  5f] Return value:reg5
 
 Exception handlers:
   [  19 ..   47] => handler block3

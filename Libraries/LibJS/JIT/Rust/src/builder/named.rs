@@ -81,9 +81,8 @@ impl<'a> GraphBuilder<'a, '_> {
     }
 
     /// Builds `IteratorClose` (`Handling::Expanded`): an iterator without a
-    /// return method closes without doing anything, for every completion
-    /// type, since the instruction after a close for a throw completion
-    /// throws it again.
+    /// return method closes without doing anything. After a close for an
+    /// exception, the next instruction throws it.
     pub(super) fn build_iterator_close(&mut self, instruction: &Instruction) -> Result<Flow, CompileFailure> {
         let Instruction::IteratorClose {
             iterator_object, cache, ..

@@ -17,7 +17,7 @@ block0:
   [  50] End value:reg5
 
 
-forOfBreak$e16f9d22 for-of-iterator-close.js:2:16
+forOfBreak$032a13cc for-of-iterator-close.js:2:16
   Registers: 10
   Blocks:    7
   Locals:    x~0
@@ -40,26 +40,26 @@ block2:
   [  38] JumpStrictlyEqualsRhsInt32 arith_feedback:0, lhs:x~0, rhs:2, true_target:block3, false_target:block4
 
 block3:
-  [  48] IteratorClose iterator_object:reg6, iterator_next:reg7, completion_value:Undefined
-  [  4f] Jump target:block6
+  [  48] IteratorClose iterator_object:reg6, iterator_next:reg7
+  [  4e] Jump target:block6
 
 block4:
-  [  54] JumpLoop target:block1
+  [  53] JumpLoop target:block1
 
 block5:
-  [  59] Catch value_feedback:0, dst:reg9
-  [  5d] IteratorClose iterator_object:reg6, iterator_next:reg7, completion_value:reg9
-  [  64] Throw src:reg9
+  [  58] Catch value_feedback:0, dst:reg9
+  [  5c] IteratorClose iterator_object:reg6, iterator_next:reg7, exception:reg9
+  [  62] Throw src:reg9
 
 block6:
-  [  66] End value:Undefined
+  [  64] End value:Undefined
 
 Exception handlers:
   [  35 ..   48] => handler block5
-  [  54 ..   59] => handler block5
+  [  53 ..   58] => handler block5
 
 
-forOfReturn$44bdfcdc for-of-iterator-close.js:9:16
+forOfReturn$203f9522 for-of-iterator-close.js:9:16
   Registers: 10
   Blocks:    5
   Locals:    x~0
@@ -79,16 +79,16 @@ block1:
   [  35] Mov dst:x~0, src:reg5
 
 block2:
-  [  38] IteratorClose iterator_object:reg6, iterator_next:reg7, completion_value:Undefined
-  [  3f] Return value:x~0
+  [  38] IteratorClose iterator_object:reg6, iterator_next:reg7
+  [  3e] Return value:x~0
 
 block3:
-  [  41] Catch value_feedback:0, dst:reg9
-  [  45] IteratorClose iterator_object:reg6, iterator_next:reg7, completion_value:reg9
-  [  4c] Throw src:reg9
+  [  40] Catch value_feedback:0, dst:reg9
+  [  44] IteratorClose iterator_object:reg6, iterator_next:reg7, exception:reg9
+  [  4a] Throw src:reg9
 
 block4:
-  [  4e] End value:Undefined
+  [  4c] End value:Undefined
 
 Exception handlers:
   [  35 ..   38] => handler block3

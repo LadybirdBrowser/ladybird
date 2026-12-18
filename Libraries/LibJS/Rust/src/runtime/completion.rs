@@ -41,19 +41,6 @@ impl<T> Must<T> for ThrowCompletionOr<T> {
 
 pub use libjs_abi::CompletionType;
 
-/// The [[Type]] of a completion as the bytecode encodes it, in the operands of IteratorClose.
-pub fn completion_type_from_bytecode(encoded: u8) -> CompletionType {
-    match encoded {
-        0 => CompletionType::Empty,
-        1 => CompletionType::Normal,
-        2 => CompletionType::Break,
-        3 => CompletionType::Continue,
-        4 => CompletionType::Return,
-        5 => CompletionType::Throw,
-        _ => unreachable!("the bytecode encodes a completion type"),
-    }
-}
-
 // 6.2.4 The Completion Record Specification Type, https://tc39.es/ecma262/#sec-completion-record-specification-type
 /// A completion record, for the operations that take or return one rather than a ThrowCompletionOr, like
 /// IteratorClose. There is no [[Target]], since control flow is handled in bytecode.
