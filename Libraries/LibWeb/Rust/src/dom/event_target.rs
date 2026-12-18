@@ -41,6 +41,7 @@ pub struct EventTargetDataField(UnsafeCell<*mut EventTargetData>);
 
 /// The data of an event target that ever needed it: its event listener list and its event handler maps, which C++
 /// sees as an opaque type.
+#[derive(Default)]
 pub struct EventTargetData {
     pub(super) listener_list: EventListenerList,
     pub(super) event_handlers: EventHandlerMaps,
@@ -92,10 +93,7 @@ impl EventTargetDataField {
         // SAFETY: Guaranteed by the caller.
         unsafe {
             if (*self.0.get()).is_null() {
-                *self.0.get() = Box::into_raw(Box::new(EventTargetData {
-                    listener_list: EventListenerList::new(),
-                    event_handlers: EventHandlerMaps::default(),
-                }));
+                *self.0.get() = Box::into_raw(Box::default());
             }
             &**self.0.get()
         }
@@ -113,8 +111,7 @@ pub unsafe extern "C" fn rust_dom_event_target_data_destroy(data: *mut EventTarg
         return;
     }
     // SAFETY: Guaranteed by the caller; Rust allocated the data as a Box.
-    let data = unsafe { Box::from_raw(data) };
-    data.listener_list.free();
+    drop(unsafe { Box::from_raw(data) });
 }
 
 /// The size of the memory outside the heap that the data of an event target holds, or 0 for null.
