@@ -1007,12 +1007,11 @@ fn geometry_box_path(
             )
         }
         keyword::MARGIN_BOX => {
-            let margin = paintable_geometry::committed_margin(layout_arena, slot);
             let border_box = paintable_geometry::absolute_border_box_rect(layout_arena, slot);
             margin_box_border_radii(
                 border_box,
                 radii,
-                [margin.top, margin.right, margin.bottom, margin.left],
+                crate::painting::border_shape::margin_box_outsets(layout_arena, slot, style),
             )
         }
         _ => radii,
