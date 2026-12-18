@@ -54,7 +54,6 @@ impl StaticPositionMarker {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct InlineBoxBaseline {
-    pub(crate) box_: Node,
     pub(crate) baseline: CssPixels,
     pub(crate) accumulated_vertical_shift: CssPixels,
 }
@@ -113,7 +112,7 @@ pub(crate) struct LineBoxData {
     pub(crate) start: super::fragmentation::LinePosition,
     pub(crate) fragments: Vec<line_box_fragment::LineBoxFragmentData>,
     pub(crate) static_position_markers: Vec<StaticPositionMarker>,
-    pub(crate) inline_box_baselines: Vec<InlineBoxBaseline>,
+    pub(crate) inline_box_baselines: HashMap<Node, InlineBoxBaseline>,
     /// The inline boxes that are on the line whether or not a fragment on it belongs to them. One that no fragment
     /// belongs to takes part in the height and alignment of the line box by its strut (a box as wide as nothing, with
     /// its font and line height) — but only where the line holds content or ends in a forced break.
@@ -172,7 +171,7 @@ impl LineBoxData {
             start,
             fragments: Vec::new(),
             static_position_markers: Vec::new(),
-            inline_box_baselines: Vec::new(),
+            inline_box_baselines: HashMap::default(),
             inline_box_struts: Vec::new(),
             text_overflow_elision: None,
             block_level_box: None,
@@ -575,22 +574,14 @@ impl LineBoxData {
         baseline: CssPixels,
         accumulated_vertical_shift: CssPixels,
     ) -> bool {
-        if self.inline_box_baselines.iter().any(|entry| entry.box_ == box_) {
+        let std::collections::hash_map::Entry::Vacant(entry) = self.inline_box_baselines.entry(box_) else {
             return false;
-        }
-        self.inline_box_baselines.push(InlineBoxBaseline {
-            box_,
+        };
+        entry.insert(InlineBoxBaseline {
             baseline,
             accumulated_vertical_shift,
         });
         true
-    }
-
-    pub(crate) fn inline_box_baseline(&self, box_: Node) -> Option<InlineBoxBaseline> {
-        self.inline_box_baselines
-            .iter()
-            .find(|entry| entry.box_ == box_)
-            .copied()
     }
 
     /// Puts `box_` on the line, with its content beginning `leading_edges` past the content the line holds so far.

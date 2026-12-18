@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<pre id="line"></pre>
+<script>
+    test(() => {
+        const line = document.getElementById("line");
+        line.innerHTML = "<span>x</span>".repeat(120000);
+        const first = line.firstElementChild;
+        const last = line.lastElementChild;
+        for (const shift of [0, 5, -5, 10, -10, 0]) {
+            last.style.verticalAlign = shift + "px";
+            println(first.getBoundingClientRect().top - last.getBoundingClientRect().top);
+        }
+    });
+</script>
