@@ -397,8 +397,9 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
         &self,
         fragment: &line_box_fragment::LineBoxFragmentData,
     ) -> formatting_context::DerivedBaselines {
-        let baselines = fragment
+        let baselines = *fragment
             .content_baselines
+            .as_deref()
             .expect("the fragment of an element item carries the content baselines of its box");
         if !self.lines_are_flipped() {
             return baselines;
@@ -849,7 +850,7 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
             item.bidi_inline_box_edges.take(),
         );
         let fragment = &mut line.fragments[fragment_index];
-        fragment.content_baselines = Some(item.content_baselines());
+        fragment.content_baselines = Some(Box::new(item.content_baselines()));
         fragment.box_cells = Some(box_cells);
         drop(line);
         self.max_block_size_on_current_line = self.max_block_size_on_current_line.max(margin_block_size);
@@ -1907,7 +1908,8 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
             white_space_collapse::COLLAPSE | white_space_collapse::PRESERVE_BREAKS
         ) && (fragment.is_justifiable_whitespace()
             || (fragment.length_in_code_units > 0
-                && fragment.collapsible_trailing_whitespace().length_in_code_units == fragment.length_in_code_units))
+                && fragment.collapsible_trailing_whitespace().length_in_code_units as usize
+                    == fragment.length_in_code_units))
     }
 
     /// The outside markers whose list items have the line at `line_index` as their first line box.
@@ -2783,11 +2785,11 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
             && fragment.layout_node == whitespace.node
             && fragment.start
                 + fragment.length_in_code_units
-                + fragment.trimmed_trailing_whitespace.length_in_code_units
+                + fragment.trimmed_trailing_whitespace.length_in_code_units as usize
                 == whitespace.offset_in_node
         {
             fragment.record.trimmed_trailing_whitespace += line_box_fragment::TrailingWhitespace {
-                length_in_code_units: whitespace.length_in_node,
+                length_in_code_units: line_box_fragment::code_units_u32(whitespace.length_in_node),
                 inline_size: whitespace.inline_size,
                 ascii_inline_size: whitespace.inline_size,
             };

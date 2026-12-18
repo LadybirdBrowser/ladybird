@@ -58,11 +58,19 @@ impl ItemGlyphRun<'_> {
 // shaping added.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct TrailingWhitespace {
-    pub(crate) length_in_code_units: usize,
+    /// NB: A u32, as the UTF-16 text it counts in is; every committed fragment keeps one of these.
+    pub(crate) length_in_code_units: u32,
     pub(crate) inline_size: CssPixels,
     /// The inline size of the ASCII white space at the very end alone, which is what intrinsic sizing takes off: An
     /// ideographic space that hangs at the end of a line still counts toward the intrinsic sizes.
     pub(crate) ascii_inline_size: CssPixels,
+}
+
+const _: () = assert!(size_of::<TrailingWhitespace>() == 12);
+
+/// A count of UTF-16 code units, which fits in a u32 as the length of the text it counts in does.
+pub(crate) fn code_units_u32(length_in_code_units: usize) -> u32 {
+    u32::try_from(length_in_code_units).expect("UTF-16 text lengths fit in a u32")
 }
 
 impl std::ops::AddAssign for TrailingWhitespace {
@@ -238,18 +246,18 @@ impl LineBoxFragmentData {
             .text()
             .iter()
             .rev()
-            .take(whitespace.length_in_code_units)
+            .take(whitespace.length_in_code_units as usize)
             .take_while(|&&unit| is_ascii_space(unit))
             .count();
         TrailingWhitespace {
-            length_in_code_units,
+            length_in_code_units: length_in_code_units as u32,
             inline_size: whitespace.ascii_inline_size,
             ascii_inline_size: whitespace.ascii_inline_size,
         }
     }
 
     pub(super) fn remove_trailing_whitespace(&mut self, whitespace: TrailingWhitespace) {
-        self.length_in_code_units -= whitespace.length_in_code_units;
+        self.length_in_code_units -= whitespace.length_in_code_units as usize;
         self.inline_length -= whitespace.inline_size;
         if whitespace.length_in_code_units > 0 {
             self.remove_glyphs_from(self.length_in_code_units);

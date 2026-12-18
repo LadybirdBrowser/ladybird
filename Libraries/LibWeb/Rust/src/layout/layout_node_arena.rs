@@ -517,9 +517,17 @@ impl Drop for TextStateMut<'_> {
 /// How many text states a chunk of [`TextSlots::states`] holds: a write after a fork copies this many.
 const TEXT_STATES_PER_CHUNK: usize = 64;
 
+/// The slice of a text node's characters a split box renders, in UTF-16 code units. Text lengths fit in 32 bits
+/// (a UTF-16 string counts its code units in a u32), so a text row's state need not spend a pair of usizes on it.
+#[derive(Clone, Copy, Default)]
+struct TextSourceSlice {
+    start: u32,
+    length: u32,
+}
+
 #[derive(Clone, Default)]
 struct TextNodeState {
-    source_range: Option<FfiTextSourceRange>,
+    source_range: Option<TextSourceSlice>,
     first_letter: NodeSlotId,
     /// Whether the slice ends where a writing suggestion shows. See [`LayoutNodeArena::set_writing_suggestion_slices`].
     precedes_writing_suggestion: bool,
@@ -528,6 +536,9 @@ struct TextNodeState {
     /// the style mirror could hold, so the row keeps the characters it was made with.
     generated_text: Option<ak::Utf16String>,
 }
+
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(size_of::<TextNodeState>() == 80);
 
 /// How far a document's rows have been written. See [`LayoutNodeArena::rows_version`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -6365,12 +6376,14 @@ impl LayoutNodeArena {
         assert_eq!(self.data(first_letter).kind.get(), NodeKind::TextNode);
         assert_eq!(self.data(remainder).kind.get(), NodeKind::TextNode);
         assert!(letter_end <= source_length);
-        self.text_node_state_mut(first_letter).source_range = Some(FfiTextSourceRange {
+        let letter_end = u32::try_from(letter_end).expect("text lengths fit in u32");
+        let source_length = u32::try_from(source_length).expect("text lengths fit in u32");
+        self.text_node_state_mut(first_letter).source_range = Some(TextSourceSlice {
             start: 0,
             length: letter_end,
         });
         let mut remainder_state = self.text_node_state_mut(remainder);
-        remainder_state.source_range = Some(FfiTextSourceRange {
+        remainder_state.source_range = Some(TextSourceSlice {
             start: letter_end,
             length: source_length - letter_end,
         });
@@ -6466,10 +6479,10 @@ impl LayoutNodeArena {
         // NB: A slice's range was taken from the text when its ::first-letter split was built. The text can change
         //     or leave the document before the next tree build replaces the split, and a layout in the meantime
         //     renders the part of the range that the current text still has.
-        let start = range.start.min(source_length);
+        let start = (range.start as usize).min(source_length);
         FfiTextSourceRange {
             start,
-            length: range.length.min(source_length - start),
+            length: (range.length as usize).min(source_length - start),
         }
     }
 

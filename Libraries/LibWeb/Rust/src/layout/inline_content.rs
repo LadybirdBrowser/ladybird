@@ -96,14 +96,15 @@ impl PartialEq for TextFragmentIndex {
 #[derive(Clone, Default, PartialEq)]
 pub struct InlineBoxIndex {
     /// Sorted by box.
-    boxes: Vec<InlineBoxPieces>,
-    piece_indices: Vec<u32>,
+    // NB: Boxed slices, as the index never changes once built and every line root carries one or two of these.
+    boxes: Box<[InlineBoxPieces]>,
+    piece_indices: Box<[u32]>,
 }
 
 impl InlineBoxIndex {
     /// The bytes the index holds on the heap.
     pub(crate) fn heap_bytes(&self) -> usize {
-        crate::heap_size::vec_bytes(&self.boxes) + crate::heap_size::vec_bytes(&self.piece_indices)
+        size_of_val(&*self.boxes) + size_of_val(&*self.piece_indices)
     }
 }
 
@@ -130,22 +131,25 @@ impl InlineBoxIndex {
             .map(|(index, node)| (node, index as u32))
             .collect();
         pieces_by_box.sort_unstable_by_key(|&(node, index)| (inline_box_order(node), index));
-        let mut index = Self {
-            boxes: Vec::new(),
-            piece_indices: Vec::with_capacity(pieces_by_box.len()),
-        };
+        let mut boxes: Vec<InlineBoxPieces> = Vec::new();
+        let mut piece_indices = Vec::with_capacity(pieces_by_box.len());
         for (node, piece_index) in pieces_by_box {
-            match index.boxes.last_mut() {
+            match boxes.last_mut() {
                 Some(pieces) if pieces.node == node => pieces.count += 1,
-                _ => index.boxes.push(InlineBoxPieces {
+                _ => boxes.push(InlineBoxPieces {
                     node,
-                    first: index.piece_indices.len() as u32,
+                    first: piece_indices.len() as u32,
                     count: 1,
                 }),
             }
-            index.piece_indices.push(piece_index);
+            piece_indices.push(piece_index);
         }
-        index
+        // OPTIMIZATION: The index lives as long as the content it indexes, so it doesn't keep the room it grew into.
+        //               The indices were reserved exactly, so only the boxes may reallocate here.
+        Self {
+            boxes: boxes.into_boxed_slice(),
+            piece_indices: piece_indices.into_boxed_slice(),
+        }
     }
 
     /// The indices of the pieces of `node`, in line order.
@@ -548,15 +552,19 @@ pub struct FragmentRecord {
     pub is_text_overflow_ellipsis: bool,
     pub is_atomic_inline: bool,
     pub white_space_collapse: u8,
-    pub(crate) content_baselines: Option<formatting_context::DerivedBaselines>,
+    /// Only atomic inlines have these, so they live out of line rather than widen every text fragment.
+    pub(crate) content_baselines: Option<Box<formatting_context::DerivedBaselines>>,
     pub line_index: u32,
-    pub dom_start_offset_in_node: usize,
-    pub dom_end_offset_in_node: usize,
-    pub dom_end_offset_with_trailing_whitespace: usize,
+    // NB: UTF-16 offsets into a text node, whose length is a u32. Read them through the methods of the same name.
+    pub(crate) dom_start_offset_in_node: u32,
+    pub(crate) dom_end_offset_in_node: u32,
+    pub(crate) dom_end_offset_with_trailing_whitespace: u32,
     /// The whitespace the line trimmed off the end of the fragment, which carets and selections still reach.
     pub(crate) trimmed_trailing_whitespace: super::line_box_fragment::TrailingWhitespace,
     pub glyph_run: Option<std::sync::Arc<GlyphRunRecord>>,
 }
+
+const _: () = assert!(size_of::<FragmentRecord>() == 112);
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct InlineBoxPieceRecord {
@@ -684,6 +692,8 @@ impl InlineContent {
             }
         }
         let mut pieces = data.inline_box_pieces;
+        // OPTIMIZATION: The line builder pushed the pieces one at a time; the committed content keeps them exactly.
+        pieces.shrink_to_fit();
         for piece in &mut pieces {
             assert!((piece.first_fragment_index + piece.fragment_count) as usize <= fragments.len());
             piece.border_box_rect.x += piece.relpos_delta.x;
@@ -769,6 +779,13 @@ impl InlineContent {
             combined.append_translated(content, interleaves, *box_fragment, *offset);
         }
         combined.drop_repeated_placeholder_pieces();
+        // OPTIMIZATION: Appending several contents grows each vector by doubling, and filtered items have no exact
+        //               length up front, so the combined content would otherwise keep that room for as long as it lives.
+        combined.lines.shrink_to_fit();
+        combined.fragments.shrink_to_fit();
+        combined.inline_box_pieces.shrink_to_fit();
+        combined.items.shrink_to_fit();
+        combined.elided_content_rects.shrink_to_fit();
         combined.index_inline_boxes();
         let translated_glyph_ink_of_lines = contents
             .iter()
@@ -1093,17 +1110,34 @@ impl InlineContent {
 }
 
 impl FragmentRecord {
+    pub fn dom_start_offset_in_node(&self) -> usize {
+        self.dom_start_offset_in_node as usize
+    }
+
+    pub fn dom_end_offset_in_node(&self) -> usize {
+        self.dom_end_offset_in_node as usize
+    }
+
+    pub fn dom_end_offset_with_trailing_whitespace(&self) -> usize {
+        self.dom_end_offset_with_trailing_whitespace as usize
+    }
+
     fn finish_text_offsets(&mut self, arena: &LayoutNodeArena) {
         let end = self.start + self.length_in_code_units;
-        let dom_offset =
-            |offset, boundary| arena.dom_offset_for_rendered_text_offset(self.layout_node, offset, boundary);
+        let dom_offset = |offset, boundary| {
+            super::line_box_fragment::code_units_u32(arena.dom_offset_for_rendered_text_offset(
+                self.layout_node,
+                offset,
+                boundary,
+            ))
+        };
         self.dom_start_offset_in_node = dom_offset(self.start, super::RenderedTextBoundary::Start);
         self.dom_end_offset_in_node = if self.length_in_code_units == 0 {
             self.dom_start_offset_in_node
         } else {
             dom_offset(end, super::RenderedTextBoundary::End)
         };
-        let trailing_whitespace_length = self.trimmed_trailing_whitespace.length_in_code_units;
+        let trailing_whitespace_length = self.trimmed_trailing_whitespace.length_in_code_units as usize;
         self.dom_end_offset_with_trailing_whitespace = if trailing_whitespace_length == 0 {
             self.dom_end_offset_in_node
         } else {

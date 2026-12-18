@@ -608,7 +608,7 @@ impl Item {
         item.inline_size = inline_size;
         item.trailing_whitespace = if prepared_item.has(PreparedItem::TRAILING_WHITESPACE_IS_WHOLE_ITEM) {
             line_box_fragment::TrailingWhitespace {
-                length_in_code_units: item.length_in_node,
+                length_in_code_units: line_box_fragment::code_units_u32(item.length_in_node),
                 inline_size,
                 ascii_inline_size: inline_size,
             }
@@ -619,7 +619,7 @@ impl Item {
                 line_box_fragment::TrailingWhitespace::default()
             } else {
                 line_box_fragment::TrailingWhitespace {
-                    length_in_code_units,
+                    length_in_code_units: line_box_fragment::code_units_u32(length_in_code_units),
                     inline_size: CssPixels::nearest_value_for_f32(shape.trailing_whitespace_advance()),
                     ascii_inline_size: CssPixels::nearest_value_for_f32(shape.trailing_ascii_whitespace_advance()),
                 }
@@ -1106,14 +1106,14 @@ impl Item {
         // The trailing whitespace ends the remainder, and reaches back into the prefix only past all of the remainder.
         let whitespace = self.trailing_whitespace;
         let mut prefix_whitespace = line_box_fragment::TrailingWhitespace::default();
-        if whitespace.length_in_code_units > self.length_in_node {
+        if whitespace.length_in_code_units as usize > self.length_in_node {
             self.trailing_whitespace = line_box_fragment::TrailingWhitespace {
-                length_in_code_units: self.length_in_node,
+                length_in_code_units: self.length_in_node as u32,
                 inline_size: self.inline_size,
                 ascii_inline_size: whitespace.ascii_inline_size.min(self.inline_size),
             };
             prefix_whitespace = line_box_fragment::TrailingWhitespace {
-                length_in_code_units: whitespace.length_in_code_units - self.length_in_node,
+                length_in_code_units: whitespace.length_in_code_units - self.length_in_node as u32,
                 inline_size: (whitespace.inline_size - self.inline_size).max(CssPixels::default()),
                 ascii_inline_size: (whitespace.ascii_inline_size - self.inline_size).max(CssPixels::default()),
             };
@@ -3944,7 +3944,7 @@ fn sequence_inline_extent<'item>(
             );
         if !is_collapsible {
             last_content = Some((index, CssPixels::default()));
-        } else if whitespace.length_in_code_units < item.length_in_node {
+        } else if (whitespace.length_in_code_units as usize) < item.length_in_node {
             last_content = Some((index, whitespace.inline_size));
         }
     }

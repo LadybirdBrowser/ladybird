@@ -259,8 +259,8 @@ impl<'a, A: PaintRead> InlineCursor<'a, A> {
         let mut direct = vec![None; lines.len()];
         let mut fallback = vec![None; lines.len()];
         text_fragment::for_each_fragment_of_nodes(arena, fragments.as_slice(), |root, index, fragment| {
-            let first = lines.partition_point(|line| line.start_offset < fragment.dom_start_offset_in_node);
-            let end = fragment.dom_end_offset_with_trailing_whitespace;
+            let first = lines.partition_point(|line| line.start_offset < fragment.dom_start_offset_in_node());
+            let end = fragment.dom_end_offset_with_trailing_whitespace();
             let starts_in_fragment = |(_, line): &(usize, &TextLine)| line.start_offset <= end;
             for (line_index, line) in lines.iter().enumerate().skip(first).take_while(starts_in_fragment) {
                 if direct[line_index].is_some() {
@@ -434,7 +434,7 @@ impl<'a, A: PaintRead> InlineCursor<'a, A> {
         if last.is_atomic_inline {
             return self.caret_rect_beside_atomic_inline(last.layout_node, true);
         }
-        Some(self.caret_rect_in_fragment(line.root, last, last.dom_end_offset_with_trailing_whitespace, false))
+        Some(self.caret_rect_in_fragment(line.root, last, last.dom_end_offset_with_trailing_whitespace(), false))
     }
 
     fn caret_rect_at_start_of_box(&self, node: NodeSlotId) -> Option<CaretRect> {
@@ -600,9 +600,9 @@ impl<'a, A: PaintRead> InlineCursor<'a, A> {
             (
                 i,
                 if end {
-                    fragment.dom_end_offset_with_trailing_whitespace
+                    fragment.dom_end_offset_with_trailing_whitespace()
                 } else {
-                    fragment.dom_start_offset_in_node
+                    fragment.dom_start_offset_in_node()
                 },
             )
         };
@@ -949,9 +949,9 @@ impl<'a, A: PaintRead> InlineCursor<'a, A> {
                     white_space_collapse::COLLAPSE | white_space_collapse::PRESERVE_BREAKS
                 );
                 let offset = if collapsible {
-                    last.dom_end_offset_in_node
+                    last.dom_end_offset_in_node()
                 } else {
-                    last.dom_end_offset_with_trailing_whitespace
+                    last.dom_end_offset_with_trailing_whitespace()
                 };
                 return Some(self.text_position_in_fragment(last, offset));
             }
@@ -1109,9 +1109,11 @@ impl<'a, A: PaintRead> InlineCursor<'a, A> {
                     downstream: !at_cluster_end,
                 });
             }
-            (LineEdge::End, _) if self.only_collapsible_whitespace_follows(fragment) => fragment.dom_end_offset_in_node,
-            (LineEdge::End, _) => fragment.dom_end_offset_with_trailing_whitespace,
-            _ => fragment.dom_start_offset_in_node,
+            (LineEdge::End, _) if self.only_collapsible_whitespace_follows(fragment) => {
+                fragment.dom_end_offset_in_node()
+            }
+            (LineEdge::End, _) => fragment.dom_end_offset_with_trailing_whitespace(),
+            _ => fragment.dom_start_offset_in_node(),
         };
         Some(self.text_position_in_fragment(fragment, offset))
     }
@@ -1252,11 +1254,11 @@ impl<'a, A: PaintRead> InlineCursor<'a, A> {
             };
             match current.as_mut() {
                 Some(last) if last.line == line => {
-                    last.start_offset = last.start_offset.min(fragment.dom_start_offset_in_node);
-                    last.end_offset = last.end_offset.max(fragment.dom_end_offset_in_node);
+                    last.start_offset = last.start_offset.min(fragment.dom_start_offset_in_node());
+                    last.end_offset = last.end_offset.max(fragment.dom_end_offset_in_node());
                     last.end_offset_with_trailing_whitespace = last
                         .end_offset_with_trailing_whitespace
-                        .max(fragment.dom_end_offset_with_trailing_whitespace);
+                        .max(fragment.dom_end_offset_with_trailing_whitespace());
                 }
                 _ => {
                     if let Some(previous) = current.take() {
@@ -1264,9 +1266,9 @@ impl<'a, A: PaintRead> InlineCursor<'a, A> {
                     }
                     current = Some(TextLine {
                         line,
-                        start_offset: fragment.dom_start_offset_in_node,
-                        end_offset: fragment.dom_end_offset_in_node,
-                        end_offset_with_trailing_whitespace: fragment.dom_end_offset_with_trailing_whitespace,
+                        start_offset: fragment.dom_start_offset_in_node(),
+                        end_offset: fragment.dom_end_offset_in_node(),
+                        end_offset_with_trailing_whitespace: fragment.dom_end_offset_with_trailing_whitespace(),
                         has_fragments: true,
                     });
                 }
