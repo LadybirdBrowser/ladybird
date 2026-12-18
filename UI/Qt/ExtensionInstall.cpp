@@ -281,13 +281,13 @@ public:
         Yes,
     };
 
-    // Adds the button that accepts. A primary button only looks like the main action, and Enter still presses the dismiss
-    // button.
+    // Adds the button that accepts. Enter presses it only while it has the focus, which the user has to move to it, even
+    // if it is the primary button.
     QPushButton& add_accept_button(QString const& text, IsPrimary is_primary)
     {
         auto& button = add_button(text, "LadybirdExtensionDialogAcceptButton");
         button.setProperty("primary", is_primary == IsPrimary::Yes);
-        button.setAutoDefault(false);
+        button.setAutoDefault(true);
         QObject::connect(&button, &QPushButton::clicked, this, &QDialog::accept);
         return button;
     }
