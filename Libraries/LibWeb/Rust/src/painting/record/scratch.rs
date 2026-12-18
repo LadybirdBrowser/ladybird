@@ -26,7 +26,10 @@ const ROWS_PER_PAGE: usize = 64;
 struct Page<T> {
     /// The stamp of the last write to a row of the page.
     written_at: u64,
-    rows: [Option<(NodeSlotId, T)>; ROWS_PER_PAGE],
+    /// Each row with the slot it was written for, or [`NodeSlotId::INVALID`] for a row not written at the page's stamp.
+    // OPTIMIZATION: The invalid slot marks an unwritten row in place of an `Option`, whose tag would cost each row the
+    //               alignment of `T` (4 of the 24 bytes of a rect row).
+    rows: [(NodeSlotId, T); ROWS_PER_PAGE],
 }
 
 /// What was worked out for a row at a stamp, by slot, for as long as the table's users ask at that stamp.
@@ -79,8 +82,8 @@ impl<T: Copy> StampedRows<T> {
         if page.written_at != self.stamp {
             return None;
         }
-        let (written_for, value) = page.rows[index % ROWS_PER_PAGE]?;
-        (written_for == row).then_some(value)
+        let (written_for, value) = page.rows[index % ROWS_PER_PAGE];
+        (written_for == row && !row.is_invalid()).then_some(value)
     }
 
     pub(crate) fn set(&mut self, row: NodeSlotId, value: T) {
@@ -92,15 +95,15 @@ impl<T: Copy> StampedRows<T> {
         let page = self.pages[page_index].get_or_insert_with(|| {
             Box::new(Page {
                 written_at: self.stamp,
-                rows: [None; ROWS_PER_PAGE],
+                rows: [(NodeSlotId::INVALID, value); ROWS_PER_PAGE],
             })
         });
         if page.written_at != self.stamp {
             // NB: The rows of the page are of an earlier stamp, which the table no longer answers.
-            page.rows = [None; ROWS_PER_PAGE];
+            page.rows = [(NodeSlotId::INVALID, value); ROWS_PER_PAGE];
             page.written_at = self.stamp;
         }
-        page.rows[index % ROWS_PER_PAGE] = Some((row, value));
+        page.rows[index % ROWS_PER_PAGE] = (row, value);
     }
 }
 
