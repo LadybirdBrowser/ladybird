@@ -1,0 +1,7 @@
+screen: undefined, matched by false
+onUpdated: screen Window
+screen: Window, matched by true, "Window"
+onUpdated: screen Screen
+screen: Screen, matched by true, "Screen"
+onUpdated: screen undefined
+screen: undefined, matched by false

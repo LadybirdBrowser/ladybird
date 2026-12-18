@@ -94,6 +94,53 @@ pub fn bounded_title(title: &str) -> &str {
     }
 }
 
+/// What a tab shares of the user's screen, as sharingState.screen and the screen property of a query name it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SharedScreen {
+    Screen,
+    Window,
+}
+
+impl SharedScreen {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Screen => "Screen",
+            Self::Window => "Window",
+        }
+    }
+}
+
+/// How a query matches tabs by what they share of the user's screen.
+#[derive(Clone, Copy)]
+enum ScreenQuery {
+    Sharing(bool),
+    /// A kind of sharing, of which None is one that the browser never does.
+    Kind(Option<SharedScreen>),
+}
+
+impl ScreenQuery {
+    fn parse(query: &Map<String, Value>) -> Result<Option<Self>, String> {
+        Ok(match query.get("screen") {
+            None | Some(Value::Null) => None,
+            Some(Value::Bool(sharing)) => Some(Self::Sharing(*sharing)),
+            Some(Value::String(kind)) => Some(Self::Kind(match kind.as_str() {
+                "Screen" => Some(SharedScreen::Screen),
+                "Window" => Some(SharedScreen::Window),
+                "Application" => None,
+                _ => return Err("screen is not a boolean or a screen sharing type".to_owned()),
+            })),
+            Some(_) => return Err("screen is not a boolean or a screen sharing type".to_owned()),
+        })
+    }
+
+    fn matches(self, screen: Option<SharedScreen>) -> bool {
+        match self {
+            Self::Sharing(sharing) => screen.is_some() == sharing,
+            Self::Kind(kind) => kind.is_some() && kind == screen,
+        }
+    }
+}
+
 /// A tab, as the Hub describes it.
 #[derive(Clone, Debug, Default)]
 pub struct Tab<'a> {
@@ -110,6 +157,7 @@ pub struct Tab<'a> {
     pub muted: bool,
     pub camera: bool,
     pub microphone: bool,
+    pub screen: Option<SharedScreen>,
     pub loading: bool,
     /// The zoom factor of the tab, where 1 is no zoom.
     pub zoom: f64,
@@ -124,7 +172,11 @@ pub struct Tab<'a> {
 
 impl Tab<'_> {
     fn sharing_state(&self) -> Value {
-        json!({ "camera": self.camera, "microphone": self.microphone })
+        let mut state = json!({ "camera": self.camera, "microphone": self.microphone });
+        if let Some(screen) = self.screen {
+            state["screen"] = json!(screen.name());
+        }
+        state
     }
 }
 
@@ -1333,6 +1385,7 @@ impl TabAccess {
         let muted = optional_bool(query_info, "muted")?;
         let camera = optional_bool(query_info, "camera")?;
         let microphone = optional_bool(query_info, "microphone")?;
+        let screen = ScreenQuery::parse(query_info)?;
         let title = optional_string(query_info, "title")?;
         if title.is_some_and(|title| title.chars().nth(MAX_TITLE_LENGTH).is_some()) {
             return Err("title is too long".to_owned());
@@ -1404,6 +1457,7 @@ impl TabAccess {
             .filter(|tab| muted.is_none_or(|muted| tab.muted == muted))
             .filter(|tab| camera.is_none_or(|camera| tab.camera == camera))
             .filter(|tab| microphone.is_none_or(|microphone| tab.microphone == microphone))
+            .filter(|tab| screen.is_none_or(|screen| screen.matches(tab.screen)))
             .filter(|tab| index.is_none_or(|index| u64::from(tab.index) == index))
             .filter(|tab| loading.is_none_or(|loading| tab.loading == loading))
             // NB: A tab whose URL and title the extension does not see matches no query for them.
@@ -1435,12 +1489,6 @@ fn matches_shared_tab_properties(query: &Map<String, Value>) -> Result<bool, Str
             matches &= id == -1;
         }
     }
-    matches &= match query.get("screen") {
-        None | Some(Value::Null) => true,
-        Some(Value::Bool(sharing)) => !sharing,
-        Some(Value::String(kind)) if matches!(kind.as_str(), "Screen" | "Window" | "Application") => false,
-        Some(_) => return Err("screen is not a boolean or a screen sharing type".to_owned()),
-    };
     matches &= match query.get("cookieStoreId") {
         Some(Value::String(id)) => id == DEFAULT_STORE_ID,
         _ => optional_strings(query, "cookieStoreId")?.is_none_or(|ids| ids.contains(&DEFAULT_STORE_ID)),
@@ -1647,6 +1695,8 @@ mod tests {
         tabs[1].microphone = true;
         tabs[2].camera = true;
         tabs[2].microphone = true;
+        tabs[0].screen = Some(SharedScreen::Window);
+        tabs[2].screen = Some(SharedScreen::Screen);
         let mut windows = windows();
         windows[1].is_popup = true;
         let access = access(&["tabs"]);
@@ -1660,6 +1710,11 @@ mod tests {
             (json!({"camera": false, "microphone": true}), vec![2]),
             (json!({"camera": true, "microphone": false}), vec![1]),
             (json!({"camera": true, "microphone": true}), vec![3]),
+            (json!({"screen": true}), vec![1, 3]),
+            (json!({"screen": false}), vec![2]),
+            (json!({"screen": "Screen"}), vec![3]),
+            (json!({"screen": "Window"}), vec![1]),
+            (json!({"screen": "Application"}), vec![]),
             (json!({"lastFocusedWindow": false}), vec![3]),
             (json!({"windowType": "normal"}), vec![1, 2]),
             (json!({"windowType": "popup"}), vec![3]),
@@ -1676,14 +1731,7 @@ mod tests {
     #[test]
     fn queries_match_properties_shared_by_all_tabs() {
         let access = access(&[]);
-        for key in [
-            "attention",
-            "discarded",
-            "frozen",
-            "hidden",
-            "screen",
-            "autoDiscardable",
-        ] {
+        for key in ["attention", "discarded", "frozen", "hidden", "autoDiscardable"] {
             let value = key == "autoDiscardable";
             assert_eq!(ids(&query(&access, json!({(key): value})).unwrap()), [1, 2, 3], "{key}");
             assert!(query(&access, json!({(key): !value})).unwrap().is_empty(), "{key}");
@@ -1693,9 +1741,6 @@ mod tests {
             assert!(query(&access, json!({(key): 0})).unwrap().is_empty());
             assert!(query(&access, json!({(key): -2})).is_err());
             assert!(query(&access, json!({(key): 1.5})).is_err());
-        }
-        for kind in ["Screen", "Window", "Application"] {
-            assert!(query(&access, json!({"screen": kind})).unwrap().is_empty());
         }
         for stores in [json!("firefox-default"), json!(["other", "firefox-default"])] {
             assert_eq!(
@@ -2392,5 +2437,32 @@ mod tests {
         let arguments = access(&[]).updated_event_arguments(tab, pinned).unwrap();
         let arguments: Value = serde_json::from_str(&arguments).unwrap();
         assert_eq!(arguments[1], json!({"pinned": false, "audible": false}));
+    }
+
+    #[test]
+    fn the_sharing_state_names_the_shared_screen_while_there_is_one() {
+        let sharing_state = |screen| {
+            let tab = Tab {
+                screen,
+                ..tabs()[0].clone()
+            };
+            let changes = Changes {
+                sharing_state: true,
+                ..Changes::default()
+            };
+            let arguments = access(&[]).updated_event_arguments(&tab, changes).unwrap();
+            let arguments: Value = serde_json::from_str(&arguments).unwrap();
+            assert_eq!(arguments[1]["sharingState"], arguments[2]["sharingState"]);
+            arguments[1]["sharingState"].clone()
+        };
+        assert_eq!(sharing_state(None), json!({"camera": false, "microphone": false}));
+        assert_eq!(
+            sharing_state(Some(SharedScreen::Screen)),
+            json!({"camera": false, "microphone": false, "screen": "Screen"})
+        );
+        assert_eq!(
+            sharing_state(Some(SharedScreen::Window)),
+            json!({"camera": false, "microphone": false, "screen": "Window"})
+        );
     }
 }

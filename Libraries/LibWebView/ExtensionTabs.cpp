@@ -21,6 +21,7 @@
 #include <LibWebView/Application.h>
 #include <LibWebView/CanonicalNavigable.h>
 #include <LibWebView/CanonicalTraversable.h>
+#include <LibWebView/DisplayCaptureManager.h>
 #include <LibWebView/Extension.h>
 #include <LibWebView/ExtensionActions.h>
 #include <LibWebView/ExtensionBackgroundPage.h>
@@ -188,6 +189,11 @@ static ExtensionTabSharingState sharing_state_of(ViewImplementation const& view)
             sharing_state.camera = capturing;
             break;
         }
+    }
+    // A monitor shows whatever is on it, the windows that the tab also shares included.
+    for (auto const& source : DisplayCaptureManager::the().sources_shared_by(view.view_id())) {
+        if (sharing_state.screen != ScreenCapture::SurfaceKind::Monitor)
+            sharing_state.screen = source.kind;
     }
     return sharing_state;
 }
