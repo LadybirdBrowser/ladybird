@@ -43,6 +43,11 @@ asyncTest(async done => {
             "spaces around the equals sign": [{ mimeType: "video/VP9", clockRate: 90000, sdpFmtpLine: "profile-id = 0" }],
             "other parameters": [{ mimeType: "video/VP9", clockRate: 90000, sdpFmtpLine: "profile-id=2" }],
             "a codec of the other kind": named(audioCodecs, "audio/opus"),
+            "an empty parameter line": [{ mimeType: "video/VP9", clockRate: 90000, sdpFmtpLine: "" }],
+            "a parameter without a name": [{ mimeType: "video/VP9", clockRate: 90000, sdpFmtpLine: "=0" }],
+            "a parameter too many": [{ mimeType: "video/VP9", clockRate: 90000, sdpFmtpLine: "profile-id=0;\u4e2d=1" }],
+            "a lone surrogate": [{ mimeType: "video/VP9", clockRate: 90000, sdpFmtpLine: "\ud800=0" }],
+            "channels of a video codec": [{ mimeType: "video/VP9", clockRate: 90000, channels: 1, sdpFmtpLine: "profile-id=0" }],
         };
         for (const [what, codecs] of Object.entries(refused)) {
             try {
@@ -53,6 +58,12 @@ asyncTest(async done => {
             }
         }
         println(`after refusals: ${await codecsOffered(connection)}`);
+
+        for (const sdpFmtpLine of ["PROFILE-ID=0", ";; profile-id=0 ;", "profile-id=2;profile-id=0"]) {
+            video.setCodecPreferences(named(videoCodecs, "video/VP8"));
+            video.setCodecPreferences([{ mimeType: "VIDEO/vp9", clockRate: 90000, sdpFmtpLine }]);
+            println(`with the parameters "${sdpFmtpLine}": ${await codecsOffered(connection)}`);
+        }
 
         audio.setCodecPreferences([]);
         video.setCodecPreferences([{ mimeType: "video/vp8", clockRate: 90000 }]);

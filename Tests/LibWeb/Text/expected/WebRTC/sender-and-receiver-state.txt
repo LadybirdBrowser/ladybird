@@ -1,0 +1,38 @@
+initial sender track and transform: null null
+initial receiver transform: null
+parameters: codecs, headerExtensions, rtcp, encodings, transactionId
+transaction ID: ""
+codecs, header extensions and rtcp: [[],[],{}]
+encoding: active, ssrc, active true
+new object each time: true
+active after changing the returned object: true
+active before setParameters() settles: true
+setParameters() resolves with: undefined
+encodings after setParameters(): [{"rid":"a","active":false,"codec":{"channels":2,"clockRate":48000,"mimeType":"audio/opus"},"maxBitrate":1000,"maxFramerate":2.5,"scaleResolutionDownBy":2}]
+setParameters() without encodings: TypeError Required property codecs is missing or undefined
+setParameters() with no encoding: undefined
+number of encodings: 0
+sources: [[],[]]
+receiver transform: true
+the receiver's transform on its receiver again: InvalidStateError The transform is already in use
+the receiver's transform on the sender: InvalidStateError The transform is already in use
+sender transform after the failure: null
+receiver transform of null: null
+the removed transform on the sender: InvalidStateError The transform is already in use
+sender transform of a number: TypeError No union types matched
+sender transform of undefined: null
+addTrack() reuses the sender: true true
+direction: sendrecv
+addTrack() of the same track: InvalidAccessError RTCRtpSender for track already exists
+after removeTrack(): null recvonly
+direction after adding another track: sendrecv, 1 transceiver
+removeTrack() of another connection's sender: InvalidAccessError Sender belongs to another connection
+replaceTrack() with the other kind: TypeError Replacement track has a different kind
+replaceTrack() with null: undefined
+ended event on stop(): true
+senders, receivers and transceivers after stop(): 2 2 2
+ended event on close(): true ended
+after close(): 0 0 2
+encodings after close(): 0
+setParameters() after close(): undefined
+setCodecPreferences() after close(): undefined
