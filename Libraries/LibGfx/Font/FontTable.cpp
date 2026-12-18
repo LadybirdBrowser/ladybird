@@ -22,15 +22,6 @@ u16 FontDataReader::u16_at(size_t offset) const
     return static_cast<u16>((m_bytes[offset] << 8) | m_bytes[offset + 1]);
 }
 
-u32 FontDataReader::u32_at(size_t offset) const
-{
-    VERIFY(contains(offset, 4));
-    return (static_cast<u32>(m_bytes[offset]) << 24)
-        | (static_cast<u32>(m_bytes[offset + 1]) << 16)
-        | (static_cast<u32>(m_bytes[offset + 2]) << 8)
-        | static_cast<u32>(m_bytes[offset + 3]);
-}
-
 struct TableLocation {
     size_t offset { 0 };
     size_t length { 0 };
