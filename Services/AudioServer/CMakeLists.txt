@@ -56,8 +56,9 @@ elseif (LADYBIRD_AUDIO_BACKEND STREQUAL "WASAPI")
     target_sources(audioserverservice PRIVATE
         AudioDevicesWasapi.cpp
         PlaybackStreamWasapi.cpp
+        RecordStreamWasapi.cpp
     )
-    target_compile_definitions(audioserverservice PRIVATE AUDIOSERVER_PLAYBACK_BACKEND=1 AUDIOSERVER_DEVICE_WATCH=1)
+    target_compile_definitions(audioserverservice PRIVATE AUDIOSERVER_PLAYBACK_BACKEND=1 AUDIOSERVER_CAPTURE_BACKEND=1 AUDIOSERVER_DEVICE_WATCH=1)
     target_link_libraries(audioserverservice PRIVATE ole32 avrt winmm)
 elseif (DEFINED LADYBIRD_AUDIO_BACKEND)
     message(FATAL_ERROR "Please update ${CMAKE_CURRENT_LIST_FILE} for audio backend ${LADYBIRD_AUDIO_BACKEND}")
