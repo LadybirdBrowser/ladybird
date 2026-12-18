@@ -19,7 +19,7 @@ use super::publication::PendingDemandInput;
 use crate::css::computed_value_views::ComputedValuesView;
 use crate::dom::element::Element;
 use crate::dom::node::{Node, NodeCell};
-use crate::render_state::{BegunRead, DocumentHost};
+use crate::render_state::{BegunRead, DocumentHost, RenderWait};
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!();
@@ -301,27 +301,31 @@ pub extern "C" fn style_engine_self_check(host: &DocumentHost, read: &BegunRead,
     }
 }
 
-/// Hands `consume` each line of what the engine holds for the host's document under `root`, its document element's style
-/// node or zero, disagrees in with a cold pass over the same inputs and with the records the host installed.
-///
-/// # Safety
-///
-/// `consume` must copy the bytes it is handed before it returns.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_self_check_report(
-    host: &DocumentHost,
-    read: &BegunRead,
-    root: u32,
-    context: *mut std::ffi::c_void,
-    consume: unsafe extern "C" fn(*mut std::ffi::c_void, *const u8, usize),
-) {
-    let Some(root) = StyleNodeID::from_raw(root) else {
-        return;
-    };
-    for line in with_engine(read, host, |engine| engine.self_check_report(root)) {
-        // SAFETY: Guaranteed by the caller.
-        unsafe { consume(context, line.as_ptr(), line.len()) };
-    }
+/// Each line of what the engine holds for the host's document under `root`, its document element's style node,
+/// disagrees in with a cold pass over the same inputs and with the records the host installed. For a test.
+pub(crate) fn self_check_report(host: &DocumentHost, wait: impl RenderWait, root: StyleNodeID) -> Vec<String> {
+    host.ask(wait, |state| state.engine_mut().self_check_report(root))
+}
+
+/// Starts tracing the passes of live style of the host's document. For a test.
+pub(crate) fn begin_style_trace(host: &DocumentHost, wait: impl RenderWait) {
+    host.ask(wait, |state| state.engine_mut().retained.live_counters.begin_trace());
+}
+
+/// The entries of the trace of the passes of live style of the host's document under `root`, if any, which ends the
+/// trace. For a test.
+pub(crate) fn take_style_trace(host: &DocumentHost, wait: impl RenderWait, root: Option<StyleNodeID>) -> Vec<u64> {
+    host.ask(wait, |state| {
+        let retained = &mut state.engine_mut().retained;
+        let entries = root.map_or_else(Vec::new, |root| {
+            retained
+                .live_counters
+                .trace_entries(&retained.projection, root)
+                .to_vec()
+        });
+        retained.live_counters.end_trace();
+        entries
+    })
 }
 
 /// Applies the reactions of the style updates of one update_style() of the host's document, from the one computed

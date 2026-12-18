@@ -1732,33 +1732,6 @@ void Internals::update_layout_for_testing()
     window().associated_document().update_layout(DOM::UpdateLayoutReason::InternalsLayoutTest);
 }
 
-Utf16String Internals::take_visual_context_trace()
-{
-    auto& document = window().associated_document();
-    // A script reads the render state, which waits for a frame in flight.
-    Layout::ForcedReadScope read { document };
-    struct Context {
-        GC::Ref<CSS::StyleComputer> style_computer;
-        Utf16StringBuilder builder;
-    } context { document.style_computer(), {} };
-    Layout::RustFFI::render_state_take_visual_context_trace(document.layout_node_arena().host(), read, &context,
-        [](void* raw_context, bool indented, u32 element, u8 const* name, size_t name_length, u8 const* text, size_t text_length) {
-            auto& context = *static_cast<Context*>(raw_context);
-            if (indented)
-                context.builder.append_ascii("  "sv);
-            GC::Ptr<DOM::Element> dom_element;
-            if (element)
-                dom_element = context.style_computer->element_for_style_node(CSS::StyleNodeID { element });
-            if (dom_element)
-                context.builder.appendff("{}", dom_element->debug_description());
-            else
-                context.builder.append_ascii(StringView { name, name_length });
-            context.builder.append_ascii(StringView { text, text_length });
-            context.builder.append_ascii('\n');
-        });
-    return context.builder.to_string();
-}
-
 void Internals::update_visual_contexts_for_testing()
 {
     auto& document = window().associated_document();
@@ -3718,20 +3691,6 @@ JsonObject Internals::style_engine_counters()
     return object;
 }
 
-Vector<String> Internals::style_self_check()
-{
-    // A script reads the render state, which waits for a frame in flight.
-    Layout::ForcedReadScope read { window().associated_document() };
-    auto& document = window().associated_document();
-    auto* root = document.document_element();
-    Vector<String> lines;
-    CSS::StyleEngineFFI::style_engine_self_check_report(document.style_computer().style_engine().host(), read, root ? root->style_node_id().value() : 0, &lines,
-        [](void* context, u8 const* bytes, size_t length) {
-            static_cast<Vector<String>*>(context)->append(MUST(String::from_utf8(StringView { bytes, length })));
-        });
-    return lines;
-}
-
 void Internals::begin_rendering_trace()
 {
     HTML::main_thread_event_loop().begin_rendering_trace();
@@ -3740,96 +3699,6 @@ void Internals::begin_rendering_trace()
 String Internals::take_rendering_trace()
 {
     return HTML::main_thread_event_loop().take_rendering_trace();
-}
-
-void Internals::begin_style_trace()
-{
-    // A script reads the render state, which waits for a frame in flight.
-    Layout::ForcedReadScope read { window().associated_document() };
-    (void)CSS::StyleEngineFFI::style_engine_begin_style_trace(window().associated_document().style_computer().style_engine().host(), read);
-}
-
-Utf16String Internals::take_style_trace()
-{
-    // A script reads the render state, which waits for a frame in flight.
-    Layout::ForcedReadScope read { window().associated_document() };
-    auto& document = window().associated_document();
-    auto& style_computer = document.style_computer();
-    auto host = style_computer.style_engine().host();
-    auto* root = document.document_element();
-    auto root_id = root ? root->style_node_id() : CSS::StyleNodeID {};
-    Utf16StringBuilder builder;
-    HashMap<Utf16String, u32> occurrences_in_pass;
-    auto size = CSS::StyleEngineFFI::style_engine_style_trace_size(host, read, root_id);
-    for (u32 index = 0; index < size; ++index) {
-        auto entry = CSS::StyleEngineFFI::style_engine_style_trace_entry(host, read, root_id, index);
-        auto kind = (entry >> 32) & 0xff;
-        if (kind == 7) {
-            static constexpr Array event_names {
-                "rule index built"sv,
-                "rule index updated"sv,
-                "user agent rule index built"sv,
-                "selectors compiled"sv,
-                "style rules compiled"sv,
-                "sheet declarations interned"sv,
-                "sheet declarations shared"sv,
-            };
-            auto event = (entry >> 40) & 0xff;
-            auto times = entry & 0xffffffff;
-            builder.appendff("  {}", event_names[event - 1]);
-            if (times > 1)
-                builder.appendff(" x{}", times);
-            builder.append_ascii('\n');
-            continue;
-        }
-        if (kind != 4) {
-            occurrences_in_pass.clear();
-            static constexpr Array pass_names { "FULL"sv, "PARTIAL"sv, "COLD"sv, ""sv, "ANIMATION"sv, "PROGRAM"sv };
-            builder.appendff("style {}\n", pass_names[kind - 1]);
-            continue;
-        }
-        auto element = style_computer.element_for_style_node(CSS::StyleNodeID { static_cast<u32>(entry) });
-        if (!element)
-            continue;
-        auto description = element->debug_description();
-        auto occurrence = ++occurrences_in_pass.ensure(description, [] { return 0u; });
-        builder.appendff("  {}", description);
-        if (occurrence > 1)
-            builder.appendff("@{}", occurrence);
-        Vector<StringView, 2> notes;
-        switch ((entry >> 40) & 0xff) {
-        case 1:
-            notes.append("computed"sv);
-            break;
-        case 2:
-            notes.append("shared"sv);
-            break;
-        case 3:
-            notes.append("reused"sv);
-            break;
-        case 4:
-            notes.append("declined"sv);
-            break;
-        case 5:
-            notes.append("kept"sv);
-            break;
-        case 6:
-            notes.append("sampled"sv);
-            break;
-        case 7:
-            notes.append("sampled every group"sv);
-            break;
-        default:
-            break;
-        }
-        if (entry & (1ull << 48))
-            notes.append("changed"sv);
-        if (!notes.is_empty())
-            builder.appendff(" ({})", MUST(String::join(", "sv, notes)));
-        builder.append_ascii('\n');
-    }
-    (void)CSS::StyleEngineFFI::style_engine_end_style_trace(host, read);
-    return builder.to_string();
 }
 
 // Names every rule identity StyleEngine was given, so a disagreement can be reported as the selector
