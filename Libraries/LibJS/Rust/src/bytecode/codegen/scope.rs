@@ -29,6 +29,7 @@ use crate::bytecode::executable_data::PendingClassBlueprint;
 use crate::bytecode::executable_data::PendingSharedFunctionData;
 use crate::bytecode::executable_data::PrecompiledFunction;
 use crate::bytecode::executable_data::RareExecutableData;
+use crate::bytecode::executable_data::TemplateStrings;
 use crate::bytecode::instruction::typed as op;
 use crate::bytecode::operand::*;
 use crate::bytecode::source_map::SourceOffset;
@@ -1872,7 +1873,8 @@ impl Generator<'_> {
         let variable_name_count = scope.locals.len() + scope.parameters.len();
         let other_tables_size = self.context.names.room_for_tables()
             + SliceBlock::room_for::<ak::Utf16FlyString>(variable_name_count)
-            + SliceBlock::room_for::<LocalVariableMetadata>(scope.locals.len());
+            + SliceBlock::room_for::<LocalVariableMetadata>(scope.locals.len())
+            + SliceBlock::room_for::<TemplateStrings>(self.template_strings.len());
         let (assembled, mut block) = self.finish_stream(other_tables_size);
         let flags = self.context.scope.flags;
         // A default derived constructor returns the object from super() directly.
@@ -1967,7 +1969,7 @@ impl Generator<'_> {
                 strict_ranges: assembled.strict_ranges,
                 string_table,
                 binding_names: assembled.binding_names,
-                template_object_cache_count: self.template_object_cache_count,
+                template_strings: block.slice(self.template_strings.drain(..)),
                 object_property_iterator_cache_count: self.object_property_iterator_cache_count,
                 environment_layouts: link_block.slice(context.environment_layouts.drain(..)),
             }

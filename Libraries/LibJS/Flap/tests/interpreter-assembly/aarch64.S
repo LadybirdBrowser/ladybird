@@ -16705,77 +16705,28 @@ asm_handler_GetTemplateObject:
     mov x0, x20
     sub w1, w21, w26
     str w1, [x28, #64]
-    add x9, sp, #0
-    ldrb w10, [x21, #3]
-    lsl x10, x10, #3
-    add x10, x10, #39
-    and x10, x10, #0xfffffffffffffff0
-    sub x14, x9, x10
-    ldr x12, [x20, #40]
-    mov w13, #32768
-    add x12, x12, x13
-    cmp x14, x12
-    b.hs .Lasm_GetTemplateObject.values_allocate_1
-    mov x0, x20
-    sub w1, w21, w26
-    bl CSYM(asm_slow_path_stack_overflow)
-    b .Lasm_GetTemplateObject.values_call_done_0
-.Lasm_GetTemplateObject.values_allocate_1:
-.Lasm_GetTemplateObject.values_probe_2:
-    sub x10, sp, #1, lsl #12
-    cmp x10, x14
-    b.ls .Lasm_GetTemplateObject.values_allocated_3
-    add sp, x10, #0
-    str xzr, [sp]
-    b .Lasm_GetTemplateObject.values_probe_2
-.Lasm_GetTemplateObject.values_allocated_3:
-    add sp, x14, #0
-    str x9, [sp]
-    mov w9, #0
-    ldrb w10, [x21, #3]
-    add x14, sp, #24
-    add x3, x21, #8
-.Lasm_GetTemplateObject.array_value_next_4:
-    cmp x9, x10
-    b.hs .Lasm_GetTemplateObject.array_values_end_6
-    ldrb w12, [x3, x9]
-    ldr x11, [x27, x12, lsl #3]
-.Lasm_GetTemplateObject.array_value_ready_5:
-    str x11, [x14, x9, lsl #3]
-    add x9, x9, #1
-    b .Lasm_GetTemplateObject.array_value_next_4
-.Lasm_GetTemplateObject.array_values_end_6:
     mov x0, x20
     sub w1, w21, w26
     mov x2, x21
-    add x3, sp, #16
     bl CSYM(asm_slow_path_get_template_object)
-    tbnz x0, #63, .Lasm_GetTemplateObject.values_exceptional_outputs_8
-    tbz x0, #32, .Lasm_GetTemplateObject.values_exceptional_outputs_8
-    ldrb w12, [x21, #1]
-    ldr x11, [sp, #16]
-    str x11, [x27, x12, lsl #3]
-.Lasm_GetTemplateObject.skip_output_value_9:
-    ldr x9, [sp]
-    add sp, x9, #0
+    tbnz x0, #63, .Lasm_GetTemplateObject.scalar_result_done_0
+    tbz x0, #32, .Lasm_GetTemplateObject.scalar_result_done_0
+    ldrb w9, [x21, #1]
+    str x1, [x27, x9, lsl #3]
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
     br x10
-.Lasm_GetTemplateObject.values_exceptional_outputs_8:
-.Lasm_GetTemplateObject.values_restore_stack_7:
-    ldr x9, [sp]
-    add sp, x9, #0
-.Lasm_GetTemplateObject.values_call_done_0:
+.Lasm_GetTemplateObject.scalar_result_done_0:
     tbz x0, #63, 1f
     b .Lexit
 1:
-    tbz x0, #32, .Lasm_GetTemplateObject.slow_path_transfer_10
+    tbz x0, #32, .Lasm_GetTemplateObject.slow_path_transfer_1
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
     br x10
-.Lasm_GetTemplateObject.slow_path_transfer_10:
+.Lasm_GetTemplateObject.slow_path_transfer_1:
     ldr x28, [x20]
     ldr x9, [x28, #88]
     ldr x26, [x9, #40]

@@ -20,6 +20,7 @@ use crate::bytecode::constant_fold::constant_to_string;
 use crate::bytecode::executable_data::PendingClassBlueprint;
 use crate::bytecode::executable_data::PendingClassElement;
 use crate::bytecode::executable_data::PendingLiteralValue;
+use crate::bytecode::executable_data::TemplateString;
 use crate::bytecode::instruction::typed as op;
 use crate::bytecode::operand::*;
 use crate::bytecode::source_map::SourceOffset;
@@ -458,37 +459,42 @@ impl Generator<'_> {
         self.put(op::Return { value: dst });
     }
 
+    fn template_string(&mut self, element: NodeId) -> TemplateString {
+        let tree = self.tree;
+        let cooked = tree
+            .template_chunk_text(element, EscapeMode::TaggedTemplate)
+            .map(|text| match text {
+                StringLiteralText::Source(text) => self.intern_string_text(text),
+                StringLiteralText::Processed(value) => {
+                    self.intern_string_text(crate::utf16::Utf16View::of_string(&value))
+                }
+            });
+        let units = tree.template_chunk_units(element);
+        let raw = if units.code_units().any(|unit| unit == u16::from(b'\r')) {
+            self.intern_string_text(crate::utf16::Utf16View::of_string(&raw_template_value(units)))
+        } else {
+            self.intern_string_text(units)
+        };
+        TemplateString { cooked, raw }
+    }
+
     /// The arguments that a tag of a template gets: the object of its strings and then its substitutions, on the stack.
     fn sweep_template_of_tag(&mut self, template: NodeId, first_row: usize) -> Result<(), OutOfStack> {
         let tree = self.tree;
         let elements = tree.node_list(tree.node_a(template));
-        let mut strings = Vec::with_capacity(elements.len() + 1);
-        for element in elements.iter().step_by(2) {
-            let value = match tree.template_chunk_text(element, EscapeMode::TaggedTemplate) {
-                Some(StringLiteralText::Source(text)) => self.add_constant_string_view(text),
-                Some(StringLiteralText::Processed(value)) => self.context.constants.add_string(value),
-                None => self.context.constants.add_undefined(),
-            };
-            strings.push(value);
-        }
-        for element in elements.iter().step_by(2) {
-            let units = tree.template_chunk_units(element);
-            strings.push(if units.code_units().any(|unit| unit == u16::from(b'\r')) {
-                self.context.constants.add_string(raw_template_value(units))
-            } else {
-                self.add_constant_string_view(units)
-            });
-        }
         let first_temporary = self.next_temporary();
         let dst = self.temporary();
-        let cache = self.next_template_object_cache();
-        let strings_are_in_array = self.fit_operand_list(&mut strings);
-        self.put(op::GetTemplateObject {
-            dst,
-            strings_are_in_array,
-            cache,
-            strings: &strings,
-        });
+        // NB: Every entry of the table gets a template object cache.
+        if !self.is_stream_dead() {
+            let strings = elements
+                .iter()
+                .step_by(2)
+                .map(|element| self.template_string(element))
+                .collect();
+            let site = u32_from_usize(self.template_strings.len());
+            self.template_strings.push(strings);
+            self.put(op::GetTemplateObject { dst, site });
+        }
         self.push_value(dst, first_temporary);
         let mut row = first_row;
         for (index, element) in elements.iter().enumerate() {

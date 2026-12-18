@@ -1642,7 +1642,7 @@ impl Executable {
         // NB: The code compiles the same every time, so it creates as many functions and has as many template objects.
         let flushed_code = flushed_code.filter(|flushed_code| {
             let fits = flushed_code.shared_function_data.len() == data.shared_function_data.len()
-                && flushed_code.template_object_caches.len() == data.template_object_cache_count() as usize;
+                && flushed_code.template_object_caches.len() == data.template_strings().len();
             debug_assert!(fits, "flushed code compiles to the same functions and template objects");
             fits
         });
@@ -1748,7 +1748,7 @@ impl Executable {
         let constants = tables.slice(data.constants.iter().map(|constant| constant_value(vm, constant)));
         let template_object_caches: ThinSlice<Gc<TemplateObjectCache>> = match template_object_caches {
             Some(caches) => caches.iter().copied().collect(),
-            None => (0..data.template_object_cache_count())
+            None => (0..data.template_strings().len())
                 .map(|_| TemplateObjectCache::create(vm))
                 .collect(),
         };

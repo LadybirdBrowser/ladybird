@@ -16297,77 +16297,30 @@ asm_handler_AsyncDisposeResourcesStep_cold_end:
 .p2align 4
 asm_handler_GetTemplateObject:
     mov DWORD PTR [rbx + -72], r13d
-    lea rcx, [r14 + r13]
-    mov r11, rsp
-    movzx r10d, BYTE PTR [rcx + 3]
-    shl r10, 3
-    add r10, 39
-    and r10, -16
-    mov rax, rsp
-    sub rax, r10
-    mov rdx, QWORD PTR [rbp - 48]
-    mov rdx, QWORD PTR [rdx + 40]
-    add rdx, 32768
-    cmp rax, rdx
-    jae .Lasm_GetTemplateObject.values_allocate_1
+    lea r11, [r14 + r13]
     mov rdi, QWORD PTR [rbp - 48]
     mov esi, r13d
     lea rdx, [r14 + r13]
-    call CSYM(asm_slow_path_stack_overflow)
-    jmp .Lasm_GetTemplateObject.values_call_done_0
-.Lasm_GetTemplateObject.values_allocate_1:
-.Lasm_GetTemplateObject.values_probe_2:
-    lea r10, [rsp - 4096]
-    cmp r10, rax
-    jbe .Lasm_GetTemplateObject.values_allocated_3
-    mov rsp, r10
-    mov QWORD PTR [rsp], 0
-    jmp .Lasm_GetTemplateObject.values_probe_2
-.Lasm_GetTemplateObject.values_allocated_3:
-    mov rsp, rax
-    mov QWORD PTR [rsp], r11
-    mov r11d, 0
-    movzx r10d, BYTE PTR [rcx + 3]
-.Lasm_GetTemplateObject.array_value_next_4:
-    cmp r11, r10
-    jae .Lasm_GetTemplateObject.array_values_end_6
-    movzx edx, BYTE PTR [rcx + r11 + 8]
-    mov rax, QWORD PTR [rbx + rdx * 8]
-.Lasm_GetTemplateObject.array_value_ready_5:
-    mov QWORD PTR [rsp + r11 * 8 + 24], rax
-    add r11, 1
-    jmp .Lasm_GetTemplateObject.array_value_next_4
-.Lasm_GetTemplateObject.array_values_end_6:
-    mov rdi, QWORD PTR [rbp - 48]
-    mov esi, r13d
-    lea rdx, [r14 + r13]
-    lea rcx, [rsp + 16]
     call CSYM(asm_slow_path_get_template_object)
     test rax, rax
-    js .Lasm_GetTemplateObject.values_exceptional_outputs_8
+    js .Lasm_GetTemplateObject.scalar_result_done_0
     bt rax, 32
-    jnc .Lasm_GetTemplateObject.values_exceptional_outputs_8
+    jnc .Lasm_GetTemplateObject.scalar_result_done_0
     lea rcx, [r14 + r13]
     movzx r10d, BYTE PTR [rcx + 1]
-    mov r11, QWORD PTR [rsp + 16]
-    mov QWORD PTR [rbx + r10 * 8], r11
-.Lasm_GetTemplateObject.skip_output_value_9:
-    mov rsp, QWORD PTR [rsp]
+    mov QWORD PTR [rbx + r10 * 8], rdx
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
-.Lasm_GetTemplateObject.values_exceptional_outputs_8:
-.Lasm_GetTemplateObject.values_restore_stack_7:
-    mov rsp, QWORD PTR [rsp]
-.Lasm_GetTemplateObject.values_call_done_0:
+.Lasm_GetTemplateObject.scalar_result_done_0:
     test rax, rax
     js .Lexit
     bt rax, 32
-    jnc .Lasm_GetTemplateObject.slow_path_transfer_10
+    jnc .Lasm_GetTemplateObject.slow_path_transfer_1
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
-.Lasm_GetTemplateObject.slow_path_transfer_10:
+.Lasm_GetTemplateObject.slow_path_transfer_1:
     mov rcx, QWORD PTR [rbp - 48]
     mov rbx, QWORD PTR [rcx]
     add rbx, 136

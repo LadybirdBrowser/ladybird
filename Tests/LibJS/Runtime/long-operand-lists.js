@@ -48,6 +48,19 @@ test("template objects with more strings than an instruction can hold", () => {
     expect(f(2)).toBe(f(2));
 });
 
+test("tagged templates with more substitutions than an instruction can hold", () => {
+    const substitutions = range(250)
+        .map(index => `\${x + ${index}}`)
+        .join("");
+    const tag = "function tag(strings, ...values) { return [this, values]; }";
+    const f = compile("x", `${tag} const o = { tag }; return o.tag\`${substitutions}\`;`);
+    const [thisValue, values] = f(1);
+    expect(Object.keys(thisValue)).toEqual(["tag"]);
+    expect(values.length).toBe(250);
+    expect(values[0]).toBe(1);
+    expect(values[249]).toBe(250);
+});
+
 test("object rest with more excluded names than an instruction can hold", () => {
     const names = range(250).map(index => `p${index}`);
     const f = compile("o", `const { ${names.join(",")}, ...rest } = o; return rest;`);
