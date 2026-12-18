@@ -3112,7 +3112,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "ElementClassVtables".to_string(),
         "NodeClassFacts".to_string(),
         "ElementObjectHooks".to_string(),
-        "EventListenerList".to_string(),
         "EventCore".to_string(),
         "EventHooks".to_string(),
         "InsertionKind".to_string(),
