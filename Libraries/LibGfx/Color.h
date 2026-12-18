@@ -132,24 +132,6 @@ public:
         }
     }
 
-    constexpr void set_red(u8 value)
-    {
-        m_value &= 0xff00ffff;
-        m_value |= value << 16;
-    }
-
-    constexpr void set_green(u8 value)
-    {
-        m_value &= 0xffff00ff;
-        m_value |= value << 8;
-    }
-
-    constexpr void set_blue(u8 value)
-    {
-        m_value &= 0xffffff00;
-        m_value |= value;
-    }
-
     constexpr Color with_alpha(u8 alpha, AlphaType alpha_type = AlphaType::Unpremultiplied) const
     {
         Color color_with_alpha = Color(m_value);
@@ -201,15 +183,6 @@ public:
         };
     }
 
-    constexpr Color multiply(Color other) const
-    {
-        return Color(
-            red() * other.red() / 255,
-            green() * other.green() / 255,
-            blue() * other.blue() / 255,
-            alpha() * other.alpha() / 255);
-    }
-
     constexpr float distance_squared_to(Color other) const
     {
         int delta_red = other.red() - red();
@@ -223,60 +196,15 @@ public:
     double relative_luminance() const;
     double contrast_ratio(Color other) const;
 
-    constexpr Color sepia(float amount = 1.0f) const
-    {
-        auto blend_factor = 1.0f - amount;
-
-        auto r1 = 0.393f + 0.607f * blend_factor;
-        auto r2 = 0.769f - 0.769f * blend_factor;
-        auto r3 = 0.189f - 0.189f * blend_factor;
-
-        auto g1 = 0.349f - 0.349f * blend_factor;
-        auto g2 = 0.686f + 0.314f * blend_factor;
-        auto g3 = 0.168f - 0.168f * blend_factor;
-
-        auto b1 = 0.272f - 0.272f * blend_factor;
-        auto b2 = 0.534f - 0.534f * blend_factor;
-        auto b3 = 0.131f + 0.869f * blend_factor;
-
-        auto r = red();
-        auto g = green();
-        auto b = blue();
-
-        return Color(
-            clamp(lroundf(r * r1 + g * r2 + b * r3), 0, 255),
-            clamp(lroundf(r * g1 + g * g2 + b * g3), 0, 255),
-            clamp(lroundf(r * b1 + g * b2 + b * b3), 0, 255),
-            alpha());
-    }
-
     constexpr Color with_opacity(float opacity) const
     {
         VERIFY(opacity >= 0 && opacity <= 1);
         return with_alpha(static_cast<u8>(round(alpha() * opacity)));
     }
 
-    constexpr Color darkened(float amount = 0.5f) const
-    {
-        return Color(red() * amount, green() * amount, blue() * amount, alpha());
-    }
-
     constexpr Color lightened(float amount = 1.2f) const
     {
         return Color(min(255, (int)((float)red() * amount)), min(255, (int)((float)green() * amount)), min(255, (int)((float)blue() * amount)), alpha());
-    }
-
-    Vector<Color> shades(u32 steps, float max = 1.f) const;
-    Vector<Color> tints(u32 steps, float max = 1.f) const;
-
-    constexpr Color inverted() const
-    {
-        return Color(~red(), ~green(), ~blue(), alpha());
-    }
-
-    constexpr Color xored(Color other) const
-    {
-        return Color(((other.m_value ^ m_value) & 0x00ffffff) | (m_value & 0xff000000));
     }
 
     constexpr BGRA8888 value() const { return m_value; }
