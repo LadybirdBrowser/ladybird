@@ -4,8 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use core::cell::Cell;
-
 use libgc_api::Trace;
 
 use crate::gc::class::{GcCell, define_cell};
@@ -13,12 +11,13 @@ use crate::gc::gc_ref_cell::GcRefCell;
 use crate::interpreter::execution_context::OwnedExecutionContext;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::{CellHeader, Gc};
+use crate::layout::member::Member;
 use crate::layout::value::Value;
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Completion, CompletionType, ThrowCompletionOr};
-use crate::runtime::native_function::NativeFunction;
 use crate::runtime::promise::{Promise, PromiseState, promise_resolve};
 use crate::runtime::promise_jobs::PromiseJob;
+use crate::runtime::promise_reaction::{PromiseReactionHandlers, ThenFunctions};
 use crate::runtime::realm::Realm;
 use crate::runtime::special_property_cache::{self, SpecialPropertyKey};
 
@@ -27,10 +26,8 @@ use crate::runtime::special_property_cache::{self, SpecialPropertyKey};
 pub struct AsyncFunctionDriverWrapper {
     header: CellHeader,
     top_level_promise: Gc<Promise>,
-    current_promise: Cell<Option<Gc<Promise>>>,
     #[gc(owned = "the driver owns its context until the function completes or the driver dies")]
     context: GcRefCell<Option<OwnedExecutionContext>>,
-    on_settled: Cell<Option<Gc<NativeFunction>>>,
 }
 
 define_cell!(AsyncFunctionDriverWrapper, Other);
@@ -81,9 +78,7 @@ impl AsyncFunctionDriverWrapper {
         vm.heap().allocate(|_| Self {
             header: CellHeader::for_class(Self::CLASS),
             top_level_promise,
-            current_promise: Cell::new(None),
             context: GcRefCell::new(Some(vm.running_execution_context_ref().copy_for_suspension())),
-            on_settled: Cell::new(None),
         })
     }
 
@@ -133,7 +128,18 @@ impl AsyncFunctionDriverWrapper {
                         continue;
                     }
                 };
-                Self::perform_then(on_suspend(), vm, promise);
+                // 3. Let fulfilledClosure be a new Abstract Closure with parameters (value) that captures asyncContext and
+                //    performs the following steps when called:
+                // 4. Let onFulfilled be CreateBuiltinFunction(fulfilledClosure, 1, "", « »).
+                // 5. Let rejectedClosure be a new Abstract Closure with parameters (reason) that captures asyncContext and
+                //    performs the following steps when called:
+                // 6. Let onRejected be CreateBuiltinFunction(rejectedClosure, 1, "", « »).
+                // 7. Perform PerformPromiseThen(promise, onFulfilled, onRejected).
+                let handlers = PromiseReactionHandlers::AsyncFunctionAwait(Member::new(on_suspend()));
+                promise.perform_then_with(vm, ThenFunctions::OfAwait(handlers), None);
+
+                // NB: The caller pops the context. The job of the reaction resumes it in resume().
+                // 8. Return ? RunCallerContext(empty).
                 return;
             };
 
@@ -155,39 +161,6 @@ impl AsyncFunctionDriverWrapper {
         }
     }
 
-    fn perform_then(this: Gc<Self>, vm: &Vm, promise: Gc<Promise>) {
-        // 3. Let fulfilledClosure be a new Abstract Closure with parameters (value) that captures asyncContext and performs
-        //    the following steps when called:
-        // 5. Let rejectedClosure be a new Abstract Closure with parameters (reason) that captures asyncContext and performs
-        //    the following steps when called:
-        // OPTIMIZATION: The state of the awaited promise lets a single callback handle both reactions.
-        // 4. Let onFulfilled be CreateBuiltinFunction(fulfilledClosure, 1, "", « »).
-        // 6. Let onRejected be CreateBuiltinFunction(rejectedClosure, 1, "", « »).
-        if this.on_settled.get().is_none() {
-            let on_settled = NativeFunction::create_anonymous(
-                vm,
-                this,
-                |vm, &this: &Gc<Self>| {
-                    let promise = this
-                        .current_promise
-                        .take()
-                        .expect("an awaited promise settles the await");
-                    assert!(promise.state() != PromiseState::Pending);
-                    Self::resume(this, vm, vm.argument(0), promise.state() == PromiseState::Fulfilled)
-                },
-                1,
-            );
-            this.on_settled.set(Some(on_settled));
-        }
-        // 7. Perform PerformPromiseThen(promise, onFulfilled, onRejected).
-        this.current_promise.set(Some(promise));
-        let on_settled = Value::from_object(this.on_settled.get().expect("the settled function was just created"));
-        promise.perform_then(vm, on_settled, on_settled, None);
-
-        // NB: The caller pops the context. The next job resumes it in resume().
-        // 8. Return ? RunCallerContext(empty).
-    }
-
     fn schedule_resume(this: Gc<Self>, vm: &Vm, value: Value, fulfilled: bool) {
         let job = PromiseJob::ResumeAsyncFunction {
             driver: this,
@@ -195,6 +168,14 @@ impl AsyncFunctionDriverWrapper {
             fulfilled,
         };
         vm.host_enqueue_promise_job()(vm, job, vm.current_realm());
+    }
+
+    pub fn realm(&self) -> Option<Gc<Realm>> {
+        self.context
+            .borrow()
+            .as_ref()
+            .expect("the function is suspended")
+            .realm()
     }
 
     /// Runs the reaction of an await, in the async function's own frame.
