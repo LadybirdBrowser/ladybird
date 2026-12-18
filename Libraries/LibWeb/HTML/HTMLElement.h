@@ -105,11 +105,6 @@ public:
     //     form_value in Rust/src/dom/element_steps.rs.
     virtual Utf16String form_value() const { return optional_value_from_rust().value_or({}); }
 
-    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-form-reset-control
-    // NB: libweb_rust invokes the reset algorithm of an element, and calls this only for an element whose class
-    //     overrides it, see Rust/src/html/form_controls.rs.
-    virtual void reset_algorithm() { VERIFY_NOT_REACHED(); }
-
     virtual void clear_algorithm();
 
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#mutability
