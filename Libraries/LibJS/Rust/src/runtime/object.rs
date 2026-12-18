@@ -2055,7 +2055,7 @@ impl Object {
     }
 
     // 7.3.29 PrivateMethodOrAccessorAdd ( O, method ), https://tc39.es/ecma262/#sec-privatemethodoraccessoradd
-    pub fn private_method_or_accessor_add(&self, vm: &Vm, element: PrivateElement) -> ThrowCompletionOr<()> {
+    pub fn private_method_or_accessor_add(&self, vm: &Vm, element: &PrivateElement) -> ThrowCompletionOr<()> {
         // 1. Assert: method.[[Kind]] is either method or accessor.
         assert!(element.kind == PrivateElementKind::Method || element.kind == PrivateElementKind::Accessor);
         assert!((element.kind == PrivateElementKind::Accessor) == element.value.is_accessor());
@@ -2268,7 +2268,7 @@ impl Object {
         // 2. For each PrivateElement method of methods, do
         for index in 0..constructor.private_methods_count() {
             // a. Perform ? PrivateMethodOrAccessorAdd(O, method).
-            self.private_method_or_accessor_add(vm, constructor.private_method(index))?;
+            self.private_method_or_accessor_add(vm, &constructor.private_method(index))?;
         }
 
         // 3. Let fields be the value of constructor.[[Fields]].
