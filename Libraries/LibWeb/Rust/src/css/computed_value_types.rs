@@ -1249,10 +1249,13 @@ pub const SVG_PAINT_URL: u8 = 2;
 pub struct ComputedSvgPaint {
     /// One of `SVG_PAINT_NONE`, `SVG_PAINT_COLOR`, `SVG_PAINT_URL`.
     pub kind: u8,
-    pub url: ComputedStyleValueHandle,
     pub has_color: bool,
     pub color: StyleColor,
+    pub url: ComputedStyleValueHandle,
 }
+
+// The bytes and the color lead the handle so that they share its first eight bytes.
+const _: () = assert!(size_of::<ComputedSvgPaint>() == 24);
 
 /// One computed stroke-dasharray item: either a plain SVG number or a
 /// retained length-percentage value.
@@ -1274,21 +1277,23 @@ pub struct RetainedComputedSvgDashList {
 #[repr(C)]
 #[derive(Clone, PartialEq)]
 pub struct InheritedSVGValues {
+    // NB: The pointer-sized fields lead, then the four-byte ones, then the bytes, so that the group packs without padding.
     pub fill: ComputedSvgPaint,
     pub stroke: ComputedSvgPaint,
     pub marker_start: ComputedStyleValueHandle,
     pub marker_mid: ComputedStyleValueHandle,
     pub marker_end: ComputedStyleValueHandle,
-    pub fill_rule: u8,
-    pub clip_rule: u8,
-    pub fill_opacity: f32,
-    pub stroke_opacity: f32,
-    pub stroke_linecap: u8,
-    pub stroke_linejoin: u8,
     pub stroke_dasharray: RetainedComputedSvgDashList,
     pub stroke_dashoffset: ComputedStyleValueHandle,
-    pub stroke_miterlimit: f64,
     pub stroke_width: ComputedStyleValueHandle,
+    pub fill_opacity: f32,
+    pub stroke_opacity: f32,
+    /// Held as the f32 its one reader, the stroke style, uses.
+    pub stroke_miterlimit: f32,
+    pub fill_rule: u8,
+    pub clip_rule: u8,
+    pub stroke_linecap: u8,
+    pub stroke_linejoin: u8,
     pub color_interpolation: u8,
     pub color_interpolation_filters: u8,
     pub paint_order: [u8; 3],
@@ -1299,6 +1304,8 @@ pub struct InheritedSVGValues {
     pub dominant_baseline: u8,
     pub shape_rendering: u8,
 }
+
+const _: () = assert!(size_of::<InheritedSVGValues>() == 136);
 
 // Registered indices of the style groups the computed-values view reads,
 // pinned to the C++ StyleGroupIndex enum by static_asserts in
