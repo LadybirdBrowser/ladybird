@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="../../work-test.js"></script>
+<style>
+    span { color: var(--color); }
+</style>
+<main id="container"></main>
+<script>
+    test(() => {
+        internals.updateStyle();
+        const work = styleWork(() => {
+            container.innerHTML = `
+                <div style="--color: red"><span></span></div>
+                <div style="--color: red"><span></span></div>
+                <div style="--color: blue"><span></span></div>
+            `;
+        });
+
+        const shared = work.events.filter(event => event.event === "restyle" && event.outcome === "shared");
+        println(`shared: ${shared.map(event => event.element.replace(/@\d+$/, "")).join(", ")}`);
+
+        const rows = container.children;
+        function report() {
+            for (const row of rows)
+                println(getComputedStyle(row.firstChild).color);
+        }
+        report();
+        rows[1].style.setProperty("--color", "green");
+        report();
+        rows[0].setAttribute("style", "--color: blue");
+        report();
+    });
+</script>
