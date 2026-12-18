@@ -18,7 +18,6 @@
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/Scripting/Agent.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/StructuredSerialize.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WindowOrWorkerGlobalScope.h>
@@ -159,13 +158,11 @@ void web_bindings_environment_settings_object_api_base_url(HTML::EnvironmentSett
 double web_bindings_environment_settings_object_current_wall_time(HTML::EnvironmentSettingsObject*);
 void web_bindings_environment_settings_object_parse_url(HTML::EnvironmentSettingsObject*, FlatPtr url, void* parsed_url, void (*on_url)(void*, URL::FFI::RustUrl const*));
 void web_bindings_environment_settings_object_encoding_parse_url(HTML::EnvironmentSettingsObject*, FlatPtr url, void* parsed_url, void (*on_url)(void*, URL::FFI::RustUrl const*));
-void web_bindings_with_temporary_execution_context(HTML::EnvironmentSettingsObject*, bool callbacks_enabled, void* context, void (*steps)(void*));
 bool web_bindings_wrappable_implements_interface(Wrappable*, u16 interface_name);
 HTML::WindowProxy* web_bindings_window_proxy_in_world(HTML::WindowProxy* window_proxy, WrapperWorld* wrapper_world);
 bool web_bindings_a_require_trusted_types_for_directive_was_made();
 void* web_bindings_element_attribute_map(void* element);
 void* web_bindings_relevant_settings_object_of_node_document(void* node);
-void* web_bindings_node_document(void* node);
 size_t web_bindings_encoding_parse_and_serialize_url_relative_to_node_document(void* node, size_t url);
 u8 web_bindings_take_hook_exception(DOM::RustFFI::HookException* exception, u8* simple_exception_type, FlatPtr* message, WebIDL::DOMException** dom_exception);
 bool web_bindings_extract_an_origin(Wrappable* wrappable, void* ctx, void (*on_origin)(void*, URL::FFI::FfiOrigin const*));
@@ -192,11 +189,6 @@ void* web_bindings_relevant_settings_object_of_node_document(void* node)
 {
     auto& document = static_cast<DOM::Node*>(static_cast<GC::Cell*>(node))->document();
     return &document.relevant_settings_object();
-}
-
-void* web_bindings_node_document(void* node)
-{
-    return static_cast<GC::Cell*>(&static_cast<DOM::Node*>(static_cast<GC::Cell*>(node))->document());
 }
 
 size_t web_bindings_encoding_parse_and_serialize_url_relative_to_node_document(void* node, size_t url)
@@ -566,12 +558,6 @@ void web_bindings_environment_settings_object_encoding_parse_url(HTML::Environme
 void web_bindings_set_has_pending_activity(HTML::EnvironmentSettingsObject* settings_object, DOM::EventTarget* event_target, bool has_pending_activity)
 {
     HTML::global_window_or_worker_global_scope(*settings_object).set_has_pending_activity(*event_target, has_pending_activity);
-}
-
-void web_bindings_with_temporary_execution_context(HTML::EnvironmentSettingsObject* settings_object, bool callbacks_enabled, void* context, void (*steps)(void*))
-{
-    HTML::TemporaryExecutionContext execution_context { *settings_object, callbacks_enabled ? HTML::TemporaryExecutionContext::CallbacksEnabled::Yes : HTML::TemporaryExecutionContext::CallbacksEnabled::No };
-    steps(context);
 }
 
 bool web_bindings_wrappable_implements_interface(Wrappable* wrappable, u16 interface_name)

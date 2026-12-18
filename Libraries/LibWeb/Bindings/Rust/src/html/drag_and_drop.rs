@@ -31,7 +31,6 @@ use crate::bindings::dom_node::DomNode;
 use crate::bindings::event_target::{current_high_resolution_time_of_node_document, web_bindings_dispatch_event};
 use crate::bindings::interface::{Ref, cell_into_abi};
 use crate::bindings::lent_string::LentUtf16String;
-use crate::bindings::services::web_bindings_node_document;
 use crate::dom::event::EventInterface;
 use crate::ui_events::mouse_event::{
     MODIFIER_ALT, MODIFIER_CTRL, MODIFIER_META, MODIFIER_SHIFT, MouseEvent, MouseEventData,
@@ -744,8 +743,9 @@ pub unsafe extern "C" fn web_html_start_drag_and_drop(
     drag_data_store.set_default_feedback(
         source_node.and_then(|element| DragImage::default_feedback_of(element, (drag_origin_x, drag_origin_y))),
     );
-    // SAFETY: The source node is live, and LibWeb returns its live node document.
-    let feedback_document = source_node.and_then(|node| dom_node(unsafe { web_bindings_node_document(node.as_ptr()) }));
+    // SAFETY: The source node is live, and the operation keeps its node document alive before anything calls into C++.
+    let feedback_document =
+        source_node.map(|node| unsafe { DomNode::from_cell(dom_bindings::node_document(cx, node.cell())) });
 
     let operation = DRAG_AND_DROP_OPERATION_CLASS.allocate(vm, |_| DragAndDropOperation {
         drag_data_store: RefCell::new(Some(drag_data_store)),
