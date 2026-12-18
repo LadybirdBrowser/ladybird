@@ -1,0 +1,9 @@
+Ladybird lets the Compositor and media processes start while the
+probe is still running. A late report can change the features the
+Compositor uses. Chromium’s GpuDataManagerImplPrivate::UpdateGpuInfo
+calls NotifyGpuInfoUpdate to tell observers about GPU changes.
+
+Gecko’s GfxInfo::GetData reports a fallback to software rendering
+when ManageChildProcess fails to collect the GLX test results. In
+WebKit, GPUProcessProxy::didBecomeUnresponsive terminates the GPU
+process. This comparison is based on source code alone.
