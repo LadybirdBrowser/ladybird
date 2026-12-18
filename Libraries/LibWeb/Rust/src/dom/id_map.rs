@@ -18,7 +18,6 @@
 //! meant to outlive its element.
 
 use core::cell::Cell;
-use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16StringUnits;
@@ -443,6 +442,29 @@ pub unsafe extern "C" fn rust_dom_elements_with_id(
     }
 }
 
+/// An element of the connected tree whose root is `root` whose ID is `id`, if there is one, and how many such elements
+/// there are.
+pub(crate) fn element_with_id(root: NodeRef, id: &ak::Utf16FlyString) -> (Option<NodeRef>, usize) {
+    // SAFETY: The string lives for the call.
+    let hash = unsafe { string_hash(id.raw_identity()) };
+    element_with_id_units(root, hash, id.as_units())
+}
+
+fn element_with_id_units(root: NodeRef, hash: u32, units: Utf16StringUnits<'_>) -> (Option<NodeRef>, usize) {
+    let Some(entry) = id_map_of(&root).map().and_then(|map| map.find(hash, units)) else {
+        return (None, 0);
+    };
+    let mut element = None;
+    let mut count = 0;
+    for weak in &entry.elements {
+        if let Some(live) = weak.get() {
+            element.get_or_insert(live);
+            count += 1;
+        }
+    }
+    (element, count)
+}
+
 /// An element of the connected tree whose root is `root` whose ID is the string whose raw word is `id`, or null if there
 /// is none, and in `count`, how many such elements there are.
 ///
@@ -456,61 +478,20 @@ pub unsafe extern "C" fn rust_dom_element_with_id(root: &NodeCell, id: usize, co
     let (_, root) = unsafe { main_thread_and_node(root) };
     // SAFETY: The string lives for the call.
     let units = unsafe { ak::utf16_string_units(&id) };
-    *count = 0;
     // SAFETY: The string lives for the call.
     let hash = unsafe { string_hash(id) };
-    let Some(entry) = id_map_of(&root).map().and_then(|map| map.find(hash, units)) else {
-        return core::ptr::null();
-    };
-    let mut element = None;
-    for weak in &entry.elements {
-        if let Some(live) = weak.get() {
-            element.get_or_insert(live);
-            *count += 1;
-        }
-    }
+    let (element, element_count) = element_with_id_units(root, hash, units);
+    *count = element_count;
     element.map_or(core::ptr::null(), |element| element.cell() as *const NodeCell)
 }
 
-/// Calls `callback` with `context` and the raw word of each ID of an element of the connected tree whose root is
-/// `root`, in no particular order.
-///
-/// # Safety
-///
-/// The root must be a live document or shadow root, `callback` must not change the tree or the IDs of its elements, and
-/// the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_for_each_id(
-    root: &NodeCell,
-    context: *mut c_void,
-    callback: unsafe extern "C" fn(context: *mut c_void, id: usize),
-) {
-    // SAFETY: Guaranteed by the caller.
-    let (_, root) = unsafe { main_thread_and_node(root) };
+/// Calls `callback` with the raw word of each ID of an element of the connected tree whose root is `root`, in no
+/// particular order. The callback must not change the tree or the IDs of its elements.
+pub(crate) fn for_each_id(root: NodeRef, mut callback: impl FnMut(usize)) {
     let Some(map) = id_map_of(&root).map() else {
         return;
     };
     for entry in &map.entries {
-        // SAFETY: Guaranteed by the caller.
-        unsafe { callback(context, entry.id.raw_identity()) };
+        callback(entry.id.raw_identity());
     }
-}
-
-/// Whether an element of the connected tree whose root is `root` has the ID whose raw word is `id`.
-///
-/// # Safety
-///
-/// The root must be a live document or shadow root, the string live for the call, and the call must be made on the
-/// main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_has_element_with_id(root: &NodeCell, id: usize) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (_, root) = unsafe { main_thread_and_node(root) };
-    // SAFETY: The string lives for the call.
-    let units = unsafe { ak::utf16_string_units(&id) };
-    // SAFETY: The string lives for the call.
-    let hash = unsafe { string_hash(id) };
-    id_map_of(&root)
-        .map()
-        .is_some_and(|map| map.find(hash, units).is_some())
 }

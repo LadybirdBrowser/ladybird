@@ -3960,6 +3960,9 @@ extern "C" void web_html_issue_speculative_fetch(Node* document, RustFFI::Specul
 // Defined in Bindings/Rust/src/dom/collection.rs.
 extern "C" Bindings::RustInterfaceCell* web_dom_create_collection(Node* root, RustFFI::CollectionScope, RustFFI::CollectionFilter, u8 flags, size_t name);
 
+// Defined in Bindings/Rust/src/bindings/wrapper.rs.
+extern "C" void web_bindings_invalidate_property_lookup_caches_of_main_world_wrapper(Node*);
+
 // Defined in Bindings/Rust/src/dom/dom_token_list.rs.
 extern "C" {
 void* web_dom_token_list_create_reflected(Node* element, RustFFI::TokenListAttribute);
@@ -4012,6 +4015,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .create_range = RustDOMHooks::create_range,
     .ensure_rare_data = RustDOMHooks::ensure_rare_data,
     .create_collection = web_dom_create_collection,
+    .invalidate_property_lookup_caches_of_main_world_wrapper = web_bindings_invalidate_property_lookup_caches_of_main_world_wrapper,
     .mutation_side_effects = RustDOMHooks::mutation_side_effects,
     .enqueue_mutation_records = RustDOMHooks::enqueue_mutation_records,
     .transient_registered_observer_added = RustDOMHooks::transient_registered_observer_added,

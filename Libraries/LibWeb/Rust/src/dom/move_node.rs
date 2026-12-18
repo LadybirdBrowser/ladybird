@@ -34,6 +34,7 @@ use super::tree::shadow_including_inclusive_descendants;
 use super::tree_version::bump_dom_tree_version;
 use crate::html::custom_element_reactions::enqueue_a_custom_element_callback_reaction;
 use crate::html::custom_element_registry::LifecycleCallback;
+use crate::html::named_properties;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -204,11 +205,15 @@ pub(crate) fn move_node(
 
     // NB: The elements with IDs of a subtree that moves within a connected document move between the maps of elements
     //     by ID of the trees it moves between, see id_map.rs.
+    // NB: So do the potentially named elements of the document, see html/named_properties.rs.
     if node.is_connected() {
         let new_root = node.root();
+        let mut moved_named_elements = named_properties::MovedElements::default();
         for inclusive_descendant in shadow_including_inclusive_descendants(node) {
             id_map::element_moved(main_thread, inclusive_descendant, old_parent_root, new_root);
+            moved_named_elements.note(main_thread, inclusive_descendant);
         }
+        moved_named_elements.finish(main_thread, node.document());
     }
 
     crate::css::style::arrival_walk::record_node_moved(main_thread, node, old_parent, new_parent);

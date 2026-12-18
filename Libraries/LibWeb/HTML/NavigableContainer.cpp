@@ -756,13 +756,15 @@ enum class NavigableContainerSteps : u8 {
     ContentDocument,
     ContentWindow,
     GetSVGDocument,
+    ContentNavigable,
+    ContentNavigableActiveWindowProxy,
 };
 
 extern "C" {
 
 WEB_API void* web_html_navigable_container_steps(DOM::Node&, NavigableContainerSteps);
 
-// Returns the document, or the WindowProxy, or null.
+// Returns the document, or the WindowProxy, or the content navigable, or null.
 void* web_html_navigable_container_steps(DOM::Node& node, NavigableContainerSteps steps)
 {
     auto& container = static_cast<NavigableContainer&>(node);
@@ -774,6 +776,10 @@ void* web_html_navigable_container_steps(DOM::Node& node, NavigableContainerStep
     }
     case NavigableContainerSteps::GetSVGDocument:
         return const_cast<DOM::Document*>(container.get_svg_document());
+    case NavigableContainerSteps::ContentNavigable:
+        return container.content_navigable().ptr();
+    case NavigableContainerSteps::ContentNavigableActiveWindowProxy:
+        return container.content_navigable()->active_window_proxy().ptr();
     }
     VERIFY_NOT_REACHED();
 }

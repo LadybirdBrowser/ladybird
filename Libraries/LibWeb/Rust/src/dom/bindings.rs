@@ -246,6 +246,7 @@ use crate::html::label;
 use crate::html::legend;
 use crate::html::marquee;
 pub use crate::html::media::MediaException;
+use crate::html::named_properties;
 use crate::html::option;
 pub use crate::html::option::OptionMember;
 use crate::html::options_collection;
@@ -5223,6 +5224,72 @@ pub unsafe fn form_element_named_item<'a>(
         form::NamedItem::Many { images: true } => FormNamedItem::Many(CollectionFilter::NamedFormImages),
         form::NamedItem::Many { images: false } => FormNamedItem::Many(CollectionFilter::NamedFormControls),
     }
+}
+
+/// What the named property of a document or a window with a name is, of the elements that it can be.
+pub enum NamedElement<'a> {
+    /// The only element with the name.
+    One(&'a NodeCell),
+    /// None or several, which an HTMLCollection rooted at the document whose filter is this finds.
+    Collection(CollectionFilter),
+}
+
+/// The named elements of the document with the name, which are in a document tree with the document as their root.
+/// https://html.spec.whatwg.org/multipage/dom.html#dom-document-nameditem
+///
+/// # Safety
+///
+/// As for collection_item().
+pub unsafe fn document_named_element<'a>(
+    cx: impl OnMainThread,
+    document: &'a NodeCell,
+    name: &ak::Utf16FlyString,
+) -> NamedElement<'a> {
+    let (main_thread, document_ref) = main_thread_and_node(cx, document);
+    match named_properties::document_named_elements(&main_thread, document_ref, name.as_units()) {
+        named_properties::NamedElements::One(element) => NamedElement::One(cell_of(document, element)),
+        named_properties::NamedElements::NoneOrSeveral => {
+            NamedElement::Collection(CollectionFilter::NamedElementsOfDocument)
+        }
+    }
+}
+
+/// The elements among the named objects of the window whose associated Document is the document with the name.
+/// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-nameditem-filter
+///
+/// # Safety
+///
+/// As for collection_item().
+pub unsafe fn window_named_element<'a>(
+    cx: impl OnMainThread,
+    document: &'a NodeCell,
+    name: &ak::Utf16FlyString,
+) -> NamedElement<'a> {
+    let (main_thread, document_ref) = main_thread_and_node(cx, document);
+    match named_properties::window_named_elements(&main_thread, document_ref, name) {
+        named_properties::NamedElements::One(element) => NamedElement::One(cell_of(document, element)),
+        named_properties::NamedElements::NoneOrSeveral => {
+            NamedElement::Collection(CollectionFilter::NamedElementsOfWindow)
+        }
+    }
+}
+
+/// The supported property names of the document.
+/// https://html.spec.whatwg.org/multipage/dom.html#dom-document-nameditem
+pub fn document_supported_property_names(cx: impl OnMainThread, document: &NodeCell) -> Vec<ak::Utf16FlyString> {
+    let (main_thread, document) = main_thread_and_node(cx, document);
+    named_properties::supported_property_names(&main_thread, document)
+}
+
+/// Whether the name is a supported property name of the document.
+/// https://html.spec.whatwg.org/multipage/dom.html#dom-document-nameditem
+pub fn document_is_supported_property_name(
+    cx: impl OnMainThread,
+    document: &NodeCell,
+    name: &ak::Utf16FlyString,
+) -> bool {
+    let (main_thread, document) = main_thread_and_node(cx, document);
+    named_properties::is_supported_property_name(&main_thread, document, name.as_units())
 }
 
 /// Whether the element has either an id attribute or a name attribute equal to `name`.

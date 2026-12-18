@@ -21,6 +21,7 @@ use super::element_tree_positions::ElementTreePositionsField;
 use super::event_target::EventTargetMember;
 use super::id_map::IdMapField;
 use super::node_ref::NodeRef;
+use super::slots::NodeListField;
 use super::strings::FlyStringField;
 use super::strings::OptionalStringField;
 use super::strings::StringField;
@@ -702,6 +703,8 @@ pub struct DocumentCore {
     /// The Picture-in-Picture element of the document, which C++ sets.
     /// https://w3c.github.io/picture-in-picture/#picture-in-picture-element
     picture_in_picture_element: ElementMember,
+    /// The potentially named elements of the document, in tree order, see html/named_properties.rs.
+    potentially_named_elements: NodeListField,
 }
 
 /// The number of attribute types whose changes DocumentCore counts for the collections.
@@ -715,7 +718,7 @@ const _: () = assert!(
 );
 // NB: The unload counter, the depth of document.write() calls, the open flags and the visibility state take what was
 //     padding.
-const _: () = assert!(size_of::<DocumentCore>() == 264);
+const _: () = assert!(size_of::<DocumentCore>() == 280);
 
 impl DocumentCore {
     pub(super) const CURRENT_SCRIPT_OFFSET: usize = core::mem::offset_of!(DocumentCore, current_script);
@@ -776,6 +779,7 @@ impl DocumentCore {
             style_environment_version: Cell::new(0),
             style_scope: StyleScopeField::new(),
             picture_in_picture_element: ElementMember::new(None),
+            potentially_named_elements: NodeListField::new(),
         }
     }
 
@@ -814,6 +818,13 @@ impl DocumentCore {
         // SAFETY: Nothing reads the editing state of a document that is being destroyed.
         unsafe { self.editing.release() };
         self.parser_end_state.set(None);
+        self.potentially_named_elements.free();
+    }
+
+    /// The potentially named elements of the document, see html/named_properties.rs.
+    #[inline(always)]
+    pub(crate) fn potentially_named_elements(&self) -> &NodeListField {
+        &self.potentially_named_elements
     }
 
     /// The cell of the selection associated with the document, whatever its browsing context.

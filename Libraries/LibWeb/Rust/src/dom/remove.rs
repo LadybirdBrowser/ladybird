@@ -33,6 +33,7 @@ use super::tree_version::bump_dom_tree_version;
 use super::tree_version::dom_tree_version;
 use crate::html::custom_element_reactions::enqueue_a_custom_element_callback_reaction;
 use crate::html::custom_element_registry::LifecycleCallback;
+use crate::html::named_properties;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -323,6 +324,7 @@ fn run_removing_steps_for_subtree(
                     links::settle_root(descendant, old_root, root);
                     descendant.core().set_is_connected(false);
                     id_map::element_disconnected(main_thread, descendant, parent_root);
+                    named_properties::element_disconnected(main_thread, descendant);
                 }
             }
         }

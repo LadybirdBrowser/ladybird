@@ -39,6 +39,7 @@ use crate::bindings::dom_node::{DomNode, throw_hook_exception};
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::define_to_string_tag;
 use crate::bindings::realm_data::wrapper_world_of;
+use crate::bindings::world::with_call_context;
 use crate::bindings::world_boundary::verify_value_is_of_world_of_realm;
 use crate::bindings::wrapper::{
     preserve_wrapper, preserve_wrapper_after_adding_an_own_property, web_bindings_preserve_identity_of_platform_object,
@@ -340,11 +341,8 @@ fn named_item_value(info: &LegacyPlatformObjectInfo, wrapper: Gc<Object>, name: 
     let Some(named_item_value) = info.named_item_value else {
         // NB: The named properties of a document and of a form element are found here, as for no other interface
         //     implemented in C++.
-        if let Some(document) = wrappable_of(&wrapper).filter(|wrappable| {
-            // SAFETY: The wrapper keeps the object that it wraps alive.
-            unsafe { dom_bindings::node_class_id_of_wrappable(*wrappable) }.is_a(NodeClassId::Document)
-        }) {
-            return document_named_item_value(wrapper.shape().realm(), document, name);
+        if let Some(document) = DomNode::of_wrapper(&wrapper, NodeClassId::Document) {
+            return document_named_item_value(wrapper.shape().realm(), document.cell(), name);
         }
         if let Some(form) = DomNode::of_wrapper(&wrapper, NodeClassId::HTMLFormElement) {
             return form_named_item_value(wrapper.shape().realm(), form, name);
@@ -402,6 +400,18 @@ fn for_each_supported_property_name(
     wrapper: Gc<Object>,
     mut callback: impl FnMut(&Utf16FlyString) -> bool,
 ) {
+    // NB: libweb_rust works out the supported property names of a document.
+    if let Some(document) = DomNode::of_wrapper(&wrapper, NodeClassId::Document) {
+        let names = with_call_context(Vm::of_this_thread(), wrapper.shape().realm(), |cx| {
+            dom_bindings::document_supported_property_names(cx, document.cell())
+        });
+        for name in &names {
+            if !callback(name) {
+                return;
+            }
+        }
+        return;
+    }
     if let Some(wrappable) = wrappable_of(&wrapper) {
         let mut callback: &mut dyn FnMut(&Utf16FlyString) -> bool = &mut callback;
         // SAFETY: The wrapper keeps its wrappable alive, and the context is the callback that
@@ -423,6 +433,11 @@ fn for_each_supported_property_name(
 }
 
 fn is_supported_property_name(info: &LegacyPlatformObjectInfo, wrapper: Gc<Object>, name: &Utf16FlyString) -> bool {
+    if let Some(document) = DomNode::of_wrapper(&wrapper, NodeClassId::Document) {
+        return with_call_context(Vm::of_this_thread(), wrapper.shape().realm(), |cx| {
+            dom_bindings::document_is_supported_property_name(cx, document.cell(), name)
+        });
+    }
     if let Some(wrappable) = wrappable_of(&wrapper) {
         // SAFETY: The wrapper keeps its wrappable alive, and the name is live.
         return unsafe { web_bindings_wrappable_is_supported_property_name(wrappable.as_ptr(), name.raw_identity()) };

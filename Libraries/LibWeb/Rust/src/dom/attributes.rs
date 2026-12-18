@@ -81,6 +81,8 @@ use crate::dom::element::as_element;
 use crate::editing::history;
 use crate::html::custom_element_reactions::enqueue_an_attribute_changed_callback_reaction;
 use crate::html::input_attributes;
+use crate::html::named_properties;
+use crate::html::named_properties::ChangedAttribute;
 use crate::html::reflected_token_lists;
 use crate::stage::MainThread;
 use crate::svg::reflected_objects;
@@ -596,19 +598,31 @@ fn handle_attribute_changes_of(
     let keeps_id_and_classes = changed_element != ChangedElement::NewFromParserWithSharedList;
     if keeps_id_and_classes && value_changed && name_facts & LOCAL_NAME_IS_ID != 0 {
         let old_id = set_id(element, new_value);
+        // NB: Setting the ID an element already has, as an empty value does where it had none, moves nothing.
+        let new_id = element.element_core().expect("only an element has an ID").id();
+        let id_changed =
+            old_id.as_ref().map(ak::Utf16FlyString::raw_identity) != new_id.map(FlyStringField::raw_identity);
         if changed_element == ChangedElement::Any && element.is_connected() {
             id_map::element_id_changing(main_thread, element, old_value, new_value);
-        }
-        // NB: Setting the ID an element already has, as an empty value does where it had none, moves nothing.
-        if style_engine_hears {
-            let new_id = element.element_core().expect("only an element has an ID").id();
-            if old_id.as_ref().map(ak::Utf16FlyString::raw_identity) != new_id.map(FlyStringField::raw_identity) {
-                let element_read = as_element(main_thread, element);
-                if dom_inputs::record_element_id_change(element_read) {
-                    hooks::style_engine_staged_first_input(main_thread, element.document());
-                }
+            if id_changed {
+                named_properties::element_id_or_name_changed(main_thread, element, ChangedAttribute::Id);
             }
         }
+        if style_engine_hears && id_changed {
+            let element_read = as_element(main_thread, element);
+            if dom_inputs::record_element_id_change(element_read) {
+                hooks::style_engine_staged_first_input(main_thread, element.document());
+            }
+        }
+    }
+    // NB: A connected element whose name changes can join or leave the potentially named elements of its document.
+    if value_changed
+        && !has_namespace
+        && name_facts & LOCAL_NAME_IS_NAME != 0
+        && changed_element == ChangedElement::Any
+        && element.is_connected()
+    {
+        named_properties::element_id_or_name_changed(main_thread, element, ChangedAttribute::Name);
     }
     // NB: So do those that keep the element's classes, see set_classes(), after which the style engine hears of each
     //     class that joined or left them.

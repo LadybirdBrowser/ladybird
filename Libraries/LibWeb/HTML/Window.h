@@ -51,15 +51,6 @@ WEB_API WebIDL::ExceptionOr<void> initialize_window_web_interfaces(HTML::Window&
 
 namespace Web::HTML {
 
-// The kind of a named item of a Window or a Document that C++ hands the Rust bindings, see
-// Bindings/Rust/src/html/named_items.rs.
-enum class NamedItemKind : u8 {
-    None,
-    WindowProxy,
-    Wrappable,
-    HTMLCollection,
-};
-
 class WEB_API AK_COMPACT_EMPTY_BASES Window final
     : public DOM::EventTarget
     , public WindowOrWorkerGlobalScopeMixin {
@@ -231,7 +222,6 @@ public:
 
     [[nodiscard]] GC::OrderedRootHashMap<Utf16FlyString, GC::Ref<Navigable>> document_tree_child_navigable_target_name_property_set();
 
-    [[nodiscard]] Variant<Empty, GC::Ref<WindowProxy>, GC::Ref<DOM::Element>, GC::Ref<DOM::HTMLCollection>> named_item(Utf16FlyString const&) const;
     [[nodiscard]] Vector<Utf16FlyString> supported_property_names() const override;
     [[nodiscard]] virtual bool is_supported_property_name(Utf16FlyString const&) const override;
 
@@ -248,12 +238,6 @@ private:
 
     virtual void visit_edges(Cell::Visitor&) override;
     virtual void finalize() override;
-
-    struct [[nodiscard]] NamedObjects {
-        GC::RootVector<GC::Ref<Navigable>> navigables;
-        GC::RootVector<GC::Ref<DOM::Element>> elements;
-    };
-    NamedObjects named_objects(Utf16View name);
 
     // https://html.spec.whatwg.org/multipage/window-object.html#concept-document-window
     GC::Ptr<DOM::Document> m_associated_document;

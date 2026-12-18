@@ -94,7 +94,6 @@
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/DOM/EventDispatcher.h>
 #include <LibWeb/DOM/FragmentDirective.h>
-#include <LibWeb/DOM/HTMLCollection.h>
 #include <LibWeb/DOM/MutationObserver.h>
 #include <LibWeb/DOM/MutationType.h>
 #include <LibWeb/DOM/NodeList.h>
@@ -1145,7 +1144,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
     }
     visitor.visit(m_map_of_preloaded_resources);
 
-    visitor.visit(m_potentially_named_elements);
     m_anchor_name_map.visit_edges(visitor);
     visitor.visit(m_query_selector_result_cache);
     if (m_layout_node_arena)
@@ -8076,96 +8074,22 @@ void Document::remove_replaced_animations()
         m_animations, this, Animations::keep_animation_alive_in, &removed_animations, Animations::web_animation_perform_host_effect);
 }
 
-// https://html.spec.whatwg.org/multipage/dom.html#dom-document-nameditem-filter
-static bool is_potentially_named_element(DOM::Element const& element)
-{
-    return is<HTML::HTMLEmbedElement>(element) || is<HTML::HTMLFormElement>(element) || is<HTML::HTMLIFrameElement>(element) || is<HTML::HTMLImageElement>(element) || is<HTML::HTMLObjectElement>(element);
-}
-
-// https://html.spec.whatwg.org/multipage/dom.html#dom-document-nameditem-filter
-static bool is_potentially_named_element_by_id(DOM::Element const& element)
-{
-    return is<HTML::HTMLObjectElement>(element) || is<HTML::HTMLImageElement>(element);
-}
-
-// https://html.spec.whatwg.org/multipage/dom.html#dom-document-nameditem-filter
-static bool is_named_element_by_id(DOM::Element const& element)
-{
-    return is<HTML::HTMLObjectElement>(element) || (is<HTML::HTMLImageElement>(element) && element.name().has_value());
-}
-
-// NB: The potentially named elements are the only elements whose id or name can contribute a named property of
-//     Document, or a named property by name of Window. Window looks up every other element by id in the element by id
-//     map. Keeping any other element out of the list keeps the tree order insertions below cheap, which matters for
-//     documents with thousands of elements with an id, such as SVG icon sprites.
-//     Only elements in a document tree with the document as their root contribute, so an element in a shadow tree is
-//     kept out as well.
-static bool should_be_in_potentially_named_elements(DOM::Element const& element)
-{
-    return ((element.name().has_value() && is_potentially_named_element(element))
-               || (element.id().has_value() && is_potentially_named_element_by_id(element)))
-        && element.root().is_document();
-}
-
-static void insert_in_tree_order(Vector<GC::Ref<DOM::Element>>& elements, DOM::Element& element)
-{
-    for (auto& el : elements) {
-        if (el.ptr() == &element)
-            return;
-    }
-
-    auto index = elements.find_first_index_if([&](auto& existing_element) {
-        return element.compare_document_position(existing_element) & Node::DOCUMENT_POSITION_FOLLOWING;
-    });
-    if (index.has_value())
-        elements.insert(index.value(), element);
-    else
-        elements.append(element);
-}
-
 void Document::subtree_was_moved(Badge<DOM::Node>, DOM::Node& subtree, DOM::Node& old_root)
 {
     if (!subtree.is_connected())
         return;
 
     auto& new_root = subtree.root();
+    // NB: libweb_rust has moved the elements between the maps of elements by ID, see Rust/src/dom/id_map.rs, and among
+    //     the potentially named elements, see Rust/src/html/named_properties.rs.
     bool moved_ids = false;
-    bool named_elements_changed = false;
-    GC::RootVector<GC::Ref<Element>> moved_named_elements;
     subtree.for_each_shadow_including_inclusive_descendant([&](Node& node) {
-        auto* element = as_if<Element>(node);
-        if (!element)
-            return TraversalDecision::Continue;
-
-        auto id = element->id();
-        auto name = element->name();
-        if (!id.has_value() && !name.has_value())
-            return TraversalDecision::Continue;
-
-        auto& scope_root = element->root();
-        // NB: libweb_rust has moved the element between the maps of elements by ID, see Rust/src/dom/id_map.rs.
-        if (id.has_value())
+        if (auto* element = as_if<Element>(node); element && element->id().has_value()) {
             moved_ids = true;
-
-        if (m_potentially_named_elements.remove_first_matching([&](auto& existing) { return existing.ptr() == element; }))
-            named_elements_changed = true;
-        if (scope_root.is_document()
-            && ((name.has_value() && is_potentially_named_element(*element))
-                || (id.has_value() && is_potentially_named_element_by_id(*element)))) {
-            moved_named_elements.append(*element);
+            return TraversalDecision::Break;
         }
         return TraversalDecision::Continue;
     });
-
-    // NB: Remove every moved entry before reinserting any of them, so stale positions of later descendants cannot
-    //     affect where earlier descendants are inserted.
-    for (auto& element : moved_named_elements) {
-        insert_in_tree_order(m_potentially_named_elements, element);
-        named_elements_changed = true;
-    }
-
-    if (named_elements_changed)
-        did_add_supported_property_name();
 
     // NB: Form owners and SVG references must observe all of the subtree's IDs in their final scopes and order.
     // NB: libweb_rust keeps the elements with a form attribute, see Rust/src/html/form_owner.rs.
@@ -8186,16 +8110,8 @@ void Document::element_id_changed(Badge<DOM::Element>, GC::Ref<DOM::Element> ele
     // NB: libweb_rust keeps the elements with a form attribute, see Rust/src/html/form_owner.rs.
     RustFFI::rust_html_reset_form_owners_of_elements_with_form_attribute(this);
 
-    if (should_be_in_potentially_named_elements(*element)) {
-        insert_in_tree_order(m_potentially_named_elements, element);
-        if (element->id().has_value() && is_named_element_by_id(*element))
-            did_add_supported_property_name();
-    } else {
-        (void)m_potentially_named_elements.remove_first_matching([element](auto& e) { return e == element; });
-    }
-
     // NB: libweb_rust has moved the element between the entries of the map of elements by ID, see
-    //     Rust/src/dom/id_map.rs.
+    //     Rust/src/dom/id_map.rs, and among the potentially named elements, see Rust/src/html/named_properties.rs.
     auto new_id = element->id();
     note_svg_paint_resources_changed();
     if (old_id.has_value()) {
@@ -8211,13 +8127,8 @@ void Document::element_with_id_was_added(Badge<DOM::Element>, GC::Ref<DOM::Eleme
     // NB: libweb_rust keeps the elements with a form attribute, see Rust/src/html/form_owner.rs.
     RustFFI::rust_html_reset_form_owners_of_elements_with_form_attribute(this);
 
-    if (is_potentially_named_element_by_id(*element) && element->root().is_document()) {
-        insert_in_tree_order(m_potentially_named_elements, element);
-        if (is_named_element_by_id(*element))
-            did_add_supported_property_name();
-    }
-
-    // NB: libweb_rust has put the element in the map of elements by ID, see Rust/src/dom/id_map.rs.
+    // NB: libweb_rust has put the element in the map of elements by ID, see Rust/src/dom/id_map.rs, and among the
+    //     potentially named elements, see Rust/src/html/named_properties.rs.
     if (auto id = element->id(); id.has_value()) {
         note_svg_paint_resources_changed();
         svg_resource_id_changed(*id);
@@ -8229,45 +8140,11 @@ void Document::element_with_id_was_removed(Badge<DOM::Element>, GC::Ref<DOM::Ele
     // NB: libweb_rust keeps the elements with a form attribute, see Rust/src/html/form_owner.rs.
     RustFFI::rust_html_reset_form_owners_of_elements_with_form_attribute(this);
 
-    (void)m_potentially_named_elements.remove_first_matching([element](auto& e) { return e == element; });
-
-    // NB: libweb_rust has taken the element out of the map of elements by ID, see Rust/src/dom/id_map.rs.
+    // NB: libweb_rust has taken the element out of the map of elements by ID, see Rust/src/dom/id_map.rs, and out of
+    //     the potentially named elements, see Rust/src/html/named_properties.rs.
     if (auto id = element->id(); id.has_value()) {
         note_svg_paint_resources_changed();
         svg_resource_id_changed(*id);
-    }
-}
-
-void Document::element_name_changed(Badge<DOM::Element>, GC::Ref<DOM::Element> element)
-{
-    if (should_be_in_potentially_named_elements(*element)) {
-        insert_in_tree_order(m_potentially_named_elements, element);
-        if (element->name().has_value() && is_potentially_named_element(element))
-            did_add_supported_property_name();
-    } else {
-        (void)m_potentially_named_elements.remove_first_matching([element](auto& e) { return e == element; });
-    }
-}
-
-void Document::element_with_name_was_added(Badge<DOM::Element>, GC::Ref<DOM::Element> element)
-{
-    if (is_potentially_named_element(element) && element->root().is_document()) {
-        insert_in_tree_order(m_potentially_named_elements, element);
-        did_add_supported_property_name();
-    }
-}
-
-void Document::did_add_supported_property_name()
-{
-    Bindings::web_bindings_invalidate_property_lookup_caches_of_main_world_wrapper(this);
-}
-
-void Document::element_with_name_was_removed(Badge<DOM::Element>, GC::Ref<DOM::Element> element)
-{
-    if (is_potentially_named_element(element)) {
-        if (is_potentially_named_element_by_id(element) && element->id().has_value())
-            return;
-        (void)m_potentially_named_elements.remove_first_matching([element](auto& e) { return e == element; });
     }
 }
 
@@ -8349,37 +8226,6 @@ GC::Ptr<Element const> Document::scrolling_element() const
 
     // 3. Return null.
     return nullptr;
-}
-
-// https://html.spec.whatwg.org/multipage/dom.html#dom-document-nameditem
-// NB: libweb_rust works out the names, see Rust/src/html/named_properties.rs.
-Vector<Utf16FlyString> Document::supported_property_names() const
-{
-    Vector<Utf16FlyString> names;
-    static_assert(sizeof(GC::Ref<Element>) == sizeof(Node const*));
-    RustFFI::rust_html_document_supported_property_names(reinterpret_cast<Node const* const*>(m_potentially_named_elements.data()), m_potentially_named_elements.size(), &names, [](void* names, size_t name) {
-        static_cast<Vector<Utf16FlyString>*>(names)->append(Utf16FlyString::from_raw(name));
-    });
-    return names;
-}
-
-// https://html.spec.whatwg.org/multipage/dom.html#dom-document-nameditem-filter
-// NB: libweb_rust matches the element, see Rust/src/html/named_properties.rs.
-bool Document::is_named_element_with_name(Element const& element, Utf16FlyString const& name)
-{
-    return RustFFI::rust_html_is_named_element_with_name(&element, name.raw_identity());
-}
-
-GC::RootVector<GC::Ref<DOM::Element>> Document::named_elements_with_name(Utf16FlyString const& name) const
-{
-    GC::RootVector<GC::Ref<DOM::Element>> named_elements;
-
-    for (auto const& element : potentially_named_elements()) {
-        if (is_named_element_with_name(element, name))
-            named_elements.append(element);
-    }
-
-    return named_elements;
 }
 
 // NB: The steps of the rendering update that gather and broadcast the resize observations are in
@@ -10166,48 +10012,6 @@ GC::Ref<CSS::StyleSheetList> style_sheets(DOM::Document& document)
     return document.style_sheets();
 }
 
-}
-
-extern "C" {
-
-// Called by the Rust bindings of Document, see Bindings/Rust/src/html/named_items.rs. Writes the named item of the
-// document to `out_item`, and returns its kind.
-WEB_API u8 web_dom_document_named_item(Web::DOM::Document const&, FlatPtr name, void** out_item);
-
-// https://html.spec.whatwg.org/multipage/dom.html#dom-document-nameditem
-u8 web_dom_document_named_item(Web::DOM::Document const& document, FlatPtr name, void** out_item)
-{
-    using namespace Web;
-    Bindings::LentUtf16FlyString lent_name { name };
-
-    // 1. Let elements be the list of named elements with the name name that are in a document tree with the Document as their root.
-    // NOTE: There will be at least one such element, since the algorithm would otherwise not have been invoked by Web IDL.
-    auto elements = document.named_elements_with_name(*lent_name);
-
-    // 2. If elements has only one element, and that element is an iframe element, and that iframe element's content navigable is not null,
-    //    then return the active WindowProxy of the element's content navigable.
-    if (elements.size() == 1 && is<HTML::HTMLIFrameElement>(*elements.first())) {
-        auto& iframe_element = static_cast<HTML::HTMLIFrameElement&>(*elements.first());
-        if (iframe_element.content_navigable() != nullptr) {
-            auto window_proxy = iframe_element.content_navigable()->active_window_proxy();
-            if (!window_proxy)
-                return to_underlying(HTML::NamedItemKind::None);
-            *out_item = window_proxy.ptr();
-            return to_underlying(HTML::NamedItemKind::WindowProxy);
-        }
-    }
-
-    // 3. Otherwise, if elements has only one element, return that element.
-    if (elements.size() == 1) {
-        *out_item = static_cast<Bindings::Wrappable*>(elements.first().ptr());
-        return to_underlying(HTML::NamedItemKind::Wrappable);
-    }
-
-    // 4. Otherwise return an HTMLCollection rooted at the Document node, whose filter matches only named elements with the name name.
-    auto collection = DOM::HTMLCollection::create(*const_cast<DOM::Document*>(&document), DOM::HTMLCollection::Scope::Descendants, { .filter = DOM::RustFFI::CollectionFilter::NamedElementsOfDocument, .name = *lent_name });
-    *out_item = static_cast<Bindings::RustInterfaceCell*>(collection.ptr());
-    return to_underlying(HTML::NamedItemKind::HTMLCollection);
-}
 }
 
 namespace Web::DOM {
