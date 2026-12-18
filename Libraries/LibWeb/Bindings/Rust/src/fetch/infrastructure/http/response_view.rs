@@ -55,7 +55,6 @@ unsafe extern "C" {
         bytes: *mut c_void,
         on_bytes: unsafe extern "C" fn(*mut c_void, ak::Span<'_, u8>),
     ) -> bool;
-    fn web_fetch_response_has_content_coding(response: *mut c_void) -> bool;
     fn web_fetch_response_unsafe_response(response: *mut c_void) -> *mut c_void;
     fn web_fetch_response_parse_referrer_policy(response: *mut c_void) -> u8;
 }
@@ -173,13 +172,6 @@ impl CppResponseView {
         let mut bytes = Vec::new();
         // SAFETY: The response is live, and the bytes outlive the call.
         unsafe { web_fetch_response_body_source(self.as_ptr(), (&raw mut bytes).cast(), on_bytes) }.then_some(bytes)
-    }
-
-    /// Whether the body has a content coding, i.e. Content-Encoding names a coding other than identity. That's read from
-    /// the unfiltered headers, which still hold Content-Encoding when a CORS filter leaves it out.
-    pub(crate) fn has_content_coding(&self) -> bool {
-        // SAFETY: The response is live.
-        unsafe { web_fetch_response_has_content_coding(self.as_ptr()) }
     }
 
     /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#unsafe-response
