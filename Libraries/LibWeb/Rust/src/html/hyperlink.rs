@@ -47,6 +47,7 @@ use crate::dom::strings::BorrowedString;
 use crate::dom::strings::StringField;
 use crate::dom::trace::WrappableMember;
 use crate::dom::tree::for_each_shadow_including_descendant;
+use crate::html::body::changed_attribute_value;
 use crate::html::microsyntaxes::code_units;
 use crate::html::microsyntaxes::parse_list_of_floating_point_numbers;
 use crate::html::presentational_hints::attribute;
@@ -261,6 +262,35 @@ pub(crate) fn xlink_href_value(element: Element<'_>) -> Option<&StringField> {
         .map(|attribute| attribute.value())
 }
 
+/// The value of the href attribute of `element`, or of its xlink:href attribute if it has none.
+pub(crate) fn href_or_xlink_href_value(element: Element<'_>) -> Option<&StringField> {
+    attribute_in_no_namespace(element, ak::fly_string_raw!("href")).or_else(|| xlink_href_value(element))
+}
+
+/// The href that the SVG element `element` has after its href attribute `name` changed, or None if the change is ignored.
+// https://svgwg.org/svg2-draft/linking.html#XLinkRefAttrs
+pub(crate) fn svg_href_after_change(
+    main_thread: &MainThread<'_>,
+    element: NodeRef,
+    name: &QualifiedNameImpl,
+) -> Option<Option<ak::Utf16String>> {
+    // For backwards compatibility, elements with an ‘href’ attribute also recognize an ‘href’ attribute in the XLink
+    // namespace. When the ‘href’ attribute is present in both the XLink namespace and without a namespace, the value of
+    // the attribute without a namespace shall be used. The attribute in the XLink namespace shall be ignored.
+    let element_view = as_element(main_thread, element);
+    let Some(namespace) = name.namespace() else {
+        return Some(href_or_xlink_href_value(element_view).map(|value| value.to_utf16_string()));
+    };
+    if namespace.raw_identity() == crate::namespace::XLINK.raw_identity()
+        && attribute_in_no_namespace(element_view, ak::fly_string_raw!("href")).is_some()
+    {
+        return None;
+    }
+    Some(changed_attribute_value(main_thread, element, name, |value| {
+        value.to_utf16_string()
+    }))
+}
+
 /// The value of the attribute of `element` that its url comes from: its href attribute, or for an SVG a element without
 /// one, its xlink:href attribute.
 fn href_value<'a>(main_thread: &'a MainThread<'_>, element: NodeRef) -> Option<&'a StringField> {
@@ -270,7 +300,7 @@ fn href_value<'a>(main_thread: &'a MainThread<'_>, element: NodeRef) -> Option<&
     }
     // AD-HOC: The URL of an SVG a element comes from its href attribute, or from the deprecated xlink:href attribute if
     //         href is absent, so that the HyperlinkElementUtils members agree with the link the element follows.
-    attribute_in_no_namespace(element_view, ak::fly_string_raw!("href")).or_else(|| xlink_href_value(element_view))
+    href_or_xlink_href_value(element_view)
 }
 
 /// Whether `element` has an href attribute, which an a or area element needs to create a hyperlink.

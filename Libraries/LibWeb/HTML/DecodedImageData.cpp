@@ -486,3 +486,16 @@ void web_html_bitmap_images_start_timer(i64 delay_in_milliseconds)
 }
 
 }
+
+namespace Web::Layout::RustFFI {
+
+// NB: The filter graph that Rust builds draws the image of an feImage with this, see Rust/src/svg/filter.rs.
+void* web_html_decoded_image_data_frame(void* image_data, i32 width, i32 height)
+{
+    auto frame = static_cast<HTML::DecodedImageData const*>(image_data)->default_frame({ width, height });
+    if (!frame.has_value())
+        return nullptr;
+    return new Gfx::DecodedImageFrame { frame.release_value() };
+}
+
+}

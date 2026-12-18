@@ -183,6 +183,7 @@ ffi_entry!(crate::svg::geometry::MainThreadFfiEntry);
 ffi_entry!(crate::svg::animation::MainThreadFfiEntry);
 ffi_entry!(crate::dom::svg_graphics_element::MainThreadFfiEntry);
 ffi_entry!(crate::svg::style_references::MainThreadFfiEntry);
+ffi_entry!(crate::svg::svg_fe_image_element::MainThreadFfiEntry);
 ffi_entry!(crate::svg::use_element::MainThreadFfiEntry);
 ffi_entry!(crate::svg::referrers::MainThreadFfiEntry);
 ffi_entry!(crate::svg::svg_svg_element::MainThreadFfiEntry);
