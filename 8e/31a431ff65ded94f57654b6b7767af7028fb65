@@ -1,0 +1,14 @@
+Ladybird uses the Down and Up arrow actions for the location bar’s
+Ctrl+N and Ctrl+P bindings on macOS. In Chromium, BridgedContentView
+maps “moveDown:” and “moveUp:” to editing commands. The omnibox’s
+OmniboxViewViews::ExecuteTextEditCommand() passes the direction to
+OmniboxEditModel::OnUpOrDownPressed() to step through the results.
+
+Firefox’s UrlbarChildController.handleKeyNavigation() checks Ctrl+N
+and Ctrl+P directly on macOS when the list is open. It calls the
+view’s selectBy() with the direction reversed for Ctrl+P.
+
+WebKit’s WebViewImpl::collectKeyboardLayoutCommandsForEvent() gets
+editing commands from AppKit for web content. MiniBrowser uses an
+NSTextField for its urlText field. Safari’s address bar isn’t in the
+WebKit sources, so how it selects suggestions is unverified.
