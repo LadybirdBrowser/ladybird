@@ -74,6 +74,7 @@ pub(crate) fn remove(main_thread: &mut MainThread<'_>, node: NodeRef, suppress_o
         parent,
         parent_root,
         facts.was_tracked_by_style_engine,
+        DescendantRemoval::RunSteps,
     );
 
     // 15. Add transient registered observers given node and parent.
@@ -102,9 +103,27 @@ pub(crate) fn remove(main_thread: &mut MainThread<'_>, node: NodeRef, suppress_o
     bump_dom_tree_version(main_thread, node);
 }
 
+/// Work to do below each removed child. The child itself runs its usual removing steps.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DescendantRemoval {
+    RunSteps,
+    /// The subtree has no shadow trees or IDs and the descendant removing steps do nothing.
+    /// See `steps::check_for_transfer`.
+    DisconnectOnly,
+}
+
 /// Removes all of `parent`'s children, in tree order, with `suppress_observers`.
 /// https://dom.spec.whatwg.org/#concept-node-remove
 pub(crate) fn remove_all_children(main_thread: &mut MainThread<'_>, parent: NodeRef, suppress_observers: bool) {
+    remove_all_children_with_steps(main_thread, parent, suppress_observers, DescendantRemoval::RunSteps);
+}
+
+pub(super) fn remove_all_children_with_steps(
+    main_thread: &mut MainThread<'_>,
+    parent: NodeRef,
+    suppress_observers: bool,
+    descendants: DescendantRemoval,
+) {
     // AD-HOC: The remove algorithm for each child in tree order. The steps that concern only the parent run once for
     //         all of the children, as noted under each. Nothing that runs between two removals can run script.
 
@@ -165,6 +184,7 @@ pub(crate) fn remove_all_children(main_thread: &mut MainThread<'_>, parent: Node
             parent,
             parent_root,
             facts.was_tracked_by_style_engine,
+            descendants,
         );
 
         // 15. Add transient registered observers given node and parent.
@@ -269,6 +289,7 @@ fn run_removing_steps_for_subtree(
     parent: NodeRef,
     parent_root: NodeRef,
     was_tracked_by_style_engine: bool,
+    descendants: DescendantRemoval,
 ) {
     // 11. Let isParentConnected be parent’s connected.
     // 12. If node is custom and isParentConnected is true, then enqueue a custom element callback reaction with node,
@@ -288,12 +309,22 @@ fn run_removing_steps_for_subtree(
     //     steps run, since those can ask about nodes that come later in the subtree.
     if parent_root.is_connected() {
         let (old_root, root) = (parent_root.pointer(), node.pointer());
-        for inclusive_descendant in shadow_including_inclusive_descendants(node) {
-            // NB: The nodes below node take node as their root here where unlinking left them their old one, see
-            //     unlink_and_assign_slots().
-            links::settle_root(inclusive_descendant, old_root, root);
-            inclusive_descendant.core().set_is_connected(false);
-            id_map::element_disconnected(main_thread, inclusive_descendant, parent_root);
+        // NB: The nodes below node take node as their root here where unlinking left them their old one, see
+        //     unlink_and_assign_slots().
+        match descendants {
+            DescendantRemoval::DisconnectOnly => {
+                for descendant in node.inclusive_descendants() {
+                    descendant.core().set_root(root);
+                    descendant.core().set_is_connected(false);
+                }
+            }
+            DescendantRemoval::RunSteps => {
+                for descendant in shadow_including_inclusive_descendants(node) {
+                    links::settle_root(descendant, old_root, root);
+                    descendant.core().set_is_connected(false);
+                    id_map::element_disconnected(main_thread, descendant, parent_root);
+                }
+            }
         }
     }
     if steps_may_do_something(node) {
@@ -307,6 +338,10 @@ fn run_removing_steps_for_subtree(
         );
         // NB: For node, isParentConnected is read after its removing steps.
         enqueue_disconnected_callback_reaction(main_thread, node, parent.is_connected());
+    }
+    // OPTIMIZATION: The transfer checked these steps already. Only the root checks for pointer lock.
+    if descendants == DescendantRemoval::DisconnectOnly {
+        return;
     }
     let is_parent_connected = parent.is_connected();
 

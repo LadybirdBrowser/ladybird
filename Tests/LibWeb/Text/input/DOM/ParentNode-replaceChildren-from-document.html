@@ -63,7 +63,30 @@
         println(target.innerHTML);
     }
 
+    function replaceParsedChildren() {
+        const parser = new DOMParser();
+        const source = parser.parseFromString("<p><b>new</b></p><p><input checked type=checkbox></p>", "text/html");
+        const target = parser.parseFromString("<div><span>old</span></div><p><!--end--></p>", "text/html");
+        const [first, last] = target.body.children;
+        const text = first.firstChild.firstChild;
+        const comment = last.firstChild;
+        const added = source.body.firstChild.firstChild.firstChild;
+        const checkbox = source.body.lastChild.firstChild;
+        target.body.replaceChildren(...source.body.childNodes);
+        println("Disconnected old descendants " + (!text.isConnected && !comment.isConnected));
+        println("Updated roots " + (text.getRootNode() === first && comment.getRootNode() === last));
+        println("Connected new descendants " + [added, checkbox].every(node =>
+            node.isConnected && node.getRootNode() === target && node.ownerDocument === target));
+
+        // A descendant with an ID must leave the document's map when its ancestor is removed.
+        checkbox.id = "check";
+        const next = parser.parseFromString("<p>more</p><p>end</p>", "text/html");
+        target.body.replaceChildren(...next.body.childNodes);
+        println("Removed descendant ID " + (!checkbox.isConnected && target.getElementById("check") === null));
+    }
+
     promiseTest(async () => {
+        replaceParsedChildren();
         transferChildren();
 
         const main = document.createElement("main");

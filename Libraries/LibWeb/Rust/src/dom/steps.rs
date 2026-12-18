@@ -65,6 +65,7 @@ use super::node_ref::NodeRef;
 use super::prefix::CONTENT_EDITABLE_STATE_INHERIT;
 use super::prefix::CUSTOM_ELEMENT_STATE_UNCUSTOMIZED;
 use super::qualified_name::LOCAL_NAME_IS_READ_BY_CONNECTING_ELEMENT;
+use super::remove::DescendantRemoval;
 use crate::html::custom_element_registry::look_up_a_custom_element_registry;
 use crate::html::directionality::has_auto_directionality;
 use crate::html::inertness::nearest_html_element_is_inert;
@@ -107,11 +108,38 @@ fn element_steps_do_nothing(element: NodeRef, new_parent: Option<NodeRef>, class
     !element.class_id().is_a(NodeClassId::HTMLElement) || !new_parent.is_some_and(nearest_html_element_is_inert)
 }
 
+/// Whether the children of `parent` may be transferred, and if so, what
+/// remains to be done when removing them. The caller excludes top layer
+/// elements, and a shadow host fails before we would have to visit its tree.
+pub(super) fn check_for_transfer(parent: NodeRef) -> Option<DescendantRemoval> {
+    let document = parent.document_core();
+    let mut only_disconnect =
+        !document.has_form_or_fieldset_element() && !document.has_element_with_auto_directionality();
+    let focused_area = document.focused_area();
+    for node in parent.descendants() {
+        if !can_skip_temporary_fragment(node) {
+            return None;
+        }
+        // NB: Keep these checks in sync with try_finish_descendant_removing_steps()
+        //     and character_data_removing_steps_do_nothing().
+        if only_disconnect {
+            only_disconnect = Some(node) != focused_area
+                && node.rare_data().is_null()
+                && node.element_core().is_none_or(|element| element.id().is_none());
+        }
+    }
+    Some(if only_disconnect {
+        DescendantRemoval::DisconnectOnly
+    } else {
+        DescendantRemoval::RunSteps
+    })
+}
+
 /// Whether a node can pass through an unobservable DocumentFragment without running
 /// script or changing state there. Called before removal, while the node is still
-/// connected. The normal removal, adoption and final insertion steps still run.
+/// connected. The caller handles removal, adoption and final insertion.
 /// https://dom.spec.whatwg.org/#convert-nodes-into-a-node
-pub(super) fn can_skip_temporary_fragment(node: NodeRef) -> bool {
+fn can_skip_temporary_fragment(node: NodeRef) -> bool {
     if node.core().is_in_editable_subtree() || node.core().style_node_id().is_some() {
         return false;
     }
