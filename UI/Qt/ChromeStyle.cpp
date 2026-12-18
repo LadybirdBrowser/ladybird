@@ -1921,6 +1921,129 @@ QFrame#LadybirdPasskeyPrompt QScrollBar::sub-page:vertical {{
         style_sheet_color(panel.warning), style_sheet_color(panel.separator_soft), style_sheet_color(Theme::accent_fill()), style_sheet_color(panel.page));
 }
 
+// The picker of what to share is a message popover too. Its screens and windows are rows under the heading of their kind,
+// and sharing the one that is selected is the primary action.
+QString display_source_picker_style_sheet(QPalette const&)
+{
+    auto const& panel = Theme::panel();
+    return qformatted(R"(
+QFrame#LadybirdDisplaySourcePicker {{
+    color: {0};
+    background: {1};
+    border: 1px solid {2};
+    border-radius: 12px;
+}}
+
+QFrame#LadybirdDisplaySourcePicker QLabel {{
+    color: {0};
+    background: transparent;
+    border: none;
+    font-size: 13px;
+}}
+
+QFrame#LadybirdDisplaySourcePicker QLabel#LadybirdDisplaySourcePickerTitle {{
+    font-weight: 600;
+}}
+
+QFrame#LadybirdDisplaySourcePicker QLabel#LadybirdDisplaySourcePickerIcon {{
+    background: {3};
+    border-radius: 8px;
+}}
+
+QFrame#LadybirdDisplaySourcePicker QLabel#LadybirdDisplaySourcePickerEmpty {{
+    color: {4};
+}}
+
+QListWidget#LadybirdDisplaySourcePickerList {{
+    color: {0};
+    background: transparent;
+    border: 0;
+    outline: 0;
+    font-size: 13px;
+}}
+
+QListWidget#LadybirdDisplaySourcePickerList::item {{
+    border-radius: 6px;
+    padding: 0 8px;
+}}
+
+QListWidget#LadybirdDisplaySourcePickerList::item:disabled {{
+    color: {4};
+    font-size: 12px;
+}}
+
+QListWidget#LadybirdDisplaySourcePickerList::item:hover {{
+    background: {5};
+}}
+
+QListWidget#LadybirdDisplaySourcePickerList::item:selected {{
+    color: white;
+    background: {8};
+}}
+
+QListWidget#LadybirdDisplaySourcePickerList:focus {{
+    border: 2px solid {7};
+    border-radius: 8px;
+}}
+
+QFrame#LadybirdDisplaySourcePicker QPushButton {{
+    color: {0};
+    background: {5};
+    border: 0;
+    border-radius: 7px;
+    min-height: 28px;
+    padding: 0 14px;
+    font-size: 13px;
+}}
+
+QFrame#LadybirdDisplaySourcePicker QPushButton:hover,
+QFrame#LadybirdDisplaySourcePicker QPushButton:pressed {{
+    background: {6};
+}}
+
+QFrame#LadybirdDisplaySourcePicker QPushButton:focus {{
+    border: 2px solid {7};
+    padding: 0 12px;
+}}
+
+QFrame#LadybirdDisplaySourcePicker QPushButton#LadybirdDisplaySourcePickerShare {{
+    color: white;
+    background: {8};
+    font-weight: 600;
+}}
+
+QFrame#LadybirdDisplaySourcePicker QPushButton#LadybirdDisplaySourcePickerShare:disabled {{
+    color: {4};
+    background: {5};
+}}
+
+QListWidget#LadybirdDisplaySourcePickerList QScrollBar:vertical {{
+    background: transparent;
+    width: 8px;
+    margin: 0;
+}}
+
+QListWidget#LadybirdDisplaySourcePickerList QScrollBar::handle:vertical {{
+    background: {2};
+    border-radius: 4px;
+    min-height: 20px;
+}}
+
+QListWidget#LadybirdDisplaySourcePickerList QScrollBar::add-line:vertical,
+QListWidget#LadybirdDisplaySourcePickerList QScrollBar::sub-line:vertical {{
+    height: 0;
+}}
+
+QListWidget#LadybirdDisplaySourcePickerList QScrollBar::add-page:vertical,
+QListWidget#LadybirdDisplaySourcePickerList QScrollBar::sub-page:vertical {{
+    background: transparent;
+}}
+)",
+        style_sheet_color(panel.text), style_sheet_color(panel.surface), style_sheet_color(over(panel.edge, panel.surface)), style_sheet_color(panel.information),
+        style_sheet_color(panel.muted), style_sheet_color(panel.control), style_sheet_color(panel.pressed), style_sheet_color(Theme::focus_ring()),
+        style_sheet_color(Theme::accent_fill()));
+}
+
 // The instructions over a screenshot selection look like a message popover, with every action a secondary one.
 QString screenshot_selection_style_sheet(QPalette const&)
 {

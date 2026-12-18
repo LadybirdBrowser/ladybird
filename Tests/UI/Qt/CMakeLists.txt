@@ -35,6 +35,7 @@ set(TEST_SOURCES
     TestBookmarkStore.cpp
     TestChromeIcons.cpp
     TestClipboardItem.cpp
+    TestDisplaySourcePicker.cpp
     TestDownloadPresentation.cpp
     TestHiddenPageSizing.cpp
     TestJavaScriptDialog.cpp
