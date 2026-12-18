@@ -6,20 +6,18 @@
 
 #pragma once
 
+#include <AK/Optional.h>
 #include <AK/Time.h>
+#include <LibGfx/Color.h>
 #include <LibGfx/Size.h>
 #include <LibIPC/Forward.h>
 #include <LibMediaCodecs/Color/ColorMetadata.h>
 #include <LibMediaCodecs/Export.h>
-#include <LibMediaCodecs/Forward.h>
 #include <LibMediaCodecs/Subsampling.h>
-#include <LibMediaCodecs/VideoFrame.h>
 
 namespace Media {
 
 struct MEDIACODECS_API VideoFrameMetadata {
-    static VideoFrameMetadata for_frame(VideoFrame const&);
-
     bool is_valid() const;
 
     AK::Duration timestamp;

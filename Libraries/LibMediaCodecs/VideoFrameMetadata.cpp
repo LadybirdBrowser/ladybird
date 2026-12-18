@@ -9,8 +9,6 @@
 #include <LibIPC/Decoder.h>
 #include <LibIPC/Encoder.h>
 #include <LibMediaCodecs/Limits.h>
-#include <LibMediaCodecs/VideoFrame.h>
-#include <LibMediaCodecs/VideoFramePool.h>
 
 #include "VideoFrameMetadata.h"
 
@@ -86,20 +84,6 @@ bool VideoFrameMetadata::is_valid() const
             return false;
     }
     return true;
-}
-
-VideoFrameMetadata VideoFrameMetadata::for_frame(VideoFrame const& frame)
-{
-    return VideoFrameMetadata {
-        .timestamp = frame.timestamp(),
-        .duration = frame.duration(),
-        .size = frame.size().to_type<int>(),
-        .bit_depth = frame.bit_depth(),
-        .subsampling = frame.subsampling(),
-        .color_metadata = frame.color_metadata(),
-        .alpha_type = frame.alpha_type(),
-        .attached_alpha_bit_depth = frame.attached_alpha().map([](auto const& attached_alpha) { return attached_alpha.bit_depth; }),
-    };
 }
 
 }

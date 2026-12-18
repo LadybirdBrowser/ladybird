@@ -277,35 +277,4 @@ ErrorOr<void> validate_attached_video_frame_alpha(VideoFrameStorage const& stora
     return {};
 }
 
-ErrorOr<NonnullRefPtr<VideoFrame>> create_received_video_frame(VideoFrameMetadata const& metadata, VideoFramePixels pixels, Optional<VideoFramePixels> attached_alpha_pixels, u64 sender_id, Function<void()> on_release)
-{
-    auto storage = make_ref_counted<VideoFrameStorage>(move(pixels), sender_id, move(on_release));
-
-    if (!metadata.is_valid())
-        return Error::from_string_literal("Video frame metadata describes a frame that could not have been decoded");
-    if (metadata.attached_alpha_bit_depth.has_value() != attached_alpha_pixels.has_value())
-        return Error::from_string_literal("Video frame metadata and its pixels disagree on attached alpha");
-
-    Optional<Gfx::AlphaType> alpha_type_in_storage;
-    if (!attached_alpha_pixels.has_value())
-        alpha_type_in_storage = metadata.alpha_type;
-
-    if (auto surface = storage->surface()) {
-        auto surface_size = surface->size();
-        if (metadata.subsampling != surface->subsampling() || metadata.size.width() > surface_size.width() || metadata.size.height() > surface_size.height())
-            return Error::from_string_literal("Video frame metadata does not match its surface");
-        if (alpha_type_in_storage.has_value() != surface->has_alpha())
-            return Error::from_string_literal("Video frame metadata and its surface disagree on alpha");
-    } else {
-        TRY(yuv_data_in_buffer(storage->pixel_buffer(), metadata.size, metadata.bit_depth, metadata.subsampling, metadata.color_metadata.cicp, alpha_type_in_storage));
-    }
-
-    auto frame = make_ref_counted<VideoFrame>(metadata.timestamp, metadata.duration, metadata.size.to_type<u32>(), metadata.bit_depth, metadata.subsampling, metadata.color_metadata, move(storage), alpha_type_in_storage);
-    if (!attached_alpha_pixels.has_value())
-        return frame;
-    // The sender releases the attached alpha along with the frame's own pixels, so those are held for as long.
-    auto alpha_storage = make_ref_counted<VideoFrameStorage>(attached_alpha_pixels.release_value(), sender_id, [color_storage = frame->storage()] { });
-    return frame->with_attached_alpha({ move(alpha_storage), metadata.attached_alpha_bit_depth.value() }, metadata.alpha_type.value());
-}
-
 }
