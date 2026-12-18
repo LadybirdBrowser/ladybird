@@ -181,6 +181,16 @@ impl GlyphPlacement {
         }
     }
 
+    fn place(self, glyph: DrawGlyph, x_origin: f32, cluster_origin: u32) -> PlacedGlyph {
+        PlacedGlyph {
+            glyph,
+            x: self.x - x_origin,
+            y: self.y,
+            cluster_start: self.cluster_start().saturating_sub(cluster_origin),
+            is_rtl: self.is_rtl(),
+        }
+    }
+
     #[inline]
     fn cluster_start(&self) -> u32 {
         self.cluster_start_and_is_rtl & !PLACEMENT_IS_RTL_BIT
@@ -323,14 +333,7 @@ impl Iterator for PlacedGlyphs<'_> {
     fn next(&mut self) -> Option<PlacedGlyph> {
         let glyph = *self.glyphs.next()?;
         if let Some(placements) = &mut self.placements {
-            let placement = placements.next()?;
-            return Some(PlacedGlyph {
-                glyph,
-                x: placement.x,
-                y: placement.y,
-                cluster_start: placement.cluster_start(),
-                is_rtl: placement.is_rtl(),
-            });
+            return Some(placements.next()?.place(glyph, self.pen, self.next_cluster_start));
         }
         let placed = PlacedGlyph {
             glyph,
@@ -356,6 +359,13 @@ impl ExactSizeIterator for PlacedGlyphs<'_> {}
 enum GlyphStorage<T> {
     Shared(Arc<[T]>),
     Owned(Vec<T>),
+    Remainder(Box<GlyphRange<T>>),
+}
+
+#[derive(Clone, Debug)]
+struct GlyphRange<T> {
+    items: Arc<[T]>,
+    range: std::ops::Range<usize>,
 }
 
 impl<T> Default for GlyphStorage<T> {
@@ -370,13 +380,26 @@ impl<T: Clone> GlyphStorage<T> {
         match self {
             Self::Shared(items) => items,
             Self::Owned(items) => items,
+            Self::Remainder(view) => &view.items[view.range.clone()],
         }
+    }
+
+    fn subrange(&self, range: std::ops::Range<usize>) -> Self {
+        let (items, start) = match self {
+            Self::Shared(items) => (items.clone(), 0),
+            Self::Remainder(view) => (view.items.clone(), view.range.start),
+            Self::Owned(items) => (Arc::from(items.as_slice()), 0),
+        };
+        Self::Remainder(Box::new(GlyphRange {
+            items,
+            range: start + range.start..start + range.end,
+        }))
     }
 
     fn into_shared(self) -> Self {
         match self {
             Self::Owned(items) => Self::Shared(Arc::from(items)),
-            shared @ Self::Shared(_) => shared,
+            shared => shared,
         }
     }
 
@@ -386,19 +409,19 @@ impl<T: Clone> GlyphStorage<T> {
     fn extend_from_slice(&mut self, tail: &[T]) {
         match self {
             Self::Owned(items) => items.extend_from_slice(tail),
-            Self::Shared(shared) => {
-                *self = Self::Owned(shared.iter().chain(tail).cloned().collect());
+            _ => {
+                *self = Self::Owned(self.as_slice().iter().chain(tail).cloned().collect());
             }
         }
     }
 
     fn to_mut(&mut self) -> &mut Vec<T> {
-        if let Self::Shared(shared) = self {
-            *self = Self::Owned(shared.to_vec());
+        if !matches!(self, Self::Owned(_)) {
+            *self = Self::Owned(self.as_slice().to_vec());
         }
         match self {
             Self::Owned(items) => items,
-            Self::Shared(_) => unreachable!(),
+            _ => unreachable!(),
         }
     }
 }
@@ -422,9 +445,14 @@ fn advance_if_placements_are_derived(shaped: &[ShapedGlyph], glyphs: &[DrawGlyph
     };
     let mut end = DerivedPlacementsEnd::default();
     let mut advances_are_nonnegative = true;
+    let mut min_pen = 0.0_f32;
+    let mut max_pen = 0.0_f32;
     let derived = std::iter::zip(shaped, glyphs).all(|(shaped_glyph, glyph)| {
         let ticks = glyph.advance * 64.0;
         advances_are_nonnegative &= ticks >= 0.0;
+        // Every suffix must also fit on the exact grid when a line break moves its first glyph to zero.
+        min_pen = min_pen.min(end.pen);
+        max_pen = max_pen.max(end.pen);
         !shaped_glyph.is_rtl
             && shaped_glyph.x.to_bits() == end.pen.to_bits()
             && shaped_glyph.y.to_bits() == first.y.to_bits()
@@ -432,7 +460,7 @@ fn advance_if_placements_are_derived(shaped: &[ShapedGlyph], glyphs: &[DrawGlyph
             && ticks.trunc() == ticks
             && end.advance(glyph)
     });
-    if !derived {
+    if !derived || max_pen.max(end.pen) - min_pen.min(end.pen) >= MAX_EXACT_PEN_POSITION {
         None
     } else if advances_are_nonnegative && end.code_units as usize == glyphs.len() {
         Some(end.pen)
@@ -480,12 +508,15 @@ const _: () = assert!(size_of::<GlyphBuffer>() == 40);
 
 impl<T> GlyphStorage<T> {
     fn heap_bytes(&self, first_sight: &mut impl FnMut(*const ()) -> bool) -> usize {
-        match self {
-            Self::Shared(glyphs) if first_sight(Arc::as_ptr(glyphs).cast()) => {
-                2 * size_of::<usize>() + size_of_val::<[T]>(glyphs)
-            }
-            Self::Shared(_) => 0,
-            Self::Owned(glyphs) => glyphs.capacity() * size_of::<T>(),
+        let (items, overhead) = match self {
+            Self::Shared(items) => (items, 0),
+            Self::Remainder(view) => (&view.items, size_of::<GlyphRange<T>>()),
+            Self::Owned(items) => return items.capacity() * size_of::<T>(),
+        };
+        if first_sight(Arc::as_ptr(items).cast()) {
+            overhead + 2 * size_of::<usize>() + size_of_val::<[T]>(items)
+        } else {
+            overhead
         }
     }
 }
@@ -563,18 +594,40 @@ impl GlyphBuffer {
     #[inline]
     #[must_use]
     pub fn placed(&self) -> PlacedGlyphs<'_> {
+        let (pen, next_cluster_start) = self.placement_origin();
         PlacedGlyphs {
             glyphs: self.glyphs.as_slice().iter(),
             placements: self.placements.as_ref().map(|placements| placements.as_slice().iter()),
-            pen: 0.0,
-            next_cluster_start: 0,
+            pen,
+            next_cluster_start,
             baseline_y: self.baseline_y,
         }
     }
 
+    fn placement_origin(&self) -> (f32, u32) {
+        let Some(GlyphStorage::Remainder(view)) = self.placements.as_deref() else {
+            return (0.0, 0);
+        };
+        let first = view.items[view.range.start];
+        if view.range.start > 0 || !first.is_rtl() {
+            (first.x, first.cluster_start())
+        } else {
+            // A right-to-left run loses glyphs at its visual end. Only the text offsets move.
+            (0.0, view.items[view.range.end - 1].cluster_start())
+        }
+    }
+
+    /// Right-to-left runs always store placements, so they can be read from either end without walking the run.
+    #[must_use]
+    pub fn stored_glyph_at(&self, index: usize) -> Option<PlacedGlyph> {
+        let placement = self.placements.as_ref()?.as_slice().get(index)?;
+        let (x, cluster) = self.placement_origin();
+        Some(placement.place(self[index], x, cluster))
+    }
+
     /// The placements of the glyphs, stored from now on.
     fn placements_mut(&mut self) -> &mut Vec<GlyphPlacement> {
-        if self.placements.is_none() {
+        if matches!(self.placements.as_deref(), None | Some(GlyphStorage::Remainder(_))) {
             let placements = self
                 .placed()
                 .map(|placed| GlyphPlacement::new(placed.x, placed.y, placed.cluster_start, placed.is_rtl))
@@ -594,8 +647,8 @@ impl GlyphBuffer {
 
     pub fn reserve(&mut self, additional_glyphs: usize) {
         self.glyphs_mut().reserve(additional_glyphs);
-        if let Some(placements) = &mut self.placements {
-            placements.to_mut().reserve(additional_glyphs);
+        if self.placements.is_some() {
+            self.placements_mut().reserve(additional_glyphs);
         }
     }
 
@@ -611,8 +664,8 @@ impl GlyphBuffer {
     /// Moves all glyphs along the block axis.
     pub fn shift_baseline(&mut self, offset: f32) {
         self.baseline_y += offset;
-        if let Some(placements) = &mut self.placements {
-            for placement in placements.to_mut() {
+        if self.placements.is_some() {
+            for placement in self.placements_mut() {
                 placement.y += offset;
             }
         }
@@ -629,17 +682,31 @@ impl GlyphBuffer {
     }
 
     pub fn truncate(&mut self, glyph_count: usize) {
-        self.glyphs_mut().truncate(glyph_count);
-        if let Some(placements) = &mut self.placements {
-            placements.to_mut().truncate(glyph_count);
+        if glyph_count >= self.len() {
+            return;
+        }
+        if let Some(GlyphStorage::Owned(placements)) = self.placements.as_deref_mut() {
+            placements.truncate(glyph_count);
+        } else if self.placements.is_some() {
+            self.placements = Some(Box::new(GlyphStorage::Owned(
+                self.placed()
+                    .take(glyph_count)
+                    .map(|placed| GlyphPlacement::new(placed.x, placed.y, placed.cluster_start, placed.is_rtl))
+                    .collect(),
+            )));
+        }
+        self.simple_advance = 0.0;
+        match &mut self.glyphs {
+            GlyphStorage::Owned(glyphs) => glyphs.truncate(glyph_count),
+            _ => self.glyphs = GlyphStorage::Owned(self[..glyph_count].to_vec()),
         }
     }
 
     pub fn pop(&mut self) {
-        self.glyphs_mut().pop();
-        if let Some(placements) = &mut self.placements {
-            placements.to_mut().pop();
+        if self.placements.is_some() {
+            self.placements_mut().pop();
         }
+        self.glyphs_mut().pop();
     }
 
     /// Drops all glyphs outside of `range`, leaving the placement of the others as it is.
@@ -711,35 +778,31 @@ impl GlyphBuffer {
         true
     }
 
-    /// The glyphs from the one at `index` on, with that glyph at the start of the run and of the text.
+    #[must_use]
+    pub fn is_remainder(&self) -> bool {
+        matches!(self.glyphs, GlyphStorage::Remainder(_))
+    }
+
+    /// A line break advances a range in the shared shape. Only the glyphs taken onto the line need copying.
     #[must_use]
     pub fn remainder_from(&self, index: usize) -> Self {
-        let glyphs = self.glyphs.as_slice()[index..].to_vec();
-        let placements = if self.placements.is_none() && DerivedPlacementsEnd::default().past(&glyphs).is_some() {
-            None
-        } else {
-            let first = self
-                .placed()
-                .nth(index)
-                .expect("the remainder starts at a glyph of the run");
-            Some(Box::new(GlyphStorage::Owned(
-                self.placed()
-                    .skip(index)
-                    .map(|placed| {
-                        GlyphPlacement::new(
-                            placed.x - first.x,
-                            placed.y,
-                            placed.cluster_start.saturating_sub(first.cluster_start),
-                            placed.is_rtl,
-                        )
-                    })
-                    .collect(),
-            )))
-        };
+        self.remainder(index..self.len())
+    }
+
+    #[must_use]
+    pub fn remainder_before(&self, index: usize) -> Self {
+        self.remainder(0..index)
+    }
+
+    fn remainder(&self, range: std::ops::Range<usize>) -> Self {
+        assert!(!range.is_empty());
         Self {
-            glyphs: GlyphStorage::Owned(glyphs),
+            glyphs: self.glyphs.subrange(range.clone()),
             simple_advance: 0.0,
-            placements,
+            placements: self
+                .placements
+                .as_ref()
+                .map(|placements| Box::new(placements.subrange(range))),
             baseline_y: self.baseline_y,
         }
     }
@@ -1434,6 +1497,58 @@ mod glyph_buffer_tests {
         buffer.update_positions(|_, _, _| {});
         assert!(buffer.placements.is_some());
         assert_places_glyphs_as_shaped(&buffer, &shaped);
+    }
+
+    #[test]
+    fn wrapping_a_word_keeps_linear_space_for_the_glyphs() {
+        for store_positions in [false, true] {
+            let mut shaped: Vec<_> = (0..1024).map(|i| left_to_right_glyph(i as f32, 1.0, i)).collect();
+            if store_positions {
+                shaped[1].y += 1.0;
+            }
+            let mut word = GlyphBuffer::from_shaped(&shaped);
+            let mut seen = std::collections::HashSet::new();
+            let mut bytes = word.heap_bytes(|ptr| seen.insert(ptr));
+            while word.len() > 16 {
+                let rest = word.remainder_from(16);
+                bytes += rest.heap_bytes(|ptr| seen.insert(ptr));
+                word.truncate(16);
+                bytes += word.heap_bytes(|ptr| seen.insert(ptr));
+                word = rest;
+            }
+            assert!(bytes < 64 * shaped.len(), "{bytes} bytes for {} glyphs", shaped.len());
+        }
+    }
+
+    #[test]
+    fn a_stored_remainder_from_zero_rebases_left_to_right_placements() {
+        let mut word = GlyphBuffer::from_shaped(&plain_run());
+        word.update_positions(|_, x, _| *x += 0.5);
+        let rest = word.remainder_from(0);
+        assert_eq!(
+            rest.placed().map(|glyph| glyph.cluster_start).collect::<Vec<_>>(),
+            [0, 1, 2]
+        );
+        assert_places_glyphs_as_shaped(&rest, &plain_run());
+    }
+
+    #[test]
+    fn successive_right_to_left_breaks_move_only_cluster_offsets() {
+        let mut shaped = plain_run();
+        for (i, glyph) in shaped.iter_mut().rev().enumerate() {
+            glyph.is_rtl = true;
+            glyph.cluster_start = i as u32;
+            glyph.x += 0.5;
+        }
+        let word = GlyphBuffer::from_shaped(&shaped);
+        assert_places_glyphs_as_shaped(&word.remainder_from(0), &shaped);
+        let rest = word.remainder_before(2);
+        assert_eq!(rest.stored_glyph_at(1).unwrap().cluster_start, 0);
+        let mut last = rest.remainder_before(1);
+        last.shift_baseline(2.0);
+        shaped[0].cluster_start = 0;
+        shaped[0].y += 2.0;
+        assert_places_glyphs_as_shaped(&last, &shaped[..1]);
     }
 
     #[test]
