@@ -36,12 +36,7 @@ use std::fmt::Write;
 
 /// Parses the four UA style sheets and emits a Rust source file defining
 /// `pub static PREPARSED_UA_STYLESHEETS: PreparsedUserAgentStyleSheets`.
-pub fn compile_ua_stylesheets(
-    default_css: &str,
-    quirks_mode_css: &str,
-    mathml_css: &str,
-    svg_css: &str,
-) -> String {
+pub fn compile_ua_stylesheets(default_css: &str, quirks_mode_css: &str, mathml_css: &str, svg_css: &str) -> String {
     let context = ParseContext {
         is_ua_style_sheet: true,
         ..Default::default()
@@ -224,7 +219,12 @@ impl Emitter {
             return "unsafe { RetainedNumericRangeList::from_static(&[]) }".to_string();
         }
         let name = self.fresh("NR");
-        write!(self.decls, "static {name}: [RetainedNumericRangeByType; {}] = [", slice.len()).unwrap();
+        write!(
+            self.decls,
+            "static {name}: [RetainedNumericRangeByType; {}] = [",
+            slice.len()
+        )
+        .unwrap();
         for (i, r) in slice.iter().enumerate() {
             if i > 0 {
                 self.decls.push_str(", ");
@@ -324,8 +324,8 @@ impl Emitter {
 
     fn emit_ffi_numeric_type(t: &FfiNumericType) -> String {
         format!(
-            "FfiNumericType {{ exponents: {:?}, has_percent_hint: {}, percent_hint: {} }}",
-            t.exponents, t.has_percent_hint, t.percent_hint
+            "FfiNumericType {{ exponents: {:?}, has_exponent_bits: {}, has_percent_hint: {}, percent_hint: {}, valid: {} }}",
+            t.exponents, t.has_exponent_bits, t.has_percent_hint, t.percent_hint, t.valid
         )
     }
 
@@ -347,28 +347,48 @@ impl Emitter {
     fn emit_style_value_data(&mut self, data: &StyleValueData) -> String {
         match data {
             StyleValueData::Keyword { keyword } => format!("StyleValueData::Keyword {{ keyword: {keyword} }}"),
-            StyleValueData::Number { value } => format!("StyleValueData::Number {{ value: {} }}", Self::emit_f64(*value)),
+            StyleValueData::Number { value } => {
+                format!("StyleValueData::Number {{ value: {} }}", Self::emit_f64(*value))
+            }
             StyleValueData::Integer { value } => format!("StyleValueData::Integer {{ value: {value} }}"),
             StyleValueData::Angle { unit, value } => {
-                format!("StyleValueData::Angle {{ unit: {unit}, value: {} }}", Self::emit_f64(*value))
+                format!(
+                    "StyleValueData::Angle {{ unit: {unit}, value: {} }}",
+                    Self::emit_f64(*value)
+                )
             }
             StyleValueData::Flex { unit, value } => {
-                format!("StyleValueData::Flex {{ unit: {unit}, value: {} }}", Self::emit_f64(*value))
+                format!(
+                    "StyleValueData::Flex {{ unit: {unit}, value: {} }}",
+                    Self::emit_f64(*value)
+                )
             }
             StyleValueData::Frequency { unit, value } => {
-                format!("StyleValueData::Frequency {{ unit: {unit}, value: {} }}", Self::emit_f64(*value))
+                format!(
+                    "StyleValueData::Frequency {{ unit: {unit}, value: {} }}",
+                    Self::emit_f64(*value)
+                )
             }
             StyleValueData::Length { unit, value } => {
-                format!("StyleValueData::Length {{ unit: {unit}, value: {} }}", Self::emit_f64(*value))
+                format!(
+                    "StyleValueData::Length {{ unit: {unit}, value: {} }}",
+                    Self::emit_f64(*value)
+                )
             }
             StyleValueData::Percentage { value } => {
                 format!("StyleValueData::Percentage {{ value: {} }}", Self::emit_f64(*value))
             }
             StyleValueData::Resolution { unit, value } => {
-                format!("StyleValueData::Resolution {{ unit: {unit}, value: {} }}", Self::emit_f64(*value))
+                format!(
+                    "StyleValueData::Resolution {{ unit: {unit}, value: {} }}",
+                    Self::emit_f64(*value)
+                )
             }
             StyleValueData::Time { unit, value } => {
-                format!("StyleValueData::Time {{ unit: {unit}, value: {} }}", Self::emit_f64(*value))
+                format!(
+                    "StyleValueData::Time {{ unit: {unit}, value: {} }}",
+                    Self::emit_f64(*value)
+                )
             }
             StyleValueData::Display { raw } => format!("StyleValueData::Display {{ raw: {raw} }}"),
             StyleValueData::EmptyOptional => "StyleValueData::EmptyOptional".to_string(),
@@ -420,7 +440,10 @@ impl Emitter {
                 let o = self.emit_retained_style_value(offset);
                 format!("StyleValueData::Edge {{ has_edge: {has_edge}, edge: {edge}, offset: {o} }}")
             }
-            StyleValueData::FontStyle { font_style, angle_value } => {
+            StyleValueData::FontStyle {
+                font_style,
+                angle_value,
+            } => {
                 let a = self.emit_retained_style_value(angle_value);
                 format!("StyleValueData::FontStyle {{ font_style: {font_style}, angle_value: {a} }}")
             }
@@ -430,7 +453,9 @@ impl Emitter {
                 length_percentage,
             } => {
                 let lp = self.emit_retained_style_value(length_percentage);
-                format!("StyleValueData::TextIndent {{ hanging: {hanging}, each_line: {each_line}, length_percentage: {lp} }}")
+                format!(
+                    "StyleValueData::TextIndent {{ hanging: {hanging}, each_line: {each_line}, length_percentage: {lp} }}"
+                )
             }
             StyleValueData::ValueList {
                 separator,
@@ -438,7 +463,9 @@ impl Emitter {
                 values,
             } => {
                 let v = self.emit_retained_style_value_list(values);
-                format!("StyleValueData::ValueList {{ separator: {separator}, collapsible: {collapsible}, values: {v} }}")
+                format!(
+                    "StyleValueData::ValueList {{ separator: {separator}, collapsible: {collapsible}, values: {v} }}"
+                )
             }
             StyleValueData::Tuple { values } => {
                 let v = self.emit_retained_style_value_list(values);
@@ -561,7 +588,12 @@ impl Emitter {
             }
             StyleValueData::CounterStyle(payload) => {
                 let sname = self.emit_css_string(&payload.name);
-                let syms: Vec<String> = payload.symbols.as_slice().iter().map(|s| self.emit_css_string(s)).collect();
+                let syms: Vec<String> = payload
+                    .symbols
+                    .as_slice()
+                    .iter()
+                    .map(|s| self.emit_css_string(s))
+                    .collect();
                 let syms_expr = if syms.is_empty() {
                     "unsafe { CssStringList::from_static(&[]) }".to_string()
                 } else {
@@ -994,7 +1026,13 @@ impl Emitter {
                 return "&[]".to_string();
             }
             let name = format!("{prefix}_ARENA_{suffix}");
-            writeln!(decls, "static {name}: [{ty}; {}] = [{}];", items.len(), items.join(", ")).unwrap();
+            writeln!(
+                decls,
+                "static {name}: [{ty}; {}] = [{}];",
+                items.len(),
+                items.join(", ")
+            )
+            .unwrap();
             format!("&{name}")
         };
 
@@ -1057,7 +1095,10 @@ impl Emitter {
                     )
                 }
                 ArgumentRare::Languages { ranges } => {
-                    format!("ArgumentRare::Languages {{ ranges: {} }}", Self::emit_pool_range(ranges))
+                    format!(
+                        "ArgumentRare::Languages {{ ranges: {} }}",
+                        Self::emit_pool_range(ranges)
+                    )
                 }
                 ArgumentRare::Levels { levels } => {
                     format!("ArgumentRare::Levels {{ levels: {} }}", Self::emit_pool_range(levels))
@@ -1101,7 +1142,12 @@ impl Emitter {
                 )
             })
             .collect();
-        let pseudo_elements_ref = emit_slice(&mut self.decls, "PSEUDO_ELEMENTS", "PseudoElementRare", &pseudo_elements);
+        let pseudo_elements_ref = emit_slice(
+            &mut self.decls,
+            "PSEUDO_ELEMENTS",
+            "PseudoElementRare",
+            &pseudo_elements,
+        );
 
         let atoms: Vec<String> = arena
             .atoms
@@ -1322,7 +1368,10 @@ impl Emitter {
     }
 
     fn emit_sheet(&mut self, prefix: &str, source: &str, sheet: &ParsedStyleSheet, serial: u64) {
-        assert!(sheet.items.is_empty(), "UA stylesheet {prefix} has unexpected root items");
+        assert!(
+            sheet.items.is_empty(),
+            "UA stylesheet {prefix} has unexpected root items"
+        );
         let arena_name = self.emit_selector_arena(prefix, sheet.selectors.frozen(), serial);
 
         let rules: Vec<String> = sheet.rules.iter().map(|r| self.emit_rule(r)).collect();
@@ -1400,9 +1449,10 @@ impl Emitter {
         )
         .unwrap();
 
+        writeln!(self.decls, "static {prefix}_SOURCE: &str = {source:?};").unwrap();
         writeln!(
             self.decls,
-            "static {prefix}_SHEET: ParsedStyleSheet = ParsedStyleSheet::new_static({}, {source:?}, &{prefix}_RULES, {}, {}, {}, &{arena_name}, &{prefix}_ROOTS, &{prefix}_CHILDREN, &{prefix}_NATIVE_CHILDREN, &{prefix}_NATIVE_ROOTS, &{prefix}_MEDIA_HOLDING_ROOTS);\n",
+            "static {prefix}_SHEET: ParsedStyleSheet = ParsedStyleSheet::new_static({}, &{prefix}_SOURCE, &{prefix}_RULES, {}, {}, {}, &{arena_name}, &{prefix}_ROOTS, &{prefix}_CHILDREN, &{prefix}_NATIVE_CHILDREN, &{prefix}_NATIVE_ROOTS, &{prefix}_MEDIA_HOLDING_ROOTS);\n",
             sheet.identity_count,
             sheet.has_layer_or_import_rules,
             sheet.has_font_rules,
@@ -1413,8 +1463,11 @@ impl Emitter {
 
     fn finish(self) -> String {
         let mut out = String::with_capacity(self.decls.len() + 1024);
-        out.push_str("// Automatically generated by ua_stylesheet_compiler. Do not edit.\n");
-        out.push_str("#![allow(clippy::all, dead_code, unused_imports)]\n\n");
+        out.push_str("// Automatically generated by ua_stylesheet_compiler. Do not edit.\n\n");
+        out.push_str(
+            "// SAFETY: Every handle an `unsafe` block below makes over static storage is held by a\n\
+             // static, which is never dropped, mutated or moved out of.\n\n",
+        );
         out.push_str("use libweb_rust::ua_stylesheets::*;\n\n");
         out.push_str(&self.decls);
         out.push_str(

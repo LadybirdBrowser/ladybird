@@ -4,7 +4,7 @@ document:
   userAgentIndex: within 149568
   sheetSegments: within 0
   invalidation: within 880
-  styleValues: within 4224
+  styleValues: within 4240
 class:
   ruleStore: within 80
   ruleIndex: within 24

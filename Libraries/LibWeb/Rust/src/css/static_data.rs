@@ -17,64 +17,113 @@ use std::sync::atomic::{AtomicPtr, AtomicUsize, Ordering};
 /// Reference count of a static allocation that lives for the lifetime of the process.
 pub const IMMORTAL_ARC_REFERENCES: usize = usize::MAX;
 
-/// A slice that is either heap-allocated (`Box<[T]>`) or a static slice in `.rodata`.
-#[derive(Debug)]
-pub enum StaticSlice<T: 'static> {
-    Owned(Box<[T]>),
-    Static(&'static [T]),
+/// High bit of `length_and_tag` in [`StaticSlice`], marking a static slice that must not be freed.
+const STATIC_SLICE_BIT: usize = 1 << (usize::BITS - 1);
+
+/// A 16-byte slice (same size as `Box<[T]>`) that is either heap-allocated or a static slice in `.rodata`.
+pub struct StaticSlice<T: 'static> {
+    pointer: NonNull<T>,
+    length_and_tag: usize,
 }
 
+const _: () = assert!(size_of::<StaticSlice<u8>>() == size_of::<Box<[u8]>>());
+
+// SAFETY: Owns its heap elements like `Box<[T]>`, or borrows `&'static [T]`.
+unsafe impl<T: Send + 'static> Send for StaticSlice<T> {}
+unsafe impl<T: Sync + 'static> Sync for StaticSlice<T> {}
+
 impl<T: 'static> StaticSlice<T> {
-    pub const fn from_static(slice: &'static [T]) -> Self {
-        Self::Static(slice)
+    pub const fn from_static(slice: &'static [T]) -> Self
+    where
+        T: Sync,
+    {
+        assert!(slice.len() < STATIC_SLICE_BIT, "static slice too large");
+        Self {
+            pointer: if slice.is_empty() {
+                NonNull::dangling()
+            } else {
+                // SAFETY: Non-empty slice has a non-null, aligned data pointer.
+                unsafe { NonNull::new_unchecked(slice.as_ptr().cast_mut()) }
+            },
+            length_and_tag: slice.len() | STATIC_SLICE_BIT,
+        }
     }
 
     pub const fn empty() -> Self {
-        Self::Static(&[])
-    }
-
-    pub fn as_slice(&self) -> &[T] {
-        match self {
-            Self::Owned(boxed) => boxed,
-            Self::Static(slice) => slice,
-        }
-    }
-
-    pub fn as_mut_slice(&mut self) -> &mut [T] {
-        match self {
-            Self::Owned(boxed) => boxed,
-            Self::Static(slice) => {
-                assert!(slice.is_empty(), "cannot mutably borrow a non-empty static slice");
-                &mut []
-            }
-        }
-    }
-
-    pub fn into_vec(self) -> Vec<T> {
-        match self {
-            Self::Owned(boxed) => boxed.into_vec(),
-            Self::Static(slice) => {
-                assert!(slice.is_empty(), "cannot take ownership of a non-empty static slice");
-                Vec::new()
-            }
+        Self {
+            pointer: NonNull::dangling(),
+            length_and_tag: STATIC_SLICE_BIT,
         }
     }
 
     pub fn is_static(&self) -> bool {
-        matches!(self, Self::Static(_))
+        self.length_and_tag & STATIC_SLICE_BIT != 0
+    }
+
+    fn slice_len(&self) -> usize {
+        self.length_and_tag & !STATIC_SLICE_BIT
+    }
+
+    pub fn as_slice(&self) -> &[T] {
+        let len = self.slice_len();
+        if len == 0 {
+            return &[];
+        }
+        // SAFETY: Non-empty `StaticSlice` points to `len` initialized elements.
+        unsafe { ak::slice_from_raw_parts(self.pointer.as_ptr(), len) }
+    }
+
+    pub fn as_mut_slice(&mut self) -> &mut [T] {
+        let len = self.slice_len();
+        if len == 0 {
+            return &mut [];
+        }
+        assert!(!self.is_static(), "cannot mutably borrow a non-empty static slice");
+        // SAFETY: Non-empty owned `StaticSlice` uniquely owns `len` initialized elements.
+        unsafe { ak::slice_from_raw_parts_mut(self.pointer.as_ptr(), len) }
+    }
+
+    pub fn into_vec(self) -> Vec<T> {
+        let len = self.slice_len();
+        if len == 0 {
+            return Vec::new();
+        }
+        assert!(!self.is_static(), "cannot take ownership of a non-empty static slice");
+        let ptr = self.pointer.as_ptr();
+        std::mem::forget(self);
+        // SAFETY: Non-empty owned `StaticSlice` came from `Box::into_raw(boxed_slice)`.
+        unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr, len)).into_vec() }
     }
 
     pub fn heap_bytes(&self) -> usize {
-        match self {
-            Self::Owned(boxed) => size_of_val(&**boxed),
-            Self::Static(_) => 0,
+        if self.is_static() {
+            0
+        } else {
+            size_of_val(self.as_slice())
         }
+    }
+}
+
+impl<T: 'static> Drop for StaticSlice<T> {
+    fn drop(&mut self) {
+        let len = self.slice_len();
+        if len == 0 || self.is_static() {
+            return;
+        }
+        // SAFETY: Non-empty owned `StaticSlice` came from `Box::into_raw(boxed_slice)`.
+        drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(self.pointer.as_ptr(), len)) });
+    }
+}
+
+impl<T: std::fmt::Debug + 'static> std::fmt::Debug for StaticSlice<T> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.as_slice().fmt(formatter)
     }
 }
 
 impl<T: 'static> Default for StaticSlice<T> {
     fn default() -> Self {
-        Self::Static(&[])
+        Self::empty()
     }
 }
 
@@ -94,9 +143,13 @@ impl<T: 'static> AsRef<[T]> for StaticSlice<T> {
 
 impl<T: Clone + 'static> Clone for StaticSlice<T> {
     fn clone(&self) -> Self {
-        match self {
-            Self::Owned(boxed) => Self::Owned(boxed.clone()),
-            Self::Static(slice) => Self::Static(slice),
+        if self.is_static() {
+            Self {
+                pointer: self.pointer,
+                length_and_tag: self.length_and_tag,
+            }
+        } else {
+            Self::from(self.as_slice().to_vec())
         }
     }
 }
@@ -111,16 +164,26 @@ impl<T: Eq + 'static> Eq for StaticSlice<T> {}
 
 impl<T: 'static> From<Box<[T]>> for StaticSlice<T> {
     fn from(boxed: Box<[T]>) -> Self {
-        Self::Owned(boxed)
+        let len = boxed.len();
+        if len == 0 {
+            return Self::empty();
+        }
+        assert!(len < STATIC_SLICE_BIT, "boxed slice too large");
+        let ptr = Box::into_raw(boxed).cast::<T>();
+        Self {
+            // SAFETY: Non-empty boxed slice has a non-null pointer.
+            pointer: unsafe { NonNull::new_unchecked(ptr) },
+            length_and_tag: len,
+        }
     }
 }
 
 impl<T: 'static> From<Vec<T>> for StaticSlice<T> {
     fn from(vec: Vec<T>) -> Self {
         if vec.is_empty() {
-            Self::Static(&[])
+            Self::empty()
         } else {
-            Self::Owned(vec.into_boxed_slice())
+            Self::from(vec.into_boxed_slice())
         }
     }
 }

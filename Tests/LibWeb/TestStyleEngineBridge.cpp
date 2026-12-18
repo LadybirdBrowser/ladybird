@@ -13,8 +13,15 @@
 #include <LibWeb/CSS/StyleValues/StyleValue.h>
 #include <LibWeb/Layout/RenderDocument.h>
 
+// The first style engine of a process interns the names in the user agent style sheets, which the process keeps.
+static void intern_the_names_of_the_user_agent_style_sheets()
+{
+    Web::CSS::StyleEngine engine;
+}
+
 TEST_CASE(interned_atoms_are_released_with_the_style_engine)
 {
+    intern_the_names_of_the_user_agent_style_sheets();
     auto initial_fly_string_count = Utf16FlyString::number_of_utf16_fly_strings();
     {
         auto name = Utf16FlyString::from_utf8_without_validation("style-engine-atom-lifetime-test-name"sv);
@@ -28,6 +35,7 @@ TEST_CASE(interned_atoms_are_released_with_the_style_engine)
 
 TEST_CASE(unowned_atoms_are_released_in_one_transaction_batch)
 {
+    intern_the_names_of_the_user_agent_style_sheets();
     auto initial_fly_string_count = Utf16FlyString::number_of_utf16_fly_strings();
     Web::CSS::StyleEngine engine;
     auto root = engine.mint_style_node();

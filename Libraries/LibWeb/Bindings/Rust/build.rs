@@ -92,6 +92,23 @@ fn main() {
     generate_webgl_constants(libraries, &out_dir);
     generate_css_numeric_factories(libraries, &out_dir);
 
+    println!("cargo:rustc-check-cfg=cfg(preparsed_ua_stylesheets)");
+    println!("cargo:rerun-if-env-changed=LIBWEB_PREPARSED_UA_STYLESHEETS");
+    if let Some(preparsed) = env::var_os("LIBWEB_PREPARSED_UA_STYLESHEETS") {
+        let preparsed = PathBuf::from(preparsed);
+        assert!(
+            preparsed.is_file(),
+            "LIBWEB_PREPARSED_UA_STYLESHEETS names {}, which does not exist; a build of LibWeb generates it before \
+             building the crate",
+            preparsed.display()
+        );
+        println!("cargo:rustc-cfg=preparsed_ua_stylesheets");
+        println!(
+            "cargo:rustc-env=LIBWEB_PREPARSED_UA_STYLESHEETS={}",
+            preparsed.display()
+        );
+    }
+
     println!("cargo:rustc-check-cfg=cfg(web_idl_bindings)");
     println!("cargo:rerun-if-env-changed=LIBWEB_RUST_BINDINGS");
     let Some(bindings) = env::var_os("LIBWEB_RUST_BINDINGS") else {

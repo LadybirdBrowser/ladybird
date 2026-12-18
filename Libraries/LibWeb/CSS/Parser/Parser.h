@@ -47,20 +47,13 @@ enum class PseudoElementParsingMode {
     ComputedStyle,
 };
 
-enum class IsUAStyleSheet {
-    Yes,
-    No,
-};
-
 struct WEB_API ParsingParams {
     explicit ParsingParams(ParsingMode = ParsingMode::Normal);
     explicit ParsingParams(ValueParsingContext);
-    explicit ParsingParams(IsUAStyleSheet);
     explicit ParsingParams(DOM::Document const&, ParsingMode = ParsingMode::Normal);
 
     GC::Ptr<DOM::Document const> document;
     ParsingMode mode { ParsingMode::Normal };
-    IsUAStyleSheet is_ua_style_sheet { IsUAStyleSheet::No };
 
     Vector<ValueParsingContext> value_context;
     Vector<RuleContext> rule_context;
@@ -163,7 +156,6 @@ private:
 
     GC::Ptr<DOM::Document const> m_document;
     ParsingMode m_parsing_mode { ParsingMode::Normal };
-    IsUAStyleSheet m_is_ua_style_sheet { IsUAStyleSheet::No };
 
     Vector<ValueParsingContext> m_value_context;
     size_t m_random_function_index = 0;

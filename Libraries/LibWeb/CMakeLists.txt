@@ -511,7 +511,6 @@ generate_picture_in_picture_implementation()
 generate_web_extensions_implementation()
 
 set(GENERATED_SOURCES
-    CSS/DefaultStyleSheetSource.cpp
     CSS/DescriptorID.cpp
     CSS/Enums.cpp
     CSS/GeneratedCSSNumericFactoryMethods.idl
@@ -520,11 +519,8 @@ set(GENERATED_SOURCES
     CSS/PropertyID.cpp
     CSS/PseudoClass.h
     CSS/PseudoElement.cpp
-    CSS/QuirksModeStyleSheetSource.cpp
     CSS/TransformFunctions.h
     CSS/Units.cpp
-    MathML/MathMLStyleSheetSource.cpp
-    SVG/SVGStyleSheetSource.cpp
     HTML/MediaControlsDOM.cpp
     PictureInPicture/PictureInPicturePlayerDOM.cpp
     WebExtensions/ExtensionAPISurfaceScriptSource.cpp
@@ -549,6 +545,39 @@ if (CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
     target_compile_options(LibWeb PRIVATE -fno-lifetime-dse)
 endif()
 
+# Compile-time parser for the four user-agent style sheets, emitting static Rust tables into the build directory
+# so renderer processes share them in read-only library pages without parsing at startup.
+build_rust_binary(
+    MANIFEST_PATH Rust/ua_stylesheet_compiler/Cargo.toml
+    CRATE_NAME ua_stylesheet_compiler
+    BINARY_NAME ua_stylesheet_compiler
+    OUTPUT_PATH_VAR UA_STYLESHEET_COMPILER_BINARY
+    # The LibGC bindings, which libweb_rust depends on, link the library by name on Windows.
+    IMPORT_LIBRARIES LibGC
+    # The program defines the few C++ symbols that parsing a style sheet reaches, and none of the others of libweb_rust.
+    WITHOUT_UNREACHED_CXX_SYMBOLS
+)
+set(PREPARSED_UA_STYLESHEETS_RS "${CMAKE_CURRENT_BINARY_DIR}/CSS/PreparsedUserAgentStyleSheets.rs")
+add_custom_command(
+    OUTPUT "${PREPARSED_UA_STYLESHEETS_RS}"
+    COMMAND "${UA_STYLESHEET_COMPILER_BINARY}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/CSS/Default.css"
+        "${CMAKE_CURRENT_SOURCE_DIR}/CSS/QuirksMode.css"
+        "${CMAKE_CURRENT_SOURCE_DIR}/MathML/Default.css"
+        "${CMAKE_CURRENT_SOURCE_DIR}/SVG/Default.css"
+        "${PREPARSED_UA_STYLESHEETS_RS}"
+    DEPENDS
+        "${UA_STYLESHEET_COMPILER_BINARY}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/CSS/Default.css"
+        "${CMAKE_CURRENT_SOURCE_DIR}/CSS/QuirksMode.css"
+        "${CMAKE_CURRENT_SOURCE_DIR}/MathML/Default.css"
+        "${CMAKE_CURRENT_SOURCE_DIR}/SVG/Default.css"
+    COMMENT "Pre-parsing user-agent style sheets"
+    VERBATIM
+)
+add_custom_target(generate_preparsed_ua_stylesheets DEPENDS "${PREPARSED_UA_STYLESHEETS_RS}")
+add_dependencies(ladybird_codegen_accumulator generate_preparsed_ua_stylesheets)
+
 # The library's Rust code: the bindings crate, which depends on the LibJS runtime and on libweb_rust, so that one archive
 # holds all three and the runtime is in the process once. The runtime's features are LibJS's.
 import_rust_crate(
@@ -560,7 +589,11 @@ import_rust_crate(
     # The copy of libgfx_rust in this crate, which TestRustCrateCopies reaches by name.
     KEEP_SYMBOLS ladybird_gfx_register_rust_crate_copy
     # The bindings of the interfaces implemented in Rust, which generating the bindings writes and the crate includes.
-    ENVIRONMENT "LIBWEB_RUST_BINDINGS=${CMAKE_CURRENT_BINARY_DIR}/Bindings/RustBindings.rs"
+    ENVIRONMENT
+        "LIBWEB_RUST_BINDINGS=${CMAKE_CURRENT_BINARY_DIR}/Bindings/RustBindings.rs"
+        "LIBWEB_PREPARSED_UA_STYLESHEETS=${PREPARSED_UA_STYLESHEETS_RS}"
+    # The build has to make the tables before it builds the crate, whichever target asks for the crate first.
+    GENERATED_SOURCES "${PREPARSED_UA_STYLESHEETS_RS}"
 )
 # Rust/ffi_headers runs the build script of libweb_rust to generate these headers.
 generate_rust_ffi_headers(
@@ -749,4 +782,4 @@ endif()
 
 generate_js_bindings(LibWeb)
 # The bindings crate includes the Rust bindings that generating the bindings writes.
-add_dependencies(libweb_bindings_rust-build generate_bindings)
+add_dependencies(libweb_bindings_rust-build generate_bindings generate_preparsed_ua_stylesheets)

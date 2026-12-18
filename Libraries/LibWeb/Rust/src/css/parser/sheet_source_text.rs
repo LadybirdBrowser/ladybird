@@ -25,8 +25,10 @@ enum State {
 pub(crate) enum SheetSourceText {
     Plain(RetainedString),
     Compressible(Arc<CompressibleText>),
-    StaticUtf8(&'static str),
+    StaticUtf8(&'static &'static str),
 }
+
+const _: () = assert!(size_of::<SheetSourceText>() == 16);
 
 impl SheetSourceText {
     /// The text of a parse that is not of a whole sheet, which has none.
@@ -34,7 +36,7 @@ impl SheetSourceText {
         Self::Plain(RetainedString::from_ascii(String::new()))
     }
 
-    pub const fn from_static_utf8(source: &'static str) -> Self {
+    pub const fn from_static_utf8(source: &'static &'static str) -> Self {
         Self::StaticUtf8(source)
     }
 

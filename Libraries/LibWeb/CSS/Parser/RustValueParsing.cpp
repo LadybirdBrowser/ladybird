@@ -53,7 +53,8 @@ Parser::ParseContextStorage::ParseContextStorage(Parser& parser, ParseContextMod
         .is_svg_presentation_attribute = parser.is_parsing_svg_presentation_attribute(),
         .is_substituted_value = false,
         .contains_attr_tainted_values = false,
-        .is_ua_style_sheet = mode == ParseContextMode::Syntax && parser.m_is_ua_style_sheet == IsUAStyleSheet::Yes,
+        // NB: The user agent style sheets are parsed as LibWeb is built, and never here.
+        .is_ua_style_sheet = false,
         .value_contexts = context.value_contexts,
         .declared_namespaces = mode == ParseContextMode::Syntax ? parser.m_declared_namespaces.handle() : nullptr,
         .document_url = document_url.bytes(),

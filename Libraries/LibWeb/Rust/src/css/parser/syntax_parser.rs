@@ -2137,7 +2137,7 @@ impl ParsedStyleSheet {
     #[allow(clippy::too_many_arguments)]
     pub const fn new_static(
         identity_count: u64,
-        source_text: &'static str,
+        source_text: &'static &'static str,
         rules: &'static [ParsedRule],
         has_layer_or_import_rules: bool,
         has_font_rules: bool,
@@ -2354,20 +2354,32 @@ pub extern "C" fn rust_css_syntax_native_rules(parse: ArcRef<'_, ParsedStyleShee
     Rc::into_raw(NativeRuleList::from_parsed(SharedSheet::Owned(parse.to_arc())))
 }
 
-/// Returns a native rule list backed by the compile-time parsed UA style sheet for `kind`, or null
-/// if no pre-parsed UA style sheets were registered.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_preparsed_user_agent_stylesheet(kind: UserAgentStyleSheetKind) -> *const NativeRuleList {
-    let Some(sheets) = preparsed_ua_stylesheets() else {
-        return std::ptr::null();
-    };
-    let sheet = match kind {
+fn preparsed_user_agent_stylesheet(kind: UserAgentStyleSheetKind) -> &'static ParsedStyleSheet {
+    let sheets = preparsed_ua_stylesheets().expect("LibWeb registers the user agent style sheets it was built with");
+    match kind {
         UserAgentStyleSheetKind::Default => sheets.default,
         UserAgentStyleSheetKind::QuirksMode => sheets.quirks_mode,
         UserAgentStyleSheetKind::MathML => sheets.mathml,
         UserAgentStyleSheetKind::SVG => sheets.svg,
-    };
-    Rc::into_raw(NativeRuleList::from_parsed(SharedSheet::Static(sheet)))
+    }
+}
+
+/// Returns a native rule list backed by the compile-time parsed UA style sheet for `kind`.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_preparsed_user_agent_stylesheet(kind: UserAgentStyleSheetKind) -> *const NativeRuleList {
+    Rc::into_raw(NativeRuleList::from_parsed(SharedSheet::Static(
+        preparsed_user_agent_stylesheet(kind),
+    )))
+}
+
+/// Returns the text the compile-time parsed UA style sheet for `kind` was parsed from, as an owned
+/// `Utf16String`.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_preparsed_user_agent_stylesheet_source_text(kind: UserAgentStyleSheetKind) -> usize {
+    preparsed_user_agent_stylesheet(kind)
+        .source_text()
+        .to_utf16_string()
+        .into_raw()
 }
 
 #[unsafe(no_mangle)]
@@ -3652,7 +3664,11 @@ impl<'a> SyntaxParseBuilder<'a> {
             ParsedRulePrelude::Names(names) => {
                 if rule_kind == ParsedRuleKind::Layer {
                     layer_names = Some(StaticArc::new(LayerNames {
-                        names: names.iter().map(|name| CssString::from_utf16(name)).collect::<Vec<_>>().into(),
+                        names: names
+                            .iter()
+                            .map(|name| CssString::from_utf16(name))
+                            .collect::<Vec<_>>()
+                            .into(),
                     }));
                 }
             }

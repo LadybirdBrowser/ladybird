@@ -668,3 +668,16 @@ mod webgl_wire_model;
 //     static library.
 #[cfg(not(test))]
 extern crate libweb_rust;
+
+#[cfg(all(not(test), preparsed_ua_stylesheets))]
+#[allow(clippy::all, dead_code, unused_imports)]
+mod preparsed_ua_stylesheets {
+    include!(env!("LIBWEB_PREPARSED_UA_STYLESHEETS"));
+}
+
+#[cfg(not(test))]
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_register_preparsed_user_agent_stylesheets() {
+    #[cfg(preparsed_ua_stylesheets)]
+    libweb_rust::ua_stylesheets::register_preparsed_ua_stylesheets(&preparsed_ua_stylesheets::PREPARSED_UA_STYLESHEETS);
+}

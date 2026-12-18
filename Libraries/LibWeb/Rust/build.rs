@@ -3506,6 +3506,21 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
     // A compositor keyframe value is substituted by the document's style engine, which the document host reaches.
     declare_document_host_of_layout_header(&mut style_value_config);
 
+    style_value_config.export.exclude.push("StringHeader".to_string());
+    style_value_config.export.exclude.push("StaticCssString".to_string());
+    style_value_config
+        .export
+        .exclude
+        .push("StaticRetainedStyleValueDataList".to_string());
+    style_value_config
+        .export
+        .exclude
+        .push("StaticUnresolvedLatin1".to_string());
+    style_value_config
+        .after_includes
+        .get_or_insert_with(String::new)
+        .push_str("\nnamespace Web::CSS::StyleValueFFI { struct StringHeader; }");
+
     // The effects whose descriptions and samples cross here are named by their identities.
     declare_animation_effect_id_of_animations_header(&mut style_value_config);
     generate_ffi_header(
@@ -3585,12 +3600,18 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
     value_parser_config.export.exclude.push("NativeStyleSheet".to_string());
     value_parser_config
         .export
+        .exclude
+        .push("DeclarationBlockHeader".to_string());
+    value_parser_config
+        .export
         .include
         .push("NativeStyleSheetMediaEvaluation".to_string());
     value_parser_config
         .after_includes
         .get_or_insert_with(String::new)
-        .push_str("\nnamespace Web::CSS::Parser::ValueParserFFI { struct NativeStyleSheet; }");
+        .push_str(
+            "\nnamespace Web::CSS::Parser::ValueParserFFI { struct NativeStyleSheet; struct DeclarationBlockHeader; }",
+        );
 
     generate_ffi_header(
         value_parser_config,
@@ -3626,6 +3647,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/css/rule/compilation/publication.rs"),
             manifest_dir.join("src/css/style_sheet.rs"),
             manifest_dir.join("src/css/style/shared_sheets.rs"),
+            manifest_dir.join("src/css/static_data.rs"),
             manifest_dir.join("src/css/ffi_support.rs"),
         ],
         out_dir,
