@@ -17,12 +17,14 @@ use crate::css::style::fast_hash::FastSet as HashSet;
 // line-building state escapes into a retained output.
 #[derive(Clone, Default, PartialEq)]
 pub struct InlineContent {
-    pub lines: Vec<LineRecord>,
-    pub fragments: Vec<FragmentRecord>,
-    pub inline_box_pieces: Vec<InlineBoxPieceRecord>,
+    // NB: Boxed slices rather than vectors, as nothing grows them once the content is built, and each saves the
+    //     capacity word in every block container with inline content.
+    pub lines: Box<[LineRecord]>,
+    pub fragments: Box<[FragmentRecord]>,
+    pub inline_box_pieces: Box<[InlineBoxPieceRecord]>,
     /// Boxes and text in line order, then tree order within each line. Empty when
     /// there are no boxes to interleave, so text can be painted together.
-    pub items: Vec<InlineItem>,
+    pub items: Box<[InlineItem]>,
     /// What only clamped or elided lines have. None when there is none of it, so it never holds an empty block.
     rare: Option<Box<RareInlineContent>>,
     /// The writing mode whose frame the lines were laid out in.
@@ -35,7 +37,7 @@ pub struct InlineContent {
 }
 
 // NB: Every block container with inline content keeps one of these, and most have no clamped or elided lines.
-const _: () = assert!(size_of::<InlineContent>() == 224);
+const _: () = assert!(size_of::<InlineContent>() == 192);
 
 #[derive(Clone, Default, PartialEq)]
 struct RareInlineContent {
@@ -556,8 +558,10 @@ impl ClusterGeometry {
 pub struct FragmentRecord {
     pub layout_node: NodeSlotId,
     pub style_source: NodeSlotId,
-    pub start: usize,
-    pub length_in_code_units: usize,
+    // NB: UTF-16 offset and length in the node's rendered text, which fit in a u32 as the text's length does. Read
+    //     them through the methods of the same name.
+    pub(crate) start: u32,
+    pub(crate) length_in_code_units: u32,
     pub inline_offset: CssPixels,
     pub block_offset: CssPixels,
     pub relpos_delta: used_values::FfiCssPixelPoint,
@@ -585,7 +589,7 @@ pub struct FragmentRecord {
     pub glyph_run: Option<std::sync::Arc<GlyphRunRecord>>,
 }
 
-const _: () = assert!(size_of::<FragmentRecord>() == 112);
+const _: () = assert!(size_of::<FragmentRecord>() == 104);
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct InlineBoxPieceRecord {
@@ -712,9 +716,8 @@ impl InlineContent {
                 fragments.push(fragment.record);
             }
         }
-        let mut pieces = data.inline_box_pieces;
         // OPTIMIZATION: The line builder pushed the pieces one at a time; the committed content keeps them exactly.
-        pieces.shrink_to_fit();
+        let mut pieces = data.inline_box_pieces.into_boxed_slice();
         for piece in &mut pieces {
             assert!((piece.first_fragment_index + piece.fragment_count) as usize <= fragments.len());
             piece.border_box_rect.x += piece.relpos_delta.x;
@@ -723,12 +726,12 @@ impl InlineContent {
             piece.relpos_delta = used_values::FfiCssPixelPoint::default();
         }
         let mut content = Self {
-            lines,
-            fragments,
+            lines: lines.into_boxed_slice(),
+            fragments: fragments.into_boxed_slice(),
             inline_boxes: InlineBoxIndex::of(&pieces),
             text_fragments: TextFragmentIndex::default(),
             inline_box_pieces: pieces,
-            items: Vec::new(),
+            items: Box::default(),
             rare: RareInlineContent {
                 lines_after_clamp_point_rect: data.lines_after_clamp_point_rect.map(|rect| *rect),
                 inline_box_rects_after_clamp: data.inline_box_rects_after_clamp,
@@ -764,7 +767,7 @@ impl InlineContent {
             let (node, line) = content.item_position(item);
             (line, arena.node_pre_order_label(node))
         });
-        content.items = items;
+        content.items = items.into_boxed_slice();
         content
     }
 
@@ -795,23 +798,25 @@ impl InlineContent {
 
     fn combine(contents: &[(&InlineContent, u32, used_values::FfiCssPixelPoint)]) -> std::sync::Arc<InlineContent> {
         let interleaves = contents.iter().any(|(content, ..)| !content.items.is_empty());
+        let mut parts = CombinedParts::default();
+        for (content, box_fragment, offset) in contents {
+            parts.append_translated(content, interleaves, *box_fragment, *offset);
+        }
+        parts.drop_repeated_placeholder_pieces();
+        if let Some(rare) = parts.rare.as_deref_mut() {
+            rare.elided_content_rects.shrink_to_fit();
+        }
+        // OPTIMIZATION: Appending several contents grows each vector by doubling, and filtered items have no exact
+        //               length up front; boxing the slices drops that room, which the content would otherwise keep.
         let mut combined = InlineContent {
+            lines: parts.lines.into_boxed_slice(),
+            fragments: parts.fragments.into_boxed_slice(),
+            inline_box_pieces: parts.inline_box_pieces.into_boxed_slice(),
+            items: parts.items.into_boxed_slice(),
+            rare: parts.rare,
             writing_mode: contents.first().map_or(0, |(content, ..)| content.writing_mode),
             ..InlineContent::default()
         };
-        for (content, box_fragment, offset) in contents {
-            combined.append_translated(content, interleaves, *box_fragment, *offset);
-        }
-        combined.drop_repeated_placeholder_pieces();
-        // OPTIMIZATION: Appending several contents grows each vector by doubling, and filtered items have no exact
-        //               length up front, so the combined content would otherwise keep that room for as long as it lives.
-        combined.lines.shrink_to_fit();
-        combined.fragments.shrink_to_fit();
-        combined.inline_box_pieces.shrink_to_fit();
-        combined.items.shrink_to_fit();
-        if let Some(rare) = combined.rare.as_deref_mut() {
-            rare.elided_content_rects.shrink_to_fit();
-        }
         combined.index_inline_boxes();
         let translated_glyph_ink_of_lines = contents
             .iter()
@@ -928,6 +933,128 @@ impl InlineContent {
             .piece_indices_of(node)
     }
 
+    /// The content as painting sees it: laid out in the frame of `writing_mode` within a line root whose content box
+    /// has the physical size `content_size`, mapped onto the physical plane.
+    pub(crate) fn in_physical_plane(&self, writing_mode: u8, content_size: used_values::FfiCssPixelSize) -> Self {
+        let plane = PhysicalPlane::new(self, writing_mode, content_size);
+        let frame = plane.frame;
+        let mut content = self.clone();
+        if frame.is_physical() {
+            return content;
+        }
+        let to_physical =
+            |rect: used_values::FfiCssPixelRect| -> used_values::FfiCssPixelRect { plane.rect(rect).into() };
+        let delta_to_physical = |delta| plane.delta(delta);
+        let mirror_in_line =
+            |line_index, block_offset, block_length| plane.block_offset_in_line(line_index, block_offset, block_length);
+        for line in &mut content.lines {
+            line.rect = to_physical(line.rect);
+            line.writing_mode = writing_mode;
+        }
+        if let Some(rare) = content.rare.as_deref_mut() {
+            for (_, rect) in &mut rare.elided_content_rects {
+                *rect = to_physical(*rect);
+            }
+            if let Some(rect) = rare.lines_after_clamp_point_rect.as_mut() {
+                *rect = to_physical(*rect);
+            }
+            if let Some(rects) = rare.inline_box_rects_after_clamp.as_deref_mut() {
+                for rect in rects {
+                    rect.rect = to_physical(rect.rect);
+                }
+            }
+        }
+        for fragment in &mut content.fragments {
+            let block_offset = mirror_in_line(fragment.line_index, fragment.block_offset, fragment.block_length);
+            let rect = plane.unmoved_fragment_rect(fragment, block_offset);
+            fragment.relpos_delta = delta_to_physical(fragment.relpos_delta);
+            if fragment.glyph_run.as_ref().is_some_and(|run| run.is_upright) {
+                // NB: Upright glyphs are painted unturned, stacked downwards one em apart and centered within the
+                //     line, so the fragment is painted as horizontal text whose glyphs sit at those positions.
+                let run = fragment.glyph_run.as_ref().unwrap();
+                let ascent = fragment.baseline.to_double() as f32;
+                let line_width = rect.width.to_double() as f32;
+                let mut glyphs = run.glyphs.clone();
+                glyphs.update_positions(|glyph, x, y| {
+                    let inline_position = *x;
+                    *x = (line_width - glyph.advance) / 2.0;
+                    *y += inline_position;
+                });
+                let bounding_box = libgfx_rust::FloatRect::from_array(
+                    libgfx_rust::text_layout::glyph_run_bounding_box(&run.font, &glyphs, 1.0),
+                );
+                fragment.glyph_run = Some(std::sync::Arc::new(GlyphRunRecord {
+                    glyphs,
+                    font: run.font.clone(),
+                    is_upright: true,
+                    bounding_box,
+                    ascent: run.ascent,
+                    descent: run.descent,
+                    cluster_geometry: Default::default(),
+                }));
+                fragment.baseline = CssPixels::nearest_value_for_f32(ascent);
+                fragment.writing_mode = crate::css::css_enums::writing_mode::HORIZONTAL_TB;
+                fragment.inline_offset = rect.x;
+                fragment.block_offset = rect.y;
+                fragment.inline_length = rect.width;
+                fragment.block_length = rect.height;
+                continue;
+            }
+            // NB: A vertical fragment keeps its inline offset and length along the physical vertical axis.
+            fragment.writing_mode = writing_mode;
+            fragment.inline_offset = rect.y;
+            fragment.block_offset = rect.x;
+            fragment.inline_length = rect.height;
+            fragment.block_length = rect.width;
+        }
+        for piece in &mut content.inline_box_pieces {
+            let mut rect = piece.border_box_rect;
+            rect.y = mirror_in_line(piece.line_index, rect.y, rect.height);
+            piece.border_box_rect = to_physical(rect);
+            piece.relpos_delta = delta_to_physical(piece.relpos_delta);
+            // https://drafts.csswg.org/css-break-3/#break-decoration
+            // NB: Painting reads physical edge bits, just as it reads the physical piece rectangle.
+            piece.present_edges = [Side::Top, Side::Right, Side::Bottom, Side::Left]
+                .into_iter()
+                .filter(|side| piece.present_edges & (1 << *side as u8) != 0)
+                .fold(0, |edges, side| edges | (1 << frame.physical_side(side) as u8));
+        }
+        content
+    }
+
+    fn item_position(&self, item: InlineItem) -> (NodeSlotId, u32) {
+        match item {
+            InlineItem::BoxPiece(index) => {
+                let piece = &self.inline_box_pieces[index as usize];
+                (piece.node, piece.line_index)
+            }
+            InlineItem::TextFragment(index) | InlineItem::AtomicInline(index) => {
+                let fragment = &self.fragments[index as usize];
+                (fragment.layout_node, fragment.line_index)
+            }
+        }
+    }
+
+    pub(crate) fn has_same_item_order(&self, other: &Self) -> bool {
+        self.items == other.items
+            && self
+                .items
+                .iter()
+                .all(|&item| self.item_position(item).0 == other.item_position(item).0)
+    }
+}
+
+/// The vectors that several contents are appended into before they become one content.
+#[derive(Default)]
+struct CombinedParts {
+    lines: Vec<LineRecord>,
+    fragments: Vec<FragmentRecord>,
+    inline_box_pieces: Vec<InlineBoxPieceRecord>,
+    items: Vec<InlineItem>,
+    rare: Option<Box<RareInlineContent>>,
+}
+
+impl CombinedParts {
     fn drop_repeated_placeholder_pieces(&mut self) {
         // NB: An inline box that's empty within one fragment has a piece there with no fragment of its content,
         //     which is a placeholder unless the box is empty in every fragment it's laid out in.
@@ -1058,119 +1185,25 @@ impl InlineContent {
             }));
         }
     }
-
-    /// The content as painting sees it: laid out in the frame of `writing_mode` within a line root whose content box
-    /// has the physical size `content_size`, mapped onto the physical plane.
-    pub(crate) fn in_physical_plane(&self, writing_mode: u8, content_size: used_values::FfiCssPixelSize) -> Self {
-        let plane = PhysicalPlane::new(self, writing_mode, content_size);
-        let frame = plane.frame;
-        let mut content = self.clone();
-        if frame.is_physical() {
-            return content;
-        }
-        let to_physical =
-            |rect: used_values::FfiCssPixelRect| -> used_values::FfiCssPixelRect { plane.rect(rect).into() };
-        let delta_to_physical = |delta| plane.delta(delta);
-        let mirror_in_line =
-            |line_index, block_offset, block_length| plane.block_offset_in_line(line_index, block_offset, block_length);
-        for line in &mut content.lines {
-            line.rect = to_physical(line.rect);
-            line.writing_mode = writing_mode;
-        }
-        if let Some(rare) = content.rare.as_deref_mut() {
-            for (_, rect) in &mut rare.elided_content_rects {
-                *rect = to_physical(*rect);
-            }
-            if let Some(rect) = rare.lines_after_clamp_point_rect.as_mut() {
-                *rect = to_physical(*rect);
-            }
-            if let Some(rects) = rare.inline_box_rects_after_clamp.as_deref_mut() {
-                for rect in rects {
-                    rect.rect = to_physical(rect.rect);
-                }
-            }
-        }
-        for fragment in &mut content.fragments {
-            let block_offset = mirror_in_line(fragment.line_index, fragment.block_offset, fragment.block_length);
-            let rect = plane.unmoved_fragment_rect(fragment, block_offset);
-            fragment.relpos_delta = delta_to_physical(fragment.relpos_delta);
-            if fragment.glyph_run.as_ref().is_some_and(|run| run.is_upright) {
-                // NB: Upright glyphs are painted unturned, stacked downwards one em apart and centered within the
-                //     line, so the fragment is painted as horizontal text whose glyphs sit at those positions.
-                let run = fragment.glyph_run.as_ref().unwrap();
-                let ascent = fragment.baseline.to_double() as f32;
-                let line_width = rect.width.to_double() as f32;
-                let mut glyphs = run.glyphs.clone();
-                glyphs.update_positions(|glyph, x, y| {
-                    let inline_position = *x;
-                    *x = (line_width - glyph.advance) / 2.0;
-                    *y += inline_position;
-                });
-                let bounding_box = libgfx_rust::FloatRect::from_array(
-                    libgfx_rust::text_layout::glyph_run_bounding_box(&run.font, &glyphs, 1.0),
-                );
-                fragment.glyph_run = Some(std::sync::Arc::new(GlyphRunRecord {
-                    glyphs,
-                    font: run.font.clone(),
-                    is_upright: true,
-                    bounding_box,
-                    ascent: run.ascent,
-                    descent: run.descent,
-                    cluster_geometry: Default::default(),
-                }));
-                fragment.baseline = CssPixels::nearest_value_for_f32(ascent);
-                fragment.writing_mode = crate::css::css_enums::writing_mode::HORIZONTAL_TB;
-                fragment.inline_offset = rect.x;
-                fragment.block_offset = rect.y;
-                fragment.inline_length = rect.width;
-                fragment.block_length = rect.height;
-                continue;
-            }
-            // NB: A vertical fragment keeps its inline offset and length along the physical vertical axis.
-            fragment.writing_mode = writing_mode;
-            fragment.inline_offset = rect.y;
-            fragment.block_offset = rect.x;
-            fragment.inline_length = rect.height;
-            fragment.block_length = rect.width;
-        }
-        for piece in &mut content.inline_box_pieces {
-            let mut rect = piece.border_box_rect;
-            rect.y = mirror_in_line(piece.line_index, rect.y, rect.height);
-            piece.border_box_rect = to_physical(rect);
-            piece.relpos_delta = delta_to_physical(piece.relpos_delta);
-            // https://drafts.csswg.org/css-break-3/#break-decoration
-            // NB: Painting reads physical edge bits, just as it reads the physical piece rectangle.
-            piece.present_edges = [Side::Top, Side::Right, Side::Bottom, Side::Left]
-                .into_iter()
-                .filter(|side| piece.present_edges & (1 << *side as u8) != 0)
-                .fold(0, |edges, side| edges | (1 << frame.physical_side(side) as u8));
-        }
-        content
-    }
-
-    fn item_position(&self, item: InlineItem) -> (NodeSlotId, u32) {
-        match item {
-            InlineItem::BoxPiece(index) => {
-                let piece = &self.inline_box_pieces[index as usize];
-                (piece.node, piece.line_index)
-            }
-            InlineItem::TextFragment(index) | InlineItem::AtomicInline(index) => {
-                let fragment = &self.fragments[index as usize];
-                (fragment.layout_node, fragment.line_index)
-            }
-        }
-    }
-
-    pub(crate) fn has_same_item_order(&self, other: &Self) -> bool {
-        self.items == other.items
-            && self
-                .items
-                .iter()
-                .all(|&item| self.item_position(item).0 == other.item_position(item).0)
-    }
 }
 
 impl FragmentRecord {
+    pub fn start(&self) -> usize {
+        self.start as usize
+    }
+
+    pub fn length_in_code_units(&self) -> usize {
+        self.length_in_code_units as usize
+    }
+
+    pub(crate) fn set_start(&mut self, start: usize) {
+        self.start = super::line_box_fragment::code_units_u32(start);
+    }
+
+    pub(crate) fn set_length_in_code_units(&mut self, length_in_code_units: usize) {
+        self.length_in_code_units = super::line_box_fragment::code_units_u32(length_in_code_units);
+    }
+
     pub fn dom_start_offset_in_node(&self) -> usize {
         self.dom_start_offset_in_node as usize
     }
@@ -1184,7 +1217,7 @@ impl FragmentRecord {
     }
 
     fn finish_text_offsets(&mut self, arena: &LayoutNodeArena) {
-        let end = self.start + self.length_in_code_units;
+        let end = self.start() + self.length_in_code_units();
         let dom_offset = |offset, boundary| {
             super::line_box_fragment::code_units_u32(arena.dom_offset_for_rendered_text_offset(
                 self.layout_node,
@@ -1192,8 +1225,8 @@ impl FragmentRecord {
                 boundary,
             ))
         };
-        self.dom_start_offset_in_node = dom_offset(self.start, super::RenderedTextBoundary::Start);
-        self.dom_end_offset_in_node = if self.length_in_code_units == 0 {
+        self.dom_start_offset_in_node = dom_offset(self.start(), super::RenderedTextBoundary::Start);
+        self.dom_end_offset_in_node = if self.length_in_code_units() == 0 {
             self.dom_start_offset_in_node
         } else {
             dom_offset(end, super::RenderedTextBoundary::End)

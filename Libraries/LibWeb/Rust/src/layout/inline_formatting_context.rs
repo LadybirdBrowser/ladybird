@@ -53,9 +53,10 @@ fn truncate_line_at_glyph_boundary(
     let length = glyphs.glyphs.iter().map(|glyph| glyph.length_in_code_units()).sum();
     glyphs.width = inline_size.to_double() as f32;
     if fragment.current_insert_direction == direction::RTL && !keep_from_end {
-        fragment.start += fragment.length_in_code_units - length;
+        let start = fragment.start() + (fragment.length_in_code_units() - length);
+        fragment.set_start(start);
     }
-    fragment.length_in_code_units = length;
+    fragment.set_length_in_code_units(length);
     fragment.inline_length = inline_size;
     fragment.trailing_whitespace = Default::default();
     Some((index + 1, fragment.inline_offset + inline_size))
@@ -372,7 +373,7 @@ fn apply_text_overflow_in_the_middle(
     left_fragment.inline_length = CssPixels::nearest_value_for_f32(kept_end);
     left_fragment.has_text_overflow_ellipsis = true;
     let layout_node = left_fragment.layout_node;
-    let ellipsis_start = left_fragment.start + left_fragment.length_in_code_units;
+    let ellipsis_start = left_fragment.start() + left_fragment.length_in_code_units();
     let ellipsis_offset = left_fragment_start + left_fragment.inline_length;
 
     // NB: What follows the ellipsis moves up to it.
@@ -500,7 +501,7 @@ fn apply_text_overflow_at_right_edge(
         glyph_data.derived_placements_end = None;
         fragment.inline_length = CssPixels::nearest_value_for_f32(kept_end);
         fragment.has_text_overflow_ellipsis = true;
-        let (layout_node, ellipsis_start) = (fragment.layout_node, fragment.start + fragment.length_in_code_units);
+        let (layout_node, ellipsis_start) = (fragment.layout_node, fragment.start() + fragment.length_in_code_units());
         let ellipsis_offset = if keeps_first_character {
             fragment_start + fragment.inline_length
         } else {
@@ -607,7 +608,7 @@ fn apply_text_overflow_at_left_edge(
         fragment.inline_offset += kept_start_px;
         fragment.inline_length -= kept_start_px;
         fragment.has_text_overflow_ellipsis = true;
-        let (layout_node, ellipsis_start) = (fragment.layout_node, fragment.start + fragment.length_in_code_units);
+        let (layout_node, ellipsis_start) = (fragment.layout_node, fragment.start() + fragment.length_in_code_units());
         let ellipsis_offset = if keeps_first_character {
             fragment.inline_offset - ellipsis_inline_size
         } else {
@@ -695,7 +696,7 @@ fn apply_block_ellipsis(
                 return Some((
                     index + 1,
                     inline_offset,
-                    fragment.length_in_code_units - trailing.length_in_code_units as usize,
+                    fragment.length_in_code_units() - trailing.length_in_code_units as usize,
                     inline_size,
                     None,
                 ));
@@ -704,10 +705,10 @@ fn apply_block_ellipsis(
             let style = context.style(fragment.style_source);
             let text_content = context.pass.text_content(fragment.layout_node);
             offsets.iter().rev().find_map(|offset| {
-                if *offset <= fragment.start || *offset >= fragment.start + fragment.length_in_code_units {
+                if *offset <= fragment.start() || *offset >= fragment.start() + fragment.length_in_code_units() {
                     return None;
                 }
-                let length = *offset - fragment.start;
+                let length = *offset - fragment.start();
                 let (inline_size, glyphs) = fragment.reshape_prefix_for_block_ellipsis(
                     &text_content.text,
                     *offset,
@@ -724,7 +725,7 @@ fn apply_block_ellipsis(
         (line.fragments.len(), line.inline_length)
     } else if let Some((fragment_count, inline_offset, length, inline_size, reshaped_glyphs)) = opportunity {
         let last_retained_fragment = &mut line.fragments[fragment_count - 1];
-        if last_retained_fragment.length_in_code_units > length {
+        if last_retained_fragment.length_in_code_units() > length {
             let mut retained_code_units = 0usize;
             if let Some(glyphs) = reshaped_glyphs {
                 last_retained_fragment.glyphs = Some(glyphs);
@@ -740,7 +741,7 @@ fn apply_block_ellipsis(
                 glyphs.glyphs.truncate(retained_glyph_count);
                 glyphs.width = inline_size.to_double() as f32;
             }
-            last_retained_fragment.length_in_code_units = length;
+            last_retained_fragment.set_length_in_code_units(length);
             last_retained_fragment.inline_length = inline_size;
             last_retained_fragment.trailing_whitespace = Default::default();
         }
@@ -818,9 +819,9 @@ fn apply_block_ellipsis(
         boundary_fragment.map_or_else(|| context.first_child(style_source), |fragment| fragment.layout_node);
     let start = boundary_fragment.map_or(0, |fragment| {
         if fragment.is_fully_truncated {
-            fragment.start
+            fragment.start()
         } else {
-            fragment.start + fragment.length_in_code_units
+            fragment.start() + fragment.length_in_code_units()
         }
     });
     let mut ellipsis = line_box_fragment::LineBoxFragmentData::new(

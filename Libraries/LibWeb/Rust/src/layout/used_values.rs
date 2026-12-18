@@ -105,7 +105,7 @@ impl LineDataState {
         let (building, finished) = match self {
             Self::Empty => (&[][..], &[][..]),
             Self::Building(data) => (data.line_boxes.as_slice(), &[][..]),
-            Self::Finished(data) => (&[][..], data.lines.as_slice()),
+            Self::Finished(data) => (&[][..], &data.lines[..]),
         };
         building
             .iter()

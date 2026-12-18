@@ -122,15 +122,14 @@ impl LayoutMemoryReport {
 
     /// Counts `content`, if the report reaches it for the first time.
     pub(crate) fn add_inline_content(&mut self, content: &Arc<InlineContent>) {
-        use crate::heap_size::vec_bytes;
         let mut bytes = self.sizer.arc_shallow(content);
         if bytes == 0 {
             return;
         }
-        bytes += vec_bytes(&content.lines)
-            + vec_bytes(&content.fragments)
-            + vec_bytes(&content.inline_box_pieces)
-            + vec_bytes(&content.items)
+        bytes += size_of_val(&*content.lines)
+            + size_of_val(&*content.fragments)
+            + size_of_val(&*content.inline_box_pieces)
+            + size_of_val(&*content.items)
             + content.inline_boxes.heap_bytes()
             + content.text_fragments.heap_bytes()
             + content.glyph_ink_of_lines.heap_bytes()

@@ -591,7 +591,7 @@ fn has_rendered_text_matching(
 ) -> bool {
     let mut found = false;
     crate::painting::text_fragment::for_each_fragment_of_nodes(arena, node_slots, |_, _, fragment| {
-        if fragment.length_in_code_units > 0 && matches(fragment) {
+        if fragment.length_in_code_units() > 0 && matches(fragment) {
             found = true;
             return false;
         }

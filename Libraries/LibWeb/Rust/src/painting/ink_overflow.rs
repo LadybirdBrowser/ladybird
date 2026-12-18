@@ -480,7 +480,7 @@ fn include_text_paint_effects(
     let span = text::RenderSpan {
         fragment_index: index,
         start_code_unit: 0,
-        end_code_unit: fragment.length_in_code_units,
+        end_code_unit: fragment.length_in_code_units(),
         text_color: style.current_color(),
         shadow_layers: Vec::new(),
         highlights,
