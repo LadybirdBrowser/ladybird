@@ -25,6 +25,8 @@ enum class TabIndicator : u8 {
     UsingLocation,
     UsingMicrophone,
     UsingCamera,
+    // A display, which the user chose in the system's picker and no permission covers, so it is no CaptureDevice.
+    SharingDisplay,
 };
 
 constexpr TabIndicator tab_indicator_of(CaptureDevice device)
@@ -70,11 +72,12 @@ private:
     Entry& entry(TabIndicator);
     Entry const& entry(TabIndicator indicator) const { return const_cast<TabIndicators&>(*this).entry(indicator); }
 
-    Array<Entry, 4> m_entries {
+    Array<Entry, 5> m_entries {
         Entry { .indicator = TabIndicator::PlayingAudio },
         Entry { .indicator = TabIndicator::UsingLocation },
         Entry { .indicator = TabIndicator::UsingMicrophone },
         Entry { .indicator = TabIndicator::UsingCamera },
+        Entry { .indicator = TabIndicator::SharingDisplay },
     };
     NonnullRefPtr<Core::Timer> m_timer;
 };

@@ -49,12 +49,8 @@ public:
     // The user stops what the tab shares, and the selection it waits for.
     void stop_sharing(u64 view_id);
 
-    struct SharedSource {
-        ScreenCapture::SurfaceKind kind;
-        String label;
-    };
     // What the tab shares, which is nothing while no session of its documents is live.
-    Vector<SharedSource> sources_shared_by(u64 view_id) const;
+    Vector<ScreenCapture::SourceDescription> sources_shared_by(u64 view_id) const;
 
     // The live sessions that the page asked for, which tests act on.
     Vector<u64> live_sessions_of(WebContentPage const&) const;

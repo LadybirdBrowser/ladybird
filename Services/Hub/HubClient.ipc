@@ -11,6 +11,7 @@
 #include <LibGfx/Rect.h>
 #include <LibGfx/SharedImage.h>
 #include <LibGfx/Size.h>
+#include <LibScreenCapture/ScreenCaptureTypes.h>
 #include <LibURL/Origin.h>
 #include <LibWebCommon/NotificationsAPI/NotificationData.h>
 #include <LibURL/URL.h>
@@ -378,6 +379,8 @@ struct Hub::ViewState {
     WebView::ViewImplementation::InputMethodState input_method_state;
     Web::HTML::MuteState page_mute_state;
     Vector<WebView::TabIndicator> visible_tab_indicators;
+    // What the tab shares, which the UI names in the indicator for it, and goes on naming while the indicator lingers.
+    Vector<ScreenCapture::SourceDescription> shared_display_sources;
     Gfx::Color page_background_color;
     Optional<URL::Origin> permission_origin;
     Vector<WebView::SitePermissionRow> site_permission_rows;

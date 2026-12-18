@@ -154,6 +154,8 @@ ViewImplementation::ViewImplementation(IsPrivate is_private)
     m_tab_indicators.on_visibility_change = [this](TabIndicator indicator, bool visible) {
         if (indicator == TabIndicator::PlayingAudio)
             m_playing_audio_indicator_transitions.append(visible);
+        if (indicator == TabIndicator::SharingDisplay && !visible)
+            m_shared_display_sources.clear();
         if (on_tab_indicator_change)
             on_tab_indicator_change(indicator, visible);
     };
@@ -168,7 +170,6 @@ ViewImplementation::~ViewImplementation()
     ExtensionActions::view_will_close(*this);
     ExtensionMenus::view_will_close(*this);
     ExtensionWebNavigation::view_will_close(*this);
-    DisplayCaptureManager::the().tab_will_close(view_id());
     stop_counting_as_owned_view();
     Application::the().view_will_be_destroyed(view_id());
     if (m_pending_screenshot_request_id.has_value())
@@ -199,6 +200,8 @@ ViewImplementation::~ViewImplementation()
     // location in every view that shows the site, and this one is on its way out.
     all_views().remove(m_view_id);
     session().permission_manager->remove_view(view_id());
+    // NB: The view has left the views, so the sharing that ends with the tab is not shown on its way out.
+    DisplayCaptureManager::the().tab_will_close(view_id());
     if (m_top_level_traversable) {
         m_top_level_traversable->clear_ongoing_navigation();
         update_state_of_discarded_tab();
@@ -750,6 +753,30 @@ static constexpr DiscardBlockers discard_blocker_of(CaptureDevice device)
     VERIFY_NOT_REACHED();
 }
 
+DiscardBlockers ViewImplementation::discard_blockers_of_activity(MonotonicTime now) const
+{
+    // A tab that the user hears, that listens to, watches or follows them, or that shares their screen, would stop doing
+    // it.
+    auto blockers = DiscardBlockers::None;
+    if (is_playing_audio())
+        blockers |= DiscardBlockers::PlayingAudio;
+    else if (m_stopped_playing_audio_time.has_value() && now - *m_stopped_playing_audio_time < time_silent_before_discarding)
+        blockers |= DiscardBlockers::RecentlyPlayedAudio;
+    for (auto device : CAPTURE_DEVICES) {
+        if (is_capturing(device))
+            blockers |= discard_blocker_of(device);
+    }
+    if (m_tab_indicators.is_active(TabIndicator::UsingLocation))
+        blockers |= DiscardBlockers::UsingLocation;
+    if (is_sharing_display())
+        blockers |= DiscardBlockers::SharingDisplay;
+
+    // A view that this one owns, such as a Picture-in-Picture window, shows the user what the tab does.
+    if (m_owned_view_count > 0)
+        blockers |= DiscardBlockers::OwnsAView;
+    return blockers;
+}
+
 bool ViewImplementation::may_be_discarded(DiscardReason reason, AK::Duration minimum_time_hidden, MonotonicTime now) const
 {
     if (m_discard_requested || !m_hidden_since.has_value() || now - *m_hidden_since < minimum_time_hidden)
@@ -782,24 +809,9 @@ DiscardBlockers ViewImplementation::discard_blockers(DiscardReason reason, Monot
     if (m_crash_state.has_value())
         blockers |= DiscardBlockers::Crashed;
 
-    // A tab that the user hears, or that listens or follows them, would stop doing it.
-    // NB: The user who asks to unload the tab stops all of that on purpose.
-    if (reason != DiscardReason::UserRequest) {
-        if (is_playing_audio())
-            blockers |= DiscardBlockers::PlayingAudio;
-        else if (m_stopped_playing_audio_time.has_value() && now - *m_stopped_playing_audio_time < time_silent_before_discarding)
-            blockers |= DiscardBlockers::RecentlyPlayedAudio;
-        for (auto device : CAPTURE_DEVICES) {
-            if (is_capturing(device))
-                blockers |= discard_blocker_of(device);
-        }
-        if (m_tab_indicators.is_active(TabIndicator::UsingLocation))
-            blockers |= DiscardBlockers::UsingLocation;
-
-        // A view that this one owns, such as a Picture-in-Picture window, shows the user what the tab does.
-        if (m_owned_view_count > 0)
-            blockers |= DiscardBlockers::OwnsAView;
-    }
+    // NB: The user who asks to unload the tab stops what it does on purpose.
+    if (reason != DiscardReason::UserRequest)
+        blockers |= discard_blockers_of_activity(now);
     if (m_devtools_connected)
         blockers |= DiscardBlockers::DevToolsConnected;
 
@@ -4156,6 +4168,24 @@ void ViewImplementation::update_capture(CaptureDevice device)
     });
     m_tab_indicators.set_active(tab_indicator_of(device), capturing, MonotonicTime::now());
     ExtensionTabs::view_did_change(*this);
+}
+
+void ViewImplementation::update_display_sharing(Badge<DisplayCaptureManager>)
+{
+    auto sources = DisplayCaptureManager::the().sources_shared_by(view_id());
+    auto sharing = !sources.is_empty();
+    // NB: The UI hears of what the tab shares before it shows the indicator.
+    if (sharing)
+        m_shared_display_sources = move(sources);
+    m_tab_indicators.set_active(TabIndicator::SharingDisplay, sharing, MonotonicTime::now());
+    did_change_state();
+    ExtensionTabs::view_did_change(*this);
+}
+
+void ViewImplementation::stop_sharing_display()
+{
+    if (auto tab_view = this->tab_view(); tab_view.has_value())
+        DisplayCaptureManager::the().stop_sharing(tab_view->view_id());
 }
 
 void ViewImplementation::did_release_page(Badge<CanonicalTraversable>)

@@ -536,6 +536,7 @@ ViewState View::current_state() const
     state.input_method_state = input_method_state();
     state.page_mute_state = page_mute_state();
     state.visible_tab_indicators = visible_tab_indicators();
+    state.shared_display_sources = shared_display_sources();
     state.page_background_color = page_background_color();
     state.crash_overlay_active = crash_overlay_active();
     state.crash_report_name = crash_report_name();

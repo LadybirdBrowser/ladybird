@@ -631,7 +631,8 @@ QToolButton#LadybirdInUseChip:hover {{
     background: {13};
 }}
 
-QToolButton#LadybirdInUseChip:pressed {{
+QToolButton#LadybirdInUseChip:pressed,
+QToolButton#LadybirdInUseChip[panelOpen="true"] {{
     background: {14};
 }}
 

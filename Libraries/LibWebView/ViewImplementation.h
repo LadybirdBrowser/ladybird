@@ -41,6 +41,7 @@
 #include <LibRequests/CacheState.h>
 #include <LibRequests/Forward.h>
 #include <LibRequests/NetworkError.h>
+#include <LibScreenCapture/ScreenCaptureTypes.h>
 #include <LibURL/Origin.h>
 #include <LibWebCommon/Bindings/Navigation.h>
 #include <LibWebCommon/Fetch/Engine/NetworkActivity.h>
@@ -674,6 +675,18 @@ public:
     // The tab captures from a device while the helper that serves it holds a capture stream for any page of it.
     void update_capture(Badge<WebContentPage>, CaptureDevice device) { update_capture(device); }
     bool is_capturing(CaptureDevice device) const { return m_tab_indicators.is_active(tab_indicator_of(device)); }
+
+    // The tab shares a display while a display capture session of its documents is live.
+    void update_display_sharing(Badge<DisplayCaptureManager>);
+    bool is_sharing_display() const { return m_tab_indicators.is_active(TabIndicator::SharingDisplay); }
+    // What the tab shares, which its indicator goes on showing while it lingers.
+    Vector<ScreenCapture::SourceDescription> const& shared_display_sources() const { return m_shared_display_sources; }
+    // Stops what the tab shares, and the selection it waits for, as the user does in the UI.
+    void stop_sharing_display();
+
+    // What the tab does that the user would notice stopping, which keeps it from being discarded unless the user unloads
+    // it.
+    DiscardBlockers discard_blockers_of_activity(MonotonicTime now) const;
 
     bool tab_indicator_visible(TabIndicator indicator) const { return m_tab_indicators.is_visible(indicator); }
     Vector<TabIndicator> visible_tab_indicators() const { return m_tab_indicators.visible_indicators(); }
@@ -1409,6 +1422,7 @@ protected:
 
     TabIndicators m_tab_indicators;
     Vector<bool> m_playing_audio_indicator_transitions;
+    Vector<ScreenCapture::SourceDescription> m_shared_display_sources;
     Web::ScreenWakeLockState m_screen_wake_lock_state { Web::ScreenWakeLockState::Released };
 
     Web::HTML::MuteState m_mute_state { Web::HTML::MuteState::Unmuted };

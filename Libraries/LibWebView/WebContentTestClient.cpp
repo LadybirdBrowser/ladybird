@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/JsonArray.h>
+#include <AK/JsonObject.h>
 #include <LibMediaCodecs/Limits.h>
 #include <LibWebView/CookieJar.h>
 #include <LibWebView/DisplayCaptureManager.h>
@@ -150,11 +152,8 @@ void WebContentTestClient::resize_display_capture_sources_for_testing(Web::PageI
 void WebContentTestClient::stop_display_capture_for_testing(Web::PageId page_id)
 {
     auto* page = m_client.page(page_id);
-    auto* view = page ? page->view_if_exists() : nullptr;
-    if (!view)
-        return;
-    if (auto tab_view = view->tab_view(); tab_view.has_value())
-        DisplayCaptureManager::the().stop_sharing(tab_view->view_id());
+    if (auto* view = page ? page->view_if_exists() : nullptr)
+        view->stop_sharing_display();
 }
 
 Messages::WebContentTestClient::DidRequestDisplayCaptureSessionCountForTestingResponse WebContentTestClient::did_request_display_capture_session_count_for_testing(Web::PageId page_id)
@@ -163,6 +162,43 @@ Messages::WebContentTestClient::DidRequestDisplayCaptureSessionCountForTestingRe
     if (!page)
         return 0u;
     return static_cast<u32>(DisplayCaptureManager::the().live_sessions_of(*page).size());
+}
+
+static StringView surface_kind_name(ScreenCapture::SurfaceKind kind)
+{
+    switch (kind) {
+    case ScreenCapture::SurfaceKind::Monitor:
+        return "monitor"sv;
+    case ScreenCapture::SurfaceKind::Window:
+        return "window"sv;
+    }
+    VERIFY_NOT_REACHED();
+}
+
+static Optional<ViewImplementation&> tab_view_of_page(WebContentClient& client, Web::PageId page_id)
+{
+    auto* page = client.page(page_id);
+    auto* view = page ? page->view_if_exists() : nullptr;
+    if (!view)
+        return {};
+    return view->tab_view();
+}
+
+Messages::WebContentTestClient::DidRequestDisplaySharingStateForTestingResponse WebContentTestClient::did_request_display_sharing_state_for_testing(Web::PageId page_id)
+{
+    auto tab_view = tab_view_of_page(m_client, page_id);
+    if (!tab_view.has_value())
+        return "{}"_string;
+
+    JsonArray sources;
+    for (auto const& source : tab_view->shared_display_sources())
+        sources.must_append(MUST(String::formatted("{}: {}", surface_kind_name(source.kind), source.label)));
+    JsonObject state;
+    state.set("sharing"sv, tab_view->is_sharing_display());
+    state.set("shown"sv, tab_view->tab_indicator_visible(TabIndicator::SharingDisplay));
+    state.set("sources"sv, move(sources));
+    state.set("keepsTabLoaded"sv, has_flag(tab_view->discard_blockers_of_activity(MonotonicTime::now()), DiscardBlockers::SharingDisplay));
+    return state.serialized();
 }
 
 void WebContentTestClient::release_held_permission_prompt_for_testing(Web::PageId page_id, u32 waiters)

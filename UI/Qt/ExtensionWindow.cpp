@@ -140,6 +140,10 @@ void ExtensionWindow::connect_view()
     m_view->on_tab_indicator_change = [this](auto, auto) {
         update_in_use_label();
     };
+    // What the page shares can change while it goes on sharing.
+    m_view->on_state_change = [this](auto const&) {
+        update_in_use_label();
+    };
     m_view->on_top_level_navigation_commit = [this](bool) {
         m_page_dialogs->did_commit_navigation();
         // The answer of a page whether the window may close does not hold for the next one.
@@ -222,6 +226,8 @@ void ExtensionWindow::update_in_use_label()
             break;
         }
     }
+    if (m_view->tab_indicator_visible(WebView::TabIndicator::SharingDisplay))
+        in_use.append(m_view->display_sharing_text());
     m_in_use_label->setText(in_use.join(QStringLiteral(" \u00B7 ")));
     m_in_use_label->setVisible(!in_use.isEmpty());
 }

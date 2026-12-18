@@ -703,6 +703,29 @@ void RemoteView::create_translation_actions()
     });
 }
 
+// A monitor shows whatever is on it, the windows that the tab also shares included.
+static StringView what_is_shared(Vector<ScreenCapture::SourceDescription> const& sources)
+{
+    if (sources.is_empty() || any_of(sources, [](auto const& source) { return source.kind == ScreenCapture::SurfaceKind::Monitor; }))
+        return "your screen"sv;
+    return sources.size() == 1 ? "a window"sv : "windows"sv;
+}
+
+QString RemoteView::display_sharing_text() const
+{
+    return qformatted("Sharing {}", what_is_shared(shared_display_sources()));
+}
+
+QString RemoteView::display_sharing_tool_tip() const
+{
+    QStringList lines { qformatted("This page is sharing {}", what_is_shared(shared_display_sources())) };
+    for (auto const& source : shared_display_sources()) {
+        if (!source.label.is_empty())
+            lines.append(qstring_from_ak_string(source.label));
+    }
+    return lines.join('\n');
+}
+
 void RemoteView::populate_translation_menu(QMenu& menu) const
 {
     menu.clear();

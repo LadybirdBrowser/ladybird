@@ -266,11 +266,11 @@ void DisplayCaptureManager::stop_sharing(u64 view_id)
     handle(event);
 }
 
-Vector<DisplayCaptureManager::SharedSource> DisplayCaptureManager::sources_shared_by(u64 view_id) const
+Vector<ScreenCapture::SourceDescription> DisplayCaptureManager::sources_shared_by(u64 view_id) const
 {
-    Vector<SharedSource> sources;
+    Vector<ScreenCapture::SourceDescription> sources;
     FFI::display_capture_for_each_source_shared_by(&m_machine, view_id, &sources, [](void* sources, u64, FFI::FfiDisplayCaptureSurfaceKind kind, FFI::FfiBytes label) {
-        static_cast<Vector<SharedSource>*>(sources)->append({
+        static_cast<Vector<ScreenCapture::SourceDescription>*>(sources)->append({
             .kind = surface_kind(kind),
             .label = String::from_utf8_with_replacement_character(StringView { label.data, label.length }),
         });
@@ -334,8 +334,9 @@ void DisplayCaptureManager::carry_out(Commands const& commands)
             if (auto* page = renderer ? renderer->page(Web::PageId { command.page }) : nullptr)
                 page->async_display_capture_denied(command.request_id, denial(command.denial));
             break;
-        // NB: The UI does not show what a tab shares.
         case FFI::FfiDisplayCaptureCommandKind::TabSharingChanged:
+            if (auto tab_view = ViewImplementation::find_view_by_id(command.tab); tab_view.has_value())
+                tab_view->update_display_sharing({});
             break;
         }
     }

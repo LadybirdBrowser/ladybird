@@ -65,6 +65,11 @@ public:
     QWidget& translate_button() const;
     // Shows, while the page uses something of the user's, such as their location or microphone, a chip that says so.
     void set_in_use(WebView::TabIndicator, bool);
+    // Changes what the chip says, for what the page uses that can be one thing or another, such as a screen or a window.
+    void describe_in_use(WebView::TabIndicator, QString const& text, QString const& tool_tip);
+    QWidget& in_use_chip(WebView::TabIndicator) const;
+    // The chip looks pressed while the given menu, which it opened, is open.
+    void follow_in_use_menu(WebView::TabIndicator, QWidget& menu);
 
     Optional<URL::URL const&> url() const { return m_url; }
     void set_url(Optional<URL::URL>);
@@ -90,6 +95,8 @@ public:
     Function<void()> on_zoom_requested;
     // Asks for the page's translation menu, shown when the translate button is clicked.
     Function<void()> on_translate_requested;
+    // Asks for the menu that stops what the page shares, shown when the chip that says so is clicked.
+    Function<void()> on_display_sharing_menu_requested;
     QWidget& trailing_action_button() const;
     QWidget& site_settings_button() const;
     Function<void(String, Optional<URL::URL>, WebView::OmniboxDestinationKind)> on_navigation;
@@ -122,6 +129,7 @@ private:
     int editing_url_position_for_display_position(int) const;
     void update_text_margins();
     void fit_in_use_chips();
+    InUseChip& in_use_chip_for(WebView::TabIndicator) const;
     int in_use_chips_width_beyond_icons() const;
     int trailing_text_margin() const;
     void update_trailing_item_positions();
