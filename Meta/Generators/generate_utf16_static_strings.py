@@ -381,6 +381,11 @@ pub(crate) static UTF16_STATIC_STRING_DATA: Utf16StaticStringData = Utf16StaticS
         else:
             value = f"crate::Utf16FlyString::from_short_ascii_literal({rust_string_literal(string)})"
         out.write(f"pub const S{index}: crate::Utf16FlyString = {value};\n")
+        if string in table.by_string:
+            raw = f"({table.by_string[string].offset} << crate::STATIC_STRING_OFFSET_SHIFT) | crate::STATIC_STRING_TAG"
+        else:
+            raw = f"crate::short_ascii_literal_raw({rust_string_literal(string)})"
+        out.write(f"pub const R{index}: usize = {raw};\n")
 
     out.write("""
 /// The `Utf16FlyString` of a string literal, as a constant. A listed string can also be a pattern in a `match`.
@@ -393,6 +398,19 @@ macro_rules! fly_string {
     for index, string in enumerate(table.all_strings):
         out.write(f"    ({rust_string_literal(string)}) => {{ $crate::static_fly_strings::S{index} }};\n")
     out.write("""    ($string:literal) => { const { $crate::Utf16FlyString::from_short_ascii_literal($string) } };
+}
+
+/// The raw word of the `Utf16FlyString` of a string literal, as a constant: what `raw_identity()` gives. Use it for a
+/// constant, and to match a raw word. A listed string can be a pattern in a `match`.
+///
+/// The string must be a static string (one that a list in Meta/static-fly-string-sources.txt has), or, where the
+/// constant is not a pattern, a string that fits a short string.
+#[macro_export]
+macro_rules! fly_string_raw {
+""")
+    for index, string in enumerate(table.all_strings):
+        out.write(f"    ({rust_string_literal(string)}) => {{ $crate::static_fly_strings::R{index} }};\n")
+    out.write("""    ($string:literal) => { const { $crate::short_ascii_literal_raw($string) } };
 }
 """)
 

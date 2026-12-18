@@ -1151,6 +1151,15 @@ fn short_string_word(bytes: [u8; size_of::<usize>()], length: usize) -> usize {
     characters | tag
 }
 
+/// The raw word of the fly string of a literal that fits a short string. Use `fly_string_raw!`.
+#[doc(hidden)]
+pub const fn short_ascii_literal_raw(string: &str) -> usize {
+    match utf16_short_string_raw(string) {
+        Some(raw) => raw,
+        None => panic!("the string is not a static string, and does not fit a short string"),
+    }
+}
+
 /// Returns the one-word representation of the fly string of `string`, if it is a constant: a short string, or a static
 /// string. This is for a string that a constant holds. For a literal, use `fly_string!`.
 // NB: This is inline, so that the table of entries is in no binary whose code only calls this at compile time.
@@ -1526,6 +1535,26 @@ mod tests {
                 unsafe { Utf16FlyString::from_static_string_offset(offset) }.raw_identity()
             );
         }
+    }
+
+    #[test]
+    fn static_fly_string_raw_words_are_patterns() {
+        const BLOCKQUOTE: usize = fly_string_raw!("blockquote");
+        fn kind_of(raw: usize) -> u32 {
+            match raw {
+                fly_string_raw!("div") | fly_string_raw!("span") => 1,
+                BLOCKQUOTE => 2,
+                fly_string_raw!("figcaption") => 3,
+                _ => 0,
+            }
+        }
+
+        assert_eq!(kind_of(fly_string!("div").raw_identity()), 1);
+        assert_eq!(kind_of(fly_string!("span").raw_identity()), 1);
+        assert_eq!(kind_of(fly_string!("blockquote").raw_identity()), 2);
+        assert_eq!(kind_of(fly_string!("figcaption").raw_identity()), 3);
+        assert_eq!(kind_of(fly_string!("table").raw_identity()), 0);
+        assert_eq!(fly_string_raw!("-"), fly_string!("-").raw_identity());
     }
 
     #[test]
