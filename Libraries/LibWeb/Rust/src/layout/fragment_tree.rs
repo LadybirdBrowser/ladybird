@@ -1646,38 +1646,43 @@ fn fragment_with_contained_links_moved(
 fn links_moved_to_content_size(
     pass: &LayoutPass<'_>,
     node: crate::layout::node_data::NodeSlotId,
-    arrived: &Fragment,
+    arrived: &mut std::sync::Arc<Fragment>,
     content_size: FfiCssPixelSize,
     contents_shift: FfiCssPixelPoint,
 ) -> Vec<FragmentLink> {
-    let shift_of_box_sides = shift_of_contents(
-        formatting_context::frame_established_by(pass, node),
-        arrived.sides.content_size,
-        content_size,
-    );
+    let mut children = match std::sync::Arc::get_mut(arrived) {
+        Some(fragment) => std::mem::take(&mut fragment.children),
+        None => arrived.children.clone(),
+    };
+    if children.is_empty() {
+        return children;
+    }
+    let shift_of_box_sides = if arrived.sides.content_size == content_size {
+        FfiCssPixelPoint::default()
+    } else {
+        shift_of_contents(
+            formatting_context::frame_established_by(pass, node),
+            arrived.sides.content_size,
+            content_size,
+        )
+    };
     let shift = formatting_context::point_add(shift_of_box_sides, contents_shift);
     if shift == FfiCssPixelPoint::default() {
-        return arrived.children.clone();
+        return children;
     }
     // NB: The rendered legend of a fieldset sits on the fieldset's border, which the contents shift leaves in place.
     let rendered_legend = NodeFacts::new(pass, node).rendered_legend();
-    arrived
-        .children
-        .iter()
-        .map(|link| {
-            let mut link = link.clone();
-            if link.fragment.node == rendered_legend {
-                link.offset = formatting_context::point_add(link.offset, shift_of_box_sides);
-            } else if link.placement.containing_block == node {
-                link.offset = formatting_context::point_add(link.offset, shift);
-            }
-            if link.fragment.outer_links == OuterLinks::Placed && link.fragment.holds_links_contained_by(node) {
-                link.fragment =
-                    fragment_with_contained_links_moved(pass, &link.fragment, node, shift, OuterLinks::Placed);
-            }
-            link
-        })
-        .collect()
+    for link in &mut children {
+        if link.fragment.node == rendered_legend {
+            link.offset = formatting_context::point_add(link.offset, shift_of_box_sides);
+        } else if link.placement.containing_block == node {
+            link.offset = formatting_context::point_add(link.offset, shift);
+        }
+        if link.fragment.outer_links == OuterLinks::Placed && link.fragment.holds_links_contained_by(node) {
+            link.fragment = fragment_with_contained_links_moved(pass, &link.fragment, node, shift, OuterLinks::Placed);
+        }
+    }
+    children
 }
 
 /// The links `children` of a fragment of `node` whose content box has the physical size `content_size`, where the
@@ -1839,7 +1844,7 @@ fn fragment_of_placed_box(
             child.into_link(content_size)
         })
     };
-    let Some(arrived) = arrived else {
+    let Some(mut arrived) = arrived else {
         // OPTIMIZATION: Collected into an allocation of their exact count, as collecting in place would keep the room of
         //               the larger pending links, which the committed fragment would shrink away with a copy.
         let mut links = Vec::with_capacity(children.len());
@@ -1853,7 +1858,7 @@ fn fragment_of_placed_box(
     if shows_box_as_placed {
         return arrived;
     }
-    let mut all_children = links_moved_to_content_size(pass, node, &arrived, content_size, contents_shift);
+    let mut all_children = links_moved_to_content_size(pass, node, &mut arrived, content_size, contents_shift);
     all_children.extend(placed_children(children));
     snapshot_fragment(
         pass,
