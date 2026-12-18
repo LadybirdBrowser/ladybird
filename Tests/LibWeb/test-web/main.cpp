@@ -1426,6 +1426,7 @@ static ErrorOr<int> run_tests(Core::AnonymousBuffer const& theme, Web::DevicePix
             // A test's virtual authenticators live in this process too.
             view->reset_virtual_authenticators();
             view->reset_extension_test_ui();
+            view->reset_display_capture_choice();
 
             // Don't try to reset state if WebContent crashed - it's gone
             if (test_result != TestResult::Crashed) {

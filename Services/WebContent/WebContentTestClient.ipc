@@ -40,6 +40,8 @@ endpoint WebContentTestClient routed by Web::PageId page_id
     [NotRouted] stop_display_capture_for_testing(Web::PageId page_id) => ()
     [NotRouted] did_request_display_capture_session_count_for_testing(Web::PageId page_id) => (u32 count)
     [NotRouted] did_request_display_sharing_state_for_testing(Web::PageId page_id) => (String state)
+    [NotRouted] set_next_display_capture_choice_for_testing(Web::PageId page_id, ScreenCapture::BrowserPickerAnswerForTesting answer) => ()
+    [NotRouted] did_request_display_capture_choice_is_open_for_testing(Web::PageId page_id) => (bool is_open)
     [NotRouted] release_held_permission_prompt_for_testing(Web::PageId page_id, u32 waiters) => ()
     [NotRouted] advance_permission_clock_for_testing(Web::PageId page_id, u64 milliseconds) => (Web::Permissions::PermissionSnapshot snapshot)
     [NotRouted] did_spoof_document_origin_for_testing(Web::PageId page_id, Web::HTML::EnvironmentId environment_id, URL::Origin origin) => ()

@@ -1,0 +1,4 @@
+the picker opens for the frame: true
+closed once the frame is removed: true
+a request of this document: granted monitor
+sessions: 1

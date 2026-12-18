@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // The browser's picker is open for a request of a document only as long as the document lasts: once its frame is
+    // removed, the picker closes, and the next request of the tab asks again.
+    promiseTest(async () => {
+        await httpTestServer().withLock("display-capture", async () => {
+            const frame = document.createElement("iframe");
+            frame.srcdoc = "<p>A frame</p>";
+            const loaded = new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));
+            document.body.appendChild(frame);
+            await loaded;
+
+            frame.contentWindow.internals.setNextDisplayCaptureChoice("stays-open");
+            frame.contentWindow.internals.requestDisplayCapture();
+            println(`the picker opens for the frame: ${await waitForCondition(() => internals.displayCaptureChoiceIsOpen())}`);
+
+            frame.remove();
+            println(`closed once the frame is removed: ${await waitForCondition(() => !internals.displayCaptureChoiceIsOpen())}`);
+
+            internals.setNextDisplayCaptureChoice("monitor");
+            println(`a request of this document: ${await internals.requestDisplayCapture()}`);
+            println(`sessions: ${internals.displayCaptureSessionCount()}`);
+        });
+    });
+</script>

@@ -4188,6 +4188,58 @@ void ViewImplementation::stop_sharing_display()
         DisplayCaptureManager::the().stop_sharing(tab_view->view_id());
 }
 
+void ViewImplementation::request_display_capture_choice(u64 choice_id, ScreenCapture::SelectionOptions options, URL::Origin const& origin_of_asking_document)
+{
+    // Tests have no user to ask: The picker answers as the test set up, and one that a test holds open stays open.
+    if (Application::web_content_options().is_test_mode == IsTestMode::Yes) {
+        auto choose = [&](ScreenCapture::SurfaceKind kind, String label) {
+            answer_display_capture_choice(choice_id, DisplayCaptureChoice { .kind = kind, .native_handle = 0, .label = move(label) });
+        };
+        auto answer = m_next_display_capture_choice_for_testing.value_or(ScreenCapture::BrowserPickerAnswerForTesting::Cancel);
+        m_next_display_capture_choice_for_testing.clear();
+        switch (answer) {
+        case ScreenCapture::BrowserPickerAnswerForTesting::Monitor:
+            choose(ScreenCapture::SurfaceKind::Monitor, "Chosen monitor"_string);
+            break;
+        case ScreenCapture::BrowserPickerAnswerForTesting::Window:
+            choose(ScreenCapture::SurfaceKind::Window, "Chosen window"_string);
+            break;
+        case ScreenCapture::BrowserPickerAnswerForTesting::Cancel:
+            answer_display_capture_choice(choice_id, {});
+            break;
+        case ScreenCapture::BrowserPickerAnswerForTesting::StaysOpen:
+            m_open_display_capture_choice_for_testing = choice_id;
+            break;
+        }
+        return;
+    }
+
+    if (!on_request_display_capture_choice) {
+        answer_display_capture_choice(choice_id, {});
+        return;
+    }
+    on_request_display_capture_choice(choice_id, options, origin_of_asking_document);
+}
+
+void ViewImplementation::answer_display_capture_choice(u64 choice_id, Optional<DisplayCaptureChoice> const& choice)
+{
+    DisplayCaptureManager::the().display_capture_choice_answered(view_id(), choice_id, choice);
+}
+
+void ViewImplementation::withdraw_display_capture_choice(u64 choice_id)
+{
+    if (m_open_display_capture_choice_for_testing == choice_id)
+        m_open_display_capture_choice_for_testing.clear();
+    if (on_withdraw_display_capture_choice)
+        on_withdraw_display_capture_choice(choice_id);
+}
+
+void ViewImplementation::reset_display_capture_choice_for_testing()
+{
+    m_next_display_capture_choice_for_testing.clear();
+    m_open_display_capture_choice_for_testing.clear();
+}
+
 void ViewImplementation::did_release_page(Badge<CanonicalTraversable>)
 {
     update_audibility();

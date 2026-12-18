@@ -201,6 +201,19 @@ Messages::WebContentTestClient::DidRequestDisplaySharingStateForTestingResponse 
     return state.serialized();
 }
 
+// The browser's picker comes up over the tab, whatever document of it asks.
+void WebContentTestClient::set_next_display_capture_choice_for_testing(Web::PageId page_id, ScreenCapture::BrowserPickerAnswerForTesting answer)
+{
+    if (auto tab_view = tab_view_of_page(m_client, page_id); tab_view.has_value())
+        tab_view->set_next_display_capture_choice_for_testing(answer);
+}
+
+Messages::WebContentTestClient::DidRequestDisplayCaptureChoiceIsOpenForTestingResponse WebContentTestClient::did_request_display_capture_choice_is_open_for_testing(Web::PageId page_id)
+{
+    auto tab_view = tab_view_of_page(m_client, page_id);
+    return tab_view.has_value() && tab_view->display_capture_choice_is_open_for_testing();
+}
+
 void WebContentTestClient::release_held_permission_prompt_for_testing(Web::PageId page_id, u32 waiters)
 {
     if (auto* page = m_client.page(page_id))

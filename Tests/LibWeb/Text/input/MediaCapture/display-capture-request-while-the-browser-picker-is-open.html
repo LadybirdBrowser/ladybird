@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // The browser's picker is up once in the whole browser, as the system's is, so a request made while the user chooses
+    // is refused rather than queued, whichever document makes it and however it would select. Stopping what the tab
+    // shares closes the picker and refuses its request.
+    promiseTest(async () => {
+        await httpTestServer().withLock("display-capture", async () => {
+            internals.setNextDisplayCaptureChoice("stays-open");
+            const pending = internals.requestDisplayCapture();
+            // NB: The answer to the second request comes after the first request was ruled on.
+            println(`a second request: ${await internals.requestDisplayCapture()}`);
+            println(`the picker is open: ${internals.displayCaptureChoiceIsOpen()}`);
+
+            const frame = document.createElement("iframe");
+            document.body.appendChild(frame);
+            println(`a request of a frame: ${await frame.contentWindow.internals.requestDisplayCapture()}`);
+            println(`sessions: ${internals.displayCaptureSessionCount()}, the picker is open: ${internals.displayCaptureChoiceIsOpen()}`);
+
+            internals.stopDisplayCapture();
+            println(`the picker is closed once the tab stops: ${!internals.displayCaptureChoiceIsOpen()}`);
+            println(`the first request: ${await pending}`);
+
+            internals.setNextDisplayCaptureChoice("window");
+            println(`a request after, through the picker: ${await internals.requestDisplayCapture()}`);
+            println(`a request after, selected by the server: ${await internals.requestDisplayCapture()}`);
+            println(`sessions: ${internals.displayCaptureSessionCount()}`);
+        });
+    });
+</script>

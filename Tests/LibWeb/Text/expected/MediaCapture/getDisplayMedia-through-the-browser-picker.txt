@@ -1,0 +1,7 @@
+monitor: live, label "Monitor", monitor 1280x720
+the picker is closed: true, the tab shares [monitor: Chosen monitor]
+no session once it stops: true
+window: live, label "Window", window 800x600
+the picker is closed: true, the tab shares [window: Chosen window]
+no session once it stops: true
+cancel: NotAllowedError, the picker is closed: true
