@@ -2393,6 +2393,7 @@ dependencies = [
  "chardetng",
  "encoding_rs",
  "foldhash 0.2.0",
+ "getrandom 0.4.2",
  "hashbrown 0.17.1",
  "indexmap",
  "ladybird_allocator",

@@ -9,7 +9,6 @@
 
 use super::RetainedState;
 use super::tree::StyleNodeID;
-use std::hash::BuildHasher;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -37,19 +36,33 @@ pub(crate) type NamedBaseValue = (Box<[u16]>, f64);
 /// it, so an element that never gets a node again takes its keys with it.
 pub(crate) type ParkedBaseValues = Arc<Mutex<Vec<NamedBaseValue>>>;
 
-/// A uniform pseudo-random source: a randomly keyed hash of a draw counter.
-#[derive(Clone, Default)]
+/// A uniform pseudo-random source: a SplitMix64 generator, which the system seeds.
+/// NB: A copy carries on from where the source is, so it draws what the source draws next.
+#[derive(Clone)]
 struct RandomSource {
-    state: std::collections::hash_map::RandomState,
-    draws: u64,
+    state: u64,
+}
+
+impl Default for RandomSource {
+    fn default() -> Self {
+        let mut seed = [0u8; 8];
+        getrandom::fill(&mut seed).expect("the platform CSPRNG fills buffers");
+        Self {
+            state: u64::from_ne_bytes(seed),
+        }
+    }
 }
 
 impl RandomSource {
     /// A pseudo-random real number in `[0, 1)`, from a uniform distribution.
     fn draw(&mut self) -> f64 {
-        self.draws += 1;
+        self.state = self.state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut bits = self.state;
+        bits = (bits ^ (bits >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        bits = (bits ^ (bits >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        bits ^= bits >> 31;
         // The top 53 bits fill the mantissa exactly, so the quotient is below one.
-        (self.state.hash_one(self.draws) >> 11) as f64 / (1_u64 << 53) as f64
+        (bits >> 11) as f64 / (1_u64 << 53) as f64
     }
 }
 
