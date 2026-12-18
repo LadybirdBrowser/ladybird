@@ -41,6 +41,8 @@ const _: () = assert!(offset_of!(HTMLOptionsCollection, parent) == 0);
 impl Wrappable for HTMLOptionsCollection {}
 
 impl Inherits<HTMLCollection> for HTMLOptionsCollection {
+    const PARENT_IS_AT_START: bool = offset_of!(Self, parent) == 0;
+
     fn parent(&self) -> &HTMLCollection {
         &self.parent
     }

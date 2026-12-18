@@ -161,6 +161,9 @@ pub(crate) type Ref<T> = Gc<EmbedderCell<Wrapped<T>>>;
 /// interface: where an object of the interface keeps what it is as an object of the inherited interface. The
 /// attributes and operations of the inherited interface run on that.
 pub(crate) trait Inherits<Parent> {
+    /// Whether the parent is at the start of the implementation, where a [DirectGetter] of the parent finds its field.
+    const PARENT_IS_AT_START: bool = false;
+
     fn parent(&self) -> &Parent;
 }
 
@@ -1038,9 +1041,8 @@ pub(crate) fn wrappable_direct_getter(class: &'static JSHostClass, field: Field)
     }
 }
 
-/// Where `subclasses` is true, every interface that inherits from this one must keep its parent at its start.
+/// `subclasses` requires that every interface that inherits from this one keeps it at its start.
 pub(crate) fn rust_direct_getter<T: Interface>(mut field: Field, subclasses: bool) -> DirectGetter {
-    assert!(!field.kind.is_wrapper());
     let offset = Wrapped::<T>::IMPLEMENTATION_OFFSET_IN_CELL + field.offset as usize;
     field.offset = u32::try_from(offset).expect("a field offset fits in u32");
     DirectGetter {
@@ -1051,7 +1053,7 @@ pub(crate) fn rust_direct_getter<T: Interface>(mut field: Field, subclasses: boo
             ..Default::default()
         },
         field,
-        wrappers: WrapperOffsets::default(),
+        wrappers: WRAPPERS,
     }
 }
 
