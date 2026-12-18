@@ -49,6 +49,23 @@ TEST_CASE(a_compositor_that_cannot_be_relaunched_at_once_is_relaunched_later)
     EXPECT(app->compositor_generation() > generation);
 }
 
+TEST_CASE(crashes_of_a_compositor_that_ran_for_a_while_do_not_add_up)
+{
+    Test::HeadlessTestEnvironment environment { "TestCompositorRelaunchFailure"sv };
+
+    auto app = TRY_OR_FAIL(environment.create_application());
+    app->set_compositor_stable_uptime_for_testing(AK::Duration::zero());
+    Core::EventLoop::current().spin_until([&] { return app->has_compositor_process(); });
+
+    // More crashes than the restart limit, each of which starts the count over.
+    for (size_t i = 0; i < 5; ++i) {
+        auto generation = app->compositor_generation();
+        kill_compositor();
+        Core::EventLoop::current().spin_until([&] { return app->compositor_generation() > generation && app->has_compositor_process(); });
+        EXPECT_EQ(app->compositor_restart_count(), 1u);
+    }
+}
+
 // The Compositor connections of macOS are Mach ports, which take no file descriptors.
 #ifndef AK_OS_MACOS
 namespace {
