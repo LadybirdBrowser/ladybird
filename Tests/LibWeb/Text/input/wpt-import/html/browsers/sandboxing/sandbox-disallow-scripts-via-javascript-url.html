@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>javascript: URLs navigated to by a document sandboxed without allow-scripts</title>
+<link rel="help" href="https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate-to-a-javascript:-url">
+<script src="../../../resources/testharness.js"></script>
+<script src="../../../resources/testharnessreport.js"></script>
+<body>
+<iframe name="control"></iframe>
+<a id="control-link" target="control" href="javascript:void parent.controlRan()">control</a>
+<script>
+function addFrame(t, sandbox, srcdoc) {
+  return new Promise(resolve => {
+    const frame = document.createElement("iframe");
+    frame.sandbox = sandbox;
+    frame.srcdoc = srcdoc;
+    frame.onload = () => resolve(frame);
+    t.add_cleanup(() => frame.remove());
+    document.body.append(frame);
+  });
+}
+
+// Both links use the same task queue, so if the first script runs, it runs before the control.
+function runControl() {
+  return new Promise(resolve => {
+    window.controlRan = resolve;
+    document.getElementById("control-link").click();
+  });
+}
+
+for (const allowScripts of [true, false]) {
+  const sandbox = `allow-same-origin ${allowScripts ? "allow-scripts" : ""}`;
+  const description = allowScripts ? "runs with allow-scripts" : "does not run without allow-scripts";
+
+  promise_test(async t => {
+    const target = `popup-${allowScripts}`;
+    const frame = await addFrame(t, `${sandbox} allow-popups allow-popups-to-escape-sandbox`, `
+      <a target="${target}" href="resources/post-done-to-opener.html">open</a>
+      <a target="${target}" href="javascript:void(opener.parent.linkRan = true)">run</a>`);
+    const [openLink, runLink] = frame.contentDocument.querySelectorAll("a");
+    let popup = null;
+    window.addEventListener("message", e => {
+      if (e.data === "DONE" && e.source.name === target)
+        popup = e.source;
+    });
+    openLink.click();
+    await t.step_wait(() => popup, "the popup should open");
+    t.add_cleanup(() => popup.close());
+
+    window.linkRan = false;
+    runLink.click();
+    await runControl();
+    assert_equals(linkRan, allowScripts);
+  }, `javascript: URL in an unsandboxed popup ${description}`);
+
+  promise_test(async t => {
+    const frame = await addFrame(t, `${sandbox} allow-top-navigation`,
+      `<a target="_top" href="javascript:void(linkRan = true)">run</a>`);
+    window.linkRan = false;
+    frame.contentDocument.querySelector("a").click();
+    await runControl();
+    assert_equals(linkRan, allowScripts);
+  }, `javascript: URL in the unsandboxed top-level document ${description}`);
+}
+
+promise_test(async t => {
+  const frame = await addFrame(t, "allow-same-origin allow-top-navigation", `
+    <meta http-equiv="Content-Security-Policy" content="script-src 'none'">
+    <a target="_top" href="javascript:void 0">run</a>`);
+  let violation = null;
+  frame.contentDocument.addEventListener("securitypolicyviolation", e => violation = e);
+  frame.contentDocument.querySelector("a").click();
+  await t.step_wait(() => violation, "the violation should be reported");
+  assert_equals(violation.effectiveDirective, "script-src-elem");
+}, "javascript: URL that does not run without allow-scripts still reports a CSP violation");
+
+promise_test(async t => {
+  const frame = await addFrame(t, "allow-same-origin", "");
+  const child = frame.contentDocument.createElement("iframe");
+  child.src = "javascript:void 0";
+  let loaded = false;
+  child.addEventListener("load", () => loaded = true);
+  frame.contentDocument.body.append(child);
+  await t.step_wait(() => loaded, "load should fire");
+}, "iframe whose javascript: URL does not run without allow-scripts still fires load");
+</script>
+</body>
