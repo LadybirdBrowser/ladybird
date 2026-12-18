@@ -140,7 +140,6 @@ pub use super::range::BoundaryPointBesideNode;
 pub use super::range::RangeCell;
 pub use super::range::RangeComparison;
 pub use super::range::RangeException;
-pub use super::range::RangeInterface;
 pub use super::range::RelativeBoundaryPointPosition;
 pub use super::range::SetBoundaryPoints;
 pub use super::range::range_collapse;
@@ -562,20 +561,6 @@ pub unsafe fn element_of_wrappable_is_custom(wrappable: NonNull<c_void>) -> bool
     // SAFETY: Guaranteed by the caller.
     let element = unsafe { prefix_of::<ElementPrefix, _>(wrappable.as_ptr()) };
     element.custom_element_state.get() == CUSTOM_ELEMENT_STATE_CUSTOM
-}
-
-/// Whether the C++ object that a wrapper wraps is a range that implements `interface`.
-///
-/// # Safety
-///
-/// `wrappable` must be the start of a live Bindings::Wrappable, such as the cell in the wrappable slot of a platform
-/// object.
-#[inline(always)]
-pub unsafe fn wrappable_is_range(wrappable: NonNull<c_void>, interface: RangeInterface) -> bool {
-    // NB: A range keeps its embedder type id where a node keeps its class id, see DOM::AbstractRange.
-    // SAFETY: Guaranteed by the caller.
-    let type_id = unsafe { node_class_id_of_wrappable(wrappable) }.index();
-    u16::try_from(type_id).is_ok_and(|type_id| interface.is_implemented_by(type_id))
 }
 
 /// Whether the C++ object that a wrapper wraps is an event target.

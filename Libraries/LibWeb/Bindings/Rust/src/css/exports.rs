@@ -54,6 +54,7 @@ use super::visual_viewport::VisualViewport;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class, vm_of_cell};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::{InterfaceCell, Ref, allocate, cell_from_abi, cell_into_abi};
+use crate::dom::abstract_range::AnyAbstractRange;
 
 /// A new MediaList that shares the media queries of `media`.
 #[unsafe(no_mangle)]
@@ -265,7 +266,7 @@ pub unsafe extern "C" fn web_highlight_registry_for_each_highlight_in_stacking_o
     let registry = registry.object::<HighlightRegistry>();
     for entry in registry.highlights_in_stacking_order(vm).values().iter() {
         let ranges = entry.highlight.ranges(vm);
-        let range_cells: Vec<*mut c_void> = ranges.values().iter().map(CppCell::as_ptr).collect();
+        let range_cells: Vec<*mut c_void> = ranges.values().iter().map(AnyAbstractRange::as_ptr).collect();
         // SAFETY: The caller passes a callback that takes the context, and the marked list keeps the ranges alive.
         unsafe {
             callback(

@@ -1612,7 +1612,7 @@ pub(crate) fn insert_node_into_range(main_thread: &mut MainThread<'_>, range: &R
         if exception != crate::dom::range::RangeException::None {
             return false;
         }
-        hooks::range_boundary_points_set(main_thread, NonNull::from(range));
+        crate::dom::range::boundary_points_set(main_thread, NonNull::from(range));
     }
     true
 }

@@ -3949,7 +3949,7 @@ static void dispatch_composition_beforeinput(DOM::Document& document, Utf16View 
     GC::RootVector<GC::Ref<DOM::StaticRange>> target_ranges;
     if (auto selection = document.get_selection(); selection) {
         if (auto range = selection->range())
-            target_ranges.append(GC::Heap::the().allocate<DOM::StaticRange>(range->start_container(), range->start_offset(), range->end_container(), range->end_offset()));
+            target_ranges.append(DOM::StaticRange::create(range->start_container(), range->start_offset(), range->end_container(), range->end_offset()));
     }
     auto beforeinput = UIEvents::create_input_event_from_platform_event(UIEvents::EventNames::beforeinput, input_event_init, target_ranges, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(document)));
     // https://w3c.github.io/input-events/#event-order-during-composition

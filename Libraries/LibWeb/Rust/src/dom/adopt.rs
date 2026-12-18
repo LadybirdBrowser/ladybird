@@ -28,6 +28,7 @@ use super::node_core::DOCUMENT_MAY_HAVE_BLOCKING_WHEEL_EVENT_LISTENER;
 use super::node_core::DOCUMENT_STYLE_HAS_SPELLING_MARKERS;
 use super::node_core::NodeType;
 use super::node_ref::NodeRef;
+use super::range::move_live_ranges;
 use super::remove::remove;
 use super::rooted_nodes::with_rooted_nodes;
 use super::slots::SHADOW_ROOT_KEEP_CUSTOM_ELEMENT_REGISTRY_NULL;
@@ -56,8 +57,6 @@ unsafe extern "C" {
     );
     /// Runs the adopting steps of the class of the node with the old document.
     fn web_dom_node_adopted_from(node: NonNull<NodeCell>, old_document: NonNull<NodeCell>);
-    /// Registers the live ranges of the old document whose start node is in the document with the document.
-    fn web_dom_document_take_over_live_ranges(document: NonNull<NodeCell>, old_document: NonNull<NodeCell>);
 }
 
 /// https://dom.spec.whatwg.org/#concept-node-adopt
@@ -270,12 +269,7 @@ fn adopt_from_other_document(
     // AD-HOC: Live ranges are registered with the document their boundary points belong to. The removal in step 2
     //         only clamps ranges anchored in node's own tree, so ranges anchored in a parentless node's tree cross
     //         into this document with their boundaries intact and must be re-registered here.
-    if !old_document.document_core().live_ranges().is_empty() {
-        // SAFETY: The documents are live.
-        unsafe {
-            web_dom_document_take_over_live_ranges(NonNull::from(document.cell()), NonNull::from(old_document.cell()));
-        }
-    }
+    move_live_ranges(main_thread, old_document, document);
 
     // Spelling markers belong to the document whose spellchecker flagged the text, so they stay behind when the
     // text moves to another document.

@@ -13,7 +13,6 @@
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/DOM/FragmentDirective.h>
 #include <LibWeb/DOM/NodeList.h>
-#include <LibWeb/DOM/Range.h>
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
 #include <LibWeb/HTML/HTMLAllCollection.h>
 #include <LibWeb/HTML/WindowProxy.h>
@@ -57,7 +56,6 @@ enum class DocumentObject : u8 {
     All,
     Fonts,
     Selection,
-    Range,
 };
 
 // The steps of a document without arguments that web_dom_document_run() runs.
@@ -161,8 +159,6 @@ void* web_dom_document_object(Document* document, DocumentObject which)
         return document->fonts().ptr();
     case DocumentObject::Selection:
         return document->get_selection().ptr();
-    case DocumentObject::Range:
-        return document->create_range().ptr();
     }
     VERIFY_NOT_REACHED();
 }

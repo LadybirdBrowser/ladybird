@@ -6,7 +6,7 @@
 
 //! The state of a selection and the algorithms that change it, https://w3c.github.io/selection-api/#selection-interface
 //!
-//! A selection holds its document, its range, which is a DOM::Range of the C++ code, its direction, and the caret
+//! A selection holds its document, its range, which is a Range of the Rust bindings, its direction, and the caret
 //! state that caret navigation keeps: the affinity of its focus and the preferred inline coordinate of vertical moves.
 //! The Rust bindings embed the core in the Selection object of the IDL, and the document holds that object, so the
 //! editing algorithms read and change the selection of a document without leaving Rust. Making a range and what

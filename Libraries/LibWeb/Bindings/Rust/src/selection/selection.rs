@@ -19,7 +19,7 @@ use libweb_rust::dom::bindings::OnMainThreadByContract;
 
 use ak::Utf16String;
 use libjs_rust::api::Trace;
-use libweb_rust::dom::bindings::{RangeCell, RangeException, RangeInterface};
+use libweb_rust::dom::bindings::{RangeCell, RangeException};
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::selection::caret_navigation::SelectionAlteration;
 use libweb_rust::selection::core::{
@@ -29,12 +29,13 @@ use libweb_rust::selection::core::{
 
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
-use crate::bindings::dom_node::{DomNode, wrap_node, wrap_wrappable};
-use crate::bindings::dom_range::{DomRange, range_exception};
-use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, Wrapped, allocate, cell_into_abi};
+use crate::bindings::dom_node::{DomNode, wrap_node};
+use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, Wrapped, allocate, cell_from_abi, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
+use crate::dom::abstract_range::cell_of_range;
 use crate::dom::node_iterator::node_of_wrapper;
+use crate::dom::range::{Range, range_exception};
 
 unsafe extern "C" {
     /// Writes the selected text of the text control the selection of the document is within to `text`, and answers
@@ -54,6 +55,11 @@ pub(crate) struct SelectionOutcome {
     exception: SelectionException,
     range_exception: RangeException,
     argument: u32,
+}
+
+fn object_of_range(range: &RangeCell) -> Ref<Range> {
+    // SAFETY: The range of a selection is a live Range.
+    unsafe { cell_from_abi(core::ptr::from_ref(range).cast_mut().cast()) }
 }
 
 fn into_exception(error: SelectionError) -> Exception {
@@ -193,8 +199,7 @@ impl Selection {
         let Some(range) = self.range_cell() else {
             return Ok(Utf16String::from_utf8("None"));
         };
-        // SAFETY: The range is live.
-        if unsafe { libweb_rust::dom::bindings::range_collapsed(range) } {
+        if libweb_rust::dom::bindings::range_collapsed(range.core()) {
             return Ok(Utf16String::from_utf8("Caret"));
         }
         Ok(Utf16String::from_utf8("Range"))
@@ -212,7 +217,7 @@ impl Selection {
     }
 
     // https://w3c.github.io/selection-api/#dom-selection-getrangeat
-    pub(crate) fn get_range_at(&self, cx: &BrandedCallContext<'_>, index: u32) -> WebIdlResult<CppInterface> {
+    pub(crate) fn get_range_at(&self, cx: &BrandedCallContext<'_>, index: u32) -> WebIdlResult<Ref<Range>> {
         // The method must throw an IndexSizeError exception if index is not 0, or if this is empty or either focus or
         // anchor is not in the document tree.
         // SAFETY: The selection is live, and the bindings run on the main thread.
@@ -229,24 +234,18 @@ impl Selection {
         };
 
         // Otherwise, it must return a reference to (not a copy of) this's range.
-        // SAFETY: The selection keeps the range alive, a Bindings::GCAllocatedWrappable whose wrapper is a wrapper of a
-        //         Range.
-        Ok(unsafe { CppInterface::from_wrapper(wrap_wrappable(cx, NonNull::from(range).cast())) })
+        Ok(object_of_range(range))
     }
 
     // https://w3c.github.io/selection-api/#dom-selection-addrange
-    pub(crate) fn add_range(this: &Ref<Self>, cx: &BrandedCallContext<'_>, range: CppInterface) -> WebIdlResult<()> {
-        let range = DomRange::of_wrapper(&range.wrapper(), RangeInterface::Range)
-            .expect("the bindings converted the value to a Range");
-        selection_core::add_range(cx, &this.core, range.cell());
+    pub(crate) fn add_range(this: &Ref<Self>, cx: &BrandedCallContext<'_>, range: Ref<Range>) -> WebIdlResult<()> {
+        selection_core::add_range(cx, &this.core, cell_of_range(&range));
         Ok(())
     }
 
     // https://w3c.github.io/selection-api/#dom-selection-removerange
-    pub(crate) fn remove_range(this: &Ref<Self>, cx: &BrandedCallContext<'_>, range: CppInterface) -> WebIdlResult<()> {
-        let range = DomRange::of_wrapper(&range.wrapper(), RangeInterface::Range)
-            .expect("the bindings converted the value to a Range");
-        if selection_core::remove_range(cx, &this.core, range.cell()) {
+    pub(crate) fn remove_range(this: &Ref<Self>, cx: &BrandedCallContext<'_>, range: Ref<Range>) -> WebIdlResult<()> {
+        if selection_core::remove_range(cx, &this.core, cell_of_range(&range)) {
             return Ok(());
         }
         Err(Exception::Dom(
@@ -432,9 +431,7 @@ impl Selection {
         let Some(range) = self.range_cell() else {
             return Ok(());
         };
-        // SAFETY: The selection keeps the range alive.
-        let range = unsafe { DomRange::from_cell(range) };
-        crate::dom::range::delete_contents(&range, cx)
+        Range::delete_contents(&object_of_range(range), cx)
     }
 
     // https://w3c.github.io/selection-api/#dom-selection-containsnode
@@ -458,7 +455,7 @@ impl Selection {
         let range = self.core.range();
         // SAFETY: The selection keeps the range alive.
         let range_has_contents =
-            range.is_some_and(|range| unsafe { !libweb_rust::dom::range::range_collapsed(range.as_ref()) });
+            range.is_some_and(|range| unsafe { !libweb_rust::dom::range::range_collapsed(range.as_ref().core()) });
         // If the selection is within a textarea or input element, it must return the selected substring in its value.
         let mut text = 0;
         // SAFETY: The document is live, and C++ writes a string whose reference passes to the caller.
