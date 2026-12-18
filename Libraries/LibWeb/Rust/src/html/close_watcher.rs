@@ -31,6 +31,7 @@ use core::ptr::NonNull;
 use libgc_api::Trace;
 use libgc_api::capi::GCVisitor;
 
+use crate::dom::dispatch::{CANCEL, EVENT_INIT_CANCELABLE, fire_an_event};
 use crate::dom::event_target::EventTargetCell;
 use crate::dom::event_target::EventTargetRef;
 use crate::dom::hooks;
@@ -264,7 +265,10 @@ fn run_cancel_action(main_thread: &mut MainThread<'_>, action: HeldAction, can_p
         HeldAction::Popover(_) => true,
         // - cancelAction given canPreventClose being to return the result of firing an event named cancel at dialog,
         //   with the cancelable attribute initialized to canPreventClose.
-        HeldAction::Dialog(dialog) => hooks::fire_cancel_event(main_thread, dialog, can_prevent_close),
+        HeldAction::Dialog(dialog) => {
+            let init = if can_prevent_close { EVENT_INIT_CANCELABLE } else { 0 };
+            fire_an_event(main_thread, dialog, CANCEL, init)
+        }
         // - cancelAction given canPreventClose being to return the result of firing an event named cancel at this, with
         //   the cancelable attribute initialized to canPreventClose.
         // SAFETY: The object is live, held on the stack.

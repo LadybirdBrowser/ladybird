@@ -3300,11 +3300,6 @@ public:
         VERIFY_NOT_REACHED();
     }
 
-    static bool fire_cancel_event(Node* dialog, bool cancelable)
-    {
-        return dialog->dispatch_event(Event::create(HTML::EventNames::cancel, { .cancelable = cancelable }, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*dialog))));
-    }
-
     static void update_layout_for_caret_navigation(Node* node)
     {
         node->document().update_layout_if_needed_for_node(*node, UpdateLayoutReason::CursorLineNavigation);
@@ -4083,7 +4078,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .fire_beforetoggle_event = RustDOMHooks::fire_beforetoggle_event,
         .close_watcher_manager = RustDOMHooks::close_watcher_manager,
         .window_step = RustDOMHooks::window_step,
-        .fire_cancel_event = RustDOMHooks::fire_cancel_event,
         .update_layout_for_caret_navigation = RustDOMHooks::update_layout_for_caret_navigation,
         .resolved_value = RustDOMHooks::resolved_value,
         .inline_style_declarations = RustDOMHooks::inline_style_declarations,
