@@ -997,6 +997,7 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
     fn parse_template(&mut self, tagged: bool) -> u32 {
         let start = self.tok_start;
         let mark = self.scratch.len();
+        let mut in_array = false;
         loop {
             let chunk = self.pos;
             let (tail, invalid) = self.read_template_chunk();
@@ -1024,7 +1025,16 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
             }
             self.tok_end = self.pos;
             self.next();
+            // NB: The first argument of a tag is the template object.
+            let argument_count = (self.scratch.len() - mark) / 2 + 1;
+            if tagged && self.marks && argument_count == self.inline_argument_limit {
+                self.mark_array_start(argument_count, start);
+                in_array = true;
+            }
             let expression = self.parse_expression(false, false);
+            if in_array {
+                self.mark(tag::MARK_APPEND, 0);
+            }
             self.scratch.push(expression);
             if self.tok != T::RBrace {
                 self.unexpected();
@@ -1033,7 +1043,7 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
             }
         }
         let list = self.finish_list(mark);
-        self.ast.push(tag::TEMPLATE, start, list, 0)
+        self.ast.push(tag::TEMPLATE, start, list, u32::from(in_array))
     }
 
     fn parse_array(&mut self) -> u32 {

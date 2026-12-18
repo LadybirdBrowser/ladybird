@@ -497,11 +497,9 @@ impl Generator<'_> {
         }
         self.push_value(dst, first_temporary);
         let mut row = first_row;
-        for (index, element) in elements.iter().enumerate() {
-            if index % 2 == 1 {
-                self.sweep_rows(row, element.index() + 1)?;
-            }
-            row = element.index() + 1;
+        for chunk in elements.iter().step_by(2) {
+            self.sweep_rows(row, chunk.index())?;
+            row = chunk.index() + 1;
         }
         Ok(())
     }
