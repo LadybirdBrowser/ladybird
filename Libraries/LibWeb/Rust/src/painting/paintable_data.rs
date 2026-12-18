@@ -51,20 +51,22 @@ pub struct FfiOverflowData {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[repr(C)]
+// OPTIMIZATION: The one-byte fields sit together ahead of the four-byte ones, so a row is 48 bytes and not 64. The C++
+//               side reads the fields by name from the generated header.
 pub struct PaintableData {
     pub containing_block: NodeSlotId,
     pub selection_state: u8,
     pub slot_generation: u8,
-    pub flags: u32,
-
     pub establishes_stacking_context: bool,
-
+    pub has_accumulated_visual_context: bool,
+    pub flags: u32,
     pub own_scroll_node_index: SpatialNodeIndex,
     pub node_identity: i64,
-    pub has_accumulated_visual_context: bool,
     pub accumulated_visual_context: ContextRef,
     pub accumulated_visual_context_for_descendants: ContextRef,
 }
+
+const _: () = assert!(size_of::<PaintableData>() == 48);
 
 impl Default for PaintableData {
     fn default() -> Self {
