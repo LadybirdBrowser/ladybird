@@ -4,14 +4,12 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/ByteBuffer.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibGC/Heap.h>
 #include <LibURL/URL.h>
 #include <LibWeb/Fetch/Fetching/Fetching.h>
 #include <LibWeb/Fetch/Infrastructure/FetchAlgorithms.h>
 #include <LibWeb/Fetch/Infrastructure/FetchController.h>
-#include <LibWeb/Fetch/Infrastructure/HTTP/Bodies.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>
 #include <LibWeb/HTML/CORSSettingAttribute.h>
 #include <LibWeb/HTML/PotentialCORSRequest.h>
@@ -24,12 +22,10 @@ extern "C" {
 // Defined in Bindings/Rust/src/html/exports.rs.
 void web_rust_event_source_process_response(void* event_source, Fetch::Infrastructure::ResponseView*);
 void web_rust_event_source_process_response_end_of_body(void* event_source, Fetch::Infrastructure::ResponseView*);
-void web_rust_event_source_process_body_chunk(void* event_source, ReadonlyBytes);
 
 // Called by Bindings/Rust/src/html/event_source.rs.
 Fetch::Infrastructure::Request* web_html_event_source_create_request(EnvironmentSettingsObject*, URL::FFI::RustUrl const*, bool use_credentials);
 Fetch::Infrastructure::FetchController* web_html_event_source_fetch(EnvironmentSettingsObject&, Fetch::Infrastructure::Request*, void* event_source);
-void web_html_event_source_incrementally_read_body(EnvironmentSettingsObject&, Fetch::Infrastructure::ResponseView*, void* event_source);
 }
 
 // https://html.spec.whatwg.org/multipage/server-sent-events.html#dom-eventsource
@@ -72,21 +68,6 @@ Fetch::Infrastructure::FetchController* web_html_event_source_fetch(EnvironmentS
     });
 
     return Fetch::Fetching::fetch(settings_object, *request, Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input))).ptr();
-}
-
-// https://html.spec.whatwg.org/multipage/server-sent-events.html#dom-eventsource
-void web_html_event_source_incrementally_read_body(EnvironmentSettingsObject& settings_object, Fetch::Infrastructure::ResponseView* response, void* event_source)
-{
-    GC::Ref<GC::Cell> event_source_cell = *static_cast<GC::Cell*>(event_source);
-
-    auto process_body_chunk = GC::create_function(GC::Heap::the(), GC::captures(event_source_cell), [](auto& event_source, ByteBuffer bytes) {
-        web_rust_event_source_process_body_chunk(event_source.ptr(), bytes);
-    });
-    // NB: processEventSourceEndOfBody handles the end of the body and its errors.
-    auto process_end_of_body = GC::create_function(GC::Heap::the(), [] { });
-    auto process_body_error = GC::create_function(GC::Heap::the(), [](Streams::StreamError) { });
-
-    response->body()->incrementally_read(settings_object, process_body_chunk, process_end_of_body, process_body_error, GC::Ref { settings_object });
 }
 
 }

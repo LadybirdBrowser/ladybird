@@ -59,9 +59,6 @@ void* web_rust_xhr_create(HTML::EnvironmentSettingsObject&);
 void web_rust_xhr_process_request_body_chunk_length(void* xhr, Fetch::Infrastructure::Request*, u64 request_body_length, u64 bytes_length);
 void web_rust_xhr_process_request_end_of_body(void* xhr, Fetch::Infrastructure::Request*, u64 request_body_length);
 void web_rust_xhr_process_response(void* xhr, Fetch::Infrastructure::Request*, Fetch::Infrastructure::ResponseView*);
-void web_rust_xhr_process_body_chunk(void* xhr, Fetch::Infrastructure::Request*, u64 length, ReadonlyBytes);
-void web_rust_xhr_process_end_of_body(void* xhr, Fetch::Infrastructure::Request*);
-void web_rust_xhr_process_body_error(void* xhr, Fetch::Infrastructure::Request*);
 void web_rust_xhr_process_response_consume_body(void* xhr, void* sync_send, Fetch::Infrastructure::ResponseView*, u8 kind, ReadonlyBytes);
 void web_rust_xhr_fetch_stopped(void* xhr, Fetch::Infrastructure::FetchController*);
 bool web_rust_xhr_sync_send_is_over(void* sync_send);
@@ -74,7 +71,6 @@ bool web_xhr_document_is_html_document(DOM::Document const& document);
 Fetch::Infrastructure::Body* web_xhr_document_as_body(Streams::ReadableStream& stream, DOM::Document& document);
 Fetch::Infrastructure::Request* web_xhr_create_request(HTML::EnvironmentSettingsObject*, Bindings::HostDefined const*, RequestABI const*);
 Fetch::Infrastructure::FetchController* web_xhr_fetch(HTML::EnvironmentSettingsObject&, Fetch::Infrastructure::Request*, void* xhr, void* sync_send, u64 request_body_length);
-void web_xhr_incrementally_read_body(HTML::EnvironmentSettingsObject&, Fetch::Infrastructure::ResponseView*, void* xhr, Fetch::Infrastructure::Request*, u64 length);
 void web_xhr_pause_until_sync_send_is_over(void* sync_send);
 DOM::Document* web_xhr_create_document_response(HTML::EnvironmentSettingsObject&, Fetch::Infrastructure::ResponseView*, ReadonlyBytes received_bytes, FlatPtr final_mime, bool final_mime_is_html, ReadonlyBytes final_encoding, bool has_final_encoding);
 }
@@ -262,26 +258,6 @@ Fetch::Infrastructure::FetchController* web_xhr_fetch(HTML::EnvironmentSettingsO
     Fetch::Infrastructure::FetchAlgorithms::Input fetch_algorithms_input { Fetch::Engine::BodyIntent::SyncAccumulate };
     fetch_algorithms_input.process_response_consume_body = process_response_consume_body;
     return Fetch::Fetching::fetch(settings_object, *request, Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input)), Fetch::Fetching::UseParallelQueue::Yes).ptr();
-}
-
-// https://xhr.spec.whatwg.org/#dom-xmlhttprequest-send
-void web_xhr_incrementally_read_body(HTML::EnvironmentSettingsObject& settings_object, Fetch::Infrastructure::ResponseView* response, void* xhr, Fetch::Infrastructure::Request* request, u64 length)
-{
-    GC::Ref<GC::Cell> xhr_cell = *static_cast<GC::Cell*>(xhr);
-    NonnullRefPtr fetched_request { *request };
-
-    auto process_body_chunk = GC::create_function(GC::Heap::the(), GC::captures(xhr_cell, fetched_request, length), [](auto& xhr, auto& request, auto& length, ByteBuffer bytes) {
-        web_rust_xhr_process_body_chunk(xhr.ptr(), request.ptr(), length, bytes);
-    });
-    auto process_end_of_body = GC::create_function(GC::Heap::the(), GC::captures(xhr_cell, fetched_request), [](auto& xhr, auto& request) {
-        web_rust_xhr_process_end_of_body(xhr.ptr(), request.ptr());
-    });
-    auto process_body_error = GC::create_function(GC::Heap::the(), GC::captures(xhr_cell, fetched_request), [](auto& xhr, auto& request, Streams::StreamError) {
-        web_rust_xhr_process_body_error(xhr.ptr(), request.ptr());
-    });
-
-    // 13. Incrementally read this’s response’s body, given processBodyChunk, processEndOfBody, processBodyError, and this’s relevant global object.
-    response->body()->incrementally_read(settings_object, process_body_chunk, process_end_of_body, process_body_error, GC::Ref { settings_object });
 }
 
 // https://xhr.spec.whatwg.org/#dom-xmlhttprequest-send

@@ -503,14 +503,6 @@ pub extern "C" fn web_rust_event_source_process_response_end_of_body(
     EventSource::process_event_source_end_of_body(event_source, vm, response);
 }
 
-/// https://html.spec.whatwg.org/multipage/server-sent-events.html#dom-eventsource
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_event_source_process_body_chunk(event_source: &InterfaceCell, bytes: ak::Span<'_, u8>) {
-    let vm = event_source.vm();
-    let event_source = event_source.object::<EventSource>();
-    EventSource::process_body_chunk(event_source, vm, bytes.as_slice());
-}
-
 /// https://html.spec.whatwg.org/multipage/server-sent-events.html#concept-eventsource-forcibly-close
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_event_source_forcibly_close_all(
