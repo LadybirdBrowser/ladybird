@@ -890,8 +890,8 @@ void FontComputer::load_fonts_from_sheet(StyleSheetState& sheet)
         if (rule.type() == RustRule::Type::FontFace) {
             auto descriptors = rule.descriptors();
             auto should_be_css_connected = effective_font_rules.contains(rule.identity())
-                && descriptors.descriptor(DescriptorNameAndID::from_id(DescriptorID::FontFamily))
-                && descriptors.descriptor(DescriptorNameAndID::from_id(DescriptorID::Src));
+                && descriptors.descriptor(DescriptorID::FontFamily)
+                && descriptors.descriptor(DescriptorID::Src);
             auto connected_font_face = sheet.css_connected_font_face(rule.identity());
             if (!should_be_css_connected) {
                 if (connected_font_face)

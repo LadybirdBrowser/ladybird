@@ -6,8 +6,9 @@
 
 #pragma once
 
-#include <AK/Vector.h>
-#include <LibWeb/CSS/Descriptor.h>
+#include <AK/Noncopyable.h>
+#include <AK/RefPtr.h>
+#include <LibWeb/CSS/DescriptorID.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/ValueParserRustFFI.h>
 
@@ -21,8 +22,8 @@ public:
     ~RustDescriptorBlock();
     RustDescriptorBlock(RustDescriptorBlock&&);
     RustDescriptorBlock& operator=(RustDescriptorBlock&&);
-    RefPtr<StyleValue const> descriptor(DescriptorNameAndID const&) const;
-    bool set(DescriptorNameAndID const&, StyleValue const&);
+    RefPtr<StyleValue const> descriptor(DescriptorID) const;
+    bool set(DescriptorID, StyleValue const&);
     auto* handle() const { return m_block; }
 
 private:

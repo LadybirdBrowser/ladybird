@@ -42,7 +42,6 @@ def write_header_file(out: TextIO, at_rules_data: dict, all_descriptors: list) -
 #pragma once
 
 #include <AK/Utf16FlyString.h>
-#include <AK/Optional.h>
 #include <AK/Types.h>
 #include <LibWeb/Forward.h>
 
@@ -57,8 +56,6 @@ enum class AtRuleID : {at_rule_id_underlying_type} {{
     out.write(f"""
 }};
 
-Utf16FlyString to_string(AtRuleID);
-
 enum class DescriptorID : {descriptor_id_underlying_type} {{
 """)
     for descriptor_name in all_descriptors:
@@ -68,7 +65,6 @@ enum class DescriptorID : {descriptor_id_underlying_type} {{
     Custom,
 };
 
-Optional<DescriptorID> descriptor_id_from_string(AtRuleID, Utf16View);
 Utf16FlyString const& to_string(DescriptorID);
 
 bool at_rule_supports_descriptor(AtRuleID, DescriptorID);
@@ -90,56 +86,6 @@ def write_implementation_file(out: TextIO, at_rules_data: dict, all_descriptors:
 #include <LibWeb/CSS/PropertyID.h>
 
 namespace Web::CSS {
-
-Utf16FlyString to_string(AtRuleID at_rule_id)
-{
-    switch (at_rule_id) {
-""")
-
-    for at_rule_name in at_rules_data:
-        out.write(f"""
-    case AtRuleID::{title_casify(at_rule_name)}:
-        return "@{at_rule_name}"_utf16_fly_string;
-""")
-
-    out.write("""
-    }
-    VERIFY_NOT_REACHED();
-}
-
-Optional<DescriptorID> descriptor_id_from_string(AtRuleID at_rule_id, Utf16View string)
-{
-    switch (at_rule_id) {
-""")
-
-    for at_rule_name, at_rule in at_rules_data.items():
-        out.write(f"""
-    case AtRuleID::{title_casify(at_rule_name)}:
-""")
-
-        if "custom-descriptors" in at_rule:
-            out.write("""
-        if (is_a_custom_property_name_string(string))
-            return DescriptorID::Custom;
-""")
-
-        descriptors = at_rule["descriptors"]
-        for descriptor_name, descriptor in descriptors.items():
-            alias_for = descriptor.get("legacy-alias-for")
-            result_name = title_casify(alias_for) if alias_for is not None else title_casify(descriptor_name)
-            out.write(f"""
-        if (string.equals_ignoring_ascii_case("{descriptor_name}"sv))
-            return DescriptorID::{result_name};
-""")
-
-        out.write("""
-        break;
-""")
-
-    out.write("""
-    }
-    return {};
-}
 
 Utf16FlyString const& to_string(DescriptorID descriptor_id)
 {
@@ -228,7 +174,7 @@ RefPtr<StyleValue const> descriptor_initial_value(AtRuleID at_rule_id, Descripto
             if initial_value is not None:
                 out.write(f"""
         case DescriptorID::{descriptor_titlecase}: {{
-            auto parsed_value = parse_css_descriptor(parsing_params, AtRuleID::{at_rule_titlecase}, DescriptorNameAndID::from_id(DescriptorID::{descriptor_titlecase}), "{initial_value}"sv);
+            auto parsed_value = parse_css_descriptor(parsing_params, AtRuleID::{at_rule_titlecase}, DescriptorID::{descriptor_titlecase}, "{initial_value}"sv);
             VERIFY(!parsed_value.is_null());
             return StyleValue::intern(slot, parsed_value.release_nonnull());
         }}

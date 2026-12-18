@@ -279,7 +279,7 @@ NonnullRefPtr<FontFaceState> FontFaceState::create_css_connected(HTML::Environme
     font_face->reparse_connected_css_font_face_rule_descriptors();
 
     // NB: A change to the rule's src connects a new FontFace, so the sources stay the rule's for this one's lifetime.
-    if (auto src_value = font_face->connected_descriptors().descriptor(DescriptorNameAndID::from_id(DescriptorID::Src)))
+    if (auto src_value = font_face->connected_descriptors().descriptor(DescriptorID::Src))
         font_face->m_urls = loadable_sources_from_style_value(*src_value);
 
     sheet.set_css_connected_font_face(rule_identity, font_face);
@@ -291,7 +291,7 @@ void FontFaceState::reparse_connected_css_font_face_rule_descriptors()
 {
     auto descriptors = connected_descriptors();
     for (auto id : font_face_attributes) {
-        if (auto specified = descriptors.descriptor(DescriptorNameAndID::from_id(id))) {
+        if (auto specified = descriptors.descriptor(id)) {
             apply_descriptor(id, *specified);
             continue;
         }
@@ -609,7 +609,7 @@ void FontFaceState::set_descriptor(DescriptorID descriptor, StyleValue const& va
     if (m_css_font_face_rule_identity.has_value()) {
         auto& rule = cssom_rule();
         flush_deferred_style_change_events_for_rule(rule);
-        RustDescriptorBlock { Parser::ValueParserFFI::rust_descriptor_block_retain(rule.native_rule().payload().descriptors) }.set(DescriptorNameAndID::from_id(descriptor), value);
+        RustDescriptorBlock { Parser::ValueParserFFI::rust_descriptor_block_retain(rule.native_rule().payload().descriptors) }.set(descriptor, value);
         rule.handle_descriptor_change(descriptor == DescriptorID::Src, first_is_one_of(descriptor, DescriptorID::FontFamily, DescriptorID::FontStyle, DescriptorID::FontWeight, DescriptorID::FontWidth));
     }
 
