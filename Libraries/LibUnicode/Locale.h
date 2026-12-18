@@ -61,22 +61,6 @@ struct LocaleID {
     String to_string() const;
     Utf16String to_utf16_string() const;
 
-    template<typename ExtensionType>
-    Vector<Extension> remove_extension_type()
-    {
-        Vector<Extension> removed_extensions {};
-        auto tmp_extensions = move(extensions);
-
-        for (auto& extension : tmp_extensions) {
-            if (extension.has<ExtensionType>())
-                removed_extensions.append(move(extension));
-            else
-                extensions.append(move(extension));
-        }
-
-        return removed_extensions;
-    }
-
     template<typename ExtensionType, typename Callback>
     void for_each_extension_of_type(Callback&& callback)
     {

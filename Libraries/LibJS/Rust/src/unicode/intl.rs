@@ -1371,7 +1371,7 @@ impl LocaleID {
         builder.to_utf16_string()
     }
 
-    /// Unicode::LocaleID::remove_extension_type<LocaleExtension>.
+    /// Removes and returns the Unicode locale extensions in their original order.
     pub fn remove_locale_extensions(&mut self) -> Vec<LocaleExtension> {
         let mut removed_extensions = Vec::new();
         let extensions = core::mem::take(&mut self.extensions);
