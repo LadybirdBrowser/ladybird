@@ -88,8 +88,8 @@ block0:
   [   7] Return value:outer~0
 
 
-forInTeardown$23c3e8bf lexical-env-teardown.js:28:9
-  Registers: 10
+forInTeardown$333f2b8c lexical-env-teardown.js:28:9
+  Registers: 9
   Blocks:    5
   Locals:    outer~0, k~1
   Constants:
@@ -110,23 +110,22 @@ block0:
   [  20] JumpNullish condition:reg5, true_target:block4, false_target:block1
 
 block1:
-  [  2a] GetObjectPropertyIterator dst_keys:reg7, dst_receiver:reg6, object:reg5
-  [  32] Mov dst:reg8, src:Int32(0)
+  [  2a] GetObjectPropertyIterator dst_keys:reg6, dst_receiver:reg5, object:reg5
+  [  32] Mov dst:reg7, src:Int32(0)
 
 block2:
-  [  35] ObjectPropertyIteratorNext dst_value:reg5, dst_done:reg9, receiver:reg6, keys:reg7, cursor:reg8
-  [  3b] JumpTrue condition:reg9, target:block4
+  [  35] ObjectPropertyIteratorNext dst_value:k~1, dst_done:reg8, receiver:reg5, keys:reg6, cursor:reg7
+  [  3b] JumpTrue condition:reg8, target:block4
 
 block3:
-  [  41] Mov dst:k~1, src:reg5
-  [  44] JumpLoop target:block2
+  [  41] JumpLoop target:block2
 
 block4:
-  [  49] Return value:outer~0
+  [  46] Return value:outer~0
 
 
-forOfTeardown$ec5488a6 lexical-env-teardown.js:38:9
-  Registers: 10
+forOfTeardown$fbcfcb73 lexical-env-teardown.js:38:9
+  Registers: 9
   Blocks:    5
   Locals:    outer~0, v~1
   Constants:
@@ -138,26 +137,25 @@ block0:
   [   1] Mov dst:outer~0, src:Int32(5)
   [   4] Mov dst:v~1, src:<Empty>
   [   7] NewPrimitiveArray dst:reg5, elements:[10, 20]
-  [  1d] GetIterator dst_iterator_object:reg6, dst_iterator_next:reg7, dst_iterator_done:reg8, iterable:reg5, mode:SyncAllowFastArray
+  [  1d] GetIterator dst_iterator_object:reg5, dst_iterator_next:reg6, dst_iterator_done:reg7, iterable:reg5, mode:SyncAllowFastArray
 
 block1:
-  [  25] IteratorNextUnpack dst_value:reg5, iterator_object:reg6, iterator_next:reg7, iterator_done:reg8
-  [  2a] JumpTrue condition:reg8, target:block4
+  [  25] IteratorNextUnpack dst_value:v~1, iterator_object:reg5, iterator_next:reg6, iterator_done:reg7
+  [  2a] JumpTrue condition:reg7, target:block4
 
 block2:
-  [  30] Mov dst:v~1, src:reg5
-  [  33] JumpLoop target:block1
+  [  30] JumpLoop target:block1
 
 block3:
-  [  38] Catch value_feedback:0, dst:reg9
-  [  3c] IteratorClose iterator_object:reg6, iterator_next:reg7, exception:reg9
-  [  42] Throw src:reg9
+  [  35] Catch value_feedback:0, dst:reg8
+  [  39] IteratorClose iterator_object:reg5, iterator_next:reg6, exception:reg8
+  [  3f] Throw src:reg8
 
 block4:
-  [  44] Return value:outer~0
+  [  41] Return value:outer~0
 
 Exception handlers:
-  [  30 ..   38] => handler block3
+  [  30 ..   35] => handler block3
 
 
 catchTeardown$9f1f1f50 lexical-env-teardown.js:48:9

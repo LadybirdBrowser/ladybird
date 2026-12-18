@@ -28,15 +28,15 @@ block0:
   [   7] JumpNullish condition:reg5, true_target:block4, false_target:block1
 
 block1:
-  [  11] GetObjectPropertyIterator dst_keys:reg7, dst_receiver:reg6, object:reg5
-  [  19] Mov dst:reg8, src:Int32(0)
+  [  11] GetObjectPropertyIterator dst_keys:reg6, dst_receiver:reg5, object:reg5
+  [  19] Mov dst:reg7, src:Int32(0)
 
 block2:
-  [  1c] ObjectPropertyIteratorNext dst_value:reg5, dst_done:reg9, receiver:reg6, keys:reg7, cursor:reg8
+  [  1c] ObjectPropertyIteratorNext dst_value:reg8, dst_done:reg9, receiver:reg5, keys:reg6, cursor:reg7
   [  22] JumpTrue condition:reg9, target:block4
 
 block3:
-  [  28] Mov dst:k~0, src:reg5
+  [  28] Mov dst:k~0, src:reg8
   [  2b] JumpLoop target:block2
 
 block4:

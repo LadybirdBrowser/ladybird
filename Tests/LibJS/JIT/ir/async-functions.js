@@ -18,9 +18,9 @@ for (let i = 0; i < 10; ++i) warm_up.push(sum([1, 2, 3]));
 // CHECK-NEXT: [[RESUME:b[0-9]+]]:
 // CHECK-NEXT: [[TYPE:v[0-9]+]] = LoadSlot r0
 // CHECK: [[RECEIVED:v[0-9]+]] = LoadSlot r3
-// CHECK: LoadSlot r6
+// CHECK: LoadSlot r5
+// CHECK-NEXT: LoadSlot r6
 // CHECK-NEXT: LoadSlot r7
-// CHECK-NEXT: LoadSlot r8
 // CHECK-NEXT: LoadSlot l0
 // CHECK-NEXT: Jump [[CONTINUATION:b[0-9]+]]
 // CHECK: InitializeFrame
