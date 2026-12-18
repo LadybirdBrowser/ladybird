@@ -190,6 +190,7 @@ typedef struct JSHostObjectHooks {
     // Optional. Runs when script makes the identity of the object outlive the references to it: when the object is
     // held weakly, by a WeakRef, a WeakMap, a WeakSet or a FinalizationRegistry, or gains a private element. An
     // embedder that drops an object it can recreate must keep this one from then on. The hook must not run code.
+    // Its class must have JS_HOST_CLASS_IS_PLATFORM_OBJECT.
     void (*preserve_identity)(JSObject*);
 } JSHostObjectHooks;
 
