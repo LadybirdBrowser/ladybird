@@ -56,6 +56,7 @@ use crate::html::dialog;
 use crate::html::form_controls::is_disabled_form_control;
 use crate::html::hyperlink;
 use crate::html::input_state::type_state;
+use crate::html::label;
 use crate::html::microsyntaxes::parse_integer_units;
 use crate::html::popover;
 use crate::html::presentational_hints::attribute;
@@ -90,7 +91,6 @@ crate::stage::main_thread_ffi_entries!(without_host);
 /// What causes a focus, as HTML::FocusTrigger numbers them.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[expect(dead_code, reason = "C++ constructs the variants")]
 pub enum FocusTrigger {
     Click,
     Key,
@@ -109,7 +109,6 @@ pub enum ScrollIntoViewOnFocus {
 /// What focus()'s focusVisible option asks of the focus indication of the element it focuses, if anything.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[expect(dead_code, reason = "C++ constructs the variants")]
 pub enum RequestedFocusVisibility {
     Unspecified,
     NotVisible,
@@ -2409,19 +2408,6 @@ pub(crate) fn run_unfocusing_steps(main_thread: &mut MainThread<'_>, old_focus_t
     //       with the focusing steps.
 }
 
-/// Whether `node` is a focusable area.
-/// https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_is_focusable_area(node: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
-    is_focusable_area(&mut main_thread, node)
-}
-
 /// The node a press at `node` focuses: the first of its shadow-including inclusive ancestors that is focusable, or that
 /// is a shadow host whose focusing steps would find a focusable area.
 pub(crate) fn focus_candidate_inclusive_ancestor(main_thread: &mut MainThread<'_>, node: NodeRef) -> Option<NodeRef> {
@@ -2767,6 +2753,89 @@ pub unsafe extern "C" fn rust_html_navigate_focus_sequentially_into(document: &N
         pins.push(candidate);
         focus_sequential_navigation_candidate(main_thread, candidate, direction);
     });
+}
+
+/// The focus() method steps for `element`, an HTML, SVG or MathML element, with the preventScroll option of the options
+/// as `scroll_into_view` says and their focusVisible option as `focus_visible` says.
+/// https://html.spec.whatwg.org/multipage/interaction.html#dom-focus
+///
+/// Can run script, allocate and change the tree.
+pub(crate) fn focus(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    scroll_into_view: ScrollIntoViewOnFocus,
+    focus_visible: RequestedFocusVisibility,
+) {
+    // 1. If the allow focus steps given this's node document return false, then return.
+    if !hooks::focus_step(main_thread, element.document(), FocusStep::AllowFocus).0 {
+        return;
+    }
+
+    // AD-HOC: Focusing a label that is not itself focusable focuses its labeled control instead, whether or not the
+    //         label is inert, matching other engines.
+    if element.class_id() == NodeClassId::HTMLLabelElement && !is_focusable_area(main_thread, element) {
+        if let Some(control) = label::control(main_thread, element)
+            && control != element
+        {
+            // NB: The focusing steps run for the control directly rather than through its focus(), so labels that
+            //     label each other can't forward focus in a cycle.
+            run_focusing_steps(
+                main_thread,
+                Some(control),
+                None,
+                FocusTrigger::Script,
+                scroll_into_view,
+                focus_visible,
+            );
+        }
+        return;
+    }
+
+    // OPTIMIZATION: Checking whether an element is focusable may update its style. WebKit and Blink
+    // also return before that check when focus() is called on the already-focused element.
+    let (has_root, currently_focused_area) =
+        currently_focused_area_of_top_level_traversable(main_thread, element.document());
+    if has_root && currently_focused_area == Some(element) {
+        // NB: Step 3 still applies to an element that already has focus, since it doesn't depend on the focusing
+        //     steps having moved focus.
+        request_focus_visibility_for_focused_element(main_thread, element.document(), focus_visible);
+        return;
+    }
+
+    // 2. Run the focusing steps for this.
+    // 4. If options["preventScroll"] is false, then scroll a target into view given this, "auto", "center", and
+    //    "center".
+    // NB: The scroll into view of step 4 is performed by the focus update steps, which scroll the newly focused
+    //     element into  view for every way of focusing it.
+    // 3. If options["focusVisible"] is true, or does not exist but in an implementation-defined way the user agent
+    //    determines it would be best to do so, then indicate focus.
+    // NB: The focusing steps record the option, and Element::should_indicate_focus() answers with it while the element
+    //     stays focused.
+    run_focusing_steps(
+        main_thread,
+        Some(element),
+        None,
+        FocusTrigger::Script,
+        scroll_into_view,
+        focus_visible,
+    );
+}
+
+/// Runs the focus() method steps for `element`, an HTML, SVG or MathML element, for C++.
+/// https://html.spec.whatwg.org/multipage/interaction.html#dom-focus
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_focus(
+    element: &NodeCell,
+    scroll_into_view: ScrollIntoViewOnFocus,
+    focus_visible: RequestedFocusVisibility,
+) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+    focus(&mut main_thread, element, scroll_into_view, focus_visible);
 }
 
 /// Runs the focusing steps for `new_focus_target`, or for `fallback_target` where it gives no focusable area.

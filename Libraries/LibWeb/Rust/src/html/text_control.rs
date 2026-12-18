@@ -29,6 +29,7 @@ use crate::dom::strings::StringField;
 use crate::dom::strings::units_equal;
 use crate::dom::strings::units_slice;
 use crate::editing::history;
+use crate::html::focus::{RequestedFocusVisibility, ScrollIntoViewOnFocus, focus};
 use crate::html::input::InputException;
 use crate::html::input_state;
 use crate::html::input_state::INPUT_FACT_HAS_SELECTABLE_TEXT;
@@ -523,12 +524,11 @@ pub(crate) fn select(main_thread: &mut MainThread<'_>, text_control: NodeRef) {
 
     // INTEROP: select() also focuses the control, without scrolling it into view. Sites rely on this to focus an
     //          input, e.g. Instagram's search box.
-    hooks::text_control_step(
+    focus(
         main_thread,
         text_control,
-        TextControlStep::FocusWithoutScrolling,
-        false,
-        SelectionSource::Dom,
+        ScrollIntoViewOnFocus::No,
+        RequestedFocusVisibility::Unspecified,
     );
 
     // AD-HOC: Focus event handlers may have changed the control's type, so check step 1 again.

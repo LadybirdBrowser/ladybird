@@ -224,9 +224,6 @@ void FormAssociatedTextControlElement::run_text_control_step(DOM::RustFFI::TextC
 
         selection_was_changed(source);
         return;
-    case DOM::RustFFI::TextControlStep::FocusWithoutScrolling:
-        html_element.focus({ .prevent_scroll = true });
-        return;
     case DOM::RustFFI::TextControlStep::DidFocusWebAuthenticationField:
         html_element.document().page().client().page_did_focus_web_authentication_field(html_element.document().id());
         return;

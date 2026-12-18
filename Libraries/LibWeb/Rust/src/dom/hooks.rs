@@ -1535,8 +1535,6 @@ pub enum TextControlStep {
     /// select event at the target where the flag says so, ends typing coalescence in the editing history, schedules a
     /// selectionchange event, and repaints the target.
     SelectionWasChanged,
-    /// Focuses the target without scrolling it into view.
-    FocusWithoutScrolling,
     /// Tells the page that the user interacted with the target, a field with the "webauthn" autofill token, which
     /// offers the credentials of a request with conditional mediation.
     DidFocusWebAuthenticationField,
@@ -1547,7 +1545,7 @@ pub enum TextControlStep {
 
 /// Runs `step` for `text_control`, with `flag` and `source` as `step` says.
 ///
-/// Can run script for FocusWithoutScrolling, and allocates. The other steps run no script, and leave the tree as it is.
+/// Allocates. Runs no script, and leaves the tree as it is.
 #[inline]
 pub(crate) fn text_control_step(
     main_thread: &mut MainThread<'_>,
