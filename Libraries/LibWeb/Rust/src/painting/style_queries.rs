@@ -800,6 +800,20 @@ pub(crate) fn position(arena: &impl PaintRead, node: NodeSlotId) -> u8 {
     node_facts::node_position(arena.node_style_if_live(node))
 }
 
+/// The position `node` is placed by: the box of a ::view-transition is absolutely positioned in the snapshot containing
+/// block, which stays where the viewport is as the document scrolls, as the containing block of a fixed positioned box
+/// does.
+/// https://drafts.csswg.org/css-view-transitions-1/#snapshot-containing-block
+pub(crate) fn placement_position(arena: &impl PaintRead, node: NodeSlotId) -> u8 {
+    let position = position(arena, node);
+    if position == positioning::ABSOLUTE
+        && arena.node_has_dom_paint_fact(node, crate::layout::node_data::DomPaintFact::ViewTransitionLayer)
+    {
+        return positioning::FIXED;
+    }
+    position
+}
+
 pub(crate) fn is_fixed_position(arena: &impl PaintRead, node: NodeSlotId) -> bool {
     position(arena, node) == positioning::FIXED
 }

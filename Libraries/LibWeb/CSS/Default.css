@@ -1204,7 +1204,7 @@ html|button, html|meter, html|progress, html|select {
 }
 
 :root::view-transition {
-    position: fixed;
+    position: absolute;
     inset: 0;
 }
 

@@ -404,7 +404,11 @@ pub(crate) fn scrollable_overflow_of<'link>(
         // [..] As a result, parts of fixed-positioned boxes that extend outside the layout viewport/page area
         //      cannot be scrolled to and will not print.
         // FIXME: Properly establish the fixed positioning containing block for `position: fixed`
-        if child_position == positioning::FIXED {
+        // NB: So is the snapshot containing block of a ::view-transition.
+        //     https://drafts.csswg.org/css-view-transitions-1/#snapshot-containing-block
+        if child_position == positioning::FIXED
+            || child_row.dom_paint_facts() & crate::layout::node_data::DomPaintFact::ViewTransitionLayer as u8 != 0
+        {
             continue;
         }
         if link.placement.is_invisible_for_line_clamp()
