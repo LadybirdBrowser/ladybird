@@ -2256,14 +2256,17 @@ pub struct CounterStylePayload {
 #[derive(Clone, PartialEq)]
 pub struct ColorFunctionPayload {
     pub color_base: ColorBase,
+    // NB: Beside the color base, so that both share the first word rather than each padding one of its own.
+    pub has_name: bool,
     pub channel_0: RetainedStyleValueData,
     pub channel_1: RetainedStyleValueData,
     pub channel_2: RetainedStyleValueData,
     pub alpha: RetainedStyleValueData,
-    pub has_name: bool,
     pub name: CssString,
     pub origin_color: RetainedStyleValueData,
 }
+
+const _: () = assert!(size_of::<ColorFunctionPayload>() == 56);
 
 /// What a [`StyleValueData::ColorMix`] holds, boxed so that a style value stays small.
 #[repr(C)]
