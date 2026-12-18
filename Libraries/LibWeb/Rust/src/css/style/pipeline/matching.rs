@@ -11,7 +11,7 @@ use super::super::component_matching::EntrySelector;
 use super::super::input_types::TransactionFactSide;
 use super::super::selector_evaluation::StructuralRead;
 use super::super::*;
-use super::bloom::{AncestorFilter, SiblingFilter, SiblingKey};
+use super::bloom::{AncestorBits, AncestorFilter, SiblingFilter, SiblingKey};
 use super::extent_map::KeyHash;
 use super::projection::{ElementFacts, Projection, ProjectionEvaluator};
 use super::rules::{BucketSlots, BucketSource, Buckets, RuleIndex, ScopeGroupID, ScopeIndex};
@@ -166,26 +166,31 @@ struct FamilySources<'a> {
     key_bits: u64,
 }
 
-/// The buckets reached by one element's dispatch keys. The index and projection do not
-/// change during a matcher's lifetime, even when it visits several trees of a group.
+/// The buckets reached by one element's dispatch keys that passed the subject and
+/// ancestor filters. The index and projection stay fixed during a matcher's lifetime.
 struct ReachedBuckets<'a> {
     sheets: SheetSources,
     family: Family,
     facts: &'a ElementFacts,
     is_document_root: bool,
     buckets: SmallVec<[(BucketSlots<'a>, BucketSource<'a>); 4]>,
+    ancestors: Option<AncestorBits>,
 }
 
 impl ReachedBuckets<'_> {
-    fn applies(&self, sheets: SheetSources, family: Family, facts: &ElementFacts, is_document_root: bool) -> bool {
+    fn applies(&self, sheets: SheetSources, reach: Reach<'_>, facts: &ElementFacts, is_document_root: bool) -> bool {
         // These are all the inputs to Projection::for_each_dispatch_probe. The lists include
         // the tag, id, classes, attributes, directionality, custom states and part names.
-        self.family == family
+        self.family == reach.family
             && self.sheets == sheets
             && self.is_document_root == is_document_root
             && self.facts.lists_identity() == facts.lists_identity()
             && self.facts.states() == facts.states()
             && self.facts.heading_level() == facts.heading_level()
+            // The namespace adds to the subject filter. Equal ancestor bits
+            // also give identical answers to every ancestor probe.
+            && self.facts.namespace() == facts.namespace()
+            && self.ancestors.as_ref() == reach.filter.map(AncestorFilter::bits)
     }
 }
 
@@ -628,6 +633,16 @@ impl<'a> Matcher<'a> {
         if reachable == 0 {
             return Ok(());
         }
+        // Skip preparing the matcher altogether if every bucket failed a
+        // filter. For the others, still test siblings and selectors and record
+        // the dependencies of matching this element in its own tree.
+        let recent = self
+            .recent
+            .iter()
+            .position(|held| held.applies(sheets, reach, facts, is_document_root));
+        if recent.is_some_and(|i| self.recent[i].buckets.is_empty()) {
+            return Ok(());
+        }
         // NB: An entry is offered once for each tree that reaches the element: the shadow trees of
         //     one group share their entries.
         self.stamp = self.stamp.wrapping_add(1);
@@ -646,13 +661,7 @@ impl<'a> Matcher<'a> {
             tag_is_lowercase: facts.folded_tag().is_none(),
         };
         let scope_group = self.index.group_of(scope);
-        // Share the lookups alone. An entry still has to see this element's own ancestors,
-        // siblings and tree, and to record every structural dependency of matching it.
-        if let Some(i) = self
-            .recent
-            .iter()
-            .position(|held| held.applies(sheets, family, facts, is_document_root))
-        {
+        if let Some(i) = recent {
             for j in 0..self.recent[i].buckets.len() {
                 let (bucket, source) = self.recent[i].buckets[j].clone();
                 self.offer_all(bucket, source, node, reach, scope_group, keys, out)?;
@@ -679,13 +688,13 @@ impl<'a> Matcher<'a> {
             for (key, hash, bit) in &probes {
                 if bucket_bits & *bit != 0
                     && let Some(bucket) = buckets.get_hashed(key, *hash)
+                    && self.offer_all(bucket.clone(), source, node, reach, scope_group, keys, out)?
                 {
                     if reached.len() < reached.inline_size() {
-                        reached.push((bucket.clone(), source));
+                        reached.push((bucket, source));
                     } else {
                         fits = false;
                     }
-                    self.offer_all(bucket, source, node, reach, scope_group, keys, out)?;
                 }
             }
         }
@@ -698,6 +707,7 @@ impl<'a> Matcher<'a> {
                 facts: held,
                 is_document_root,
                 buckets: reached,
+                ancestors: reach.filter.map(|filter| *filter.bits()),
             };
             if self.recent.len() < CAPACITY {
                 self.recent.push(selection);
@@ -710,6 +720,8 @@ impl<'a> Matcher<'a> {
     }
 
     /// Offer the entries of `bucket` to the element, as `reach` reaches it.
+    /// Return whether any entry survived the two filters. Sibling and selector
+    /// checks still depend on this particular element, so repeat those on reuse.
     #[allow(clippy::too_many_arguments)]
     fn offer_all(
         &mut self,
@@ -720,7 +732,7 @@ impl<'a> Matcher<'a> {
         scope_group: Option<ScopeGroupID>,
         keys: ElementKeys,
         out: &mut Vec<ElementMatch>,
-    ) -> Result<(), Incomplete> {
+    ) -> Result<bool, Incomplete> {
         let Reach {
             scope,
             family: _,
@@ -730,6 +742,7 @@ impl<'a> Matcher<'a> {
         } = reach;
         let dead_in = source.binding_with_dead_entries();
         let missing_bloom = !keys.bloom;
+        let mut reached = false;
         let mut candidates: u64 = 0;
         let mut bloom_rejections: u64 = 0;
         for bucket_entry in bucket {
@@ -744,6 +757,7 @@ impl<'a> Matcher<'a> {
                 bloom_rejections += 1;
                 continue;
             }
+            reached = true;
             let entry = source.first + bucket_entry.entry();
             if dead_in.is_some_and(|bound| bound.is_dead(entry)) {
                 continue;
@@ -837,7 +851,7 @@ impl<'a> Matcher<'a> {
         }
         self.statistics.candidates += candidates;
         self.statistics.bloom_rejections += bloom_rejections;
-        Ok(())
+        Ok(reached)
     }
 }
 

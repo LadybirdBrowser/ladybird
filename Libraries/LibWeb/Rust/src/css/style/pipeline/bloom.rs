@@ -299,14 +299,20 @@ impl AncestorPath {
     }
 }
 
+pub(super) type AncestorBits = [u64; SLOT_COUNT / 64];
+
 /// A counting Bloom filter of the keys of the current element's ancestors.
 pub(super) struct AncestorFilter {
     /// One bit per slot (512 bytes, 8 cache lines), kept in sync with `counters` so probes stay in L1.
-    bits: [u64; SLOT_COUNT / 64],
+    bits: AncestorBits,
     counters: Box<[u8; SLOT_COUNT]>,
 }
 
 impl AncestorFilter {
+    pub(super) fn bits(&self) -> &AncestorBits {
+        &self.bits
+    }
+
     /// The bytes the filter holds on the heap.
     pub(super) fn heap_size(&self) -> usize {
         size_of_val(&*self.counters)
