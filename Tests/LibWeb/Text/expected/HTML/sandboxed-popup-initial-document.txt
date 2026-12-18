@@ -1,0 +1,6 @@
+allow-scripts allow-same-origin allow-popups: {"popupIsSandboxed":true,"popupOfPopupIsSandboxed":true}
+  Popup navigated the top-level page: false
+allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox: {"popupIsSandboxed":false,"popupOfPopupIsSandboxed":false}
+  Popup navigated the top-level page: true
+allow-scripts allow-popups: {"error":"SecurityError"}
+  Popup navigated the top-level page: false
