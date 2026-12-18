@@ -546,28 +546,28 @@ fn perform_promise_race(
     let realm = vm.current_realm().expect("there is a current realm");
     let result_visibility = result_visibility_of(vm, realm, constructor);
 
-    perform_promise_common(
-        vm,
-        iterator_record,
-        constructor,
-        result_capability,
-        promise_resolve,
-        |_| {
-            // ii. Return resultCapability.[[Promise]].
-            Ok(Value::from_object(result_capability.promise()))
-        },
-        |_, _, next_promise, _| {
-            // i. Perform ? Invoke(nextPromise, "then", « resultCapability.[[Resolve]], resultCapability.[[Reject]] »).
-            invoke_then(
-                vm,
-                realm,
-                next_promise,
-                Value::from_object(result_capability.resolve()),
-                Value::from_object(result_capability.reject()),
-                result_visibility,
-            )
-        },
-    )
+    // 1. Repeat,
+    loop {
+        // a. Let next be ? IteratorStepValue(iteratorRecord).
+        // b. If next is DONE, then
+        let Some(next) = iterator_step_value(vm, &iterator_record)? else {
+            // i. Return resultCapability.[[Promise]].
+            return Ok(Value::from_object(result_capability.promise()));
+        };
+
+        // c. Let nextPromise be ? Call(promiseResolve, ctor, « next »).
+        let next_promise = call_promise_resolve(vm, promise_resolve, constructor, next)?;
+
+        // d. Perform ? Invoke(nextPromise, "then", « resultCapability.[[Resolve]], resultCapability.[[Reject]] »).
+        invoke_then(
+            vm,
+            realm,
+            next_promise,
+            Value::from_object(result_capability.resolve()),
+            Value::from_object(result_capability.reject()),
+            result_visibility,
+        )?;
+    }
 }
 
 /// The perform_promise_* function a combinator runs on the iterator of its argument.
