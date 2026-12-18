@@ -16,7 +16,6 @@ use std::fmt;
 
 use liburl_rust::url::{is_double_dot_path_segment, is_single_dot_path_segment, is_url_scheme_string};
 
-use super::extension_files::FileReader;
 use super::registry::{Extension, ResourceAccess, ResourceSource};
 
 /// Why an extension has no popup that the browser opens.
@@ -118,8 +117,7 @@ pub fn popup_file_url_path(extension: &Extension, manifest_path: &str) -> Result
         .locate_resource(file_path, ResourceAccess::All)
         .map_err(|_| PopupError::MissingFile)?;
     match located.source {
-        ResourceSource::File(FileReader::File(path)) if path.is_file() => Ok(url_path),
-        ResourceSource::File(FileReader::ArchiveEntry { .. }) => Ok(url_path),
+        ResourceSource::File(reader) if reader.is_file() => Ok(url_path),
         _ => Err(PopupError::MissingFile),
     }
 }
@@ -150,6 +148,8 @@ mod tests {
         };
         let (extension, _directory) = load(&manifest("popup/index.html?view=popup"), &["popup/index.html"]);
         assert_eq!(popup_url_path(&extension).unwrap(), "/popup/index.html?view=popup");
+        let (extension, _directory) = load(&manifest("popup.css"), &["popup.css"]);
+        assert_eq!(popup_url_path(&extension).unwrap(), "/popup.css");
         let (extension, _directory) = load(&manifest("missing.html"), &["popup.html"]);
         assert_eq!(popup_url_path(&extension).unwrap_err(), PopupError::MissingFile);
         let (extension, _directory) = load(&manifest("popup"), &["popup/index.html"]);

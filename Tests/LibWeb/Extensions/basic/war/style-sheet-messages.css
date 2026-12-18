@@ -1,0 +1,7 @@
+body {
+    background-image: url("moz-extension://__MSG_@@extension_id__/popup/size.svg");
+}
+
+body::before {
+    content: "__MSG_price__ __MSG_unknown__";
+}

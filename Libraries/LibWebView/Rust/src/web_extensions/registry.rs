@@ -10,6 +10,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use liburl_rust::url::{ExtensionFlavor, is_double_dot_path_segment, is_single_dot_path_segment};
 use serde_json::{Map, Value};
@@ -282,7 +283,7 @@ pub struct Extension {
     pub manifest: Manifest,
     /// The manifest as a JSON object, with its messages filled in, for runtime.getManifest().
     pub manifest_json: Map<String, Value>,
-    pub messages: LocalizedMessages,
+    pub messages: Arc<LocalizedMessages>,
     pub content_scripts: Vec<ContentScript>,
     /// The file of user_scripts.api_script, read with the files of the content scripts.
     pub user_script_api_script: Option<ContentScriptFile>,
@@ -662,7 +663,7 @@ impl Extension {
             result => result.map_err(uuid_error)?,
         };
 
-        let messages = load_messages(&files, default_locale.as_deref(), ui_locale, &uuid)?;
+        let messages = Arc::new(load_messages(&files, default_locale.as_deref(), ui_locale, &uuid)?);
         let mut value = Value::Object(object);
         manifest::localize(&mut value, &|text| messages.localize(text)).map_err(LoadError::InvalidManifest)?;
         let Value::Object(object) = value else {
@@ -679,7 +680,7 @@ impl Extension {
             for (kind, paths) in [("js", &entry.js), ("css", &entry.css)] {
                 for (file_index, path) in paths.iter().enumerate() {
                     let key = format!("content_scripts[{index}].{kind}[{file_index}]");
-                    let resource = resolve_file(&files, path, &key)?;
+                    let resource = resolve_file(&files, path, &key)?.localized(&messages);
                     let length = resource.reader.length();
                     total_length = total_length.saturating_add(length);
                     if total_length > MAX_CONTENT_SCRIPT_BYTES {
@@ -925,7 +926,7 @@ impl Extension {
                 return Err(ResourcePathError::NotFound);
             }
         }
-        let resource = self.files.resolve(url_path)?;
+        let resource = self.files.resolve(url_path)?.localized(&self.messages);
         if access == ResourceAccess::WebAccessibleOnly && !self.is_web_accessible(&resource.relative_path, requester) {
             return Err(ResourcePathError::NotFound);
         }
@@ -2494,6 +2495,76 @@ mod tests {
                 .read_resource(GENERATED_BACKGROUND_PAGE_PATH, web)
                 .unwrap_err(),
             ResourcePathError::NotFound
+        );
+    }
+
+    #[test]
+    fn style_sheets_are_read_with_the_messages_in_them() {
+        let directory = full_extension();
+        let sheet =
+            r#"a { b: url(moz-extension://__MSG_@@extension_id__/c.svg); d: "__MSG_extName__ __MSG_unknown__" }"#;
+        directory.write("cs.css", sheet);
+        directory.write("public/SHEET.CSS", sheet);
+        directory.write("public/sheet.txt", sheet);
+        directory.write("id.css", "__MSG_@@extension_id__");
+        let latin = b"a::before { content: \"\xe9\" }";
+        std::fs::write(directory.path.join("public/latin.css"), latin).unwrap();
+        let latin_without_message = b"a::before { content: \"\xe9 __MSG_unknown__ __MSG_\" }";
+        std::fs::write(directory.path.join("public/latin-unknown.css"), latin_without_message).unwrap();
+        let latin_with_message = b"@charset \"windows-1252\"; a::before { content: \"\xe9 __MSG_@@extension_id__\" }";
+        std::fs::write(directory.path.join("public/latin-id.css"), latin_with_message).unwrap();
+        let extension = registry().load(&directory.path).unwrap();
+
+        let localized = format!(r#"a {{ b: url(moz-extension://{UUID}/c.svg); d: "American __MSG_unknown__" }}"#);
+        assert_eq!(extension.content_scripts[0].css[0].contents, localized);
+        let web = ResourceAccess::WebAccessibleOnly;
+        assert_eq!(
+            extension.read_resource("/public/SHEET.CSS", web).unwrap().contents,
+            localized.as_bytes()
+        );
+        assert_eq!(
+            extension.read_resource("/public/sheet.txt", web).unwrap().contents,
+            sheet.as_bytes()
+        );
+        assert_eq!(
+            extension.read_resource("/public/latin.css", web).unwrap().contents,
+            latin
+        );
+        assert_eq!(
+            extension
+                .read_resource("/public/latin-unknown.css", web)
+                .unwrap()
+                .contents,
+            latin_without_message
+        );
+        assert_eq!(
+            extension.read_resource("/public/latin-id.css", web).unwrap().contents,
+            [
+                b"@charset \"windows-1252\"; a::before { content: \"\xe9 ".as_slice(),
+                UUID.as_bytes(),
+                b"\" }"
+            ]
+            .concat()
+        );
+        let located = extension
+            .locate_resource("/public/latin-unknown.css", ResourceAccess::All)
+            .unwrap();
+        let ResourceSource::File(reader) = located.source else {
+            panic!("the style sheet is a file");
+        };
+        assert_eq!(
+            reader.read_at_most(latin_without_message.len() as u64).unwrap(),
+            latin_without_message
+        );
+
+        let located = extension.locate_resource("/id.css", ResourceAccess::All).unwrap();
+        let ResourceSource::File(reader) = located.source else {
+            panic!("the style sheet is a file");
+        };
+        assert_eq!(reader.read_at_most(UUID.len() as u64).unwrap(), UUID.as_bytes());
+        assert_eq!(
+            reader.read_at_most(UUID.len() as u64 - 1).unwrap_err(),
+            ResourcePathError::TooLarge
         );
     }
 
