@@ -89,7 +89,7 @@ TEST_CASE(auxiliary_browsing_context_joins_the_openers_group)
     WebView::CanonicalTraversable opener { {}, initial_history_entry() };
     opener.set_active_session_history_entry(WebView::CanonicalSessionHistoryEntry::create(WebView::CanonicalDocumentState::create({}, WebView::CanonicalBrowsingContext::create_a_new_top_level_browsing_context_and_document({}).document)));
 
-    auto popup_browsing_context = WebView::CanonicalBrowsingContext::create_a_new_auxiliary_browsing_context_and_document(opener, {}).browsing_context;
+    auto popup_browsing_context = WebView::CanonicalBrowsingContext::create_a_new_auxiliary_browsing_context_and_document(opener, {}, {}).browsing_context;
 
     EXPECT_EQ(popup_browsing_context->group(), opener.active_browsing_context().group());
     EXPECT_EQ(popup_browsing_context->group()->id(), opener.active_browsing_context().group()->id());
@@ -97,6 +97,29 @@ TEST_CASE(auxiliary_browsing_context_joins_the_openers_group)
     EXPECT_EQ(popup_browsing_context->group()->browsing_context_set().size(), 2u);
     EXPECT(popup_browsing_context->is_auxiliary());
     EXPECT_EQ(popup_browsing_context->opener_browsing_context().ptr(), &opener.active_browsing_context());
+}
+
+TEST_CASE(initial_document_of_a_popup_takes_the_popup_sandboxing_flags)
+{
+    auto opener_origin = URL::Origin::create_opaque();
+    WebView::CanonicalTraversable opener { {}, initial_history_entry() };
+    opener.set_active_session_history_entry(WebView::CanonicalSessionHistoryEntry::create(WebView::CanonicalDocumentState::create({}, WebView::CanonicalBrowsingContext::create_a_new_top_level_browsing_context_and_document({}, opener_origin).document)));
+    EXPECT_EQ(opener.active_document().origin(), opener_origin);
+
+    auto flags = Web::HTML::SandboxingFlagSet::SandboxedScripts | Web::HTML::SandboxingFlagSet::SandboxPropagatesToAuxiliaryBrowsingContexts;
+    auto popup = WebView::CanonicalBrowsingContext::create_a_new_auxiliary_browsing_context_and_document(opener, {}, flags);
+    EXPECT(popup.browsing_context->popup_sandboxing_flag_set() == flags);
+    EXPECT(popup.document->active_sandboxing_flag_set() == flags);
+    EXPECT_EQ(popup.document->origin(), opener_origin);
+
+    auto flags_with_origin = flags | Web::HTML::SandboxingFlagSet::SandboxedOrigin;
+    auto popup_with_sandboxed_origin = WebView::CanonicalBrowsingContext::create_a_new_auxiliary_browsing_context_and_document(opener, {}, flags_with_origin);
+    EXPECT(popup_with_sandboxed_origin.document->active_sandboxing_flag_set() == flags_with_origin);
+    EXPECT(popup_with_sandboxed_origin.document->origin().is_opaque());
+    EXPECT_NE(popup_with_sandboxed_origin.document->origin(), opener_origin);
+
+    auto noopener_popup = WebView::CanonicalBrowsingContext::create_a_new_top_level_browsing_context_and_document({}, {}, {}, flags);
+    EXPECT(noopener_popup.document->active_sandboxing_flag_set() == flags);
 }
 
 TEST_CASE(child_browsing_context_is_not_in_the_group)

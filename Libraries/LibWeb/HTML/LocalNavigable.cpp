@@ -1420,8 +1420,16 @@ LocalNavigable::ChosenNavigable LocalNavigable::choose_a_navigable(Utf16View nam
             // 6. If name is not an ASCII case-insensitive match for "_blank", then set targetName to name.
             // NB: The UI process gives chosen its target name.
 
+            // 9. If sandboxingFlagSet's sandbox propagates to auxiliary browsing contexts flag is set,
+            //     then all the flags that are set in sandboxingFlagSet must be set in chosen's active browsing context's popup sandboxing flag set.
+            // AD-HOC: Done as chosen is created, so that its initial about:blank document is sandboxed.
+            //         See https://github.com/whatwg/html/issues/13334
+            SandboxingFlagSet popup_sandboxing_flags {};
+            if (has_flag(sandboxing_flag_set, SandboxingFlagSet::SandboxPropagatesToAuxiliaryBrowsingContexts))
+                popup_sandboxing_flags = sandboxing_flag_set;
+
             auto create_new_traversable = [&](GC::Ptr<BrowsingContext> opener) {
-                return LocalTraversableNavigable::create_for_new_web_view(move(new_web_view), opener);
+                return LocalTraversableNavigable::create_for_new_web_view(move(new_web_view), opener, popup_sandboxing_flags);
             };
 
             // 7. If noopener is true, then set chosen to the result of creating a new top-level traversable given null and targetName.
@@ -1442,11 +1450,6 @@ LocalNavigable::ChosenNavigable LocalNavigable::choose_a_navigable(Utf16View nam
             //         opens. See https://github.com/whatwg/html/issues/12297
             if (has_flag(sandboxing_flag_set, SandboxingFlagSet::SandboxedNavigation))
                 as<LocalNavigable>(*chosen).active_browsing_context()->set_the_one_permitted_sandboxed_navigator(active_browsing_context().ptr());
-
-            // 9. If sandboxingFlagSet's sandbox propagates to auxiliary browsing contexts flag is set,
-            //     then all the flags that are set in sandboxingFlagSet must be set in chosen's active browsing context's popup sandboxing flag set.
-            if (has_flag(sandboxing_flag_set, SandboxingFlagSet::SandboxPropagatesToAuxiliaryBrowsingContexts))
-                as<LocalNavigable>(*chosen).active_browsing_context()->set_popup_sandboxing_flag_set(as<LocalNavigable>(*chosen).active_browsing_context()->popup_sandboxing_flag_set() | sandboxing_flag_set);
 
             // 10. Set chosen's is created by web content to true.
             as<LocalTraversableNavigable>(*chosen).set_is_created_by_web_content(true);
