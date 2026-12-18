@@ -8,7 +8,10 @@
 //! wrong is a bug of Hub's, which closes the connection and so ends the server.
 
 use super::{MAX_LIVE_SESSIONS, RendererDispatcherSlot, RendererLink, Service, Session, SessionEndReason};
-use crate::backend::{CancelledSelection, SelectedSource, SelectionCompletion, SelectionOptions, TestHooks};
+use crate::backend::{
+    Backend, CancelledSelection, ChosenSource, CompletedSelection, PendingSelection, SelectedSource,
+    SelectionCompletion, SelectionOptions, TestHooks,
+};
 use crate::ipc_types::{
     IPC_TransportHandle, ScreenCapture_SelectionFailure, screen_capture_server_control,
     screen_capture_server_control::messages, screen_capture_server_control_client,
@@ -45,10 +48,36 @@ impl Service {
         if !options.offer_monitors && !options.offer_windows {
             return Err(Misbehavior("start_selection: no kind of source is offered"));
         }
+        self.start_session(
+            session_id,
+            "start_selection: the session id was used before",
+            |backend, completion| backend.select_source(options, completion),
+        )
+    }
+
+    fn use_chosen_source(&self, session_id: u64, source: &ChosenSource) -> Result<(), Misbehavior> {
+        self.start_session(
+            session_id,
+            "use_chosen_source: the session id was used before",
+            |backend, completion| {
+                completion(backend.use_chosen_source(source));
+                Box::new(CompletedSelection)
+            },
+        )
+    }
+
+    // Starts a session whose source the backend is to select or take, unless the server has as many live sessions as it
+    // may have, in which case the session fails at once.
+    fn start_session(
+        &self,
+        session_id: u64,
+        reused_session_id: &'static str,
+        select: impl FnOnce(&mut dyn Backend, SelectionCompletion) -> Box<dyn PendingSelection>,
+    ) -> Result<(), Misbehavior> {
         {
             let mut state = self.state.borrow_mut();
             if state.sessions.contains_key(&session_id) {
-                return Err(Misbehavior("start_selection: the session id was used before"));
+                return Err(Misbehavior(reused_session_id));
             }
             let live_session_count = state
                 .sessions
@@ -71,7 +100,7 @@ impl Service {
         let completion: SelectionCompletion = Box::new(move |result| {
             service.post(move |service| service.selection_finished(session_id, result));
         });
-        let pending_selection = self.backend.borrow_mut().select_source(options, completion);
+        let pending_selection = select(self.backend.borrow_mut().as_mut(), completion);
         self.state
             .borrow_mut()
             .sessions
@@ -145,6 +174,10 @@ impl screen_capture_server_control::Handler for HubMessages {
 
     fn start_selection(&mut self, message: messages::StartSelection) -> Result<(), Misbehavior> {
         self.0.start_selection(message.session_id, &message.options)
+    }
+
+    fn use_chosen_source(&mut self, message: messages::UseChosenSource) -> Result<(), Misbehavior> {
+        self.0.use_chosen_source(message.session_id, &message.source)
     }
 
     fn cancel_selection(&mut self, message: messages::CancelSelection) -> Result<(), Misbehavior> {

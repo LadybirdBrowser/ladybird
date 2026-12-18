@@ -8,14 +8,15 @@
 // A selected source may hold an object of the platform that cannot be sent anywhere, so peers name it by its session.
 
 use crate::ipc_types::{
-    ScreenCapture_SelectionOptions, ScreenCapture_SourceEnd, ScreenCapture_StreamConfiguration,
-    ScreenCapture_SurfaceKind, ScreenCapture_SyntheticSelection,
+    ScreenCapture_ChosenSource, ScreenCapture_SelectionOptions, ScreenCapture_SourceEnd,
+    ScreenCapture_StreamConfiguration, ScreenCapture_SurfaceKind, ScreenCapture_SyntheticSelection,
 };
 use ak::time::MonotonicTime;
 use libmedia_rust::picture_feed::frame_storage::FrameBuffer;
 use std::any::Any;
 use std::sync::Arc;
 
+pub type ChosenSource = ScreenCapture_ChosenSource;
 pub type SelectionOptions = ScreenCapture_SelectionOptions;
 pub type SourceEnd = ScreenCapture_SourceEnd;
 pub type StreamConfiguration = ScreenCapture_StreamConfiguration;
@@ -55,6 +56,12 @@ pub trait Backend {
     fn select_source(&mut self, _: &SelectionOptions, completion: SelectionCompletion) -> Box<dyn PendingSelection> {
         completion(Err(SelectionError::NotAvailable));
         Box::new(CompletedSelection)
+    }
+
+    /// Takes a source that the user chose outside this process. A backend whose platform captures only what its own
+    /// picker selected refuses it.
+    fn use_chosen_source(&mut self, _: &ChosenSource) -> SelectionResult {
+        Err(SelectionError::NotAvailable)
     }
 
     /// What tests script the backend with, which only the synthetic backend has.
