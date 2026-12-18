@@ -1,0 +1,10 @@
+Ladybird reports a connection failure through port.error and also sets
+runtime.lastError during chrome disconnect listeners.
+
+Firefox’s Port.recvPortDisconnect sets the port error. Chromium’s
+NativeRendererMessagingService sets and clears the last error around
+disconnect dispatch. WebKit’s WebExtensionAPIRuntime::connect sets a
+port error. Ladybird keeps the namespace distinction so listeners can
+use the convention of their API.
+
+The comparison is based on reading the engine sources only.
