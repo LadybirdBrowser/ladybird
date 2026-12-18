@@ -522,18 +522,53 @@ fn get_event_location(platform_key: KeyCode, modifiers: u32) -> u32 {
 
 /// The modifier keys of a KeyboardEvent other than ctrlKey, shiftKey, altKey and metaKey, which getModifierState()
 /// answers for, https://w3c.github.io/uievents/#dictdef-eventmodifierinit
-#[derive(Default)]
-struct OtherModifiers {
-    alt_graph: bool,
-    caps_lock: bool,
-    fn_key: bool,
-    fn_lock: bool,
-    hyper: bool,
-    num_lock: bool,
-    scroll_lock: bool,
-    super_key: bool,
-    symbol: bool,
-    symbol_lock: bool,
+///
+/// NB: One bit each, as a KeyboardEvent keeps them all and few are ever set.
+#[derive(Clone, Copy, Default)]
+struct OtherModifiers(u16);
+
+impl OtherModifiers {
+    const ALT_GRAPH: u16 = 1 << 0;
+    const CAPS_LOCK: u16 = 1 << 1;
+    const FN_KEY: u16 = 1 << 2;
+    const FN_LOCK: u16 = 1 << 3;
+    const HYPER: u16 = 1 << 4;
+    const NUM_LOCK: u16 = 1 << 5;
+    const SCROLL_LOCK: u16 = 1 << 6;
+    const SUPER_KEY: u16 = 1 << 7;
+    const SYMBOL: u16 = 1 << 8;
+    const SYMBOL_LOCK: u16 = 1 << 9;
+
+    #[allow(clippy::fn_params_excessive_bools, clippy::too_many_arguments)]
+    fn new(
+        alt_graph: bool,
+        caps_lock: bool,
+        fn_key: bool,
+        fn_lock: bool,
+        hyper: bool,
+        num_lock: bool,
+        scroll_lock: bool,
+        super_key: bool,
+        symbol: bool,
+        symbol_lock: bool,
+    ) -> Self {
+        Self(
+            (u16::from(alt_graph) * Self::ALT_GRAPH)
+                | (u16::from(caps_lock) * Self::CAPS_LOCK)
+                | (u16::from(fn_key) * Self::FN_KEY)
+                | (u16::from(fn_lock) * Self::FN_LOCK)
+                | (u16::from(hyper) * Self::HYPER)
+                | (u16::from(num_lock) * Self::NUM_LOCK)
+                | (u16::from(scroll_lock) * Self::SCROLL_LOCK)
+                | (u16::from(super_key) * Self::SUPER_KEY)
+                | (u16::from(symbol) * Self::SYMBOL)
+                | (u16::from(symbol_lock) * Self::SYMBOL_LOCK),
+        )
+    }
+
+    fn has(self, modifier: u16) -> bool {
+        self.0 & modifier != 0
+    }
 }
 
 // https://w3c.github.io/uievents/#interface-keyboardevent
@@ -601,18 +636,18 @@ impl KeyboardEvent {
             shift_key: Cell::new(modifiers.shift_key),
             alt_key: Cell::new(modifiers.alt_key),
             meta_key: Cell::new(modifiers.meta_key),
-            other_modifiers: OtherModifiers {
-                alt_graph: modifiers.modifier_alt_graph,
-                caps_lock: modifiers.modifier_caps_lock,
-                fn_key: modifiers.modifier_fn,
-                fn_lock: modifiers.modifier_fn_lock,
-                hyper: modifiers.modifier_hyper,
-                num_lock: modifiers.modifier_num_lock,
-                scroll_lock: modifiers.modifier_scroll_lock,
-                super_key: modifiers.modifier_super,
-                symbol: modifiers.modifier_symbol,
-                symbol_lock: modifiers.modifier_symbol_lock,
-            },
+            other_modifiers: OtherModifiers::new(
+                modifiers.modifier_alt_graph,
+                modifiers.modifier_caps_lock,
+                modifiers.modifier_fn,
+                modifiers.modifier_fn_lock,
+                modifiers.modifier_hyper,
+                modifiers.modifier_num_lock,
+                modifiers.modifier_scroll_lock,
+                modifiers.modifier_super,
+                modifiers.modifier_symbol,
+                modifiers.modifier_symbol_lock,
+            ),
             repeat: init.repeat,
             is_composing: Cell::new(init.is_composing),
             key_code: Cell::new(init.key_code),
@@ -697,7 +732,7 @@ impl KeyboardEvent {
 
     // https://w3c.github.io/uievents/#dom-keyboardevent-getmodifierstate
     pub(crate) fn get_modifier_state(&self, _: &BrandedCallContext<'_>, key_arg: Utf16String) -> WebIdlResult<bool> {
-        let modifiers = &self.other_modifiers;
+        let modifiers = self.other_modifiers;
         Ok(if key_arg == "Control" {
             self.ctrl_key.get()
         } else if key_arg == "Shift" {
@@ -707,25 +742,25 @@ impl KeyboardEvent {
         } else if key_arg == "Meta" {
             self.meta_key.get()
         } else if key_arg == "AltGraph" {
-            modifiers.alt_graph
+            modifiers.has(OtherModifiers::ALT_GRAPH)
         } else if key_arg == "CapsLock" {
-            modifiers.caps_lock
+            modifiers.has(OtherModifiers::CAPS_LOCK)
         } else if key_arg == "Fn" {
-            modifiers.fn_key
+            modifiers.has(OtherModifiers::FN_KEY)
         } else if key_arg == "FnLock" {
-            modifiers.fn_lock
+            modifiers.has(OtherModifiers::FN_LOCK)
         } else if key_arg == "Hyper" {
-            modifiers.hyper
+            modifiers.has(OtherModifiers::HYPER)
         } else if key_arg == "NumLock" {
-            modifiers.num_lock
+            modifiers.has(OtherModifiers::NUM_LOCK)
         } else if key_arg == "ScrollLock" {
-            modifiers.scroll_lock
+            modifiers.has(OtherModifiers::SCROLL_LOCK)
         } else if key_arg == "Super" {
-            modifiers.super_key
+            modifiers.has(OtherModifiers::SUPER_KEY)
         } else if key_arg == "Symbol" {
-            modifiers.symbol
+            modifiers.has(OtherModifiers::SYMBOL)
         } else if key_arg == "SymbolLock" {
-            modifiers.symbol_lock
+            modifiers.has(OtherModifiers::SYMBOL_LOCK)
         } else {
             false
         })
