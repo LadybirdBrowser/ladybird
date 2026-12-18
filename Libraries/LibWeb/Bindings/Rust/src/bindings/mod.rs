@@ -58,9 +58,7 @@ pub(crate) mod wrapper;
 
 use ak::Utf16String;
 use libjs_rust::api::{ErrorKind, Gc, Realm, Throw, ThrowCompletionOr, Value, Vm};
-use libweb_rust::dom::bindings::{
-    OnMainThreadByContract, pop_element_queue_and_invoke_custom_element_reactions, push_element_queue,
-};
+use libweb_rust::dom::bindings::OnMainThreadByContract;
 
 use crate::bindings::world::BrandedCallContext;
 use crate::webidl::dom_exception;
@@ -75,20 +73,7 @@ pub(crate) fn with_custom_element_reactions<R>(original_steps: impl FnOnce() -> 
     // SAFETY: The bindings run on the main thread.
     let cx = unsafe { OnMainThreadByContract::new() };
 
-    // 1. Push a new element queue onto this object's relevant agent's custom element reactions stack.
-    push_element_queue(cx);
-
-    // 2. Run the originally-specified steps for this construct, catching any exceptions. If the steps return a value,
-    //    let value be the returned value. If they throw an exception, let exception be the thrown exception.
-    let value_or_exception = original_steps();
-
-    // 3. Let queue be the result of popping from this object's relevant agent's custom element reactions stack.
-    // 4. Invoke custom element reactions in queue.
-    pop_element_queue_and_invoke_custom_element_reactions(cx);
-
-    // 5. If an exception exception was thrown by the original steps, rethrow exception.
-    // 6. If a value value was returned from the original steps, return value.
-    value_or_exception
+    libweb_rust::dom::bindings::with_custom_element_reactions(cx, original_steps)
 }
 
 /// What the bindings pass the implementation of an interface: the VM, and the realm that the implementation creates

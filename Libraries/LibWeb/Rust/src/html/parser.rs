@@ -411,7 +411,7 @@ unsafe extern "C" fn create_an_element_for_the_token(
     let parser_document = parser.document();
 
     // 15. If willExecuteScript is true:
-    if will_execute_script {
+    let queue = will_execute_script.then(|| {
         // 1. Increment document's throw-on-dynamic-markup-insertion counter.
         document
             .document_core()
@@ -431,8 +431,8 @@ unsafe extern "C" fn create_an_element_for_the_token(
 
         // 4. Push a new element queue onto document's relevant agent's custom element reactions stack.
         // NB: The relevant agent of every node is the agent of the main thread.
-        push_element_queue(&mut main_thread);
-    }
+        push_element_queue(&mut main_thread)
+    });
 
     // 16. Let element be the result of creating an element given document, localName, namespace, prefix, is,
     //     willExecuteScript, and creationRegistry.
@@ -554,12 +554,12 @@ unsafe extern "C" fn create_an_element_for_the_token(
     }
 
     // 19. If willExecuteScript is true:
-    if will_execute_script {
+    if let Some(queue) = queue {
         // 1. Let queue be the result of popping from document's relevant agent's custom element reactions stack.
         //    (This will be the same element queue as was pushed above.)
         // 2. Invoke custom element reactions in queue.
         // NB: This can run script.
-        pop_element_queue_and_invoke_reactions(&mut main_thread);
+        pop_element_queue_and_invoke_reactions(&mut main_thread, queue);
 
         // 3. If parserDocument is not document, then decrement parserDocument's throw-on-dynamic-markup-insertion
         //    counter.
@@ -795,15 +795,12 @@ unsafe extern "C" fn insert_node(parent: usize, offset: usize, child: usize, que
         )
     };
     // NB: The relevant agent of every node is the agent of the main thread.
-    let has_element_queue = queue_custom_element_reactions && child.is_element();
-    if has_element_queue {
-        push_element_queue(&mut main_thread);
-    }
+    let queue = (queue_custom_element_reactions && child.is_element()).then(|| push_element_queue(&mut main_thread));
     let reference_child = child_at_offset(parent, offset);
     insert_node_for_parser(&mut main_thread, parent, child, reference_child);
-    if has_element_queue {
+    if let Some(queue) = queue {
         // NB: This can run script, which tree construction is ready for.
-        pop_element_queue_and_invoke_reactions(&mut main_thread);
+        pop_element_queue_and_invoke_reactions(&mut main_thread, queue);
     }
 }
 

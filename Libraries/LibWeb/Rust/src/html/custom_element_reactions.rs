@@ -176,12 +176,10 @@ unsafe impl Trace for CustomElementReactionQueueField {
 /// Each item in the stack is an element queue, which is initially empty as well. Each item in an element queue is an
 /// element. (The elements are not necessarily custom yet, since this queue is used for upgrades as well.)
 // NB: Every agent has a thread of its own, and only the main thread has nodes, so there is one stack.
-// NB: The element queues of the stack are kept end to end in one rooted list, elements_of_element_queues(), with where
-//     each of them starts, so that neither a new queue nor an element added to one allocates. Only the queue at the top
-//     of the stack takes elements, so each queue is the elements from its start to the start of the next one.
+// NB: The queues share one rooted list. Only the top queue takes elements,
+// so the caller can keep its start on the call stack until it pops the queue.
 struct CustomElementReactionsStack {
-    element_queue_starts: RefCell<Vec<usize>>,
-
+    has_element_queue: Cell<bool>,
     // https://html.spec.whatwg.org/multipage/custom-elements.html#backup-element-queue
     // Each custom element reactions stack has an associated backup element queue, which an initially-empty element
     // queue.
@@ -197,7 +195,7 @@ struct CustomElementReactionsStack {
 unsafe impl Sync for CustomElementReactionsStack {}
 
 static CUSTOM_ELEMENT_REACTIONS_STACK: CustomElementReactionsStack = CustomElementReactionsStack {
-    element_queue_starts: RefCell::new(Vec::new()),
+    has_element_queue: Cell::new(false),
     backup_element_queue: RefCell::new(VecDeque::new()),
     processing_the_backup_element_queue: Cell::new(false),
 };
@@ -205,24 +203,26 @@ static CUSTOM_ELEMENT_REACTIONS_STACK: CustomElementReactionsStack = CustomEleme
 /// The capacity up to which the list of the elements of the element queues keeps its storage once the stack is empty.
 const ELEMENT_QUEUES_CAPACITY_TO_KEEP: usize = 64;
 
-/// Pushes a new element queue onto the custom element reactions stack.
-#[inline(always)]
-pub(crate) fn push_element_queue(main_thread: &mut MainThread<'_>) {
-    CUSTOM_ELEMENT_REACTIONS_STACK
-        .element_queue_starts
-        .borrow_mut()
-        .push(elements_of_element_queues(main_thread).len());
+#[must_use]
+pub(crate) struct ElementQueue {
+    start: usize,
+    had_outer_queue: bool,
 }
 
-/// Pops the element queue at the top of the custom element reactions stack, and invokes the custom element reactions in
-/// it.
+/// Pushes a new element queue onto the custom element reactions stack.
 #[inline(always)]
-pub(crate) fn pop_element_queue_and_invoke_reactions(main_thread: &mut MainThread<'_>) {
-    let start = CUSTOM_ELEMENT_REACTIONS_STACK
-        .element_queue_starts
-        .borrow_mut()
-        .pop()
-        .expect("the stack has the queue that was pushed");
+pub(crate) fn push_element_queue(main_thread: &mut MainThread<'_>) -> ElementQueue {
+    ElementQueue {
+        start: elements_of_element_queues(main_thread).len(),
+        had_outer_queue: CUSTOM_ELEMENT_REACTIONS_STACK.has_element_queue.replace(true),
+    }
+}
+
+/// Pops the element queue, restoring the enclosing queue before invoking any reactions.
+#[inline(always)]
+pub(crate) fn pop_element_queue_and_invoke_reactions(main_thread: &mut MainThread<'_>, queue: ElementQueue) {
+    let ElementQueue { start, had_outer_queue } = queue;
+    CUSTOM_ELEMENT_REACTIONS_STACK.has_element_queue.set(had_outer_queue);
 
     // OPTIMIZATION: Invoking the custom element reactions in an empty queue does nothing.
     if elements_of_element_queues(main_thread).len() != start {
@@ -236,7 +236,7 @@ fn invoke_reactions_in_popped_element_queue(main_thread: &mut MainThread<'_>, st
     // NB: The list keeps its storage for the next queues, unless it grew large and the stack is empty again.
     let shrink = |elements: &mut RootedNodes<'_>| {
         elements.truncate(start);
-        if CUSTOM_ELEMENT_REACTIONS_STACK.element_queue_starts.borrow().is_empty()
+        if !CUSTOM_ELEMENT_REACTIONS_STACK.has_element_queue.get()
             && elements.capacity() > ELEMENT_QUEUES_CAPACITY_TO_KEEP
         {
             elements.clear_and_free();
@@ -277,7 +277,7 @@ fn enqueue_an_element_on_the_appropriate_element_queue(main_thread: &mut MainThr
     let reactions_stack = &CUSTOM_ELEMENT_REACTIONS_STACK;
 
     // 2. If reactionsStack is empty, then:
-    if reactions_stack.element_queue_starts.borrow().is_empty() {
+    if !reactions_stack.has_element_queue.get() {
         // 1. Add element to reactionsStack's backup element queue.
         // SAFETY: The element is the start of a live cell, of the heap of the main thread.
         let weak_element = unsafe { WeakImpl::for_cell(NonNull::from(element.cell()).cast()) };
