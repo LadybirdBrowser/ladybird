@@ -1,0 +1,23 @@
+In Ladybird, Escape dismisses an alert and keeps the page open at a
+beforeunload prompt. It makes confirm() return false and prompt()
+return null. The page view overrides shortcuts only while it has
+focus, so Qt can match the dialog’s Escape shortcut.
+
+The comparison comes from reading source. In Chrome, the Escape
+accelerator in DialogClientView::AcceleratorPressed() triggers
+DialogDelegate::CancelDialog(). The cancel callback registered by
+JavaScriptTabModalDialogViewViews reports cancellation, so Blink’s
+LocalDOMWindow::confirm() returns false and prompt() returns null.
+
+In Firefox, Escape calls MozDialog.cancelDialog(). The dialogcancel
+handler in commonDialog.js calls CommonDialog.onButton1(), leaving
+args.ok false. So, nsGlobalWindowOuter::ConfirmOuter() returns false
+and PromptOuter() leaves the result null.
+
+Safari reportedly cancels confirm() on Escape. WebKit’s public source
+shows how cancellation reaches the page, but Safari’s own Escape
+handler isn’t in that tree. UIDelegate::UIClient passes the dialogs
+to the app in runJavaScriptConfirm() and runJavaScriptPrompt().
+WebKit’s Mac MiniBrowser maps cancellation to false and nil in
+WK2BrowserWindowController, and WebCore’s LocalDOMWindow::prompt()
+returns a null string for a canceled prompt.
