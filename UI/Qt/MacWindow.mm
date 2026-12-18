@@ -16,6 +16,7 @@
 #include <QColor>
 #include <QCoreApplication>
 #include <QCursor>
+#include <QDialog>
 #include <QDrag>
 #include <QEnterEvent>
 #include <QGuiApplication>
@@ -928,6 +929,27 @@ void disable_appkit_window_animations(QWidget& widget)
     if (!view || !view.window)
         return;
     view.window.animationBehavior = NSWindowAnimationBehaviorNone;
+}
+
+void open_appkit_sheet_without_background(QDialog& dialog)
+{
+    // AppKit puts a visual effect view behind the content of a sheet, even if the window is borderless and clear. It is
+    // there by the time this notification is sent, which is before the sheet animates in. Opening the dialog returns
+    // only after that animation, so hiding the view then would let it show for a moment.
+    id observer = [NSNotificationCenter.defaultCenter addObserverForName:NSWindowWillBeginSheetNotification
+                                                                  object:nil
+                                                                   queue:nil
+                                                              usingBlock:^(NSNotification*) {
+                                                                  auto* window = appkit_window_for(dialog);
+                                                                  if (!window.isSheet)
+                                                                      return;
+                                                                  for (NSView* view in window.contentView.superview.subviews) {
+                                                                      if ([view isKindOfClass:NSVisualEffectView.class])
+                                                                          view.hidden = YES;
+                                                                  }
+                                                              }];
+    ScopeGuard remove_observer = [&] { [NSNotificationCenter.defaultCenter removeObserver:observer]; };
+    dialog.open();
 }
 
 // Qt shows a cursor that a widget sets right away only in the key window. A popup never becomes the key window, so the
