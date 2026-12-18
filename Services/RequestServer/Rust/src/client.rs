@@ -517,7 +517,7 @@ impl Client {
             partition_context: cookie_context.partition_context.clone(),
             same_site_context: cookie_context.same_site_context,
             wants_authorization: false,
-            authentication_realm: None,
+            authentication_entry_id: None,
         };
         if !server.post_to_control(message) {
             return self.fail_pending_websocket(

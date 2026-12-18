@@ -1981,12 +1981,12 @@ static void prompt_the_end_user_for_credentials(Infrastructure::FetchParams cons
     }
 
     auto prompt = make_ref_counted<PromptForCredentials>();
-    auto close_the_prompt = engine_record->authentication_entries().prompt(fetch_params, fetch_params.request()->current_url(), realm, [fetch_params = NonnullRefPtr { fetch_params }, engine_record, response, returned_pending_response, is_authentication_fetch, is_new_connection_fetch, realm, sent_entry_ids = move(sent_entry_ids), prompt](Optional<u64> entry_id) mutable {
+    auto close_the_prompt = engine_record->authentication_entries().prompt(fetch_params, fetch_params.request()->current_url(), realm, [fetch_params = NonnullRefPtr { fetch_params }, engine_record, response, returned_pending_response, is_authentication_fetch, is_new_connection_fetch, sent_entry_ids = move(sent_entry_ids), prompt](Optional<u64> entry_id) mutable {
         if (exchange(prompt->is_closed, true))
             return;
         engine_record->did_stop_waiting_for_credentials();
 
-        engine_record->defer([fetch_params = move(fetch_params), engine_record, response = move(response), returned_pending_response = move(returned_pending_response), is_authentication_fetch, is_new_connection_fetch, realm = move(realm), sent_entry_ids = move(sent_entry_ids), entry_id]() mutable {
+        engine_record->defer([fetch_params = move(fetch_params), engine_record, response = move(response), returned_pending_response = move(returned_pending_response), is_authentication_fetch, is_new_connection_fetch, sent_entry_ids = move(sent_entry_ids), entry_id]() mutable {
             if (engine_record->is_stopped()) {
                 fetch_params->discard_response_body(*response);
                 returned_pending_response->resolve(response_of_a_stopped_fetch(*fetch_params, "The fetch was stopped while it waited for credentials"_string));
@@ -1996,7 +1996,7 @@ static void prompt_the_end_user_for_credentials(Infrastructure::FetchParams cons
                 continue_http_network_or_cache_fetch_after_authentication(*fetch_params, PendingResponse::create(*fetch_params, response), returned_pending_response, is_authentication_fetch, is_new_connection_fetch);
                 return;
             }
-            fetch_params->request()->set_authentication(Infrastructure::Request::AuthenticationEntry { realm, *entry_id, move(sent_entry_ids) });
+            fetch_params->request()->set_authentication(Infrastructure::Request::AuthenticationEntry { *entry_id, move(sent_entry_ids) });
 
             fetch_params->discard_response_body(*response);
             continue_http_network_or_cache_fetch_after_authentication(*fetch_params, http_network_or_cache_fetch(*fetch_params, IsAuthenticationFetch::Yes), returned_pending_response, is_authentication_fetch, is_new_connection_fetch);
@@ -2130,7 +2130,7 @@ static void process_http_network_or_cache_response(Infrastructure::FetchParams c
                         continue_http_network_or_cache_fetch_without_credentials(*fetch_params, response, returned_pending_response, is_authentication_fetch, is_new_connection_fetch);
                         return;
                     }
-                    fetch_params->request()->set_authentication(Infrastructure::Request::AuthenticationEntry { realm, *entry_id, move(sent_entry_ids) });
+                    fetch_params->request()->set_authentication(Infrastructure::Request::AuthenticationEntry { *entry_id, move(sent_entry_ids) });
 
                     // 4. Set response to the result of running HTTP-network-or-cache fetch given fetchParams and true.
                     fetch_params->discard_response_body(*response);
@@ -2167,9 +2167,19 @@ NonnullRefPtr<PendingResponse> http_network_or_cache_fetch(Infrastructure::Fetch
     while (request->redirect_chain_id() == 0)
         request->set_redirect_chain_id(get_random<u64>());
 
-    // AD-HOC: The credentials that a request sent for a challenge were for the URL it had then.
-    if (is_authentication_fetch == IsAuthenticationFetch::No)
-        request->set_authentication({});
+    // AD-HOC: The credentials that a request sent for a challenge were for the URL it had then. Navigating selects the
+    //         authentication entry for the fetch that follows its prompt. A fetch on a new connection is for the same
+    //         URL as the fetch before it, and sends the same authentication entry.
+    if (is_authentication_fetch == IsAuthenticationFetch::No) {
+        auto const* entry = request->authentication().get_pointer<Infrastructure::Request::AuthenticationEntryForURL>();
+        auto sends_the_same_entry = is_new_connection_fetch == IsNewConnectionFetch::Yes
+            && request->authentication().has<Infrastructure::Request::AuthenticationEntry>();
+        if (entry && entry->url_without_fragment == request->current_url().serialize(URL::ExcludeFragment::Yes)) {
+            request->set_authentication(Infrastructure::Request::AuthenticationEntry { entry->id, {} });
+        } else if (!sends_the_same_entry) {
+            request->set_authentication({});
+        }
+    }
 
     // AD-HOC: Fetch has no step that runs the WebDriver BiDi cache behavior steps, so they run here. Their "bypass",
     //         which network.setCacheBehavior leaves to the implementation, sets the request's cache mode to "no-store".
@@ -2718,7 +2728,7 @@ NonnullRefPtr<PendingResponse> nonstandard_resource_loader_file_or_http_network_
         load_request.set_web_request_document_url(client->content_blocker_source_url);
     load_request.set_network_isolation_key(Infrastructure::determine_the_network_partition_key(*request));
     if (auto const* entry = request->authentication().get_pointer<Infrastructure::Request::AuthenticationEntry>())
-        load_request.set_authentication_realm(entry->realm);
+        load_request.set_authentication_entry_id(entry->id);
 
     load_request.set_top_level_creation_url(top_level_creation_url_for_request(*request));
     if (auto const& client = request->client_snapshot()) {

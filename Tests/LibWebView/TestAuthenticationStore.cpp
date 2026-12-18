@@ -45,11 +45,12 @@ TEST_CASE(a_realm_grows_by_the_directories_it_is_used_in)
 {
     WebView::AuthenticationStore store;
     auto site = "https://example.com"_utf16;
-    store.set_credentials(site, url("https://example.com/app/index.html"sv), "realm"sv, user_password());
+    auto entry = store.set_credentials(site, url("https://example.com/app/index.html"sv), "realm"sv, user_password());
 
     EXPECT(!store.authorization_for_url(site, url("https://example.com/static/style.css"sv)).has_value());
-    EXPECT(!store.authorization_for_realm(site, url("https://example.com/static/style.css"sv), "other"sv).has_value());
-    EXPECT_EQ(value_of(store.authorization_for_realm(site, url("https://example.com/static/style.css"sv), "realm"sv)), USER_PASSWORD);
+    EXPECT(!store.authorization_for_entry("https://other.example"_utf16, url("https://example.com/static/style.css"sv), entry).has_value());
+    EXPECT(!store.authorization_for_entry(site, url("https://other.example/static/style.css"sv), entry).has_value());
+    EXPECT_EQ(value_of(store.authorization_for_entry(site, url("https://example.com/static/style.css"sv), entry)), USER_PASSWORD);
     EXPECT_EQ(value_of(store.authorization_for_url(site, url("https://example.com/static/script.js"sv))), USER_PASSWORD);
 }
 
@@ -57,9 +58,9 @@ TEST_CASE(a_realm_keeps_the_directories_it_was_last_used_in)
 {
     WebView::AuthenticationStore store;
     auto site = "https://example.com"_utf16;
-    store.set_credentials(site, url("https://example.com/first/index.html"sv), "realm"sv, user_password());
+    auto entry = store.set_credentials(site, url("https://example.com/first/index.html"sv), "realm"sv, user_password());
     for (size_t i = 0; i < 16; ++i)
-        EXPECT(store.authorization_for_realm(site, url(ByteString::formatted("https://example.com/{}/index.html", i)), "realm"sv).has_value());
+        EXPECT(store.authorization_for_entry(site, url(ByteString::formatted("https://example.com/{}/index.html", i)), entry).has_value());
 
     EXPECT(!store.authorization_for_url(site, url("https://example.com/first/other.html"sv)).has_value());
     EXPECT(store.authorization_for_url(site, url("https://example.com/0/other.html"sv)).has_value());
@@ -91,9 +92,9 @@ TEST_CASE(a_directory_is_of_the_realm_that_was_last_used_in_it)
     store.set_credentials(site, page, "second"sv, { "other"sv, "secret"sv });
     EXPECT_EQ(value_of(store.authorization_for_url(site, page)), OTHER_SECRET);
 
-    store.set_credentials(site, url("https://example.com/"sv), "outer"sv, user_password());
+    auto outer_entry = store.set_credentials(site, url("https://example.com/"sv), "outer"sv, user_password());
     EXPECT_EQ(value_of(store.authorization_for_url(site, page)), OTHER_SECRET);
-    EXPECT_EQ(value_of(store.authorization_for_realm(site, page, "outer"sv)), USER_PASSWORD);
+    EXPECT_EQ(value_of(store.authorization_for_entry(site, page, outer_entry)), USER_PASSWORD);
     EXPECT_EQ(value_of(store.authorization_for_url(site, page)), USER_PASSWORD);
 
     auto other_page = url("https://other.example/app/page"sv);
@@ -106,10 +107,10 @@ TEST_CASE(a_realm_keeps_the_directories_around_one_that_another_realm_takes)
 {
     WebView::AuthenticationStore store;
     auto site = "https://example.com"_utf16;
-    store.set_credentials(site, url("https://example.com/"sv), "outer"sv, user_password());
+    auto outer_entry = store.set_credentials(site, url("https://example.com/"sv), "outer"sv, user_password());
     store.set_credentials(site, url("https://example.com/team/page"sv), "team"sv, { "other"sv, "secret"sv });
 
-    EXPECT_EQ(value_of(store.authorization_for_realm(site, url("https://example.com/team/special/page"sv), "outer"sv)), USER_PASSWORD);
+    EXPECT_EQ(value_of(store.authorization_for_entry(site, url("https://example.com/team/special/page"sv), outer_entry)), USER_PASSWORD);
     EXPECT_EQ(value_of(store.authorization_for_url(site, url("https://example.com/team/special/other"sv))), USER_PASSWORD);
     EXPECT_EQ(value_of(store.authorization_for_url(site, url("https://example.com/team/other/page"sv))), OTHER_SECRET);
     EXPECT_EQ(value_of(store.authorization_for_url(site, url("https://example.com/team/page"sv))), OTHER_SECRET);
@@ -164,6 +165,8 @@ TEST_CASE(replaced_credentials_outlive_a_rejection_of_the_old_ones)
 
     auto new_entry = store.set_credentials(site, page, "realm"sv, { "other"sv, "secret"sv });
     EXPECT_NE(new_entry, old_entry);
+    EXPECT(!store.authorization_for_entry(site, page, old_entry).has_value());
+    EXPECT_EQ(value_of(store.authorization_for_entry(site, page, new_entry)), OTHER_SECRET);
     store.remove_rejected_entry(site, page, "realm"sv, old_entry);
     EXPECT_EQ(store.entry_for_realm(site, page, "realm"sv), new_entry);
     EXPECT_EQ(value_of(store.authorization_for_url(site, page)), OTHER_SECRET);

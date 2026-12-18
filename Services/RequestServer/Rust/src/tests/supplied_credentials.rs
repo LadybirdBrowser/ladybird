@@ -226,7 +226,7 @@ fn credentials_answer_a_basic_challenge_among_others() {
 async fn fetch_with_stored_and_supplied_credentials(
     service: &mut TestService,
     url: &str,
-    authentication_realm: Option<&str>,
+    authentication_entry_id: Option<u64>,
     replaced_challenge: Option<&str>,
 ) -> (u32, Vec<u8>, Vec<String>) {
     service.post(request_server_control::messages::SetWebRequestInterception {
@@ -240,7 +240,7 @@ async fn fetch_with_stored_and_supplied_credentials(
     client.post(request_server::messages::StartRequest {
         cache_mode: HTTP_CacheMode(CacheMode::NoStore),
         allows_http_authentication: true,
-        authentication_realm: authentication_realm.map(|realm| ByteString(realm.as_bytes().to_vec())),
+        authentication_entry_id,
         web_request_type: ByteString(b"xmlhttprequest".to_vec()),
         ..start_request(1, url)
     });
@@ -316,13 +316,13 @@ const SECOND_STORED_AUTHORIZATION: &str = "Basic c2Vjb25kOnN0b3JlZA==";
 // request sent are reported as rejected, and nothing is reported for the request with the supplied credentials.
 #[test]
 fn supplied_credentials_are_sent_in_place_of_stored_credentials() {
-    for authentication_realm in [None, Some("test")] {
+    for authentication_entry_id in [None, Some(41)] {
         run_test(default_options(), async |mut service| {
             let server = TestHttpServer::start(unauthorized("Basic realm=\"test\"")).await;
             let (status, body, log) = fetch_with_stored_and_supplied_credentials(
                 &mut service,
                 &server.url("/stored"),
-                authentication_realm,
+                authentication_entry_id,
                 None,
             )
             .await;

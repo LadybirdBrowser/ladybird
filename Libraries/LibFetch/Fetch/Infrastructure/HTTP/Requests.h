@@ -67,15 +67,20 @@ public:
 
     // https://fetch.spec.whatwg.org/#authentication-entry
     struct AuthenticationEntry {
-        ByteString realm;
         u64 id { 0 };
         Vector<u64> previously_sent_ids;
+    };
+
+    // The entry whose credentials the next fetch of the URL sends, which navigating selected.
+    struct AuthenticationEntryForURL {
+        String url_without_fragment;
+        u64 id { 0 };
     };
 
     // The response to the challenge is the request's response, and the end user is not prompted.
     struct ChallengeHandled { };
 
-    using Authentication = Variant<Empty, URLCredentials, AuthenticationEntry, ChallengeHandled>;
+    using Authentication = Variant<Empty, URLCredentials, AuthenticationEntry, AuthenticationEntryForURL, ChallengeHandled>;
 
     using Destination = RequestDestination;
 

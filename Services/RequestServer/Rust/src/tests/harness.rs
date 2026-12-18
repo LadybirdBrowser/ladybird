@@ -552,7 +552,7 @@ pub fn start_request(request_id: u64, url: &str) -> request_server::messages::St
         web_request_document_local_id: None,
         web_request_chain_id: 0,
         allows_http_authentication: false,
-        authentication_realm: None,
+        authentication_entry_id: None,
     }
 }
 

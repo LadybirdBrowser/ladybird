@@ -121,10 +121,13 @@ Optional<AuthenticationStore::Authorization> AuthenticationStore::authorization_
     return closest_entry->authorization();
 }
 
-Optional<AuthenticationStore::Authorization> AuthenticationStore::authorization_for_realm(Utf16String const& top_level_site, URL::URL const& url, ByteString const& realm)
+Optional<AuthenticationStore::Authorization> AuthenticationStore::authorization_for_entry(Utf16String const& top_level_site, URL::URL const& url, EntryId entry_id)
 {
-    auto* entry = find_entry(top_level_site, url, realm);
-    if (!entry)
+    auto origin = url.origin().serialize();
+    auto entry = m_entries.find_if([&](auto const& candidate) {
+        return candidate.id == entry_id && candidate.origin == origin && candidate.top_level_site == top_level_site;
+    });
+    if (entry.is_end())
         return {};
     add_to_protection_space(*entry, url);
     return entry->authorization();
