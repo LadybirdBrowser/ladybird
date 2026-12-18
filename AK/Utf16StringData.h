@@ -10,6 +10,7 @@
 #include <AK/Checked.h>
 #include <AK/NonnullRefPtr.h>
 #include <AK/NumericLimits.h>
+#include <AK/Platform.h>
 #include <AK/Span.h>
 #include <AK/StringView.h>
 #include <AK/Types.h>
@@ -280,5 +281,24 @@ private:
 static_assert(Utf16StringData::offset_of_string_storage() == sizeof(Utf16StringDataHeader));
 static_assert(sizeof(Utf16StringData) == sizeof(Utf16StringDataHeader));
 static_assert(alignof(Utf16StringData) == alignof(Utf16StringDataHeader));
+
+// The data of every static string: strings that are known when the engine is built. Each has the layout of a
+// Utf16StringData, with its hash and its flags already there, so that it is never written to. A static string has no
+// reference count to keep, and its Utf16FlyString is a constant: STATIC_STRING_TAG below the offset of its data in this
+// table, in 8-byte words. Meta/Generators/generate_utf16_static_strings.py generates the table from the lists that
+// Meta/static-fly-string-sources.txt names.
+#if defined(AK_OS_WINDOWS)
+// NB: A DLL cannot import data without an annotation that AK does not have, so the table is behind a function there.
+[[nodiscard]] u32 const* utf16_static_string_data_table();
+#else
+extern "C" u32 const g_utf16_static_string_data[];
+[[nodiscard]] ALWAYS_INLINE u32 const* utf16_static_string_data_table() { return g_utf16_static_string_data; }
+#endif
+extern u64 const g_utf16_static_string_lookup_table[];
+
+[[nodiscard]] ALWAYS_INLINE Utf16StringData const* utf16_static_string_data(u32 offset_in_words)
+{
+    return reinterpret_cast<Utf16StringData const*>(reinterpret_cast<u8 const*>(utf16_static_string_data_table()) + (static_cast<size_t>(offset_in_words) * 8));
+}
 
 }

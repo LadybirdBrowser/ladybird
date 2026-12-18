@@ -55,6 +55,28 @@ else()
     )
 endif()
 
+# The table of static fly strings. See Utf16StringData.h.
+set(UTF16_STATIC_STRING_GENERATOR "${LADYBIRD_SOURCE_DIR}/Meta/Generators/generate_utf16_static_strings.py")
+set(UTF16_STATIC_STRING_MANIFEST "${LADYBIRD_SOURCE_DIR}/Meta/static-fly-string-sources.txt")
+file(STRINGS "${UTF16_STATIC_STRING_MANIFEST}" UTF16_STATIC_STRING_LISTS REGEX "^[^#]")
+list(TRANSFORM UTF16_STATIC_STRING_LISTS PREPEND "${LADYBIRD_SOURCE_DIR}/")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${UTF16_STATIC_STRING_MANIFEST}")
+add_custom_command(
+    OUTPUT Utf16StaticStringTable.h Utf16StaticStringTable.cpp Utf16StaticStringEntries.h
+    COMMAND ${Python3_EXECUTABLE} "${UTF16_STATIC_STRING_GENERATOR}"
+            --manifest "${UTF16_STATIC_STRING_MANIFEST}" --source-root "${LADYBIRD_SOURCE_DIR}"
+            --header Utf16StaticStringTable.h.tmp --implementation Utf16StaticStringTable.cpp.tmp
+            --entries Utf16StaticStringEntries.h.tmp
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different Utf16StaticStringTable.h.tmp Utf16StaticStringTable.h
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different Utf16StaticStringTable.cpp.tmp Utf16StaticStringTable.cpp
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different Utf16StaticStringEntries.h.tmp Utf16StaticStringEntries.h
+    COMMAND "${CMAKE_COMMAND}" -E remove Utf16StaticStringTable.h.tmp Utf16StaticStringTable.cpp.tmp
+            Utf16StaticStringEntries.h.tmp
+    VERBATIM
+    DEPENDS "${UTF16_STATIC_STRING_GENERATOR}" "${UTF16_STATIC_STRING_MANIFEST}" ${UTF16_STATIC_STRING_LISTS}
+)
+list(APPEND SOURCES "${CMAKE_CURRENT_BINARY_DIR}/Utf16StaticStringTable.cpp")
+
 ladybird_lib(AK ak)
 
 configure_file(Debug.h.in Debug.h @ONLY)
@@ -128,6 +150,8 @@ if (ENABLE_INSTALL_HEADERS)
     install(FILES
         ${CMAKE_CURRENT_BINARY_DIR}/Debug.h
         ${CMAKE_CURRENT_BINARY_DIR}/Backtrace.h
+        ${CMAKE_CURRENT_BINARY_DIR}/Utf16StaticStringEntries.h
+        ${CMAKE_CURRENT_BINARY_DIR}/Utf16StaticStringTable.h
         COMPONENT Lagom_Development
         DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/AK"
     )

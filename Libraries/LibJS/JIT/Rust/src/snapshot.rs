@@ -2318,6 +2318,10 @@ pub struct RuntimeLayout {
     /// follow. Other storage words point at a `Utf16StringData`.
     pub utf16_short_string_flag: u8,
     pub utf16_short_string_byte_count_shift: u8,
+    /// The lowest byte of the storage word of a static `Utf16String`, which
+    /// has the short string flag too. Its characters are in a table that JIT
+    /// code does not read.
+    pub utf16_static_string_tag: u8,
     /// `Utf16StringDataHeader::flags` (u32), and its flag for storage of UTF-16
     /// code units rather than ASCII bytes.
     pub utf16_string_data_flags: u32,

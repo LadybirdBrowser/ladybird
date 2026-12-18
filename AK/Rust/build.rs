@@ -4,15 +4,50 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! Tells the crate whether what it is built into links AK, as a CMake build does, and otherwise compiles
-//! AK/MathFunctions.cpp so that unit tests link without AK. A build without the LLVM libc headers skips that, which
-//! only cargo check and clippy can use.
+//! Generates the static fly strings. Then tells the crate whether what it is built into links AK, as a CMake build
+//! does, and otherwise compiles AK/MathFunctions.cpp so that unit tests link without AK. A build without the LLVM libc
+//! headers skips that, which only cargo check and clippy can use.
 
 use std::env;
 use std::path::{Path, PathBuf};
+use std::process::Command;
+
+/// Runs Meta/Generators/generate_utf16_static_strings.py, which also generates the table that AK compiles, so that
+/// this crate and AK have the same static strings.
+fn generate_static_fly_strings() {
+    let manifest_directory = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
+    let source_root = manifest_directory.join("../..");
+    let generator = source_root.join("Meta/Generators/generate_utf16_static_strings.py");
+    let manifest = source_root.join("Meta/static-fly-string-sources.txt");
+    let output = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR")).join("utf16_static_fly_strings.rs");
+
+    println!("cargo:rerun-if-env-changed=LADYBIRD_PYTHON");
+    println!("cargo:rerun-if-changed={}", generator.display());
+    println!("cargo:rerun-if-changed={}", manifest.display());
+    let lists = std::fs::read_to_string(&manifest).expect("Failed to read the manifest of static fly strings");
+    for list in lists.lines().map(str::trim) {
+        if !list.is_empty() && !list.starts_with('#') {
+            println!("cargo:rerun-if-changed={}", source_root.join(list).display());
+        }
+    }
+
+    let python = env::var_os("LADYBIRD_PYTHON").unwrap_or_else(|| "python3".into());
+    let status = Command::new(&python)
+        .arg(&generator)
+        .arg("--manifest")
+        .arg(&manifest)
+        .arg("--source-root")
+        .arg(&source_root)
+        .arg("--rust")
+        .arg(&output)
+        .status()
+        .unwrap_or_else(|error| panic!("Failed to run {}: {error}", python.display()));
+    assert!(status.success(), "Failed to generate the static fly strings");
+}
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    generate_static_fly_strings();
     println!("cargo:rerun-if-env-changed=LADYBIRD_LINKS_AK");
     println!("cargo:rerun-if-env-changed=LLVM_LIBC_INCLUDE_DIR");
     println!("cargo::rustc-check-cfg=cfg(ladybird_links_ak)");

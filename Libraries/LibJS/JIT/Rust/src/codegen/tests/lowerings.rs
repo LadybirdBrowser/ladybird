@@ -1354,6 +1354,7 @@ fn fake_object_layout() -> RuntimeLayout {
         primitive_string_inline_storage: 32,
         utf16_short_string_flag: 1,
         utf16_short_string_byte_count_shift: 2,
+        utf16_static_string_tag: 0x81,
         utf16_string_data_flags: 16,
         utf16_string_data_has_utf16_storage: 1,
         utf16_string_data_storage: 24,

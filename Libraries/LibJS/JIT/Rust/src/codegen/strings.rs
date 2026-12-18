@@ -249,6 +249,10 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm
             .load64(scratch, &Address::new(string, layout.primitive_string_storage as i32));
         self.masm.branch_test64(Condition::Zero, scratch, u64::MAX, no);
+        // NB: The characters of a static string are in AK's table of static strings, which this code does not read.
+        let static_tag = u32::from(layout.utf16_static_string_tag);
+        self.masm.and32_imm(scratch, scratch, static_tag);
+        self.masm.branch32_imm(Condition::Equal, scratch, static_tag as i32, no);
     }
 
     /// Jumps to `yes` if `value` is the function object of builtin `id`, like

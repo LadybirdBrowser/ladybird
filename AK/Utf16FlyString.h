@@ -50,8 +50,20 @@ public:
         return m_data.leak_raw(Badge<Utf16FlyString> {});
     }
 
-    [[nodiscard]] FlatPtr raw_identity() const { return m_data.raw({}); }
-    [[nodiscard]] bool has_short_ascii_storage() const { return m_data.has_short_ascii_storage(); }
+    // NB: This is a constant for a string with short or static storage, so it can be a `case` label.
+    [[nodiscard]] constexpr FlatPtr raw_identity() const { return m_data.raw({}); }
+    [[nodiscard]] constexpr bool has_short_ascii_storage() const { return m_data.has_short_ascii_storage(); }
+
+    // Whether this is a static string: one that is known when the engine is built. See Utf16StringData.h.
+    [[nodiscard]] constexpr bool has_static_storage() const { return m_data.has_static_storage(); }
+
+    // The static string with its data at the given offset in the table of static strings. Only the code that
+    // Meta/Generators/generate_utf16_static_strings.py generates knows the offsets: use a named constant, or
+    // operator""_static_utf16_fly_string from AK/Utf16StaticFlyString.h.
+    [[nodiscard]] static constexpr Utf16FlyString from_static_string_offset(u32 offset_in_words)
+    {
+        return Utf16FlyString { Detail::Utf16StringBase::from_static_string_offset(offset_in_words) };
+    }
 
     [[nodiscard]] static Utf16FlyString from_raw(FlatPtr raw)
     {

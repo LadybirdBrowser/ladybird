@@ -243,6 +243,7 @@ fn runtime_layout() -> RuntimeLayout {
         primitive_string_inline_storage: offset(offset_of!(InlineString, characters)),
         utf16_short_string_flag: ak::SHORT_STRING_FLAG as u8,
         utf16_short_string_byte_count_shift: ak::SHORT_STRING_BYTE_COUNT_SHIFT as u8,
+        utf16_static_string_tag: ak::STATIC_STRING_TAG as u8,
         utf16_string_data_flags: offset(offset_of!(ak::Utf16StringDataHeader, flags)),
         utf16_string_data_has_utf16_storage: ak::HAS_UTF16_STORAGE,
         utf16_string_data_storage: offset(size_of::<ak::Utf16StringDataHeader>()),

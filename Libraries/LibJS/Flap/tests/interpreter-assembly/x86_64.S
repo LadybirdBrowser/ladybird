@@ -5264,6 +5264,8 @@ asm_handler_GetByValue:
     movzx edx, BYTE PTR [rcx + rax]
     jmp .Lasm_GetByValue.ssa_block_46
 .Lasm_GetByValue.ssa_block_51:
+    test edx, 128
+    jnz .Lasm_GetByValue.ssa_block_1
     shr edx, 2
     cmp rax, rdx
     jae .Lasm_GetByValue.ssa_block_7
