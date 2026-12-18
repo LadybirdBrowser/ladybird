@@ -749,7 +749,7 @@ void Application::create_help_actions()
         open_feedback_page(new_bug_report_url());
     });
     m_review_crash_reports_action = add_menu_action(*send_feedback_menu, {}, [open_feedback_page]() {
-        open_feedback_page(URL::URL::about("crashes"sv));
+        open_feedback_page(URL::about_crashes());
     });
     update_review_crash_reports_action();
     m_help_menu->addSeparator();
