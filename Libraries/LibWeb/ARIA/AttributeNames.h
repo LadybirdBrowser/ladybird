@@ -6,7 +6,7 @@
 
 #pragma once
 
-#include <AK/Utf16FlyString.h>
+#include <AK/Utf16StaticFlyString.h>
 
 namespace Web::ARIA::AttributeNames {
 
@@ -67,8 +67,7 @@ namespace Web::ARIA::AttributeNames {
     __ENUMERATE_ARIA_ATTRIBUTE(aria_value_now, "aria-valuenow")                              \
     __ENUMERATE_ARIA_ATTRIBUTE(aria_value_text, "aria-valuetext")
 
-#define __ENUMERATE_ARIA_ATTRIBUTE(name, attribute) \
-    extern Utf16FlyString const& name;
+#define __ENUMERATE_ARIA_ATTRIBUTE(name, attribute) inline constexpr Utf16FlyString name = attribute##_static_utf16_fly_string;
 ENUMERATE_ARIA_ATTRIBUTES
 #undef __ENUMERATE_ARIA_ATTRIBUTE
 

@@ -6,7 +6,7 @@
 
 #pragma once
 
-#include <AK/Utf16FlyString.h>
+#include <AK/Utf16StaticFlyString.h>
 #include <LibWeb/Export.h>
 
 namespace Web::HTML::TagNames {
@@ -159,7 +159,7 @@ namespace Web::HTML::TagNames {
     __ENUMERATE_HTML_TAG(wbr, "wbr")                         \
     __ENUMERATE_HTML_TAG(xmp, "xmp")
 
-#define __ENUMERATE_HTML_TAG(name, tag) extern WEB_API Utf16FlyString const& name;
+#define __ENUMERATE_HTML_TAG(name, tag) inline constexpr Utf16FlyString name = tag##_static_utf16_fly_string;
 ENUMERATE_HTML_TAGS
 #undef __ENUMERATE_HTML_TAG
 

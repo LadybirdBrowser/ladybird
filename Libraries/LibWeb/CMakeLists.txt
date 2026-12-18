@@ -5,7 +5,6 @@ set(SOURCES
     Animations/AnimationEffect.cpp
     Animations/RecordHandles.cpp
     ARIA/ARIAMixin.cpp
-    ARIA/AttributeNames.cpp
     ARIA/ReflectedElementsBindingsExports.cpp
     ARIA/Roles.cpp
     Bindings/HostDefined.cpp
@@ -193,7 +192,6 @@ set(SOURCES
     FileAPI/File.cpp
     FileAPI/FileList.cpp
     FileSystem/Locks.cpp
-    Gamepad/EventNames.cpp
     Gamepad/GamepadRegistry.cpp
     Gamepad/NavigatorGamepad.cpp
     Geolocation/Geolocation.cpp
@@ -237,7 +235,6 @@ set(SOURCES
     HTML/EventLoop/FrameCompletion.cpp
     HTML/EventLoop/Task.cpp
     HTML/EventLoop/TaskQueue.cpp
-    HTML/EventNames.cpp
     HTML/EventSource.cpp
     HTML/FormAssociatedElement.cpp
     HTML/FormControlInfrastructure.cpp
@@ -331,7 +328,6 @@ set(SOURCES
     HTML/StructuredSerializeRustIntegration.cpp
     HTML/SubmitEvent.cpp
     HTML/SyntaxHighlighter/SyntaxHighlighter.cpp
-    HTML/TagNames.cpp
     HTML/TextTrack.cpp
     HTML/TextTrackList.cpp
     HTML/TimeRanges.cpp
@@ -368,9 +364,7 @@ set(SOURCES
     Loader/FileRequest.cpp
     Loader/ResourceLoader.cpp
     Loader/SourceHighlighter.cpp
-    MathML/AttributeNames.cpp
     MathML/MathMLElement.cpp
-    MathML/TagNames.cpp
     MediaClient/AudioDecoder.cpp
     MediaClient/Client.cpp
     MediaClient/RemoteLiveSource.cpp
@@ -390,7 +384,6 @@ set(SOURCES
     MediaSession/MediaSession.cpp
     MediaSourceExtensions/MediaSource.cpp
     MixedContent/SettingsObject.cpp
-    Namespace.cpp
     NavigationTiming/PerformanceNavigationTiming.cpp
     NotificationsAPI/Notification.cpp
     Page/EventHandler.cpp
@@ -424,7 +417,6 @@ set(SOURCES
     ResourceTiming/PerformanceResourceTiming.cpp
     Selection/Selection.cpp
     ServiceWorker/Cache.cpp
-    ServiceWorker/EventNames.cpp
     ServiceWorker/HandleFetch.cpp
     ServiceWorker/RustIntegration.cpp
     ServiceWorker/ServiceWorkerGlobalScope.cpp
@@ -432,7 +424,6 @@ set(SOURCES
     StorageAPI/StorageKey.cpp
     StorageAPI/StorageManager.cpp
     Streams/ReadableStream.cpp
-    SVG/AttributeNames.cpp
     SVG/SVGDecodedImageData.cpp
     SVG/SVGElement.cpp
     SVG/SVGFEImageElement.cpp
@@ -444,7 +435,6 @@ set(SOURCES
     SVG/SVGResourceDocument.cpp
     SVG/SVGTextContentElement.cpp
     SVG/SVGTextPositioningElement.cpp
-    SVG/TagNames.cpp
     TrustedTypes/InjectionSink.cpp
     TrustedTypes/RequireTrustedTypesForDirective.cpp
     TrustedTypes/TrustedHTML.cpp
@@ -452,7 +442,6 @@ set(SOURCES
     TrustedTypes/TrustedScriptURL.cpp
     TrustedTypes/TrustedTypePolicy.cpp
     UIEvents/CompositionEvent.cpp
-    UIEvents/EventNames.cpp
     UIEvents/InputEvent.cpp
     UIEvents/InputTypes.cpp
     UIEvents/KeyboardEvent.cpp

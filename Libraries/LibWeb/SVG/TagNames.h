@@ -6,7 +6,7 @@
 
 #pragma once
 
-#include <AK/Utf16FlyString.h>
+#include <AK/Utf16StaticFlyString.h>
 
 namespace Web::SVG::TagNames {
 
@@ -74,7 +74,7 @@ namespace Web::SVG::TagNames {
     __ENUMERATE_SVG_TAG(use, "use")                                 \
     __ENUMERATE_SVG_TAG(view, "view")
 
-#define __ENUMERATE_SVG_TAG(name, tag) extern Utf16FlyString const& name;
+#define __ENUMERATE_SVG_TAG(name, tag) inline constexpr Utf16FlyString name = tag##_static_utf16_fly_string;
 ENUMERATE_SVG_TAGS
 #undef __ENUMERATE_SVG_TAG
 
