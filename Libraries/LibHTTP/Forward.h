@@ -13,7 +13,6 @@ namespace HTTP {
 class HeaderList;
 class HttpRequest;
 class HttpResponse;
-class MemoryCache;
 class ProxyConfiguration;
 
 struct Header;

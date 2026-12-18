@@ -1,6 +1,5 @@
 set(SOURCES
     Cache/DiskCacheSettings.cpp
-    Cache/MemoryCache.cpp
     Cache/Utilities.cpp
     ContentDisposition.cpp
     Cookie/Cookie.cpp

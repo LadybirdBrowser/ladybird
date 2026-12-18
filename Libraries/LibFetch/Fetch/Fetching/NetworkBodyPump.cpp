@@ -13,7 +13,8 @@
 #include <LibFetch/Fetch/Fetching/NetworkObserverHooks.h>
 #include <LibFetch/Fetch/Infrastructure/FetchParams.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Responses.h>
-#include <LibHTTP/Cache/MemoryCache.h>
+#include <LibFetch/RustInterop.h>
+#include <LibHTTP/Cache/CacheMode.h>
 #include <LibWebCommon/HighResolutionTime/Clocks.h>
 
 namespace Web::Fetch::Fetching {
@@ -49,12 +50,20 @@ NetworkBodyPump::NetworkBodyPump(RefPtr<Infrastructure::FetchParams const> fetch
 NetworkBodyPump::~NetworkBodyPump()
 {
     --s_live_count;
+    release_cache_partition();
 }
 
-void NetworkBodyPump::set_response(NonnullRefPtr<Infrastructure::Response> response, RefPtr<HTTP::MemoryCache> http_cache)
+void NetworkBodyPump::release_cache_partition()
+{
+    if (m_http_cache)
+        RustFFI::fetch_http_cache_release_partition(exchange(m_http_cache, nullptr));
+}
+
+void NetworkBodyPump::set_response(NonnullRefPtr<Infrastructure::Response> response, RustFFI::HttpCachePartition* http_cache)
 {
     m_response = move(response);
-    m_http_cache = move(http_cache);
+    release_cache_partition();
+    m_http_cache = http_cache;
     if (!m_http_cache) {
         m_cache_buffer.clear();
         m_cache_body.clear();
@@ -159,7 +168,7 @@ void NetworkBodyPump::handle_network_error(StringView error_message)
     // AD-HOC: An error of a response's body runs the WebDriver BiDi fetch error steps.
     if (m_fetch_params)
         report_fetch_error(*m_fetch_params, String::from_utf8_with_replacement_character(error_message));
-    abandon_cache_entry(HTTP::MemoryCache::StoredResponse::Keep);
+    abandon_cache_entry(RustFFI::StoredResponse::Keep);
     m_channel->error({ .message = MUST(ByteBuffer::copy(error_message.bytes())) });
 }
 
@@ -174,7 +183,7 @@ void NetworkBodyPump::handle_network_teardown(Requests::Request::TeardownReason 
         (void)m_channel->transfer_out();
         break;
     }
-    abandon_cache_entry(HTTP::MemoryCache::StoredResponse::Keep);
+    abandon_cache_entry(RustFFI::StoredResponse::Keep);
 }
 
 void NetworkBodyPump::set_cached_response_body(Core::ImmutableBytes body)
@@ -195,34 +204,36 @@ void NetworkBodyPump::finalize_cache_entry()
 
     auto request = m_fetch_params->request();
     if (m_fetch_params->is_canceled() || !m_response || request->cache_mode() == HTTP::CacheMode::NoStore) {
-        abandon_cache_entry(HTTP::MemoryCache::StoredResponse::Keep);
+        abandon_cache_entry(RustFFI::StoredResponse::Keep);
         return;
     }
 
     // NB: The cache cannot hold this response, which still replaces the one it has stored.
     if (m_cache_body_too_large_for_memory) {
-        abandon_cache_entry(HTTP::MemoryCache::StoredResponse::Retire);
+        abandon_cache_entry(RustFFI::StoredResponse::Retire);
         return;
     }
 
-    auto response_body = m_cache_body.has_value()
-        ? m_cache_body.release_value()
-        : Core::ImmutableBytes::adopt(move(m_cache_buffer));
-    m_http_cache->finalize_entry(request->current_url(), request->method(), request->header_list(), m_response->status(), m_response->header_list(), move(response_body));
+    // NB: The cache takes over the body.
+    auto* response_body = new Core::ImmutableBytes(m_cache_body.has_value()
+            ? m_cache_body.release_value()
+            : Core::ImmutableBytes::adopt(move(m_cache_buffer)));
+    auto url = request->current_url().serialize(URL::ExcludeFragment::Yes);
+    RustFFI::fetch_http_cache_finalize_entry(exchange(m_http_cache, nullptr), url.bytes(), request->method().bytes(), lend_to_ffi(request->header_list()).span(), m_response->status(), lend_to_ffi(m_response->header_list()).span(), response_body, response_body->size(), response_body->is_file_backed() || response_body->is_readonly_mapped());
     evict_http_memory_cache_entries_over_limits();
 
-    m_http_cache.clear();
     m_cache_body.clear();
 }
 
-void NetworkBodyPump::abandon_cache_entry(HTTP::MemoryCache::StoredResponse stored_response)
+void NetworkBodyPump::abandon_cache_entry(RustFFI::StoredResponse stored_response)
 {
     if (m_http_cache && m_fetch_params && m_response) {
         auto request = m_fetch_params->request();
-        m_http_cache->abandon_entry(request->current_url(), request->method(), request->header_list(), m_response->header_list(), stored_response);
+        auto url = request->current_url().serialize(URL::ExcludeFragment::Yes);
+        RustFFI::fetch_http_cache_abandon_entry(exchange(m_http_cache, nullptr), url.bytes(), request->method().bytes(), lend_to_ffi(request->header_list()).span(), lend_to_ffi(m_response->header_list()).span(), stored_response);
     }
 
-    m_http_cache.clear();
+    release_cache_partition();
     m_cache_buffer.clear();
     m_cache_body.clear();
 }

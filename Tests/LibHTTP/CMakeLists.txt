@@ -5,7 +5,6 @@ set(TEST_SOURCES
     TestHSTSPolicy.cpp
     TestHSTSPreloadData.cpp
     TestHTTPUtils.cpp
-    TestMemoryCache.cpp
     TestProxy.cpp
     TestStructuredFields.cpp
 )

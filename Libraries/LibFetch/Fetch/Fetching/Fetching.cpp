@@ -12,8 +12,6 @@
 #include <AK/Base64.h>
 #include <AK/Debug.h>
 #include <AK/Mutex.h>
-#include <AK/NeverDestroyed.h>
-#include <AK/QuickSort.h>
 #include <AK/Random.h>
 #include <AK/kmalloc.h>
 #include <LibFetch/ContentSecurityPolicy/FetchIntegration.h>
@@ -45,9 +43,9 @@
 #include <LibFetch/MixedContent/AbstractOperations.h>
 #include <LibFetch/ReferrerPolicy/AbstractOperations.h>
 #include <LibFetch/RustFFI.h>
+#include <LibFetch/RustInterop.h>
 #include <LibFetch/SRI/IntegrityPolicy.h>
 #include <LibFetch/UpgradeInsecureRequests/AbstractOperations.h>
-#include <LibHTTP/Cache/MemoryCache.h>
 #include <LibHTTP/Cache/Utilities.h>
 #include <LibHTTP/Method.h>
 #include <LibRequests/Request.h>
@@ -63,6 +61,12 @@
 #include <LibWebCommon/HighResolutionTime/Clocks.h>
 #include <LibWebCommon/Loader/UserAgent.h>
 #include <LibWebCommon/SecureContexts/AbstractOperations.h>
+
+// NB: The HTTP memory cache drops the response bodies it took over with this.
+void Web::Fetch::RustFFI::fetch_immutable_bytes_destroy(void* bytes)
+{
+    delete static_cast<Core::ImmutableBytes*>(bytes);
+}
 
 namespace Web::Fetch::Fetching {
 
@@ -82,99 +86,10 @@ static bool g_disk_cache_enabled_for_navigations_for_testing = false;
         _temporary_result.release_value();                                                           \
     })
 
-class HTTPCache {
-public:
-    AK_ALLOC_WITH_KMALLOC;
-
-    RefPtr<HTTP::MemoryCache> find(Utf16String const& http_cache) const
-    {
-        auto it = m_cache.find(http_cache);
-        if (it == m_cache.end())
-            return nullptr;
-        return it->value;
-    }
-
-    RefPtr<HTTP::MemoryCache> create_entry(Utf16String const& http_cache, Infrastructure::Request const& request, Infrastructure::Response const& response)
-    {
-        auto memory_cache = find(http_cache);
-        if (!memory_cache) {
-            if (!m_usage)
-                m_usage = adopt_ref(*new HTTP::MemoryCacheUsage);
-            memory_cache = HTTP::MemoryCache::create(*m_usage);
-        }
-
-        if (!memory_cache->create_entry(request.current_url(), request.method(), request.header_list(), request.request_time(), response.status(), response.status_message(), response.header_list()))
-            return nullptr;
-
-        m_cache.set(http_cache, *memory_cache);
-        return memory_cache;
-    }
-
-    size_t partition_count() const { return m_cache.size(); }
-
-    // NB: Each agent has one, as a cache entry can only be used on one thread.
-    static HTTPCache& the()
-    {
-        static thread_local NeverDestroyed<HTTPCache> cache;
-        return *cache;
-    }
-
-    void clear_cache()
-    {
-        m_cache.clear();
-        // NB: A fetch that is still running may hold a partition that is now gone, which must not count towards the
-        //     limits of the partitions that replace it. This allocates nothing, as the cache of an agent that shuts
-        //     down is never destroyed.
-        m_usage = nullptr;
-    }
-
-    static bool can_hold_body_in_memory(size_t size) { return size <= largest_body_in_memory; }
-
-    // Evicts the least recently used responses of all partitions, once they hold more than a limit, down to three
-    // quarters of it. A response for a URL that is not fetched again would otherwise stay for as long as the agent does.
-    // NB: A response body that is a mapped file costs a mapping, while the kernel can drop its pages and read them again,
-    //     so those are limited by count. The memory of all else, which every entry has some of, is limited by size.
-    void evict_until_within_limits()
-    {
-        if (!m_usage)
-            return;
-        bool too_many_bytes = m_usage->bytes_in_memory > bytes_in_memory_limit;
-        bool too_many_mapped_bodies = m_usage->mapped_bodies > mapped_body_limit;
-        if (!too_many_bytes && !too_many_mapped_bodies)
-            return;
-
-        struct Candidate {
-            HTTP::MemoryCache* cache { nullptr };
-            HTTP::MemoryCache::EntryUse use;
-        };
-        Vector<Candidate> candidates;
-        for (auto const& it : m_cache) {
-            for (auto const& use : it.value->complete_entry_uses())
-                candidates.append({ .cache = it.value.ptr(), .use = use });
-        }
-        quick_sort(candidates, [](auto const& a, auto const& b) { return a.use.last_use < b.use.last_use; });
-
-        for (auto const& candidate : candidates) {
-            too_many_bytes = too_many_bytes && m_usage->bytes_in_memory > bytes_in_memory_limit / 4 * 3;
-            too_many_mapped_bodies = too_many_mapped_bodies && m_usage->mapped_bodies > mapped_body_limit / 4 * 3;
-            if (!too_many_bytes && !too_many_mapped_bodies)
-                break;
-            if (too_many_bytes || (candidate.use.body_is_mapped && too_many_mapped_bodies))
-                candidate.cache->evict_complete_entry(candidate.use.cache_key, candidate.use.vary_key);
-        }
-
-        // NB: A fetch that is still running may hold a partition, which must then stay the one for its key.
-        m_cache.remove_all_matching([](auto const&, auto const& cache) { return cache->is_empty() && cache->ref_count() == 1; });
-    }
-
-private:
-    static constexpr size_t bytes_in_memory_limit = 16 * MiB;
-    static constexpr size_t largest_body_in_memory = bytes_in_memory_limit / 4;
-    static constexpr size_t mapped_body_limit = 1024;
-
-    RefPtr<HTTP::MemoryCacheUsage> m_usage;
-    HashMap<Utf16String, NonnullRefPtr<HTTP::MemoryCache>> m_cache;
-};
+static void append_header_from_ffi(void* header_list, ReadonlyBytes name, ReadonlyBytes value)
+{
+    static_cast<HTTP::HeaderList*>(header_list)->append_with_normalized_name({ ByteString { name }, ByteString { value } });
+}
 
 // https://fetch.spec.whatwg.org/#determine-the-http-cache-partition
 Optional<Utf16String> determine_the_http_cache_partition(Infrastructure::Request const& request)
@@ -292,28 +207,24 @@ static RefPtr<Infrastructure::Response> select_response_from_cache(Utf16String c
     if (request.mode() == Infrastructure::Request::Mode::Navigate)
         return {};
 
-    auto memory_cache = HTTPCache::the().find(http_cache);
-    if (!memory_cache)
-        return {};
-
-    auto cache_entry = memory_cache->open_entry(request.current_url(), request.method(), request.header_list(), request.cache_mode());
-    if (!cache_entry.has_value())
-        return {};
-
     auto response = Infrastructure::Response::create();
+    auto url = request.current_url().serialize(URL::ExcludeFragment::Yes);
+    RustFFI::FfiStoredResponse cache_entry {};
+    if (!RustFFI::fetch_http_cache_open_entry(http_cache.raw_identity(), url.bytes(), request.method().bytes(), lend_to_ffi(request.header_list()).span(), to_underlying(request.cache_mode()), &cache_entry, response->header_list().ptr(), append_header_from_ffi))
+        return {};
+
     response->url_list().append(request.current_url());
     response->set_method(request.method());
 
-    response->set_status(cache_entry->status_code);
-    response->set_status_message(cache_entry->reason_phrase);
-    response->set_header_list(cache_entry->response_headers);
+    response->set_status(cache_entry.status_code);
+    response->set_status_message(ByteString { cache_entry.reason_phrase });
 
-    response->set_body(Infrastructure::ResponseBody::from_bytes(cache_entry->response_body));
+    response->set_body(Infrastructure::ResponseBody::from_bytes(*static_cast<Core::ImmutableBytes const*>(cache_entry.body)));
 
     return response;
 }
 
-static RefPtr<HTTP::MemoryCache> store_response_in_cache(Utf16String const& http_cache, Infrastructure::Request const& request, Infrastructure::Response const& response)
+static RustFFI::HttpCachePartition* store_response_in_cache(Utf16String const& http_cache, Infrastructure::Request const& request, Infrastructure::Response const& response)
 {
     if (!g_http_memory_cache_enabled)
         return nullptr;
@@ -322,13 +233,14 @@ static RefPtr<HTTP::MemoryCache> store_response_in_cache(Utf16String const& http
     if (bypasses_http_memory_cache(request.current_url()))
         return nullptr;
 
-    return HTTPCache::the().create_entry(http_cache, request, response);
+    auto url = request.current_url().serialize(URL::ExcludeFragment::Yes);
+    return RustFFI::fetch_http_cache_create_entry(http_cache.raw_identity(), url.bytes(), request.method().bytes(), lend_to_ffi(request.header_list()).span(), request.request_time().nanoseconds_since_epoch(), response.status(), response.status_message().bytes(), lend_to_ffi(response.header_list()).span());
 }
 
 static void invalidate_stored_responses(Utf16String const& http_cache, URL::URL const& url)
 {
-    if (auto memory_cache = HTTPCache::the().find(http_cache))
-        memory_cache->invalidate(url);
+    auto serialized_url = url.serialize(URL::ExcludeFragment::Yes);
+    RustFFI::fetch_http_cache_invalidate(http_cache.raw_identity(), serialized_url.bytes());
 }
 
 static ContentSecurityPolicy::ViolationReporter engine_violation_reporter(Engine::FetchEngineRecord& engine_record, NonnullRefPtr<Infrastructure::Request> request)
@@ -2782,11 +2694,11 @@ NonnullRefPtr<PendingResponse> nonstandard_resource_loader_file_or_http_network_
 
         // NB: HTTP-network-or-cache fetch's "Store httpRequest and forwardResponse in httpCache" runs here, as the
         //     headers arrive, so that the entry exists before the end of the body finalizes it.
-        RefPtr<HTTP::MemoryCache> memory_cache;
+        RustFFI::HttpCachePartition* memory_cache = nullptr;
         if (http_cache.has_value())
             memory_cache = store_response_in_cache(*http_cache, *request, *response);
 
-        body_pump->set_response(response, move(memory_cache));
+        body_pump->set_response(response, memory_cache);
 
         // 14. Set response’s body to a new body whose stream is stream.
         // NB: The stream is made from the channel when the body's view is made.
@@ -3436,22 +3348,22 @@ bool http_memory_cache_enabled()
 
 size_t http_memory_cache_partition_count_for_testing()
 {
-    return HTTPCache::the().partition_count();
+    return RustFFI::fetch_http_cache_partition_count();
 }
 
 bool http_memory_cache_can_hold_body_in_memory(size_t size)
 {
-    return HTTPCache::can_hold_body_in_memory(size);
+    return RustFFI::fetch_http_cache_can_hold_body_in_memory(size);
 }
 
 void evict_http_memory_cache_entries_over_limits()
 {
-    HTTPCache::the().evict_until_within_limits();
+    RustFFI::fetch_http_cache_evict_until_within_limits();
 }
 
 void clear_http_memory_cache_entries()
 {
-    HTTPCache::the().clear_cache();
+    RustFFI::fetch_http_cache_clear();
 }
 
 }

@@ -10,7 +10,6 @@
 #include <AK/Time.h>
 #include <AK/Types.h>
 #include <LibHTTP/Cache/CacheKey.h>
-#include <LibHTTP/Cache/CacheMode.h>
 #include <LibHTTP/Forward.h>
 #include <LibHTTP/HeaderList.h>
 #include <LibURL/Forward.h>
@@ -29,12 +28,9 @@ constexpr inline size_t MAXIMUM_VARY_FIELD_COUNT = 32;
 i64 compute_maximum_disk_cache_size(u64 free_bytes, u64 limit_maximum_disk_cache_size = DEFAULT_MAXIMUM_DISK_CACHE_SIZE);
 
 String serialize_url_for_cache_storage(URL::URL const&);
-CacheKey create_cache_key(StringView url, StringView method);
 Optional<CacheDigest> create_vary_key(HeaderList const& request_headers, HeaderList const& response_headers);
 
 bool is_cacheable(StringView method, HeaderList const&);
-bool has_preconditions(HeaderList const& request_headers);
-bool request_permits_stale_responses(CacheMode, HeaderList const& request_headers);
 bool is_cacheable(u32 status_code, HeaderList const&);
 NonnullRefPtr<HeaderList> remove_connection_specific_fields(HeaderList const&);
 
