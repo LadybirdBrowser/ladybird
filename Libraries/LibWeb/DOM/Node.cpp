@@ -146,7 +146,6 @@
 #include <LibWeb/UIEvents/UIEvent.h>
 #include <LibWeb/WebExtensions/ContentScripts.h>
 #include <LibWeb/WebIDL/CallbackType.h>
-#include <LibWeb/XLink/AttributeNames.h>
 #include <LibWebCommon/ContentSecurityPolicy/Directives/Names.h>
 #include <LibWebCommon/ContentSecurityPolicy/PolicyList.h>
 #include <LibWebCommon/HTML/PolicyContainers.h>

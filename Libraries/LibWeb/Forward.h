@@ -444,12 +444,6 @@ enum class HistoryAction : u8;
 
 }
 
-namespace Web::EncryptedMediaExtensions {
-
-class MediaKeySystemAccess;
-
-}
-
 namespace Web::EventTiming {
 
 class PerformanceEventTiming;
