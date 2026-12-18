@@ -244,6 +244,8 @@ fn runtime_layout() -> RuntimeLayout {
         utf16_short_string_flag: ak::SHORT_STRING_FLAG as u8,
         utf16_short_string_byte_count_shift: ak::SHORT_STRING_BYTE_COUNT_SHIFT as u8,
         utf16_static_string_tag: ak::STATIC_STRING_TAG as u8,
+        // NB: Filled in by runtime_info().
+        utf16_static_string_data: 0,
         utf16_string_data_flags: offset(offset_of!(ak::Utf16StringDataHeader, flags)),
         utf16_string_data_has_utf16_storage: ak::HAS_UTF16_STORAGE,
         utf16_string_data_storage: offset(size_of::<ak::Utf16StringDataHeader>()),
@@ -496,6 +498,7 @@ pub fn runtime_info(
     layout.keyed_lookup_cache_prototype_chain_validity = keyed_lookup_cache.prototype_chain_validity;
     layout.keyed_lookup_cache_new_shape = keyed_lookup_cache.new_shape;
     layout.single_ascii_character_strings = vm.single_ascii_character_strings_address();
+    layout.utf16_static_string_data = ak::static_string_data_address().expose_provenance() as u64;
     layout.fly_string_cache = vm.fly_string_cache().as_ptr().expose_provenance() as u64;
     layout.key_concatenation_cache = vm.key_concatenation_cache().as_ptr().expose_provenance() as u64;
     layout.numeric_string_cache = vm.numeric_string_cache().as_ptr().expose_provenance() as u64;

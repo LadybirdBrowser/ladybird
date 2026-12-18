@@ -1355,6 +1355,7 @@ fn fake_object_layout() -> RuntimeLayout {
         utf16_short_string_flag: 1,
         utf16_short_string_byte_count_shift: 2,
         utf16_static_string_tag: 0x81,
+        utf16_static_string_data: 0,
         utf16_string_data_flags: 16,
         utf16_string_data_has_utf16_storage: 1,
         utf16_string_data_storage: 24,
@@ -3994,6 +3995,41 @@ fn get_by_value_of_string_characters() {
     assert_eq!(get(wide, value::int32(2)), character(b'y'));
     // Characters beyond ASCII take the slow path.
     assert_eq!(get(wide, value::int32(1)), MARKER);
+    // Static strings have their data in the table of static strings, at the offset above their tag byte. Without the
+    // table, they take the slow path.
+    let units: Vec<u16> = "blockquote".encode_utf16().collect();
+    let table = fake_string_data(&units, false) - 3 * 8;
+    let static_string = with_length(fake_string_with_storage(3 << 8 | 0x81, false), units.len() as u32);
+    let get_static = |index: u64, table: u64| {
+        let program = assemble(|_| {
+            vec![
+                Instruction::Enter,
+                Instruction::GetByValue {
+                    keyed_feedback: 0,
+                    dst: r(5),
+                    base: argument(0),
+                    property: argument(1),
+                    cache: 0,
+                },
+                Instruction::Return { value: r(5) },
+            ]
+        });
+        let (result, _) = run_program_with_snapshot(
+            &program,
+            &[static_string, index],
+            |snapshot| {
+                snapshot.runtime.layout.single_ascii_character_strings = characters.as_ptr() as u64;
+                snapshot.runtime.layout.utf16_static_string_data = table;
+            },
+            |_| {},
+        );
+        assert_eq!(result.status, RETURNED);
+        result.value
+    };
+    assert_eq!(get_static(value::int32(0), table), character(b'b'));
+    assert_eq!(get_static(value::int32(9), table), character(b'e'));
+    assert_eq!(get_static(value::int32(10), table), MARKER);
+    assert_eq!(get_static(value::int32(0), 0), MARKER);
     // So do strings without storage, deferred ones, and other keys.
     assert_eq!(
         get(with_length(fake_string_with_storage(0, false), 1), value::int32(0)),
