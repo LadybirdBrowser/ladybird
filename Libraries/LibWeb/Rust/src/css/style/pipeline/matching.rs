@@ -463,9 +463,7 @@ impl<'a> Matcher<'a> {
             .shadow_root_of(node)
             .and_then(|shadow_root| state.scope_by_root.get(shadow_root))
             .filter(|&inner| inner != scope);
-        if let Some(inner_scope) = inner_scope
-            && !revalidation
-        {
+        if let Some(inner_scope) = inner_scope {
             let reach = Reach {
                 scope: inner_scope,
                 family: Family::Host,
