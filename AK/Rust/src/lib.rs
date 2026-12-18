@@ -1362,6 +1362,13 @@ fn static_string_data() -> &'static [u32; static_fly_strings::UTF16_STATIC_STRIN
     return &static_fly_strings::UTF16_STATIC_STRING_DATA.0;
 }
 
+/// The address of the table of the data of every static string, for code that reads strings by hand. The data of the
+/// static string with the raw word `raw` is at this address plus `(raw >> STATIC_STRING_OFFSET_SHIFT) * 8`, and has the
+/// layout of the data of a long string.
+pub fn static_string_data_address() -> *const u8 {
+    static_string_data().as_ptr().cast()
+}
+
 /// The header of the data of a static string, which has the layout of the data of a long string.
 // NB: This is out of line, so that code that reads a string stays as small as it was without static strings.
 #[cold]
