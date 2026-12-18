@@ -132,7 +132,8 @@ pub struct JSImportMetaPropertySink {
 #[repr(C)]
 pub struct JSVmHostHooks {
     /// HostEnsureCanAddPrivateElement ( O ): a throw completion keeps the private element from being added to the object.
-    /// The runtime's own completes normally.
+    /// The runtime's own completes normally. Only objects of classes with JS_HOST_CLASS_IS_PLATFORM_OBJECT can be refused,
+    /// and always or never: the runtime may not ask for others.
     pub ensure_can_add_private_element:
         Option<unsafe extern "C" fn(data: *mut c_void, vm: *mut JSVM, object: *mut JSObject) -> JSCompletion>,
     /// HostEnsureCanCompileStrings: a throw completion keeps the strings from being compiled. The runtime's own

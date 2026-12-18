@@ -21,6 +21,7 @@ use crate::code::Dependency;
 use crate::code::Repr;
 use crate::ir::BranchCondition;
 use crate::ir::Comparison;
+use crate::ir::FrameField;
 use crate::ir::NodeId;
 use crate::ir::Op;
 use ak::ZoneVec;
@@ -76,6 +77,43 @@ impl<'a> GraphBuilder<'a, '_> {
             Some(Repr::Bool),
         );
         self.branch_to_slow_path(&mut slow_paths, BranchCondition::Bool, &[stored], true);
+        self.join_slow_paths(slow_paths, None);
+        Ok(Flow::Continue)
+    }
+
+    /// Builds `DefineField` (`Handling::Expanded`): additions the cache has
+    /// for objects.
+    pub(super) fn build_define_field(&mut self, instruction: &Instruction) -> Result<Flow, CompileFailure> {
+        let Instruction::DefineField {
+            object,
+            value,
+            has_fixed_name,
+            cache,
+            ..
+        } = *instruction
+        else {
+            unreachable!("only DefineField is built here");
+        };
+        let mut slow_paths = self.start_slow_paths(None)?;
+        let object = self.read(object)?;
+        let value = self.read(value)?;
+        let executable = self.function.index;
+        let defined = if has_fixed_name {
+            let pc = self.function.pc;
+            let op = Op::ProbePropertyStore {
+                executable,
+                pc,
+                cache,
+                property: u32::MAX,
+            };
+            self.emit(op, &[object, value], Some(Repr::Bool))
+        } else {
+            let constructor = self.frame_field(FrameField::Function)?;
+            let constructor = self.emit(Op::BoxCell, &[constructor], Some(Repr::Tagged));
+            let op = Op::ProbeFieldDefinition { executable, cache };
+            self.emit(op, &[object, constructor, value], Some(Repr::Bool))
+        };
+        self.branch_to_slow_path(&mut slow_paths, BranchCondition::Bool, &[defined], true);
         self.join_slow_paths(slow_paths, None);
         Ok(Flow::Continue)
     }

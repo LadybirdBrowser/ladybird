@@ -101,13 +101,23 @@ pub(super) struct InlineCall<'a> {
     /// Interpreter stack bytes of this callee's frame and those of the
     /// inlined calls it is in.
     pub frame_bytes: u64,
-    /// Whether the call is a construct, whose result is `this`.
-    pub construct: bool,
+    /// For a construct, whose result is `this`: what it does. `this` of a
+    /// derived constructor starts empty, and super() binds it.
+    pub construct: Option<ConstructTarget>,
     /// The new target of a construct.
     pub new_target: Option<CellId>,
-    /// For a construct of a derived constructor: what it does (see
-    /// `ConstructTarget`). Its `this` starts empty, and super() binds it.
-    pub derived_construct: Option<ConstructTarget>,
+}
+
+impl InlineCall<'_> {
+    /// What the call does if it is a construct of a base constructor.
+    pub fn base_construct(&self) -> Option<ConstructTarget> {
+        self.construct.filter(|construct| construct.super_constructor.is_none())
+    }
+
+    /// What the call does if it is a construct of a derived constructor.
+    pub fn derived_construct(&self) -> Option<ConstructTarget> {
+        self.construct.filter(|construct| construct.super_constructor.is_some())
+    }
 }
 
 /// The callbacks a call site passed to the builtin it called, which it calls
@@ -1749,7 +1759,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
     /// constructor: its [[Prototype]], which stays the same while its shape
     /// does.
     pub(super) fn try_build_super_constructor(&mut self, dst: Operand) -> Result<bool, CompileFailure> {
-        let Some(construct) = self.function.inline.as_ref().and_then(|call| call.derived_construct) else {
+        let Some(construct) = self.function.inline.as_ref().and_then(InlineCall::derived_construct) else {
             return Ok(false);
         };
         let (function, target) = self.derived_construct_function(&construct)?;
@@ -1802,7 +1812,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
     /// as the new target. Its result is `this`, which `BindThisFromSuperCall`
     /// binds (see `try_build_bind_this_from_super_call()`).
     pub(super) fn try_inline_super_call(&mut self, instruction: &Instruction) -> Result<Option<Flow>, CompileFailure> {
-        let Some(construct) = self.function.inline.as_ref().and_then(|call| call.derived_construct) else {
+        let Some(construct) = self.function.inline.as_ref().and_then(InlineCall::derived_construct) else {
             return Ok(None);
         };
         let (dst, super_constructor, arguments, argument_count, forwarded) = match instruction {
@@ -1928,7 +1938,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             .function
             .inline
             .as_ref()
-            .and_then(|call| call.derived_construct)
+            .and_then(InlineCall::derived_construct)
             .is_none()
             || !self.may_speculate(ExitKind::BadShape)
         {
@@ -2006,7 +2016,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             .function
             .inline
             .as_ref()
-            .and_then(|call| call.derived_construct)
+            .and_then(InlineCall::derived_construct)
             .is_none()
             || !self.function.executable.has_instance_elements
         {
@@ -2045,7 +2055,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             .function
             .inline
             .as_ref()
-            .and_then(|call| call.derived_construct)
+            .and_then(InlineCall::derived_construct)
             .is_none()
         {
             return Ok(false);
@@ -2130,10 +2140,8 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
 
     /// `this` of an inlined construct of `function`: the object its
     /// construct creates, a plain object of the prototype in its
-    /// "prototype", which must still be the one it was at compile time,
-    /// with the `fields` of the base constructor (see
-    /// `ExecutableSnapshot::literal_instance_fields`).
-    fn construct_this(&mut self, function: CellId, construct: &ConstructTarget, fields: &[(u32, u64)]) -> NodeId {
+    /// "prototype", which must still be the one it was at compile time.
+    fn construct_this(&mut self, function: CellId, construct: &ConstructTarget) -> NodeId {
         // 10.1.13 OrdinaryCreateFromConstructor ( constructor, intrinsicDefaultProto [ , internalSlotsList ] ), https://tc39.es/ecma262/#sec-ordinarycreatefromconstructor
         let constructor = self.boxed_object(function);
         let constructor = self.constant(constructor);
@@ -2146,24 +2154,15 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         );
         self.load_constant_named(constructor, construct.prototype_offset, construct.prototype);
         self.embed(construct.this_shape);
-        let property_count = fields.iter().map(|(offset, _)| offset + 1).max().unwrap_or(0);
-        let this = self.emit(
+        self.emit(
             Op::AllocateObject {
                 shape: construct.this_shape,
-                property_count,
-                reserve: construct.reserve.max(property_count),
+                property_count: 0,
+                reserve: construct.reserve,
             },
             &[],
             Some(Repr::Tagged),
-        );
-        // 10.2.2 [[Construct]] ( argumentsList, newTarget ), https://tc39.es/ecma262/#sec-ecmascript-function-objects-construct-argumentslist-newtarget
-        // 6.b. Let initializeResult be Completion(InitializeInstanceElements(thisArgument, F)).
-        // NB: The fields have literal values, so this cannot throw, and `this` has their shape already.
-        for &(offset, value) in fields {
-            let value = self.constant(value);
-            self.emit(Op::InitializeNamed { offset }, &[this, value], None);
-        }
-        this
+        )
     }
 
     /// The value of `value` for an inlined call.
@@ -2280,7 +2279,8 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         }
         let decoded =
             super::decoded_function(snapshot, callee_executable, &self.decoded[index as usize], self.work).ok()?;
-        let instruction_count = decoded.instructions.len();
+        let instruction_count =
+            crate::bytecode::inlined_instruction_count(decoded.instructions, &callee_executable.layout);
         let limits = snapshot.options.inlining;
         // NB: Builtins are always inlined (see the snapshot's inlining rules).
         // A call of a freshly allocated closure can eliminate the allocation as well as the call.
@@ -2334,10 +2334,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         }
         let qualifies = match kind {
             InlinedCallKind::Call => true,
-            InlinedCallKind::Construct => {
-                returns_no_object(&callee_function)
-                    && (!callee_executable.has_instance_elements || callee_executable.literal_instance_fields.is_some())
-            }
+            InlinedCallKind::Construct => returns_no_object(&callee_function),
             InlinedCallKind::DerivedConstruct => calls_super_once_before_returning(&callee_function, self.work),
         };
         qualifies.then_some(InlinableCallee {
@@ -2396,7 +2393,8 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             return Ok(None);
         }
         let function = callee_executable.function.expect("inlined callees have a function");
-        let instruction_count = callee_function.instructions.len();
+        let instruction_count =
+            crate::bytecode::inlined_instruction_count(callee_function.instructions, &callee_executable.layout);
 
         // NB: Bind `this` like the interpreter's inline calls do.
         let receiver = if construct.is_some() {
@@ -2462,11 +2460,9 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         }
         // NB: super() creates `this` of a derived constructor.
         let receiver = match &construct {
-            Some(construct) if derived_construct.is_none() => self.construct_this(
-                new_target.unwrap_or(function.function),
-                construct,
-                &self.snapshot[callee_executable.literal_instance_fields.unwrap_or_default()],
-            ),
+            Some(construct) if derived_construct.is_none() => {
+                self.construct_this(new_target.unwrap_or(function.function), construct)
+            }
             _ => receiver,
         };
         // NB: Arguments forwarded from the frame are as many as when the
@@ -2559,9 +2555,8 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             returns: ZoneVec::new_in(self.work),
             return_fresh_shapes: None,
             frame_bytes,
-            construct: construct.is_some(),
+            construct,
             new_target: construct.map(|_| new_target.unwrap_or(function.function)),
-            derived_construct,
         });
 
         // NB: Charge the callee before its nested calls can spend the same budget.
@@ -2606,12 +2601,12 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         empty_is_undefined: bool,
     ) -> Result<Flow, CompileFailure> {
         let call = self.function.inline.as_ref().expect("returns from inlined callees");
-        let construct_this = if call.derived_construct.is_some() {
+        let construct_this = if call.derived_construct().is_some() {
             // NB: The callee returns undefined only, once super() bound `this` (see
             //     `calls_super_once_before_returning()`), so the result is always `this`.
             Some(self.read(Operand::from_raw(THIS_VALUE_REGISTER))?)
         } else {
-            call.construct.then_some(call.this)
+            call.construct.map(|_| call.this)
         };
         let value = if let Some(this) = construct_this {
             // 10.2.2 [[Construct]] ( argumentsList, newTarget ), https://tc39.es/ecma262/#sec-ecmascript-function-objects-construct-argumentslist-newtarget

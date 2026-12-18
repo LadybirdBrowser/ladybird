@@ -649,7 +649,9 @@ impl Op<'_> {
                 .with_properties(P::reading(Locations::HOST_FIELDS)),
             // NB: Additions may grow the object's storage.
             Op::ProbePropertyStore { .. } => OpInfo::pure(I::TAGGED_2).with_properties(P::STORE_PROBE),
-            Op::ProbeKeyedStore { .. } => OpInfo::pure(I::TAGGED_3).with_properties(P::STORE_PROBE),
+            Op::ProbeKeyedStore { .. } | Op::ProbeFieldDefinition { .. } => {
+                OpInfo::pure(I::TAGGED_3).with_properties(P::STORE_PROBE)
+            }
             // NB: Global variables are properties of the global object and
             //     bindings of the global declarative environment.
             Op::ProbeGlobalCache { .. } => OpInfo::pure(I::POINTER_2).with_properties(P::reading(Locations::ALL)),

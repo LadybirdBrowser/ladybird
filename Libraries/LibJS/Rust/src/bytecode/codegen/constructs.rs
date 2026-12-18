@@ -17,6 +17,9 @@ use crate::ast::Name;
 use crate::ast::SyntaxTree;
 use crate::ast::UnaryOp;
 use crate::bytecode::constant_fold::constant_to_string;
+use crate::bytecode::executable_data::InstanceElements;
+use crate::bytecode::executable_data::InstanceField;
+use crate::bytecode::executable_data::InstanceFieldValue;
 use crate::bytecode::executable_data::PendingClassBlueprint;
 use crate::bytecode::executable_data::PendingClassElement;
 use crate::bytecode::executable_data::PendingLiteralValue;
@@ -244,6 +247,7 @@ impl Generator<'_> {
 
         let mut element_keys = Vec::new();
         let mut class_elements = Vec::with_capacity(data.elements.len());
+        let mut instance_elements = InstanceElements::default();
         for (index, element) in data.elements.iter().enumerate() {
             let first_element_row = row;
             row = element.index() + 1;
@@ -259,14 +263,19 @@ impl Generator<'_> {
                 }
                 element_keys.push(operand);
             }
-            class_elements.push(self.pending_class_element(element_data));
+            let class_element = self.pending_class_element(element_data);
+            // NB: BindThisFromSuperCall adds the elements of derived classes.
+            if super_class.is_none() {
+                note_instance_element(&mut instance_elements, &class_element);
+            }
+            class_elements.push(class_element);
         }
 
         let constructor_row = match data.constructor {
             Some(constructor) => tree.node_b(constructor),
             None => tree.extra_at(tree.node_b(class) + 4),
         };
-        let constructor_sfd_index = self.register_function_of_class(constructor_row);
+        let constructor_sfd_index = self.register_class_constructor(constructor_row, instance_elements);
         let blueprint_index = u32_from_usize(self.class_blueprints.len());
         self.class_blueprints.push(PendingClassBlueprint {
             name: data.name.map(|name| ak::Utf16String::from(tree.name_text(name))),
@@ -398,6 +407,77 @@ impl Generator<'_> {
             shared_function_data_index,
             literal_value,
         }
+    }
+
+    // 7.3.34 InitializeInstanceElements ( O, constructor ), https://tc39.es/ecma262/#sec-initializeinstanceelements
+    /// The running function is the constructor.
+    pub(super) fn initialize_instance_elements(&mut self, object: Operand, elements: &InstanceElements) {
+        // 1. Let methods be the value of constructor.[[PrivateMethods]].
+        // 2. For each PrivateElement method of methods, do
+        if elements.has_private_methods {
+            // a. Perform ? PrivateMethodOrAccessorAdd(O, method).
+            self.put(op::AddPrivateMethods { object });
+        }
+
+        // 3. Let fields be the value of constructor.[[Fields]].
+        // 4. For each element fieldRecord of fields, do
+        for (index, field) in elements.fields.iter().enumerate() {
+            // a. Perform ? DefineField(O, fieldRecord).
+            self.define_field(object, u32_from_usize(index), field);
+        }
+
+        // 5. Return unused.
+    }
+
+    // 7.3.33 DefineField ( receiver, fieldRecord ), https://tc39.es/ecma262/#sec-definefield
+    fn define_field(&mut self, receiver: Operand, index: u32, field: &InstanceField) {
+        // 1. Let fieldName be fieldRecord.[[Name]].
+        // NB: The instructions below find it at the index.
+
+        // 2. Let initializer be fieldRecord.[[Initializer]].
+        let first_temporary = self.next_temporary();
+        let init_value = match &field.value {
+            // 3. If initializer is not empty, then
+            //    a. Let initValue be ? Call(initializer, receiver).
+            InstanceFieldValue::ResultOfInitializer => {
+                let dst = self.temporary();
+                self.put(op::CallFieldInitializer {
+                    dst,
+                    object: receiver,
+                    index,
+                });
+                dst
+            }
+            InstanceFieldValue::Literal(PendingLiteralValue::Number(number)) => {
+                self.context.constants.add_number(*number)
+            }
+            InstanceFieldValue::Literal(PendingLiteralValue::Boolean(value)) => {
+                self.context.constants.add_boolean(*value)
+            }
+            InstanceFieldValue::Literal(PendingLiteralValue::Null) => self.context.constants.add_null(),
+            InstanceFieldValue::Literal(PendingLiteralValue::String(string)) => {
+                self.context.constants.add_string(string.clone())
+            }
+            // 4. Else, let initValue be undefined.
+            InstanceFieldValue::Undefined => self.context.constants.add_undefined(),
+        };
+
+        // 5. If fieldName is a Private Name, then
+        //    a. Perform ? PrivateFieldAdd(receiver, fieldName, initValue).
+        // 6. Else,
+        //    a. Assert: IsPropertyKey(fieldName) is true.
+        //    b. Perform ? CreateDataPropertyOrThrow(receiver, fieldName, initValue).
+        let cache = self.next_property_lookup_cache();
+        self.put(op::DefineField {
+            object: receiver,
+            index,
+            value: init_value,
+            has_fixed_name: field.has_fixed_name,
+            cache,
+        });
+        self.release_temporaries_from(first_temporary);
+
+        // 7. Return unused.
     }
 
     /// The initializer of a field, which runs as a function of its own. Its rows come after the rows of the key.
@@ -1811,6 +1891,26 @@ impl Generator<'_> {
         self.release_held_registers(held);
         Ok(())
     }
+}
+
+/// Adds `element`, the next element of a class, to what the constructor of the class adds to `this`, if it does.
+fn note_instance_element(instance_elements: &mut InstanceElements, element: &PendingClassElement) {
+    if element.is_static {
+        return;
+    }
+    if element.kind != ClassElementKind::Field {
+        instance_elements.has_private_methods |= element.is_private;
+        return;
+    }
+    let value = match &element.literal_value {
+        Some(value) => InstanceFieldValue::Literal(value.clone()),
+        None if element.shared_function_data_index.is_some() => InstanceFieldValue::ResultOfInitializer,
+        None => InstanceFieldValue::Undefined,
+    };
+    instance_elements.fields.push(InstanceField {
+        has_fixed_name: element.identifier.is_some() && !element.is_private,
+        value,
+    });
 }
 
 /// The value of an initializer of a field that is a literal.

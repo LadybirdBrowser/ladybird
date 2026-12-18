@@ -24,15 +24,17 @@ block0:
   [  44] End value:reg5
 
 
-C$16234245
+C$f7dce27b postfix-increment-private-member.js:1:1
   Registers: 5
   Blocks:    1
   Constants:
-    [0] = Undefined
+    [0] = Int32(0)
+    [1] = Undefined
 
 block0:
   [   0] Enter
-  [   1] End value:Undefined
+  [   1] DefineField object:this, index:0, value:Int32(0), has_fixed_name:false
+  [   b] End value:Undefined
 
 
 nextId$f48e49a6 postfix-increment-private-member.js:4:9

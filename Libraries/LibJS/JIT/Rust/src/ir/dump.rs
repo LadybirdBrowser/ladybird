@@ -515,6 +515,7 @@ fn write_op(f: &mut fmt::Formatter<'_>, layout: &FrameLayout, op: &Op, inputs: &
         Op::ProbePropertyCache { executable, cache, .. }
         | Op::ProbeKeyedCache { executable, cache }
         | Op::ProbeKeyedStore { executable, cache }
+        | Op::ProbeFieldDefinition { executable, cache }
         | Op::ProbePropertyStore { executable, cache, .. } => {
             if *executable == 0 {
                 inputs.after(f, format_args!("{name} cache {cache}"))

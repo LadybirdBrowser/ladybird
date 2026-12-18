@@ -135,11 +135,62 @@ impl PrecompiledFunction {
 }
 
 /// The value of a field whose initializer is a literal.
+#[derive(Clone)]
 pub enum PendingLiteralValue {
     Number(f64),
     Boolean(bool),
     Null,
     String(Utf16String),
+}
+
+impl PendingLiteralValue {
+    fn external_memory_size(&self) -> usize {
+        match self {
+            Self::String(string) => utf16_string_memory_size(string),
+            _ => 0,
+        }
+    }
+}
+
+/// The value that an instance field of a class starts with.
+pub enum InstanceFieldValue {
+    Undefined,
+    Literal(PendingLiteralValue),
+    /// The initializer, a function of its own, returns the value.
+    ResultOfInitializer,
+}
+
+/// An instance field of a class, in the order of [[Fields]] of the constructor.
+pub struct InstanceField {
+    /// Whether the field has the same name for every evaluation of the class, unlike computed and private names.
+    pub has_fixed_name: bool,
+    pub value: InstanceFieldValue,
+}
+
+/// What the code of a class constructor adds to `this`.
+#[derive(Default)]
+pub struct InstanceElements {
+    pub has_private_methods: bool,
+    pub fields: Vec<InstanceField>,
+}
+
+impl InstanceElements {
+    pub fn is_empty(&self) -> bool {
+        !self.has_private_methods && self.fields.is_empty()
+    }
+
+    pub fn memory_size(&self) -> usize {
+        size_of::<Self>()
+            + self.fields.capacity() * size_of::<InstanceField>()
+            + self
+                .fields
+                .iter()
+                .map(|field| match &field.value {
+                    InstanceFieldValue::Literal(value) => value.external_memory_size(),
+                    _ => 0,
+                })
+                .sum::<usize>()
+    }
 }
 
 pub struct PendingClassElement {
@@ -171,10 +222,10 @@ impl PendingClassBlueprint {
                 .elements
                 .iter()
                 .map(|element| {
-                    let literal_size = match &element.literal_value {
-                        Some(PendingLiteralValue::String(string)) => utf16_string_memory_size(string),
-                        _ => 0,
-                    };
+                    let literal_size = element
+                        .literal_value
+                        .as_ref()
+                        .map_or(0, PendingLiteralValue::external_memory_size);
                     string_size(&element.identifier) + literal_size
                 })
                 .sum::<usize>()

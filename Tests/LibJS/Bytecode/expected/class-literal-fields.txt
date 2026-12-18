@@ -46,15 +46,27 @@ block0:
   [  23] Return value:reg5
 
 
-A$5e284e97
-  Registers: 5
+A$7a4adf45 class-literal-fields.js:2:5
+  Registers: 6
   Blocks:    1
   Constants:
-    [0] = Undefined
+    [0] = Int32(42)
+    [1] = Int32(-1)
+    [2] = Bool(true)
+    [3] = Null
+    [4] = String("hi")
+    [5] = Undefined
 
 block0:
   [   0] Enter
-  [   1] End value:Undefined
+  [   1] DefineField object:this, index:0, value:Int32(42), has_fixed_name:true
+  [   b] DefineField object:this, index:1, value:Int32(-1), has_fixed_name:true
+  [  15] DefineField object:this, index:2, value:Bool(true), has_fixed_name:true
+  [  1f] DefineField object:this, index:3, value:Null, has_fixed_name:true
+  [  29] DefineField object:this, index:4, value:String("hi"), has_fixed_name:true
+  [  33] CallFieldInitializer dst:reg5, object:this, index:5
+  [  3a] DefineField object:this, index:5, value:reg5, has_fixed_name:true
+  [  44] End value:Undefined
 
 
 field$a1a4da9a class-literal-fields.js:8:22

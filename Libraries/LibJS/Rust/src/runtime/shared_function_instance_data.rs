@@ -319,6 +319,7 @@ impl SharedFunctionInstanceData {
         let uses_this_from_environment = flags & function_flag::INSIGHT_THIS_FROM_ENVIRONMENT != 0;
         let source_text_offset = index.start[row];
         let source_text_length = index.end[row] - source_text_offset;
+        let uses_this = flags & function_flag::INSIGHT_USES_THIS != 0 || payload.instance_elements.is_some();
         let shared = vm.heap().allocate(|defer| {
             Self::new(
                 defer,
@@ -335,7 +336,7 @@ impl SharedFunctionInstanceData {
         shared.update_can_inline_call();
 
         // Set parsing insights that must be available before lazy compilation.
-        shared.set_uses_this(flags & function_flag::INSIGHT_USES_THIS != 0);
+        shared.set_uses_this(uses_this);
         shared.set_metadata_bit(
             asm_call_metadata::THIS_VALUE_NEEDS_ENVIRONMENT_RESOLUTION,
             uses_this_from_environment,

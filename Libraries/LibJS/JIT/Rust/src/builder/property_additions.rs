@@ -21,12 +21,14 @@
 
 use super::GraphBuilder;
 use super::caches::Action;
+use super::caches::CacheEntry;
 use super::caches::Holder;
 use crate::CompileFailure;
 use crate::bytecode::Operand;
 use crate::code::ExitKind;
 use crate::ir::NodeId;
 use crate::ir::Op;
+use crate::snapshot::CellId;
 use crate::snapshot::PropertyCacheEntryType;
 use ak::ZoneVec;
 
@@ -88,9 +90,87 @@ impl GraphBuilder<'_, '_> {
         src: Operand,
         cache: u32,
     ) -> Result<bool, CompileFailure> {
+        match self.cache_entries(cache) {
+            Some(entries) => self.try_build_addition(base, src, entries),
+            None => Ok(false),
+        }
+    }
+
+    /// Builds `DefineField` as the addition its constructor's inlined
+    /// construct is known to do (see `ConstructTarget::field_definitions`),
+    /// or like `try_build_add_named()`. Returns false, having built nothing
+    /// that matters, if it cannot.
+    pub(super) fn try_build_define_field(
+        &mut self,
+        object: Operand,
+        index: u32,
+        value: Operand,
+        cache: u32,
+    ) -> Result<bool, CompileFailure> {
+        let Some(call) = self.function.inline.as_ref() else {
+            return Ok(false);
+        };
+        let definitions = call
+            .base_construct()
+            .map(|construct| &self.snapshot[construct.field_definitions]);
+        if let Some(definition) = definitions.and_then(|definitions| definitions.get(index as usize)) {
+            let object = self.read(object)?;
+            if self.fresh_shape(object) == Some(definition.shape)
+                && self.try_reserve_properties(object, definition.offset + 1)
+            {
+                let value = self.read(value)?;
+                match definition.new_shape {
+                    Some(new_shape) => self.add_named(object, definition.offset, new_shape, value),
+                    None => self.store_named_holding(object, definition.offset, value, true),
+                }
+                return Ok(true);
+            }
+        }
+
         let Some(entries) = self.cache_entries(cache) else {
             return Ok(false);
         };
+        // NB: The entries of fields whose names differ between evaluations of the class have the constructor as their
+        //     key.
+        let Some(function) = self.function.executable.function else {
+            return Ok(false);
+        };
+        let constructor = crate::codegen::cell_encoding(self.runtime)
+            .value_of(function.function, self.runtime.shifted_is_cell_pattern);
+        let entries = ZoneVec::from_iter_in(
+            entries
+                .iter()
+                .copied()
+                .filter(|entry| entry.key.is_none_or(|(key, _)| key == constructor)),
+            self.work,
+        );
+        self.try_build_addition(object, value, entries.into_slice())
+    }
+
+    /// Adds the property at `offset` with `value` to `object`, which gets
+    /// `shape`.
+    fn add_named(&mut self, object: NodeId, offset: u32, shape: CellId, value: NodeId) {
+        self.embed(shape);
+        let address = self.cell_address(object);
+        self.emit(
+            Op::AddNamed {
+                offset,
+                shape,
+                property_count: offset + 1,
+            },
+            &[object, value, address],
+            None,
+        );
+    }
+
+    /// Builds the additions and writes of `entries` (see
+    /// `try_build_add_named()`).
+    fn try_build_addition(
+        &mut self,
+        base: Operand,
+        src: Operand,
+        entries: &[CacheEntry],
+    ) -> Result<bool, CompileFailure> {
         if !self.may_speculate(ExitKind::BadShape) {
             return Ok(false);
         }
@@ -135,17 +215,7 @@ impl GraphBuilder<'_, '_> {
                         if let Some((validity, valid)) = prototype_chain {
                             builder.check_prototype_chain(validity, valid);
                         }
-                        builder.embed(shape);
-                        let address = builder.cell_address(object);
-                        builder.emit(
-                            Op::AddNamed {
-                                offset,
-                                shape,
-                                property_count: offset + 1,
-                            },
-                            &[object, value, address],
-                            None,
-                        );
+                        builder.add_named(object, offset, shape, value);
                     }
                     Action::Set { offset, .. } => {
                         builder.store_named_holding(object, offset, value, entry.property_holds_data);

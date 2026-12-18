@@ -4543,6 +4543,56 @@ handler PutPrivateById(
     dispatch_next;
 }
 
+# Adds the [[PrivateMethods]] of the running class constructor to `object`.
+handler AddPrivateMethods(
+    object: Operand
+) @cold = call_slow_path(add_private_methods);
+
+# Calls the initializer of the field at `index` of the running class constructor, with `object` as `this`.
+handler CallFieldInitializer(
+    dst: out Operand,
+    object: Operand,
+    index: u32
+) @cold = call_slow_path(call_field_initializer);
+
+# Defines the field at `index` of the running class constructor on `object`. `has_fixed_name` says whether the field has
+# the same name for every evaluation of the class.
+handler DefineField(
+    object: in Operand,
+    index: u32,
+    value: in Operand,
+    has_fixed_name: bool,
+    cache: PropertyLookupCacheIndex
+) {
+    let slow = || @cold {
+        call_slow_path(define_field);
+    };
+
+    let slow_without_cache = || @cold {
+        call_slow_path(define_field);
+    };
+
+    guard let Value<Object>(receiver) = load(object) else slow;
+    guard let property_cache = load_keyed_property_lookup_cache(cache, slow_without_cache) else slow;
+    let shape = receiver.shape;
+    guard property_cache.shape == shape else slow;
+    assert(property_cache.entry_type == PROPERTY_LOOKUP_CACHE_ENTRY_TYPE_ADD_OWN_PROPERTY);
+    if extract_tag(property_cache.key) == IS_CELL_PATTERN {
+        let constructor: Environment = alias(exec_ctx.function);
+        guard property_cache.key is box_cell(constructor) else slow;
+        # The embedder has a say in what gets private elements.
+        guard receiver.flags lacks OBJECT_FLAG_IS_PLATFORM_OBJECT else slow;
+    }
+
+    # The helper installs the new shape and grows storage if necessary. Neither can collect garbage.
+    let entry: u64 = alias(property_cache);
+    let added: u64 = call_helper_with_two_arguments(asm_try_add_own_property, load(object), entry);
+    guard added != 0 else slow;
+    let slot: PropertyStorage = alias(added);
+    slot[0] = load(value);
+    dispatch_next;
+}
+
 # An initialized immutable binding keeps its value for the lifetime of this environment.
 handler GetImmutableBinding(
     value_feedback: ValueFeedbackIndex,

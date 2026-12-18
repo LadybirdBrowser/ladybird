@@ -27,8 +27,8 @@ use crate::bytecode::property_access::{
 use crate::gc::root::MarkedVec;
 use crate::interpreter::runtime_functions::{SlowPathControl, handle_asm_exception};
 use crate::interpreter::slow_paths::calls::{
-    ArgumentStorage, CallType, call_with_spread_of_rest_parameter, execute_call_with_arguments, record_callback,
-    super_call_with_arguments, throw_if_needed_for_call,
+    ArgumentStorage, CallType, call_with_spread_of_rest_parameter, execute_call_with_arguments, field_initializer,
+    record_callback, super_call_with_arguments, throw_if_needed_for_call,
 };
 use crate::interpreter::slow_paths::feedback::record_forwarded_call;
 use crate::interpreter::slow_paths::{self, throw_error};
@@ -272,16 +272,10 @@ fn push_construct_frame(
         vm.bind_this_in_inline_frame(function, callee_frame_ref, Value::from_object(this_argument));
 
         // b. Let initializeResult be Completion(InitializeInstanceElements(thisArgument, F)).
-        let initialize_result = this_argument.initialize_instance_elements(vm, function);
-
         // c. If initializeResult is an abrupt completion, then
-        if let Err(throw) = initialize_result {
-            // i. Remove calleeContext from the execution context stack and restore callerContext as the running execution context.
-            vm.unwind_inline_frame_for_exception();
-
-            // ii. Return ? initializeResult.
-            return Err(handle_asm_exception(vm, site.pc, throw.value()));
-        }
+        //    i. Remove calleeContext from the execution context stack and restore callerContext as the running execution context.
+        //    ii. Return ? initializeResult.
+        // NB: The bytecode of the constructor does this before anything else.
     }
 
     // 7. Let constructorEnv be the LexicalEnvironment of calleeContext.
@@ -714,6 +708,12 @@ pub unsafe extern "C" fn libjs_jit_call(vm: *const Vm, frame: *mut ExecutionCont
             let arguments = storage.values();
             let super_constructor = load(call.super_constructor);
             super_call_from_jit(vm, &site, call.call_feedback, super_constructor, &arguments)
+        }
+        _ if opcode == OpCode::CallFieldInitializer as u8 => {
+            let call = instruction!(CallFieldInitializer);
+            let site = site(call.dst, op::CallFieldInitializer::LENGTH);
+            let initializer = Value::from_object(field_initializer(vm, call.index));
+            call_from_jit_or_generic(vm, &site, initializer, load(call.object), &[], 0)
         }
         _ if opcode == OpCode::CallDirectEval as u8 => {
             let call = instruction!(CallDirectEval);
@@ -1183,10 +1183,6 @@ pub unsafe extern "C" fn libjs_jit_construct_this(
     // 2. Let kind be F.[[ConstructorKind]].
     // 3. If kind is base, then
     if function.constructor_kind() == ConstructorKind::Base {
-        // NB: InitializeInstanceElements runs in the constructor's frame, which the runtime pushes.
-        if function.has_class_data() && (function.private_methods_count() != 0 || function.fields_count() != 0) {
-            return declined;
-        }
         // a. Let thisArgument be ? OrdinaryCreateFromConstructor(newTarget, "%Object.prototype%").
         // NB: With room for the properties the constructor is known to add.
         let this_argument =

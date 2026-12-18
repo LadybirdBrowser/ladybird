@@ -10,6 +10,7 @@ use ak::ScopeGuard;
 use core::cell::Cell;
 use libjs_abi::ArgumentsKind;
 
+use super::property_access::running_class_constructor;
 use super::{ValueSlice, strict_at, throw_error};
 use crate::bytecode::executable::Executable;
 use crate::bytecode::feedback::call_feedback_flags;
@@ -36,7 +37,7 @@ use crate::runtime::bound_function::BoundFunction;
 use crate::runtime::class_construction::ClassHeritage;
 use crate::runtime::class_construction::class_proto_parent;
 use crate::runtime::class_construction::construct_class;
-use crate::runtime::class_field_definition::ClassElementName;
+use crate::runtime::class_field_definition::{ClassElementName, ClassFieldInitializer};
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::ecmascript_function_object::{
@@ -663,7 +664,7 @@ pub(crate) fn call_construct_impl(
         //     local keeps from happening (see `bytecode::flushing`).
         && let Some(executable) = function.bytecode_executable()
         && match function.constructor_kind() {
-            ConstructorKind::Base => !function.has_class_data(),
+            ConstructorKind::Base => true,
             ConstructorKind::Derived => executable.code().returns_object_from_super
                 && !function.shared_data().function_environment_has_this_binding(),
         }
@@ -849,12 +850,10 @@ pub(crate) fn super_call_with_arguments(
         && function.kind() == FunctionKind::Normal
         && super_constructor.is_constructor()
         && vm.is_in_current_realm(function.as_function_object_gc())
-        && match function.constructor_kind() {
-            ConstructorKind::Base => !function.has_class_data(),
-            // NB: The frame of such a derived constructor returns its this value for undefined (see
-            //     ExecutionContext::caller_is_derived_construct).
-            ConstructorKind::Derived => !function.shared_data().function_environment_has_this_binding(),
-        }
+        // NB: The frame of such a derived constructor returns its this value for undefined (see
+        //     ExecutionContext::caller_is_derived_construct).
+        && (function.constructor_kind() == ConstructorKind::Base
+            || !function.shared_data().function_environment_has_this_binding())
         // NB: Taken before anything allocates: a collection could flush the code of the function otherwise, which this
         //     local keeps from happening (see `bytecode::flushing`).
         && let Some(executable) = function.bytecode_executable()
@@ -981,6 +980,43 @@ fn bind_this_from_super_call_result(vm: &Vm, pc: u32, result: Gc<Object>) -> Opt
     None
 }
 
+/// Step 3.a of DefineField, for the field at an index of the running class constructor.
+pub fn call_field_initializer(
+    vm: &Vm,
+    pc: u32,
+    instruction: &op::CallFieldInitializer,
+    values: &mut op::CallFieldInitializerValues,
+) -> SlowPathControl {
+    let initializer = field_initializer(vm, instruction.index);
+    let return_pc = pc + op::CallFieldInitializer::LENGTH;
+    if try_push_call_frame(
+        vm,
+        pc,
+        initializer,
+        values.object,
+        &[],
+        return_pc,
+        instruction.dst.0.into(),
+    ) {
+        return start_inline_frame(vm);
+    }
+    values.dst = asm_try!(
+        vm,
+        pc,
+        execute_call_with_arguments(CallType::Call, vm, Value::from_object(initializer), values.object, &[])
+    );
+    SlowPathControl::continue_at(return_pc)
+}
+
+/// The initializer of the field at `index` of the running class constructor.
+pub(crate) fn field_initializer(vm: &Vm, index: u32) -> Gc<EcmascriptFunctionObject> {
+    let ClassFieldInitializer::Function(initializer) = running_class_constructor(vm).field(index as usize).initializer
+    else {
+        unreachable!("the field has an initializer to call");
+    };
+    initializer
+}
+
 /// Records the function a call of a builtin written in JavaScript passes it as its first argument, which the builtins
 /// that take callbacks call back, as the call site's forwarded call.
 pub(crate) fn record_callback(
@@ -1021,19 +1057,41 @@ pub fn try_inline_call(vm: &Vm, pc: u32, instruction: &op::Call, values: &op::Ca
         return false;
     };
 
-    if !callee_function.can_inline_call() || !vm.is_in_current_realm(callee_function.as_function_object_gc()) {
+    let return_pc = pc + instruction.length();
+    try_push_call_frame(
+        vm,
+        pc,
+        callee_function,
+        values.this_value,
+        arguments,
+        return_pc,
+        instruction.dst.0.into(),
+    )
+}
+
+/// Pushes an inline frame for a call at `pc` of `function`, if it can have one. Returns whether it did.
+fn try_push_call_frame(
+    vm: &Vm,
+    pc: u32,
+    function: Gc<EcmascriptFunctionObject>,
+    this_value: Value,
+    arguments: &[Value],
+    return_pc: u32,
+    dst: u32,
+) -> bool {
+    if !function.can_inline_call() || !vm.is_in_current_realm(function.as_function_object_gc()) {
         return false;
     }
 
     // NB: Stack traces show the caller at its program counter.
     vm.running_execution_context_ref().program_counter.set(pc);
     vm.push_inline_frame(
-        callee_function,
-        callee_function.inline_call_executable(),
+        function,
+        function.inline_call_executable(),
         arguments,
-        pc + instruction.length(),
-        instruction.dst.0.into(),
-        values.this_value,
+        return_pc,
+        dst,
+        this_value,
         None,
         false,
     )

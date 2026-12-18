@@ -11,6 +11,8 @@
 //! interpreter.flap. The input is the exact byte stream the interpreter
 //! executes: operands are flat slot indices, labels are absolute byte offsets.
 
+use super::FrameLayout;
+use super::SlotKind;
 use ak::Zone;
 use ak::ZoneVec;
 
@@ -212,6 +214,19 @@ pub fn inlining_size(instructions: &[DecodedInstruction]) -> usize {
         .count()
 }
 
+/// How many of the instructions of a callee with frames of `layout` count
+/// for the limits on inlining it: all but the definitions of fields with
+/// constant values, which are little more than a store each.
+pub fn inlined_instruction_count(instructions: &[DecodedInstruction], layout: &FrameLayout) -> usize {
+    instructions
+        .iter()
+        .filter(|decoded| match decoded.instruction {
+            Instruction::DefineField { value, .. } => !matches!(layout.slot_kind(value), SlotKind::Constant(_)),
+            _ => true,
+        })
+        .count()
+}
+
 impl Instruction<'_> {
     /// The property lookup cache whose entries compiled code speculates on
     /// for this instruction, as shape checks that exit with
@@ -224,7 +239,8 @@ impl Instruction<'_> {
             | Instruction::GetByValue { cache, .. }
             | Instruction::PutByValue { cache, .. }
             | Instruction::GetPrivateById { cache, .. }
-            | Instruction::PutPrivateById { cache, .. } => Some(cache),
+            | Instruction::PutPrivateById { cache, .. }
+            | Instruction::DefineField { cache, .. } => Some(cache),
             _ => None,
         }
     }

@@ -39,7 +39,7 @@ use crate::runtime::array_buffer::{ElementType, Order};
 use crate::runtime::canonical_index::{CanonicalIndex, CanonicalIndexType};
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
-use crate::runtime::ecmascript_function_object::as_ecmascript_function_object;
+use crate::runtime::ecmascript_function_object::{EcmascriptFunctionObject, as_ecmascript_function_object};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::object::{
@@ -1036,6 +1036,87 @@ pub fn put_private_by_id(
         });
     }
     SlowPathControl::continue_at(pc + op::PutPrivateById::LENGTH)
+}
+
+/// The running class constructor, whose code adds the instance elements of the class.
+pub(super) fn running_class_constructor(vm: &Vm) -> Gc<EcmascriptFunctionObject> {
+    vm.running_execution_context_ref()
+        .function
+        .get()
+        .and_then(as_ecmascript_function_object)
+        .expect("a class constructor is an ECMAScript function")
+}
+
+/// Steps 1 and 2 of InitializeInstanceElements.
+pub fn add_private_methods(vm: &Vm, pc: u32, values: &mut op::AddPrivateMethodsValues) -> SlowPathControl {
+    let object = values.object.as_object();
+
+    // 7.3.34 InitializeInstanceElements ( O, constructor ), https://tc39.es/ecma262/#sec-initializeinstanceelements
+    // 1. Let methods be the value of constructor.[[PrivateMethods]].
+    let constructor = running_class_constructor(vm);
+
+    // 2. For each PrivateElement method of methods, do
+    for index in 0..constructor.private_methods_count() {
+        // a. Perform ? PrivateMethodOrAccessorAdd(O, method).
+        asm_try!(
+            vm,
+            pc,
+            object.private_method_or_accessor_add(vm, constructor.private_method(index))
+        );
+    }
+    SlowPathControl::continue_at(pc + op::AddPrivateMethods::LENGTH)
+}
+
+/// Steps 5 to 7 of DefineField, for the field at an index of the running class constructor.
+pub fn define_field(
+    vm: &Vm,
+    pc: u32,
+    instruction: &op::DefineField,
+    values: &mut op::DefineFieldValues,
+) -> SlowPathControl {
+    let receiver = values.object.as_object();
+    let init_value = values.value;
+    let constructor = running_class_constructor(vm);
+
+    // OPTIMIZATION: Try the entries of the cache that the interpreter does not look at.
+    let executable = vm.current_executable();
+    let cache = executable.property_lookup_cache(instruction.cache as usize);
+    let cache_key = if instruction.has_fixed_name {
+        0
+    } else {
+        Value::with_cell_tag(nan_box::IS_CELL_BIT, constructor).0
+    };
+    if field_addition_is_cacheable(&receiver, cache_key)
+        && let CachedPut::Done = put_through_cache(receiver, init_value, cache, cache_key, None)
+    {
+        return SlowPathControl::continue_at(pc + op::DefineField::LENGTH);
+    }
+
+    let field = constructor.field(instruction.index as usize);
+    let property_key = field.name.storage_key();
+    let from_shape = receiver.shape();
+    let adds_named_property = !property_key.is_number() && from_shape.lookup(&property_key).is_none();
+
+    // 7.3.33 DefineField ( receiver, fieldRecord ), https://tc39.es/ecma262/#sec-definefield
+    asm_try!(vm, pc, receiver.define_field_with_value(vm, &field.name, init_value));
+
+    let shape = receiver.shape();
+    if adds_named_property && field_addition_is_cacheable(&receiver, cache_key) && !shape.is_dictionary() {
+        cache.update(PropertyLookupCacheEntryType::AddOwnProperty, |entry| {
+            entry.key = cache_key;
+            entry.shape = Some(ShapeKey::of(from_shape));
+            entry.new_shape = Some(shape);
+            entry.property_offset = shape.lookup(&property_key).expect("the field was just added").offset;
+        });
+    }
+    SlowPathControl::continue_at(pc + op::DefineField::LENGTH)
+}
+
+/// Whether the addition of a field to `receiver` can go through a cache with entries for `cache_key`, which is 0 if
+/// the field has the same name for every evaluation of the class.
+fn field_addition_is_cacheable(receiver: &Object, cache_key: u64) -> bool {
+    // NB: The embedder has a say in what gets private elements.
+    (cache_key == 0 || !receiver.is_platform_object()) && property_addition_is_cacheable(receiver, None)
 }
 
 /// What a fast for-in snapshot is built from.
