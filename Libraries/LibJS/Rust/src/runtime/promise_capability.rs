@@ -14,7 +14,7 @@ use crate::layout::cell::{CellHeader, Gc};
 use crate::layout::member::{Member, NullableMember};
 use crate::layout::object::Object;
 use crate::layout::value::Value;
-use crate::runtime::abstract_operations::{call_function_object, construct, ordinary_create_from_constructor_of};
+use crate::runtime::abstract_operations::{call_function_object, construct};
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -229,13 +229,7 @@ pub fn new_promise_capability(vm: &Vm, constructor: Value) -> ThrowCompletionOr<
     // OPTIMIZATION: Constructing the intrinsic Promise only creates a Promise and its resolving functions before invoking
     //               the executor below. Create the resulting capability directly to avoid the temporary executor closure.
     if constructor.as_function() == realm.intrinsics().promise_constructor(vm).upcast() {
-        let promise = ordinary_create_from_constructor_of(
-            vm,
-            realm,
-            constructor.as_function(),
-            |intrinsics, vm| intrinsics.promise_prototype(vm),
-            |defer_gc, prototype| Promise::new(defer_gc, vm, realm, prototype),
-        )?;
+        let promise = Promise::create(vm, realm);
         let resolving_functions = promise.create_resolving_functions(vm);
         return Ok(PromiseCapability::create(
             vm,
