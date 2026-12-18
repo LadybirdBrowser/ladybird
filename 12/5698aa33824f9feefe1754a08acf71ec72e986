@@ -1,0 +1,8 @@
+Ladybird uses the mask element’s mask-type only when the target’s
+mask-mode is match-source. Blink does the same in SVGMaskPainter::
+PaintSVGMaskLayer, as does Gecko in SVGMaskFrame::GetMaskForMaskedFrame.
+WebKit’s RenderSVGResourceMasker::applyMask uses the mask element’s
+own type for all three modes.
+
+Chrome 159.0.8154.59 and Firefox 151.0 showed only the left half of
+each 40px box with either override. WebKit 26.5 ignored both.
