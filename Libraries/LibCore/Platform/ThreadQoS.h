@@ -29,8 +29,8 @@ enum class ThreadQoS : u8 {
 
 #if defined(AK_OS_MACOS)
 
-// relative_priority is 0 or negative, down to QOS_MIN_RELATIVE_PRIORITY. Threading::Thread::set_priority() goes
-// through pthread_setschedparam(), which resets the QoS class, so the two must not be combined on one thread.
+// relative_priority is 0 or negative, down to QOS_MIN_RELATIVE_PRIORITY.
+// Calling pthread_setschedparam() on the same thread resets its QoS class.
 CORE_API ErrorOr<void> set_current_thread_qos(ThreadQoS, int relative_priority = 0);
 
 // Applied at pthread_create() time, so it needs no extra syscall and works inside the helper process sandboxes.
