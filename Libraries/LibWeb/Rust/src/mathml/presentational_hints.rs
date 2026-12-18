@@ -7,8 +7,6 @@
 //! The presentational hints of MathML elements.
 //! https://w3c.github.io/mathml-core/#attributes-common-to-html-and-mathml-elements
 
-use ak::Utf16StringUnits;
-
 use crate::css::css_enums::keyword;
 use crate::css::css_string::CssString;
 use crate::css::parser::value_parser::parse_attribute_as_css_type;
@@ -25,7 +23,6 @@ use crate::css::value_codes::VALUE_TYPE_LENGTH;
 use crate::dom::element::Element;
 use crate::dom::element_steps::ElementSteps;
 use crate::dom::element_steps::PresentationalHints;
-use crate::dom::strings::units_equal_ascii;
 use crate::html::microsyntaxes::code_units;
 use crate::html::microsyntaxes::integer_digits_value;
 use crate::html::microsyntaxes::is_ascii_digit;
@@ -36,23 +33,20 @@ use crate::html::presentational_hints::in_quirks_mode;
 use crate::html::presentational_hints::keyword_value;
 
 fn is_mpadded(element: Element<'_>) -> bool {
-    units_equal_ascii(element.local_name().units(), "mpadded")
+    element.local_name().raw_identity() == ak::fly_string_raw!("mpadded")
 }
 
-fn mathml_element_is_presentational_hint(element: Element<'_>, name: Utf16StringUnits<'_>) -> bool {
-    if is_mpadded(element) && units_equal_ascii(name, "width") {
-        return true;
+fn mathml_element_is_presentational_hint(element: Element<'_>, name: usize) -> bool {
+    match name {
+        ak::fly_string_raw!("width") => is_mpadded(element),
+        ak::fly_string_raw!("dir")
+        | ak::fly_string_raw!("mathcolor")
+        | ak::fly_string_raw!("mathbackground")
+        | ak::fly_string_raw!("mathsize")
+        | ak::fly_string_raw!("displaystyle")
+        | ak::fly_string_raw!("scriptlevel") => true,
+        _ => false,
     }
-    [
-        "dir",
-        "mathcolor",
-        "mathbackground",
-        "mathsize",
-        "displaystyle",
-        "scriptlevel",
-    ]
-    .iter()
-    .any(|candidate| units_equal_ascii(name, candidate))
 }
 
 pub(crate) const MATHML_ELEMENT: ElementSteps = ElementSteps {
@@ -78,7 +72,7 @@ fn mathml_element_presentational_hints(element: Element<'_>, hints: &mut Present
         hints.set(property_id::WIDTH, width);
     }
     for (name, value) in attributes(element) {
-        if units_equal_ascii(name, "dir") {
+        if name == ak::fly_string_raw!("dir") {
             // https://w3c.github.io/mathml-core/#attributes-common-to-html-and-mathml-elements
             // The dir attribute, if present, must be an ASCII case-insensitive match to ltr or rtl. In that case, the
             // user agent is expected to treat the attribute as a presentational hint setting the element's direction
@@ -89,12 +83,12 @@ fn mathml_element_presentational_hints(element: Element<'_>, hints: &mut Present
             } else if equals_ignoring_case(value, "rtl") {
                 hints.set(property_id::DIRECTION, keyword_value(keyword::RTL));
             }
-        } else if units_equal_ascii(name, "mathcolor") || units_equal_ascii(name, "mathbackground") {
+        } else if name == ak::fly_string_raw!("mathcolor") || name == ak::fly_string_raw!("mathbackground") {
             // https://w3c.github.io/mathml-core/#legacy-mathml-style-attributes
             // The mathcolor and mathbackground attributes, if present, must have a value that is a <color>. In that
             // case, the user agent is expected to treat these attributes as a presentational hint setting the
             // element's color and background-color properties to the corresponding values.
-            let property = if units_equal_ascii(name, "mathcolor") {
+            let property = if name == ak::fly_string_raw!("mathcolor") {
                 property_id::COLOR
             } else {
                 property_id::BACKGROUND_COLOR
@@ -104,7 +98,7 @@ fn mathml_element_presentational_hints(element: Element<'_>, hints: &mut Present
             {
                 hints.set(property, color);
             }
-        } else if units_equal_ascii(name, "mathsize") {
+        } else if name == ak::fly_string_raw!("mathsize") {
             // https://w3c.github.io/mathml-core/#dfn-mathsize
             // The mathsize attribute, if present, must have a value that is a valid <length-percentage>.
             // In that case, the user agent is expected to treat the attribute as a presentational hint setting the
@@ -122,7 +116,7 @@ fn mathml_element_presentational_hints(element: Element<'_>, hints: &mut Present
             ) {
                 hints.set(property_id::FONT_SIZE, font_size);
             }
-        } else if units_equal_ascii(name, "displaystyle") {
+        } else if name == ak::fly_string_raw!("displaystyle") {
             // https://w3c.github.io/mathml-core/#dfn-displaystyle
             // The displaystyle attribute, if present, must have a value that is a boolean. In that case, the user agent
             // is expected to treat the attribute as a presentational hint setting the element's math-style property to
@@ -133,7 +127,7 @@ fn mathml_element_presentational_hints(element: Element<'_>, hints: &mut Present
             } else if equals_ignoring_case(value, "false") {
                 hints.set(property_id::MATH_STYLE, keyword_value(keyword::COMPACT));
             }
-        } else if units_equal_ascii(name, "scriptlevel") {
+        } else if name == ak::fly_string_raw!("scriptlevel") {
             // https://w3c.github.io/mathml-core/#dfn-scriptlevel
             // The scriptlevel attribute, if present, must have value +<U>, -<U> or <U> where <U> is an unsigned-integer.
             // In that case the user agent is expected to treat the scriptlevel attribute as a presentational hint
@@ -172,7 +166,7 @@ fn script_level_value(value: &[u16]) -> Option<StyleValueArc> {
 
 pub(crate) const MI: ElementSteps = ElementSteps {
     is_presentational_hint: Some(|element, name| {
-        mathml_element_is_presentational_hint(element, name) || units_equal_ascii(name, "mathvariant")
+        mathml_element_is_presentational_hint(element, name) || name == ak::fly_string_raw!("mathvariant")
     }),
     presentational_hints: Some(mi_presentational_hints),
     ..ElementSteps::NONE
@@ -193,9 +187,10 @@ fn mi_presentational_hints(element: Element<'_>, hints: &mut PresentationalHints
 pub(crate) const MSPACE: ElementSteps = ElementSteps {
     is_presentational_hint: Some(|element, name| {
         mathml_element_is_presentational_hint(element, name)
-            || ["width", "height", "depth"]
-                .iter()
-                .any(|candidate| units_equal_ascii(name, candidate))
+            || matches!(
+                name,
+                ak::fly_string_raw!("width") | ak::fly_string_raw!("height") | ak::fly_string_raw!("depth")
+            )
     }),
     presentational_hints: Some(mspace_presentational_hints),
     ..ElementSteps::NONE
