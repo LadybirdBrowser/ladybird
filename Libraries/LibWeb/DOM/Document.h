@@ -491,7 +491,6 @@ public:
     Element const* document_element() const;
 
     // https://www.w3.org/TR/SVG2/struct.html#InterfaceDocumentExtensions
-    GC::Ptr<SVG::SVGSVGElement> root_element();
 
     HTML::HTMLHtmlElement* html_element();
     HTML::HTMLHeadElement* head();
@@ -760,7 +759,6 @@ public:
     void take_over_live_ranges(Document& old_document);
 
     DocumentType const* doctype() const;
-    Utf16FlyString compat_mode() const;
 
     // https://html.spec.whatwg.org/multipage/interaction.html#focused-area-of-the-document
     GC::Ptr<Node> focused_area() { return m_document_core.focused_area; }

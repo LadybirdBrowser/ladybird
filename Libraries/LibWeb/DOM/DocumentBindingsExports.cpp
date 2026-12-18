@@ -16,9 +16,7 @@
 #include <LibWeb/DOM/Range.h>
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
 #include <LibWeb/HTML/HTMLAllCollection.h>
-#include <LibWeb/HTML/HTMLHeadElement.h>
 #include <LibWeb/HTML/WindowProxy.h>
-#include <LibWeb/SVG/SVGSVGElement.h>
 #include <LibWeb/Selection/Selection.h>
 #include <LibWeb/WebIDL/Promise.h>
 
@@ -34,7 +32,6 @@ enum class DocumentString : u8 {
     ContentType,
     Referrer,
     LastModified,
-    CompatMode,
     DesignMode,
     Domain,
 };
@@ -52,13 +49,6 @@ enum class DocumentBoolean : u8 {
     Fullscreen,
     FullscreenEnabled,
     PictureInPictureEnabled,
-};
-
-// The elements of a document that web_dom_document_element() reads.
-enum class DocumentElement : u8 {
-    Head,
-    ScrollingElement,
-    RootElement,
 };
 
 // The objects of a document that web_dom_document_object() reads.
@@ -83,7 +73,7 @@ FlatPtr web_dom_document_string(Document*, DocumentString);
 bool web_dom_document_cookie(RustFFI::HookException*, Document*, FlatPtr* result);
 bool web_dom_document_set_string(RustFFI::HookException*, Document*, DocumentSetString, FlatPtr value);
 bool web_dom_document_boolean(Document*, DocumentBoolean);
-Element* web_dom_document_element(Document*, DocumentElement);
+Element* web_dom_document_scrolling_element(Document*);
 void* web_dom_document_object(Document*, DocumentObject);
 HTML::WindowProxy* web_dom_document_default_view(Document*);
 bool web_dom_document_open_window(RustFFI::HookException*, Document*, FlatPtr url, FlatPtr name, FlatPtr features, HTML::WindowProxy** result);
@@ -106,9 +96,6 @@ FlatPtr web_dom_document_string(Document* document, DocumentString which)
         return Utf16String { document->referrer() }.to_raw_leaked();
     case DocumentString::LastModified:
         return document->last_modified().to_raw_leaked();
-    case DocumentString::CompatMode:
-        // NB: The Rust bindings take this one as a fly string.
-        return document->compat_mode().to_raw_leaked();
     case DocumentString::DesignMode:
         return document->design_mode().to_utf16_string().to_raw_leaked();
     case DocumentString::Domain:
@@ -159,17 +146,9 @@ bool web_dom_document_boolean(Document* document, DocumentBoolean which)
     VERIFY_NOT_REACHED();
 }
 
-Element* web_dom_document_element(Document* document, DocumentElement which)
+Element* web_dom_document_scrolling_element(Document* document)
 {
-    switch (which) {
-    case DocumentElement::Head:
-        return const_cast<HTML::HTMLHeadElement*>(document->head());
-    case DocumentElement::ScrollingElement:
-        return const_cast<Element*>(document->scrolling_element().ptr());
-    case DocumentElement::RootElement:
-        return document->root_element().ptr();
-    }
-    VERIFY_NOT_REACHED();
+    return const_cast<Element*>(document->scrolling_element().ptr());
 }
 
 void* web_dom_document_object(Document* document, DocumentObject which)

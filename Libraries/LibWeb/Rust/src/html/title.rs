@@ -162,7 +162,7 @@ pub(crate) fn title_element(document: NodeRef) -> Option<NodeRef> {
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#the-head-element-2
-fn head_element(document: NodeRef) -> Option<NodeRef> {
+pub(crate) fn head_element(document: NodeRef) -> Option<NodeRef> {
     // The head element of a document is the first head element that is a child of the html element, if there is one,
     // or null otherwise.
     let html = the_html_element(document)?;

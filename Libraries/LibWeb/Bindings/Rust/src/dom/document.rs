@@ -922,9 +922,8 @@ enum DocumentString {
     ContentType = 2,
     Referrer = 3,
     LastModified = 4,
-    CompatMode = 5,
-    DesignMode = 6,
-    Domain = 7,
+    DesignMode = 5,
+    Domain = 6,
 }
 
 /// The booleans of a document that web_dom_document_boolean() reads.
@@ -935,15 +934,6 @@ enum DocumentBoolean {
     Fullscreen = 1,
     FullscreenEnabled = 2,
     PictureInPictureEnabled = 3,
-}
-
-/// The elements of a document that web_dom_document_element() reads.
-#[derive(Clone, Copy)]
-#[repr(u8)]
-pub(crate) enum DocumentElement {
-    Head = 0,
-    ScrollingElement = 1,
-    RootElement = 2,
 }
 
 /// The strings of a document that web_dom_document_set_string() sets.
@@ -984,7 +974,7 @@ unsafe extern "C" {
         value: usize,
     ) -> bool;
     fn web_dom_document_boolean(document: *mut c_void, which: DocumentBoolean) -> bool;
-    pub(crate) fn web_dom_document_element(document: *mut c_void, which: DocumentElement) -> *mut NodeCell;
+    pub(crate) fn web_dom_document_scrolling_element(document: *mut c_void) -> *mut NodeCell;
     fn web_dom_document_object(document: *mut c_void, which: DocumentObject) -> *mut c_void;
     fn web_dom_document_default_view(document: *mut c_void) -> *mut c_void;
     fn web_dom_document_entry_document() -> *mut c_void;
@@ -1037,17 +1027,6 @@ fn document_boolean(this: &DomNode, which: DocumentBoolean) -> WebIdlResult<bool
     Ok(unsafe { web_dom_document_boolean(NonNull::from(this.cell()).cast().as_ptr(), which) })
 }
 
-/// The element of the document, which C++ finds.
-fn document_element_of(this: &DomNode, which: DocumentElement) -> WebIdlResult<Option<DomNode>> {
-    // SAFETY: The node is a live document, the bindings run on the main thread, and LibWeb returns a live element or
-    //         null.
-    Ok(unsafe {
-        web_dom_document_element(NonNull::from(this.cell()).cast().as_ptr(), which)
-            .as_ref()
-            .map(|element| DomNode::from_cell(element))
-    })
-}
-
 /// https://dom.spec.whatwg.org/#dom-document-url
 pub(crate) fn url(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
     document_string(this, DocumentString::Url)
@@ -1095,13 +1074,20 @@ pub(crate) fn fullscreen_enabled(this: &DomNode, _: &BrandedCallContext<'_>) -> 
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-head
-pub(crate) fn head(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    document_element_of(this, DocumentElement::Head)
+pub(crate) fn head(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
+    // SAFETY: The bindings hold the head element at once.
+    Ok(unsafe { dom_bindings::document_head(cx, this.cell()) }.map(node_of))
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-document-scrollingelement
 pub(crate) fn scrolling_element(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    document_element_of(this, DocumentElement::ScrollingElement)
+    // SAFETY: The node is a live document, the bindings run on the main thread, and LibWeb returns a live element or
+    //         null.
+    Ok(unsafe {
+        web_dom_document_scrolling_element(NonNull::from(this.cell()).cast().as_ptr())
+            .as_ref()
+            .map(|element| DomNode::from_cell(element))
+    })
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#documentreadystate
@@ -1210,11 +1196,11 @@ pub(crate) fn implementation(this: &DomNode, _: &BrandedCallContext<'_>) -> WebI
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-compatmode
-pub(crate) fn compat_mode(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16FlyString> {
-    // SAFETY: The node is a live document, and LibWeb returns an owned fly string for the compat mode.
-    Ok(unsafe {
-        Utf16FlyString::from_raw_owned(web_dom_document_string(document_ptr(this), DocumentString::CompatMode))
-    })
+pub(crate) fn compat_mode(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16FlyString> {
+    Ok(Utf16FlyString::from_utf8(dom_bindings::document_compat_mode(
+        cx,
+        this.cell(),
+    )))
 }
 
 /// https://wicg.github.io/scroll-to-text-fragment/#dom-document-fragmentdirective
@@ -1304,8 +1290,9 @@ pub(crate) fn picture_in_picture_enabled(this: &DomNode, _: &BrandedCallContext<
 }
 
 /// https://svgwg.org/svg2-draft/struct.html#__svg__SVGDocument__rootElement
-pub(crate) fn root_element(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    document_element_of(this, DocumentElement::RootElement)
+pub(crate) fn root_element(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
+    // SAFETY: The bindings hold the root element at once.
+    Ok(unsafe { dom_bindings::document_root_element(cx, this.cell()) }.map(node_of))
 }
 
 /// https://drafts.csswg.org/css-font-loading/#dom-documentorshadowroot-fonts
