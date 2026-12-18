@@ -1501,10 +1501,7 @@ static NonnullRefPtr<PendingResponse> http_fetch_after_handle_fetch(Infrastructu
 
             // - There is at least one item in the CORS-unsafe request-header names with request's header list for
             //   which there is no header-name cache entry match using request.
-            bool headers_need_preflight = any_of(Infrastructure::get_cors_unsafe_header_names(request->header_list()),
-                [&](auto const& name) {
-                    return !preflight_cache.is_a_header_name_cache_entry_match(*request, name);
-                });
+            bool headers_need_preflight = !preflight_cache.is_a_header_name_cache_entry_match_for_each(*request, Infrastructure::get_cors_unsafe_header_names(request->header_list()));
 
             if (method_needs_preflight || headers_need_preflight) {
                 // 1. Let preflightResponse be the result of running CORS-preflight fetch given request.
@@ -3068,15 +3065,13 @@ NonnullRefPtr<PendingResponse> cors_preflight_fetch(Infrastructure::FetchParams 
             // 13. For each method in methods for which there is no method cache entry match using request, create a new cache entry
             //     with request, max-age, method, and null.
             auto& preflight_cache = preflight_fetch_params->engine_record()->preflight_cache();
-            for (auto const& method : methods)
-                preflight_cache.cache_method(request, method, max_age);
+            preflight_cache.cache_methods(request, methods, max_age);
 
             // 14. For each headerName in headerNames for which there is a header-name cache entry match using request, set matching
             //     entry's max-age to max-age.
             // 15. For each headerName in headerNames for which there is no header-name cache entry match using request, create a
             //     new cache entry with request, max-age, null, and headerName.
-            for (auto const& header_name : header_names)
-                preflight_cache.cache_header_name(request, header_name, max_age);
+            preflight_cache.cache_header_names(request, header_names, max_age);
 
             // 16. Return response.
             returned_pending_response->resolve(response);
