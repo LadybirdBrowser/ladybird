@@ -1112,10 +1112,7 @@ mod tests {
         arena
             .paintable_rows
             .take_committed_fragment_link(root.slot_index(), root.generation());
-        Arc::get_mut(&mut root_link.fragment)
-            .unwrap()
-            .children
-            .push(child_link.clone());
+        Arc::get_mut(&mut root_link.fragment).unwrap().children = Box::new([child_link.clone()]);
         arena.set_committed_fragment_link(root, root_link, None);
         arena.settle_ink_overflow();
         assert_eq!(arena.stored_ink_overflow(root).rect, rect(-200, 0, 300, 320));
@@ -1180,7 +1177,7 @@ mod tests {
         arena
             .paintable_rows
             .take_committed_fragment_link(root.slot_index(), root.generation());
-        Arc::get_mut(&mut root_link.fragment).unwrap().children.push(child_link);
+        Arc::get_mut(&mut root_link.fragment).unwrap().children = Box::new([child_link]);
         arena.set_committed_fragment_link(root, root_link, None);
         arena.settle_ink_overflow();
         assert_eq!(arena.stored_ink_overflow(root).rect, rect(-200, 0, 300, 320));

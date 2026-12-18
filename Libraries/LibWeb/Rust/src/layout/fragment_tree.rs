@@ -101,9 +101,34 @@ impl BreakFacts {
 /// For a line-clamp container: whether its contents hold the clamp point, and whether what follows the clamp point
 /// still counts as scrollable overflow.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct LineClampFacts {
-    pub(crate) has_line_clamp_point: bool,
-    pub(crate) clamped_content_is_scrollable_overflow: bool,
+// NB: One byte of flags rather than two bools, which keeps every fragment within a smaller allocation.
+pub(crate) struct LineClampFacts(u8);
+
+impl LineClampFacts {
+    const HAS_LINE_CLAMP_POINT: u8 = 1 << 0;
+    const CLAMPED_CONTENT_IS_SCROLLABLE_OVERFLOW: u8 = 1 << 1;
+
+    pub(crate) fn new(has_line_clamp_point: bool, clamped_content_is_scrollable_overflow: bool) -> Self {
+        Self(
+            if has_line_clamp_point {
+                Self::HAS_LINE_CLAMP_POINT
+            } else {
+                0
+            } | if clamped_content_is_scrollable_overflow {
+                Self::CLAMPED_CONTENT_IS_SCROLLABLE_OVERFLOW
+            } else {
+                0
+            },
+        )
+    }
+
+    pub(crate) fn has_line_clamp_point(self) -> bool {
+        self.0 & Self::HAS_LINE_CLAMP_POINT != 0
+    }
+
+    pub(crate) fn clamped_content_is_scrollable_overflow(self) -> bool {
+        self.0 & Self::CLAMPED_CONTENT_IS_SCROLLABLE_OVERFLOW != 0
+    }
 }
 
 /// What the layout of a box hands its fragment for painting and the devtools besides its geometry, by the kind of
@@ -377,8 +402,12 @@ pub(crate) struct Fragment {
     pub(crate) breaks: BreakFacts,
     pub(crate) scrollable_overflow: fragment_overflow::FragmentScrollableOverflow,
     pub(crate) outer_links: OuterLinks,
-    pub(crate) children: Vec<FragmentLink>,
+    /// OPTIMIZATION: A boxed slice, as a fragment never adds children once built, and the capacity of a vector would
+    ///               take the fragment past the size of a smaller allocation.
+    pub(crate) children: Box<[FragmentLink]>,
 }
+
+const _: () = assert!(size_of::<Fragment>() == 112);
 
 /// What the formatting context that placed a box holds of it: sizes that it took from the style of the box and the
 /// layout input it gave the box alone, and facts about its place. The contents of the box, its siblings and the floats
@@ -945,7 +974,7 @@ impl Fragment {
     fn with_scrollable_overflow_and_children(
         &self,
         scrollable_overflow: fragment_overflow::FragmentScrollableOverflow,
-        children: Vec<FragmentLink>,
+        children: Box<[FragmentLink]>,
     ) -> Self {
         Self {
             identity: self.identity,
@@ -1088,7 +1117,7 @@ impl FragmentLink {
                 breaks: BreakFacts::default(),
                 scrollable_overflow: Default::default(),
                 outer_links: OuterLinks::None,
-                children: Vec::new(),
+                children: Box::default(),
             }),
             offset: Default::default(),
             placement: LinkPlacement::unplaced(),
@@ -1634,7 +1663,7 @@ fn fragment_with_contained_links_moved(
             }
             link
         })
-        .collect();
+        .collect::<Box<[FragmentLink]>>();
     let mut rebuilt = fragment.with_scrollable_overflow_and_children(fragment.scrollable_overflow, children);
     rebuilt.outer_links = outer_links;
     rebuilt_fragment(pass, rebuilt)
@@ -1651,8 +1680,8 @@ fn links_moved_to_content_size(
     contents_shift: FfiCssPixelPoint,
 ) -> Vec<FragmentLink> {
     let mut children = match std::sync::Arc::get_mut(arrived) {
-        Some(fragment) => std::mem::take(&mut fragment.children),
-        None => arrived.children.clone(),
+        Some(fragment) => std::mem::take(&mut fragment.children).into_vec(),
+        None => arrived.children.to_vec(),
     };
     if children.is_empty() {
         return children;
@@ -1724,7 +1753,7 @@ fn snapshot_fragment(
     let PendingPayload { payload, line_clamp } = payload;
     let sides = cells.box_sides().in_frame(pass.frame, geometry::Frame::PHYSICAL);
     let mut children = place_links_awaiting_size_of(pass, node, sides.content_size, children);
-    if line_clamp.has_line_clamp_point && !breaks.continues_in_next {
+    if line_clamp.has_line_clamp_point() && !breaks.continues_in_next {
         line_clamp_edge::clip_floats_at_block_end_content_edge(
             pass,
             node,
@@ -1750,7 +1779,9 @@ fn snapshot_fragment(
         breaks,
         scrollable_overflow: Default::default(),
         outer_links,
-        children,
+        // OPTIMIZATION: Links pushed one at a time leave the vector room to spare that the committed fragment would
+        //               hold for as long as it lives. Where they were collected at their exact count, this does nothing.
+        children: children.into_boxed_slice(),
     };
     fragment.scrollable_overflow = fragment_overflow::scrollable_overflow_of(
         pass.arena(),
@@ -1764,9 +1795,6 @@ fn snapshot_fragment(
         return std::sync::Arc::new(previous.with_scrollable_overflow(fragment.scrollable_overflow));
     }
     fragment.identity = next_unique_identity(pass.worker_scratch());
-    // OPTIMIZATION: Links pushed one at a time leave the vector room to spare that the committed fragment would hold
-    //               for as long as it lives. Where they were collected at their exact count, this does nothing.
-    fragment.children.shrink_to_fit();
     std::sync::Arc::new(fragment)
 }
 
@@ -1779,7 +1807,7 @@ pub(crate) fn fragment_with_children(
 ) -> std::sync::Arc<Fragment> {
     rebuilt_fragment(
         pass,
-        fragment.with_scrollable_overflow_and_children(fragment.scrollable_overflow, children),
+        fragment.with_scrollable_overflow_and_children(fragment.scrollable_overflow, children.into_boxed_slice()),
     )
 }
 
@@ -1790,8 +1818,6 @@ fn rebuilt_fragment(pass: &LayoutPass<'_>, mut rebuilt: Fragment) -> std::sync::
         return previous;
     }
     rebuilt.identity = next_unique_identity(pass.worker_scratch());
-    // OPTIMIZATION: The fragment lives on, so it doesn't keep the room its children were gathered with.
-    rebuilt.children.shrink_to_fit();
     std::sync::Arc::new(rebuilt)
 }
 

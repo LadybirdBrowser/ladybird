@@ -106,7 +106,7 @@ impl ClampEdgeWalk<'_, '_> {
 
         // NB: Line clamping does not reach into a box that establishes a formatting context of its own, and a nested
         //     line-clamp container clips the floats in its formatting context at its own edge.
-        if fragment.line_clamp.has_line_clamp_point
+        if fragment.line_clamp.has_line_clamp_point()
             || formatting_context::formatting_context_type_created_by_box(NodeFacts::new(self.pass, fragment.node))
                 .is_some()
         {
@@ -124,7 +124,7 @@ impl ClampEdgeWalk<'_, '_> {
         if changed_children.is_empty() {
             return LinkOutcome::Unchanged;
         }
-        let mut children = fragment.children.clone();
+        let mut children = fragment.children.to_vec();
         for (index, child) in changed_children {
             children[index] = child;
         }

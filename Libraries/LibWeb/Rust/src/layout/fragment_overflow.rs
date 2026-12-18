@@ -184,8 +184,8 @@ fn hidden_content_is_scrollable_overflow(
     let mut ancestor = arena.node_parent_if_live(hidden_box);
     while let Some(node) = ancestor {
         if node == fragment_being_built.node {
-            if fragment_being_built.line_clamp.has_line_clamp_point {
-                return fragment_being_built.line_clamp.clamped_content_is_scrollable_overflow;
+            if fragment_being_built.line_clamp.has_line_clamp_point() {
+                return fragment_being_built.line_clamp.clamped_content_is_scrollable_overflow();
             }
         } else if let Some(keeps_clamped_content) = line_clamp_container_keeps_clamped_content_scrollable(arena, node) {
             return keeps_clamped_content;
@@ -286,8 +286,8 @@ pub(crate) fn scrollable_overflow_of<'link>(
 
     let box_is_scroll_container = node_facts::kind_and_style_make_scroll_container(kind, style);
     let line_clamp = fragment.line_clamp;
-    let line_clamp_clip =
-        (line_clamp.has_line_clamp_point && !line_clamp.clamped_content_is_scrollable_overflow).then(|| {
+    let line_clamp_clip = (line_clamp.has_line_clamp_point() && !line_clamp.clamped_content_is_scrollable_overflow())
+        .then(|| {
             Frame::of(style.map_or(writing_mode::HORIZONTAL_TB, |style| style.writing_mode()))
                 .half_plane_before_block_end(own.content_size)
                 .translated_by(own.content_box.location())
