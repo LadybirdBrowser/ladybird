@@ -6,6 +6,7 @@
 
 #include <AK/ByteBuffer.h>
 #include <AK/Format.h>
+#include <AK/Random.h>
 #include <LibCore/EventLoopImplementationUnix.h>
 #include <LibCore/InheritedHandles.h>
 #include <LibCore/System.h>
@@ -16,6 +17,7 @@
 #include <fcntl.h>
 #include <signal.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/prctl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -313,7 +315,44 @@ static void become_the_new_process(ReceivedRequest const& request, int may_start
     }
 }
 
-Zygote::StartedFrom Zygote::serve_if_started_as_zygote(Function<void()> work_worth_doing_only_to_share)
+// glibc keeps the guard in the thread control block on x86-64, and in a variable on these.
+#if (ARCH(AARCH64) || ARCH(RISCV64)) && defined(__GLIBC__)
+#    define GUARD_IS_A_GLIBC_VARIABLE 1
+#else
+#    define GUARD_IS_A_GLIBC_VARIABLE 0
+#endif
+#if GUARD_IS_A_GLIBC_VARIABLE
+extern "C" uintptr_t __stack_chk_guard;
+#endif
+
+// The value that guards the return addresses on the stack is chosen when a program starts. A copy of the zygote has
+// the value of the zygote, and so has every other copy, so one of them would know the value of all. This gives the
+// new process a value of its own.
+// NB: A function that is running now took the old value when it was called, and would find another one when it
+//     returns. So this, and every function that it is reached through, has to be NO_STACK_PROTECTOR.
+NO_STACK_PROTECTOR static void choose_a_new_stack_guard()
+{
+    uintptr_t guard = 0;
+    fill_with_random({ &guard, sizeof(guard) });
+    // The lowest byte stays zero, as the C library has it, so that a string that runs into the guard ends there.
+    guard &= ~static_cast<uintptr_t>(0xff);
+
+#if ARCH(X86_64)
+    asm volatile("movq %0, %%fs:0x28" : : "r"(guard));
+#elif GUARD_IS_A_GLIBC_VARIABLE
+    // The guard is in a page that the loader made read-only. No other thread exists that could see it writable.
+    auto page_size = static_cast<uintptr_t>(sysconf(_SC_PAGESIZE));
+    auto* page = reinterpret_cast<void*>(reinterpret_cast<uintptr_t>(&__stack_chk_guard) & ~(page_size - 1));
+    VERIFY(mprotect(page, page_size, PROT_READ | PROT_WRITE) == 0);
+    __stack_chk_guard = guard;
+    VERIFY(mprotect(page, page_size, PROT_READ) == 0);
+#else
+    // NB: Elsewhere the copies keep the guard of the zygote.
+    (void)guard;
+#endif
+}
+
+NO_STACK_PROTECTOR Zygote::StartedFrom Zygote::serve_if_started_as_zygote(Function<void()> work_worth_doing_only_to_share)
 {
     auto inherited_socket = take_inherited_socket(zygote_socket_name);
     if (inherited_socket.is_error())
@@ -382,6 +421,7 @@ Zygote::StartedFrom Zygote::serve_if_started_as_zygote(Function<void()> work_wor
             (void)::close(new_process_id_pipe[1]);
             socket.close();
             become_the_new_process(request, may_start_sockets[0], parent);
+            choose_a_new_stack_guard();
             return StartedFrom::Zygote;
         }
 
