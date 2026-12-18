@@ -1,5 +1,5 @@
-#include <LibMediaCodecs/VideoFrame.h>
 #include <LibMediaCodecs/VideoFrameMetadata.h>
+#include <LibMediaCodecs/VideoFramePixels.h>
 #include <LibMediaCodecs/VideoSurface.h>
 
 endpoint VideoPresentationClient {

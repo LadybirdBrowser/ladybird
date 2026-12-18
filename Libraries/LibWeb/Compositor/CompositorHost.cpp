@@ -6,7 +6,6 @@
 
 #include <AK/NonnullOwnPtr.h>
 #include <AK/Optional.h>
-#include <LibMediaCodecs/VideoFrame.h>
 #include <LibWeb/Compositor/CompositorConnection.h>
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/Compositor/RenderClock.h>

@@ -16,8 +16,8 @@
 #include <LibGfx/YUVData.h>
 #include <LibMediaCodecs/Export.h>
 #include <LibMediaCodecs/Limits.h>
-#include <LibMediaCodecs/VideoFrame.h>
 #include <LibMediaCodecs/VideoFrameMetadata.h>
+#include <LibMediaCodecs/VideoFramePixels.h>
 #include <LibMediaCodecs/VideoSurface.h>
 
 namespace Media {
@@ -116,13 +116,7 @@ private:
     Function<void()> m_storage_freed_callback;
 };
 
-// Views the planes laid out within a frame's buffer, failing if they do not fit its capacity.
-MEDIACODECS_API ErrorOr<Gfx::YUVData> yuv_data_in_buffer(Core::AnonymousBuffer const&, Gfx::IntSize, u8 bit_depth, Subsampling, CodingIndependentCodePoints const&, Optional<Gfx::AlphaType> = {});
-
 // Views the planes laid out within a pool slot's bytes, for a decoder to fill.
 MEDIACODECS_API ErrorOr<Gfx::YUVData> yuv_data_in_slot(Bytes, Gfx::IntSize, u8 bit_depth, Subsampling, CodingIndependentCodePoints const&, Optional<Gfx::AlphaType> = {});
-
-// Refuses storage whose first plane could not hold the luma of a picture of the size and depth given.
-MEDIACODECS_API ErrorOr<void> validate_attached_video_frame_alpha(VideoFrameStorage const&, Gfx::IntSize, u8 bit_depth);
 
 }

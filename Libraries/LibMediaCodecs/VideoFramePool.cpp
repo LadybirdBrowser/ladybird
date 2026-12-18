@@ -6,7 +6,6 @@
 
 #include <AK/Debug.h>
 #include <LibGfx/YUVData.h>
-#include <LibMediaCodecs/VideoFrame.h>
 #include <LibMediaCodecs/VideoSurface.h>
 
 #include "VideoFramePool.h"
@@ -248,33 +247,6 @@ ErrorOr<Gfx::YUVData> yuv_data_in_slot(Bytes bytes, Gfx::IntSize size, u8 bit_de
     if (alpha_type.has_value())
         alpha_plane = Gfx::YUVData::AlphaPlane { bytes.slice(layout.alpha_offset, layout.alpha_size), alpha_type.value() };
     return Gfx::YUVData::create(size, bit_depth, subsampling, cicp, bytes.slice(0, layout.y_size), bytes.slice(layout.u_offset, layout.u_size), bytes.slice(layout.v_offset, layout.v_size), alpha_plane);
-}
-
-ErrorOr<Gfx::YUVData> yuv_data_in_buffer(Core::AnonymousBuffer const& buffer, Gfx::IntSize size, u8 bit_depth, Subsampling subsampling, CodingIndependentCodePoints const& cicp, Optional<Gfx::AlphaType> alpha_type)
-{
-    if (!buffer.is_valid() || buffer.size() == 0)
-        return Error::from_string_literal("Invalid video frame buffer");
-
-    auto bytes = Bytes { const_cast<u8*>(buffer.data<u8 const>()), buffer.size() };
-    return yuv_data_in_slot(bytes, size, bit_depth, subsampling, cicp, alpha_type);
-}
-
-ErrorOr<void> validate_attached_video_frame_alpha(VideoFrameStorage const& storage, Gfx::IntSize size, u8 bit_depth)
-{
-    if (auto surface = storage.surface()) {
-        auto surface_size = surface->size();
-        if (size.width() > surface_size.width() || size.height() > surface_size.height())
-            return Error::from_string_literal("Video frame alpha does not fit its surface");
-        return {};
-    }
-    auto buffer = storage.pixel_buffer();
-    if (!buffer.is_valid())
-        return Error::from_string_literal("Invalid video frame alpha buffer");
-    // The luma plane comes first in a buffer, whatever the chroma planes after it are.
-    auto luma_size = TRY(Gfx::YUVData::plane_sizes(size, bit_depth, Subsampling::yuv420())).y;
-    if (luma_size > buffer.size())
-        return Error::from_string_literal("Video frame alpha does not fit its buffer");
-    return {};
 }
 
 }

@@ -19,8 +19,7 @@
 namespace Gfx {
 
 // A non-owning view of planar YUV data with the metadata needed for conversion to RGB.
-// The plane memory's lifetime is guaranteed by the object handing out the view
-// (e.g. Media::VideoFrame).
+// The owner of the planes must keep them alive for as long as the view is used.
 class YUVData final {
 public:
     struct PlaneSizes {

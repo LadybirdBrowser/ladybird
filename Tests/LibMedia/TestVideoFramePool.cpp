@@ -14,7 +14,6 @@
 #include <LibIPC/Decoder.h>
 #include <LibIPC/Encoder.h>
 #include <LibMediaCodecs/Limits.h>
-#include <LibMediaCodecs/VideoFrame.h>
 #include <LibMediaCodecs/VideoFrameMetadata.h>
 #include <LibMediaCodecs/VideoFramePool.h>
 #include <LibMediaCodecs/VideoSurface.h>
@@ -367,21 +366,6 @@ TEST_CASE(frame_planes_must_fit_the_slot)
     EXPECT_EQ(alpha_planes.alpha_plane()->data.size(), layout.y_size);
     EXPECT_EQ(alpha_planes.alpha_plane()->type, Gfx::AlphaType::Unpremultiplied);
     EXPECT(view(with_alpha.bytes.trim(layout.total_byte_count - 1), metadata.bit_depth, Gfx::AlphaType::Unpremultiplied).is_error());
-}
-
-// Only a picture without chroma subsampling can hold RGB.
-TEST_CASE(frames_keep_an_identity_matrix_only_without_subsampling)
-{
-    auto pool = make_pool();
-    auto slot = pool->try_acquire(MUST(Media::frame_plane_layout(RESOLVED_FRAME_SIZE, 8, Media::Subsampling::yuv444())).total_byte_count).release_value();
-    Media::ColorMetadata color_metadata;
-    color_metadata.cicp.set_matrix_coefficients(Media::MatrixCoefficients::Identity);
-    auto make_frame = [&](Media::Subsampling subsampling) {
-        return make_ref_counted<Media::VideoFrame>(AK::Duration::zero(), AK::Duration::zero(), RESOLVED_FRAME_SIZE.to_type<u32>(), 8, subsampling, color_metadata, slot.storage, Optional<Gfx::AlphaType> {});
-    };
-    EXPECT_EQ(make_frame(Media::Subsampling::yuv444())->cicp().matrix_coefficients(), Media::MatrixCoefficients::Identity);
-    EXPECT_EQ(make_frame(Media::Subsampling::yuv420())->cicp().matrix_coefficients(), Media::MatrixCoefficients::Unspecified);
-    EXPECT_EQ(make_frame(Media::Subsampling::yuv422())->cicp().matrix_coefficients(), Media::MatrixCoefficients::Unspecified);
 }
 
 static ErrorOr<Media::VideoFrameMetadata> round_trip_metadata(Media::VideoFrameMetadata const& metadata)

@@ -444,6 +444,44 @@ mod surfaces {
     }
 
     #[test]
+    fn attached_alpha_must_use_the_same_kind_of_storage_and_surface_size() {
+        let Some(surface) = test_surface(64, 48, b"420v") else {
+            return;
+        };
+        let Some(taller_surface) = test_surface(64, 64, b"420v") else {
+            return;
+        };
+
+        // Both surfaces hold the same picture size, but one has more rows of padding.
+        let metadata = metadata(IntSize::new(64, 48));
+        let receive = |pixels| create_received_video_frame(&metadata, pixels, None, 1, None).unwrap();
+        let receive_surface = |surface| {
+            receive(VideoFramePixels::Surface(Arc::new(
+                VideoSurface::create(surface).unwrap(),
+            )))
+        };
+        let in_surface = receive_surface(surface);
+        let in_taller_surface = receive_surface(taller_surface);
+        let layout = frame_plane_layout(metadata.size, metadata.bit_depth, metadata.subsampling, false).unwrap();
+        let in_buffer = receive(buffer_pixels(layout.total_byte_count));
+
+        let refused =
+            |color: &VideoFrame, alpha: &VideoFrame| error_of(color.with_alpha_from(alpha, AlphaType::Unpremultiplied));
+        for (color, alpha) in [(&in_surface, &in_buffer), (&in_buffer, &in_surface)] {
+            assert_eq!(
+                refused(color, alpha),
+                "A video frame and its alpha are not stored alike"
+            );
+        }
+        for (color, alpha) in [(&in_surface, &in_taller_surface), (&in_taller_surface, &in_surface)] {
+            assert_eq!(
+                refused(color, alpha),
+                "A video frame and its alpha are in surfaces of different sizes"
+            );
+        }
+    }
+
+    #[test]
     fn a_surface_in_a_format_no_decoder_hands_back_is_refused() {
         let Some(io_surface) = test_surface(64, 48, b"BGRA") else {
             return;
