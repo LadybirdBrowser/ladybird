@@ -1674,8 +1674,6 @@ String PageClient::page_did_make_request_for_testing(StringView action, Readonly
         client().async_did_request_fail_held_notification_show_for_testing(m_id);
     } else if (action == "extension-popup-state"sv) {
         return client().did_request_extension_popup_state_for_testing(m_id);
-    } else if (action == "connect-to-screen-capture-server"sv) {
-        return answer_for_testing(client().keep_screen_capture_server_transport_for_testing());
     } else if (auto* test_connection = client().test_connection(); !test_connection) {
         return "{}"_string;
     } else if (action == "set-test-timeout"sv) {

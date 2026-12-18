@@ -86,8 +86,6 @@ public:
     // The transport to this process's ScreenCaptureServer, which the client of display capture sessions talks to it over.
     // A server hands it out once, so the client keeps it for as long as the server lives.
     ErrorOr<IPC::TransportHandle> request_screen_capture_server_transport_handle();
-    // Asks for that transport in place of the client, and keeps it for as long as the process lives.
-    bool keep_screen_capture_server_transport_for_testing();
     ErrorOr<NonnullOwnPtr<IPC::Transport>> request_webrtc_client_transport();
     ErrorOr<NonnullOwnPtr<IPC::Transport>> request_image_decoder_transport();
 
@@ -447,7 +445,6 @@ private:
     virtual void set_picture_in_picture_window_controls_in_use(Web::PageId page_id, bool in_use) override;
 
     RefPtr<TestConnection> m_test_connection;
-    Vector<IPC::TransportHandle> m_screen_capture_server_transports_kept_for_testing;
     RefPtr<Web::Compositor::CompositorConnection> m_compositor_connection;
     bool m_compositor_connection_replaced_another { false };
     bool m_gave_up_waiting_for_first_compositor_connection { false };

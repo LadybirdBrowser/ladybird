@@ -1,0 +1,6 @@
+this document's: live monitor 1280x720
+the frame's: live window 800x600
+sessions: 2
+both resized: true
+once this document's stops: one session true, the frame's live
+once the frame's stops: no session true

@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // A display capture track is muted while its source shows nothing, and ends with its source. Stopping the last track
+    // of a source ends its session, and a clone keeps the source until it stops too.
+    promiseTest(async () => {
+        const capture = () => {
+            internals.grantTransientActivation();
+            return navigator.mediaDevices.getDisplayMedia();
+        };
+        const nextEvent = (target, name) => new Promise(resolve => target.addEventListener(name, resolve, { once: true }));
+        const sessionCountBecomes = count => waitForCondition(() => internals.displayCaptureSessionCount() === count);
+
+        await httpTestServer().withLock("display-capture", async () => {
+            let [track] = (await capture()).getVideoTracks();
+            let event = nextEvent(track, "mute");
+            internals.setDisplayCaptureSourcesMuted(true);
+            await event;
+            println(`once the source is muted: muted ${track.muted}`);
+            event = nextEvent(track, "unmute");
+            internals.setDisplayCaptureSourcesMuted(false);
+            await event;
+            println(`once it is unmuted: muted ${track.muted}`);
+
+            for (const end of ["gone", "stopped-by-system", "failed"]) {
+                [track] = (await capture()).getVideoTracks();
+                event = nextEvent(track, "ended");
+                internals.endDisplayCaptureSources(end);
+                await event;
+                println(`once the source ends as ${end}: ${track.readyState}, no session ${await sessionCountBecomes(0)}`);
+            }
+
+            [track] = (await capture()).getVideoTracks();
+            event = nextEvent(track, "ended");
+            internals.stopDisplayCapture();
+            await event;
+            println(`once the tab stops sharing: ${track.readyState}, no session ${await sessionCountBecomes(0)}`);
+
+            [track] = (await capture()).getVideoTracks();
+            track.addEventListener("ended", () => println("FAIL: stop() fired ended"));
+            track.stop();
+            println(`once the track stops: ${track.readyState}, no session ${await sessionCountBecomes(0)}`);
+
+            [track] = (await capture()).getVideoTracks();
+            const clone = track.clone();
+            track.stop();
+            internals.resizeDisplayCaptureSources(640, 480);
+            println(`once the original stops, the clone shows the source as it is resized: ${await waitForCondition(() => clone.getSettings().width === 640)}, ${clone.readyState}, sessions ${internals.displayCaptureSessionCount()}`);
+            clone.stop();
+            println(`once the clone stops: no session ${await sessionCountBecomes(0)}`);
+
+            [track] = (await capture()).getVideoTracks();
+            const sibling = track.clone();
+            const lateCloneEnded = new Promise(resolve => track.addEventListener("ended", () => {
+                const lateClone = sibling.clone();
+                lateClone.addEventListener("ended", () => resolve(lateClone), { once: true });
+            }, { once: true }));
+            internals.endDisplayCaptureSources("gone");
+            println(`once the source ends, a clone made as its tracks end: ${(await lateCloneEnded).readyState}, no session ${await sessionCountBecomes(0)}`);
+        });
+    });
+</script>

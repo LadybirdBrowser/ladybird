@@ -1,0 +1,15 @@
+supported: displaySurface true, logicalSurface true, cursor true
+with no options: 1 video and 0 audio, live, label "Monitor", monitor 1280x720 at 30, cursor always, logical surface true
+asking for audio too: 1 video and 0 audio, live, label "Monitor", monitor 1280x720 at 30, cursor always, logical surface true
+selecting a window: 1 video and 0 audio, live, label "Window", window 800x600 at 30, cursor always, logical surface true
+leaving out monitors: 1 video and 0 audio, live, label "Window", window 800x600 at 30, cursor always, logical surface true
+preferring a window, when the user selects a monitor: 1 video and 0 audio, live, label "Monitor", monitor 1280x720 at 30, cursor always, logical surface true
+at most 640 wide: 1 video and 0 audio, live, label "Monitor", monitor 640x360 at 30, cursor always, logical surface true
+ideally 120 high: 1 video and 0 audio, live, label "Monitor", monitor 212x120 at 30, cursor always, logical surface true
+at most 333x100: 1 video and 0 audio, live, label "Monitor", monitor 176x100 at 30, cursor always, logical surface true
+ideally wider than the monitor: 1 video and 0 audio, live, label "Monitor", monitor 1280x720 at 30, cursor always, logical surface true
+at most 4 frames a second without the cursor: 1 video and 0 audio, live, label "Monitor", monitor 1280x720 at 4, cursor never, logical surface true
+a window at most 400 wide: 1 video and 0 audio, live, label "Window", window 400x300 at 30, cursor always, logical surface true
+capabilities: displaySurface monitor, logical surface true, cursor never,always
+a device id, which the capabilities share: true
+no session once they stop: true

@@ -695,15 +695,6 @@ ErrorOr<IPC::TransportHandle> ConnectionFromClient::request_screen_capture_serve
     return response->take_handle().release_value();
 }
 
-bool ConnectionFromClient::keep_screen_capture_server_transport_for_testing()
-{
-    auto handle = request_screen_capture_server_transport_handle();
-    if (handle.is_error())
-        return false;
-    m_screen_capture_server_transports_kept_for_testing.append(handle.release_value());
-    return true;
-}
-
 ErrorOr<NonnullOwnPtr<IPC::Transport>> ConnectionFromClient::request_webrtc_client_transport()
 {
     auto response = send_sync_but_allow_failure<Messages::WebContentClient::RequestWebrtcClientConnection>();

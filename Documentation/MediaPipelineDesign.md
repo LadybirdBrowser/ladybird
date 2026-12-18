@@ -174,17 +174,22 @@ releases its subscription if its encoder is refused or cannot start. A lost conn
 each track's source so it can recreate the source and its encoders.
 The renderer still decodes incoming WebRTC audio and converts track audio for WebAudio nodes.
 
-### Camera and Canvas Pictures
+### Camera, Display and Canvas Pictures
 
-Each camera or canvas with subscribers has a `LivePictureSource` in the MediaServer. The renderer
-opens a camera stream and connects the CameraServer directly to the picture source. The CameraServer
-shares three I420 buffers with the MediaServer. The source copies each picture into a pool slot
-before releasing the buffer.
+Each camera, captured display or canvas with subscribers has a `LivePictureSource` in the
+MediaServer. The renderer connects the CameraServer or ScreenCaptureServer directly to that
+picture source. Both helpers use LibMedia's Rust picture feed writer to lend shared I420 buffers.
+The MediaServer copies each picture into a pool slot before releasing the buffer. The writer
+reclaims outstanding loans when the reader disconnects.
 
-The CameraServer's C++ asks Hub for permission and opens the platform's camera. A Rust session for
-each stream drops frames beyond the requested rate, then converts and scales the rest into free
-buffers on the camera's thread. It lends them through the picture feed writer in LibMedia's Rust
-crate, which tracks the reader's releases and takes every loan back when the reader goes.
+The CameraServer asks Hub for permission and opens the platform's camera. Each stream has three
+buffers. Its Rust session drops frames beyond the requested rate or when all three buffers are
+busy. It converts and scales the remaining frames on the camera's thread.
+
+The ScreenCaptureServer uses four buffers per stream and lends at most two at a time. It keeps
+the latest picture for a reader that attaches later and replaces the buffers when the frame
+size changes. The feed identifies these pictures as sRGB converted with the BT.601 matrix in
+limited range. Camera pictures have unspecified primaries and transfer characteristics.
 
 For a 2D or WebGL canvas the renderer checks that the canvas is origin-clean, flushes the drawing
 commands and asks for a picture on the same connection. The Compositor reads the pixels into
