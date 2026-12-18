@@ -18,9 +18,6 @@ class WEB_API Notification final : public Bindings::RustInterfaceCell {
     WEB_RUST_INTERFACE(Notification, notification)
 
 public:
-    // The id this notification is known by across the Page bridge, for tests that act on it from the UI side.
-    u64 id_for_testing() const;
-
     // The document the notification was created in, if a window's.
     DOM::Document const* document() const;
     // The document is gone, so no event can reach this object again; the UI process keeps showing the notification.

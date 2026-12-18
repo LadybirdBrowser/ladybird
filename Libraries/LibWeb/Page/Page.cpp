@@ -3544,6 +3544,9 @@ extern "C" {
 u64 web_page_allocate_translation_unit_id(DOM::Node const* document);
 bool web_page_translation_viewport_rect(DOM::Node const* document, CSSPixelRect* rect);
 void web_page_schedule_translation_rescan(DOM::Node const* node);
+// For the Rust bindings of Internals, see Bindings/Rust/src/internals/internals.rs.
+size_t web_page_client_make_request_for_testing(HTML::Window& window, ReadonlyBytes action, ReadonlySpan<size_t> arguments);
+void web_page_client_request_extension_change_for_testing(HTML::Window& window, size_t action, size_t argument, GC::Cell& cell, void (*on_answer)(GC::Cell*, size_t answer));
 
 u64 web_page_allocate_translation_unit_id(DOM::Node const* document)
 {
@@ -3566,6 +3569,28 @@ void web_page_schedule_translation_rescan(DOM::Node const* node)
         auto strong_document = document.ptr();
         if (strong_document && DOM::RustFFI::rust_translation_rescan(strong_document.ptr()))
             strong_document->page().notify_translation_progress();
+    }));
+}
+
+// Has the page client of the window make the request of a test with the arguments, AK::Utf16Strings that the caller
+// gives up, and gives up the answer, an AK::Utf16String.
+size_t web_page_client_make_request_for_testing(HTML::Window& window, ReadonlyBytes action, ReadonlySpan<size_t> arguments)
+{
+    Vector<String> utf8_arguments;
+    utf8_arguments.ensure_capacity(arguments.size());
+    for (auto argument : arguments)
+        utf8_arguments.unchecked_append(Utf16String::adopt_raw(argument).to_utf8());
+    auto answer = window.page().client().page_did_make_request_for_testing(StringView { action }, utf8_arguments);
+    return Utf16String::from_utf8_without_validation(answer.bytes_as_string_view()).into_raw();
+}
+
+// Has the page client of the window make the request of a test that the browser answers later, with the action and the
+// argument, AK::Utf16Strings that the caller gives up. The answer, an AK::Utf16String that the callee gives up, calls
+// back with the cell, which lives until then.
+void web_page_client_request_extension_change_for_testing(HTML::Window& window, size_t action, size_t argument, GC::Cell& cell, void (*on_answer)(GC::Cell*, size_t answer))
+{
+    window.page().client().page_did_request_extension_change_for_testing(Utf16String::adopt_raw(action).to_utf8(), Utf16String::adopt_raw(argument).to_utf8(), GC::create_function(window.heap(), GC::captures(GC::Ref { cell }, on_answer), [](auto& cell, auto& on_answer, String answer) {
+        on_answer(cell.ptr(), Utf16String::from_utf8(answer).into_raw());
     }));
 }
 }

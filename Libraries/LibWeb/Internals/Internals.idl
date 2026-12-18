@@ -6,7 +6,7 @@ interface Internals {
     [FIXME] readonly attribute boolean unimplementedAttributeForTesting;
 
     undefined signalTestIsDone(DOMString text);
-    undefined setTestTimeout(double milliseconds);
+    [ImplementedIn=Rust] undefined setTestTimeout(double milliseconds);
     undefined forceIncompatibleVisualContextTreeRebuild();
     undefined setForceDarkEnabled(boolean enabled);
     undefined setShowLineBoxBorders(boolean enabled);
@@ -151,9 +151,9 @@ interface Internals {
     undefined sendTextEditingCommand(HTMLElement target, DOMString commandName, optional boolean extendSelection = false);
     undefined paste(HTMLElement target, DOMString text);
     // Copy, cut, and paste as the browser's Copy, Cut, and Paste commands do.
-    undefined copySelection();
-    undefined cutSelection();
-    undefined pasteFromClipboard();
+    [ImplementedIn=Rust] undefined copySelection();
+    [ImplementedIn=Rust] undefined cutSelection();
+    [ImplementedIn=Rust] undefined pasteFromClipboard();
     undefined commitText();
 
     // Low-level mouse primitives
@@ -241,7 +241,7 @@ interface Internals {
     undefined simulateDragMove(double x, double y);
     undefined simulateDrop(double x, double y);
 
-    undefined expireCookiesWithTimeOffset(long long seconds);
+    [ImplementedIn=Rust] undefined expireCookiesWithTimeOffset(long long seconds);
     // Clears the named storage endpoint ("local", "session", or "media-device-id") through the browser's storage jar.
     undefined clearStorageForTesting(DOMString type);
     Promise<undefined> deleteAllCookies();
@@ -261,10 +261,10 @@ interface Internals {
     boolean compiledScriptCacheContains(DOMString url);
     boolean setDiskCacheEnabledForNavigations(boolean enabled);
     undefined simulateRequestServerConnectionLoss();
-    undefined simulateWorkerRequestServerConnectionLoss();
-    undefined terminateServiceWorker(ServiceWorker worker);
-    undefined killServiceWorkerProcess(ServiceWorker worker);
-    undefined reloadStoredServiceWorkerRegistrations();
+    [ImplementedIn=Rust] undefined simulateWorkerRequestServerConnectionLoss();
+    [ImplementedIn=Rust] undefined terminateServiceWorker(ServiceWorker worker);
+    [ImplementedIn=Rust] undefined killServiceWorkerProcess(ServiceWorker worker);
+    [ImplementedIn=Rust] undefined reloadStoredServiceWorkerRegistrations();
     undefined sendBadIpcMessageForTesting(DOMString kind);
     undefined setContentBlockers(DOMString patterns);
     undefined setSiteCompatibilityData(DOMString source);
@@ -313,8 +313,8 @@ interface Internals {
     undefined ingestHSTSHeader(USVString url, DOMString headerValue);
     Promise<boolean> isKnownHSTSHost(DOMString domain);
 
-    undefined setBrowserZoom(double factor);
-    undefined setDevicePixelRatio(double ratio);
+    [ImplementedIn=Rust] undefined setBrowserZoom(double factor);
+    [ImplementedIn=Rust] undefined setDevicePixelRatio(double ratio);
     undefined resizeWindow(long width, long height);
 
     readonly attribute boolean headless;
@@ -348,32 +348,32 @@ interface Internals {
     DOMString dumpGCGraph();
     DOMString heapCensus();
     DOMString dumpSessionHistory();
-    DOMString dumpUIProcessSessionHistory();
-    DOMString dumpUIProcessSessionHistoryWithoutUpdate();
-    boolean captureSessionHistorySnapshot();
-    boolean restoreCapturedSessionHistorySnapshot();
-    boolean recordReportedSessionHistory();
-    DOMString dumpReportedSessionHistory();
-    DOMString dumpSiteIsolationProcessTree();
+    [ImplementedIn=Rust] DOMString dumpUIProcessSessionHistory();
+    [ImplementedIn=Rust] DOMString dumpUIProcessSessionHistoryWithoutUpdate();
+    [ImplementedIn=Rust] boolean captureSessionHistorySnapshot();
+    [ImplementedIn=Rust] boolean restoreCapturedSessionHistorySnapshot();
+    [ImplementedIn=Rust] boolean recordReportedSessionHistory();
+    [ImplementedIn=Rust] DOMString dumpReportedSessionHistory();
+    [ImplementedIn=Rust] DOMString dumpSiteIsolationProcessTree();
     // Reports if the browser process has created a document for the iframe that it hasn't made active yet.
     boolean hasPopulatedDocument(HTMLIFrameElement iframe);
     // Whether the canvas drew content that it has not presented to the compositor yet.
     boolean canvasHasUnpresentedContent(HTMLCanvasElement canvas);
-    undefined crashRemoteFrameProcesses();
+    [ImplementedIn=Rust] undefined crashRemoteFrameProcesses();
     [ImplementedIn=Rust] long webContentProcessId();
     // The URLs of the documents this process has not collected yet, whether or not they are still displayed.
     sequence<USVString> documentsInThisProcess();
     // Whether the object lives in the realm of a window whose document has been destroyed, which the object keeps alive.
     [ImplementedIn=Rust] boolean isInRealmOfDestroyedDocument(object object);
     // Closes this tab as the browser's close button does when it has no beforeunload check to run.
-    undefined closeTabThroughUIProcess();
+    [ImplementedIn=Rust] undefined closeTabThroughUIProcess();
     // Stops loading and reloads as the browser's Stop and Reload buttons do.
-    undefined stopLoadingThroughUIProcess();
-    undefined reloadThroughUIProcess();
+    [ImplementedIn=Rust] undefined stopLoadingThroughUIProcess();
+    [ImplementedIn=Rust] undefined reloadThroughUIProcess();
     // Reloads bypassing the HTTP cache, as the browser's Reload Without Cache action does.
-    undefined reloadBypassingCacheThroughUIProcess();
+    [ImplementedIn=Rust] undefined reloadBypassingCacheThroughUIProcess();
     // Traverses the history by a delta as the browser's Back and Forward buttons do, with no source document.
-    undefined traverseHistoryThroughUIProcess(long delta);
+    [ImplementedIn=Rust] undefined traverseHistoryThroughUIProcess(long delta);
     Promise<undefined> flushSessionHistoryTraversalQueue();
     // Uses up this navigable's navigations and history updates until the state reset between tests, as if the page had
     // just made as many as the rate limit allows.
@@ -395,127 +395,127 @@ interface Internals {
 
     Promise<DOMString> requestPermission(DOMString name);
     Promise<undefined> setPermission(DOMString name, DOMString state);
-    undefined setNextPermissionPromptOutcome(DOMString name, DOMString outcome, optional boolean held = false);
-    undefined setPastePopupAnswer(DOMString answer, optional unsigned long reads = 1);
-    undefined setSystemMicrophoneAuthorization(DOMString authorization, optional DOMString answer = "authorized", optional boolean held = false);
-    undefined releaseSystemMicrophoneAnswer();
-    DOMString microphoneState();
-    undefined setSystemCameraAuthorization(DOMString authorization, optional DOMString answer = "authorized", optional boolean held = false);
-    undefined releaseSystemCameraAnswer();
-    DOMString cameraState();
+    [ImplementedIn=Rust] undefined setNextPermissionPromptOutcome(DOMString name, DOMString outcome, optional boolean held = false);
+    [ImplementedIn=Rust] undefined setPastePopupAnswer(DOMString answer, optional unsigned long reads = 1);
+    [ImplementedIn=Rust] undefined setSystemMicrophoneAuthorization(DOMString authorization, optional DOMString answer = "authorized", optional boolean held = false);
+    [ImplementedIn=Rust] undefined releaseSystemMicrophoneAnswer();
+    [ImplementedIn=Rust] DOMString microphoneState();
+    [ImplementedIn=Rust] undefined setSystemCameraAuthorization(DOMString authorization, optional DOMString answer = "authorized", optional boolean held = false);
+    [ImplementedIn=Rust] undefined releaseSystemCameraAnswer();
+    [ImplementedIn=Rust] DOMString cameraState();
     // Whether this process has a capture waiting on the AudioServer for its device.
     boolean audioCaptureIsPending();
     // A live video track that keeps delivering the encoded frames of the media's first video track, the way a track
     // received from a peer does.
     MediaStreamTrack createEncodedVideoTrack(BufferSource media);
-    undefined releaseHeldPermissionPrompt(optional unsigned long waiters = 1);
+    [ImplementedIn=Rust] undefined releaseHeldPermissionPrompt(optional unsigned long waiters = 1);
     Promise<undefined> advancePermissionClock(unsigned long long milliseconds);
     sequence<DOMString> permissionCacheOrigins();
 
     // What the UI process's recording notification backend has seen, as JSON: the notifications shown (with the
     // browser's id of each), the ids closed, the pages focused by a click, and the URLs opened by a click on a
     // notification whose page was gone. "{}" outside test-web.
-    DOMString notificationsStateForTesting();
+    [ImplementedIn=Rust] DOMString notificationsStateForTesting();
 
     // Opens the popup of the toolbar button of the extension with the ID, as a click on the button would in the tab of
     // this page. Resolves with why the browser refused to or could not, or with the empty string once the popup's page
     // has loaded.
-    Promise<DOMString> openExtensionPopup(DOMString extensionId);
+    [ImplementedIn=Rust] Promise<DOMString> openExtensionPopup(DOMString extensionId);
     // The popup of an extension that the tab of this page has open, as JSON: its URL, its size, whether it takes input,
     // and whether it is part of the tab. "null" with none open.
-    DOMString extensionPopupState();
+    [ImplementedIn=Rust] DOMString extensionPopupState();
     // Resolves with the state of the popup, as extensionPopupState() gives it, once the browser has changed it so that
     // it is no longer the state given.
-    Promise<DOMString> extensionPopupStateChange(DOMString state);
+    [ImplementedIn=Rust] Promise<DOMString> extensionPopupStateChange(DOMString state);
     // Loads the test extension with the name as a new extension, with an ID and a UUID of its own, as each copy of a
     // test that runs at the same time needs. Resolves with {"id", "uuid"} as JSON once its background page has loaded,
     // or with why it could not load.
-    Promise<DOMString> loadTestExtension(DOMString name);
+    [ImplementedIn=Rust] Promise<DOMString> loadTestExtension(DOMString name);
     // Unloads the extension with the ID, as disabling it would. Resolves with the empty string once it is unloaded, or
     // with why it was not.
-    Promise<DOMString> unloadExtension(DOMString id);
+    [ImplementedIn=Rust] Promise<DOMString> unloadExtension(DOMString id);
     // Lets the extension with the ID run in private windows, or not, as the user would, which loads it again. Resolves
     // with the empty string once it loaded again, or with why it did not.
-    Promise<DOMString> setExtensionPrivateBrowsingAllowed(DOMString id, boolean allowed);
+    [ImplementedIn=Rust] Promise<DOMString> setExtensionPrivateBrowsingAllowed(DOMString id, boolean allowed);
     // Resolves with the URL that opens once the user removes the loaded extension with the ID, or the empty string.
-    Promise<DOMString> extensionUninstallURL(DOMString id);
+    [ImplementedIn=Rust] Promise<DOMString> extensionUninstallURL(DOMString id);
     // The next prompt that asks the user whether the loaded extension with the ID gets optional permissions is answered
     // with the answer, "allow" or "deny", rather than shown, or with "hold" waits for no answer without being shown.
     // Resolves with the empty string.
-    Promise<DOMString> answerNextExtensionPermissionPrompt(DOMString id, DOMString answer);
+    [ImplementedIn=Rust] Promise<DOMString> answerNextExtensionPermissionPrompt(DOMString id, DOMString answer);
     // Unloads the extension with the ID and forgets its UUID, as removing it would, then loads it again with the same
     // UUID, as an extension with a fixed UUID would load. Resolves with the empty string once its background page has
     // loaded, or with why it could not.
-    Promise<DOMString> forgetExtensionAndLoadAgain(DOMString id);
+    [ImplementedIn=Rust] Promise<DOMString> forgetExtensionAndLoadAgain(DOMString id);
     // Loads the extension with the ID again as it loads when the browser starts, with the blocking webRequest listeners
     // of its background page holding the requests they match, but does not start that page until
     // startExtensionBackgroundPage(). Resolves with the empty string, or with why it could not.
-    Promise<DOMString> restartExtensionAsAtBrowserStart(DOMString id);
-    Promise<DOMString> startExtensionBackgroundPage(DOMString id);
+    [ImplementedIn=Rust] Promise<DOMString> restartExtensionAsAtBrowserStart(DOMString id);
+    [ImplementedIn=Rust] Promise<DOMString> startExtensionBackgroundPage(DOMString id);
     // Resolves with the empty string once a request waits for the background page of an extension that starts.
-    Promise<DOMString> extensionRequestHeldAtStart();
-    Promise<DOMString> noExtensionEventWaitsForRequest(USVString url);
+    [ImplementedIn=Rust] Promise<DOMString> extensionRequestHeldAtStart();
+    [ImplementedIn=Rust] Promise<DOMString> noExtensionEventWaitsForRequest(USVString url);
     // Plays the part of the UI for the history, bookmarks and closed tabs that extensions read: "history-visit" with the
     // JSON {url, title, time} records a visit of the page, "history-remove" with the JSON {url} removes the page,
     // "bookmarks-set" with a JSON array of items sets the bookmarks, "sessions-close" with the JSON {extension, url,
     // time} records a closed tab for the extension with that ID. Resolves with the empty string, or with why it could not.
-    Promise<DOMString> changeHistoryForTesting(DOMString action, DOMString json);
+    [ImplementedIn=Rust] Promise<DOMString> changeHistoryForTesting(DOMString action, DOMString json);
     // How many speculative connections, lookups and prefetches this process made so far.
     unsigned long long speculativeRequestCount();
     // Clicks the toolbar button of the extension with the ID, in the tab of this page. Resolves with the empty string
     // once the click is sent, or with why it was not.
-    Promise<DOMString> clickExtensionAction(DOMString id);
+    [ImplementedIn=Rust] Promise<DOMString> clickExtensionAction(DOMString id);
     // Resolves with what the toolbar button of the extension with the ID shows for the tab of this page, as JSON.
-    Promise<DOMString> extensionActionState(DOMString id);
+    [ImplementedIn=Rust] Promise<DOMString> extensionActionState(DOMString id);
     // Resolves with the empty string once the background page of the loaded extension with the ID has loaded, or with
     // why it will not.
-    Promise<DOMString> extensionBackgroundPageLoaded(DOMString id);
+    [ImplementedIn=Rust] Promise<DOMString> extensionBackgroundPageLoaded(DOMString id);
     // Sends the browser a report of a window, as a UI would, as JSON: {window, tabs, current, focused, closing, popup,
     // state, moved, close}, where a window of null is a new one, a tab of "new" is a new tab and "this" the tab of this
     // page, and close names tabs that close before the report. Resolves with the window and the tabs of the report as
     // JSON, or with why it was not sent.
-    Promise<DOMString> reportWindowForTesting(DOMString report);
+    [ImplementedIn=Rust] Promise<DOMString> reportWindowForTesting(DOMString report);
     // Resolves with the JSON of the next request of extensions for the windows that this page reported, as the UI gets
     // it: {id, kind, moves, tab, window, pinned, urls, focused, state, popup, left, top, width, height, drawAttention}.
-    Promise<DOMString> windowRequestForTesting();
+    [ImplementedIn=Rust] Promise<DOMString> windowRequestForTesting();
     // Answers a request as the UI does once it did it, from the JSON {id, error, window}, where window is the key of a
     // window that the request opened. Resolves with the empty string, or with why the answer was not taken.
-    Promise<DOMString> answerWindowRequestForTesting(DOMString answer);
+    [ImplementedIn=Rust] Promise<DOMString> answerWindowRequestForTesting(DOMString answer);
     // The tabs that this page opens from now on wait for their place in a window, as tabs wait for the UI, until
     // releaseTabPlacementForTesting() places them, or only the one with the tab ID if it is given. Both resolve with the
     // empty string once the browser took them.
-    Promise<DOMString> holdTabPlacementForTesting();
-    Promise<DOMString> releaseTabPlacementForTesting(optional DOMString tabId = "");
+    [ImplementedIn=Rust] Promise<DOMString> holdTabPlacementForTesting();
+    [ImplementedIn=Rust] Promise<DOMString> releaseTabPlacementForTesting(optional DOMString tabId = "");
     // Resolves with the JSON list of the items of extensions that a context menu of the tab of this page would show, for
     // the context as JSON: {linkUrl, srcUrl, mediaType, selectionText, editable}, or of the last context menu of the tab
     // for the empty string. Each item has {id, parentId, extension (its ID), type, title, enabled, checked}, and the IDs
     // are those that extensionMenuItemClickForTesting() takes.
-    Promise<DOMString> extensionMenuItemsForTesting(DOMString context);
+    [ImplementedIn=Rust] Promise<DOMString> extensionMenuItemsForTesting(DOMString context);
     // Clicks the item with the ID of the last list of extensionMenuItemsForTesting(), with the keyboard modifiers as the
     // bits of Web::UIEvents::KeyModifier. Resolves with the empty string once the click is sent, or with why it was not.
-    Promise<DOMString> extensionMenuItemClickForTesting(unsigned long long id, optional unsigned long modifiers = 0);
+    [ImplementedIn=Rust] Promise<DOMString> extensionMenuItemClickForTesting(unsigned long long id, optional unsigned long modifiers = 0);
     // Resolves with "true" if a top-level page of the origin asked the browser for a prompt to unload, else "false".
-    Promise<DOMString> beforeUnloadPromptRequested(DOMString origin);
+    [ImplementedIn=Rust] Promise<DOMString> beforeUnloadPromptRequested(DOMString origin);
     // Holds the prompts to unload of a top-level page of the origin from now on, as a user who does not answer yet, and
     // resolves with how many the origin asked for since they were first held.
-    Promise<DOMString> holdBeforeUnloadPrompts(DOMString origin);
+    [ImplementedIn=Rust] Promise<DOMString> holdBeforeUnloadPrompts(DOMString origin);
     // Resolves with that number once the origin has a held prompt.
-    Promise<DOMString> waitForBeforeUnloadPrompt(DOMString origin);
+    [ImplementedIn=Rust] Promise<DOMString> waitForBeforeUnloadPrompt(DOMString origin);
     // Answers the oldest held prompt of the origin, and resolves with that number.
-    Promise<DOMString> answerBeforeUnloadPrompt(DOMString origin, boolean accept);
+    [ImplementedIn=Rust] Promise<DOMString> answerBeforeUnloadPrompt(DOMString origin, boolean accept);
 
     // Runs a command of the WebAuthn WebDriver extension, https://w3c.github.io/webauthn/#sctn-automation, with its
     // parameters as JSON, and returns {"value": ...} or {"error": a WebDriver error code} as JSON.
-    DOMString virtualAuthenticatorCommandForTesting(DOMString command, DOMString parameters);
+    [ImplementedIn=Rust] DOMString virtualAuthenticatorCommandForTesting(DOMString command, DOMString parameters);
     // Acts on a shown notification as the user would: by its Notification object, or by the browser's id, for a
     // notification whose page is gone.
-    undefined clickNotificationForTesting(Notification notification);
-    undefined clickNotificationByIdForTesting(unsigned long long browserNotificationId);
-    undefined dismissNotificationForTesting(Notification notification);
+    [ImplementedIn=Rust] undefined clickNotificationForTesting(Notification notification);
+    [ImplementedIn=Rust] undefined clickNotificationByIdForTesting(unsigned long long browserNotificationId);
+    [ImplementedIn=Rust] undefined dismissNotificationForTesting(Notification notification);
     // Makes the platform hold the next notification the page shows, neither showing nor closing it, until it's told to
     // refuse it.
-    undefined holdNextNotificationShowForTesting();
-    undefined failHeldNotificationShowForTesting();
+    [ImplementedIn=Rust] undefined holdNextNotificationShowForTesting();
+    [ImplementedIn=Rust] undefined failHeldNotificationShowForTesting();
 
     InternalGamepad connectVirtualGamepad();
 
@@ -670,7 +670,7 @@ interface Internals {
     // Simulates the window gaining or losing focus (e.g. browser chrome or another window taking focus).
     undefined setPageFocus(boolean hasFocus);
     // Simulates the page being shown or hidden (e.g. switching to another tab). Accepts "visible" or "hidden".
-    undefined setSystemVisibilityState(DOMString state);
+    [ImplementedIn=Rust] undefined setSystemVisibilityState(DOMString state);
     // Overrides the interval between the wake-ups a hidden document holds its delayed timers back to (1000 ms by default).
     [ImplementedIn=Rust] undefined setHiddenDocumentTimerWakeUpInterval(double milliseconds);
     // Overrides the interval between the wake-ups a hidden document holds its chained timers back to once it has been
@@ -697,25 +697,25 @@ interface Internals {
     boolean documentIsPlayingAudio(Document document);
     // Whether the UI process shows this window's tab as playing audio: while the AudioServer has recently heard the tab,
     // and for a while after.
-    boolean tabIsPlayingAudio();
+    [ImplementedIn=Rust] boolean tabIsPlayingAudio();
     // Whether the AudioServer has recently heard this window's tab, whatever the tab shows.
-    boolean tabIsHeardPlayingAudio();
+    [ImplementedIn=Rust] boolean tabIsHeardPlayingAudio();
     // Whether the UI process shows this window's tab as using the microphone: while the AudioServer holds a capture stream
     // for the tab, and for a while after.
-    boolean tabIsUsingMicrophone();
+    [ImplementedIn=Rust] boolean tabIsUsingMicrophone();
     // Whether the AudioServer holds a capture stream for this window's tab, whatever the tab shows.
-    boolean tabIsCapturingAudio();
+    [ImplementedIn=Rust] boolean tabIsCapturingAudio();
     // Whether the page of the tab holds a capture stream of a camera, and how many this process has, opening or open.
-    boolean tabIsCapturingVideo();
+    [ImplementedIn=Rust] boolean tabIsCapturingVideo();
     unsigned long cameraCaptureStreamCount();
     // Has the UI process hear of a capture stream of this process whose label names none of its pages.
-    undefined reportAudioCaptureOfUnknownPage(boolean capturing);
+    [ImplementedIn=Rust] undefined reportAudioCaptureOfUnknownPage(boolean capturing);
     // The ID of the page that shows this page's Picture-in-Picture window.
     unsigned long long pictureInPictureWindowPageId();
     // Has the UI process hear of a capture stream of this process labelled for the page, as this process chose to.
-    undefined reportAudioCaptureOfPage(unsigned long long pageId, boolean capturing);
+    [ImplementedIn=Rust] undefined reportAudioCaptureOfPage(unsigned long long pageId, boolean capturing);
     // Has the UI process retire this page's Picture-in-Picture window, as if this process went on to ignore that.
-    undefined retirePictureInPictureWindow();
+    [ImplementedIn=Rust] undefined retirePictureInPictureWindow();
     // How many streams this process's tracks hold of the capture sources it has open.
     unsigned long long audioCaptureStreamCount();
     // Each change of whether the UI process shows this window's tab as playing audio, in order: "shown" or "hidden".

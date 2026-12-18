@@ -207,8 +207,9 @@ pub(crate) struct Notification {
 
     #[gc(untraced)]
     state: Cell<State>,
+    // The id this notification is known by across the Page bridge, for tests that act on it from the UI side too.
     #[gc(untraced)]
-    id: Cell<u64>,
+    pub(crate) id: Cell<u64>,
 
     // https://notifications.spec.whatwg.org/#icon-resource
     icon: GcRefCell<Option<CppCell>>,
@@ -1034,11 +1035,6 @@ impl Notification {
         // NB: The bindings freeze the array they build from this sequence.
         Ok(frozen_actions)
     }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_notifications_api_id_for_testing(notification: &InterfaceCell) -> u64 {
-    notification.object::<Notification>().id.get()
 }
 
 #[unsafe(no_mangle)]
