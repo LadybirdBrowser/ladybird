@@ -7,7 +7,6 @@
 #include <AK/Utf16String.h>
 #include <LibWeb/CSS/CSSStyleProperties.h>
 #include <LibWeb/CSS/StylePropertyMap.h>
-#include <LibWeb/CSS/StylePropertyMapReadOnly.h>
 #include <LibWeb/DOM/DOMTokenList.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/ShadowRoot.h>
@@ -33,8 +32,6 @@ enum class ElementMetric : u8 {
 // The objects of an element that web_dom_element_object() reads or makes.
 enum class ElementObject : u8 {
     ClassList,
-    Part,
-    ComputedStyleMap,
 };
 
 // The steps with a pointer ID that web_dom_element_pointer_capture() runs.
@@ -123,10 +120,6 @@ void* web_dom_element_object(Element* element, ElementObject which)
     switch (which) {
     case ElementObject::ClassList:
         return element->class_list().ptr();
-    case ElementObject::Part:
-        return element->part_list().ptr();
-    case ElementObject::ComputedStyleMap:
-        return element->computed_style_map().ptr();
     }
     VERIFY_NOT_REACHED();
 }

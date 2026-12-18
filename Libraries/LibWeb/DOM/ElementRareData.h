@@ -12,7 +12,6 @@
 #include <LibWeb/CSS/StylePropertyMap.h>
 #include <LibWeb/DOM/DOMTokenList.h>
 #include <LibWeb/DOM/Element.h>
-#include <LibWeb/HTML/CustomElements/CustomStateSet.h>
 
 namespace Web::DOM {
 
@@ -27,7 +26,6 @@ struct Element::RareData
 
     GC::Ptr<CSS::StylePropertyMap> attribute_style_map;
     GC::Ptr<DOMTokenList> class_list;
-    GC::Ptr<DOMTokenList> part_list;
     mutable OwnPtr<PseudoElementData> pseudo_element_data;
     CustomHighlightStyles custom_highlight_styles;
     Optional<CSS::PseudoElement> associated_shadow_host_pseudo_element;
@@ -40,9 +38,6 @@ struct Element::RareData
     GC::Weak<Element> implicit_anchor_element;
     GC::WeakHashSet<Element> implicit_anchor_dependents;
 
-    // https://html.spec.whatwg.org/multipage/custom-elements.html#states-set
-    GC::Ptr<HTML::CustomStateSet> custom_state_set;
-
     // https://www.w3.org/TR/intersection-observer/#dom-element-registeredintersectionobservers-slot
     // Element objects have an internal [[RegisteredIntersectionObservers]] slot, which is initialized to an empty list.
     // NB: A cell of the Rust implementation of IntersectionObserver, which keeps the observers alive, or null.
@@ -51,11 +46,6 @@ struct Element::RareData
     // https://drafts.csswg.org/resize-observer-1/#lifetime
     // NB: An observer observing this element must stay alive, so the element holds it.
     GC::Ptr<GC::ForeignCell> registered_resize_observers;
-
-    // https://drafts.css-houdini.org/css-typed-om-1/#dom-element-computedstylemapcache-slot
-    // Every Element has a [[computedStyleMapCache]] internal slot, initially set to null, which caches the result of
-    // the computedStyleMap() method when it is first called.
-    GC::Ptr<CSS::StylePropertyMapReadOnly> computed_style_map_cache;
 
     CSS::ParkedRandomBaseValues random_base_values_without_style_node;
 

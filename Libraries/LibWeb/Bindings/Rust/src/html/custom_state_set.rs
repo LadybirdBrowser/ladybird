@@ -6,15 +6,12 @@
 
 //! CustomStateSet, https://html.spec.whatwg.org/multipage/custom-elements.html#customstateset
 
-use core::ffi::c_void;
-
 use ak::Utf16FlyString;
 use libjs_rust::api::{Gc, PrimitiveString, Set, Trace, Value, Vm};
 use libweb_rust::dom::bindings::OnMainThreadByContract;
 use libweb_rust::html::custom_states;
 
-use crate::bindings::cpp_cell::vm_of_cell;
-use crate::bindings::interface::{Wrappable, allocate, cell_into_abi};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::setlike::{Setlike, WorldEntries, WritableSetlike};
 use crate::bindings::world::BrandedCallContext;
 use crate::dom::element::CppElement;
@@ -98,19 +95,12 @@ impl WritableSetlike for CustomStateSet {
     }
 }
 
-/// A new, empty CustomStateSet of the element.
-///
-/// # Safety
-///
-/// `element` must be a live Element.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_custom_state_set_create(element: *mut c_void) -> *mut c_void {
-    // SAFETY: The caller passes a live element.
-    let vm = unsafe { vm_of_cell(element) };
-    // SAFETY: The caller passes a live element.
-    let element = unsafe { CppElement::from_raw(element) };
-    cell_into_abi(allocate(vm, |_| CustomStateSet {
-        element,
-        set_entries: WorldEntries::default(),
-    }))
+impl CustomStateSet {
+    /// A new, empty CustomStateSet of the element.
+    pub(crate) fn create(vm: &Vm, element: CppElement) -> Ref<Self> {
+        allocate(vm, |_| CustomStateSet {
+            element,
+            set_entries: WorldEntries::default(),
+        })
+    }
 }

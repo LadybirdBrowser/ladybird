@@ -595,8 +595,8 @@ impl ElementInternals {
     }
 
     // https://html.spec.whatwg.org/multipage/custom-elements.html#dom-elementinternals-states
-    pub(crate) fn states(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<CustomStateSet>> {
+    pub(crate) fn states(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<CustomStateSet>> {
         // The states getter steps are to return this's target element's states set.
-        Ok(states_set(&self.target_element))
+        Ok(states_set(&self.target_element, cx))
     }
 }

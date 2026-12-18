@@ -12,7 +12,6 @@
 #include <LibWeb/CSS/PropertyID.h>
 #include <LibWeb/CSS/PropertyNameAndID.h>
 #include <LibWeb/CSS/StylePropertyMap.h>
-#include <LibWeb/CSS/StylePropertyMapReadOnly.h>
 #include <LibWeb/CSS/StyleValues/KeywordStyleValue.h>
 #include <LibWeb/CSS/StyleValues/LengthStyleValue.h>
 #include <LibWeb/CSS/StyleValues/StyleValueList.h>
@@ -28,7 +27,6 @@ extern "C" {
 
 // Defined in Bindings/Rust/src/css/exports.rs.
 void* web_style_property_map_create(void* declaration);
-void* web_style_property_map_read_only_create(void* element);
 
 // Declared in Bindings/Rust/src/css/style_property_map_read_only.rs.
 u8 web_css_style_map_iterations(void* element, FlatPtr name, void* values, void (*append)(void*, StyleValueData const*));
@@ -169,12 +167,6 @@ static RefPtr<StyleValue const> get_style_value(DOM::AbstractElement const& elem
     }
 
     return nullptr;
-}
-
-GC::Ref<StylePropertyMapReadOnly> StylePropertyMapReadOnly::create_computed_style(DOM::Element& element)
-{
-    auto* map = web_style_property_map_read_only_create(static_cast<GC::Cell*>(&element));
-    return GC::Ref { *static_cast<StylePropertyMapReadOnly*>(map) };
 }
 
 GC::Ref<StylePropertyMap> StylePropertyMap::create(GC::Ref<CSSStyleDeclaration> declaration)
