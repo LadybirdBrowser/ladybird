@@ -19,6 +19,7 @@ use crate::css::style::tree::StyleNodeID;
 use crate::dom::blocking_wheel_handlers::is_inside_blocking_wheel_event_handler;
 use crate::dom::editability::is_editable_or_editing_host;
 use crate::dom::element::Element;
+use crate::dom::element_core::ELEMENT_EXTRA_RENDERED_IN_TOP_LAYER;
 use crate::dom::element_style::host_with_layout_arena;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::language::parent_or_shadow_host_element;
@@ -362,7 +363,15 @@ pub(crate) fn dom_paint_facts(main_thread: &MainThread<'_>, node: NodeRef) -> u8
                 associated_shadow_host_pseudo_element(node) == Some(PseudoElementType::Placeholder),
             );
     }
+    let is_rendered_in_top_layer = node
+        .element_core()
+        .is_some_and(|core| core.extra_flags() & ELEMENT_EXTRA_RENDERED_IN_TOP_LAYER != 0);
     facts
+        | fact(
+            DomPaintFact::ViewTransitionLayer,
+            is_rendered_in_top_layer
+                && associated_shadow_host_pseudo_element(node) == Some(PseudoElementType::ViewTransition),
+        )
 }
 
 /// Tells the style engine of the [`dom_paint_facts`] of the node that `style_node` names.
