@@ -41,6 +41,7 @@ use crate::runtime::property_descriptor::PropertyDescriptor;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::regexp_constructor::is_raw_native_function_running;
+use crate::runtime::special_property_cache::{self, SpecialPropertyKey};
 
 static RESOLVE_FUNCTION: RawNativeFunctionPointer = raw_native!(PromiseConstructor::resolve);
 
@@ -74,6 +75,13 @@ fn call_promise_resolve(
     call(vm, promise_resolve_function, constructor, &[next])
 }
 
+fn get_then(vm: &Vm, promise_value: Value) -> ThrowCompletionOr<Value> {
+    if promise_value.is_object() {
+        return special_property_cache::get(vm, &promise_value.as_object(), SpecialPropertyKey::Then);
+    }
+    promise_value.get(vm, &NAMES.then)
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ResultVisibility {
     Observable,
@@ -96,7 +104,7 @@ fn invoke_then(
     on_rejected: Value,
     result_visibility: ResultVisibility,
 ) -> ThrowCompletionOr<Value> {
-    let then = promise_value.get(vm, &NAMES.then)?;
+    let then = get_then(vm, promise_value)?;
 
     // OPTIMIZATION: Promise combinators do not use the result of invoking the intrinsic Promise.prototype.then. If its
     //               species is also the intrinsic Promise, omit the otherwise unused promise and resolving functions.
@@ -180,7 +188,7 @@ fn invoke_promise_all_then(
         )));
     }
 
-    let then = promise_value.get(vm, &NAMES.then)?;
+    let then = get_then(vm, promise_value)?;
 
     let create_on_fulfilled = || {
         Value::from_object(PromiseAllResolveElementFunction::create(
