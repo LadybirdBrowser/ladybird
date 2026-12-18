@@ -111,6 +111,7 @@ else ()
 endif()
 
 if (APPLE AND NOT IOS)
+    list(APPEND SOURCES Platform/MainDispatchQueueMacOS.mm)
     list(APPEND SOURCES Platform/TaskRoleMacOS.cpp)
     list(APPEND SOURCES Platform/ThreadQoSMacOS.cpp)
 endif()

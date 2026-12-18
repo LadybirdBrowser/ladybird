@@ -5,8 +5,8 @@
  */
 
 #include <AK/Types.h>
-#include <Compositor/MainDispatchQueue.h>
 #include <LibCore/Notifier.h>
+#include <LibCore/Platform/MainDispatchQueue.h>
 
 #include <dlfcn.h>
 #include <errno.h>
@@ -15,7 +15,7 @@
 #include <sys/event.h>
 #include <unistd.h>
 
-namespace Compositor {
+namespace Core::Platform {
 
 // libdispatch wakes the main thread's run loop through a port of its own, and the run loop has libdispatch drain the
 // queue once the port has a message. Neither function is public, as CoreFoundation is their only intended caller.
