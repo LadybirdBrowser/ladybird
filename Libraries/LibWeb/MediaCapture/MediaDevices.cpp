@@ -50,6 +50,23 @@ static Utf16FlyString const& AUDIO_INPUT_KIND = *new Utf16FlyString("audioinput"
 static Utf16FlyString const& AUDIO_OUTPUT_KIND = *new Utf16FlyString("audiooutput"_utf16_fly_string);
 static Utf16FlyString const& VIDEO_INPUT_KIND = *new Utf16FlyString("videoinput"_utf16_fly_string);
 
+struct CaptureDeviceKindProperties {
+    Web::Permissions::PermissionName permission_name;
+    // The kind of the device's MediaDeviceInfo, which is also that of its entry in the device list.
+    Utf16FlyString media_device_kind;
+};
+
+static CaptureDeviceKindProperties properties_of(CaptureDeviceKind kind)
+{
+    switch (kind) {
+    case CaptureDeviceKind::Microphone:
+        return { .permission_name = Web::Permissions::PermissionName::Microphone, .media_device_kind = AUDIO_INPUT_KIND };
+    case CaptureDeviceKind::Camera:
+        return { .permission_name = Web::Permissions::PermissionName::Camera, .media_device_kind = VIDEO_INPUT_KIND };
+    }
+    VERIFY_NOT_REACHED();
+}
+
 // Bindings/Rust/src/media_capture/media_devices.rs shares these layouts.
 struct DeviceIdConstraintABI {
     ReadonlySpan<FlatPtr> device_ids;
@@ -240,7 +257,7 @@ bool MediaDevices::has_live_device_of_kind(Utf16FlyString const& kind) const
 {
     for (auto const& weak_track : m_media_stream_track_sources) {
         auto track = weak_track.ptr();
-        if (track && track->track_ready_state() == MediaStreamTrackState::Live && track->is_video() == (kind == VIDEO_INPUT_KIND))
+        if (track && track->track_ready_state() == MediaStreamTrackState::Live && properties_of(track->media().capture_device_kind().value()).media_device_kind == kind)
             return true;
     }
     return false;
@@ -644,7 +661,7 @@ void MediaDevices::queue_get_user_media_task(GC::Ref<WebIDL::Promise> promise, O
                     Utf16String::from_utf8_with_replacement_character(granted_device.label.view()));
 
                 track->set_microphone_settings(salted_identifier(media_devices->device_id_salt(), granted_device_id), granted_device.sample_rate_hz, granted_device.channel_count);
-                track->media().set_media_devices({}, *media_devices, granted_device_id);
+                track->media().set_media_devices({}, *media_devices, CaptureDeviceKind::Microphone, granted_device_id);
 
                 track->media().start_audio_capture(GC::create_function(GC::Heap::the(), GC::captures(promise, media_devices, stream, track, move(granted_device_id), video_request), [](auto& promise, auto& media_devices, auto& stream, auto& track, auto& granted_device_id, auto& video_request, ErrorOr<void> access) {
                     HTML::TemporaryExecutionContext execution_context { WebIDL::promise_relevant_settings_object(*promise), HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
@@ -1075,7 +1092,7 @@ void MediaDevices::acquire_video_track(GC::Ref<WebIDL::Promise> promise, GC::Ref
                         auto track = MediaStreamTrack::create(MediaStreamTrackKind::Video, Utf16String::from_utf8_with_replacement_character(device.label.view()));
                         // NB: Use the CameraServer's output settings after cropping and scaling to the request.
                         track->set_camera_settings(salted_identifier(media_devices->device_id_salt(), granted_device_id), source->width(), source->height(), source->frame_rate());
-                        track->media().set_media_devices({}, *media_devices, granted_device_id);
+                        track->media().set_media_devices({}, *media_devices, CaptureDeviceKind::Camera, granted_device_id);
                         track->media().set_video_picture_source(source);
 
                         // 11.9.6 Add track to stream's track set.
@@ -1190,12 +1207,7 @@ void MediaDevices::run_with_fresh_audio_device_list(GC::Ref<GC::Function<void()>
 // https://w3c.github.io/mediacapture-main/#track-ended
 void MediaDevices::end_tracks_of_removed_devices()
 {
-    Vector<Utf16String> present_microphone_ids;
-    for (auto const& device : Audio::AudioDevices::the().input_devices())
-        present_microphone_ids.append(Utf16String::from_utf8_with_replacement_character(device.dom_device_id.view()));
-    Vector<Utf16String> present_camera_ids;
-    for (auto const& device : Camera::Devices::the().devices())
-        present_camera_ids.append(Utf16String::from_utf8_with_replacement_character(device.dom_device_id.view()));
+    auto present_devices = current_device_snapshot();
 
     GC::RootVector<GC::Ref<MediaStreamTrack>> tracks_to_end;
     m_media_stream_track_sources.remove_all_matching([&](GC::Weak<MediaStreamTrack> const& weak_track) {
@@ -1203,8 +1215,13 @@ void MediaDevices::end_tracks_of_removed_devices()
         if (!track || track->track_ready_state() == MediaStreamTrackState::Ended)
             return true;
         auto device_id = track->media().device_id();
-        auto const& present_device_ids = track->is_video() ? present_camera_ids : present_microphone_ids;
-        if (!device_id.has_value() || present_device_ids.contains_slow(device_id.value()))
+        if (!device_id.has_value())
+            return false;
+        auto media_device_kind = properties_of(track->media().capture_device_kind().value()).media_device_kind;
+        auto device_is_present = any_of(present_devices, [&](StoredDevice const& device) {
+            return device.kind == media_device_kind && device.dom_device_id == device_id.value();
+        });
+        if (device_is_present)
             return false;
         tracks_to_end.append(*track);
         return true;
@@ -1238,7 +1255,7 @@ void MediaDevices::end_tracks_without_permission()
 bool MediaDevices::may_capture_for(MediaStreamTrack const& track) const
 {
     auto& settings = HTML::relevant_settings_object(*m_window);
-    auto name = track.is_video() ? Web::Permissions::PermissionName::Camera : Web::Permissions::PermissionName::Microphone;
+    auto name = properties_of(track.media().capture_device_kind().value()).permission_name;
     return PermissionsAPI::permission_state(name, settings) == PermissionsAPI::PermissionState::Granted;
 }
 

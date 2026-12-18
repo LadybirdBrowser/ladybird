@@ -100,6 +100,11 @@ struct VideoFrameSink final : public RefCounted<VideoFrameSink> {
     Function<void()> on_output_change;
 };
 
+enum class CaptureDeviceKind : u8 {
+    Microphone,
+    Camera,
+};
+
 // Carries the media of a track from its source to its sinks. The track owns it.
 class TrackMedia final : public GC::Cell {
     GC_CELL(TrackMedia, GC::Cell);
@@ -124,7 +129,8 @@ public:
 
     // Ties a device-backed track to the MediaDevices that made it, which ends the track, and any clone of it, with the
     // permission.
-    void set_media_devices(Badge<MediaDevices>, MediaDevices&, Utf16String platform_device_id);
+    void set_media_devices(Badge<MediaDevices>, MediaDevices&, CaptureDeviceKind, Utf16String platform_device_id);
+    Optional<CaptureDeviceKind> capture_device_kind() const { return m_capture_device_kind; }
     Optional<Utf16String> const& device_id() const { return m_platform_device_id; }
 
     // The size of the source's pictures, if known, even while the track is disabled.
@@ -176,6 +182,7 @@ private:
 
     GC::Ptr<MediaStreamTrack> m_track;
 
+    Optional<CaptureDeviceKind> m_capture_device_kind;
     Optional<Utf16String> m_platform_device_id;
 
     GC::Weak<MediaDevices> m_media_devices;
