@@ -73,7 +73,8 @@ private:
     // Elements whose layout subtrees contain a <mask>, <clipPath>, or <pattern> resource box built
     // from this element. Their subtrees must be rebuilt when this element is removed, since resource
     // boxes are not attached under this element's own layout position.
-    Vector<GC::Weak<DOM::Element>> m_resource_box_referencing_elements;
+    // NB: Behind a pointer, as only the few elements that resource boxes are built from ever have any.
+    OwnPtr<Vector<GC::Weak<DOM::Element>>> m_resource_box_referencing_elements;
 };
 
 }
