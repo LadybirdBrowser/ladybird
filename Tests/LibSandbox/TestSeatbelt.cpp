@@ -381,6 +381,19 @@ TEST_CASE(sandboxed_process_reaches_the_window_server_only_when_granted)
     EXPECT_EQ(run_sandboxed({ .system_services = Sandbox::SystemService::Display }, [] { return can_look_up_bootstrap_service("com.apple.windowserver.active"); }), Outcome::Allowed);
 }
 
+TEST_CASE(sandboxed_process_reaches_the_screen_capture_daemon_only_when_granted)
+{
+    // The daemon serves the processes of a login session.
+    if (!can_look_up_bootstrap_service("com.apple.replayd")) {
+        warnln("Skipping: the screen capture daemon is not reachable from this session");
+        return;
+    }
+
+    EXPECT_EQ(run_sandboxed({}, [] { return can_look_up_bootstrap_service("com.apple.replayd"); }), Outcome::Denied);
+    EXPECT_EQ(run_sandboxed({ .system_services = Sandbox::SystemService::ScreenCapture }, [] { return can_look_up_bootstrap_service("com.apple.replayd"); }), Outcome::Allowed);
+    EXPECT_EQ(run_sandboxed({ .system_services = Sandbox::SystemService::ScreenCapture }, [] { return can_look_up_bootstrap_service("com.apple.windowserver.active"); }), Outcome::Denied);
+}
+
 TEST_CASE(sandboxed_process_cannot_obtain_task_ports_for_other_processes)
 {
     auto parent = getpid();

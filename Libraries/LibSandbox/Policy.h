@@ -52,6 +52,8 @@ enum class SystemService : u16 {
     // Decoding audio with the platform's codecs, in addition to playing it.
     AudioDecoding = 1 << 7,
     Camera = 1 << 8,
+    // Capturing the displays and windows that the user selects in the system's own picker, which the helper presents.
+    ScreenCapture = 1 << 9,
 #if defined(AK_OS_MACOS)
     IOSurface = SharedSurfaces,
 #endif
