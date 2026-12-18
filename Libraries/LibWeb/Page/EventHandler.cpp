@@ -4285,6 +4285,13 @@ void EventHandler::track_the_effective_position_of_the_legacy_mouse_pointer(GC::
     // AD-HOC: An event older than a pointer move whose hover the screen showed leaves the pointer where that move went.
     if (m_handling_outdated_input)
         return;
+    // The event loop records the input ID only on the local root. A forwarded mouse event has to advance the child
+    // host's ID too, or a hover after dispatch still reports the ID of an earlier move.
+    if (m_handling_input_event_id && !m_navigable->is_local_root()) {
+        auto* arena = document.layout_node_arena_if_created();
+        if (arena && Layout::RustFFI::document_host_mouse_event_is_outdated(arena->host(), m_handling_input_event_id))
+            return;
+    }
     // https://w3c.github.io/pointerlock/#dfn-pointer-lock-state
     // There will be no dispatching of events that require the concept of a mouse cursor: namely, mouseenter,
     // mouseleave, mouseover, mouseout, drag, and drop.
@@ -4420,13 +4427,20 @@ void EventHandler::report_hovered_link_to_client(GC::Ptr<DOM::Node> target)
 {
     auto& page = m_navigable->page();
 
+    auto document = m_navigable->active_document();
+    auto input_event_id = m_handling_input_event_id;
+    if (!input_event_id && document) {
+        if (auto* arena = document->layout_node_arena_if_created())
+            input_event_id = Layout::RustFFI::document_host_last_handled_pointer_input_event(arena->host());
+    }
+
     // With no target, the pointer is over nothing of this handler's document: It left the view, or the iframe this
     // handler is for, or the document is going away. So, end only a link asked for over this document. Another
     // document's link stands — e.g., one of the page around an iframe the pointer just left, which a hover of the render
     // clock may have reported before this handler heard that the pointer left.
     if (!target) {
-        if (auto document = m_navigable->active_document())
-            page.hover_link().withdraw(document->unique_id());
+        if (document)
+            page.hover_link().withdraw(document->unique_id(), input_event_id);
         if (page.hover_reporting_navigable() == m_navigable)
             page.set_hover_reporting_navigable({}, nullptr);
         return;
@@ -4437,7 +4451,7 @@ void EventHandler::report_hovered_link_to_client(GC::Ptr<DOM::Node> target)
     auto const* hovered_link_element = target->enclosing_link_element();
     if (hovered_link_element && !hovered_link_element->is_editable_or_editing_host())
         hovered_link_url = target->document().encoding_parse_url(hovered_link_element->hyperlink_href());
-    page.hover_link().request(move(hovered_link_url), target->document().unique_id());
+    page.hover_link().request(move(hovered_link_url), target->document().unique_id(), input_event_id);
 
     // Whatever the client shows now, this handler reported — so the hover is this handler's to end.
     GC::Ptr<HTML::LocalNavigable> hover_reporting_navigable;
