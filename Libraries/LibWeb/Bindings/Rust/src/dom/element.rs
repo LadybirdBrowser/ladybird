@@ -10,7 +10,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 use libweb_rust::dom::bindings::OnMainThreadByContract;
 
-use ak::{Utf16FlyString, Utf16String};
+use ak::{Utf16FlyString, Utf16String, Utf16StringUnits};
 use libjs_rust::api::{Gc, MarkedVec, Object, Trace, Utf16View};
 use libweb_rust::dom::cssom_view::{ElementScroll, LayoutMetric, element_scroll};
 
@@ -27,11 +27,10 @@ pub(crate) use super::node::{
 use super::node::{node_of, tree_link};
 use crate::animations::animatable::{self, GetAnimationsOptions, UnrestrictedDoubleOrKeyframeAnimationOptions};
 use crate::animations::animation::AnyAnimation;
-use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::dom_node::{
-    DomNode, check_validity, dom_exception, hook_exception, validate_and_extract_exception,
+    DomNode, check_validity, dom_exception, hook_exception, validate_and_extract_exception, validity_exception,
 };
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::{Interface, Ref, allocate, cell_from_abi, cell_into_abi};
@@ -41,6 +40,7 @@ use crate::bindings::services::{
     web_bindings_node_document, web_bindings_relevant_settings_object_of_node_document,
 };
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::css::css::{
     CheckVisibilityOptions, ScrollBehavior, ScrollIntoViewContainer, ScrollIntoViewOptions, ScrollLogicalPosition,
     ScrollToOptions,
@@ -76,8 +76,8 @@ use crate::trusted_types::trusted_type_policy::{
 use crate::trusted_types::trusted_type_policy_factory::HTML_NAMESPACE;
 use libweb_rust::dom::attributes;
 use libweb_rust::dom::bindings::{
-    self as dom_bindings, ElementNamePart, HookException, OnMainThread, SetAnAttributeResult, SetAttributeNsError,
-    TreeLink,
+    self as dom_bindings, ElementNamePart, HookException, OnMainThread, PreInsertValidity, SetAnAttributeResult,
+    SetAttributeNsError, TreeLink,
 };
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::{NodeClassId, node_classes};
@@ -771,14 +771,6 @@ unsafe extern "C" {
         selectors: usize,
         result: *mut *mut c_void,
     ) -> bool;
-    fn web_dom_element_insert_adjacent(
-        exception: *mut HookException,
-        element: *mut c_void,
-        r#where: usize,
-        new_element: *mut c_void,
-        data: usize,
-        result: *mut *mut c_void,
-    ) -> bool;
     fn web_dom_element_check_visibility(element: *mut c_void, flags: u8) -> bool;
     fn web_dom_element_attach_shadow(
         exception: *mut HookException,
@@ -961,31 +953,23 @@ pub(crate) fn get_elements_by_class_name(
     node_collection(this, NodeCollection::ClassName, Some(&class_names), None)
 }
 
-fn insert_adjacent(
-    this: &DomNode,
-    cx: &BrandedCallContext<'_>,
-    r#where: &Utf16String,
-    element: Option<DomNode>,
-    data: Option<&Utf16String>,
-) -> WebIdlResult<Option<DomNode>> {
-    let mut exception = HookException::new();
-    let mut result = core::ptr::null_mut();
-    // SAFETY: The slot holds no exception, the nodes are live, and the strings are lent for the call.
-    let completed = unsafe {
-        web_dom_element_insert_adjacent(
-            &raw mut exception,
-            this.as_ptr(),
-            r#where.raw_identity(),
-            element.map_or(core::ptr::null_mut(), |element| element.as_ptr()),
-            data.map_or(0, Utf16String::raw_identity),
-            &raw mut result,
-        )
-    };
-    if !completed {
-        return Err(hook_exception(cx.vm(), &mut exception));
+/// Throws the DOMException that libweb_rust's answer `validity` to running insert adjacent with `where` says to throw.
+#[cold]
+#[inline(never)]
+fn insert_adjacent_exception(validity: PreInsertValidity, r#where: &Utf16String) -> Exception {
+    // -> Otherwise
+    // Throw a "SyntaxError" DOMException.
+    if validity == PreInsertValidity::InvalidAdjacentPosition {
+        return Exception::Dom(
+            "SyntaxError",
+            Utf16String::from_units_concatenation([
+                Utf16StringUnits::Ascii(b"Unknown position '"),
+                r#where.as_units(),
+                Utf16StringUnits::Ascii(b"'. Must be one of 'beforebegin', 'afterbegin', 'beforeend' or 'afterend'"),
+            ]),
+        );
     }
-    // SAFETY: LibWeb wrote null or a live element where the call completed normally.
-    Ok(unsafe { DomNode::from_ptr(result) })
+    validity_exception(validity)
 }
 
 /// https://dom.spec.whatwg.org/#dom-element-insertadjacentelement
@@ -995,7 +979,10 @@ pub(crate) fn insert_adjacent_element(
     r#where: Utf16String,
     element: DomNode,
 ) -> WebIdlResult<Option<DomNode>> {
-    insert_adjacent(this, cx, &r#where, Some(element), None)
+    match dom_bindings::insert_adjacent_element(cx, this.cell(), &r#where, element.cell()) {
+        Ok(inserted) => Ok(inserted.then_some(element)),
+        Err(validity) => Err(insert_adjacent_exception(validity, &r#where)),
+    }
 }
 
 /// https://dom.spec.whatwg.org/#dom-element-insertadjacenttext
@@ -1005,8 +992,8 @@ pub(crate) fn insert_adjacent_text(
     r#where: Utf16String,
     data: Utf16String,
 ) -> WebIdlResult<()> {
-    insert_adjacent(this, cx, &r#where, None, Some(&data))?;
-    Ok(())
+    dom_bindings::insert_adjacent_text(cx, this.cell(), &r#where, &data)
+        .map_err(|validity| insert_adjacent_exception(validity, &r#where))
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-element-checkvisibility

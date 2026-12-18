@@ -104,6 +104,8 @@ use super::node_interface::text_content as node_interface_text_content;
 pub use super::node_mixins::NodeOrString;
 pub use super::node_mixins::NodeOrStringKind;
 pub use super::node_mixins::NodesOrStringsMethod;
+use super::node_mixins::insert_adjacent as node_mixins_insert_adjacent;
+use super::node_mixins::insert_adjacent_text as node_mixins_insert_adjacent_text;
 use super::node_mixins::insert_nodes_or_strings as node_mixins_insert_nodes_or_strings;
 use super::node_objects::create_attr;
 use super::node_objects::create_cdata_section as node_objects_create_cdata_section;
@@ -3695,6 +3697,54 @@ pub unsafe fn insert_nodes_or_strings(
     // SAFETY: Guaranteed by the caller.
     unsafe {
         with_rooted_node_list(|list| node_mixins_insert_nodes_or_strings(&mut main_thread, node, method, nodes, list))
+    }
+}
+
+/// https://dom.spec.whatwg.org/#dom-element-insertadjacentelement
+///
+/// Answers whether it returns `element` rather than null, or which DOMException to throw.
+#[inline(always)]
+pub fn insert_adjacent_element(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    where_: &ak::Utf16String,
+    element: &NodeCell,
+) -> Result<bool, PreInsertValidity> {
+    // The insertAdjacentElement(where, element) method steps are to return the result of running insert adjacent, give
+    // this, where, and element.
+    let (mut main_thread, this) = main_thread_and_node(cx, this);
+    let element = node(cx, element);
+    // SAFETY: `cx` proves the call runs on the main thread.
+    unsafe {
+        with_rooted_node_list(|list| {
+            node_mixins_insert_adjacent(&mut main_thread, this, &BorrowedString::of(where_), element, list)
+        })
+    }
+    .map(|inserted| inserted.is_some())
+}
+
+/// https://dom.spec.whatwg.org/#dom-element-insertadjacenttext
+///
+/// Answers which DOMException to throw, if it throws one.
+#[inline(always)]
+pub fn insert_adjacent_text(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    where_: &ak::Utf16String,
+    data: &ak::Utf16String,
+) -> Result<(), PreInsertValidity> {
+    let (mut main_thread, this) = main_thread_and_node(cx, this);
+    // SAFETY: `cx` proves the call runs on the main thread.
+    unsafe {
+        with_rooted_node_list(|list| {
+            node_mixins_insert_adjacent_text(
+                &mut main_thread,
+                this,
+                &BorrowedString::of(where_),
+                BorrowedString::of(data),
+                list,
+            )
+        })
     }
 }
 
