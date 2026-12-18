@@ -1777,6 +1777,11 @@ impl Generator<'_> {
             rhs,
             source_offset,
         } = comparison;
+        let (operator, true_target, false_target) = match operator {
+            BinaryOp::LooselyInequals => (BinaryOp::LooselyEquals, false_target, true_target),
+            BinaryOp::StrictlyInequals => (BinaryOp::StrictlyEquals, false_target, true_target),
+            _ => (operator, true_target, false_target),
+        };
         // NB: An exception from the comparison points at its operator, not at the statement that branches on it.
         let position = core::mem::replace(&mut self.current_source_offset, source_offset);
         macro_rules! fused {
@@ -1795,9 +1800,7 @@ impl Generator<'_> {
             GreaterThan => JumpGreaterThan;
             GreaterThanEquals => JumpGreaterThanEquals;
             LooselyEquals => JumpLooselyEquals;
-            LooselyInequals => JumpLooselyInequals;
             StrictlyEquals => JumpStrictlyEquals;
-            StrictlyInequals => JumpStrictlyInequals;
         );
         self.current_source_offset = position;
     }

@@ -197,24 +197,7 @@ pub fn jump_loosely_equals_values(
     true_target: u32,
     false_target: u32,
 ) -> SlowPathControl {
-    if asm_try!(vm, pc, value::is_loosely_equal(vm, lhs, rhs)) {
-        return SlowPathControl::dispatch_at(true_target);
-    }
-    SlowPathControl::dispatch_at(false_target)
-}
-
-pub fn jump_loosely_inequals_values(
-    vm: &Vm,
-    pc: u32,
-    lhs: Value,
-    rhs: Value,
-    true_target: u32,
-    false_target: u32,
-) -> SlowPathControl {
-    if !asm_try!(vm, pc, value::is_loosely_equal(vm, lhs, rhs)) {
-        return SlowPathControl::dispatch_at(true_target);
-    }
-    SlowPathControl::dispatch_at(false_target)
+    jump_on_comparison(vm, pc, value::is_loosely_equal(vm, lhs, rhs), true_target, false_target)
 }
 
 pub fn postfix_increment(vm: &Vm, pc: u32, values: &mut op::PostfixIncrementValues) -> SlowPathControl {
