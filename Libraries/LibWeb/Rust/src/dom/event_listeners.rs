@@ -547,10 +547,13 @@ pub(super) fn contains_matching_event_listener(
     callback: NonNull<c_void>,
     capture: bool,
 ) -> bool {
-    listener_list(&target).is_some_and(|list| {
-        list.position_of_match(type_raw, Some(callback_object_identity(callback)), capture)
-            .is_some()
-    })
+    target
+        .core()
+        .may_have_listeners(event_type_summary_bit(type_raw), capture)
+        && listener_list(&target).is_some_and(|list| {
+            list.position_of_match(type_raw, Some(callback_object_identity(callback)), capture)
+                .is_some()
+        })
 }
 
 /// Whether the event listener list of `target` holds a listener whose type is one of `types`.
