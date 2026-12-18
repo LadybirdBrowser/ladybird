@@ -1471,14 +1471,11 @@ struct TextNodeContext<'pass> {
     independent_chunks_until: usize,
     can_memoize_independent_chunks: bool,
     style: StyleValues<'pass>,
-    language: libgfx_rust::text_layout::ShapingLanguage,
     letter_spacing: f32,
     word_spacing: f32,
     writing_mode: u8,
     text_orientation: u8,
-    should_wrap_lines: bool,
     should_collapse_whitespace: bool,
-    should_respect_linebreaks: bool,
     is_generated_for_pseudo_element: bool,
     produces_line_box_fragment_when_empty: bool,
     is_text_control_text: bool,
@@ -1894,20 +1891,17 @@ impl<'pass> InlineContentPreparer<'pass> {
 
     fn enter_text_node(&mut self, text_node: Node, facts: NodeFacts<'pass>) -> TextNodeContext<'pass> {
         let style = self.style(self.pass.parent(text_node));
-        let should_wrap_lines = style.text_wrap_mode() == text_wrap_mode::WRAP;
-        let should_respect_linebreaks = bidi::preserves_newlines(style.white_space_collapse());
+        let content = self.pass.text_content(text_node);
         let should_collapse_whitespace = matches!(
             style.white_space_collapse(),
             white_space_collapse::COLLAPSE | white_space_collapse::PRESERVE_BREAKS
         );
-        let language = text_chunker::shaping_language(&self.pass, text_node, &style);
         let chunks = text_chunker::text_chunks(
             &self.pass,
             text_node,
-            should_wrap_lines,
-            should_respect_linebreaks,
+            content,
+            &style,
             self.bidi.levels_for_node(text_node).as_deref(),
-            language,
         );
         let letter_spacing = style.letter_spacing().to_double() as f32;
         let word_spacing = style.word_spacing().to_double() as f32;
@@ -1920,7 +1914,6 @@ impl<'pass> InlineContentPreparer<'pass> {
         } else {
             0
         };
-        let content = self.pass.text_content(text_node);
         // Where no text node in the paragraph holds a soft hyphen, line breaking
         // needn't look up the text again to check for one at the end of each word.
         self.buffers.has_soft_hyphen |= content.features.has_soft_hyphen;
@@ -1932,14 +1925,11 @@ impl<'pass> InlineContentPreparer<'pass> {
             independent_chunks_until,
             can_memoize_independent_chunks,
             style,
-            language,
             letter_spacing,
             word_spacing,
             writing_mode: style.writing_mode(),
             text_orientation: style.text_orientation(),
-            should_wrap_lines,
             should_collapse_whitespace,
-            should_respect_linebreaks,
             is_generated_for_pseudo_element: facts.is_generated_for_pseudo_element(),
             produces_line_box_fragment_when_empty: facts.produces_line_box_fragment_when_empty(),
             is_text_control_text: facts.is_text_control_text(),
@@ -1970,7 +1960,7 @@ impl<'pass> InlineContentPreparer<'pass> {
         //          that line its height and the caret on it a fragment.
         let synthesize_chunk_after_trailing_newline = chunk.is_none()
             && text_context.next_chunk_index == chunks.len()
-            && text_context.should_respect_linebreaks
+            && chunks.key.should_respect_linebreaks
             && chunks.last().is_some_and(|last| last.has_breaking_newline)
             && text_context.is_text_control_text;
         let (mut chunk, font) = if let Some(chunk) = chunk {
@@ -2010,7 +2000,7 @@ impl<'pass> InlineContentPreparer<'pass> {
                 self.previous_text = Some(text_context.text);
                 self.previous_node = Some(text_node);
                 self.previous_text_breaks_all =
-                    text_context.should_wrap_lines && text_context.style.word_break() == word_break::BREAK_ALL;
+                    chunks.key.should_wrap_lines && text_context.style.word_break() == word_break::BREAK_ALL;
             }
             self.previous_chunk_can_break_after = false;
             self.skip_to_next();
@@ -2135,7 +2125,7 @@ impl<'pass> InlineContentPreparer<'pass> {
                 text_context.word_spacing,
                 text_chunker::joining_context(full_text, range),
                 is_set_upright(text),
-                text_context.language,
+                chunks.key.shaping_language,
             )
         };
         // A space doesn't join its neighbors. Within one text node only the font and
@@ -2240,7 +2230,7 @@ impl<'pass> InlineContentPreparer<'pass> {
                     .text_wrap_mode()
                     == text_wrap_mode::WRAP
             }
-            _ => text_context.should_wrap_lines,
+            _ => chunks.key.should_wrap_lines,
         };
         if is_first_chunk
             && !can_break_before
@@ -2306,7 +2296,7 @@ impl<'pass> InlineContentPreparer<'pass> {
             self.buffers.tab_stops.push(tab_stop);
         }
         let font_index = self.buffers.index_of_font(font);
-        self.buffers.note_language(text_node, text_context.language);
+        self.buffers.note_language(text_node, chunks.key.shaping_language);
         Some(PreparedItem::text(
             text_node,
             chunk.start()..chunk.start() + chunk.length(),

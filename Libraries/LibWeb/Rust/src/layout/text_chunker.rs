@@ -1784,17 +1784,15 @@ pub(crate) fn shaping_language(
 pub(crate) fn text_chunks(
     pass: &LayoutPass<'_>,
     node: Node,
-    should_wrap_lines: bool,
-    should_respect_linebreaks: bool,
+    content: &super::rendered_text::TextContent,
+    parent_style: &StyleValues<'_>,
     bidi_levels: Option<&[u8]>,
-    shaping_language: libgfx_rust::text_layout::ShapingLanguage,
 ) -> std::sync::Arc<super::rendered_text::CachedTextChunks> {
-    let parent_style = StyleValues::for_node(pass, pass.parent(node));
     let frozen_font_list = parent_style.frozen_font_list();
     let counted_frozen_font_list = &parent_style.font().frozen_font_list;
     let key = super::rendered_text::TextChunkCacheKey {
-        should_wrap_lines,
-        should_respect_linebreaks,
+        should_wrap_lines: parent_style.text_wrap_mode() == text_wrap_mode::WRAP,
+        should_respect_linebreaks: bidi::preserves_newlines(parent_style.white_space_collapse()),
         white_space_collapse: parent_style.white_space_collapse(),
         word_break: parent_style.word_break(),
         line_break: parent_style.line_break(),
@@ -1816,13 +1814,12 @@ pub(crate) fn text_chunks(
             parent_style.writing_mode(),
             writing_mode::VERTICAL_RL | writing_mode::VERTICAL_LR
         ) && parent_style.text_orientation() == text_orientation::MIXED,
-        shaping_language,
+        shaping_language: shaping_language(pass, node, parent_style),
     };
-    let text = &pass.text_content(node).text;
     let make_chunks = || ChunkedText {
         frozen_font_list_held_for_memo_key: Some(parent_style.frozen_font_list_ref()),
         ..chunk_text(TextChunkInputs {
-            text,
+            text: &content.text,
             frozen_font_list,
             white_space_collapse: key.white_space_collapse,
             word_break: key.word_break,
@@ -1831,13 +1828,13 @@ pub(crate) fn text_chunks(
             case_language: key.case_language,
             breaks_after_soft_hyphen: key.breaks_after_soft_hyphen,
             font_variant_emoji: key.font_variant_emoji,
-            should_wrap_lines,
-            should_respect_linebreaks,
+            should_wrap_lines: key.should_wrap_lines,
+            should_respect_linebreaks: key.should_respect_linebreaks,
             bidi_levels,
             splits_at_orientation_changes: key.splits_at_orientation_changes,
         })
     };
-    pass.text_chunks(node, &key, bidi_levels, make_chunks)
+    pass.text_chunks(node, content, &key, bidi_levels, make_chunks)
 }
 
 // Tabs occupy one UTF-16 code unit each. Other preserved whitespace is split below by collect_chunks().

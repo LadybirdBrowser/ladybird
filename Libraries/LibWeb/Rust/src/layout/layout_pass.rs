@@ -365,6 +365,7 @@ impl<'arena> LayoutPass<'arena> {
     pub(crate) fn text_chunks(
         &self,
         node: Node,
+        content: &super::rendered_text::TextContent,
         key: &super::rendered_text::TextChunkCacheKey,
         bidi_levels: Option<&[u8]>,
         compute: impl FnOnce() -> super::text_chunker::ChunkedText,
@@ -372,7 +373,7 @@ impl<'arena> LayoutPass<'arena> {
         super::parallel_layout::check_row_reached_by_forked_task(node.slot_index() as usize, true);
         self.scratch.text_memos().text_chunks(
             self.text_state_index(node),
-            self.text_content(node).rendered(),
+            content.rendered(),
             key,
             bidi_levels,
             compute,
