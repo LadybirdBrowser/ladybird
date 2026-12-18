@@ -8462,63 +8462,25 @@ Vector<GC::Root<Range>> Document::find_matching_text(Utf16View query, CaseSensit
     if (!layout_node(read))
         return {};
 
-    struct Search {
-        GC::Ref<Document> document;
-        Optional<BoundaryPoint> const& search_start;
-        Vector<GC::Root<Range>> matches;
+    // NB: The search compares positions in the flat tree, which reads the assigned nodes of slots.
+    if (search_start.has_value())
+        assign_slottables_if_needed();
 
-        DOM::Text* text_node(u32 identity) const
-        {
-            return as_if<DOM::Text>(document->style_computer().node_for_style_node(CSS::StyleNodeID { identity }).ptr());
-        }
-    };
-    Search search { *this, search_start, {} };
-    auto compare_to_search_start = [](void* context, u32 identity, size_t offset) -> i8 {
-        auto& search = *static_cast<Search*>(context);
-        auto* text = search.text_node(identity);
-        if (!text)
-            return 1;
-        auto position = position_of_boundary_point_relative_to_other_boundary_point_in_flat_tree({ *text, static_cast<WebIDL::UnsignedLong>(offset) }, *search.search_start);
-        if (!position.has_value())
-            return 1;
-        switch (*position) {
-        case RelativeBoundaryPointPosition::Before:
-            return -1;
-        case RelativeBoundaryPointPosition::Equal:
-            return 0;
-        case RelativeBoundaryPointPosition::After:
-            return 1;
-        }
-        VERIFY_NOT_REACHED();
-    };
     auto query_view = Layout::RustFFI::FfiUtf16View {
         .latin1 = query.has_latin1_storage() ? query.latin1_span().data() : nullptr,
         .utf16 = query.has_latin1_storage() ? nullptr : reinterpret_cast<u16 const*>(query.utf16_span().data()),
         .length = query.length_in_code_units(),
     };
+    // NB: libweb_rust finds the matches and the text nodes they lie in, see Rust/src/layout/script_entries.rs.
+    Vector<GC::Root<Range>> matches;
     Layout::RustFFI::layout_script_find_matching_text(
-        layout_node(read)->document_host(), Layout::Node::slot_id(layout_node(read)), query_view,
+        layout_node(read)->document_host(), Layout::Node::slot_id(layout_node(read)), this, query_view,
         case_sensitivity == CaseSensitivity::CaseSensitive,
-        [](void* context, u32 identity) {
-            // Inert text is excluded from find-in-page.
-            auto const* text = static_cast<Search*>(context)->text_node(identity);
-            return text && !text->is_inert();
-        },
-        search_start.has_value() ? +compare_to_search_start : nullptr, first_match_only,
-        &search, [](void* context, Layout::RustFFI::FfiDomTextRange match) {
-            auto& search = *static_cast<Search*>(context);
-            auto* start = search.text_node(match.start_text_node);
-            auto* end = search.text_node(match.end_text_node);
-            if (!start || !end || &start->root() != &end->root()
-                || !start->is_connected() || !end->is_connected()
-                || match.start_offset > start->length() || match.end_offset > end->length())
-                return false;
-            if (start != end && !end->is_following(*start))
-                return false;
-            search.matches.append(Range::create(*start, match.start_offset, *end, match.end_offset));
-            return true; });
-
-    return move(search.matches);
+        search_start.has_value() ? search_start->node.ptr() : nullptr, search_start.has_value() ? search_start->offset : 0,
+        first_match_only, &matches, [](void* context, Node const* start, size_t start_offset, Node const* end, size_t end_offset) {
+            static_cast<Vector<GC::Root<Range>>*>(context)->append(Range::create(const_cast<Node&>(*start), start_offset, const_cast<Node&>(*end), end_offset));
+        });
+    return matches;
 }
 
 // https://dom.spec.whatwg.org/#document-allow-declarative-shadow-roots
