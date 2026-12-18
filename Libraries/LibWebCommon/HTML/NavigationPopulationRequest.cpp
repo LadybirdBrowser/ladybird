@@ -58,9 +58,8 @@ static Utf16String generate_a_random_uuid()
     return Utf16String::from_ascii_without_validation(uuid.bytes());
 }
 
-NavigationPopulationRequest create_navigation_population_request(NavigationStartRequest start_request, CrossProcessId document_state_id, Utf16String navigable_target_name)
+NavigationPopulationRequest create_navigation_population_request(CrossProcessId navigable_id, URL::URL url, Utf16String navigation_id, NavigationStartRequest start_request, CrossProcessId document_state_id, Utf16String navigable_target_name)
 {
-    auto url = start_request.url;
     auto directive_state_value = remove_the_fragment_directive(url);
 
     // 4. Let documentState be a new document state with
@@ -112,14 +111,14 @@ NavigationPopulationRequest create_navigation_population_request(NavigationStart
     };
 
     return {
-        .navigable_id = start_request.navigable_id,
+        .navigable_id = navigable_id,
         .history_entry = move(history_entry),
         .source_snapshot_params = move(start_request.source_snapshot_params),
         .target_snapshot_params = start_request.target_snapshot_params,
         .csp_navigation_type = start_request.csp_navigation_type,
         .history_handling = start_request.history_handling,
         .user_involvement = start_request.user_involvement,
-        .navigation_id = move(start_request.navigation_id),
+        .navigation_id = move(navigation_id),
         .navigation_timing_type = Bindings::NavigationTimingType::Navigate,
     };
 }
@@ -131,8 +130,6 @@ namespace IPC {
 template<>
 ErrorOr<void> encode(Encoder& encoder, Web::HTML::NavigationStartRequest const& request)
 {
-    TRY(encoder.encode(request.navigable_id));
-    TRY(encoder.encode(request.url));
     TRY(encoder.encode(request.document_resource));
     TRY(encoder.encode(request.request_referrer));
     TRY(encoder.encode(request.request_referrer_policy));
@@ -144,7 +141,6 @@ ErrorOr<void> encode(Encoder& encoder, Web::HTML::NavigationStartRequest const& 
     TRY(encoder.encode(request.csp_navigation_type));
     TRY(encoder.encode(request.history_handling));
     TRY(encoder.encode(request.user_involvement));
-    TRY(encoder.encode(request.navigation_id));
     return {};
 }
 
@@ -152,8 +148,6 @@ template<>
 ErrorOr<Web::HTML::NavigationStartRequest> decode(Decoder& decoder)
 {
     return Web::HTML::NavigationStartRequest {
-        .navigable_id = TRY(decoder.decode<Web::HTML::CrossProcessId>()),
-        .url = TRY(decoder.decode<URL::URL>()),
         .document_resource = TRY(decoder.decode<Web::HTML::DocumentResource>()),
         .request_referrer = TRY(decoder.decode<Web::Fetch::Infrastructure::RequestReferrerType>()),
         .request_referrer_policy = TRY(decoder.decode<Web::ReferrerPolicy::ReferrerPolicy>()),
@@ -167,7 +161,6 @@ ErrorOr<Web::HTML::NavigationStartRequest> decode(Decoder& decoder)
         .csp_navigation_type = TRY(decoder.decode<Web::ContentSecurityPolicy::Directives::NavigationType>()),
         .history_handling = TRY(decoder.decode<Web::HTML::HistoryHandlingBehavior>()),
         .user_involvement = TRY(decoder.decode<Web::HTML::UserNavigationInvolvement>()),
-        .navigation_id = TRY(decoder.decode<Utf16String>()),
     };
 }
 

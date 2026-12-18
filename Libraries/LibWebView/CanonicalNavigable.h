@@ -136,7 +136,7 @@ public:
     // The popup of a WebExtension shows pages of its extension only.
     bool is_navigation_refused_by_extension_popup(URL::URL const&) const;
     void begin_navigation(Web::HTML::PreparedNavigationDescriptor, RefPtr<WebContentPage> source_page = {}, Optional<WebContentPage::SourceOfNavigation> held_source = {}, StartedInBrowserUI = StartedInBrowserUI::No);
-    void admit_navigation(Web::HTML::NavigationStartRequest, Optional<WebContentPage::SourceOfNavigation>, WebContentPage& worker, StartedInBrowserUI);
+    void admit_navigation(URL::URL, Utf16String navigation_id, Web::HTML::NavigationStartRequest, Optional<WebContentPage::SourceOfNavigation>, WebContentPage& worker, StartedInBrowserUI);
 
     CanonicalBrowsingContext::BrowsingContextAndDocument obtain_a_browsing_context_to_use_for_a_navigation_response(NavigationParams const&);
 

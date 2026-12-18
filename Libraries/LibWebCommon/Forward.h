@@ -15,7 +15,6 @@ namespace Web {
 
 class CSSPixels;
 
-enum class NavigationTarget : u8;
 enum class ScrollGesturePhase : u8;
 enum class WheelDeltaPrecision : u8;
 

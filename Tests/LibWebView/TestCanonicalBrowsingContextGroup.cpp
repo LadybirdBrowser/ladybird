@@ -22,11 +22,9 @@ static NonnullRefPtr<WebView::CanonicalSessionHistoryEntry> initial_history_entr
     return MUST(WebView::CanonicalSessionHistoryEntry::create_from_descriptor(Web::HTML::create_initial_session_history_entry_descriptor({}, {}, {})));
 }
 
-static Web::HTML::NavigationStartRequest start_request_for_testing(Utf16String const& navigation_id)
+static Web::HTML::NavigationStartRequest start_request_for_testing()
 {
     return {
-        .navigable_id = {},
-        .url = URL::about_blank(),
         .document_resource = {},
         .request_referrer = Web::Fetch::Infrastructure::RequestReferrer::Client,
         .request_referrer_policy = Web::ReferrerPolicy::ReferrerPolicy::EmptyString,
@@ -37,7 +35,6 @@ static Web::HTML::NavigationStartRequest start_request_for_testing(Utf16String c
         .csp_navigation_type = Web::ContentSecurityPolicy::Directives::NavigationType::Other,
         .history_handling = Web::HTML::HistoryHandlingBehavior::Push,
         .user_involvement = Web::HTML::UserNavigationInvolvement::None,
-        .navigation_id = navigation_id,
     };
 }
 
@@ -48,7 +45,7 @@ static WebView::CanonicalNavigation::Start navigation_for_testing(Utf16String na
         .url = URL::about_blank(),
         .navigation_id = navigation_id,
         .sequence_number = sequence_number,
-        .state = WebView::CanonicalNavigation::CheckingIfUnloadingIsCanceled { start_request_for_testing(navigation_id), {} },
+        .state = WebView::CanonicalNavigation::CheckingIfUnloadingIsCanceled { start_request_for_testing(), {} },
         .history_entry = move(history_entry),
     };
 }
@@ -60,10 +57,15 @@ static URL::Origin origin_for(StringView url)
 
 TEST_CASE(a_navigations_history_entry_starts_with_default_state_and_its_own_key_and_id)
 {
-    auto first = Web::HTML::create_navigation_population_request(start_request_for_testing("navigation"_utf16), { 1, 1 }, {});
-    auto second = Web::HTML::create_navigation_population_request(start_request_for_testing("navigation"_utf16), { 1, 2 }, {});
+    Web::HTML::CrossProcessId navigable_id { 1, 3 };
+    auto url = URL::Parser::basic_parse("https://example.com/page"sv).release_value();
+    auto first = Web::HTML::create_navigation_population_request(navigable_id, url, "navigation"_utf16, start_request_for_testing(), { 1, 1 }, {});
+    auto second = Web::HTML::create_navigation_population_request(navigable_id, url, "navigation"_utf16, start_request_for_testing(), { 1, 2 }, {});
     for (auto const* request : { &first, &second }) {
+        EXPECT(request->navigable_id == navigable_id);
+        EXPECT(request->navigation_id == "navigation"_utf16);
         auto const& entry = request->history_entry;
+        EXPECT(entry.url == url);
         EXPECT(entry.classic_history_api_state == Web::HTML::storage_serialization_record_for_null());
         EXPECT(entry.navigation_api_state == Web::HTML::storage_serialization_record_for_undefined());
         EXPECT(entry.directive_state_id == entry.document_state.id);
