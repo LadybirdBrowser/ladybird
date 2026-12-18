@@ -20,6 +20,7 @@ use crate::runtime::completion::{Completion, CompletionType, ThrowCompletionOr};
 use crate::runtime::native_function::NativeFunction;
 use crate::runtime::promise::{Promise, PromiseState, promise_resolve};
 use crate::runtime::realm::Realm;
+use crate::runtime::special_property_cache::{self, SpecialPropertyKey};
 
 #[repr(C)]
 #[derive(Trace)]
@@ -37,12 +38,29 @@ define_cell!(AsyncFunctionDriverWrapper, Other);
 /// Whether awaiting `promise` can skip PromiseResolve and the reaction, since it is an already-settled intrinsic Promise
 /// whose constructor is the intrinsic %Promise%.
 fn is_settled_intrinsic_promise(vm: &Vm, realm: Gc<Realm>, promise: &Promise) -> bool {
+    if promise.state() == PromiseState::Pending {
+        return false;
+    }
+    let promise_constructor = Value::from_object(realm.intrinsics().promise_constructor(vm));
+    if let Some(constructor) = special_property_cache::known(promise, SpecialPropertyKey::Constructor) {
+        return constructor == promise_constructor;
+    }
+
+    // NB: The cache gives up for good once an object that is not a promise has the shape of one.
     let promise_prototype = realm.intrinsics().promise_prototype(vm);
-    promise.state() != PromiseState::Pending
-        && promise.shape().property_count() == 0
+    let is_settled_intrinsic_promise = promise.shape().property_count() == 0
         && promise.shape().prototype() == Some(promise_prototype)
-        && promise_prototype.get_without_side_effects(vm, &NAMES.constructor)
-            == Value::from_object(realm.intrinsics().promise_constructor(vm))
+        && promise_prototype.get_without_side_effects(vm, &NAMES.constructor) == promise_constructor;
+    if is_settled_intrinsic_promise {
+        special_property_cache::learn(
+            vm,
+            promise,
+            SpecialPropertyKey::Constructor,
+            &NAMES.constructor,
+            promise_constructor,
+        );
+    }
+    is_settled_intrinsic_promise
 }
 
 impl AsyncFunctionDriverWrapper {
