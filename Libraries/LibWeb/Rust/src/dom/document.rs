@@ -132,7 +132,7 @@ pub(crate) fn create_element(
     // SAFETY: The document is live.
     let is_in_html_namespace =
         is_html_document || unsafe { web_dom_document_content_type_is_xhtml(NonNull::from(this.cell())) };
-    let namespace = is_in_html_namespace.then(|| &*namespace::HTML);
+    let namespace = is_in_html_namespace.then_some(&namespace::HTML);
 
     // 5. Return the result of creating an element given this, localName, namespace, null, is, true, and registry.
     Ok(with_qualified_name(

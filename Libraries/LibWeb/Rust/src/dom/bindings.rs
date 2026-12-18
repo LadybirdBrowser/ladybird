@@ -912,8 +912,8 @@ pub fn base_element_href(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16Str
     let document = element.document();
 
     // 2. Let url be the value of this's href content attribute, if present, or the empty string otherwise.
-    let href = ReflectedAttribute::short("href").expect("href is a short string");
-    let url = get_the_content_attribute(&mut main_thread, element, href)
+    const HREF: ReflectedAttribute = ReflectedAttribute::new("href");
+    let url = get_the_content_attribute(&mut main_thread, element, HREF)
         .map_or_else(ak::Utf16String::default, |index| attribute_value_at(element, index));
 
     // 3. Let urlRecord be the result of parsing url with document's fallback base URL, and document's character
@@ -3942,20 +3942,9 @@ pub fn set_attribute_ns<E>(
 pub struct ReflectedAttribute(usize);
 
 impl ReflectedAttribute {
-    /// The content attribute of a local name that is a short string, which is its own interned string, if it is one.
-    #[inline(always)]
-    pub const fn short(local_name: &str) -> Option<Self> {
-        match ak::utf16_short_string_raw(local_name) {
-            Some(raw) => Some(Self(raw)),
-            None => None,
-        }
-    }
-
-    /// The content attribute of an interned local name, which is never released.
-    pub fn leak(local_name: ak::Utf16FlyString) -> Self {
-        let raw = local_name.raw_identity();
-        core::mem::forget(local_name);
-        Self(raw)
+    /// The content attribute of `local_name`, a constant: a short string, or a static string.
+    pub const fn new(local_name: &str) -> Self {
+        Self(ak::utf16_constant_fly_string_raw(local_name).expect("the local name is a constant fly string"))
     }
 
     /// The raw word of the interned local name.

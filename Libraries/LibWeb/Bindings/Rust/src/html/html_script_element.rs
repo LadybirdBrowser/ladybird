@@ -24,7 +24,7 @@ use crate::trusted_types::trusted_script_url::TrustedScriptURLOrUSVString;
 use crate::trusted_types::trusted_type_policy::{TrustedTypeName, get_trusted_type_compliant_string_for_script};
 
 fn async_attribute() -> ReflectedAttribute {
-    ReflectedAttribute::short("async").expect("async is a short string")
+    const { ReflectedAttribute::new("async") }
 }
 
 fn async_name() -> Utf16String {
@@ -32,7 +32,7 @@ fn async_name() -> Utf16String {
 }
 
 fn src_attribute() -> ReflectedAttribute {
-    ReflectedAttribute::short("src").expect("src is a short string")
+    const { ReflectedAttribute::new("src") }
 }
 
 /// https://html.spec.whatwg.org/multipage/scripting.html#dom-script-async

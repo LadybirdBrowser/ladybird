@@ -10,8 +10,6 @@
 //!
 //! Working out where on a slider the pointer is stays in C++, which the steps here reach through hooks::input_step().
 
-use std::sync::LazyLock;
-
 use crate::dom::dispatch::{CHANGE, EVENT_INIT_BUBBLES, EVENT_INIT_COMPOSED, INPUT, fire_an_event, fire_input_event};
 use crate::dom::element_core::INPUT_TYPE_STATE_CHECKBOX;
 use crate::dom::element_core::INPUT_TYPE_STATE_COLOR;
@@ -68,8 +66,8 @@ fn set_has_uncommitted_changes(input: NodeRef, value: bool) {
     text_control_core(&input).set(INPUT_HAS_UNCOMMITTED_CHANGES, value);
 }
 
-/// The interned string "insertText", which is too long to be a short string. Only the main thread reads it.
-static INSERT_TEXT: LazyLock<ak::Utf16FlyString> = LazyLock::new(|| ak::Utf16FlyString::from_utf8("insertText"));
+/// The raw word of the interned string "insertText".
+const INSERT_TEXT: usize = ak::fly_string_raw!("insertText");
 
 /// How the user changed the value of an input element, see [`user_interaction_did_change_input_value`].
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -99,8 +97,7 @@ pub(crate) fn user_interaction_did_change_input_value(
     match how {
         UserInputValue::Typed => {
             let value = input_state::value(main_thread, input);
-            // NB: The static keeps the input type alive.
-            fire_input_event(main_thread, input, INSERT_TEXT.raw_identity(), Some(&value));
+            fire_input_event(main_thread, input, INSERT_TEXT, Some(&value));
         }
         UserInputValue::NotTyped => {
             let empty = ak::utf16_short_string_raw("").expect("the empty string is a short string");
