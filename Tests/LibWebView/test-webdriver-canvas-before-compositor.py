@@ -37,6 +37,21 @@ gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
 return [pixelOf2DCanvas, pixel.join(",")];
 """
 
+WORKER_SCRIPT = """
+const source = `
+    const context = new OffscreenCanvas(1, 1).getContext("2d");
+    const pixel = context.createImageData(1, 1);
+    pixel.data.set([32, 112, 208, 255]);
+    context.putImageData(pixel, 0, 0);
+    postMessage(Array.from(context.getImageData(0, 0, 1, 1).data));
+`;
+return new Promise((resolve, reject) => {
+    const worker = new Worker(URL.createObjectURL(new Blob([source], { type: "text/javascript" })));
+    worker.onmessage = event => resolve(event.data);
+    worker.onerror = event => reject(event.message);
+});
+"""
+
 
 def link_or_copy(source, destination):
     try:
@@ -82,7 +97,7 @@ def install_with_slow_probe(webdriver_binary, directory):
     return install / executable_directory.relative_to(source_root) / Path(webdriver_binary).name
 
 
-def run_test(webdriver_binary):
+def run_test(webdriver_binary, script, expected):
     with tempfile.TemporaryDirectory(prefix="ladybird-canvas-before-compositor-") as temporary:
         slow_webdriver_binary = install_with_slow_probe(webdriver_binary, temporary)
         # NB: Painting on the CPU decides the Compositor's features without the probe, so it doesn't wait for it.
@@ -92,10 +107,10 @@ def run_test(webdriver_binary):
             status, _, body = webdriver_helpers.request(port, "POST", f"/session/{session}/url", {"url": "about:blank"})
             assert status == 200, body
             status, payload, body = webdriver_helpers.request(
-                port, "POST", f"/session/{session}/execute/sync", {"script": SCRIPT, "args": []}
+                port, "POST", f"/session/{session}/execute/sync", {"script": script, "args": []}
             )
             assert status == 200, body
-            assert payload["value"] == ["0,128,0,255", "0,0,255,255"], payload["value"]
+            assert payload["value"] == expected, payload["value"]
             webdriver_helpers.request(port, "DELETE", f"/session/{session}")
         finally:
             webdriver.terminate()
@@ -110,4 +125,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("webdriver_binary")
     args = parser.parse_args()
-    run_test(args.webdriver_binary)
+    run_test(args.webdriver_binary, SCRIPT, ["0,128,0,255", "0,0,255,255"])
+    run_test(args.webdriver_binary, WORKER_SCRIPT, [32, 112, 208, 255])

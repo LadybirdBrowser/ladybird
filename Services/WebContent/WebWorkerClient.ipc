@@ -35,7 +35,7 @@ endpoint WebWorkerClient {
     // Answered with media_server_connection_ready() once the Browser knows what the system lets a MediaServer use.
     request_media_server_connection() =|
     request_image_decoder_connection() => (Optional<IPC::TransportHandle> handle)
-    request_compositor_connection() => (Optional<IPC::TransportHandle> handle, u64 compositor_generation)
+    request_compositor_connection() =|
     did_release_image_decoder() =|
     did_post_broadcast_channel_message(Web::HTML::PostedBroadcastChannelMessage message) =|
     register_dedicated_worker(Web::HTML::WorkerAgentStartRequest request, IPC::TransportHandle worker_transport) =|

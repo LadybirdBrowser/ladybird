@@ -116,6 +116,7 @@
 #include <LibWebView/WebUI/ExtensionsUI.h>
 #include <LibWebView/WebUI/SettingsUI.h>
 #include <LibWebView/WebUI/SupportUI.h>
+#include <LibWebView/WebWorkerClient.h>
 #include <LibWebView/WorkerAgentManager.h>
 
 #if !defined(AK_OS_WINDOWS)
@@ -2348,18 +2349,19 @@ bool Application::connect_video_presentation_to_compositor(WebContentClient& web
     return true;
 }
 
-ErrorOr<IPC::TransportHandle> Application::connect_new_compositor_canvas_client()
+void Application::connect_worker_to_compositor(WebWorkerClient& worker)
 {
-    if (!m_compositor_client)
-        return Error::from_string_literal("Compositor process is not available");
+    if (can_send_compositor_process_ipc(m_compositor_client)) {
+        auto response = m_compositor_client->try_connect_web_content();
+        if (!response.is_error()) {
+            worker.async_compositor_connection_ready(response.release_value().take_handle(), m_compositor_generation);
+            return;
+        }
+    }
 
-    // The Compositor treats every renderer-side connection uniformly; canvas-only
-    // clients (workers) simply never register navigable contexts, so the
-    // returned connection id is not needed.
-    auto response_or_error = m_compositor_client->try_connect_web_content();
-    if (response_or_error.is_error())
-        return Error::from_string_literal("Compositor process disconnected while connecting a canvas client");
-    return response_or_error.release_value().take_handle();
+    m_workers_awaiting_compositor.remove_all_matching([](auto const& pending) { return !pending || !pending->is_open(); });
+    if (!any_of(m_workers_awaiting_compositor, [&](auto const& pending) { return pending.ptr() == &worker; }))
+        m_workers_awaiting_compositor.append(worker.make_weak_ptr<WebWorkerClient>());
 }
 
 void Application::register_compositor_context(WebContentClient& web_content_client, Web::CompositorContextId context_id, Optional<Web::PageId> page_id)
@@ -3534,6 +3536,12 @@ void Application::bring_up_compositor_process()
         client->replay_compositor_view_state_after_reconnect({});
     for (auto& client : clients)
         client->notify_compositor_process_reconnected({});
+
+    auto workers = move(m_workers_awaiting_compositor);
+    for (auto& weak_worker : workers) {
+        if (auto worker = weak_worker.strong_ref(); worker && worker->is_open())
+            connect_worker_to_compositor(*worker);
+    }
     WorkerAgentManager::the().notify_compositor_process_reconnected(m_compositor_generation);
 }
 
