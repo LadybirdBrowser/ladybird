@@ -17,7 +17,9 @@ use crate::css::css_pixels::CssPixelRect;
 use crate::css::style::tree::StyleNodeID;
 use crate::layout::LayoutNodeArena;
 use crate::layout::fragment_tree::FragmentLink;
-use crate::layout::node_data::{CompositorAnimationFrameKind, DomPaintFact, NodeFlag, NodeKind, NodeSlotId, PaintNode};
+use crate::layout::node_data::{
+    CompositorAnimationFrameKind, DomPaintFact, NodeData, NodeFlag, NodeKind, NodeSlotId, PaintNode,
+};
 use crate::layout::node_facts::{self, NodeShape};
 use crate::layout::text_chunker::GraphemeSegmenter;
 use crate::layout::{RenderedText, RenderedTextBoundary, TextFragments};
@@ -49,8 +51,6 @@ pub(crate) trait PaintRow<'a>: NodeShape + Copy {
     fn first_child(self) -> NodeSlotId;
     fn next_sibling(self) -> NodeSlotId;
     fn style(self) -> Option<ComputedValuesView<'a>>;
-    /// The node whose style the row carries.
-    fn style_node(self) -> Option<StyleNodeID>;
 
     fn is_out_of_flow(self) -> bool {
         node_facts::node_is_out_of_flow(&self, self.style())
@@ -117,10 +117,6 @@ impl<'a> PaintRow<'a> for &'a PaintNode {
     fn style(self) -> Option<ComputedValuesView<'a>> {
         PaintNode::style(self)
     }
-
-    fn style_node(self) -> Option<StyleNodeID> {
-        self.style_node
-    }
 }
 
 /// A node's link to another, which is none for an invalid slot.
@@ -184,6 +180,9 @@ pub(crate) trait GeometryRead: Sized {
 /// The reads the display list recording makes of a document beyond a box's geometry: the shape of
 /// the layout tree and the style of its nodes.
 pub(crate) trait PaintRead: GeometryRead {
+    /// The node whose style the row carries, if the row is still live.
+    fn node_style_node(&self, id: NodeSlotId) -> Option<StyleNodeID>;
+
     fn slot_is_live(&self, id: NodeSlotId) -> bool {
         self.node(id).is_some()
     }
@@ -437,7 +436,7 @@ impl<Reader: LiveAbsoluteRects + ?Sized> LiveAbsoluteRects for &mut Reader {
 // the same name.
 impl<Live: AsRef<LayoutNodeArena> + LiveAbsoluteRects> GeometryRead for Live {
     type Row<'a>
-        = crate::layout::LiveRow<'a>
+        = &'a NodeData
     where
         Self: 'a;
 
@@ -459,7 +458,7 @@ impl<Live: AsRef<LayoutNodeArena> + LiveAbsoluteRects> GeometryRead for Live {
     }
 
     fn node(&self, id: NodeSlotId) -> Option<Self::Row<'_>> {
-        self.as_ref().live_row(id)
+        self.as_ref().node_data_if_live(id)
     }
 
     fn paintable_data(&self, id: NodeSlotId) -> &PaintableData {
@@ -488,6 +487,10 @@ impl<Live: AsRef<LayoutNodeArena> + LiveAbsoluteRects> GeometryRead for Live {
 }
 
 impl<Live: AsRef<LayoutNodeArena> + LiveAbsoluteRects> PaintRead for Live {
+    fn node_style_node(&self, id: NodeSlotId) -> Option<StyleNodeID> {
+        self.as_ref().node_style_node(id)
+    }
+
     fn rendered_text(&self, id: NodeSlotId) -> Option<&RenderedText> {
         self.as_ref().text_content(id).map(|content| &**content)
     }
@@ -661,6 +664,10 @@ impl GeometryRead for PaintSource<'_> {
 }
 
 impl PaintRead for PaintSource<'_> {
+    fn node_style_node(&self, id: NodeSlotId) -> Option<StyleNodeID> {
+        self.rows().node(id)?.style_node
+    }
+
     fn with_paintable_visual_context_node_handles<R>(
         &self,
         id: NodeSlotId,

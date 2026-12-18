@@ -793,7 +793,7 @@ fn is_rendered_in_top_layer(arena: &impl PaintRead, node: NodeSlotId, parent: No
         return false;
     };
     if row.generated_for() == crate::layout::node_data::GENERATED_FOR_BACKDROP
-        && row.style_node() == arena.node(document_element_box).and_then(|root| root.style_node())
+        && arena.node_style_node(generated_box) == arena.node_style_node(document_element_box)
     {
         return false;
     }

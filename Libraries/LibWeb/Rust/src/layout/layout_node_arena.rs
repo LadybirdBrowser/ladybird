@@ -6646,15 +6646,6 @@ impl LayoutNodeArena {
         data.style.get().map(|style| unsafe { style.view() })
     }
 
-    /// The row of the node `id` names, or `None` once the node is gone.
-    #[inline(always)]
-    pub(crate) fn live_row(&self, id: NodeSlotId) -> Option<LiveRow<'_>> {
-        Some(LiveRow {
-            data: self.node_data_if_live(id)?,
-            style_node: self.style_nodes[id.slot_index() as usize],
-        })
-    }
-
     // OPTIMIZATION: The edit invalidates line data at its direct parent and every formatting
     // ancestor. Preserve the structural proof along the same unbounded path as the fragment
     // epoch bumps so each affected inline context can reuse its unchanged line prefix.
@@ -7189,58 +7180,37 @@ impl LayoutNodeArena {
     }
 }
 
-/// A live row of the arena, as painting reads it.
-#[derive(Clone, Copy)]
-pub(crate) struct LiveRow<'a> {
-    data: &'a NodeData,
-    style_node: Option<StyleNodeID>,
-}
-
-impl super::node_facts::NodeShape for LiveRow<'_> {
-    fn kind(&self) -> NodeKind {
-        self.data.kind.get()
-    }
-
-    fn flags(&self) -> u32 {
-        self.data.flags.get()
-    }
-}
-
-impl<'a> crate::painting::paint_read::PaintRow<'a> for LiveRow<'a> {
+impl<'a> crate::painting::paint_read::PaintRow<'a> for &'a NodeData {
     fn is_rendered_legend(self) -> bool {
-        self.data.is_rendered_legend()
+        NodeData::is_rendered_legend(self)
     }
 
     fn generated_for(self) -> u8 {
-        self.data.generated_for.get()
+        self.generated_for.get()
     }
 
     fn dom_paint_facts(self) -> u8 {
-        self.data.dom_paint_facts.get()
+        self.dom_paint_facts.get()
     }
 
     fn compositor_animation_frame_kinds(self) -> u8 {
-        self.data.compositor_animation_frame_kinds.get()
+        self.compositor_animation_frame_kinds.get()
     }
 
     fn parent(self) -> NodeSlotId {
-        self.data.parent.get()
+        self.parent.get()
     }
 
     fn first_child(self) -> NodeSlotId {
-        self.data.first_child.get()
+        self.first_child.get()
     }
 
     fn next_sibling(self) -> NodeSlotId {
-        self.data.next_sibling.get()
+        self.next_sibling.get()
     }
 
     fn style(self) -> Option<ComputedValuesView<'a>> {
-        LayoutNodeArena::row_style_view(self.data)
-    }
-
-    fn style_node(self) -> Option<StyleNodeID> {
-        self.style_node
+        LayoutNodeArena::row_style_view(self)
     }
 }
 

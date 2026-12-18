@@ -16,7 +16,7 @@ use crate::painting::paint_read::{PaintRead, PaintRow};
 pub(crate) fn row_dom_style_node(arena: &impl PaintRead, slot: NodeSlotId) -> u32 {
     match arena.node(slot) {
         Some(row) if row.is_dom_backed() && row.kind() != NodeKind::Viewport => {
-            row.style_node().map_or(0, |style_node| style_node.raw())
+            arena.node_style_node(slot).map_or(0, |style_node| style_node.raw())
         }
         _ => 0,
     }
@@ -113,7 +113,7 @@ pub(crate) fn row_node_identity(
         return FfiNodeIdentity::default();
     }
     FfiNodeIdentity {
-        style_node: row.style_node().map_or(0, |style_node| style_node.raw()),
+        style_node: arena.node_style_node(slot).map_or(0, |style_node| style_node.raw()),
         is_document: false,
     }
 }
