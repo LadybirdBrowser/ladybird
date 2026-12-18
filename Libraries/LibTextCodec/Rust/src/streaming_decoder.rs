@@ -120,8 +120,59 @@ mod tests {
     #[test]
     fn a_character_split_over_chunks() {
         let mut decoder = utf8_decoder(false, false);
+        assert_eq!(decoder.decode(&[0x61, 0xC3], true), Ok(utf16("a")));
+        assert_eq!(decoder.decode(&[0xA9, 0x62], true), Ok(utf16("\u{E9}b")));
+        assert_eq!(decoder.decode(&[], false), Ok(Vec::new()));
+
         assert_eq!(decoder.decode(&[0x61, 0xE2, 0x82], true), Ok(utf16("a")));
         assert_eq!(decoder.decode(&[0xAC], false), Ok(utf16("\u{20AC}")));
+    }
+
+    #[test]
+    fn only_valid_utf8_prefixes_are_buffered() {
+        let mut decoder = utf8_decoder(false, false);
+        for prefix in [[0xE0, 0x80], [0xF4, 0x90]] {
+            assert_eq!(decoder.decode(&prefix, true), Ok(utf16("\u{FFFD}\u{FFFD}")));
+            assert_eq!(decoder.decode(&[], false), Ok(Vec::new()));
+        }
+
+        assert_eq!(decoder.decode(&[0xE0, 0xA0], true), Ok(Vec::new()));
+        assert_eq!(decoder.decode(&[0x80], true), Ok(utf16("\u{800}")));
+        assert_eq!(decoder.decode(&[], false), Ok(Vec::new()));
+
+        assert_eq!(decoder.decode(&[0xC3], true), Ok(Vec::new()));
+        assert_eq!(decoder.decode(&[], false), Ok(utf16("\u{FFFD}")));
+    }
+
+    #[test]
+    fn utf16_code_units_and_surrogate_pairs_split_over_chunks() {
+        let mut little_endian = StreamingDecoder::new(encoding_rs::UTF_16LE, false, false);
+        assert_eq!(little_endian.decode(&[0x41, 0x00, 0x42], true), Ok(utf16("A")));
+        assert_eq!(little_endian.decode(&[0x00], true), Ok(utf16("B")));
+        assert_eq!(little_endian.decode(&[], false), Ok(Vec::new()));
+
+        let mut big_endian = StreamingDecoder::new(encoding_rs::UTF_16BE, false, false);
+        assert_eq!(big_endian.decode(&[0x00, 0x41, 0xD8, 0x3D], true), Ok(utf16("A")));
+        assert_eq!(big_endian.decode(&[0xDE, 0x00], true), Ok(utf16("\u{1F600}")));
+        assert_eq!(big_endian.decode(&[], false), Ok(Vec::new()));
+    }
+
+    #[test]
+    fn multibyte_characters_split_over_chunks() {
+        for (encoding, bytes, expected) in [
+            (encoding_rs::GB18030, &[0x81, 0x30, 0x81, 0x30][..], "\u{80}"),
+            (encoding_rs::BIG5, &[0xA4, 0xA4], "\u{4E2D}"),
+            (encoding_rs::EUC_JP, &[0x8F, 0xA2, 0xAF], "\u{2D8}"),
+            (encoding_rs::SHIFT_JIS, &[0x82, 0xA0], "\u{3042}"),
+        ] {
+            let mut decoder = StreamingDecoder::new(encoding, false, false);
+            for split in 0..bytes.len() {
+                let (prefix, suffix) = bytes.split_at(split);
+                assert_eq!(decoder.decode(prefix, true), Ok(Vec::new()));
+                assert_eq!(decoder.decode(suffix, true), Ok(utf16(expected)));
+                assert_eq!(decoder.decode(&[], false), Ok(Vec::new()));
+            }
+        }
     }
 
     #[test]
@@ -141,6 +192,9 @@ mod tests {
 
         let mut keeping = utf8_decoder(false, true);
         assert_eq!(keeping.decode(&[0xEF, 0xBB, 0xBF, 0x61], false), Ok(utf16("\u{FEFF}a")));
+
+        let mut keeping = StreamingDecoder::new(encoding_rs::UTF_16LE, false, true);
+        assert_eq!(keeping.decode(&[0xFF, 0xFE, 0x41, 0x00], false), Ok(utf16("\u{FEFF}A")));
     }
 
     #[test]
@@ -158,8 +212,12 @@ mod tests {
         assert_eq!(decoder.decode(&[0x63], true), Ok(utf16("c")));
         assert_eq!(decoder.decode(&[0x64], false), Ok(utf16("d")));
 
+        assert_eq!(decoder.decode(&[0xFD, 0xEF], true), Err(DecodingFailed));
+        assert_eq!(decoder.decode(&[], false), Ok(Vec::new()));
+
         let mut gb18030 = StreamingDecoder::new(encoding_rs::GB18030, true, false);
         assert_eq!(gb18030.decode(&[0x81, 0x30, 0xFF], true), Err(DecodingFailed));
+        assert_eq!(gb18030.decode(&[], true), Ok(Vec::new()));
         assert_eq!(gb18030.decode(&[], false), Ok(Vec::new()));
     }
 
