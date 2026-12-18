@@ -637,9 +637,6 @@ public:
     bool is_actually_disabled() const;
     bool is_disabled_form_control() const;
 
-    WebIDL::ExceptionOr<GC::Ptr<Element>> insert_adjacent_element(Utf16View where, GC::Ref<Element> element);
-    WebIDL::ExceptionOr<void> insert_adjacent_text(Utf16View where, Utf16View data);
-
     // https://www.w3.org/TR/wai-aria-1.2/#ARIAMixin
 #define __ENUMERATE_ARIA_ATTRIBUTE(name, attribute) \
     Optional<Utf16String> name() const;             \

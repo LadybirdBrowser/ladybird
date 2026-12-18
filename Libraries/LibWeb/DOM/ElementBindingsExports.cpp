@@ -86,7 +86,6 @@ FlatPtr web_html_element_get_the_text(HTML::HTMLElement*);
 void* web_dom_element_object(Element*, ElementObject);
 bool web_dom_element_matches(RustFFI::HookException*, Element*, FlatPtr selectors, bool* result);
 bool web_dom_element_closest(RustFFI::HookException*, Element*, FlatPtr selectors, Element** result);
-bool web_dom_element_insert_adjacent(RustFFI::HookException*, Element*, FlatPtr where, Element* element, FlatPtr data, Element** result);
 bool web_dom_element_check_visibility(Element*, u8 flags);
 bool web_dom_element_attach_shadow(RustFFI::HookException*, Element*, u8 mode, bool delegates_focus, u8 slot_assignment, bool clonable, bool serializable, bool has_registry, HTML::CustomElementRegistry* registry, ShadowRoot** result);
 bool web_dom_element_pointer_capture(RustFFI::HookException*, Element*, PointerCapture, i32 pointer_id, bool* result);
@@ -151,21 +150,6 @@ bool web_dom_element_closest(RustFFI::HookException* exception, Element* element
     if (!completed_normally(*exception, closest))
         return false;
     *result = const_cast<Element*>(closest.release_value());
-    return true;
-}
-
-bool web_dom_element_insert_adjacent(RustFFI::HookException* exception, Element* element, FlatPtr raw_where, Element* new_element, FlatPtr data, Element** result)
-{
-    *result = nullptr;
-    auto where = Utf16String::from_raw(raw_where);
-    if (!new_element) {
-        auto inserted_text = element->insert_adjacent_text(where, Utf16String::from_raw(data));
-        return completed_normally(*exception, inserted_text);
-    }
-    auto inserted = element->insert_adjacent_element(where, *new_element);
-    if (!completed_normally(*exception, inserted))
-        return false;
-    *result = inserted.release_value().ptr();
     return true;
 }
 

@@ -68,7 +68,6 @@
 #include <LibWeb/DOM/MutationType.h>
 #include <LibWeb/DOM/NamedNodeMap.h>
 #include <LibWeb/DOM/Range.h>
-#include <LibWeb/DOM/RootedNodeList.h>
 #include <LibWeb/DOM/SelectorQuery.h>
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/DOM/Text.h>
@@ -2969,40 +2968,6 @@ bool Element::is_element_ready_for_fullscreen() const
 
     auto const* html_element = as_if<HTML::HTMLElement>(this);
     return html_element ? (html_element->popover_visibility_state() == HTML::HTMLElement::PopoverVisibilityState::Hidden) : false;
-}
-
-// The DOMException that libweb_rust's answer `validity` to running insert adjacent with `where` says to throw, if any.
-static WebIDL::ExceptionOr<void> throw_if_not_inserted_adjacent(RustFFI::PreInsertValidity validity, Utf16String const& where)
-{
-    // -> Otherwise
-    // Throw a "SyntaxError" DOMException.
-    if (validity == RustFFI::PreInsertValidity::InvalidAdjacentPosition)
-        return WebIDL::SyntaxError::create(Utf16String::formatted("Unknown position '{}'. Must be one of 'beforebegin', 'afterbegin', 'beforeend' or 'afterend'", where));
-    return throw_if_not_valid(validity);
-}
-
-// https://dom.spec.whatwg.org/#dom-element-insertadjacentelement
-WebIDL::ExceptionOr<GC::Ptr<Element>> Element::insert_adjacent_element(Utf16View where, GC::Ref<Element> element)
-{
-    // The insertAdjacentElement(where, element) method steps are to return the result of running insert adjacent, give this, where, and element.
-    // NB: libweb_rust runs insert adjacent, see Rust/src/dom/node_mixins.rs.
-    auto where_string = Utf16String::from_utf16(where);
-    RootedNodeList nodes;
-    bool inserted = false;
-    TRY(throw_if_not_inserted_adjacent(RustFFI::rust_dom_insert_adjacent(this, where_string.raw_identity(), element.ptr(), &nodes.core(), &inserted), where_string));
-    if (!inserted)
-        return GC::Ptr<Element> { nullptr };
-    return GC::Ptr<Element> { element };
-}
-
-// https://dom.spec.whatwg.org/#dom-element-insertadjacenttext
-WebIDL::ExceptionOr<void> Element::insert_adjacent_text(Utf16View where, Utf16View data)
-{
-    // NB: libweb_rust runs the method steps, see Rust/src/dom/node_mixins.rs.
-    auto where_string = Utf16String::from_utf16(where);
-    auto data_string = Utf16String::from_utf16(data);
-    RootedNodeList nodes;
-    return throw_if_not_inserted_adjacent(RustFFI::rust_dom_insert_adjacent_text(this, where_string.raw_identity(), data_string.raw_identity(), &nodes.core()), where_string);
 }
 
 #define __ENUMERATE_ARIA_ATTRIBUTE(name, attribute)                  \
