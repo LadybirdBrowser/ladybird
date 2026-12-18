@@ -97,12 +97,12 @@ fn details_core(details: &NodeRef) -> &DetailsCore {
 }
 
 fn has_open_attribute(main_thread: &MainThread<'_>, details: NodeRef) -> bool {
-    has_attribute(as_element(main_thread, details), "open")
+    has_attribute(as_element(main_thread, details), ak::fly_string_raw!("open"))
 }
 
 /// The value of the name attribute of `details`, where it has one and it is not the empty string.
 fn non_empty_name(main_thread: &MainThread<'_>, details: NodeRef) -> Option<ak::Utf16String> {
-    attribute(as_element(main_thread, details), "name")
+    attribute(as_element(main_thread, details), ak::fly_string_raw!("name"))
         .filter(|name| !name.is_empty())
         .map(|name| name.to_utf16_string())
 }
@@ -132,9 +132,9 @@ fn open_member_of_details_name_group(
         .filter(|candidate| *candidate != details && candidate.class_id() == NodeClassId::HTMLDetailsElement)
         .find(|candidate| {
             let element = as_element(main_thread, *candidate);
-            attribute(element, "name")
+            attribute(element, ak::fly_string_raw!("name"))
                 .is_some_and(|candidate_name| units_equal(candidate_name.units(), name.as_units()))
-                && has_attribute(element, "open")
+                && has_attribute(element, ak::fly_string_raw!("open"))
         })
 }
 
@@ -475,7 +475,7 @@ fn update_shadow_tree_style(main_thread: &mut MainThread<'_>, details: NodeRef) 
     set_attribute_value(
         main_thread,
         descendants_slot,
-        "style",
+        ak::fly_string_raw!("style"),
         ak::Utf16String::from_ascii(style.as_bytes()),
     );
     hooks::details_step(main_thread, details, DetailsStep::ShadowTreeStyleChanged);

@@ -25,7 +25,7 @@ crate::stage::main_thread_ffi_entries!(without_host);
 
 /// The value of the attribute `name` of `element` as a MathML length: a `<length-percentage>` that is a percentage, an
 /// absolute length, or a length in em or ex.
-fn math_length_attribute(element: Element<'_>, name: &str) -> MathLength {
+fn math_length_attribute(element: Element<'_>, name: usize) -> MathLength {
     let Some(value) = attribute(element, name) else {
         return MathLength::default();
     };
@@ -59,7 +59,7 @@ fn math_length_attribute(element: Element<'_>, name: &str) -> MathLength {
 }
 
 /// The value of the boolean attribute `name` of `element`.
-fn math_boolean_attribute(element: Element<'_>, name: &str) -> u8 {
+fn math_boolean_attribute(element: Element<'_>, name: usize) -> u8 {
     match attribute(element, name).map(|value| value.units()) {
         Some(value) if equals_ignoring_case(value, "true") => math_boolean::TRUE,
         Some(value) if equals_ignoring_case(value, "false") => math_boolean::FALSE,
@@ -69,7 +69,7 @@ fn math_boolean_attribute(element: Element<'_>, name: &str) -> u8 {
 
 // https://w3c.github.io/mathml-core/#dfn-form
 fn math_form_attribute(element: Element<'_>) -> u8 {
-    let Some(value) = attribute(element, "form").map(|value| value.units()) else {
+    let Some(value) = attribute(element, ak::fly_string_raw!("form")).map(|value| value.units()) else {
         return 0;
     };
     // The corresponding form attribute on the <mo> element, if present, must be an ASCII case-insensitive match to
@@ -105,22 +105,22 @@ pub unsafe extern "C" fn rust_mathml_publish_attribute_facts(host: &DocumentHost
     };
     let element = node.as_element().expect("a MathML element is an element");
     let facts = MathAttributeFacts {
-        width: math_length_attribute(element, "width"),
-        height: math_length_attribute(element, "height"),
-        depth: math_length_attribute(element, "depth"),
-        lspace: math_length_attribute(element, "lspace"),
-        rspace: math_length_attribute(element, "rspace"),
-        voffset: math_length_attribute(element, "voffset"),
-        linethickness: math_length_attribute(element, "linethickness"),
-        minsize: math_length_attribute(element, "minsize"),
-        maxsize: math_length_attribute(element, "maxsize"),
+        width: math_length_attribute(element, ak::fly_string_raw!("width")),
+        height: math_length_attribute(element, ak::fly_string_raw!("height")),
+        depth: math_length_attribute(element, ak::fly_string_raw!("depth")),
+        lspace: math_length_attribute(element, ak::fly_string_raw!("lspace")),
+        rspace: math_length_attribute(element, ak::fly_string_raw!("rspace")),
+        voffset: math_length_attribute(element, ak::fly_string_raw!("voffset")),
+        linethickness: math_length_attribute(element, ak::fly_string_raw!("linethickness")),
+        minsize: math_length_attribute(element, ak::fly_string_raw!("minsize")),
+        maxsize: math_length_attribute(element, ak::fly_string_raw!("maxsize")),
         form: math_form_attribute(element),
-        stretchy: math_boolean_attribute(element, "stretchy"),
-        symmetric: math_boolean_attribute(element, "symmetric"),
-        largeop: math_boolean_attribute(element, "largeop"),
-        movablelimits: math_boolean_attribute(element, "movablelimits"),
-        accent: math_boolean_attribute(element, "accent"),
-        accentunder: math_boolean_attribute(element, "accentunder"),
+        stretchy: math_boolean_attribute(element, ak::fly_string_raw!("stretchy")),
+        symmetric: math_boolean_attribute(element, ak::fly_string_raw!("symmetric")),
+        largeop: math_boolean_attribute(element, ak::fly_string_raw!("largeop")),
+        movablelimits: math_boolean_attribute(element, ak::fly_string_raw!("movablelimits")),
+        accent: math_boolean_attribute(element, ak::fly_string_raw!("accent")),
+        accentunder: math_boolean_attribute(element, ak::fly_string_raw!("accentunder")),
     };
     set_math_attribute_facts(host, style_node, facts);
 }

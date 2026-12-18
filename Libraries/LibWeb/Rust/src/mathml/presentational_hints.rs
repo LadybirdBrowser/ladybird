@@ -57,7 +57,7 @@ pub(crate) const MATHML_ELEMENT: ElementSteps = ElementSteps {
 
 /// The value of the attribute `name` of `element` as a CSS <length>, where it has one that is valid and not a
 /// percentage.
-fn length_attribute(element: Element<'_>, name: &str) -> Option<StyleValueArc> {
+fn length_attribute(element: Element<'_>, name: usize) -> Option<StyleValueArc> {
     let value = attribute(element, name)?;
     parse_attribute_as_css_type(in_quirks_mode(element), VALUE_TYPE_LENGTH, &code_units(value.units()))
 }
@@ -67,7 +67,7 @@ fn mathml_element_presentational_hints(element: Element<'_>, hints: &mut Present
     // If the width attribute is present, valid and not a percentage then that attribute is used as a presentational
     // hint setting the element's width property to the corresponding value.
     if is_mpadded(element)
-        && let Some(width) = length_attribute(element, "width")
+        && let Some(width) = length_attribute(element, ak::fly_string_raw!("width"))
     {
         hints.set(property_id::WIDTH, width);
     }
@@ -178,7 +178,8 @@ fn mi_presentational_hints(element: Element<'_>, hints: &mut PresentationalHints
     // The mathvariant attribute, if present, must be an ASCII case-insensitive match of normal. In that case, the user
     // agent is expected to treat the attribute as a presentational hint setting the element's text-transform property
     // to none. Otherwise it has no effects.
-    if attribute(element, "mathvariant").is_some_and(|mathvariant| equals_ignoring_case(mathvariant.units(), "normal"))
+    if attribute(element, ak::fly_string_raw!("mathvariant"))
+        .is_some_and(|mathvariant| equals_ignoring_case(mathvariant.units(), "normal"))
     {
         hints.set(property_id::TEXT_TRANSFORM, keyword_value(keyword::NONE));
     }
@@ -203,7 +204,7 @@ fn mspace_presentational_hints(element: Element<'_>, hints: &mut PresentationalH
 
     // If the width attribute is present, valid and not a percentage then that attribute is used as a presentational
     // hint setting the element's width property to the corresponding value.
-    if let Some(width) = length_attribute(element, "width") {
+    if let Some(width) = length_attribute(element, ak::fly_string_raw!("width")) {
         hints.set(property_id::WIDTH, width);
     }
 
@@ -211,18 +212,21 @@ fn mspace_presentational_hints(element: Element<'_>, hints: &mut PresentationalH
     // If the height attribute is absent, invalid or a percentage then the requested line-ascent is 0. Otherwise the
     // requested line-ascent is the resolved value of the height attribute, clamping negative values to 0.
     // NB: The requested line-ascent is applied by the layout of the box.
-    let height = length_attribute(element, "height");
+    let height = length_attribute(element, ak::fly_string_raw!("height"));
 
     // If both the height and depth attributes are present, valid and not a percentage then they are used as a
     // presentational hint setting the element's height property to the concatenation of the
     // strings "calc(", the height attribute value, " + ", the depth attribute value, and ")". If only one of these
     // attributes is present, valid and not a percentage then it is treated as a presentational hint setting the
     // element's height property to the corresponding value.
-    let depth = length_attribute(element, "depth");
+    let depth = length_attribute(element, ak::fly_string_raw!("depth"));
 
     match (height, depth) {
         (Some(_), Some(_)) => {
-            let (Some(height), Some(depth)) = (attribute(element, "height"), attribute(element, "depth")) else {
+            let (Some(height), Some(depth)) = (
+                attribute(element, ak::fly_string_raw!("height")),
+                attribute(element, ak::fly_string_raw!("depth")),
+            ) else {
                 unreachable!("both attributes were parsed");
             };
             let mut sum: Vec<u16> = "calc(".encode_utf16().collect();

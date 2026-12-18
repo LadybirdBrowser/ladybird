@@ -344,7 +344,7 @@ fn want_seconds(main_thread: &MainThread<'_>, input: NodeRef) -> bool {
 
     // NB: A step that is not a whole number of minutes lets the user pick seconds.
     let element = as_element(main_thread, input);
-    if let Some(step) = attribute_in_no_namespace(element, "step") {
+    if let Some(step) = attribute_in_no_namespace(element, ak::fly_string_raw!("step")) {
         let parsed = match step.units() {
             ak::Utf16StringUnits::Ascii(units) | ak::Utf16StringUnits::Latin1(units) => parse_double(units),
             ak::Utf16StringUnits::Utf16(units) => parse_double(units),
@@ -651,7 +651,7 @@ fn update_elements(main_thread: &mut MainThread<'_>, input: NodeRef) {
 
         let is_active = is_focused && index == state.active_field.get();
         let style = if is_active { ACTIVE_FIELD_STYLE } else { FIELD_STYLE };
-        let has_style = attribute_in_no_namespace(as_element(main_thread, element), "style")
+        let has_style = attribute_in_no_namespace(as_element(main_thread, element), ak::fly_string_raw!("style"))
             .is_some_and(|value: &StringField| units_equal_ascii(value.units(), style));
         if !has_style {
             set_style(main_thread, element, style);

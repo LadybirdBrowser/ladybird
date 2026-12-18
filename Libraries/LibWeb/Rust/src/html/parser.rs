@@ -618,7 +618,7 @@ unsafe extern "C" fn create_an_element_for_the_token(
         let has_form_attribute = element
             .read(&main_thread)
             .as_element()
-            .is_some_and(|element| has_attribute(element, "form"));
+            .is_some_and(|element| has_attribute(element, ak::fly_string_raw!("form")));
         if (!is_listed(element) || !has_form_attribute) && intended_parent.root() == form.root() {
             associate_with_parser_form(&mut main_thread, element, form);
         }
@@ -968,28 +968,28 @@ unsafe extern "C" fn declarative_shadow_root_attributes(element: usize) -> u32 {
         .as_element()
         .expect("a template is an element");
     let mut result = 0;
-    if let Some(mode) = attribute(template, "shadowrootmode") {
+    if let Some(mode) = attribute(template, ak::fly_string_raw!("shadowrootmode")) {
         if equals_ignoring_case(mode.units(), "open") {
             result |= 1;
         } else if equals_ignoring_case(mode.units(), "closed") {
             result |= 2;
         }
     }
-    if has_attribute(template, "shadowrootdelegatesfocus") {
+    if has_attribute(template, ak::fly_string_raw!("shadowrootdelegatesfocus")) {
         result |= 1 << 2;
     }
-    if has_attribute(template, "shadowrootserializable") {
+    if has_attribute(template, ak::fly_string_raw!("shadowrootserializable")) {
         result |= 1 << 3;
     }
-    if attribute(template, "shadowrootslotassignment")
+    if attribute(template, ak::fly_string_raw!("shadowrootslotassignment"))
         .is_some_and(|slot_assignment| equals_ignoring_case(slot_assignment.units(), "manual"))
     {
         result |= 1 << 4;
     }
-    if has_attribute(template, "shadowrootclonable") {
+    if has_attribute(template, ak::fly_string_raw!("shadowrootclonable")) {
         result |= 1 << 5;
     }
-    if has_attribute(template, "shadowrootcustomelementregistry") {
+    if has_attribute(template, ak::fly_string_raw!("shadowrootcustomelementregistry")) {
         result |= 1 << 6;
     }
     result
@@ -2069,18 +2069,18 @@ impl HtmlParser {
 
             // 1. If the element has a charset attribute, and getting an encoding from its value results in an encoding,
             //    and the confidence is currently tentative, then change the encoding to the resulting encoding.
-            let charset_encoding =
-                attribute(element, "charset").and_then(|charset| standardized_encoding(&label_bytes(charset.units())));
+            let charset_encoding = attribute(element, ak::fly_string_raw!("charset"))
+                .and_then(|charset| standardized_encoding(&label_bytes(charset.units())));
             // 2. Otherwise, if the element has an http-equiv attribute whose value is an ASCII case-insensitive match
             //    for "Content-Type", and the element has a content attribute, and applying the algorithm for extracting
             //    a character encoding from a meta element to that attribute's value returns an encoding, and the
             //    confidence is currently tentative, then change the encoding to the extracted encoding.
             charset_encoding.or_else(|| {
-                let http_equiv = attribute_in_no_namespace(element, "http-equiv")?;
+                let http_equiv = attribute_in_no_namespace(element, ak::fly_string_raw!("http-equiv"))?;
                 if !equals_ignoring_case(http_equiv.units(), "content-type") {
                     return None;
                 }
-                let content = attribute(element, "content")?;
+                let content = attribute(element, ak::fly_string_raw!("content"))?;
                 let content = String::from_utf16_lossy(&code_units(content.units()).collect::<Vec<u16>>());
                 extract_character_encoding_from_meta_element(content.as_bytes())
             })

@@ -54,7 +54,7 @@ pub(crate) fn control(main_thread: &MainThread<'_>, label: NodeRef) -> Option<No
     // label element. If the attribute is specified and there is an element in the tree whose ID is equal to the value
     // of the for attribute, and the first such element in tree order is a labelable element, then that element is the
     // label element's labeled control.
-    if let Some(for_attribute) = attribute(element, "for") {
+    if let Some(for_attribute) = attribute(element, ak::fly_string_raw!("for")) {
         // NB: A label is an element, so its root is a parent node.
         return get_an_element_by_id(label.root(), for_attribute.units()).filter(|element| is_labelable(*element));
     }
@@ -85,7 +85,7 @@ pub(crate) fn form(main_thread: &MainThread<'_>, label: NodeRef) -> Option<NodeR
 /// Whether `element`, an element between the target of a click and a label element that contains it, is interactive
 /// content, whose descendants' clicks the label's activation behavior ignores.
 fn is_interactive_element(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
-    let has = |name: &str| {
+    let has = |name: usize| {
         element
             .read(main_thread)
             .as_element()
@@ -99,9 +99,9 @@ fn is_interactive_element(main_thread: &MainThread<'_>, element: NodeRef) -> boo
         | NodeClassId::HTMLLabelElement
         | NodeClassId::HTMLSelectElement
         | NodeClassId::HTMLTextAreaElement => true,
-        NodeClassId::HTMLAnchorElement => has("href"),
-        NodeClassId::HTMLAudioElement | NodeClassId::HTMLVideoElement => has("controls"),
-        NodeClassId::HTMLImageElement => has("usemap") || has("controls"),
+        NodeClassId::HTMLAnchorElement => has(ak::fly_string_raw!("href")),
+        NodeClassId::HTMLAudioElement | NodeClassId::HTMLVideoElement => has(ak::fly_string_raw!("controls")),
+        NodeClassId::HTMLImageElement => has(ak::fly_string_raw!("usemap")) || has(ak::fly_string_raw!("controls")),
         NodeClassId::HTMLInputElement => element
             .element_core()
             .is_some_and(|core| core.class_state() != INPUT_TYPE_STATE_HIDDEN),

@@ -267,16 +267,16 @@ pub(crate) fn xlink_href_value(element: Element<'_>) -> Option<&StringField> {
 fn href_value<'a>(main_thread: &'a MainThread<'_>, element: NodeRef) -> Option<&'a StringField> {
     let element_view = as_element(main_thread, element);
     if element.class_id() != NodeClassId::SVGAElement {
-        return attribute(element_view, "href");
+        return attribute(element_view, ak::fly_string_raw!("href"));
     }
     // AD-HOC: The URL of an SVG a element comes from its href attribute, or from the deprecated xlink:href attribute if
     //         href is absent, so that the HyperlinkElementUtils members agree with the link the element follows.
-    attribute_in_no_namespace(element_view, "href").or_else(|| xlink_href_value(element_view))
+    attribute_in_no_namespace(element_view, ak::fly_string_raw!("href")).or_else(|| xlink_href_value(element_view))
 }
 
 /// Whether `element` has an href attribute, which an a or area element needs to create a hyperlink.
 fn has_href_attribute(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
-    attribute(as_element(main_thread, element), "href").is_some()
+    attribute(as_element(main_thread, element), ak::fly_string_raw!("href")).is_some()
 }
 
 /// https://html.spec.whatwg.org/multipage/links.html#concept-hyperlink-url-set
@@ -338,7 +338,7 @@ fn update_href(main_thread: &mut MainThread<'_>, element: NodeRef) {
     //         attribute is present, in which case that attribute is written instead.
     if element.class_id() == NodeClassId::SVGAElement {
         let element_view = as_element(main_thread, element);
-        if attribute(element_view, "href").is_none() && xlink_href_value(element_view).is_some() {
+        if attribute(element_view, ak::fly_string_raw!("href")).is_none() && xlink_href_value(element_view).is_some() {
             set_an_attribute_value(
                 main_thread,
                 element,
@@ -396,7 +396,7 @@ pub(crate) fn href(main_thread: &mut MainThread<'_>, element: NodeRef) -> ak::Ut
 
     // 3. If url is null and this element has no href content attribute, return the empty string.
     // 4. Otherwise, if url is null, return this element's href content attribute's value.
-    attribute(as_element(main_thread, element), "href")
+    attribute(as_element(main_thread, element), ak::fly_string_raw!("href"))
         .map(StringField::to_utf16_string)
         .unwrap_or_default()
 }
@@ -900,7 +900,7 @@ fn activate_the_hyperlink(
         && event
             .target_node()
             .filter(|target| target.class_id() == NodeClassId::HTMLImageElement)
-            .is_some_and(|target| attribute(as_element(main_thread, target), "ismap").is_some())
+            .is_some_and(|target| attribute(as_element(main_thread, target), ak::fly_string_raw!("ismap")).is_some())
     {
         // 1. Let x and y be 0.
         // 2. If event's isTrusted attribute is initialized to true, then set x to the distance in CSS pixels from the
@@ -932,7 +932,7 @@ fn activate_the_hyperlink(
     // 6. If element has a download attribute, or if the user has expressed a preference to download the hyperlink,
     //    then download the hyperlink created by element with hyperlinkSuffix set to hyperlinkSuffix and
     //    userInvolvement set to userInvolvement.
-    if attribute(as_element(main_thread, element), "download").is_some() {
+    if attribute(as_element(main_thread, element), ak::fly_string_raw!("download")).is_some() {
         hooks::download_the_hyperlink(main_thread, element, hyperlink_suffix.as_ref(), user_involvement);
         return;
     }
@@ -959,7 +959,7 @@ fn shape_state(area: Element<'_>) -> AreaShape {
     // default: Default state
     // poly, polygon: Polygon state
     // rect, rectangle: Rectangle state
-    if let Some(shape) = attribute(area, "shape") {
+    if let Some(shape) = attribute(area, ak::fly_string_raw!("shape")) {
         let shape = shape.units();
         if equals_ignoring_case(shape, "circle") || equals_ignoring_case(shape, "circ") {
             return AreaShape::Circle;
@@ -1002,7 +1002,7 @@ fn publish_image_map_areas_of_map(
             // 2. Use the rules for parsing a list of floating-point numbers to parse the element's coords attribute,
             //    if it is present, and let the coords list be the result. If the attribute is absent, let the coords
             //    list be the empty list.
-            let coords = attribute(area, "coords")
+            let coords = attribute(area, ak::fly_string_raw!("coords"))
                 .map(|value| parse_list_of_floating_point_numbers(&code_units(value.units())))
                 .unwrap_or_default();
             let style_node = node

@@ -141,7 +141,7 @@ fn parse_a_list_of_dimensions(raw_input: &[u16]) -> Vec<FfiFrameSetDimension> {
 }
 
 /// The code units of the value of the attribute of `element` whose qualified name is `name`, if it has one.
-fn attribute_code_units(element: Node<'_>, name: &str) -> Option<super::microsyntaxes::CodeUnits> {
+fn attribute_code_units(element: Node<'_>, name: usize) -> Option<super::microsyntaxes::CodeUnits> {
     let element = element.as_element().expect("only an element has attributes");
     attribute(element, name).map(|value| code_units(value.units()))
 }
@@ -161,7 +161,7 @@ fn has_a_border(element: Node<'_>) -> bool {
     //    either a U+0031 DIGIT ONE (1) character, a U+0079 LATIN SMALL LETTER Y character (y), or a U+0059 LATIN
     //    CAPITAL LETTER Y character (Y), then return true.
     // 2. Otherwise, if the element has a frameborder attribute, return false.
-    let mut frameborder = attribute_code_units(element, "frameborder");
+    let mut frameborder = attribute_code_units(element, ak::fly_string_raw!("frameborder"));
 
     // INTEROP: On a frameset element, other browsers treat every value but "yes", "1", "no" and "0" as a missing
     //          attribute.
@@ -201,8 +201,8 @@ fn has_a_border(element: Node<'_>) -> bool {
 fn frame_border_color(element: Node<'_>) -> u32 {
     // 1. If the element has a bordercolor attribute, and applying the rules for parsing a legacy color value to that
     //    attribute's value does not return failure, then return the color so obtained.
-    if let Some([red, green, blue, alpha]) =
-        attribute_code_units(element, "bordercolor").and_then(|value| parse_legacy_color_value(&value))
+    if let Some([red, green, blue, alpha]) = attribute_code_units(element, ak::fly_string_raw!("bordercolor"))
+        .and_then(|value| parse_legacy_color_value(&value))
     {
         return u32::from_be_bytes([alpha, red, green, blue]);
     }
@@ -225,7 +225,7 @@ fn frame_border_thickness(element: Node<'_>) -> u32 {
     if !has_a_border(element) {
         return 0;
     }
-    if let Some(border) = attribute_code_units(element, "border") {
+    if let Some(border) = attribute_code_units(element, ak::fly_string_raw!("border")) {
         let thickness = parse_integer(&border).unwrap_or(0);
         return u32::try_from(thickness).unwrap_or(1);
     }
@@ -255,8 +255,8 @@ pub(crate) fn publish_layout_data(main_thread: &MainThread<'_>, element: NodeRef
     //    one. Let rows be the result, or an empty list if there is no such attribute.
     let parse_attribute =
         |name| attribute_code_units(element, name).map_or_else(Vec::new, |value| parse_a_list_of_dimensions(&value));
-    let mut cols = parse_attribute("cols");
-    let mut rows = parse_attribute("rows");
+    let mut cols = parse_attribute(ak::fly_string_raw!("cols"));
+    let mut rows = parse_attribute(ak::fly_string_raw!("rows"));
 
     let finish_list = |list: &mut Vec<FfiFrameSetDimension>| {
         // 2. For any of the entries in cols or rows that have the number zero and the unit relative, change the entry's

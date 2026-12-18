@@ -106,12 +106,12 @@ fn system_language_evaluates_to_true(value: &[u16]) -> bool {
 /// Whether the conditional processing attributes of the SVG graphics element `element` evaluate to true.
 pub(crate) fn conditional_processing_attributes_evaluate_to_true(element: Element<'_>) -> bool {
     // If the attribute is not present, then it implicitly evaluates to "true".
-    if let Some(required_extensions) = attribute_in_no_namespace(element, "requiredExtensions")
+    if let Some(required_extensions) = attribute_in_no_namespace(element, ak::fly_string_raw!("requiredExtensions"))
         && !required_extensions_evaluate_to_true(&code_units(required_extensions.units()))
     {
         return false;
     }
-    if let Some(system_language) = attribute_in_no_namespace(element, "systemLanguage")
+    if let Some(system_language) = attribute_in_no_namespace(element, ak::fly_string_raw!("systemLanguage"))
         && !system_language_evaluates_to_true(&code_units(system_language.units()))
     {
         return false;

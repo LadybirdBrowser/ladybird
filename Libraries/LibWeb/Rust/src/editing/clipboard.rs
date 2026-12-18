@@ -653,7 +653,7 @@ impl RangeTextSerializer<'_, '_> {
                 if let Some(value) = node
                     .read(self.main_thread)
                     .as_element()
-                    .and_then(|element| attribute(element, "alt"))
+                    .and_then(|element| attribute(element, ak::fly_string_raw!("alt")))
                 {
                     push_units(&mut alt, value.units());
                 }

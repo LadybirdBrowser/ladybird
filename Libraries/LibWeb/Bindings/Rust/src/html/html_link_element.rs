@@ -253,11 +253,11 @@ fn create_link_options_from_element(el: &CppElement) -> LinkProcessingOptions {
 
         // crossorigin
         //     the state of el's crossorigin content attribute
-        crossorigin: cors_setting_attribute_from_keyword(el.attribute("crossorigin").as_ref()),
+        crossorigin: cors_setting_attribute_from_keyword(el.get_attribute(&ak::fly_string!("crossorigin")).as_ref()),
 
         // referrer policy
         //     the state of el's referrerpolicy content attribute
-        referrer_policy: referrer_policy_state(el.attribute("referrerpolicy").as_ref()),
+        referrer_policy: referrer_policy_state(el.get_attribute(&ak::fly_string!("referrerpolicy")).as_ref()),
 
         // source set
         //     el's source set
@@ -286,11 +286,11 @@ fn create_link_options_from_element(el: &CppElement) -> LinkProcessingOptions {
 
         // fetch priority
         //     the state of el's fetchpriority content attribute
-        fetch_priority: fetch_priority_state(el.attribute("fetchpriority").as_ref()),
+        fetch_priority: fetch_priority_state(el.get_attribute(&ak::fly_string!("fetchpriority")).as_ref()),
     };
 
     // 3. If el has an href attribute, then set options's href to the value of el's href attribute.
-    if let Some(href) = el.attribute("href") {
+    if let Some(href) = el.get_attribute(&ak::fly_string!("href")) {
         options.href = href;
     }
 
@@ -301,7 +301,7 @@ fn create_link_options_from_element(el: &CppElement) -> LinkProcessingOptions {
     }
 
     // 5. If el has a type attribute, then set options's type to the value of el's type attribute.
-    if let Some(r#type) = el.attribute("type") {
+    if let Some(r#type) = el.get_attribute(&ak::fly_string!("type")) {
         options.r#type = r#type;
     }
 
@@ -517,7 +517,7 @@ pub extern "C" fn web_html_link_element_fetch_and_process_the_linked_dns_prefetc
     el: &LentCppCell<cpp_class::Element>,
 ) {
     let el = CppElement::from_lent(el);
-    let Some(href) = el.attribute("href") else {
+    let Some(href) = el.get_attribute(&ak::fly_string!("href")) else {
         return;
     };
 
@@ -569,7 +569,7 @@ pub extern "C" fn web_html_link_element_fetch_and_process_the_linked_preload_res
     options.source_set = Some(source_set);
 
     // 3. Let destination be the result of translating the keyword representing the state of el's as attribute.
-    let destination = translate_a_preload_destination(&el.attribute("as").unwrap_or_default());
+    let destination = translate_a_preload_destination(&el.get_attribute(&ak::fly_string!("as")).unwrap_or_default());
 
     // 4. If destination is null, then return.
     let Some(destination) = destination else {
@@ -598,7 +598,7 @@ pub extern "C" fn web_html_link_element_fetch_and_process_the_linked_moduleprelo
 
     // 4. Let url be the result of encoding-parsing a URL given el's href attribute's value, relative to el's node
     //    document.
-    let url = document.encoding_parse_url(&el.attribute("href").unwrap_or_default());
+    let url = document.encoding_parse_url(&el.get_attribute(&ak::fly_string!("href")).unwrap_or_default());
 
     // 5. If url is failure, then return.
     let Some(url) = url else {
@@ -610,7 +610,7 @@ pub extern "C" fn web_html_link_element_fetch_and_process_the_linked_moduleprelo
 
     // 7. Let credentials mode be the CORS settings attribute credentials mode for el's crossorigin attribute.
     let credentials_mode = cors_settings_attribute_credentials_mode(cors_setting_attribute_from_keyword(
-        el.attribute("crossorigin").as_ref(),
+        el.get_attribute(&ak::fly_string!("crossorigin")).as_ref(),
     ));
 
     // 8. Let cryptographic nonce be el.[[CryptographicNonce]].
@@ -621,14 +621,14 @@ pub extern "C" fn web_html_link_element_fetch_and_process_the_linked_moduleprelo
     // 10. If el does not have an integrity attribute, then set integrity metadata to the result of resolving a module
     //     integrity metadata with url and settings object.
     let integrity_metadata = el
-        .attribute("integrity")
+        .get_attribute(&ak::fly_string!("integrity"))
         .unwrap_or_else(|| resolve_a_module_integrity_metadata(vm, &url, settings_object.realm()));
 
     // 11. Let referrer policy be the current state of el's referrerpolicy attribute.
-    let referrer_policy = referrer_policy_state(el.attribute("referrerpolicy").as_ref());
+    let referrer_policy = referrer_policy_state(el.get_attribute(&ak::fly_string!("referrerpolicy")).as_ref());
 
     // 12. Let fetch priority be the current state of el's fetchpriority attribute.
-    let fetch_priority = fetch_priority_state(el.attribute("fetchpriority").as_ref());
+    let fetch_priority = fetch_priority_state(el.get_attribute(&ak::fly_string!("fetchpriority")).as_ref());
 
     // 13. Let options be a script fetch options whose cryptographic nonce is cryptographic nonce, integrity metadata is
     //     integrity metadata, parser metadata is "not-parser-inserted", credentials mode is credentials mode, referrer

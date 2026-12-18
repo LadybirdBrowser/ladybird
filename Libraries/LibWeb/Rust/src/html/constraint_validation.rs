@@ -311,7 +311,7 @@ pub(crate) fn is_candidate_for_constraint_validation(main_thread: &MainThread<'_
             // https://html.spec.whatwg.org/multipage/input.html#the-readonly-attribute%3Abarred-from-constraint-validation
             // If the readonly attribute is specified on an input element, the element is barred from constraint
             // validation. This is the case even if the attribute does not apply to the element.
-            if has_attribute(read, "readonly") {
+            if has_attribute(read, ak::fly_string_raw!("readonly")) {
                 return false;
             }
         }
@@ -321,14 +321,14 @@ pub(crate) fn is_candidate_for_constraint_validation(main_thread: &MainThread<'_
         // https://html.spec.whatwg.org/multipage/form-elements.html#the-textarea-element%3Abarred-from-constraint-validation
         // If the readonly attribute is specified on a textarea element, the element is barred from constraint
         // validation.
-        NodeClassId::HTMLTextAreaElement if has_attribute(read, "readonly") => return false,
+        NodeClassId::HTMLTextAreaElement if has_attribute(read, ak::fly_string_raw!("readonly")) => return false,
         _ => {}
     }
 
     // https://html.spec.whatwg.org/multipage/custom-elements.html#custom-elements-core-concepts:barred-from-constraint-validation-2
     // If the readonly attribute is specified on a form-associated custom element, the element is barred from constraint
     // validation.
-    if is_form_associated_custom_element(element) && has_attribute(read, "readonly") {
+    if is_form_associated_custom_element(element) && has_attribute(read, ak::fly_string_raw!("readonly")) {
         return false;
     }
 
@@ -382,7 +382,7 @@ pub(crate) fn validation_message(main_thread: &mut MainThread<'_>, element: Node
     let read = as_element(main_thread, element);
     if flags & VALIDITY_TYPE_MISMATCH != 0 {
         return ak::Utf16String::from_ascii(match input_type {
-            Some(INPUT_TYPE_STATE_EMAIL) if has_attribute(read, "multiple") => {
+            Some(INPUT_TYPE_STATE_EMAIL) if has_attribute(read, ak::fly_string_raw!("multiple")) => {
                 b"Enter valid email addresses separated by commas."
             }
             Some(INPUT_TYPE_STATE_EMAIL) => b"Enter a valid email address.",
@@ -392,7 +392,9 @@ pub(crate) fn validation_message(main_thread: &mut MainThread<'_>, element: Node
 
     if flags & VALIDITY_PATTERN_MISMATCH != 0 {
         let mut message: Vec<u16> = "Use the requested format.".encode_utf16().collect();
-        if let Some(title) = attribute_in_no_namespace(read, "title").filter(|title| !title.is_empty()) {
+        if let Some(title) =
+            attribute_in_no_namespace(read, ak::fly_string_raw!("title")).filter(|title| !title.is_empty())
+        {
             message.push(u16::from(b'\n'));
             push_units(&mut message, title.units());
         }
@@ -401,9 +403,9 @@ pub(crate) fn validation_message(main_thread: &mut MainThread<'_>, element: Node
 
     if flags & (VALIDITY_TOO_LONG | VALIDITY_TOO_SHORT) != 0 {
         let (bound, name) = if flags & VALIDITY_TOO_LONG != 0 {
-            ("at most", "maxlength")
+            ("at most", ak::fly_string_raw!("maxlength"))
         } else {
-            ("at least", "minlength")
+            ("at least", ak::fly_string_raw!("minlength"))
         };
         let limit = input_state::non_negative_attribute(read, name);
         let unit = if limit == 1 { "character" } else { "characters" };
@@ -424,7 +426,14 @@ pub(crate) fn validation_message(main_thread: &mut MainThread<'_>, element: Node
     if let Some(limit) = limit {
         let mut limit = input::display_value(main_thread, element, limit);
         if limit.is_empty()
-            && let Some(bound) = attribute(as_element(main_thread, element), if underflow { "min" } else { "max" })
+            && let Some(bound) = attribute(
+                as_element(main_thread, element),
+                if underflow {
+                    ak::fly_string_raw!("min")
+                } else {
+                    ak::fly_string_raw!("max")
+                },
+            )
         {
             limit = String::from_utf16_lossy(&code_units(bound.units()));
         }

@@ -108,7 +108,7 @@ pub(crate) fn update_a_color_well_control_color(
     //    2. Return element's value.
     let attribute_value;
     let value = if !text_control_core(&input).has(TEXT_CONTROL_DIRTY_VALUE) {
-        attribute_value = attribute_in_no_namespace(element, "value").map(StringField::units);
+        attribute_value = attribute_in_no_namespace(element, ak::fly_string_raw!("value")).map(StringField::units);
         attribute_value.map_or(TokenizerInput::Latin1(&[]), TokenizerInput::from)
     } else {
         element_value.as_units().into()
@@ -147,7 +147,7 @@ fn opaque_black() -> StyleValueArc {
 /// Whether the colorspace attribute of `input` is in the Display P3 state, rather than the Limited sRGB state.
 fn colorspace_is_display_p3(main_thread: &MainThread<'_>, input: NodeRef) -> bool {
     // The attribute's missing value default and invalid value default are both the Limited sRGB state.
-    attribute(as_element(main_thread, input), "colorspace")
+    attribute(as_element(main_thread, input), ak::fly_string_raw!("colorspace"))
         .is_some_and(|value| equals_ignoring_ascii_case(value.units(), ak::Utf16StringUnits::Ascii(b"display-p3")))
 }
 
@@ -165,7 +165,7 @@ fn serialize_a_color_well_control_color(
     // 3. If element's alpha attribute is not specified, then set color's alpha component to be fully opaque.
     // NB: Converting color to another color space keeps its alpha component, so this is applied as part of the
     //     conversion below.
-    let has_alpha_attribute = has_attribute(as_element(main_thread, input), "alpha");
+    let has_alpha_attribute = has_attribute(as_element(main_thread, input), ak::fly_string_raw!("alpha"));
     let convert_color = |color_type| {
         let mut components = used_color_components_in_color_space(color, color_type);
         if !has_alpha_attribute {

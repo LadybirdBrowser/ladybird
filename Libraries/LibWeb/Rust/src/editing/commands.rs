@@ -341,7 +341,11 @@ fn create_link_action(main_thread: &mut MainThread<'_>, document: NodeRef, value
             let anchor = anchors.get(index);
             if is_anchor(anchor)
                 && is_editable(main_thread, anchor)
-                && crate::html::presentational_hints::attribute(as_element(main_thread, anchor), "href").is_some()
+                && crate::html::presentational_hints::attribute(
+                    as_element(main_thread, anchor),
+                    ak::fly_string_raw!("href"),
+                )
+                .is_some()
             {
                 history::set_attribute_value(main_thread, anchor, &href, value.clone());
             }
@@ -448,7 +452,9 @@ fn font_size_action(main_thread: &mut MainThread<'_>, document: NodeRef, value: 
 /// https://w3c.github.io/editing/docs/execCommand/#the-unlink-command
 fn unlink_action(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
     let is_hyperlink = |main_thread: &MainThread<'_>, node: NodeRef| {
-        is_anchor(node) && crate::html::presentational_hints::attribute(as_element(main_thread, node), "href").is_some()
+        is_anchor(node)
+            && crate::html::presentational_hints::attribute(as_element(main_thread, node), ak::fly_string_raw!("href"))
+                .is_some()
     };
     with_rooted_nodes(main_thread, |main_thread, hyperlinks| {
         // 1. Let hyperlinks be a list of every a element that has an href attribute and is contained in the active

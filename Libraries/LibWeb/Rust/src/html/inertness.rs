@@ -48,7 +48,7 @@ fn is_inert(element: NodeRef) -> bool {
 }
 
 fn has_inert_attribute(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
-    has_attribute(as_element(main_thread, element), "inert")
+    has_attribute(as_element(main_thread, element), ak::fly_string_raw!("inert"))
 }
 
 /// https://html.spec.whatwg.org/multipage/interactive-elements.html#blocked-by-a-modal-dialog

@@ -43,7 +43,7 @@ use crate::svg::style_references::{decode_fragment_identifier, paint_url};
 
 /// The value of the attribute of `element` in no namespace whose local name is `name`, as a number or a percentage, or
 /// none where it is not present or invalid.
-pub(crate) fn number_percentage_attribute(element: Element<'_>, name: &str) -> Option<FfiSvgNumberPercentage> {
+pub(crate) fn number_percentage_attribute(element: Element<'_>, name: usize) -> Option<FfiSvgNumberPercentage> {
     let (value, is_percentage) =
         attribute_in_no_namespace(element, name).and_then(|value| parse_svg_number_percentage(value.units()))?;
     Some(FfiSvgNumberPercentage {
@@ -62,7 +62,7 @@ pub(crate) fn percentage(value: f32) -> FfiSvgNumberPercentage {
 /// The transform that the transform list of the attribute of `element` in no namespace whose local name is `name`
 /// gives, or none where it is not present or invalid.
 /// https://svgwg.org/svg2-draft/coords.html#TransformProperty
-pub(crate) fn transform_attribute(element: Element<'_>, name: &str) -> Option<AffineTransform> {
+pub(crate) fn transform_attribute(element: Element<'_>, name: usize) -> Option<AffineTransform> {
     let attribute = attribute_in_no_namespace(element, name).map(|value| value.units());
     if let Some(transforms) = super::animation::animated_transforms(element.node().into(), attribute) {
         return Some(super::attribute_parser::transform_matrix(
@@ -85,8 +85,8 @@ fn is_gradient(class_id: NodeClassId) -> bool {
 pub(crate) fn referenced_id(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<Vec<u16>> {
     let link = {
         let view = element.read(main_thread).as_element()?;
-        attribute(view, "href")
-            .or_else(|| attribute(view, "xlink:href"))?
+        attribute(view, ak::fly_string_raw!("href"))
+            .or_else(|| attribute(view, ak::fly_string_raw!("xlink:href")))?
             .to_utf16_string()
     };
     if link.as_units().is_empty() {
@@ -171,7 +171,8 @@ fn color_stops(main_thread: &MainThread<'_>, chain: &[NodeRef]) -> Vec<Published
         .into_iter()
         .map(|stop| {
             // https://svgwg.org/svg2-draft/pservers.html#StopElementOffsetAttribute
-            let offset = number_percentage_attribute(stop, "offset").map_or(0.0, |offset| offset.value);
+            let offset =
+                number_percentage_attribute(stop, ak::fly_string_raw!("offset")).map_or(0.0, |offset| offset.value);
 
             // https://svgwg.org/svg2-draft/pservers.html#StopNotes
             // Gradient offset values less than 0 (or less than 0%) are rounded up to 0%.
@@ -218,13 +219,15 @@ fn push_gradient_paint_server(main_thread: &mut MainThread<'_>, gradient: NodeRe
         },
         // https://svgwg.org/svg2-draft/pservers.html#LinearGradientElementGradientUnitsAttribute
         units_are_object_bounding_box: inherited_common_attribute(main_thread, &chain, |gradient| {
-            attribute_in_no_namespace(gradient, "gradientUnits").and_then(|value| parse_svg_units(value.units()))
+            attribute_in_no_namespace(gradient, ak::fly_string_raw!("gradientUnits"))
+                .and_then(|value| parse_svg_units(value.units()))
         })
         .map(|units| units == 0)
         .unwrap_or(true),
         // https://svgwg.org/svg2-draft/pservers.html#LinearGradientElementSpreadMethodAttribute
         spread_method: inherited_common_attribute(main_thread, &chain, |gradient| {
-            attribute_in_no_namespace(gradient, "spreadMethod").and_then(|value| parse_svg_spread_method(value.units()))
+            attribute_in_no_namespace(gradient, ak::fly_string_raw!("spreadMethod"))
+                .and_then(|value| parse_svg_spread_method(value.units()))
         })
         .map_or(FfiSvgGradientSpreadMethod::Pad, |spread_method| match spread_method {
             1 => FfiSvgGradientSpreadMethod::Repeat,
@@ -243,7 +246,7 @@ fn push_gradient_paint_server(main_thread: &mut MainThread<'_>, gradient: NodeRe
         gradient_transform: OptionalAffineTransform::from(inherited_common_attribute(
             main_thread,
             &chain,
-            |gradient| transform_attribute(gradient, "gradientTransform"),
+            |gradient| transform_attribute(gradient, ak::fly_string_raw!("gradientTransform")),
         )),
         x1: FfiSvgNumberPercentage::default(),
         y1: FfiSvgNumberPercentage::default(),
@@ -256,13 +259,13 @@ fn push_gradient_paint_server(main_thread: &mut MainThread<'_>, gradient: NodeRe
         fy: FfiSvgNumberPercentage::default(),
         fr: FfiSvgNumberPercentage::default(),
     };
-    let number_percentage = |name: &str| {
+    let number_percentage = |name: usize| {
         inherited_attribute(main_thread, &chain, |gradient| {
             number_percentage_attribute(gradient, name)
         })
     };
     // NB: A negative radius is an error, which leaves the radius to the referenced gradients.
-    let radius = |name: &str| {
+    let radius = |name: usize| {
         inherited_attribute(main_thread, &chain, |gradient| {
             number_percentage_attribute(gradient, name).filter(|radius| radius.value >= 0.0)
         })
@@ -271,26 +274,26 @@ fn push_gradient_paint_server(main_thread: &mut MainThread<'_>, gradient: NodeRe
         FfiSvgGradientKind::Linear => {
             // https://svgwg.org/svg2-draft/pservers.html#LinearGradientElementX1Attribute
             // If the attribute is not specified, the effect is as if a value of '0%' were specified.
-            description.x1 = number_percentage("x1").unwrap_or(percentage(0.0));
-            description.y1 = number_percentage("y1").unwrap_or(percentage(0.0));
+            description.x1 = number_percentage(ak::fly_string_raw!("x1")).unwrap_or(percentage(0.0));
+            description.y1 = number_percentage(ak::fly_string_raw!("y1")).unwrap_or(percentage(0.0));
             // If the attribute is not specified, the effect is as if a value of '100%' were specified.
-            description.x2 = number_percentage("x2").unwrap_or(percentage(100.0));
-            description.y2 = number_percentage("y2").unwrap_or(percentage(0.0));
+            description.x2 = number_percentage(ak::fly_string_raw!("x2")).unwrap_or(percentage(100.0));
+            description.y2 = number_percentage(ak::fly_string_raw!("y2")).unwrap_or(percentage(0.0));
         }
         FfiSvgGradientKind::Radial => {
             // https://svgwg.org/svg2-draft/pservers.html#RadialGradientElementCXAttribute
-            description.cx = number_percentage("cx").unwrap_or(percentage(50.0));
-            description.cy = number_percentage("cy").unwrap_or(percentage(50.0));
+            description.cx = number_percentage(ak::fly_string_raw!("cx")).unwrap_or(percentage(50.0));
+            description.cy = number_percentage(ak::fly_string_raw!("cy")).unwrap_or(percentage(50.0));
             // https://svgwg.org/svg2-draft/pservers.html#RadialGradientElementRAttribute
-            description.r = radius("r").unwrap_or(percentage(50.0));
+            description.r = radius(ak::fly_string_raw!("r")).unwrap_or(percentage(50.0));
             // https://svgwg.org/svg2-draft/pservers.html#RadialGradientElementFXAttribute
             // If attribute ‘fx’ is not specified, ‘fx’ will coincide with the presentational value of ‘cx’ for the
             // element whether the value for 'cx' was inherited or not.
-            description.fx = number_percentage("fx").unwrap_or(description.cx);
-            description.fy = number_percentage("fy").unwrap_or(description.cy);
+            description.fx = number_percentage(ak::fly_string_raw!("fx")).unwrap_or(description.cx);
+            description.fy = number_percentage(ak::fly_string_raw!("fy")).unwrap_or(description.cy);
             // https://svgwg.org/svg2-draft/pservers.html#RadialGradientElementFRAttribute
             // If the attribute is not specified, the effect is as if a value of '0%' were specified.
-            description.fr = radius("fr").unwrap_or(percentage(0.0));
+            description.fr = radius(ak::fly_string_raw!("fr")).unwrap_or(percentage(0.0));
         }
     }
 
@@ -322,7 +325,7 @@ fn pattern_chain(main_thread: &mut MainThread<'_>, pattern: NodeRef) -> Vec<Node
 }
 
 /// The units of the attribute of the first pattern in `chain` that has a valid one, or `initial`.
-fn inherited_units(main_thread: &MainThread<'_>, chain: &[NodeRef], name: &str, initial: u8) -> u8 {
+fn inherited_units(main_thread: &MainThread<'_>, chain: &[NodeRef], name: usize, initial: u8) -> u8 {
     inherited_common_attribute(main_thread, chain, |pattern| {
         attribute_in_no_namespace(pattern, name).and_then(|value| parse_svg_units(value.units()))
     })
@@ -330,7 +333,7 @@ fn inherited_units(main_thread: &MainThread<'_>, chain: &[NodeRef], name: &str, 
 }
 
 /// The number or percentage of the attribute of the first pattern in `chain` that has a valid one, or zero.
-fn inherited_number_percentage(main_thread: &MainThread<'_>, chain: &[NodeRef], name: &str) -> FfiSvgNumberPercentage {
+fn inherited_number_percentage(main_thread: &MainThread<'_>, chain: &[NodeRef], name: usize) -> FfiSvgNumberPercentage {
     inherited_common_attribute(main_thread, chain, |pattern| number_percentage_attribute(pattern, name))
         .unwrap_or_default()
 }
@@ -338,13 +341,13 @@ fn inherited_number_percentage(main_thread: &MainThread<'_>, chain: &[NodeRef], 
 // https://svgwg.org/svg2-draft/pservers.html#PatternElementPatternUnitsAttribute
 fn pattern_units(main_thread: &MainThread<'_>, chain: &[NodeRef]) -> u8 {
     // Initial value: objectBoundingBox
-    inherited_units(main_thread, chain, "patternUnits", 0)
+    inherited_units(main_thread, chain, ak::fly_string_raw!("patternUnits"), 0)
 }
 
 // https://svgwg.org/svg2-draft/pservers.html#PatternElementPatternContentUnitsAttribute
 fn pattern_content_units(main_thread: &MainThread<'_>, chain: &[NodeRef]) -> u8 {
     // Initial value: userSpaceOnUse
-    inherited_units(main_thread, chain, "patternContentUnits", 1)
+    inherited_units(main_thread, chain, ak::fly_string_raw!("patternContentUnits"), 1)
 }
 
 /// Writes the coordinate systems and the tile size of a `<pattern>` `element`, which it inherits from the patterns its
@@ -355,10 +358,15 @@ pub(crate) fn write_pattern_facts(main_thread: &mut MainThread<'_>, element: Nod
     }
     // OPTIMIZATION: A pattern that gives all four attributes itself inherits none of them, so it needs no chain.
     let gives_all_itself = element.read(main_thread).as_element().is_some_and(|pattern| {
-        ["patternUnits", "patternContentUnits"].iter().all(|name| {
+        [
+            ak::fly_string_raw!("patternUnits"),
+            ak::fly_string_raw!("patternContentUnits"),
+        ]
+        .into_iter()
+        .all(|name| {
             attribute_in_no_namespace(pattern, name).is_some_and(|value| parse_svg_units(value.units()).is_some())
-        }) && ["width", "height"]
-            .iter()
+        }) && [ak::fly_string_raw!("width"), ak::fly_string_raw!("height")]
+            .into_iter()
             .all(|name| number_percentage_attribute(pattern, name).is_some())
     });
     let chain = if gives_all_itself {
@@ -369,9 +377,9 @@ pub(crate) fn write_pattern_facts(main_thread: &mut MainThread<'_>, element: Nod
     facts.content_units = pattern_content_units(main_thread, &chain);
     facts.pattern_units = pattern_units(main_thread, &chain);
     // https://svgwg.org/svg2-draft/pservers.html#PatternElementWidthAttribute
-    facts.pattern_width = inherited_number_percentage(main_thread, &chain, "width");
+    facts.pattern_width = inherited_number_percentage(main_thread, &chain, ak::fly_string_raw!("width"));
     // https://svgwg.org/svg2-draft/pservers.html#PatternElementHeightAttribute
-    facts.pattern_height = inherited_number_percentage(main_thread, &chain, "height");
+    facts.pattern_height = inherited_number_percentage(main_thread, &chain, ak::fly_string_raw!("height"));
 }
 
 /// The pattern whose children are the content of `pattern`: the first in its href chain that has child elements, if
@@ -394,24 +402,24 @@ fn push_pattern_paint_server(
     let chain = pattern_chain(main_thread, pattern);
     let main_thread = &*main_thread;
     let element = pattern.read(main_thread).as_element().expect("a pattern is an element");
-    let number_percentage = |name: &str| inherited_number_percentage(main_thread, &chain, name);
+    let number_percentage = |name: usize| inherited_number_percentage(main_thread, &chain, name);
     let description = FfiSvgPatternDescription {
         pattern_box,
         units_are_object_bounding_box: pattern_units(main_thread, &chain) == 0,
         content_units_are_object_bounding_box: pattern_content_units(main_thread, &chain) == 0,
-        has_view_box: attribute_in_no_namespace(element, "viewBox")
+        has_view_box: attribute_in_no_namespace(element, ak::fly_string_raw!("viewBox"))
             .is_some_and(|value| parse_svg_view_box(value.units()).is_some()),
         // https://svgwg.org/svg2-draft/pservers.html#PatternElementXAttribute
-        x: number_percentage("x"),
+        x: number_percentage(ak::fly_string_raw!("x")),
         // https://svgwg.org/svg2-draft/pservers.html#PatternElementYAttribute
-        y: number_percentage("y"),
-        width: number_percentage("width"),
-        height: number_percentage("height"),
+        y: number_percentage(ak::fly_string_raw!("y")),
+        width: number_percentage(ak::fly_string_raw!("width")),
+        height: number_percentage(ak::fly_string_raw!("height")),
         // https://svgwg.org/svg2-draft/pservers.html#PatternElementPatternTransformAttribute
         pattern_transform_attribute: OptionalAffineTransform::from(inherited_common_attribute(
             main_thread,
             &chain,
-            |pattern| transform_attribute(pattern, "patternTransform"),
+            |pattern| transform_attribute(pattern, ak::fly_string_raw!("patternTransform")),
         )),
     };
     let css_transform = element.installed_style().map_or_else(Vec::new, |style| {

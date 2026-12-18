@@ -66,7 +66,7 @@ fn has_local_name(main_thread: &MainThread<'_>, element: NodeRef, local_name: &s
 
 /// Whether `element`, an HTML element, has an attribute whose qualified name is `name`, which is in ASCII lowercase,
 /// as getting an attribute by name finds it.
-fn has_attribute(main_thread: &MainThread<'_>, element: NodeRef, name: &str) -> bool {
+fn has_attribute(main_thread: &MainThread<'_>, element: NodeRef, name: usize) -> bool {
     let element = element.read(main_thread).as_element().expect("the node is an element");
     crate::html::presentational_hints::has_attribute(element, name)
 }
@@ -187,7 +187,8 @@ fn open_box_type_adjustment_facts(main_thread: &mut MainThread<'_>, element: Nod
     }
 
     set(
-        is_named(main_thread, element, HTML_NAMESPACE, "audio") && !has_attribute(main_thread, element, "controls"),
+        is_named(main_thread, element, HTML_NAMESPACE, "audio")
+            && !has_attribute(main_thread, element, ak::fly_string_raw!("controls")),
         adjustment::HIDE_AUDIO_WITHOUT_CONTROLS,
     );
     set(is_document_element(element), adjustment::IS_DOCUMENT_ELEMENT);

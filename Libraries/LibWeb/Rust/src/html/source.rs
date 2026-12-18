@@ -34,7 +34,7 @@ fn invoke_resource_selection_of_parent(main_thread: &mut MainThread<'_>, parent:
     };
     let has_src = {
         let element = as_element(main_thread, media_element);
-        has_attribute(element, "src")
+        has_attribute(element, ak::fly_string_raw!("src"))
     };
     if !has_src && media_core(&media_element).network_state.get() == NETWORK_EMPTY {
         media::select_resource(main_thread, media_element);

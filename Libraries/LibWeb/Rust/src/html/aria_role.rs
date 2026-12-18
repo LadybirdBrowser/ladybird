@@ -332,7 +332,7 @@ fn input_default_role(main_thread: &MainThread<'_>, input: NodeRef) -> Option<Ar
     if !input.is_connected() {
         return None;
     }
-    let has_attribute = |name: &str| {
+    let has_attribute = |name: usize| {
         let element = as_element(main_thread, input);
         attribute(element, name).is_some()
     };
@@ -342,7 +342,7 @@ fn input_default_role(main_thread: &MainThread<'_>, input: NodeRef) -> Option<Ar
         // https://www.w3.org/TR/html-aria/#el-input-checkbox
         INPUT_TYPE_STATE_CHECKBOX => {
             // https://github.com/w3c/html-aam/issues/496
-            if has_attribute("switch") {
+            if has_attribute(ak::fly_string_raw!("switch")) {
                 return Some(Role::switch_);
             }
             Some(Role::checkbox)
@@ -365,7 +365,7 @@ fn input_default_role(main_thread: &MainThread<'_>, input: NodeRef) -> Option<Ar
         | INPUT_TYPE_STATE_TELEPHONE
         | INPUT_TYPE_STATE_URL
         | INPUT_TYPE_STATE_EMAIL
-            if has_attribute("list") =>
+            if has_attribute(ak::fly_string_raw!("list")) =>
         {
             Some(Role::combobox)
         }
@@ -415,7 +415,7 @@ fn image_default_role(main_thread: &MainThread<'_>, image: NodeRef) -> AriaRole 
     //       https://wpt.fyi/results/html-aam/roles.html expects the value to be "image" (not "img").
     // NB: Only an alt attribute that is present and empty makes an img decorative. A missing alt is not a
     //     declaration that the image says nothing.
-    if attribute_in_no_namespace(element, "alt").is_none_or(|alt| !alt.units().is_empty()) {
+    if attribute_in_no_namespace(element, ak::fly_string_raw!("alt")).is_none_or(|alt| !alt.units().is_empty()) {
         return Role::image;
     }
     // https://www.w3.org/TR/html-aam/#el-img-empty-alt
@@ -427,10 +427,12 @@ fn image_default_role(main_thread: &MainThread<'_>, image: NodeRef) -> AriaRole 
     // WebKit does the same (hasARIAAccNameAttribute() in AccessibilityRenderObject::computeIsIgnored()); Blink
     // (AXNodeObject::ShouldIncludeBasedOnSemantics()) and Gecko (nsAccessibilityService::ShouldCreateImgAccessible())
     // keep the img for any ARIA attribute, an empty one included, and fail the empty and whitespace-only tests.
-    if attribute_in_no_namespace(element, "aria-label").is_some_and(|label| !is_all_ascii_space(label.units())) {
+    if attribute_in_no_namespace(element, ak::fly_string_raw!("aria-label"))
+        .is_some_and(|label| !is_all_ascii_space(label.units()))
+    {
         return Role::image;
     }
-    if let Some(labelled_by) = attribute_in_no_namespace(element, "aria-labelledby") {
+    if let Some(labelled_by) = attribute_in_no_namespace(element, ak::fly_string_raw!("aria-labelledby")) {
         let document = image.document();
         if split_on_ascii_whitespace(labelled_by.units()).any(|id| get_an_element_by_id(document, id).is_some()) {
             return Role::image;
@@ -446,10 +448,10 @@ fn image_default_role(main_thread: &MainThread<'_>, image: NodeRef) -> AriaRole 
 fn select_default_role(main_thread: &MainThread<'_>, select: NodeRef) -> AriaRole {
     let element = as_element(main_thread, select);
     // https://www.w3.org/TR/html-aria/#el-select-multiple-or-size-greater-1
-    if attribute(element, "multiple").is_some() {
+    if attribute(element, ak::fly_string_raw!("multiple")).is_some() {
         return AriaRole::listbox;
     }
-    if let Some(size) = attribute(element, "size")
+    if let Some(size) = attribute(element, ak::fly_string_raw!("size"))
         && size_as_ak_number(size.units()).is_some_and(|size| size > 1)
     {
         return AriaRole::listbox;
@@ -551,7 +553,7 @@ fn default_role(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<Ar
             // https://html.spec.whatwg.org/multipage/tables.html#column-header
             let scope_is_one_of = |keywords: [&str; 2]| {
                 let cell = as_element(main_thread, element);
-                attribute_in_no_namespace(cell, "scope").is_some_and(|scope| {
+                attribute_in_no_namespace(cell, ak::fly_string_raw!("scope")).is_some_and(|scope| {
                     keywords
                         .iter()
                         .any(|keyword| equals_ignoring_case(scope.units(), keyword))
@@ -674,7 +676,8 @@ fn svg_should_include_in_accessibility_tree(main_thread: &mut MainThread<'_>, el
     // NB: Whether the element has a role token decides inclusion, so the name-dependent landmark check doesn't apply
     //     here. It computes the accessible name, and computing that asks for this element's default role, which
     //     depends on this check, so applying it here would recurse until the stack overflows.
-    let role_value = attribute(as_element(main_thread, element), "role").map(|role| code_units(role.units()));
+    let role_value =
+        attribute(as_element(main_thread, element), ak::fly_string_raw!("role")).map(|role| code_units(role.units()));
     let role = role_value.and_then(|role_value| {
         role_from_role_value(
             main_thread,
@@ -691,9 +694,9 @@ fn svg_should_include_in_accessibility_tree(main_thread: &mut MainThread<'_>, el
         |name| attribute(as_element(main_thread, element), name).is_some_and(|value| is_not_blank(value.units()));
     // TODO: Add support for the SVG tabindex attribute, and include a check for it here.
     has_title_or_desc
-        || has_non_blank_attribute("aria-label")
-        || has_non_blank_attribute("aria-labelledby")
-        || has_non_blank_attribute("aria-describedby")
+        || has_non_blank_attribute(ak::fly_string_raw!("aria-label"))
+        || has_non_blank_attribute(ak::fly_string_raw!("aria-labelledby"))
+        || has_non_blank_attribute(ak::fly_string_raw!("aria-describedby"))
         || role.is_some_and(|role| is_abstract_role(role) && role != AriaRole::none && role != AriaRole::presentation)
 }
 
@@ -703,7 +706,10 @@ fn svg_default_role(main_thread: &mut MainThread<'_>, element: NodeRef) -> AriaR
 
     // https://w3c.github.io/svg-aam/#mapping_role_table
     let svg = as_element(main_thread, element);
-    if has_local_name(element, &["a"]) && (attribute(svg, "href").is_some() || attribute(svg, "xlink:href").is_some()) {
+    if has_local_name(element, &["a"])
+        && (attribute(svg, ak::fly_string_raw!("href")).is_some()
+            || attribute(svg, ak::fly_string_raw!("xlink:href")).is_some())
+    {
         return Role::link;
     }
     if has_local_name(element, &["foreignObject", "g"])

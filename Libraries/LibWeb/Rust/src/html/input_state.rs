@@ -270,12 +270,13 @@ pub(crate) fn facts(type_state: u8) -> u32 {
 pub(crate) fn supports_a_picker(main_thread: &MainThread<'_>, input: NodeRef) -> bool {
     let facts = facts(type_state(input));
     facts & INPUT_FACT_SUPPORTS_A_PICKER != 0
-        || (facts & INPUT_FACT_DATA_LIST_SUGGESTIONS != 0 && has_attribute(as_element(main_thread, input), "list"))
+        || (facts & INPUT_FACT_DATA_LIST_SUGGESTIONS != 0
+            && has_attribute(as_element(main_thread, input), ak::fly_string_raw!("list")))
 }
 
 /// The value of the value content attribute of `input` in no namespace, or the empty string where it has none.
 fn value_attribute(main_thread: &MainThread<'_>, input: NodeRef) -> ak::Utf16String {
-    attribute_in_no_namespace(as_element(main_thread, input), "value")
+    attribute_in_no_namespace(as_element(main_thread, input), ak::fly_string_raw!("value"))
         .map_or_else(ak::Utf16String::default, StringField::to_utf16_string)
 }
 
@@ -327,7 +328,7 @@ pub(crate) fn value(main_thread: &mut MainThread<'_>, input: NodeRef) -> ak::Utf
     if facts & INPUT_FACT_VALUE_MODE_DEFAULT_ON == 0 {
         return value_attribute(main_thread, input);
     }
-    attribute(as_element(main_thread, input), "value")
+    attribute(as_element(main_thread, input), ak::fly_string_raw!("value"))
         .map_or_else(|| ak::Utf16String::from_ascii(b"on"), StringField::to_utf16_string)
 }
 
@@ -508,7 +509,7 @@ pub(crate) fn set_value_binding(
 fn reset_checkedness(main_thread: &mut MainThread<'_>, input: NodeRef) {
     // set the checkedness of the element to true if the element has a checked content attribute and false if it does
     // not,
-    let checked = has_attribute(as_element(main_thread, input), "checked");
+    let checked = has_attribute(as_element(main_thread, input), ak::fly_string_raw!("checked"));
     set_checkedness_to_attribute(main_thread, input, checked);
 }
 
@@ -717,12 +718,12 @@ pub(crate) fn optional_value(main_thread: &MainThread<'_>, input: NodeRef) -> Op
     debug_assert_eq!(type_state(input), INPUT_TYPE_STATE_SUBMIT_BUTTON);
     // https://html.spec.whatwg.org/multipage/input.html#submit-button-state-(type=submit):concept-fe-optional-value
     // The element's optional value is the value of the element's value attribute, if there is one; otherwise null.
-    attribute(as_element(main_thread, input), "value").map(StringField::to_utf16_string)
+    attribute(as_element(main_thread, input), ak::fly_string_raw!("value")).map(StringField::to_utf16_string)
 }
 
 /// The value of the attribute of `element` whose name is `name`, limited to only non-negative numbers, or -1 where it
 /// has none.
-pub(crate) fn non_negative_attribute(element: Element<'_>, name: &str) -> i64 {
+pub(crate) fn non_negative_attribute(element: Element<'_>, name: usize) -> i64 {
     attribute(element, name)
         .and_then(|value| parse_non_negative_integer_units(value.units()))
         .filter(|&value| value <= 2147483647)
@@ -737,7 +738,8 @@ pub(crate) fn is_mutable(main_thread: &MainThread<'_>, input: NodeRef, facts: u3
     // The readonly attribute is a boolean attribute that controls whether or not the user can edit the form control.
     // When specified, the element is not mutable.
     !is_disabled_form_control(main_thread, input)
-        && !(facts & INPUT_FACT_READONLY_APPLIES != 0 && has_attribute(as_element(main_thread, input), "readonly"))
+        && !(facts & INPUT_FACT_READONLY_APPLIES != 0
+            && has_attribute(as_element(main_thread, input), ak::fly_string_raw!("readonly")))
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#file-upload-state-(type%3Dfile)%3Asuffering-from-being-missing
@@ -746,7 +748,7 @@ pub(crate) fn file_upload_suffering_from_being_missing(main_thread: &mut MainThr
     // If the element is required and the list of selected files is empty, then the element is suffering from being
     // missing.
     type_state(input) == INPUT_TYPE_STATE_FILE_UPLOAD
-        && has_attribute(as_element(main_thread, input), "required")
+        && has_attribute(as_element(main_thread, input), ak::fly_string_raw!("required"))
         && hooks::selected_file_count(main_thread, input) == 0
 }
 
@@ -768,7 +770,7 @@ pub(crate) fn validity_flags(main_thread: &MainThread<'_>, input: NodeRef, wante
         flags |= VALIDITY_VALUE_MISSING;
     }
 
-    if wanted & VALIDITY_VALUE_MISSING != 0 && has_attribute(element, "required") {
+    if wanted & VALIDITY_VALUE_MISSING != 0 && has_attribute(element, ak::fly_string_raw!("required")) {
         // https://html.spec.whatwg.org/multipage/input.html#checkbox-state-(type%3Dcheckbox)%3Asuffering-from-being-missing
         // If the element is required and its checkedness is false, then the element is suffering from being missing.
         if type_state == INPUT_TYPE_STATE_CHECKBOX && !core.has(INPUT_CHECKED) {
@@ -800,7 +802,7 @@ pub(crate) fn validity_flags(main_thread: &MainThread<'_>, input: NodeRef, wante
     // value is greater than the element's maximum allowed value length, then the element is suffering from being too
     // long.
     if wanted & VALIDITY_TOO_LONG != 0 {
-        let maximum_length = non_negative_attribute(element, "maxlength");
+        let maximum_length = non_negative_attribute(element, ak::fly_string_raw!("maxlength"));
         if maximum_length >= 0 && length > maximum_length {
             flags |= VALIDITY_TOO_LONG;
         }
@@ -812,7 +814,7 @@ pub(crate) fn validity_flags(main_thread: &MainThread<'_>, input: NodeRef, wante
     // the length of the element's API value is less than the element's minimum allowed value length, then the element
     // is suffering from being too short.
     if wanted & VALIDITY_TOO_SHORT != 0 && !(wanted & VALIDITY_STOP_AT_FIRST != 0 && flags != 0) {
-        let minimum_length = non_negative_attribute(element, "minlength");
+        let minimum_length = non_negative_attribute(element, ak::fly_string_raw!("minlength"));
         if minimum_length >= 0 && length != 0 && length < minimum_length {
             flags |= VALIDITY_TOO_SHORT;
         }

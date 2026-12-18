@@ -310,7 +310,7 @@ fn create_the_associated_css_style_sheet(
 
     // 4. If element's type attribute is present and its value is neither the empty string nor an ASCII
     //    case-insensitive match for "text/css", then return.
-    if attribute(as_element(main_thread, element), "type")
+    if attribute(as_element(main_thread, element), ak::fly_string_raw!("type"))
         .is_some_and(|value| !value.is_empty() && !equals_ignoring_case(value.units(), "text/css"))
     {
         record_deferred_detachment();

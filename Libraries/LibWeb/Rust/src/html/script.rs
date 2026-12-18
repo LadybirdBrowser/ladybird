@@ -852,9 +852,9 @@ fn has_source_attribute(main_thread: &MainThread<'_>, element: NodeRef) -> bool 
     let is_html_script_element = element.class_id() == NodeClassId::HTMLScriptElement;
     let element = as_element(main_thread, element);
     if is_html_script_element {
-        return attribute_in_no_namespace(element, "src").is_some();
+        return attribute_in_no_namespace(element, ak::fly_string_raw!("src")).is_some();
     }
-    has_attribute(element, "href") || xlink_href_value(element).is_some()
+    has_attribute(element, ak::fly_string_raw!("href")) || xlink_href_value(element).is_some()
 }
 
 /// The value of the src attribute of the script element `element`, or for an SVG script element, of its href attribute.
@@ -862,11 +862,11 @@ fn source_attribute_value(main_thread: &MainThread<'_>, element: NodeRef) -> ak:
     let is_html_script_element = element.class_id() == NodeClassId::HTMLScriptElement;
     let element = as_element(main_thread, element);
     let value = if is_html_script_element {
-        attribute_in_no_namespace(element, "src")
+        attribute_in_no_namespace(element, ak::fly_string_raw!("src"))
     } else {
         // NB: This is the base value of the href IDL attribute, which reflects the href attribute and additionally the
         //     deprecated xlink:href attribute.
-        attribute_in_no_namespace(element, "href").or_else(|| xlink_href_value(element))
+        attribute_in_no_namespace(element, ak::fly_string_raw!("href")).or_else(|| xlink_href_value(element))
     };
     value.map(StringField::to_utf16_string).unwrap_or_default()
 }
@@ -981,25 +981,27 @@ fn script_element_fetch_options(
     // 25. Let module script credentials mode be the CORS settings attribute credentials mode for el's crossorigin
     //     content attribute.
     // NB: C++ works the credentials mode out from the state of the attribute.
-    let cors_setting = cors_setting_attribute_from_keyword(content_attribute("crossorigin").map(StringField::units));
+    let cors_setting = cors_setting_attribute_from_keyword(
+        content_attribute(ak::fly_string_raw!("crossorigin")).map(StringField::units),
+    );
 
     // 27. If el has an integrity attribute, then let integrity metadata be that attribute's value.
     //     Otherwise, let integrity metadata be the empty string.
     // NB: Only HTML script elements have an integrity attribute.
     let integrity_metadata = is_html_script_element
-        .then(|| content_attribute("integrity"))
+        .then(|| content_attribute(ak::fly_string_raw!("integrity")))
         .flatten()
         .map(StringField::to_utf16_string);
 
     // 28. Let referrer policy be the current state of el's referrerpolicy content attribute.
-    let referrer_policy = content_attribute("referrerpolicy")
+    let referrer_policy = content_attribute(ak::fly_string_raw!("referrerpolicy"))
         .map(StringField::to_utf16_string)
         .unwrap_or_default();
 
     // 29. Let fetch priority be the current state of el's fetchpriority content attribute.
     // NB: Only HTML script elements have a fetchpriority attribute.
     let fetch_priority = is_html_script_element
-        .then(|| attribute(element, "fetchpriority"))
+        .then(|| attribute(element, ak::fly_string_raw!("fetchpriority")))
         .flatten()
         .map(StringField::to_utf16_string)
         .unwrap_or_default();
@@ -1029,7 +1031,7 @@ fn encoding_of_charset_attribute(main_thread: &MainThread<'_>, element: NodeRef)
     if element.class_id() != NodeClassId::HTMLScriptElement {
         return None;
     }
-    let charset = attribute(as_element(main_thread, element), "charset")?;
+    let charset = attribute(as_element(main_thread, element), ak::fly_string_raw!("charset"))?;
     let label = match charset.units() {
         Utf16StringUnits::Ascii(bytes) => standardized_encoding(bytes),
         Utf16StringUnits::Latin1(bytes) if bytes.is_ascii() => standardized_encoding(bytes),
@@ -1302,11 +1304,11 @@ pub unsafe extern "C" fn rust_html_script_is_implicitly_potentially_render_block
     // and el does not have an async or defer attribute.
     core.script_type.get() == ScriptType::Classic
         && core.parser_document().is_some()
-        && !has_content_attribute(&main_thread, element, "async")
-        && !has_content_attribute(&main_thread, element, "defer")
+        && !has_content_attribute(&main_thread, element, ak::fly_string_raw!("async"))
+        && !has_content_attribute(&main_thread, element, ak::fly_string_raw!("defer"))
 }
 
-fn has_content_attribute(main_thread: &MainThread<'_>, element: NodeRef, name: &str) -> bool {
+fn has_content_attribute(main_thread: &MainThread<'_>, element: NodeRef, name: usize) -> bool {
     let element = as_element(main_thread, element);
     has_attribute(element, name)
 }
@@ -1346,8 +1348,8 @@ fn is_ascii_case_insensitive_match(units: Utf16StringUnits<'_>, ascii: &str) -> 
 /// keep it from running, as step 22 of preparing a script element says.
 fn event_and_for_attributes_block_script(element: NodeRef, main_thread: &mut MainThread<'_>) -> Option<bool> {
     let element = as_element(main_thread, element);
-    let event = attribute(element, "event")?;
-    let for_ = attribute(element, "for")?;
+    let event = attribute(element, ak::fly_string_raw!("event"))?;
+    let for_ = attribute(element, ak::fly_string_raw!("for"))?;
 
     // 1. Let for be the value of el's' for attribute.
     // 2. Let event be the value of el's event attribute.
@@ -1373,10 +1375,10 @@ fn event_and_for_attributes_block_script(element: NodeRef, main_thread: &mut Mai
 fn determine_the_type(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<ScriptType> {
     let is_html_script_element = element.class_id().is_a(NodeClassId::HTMLScriptElement);
     let element_data = as_element(main_thread, element);
-    let type_attribute = attribute_in_no_namespace(element_data, "type");
+    let type_attribute = attribute_in_no_namespace(element_data, ak::fly_string_raw!("type"));
     // NB: Only HTML script elements have a language attribute.
     let language_attribute = if is_html_script_element {
-        attribute(element_data, "language")
+        attribute(element_data, ak::fly_string_raw!("language"))
     } else {
         None
     };
@@ -1470,7 +1472,7 @@ pub(crate) fn prepare_script(main_thread: &mut MainThread<'_>, element: NodeRef)
     core.set_parser_document(None);
 
     // 4. If parser document is non-null and el does not have an async attribute, then set el's force async to true.
-    if parser_document.is_some() && !has_content_attribute(main_thread, element, "async") {
+    if parser_document.is_some() && !has_content_attribute(main_thread, element, ak::fly_string_raw!("async")) {
         core.set(SCRIPT_FORCE_ASYNC, true);
     }
 
@@ -1529,7 +1531,7 @@ pub(crate) fn prepare_script(main_thread: &mut MainThread<'_>, element: NodeRef)
     // NB: Only HTML script elements have a nomodule content attribute.
     if script_type == ScriptType::Classic
         && element.class_id().is_a(NodeClassId::HTMLScriptElement)
-        && has_content_attribute(main_thread, element, "nomodule")
+        && has_content_attribute(main_thread, element, ak::fly_string_raw!("nomodule"))
     {
         return;
     }
@@ -1650,7 +1652,7 @@ pub(crate) fn prepare_script(main_thread: &mut MainThread<'_>, element: NodeRef)
         // FIXME: I believe this step to be a spec bug, and it should be removed: https://github.com/whatwg/html/issues/8534
 
         // 2. If el has an async attribute or el's force async is true:
-        if has_content_attribute(main_thread, element, "async") || core.has(SCRIPT_FORCE_ASYNC) {
+        if has_content_attribute(main_thread, element, ak::fly_string_raw!("async")) || core.has(SCRIPT_FORCE_ASYNC) {
             // 1. Let scripts be el's preparation-time document's set of scripts that will execute as soon as possible.
             // 2. Append el to scripts.
             ensure_document_scripts(main_thread, preparation_time_document)
@@ -1682,7 +1684,7 @@ pub(crate) fn prepare_script(main_thread: &mut MainThread<'_>, element: NodeRef)
         }
         // 4. Otherwise, if el has a defer attribute or el's type is "module":
         else if (element.class_id().is_a(NodeClassId::HTMLScriptElement)
-            && has_content_attribute(main_thread, element, "defer"))
+            && has_content_attribute(main_thread, element, ak::fly_string_raw!("defer")))
             || script_type == ScriptType::Module
         {
             // 1. Append el to its parser document's list of scripts that will execute when the document has finished

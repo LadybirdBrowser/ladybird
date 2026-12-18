@@ -69,7 +69,7 @@ fn source_of_language(main_thread: &MainThread<'_>, element: NodeRef) -> Source 
             .is_some_and(|namespace| units_equal_ascii(namespace.units(), SVG_NAMESPACE))
     };
     if (element.class_id().is_a(NodeClassId::HTMLElement) || is_in_svg_namespace())
-        && let Some(lang) = attribute(view, "lang")
+        && let Some(lang) = attribute(view, ak::fly_string_raw!("lang"))
     {
         return Source::Own(lang.to_utf16_string());
     }

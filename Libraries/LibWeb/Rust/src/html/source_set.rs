@@ -518,12 +518,12 @@ impl SourceSet {
 }
 
 /// The value of the attribute of `element` whose qualified name is `name`.
-fn attribute_value(main_thread: &MainThread<'_>, element: NodeRef, name: &str) -> Option<ak::Utf16String> {
+fn attribute_value(main_thread: &MainThread<'_>, element: NodeRef, name: usize) -> Option<ak::Utf16String> {
     let element = element.read(main_thread).as_element().expect("the node is an element");
     attribute(element, name).map(|value| value.to_utf16_string())
 }
 
-fn has_attribute(main_thread: &MainThread<'_>, element: NodeRef, name: &str) -> bool {
+fn has_attribute(main_thread: &MainThread<'_>, element: NodeRef, name: usize) -> bool {
     let element = element.read(main_thread).as_element().expect("the node is an element");
     attribute(element, name).is_some()
 }
@@ -567,17 +567,41 @@ pub(crate) fn update_the_source_set(main_thread: &mut MainThread<'_>, element: N
             // 4. If el is an img element that has a srcset attribute, then set srcset to that attribute's value.
             // 5. Otherwise, if el is a link element that has an imagesrcset attribute, then set srcset to that
             //    attribute's value.
-            let srcset = attribute_value(main_thread, element, if is_img { "srcset" } else { "imagesrcset" });
+            let srcset = attribute_value(
+                main_thread,
+                element,
+                if is_img {
+                    ak::fly_string_raw!("srcset")
+                } else {
+                    ak::fly_string_raw!("imagesrcset")
+                },
+            );
 
             // 6. If el is an img element that has a sizes attribute, then set sizes to that attribute's value.
             // 7. Otherwise, if el is a link element that has an imagesizes attribute, then set sizes to that
             //    attribute's value.
-            let sizes = attribute_value(main_thread, element, if is_img { "sizes" } else { "imagesizes" });
+            let sizes = attribute_value(
+                main_thread,
+                element,
+                if is_img {
+                    ak::fly_string_raw!("sizes")
+                } else {
+                    ak::fly_string_raw!("imagesizes")
+                },
+            );
 
             // 8. If el is an img element that has a src attribute, then set default source to that attribute's value.
             // 9. Otherwise, if el is a link element that has an href attribute, then set default source to that
             //    attribute's value.
-            let default_source = attribute_value(main_thread, element, if is_img { "src" } else { "href" });
+            let default_source = attribute_value(
+                main_thread,
+                element,
+                if is_img {
+                    ak::fly_string_raw!("src")
+                } else {
+                    ak::fly_string_raw!("href")
+                },
+            );
 
             if let Some(img) = img {
                 set_dimension_attribute_source(main_thread, img, None);
@@ -603,7 +627,7 @@ pub(crate) fn update_the_source_set(main_thread: &mut MainThread<'_>, element: N
 
         // 3. If child does not have a srcset attribute, continue to the next child.
         // 4. Parse child's srcset attribute and let source set be the returned source set.
-        let Some(srcset) = attribute_value(main_thread, current, "srcset") else {
+        let Some(srcset) = attribute_value(main_thread, current, ak::fly_string_raw!("srcset")) else {
             continue;
         };
         let mut sources = parse_a_srcset_attribute(srcset.as_units());
@@ -614,14 +638,14 @@ pub(crate) fn update_the_source_set(main_thread: &mut MainThread<'_>, element: N
         }
 
         // 6. If child has a media attribute, and its value does not match the environment, continue to the next child.
-        if let Some(media) = attribute_value(main_thread, current, "media")
+        if let Some(media) = attribute_value(main_thread, current, ak::fly_string_raw!("media"))
             && !media_matches_the_environment(main_thread, element, &media)
         {
             continue;
         }
 
         // 7. Parse child's sizes attribute with img, and let source set's source size be the returned value.
-        let mut sizes = attribute_value(main_thread, current, "sizes");
+        let mut sizes = attribute_value(main_thread, current, ak::fly_string_raw!("sizes"));
         // AD-HOC: Parsing a sizes attribute treats an absent attribute as the empty string, but the source element's
         //         sizes attribute definition says:
         //         https://html.spec.whatwg.org/multipage/embedded-content.html#attr-source-sizes
@@ -634,15 +658,15 @@ pub(crate) fn update_the_source_set(main_thread: &mut MainThread<'_>, element: N
 
         // 8. If child has a type attribute, and its value is an unknown or unsupported MIME type, continue to the next
         //    child.
-        if let Some(mime_type) = attribute_value(main_thread, current, "type")
+        if let Some(mime_type) = attribute_value(main_thread, current, ak::fly_string_raw!("type"))
             && !is_supported_image_type(mime_type.as_units())
         {
             continue;
         }
 
         // 9. If child has width or height attributes, set el's dimension attribute source to child.
-        let dimension_attribute_source = (has_attribute(main_thread, current, "width")
-            || has_attribute(main_thread, current, "height"))
+        let dimension_attribute_source = (has_attribute(main_thread, current, ak::fly_string_raw!("width"))
+            || has_attribute(main_thread, current, ak::fly_string_raw!("height")))
         .then_some(current);
         set_dimension_attribute_source(main_thread, element, dimension_attribute_source);
 
@@ -763,26 +787,27 @@ pub(crate) fn dimension_attribute_source(main_thread: &mut MainThread<'_>, img: 
         if current.class_id() != NodeClassId::HTMLSourceElement {
             continue;
         }
-        let Some(srcset) = attribute_value(main_thread, current, "srcset") else {
+        let Some(srcset) = attribute_value(main_thread, current, ak::fly_string_raw!("srcset")) else {
             continue;
         };
         if parse_a_srcset_attribute(srcset.as_units()).is_empty() {
             continue;
         }
-        if let Some(media) = attribute_value(main_thread, current, "media")
+        if let Some(media) = attribute_value(main_thread, current, ak::fly_string_raw!("media"))
             && !media_matches_the_environment(main_thread, img, &media)
         {
             continue;
         }
-        if let Some(mime_type) = attribute_value(main_thread, current, "type")
+        if let Some(mime_type) = attribute_value(main_thread, current, ak::fly_string_raw!("type"))
             && !is_supported_image_type(mime_type.as_units())
         {
             continue;
         }
 
         // 5.9. If child has width or height attributes, set el's dimension attribute source to child.
-        return (has_attribute(main_thread, current, "width") || has_attribute(main_thread, current, "height"))
-            .then_some(current);
+        return (has_attribute(main_thread, current, ak::fly_string_raw!("width"))
+            || has_attribute(main_thread, current, ak::fly_string_raw!("height")))
+        .then_some(current);
     }
     None
 }

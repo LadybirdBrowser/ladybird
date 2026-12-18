@@ -1315,7 +1315,7 @@ enum HintValue {
     EncodingParsedUrlImage(ak::Utf16String),
     /// A pixel length that the attribute of the container of the node navigable of the element's node document, named
     /// as given, maps to, which is read once C++ has named the container, or no value where there is none.
-    NavigableContainerPixelLength(&'static str),
+    NavigableContainerPixelLength(usize),
 }
 
 /// The presentational hints that the steps of a class append, in order.
@@ -1340,11 +1340,11 @@ impl PresentationalHints {
             .push((property_id, HintValue::EncodingParsedUrlImage(url.to_utf16_string())));
     }
 
-    /// Appends a hint that sets the property `property_id` to the pixel length that the attribute named `attribute` of
-    /// the container of the node navigable of the element's node document maps to, if there is such a container, it
-    /// has that attribute, and the attribute's value parses as a non-negative integer.
+    /// Appends a hint that sets the property `property_id` to the pixel length that the attribute named `attribute`, the
+    /// raw word of an interned name, of the container of the node navigable of the element's node document maps to, if
+    /// there is such a container, it has that attribute, and the attribute's value parses as a non-negative integer.
     #[inline(never)]
-    pub(crate) fn set_navigable_container_pixel_length(&mut self, property_id: u16, attribute: &'static str) {
+    pub(crate) fn set_navigable_container_pixel_length(&mut self, property_id: u16, attribute: usize) {
         self.0
             .push((property_id, HintValue::NavigableContainerPixelLength(attribute)));
     }

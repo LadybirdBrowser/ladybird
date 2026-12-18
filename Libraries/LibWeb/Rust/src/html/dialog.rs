@@ -147,7 +147,7 @@ fn dialog_core(dialog: &NodeRef) -> &DialogCore {
 }
 
 fn has_open_attribute(main_thread: &MainThread<'_>, dialog: NodeRef) -> bool {
-    has_attribute(as_element(main_thread, dialog), "open")
+    has_attribute(as_element(main_thread, dialog), ak::fly_string_raw!("open"))
 }
 
 /// The open dialogs list and the dialog pointerdown target of a document, which its rarer extras keep from the first
@@ -665,7 +665,7 @@ enum ClosedByState {
 
 /// https://html.spec.whatwg.org/multipage/interactive-elements.html#computed-closed-by-state
 fn computed_closed_by_state(main_thread: &MainThread<'_>, dialog: NodeRef) -> ClosedByState {
-    let state = attribute(as_element(main_thread, dialog), "closedby").and_then(|closedby| {
+    let state = attribute(as_element(main_thread, dialog), ak::fly_string_raw!("closedby")).and_then(|closedby| {
         let closedby = closedby.units();
         if equals_ignoring_case(closedby, "any") {
             Some(ClosedByState::Any)

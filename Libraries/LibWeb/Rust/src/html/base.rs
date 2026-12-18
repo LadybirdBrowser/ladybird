@@ -45,10 +45,10 @@ fn first_base_elements(main_thread: &MainThread<'_>, document: NodeRef) -> (Opti
     while let Some(node) = next {
         if node.class_id().is_a(NodeClassId::HTMLBaseElement) {
             let element = node.as_element().expect("a base element is an element");
-            if with_href.is_none() && attribute_in_no_namespace(element, "href").is_some() {
+            if with_href.is_none() && attribute_in_no_namespace(element, ak::fly_string_raw!("href")).is_some() {
                 with_href = Some(node.into());
             }
-            if with_target.is_none() && attribute(element, "target").is_some() {
+            if with_target.is_none() && attribute(element, ak::fly_string_raw!("target")).is_some() {
                 with_target = Some(node.into());
             }
             if with_href.is_some() && with_target.is_some() {

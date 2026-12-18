@@ -128,7 +128,7 @@ impl Computation<'_, '_> {
             .filter(|label| !label.is_empty() && !is_ascii_whitespace(label.as_units()))
     }
 
-    fn attribute_value(&self, element: NodeRef, name: &str) -> Option<Vec<u16>> {
+    fn attribute_value(&self, element: NodeRef, name: usize) -> Option<Vec<u16>> {
         let element = element.read(self.main_thread).as_element()?;
         attribute(element, name).map(|value| {
             let mut text = Vec::new();
@@ -137,7 +137,7 @@ impl Computation<'_, '_> {
         })
     }
 
-    fn has_attribute(&self, element: NodeRef, name: &str) -> bool {
+    fn has_attribute(&self, element: NodeRef, name: usize) -> bool {
         element
             .read(self.main_thread)
             .as_element()
@@ -161,7 +161,7 @@ impl Computation<'_, '_> {
 
     /// The value of an input element that has a value attribute.
     fn append_input_value_if_specified(&mut self, builder: &mut Vec<u16>, input: NodeRef) {
-        if self.has_attribute(input, "value")
+        if self.has_attribute(input, ak::fly_string_raw!("value"))
             && let Some(value) = self.step(input, AccessibleNameStep::InputValue)
         {
             append_string(builder, &value);
@@ -351,7 +351,7 @@ impl Computation<'_, '_> {
             // use alt attribute, even if its value is the empty string.
             // See also https://wpt.fyi/results/accname/name/comp_tooltip.tentative.html.
             if element.class_id().is_a(NodeClassId::HTMLImageElement)
-                && let Some(alt) = self.attribute_value(element, "alt")
+                && let Some(alt) = self.attribute_value(element, ak::fly_string_raw!("alt"))
             {
                 return alt;
             }
@@ -396,7 +396,7 @@ impl Computation<'_, '_> {
                 if matches!(
                     type_state,
                     INPUT_TYPE_STATE_BUTTON | INPUT_TYPE_STATE_SUBMIT_BUTTON | INPUT_TYPE_STATE_RESET_BUTTON
-                ) && let Some(value) = self.attribute_value(element, "value")
+                ) && let Some(value) = self.attribute_value(element, ak::fly_string_raw!("value"))
                 {
                     return value;
                 }
@@ -404,7 +404,7 @@ impl Computation<'_, '_> {
                 // https://w3c.github.io/html-aam/#input-type-image-accessible-name-computation
                 // 3. Otherwise use alt attribute if present and its value is not the empty string.
                 if type_state == INPUT_TYPE_STATE_IMAGE_BUTTON
-                    && let Some(alt) = self.attribute_value(element, "alt")
+                    && let Some(alt) = self.attribute_value(element, ak::fly_string_raw!("alt"))
                 {
                     return alt;
                 }
@@ -520,7 +520,7 @@ impl Computation<'_, '_> {
         // hover in desktop user agents.
         // FIXME: Support SVG tooltips and CSS tooltips
         if root_node.class_id().is_a(NodeClassId::HTMLElement)
-            && let Some(tooltip) = self.attribute_value(root_node, "title")
+            && let Some(tooltip) = self.attribute_value(root_node, ak::fly_string_raw!("title"))
             && !tooltip.is_empty()
         {
             if let Some(used_title) = used_title {
@@ -773,7 +773,7 @@ pub(crate) fn accessible_description(
     // 3. Otherwise, use the flat string of the title attribute if it was not used as the accessible name for the element.
     if !name_used_title
         && node.class_id() == NodeClassId::HTMLButtonElement
-        && let Some(title) = computation.attribute_value(node, "title")
+        && let Some(title) = computation.attribute_value(node, ak::fly_string_raw!("title"))
     {
         return to_flat_string(&title);
     }

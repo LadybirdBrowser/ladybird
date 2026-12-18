@@ -27,10 +27,10 @@ fn forms_link(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
     let class_id = element.class_id();
     let element = as_element(main_thread, element);
     if class_id == NodeClassId::SVGAElement {
-        return attribute(element, "href").is_some() || xlink_href_value(element).is_some();
+        return attribute(element, ak::fly_string_raw!("href")).is_some() || xlink_href_value(element).is_some();
     }
     (class_id == NodeClassId::HTMLAnchorElement || class_id == NodeClassId::HTMLAreaElement)
-        && attribute(element, "href").is_some()
+        && attribute(element, ak::fly_string_raw!("href")).is_some()
 }
 
 /// https://svgwg.org/svg2-draft/interact.html#Focus

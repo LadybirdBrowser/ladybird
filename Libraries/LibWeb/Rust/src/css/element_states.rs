@@ -86,7 +86,7 @@ fn is(element: NodeRef, class: NodeClassId) -> bool {
 }
 
 #[inline(always)]
-fn has(main_thread: &MainThread<'_>, element: NodeRef, name: &str) -> bool {
+fn has(main_thread: &MainThread<'_>, element: NodeRef, name: usize) -> bool {
     has_attribute(as_element(main_thread, element), name)
 }
 
@@ -114,11 +114,11 @@ fn matches_indeterminate(main_thread: &MainThread<'_>, element: NodeRef) -> bool
         // input elements whose type attribute is in the Checkbox state, whose switch attribute is not set
         return type_state(element) == INPUT_TYPE_STATE_CHECKBOX
             && text_control_core(&element).has(INPUT_INDETERMINATE)
-            && !has(main_thread, element, "switch");
+            && !has(main_thread, element, ak::fly_string_raw!("switch"));
     }
     // - progress elements with no value content attribute
     if is(element, NodeClassId::HTMLProgressElement) {
-        return !has(main_thread, element, "value");
+        return !has(main_thread, element, ak::fly_string_raw!("value"));
     }
     false
 }
@@ -131,12 +131,12 @@ fn matches_read_write(main_thread: &MainThread<'_>, element: NodeRef, disabled: 
     //   readonly attribute specified and that are not disabled)
     if is(element, NodeClassId::HTMLInputElement) {
         return facts(type_state(element)) & INPUT_FACT_READONLY_APPLIES != 0
-            && !has(main_thread, element, "readonly")
+            && !has(main_thread, element, ak::fly_string_raw!("readonly"))
             && !disabled();
     }
     // - textarea elements that do not have a readonly attribute, and that are not disabled
     if is(element, NodeClassId::HTMLTextAreaElement) {
-        return !has(main_thread, element, "readonly") && !disabled();
+        return !has(main_thread, element, ak::fly_string_raw!("readonly")) && !disabled();
     }
     // - elements that are editing hosts or editable and are neither input elements nor textarea elements
     is_editable_or_editing_host(main_thread, element)
@@ -163,7 +163,7 @@ fn matches_open(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
     // - details elements that have an open attribute
     // - dialog elements that have an open attribute
     if is(element, NodeClassId::HTMLDetailsElement) || is(element, NodeClassId::HTMLDialogElement) {
-        return has(main_thread, element, "open");
+        return has(main_thread, element, ak::fly_string_raw!("open"));
     }
     // - select elements that are a drop-down box and whose drop-down boxes are open
     if is(element, NodeClassId::HTMLSelectElement) {
@@ -214,15 +214,15 @@ fn can_match_enabled(element: NodeRef) -> bool {
 fn matches_placeholder_shown(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
     // The :placeholder-shown pseudo-class must match any element falling into one of the following categories:
     // - input elements that have a placeholder attribute whose value is currently being presented to the user.
-    if is(element, NodeClassId::HTMLInputElement) && has(main_thread, element, "placeholder") {
+    if is(element, NodeClassId::HTMLInputElement) && has(main_thread, element, ak::fly_string_raw!("placeholder")) {
         return relevant_value_length(main_thread, element) == 0
             && facts(type_state(element)) & INPUT_FACT_PLACEHOLDER_APPLIES != 0
-            && has(main_thread, element, "placeholder");
+            && has(main_thread, element, ak::fly_string_raw!("placeholder"));
     }
     // - textarea elements that have a placeholder attribute whose value is currently being presented to the user.
-    if is(element, NodeClassId::HTMLTextAreaElement) && has(main_thread, element, "placeholder") {
+    if is(element, NodeClassId::HTMLTextAreaElement) && has(main_thread, element, ak::fly_string_raw!("placeholder")) {
         return text_node(&element).is_some_and(|text| text.read(main_thread).data().units().is_empty())
-            && has(main_thread, element, "placeholder");
+            && has(main_thread, element, ak::fly_string_raw!("placeholder"));
     }
     false
 }
@@ -231,7 +231,7 @@ fn matches_placeholder_shown(main_thread: &mut MainThread<'_>, element: NodeRef)
 fn matches_link(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
     // All a elements that have an href attribute, and all area elements that have an href attribute, must match one of
     // :link and :visited.
-    is_link_kind(element) && has(main_thread, element, "href")
+    is_link_kind(element) && has(main_thread, element, ak::fly_string_raw!("href"))
 }
 
 #[inline(always)]
@@ -258,10 +258,11 @@ fn is_default(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
         return true;
     }
     if is(element, NodeClassId::HTMLInputElement) {
-        return facts(type_state(element)) & INPUT_FACT_CHECKED_APPLIES != 0 && has(main_thread, element, "checked");
+        return facts(type_state(element)) & INPUT_FACT_CHECKED_APPLIES != 0
+            && has(main_thread, element, ak::fly_string_raw!("checked"));
     }
     if is(element, NodeClassId::HTMLOptionElement) {
-        return has(main_thread, element, "selected");
+        return has(main_thread, element, ak::fly_string_raw!("selected"));
     }
     false
 }
@@ -282,7 +283,7 @@ fn popover_is_open(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
     element
         .html_element_prefix()
         .is_some_and(|prefix| prefix.popover_is_showing())
-        && has(main_thread, element, "popover")
+        && has(main_thread, element, ak::fly_string_raw!("popover"))
 }
 
 fn is_being_activated(element: NodeRef) -> bool {
@@ -482,7 +483,7 @@ pub(crate) fn element_range_state(main_thread: &mut MainThread<'_>, element: Nod
 /// https://html.spec.whatwg.org/multipage/semantics-other.html#selector-required
 pub(crate) fn required_state(main_thread: &MainThread<'_>, element: NodeRef) -> RequiredState {
     let required_or_optional = || {
-        if has(main_thread, element, "required") {
+        if has(main_thread, element, ak::fly_string_raw!("required")) {
             RequiredState::Required
         } else {
             RequiredState::Optional

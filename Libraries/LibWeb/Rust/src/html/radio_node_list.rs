@@ -31,7 +31,7 @@ fn is_radio_button(node: NodeRef) -> bool {
 /// The value of the value attribute of the element `node`, if it has one.
 fn value_attribute<'a>(main_thread: &'a MainThread<'_>, node: NodeRef) -> Option<Utf16StringUnits<'a>> {
     let element = as_element(main_thread, node);
-    attribute(element, "value").map(|value| value.units())
+    attribute(element, ak::fly_string_raw!("value")).map(|value| value.units())
 }
 
 /// The first element in tree order that `list` represents and for which `matches` returns true, if any.
@@ -66,7 +66,8 @@ pub(crate) fn value(main_thread: &mut MainThread<'_>, list: &Collection) -> Utf1
     // 3. If element is an element with no value attribute, return the string "on".
     // 4. Otherwise, return the value of element's value attribute.
     let element = as_element(main_thread, element);
-    attribute(element, "value").map_or_else(|| Utf16String::from_ascii(b"on"), |value| value.to_utf16_string())
+    attribute(element, ak::fly_string_raw!("value"))
+        .map_or_else(|| Utf16String::from_ascii(b"on"), |value| value.to_utf16_string())
 }
 
 /// The setter steps of the value attribute of the RadioNodeList `list`.

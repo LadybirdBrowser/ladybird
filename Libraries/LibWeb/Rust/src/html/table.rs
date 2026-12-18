@@ -716,10 +716,10 @@ pub(crate) fn publish_spans(main_thread: &MainThread<'_>, element: NodeRef) {
     let value = |name| attribute(attributes, name).map(|value| value.units());
     let (column_span, row_span) = match class {
         NodeClassId::HTMLTableCellElement => (
-            table_cell_column_span(value("colspan")),
-            table_cell_row_span(value("rowspan")),
+            table_cell_column_span(value(ak::fly_string_raw!("colspan"))),
+            table_cell_row_span(value(ak::fly_string_raw!("rowspan"))),
         ),
-        NodeClassId::HTMLTableColElement => (table_column_span(value("span")), 1),
+        NodeClassId::HTMLTableColElement => (table_column_span(value(ak::fly_string_raw!("span"))), 1),
         _ => return,
     };
     let spans = TableSpans {

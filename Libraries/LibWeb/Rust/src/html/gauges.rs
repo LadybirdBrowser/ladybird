@@ -43,7 +43,7 @@ crate::stage::main_thread_ffi_entries!(without_host);
 /// The result of parsing the attribute `name` of `element` with the rules for parsing floating-point number values,
 /// where it has the attribute and parsing it does not result in an error.
 /// https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#rules-for-parsing-floating-point-number-values
-fn parse_attribute(element: Element<'_>, name: &str) -> Option<f64> {
+fn parse_attribute(element: Element<'_>, name: usize) -> Option<f64> {
     attribute(element, name).and_then(|value| parse_floating_point_number(&code_units(value.units())))
 }
 
@@ -73,7 +73,7 @@ fn create_shadow_tree_if_needed(main_thread: &mut MainThread<'_>, host: NodeRef)
 fn set_fill_width(main_thread: &mut MainThread<'_>, fill: NodeRef, percentage: Option<f64>) {
     // NB: The fill grows along the inline axis, so it follows the writing mode of its gauge. Its style attribute holds
     //     only that declaration, as the CSSOM would serialize it.
-    let current = attribute(as_element(main_thread, fill), "style");
+    let current = attribute(as_element(main_thread, fill), ak::fly_string_raw!("style"));
     let style = match percentage {
         // NB: A value that is not a number does not parse as a percentage, so the CSSOM would keep the declaration.
         Some(percentage) if !percentage.is_finite() => return,
@@ -88,7 +88,7 @@ fn set_fill_width(main_thread: &mut MainThread<'_>, fill: NodeRef, percentage: O
     set_attribute_value(
         main_thread,
         fill,
-        "style",
+        ak::fly_string_raw!("style"),
         ak::Utf16String::from_ascii(style.as_bytes()),
     );
 }
@@ -157,14 +157,14 @@ fn clamp(value: f64, minimum: f64, maximum: f64) -> f64 {
 fn minimum_value(meter: Element<'_>) -> f64 {
     // If the min attribute is specified and a value could be parsed out of it, then the minimum value is that value.
     // Otherwise, the minimum value is zero.
-    parse_attribute(meter, "min").unwrap_or(0.0)
+    parse_attribute(meter, ak::fly_string_raw!("min")).unwrap_or(0.0)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#concept-meter-maximum
 fn maximum_value(meter: Element<'_>) -> f64 {
     // If the max attribute is specified and a value could be parsed out of it, then the candidate maximum value is
     // that value. Otherwise, the candidate maximum value is 1.0.
-    let candidate_maximum = parse_attribute(meter, "max").unwrap_or(1.0);
+    let candidate_maximum = parse_attribute(meter, ak::fly_string_raw!("max")).unwrap_or(1.0);
 
     // If the candidate maximum value is greater than or equal to the minimum value, then the maximum value is the
     // candidate maximum value. Otherwise, the maximum value is the same as the minimum value.
@@ -180,7 +180,7 @@ fn maximum_value(meter: Element<'_>) -> f64 {
 fn actual_value(meter: Element<'_>) -> f64 {
     // If the value attribute is specified and a value could be parsed out of it, then that value is the candidate
     // actual value. Otherwise, the candidate actual value is zero.
-    let candidate_actual = parse_attribute(meter, "value").unwrap_or(0.0);
+    let candidate_actual = parse_attribute(meter, ak::fly_string_raw!("value")).unwrap_or(0.0);
 
     // If the candidate actual value is less than the minimum value, then the actual value is the minimum value.
     // Otherwise, if the candidate actual value is greater than the maximum value, then the actual value is the
@@ -193,7 +193,7 @@ fn actual_value(meter: Element<'_>) -> f64 {
 fn low_boundary(meter: Element<'_>) -> f64 {
     // If the low attribute is specified and a value could be parsed out of it, then the candidate low boundary is that
     // value. Otherwise, the candidate low boundary is the same as the minimum value.
-    let candidate_low = parse_attribute(meter, "low").unwrap_or_else(|| minimum_value(meter));
+    let candidate_low = parse_attribute(meter, ak::fly_string_raw!("low")).unwrap_or_else(|| minimum_value(meter));
 
     // If the candidate low boundary is less than the minimum value, then the low boundary is the minimum value.
     // Otherwise, if the candidate low boundary is greater than the maximum value, then the low boundary is the maximum
@@ -206,7 +206,7 @@ fn low_boundary(meter: Element<'_>) -> f64 {
 fn high_boundary(meter: Element<'_>) -> f64 {
     // If the high attribute is specified and a value could be parsed out of it, then the candidate high boundary is
     // that value. Otherwise, the candidate high boundary is the same as the maximum value.
-    let candidate_high = parse_attribute(meter, "high").unwrap_or_else(|| maximum_value(meter));
+    let candidate_high = parse_attribute(meter, ak::fly_string_raw!("high")).unwrap_or_else(|| maximum_value(meter));
 
     // If the candidate high boundary is less than the low boundary, then the high boundary is the low boundary.
     // Otherwise, if the candidate high boundary is greater than the maximum value, then the high boundary is the
@@ -220,8 +220,8 @@ fn optimum_point(meter: Element<'_>) -> f64 {
     // If the optimum attribute is specified and a value could be parsed out of it, then the candidate optimum point is
     // that value. Otherwise, the candidate optimum point is the midpoint between the minimum value and the maximum
     // value.
-    let candidate_optimum =
-        parse_attribute(meter, "optimum").unwrap_or_else(|| (maximum_value(meter) + minimum_value(meter)) / 2.0);
+    let candidate_optimum = parse_attribute(meter, ak::fly_string_raw!("optimum"))
+        .unwrap_or_else(|| (maximum_value(meter) + minimum_value(meter)) / 2.0);
 
     // If the candidate optimum point is less than the minimum value, then the optimum point is the minimum value.
     // Otherwise, if the candidate optimum point is greater than the maximum value, then the optimum point is the
@@ -465,7 +465,7 @@ fn progress_core(progress: &NodeRef) -> &ProgressCore {
 fn is_determinate(progress: Element<'_>) -> bool {
     // If the value attribute is omitted, then the progress bar is an indeterminate progress bar. Otherwise, it is a
     // determinate progress bar.
-    attribute(progress, "value").is_some()
+    attribute(progress, ak::fly_string_raw!("value")).is_some()
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#concept-progress-maximum
@@ -475,7 +475,7 @@ fn progress_maximum_value(progress: Element<'_>) -> f64 {
     // result in an error, and if the parsed value is greater than zero, then the maximum value of the progress bar is
     // that value. Otherwise, if the element has no max attribute, or if it has one but parsing it resulted in an
     // error, or if the parsed value was less than or equal to zero, then the maximum value of the progress bar is 1.0.
-    parse_attribute(progress, "max")
+    parse_attribute(progress, ak::fly_string_raw!("max"))
         .filter(|maximum| *maximum > 0.0)
         .unwrap_or(1.0)
 }
@@ -485,7 +485,8 @@ fn progress_value(progress: Element<'_>) -> f64 {
     // The value getter steps are to return 0 if this is an indeterminate progress bar; otherwise this's current value.
     // NB: The current value is the value, at most the maximum value, and the value is the parsed value attribute where
     //     it is greater than zero, and zero otherwise.
-    parse_attribute(progress, "value").map_or(0.0, |value| clamp(value, 0.0, progress_maximum_value(progress)))
+    parse_attribute(progress, ak::fly_string_raw!("value"))
+        .map_or(0.0, |value| clamp(value, 0.0, progress_maximum_value(progress)))
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-progress-position

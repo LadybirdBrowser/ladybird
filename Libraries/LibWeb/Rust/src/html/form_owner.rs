@@ -421,7 +421,7 @@ fn has_form_attribute(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
     element
         .read(main_thread)
         .as_element()
-        .is_some_and(|element| has_attribute(element, "form"))
+        .is_some_and(|element| has_attribute(element, ak::fly_string_raw!("form")))
 }
 
 /// The parent of a subtree whose insertion steps are running, and the nearest inclusive ancestor of it that is a form
@@ -461,7 +461,7 @@ fn form_attribute_value<'a>(main_thread: &'a MainThread<'_>, element: NodeRef) -
     if element.subtree_name_filter() & form_name_filter_bit == 0 {
         return None;
     }
-    Some(attribute(element, "form")?.units())
+    Some(attribute(element, ak::fly_string_raw!("form"))?.units())
 }
 
 /// Associates `element` with `form`, or with no form.

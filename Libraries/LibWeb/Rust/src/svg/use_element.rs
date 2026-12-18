@@ -89,10 +89,10 @@ impl Dimension {
         }
     }
 
-    fn attribute_name(self) -> (&'static str, usize) {
+    fn attribute_name(self) -> usize {
         match self {
-            Self::Width => ("width", WIDTH),
-            Self::Height => ("height", HEIGHT),
+            Self::Width => WIDTH,
+            Self::Height => HEIGHT,
         }
     }
 
@@ -535,7 +535,7 @@ pub(crate) fn attribute_change_steps(
 
 fn href_value(main_thread: &MainThread<'_>, use_element: NodeRef) -> Option<ak::Utf16String> {
     let element = as_element(main_thread, use_element);
-    attribute_in_no_namespace(element, "href")
+    attribute_in_no_namespace(element, ak::fly_string_raw!("href"))
         .or_else(|| xlink_href_value(element))
         .map(|value| value.to_utf16_string())
 }
@@ -813,7 +813,7 @@ fn override_size_of_instance_root(
     if !class.is_a(NodeClassId::SVGSVGElement) && !class.is_a(NodeClassId::SVGSymbolElement) {
         return;
     }
-    let (ascii_name, name) = dimension.attribute_name();
+    let name = dimension.attribute_name();
 
     // The width and height properties on the ‘use’ element override the values for the corresponding
     // properties on a referenced ‘svg’ or ‘symbol’ element when determining the used value for that property
@@ -823,7 +823,7 @@ fn override_size_of_instance_root(
     //     the value of its corresponding element again.
     // NB: An attribute that isn't a valid value of the property leaves the property auto, as the keyword itself does.
     let element = as_element(main_thread, use_element);
-    if let Some(value) = attribute(element, ascii_name) {
+    if let Some(value) = attribute(element, name) {
         let parsed_value = parse_attribute_as_css_value(
             in_quirks_mode(element),
             true,
@@ -839,7 +839,7 @@ fn override_size_of_instance_root(
         }
     }
     let corresponding_value = corresponding_element(instance_root).and_then(|corresponding_element| {
-        attribute(as_element(main_thread, corresponding_element), ascii_name).map(|value| value.to_utf16_string())
+        attribute(as_element(main_thread, corresponding_element), name).map(|value| value.to_utf16_string())
     });
     match corresponding_value {
         Some(value) => set_an_attribute_value(main_thread, instance_root, name, value, 0, 0),

@@ -46,7 +46,7 @@ fn is_all_named_element(element: NodeRef) -> bool {
 /// The value of the name content attribute of `element` where it is not empty, which C++'s Element::name() keeps.
 pub(crate) fn non_empty_name<'a>(main_thread: &'a MainThread<'_>, element: NodeRef) -> Option<&'a StringField> {
     let element = element.read(main_thread).as_element()?;
-    attribute_in_no_namespace(element, "name").filter(|name| !name.is_empty())
+    attribute_in_no_namespace(element, ak::fly_string_raw!("name")).filter(|name| !name.is_empty())
 }
 
 /// The ID of `element` where it is not empty.

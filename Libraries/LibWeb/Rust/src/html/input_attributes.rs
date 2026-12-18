@@ -109,12 +109,12 @@ fn parse_type_attribute(value: Option<Utf16StringUnits<'_>>) -> u8 {
     INPUT_TYPE_STATE_TEXT
 }
 
-fn attribute_value(main_thread: &MainThread<'_>, input: NodeRef, name: &str) -> Option<ak::Utf16String> {
+fn attribute_value(main_thread: &MainThread<'_>, input: NodeRef, name: usize) -> Option<ak::Utf16String> {
     let element = as_element(main_thread, input);
     attribute_in_no_namespace(element, name).map(StringField::to_utf16_string)
 }
 
-fn input_has_attribute(main_thread: &MainThread<'_>, input: NodeRef, name: &str) -> bool {
+fn input_has_attribute(main_thread: &MainThread<'_>, input: NodeRef, name: usize) -> bool {
     has_attribute(as_element(main_thread, input), name)
 }
 
@@ -181,7 +181,7 @@ pub(crate) fn attribute_change_steps(
 
     match local_name {
         b"checked" => {
-            let has_checked_attribute = input_has_attribute(main_thread, input, "checked");
+            let has_checked_attribute = input_has_attribute(main_thread, input, ak::fly_string_raw!("checked"));
             checked_attribute_changed(main_thread, input, has_checked_attribute);
         }
         b"type" => {
@@ -190,7 +190,7 @@ pub(crate) fn attribute_change_steps(
                 input
                     .read(main_thread)
                     .as_element()
-                    .and_then(|element| attribute_in_no_namespace(element, "type"))
+                    .and_then(|element| attribute_in_no_namespace(element, ak::fly_string_raw!("type")))
                     .map(StringField::units),
             );
             // NB: The type change steps read the value and the checkedness, so the steps that were left to the reset
@@ -203,7 +203,9 @@ pub(crate) fn attribute_change_steps(
             // https://html.spec.whatwg.org/multipage/input.html#image-button-state-(type=image):the-input-element-4
             // the input element's type attribute is changed back to the Image Button state, and the src attribute is
             // present, and its value has changed since the last time the type attribute was in the Image Button state
-            if type_state(input) == INPUT_TYPE_STATE_IMAGE_BUTTON && input_has_attribute(main_thread, input, "src") {
+            if type_state(input) == INPUT_TYPE_STATE_IMAGE_BUTTON
+                && input_has_attribute(main_thread, input, ak::fly_string_raw!("src"))
+            {
                 hooks::input_step(main_thread, input, InputStep::HandleSrcAttribute, true);
             }
         }
@@ -254,7 +256,7 @@ pub(crate) fn attribute_change_steps(
         b"multiple" => {
             may_change_validity = true;
             let email_mode_changed = type_state(input) == INPUT_TYPE_STATE_EMAIL
-                && old_value.is_some() != input_has_attribute(main_thread, input, "multiple");
+                && old_value.is_some() != input_has_attribute(main_thread, input, ak::fly_string_raw!("multiple"));
             if email_mode_changed {
                 let value = core.replace_value(ak::Utf16String::default());
                 let value = sanitize_value(main_thread, input, value);
@@ -302,7 +304,7 @@ pub(crate) fn attribute_change_steps(
         }
         b"required" => {
             may_change_validity = true;
-            if old_value.is_some() != input_has_attribute(main_thread, input, "required") {
+            if old_value.is_some() != input_has_attribute(main_thread, input, ak::fly_string_raw!("required")) {
                 radio_button_group::required_attribute_changed(main_thread, input);
             }
         }
@@ -346,7 +348,7 @@ fn value_attribute_changed(main_thread: &mut MainThread<'_>, input: NodeRef) -> 
     let old_value = core.replace_value(ak::Utf16String::default());
     set_value_was_last_changed_by_user_edit(main_thread, input, false);
 
-    if let Some(value) = attribute_value(main_thread, input, "value") {
+    if let Some(value) = attribute_value(main_thread, input, ak::fly_string_raw!("value")) {
         let value = sanitize_value(main_thread, input, value);
         core.replace_value(value);
     }
@@ -378,10 +380,10 @@ fn run_attribute_change_steps_left_to_reset(main_thread: &mut MainThread<'_>, in
     {
         return;
     }
-    if input_has_attribute(main_thread, input, "value") {
+    if input_has_attribute(main_thread, input, ak::fly_string_raw!("value")) {
         value_attribute_changed(main_thread, input);
     }
-    if input_has_attribute(main_thread, input, "checked") {
+    if input_has_attribute(main_thread, input, ak::fly_string_raw!("checked")) {
         checked_attribute_changed(main_thread, input, true);
     }
 }
@@ -417,7 +419,7 @@ fn type_attribute_changed(main_thread: &mut MainThread<'_>, input: NodeRef, old_
     //    mode, then set the value of the element to the value of the value content attribute, if there is one, or the
     //    empty string otherwise, and then set the control's dirty value flag to false.
     else if !was_in_value_mode && is_in_value_mode {
-        core.replace_value(attribute_value(main_thread, input, "value").unwrap_or_default());
+        core.replace_value(attribute_value(main_thread, input, ak::fly_string_raw!("value")).unwrap_or_default());
         core.set(TEXT_CONTROL_DIRTY_VALUE, false);
         set_value_was_last_changed_by_user_edit(main_thread, input, false);
     }
