@@ -66,6 +66,7 @@ pub use super::document::CreateElementError;
 pub use super::document::ImportNodeError;
 use super::element;
 pub use super::element::CustomElementState;
+use super::element_factory::create_element_in_html_namespace;
 pub use super::event::EventCell;
 use super::event::EventRef;
 use super::event_listeners::callback_object_identity;
@@ -79,6 +80,7 @@ use super::hooks;
 pub use super::hooks::HookException;
 pub use super::hooks::TokenListAttribute;
 use super::id_map::get_an_element_by_id;
+use super::insert::parser_insert;
 use super::insert::with_nodes_to_insert;
 use super::node::NodeCell;
 use super::node::decompress;
@@ -157,6 +159,7 @@ use super::remove::remove;
 use super::replace::replace;
 use super::replace::replace_all_collecting;
 use super::rooted_nodes::with_rooted_node_list;
+use super::rooted_nodes::with_rooted_nodes;
 use super::slots;
 use super::slots::SHADOW_ROOT_AVAILABLE_TO_ELEMENT_INTERNALS;
 use super::slots::SHADOW_ROOT_CLONABLE;
@@ -4785,6 +4788,86 @@ pub unsafe fn import_node<'a>(
         })
     }
     .map(|copy| cell_of(this, copy))
+}
+
+/// What a WebVTT Node Object of a cue's text is, as it is turned into a DOM node.
+#[derive(Clone, Copy, PartialEq)]
+pub enum CueNodeKind {
+    Text,
+    Timestamp,
+    Class,
+    Italic,
+    Bold,
+    Underline,
+    Ruby,
+    RubyText,
+    Voice,
+    Language,
+}
+
+/// A WebVTT Node Object of a cue's text, which names its parent by its index plus one, or by zero for the fragment.
+pub struct CueNode {
+    pub kind: CueNodeKind,
+    pub parent: usize,
+    pub value: ak::Utf16String,
+    pub classes: ak::Utf16String,
+}
+
+/// A new DocumentFragment of `document` that holds the DOM nodes of `nodes`, which are in tree order.
+/// https://w3c.github.io/webvtt/#dom-construction-rules
+///
+/// # Safety
+///
+/// The returned fragment is only guaranteed to stay alive until the caller next calls into C++, so the caller must root
+/// it, as wrapping it does, before then.
+pub unsafe fn create_cue_fragment(cx: impl OnMainThread, document: &NodeCell, nodes: Vec<CueNode>) -> &NodeCell {
+    let (mut main_thread, document_node) = main_thread_and_node(cx, document);
+    let fragment = with_rooted_nodes(&mut main_thread, |main_thread, tree| {
+        tree.push(node_objects_create_document_fragment(main_thread, document_node));
+        for node in nodes {
+            let child = match node.kind {
+                CueNodeKind::Text => create_text(main_thread, document_node, node.value),
+                CueNodeKind::Timestamp => node_objects_create_processing_instruction(
+                    main_thread,
+                    document_node,
+                    node.value,
+                    Utf16FlyString::from_utf8("timestamp"),
+                ),
+                kind => {
+                    let local_name = match kind {
+                        CueNodeKind::Italic => "i",
+                        CueNodeKind::Bold => "b",
+                        CueNodeKind::Underline => "u",
+                        CueNodeKind::Ruby => "ruby",
+                        CueNodeKind::RubyText => "rt",
+                        _ => "span",
+                    };
+                    let element = create_element_in_html_namespace(
+                        main_thread,
+                        document_node,
+                        &Utf16FlyString::from_utf8(local_name),
+                    );
+                    match kind {
+                        CueNodeKind::Voice => {
+                            html_element::set_attribute_value(main_thread, element, "title", node.value);
+                        }
+                        CueNodeKind::Language => {
+                            html_element::set_attribute_value(main_thread, element, "lang", node.value);
+                        }
+                        _ => {}
+                    }
+                    if !node.classes.is_empty() {
+                        html_element::set_attribute_value(main_thread, element, "class", node.classes);
+                    }
+                    element
+                }
+            };
+            parser_insert(main_thread, child, tree.get(node.parent), None);
+            tree.push(child);
+        }
+        tree.get(0)
+    });
+    cell_of(document, fragment)
 }
 
 /// Why adoptNode() threw.
