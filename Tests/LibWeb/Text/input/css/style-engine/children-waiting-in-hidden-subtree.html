@@ -45,6 +45,17 @@ test(() => {
         parent.remove();
     }
 
+    // Insert descendants and reveal their ancestor before the next style update.
+    {
+        const parent = makeHiddenParent();
+        const container = makeContainer(3);
+        parent.appendChild(container);
+        parent.style.display = "block";
+        println("inline reveal height: " + container.offsetHeight);
+        println("inline reveal sibling color: " + getComputedStyle(container.children[1]).color);
+        parent.remove();
+    }
+
     // A read of a child that waits answers its style, sibling selectors included.
     {
         const parent = makeHiddenParent();
