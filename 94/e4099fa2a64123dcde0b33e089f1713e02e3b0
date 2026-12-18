@@ -1,0 +1,30 @@
+Ladybird masks a primitive storage offset with the size of the cage
+it actually reserved, anywhere from 4 TiB down to 16 GiB. The cost per
+masked access, in the interpreters:
+
+On x86-64, a typed-array access goes from a movabs and an "and" (13
+bytes and a scratch register) to one "and" with a RIP-relative memory
+operand (7 bytes, no scratch register), and a profiling feedback
+address goes from a shl and a shr (8 bytes) to that same "and". So the
+plain interpreter has 19 fewer instructions, and the profiling one 511
+fewer.
+
+On arm64, a typed-array access goes from one "and" with an immediate
+to an adrp, an ldr into x9, and the "and": two more instructions and
+a load. A profiling feedback address goes from an lsl and an lsr to
+those same three: one more. So the plain interpreter has 38 more
+instructions, and the profiling one 530 more.
+
+JIT code is unchanged: It already ANDs with an immediate from the
+runtime info, which now holds the reserved cage's mask, and a mask of
+2^n - 1 takes the same instructions for every n from 34 to 42.
+
+V8's sandbox, when it can reserve only part of its virtual size, falls
+back to Sandbox::InitializeAsPartiallyReservedSandbox(), and keeps
+decoding sandboxed pointers across the full size; its own comment
+notes that this loses the security properties, since unrelated
+mappings may end up inside. WebKit's LLInt masks with the compile-time
+Gigacage::primitiveGigacageMask, and when ensureGigacage() can't
+reserve the cage, it either crashes or, where
+GIGACAGE_ALLOCATION_CAN_FAIL, runs without the cage. SpiderMonkey
+keeps no cage for buffer data.
