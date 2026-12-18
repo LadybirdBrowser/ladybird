@@ -23,8 +23,6 @@ struct FfiMimeType;
 
 namespace Web::MimeSniff {
 
-WEBCOMMON_API bool is_javascript_mime_type_essence_match(Utf16View);
-
 // https://mimesniff.spec.whatwg.org/#mime-type
 class WEBCOMMON_API MimeType {
 public:
@@ -46,7 +44,6 @@ public:
 
     bool is_image() const;
     bool is_audio_or_video() const;
-    bool is_font() const;
     bool is_xml() const;
     bool is_html() const;
     bool is_javascript() const;
