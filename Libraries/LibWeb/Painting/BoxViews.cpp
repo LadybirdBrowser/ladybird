@@ -287,25 +287,15 @@ CSSPixelRect transform_reference_box(Layout::Node const& node)
     return rect;
 }
 
-static Layout::RustFFI::FfiViewportMapping viewport_mapping(DOM::Document const& document, Optional<MonotonicTime> sample_time)
+Layout::RustFFI::FfiViewportMapping viewport_mapping(DOM::Document const& document)
 {
     if (!document.has_committed_viewport_box())
         return {};
     Layout::ForcedReadScope read { document };
     Layout::RustFFI::FfiViewportMapping mapping {};
     auto device_pixels_per_css_pixel = static_cast<float>(document.page().client().device_pixels_per_css_pixel());
-    Layout::RustFFI::render_state_viewport_mapping(const_cast<DOM::Document&>(document).layout_node_arena().host(), read, sample_time.has_value(), sample_time.has_value() ? sample_time->nanoseconds() : 0, device_pixels_per_css_pixel, &mapping);
+    Layout::RustFFI::render_state_viewport_mapping(const_cast<DOM::Document&>(document).layout_node_arena().host(), read, device_pixels_per_css_pixel, &mapping);
     return mapping;
-}
-
-Layout::RustFFI::FfiViewportMapping viewport_mapping(DOM::Document const& document)
-{
-    return viewport_mapping(document, {});
-}
-
-Layout::RustFFI::FfiViewportMapping viewport_mapping_with_visual_animations_sampled_at(DOM::Document const& document, MonotonicTime sample_time)
-{
-    return viewport_mapping(document, sample_time);
 }
 
 // NB: Making a viewport mapping brings the document's visual context tree up to date, which can compact it and move a
