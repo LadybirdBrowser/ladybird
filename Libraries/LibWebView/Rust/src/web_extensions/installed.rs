@@ -687,6 +687,7 @@ impl InstalledExtensions {
             if entry.removed {
                 // NB: The user removed the extension, so installing it again is a new install, as the prompt said,
                 //     even if a removal that is not done yet leaves it its data.
+                entry.install_time = now;
                 entry.first_load_pending = true;
                 entry.previous_version = None;
                 entry.granted_permissions = Permissions::default();
@@ -1411,6 +1412,7 @@ pub(crate) mod tests {
         // NB: Installing it again is a new install, which may not run in private windows until the user allows it.
         let (reinstalled, _) = installed.install(b"package", &prompt("t@example.com", "1"), 2).unwrap();
         assert!(!reinstalled.private_browsing_allowed);
+        assert_eq!(reinstalled.install_time, 2);
         installed.mark_removed("t@example.com").unwrap();
 
         let uuid = installed.entries()[0].uuid.clone();
