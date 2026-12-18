@@ -86,6 +86,11 @@ enum class DisableSandbox {
     Yes,
 };
 
+enum class DisableZygote {
+    No,
+    Yes,
+};
+
 enum class ForceVideoDecoderServer {
     No,
     Yes,
@@ -119,6 +124,7 @@ struct BrowserOptions {
     Optional<u16> devtools_port;
     EnableContentBlocker enable_content_blocker { EnableContentBlocker::Yes };
     DisableSandbox disable_sandbox { DisableSandbox::No };
+    DisableZygote disable_zygote { DisableZygote::No };
     ForceVideoDecoderServer force_video_decoder_server { ForceVideoDecoderServer::No };
     Vector<ByteString> content_blocker_list_paths {};
     // How much memory a WebContent process may use before it is ended. Zero means that there is no limit, and no value

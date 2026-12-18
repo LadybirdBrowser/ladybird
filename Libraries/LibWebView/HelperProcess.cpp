@@ -249,6 +249,9 @@ static ErrorOr<ChildIdentity> launch_helper_process(StringView server_name, Vect
 
         OwnPtr<CrashReport> crash_report;
         OwnPtr<Core::File> crash_report_child_file;
+#if defined(AK_OS_LINUX)
+        Core::Handle crash_report_child_handle;
+#endif
 #if defined(AK_OS_MACOS) || defined(AK_OS_LINUX) || defined(AK_OS_WINDOWS)
         if (WebView::Application::web_content_options().is_test_mode == IsTestMode::No) {
             auto report = CrashReport::create(process_type);
@@ -261,13 +264,23 @@ static ErrorOr<ChildIdentity> launch_helper_process(StringView server_name, Vect
 #    if defined(AK_OS_WINDOWS)
                 options.inherited_handles.append({ "crash-report"sv, crash_report->handle() });
 #    else
-                // Reserve a distinct destination so dup2 clears close-on-exec
-                // in the child, including on the Linux fork/exec path.
-                auto child_fd = TRY(Core::System::fcntl(crash_report->fd(), F_DUPFD_CLOEXEC, 0));
-                crash_report_child_file = TRY(Core::File::adopt_fd(child_fd, Core::File::OpenMode::Write));
-                options.file_actions.append(Core::FileAction::DupFd { .write_fd = crash_report->fd(), .fd = child_fd });
-                process_arguments.append("--crash-report-fd"sv);
-                process_arguments.append(ByteString::number(crash_report_child_file->fd()));
+#        if defined(AK_OS_LINUX)
+                // A renderer may be made as a copy of the zygote, whose arguments are those of every renderer, so what
+                // belongs to one renderer goes to it as a handle.
+                if (process_type == ProcessType::WebContent) {
+                    crash_report_child_handle = Core::Handle::adopt(TRY(Core::System::fcntl(crash_report->fd(), F_DUPFD_CLOEXEC, 0)));
+                    options.inherited_handles.append({ "crash-report"sv, crash_report_child_handle });
+                } else
+#        endif
+                {
+                    // Reserve a distinct destination so dup2 clears close-on-exec
+                    // in the child, including on the Linux fork/exec path.
+                    auto child_fd = TRY(Core::System::fcntl(crash_report->fd(), F_DUPFD_CLOEXEC, 0));
+                    crash_report_child_file = TRY(Core::File::adopt_fd(child_fd, Core::File::OpenMode::Write));
+                    options.file_actions.append(Core::FileAction::DupFd { .write_fd = crash_report->fd(), .fd = child_fd });
+                    process_arguments.append("--crash-report-fd"sv);
+                    process_arguments.append(ByteString::number(crash_report_child_file->fd()));
+                }
 #    endif
             }
         }
