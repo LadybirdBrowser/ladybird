@@ -26,7 +26,8 @@ use super::pre_insert::ChildrenToExclude;
 use super::pre_insert::PreInsertValidity;
 use super::pre_insert::ensure_pre_insert_validity_of;
 use super::pre_insert::pre_insert;
-use super::remove::remove_all_children;
+use super::remove::DescendantRemoval;
+use super::remove::remove_all_children_with_steps;
 use super::replace::replace;
 use super::replace::replace_all_collecting;
 use super::replace::replace_all_with_nodes;
@@ -209,11 +210,11 @@ fn can_transfer_children(source: NodeRef, parent: NodeRef) -> bool {
     })
 }
 
-/// Collect the arguments in their final order for replaceChildren() where no one can observe the
-/// temporary DocumentFragment. On success the list holds distinct, parentless nodes of this document
-/// that satisfy pre-insert validity. On failure the caller discards the list and converts them as usual.
+/// Replace the children directly where no one can observe the temporary
+/// DocumentFragment. On failure the caller discards the list and converts
+/// the arguments as usual.
 /// https://dom.spec.whatwg.org/#convert-nodes-into-a-node
-fn collect_without_fragment(
+fn try_replace_without_fragment(
     main_thread: &mut MainThread<'_>,
     this: NodeRef,
     nodes: &[NodeOrString],
@@ -238,22 +239,24 @@ fn collect_without_fragment(
             }
             list.push(child);
         }
-        // NB: Check the old children too. Removing an iframe can abort a navigation and run script
-        //     that sees the fragment. Both walks reject shadow hosts before reaching a shadow tree.
-        if children.next().is_some()
-            || !source
-                .descendants()
-                .chain(this.descendants())
-                .all(super::steps::can_skip_temporary_fragment)
-        {
+        if children.next().is_some() {
             return Ok(false);
         }
+        // NB: Check the old children too. Removing an iframe can abort a
+        //     navigation and run script that sees the fragment.
+        let Some(incoming_steps) = super::steps::check_for_transfer(source) else {
+            return Ok(false);
+        };
+        let Some(outgoing_steps) = super::steps::check_for_transfer(this) else {
+            return Ok(false);
+        };
         // NB: No step can see another sibling in the fragment. Remove all the siblings together,
         //     with a separate mutation record for each removal, before adopting them in order.
-        remove_all_children(main_thread, source, false);
+        remove_all_children_with_steps(main_thread, source, false, incoming_steps);
         for &node in list.as_slice() {
             adopt(main_thread, node, this.document());
         }
+        replace_all_with_nodes(main_thread, this, list, outgoing_steps);
         return Ok(true);
     }
 
@@ -275,6 +278,7 @@ fn collect_without_fragment(
         }
         list.push(node);
     }
+    replace_all_with_nodes(main_thread, this, list, DescendantRemoval::RunSteps);
     Ok(true)
 }
 
@@ -286,8 +290,7 @@ fn replace_children(
     list: &mut RootedNodes<'_>,
 ) -> Result<(), PreInsertValidity> {
     debug_assert!(list.is_empty());
-    if collect_without_fragment(main_thread, this, nodes, list)? {
-        replace_all_with_nodes(main_thread, this, list);
+    if try_replace_without_fragment(main_thread, this, nodes, list)? {
         return Ok(());
     }
     list.truncate(0);

@@ -1,3 +1,7 @@
+Disconnected old descendants true
+Updated roots true
+Connected new descendants true
+Removed descendant ID true
 BODY +[] -[one] between - and #text
 BODY +[] -[#text] between - and two
 BODY +[] -[two] between - and -

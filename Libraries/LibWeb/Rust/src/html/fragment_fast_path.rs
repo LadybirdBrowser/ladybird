@@ -38,6 +38,7 @@ use crate::dom::node_objects::create_text;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name;
 use crate::dom::qualified_name::QualifiedNameImpl;
+use crate::dom::remove::DescendantRemoval;
 use crate::dom::replace::replace_all_with_nodes;
 use crate::dom::rooted_nodes::RootedNodes;
 use crate::dom::rooted_nodes::with_rooted_nodes;
@@ -499,7 +500,7 @@ pub(crate) fn try_replace_all_with_parsed_html(
         if !try_parse_into_detached_nodes(main_thread, element, markup, nodes) {
             return false;
         }
-        replace_all_with_nodes(main_thread, element, nodes);
+        replace_all_with_nodes(main_thread, element, nodes, DescendantRemoval::RunSteps);
         true
     })
 }
