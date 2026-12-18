@@ -356,7 +356,8 @@ fn has_block_level_display(element: Element<'_>) -> bool {
 
 fn is_hidden_until_found(element: Element<'_>) -> bool {
     element.node().class_id().is_a(NodeClassId::HTMLElement)
-        && attribute(element, "hidden").is_some_and(|hidden| equals_ignoring_case(hidden.units(), "until-found"))
+        && attribute(element, ak::fly_string_raw!("hidden"))
+            .is_some_and(|hidden| equals_ignoring_case(hidden.units(), "until-found"))
 }
 
 /// https://wicg.github.io/scroll-to-text-fragment/#search-invisible
@@ -388,7 +389,7 @@ fn is_search_invisible(element: Element<'_>) -> bool {
     }
 
     // 4. Is a select element whose multiple content attribute is absent.
-    local_name_is(element, "select") && !has_attribute(element, "multiple")
+    local_name_is(element, "select") && !has_attribute(element, ak::fly_string_raw!("multiple"))
 }
 
 /// https://wicg.github.io/scroll-to-text-fragment/#non-searchable-subtree
@@ -400,7 +401,9 @@ fn is_part_of_a_non_searchable_subtree(text: Node<'_>) -> Option<Searchability> 
         if is_hidden_until_found(element) {
             is_revealable = true;
         }
-        if element.node().class_id() == NodeClassId::HTMLDetailsElement && !has_attribute(element, "open") {
+        if element.node().class_id() == NodeClassId::HTMLDetailsElement
+            && !has_attribute(element, ak::fly_string_raw!("open"))
+        {
             is_revealable = true;
         }
         if is_search_invisible(element) && !is_hidden_until_found(element) {

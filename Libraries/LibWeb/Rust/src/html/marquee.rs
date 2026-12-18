@@ -138,7 +138,7 @@ impl Direction {
 fn enumerated_attribute<T: Copy>(
     main_thread: &MainThread<'_>,
     marquee: NodeRef,
-    name: &str,
+    name: usize,
     keywords: &[(&str, T)],
     default: T,
 ) -> T {
@@ -163,7 +163,7 @@ fn behavior(main_thread: &MainThread<'_>, marquee: NodeRef) -> Behavior {
     enumerated_attribute(
         main_thread,
         marquee,
-        "behavior",
+        ak::fly_string_raw!("behavior"),
         &[
             ("scroll", Behavior::Scroll),
             ("slide", Behavior::Slide),
@@ -178,7 +178,7 @@ fn direction(main_thread: &MainThread<'_>, marquee: NodeRef) -> Direction {
     enumerated_attribute(
         main_thread,
         marquee,
-        "direction",
+        ak::fly_string_raw!("direction"),
         &[
             ("left", Direction::Left),
             ("right", Direction::Right),
@@ -191,7 +191,7 @@ fn direction(main_thread: &MainThread<'_>, marquee: NodeRef) -> Direction {
 
 /// The value of the attribute `name` of `marquee` parsed with the rules for parsing non-negative integers, where it has
 /// the attribute and parsing it doesn't return an error.
-fn non_negative_integer_attribute(main_thread: &MainThread<'_>, marquee: NodeRef, name: &str) -> Option<u32> {
+fn non_negative_integer_attribute(main_thread: &MainThread<'_>, marquee: NodeRef, name: usize) -> Option<u32> {
     attribute(as_element(main_thread, marquee), name)
         .and_then(|value| parse_non_negative_integer(&code_units(value.units())))
 }
@@ -200,11 +200,11 @@ fn non_negative_integer_attribute(main_thread: &MainThread<'_>, marquee: NodeRef
 fn scroll_interval(main_thread: &MainThread<'_>, marquee: NodeRef) -> u32 {
     // 1. If the element has a scrolldelay attribute, and parsing its value using the rules for parsing non-negative
     //    integers does not return an error, then let delay be the parsed value. Otherwise, let delay be 85.
-    let delay = non_negative_integer_attribute(main_thread, marquee, "scrolldelay").unwrap_or(85);
+    let delay = non_negative_integer_attribute(main_thread, marquee, ak::fly_string_raw!("scrolldelay")).unwrap_or(85);
 
     // 2. If the element does not have a truespeed attribute, and the delay value is less than 60, then let delay be 60
     //    instead.
-    if !has_attribute(as_element(main_thread, marquee), "truespeed") && delay < 60 {
+    if !has_attribute(as_element(main_thread, marquee), ak::fly_string_raw!("truespeed")) && delay < 60 {
         return 60;
     }
 
@@ -214,12 +214,12 @@ fn scroll_interval(main_thread: &MainThread<'_>, marquee: NodeRef) -> u32 {
 
 /// https://html.spec.whatwg.org/multipage/obsolete.html#marquee-scroll-distance
 fn scroll_distance(main_thread: &MainThread<'_>, marquee: NodeRef) -> u32 {
-    non_negative_integer_attribute(main_thread, marquee, "scrollamount").unwrap_or(6)
+    non_negative_integer_attribute(main_thread, marquee, ak::fly_string_raw!("scrollamount")).unwrap_or(6)
 }
 
 /// https://html.spec.whatwg.org/multipage/obsolete.html#marquee-loop-count
 pub(crate) fn loop_count(main_thread: &MainThread<'_>, marquee: NodeRef) -> i32 {
-    attribute(as_element(main_thread, marquee), "loop")
+    attribute(as_element(main_thread, marquee), ak::fly_string_raw!("loop"))
         .and_then(|value| parse_integer(&code_units(value.units())))
         .filter(|&count| count >= 1)
         .unwrap_or(-1)
@@ -372,7 +372,7 @@ pub(crate) fn attribute_change_steps(
         core.runs_forward.set(true);
         // Puts the mover back where its contents lay it out.
         if element.shadow_root().is_some() {
-            remove_attribute(main_thread, mover(element), "style");
+            remove_attribute(main_thread, mover(element), &ak::fly_string!("style"));
         }
     }
     // A new speed moves the contents on from where they are.
@@ -502,7 +502,7 @@ pub(crate) fn run_frame(main_thread: &mut MainThread<'_>, marquee: NodeRef, gene
     set_attribute_value(
         main_thread,
         mover(marquee),
-        "style",
+        ak::fly_string_raw!("style"),
         ak::Utf16String::from_ascii(style.as_bytes()),
     );
 

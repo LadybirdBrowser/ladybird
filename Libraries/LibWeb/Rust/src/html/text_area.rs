@@ -246,7 +246,7 @@ fn value(main_thread: &mut MainThread<'_>, text_area: NodeRef) -> ak::Utf16Strin
     //    using an implementation-defined algorithm so that each line has no more than character width characters. For
     //    the purposes of this requirement, lines are delimited by the start of the string, the end of the string, and
     //    U+000A LINE FEED (LF) characters.
-    let wraps_hard = attribute(as_element(main_thread, text_area), "wrap")
+    let wraps_hard = attribute(as_element(main_thread, text_area), ak::fly_string_raw!("wrap"))
         .is_some_and(|wrap| equals_ignoring_ascii_case(wrap.units(), Utf16StringUnits::Ascii(b"hard")));
     let Some(text_node) = text_node(&text_area).filter(|_| wraps_hard) else {
         return api_value(text_area);
@@ -521,7 +521,8 @@ pub(crate) fn cloning_steps(
 /// https://html.spec.whatwg.org/multipage/form-elements.html#the-textarea-element:concept-fe-mutable
 pub(crate) fn is_mutable(main_thread: &MainThread<'_>, text_area: NodeRef) -> bool {
     // A textarea element is mutable if it is neither disabled nor has a readonly attribute specified.
-    !is_disabled_form_control(main_thread, text_area) && !has_attribute(as_element(main_thread, text_area), "readonly")
+    !is_disabled_form_control(main_thread, text_area)
+        && !has_attribute(as_element(main_thread, text_area), ak::fly_string_raw!("readonly"))
 }
 
 /// What `text_area` is suffering from among the VALIDITY_* bits in `wanted` of html/constraint_validation.rs.
@@ -535,7 +536,7 @@ pub(crate) fn validity_flags(main_thread: &MainThread<'_>, text_area: NodeRef, w
     // If the element has its required attribute specified, and the element is mutable, and the element's value is the
     // empty string, then the element is suffering from being missing.
     if wanted & VALIDITY_VALUE_MISSING != 0
-        && has_attribute(element, "required")
+        && has_attribute(element, ak::fly_string_raw!("required"))
         && core.value.is_empty()
         && is_mutable(main_thread, text_area)
     {
@@ -557,7 +558,7 @@ pub(crate) fn validity_flags(main_thread: &MainThread<'_>, text_area: NodeRef, w
     // value is greater than the element's maximum allowed value length, then the element is suffering from being too
     // long.
     if wanted & VALIDITY_TOO_LONG != 0 {
-        let maximum_length = non_negative_attribute(element, "maxlength");
+        let maximum_length = non_negative_attribute(element, ak::fly_string_raw!("maxlength"));
         if maximum_length >= 0 && length > maximum_length {
             flags |= VALIDITY_TOO_LONG;
         }
@@ -569,7 +570,7 @@ pub(crate) fn validity_flags(main_thread: &MainThread<'_>, text_area: NodeRef, w
     // the length of the element's API value is less than the element's minimum allowed value length, then the element
     // is suffering from being too short.
     if wanted & VALIDITY_TOO_SHORT != 0 && !(wanted & VALIDITY_STOP_AT_FIRST != 0 && flags != 0) {
-        let minimum_length = non_negative_attribute(element, "minlength");
+        let minimum_length = non_negative_attribute(element, ak::fly_string_raw!("minlength"));
         if minimum_length >= 0 && length != 0 && length < minimum_length {
             flags |= VALIDITY_TOO_SHORT;
         }
@@ -584,7 +585,12 @@ fn part(member: &NodeMember) -> Option<NodeRef> {
 
 fn create_styled_div(main_thread: &mut MainThread<'_>, text_area: NodeRef, style: &str) -> NodeRef {
     let div = element_factory::create_html_element(main_thread, text_area.document(), CreatedElementName::Div);
-    set_attribute_value(main_thread, div, "style", ak::Utf16String::from_utf8(style));
+    set_attribute_value(
+        main_thread,
+        div,
+        ak::fly_string_raw!("style"),
+        ak::Utf16String::from_utf8(style),
+    );
     div
 }
 
@@ -648,10 +654,10 @@ fn create_placeholder_element_if_needed(main_thread: &mut MainThread<'_>, text_a
         return;
     };
     let element = as_element(main_thread, text_area);
-    if !has_attribute(element, "placeholder") {
+    if !has_attribute(element, ak::fly_string_raw!("placeholder")) {
         return;
     }
-    let placeholder = attribute_in_no_namespace(element, "placeholder")
+    let placeholder = attribute_in_no_namespace(element, ak::fly_string_raw!("placeholder"))
         .map(StringField::to_utf16_string)
         .unwrap_or_default();
 
@@ -677,7 +683,7 @@ fn create_placeholder_element_if_needed(main_thread: &mut MainThread<'_>, text_a
 // https://html.spec.whatwg.org/multipage/form-elements.html#dom-textarea-maxlength
 fn handle_maxlength_attribute(main_thread: &mut MainThread<'_>, text_area: NodeRef) {
     if let Some(text_node) = text_node(&text_area) {
-        let max_length = non_negative_attribute(as_element(main_thread, text_area), "maxlength");
+        let max_length = non_negative_attribute(as_element(main_thread, text_area), ak::fly_string_raw!("maxlength"));
         text_node.set_text_max_length(main_thread, u32::try_from(max_length).ok());
     }
 }
@@ -690,7 +696,7 @@ pub(crate) fn update_placeholder_visibility(main_thread: &mut MainThread<'_>, te
     let Some(text_node) = text_node(&text_area) else {
         return;
     };
-    let shows_placeholder = has_attribute(as_element(main_thread, text_area), "placeholder")
+    let shows_placeholder = has_attribute(as_element(main_thread, text_area), ak::fly_string_raw!("placeholder"))
         && text_node.read(main_thread).data().units().is_empty();
     let style = if shows_placeholder {
         "display: block; width: 100%; overflow: hidden; margin-inline-start: -100%; pointer-events: none; \
@@ -699,15 +705,18 @@ pub(crate) fn update_placeholder_visibility(main_thread: &mut MainThread<'_>, te
         "display: none;"
     };
     // OPTIMIZATION: Most edits leave the placeholder as it was.
-    if attribute(as_element(main_thread, placeholder_element), "style")
-        .is_some_and(|current| units_equal_ascii(current.units(), style))
+    if attribute(
+        as_element(main_thread, placeholder_element),
+        ak::fly_string_raw!("style"),
+    )
+    .is_some_and(|current| units_equal_ascii(current.units(), style))
     {
         return;
     }
     set_attribute_value(
         main_thread,
         placeholder_element,
-        "style",
+        ak::fly_string_raw!("style"),
         ak::Utf16String::from_utf8(style),
     );
 }
@@ -754,9 +763,10 @@ pub(crate) fn attribute_change_steps(
     match local_name {
         b"placeholder" => {
             if let Some(placeholder_text_node) = part(&text_area_core(&text_area).placeholder_text_node) {
-                let placeholder = attribute_in_no_namespace(as_element(main_thread, text_area), "placeholder")
-                    .map(StringField::to_utf16_string)
-                    .unwrap_or_default();
+                let placeholder =
+                    attribute_in_no_namespace(as_element(main_thread, text_area), ak::fly_string_raw!("placeholder"))
+                        .map(StringField::to_utf16_string)
+                        .unwrap_or_default();
                 set_text_node_data(main_thread, placeholder_text_node, &placeholder);
             } else {
                 create_placeholder_element_if_needed(main_thread, text_area);

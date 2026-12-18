@@ -72,12 +72,12 @@ use libwebcommon_rust::infra::strings::strip_leading_and_trailing_ascii_whitespa
 crate::stage::main_thread_ffi_entries!(without_host);
 
 /// The value of the attribute of `input` whose name is `name`, as code units, if it has one.
-fn attribute_units(main_thread: &MainThread<'_>, input: NodeRef, name: &str) -> Option<CodeUnits> {
+fn attribute_units(main_thread: &MainThread<'_>, input: NodeRef, name: usize) -> Option<CodeUnits> {
     let element = as_element(main_thread, input);
     attribute(element, name).map(|value| code_units(value.units()))
 }
 
-fn input_has_attribute(main_thread: &MainThread<'_>, input: NodeRef, name: &str) -> bool {
+fn input_has_attribute(main_thread: &MainThread<'_>, input: NodeRef, name: usize) -> bool {
     let element = as_element(main_thread, input);
     has_attribute(element, name)
 }
@@ -412,7 +412,7 @@ pub(crate) fn minimum(main_thread: &MainThread<'_>, input: NodeRef) -> Option<f6
     // the value of the min attribute is a number, then that number is the element's minimum; otherwise, if the type
     // attribute's current state defines a default minimum, then that is the minimum; otherwise, the element has no
     // minimum.
-    if let Some(min) = attribute_units(main_thread, input, "min")
+    if let Some(min) = attribute_units(main_thread, input, ak::fly_string_raw!("min"))
         .and_then(|min_string| convert_string_to_number(type_state, &min_string))
     {
         return Some(min);
@@ -429,7 +429,7 @@ pub(crate) fn maximum(main_thread: &MainThread<'_>, input: NodeRef) -> Option<f6
     // the value of the max attribute is a number, then that number is the element's maximum; otherwise, if the type
     // attribute's current state defines a default maximum, then that is the maximum; otherwise, the element has no
     // maximum.
-    if let Some(max) = attribute_units(main_thread, input, "max")
+    if let Some(max) = attribute_units(main_thread, input, ak::fly_string_raw!("max"))
         .and_then(|max_string| convert_string_to_number(type_state, &max_string))
     {
         return Some(max);
@@ -488,7 +488,7 @@ pub(crate) fn allowed_value_step(main_thread: &MainThread<'_>, input: NodeRef) -
 
     // 2. Otherwise, if the attribute is absent, then the allowed value step is the default step multiplied by the step
     //    scale factor.
-    let Some(step_string) = attribute_units(main_thread, input, "step") else {
+    let Some(step_string) = attribute_units(main_thread, input, ak::fly_string_raw!("step")) else {
         return Some(default_step(type_state) * step_scale_factor(type_state));
     };
 
@@ -534,8 +534,8 @@ fn step_base(main_thread: &MainThread<'_>, input: NodeRef) -> f64 {
 
     // 2. If the element has a value content attribute, and the result of applying the algorithm to convert a string
     //    to a number to the value of the value content attribute is not an error, then return that result.
-    if let Some(value) =
-        attribute_units(main_thread, input, "value").and_then(|value| convert_string_to_number(type_state, &value))
+    if let Some(value) = attribute_units(main_thread, input, ak::fly_string_raw!("value"))
+        .and_then(|value| convert_string_to_number(type_state, &value))
     {
         return value;
     }
@@ -830,7 +830,7 @@ pub(crate) fn suffering_from_a_type_mismatch(main_thread: &mut MainThread<'_>, i
 
             // When the multiple attribute is not specified on the element: While the value of the element is neither
             // the empty string nor a single valid email address, the element is suffering from a type mismatch.
-            if !input_has_attribute(main_thread, input, "multiple") {
+            if !input_has_attribute(main_thread, input, ak::fly_string_raw!("multiple")) {
                 return !value.is_empty() && !is_valid_email_address(&value);
             }
 
@@ -856,7 +856,7 @@ pub(crate) fn suffering_from_a_type_mismatch(main_thread: &mut MainThread<'_>, i
 fn compiled_pattern_regular_expression(main_thread: &MainThread<'_>, input: NodeRef) -> Option<Regex> {
     // 1. If the element does not have a pattern attribute specified, then return nothing. The element has no compiled pattern regular expression.
     // 2. Let pattern be the value of the pattern attribute of the element.
-    let pattern = attribute_units(main_thread, input, "pattern")?;
+    let pattern = attribute_units(main_thread, input, ak::fly_string_raw!("pattern"))?;
 
     // 3. Let regexpCompletion be RegExpCreate(pattern, "v").
     let flags = Flags {
@@ -906,7 +906,9 @@ pub(crate) fn suffering_from_a_pattern_mismatch(main_thread: &MainThread<'_>, in
     let matches = |value: &[u16]| regexp.test(value, 0) == VmResult::Match;
 
     let value = value.to_utf16();
-    if input_has_attribute(main_thread, input, "multiple") && facts & INPUT_FACT_MULTIPLE_APPLIES != 0 {
+    if input_has_attribute(main_thread, input, ak::fly_string_raw!("multiple"))
+        && facts & INPUT_FACT_MULTIPLE_APPLIES != 0
+    {
         assert_eq!(type_state(input), INPUT_TYPE_STATE_EMAIL);
         // NB: Empty values are skipped, as AK's splitting has it.
         return !value
@@ -1031,7 +1033,7 @@ pub(crate) fn value_sanitization_algorithm(
         // https://html.spec.whatwg.org/multipage/input.html#email-state-(type=email):value-sanitization-algorithm
         // https://html.spec.whatwg.org/multipage/input.html#email-state-(type=email):value-sanitization-algorithm-2
         INPUT_TYPE_STATE_EMAIL => {
-            if !input_has_attribute(main_thread, input, "multiple") {
+            if !input_has_attribute(main_thread, input, ak::fly_string_raw!("multiple")) {
                 // Strip newlines from the value, then strip leading and trailing ASCII whitespace from the value.
                 return strip_leading_and_trailing_ascii_whitespace(&strip_newlines(value)).to_vec();
             }
@@ -1102,7 +1104,7 @@ pub(crate) fn value_sanitization_algorithm(
                 Some(number)
                     if is_valid_floating_point_number(value)
                         // AD-HOC: Use the default value if the value has not been set.
-                        && (dirty_value || input_has_attribute(main_thread, input, "value"))
+                        && (dirty_value || input_has_attribute(main_thread, input, ak::fly_string_raw!("value")))
                         // AD-HOC: The spec doesn't require these checks - but other engines do them.
                         && number.is_finite() =>
                 {
@@ -1418,7 +1420,7 @@ fn number_input_size_in_characters(main_thread: &MainThread<'_>, input: NodeRef)
     if type_state(input) != INPUT_TYPE_STATE_NUMBER {
         return None;
     }
-    if let Some(explicit_size) = attribute_units(main_thread, input, "size") {
+    if let Some(explicit_size) = attribute_units(main_thread, input, ak::fly_string_raw!("size")) {
         let parsed_size = parse_non_negative_integer(&explicit_size);
         if let Some(parsed_size) = parsed_size
             && parsed_size > 0
@@ -1428,9 +1430,9 @@ fn number_input_size_in_characters(main_thread: &MainThread<'_>, input: NodeRef)
         }
     }
 
-    let minimum = attribute_units(main_thread, input, "min");
-    let maximum = attribute_units(main_thread, input, "max");
-    let step = attribute_units(main_thread, input, "step");
+    let minimum = attribute_units(main_thread, input, ak::fly_string_raw!("min"));
+    let maximum = attribute_units(main_thread, input, ak::fly_string_raw!("max"));
+    let step = attribute_units(main_thread, input, ak::fly_string_raw!("step"));
     let (Some(minimum), Some(maximum)) = (minimum, maximum) else {
         return None;
     };

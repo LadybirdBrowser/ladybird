@@ -162,7 +162,7 @@ pub unsafe extern "C" fn rust_html_data_list_input_notification_ran(data_list: &
         if node.class_id() != NodeClassId::HTMLInputElement {
             continue;
         }
-        let list = attribute(as_element(&main_thread, node), "list");
+        let list = attribute(as_element(&main_thread, node), ak::fly_string_raw!("list"));
         let matches = match (id_holder, list) {
             (Some(core), Some(list)) => core.id().is_some_and(|id| units_equal(id.units(), list.units())),
             (None, list) => list.is_some(),

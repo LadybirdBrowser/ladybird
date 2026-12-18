@@ -323,16 +323,16 @@ struct Build<'a, 'b> {
     table_models: HashMap<i64, TableModel>,
 }
 
-fn attribute_value(main_thread: &MainThread<'_>, element: NodeRef, name: &str) -> Option<ak::Utf16String> {
+fn attribute_value(main_thread: &MainThread<'_>, element: NodeRef, name: usize) -> Option<ak::Utf16String> {
     attribute(as_element(main_thread, element), name).map(|value| value.to_utf16_string())
 }
 
-fn has_attribute(main_thread: &MainThread<'_>, element: NodeRef, name: &str) -> bool {
+fn has_attribute(main_thread: &MainThread<'_>, element: NodeRef, name: usize) -> bool {
     attribute(as_element(main_thread, element), name).is_some()
 }
 
 /// Whether `element` has the attribute `name`, and its value is `value`.
-fn attribute_is(main_thread: &MainThread<'_>, element: NodeRef, name: &str, value: &str) -> bool {
+fn attribute_is(main_thread: &MainThread<'_>, element: NodeRef, name: usize, value: &str) -> bool {
     attribute(as_element(main_thread, element), name)
         .is_some_and(|attribute| units_equal_ascii(attribute.units(), value))
 }
@@ -457,11 +457,15 @@ fn table_of_row(row: NodeRef) -> Option<NodeRef> {
 }
 
 fn column_span(main_thread: &MainThread<'_>, cell: NodeRef) -> i32 {
-    table_cell_column_span(attribute(as_element(main_thread, cell), "colspan").map(|value| value.units())) as i32
+    table_cell_column_span(
+        attribute(as_element(main_thread, cell), ak::fly_string_raw!("colspan")).map(|value| value.units()),
+    ) as i32
 }
 
 fn row_span(main_thread: &MainThread<'_>, cell: NodeRef) -> i32 {
-    table_cell_row_span(attribute(as_element(main_thread, cell), "rowspan").map(|value| value.units())) as i32
+    table_cell_row_span(
+        attribute(as_element(main_thread, cell), ak::fly_string_raw!("rowspan")).map(|value| value.units()),
+    ) as i32
 }
 
 /// The offset in the mask of the password `password` that is at `offset` in the password. The mask has one mark for
@@ -635,7 +639,7 @@ impl<'a, 'b> Build<'a, 'b> {
     fn is_aria_hidden(&self, element: NodeRef) -> bool {
         let mut node = Some(element);
         while let Some(current) = node {
-            if attribute_is(self.main_thread, current, "aria-hidden", "true") {
+            if attribute_is(self.main_thread, current, ak::fly_string_raw!("aria-hidden"), "true") {
                 return true;
             }
             node = parent_element(current);
@@ -714,7 +718,7 @@ impl<'a, 'b> Build<'a, 'b> {
         // Elements that have an explicit role or a global WAI-ARIA attribute and do not have aria-hidden set to true. (See Excluding Elements in the Accessibility Tree for additional guidance on aria-hidden.)
         // NOTE: The spec says only explicit roles count, but playing around in other browsers, this does not seem to be true in practice (for example button elements are always exposed with their implicit role if none is set)
         //       This issue https://github.com/w3c/aria/issues/1851 seeks clarification on this point
-        let not_aria_hidden = !attribute_is(self.main_thread, element, "aria-hidden", "true");
+        let not_aria_hidden = !attribute_is(self.main_thread, element, ak::fly_string_raw!("aria-hidden"), "true");
         if (role.is_some() || hooks::aria_step(self.main_thread, element, AriaStep::HasGlobalAriaAttribute) != 0)
             && not_aria_hidden
         {
@@ -858,7 +862,8 @@ impl<'a, 'b> Build<'a, 'b> {
                 //     optgroup carries.
                 if node.class_id() == NodeClassId::HTMLSelectElement {
                     let is_excluded = |build: &Self, child: NodeRef| {
-                        build.is_aria_hidden(child) || has_attribute(build.main_thread, child, "hidden")
+                        build.is_aria_hidden(child)
+                            || has_attribute(build.main_thread, child, ak::fly_string_raw!("hidden"))
                     };
                     for child in node.children() {
                         if child.class_id() == NodeClassId::HTMLOptionElement {
@@ -1976,7 +1981,7 @@ impl Build<'_, '_> {
         //     (HTMLHeadingAccessible vs. GroupPosition().level) all make. On any other role aria-level is an author
         //     error and is ignored. A treeitem's depth isn't computed from its nesting yet, as Blink's
         //     HierarchicalLevel() does.
-        let level = match attribute(as_element(self.main_thread, element), "aria-level") {
+        let level = match attribute(as_element(self.main_thread, element), ak::fly_string_raw!("aria-level")) {
             Some(level) => parse_number::<i32>(level.units()),
             // NB: A heading element without an aria-level attribute has the default level of its tag name.
             None if element.class_id() == NodeClassId::HTMLHeadingElement => {
@@ -2003,11 +2008,12 @@ impl Build<'_, '_> {
         //     the AT to judge (AXObject::LiveRegionStatus(), nsAccUtils::SetLiveContainerAttributes()), an attribute
         //     our bridges don't expose. Here the value only decides whether a change is announced, and at which
         //     priority.
-        let live = attribute(as_element(self.main_thread, element), "aria-live").and_then(|live| {
-            ["assertive", "off", "polite"]
-                .into_iter()
-                .find(|&value| units_equal_ascii(live.units(), value))
-        });
+        let live =
+            attribute(as_element(self.main_thread, element), ak::fly_string_raw!("aria-live")).and_then(|live| {
+                ["assertive", "off", "polite"]
+                    .into_iter()
+                    .find(|&value| units_equal_ascii(live.units(), value))
+            });
         // NB: ARIA 1.2 gives alert, log, and status a default aria-live in their Implicit Value for Role entries, and
         //     marquee and timer none. Blink, WebKit, and Gecko all make those two off (GetImplicitAriaLive(),
         //     defaultLiveRegionStatusForRole(), and the eOffLiveAttr rule of their role-map entries), so an update
@@ -2024,7 +2030,7 @@ impl Build<'_, '_> {
 
         // https://www.w3.org/TR/wai-aria-1.2/#aria-disabled
         if is_actually_disabled(self.main_thread, element)
-            || attribute_is(self.main_thread, element, "aria-disabled", "true")
+            || attribute_is(self.main_thread, element, ak::fly_string_raw!("aria-disabled"), "true")
         {
             fields.is_disabled = true;
         }
@@ -2135,11 +2141,15 @@ impl Build<'_, '_> {
                 if !number.is_nan() {
                     fields.details().value_numeric = Some(number);
                 }
-                let parse = |name: &str| {
+                let parse = |name: usize| {
                     attribute(as_element(self.main_thread, element), name)
                         .and_then(|value| parse_number::<f64>(value.units()))
                 };
-                let (minimum, maximum, step) = (parse("min"), parse("max"), parse("step"));
+                let (minimum, maximum, step) = (
+                    parse(ak::fly_string_raw!("min")),
+                    parse(ak::fly_string_raw!("max")),
+                    parse(ak::fly_string_raw!("step")),
+                );
                 if let Some(minimum) = minimum {
                     fields.details().value_minimum = Some(minimum);
                 }
@@ -2157,8 +2167,8 @@ impl Build<'_, '_> {
         // https://www.w3.org/TR/wai-aria-1.2/#aria-selected
         if element.class_id() == NodeClassId::HTMLOptionElement {
             fields.is_selected = option::selectedness(element);
-        } else if has_attribute(self.main_thread, element, "aria-selected") {
-            fields.is_selected = attribute_is(self.main_thread, element, "aria-selected", "true");
+        } else if has_attribute(self.main_thread, element, ak::fly_string_raw!("aria-selected")) {
+            fields.is_selected = attribute_is(self.main_thread, element, ak::fly_string_raw!("aria-selected"), "true");
         }
 
         // NB: A checkbox or radio button carries the state in the host language, which wins over aria-checked. Any
@@ -2175,25 +2185,25 @@ impl Build<'_, '_> {
             } else {
                 CHECKED_STATE_UNCHECKED
             };
-        } else if let Some(state) = self.tristate(element, "aria-checked") {
+        } else if let Some(state) = self.tristate(element, ak::fly_string_raw!("aria-checked")) {
             fields.checked_state = state;
         }
 
         if element.class_id() == NodeClassId::HTMLDetailsElement {
-            fields.expanded_state = if has_attribute(self.main_thread, element, "open") {
+            fields.expanded_state = if has_attribute(self.main_thread, element, ak::fly_string_raw!("open")) {
                 EXPANDED_STATE_EXPANDED
             } else {
                 EXPANDED_STATE_COLLAPSED
             };
-        } else if attribute_is(self.main_thread, element, "aria-expanded", "true") {
+        } else if attribute_is(self.main_thread, element, ak::fly_string_raw!("aria-expanded"), "true") {
             fields.expanded_state = EXPANDED_STATE_EXPANDED;
-        } else if attribute_is(self.main_thread, element, "aria-expanded", "false") {
+        } else if attribute_is(self.main_thread, element, ak::fly_string_raw!("aria-expanded"), "false") {
             fields.expanded_state = EXPANDED_STATE_COLLAPSED;
         }
 
         // NB: Editable/multi-line/read-only for text inputs and textareas and contenteditable.
-        let is_readonly = has_attribute(self.main_thread, element, "readonly");
-        let is_required = has_attribute(self.main_thread, element, "required");
+        let is_readonly = has_attribute(self.main_thread, element, ak::fly_string_raw!("readonly"));
+        let is_required = has_attribute(self.main_thread, element, ak::fly_string_raw!("required"));
         if let Some(input_type) = input_type {
             // NB: Only text-like inputs are "editable"; checkbox/radio/button/submit, etc., are form controls but not
             //     text-editable. AT-SPI2's EDITABLE state refers specifically to text editing.
@@ -2233,36 +2243,47 @@ impl Build<'_, '_> {
         }
 
         // NB: aria-* overrides.
-        if attribute_is(self.main_thread, element, "aria-readonly", "true") {
+        if attribute_is(self.main_thread, element, ak::fly_string_raw!("aria-readonly"), "true") {
             fields.is_read_only = true;
             fields.is_editable = false;
         }
-        if attribute_is(self.main_thread, element, "aria-required", "true") {
+        if attribute_is(self.main_thread, element, ak::fly_string_raw!("aria-required"), "true") {
             fields.is_required = true;
         }
-        if attribute_is(self.main_thread, element, "aria-multiline", "true") {
+        if attribute_is(self.main_thread, element, ak::fly_string_raw!("aria-multiline"), "true") {
             fields.is_multi_line = true;
         }
 
-        if attribute(as_element(self.main_thread, element), "aria-invalid")
-            .is_some_and(|invalid| !invalid.is_empty() && !units_equal_ascii(invalid.units(), "false"))
+        if attribute(
+            as_element(self.main_thread, element),
+            ak::fly_string_raw!("aria-invalid"),
+        )
+        .is_some_and(|invalid| !invalid.is_empty() && !units_equal_ascii(invalid.units(), "false"))
         {
             fields.is_invalid = true;
         }
 
-        if element.class_id() == NodeClassId::HTMLSelectElement && has_attribute(self.main_thread, element, "multiple")
+        if element.class_id() == NodeClassId::HTMLSelectElement
+            && has_attribute(self.main_thread, element, ak::fly_string_raw!("multiple"))
         {
             fields.is_multi_selectable = true;
         }
-        if attribute_is(self.main_thread, element, "aria-multiselectable", "true") {
+        if attribute_is(
+            self.main_thread,
+            element,
+            ak::fly_string_raw!("aria-multiselectable"),
+            "true",
+        ) {
             fields.is_multi_selectable = true;
         }
 
-        if let Some(state) = self.tristate(element, "aria-pressed") {
+        if let Some(state) = self.tristate(element, ak::fly_string_raw!("aria-pressed")) {
             fields.pressed_state = state;
         }
 
-        if let Some(accesskey) = attribute_value(self.main_thread, element, "accesskey").filter(|key| !key.is_empty()) {
+        if let Some(accesskey) =
+            attribute_value(self.main_thread, element, ak::fly_string_raw!("accesskey")).filter(|key| !key.is_empty())
+        {
             fields.details().keybinding = Some(accesskey);
         }
 
@@ -2277,7 +2298,8 @@ impl Build<'_, '_> {
         }
 
         if element.class_id() == NodeClassId::HTMLHtmlElement
-            && let Some(language) = attribute_value(self.main_thread, element, "lang").filter(|lang| !lang.is_empty())
+            && let Some(language) =
+                attribute_value(self.main_thread, element, ak::fly_string_raw!("lang")).filter(|lang| !lang.is_empty())
         {
             fields.details().language = Some(language);
         }
@@ -2287,7 +2309,7 @@ impl Build<'_, '_> {
 
     /// The state that the ARIA attribute `name` of `element` gives: "true", "false" or "mixed", as a checked or pressed
     /// state.
-    fn tristate(&self, element: NodeRef, name: &str) -> Option<u8> {
+    fn tristate(&self, element: NodeRef, name: usize) -> Option<u8> {
         let value = attribute(as_element(self.main_thread, element), name)?;
         [("true", 2), ("false", 1), ("mixed", 3)]
             .into_iter()
@@ -2331,7 +2353,7 @@ impl Build<'_, '_> {
                 }
             }
 
-            if let Some(summary) = attribute_value(main_thread, table, "summary") {
+            if let Some(summary) = attribute_value(main_thread, table, ak::fly_string_raw!("summary")) {
                 details.table_summary = Some(summary);
             }
 
@@ -2350,7 +2372,7 @@ impl Build<'_, '_> {
                     let is_th = cell
                         .element_core()
                         .is_some_and(|core| equals_ignoring_case(core.qualified_name().as_string().units(), "th"));
-                    let scope = attribute(as_element(main_thread, cell), "scope");
+                    let scope = attribute(as_element(main_thread, cell), ak::fly_string_raw!("scope"));
                     let scope_is = |value: &str| scope.is_some_and(|scope| units_equal_ascii(scope.units(), value));
                     let scope_is_empty = scope.is_none_or(|scope| scope.is_empty());
                     if is_th && (scope_is("col") || (scope_is_empty && row_index == 0)) && column_index < max_columns {
@@ -2572,8 +2594,8 @@ fn accessible_text(
         //     even though the option has no layout node. For an option with neither, accessible_name() is unreliable
         //     (the option renders only in a popup), so its label attribute or text stands in.
         NodeClassId::HTMLOptionElement => {
-            if has_attribute(main_thread, element, "aria-label")
-                || has_attribute(main_thread, element, "aria-labelledby")
+            if has_attribute(main_thread, element, ak::fly_string_raw!("aria-label"))
+                || has_attribute(main_thread, element, ak::fly_string_raw!("aria-labelledby"))
             {
                 let name;
                 (name, name_used_title) = accessible_name(main_thread, context, element, true);
@@ -2588,7 +2610,9 @@ fn accessible_text(
             }
         }
         // NB: Like an option, an optgroup only renders inside the popup, so accessible_name() comes back empty.
-        NodeClassId::HTMLOptGroupElement => attribute_value(main_thread, element, "label").unwrap_or_default(),
+        NodeClassId::HTMLOptGroupElement => {
+            attribute_value(main_thread, element, ak::fly_string_raw!("label")).unwrap_or_default()
+        }
         _ => {
             let name;
             (name, name_used_title) = accessible_name(main_thread, context, element, true);

@@ -98,7 +98,7 @@ fn preload_attribute_is_in_none_state(main_thread: &mut MainThread<'_>, element:
         .read(main_thread)
         .as_element()
         .expect("a media element is an element");
-    attribute(element, "preload")
+    attribute(element, ak::fly_string_raw!("preload"))
         .is_some_and(|preload| equals_ignoring_ascii_case(preload.units(), Utf16StringUnits::Ascii(b"none")))
 }
 
@@ -110,7 +110,7 @@ fn preload_attribute_is_in_automatic_state(main_thread: &mut MainThread<'_>, ele
         .read(main_thread)
         .as_element()
         .expect("a media element is an element");
-    attribute(element, "preload").is_some_and(|preload| {
+    attribute(element, ak::fly_string_raw!("preload")).is_some_and(|preload| {
         preload.is_empty() || equals_ignoring_ascii_case(preload.units(), Utf16StringUnits::Ascii(b"auto"))
     })
 }

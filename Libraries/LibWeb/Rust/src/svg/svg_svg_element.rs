@@ -61,7 +61,7 @@ impl Default for ActiveSvgView {
 
 /// A width or height attribute of an svg element, parsed as the CSS property of the same name, where that yields a
 /// plain <length>, the only case the natural size negotiation can use.
-fn length_attribute(element: Element<'_>, name: &str, property: u16) -> Option<(f64, u8)> {
+fn length_attribute(element: Element<'_>, name: usize, property: u16) -> Option<(f64, u8)> {
     // NB: If the `width` attribute is an empty string, WebKit and Blink treat it as 100% while Firefox does not (the
     //     spec is unclear); a percentage never contributes here either way, so nothing distinguishes it from any other
     //     non-<length> value.
@@ -138,9 +138,9 @@ pub(crate) fn attribute_change_steps(
 
 fn fallback_view_box_for_svg_as_image(main_thread: &MainThread<'_>, svg: NodeRef) -> Option<FfiSvgViewBox> {
     let element = as_element(main_thread, svg);
-    let width = length_attribute(element, "width", property_id::WIDTH)
+    let width = length_attribute(element, ak::fly_string_raw!("width"), property_id::WIDTH)
         .and_then(|length| document_length_to_px(svg.document(), length))?;
-    let height = length_attribute(element, "height", property_id::HEIGHT)
+    let height = length_attribute(element, ak::fly_string_raw!("height"), property_id::HEIGHT)
         .and_then(|length| document_length_to_px(svg.document(), length))?;
     (width > 0.0 && height > 0.0).then_some(FfiSvgViewBox {
         min_x: 0.0,
@@ -216,8 +216,12 @@ pub(crate) fn write_viewport_facts(main_thread: &MainThread<'_>, element: NodeRe
         })
     };
     let svg = as_element(main_thread, element);
-    facts.natural_width = to_ffi_length(length_attribute(svg, "width", property_id::WIDTH));
-    facts.natural_height = to_ffi_length(length_attribute(svg, "height", property_id::HEIGHT));
+    facts.natural_width = to_ffi_length(length_attribute(svg, ak::fly_string_raw!("width"), property_id::WIDTH));
+    facts.natural_height = to_ffi_length(length_attribute(
+        svg,
+        ak::fly_string_raw!("height"),
+        property_id::HEIGHT,
+    ));
     if let Some((numerator, denominator)) = view_box_natural_aspect_ratio(main_thread, element) {
         facts.has_view_box_aspect_ratio = true;
         facts.view_box_aspect_ratio_numerator = numerator;

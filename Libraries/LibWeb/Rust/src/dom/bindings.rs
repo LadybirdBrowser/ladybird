@@ -3683,7 +3683,7 @@ pub fn set_tab_index(cx: impl OnMainThread, this: &NodeCell, value: i32) {
     // NB: The tabIndex IDL attribute reflects the tabindex content attribute.
     let (mut main_thread, element) = main_thread_and_node(cx, this);
     let value = ak::Utf16String::from_ascii(value.to_string().as_bytes());
-    html_element::set_attribute_value(&mut main_thread, element, "tabindex", value);
+    html_element::set_attribute_value(&mut main_thread, element, ak::fly_string_raw!("tabindex"), value);
 }
 
 /// A part of the qualified name of an element that an attribute of Element returns.
@@ -5008,15 +5008,30 @@ pub unsafe fn create_cue_fragment(cx: impl OnMainThread, document: &NodeCell, no
                     let element = create_element_in_html_namespace(main_thread, document_node, &local_name);
                     match kind {
                         CueNodeKind::Voice => {
-                            html_element::set_attribute_value(main_thread, element, "title", node.value);
+                            html_element::set_attribute_value(
+                                main_thread,
+                                element,
+                                ak::fly_string_raw!("title"),
+                                node.value,
+                            );
                         }
                         CueNodeKind::Language => {
-                            html_element::set_attribute_value(main_thread, element, "lang", node.value);
+                            html_element::set_attribute_value(
+                                main_thread,
+                                element,
+                                ak::fly_string_raw!("lang"),
+                                node.value,
+                            );
                         }
                         _ => {}
                     }
                     if !node.classes.is_empty() {
-                        html_element::set_attribute_value(main_thread, element, "class", node.classes);
+                        html_element::set_attribute_value(
+                            main_thread,
+                            element,
+                            ak::fly_string_raw!("class"),
+                            node.classes,
+                        );
                     }
                     element
                 }

@@ -186,7 +186,8 @@ pub(crate) fn is_submit_button(main_thread: &MainThread<'_>, element: NodeRef) -
                 // FIXME: Check that the parent node is not a select element.
                 BUTTON_TYPE_STATE_AUTO => {
                     let button = as_element(main_thread, element);
-                    !has_attribute(button, "command") && !has_attribute(button, "commandfor")
+                    !has_attribute(button, ak::fly_string_raw!("command"))
+                        && !has_attribute(button, ak::fly_string_raw!("commandfor"))
                 }
                 // - the type attribute is in the Submit Button state.
                 BUTTON_TYPE_STATE_SUBMIT => true,
@@ -203,7 +204,7 @@ fn has_disabled_attribute(main_thread: &MainThread<'_>, element: NodeRef) -> boo
     element
         .read(main_thread)
         .as_element()
-        .is_some_and(|element| has_attribute(element, "disabled"))
+        .is_some_and(|element| has_attribute(element, ak::fly_string_raw!("disabled")))
 }
 
 /// Whether `element` is a descendant of a fieldset element whose disabled attribute is specified, and is not a

@@ -449,14 +449,14 @@ fn should_fetch_and_process_resource_type(relationship: u8) -> bool {
 
 /// The value of the attribute of `link` whose qualified name is `name`, as getting it by name finds it, or the empty
 /// string where it has none.
-fn attribute_value(main_thread: &MainThread<'_>, link: NodeRef, name: &str) -> ak::Utf16String {
+fn attribute_value(main_thread: &MainThread<'_>, link: NodeRef, name: usize) -> ak::Utf16String {
     let element = as_element(main_thread, link);
     attribute(element, name).map_or_else(ak::Utf16String::default, StringField::to_utf16_string)
 }
 
 /// Whether the value of the attribute of `link` whose qualified name is `name`, or the empty string where it has none,
 /// is the empty string.
-fn attribute_is_empty(main_thread: &MainThread<'_>, link: NodeRef, name: &str) -> bool {
+fn attribute_is_empty(main_thread: &MainThread<'_>, link: NodeRef, name: usize) -> bool {
     let element = as_element(main_thread, link);
     attribute(element, name).is_none_or(StringField::is_empty)
 }
@@ -464,7 +464,7 @@ fn attribute_is_empty(main_thread: &MainThread<'_>, link: NodeRef, name: &str) -
 /// Whether the media attribute of `link` matches the environment, where the empty string stands for an absent one.
 /// https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#matches-the-environment
 fn media_attribute_matches_environment(main_thread: &mut MainThread<'_>, link: NodeRef) -> bool {
-    let media = attribute_value(main_thread, link, "media");
+    let media = attribute_value(main_thread, link, ak::fly_string_raw!("media"));
     hooks::image_step(
         main_thread,
         link,
@@ -750,8 +750,8 @@ fn default_fetch_and_process_the_linked_resource(
     // https://html.spec.whatwg.org/multipage/semantics.html#the-link-element:attr-link-href-4
     // If both the href and imagesrcset attributes are absent, then the element does not define a link.
     // FIXME: Support imagesrcset attribute
-    let defines_no_link = attribute(element, "href").is_none()
-        || attribute_in_no_namespace(element, "href").is_none_or(StringField::is_empty);
+    let defines_no_link = attribute(element, ak::fly_string_raw!("href")).is_none()
+        || attribute_in_no_namespace(element, ak::fly_string_raw!("href")).is_none_or(StringField::is_empty);
 
     // https://html.spec.whatwg.org/multipage/links.html#link-type-stylesheet:linked-resource-fetch-setup-steps
     // https://html.spec.whatwg.org/multipage/semantics.html#processing-the-type-attribute
@@ -762,7 +762,9 @@ fn default_fetch_and_process_the_linked_resource(
     //     nothing, and which end the same way where the request is null.
     let is_unsupported_style_sheet = relationship & LINK_TYPE_ICON == 0
         && relationship & LINK_TYPE_STYLESHEET != 0
-        && !is_supported_style_sheet_type_attribute(attribute_in_no_namespace(element, "type").map(StringField::units));
+        && !is_supported_style_sheet_type_attribute(
+            attribute_in_no_namespace(element, ak::fly_string_raw!("type")).map(StringField::units),
+        );
 
     if defines_no_link || is_unsupported_style_sheet {
         // AD-HOC: The style sheet of an earlier fetch no longer applies.
@@ -804,14 +806,16 @@ fn fetch_and_process_the_linked_modulepreload_resource(
     }
 
     // 1. If el's href attribute's value is the empty string, then return.
-    if attribute_is_empty(main_thread, link, "href") {
+    if attribute_is_empty(main_thread, link, ak::fly_string_raw!("href")) {
         return (LinkStep::FetchNothing, 0);
     }
 
     // 2. Let destination be the current state of el's as attribute, or "script" if it is in no state.
     let destination = {
         let element = as_element(main_thread, link);
-        module_preload_destination(attribute(element, "as").map_or(Utf16StringUnits::Ascii(&[]), StringField::units))
+        module_preload_destination(
+            attribute(element, ak::fly_string_raw!("as")).map_or(Utf16StringUnits::Ascii(&[]), StringField::units),
+        )
     };
 
     // 3. If destination is not a module preload destination, then queue an element task on the networking task source
@@ -831,7 +835,7 @@ fn fetch_and_process_the_linked_prefetch_resource(
     link: NodeRef,
 ) -> (LinkStep, usize) {
     // 1. If el's href attribute's value is the empty string, then return.
-    if attribute_is_empty(main_thread, link, "href") {
+    if attribute_is_empty(main_thread, link, ak::fly_string_raw!("href")) {
         return (LinkStep::FetchNothing, 0);
     }
 

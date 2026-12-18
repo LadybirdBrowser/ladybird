@@ -60,12 +60,12 @@ pub fn urls_of_dragged_node(cx: impl OnMainThread, node: &NodeCell) -> Vec<ak::U
         // If the node is an a element with an href attribute
         //     Add to urls the result of encoding-parsing-and-serializing a URL given the element's href content
         //     attribute's value, relative to the element's node document.
-        "href"
+        ak::fly_string_raw!("href")
     } else if class_id.is_a(NodeClassId::HTMLImageElement) {
         // If the node is an img element with a src attribute
         //     Add to urls the result of encoding-parsing-and-serializing a URL given the element's src content
         //     attribute's value, relative to the element's node document.
-        "src"
+        ak::fly_string_raw!("src")
     } else {
         return Vec::new();
     };

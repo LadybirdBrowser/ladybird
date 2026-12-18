@@ -75,21 +75,27 @@ unsafe extern "C" {
 }
 
 /// Attributes whose text is translated.
-const TRANSLATED_ATTRIBUTES: [&str; 9] = [
-    "title",
-    "alt",
-    "placeholder",
-    "value",
-    "aria-label",
-    "aria-description",
-    "aria-placeholder",
-    "aria-roledescription",
-    "aria-valuetext",
+const TRANSLATED_ATTRIBUTES: [usize; 9] = [
+    ak::fly_string_raw!("title"),
+    ak::fly_string_raw!("alt"),
+    ak::fly_string_raw!("placeholder"),
+    ak::fly_string_raw!("value"),
+    ak::fly_string_raw!("aria-label"),
+    ak::fly_string_raw!("aria-description"),
+    ak::fly_string_raw!("aria-placeholder"),
+    ak::fly_string_raw!("aria-roledescription"),
+    ak::fly_string_raw!("aria-valuetext"),
 ];
 
 /// Attributes whose change can decide whether, or how, an element's text is translated.
-const ATTRIBUTES_THAT_CHANGE_TRANSLATION: [&str; 6] =
-    ["class", "contenteditable", "hidden", "lang", "style", "translate"];
+const ATTRIBUTES_THAT_CHANGE_TRANSLATION: [usize; 6] = [
+    ak::fly_string_raw!("class"),
+    ak::fly_string_raw!("contenteditable"),
+    ak::fly_string_raw!("hidden"),
+    ak::fly_string_raw!("lang"),
+    ak::fly_string_raw!("style"),
+    ak::fly_string_raw!("translate"),
+];
 
 /// Content that's never shown as text, or that isn't text at all, e.g. a script or an image.
 const UNTRANSLATABLE_TAGS: [&str; 27] = [
@@ -374,7 +380,7 @@ fn is_text(node: NodeRef) -> bool {
     node.class_id().is_a(NodeClassId::Text)
 }
 
-fn attribute_value(main_thread: &MainThread<'_>, element: NodeRef, name: &str) -> Option<ak::Utf16String> {
+fn attribute_value(main_thread: &MainThread<'_>, element: NodeRef, name: usize) -> Option<ak::Utf16String> {
     attribute(as_element(main_thread, element), name).map(|value| value.to_utf16_string())
 }
 
@@ -384,16 +390,18 @@ fn text_data(main_thread: &MainThread<'_>, text: NodeRef) -> ak::Utf16String {
 
 fn is_attribute_translated(main_thread: &MainThread<'_>, element: NodeRef, index: usize) -> bool {
     match TRANSLATED_ATTRIBUTES[index] {
-        "alt" => is_html_element_named(element, &["img", "area", "input"]),
-        "placeholder" => is_html_element_named(element, &["input", "textarea"]),
-        "value" => {
+        ak::fly_string_raw!("alt") => is_html_element_named(element, &["img", "area", "input"]),
+        ak::fly_string_raw!("placeholder") => is_html_element_named(element, &["input", "textarea"]),
+        ak::fly_string_raw!("value") => {
             if !element.class_id().is_a(NodeClassId::HTMLInputElement) {
                 return false;
             }
             match type_state(element) {
                 INPUT_TYPE_STATE_BUTTON | INPUT_TYPE_STATE_RESET_BUTTON => true,
                 // A named submit button's value is submitted with its form, which translating it would change.
-                INPUT_TYPE_STATE_SUBMIT_BUTTON => !has_attribute(as_element(main_thread, element), "name"),
+                INPUT_TYPE_STATE_SUBMIT_BUTTON => {
+                    !has_attribute(as_element(main_thread, element), ak::fly_string_raw!("name"))
+                }
                 _ => false,
             }
         }
@@ -566,7 +574,7 @@ impl DocumentTranslator {
         // Text marked as being in another language isn't the page's language, so the translation can't translate it. The
         // root's language isn't trusted for this, since the page's text may say otherwise.
         if Some(element) != document_element(element.document())
-            && let Some(language) = attribute(as_element(main_thread, element), "lang")
+            && let Some(language) = attribute(as_element(main_thread, element), ak::fly_string_raw!("lang"))
             && !language.is_empty()
         {
             let languages = self.languages.borrow();
@@ -748,7 +756,7 @@ impl DocumentTranslator {
             if !is_attribute_translated(main_thread, element, index) {
                 continue;
             }
-            let Some(value) = attribute_value(main_thread, element, name) else {
+            let Some(value) = attribute_value(main_thread, element, *name) else {
                 continue;
             };
             if !has_translatable_text(value.as_units()) {
@@ -982,8 +990,8 @@ impl DocumentTranslator {
                 {
                     return;
                 }
-                let name = ak::Utf16FlyString::from_utf8(TRANSLATED_ATTRIBUTES[index]);
-                set_an_attribute_value(main_thread, element, name.raw_identity(), translated_text.clone(), 0, 0);
+                let name = TRANSLATED_ATTRIBUTES[index];
+                set_an_attribute_value(main_thread, element, name, translated_text.clone(), 0, 0);
                 let id = unique_id(main_thread, element);
                 self.written_attributes
                     .borrow_mut()
@@ -1004,7 +1012,7 @@ impl DocumentTranslator {
                     return;
                 }
                 // An option without a value submits its text, so the text it had is kept as its value.
-                if !has_attribute(as_element(main_thread, element), "value") {
+                if !has_attribute(as_element(main_thread, element), ak::fly_string_raw!("value")) {
                     let value = ak::fly_string!("value");
                     set_an_attribute_value(
                         main_thread,
@@ -1386,9 +1394,7 @@ impl DocumentTranslator {
 
         match facts.record_type {
             MutationRecordType::Attributes => {
-                // SAFETY: The facts hold the name for the call.
-                let name = (facts.name != 0).then(|| unsafe { BorrowedString::from_raw(facts.name) });
-                let is_named = |candidate: &&str| name.is_some_and(|name| units_equal_ascii(name.units(), candidate));
+                let is_named = |&candidate: &usize| facts.name == candidate;
                 if !TRANSLATED_ATTRIBUTES.iter().any(is_named)
                     && !ATTRIBUTES_THAT_CHANGE_TRANSLATION.iter().any(is_named)
                 {
@@ -1401,7 +1407,7 @@ impl DocumentTranslator {
                 //               scroll, and scanning the whole page again for each change would be costly. So a class
                 //               change counts only if it marks text as not to be translated, or stops marking it, and a
                 //               change of the root's or the body's style counts not at all.
-                if is_named(&"class") {
+                if is_named(&ak::fly_string_raw!("class")) {
                     // SAFETY: The facts hold the old value for the call.
                     let old_value =
                         (!facts.old_value_is_null).then(|| unsafe { BorrowedString::from_raw(facts.old_value) });
@@ -1417,7 +1423,7 @@ impl DocumentTranslator {
                     }
                 }
                 let document = target.document();
-                if (is_named(&"style") || is_named(&"hidden"))
+                if (is_named(&ak::fly_string_raw!("style")) || is_named(&ak::fly_string_raw!("hidden")))
                     && (Some(target) == document_element(document) || Some(target) == body_element(document))
                 {
                     return;

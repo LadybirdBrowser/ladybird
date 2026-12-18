@@ -74,11 +74,11 @@ impl Command {
     }
 }
 
-fn has_attribute(main_thread: &MainThread<'_>, element: NodeRef, name: &str) -> bool {
+fn has_attribute(main_thread: &MainThread<'_>, element: NodeRef, name: usize) -> bool {
     attribute(as_element(main_thread, element), name).is_some()
 }
 
-fn attribute_value(main_thread: &MainThread<'_>, element: NodeRef, name: &str) -> Option<ak::Utf16String> {
+fn attribute_value(main_thread: &MainThread<'_>, element: NodeRef, name: usize) -> Option<ak::Utf16String> {
     attribute(as_element(main_thread, element), name).map(|value| value.to_utf16_string())
 }
 
@@ -99,7 +99,9 @@ pub(crate) fn is_indentation_element(main_thread: &mut MainThread<'_>, node: Nod
     }
 
     // or a div that has a style attribute that sets "margin" or some subproperty of it.
-    if !node.class_id().is_a(NodeClassId::HTMLDivElement) || !has_attribute(main_thread, node, "style") {
+    if !node.class_id().is_a(NodeClassId::HTMLDivElement)
+        || !has_attribute(main_thread, node, ak::fly_string_raw!("style"))
+    {
         return false;
     }
     hooks::inline_style_declarations(main_thread, node).is_some_and(|block| {
@@ -182,7 +184,8 @@ pub(crate) fn is_simple_modifiable_element(main_thread: &mut MainThread<'_>, nod
             return true;
         }
 
-        if attribute_count == 1 && has_attribute(main_thread, node, "style") && sets_no_properties {
+        if attribute_count == 1 && has_attribute(main_thread, node, ak::fly_string_raw!("style")) && sets_no_properties
+        {
             return true;
         }
     }
@@ -193,15 +196,21 @@ pub(crate) fn is_simple_modifiable_element(main_thread: &mut MainThread<'_>, nod
     }
 
     // * It is an a element with exactly one attribute, which is href.
-    if node.class_id().is_a(NodeClassId::HTMLAnchorElement) && has_attribute(main_thread, node, "href") {
+    if node.class_id().is_a(NodeClassId::HTMLAnchorElement)
+        && has_attribute(main_thread, node, ak::fly_string_raw!("href"))
+    {
         return true;
     }
 
     // * It is a font element with exactly one attribute, which is either color, face, or size.
     if node.class_id().is_a(NodeClassId::HTMLFontElement)
-        && ["color", "face", "size"]
-            .into_iter()
-            .any(|name| has_attribute(main_thread, node, name))
+        && [
+            ak::fly_string_raw!("color"),
+            ak::fly_string_raw!("face"),
+            ak::fly_string_raw!("size"),
+        ]
+        .into_iter()
+        .any(|name| has_attribute(main_thread, node, name))
     {
         return true;
     }
@@ -210,7 +219,7 @@ pub(crate) fn is_simple_modifiable_element(main_thread: &mut MainThread<'_>, nod
     let Some(block) = block.filter(|block| declaration_count(block) == 1) else {
         return false;
     };
-    if !has_attribute(main_thread, node, "style") {
+    if !has_attribute(main_thread, node, ak::fly_string_raw!("style")) {
         return false;
     }
 
@@ -268,7 +277,7 @@ pub(crate) fn specified_command_value(
     if matches!(command, Command::CreateLink | Command::Unlink) {
         // 1. If element is an a element and has an href attribute, return the value of that attribute.
         // 2. Return null.
-        return attribute_value(main_thread, element, "href");
+        return attribute_value(main_thread, element, ak::fly_string_raw!("href"));
     }
 
     // 3. If command is "subscript" or "superscript":
@@ -370,11 +379,12 @@ pub(crate) fn effective_command_value(
         // 1. While node is not null, and is not an a element that has an href attribute, set node to its parent.
         // 2. If node is null, return null.
         let anchor = node.inclusive_ancestors().find(|node| {
-            node.class_id().is_a(NodeClassId::HTMLAnchorElement) && has_attribute(main_thread, *node, "href")
+            node.class_id().is_a(NodeClassId::HTMLAnchorElement)
+                && has_attribute(main_thread, *node, ak::fly_string_raw!("href"))
         })?;
 
         // 3. Return the value of node's href attribute.
-        return attribute_value(main_thread, anchor, "href");
+        return attribute_value(main_thread, anchor, ak::fly_string_raw!("href"));
     }
 
     // 4. If command is "backColor" or "hiliteColor":

@@ -646,12 +646,12 @@ pub(crate) fn initialize_a_css_style_sheet(
     let sheet = &*entry;
     let element = as_element(&main_thread, owner_node);
     let title = if is_in_a_document_tree(owner_node) {
-        attribute(element, "title").map(StringField::to_utf16_string)
+        attribute(element, ak::fly_string_raw!("title")).map(StringField::to_utf16_string)
     } else {
         None
     };
     sheet.engine.owner_node.set(Some(owner_node.pointer()));
-    let media = attribute(element, "media");
+    let media = attribute(element, ak::fly_string_raw!("media"));
     sheet
         .media()
         .set_media_text(media.map_or(ak::Utf16StringUnits::Ascii(&[]), StringField::units));

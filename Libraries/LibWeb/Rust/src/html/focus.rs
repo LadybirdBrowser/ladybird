@@ -130,7 +130,7 @@ pub enum SelectionMechanism {
 }
 
 /// Whether `element`, an element, has an attribute whose qualified name is `name`.
-fn has_attribute(main_thread: &MainThread<'_>, element: NodeRef, name: &str) -> bool {
+fn has_attribute(main_thread: &MainThread<'_>, element: NodeRef, name: usize) -> bool {
     let element = as_element(main_thread, element);
     attribute(element, name).is_some()
 }
@@ -261,7 +261,7 @@ fn autofocus_delegate(
         next = descendant.next_in_subtree(focus_target);
 
         // 1. If descendant does not have an autofocus content attribute, then continue.
-        if !descendant.is_element() || !has_attribute(main_thread, descendant, "autofocus") {
+        if !descendant.is_element() || !has_attribute(main_thread, descendant, ak::fly_string_raw!("autofocus")) {
             continue;
         }
 
@@ -449,7 +449,7 @@ pub(crate) fn run_dialog_focusing_steps(main_thread: &mut MainThread<'_>, subjec
     // 3. If subject has the autofocus attribute, then set control to subject.
     // 4. If control is null, then set control to the focus delegate of subject.
     // 5. If control is null, then set control to subject.
-    let control = if has_attribute(main_thread, subject, "autofocus") {
+    let control = if has_attribute(main_thread, subject, ak::fly_string_raw!("autofocus")) {
         subject
     } else {
         focus_delegate(main_thread, subject, FocusTrigger::Other).unwrap_or(subject)
@@ -476,7 +476,7 @@ pub(crate) fn run_popover_focusing_steps(main_thread: &mut MainThread<'_>, subje
 
     // 3. If subject has the autofocus attribute, then let control be subject.
     // 4. Otherwise, let control be the autofocus delegate for subject given "other".
-    let control = if has_attribute(main_thread, subject, "autofocus") {
+    let control = if has_attribute(main_thread, subject, ak::fly_string_raw!("autofocus")) {
         Some(subject)
     } else {
         autofocus_delegate(main_thread, subject, FocusTrigger::Other)
@@ -688,7 +688,7 @@ fn is_sequential_focus_navigation_focusable_area(main_thread: &mut MainThread<'_
 /// https://html.spec.whatwg.org/multipage/interaction.html#tabindex-value
 pub(crate) fn tabindex_value(main_thread: &MainThread<'_>, element: NodeRef) -> Option<i32> {
     let element = as_element(main_thread, element);
-    parse_integer_units(attribute(element, "tabindex")?.units())
+    parse_integer_units(attribute(element, ak::fly_string_raw!("tabindex"))?.units())
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#dom-tabindex

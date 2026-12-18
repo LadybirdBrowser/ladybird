@@ -27,7 +27,8 @@ pub(crate) const MEET: u8 = 0;
 
 /// The value of the ‘viewBox’ attribute of `element`, where it is present and valid.
 pub(crate) fn view_box_attribute(element: Element<'_>) -> Option<FfiSvgViewBox> {
-    let [min_x, min_y, width, height] = parse_svg_view_box(attribute_in_no_namespace(element, "viewBox")?.units())?;
+    let [min_x, min_y, width, height] =
+        parse_svg_view_box(attribute_in_no_namespace(element, ak::fly_string_raw!("viewBox"))?.units())?;
     Some(FfiSvgViewBox {
         min_x,
         min_y,
@@ -39,7 +40,7 @@ pub(crate) fn view_box_attribute(element: Element<'_>) -> Option<FfiSvgViewBox> 
 /// The alignment and meet-or-slice value of the ‘preserveAspectRatio’ attribute of `element`, or those of its initial
 /// value, "xMidYMid meet", where it is not present or invalid.
 fn preserve_aspect_ratio_attribute(element: Element<'_>) -> (u8, u8) {
-    attribute_in_no_namespace(element, "preserveAspectRatio")
+    attribute_in_no_namespace(element, ak::fly_string_raw!("preserveAspectRatio"))
         .and_then(|value| parse_svg_preserve_aspect_ratio(value.units()))
         .unwrap_or((ALIGN_X_MID_Y_MID, MEET))
 }

@@ -322,7 +322,8 @@ fn for_each_accepted_file_type(
     input: NodeRef,
     mut push: impl FnMut(AcceptedFileType, Option<ak::Utf16String>),
 ) {
-    let Some(accept) = attribute(as_element(main_thread, input), "accept").map(|accept| accept.to_utf16_string())
+    let Some(accept) =
+        attribute(as_element(main_thread, input), ak::fly_string_raw!("accept")).map(|accept| accept.to_utf16_string())
     else {
         return;
     };

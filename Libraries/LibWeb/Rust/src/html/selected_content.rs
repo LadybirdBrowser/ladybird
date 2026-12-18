@@ -51,7 +51,7 @@ fn set_disabled(selectedcontent: NodeRef, disabled: bool) {
 
 fn has_multiple(main_thread: &MainThread<'_>, select: NodeRef) -> bool {
     let element = as_element(main_thread, select);
-    has_attribute(element, "multiple")
+    has_attribute(element, ak::fly_string_raw!("multiple"))
 }
 
 /// The post-connection steps of selectedcontent elements.

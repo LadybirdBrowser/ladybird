@@ -64,31 +64,32 @@ fn attribute_fields(element: Element<'_>) -> impl Iterator<Item = (usize, &Strin
         .map(|attribute| (attribute.name().as_string().raw_identity(), attribute.value()))
 }
 
-/// The value of the first attribute of `element` whose qualified name is `name`, which is in ASCII lowercase, as
-/// getting an attribute by name finds it.
+/// The value of the first attribute of `element` whose qualified name is `name`, the raw word of an interned name in
+/// ASCII lowercase, as getting an attribute by name finds it.
 /// https://dom.spec.whatwg.org/#concept-element-attributes-get-by-name
-pub(crate) fn attribute<'a>(element: Element<'a>, name: &str) -> Option<&'a StringField> {
+pub(crate) fn attribute(element: Element<'_>, name: usize) -> Option<&StringField> {
     element
         .attributes()
         .iter()
-        .find(|attribute| units_equal_ascii(attribute.name().as_string().units(), name))
+        .find(|attribute| attribute.name().as_string().raw_identity() == name)
         .map(|attribute| attribute.value())
 }
 
-pub(crate) fn has_attribute(element: Element<'_>, name: &str) -> bool {
+/// Whether `element` has an attribute whose qualified name is `name`, the raw word of an interned name in ASCII
+/// lowercase.
+pub(crate) fn has_attribute(element: Element<'_>, name: usize) -> bool {
     attribute(element, name).is_some()
 }
 
-/// The value of the attribute of `element` in no namespace whose local name is `local_name`, as getting an attribute
-/// by namespace and local name finds it.
+/// The value of the attribute of `element` in no namespace whose local name is `local_name`, the raw word of an
+/// interned name, as getting an attribute by namespace and local name finds it.
 /// https://dom.spec.whatwg.org/#concept-element-attributes-get-by-namespace
-pub(crate) fn attribute_in_no_namespace<'a>(element: Element<'a>, local_name: &str) -> Option<&'a StringField> {
+pub(crate) fn attribute_in_no_namespace(element: Element<'_>, local_name: usize) -> Option<&StringField> {
     element
         .attributes()
         .iter()
         .find(|attribute| {
-            attribute.name().namespace().is_none()
-                && units_equal_ascii(attribute.name().local_name().units(), local_name)
+            attribute.name().namespace().is_none() && attribute.name().local_name().raw_identity() == local_name
         })
         .map(|attribute| attribute.value())
 }
@@ -400,7 +401,8 @@ pub(crate) const HR: ElementSteps = ElementSteps {
 };
 
 fn hr_presentational_hints(element: Element<'_>, hints: &mut PresentationalHints) {
-    let has_color_or_noshade = has_attribute(element, "color") || has_attribute(element, "noshade");
+    let has_color_or_noshade =
+        has_attribute(element, ak::fly_string_raw!("color")) || has_attribute(element, ak::fly_string_raw!("noshade"));
     for (name, value) in attributes(element) {
         // https://html.spec.whatwg.org/multipage/rendering.html#the-hr-element-2
         if name == ak::fly_string_raw!("color") || name == ak::fly_string_raw!("noshade") {
@@ -548,7 +550,9 @@ fn li_presentational_hints(element: Element<'_>, hints: &mut PresentationalHints
     // for parsing integers doesn't generate an error, the user agent is expected to use the parsed
     // value value as a presentational hint for the 'counter-set' property of the form
     // list-item value."
-    if let Some(value) = attribute(element, "value").and_then(|value| parse_integer(&code_units(value.units()))) {
+    if let Some(value) =
+        attribute(element, ak::fly_string_raw!("value")).and_then(|value| parse_integer(&code_units(value.units())))
+    {
         hints.set(property_id::COUNTER_SET, list_item_counter_value(false, Some(value)));
     }
 
@@ -603,8 +607,9 @@ fn olist_presentational_hints(element: Element<'_>, hints: &mut PresentationalHi
     // 4. Otherwise:
     //    1. If value is an integer, then decrement value by 1 and return list-item value.
     //    2. Otherwise, there is no presentational hint."
-    let parsed_start = attribute(element, "start").and_then(|start| parse_integer(&code_units(start.units())));
-    if has_attribute(element, "reversed") {
+    let parsed_start =
+        attribute(element, ak::fly_string_raw!("start")).and_then(|start| parse_integer(&code_units(start.units())));
+    if has_attribute(element, ak::fly_string_raw!("reversed")) {
         hints.set(
             property_id::COUNTER_RESET,
             list_item_counter_value(true, parsed_start.map(|start| start.saturating_add(1))),
@@ -718,7 +723,7 @@ fn text_area_presentational_hints(element: Element<'_>, hints: &mut Presentation
     // For historical reasons, if the element has a wrap attribute whose value is an ASCII case-insensitive match
     // for the string "off", then the user agent is expected to treat the attribute as a presentational hint setting
     // the element's 'white-space' property to 'pre'.
-    if attribute(element, "wrap").is_some_and(|wrap| equals_ignoring_case(wrap.units(), "off")) {
+    if attribute(element, ak::fly_string_raw!("wrap")).is_some_and(|wrap| equals_ignoring_case(wrap.units(), "off")) {
         let pre = b"pre".map(u16::from);
         let value = parse_attribute_as_css_value(in_quirks_mode(element), false, property_id::WHITE_SPACE, &pre)
             .expect("pre is a valid white-space value");
@@ -797,7 +802,7 @@ pub(crate) fn image_list_value(url: &ak::Utf16String) -> StyleValueArc {
 /// The pixel length that the attribute of `element` named `name` maps to, if it has one whose value parses as a
 /// non-negative integer.
 /// https://html.spec.whatwg.org/multipage/rendering.html#maps-to-the-pixel-length-property
-pub(crate) fn pixel_length_value(element: Element<'_>, name: &str) -> Option<StyleValueArc> {
+pub(crate) fn pixel_length_value(element: Element<'_>, name: usize) -> Option<StyleValueArc> {
     let value = parse_non_negative_integer(&code_units(attribute(element, name)?.units()))?;
     Some(px_value(f64::from(value)))
 }
@@ -891,7 +896,7 @@ fn table_child_align_hint(hints: &mut PresentationalHints, value: Utf16StringUni
 
 /// The border of a table, which its border attribute gives, or zero.
 fn table_border(table: Element<'_>) -> u32 {
-    attribute(table, "border")
+    attribute(table, ak::fly_string_raw!("border"))
         .and_then(|border| parse_non_negative_integer(&code_units(border.units())))
         .unwrap_or(0)
 }
@@ -1103,7 +1108,7 @@ fn table_cell_presentational_hints(element: Element<'_>, hints: &mut Presentatio
     // corresponding to the table element.
     // INTEROP: The value is parsed with the rules for parsing integers, and one that is negative or does not parse is
     //          taken as zero, as other browsers do for a value that is not empty.
-    if let Some(cellpadding) = attribute(table, "cellpadding") {
+    if let Some(cellpadding) = attribute(table, ak::fly_string_raw!("cellpadding")) {
         let padding = parse_integer(&code_units(cellpadding.units())).unwrap_or(0).max(0);
         let padding = px_value(f64::from(padding));
         for property in [
@@ -1206,15 +1211,30 @@ fn body_presentational_hints(element: Element<'_>, hints: &mut PresentationalHin
     // NB: The default of 8px is the margin of the user agent style sheet.
     // AD-HOC: The container of the navigable is taken as the container frame element, whatever element it is.
     for (property, body_attribute, other_body_attribute, container_attribute) in [
-        (property_id::MARGIN_TOP, "marginheight", "topmargin", "marginheight"),
+        (
+            property_id::MARGIN_TOP,
+            ak::fly_string_raw!("marginheight"),
+            ak::fly_string_raw!("topmargin"),
+            ak::fly_string_raw!("marginheight"),
+        ),
         (
             property_id::MARGIN_BOTTOM,
-            "marginheight",
-            "bottommargin",
-            "marginheight",
+            ak::fly_string_raw!("marginheight"),
+            ak::fly_string_raw!("bottommargin"),
+            ak::fly_string_raw!("marginheight"),
         ),
-        (property_id::MARGIN_LEFT, "marginwidth", "leftmargin", "marginwidth"),
-        (property_id::MARGIN_RIGHT, "marginwidth", "rightmargin", "marginwidth"),
+        (
+            property_id::MARGIN_LEFT,
+            ak::fly_string_raw!("marginwidth"),
+            ak::fly_string_raw!("leftmargin"),
+            ak::fly_string_raw!("marginwidth"),
+        ),
+        (
+            property_id::MARGIN_RIGHT,
+            ak::fly_string_raw!("marginwidth"),
+            ak::fly_string_raw!("rightmargin"),
+            ak::fly_string_raw!("marginwidth"),
+        ),
     ] {
         match attribute(element, body_attribute).or_else(|| attribute(element, other_body_attribute)) {
             Some(value) => {
@@ -1331,7 +1351,8 @@ const IMAGE_BUTTON_ATTRIBUTES: &[usize] = &[
 /// Whether `input`, an input element, is in the Image Button state, as its type attribute says.
 /// https://html.spec.whatwg.org/multipage/input.html#image-button-state-(type=image)
 fn is_image_button(input: Element<'_>) -> bool {
-    attribute_in_no_namespace(input, "type").is_some_and(|value| equals_ignoring_case(value.units(), "image"))
+    attribute_in_no_namespace(input, ak::fly_string_raw!("type"))
+        .is_some_and(|value| equals_ignoring_case(value.units(), "image"))
 }
 
 pub(crate) const INPUT: ElementSteps = ElementSteps {
@@ -1384,7 +1405,7 @@ pub(crate) const IFRAME: ElementSteps = ElementSteps {
 };
 
 fn iframe_presentational_hints(element: Element<'_>, hints: &mut PresentationalHints) {
-    if let Some(align) = attribute(element, "align") {
+    if let Some(align) = attribute(element, ak::fly_string_raw!("align")) {
         embedded_content_align_hint(hints, align.units());
     }
 
@@ -1392,7 +1413,7 @@ fn iframe_presentational_hints(element: Element<'_>, hints: &mut PresentationalH
     // When an iframe element has a frameborder attribute whose value, when parsed using the rules for parsing integers,
     // is zero or an error, the user agent is expected to have presentational hints setting the element's
     // 'border-top-width', 'border-right-width', 'border-bottom-width', and 'border-left-width' properties to zero.
-    if let Some(frameborder) = attribute(element, "frameborder")
+    if let Some(frameborder) = attribute(element, ak::fly_string_raw!("frameborder"))
         && parse_integer(&code_units(frameborder.units())).is_none_or(|frameborder| frameborder == 0)
     {
         let zero = px_value(0.0);
@@ -1418,7 +1439,10 @@ fn canvas_presentational_hints(element: Element<'_>, hints: &mut PresentationalH
     // non-negative integers doesn't generate an error for either
     let dimension =
         |name| attribute(element, name).and_then(|value| parse_non_negative_integer(&code_units(value.units())));
-    let (Some(width), Some(height)) = (dimension("width"), dimension("height")) else {
+    let (Some(width), Some(height)) = (
+        dimension(ak::fly_string_raw!("width")),
+        dimension(ak::fly_string_raw!("height")),
+    ) else {
         return;
     };
     // then the user agent is expected to use the parsed integers as a presentational hint for the 'aspect-ratio'
@@ -1464,8 +1488,8 @@ fn select_presentational_hints(element: Element<'_>, hints: &mut PresentationalH
     // the value of the element's size attribute, if it has one and parsing it is successful. If applying those rules to
     // the attribute's value is not successful, or if the size attribute is absent, then the element's display size is
     // 4 if the element's multiple content attribute is present, and 1 otherwise.
-    let multiple = has_attribute(element, "multiple");
-    let display_size = attribute(element, "size")
+    let multiple = has_attribute(element, ak::fly_string_raw!("multiple"));
+    let display_size = attribute(element, ak::fly_string_raw!("size"))
         .and_then(|size| parse_non_negative_integer(&code_units(size.units())))
         .unwrap_or(if multiple { 4 } else { 1 });
 

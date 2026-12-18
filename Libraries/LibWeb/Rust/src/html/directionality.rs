@@ -57,7 +57,7 @@ fn dir_state(main_thread: &MainThread<'_>, element: NodeRef) -> u8 {
     if !element.core().may_have_dir_attribute() {
         return DIR_STATE_UNDEFINED;
     }
-    let Some(value) = attribute_in_no_namespace(element, "dir") else {
+    let Some(value) = attribute_in_no_namespace(element, ak::fly_string_raw!("dir")) else {
         return DIR_STATE_UNDEFINED;
     };
     let value = value.units();

@@ -774,14 +774,14 @@ fn matches(main_thread: &MainThread<'_>, collection: &Collection, node: NodeRef)
         CollectionFilter::EmbedElements => node.class_id().is_a(NodeClassId::HTMLEmbedElement),
         CollectionFilter::LinkElements => {
             (node.class_id().is_a(NodeClassId::HTMLAnchorElement) || node.class_id().is_a(NodeClassId::HTMLAreaElement))
-                && has_attribute(element(), "href")
+                && has_attribute(element(), ak::fly_string_raw!("href"))
         }
         CollectionFilter::FormElements => node.class_id().is_a(NodeClassId::HTMLFormElement),
         CollectionFilter::ScriptElements => node.class_id().is_a(NodeClassId::HTMLScriptElement),
         CollectionFilter::LabelElements => node.class_id() == NodeClassId::HTMLLabelElement,
         CollectionFilter::ElementsByName => {
             node.class_id().is_a(NodeClassId::HTMLElement)
-                && attribute_in_no_namespace(element(), "name")
+                && attribute_in_no_namespace(element(), ak::fly_string_raw!("name"))
                     .is_some_and(|value| units_equal(value.units(), name().as_units()))
         }
         CollectionFilter::AllNamedElements => all_collection::matches_name(main_thread, node, name().as_units()),

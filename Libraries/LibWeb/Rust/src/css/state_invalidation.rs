@@ -227,7 +227,9 @@ fn record_states_implied_by_attribute(
             }
             record_element_state_changed(descendant, FfiStateFact::Disabled, matches_disabled);
             record_element_state_changed(descendant, FfiStateFact::Enabled, matches_enabled);
-            if can_be_read_write(descendant) && !has_attribute(as_element(main_thread, descendant), "readonly") {
+            if can_be_read_write(descendant)
+                && !has_attribute(as_element(main_thread, descendant), ak::fly_string_raw!("readonly"))
+            {
                 let is_read_write = element_matches_state(main_thread, descendant, StateFact::ReadWrite);
                 invalidate_after_read_write_state_change(main_thread, descendant, !is_read_write);
             }

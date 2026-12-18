@@ -54,7 +54,7 @@ pub(crate) fn children_changed_steps(
     let is_disabled = field_set
         .read(main_thread)
         .as_element()
-        .is_some_and(|field_set| has_attribute(field_set, "disabled"));
+        .is_some_and(|field_set| has_attribute(field_set, ak::fly_string_raw!("disabled")));
     if is_disabled {
         refresh_disabled_state_of_descendant_form_controls(main_thread, field_set);
     }

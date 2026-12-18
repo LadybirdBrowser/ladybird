@@ -119,26 +119,23 @@ pub enum AutocorrectionState {
 }
 
 /// The value of the attribute of `element` whose qualified name is `name`, as its code units.
-fn attribute_units<'a>(main_thread: &'a MainThread<'_>, element: NodeRef, name: &str) -> Option<Utf16StringUnits<'a>> {
+fn attribute_units<'a>(main_thread: &'a MainThread<'_>, element: NodeRef, name: usize) -> Option<Utf16StringUnits<'a>> {
     attribute(as_element(main_thread, element), name).map(|value| value.units())
 }
 
-/// Sets the attribute of `element` whose local name is `name` to `value`.
+/// Sets the attribute of `element` whose local name is `name`, the raw word of an interned name, to `value`.
 pub(crate) fn set_attribute_value(
     main_thread: &mut MainThread<'_>,
     element: NodeRef,
-    name: &str,
+    name: usize,
     value: ak::Utf16String,
 ) {
-    let local_name = ak::Utf16FlyString::from_utf8(name);
-    set_an_attribute_value(main_thread, element, local_name.raw_identity(), value, 0, 0);
+    set_an_attribute_value(main_thread, element, name, value, 0, 0);
 }
 
 /// Removes the attribute of `element` whose qualified name is `name`.
-pub(crate) fn remove_attribute(main_thread: &mut MainThread<'_>, element: NodeRef, name: &str) {
-    let qualified_name = ak::Utf16FlyString::from_utf8(name);
-    let qualified_name = BorrowedString::of(&qualified_name);
-    remove_an_attribute_by_name(main_thread, element, qualified_name);
+pub(crate) fn remove_attribute(main_thread: &mut MainThread<'_>, element: NodeRef, name: &ak::Utf16FlyString) {
+    remove_an_attribute_by_name(main_thread, element, BorrowedString::of(name));
 }
 
 /// The nearest ancestor of `element` that is an HTML element, as first_ancestor_of_type<HTMLElement>() finds it.
@@ -171,7 +168,7 @@ pub(crate) fn translation_mode(main_thread: &MainThread<'_>, element: NodeRef) -
         // translate-enabled state;
         // NOTE: The attribute is in the Yes state if the attribute is present and its value is the empty string or is a
         //       ASCII-case-insensitive match for "yes".
-        let translate = attribute_units(main_thread, current, "translate");
+        let translate = attribute_units(main_thread, current, ak::fly_string_raw!("translate"));
         if let Some(translate) = translate {
             if translate.is_empty() || equals_ignoring_case(translate, "yes") {
                 return TranslationMode::TranslateEnabled;
@@ -207,7 +204,7 @@ fn dir(main_thread: &MainThread<'_>, this: NodeRef) -> &'static str {
     // FIXME: This should probably be `Reflect` in the IDL.
     // The dir IDL attribute on an element must reflect the dir content attribute of that element, limited to only
     // known values.
-    let Some(dir) = attribute_units(main_thread, this, "dir") else {
+    let Some(dir) = attribute_units(main_thread, this, ak::fly_string_raw!("dir")) else {
         return "";
     };
     ["ltr", "rtl", "auto"]
@@ -234,13 +231,13 @@ pub(crate) fn document_dir(main_thread: &MainThread<'_>, document: NodeRef) -> &
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-dir
 pub(crate) fn set_document_dir(main_thread: &mut MainThread<'_>, document: NodeRef, value: ak::Utf16String) {
     if let Some(html) = the_html_element(document) {
-        set_attribute_value(main_thread, html, "dir", value);
+        set_attribute_value(main_thread, html, ak::fly_string_raw!("dir"), value);
     }
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#dom-hidden
 pub(crate) fn hidden(main_thread: &MainThread<'_>, this: NodeRef) -> Hidden {
-    let hidden = attribute_units(main_thread, this, "hidden");
+    let hidden = attribute_units(main_thread, this, ak::fly_string_raw!("hidden"));
     // 1. If the hidden attribute is in the hidden until found state, then return "until-found".
     if hidden.is_some_and(|hidden| equals_ignoring_case(hidden, "until-found")) {
         return Hidden::UntilFound;
@@ -257,18 +254,23 @@ pub(crate) fn set_hidden(main_thread: &mut MainThread<'_>, this: NodeRef, given_
             // 1. If the given value is a string that is an ASCII case-insensitive match for "until-found", then set the
             //    hidden attribute to "until-found".
             if equals_ignoring_case(string.as_units(), "until-found") {
-                set_attribute_value(main_thread, this, "hidden", ak::Utf16String::from_ascii(b"until-found"));
+                set_attribute_value(
+                    main_thread,
+                    this,
+                    ak::fly_string_raw!("hidden"),
+                    ak::Utf16String::from_ascii(b"until-found"),
+                );
                 return;
             }
             // 3. Otherwise, if the given value is the empty string, then remove the hidden attribute.
             if string.as_units().is_empty() {
-                remove_attribute(main_thread, this, "hidden");
+                remove_attribute(main_thread, this, &ak::fly_string!("hidden"));
                 return;
             }
         }
         // 2. Otherwise, if the given value is false, then remove the hidden attribute.
         HiddenValue::Boolean(false) => {
-            remove_attribute(main_thread, this, "hidden");
+            remove_attribute(main_thread, this, &ak::fly_string!("hidden"));
             return;
         }
         HiddenValue::Boolean(true) => {}
@@ -276,23 +278,28 @@ pub(crate) fn set_hidden(main_thread: &mut MainThread<'_>, this: NodeRef, given_
         // 6. Otherwise, if the given value is NaN, then remove the hidden attribute.
         HiddenValue::Double(value) => {
             if value == 0.0 || value.is_nan() {
-                remove_attribute(main_thread, this, "hidden");
+                remove_attribute(main_thread, this, &ak::fly_string!("hidden"));
                 return;
             }
         }
         // 4. Otherwise, if the given value is null, then remove the hidden attribute.
         HiddenValue::Null => {
-            remove_attribute(main_thread, this, "hidden");
+            remove_attribute(main_thread, this, &ak::fly_string!("hidden"));
             return;
         }
     }
     // 7. Otherwise, set the hidden attribute to the empty string.
-    set_attribute_value(main_thread, this, "hidden", ak::Utf16String::default());
+    set_attribute_value(
+        main_thread,
+        this,
+        ak::fly_string_raw!("hidden"),
+        ak::Utf16String::default(),
+    );
 }
 
 /// https://html.spec.whatwg.org/multipage/dnd.html#dom-draggable
 pub(crate) fn draggable(main_thread: &MainThread<'_>, this: NodeRef) -> bool {
-    let draggable = attribute_units(main_thread, this, "draggable");
+    let draggable = attribute_units(main_thread, this, ak::fly_string_raw!("draggable"));
 
     // If an element's draggable content attribute has the state True, the draggable IDL attribute must return true.
     if draggable.is_some_and(|value| equals_ignoring_case(value, "true")) {
@@ -314,13 +321,16 @@ pub(crate) fn draggable(main_thread: &MainThread<'_>, this: NodeRef) -> bool {
 
     // If the element is an object element that represents an image, the draggable IDL attribute must return true.
     if class_id.is_a(NodeClassId::HTMLObjectElement)
-        && attribute_units(main_thread, this, "type").is_some_and(|value| equals_ignoring_case(value, "image"))
+        && attribute_units(main_thread, this, ak::fly_string_raw!("type"))
+            .is_some_and(|value| equals_ignoring_case(value, "image"))
     {
         return true;
     }
 
     // If the element is an a element with an href content attribute, the draggable IDL attribute must return true.
-    if class_id.is_a(NodeClassId::HTMLAnchorElement) && attribute_units(main_thread, this, "href").is_some() {
+    if class_id.is_a(NodeClassId::HTMLAnchorElement)
+        && attribute_units(main_thread, this, ak::fly_string_raw!("href")).is_some()
+    {
         return true;
     }
 
@@ -357,7 +367,7 @@ pub(crate) fn spellcheck(main_thread: &mut MainThread<'_>, this: NodeRef) -> boo
     //     elements "false-by-default" for root elements, and "inherit-by-default" for other elements.
     let mut current = this;
     loop {
-        let spellcheck = attribute_units(main_thread, current, "spellcheck");
+        let spellcheck = attribute_units(main_thread, current, ak::fly_string_raw!("spellcheck"));
 
         // The spellcheck IDL attribute, on getting, must return true if the element's spellcheck content attribute is
         // in the True state,
@@ -404,7 +414,7 @@ pub(crate) fn writing_suggestions(main_thread: &MainThread<'_>, this: NodeRef) -
     let mut current = this;
     loop {
         // 1. If element's writingsuggestions content attribute is in the False state, return "false".
-        let writing_suggestions = attribute_units(main_thread, current, "writingsuggestions");
+        let writing_suggestions = attribute_units(main_thread, current, ak::fly_string_raw!("writingsuggestions"));
         if writing_suggestions.is_some_and(|value| equals_ignoring_case(value, "false")) {
             return "false";
         }
@@ -444,7 +454,9 @@ fn own_autocapitalization_hint(main_thread: &MainThread<'_>, element: NodeRef) -
     // To compute the own autocapitalization hint of an element element, run the following steps:
     // 1. If the autocapitalize content attribute is present on element, and its value is not the empty string, return
     //    the state of the attribute.
-    if let Some(value) = attribute_units(main_thread, element, "autocapitalize").filter(|value| !value.is_empty()) {
+    if let Some(value) =
+        attribute_units(main_thread, element, ak::fly_string_raw!("autocapitalize")).filter(|value| !value.is_empty())
+    {
         if equals_ignoring_case(value, "off") || equals_ignoring_case(value, "none") {
             return AutocapitalizationHint::None;
         }
@@ -521,7 +533,7 @@ pub(crate) fn used_autocorrection_state(main_thread: &MainThread<'_>, element: N
     }
 
     // 2. If the autocorrect content attribute is present on element, then return the state of the attribute.
-    if let Some(value) = attribute_units(main_thread, element, "autocorrect") {
+    if let Some(value) = attribute_units(main_thread, element, ak::fly_string_raw!("autocorrect")) {
         return autocorrect_attribute_state(Some(value));
     }
 
@@ -530,7 +542,7 @@ pub(crate) fn used_autocorrection_state(main_thread: &MainThread<'_>, element: N
     if is_autocapitalize_and_autocorrect_inheriting(element)
         && let Some(form) = form_owner(element)
     {
-        return autocorrect_attribute_state(attribute_units(main_thread, form, "autocorrect"));
+        return autocorrect_attribute_state(attribute_units(main_thread, form, ak::fly_string_raw!("autocorrect")));
     }
 
     // 4. Return On.
@@ -567,16 +579,18 @@ pub(crate) fn set_boolean_member(
         // https://html.spec.whatwg.org/multipage/dom.html#dom-translate
         // On setting, it must set the content attribute's value to "yes" if the new value is true, and set the content
         // attribute's value to "no" otherwise.
-        HTMLElementBooleanMember::Translate => ("translate", if value { "yes" } else { "no" }),
-        HTMLElementBooleanMember::Draggable => ("draggable", if value { "true" } else { "false" }),
+        HTMLElementBooleanMember::Translate => (ak::fly_string_raw!("translate"), if value { "yes" } else { "no" }),
+        HTMLElementBooleanMember::Draggable => (ak::fly_string_raw!("draggable"), if value { "true" } else { "false" }),
         // https://html.spec.whatwg.org/multipage/interaction.html#dom-spellcheck
         // On setting, if the new value is true, then the element's spellcheck content attribute must be set to "true",
         // otherwise it must be set to "false".
-        HTMLElementBooleanMember::Spellcheck => ("spellcheck", if value { "true" } else { "false" }),
+        HTMLElementBooleanMember::Spellcheck => {
+            (ak::fly_string_raw!("spellcheck"), if value { "true" } else { "false" })
+        }
         // https://html.spec.whatwg.org/multipage/interaction.html#dom-autocorrect
         // The setter steps are: if the given value is true, then the element's autocorrect attribute must be set to
         // "on"; otherwise it must be set to "off".
-        HTMLElementBooleanMember::Autocorrect => ("autocorrect", if value { "on" } else { "off" }),
+        HTMLElementBooleanMember::Autocorrect => (ak::fly_string_raw!("autocorrect"), if value { "on" } else { "off" }),
     };
     set_attribute_value(main_thread, this, name, ak::Utf16String::from_ascii(keyword.as_bytes()));
 }
@@ -602,13 +616,13 @@ pub(crate) fn set_string_member(
     value: ak::Utf16String,
 ) {
     let name = match member {
-        HTMLElementStringMember::Dir => "dir",
+        HTMLElementStringMember::Dir => ak::fly_string_raw!("dir"),
         // https://html.spec.whatwg.org/multipage/interaction.html#dom-writingsuggestions
         // 1. Set this's writingsuggestions content attribute to the given value.
-        HTMLElementStringMember::WritingSuggestions => "writingsuggestions",
+        HTMLElementStringMember::WritingSuggestions => ak::fly_string_raw!("writingsuggestions"),
         // https://html.spec.whatwg.org/multipage/interaction.html#attr-autocapitalize
         // The autocapitalize setter steps are to set the autocapitalize content attribute to the given value.
-        HTMLElementStringMember::Autocapitalize => "autocapitalize",
+        HTMLElementStringMember::Autocapitalize => ak::fly_string_raw!("autocapitalize"),
     };
     set_attribute_value(main_thread, this, name, value);
 }
@@ -676,7 +690,7 @@ pub(crate) fn set_content_editable(
     // "false", and otherwise the attribute setter must throw a "SyntaxError" DOMException.
     let units = value.as_units();
     if equals_ignoring_case(units, "inherit") {
-        remove_attribute(main_thread, this, "contenteditable");
+        remove_attribute(main_thread, this, &ak::fly_string!("contenteditable"));
         return Ok(());
     }
     let Some(keyword) = ["true", "plaintext-only", "false"]
@@ -688,7 +702,7 @@ pub(crate) fn set_content_editable(
     set_attribute_value(
         main_thread,
         this,
-        "contenteditable",
+        ak::fly_string_raw!("contenteditable"),
         ak::Utf16String::from_ascii(keyword.as_bytes()),
     );
     Ok(())
@@ -722,7 +736,7 @@ pub(crate) fn access_key_label(main_thread: &MainThread<'_>, this: NodeRef) -> a
     // https://html.spec.whatwg.org/multipage/interaction.html#assigned-access-key
 
     // 1. If the element has no accesskey attribute, then skip to the fallback step below.
-    let Some(access_key) = attribute(as_element(main_thread, this), "accesskey") else {
+    let Some(access_key) = attribute(as_element(main_thread, this), ak::fly_string_raw!("accesskey")) else {
         return ak::Utf16String::default();
     };
     if access_key.is_empty() {
@@ -832,7 +846,7 @@ pub(crate) fn computed_heading_offset(main_thread: &MainThread<'_>, element: Nod
         //    If the result of parsing the value is not an error, then set nextOffset to that value.
         let is_html_element = ancestor.class_id().is_a(NodeClassId::HTMLElement);
         if is_html_element
-            && let Some(heading_offset) = attribute_units(main_thread, ancestor, "headingoffset")
+            && let Some(heading_offset) = attribute_units(main_thread, ancestor, ak::fly_string_raw!("headingoffset"))
             && let Some(heading_offset) = parse_non_negative_integer_units(heading_offset)
         {
             next_offset = heading_offset;
@@ -843,7 +857,7 @@ pub(crate) fn computed_heading_offset(main_thread: &MainThread<'_>, element: Nod
         offset = offset.wrapping_add(next_offset);
 
         // 4. If inclusiveAncestor is an HTML element and has a headingreset attribute, then return offset.
-        if is_html_element && attribute_units(main_thread, ancestor, "headingreset").is_some() {
+        if is_html_element && attribute_units(main_thread, ancestor, ak::fly_string_raw!("headingreset")).is_some() {
             return offset;
         }
 

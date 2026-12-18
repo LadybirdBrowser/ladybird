@@ -105,8 +105,9 @@ pub(crate) fn src(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Tr
     // 1. Let element be the result of running this's get the element.
     // 2. Let contentAttributeValue be the result of running this's get the content attribute.
     // SAFETY: The node is a live element, and the bindings run on the main thread.
-    let content_attribute_value =
-        unsafe { libweb_rust::dom::attributes::element_get_attribute(this.cell(), &Utf16String::from_ascii(b"src")) };
+    let content_attribute_value = unsafe {
+        libweb_rust::dom::attributes::element_get_attribute_by_fly_name(this.cell(), &ak::fly_string!("src"))
+    };
 
     // 3. If contentAttributeValue is null, then return the empty string.
     // 4. Let urlString be the result of encoding-parsing-and-serializing a URL given contentAttributeValue, relative to

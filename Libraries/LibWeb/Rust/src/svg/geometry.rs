@@ -33,7 +33,7 @@ crate::stage::main_thread_ffi_entries!(without_host);
 
 /// The value of the coordinate attribute of `element` in no namespace whose local name is `name`, as a number or a
 /// percentage, or zero where it is not present or invalid.
-fn coordinate_attribute(element: Element<'_>, name: &str) -> FfiSvgNumberPercentage {
+fn coordinate_attribute(element: Element<'_>, name: usize) -> FfiSvgNumberPercentage {
     let Some((value, is_percentage)) =
         attribute_in_no_namespace(element, name).and_then(|value| parse_svg_number_percentage(value.units()))
     else {
@@ -64,14 +64,14 @@ pub(crate) fn write_geometry_facts(element: Element<'_>, facts: &mut SvgAttribut
     }
     if facts.geometry_kind == SVG_GEOMETRY_KIND_LINE {
         // https://svgwg.org/svg2-draft/shapes.html#LineElement
-        facts.line_x1 = coordinate_attribute(element, "x1");
-        facts.line_y1 = coordinate_attribute(element, "y1");
-        facts.line_x2 = coordinate_attribute(element, "x2");
-        facts.line_y2 = coordinate_attribute(element, "y2");
+        facts.line_x1 = coordinate_attribute(element, ak::fly_string_raw!("x1"));
+        facts.line_y1 = coordinate_attribute(element, ak::fly_string_raw!("y1"));
+        facts.line_x2 = coordinate_attribute(element, ak::fly_string_raw!("x2"));
+        facts.line_y2 = coordinate_attribute(element, ak::fly_string_raw!("y2"));
     }
     // https://svgwg.org/svg2-draft/paths.html#PathLengthAttribute
-    if let Some(path_length) =
-        attribute_in_no_namespace(element, "pathLength").and_then(|value| parse_svg_number(value.units()))
+    if let Some(path_length) = attribute_in_no_namespace(element, ak::fly_string_raw!("pathLength"))
+        .and_then(|value| parse_svg_number(value.units()))
     {
         facts.has_path_length = true;
         facts.path_length = path_length;
@@ -85,7 +85,7 @@ pub(crate) fn shape_points(element: Element<'_>) -> Box<[FfiFloatPoint]> {
     if class_id != NodeClassId::SVGPolylineElement && class_id != NodeClassId::SVGPolygonElement {
         return Box::default();
     }
-    let Some(value) = attribute_in_no_namespace(element, "points") else {
+    let Some(value) = attribute_in_no_namespace(element, ak::fly_string_raw!("points")) else {
         return Box::default();
     };
     parse_svg_points(value.units())

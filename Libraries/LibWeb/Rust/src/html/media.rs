@@ -349,7 +349,7 @@ impl MediaCore {
     }
 }
 
-fn has_content_attribute(main_thread: &mut MainThread<'_>, element: NodeRef, name: &str) -> bool {
+fn has_content_attribute(main_thread: &mut MainThread<'_>, element: NodeRef, name: usize) -> bool {
     let element = element
         .read(main_thread)
         .as_element()
@@ -557,7 +557,7 @@ pub(crate) fn is_eligible_for_autoplay(main_thread: &mut MainThread<'_>, element
         // Its paused attribute is true.
         && core.paused()
         // It has an autoplay attribute specified.
-        && has_content_attribute(main_thread, element, "autoplay")
+        && has_content_attribute(main_thread, element, ak::fly_string_raw!("autoplay"))
         // Its node document's active sandboxing flag set does not have the sandboxed automatic features browsing
         // context flag set.
         // Its node document is allowed to use the "autoplay" feature.
@@ -599,7 +599,7 @@ fn has_ended_playback(
         // The direction of playback is forwards, and
         && media_core(&element).direction_of_playback_is_forwards()
         // The media element does not have a loop attribute specified.
-        && (ignore_loop_attribute == IgnoreLoopAttribute::Yes || !has_content_attribute(main_thread, element, "loop"))
+        && (ignore_loop_attribute == IgnoreLoopAttribute::Yes || !has_content_attribute(main_thread, element, ak::fly_string_raw!("loop")))
     {
         return true;
     }
@@ -1176,7 +1176,7 @@ pub unsafe extern "C" fn rust_html_media_muted_attribute_changed(element: &NodeC
             .read(main_thread)
             .as_element()
             .expect("a media element is an element"),
-        "muted",
+        ak::fly_string_raw!("muted"),
     )
     .is_some();
     if core.has(MEDIA_MUTED) == muted {
@@ -1294,7 +1294,9 @@ fn reached_end_of_media_playback(main_thread: &mut MainThread<'_>, element: Node
     // 1. If the media element has a loop attribute specified,
     // NB: Setting the loop attribute has no effect since a MediaStream has no defined end and therefore cannot be
     //     looped. https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
-    if has_content_attribute(main_thread, element, "loop") && !media_core(&element).has(MEDIA_PLAYS_MEDIA_STREAM) {
+    if has_content_attribute(main_thread, element, ak::fly_string_raw!("loop"))
+        && !media_core(&element).has(MEDIA_PLAYS_MEDIA_STREAM)
+    {
         // then seek to the earliest possible position of the media resource and return.
 
         // AD-HOC: Don't seek back to the start while scrubbing from the media controls. Playing will restart it.
@@ -1535,7 +1537,7 @@ fn select_resource_in_stable_state(main_thread: &mut MainThread<'_>, element: No
     }
     // ⌛ Otherwise, if the media element has no assigned media provider object but has a src attribute, then let mode
     // be attribute.
-    else if has_content_attribute(main_thread, element, "src") {
+    else if has_content_attribute(main_thread, element, ak::fly_string_raw!("src")) {
         Mode::Attribute
     }
     // ⌛ Otherwise, if the media element does not have an assigned media provider object and does not have a src
@@ -1660,7 +1662,7 @@ fn process_candidate(main_thread: &mut MainThread<'_>, element: NodeRef) {
             .read(main_thread)
             .as_element()
             .expect("a source element is an element");
-        attribute(candidate, "src").is_some_and(|src| !src.is_empty())
+        attribute(candidate, ak::fly_string_raw!("src")).is_some_and(|src| !src.is_empty())
     };
     if !has_src {
         failed_with_elements(main_thread, element);

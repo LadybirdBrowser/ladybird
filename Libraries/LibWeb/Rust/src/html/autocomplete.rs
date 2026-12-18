@@ -161,7 +161,7 @@ fn autofill_processing_model(main_thread: &MainThread<'_>, element: NodeRef) -> 
     let html_element = as_element(main_thread, element);
 
     // 1. If the element has no autocomplete attribute, then jump to the step labeled default.
-    let Some(autocomplete) = attribute(html_element, "autocomplete") else {
+    let Some(autocomplete) = attribute(html_element, ak::fly_string_raw!("autocomplete")) else {
         return AutofillDetails::default();
     };
 

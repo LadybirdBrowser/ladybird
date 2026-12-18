@@ -344,7 +344,7 @@ pub(crate) fn relevant_value_was_changed(main_thread: &mut MainThread<'_>, text_
     let has_auto_dir = text_control
         .read(main_thread)
         .as_element()
-        .and_then(|element| attribute_in_no_namespace(element, "dir"))
+        .and_then(|element| attribute_in_no_namespace(element, ak::fly_string_raw!("dir")))
         .is_some_and(|dir| equals_ignoring_case(dir.units(), "auto"));
     if has_auto_dir {
         language_inputs::invalidate_style_after_directionality_change(main_thread, text_control);

@@ -295,7 +295,7 @@ fn add_button(main_thread: &mut MainThread<'_>, scope: NodeRef, input: NodeRef) 
             suffering_from_being_missing: false,
         });
         assert!(group.members.insert(input.pointer()));
-        if has_attribute(as_element(main_thread, input), "required") {
+        if has_attribute(as_element(main_thread, input), ak::fly_string_raw!("required")) {
             group.required_count += 1;
         }
     }
@@ -314,7 +314,7 @@ fn remove_button(main_thread: &mut MainThread<'_>, scope: NodeRef, input: NodeRe
             .get_mut(&name)
             .expect("a registered radio button is in its group");
         assert!(group.members.remove(&input.pointer()));
-        if has_attribute(as_element(main_thread, input), "required") {
+        if has_attribute(as_element(main_thread, input), ak::fly_string_raw!("required")) {
             assert!(group.required_count > 0);
             group.required_count -= 1;
         }
@@ -356,7 +356,7 @@ fn required_state_changed(main_thread: &mut MainThread<'_>, scope: NodeRef, inpu
         let group = groups
             .get_mut(&name)
             .expect("a registered radio button is in its group");
-        if has_attribute(as_element(main_thread, input), "required") {
+        if has_attribute(as_element(main_thread, input), ak::fly_string_raw!("required")) {
             group.required_count += 1;
         } else {
             assert!(group.required_count > 0);
@@ -496,7 +496,7 @@ pub(crate) fn suffering_from_being_missing(main_thread: &MainThread<'_>, input: 
             if is_checked(element) {
                 has_checkedness_false_for_all_elements_in_group = false;
             }
-            if has_attribute(as_element(main_thread, element), "required") {
+            if has_attribute(as_element(main_thread, element), ak::fly_string_raw!("required")) {
                 has_required_element_in_group = true;
             }
         }

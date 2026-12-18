@@ -178,12 +178,6 @@ impl CppElement {
         unsafe { attributes::element_get_attribute_by_fly_name(self.cell(), name) }
     }
 
-    /// https://dom.spec.whatwg.org/#concept-element-attributes-get-value
-    pub(crate) fn attribute(&self, name: &str) -> Option<Utf16String> {
-        // SAFETY: The element is live, and this runs on the main thread.
-        unsafe { attributes::element_get_attribute(self.cell(), &Utf16String::from_utf8(name)) }
-    }
-
     /// https://dom.spec.whatwg.org/#concept-node-document
     pub(crate) fn document(&self) -> CppDocument {
         // SAFETY: The element is live, and so is its node document, which the handle keeps alive.

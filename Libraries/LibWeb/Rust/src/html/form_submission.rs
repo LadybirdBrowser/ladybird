@@ -234,7 +234,7 @@ fn concatenate(prefix: &Utf16String, suffix: &str) -> Utf16String {
 
 /// The value of the attribute of `element` whose qualified name is `name`, where it is present and not the empty
 /// string.
-fn non_empty_attribute(main_thread: &MainThread<'_>, element: NodeRef, name: &str) -> Option<Utf16String> {
+fn non_empty_attribute(main_thread: &MainThread<'_>, element: NodeRef, name: usize) -> Option<Utf16String> {
     attribute(as_element(main_thread, element), name)
         .filter(|value| !value.is_empty())
         .map(StringField::to_utf16_string)
@@ -333,7 +333,7 @@ fn append_entries_of_field(
 
         // 2. If the field element has a name attribute specified and its value is not the empty string, let name be
         //    that value followed by U+002E (.). Otherwise, let name be the empty string.
-        let name = non_empty_attribute(main_thread, field, "name")
+        let name = non_empty_attribute(main_thread, field, ak::fly_string_raw!("name"))
             .map_or_else(Utf16String::default, |name| concatenate(&name, "."));
 
         // 3. Let namex be the concatenation of name and U+0078 (x).
@@ -393,7 +393,7 @@ fn append_entries_of_field(
     ) {
         // 1. If the field element has a value attribute specified, then let value be the value of that attribute;
         //    otherwise, let value be the string "on".
-        let value = attribute(as_element(main_thread, field), "value")
+        let value = attribute(as_element(main_thread, field), ak::fly_string_raw!("value"))
             .map_or_else(|| Utf16String::from_ascii(b"on"), StringField::to_utf16_string);
 
         // 2. Create an entry with name and value, and append it to entry list.
@@ -434,7 +434,7 @@ fn append_entries_of_field(
     // 11. If the element has a dirname attribute, that attribute's value is not the empty string, and the element is an
     //     auto-directionality form-associated element:
     if is_auto_directionality_form_associated_element(field)
-        && let Some(dirname) = non_empty_attribute(main_thread, field, "dirname")
+        && let Some(dirname) = non_empty_attribute(main_thread, field, ak::fly_string_raw!("dirname"))
     {
         // 1. Let dirname be the value of the element's dirname attribute.
 
@@ -500,7 +500,7 @@ pub(crate) fn pick_an_encoding(main_thread: &mut MainThread<'_>, form: NodeRef) 
 
     // 2. If the form element has an accept-charset attribute, set encoding to the return value of running these
     //    substeps:
-    if let Some(input) = attribute(as_element(main_thread, form), "accept-charset") {
+    if let Some(input) = attribute(as_element(main_thread, form), ak::fly_string_raw!("accept-charset")) {
         // 1. Let input be the value of the form element's accept-charset attribute.
         let input = input.to_utf16_string();
         let input = input.to_utf16();
@@ -527,7 +527,7 @@ pub(crate) fn pick_an_encoding(main_thread: &mut MainThread<'_>, form: NodeRef) 
 /// Whether the link types of `form` include `link_type`.
 /// https://html.spec.whatwg.org/multipage/links.html#linkTypes
 fn link_types_include(main_thread: &MainThread<'_>, form: NodeRef, link_type: &str) -> bool {
-    let Some(rel) = attribute(as_element(main_thread, form), "rel") else {
+    let Some(rel) = attribute(as_element(main_thread, form), ak::fly_string_raw!("rel")) else {
         return false;
     };
     rel.to_utf16_string()
@@ -587,7 +587,10 @@ pub(crate) fn submit_entry_list(
     // 19. If the submitter element is a submit button and it has a formtarget attribute, then set formTarget to the
     //     formtarget attribute value.
     let form_target = is_submit_button(main_thread, submitter)
-        .then(|| attribute(as_element(main_thread, submitter), "formtarget").map(StringField::to_utf16_string))
+        .then(|| {
+            attribute(as_element(main_thread, submitter), ak::fly_string_raw!("formtarget"))
+                .map(StringField::to_utf16_string)
+        })
         .flatten();
 
     // 20. Let target be the result of getting an element's target given submitter's form owner and formTarget.

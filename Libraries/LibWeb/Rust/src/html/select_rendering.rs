@@ -74,7 +74,7 @@ fn set_member(member: &NodeMember, node: Option<NodeRef>) {
     member.set(node.map(NodeRef::pointer));
 }
 
-fn has_attribute_named(main_thread: &MainThread<'_>, element: NodeRef, name: &str) -> bool {
+fn has_attribute_named(main_thread: &MainThread<'_>, element: NodeRef, name: usize) -> bool {
     element
         .read(main_thread)
         .as_element()
@@ -104,7 +104,12 @@ pub(crate) const CHEVRON_ICON_INLINE_SPACE: i32 = 20;
 
 fn append_div(main_thread: &mut MainThread<'_>, select: NodeRef, parent: NodeRef, style: &str) -> NodeRef {
     let div = create_element(main_thread, select, CreatedElementName::Div);
-    set_attribute_value(main_thread, div, "style", ak::Utf16String::from_utf8(style));
+    set_attribute_value(
+        main_thread,
+        div,
+        ak::fly_string_raw!("style"),
+        ak::Utf16String::from_utf8(style),
+    );
     append(main_thread, parent, div);
     div
 }
@@ -209,7 +214,7 @@ fn populate_shadow_tree(main_thread: &mut MainThread<'_>, select: NodeRef) {
     set_attribute_value(
         main_thread,
         chevron_icon,
-        "style",
+        ak::fly_string_raw!("style"),
         ak::Utf16String::from_utf8(
             "display: block; position: absolute; inset-inline-end: 0; top: calc(50% - 8px); width: 16px; height: 16px;",
         ),
@@ -220,13 +225,13 @@ fn populate_shadow_tree(main_thread: &mut MainThread<'_>, select: NodeRef) {
     set_attribute_value(
         main_thread,
         chevron_svg,
-        "xmlns",
+        ak::fly_string_raw!("xmlns"),
         ak::Utf16String::from_utf8("http://www.w3.org/2000/svg"),
     );
     set_attribute_value(
         main_thread,
         chevron_svg,
-        "viewBox",
+        ak::fly_string_raw!("viewBox"),
         ak::Utf16String::from_utf8("0 0 24 24"),
     );
     append(main_thread, chevron_icon, chevron_svg);
@@ -235,13 +240,13 @@ fn populate_shadow_tree(main_thread: &mut MainThread<'_>, select: NodeRef) {
     set_attribute_value(
         main_thread,
         chevron_path,
-        "fill",
+        ak::fly_string_raw!("fill"),
         ak::Utf16String::from_utf8("currentcolor"),
     );
     set_attribute_value(
         main_thread,
         chevron_path,
-        "d",
+        ak::fly_string_raw!("d"),
         ak::Utf16String::from_utf8("M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z"),
     );
     append(main_thread, chevron_svg, chevron_path);
@@ -305,7 +310,7 @@ fn appearance_changed(main_thread: &mut MainThread<'_>, select: NodeRef, appeara
     set_attribute_value(
         main_thread,
         chevron_icon,
-        "style",
+        ak::fly_string_raw!("style"),
         ak::Utf16String::from_utf8(&format!(
             "display: {display}; position: absolute; inset-inline-end: 0; top: calc(50% - 8px); width: 16px; \
              height: 16px;"
@@ -314,7 +319,7 @@ fn appearance_changed(main_thread: &mut MainThread<'_>, select: NodeRef, appeara
     set_attribute_value(
         main_thread,
         inner_text,
-        "style",
+        ak::fly_string_raw!("style"),
         ak::Utf16String::from_utf8(&format!(
             "flex: 1; min-width: 0; overflow: clip; text-overflow: inherit; margin-inline-end: {margin};"
         )),
@@ -533,7 +538,7 @@ fn update_list_box(main_thread: &mut MainThread<'_>, select: NodeRef) {
     set_attribute_value(
         main_thread,
         list_box,
-        "style",
+        ak::fly_string_raw!("style"),
         ak::Utf16String::from_utf8(&format!(
             "block-size: {}em; overflow-x: hidden; overflow-y: auto;",
             f64::from(rows) * LIST_BOX_ROW_HEIGHT_IN_EM
@@ -710,19 +715,21 @@ fn request_the_picker(main_thread: &mut MainThread<'_>, select: NodeRef) -> bool
         value: ak::Utf16String::default().into_raw(),
     };
     for child in select.children() {
-        let hidden = has_attribute_named(main_thread, child, "hidden");
+        let hidden = has_attribute_named(main_thread, child, ak::fly_string_raw!("hidden"));
         match child.class_id() {
             NodeClassId::HTMLOptGroupElement if !hidden => {
                 let label = child
                     .read(main_thread)
                     .as_element()
-                    .and_then(|element| crate::html::presentational_hints::attribute(element, "label"))
+                    .and_then(|element| {
+                        crate::html::presentational_hints::attribute(element, ak::fly_string_raw!("label"))
+                    })
                     .map(|label| label.to_utf16_string())
                     .unwrap_or_default();
                 items.push(empty_item(SelectPickerItemKind::GroupStart, label));
                 for grandchild in child.children() {
                     if grandchild.class_id() == NodeClassId::HTMLOptionElement
-                        && !has_attribute_named(main_thread, grandchild, "hidden")
+                        && !has_attribute_named(main_thread, grandchild, ak::fly_string_raw!("hidden"))
                     {
                         push_option(main_thread, &mut items, grandchild);
                     }
@@ -984,7 +991,7 @@ fn handle_list_box_mousedown(
 
     // NB: Pressing an option chooses it. In a multiple select, a press with Ctrl or Cmd held toggles the option, and a
     //     press with Shift held chooses the options from the last one pressed up to this one.
-    let multiple = has_attribute_named(main_thread, select, "multiple");
+    let multiple = has_attribute_named(main_thread, select, ak::fly_string_raw!("multiple"));
     let toggle = multiple && (modifiers.ctrl || modifiers.meta);
     if !toggle {
         choose_list_box_row(main_thread, select, index, multiple && modifiers.shift);
@@ -1141,7 +1148,7 @@ fn handle_list_box_key(main_thread: &mut MainThread<'_>, select: NodeRef, key: L
     };
 
     if let Some(target) = target {
-        let multiple = has_attribute_named(main_thread, select, "multiple");
+        let multiple = has_attribute_named(main_thread, select, ak::fly_string_raw!("multiple"));
         choose_list_box_row(main_thread, select, target, multiple && shift);
     }
     true
@@ -1182,11 +1189,14 @@ pub(crate) fn handle_dropdown_key(main_thread: &mut MainThread<'_>, select: Node
     // The keys skip the options the picker leaves out, as well as disabled ones.
     let is_choosable = |main_thread: &MainThread<'_>, index: usize| {
         let option = options[index];
-        if option::is_disabled(main_thread, option) || has_attribute_named(main_thread, option, "hidden") {
+        if option::is_disabled(main_thread, option)
+            || has_attribute_named(main_thread, option, ak::fly_string_raw!("hidden"))
+        {
             return false;
         }
         option.parent().is_none_or(|parent| {
-            parent.class_id() != NodeClassId::HTMLOptGroupElement || !has_attribute_named(main_thread, parent, "hidden")
+            parent.class_id() != NodeClassId::HTMLOptGroupElement
+                || !has_attribute_named(main_thread, parent, ak::fly_string_raw!("hidden"))
         })
     };
 
