@@ -4,53 +4,90 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The members of CanvasCaptureMediaStreamTrack that are implemented in Rust,
-//! https://w3c.github.io/mediacapture-fromelement/#the-canvascapturemediastreamtrack
-//!
-//! C++ keeps the canvas and the capture source of a track, so the members run their steps there through
-//! web_canvas_capture_media_stream_track_steps().
+//! CanvasCaptureMediaStreamTrack, https://w3c.github.io/mediacapture-fromelement/#the-canvascapturemediastreamtrack
 
 use core::ffi::c_void;
+use core::ptr::NonNull;
 
-use libjs_rust::api::wrappable_of;
+use ak::Utf16String;
+use libjs_rust::api::{Trace, Vm};
+use libweb_rust::dom::node::NodeCell;
 
+use super::media_stream_track::{AnyMediaStreamTrack, MediaStreamTrack, MediaStreamTrackKind};
 use crate::bindings::WebIdlResult;
-use crate::bindings::conversions::CppInterface;
 use crate::bindings::dom_node::DomNode;
+use crate::bindings::event_target::{CppEventTarget, GetTheParent};
+use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
 
-/// The steps that web_canvas_capture_media_stream_track_steps() runs.
-#[derive(Clone, Copy)]
-#[repr(u8)]
-enum CanvasCaptureMediaStreamTrackSteps {
-    Canvas = 0,
-    RequestFrame = 1,
-}
-
 unsafe extern "C" {
-    fn web_canvas_capture_media_stream_track_steps(
-        track: *mut c_void,
-        steps: CanvasCaptureMediaStreamTrackSteps,
-    ) -> *mut c_void;
+    fn web_track_media_request_canvas_frame(media: *mut c_void);
 }
 
-/// Runs the steps on the track that the wrapper `this` wraps.
-#[inline(always)]
-fn steps(this: &CppInterface, steps: CanvasCaptureMediaStreamTrackSteps) -> *mut c_void {
-    let track = wrappable_of(&this.wrapper()).expect("a wrapper of a CanvasCaptureMediaStreamTrack wraps one");
-    // SAFETY: The wrapper keeps the track alive.
-    unsafe { web_canvas_capture_media_stream_track_steps(track.as_ptr(), steps) }
+// https://w3c.github.io/mediacapture-fromelement/#the-canvascapturemediastreamtrack
+#[derive(Trace)]
+pub(crate) struct CanvasCaptureMediaStreamTrack {
+    track: MediaStreamTrack,
+    canvas: DomNode,
 }
 
-/// https://w3c.github.io/mediacapture-fromelement/#dom-canvascapturemediastreamtrack-canvas
-pub(crate) fn canvas(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<DomNode> {
-    let canvas = steps(this, CanvasCaptureMediaStreamTrackSteps::Canvas);
-    // SAFETY: C++ returns the canvas of the track, which the track keeps alive.
-    Ok(unsafe { DomNode::from_ptr(canvas) }.expect("a canvas capture track has a canvas"))
+impl Inherits<MediaStreamTrack> for CanvasCaptureMediaStreamTrack {
+    fn parent(&self) -> &MediaStreamTrack {
+        &self.track
+    }
 }
 
-/// https://w3c.github.io/mediacapture-fromelement/#dom-canvascapturemediastreamtrack-requestframe
-pub(crate) fn request_frame(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
-    steps(this, CanvasCaptureMediaStreamTrackSteps::RequestFrame);
-    Ok(())
+impl Wrappable for CanvasCaptureMediaStreamTrack {
+    fn cpp_parent(&self) -> Option<NonNull<c_void>> {
+        self.track.cpp_parent()
+    }
+}
+
+impl GetTheParent for CanvasCaptureMediaStreamTrack {
+    fn get_the_parent(&self) -> Option<CppEventTarget> {
+        None
+    }
+}
+
+impl CanvasCaptureMediaStreamTrack {
+    pub(super) fn create(vm: &Vm, canvas: DomNode, label: Utf16String, muted: bool) -> Ref<Self> {
+        let track = allocate(vm, |_| Self {
+            track: MediaStreamTrack::new(MediaStreamTrackKind::Video, label, muted),
+            canvas,
+        });
+        AnyMediaStreamTrack::CanvasCaptureMediaStreamTrack(track).initialize();
+        track
+    }
+
+    pub(super) fn canvas_value(&self) -> DomNode {
+        self.canvas
+    }
+
+    /// https://w3c.github.io/mediacapture-fromelement/#dom-canvascapturemediastreamtrack-canvas
+    pub(crate) fn canvas(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<DomNode> {
+        Ok(self.canvas)
+    }
+
+    /// https://w3c.github.io/mediacapture-fromelement/#dom-canvascapturemediastreamtrack-requestframe
+    pub(crate) fn request_frame(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+        // Applications that depend on tight control over the rendering of content to the media stream can use this
+        // method to control when frames from the canvas are captured.
+        if self.track.is_live() {
+            // SAFETY: The media is live, and the source of a live canvas capture track is its canvas.
+            unsafe { web_track_media_request_canvas_frame(self.track.media().as_ptr()) };
+        }
+        Ok(())
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn web_rust_canvas_capture_media_stream_track_create(canvas: &NodeCell) -> *mut c_void {
+    // SAFETY: C++ lends a live canvas element.
+    let canvas = unsafe { DomNode::from_cell(canvas) };
+    cell_into_abi(CanvasCaptureMediaStreamTrack::create(
+        Vm::of_this_thread(),
+        canvas,
+        Utf16String::default(),
+        false,
+    ))
 }

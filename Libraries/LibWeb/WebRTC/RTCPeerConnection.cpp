@@ -319,7 +319,7 @@ void RTCPeerConnection::close_the_connection_algorithm(bool disappear)
     }
     for (auto& [_, pipeline] : m_outgoing_audio_pipelines) {
         if (pipeline->track && pipeline->sink)
-            pipeline->track->remove_audio_sink(*pipeline->sink);
+            pipeline->track->media().remove_audio_sink(*pipeline->sink);
     }
     m_outgoing_audio_pipelines.clear();
     for (auto sender_id : m_outgoing_video.keys())
@@ -1375,7 +1375,7 @@ void RTCPeerConnection::on_remote_track_added(u64 receiver_id, u64 transceiver_i
         } else {
             auto new_source = MediaCapture::EncodedVideoSource::create(move(request_key_frame));
             receiver->set_encoded_video_source(new_source);
-            receiver->track()->set_encoded_video_source(new_source);
+            receiver->track()->media().set_encoded_video_source(new_source);
         }
     }
 
@@ -1423,7 +1423,7 @@ void RTCPeerConnection::stop_sender(RTCRtpSender& sender)
     auto id = sender.sender_id();
     auto pipeline = m_outgoing_audio_pipelines.take(id);
     if (pipeline.has_value() && (*pipeline)->track && (*pipeline)->sink)
-        (*pipeline)->track->remove_audio_sink(*(*pipeline)->sink);
+        (*pipeline)->track->media().remove_audio_sink(*(*pipeline)->sink);
     stop_outgoing_video_for_sender(id);
     if (m_requested_senders.contains(id)) {
         if (auto* client = WebRTCAgent::the().existing_client())
@@ -1494,7 +1494,7 @@ void RTCPeerConnection::on_sender_track_changed(RTCRtpSender& sender)
     auto sender_id = sender.sender_id();
     auto old = m_outgoing_audio_pipelines.take(sender_id);
     if (old.has_value() && (*old)->track && (*old)->sink)
-        (*old)->track->remove_audio_sink(*(*old)->sink);
+        (*old)->track->media().remove_audio_sink(*(*old)->sink);
     stop_outgoing_video_for_sender(sender_id);
     auto track = sender.track();
     if (!track)
@@ -1596,7 +1596,7 @@ void RTCPeerConnection::start_outgoing_video_for_sender(GC::Ref<RTCRtpSender> se
     video.pipeline = m_next_outgoing_video_pipeline++;
     m_outgoing_video.set(sender_id, move(video));
     // The track gives a new sink a key frame to begin with.
-    track->add_video_sink(sink);
+    track->media().add_video_sink(sink);
     update_black_video_for_sender(sender_id);
 }
 
@@ -1627,7 +1627,7 @@ void RTCPeerConnection::update_black_video_for_sender(u64 sender_id)
         stop_black_video(video.value());
         // NB: The track's own frames go out again from a key frame.
         video->sink->needs_key_frame = true;
-        track.request_video_key_frame();
+        track.media().request_video_key_frame();
         return;
     }
 
@@ -1640,7 +1640,7 @@ void RTCPeerConnection::update_black_video_for_sender(u64 sender_id)
     if (video->key_frame_format_tracker)
         size = video->key_frame_format_tracker->picture_size();
     if (!size.has_value())
-        size = track.video_picture_size();
+        size = track.media().video_picture_size();
     if (!size.has_value())
         return;
     auto picture = Media::I420Picture::create_black(size.value().width(), size.value().height());
@@ -1670,7 +1670,7 @@ void RTCPeerConnection::stop_outgoing_video_for_sender(u64 sender_id)
         video->sink->on_output_change = nullptr;
     }
     if (video->track && video->sink)
-        video->track->remove_video_sink(*video->sink);
+        video->track->media().remove_video_sink(*video->sink);
 }
 
 void RTCPeerConnection::route_outgoing_video_frame(u64 sender_id, MediaCapture::EncodedVideoFrame const& frame)
@@ -1779,7 +1779,7 @@ void RTCPeerConnection::request_key_frame_for_outgoing_video(OutgoingVideo& vide
     if (video.black_frame_encoder)
         video.black_frame_encoder->request_key_frame();
     else if (video.track)
-        video.track->request_video_key_frame();
+        video.track->media().request_video_key_frame();
 }
 
 void RTCPeerConnection::start_outgoing_audio_for_sender(GC::Ref<RTCRtpSender> sender)
@@ -1876,7 +1876,7 @@ void RTCPeerConnection::start_outgoing_audio_for_sender(GC::Ref<RTCRtpSender> se
             });
         }
     };
-    track->add_audio_sink(sink);
+    track->media().add_audio_sink(sink);
     pipeline->sink = sink;
     m_outgoing_audio_pipelines.set(sender_id, move(pipeline));
 }
@@ -2272,7 +2272,7 @@ void RTCPeerConnection::feed_decoded_audio(u64 receiver_id, u32 ssrc, u8 payload
     block.copy_to_interleaved(m_decoded_audio_scratch.span());
     dbgln_if(WEBRTC_DEBUG, "RTCPeerConnection: decoded audio receiver={} frames={} spec={}", receiver_id, block.frame_count(), block.sample_specification());
     (*receiver)->delivered_frame(ssrc, rtp_timestamp, HighResolutionTime::get_time_origin_timestamp(relevant_settings_object()) + HighResolutionTime::current_high_resolution_time(relevant_settings_object()));
-    (*receiver)->track()->deliver_audio_frames(m_decoded_audio_scratch.data(), block.frame_count(), block.channel_count(), block.sample_specification().sample_rate(), captured_at);
+    (*receiver)->track()->media().deliver_audio_frames(m_decoded_audio_scratch.data(), block.frame_count(), block.channel_count(), block.sample_specification().sample_rate(), captured_at);
 }
 
 static Bindings::RTCSdpType parse_sdp_type(StringView s)

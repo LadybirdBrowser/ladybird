@@ -376,6 +376,7 @@ set(SOURCES
     MediaCapture/MediaDevices.cpp
     MediaCapture/MediaStream.cpp
     MediaCapture/MediaStreamTrack.cpp
+    MediaCapture/TrackMedia.cpp
     MediaCapture/VideoPictureSource.cpp
     MediaCapture/VideoTrackEncoder.cpp
     MediaSession/ActiveMediaSessionTracker.cpp

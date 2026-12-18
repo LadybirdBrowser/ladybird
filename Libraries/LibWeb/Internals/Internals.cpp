@@ -1922,7 +1922,7 @@ WebIDL::ExceptionOr<GC::Ref<MediaCapture::MediaStreamTrack>> Internals::create_e
     });
     player->source = source;
     auto track = MediaCapture::MediaStreamTrack::create(Bindings::MediaStreamTrackKind::Video, "Encoded video for testing"_utf16);
-    track->set_encoded_video_source(source);
+    track->media().set_encoded_video_source(source);
     player->timer = Core::Timer::create_single_shot(player->frames.first().duration, [player = player.ptr()] {
         player->deliver_next_frame();
     });

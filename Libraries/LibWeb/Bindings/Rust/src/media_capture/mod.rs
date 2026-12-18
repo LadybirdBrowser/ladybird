@@ -9,5 +9,6 @@
 pub(crate) mod canvas_capture_media_stream_track;
 pub(crate) mod media_device_info;
 pub(crate) mod media_stream;
+pub(crate) mod media_stream_constraints;
 pub(crate) mod media_stream_track;
 pub(crate) mod media_stream_track_event;

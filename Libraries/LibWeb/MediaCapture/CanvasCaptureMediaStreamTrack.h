@@ -42,25 +42,12 @@ private:
 };
 
 // https://w3c.github.io/mediacapture-fromelement/#the-canvascapturemediastreamtrack
+// CanvasCaptureMediaStreamTrack is implemented in Bindings/Rust/src/media_capture/canvas_capture_media_stream_track.rs.
 class CanvasCaptureMediaStreamTrack final : public MediaStreamTrack {
-    WEB_WRAPPABLE(CanvasCaptureMediaStreamTrack, MediaStreamTrack);
-    GC_DECLARE_ALLOCATOR(CanvasCaptureMediaStreamTrack);
+    WEB_RUST_INTERFACE(CanvasCaptureMediaStreamTrack, canvas_capture_media_stream_track)
 
 public:
-    static GC::Ref<CanvasCaptureMediaStreamTrack> create(HTML::HTMLCanvasElement&, NonnullRefPtr<CanvasCaptureSource>);
-    virtual ~CanvasCaptureMediaStreamTrack() override;
-
-    GC::Ref<HTML::HTMLCanvasElement> canvas() const { return m_canvas; }
-    void request_frame();
-
-private:
-    CanvasCaptureMediaStreamTrack(HTML::HTMLCanvasElement&, NonnullRefPtr<CanvasCaptureSource>);
-
-    virtual GC::Ref<MediaStreamTrack> allocate_clone() const override;
-    virtual void visit_edges(Cell::Visitor&) override;
-
-    GC::Ref<HTML::HTMLCanvasElement> m_canvas;
-    NonnullRefPtr<CanvasCaptureSource> m_source;
+    [[nodiscard]] static GC::Ref<CanvasCaptureMediaStreamTrack> create(HTML::HTMLCanvasElement&, NonnullRefPtr<CanvasCaptureSource>);
 };
 
 }

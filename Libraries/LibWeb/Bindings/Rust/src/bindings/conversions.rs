@@ -1451,6 +1451,7 @@ impl<T: Interface> ToJs for Ref<T> {
 }
 
 /// (DOMString or sequence<DOMString>), which more than one interface's IDL names without a typedef.
+#[derive(Clone)]
 pub(crate) enum DOMStringOrDOMStringSequence {
     DOMString(Utf16String),
     Sequence(Vec<Utf16String>),

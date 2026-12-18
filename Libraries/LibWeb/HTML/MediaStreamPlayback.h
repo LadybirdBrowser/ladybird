@@ -82,7 +82,7 @@ private:
         RefPtr<MediaCapture::AudioFrameSink> audio_sink {};
         RefPtr<AudioInput> audio_input {};
         RefPtr<MediaCapture::VideoFrameSink> video_sink {};
-        Optional<MediaCapture::MediaStreamTrack::EndedCallbackId> ended_callback_id {};
+        Optional<MediaCapture::TrackMedia::EndedCallbackId> ended_callback_id {};
     };
 
     void update_subscriptions();

@@ -9,21 +9,6 @@
 
 namespace Web::MediaCapture {
 
-// The kinds of tracks that a stream gives, as media_stream.rs numbers them.
-enum class TrackKind : u8 {
-    Any,
-    Audio,
-    Video,
-};
-
-// The steps of the members of MediaStreamTrack that C++ runs, as media_stream_track.rs numbers them.
-enum class MediaStreamTrackSteps : u8 {
-    Enabled,
-    SetEnabled,
-    Muted,
-    Stop,
-};
-
 using Observer = MediaStream::Observer;
 
 // A weak reference to an observer of a stream, which media_stream.rs owns.
@@ -44,21 +29,13 @@ extern "C" {
 MediaStream* web_rust_media_stream_create(FlatPtr id);
 FlatPtr web_rust_media_stream_id(MediaStream const*);
 bool web_rust_media_stream_active(MediaStream const*);
-void web_rust_media_stream_for_each_track(MediaStream const*, TrackKind, void* context, void (*callback)(void*, MediaStreamTrack*));
+void web_rust_media_stream_for_each_track(MediaStream const*, void* context, void (*callback)(void*, MediaStreamTrack*));
 void web_rust_media_stream_add_track(MediaStream*, MediaStreamTrack*, bool fire_event);
 void web_rust_media_stream_remove_a_track(MediaStream*, MediaStreamTrack*);
 void web_rust_media_stream_add_observer(MediaStream*, ObserverReference*);
 void web_rust_media_stream_remove_observer(MediaStream*, Observer*);
 
 // Called by Bindings/Rust/src/media_capture/media_stream.rs.
-bool web_media_stream_track_kind_is(MediaStreamTrack*, TrackKind);
-FlatPtr web_media_stream_track_id(MediaStreamTrack*);
-bool web_media_stream_track_has_ended(MediaStreamTrack*);
-MediaStreamTrack* web_media_stream_track_clone(MediaStreamTrack*);
-
-// Called by Bindings/Rust/src/media_capture/media_stream_track.rs.
-WEB_API bool web_media_stream_track_steps(MediaStreamTrack*, MediaStreamTrackSteps, bool enabled);
-WEB_API FlatPtr web_media_stream_track_label(MediaStreamTrack*);
 void web_media_stream_observer_notify(ObserverReference*);
 bool web_media_stream_observer_is_gone_or(ObserverReference*, Observer*);
 void web_media_stream_observer_destroy(ObserverReference*);
@@ -84,23 +61,20 @@ bool MediaStream::active() const
     return web_rust_media_stream_active(this);
 }
 
-static GC::RootVector<GC::Ref<MediaStreamTrack>> tracks_of_kind(MediaStream const& stream, TrackKind kind)
-{
-    GC::RootVector<GC::Ref<MediaStreamTrack>> tracks;
-    web_rust_media_stream_for_each_track(&stream, kind, &tracks, [](void* context, MediaStreamTrack* track) {
-        static_cast<GC::RootVector<GC::Ref<MediaStreamTrack>>*>(context)->append(*track);
-    });
-    return tracks;
-}
-
 GC::RootVector<GC::Ref<MediaStreamTrack>> MediaStream::get_audio_tracks() const
 {
-    return tracks_of_kind(*this, TrackKind::Audio);
+    auto tracks = get_tracks();
+    tracks.remove_all_matching([](auto const& track) { return !track->is_audio(); });
+    return tracks;
 }
 
 GC::RootVector<GC::Ref<MediaStreamTrack>> MediaStream::get_tracks() const
 {
-    return tracks_of_kind(*this, TrackKind::Any);
+    GC::RootVector<GC::Ref<MediaStreamTrack>> tracks;
+    web_rust_media_stream_for_each_track(this, &tracks, [](void* context, MediaStreamTrack* track) {
+        static_cast<GC::RootVector<GC::Ref<MediaStreamTrack>>*>(context)->append(*track);
+    });
+    return tracks;
 }
 
 void MediaStream::add_track(GC::Ref<MediaStreamTrack> track)
@@ -126,48 +100,6 @@ void MediaStream::add_observer(Observer& observer)
 void MediaStream::remove_observer(Observer& observer)
 {
     web_rust_media_stream_remove_observer(this, &observer);
-}
-
-bool web_media_stream_track_kind_is(MediaStreamTrack* track, TrackKind kind)
-{
-    return kind == TrackKind::Audio ? track->is_audio() : track->is_video();
-}
-
-FlatPtr web_media_stream_track_id(MediaStreamTrack* track)
-{
-    return Utf16String { track->id() }.into_raw();
-}
-
-bool web_media_stream_track_has_ended(MediaStreamTrack* track)
-{
-    return track->track_ready_state() == MediaStreamTrackState::Ended;
-}
-
-MediaStreamTrack* web_media_stream_track_clone(MediaStreamTrack* track)
-{
-    return track->clone().ptr();
-}
-
-bool web_media_stream_track_steps(MediaStreamTrack* track, MediaStreamTrackSteps steps, bool enabled)
-{
-    switch (steps) {
-    case MediaStreamTrackSteps::Enabled:
-        return track->enabled();
-    case MediaStreamTrackSteps::SetEnabled:
-        track->set_enabled(enabled);
-        return false;
-    case MediaStreamTrackSteps::Muted:
-        return track->muted();
-    case MediaStreamTrackSteps::Stop:
-        track->stop();
-        return false;
-    }
-    VERIFY_NOT_REACHED();
-}
-
-FlatPtr web_media_stream_track_label(MediaStreamTrack* track)
-{
-    return Utf16String { track->label() }.into_raw();
 }
 
 void web_media_stream_observer_notify(ObserverReference* observer)

@@ -27,7 +27,9 @@ namespace Web::MediaCapture {
 class MediaDeviceInfo;
 class MediaStream;
 
+using ConstrainDOMStringParameters = Bindings::ConstrainDOMStringParameters;
 using MediaStreamConstraints = Bindings::MediaStreamConstraints;
+using MediaTrackConstraints = Bindings::MediaTrackConstraints;
 using MediaTrackSupportedConstraints = Bindings::MediaTrackSupportedConstraints;
 
 // https://w3c.github.io/mediacapture-main/#dfn-required-constraints
@@ -55,8 +57,8 @@ class MediaDevices final : public DOM::EventTarget {
 public:
     // Ends every live track whose device the document may no longer use: the microphone's, the camera's, or both.
     void end_tracks_without_permission();
-    void track_was_cloned(Badge<MediaStreamTrack>, MediaStreamTrack& clone);
-    void track_source_ended(Badge<MediaStreamTrack>, MediaStreamTrack&);
+    void track_was_cloned(Badge<TrackMedia>, MediaStreamTrack& clone);
+    void track_source_ended(Badge<TrackMedia>, MediaStreamTrack&);
     HTML::Window& window() const { return m_window; }
     // getUserMedia() waits while the page lacks system focus, and the Window sees no event when that changes.
     void system_focus_changed();
