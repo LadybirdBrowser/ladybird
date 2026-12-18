@@ -142,6 +142,9 @@ pub struct EventPath {
     capacity: Cell<u32>,
     touch_targets: Cell<*mut EventTargetMember>,
     touch_target_count: Cell<u32>,
+    /// The kind of the event whose core holds the path, which is here and not in EventCore because it fits in the
+    /// padding after the touch target count, which keeps every event 8 bytes smaller.
+    event_kind: EventKind,
 }
 
 // SAFETY: Visits the targets of every item of the path, and every touch target of it, in place.
@@ -371,8 +374,6 @@ pub struct EventCore {
     time_stamp: Cell<f64>,
     /// https://dom.spec.whatwg.org/#event-touch-target-list
     touch_target_list: TouchTargetList,
-    #[gc(untraced)]
-    kind: EventKind,
 }
 
 impl Drop for EventCore {
@@ -425,11 +426,11 @@ impl EventCore {
                 capacity: Cell::new(0),
                 touch_targets: Cell::new(core::ptr::null_mut()),
                 touch_target_count: Cell::new(0),
+                event_kind: kind,
             },
             r#type: FlyStringField::from_owned(r#type),
             time_stamp: Cell::new(time_stamp),
             touch_target_list: TouchTargetList(RawBuffer::new()),
-            kind,
         }
     }
 
@@ -464,7 +465,7 @@ impl EventCore {
 
     #[inline(always)]
     pub fn kind(&self) -> EventKind {
-        self.kind
+        self.path.event_kind
     }
 
     #[inline(always)]
@@ -735,7 +736,8 @@ const _: () = assert!(offset_of!(EventPath, size) == 8);
 const _: () = assert!(offset_of!(EventPath, capacity) == 12);
 const _: () = assert!(offset_of!(EventPath, touch_targets) == 16);
 const _: () = assert!(offset_of!(EventPath, touch_target_count) == 24);
-const _: () = assert!(size_of::<EventCore>() == 96 && align_of::<EventCore>() == 8);
+const _: () = assert!(offset_of!(EventPath, event_kind) == 28);
+const _: () = assert!(size_of::<EventCore>() == 88 && align_of::<EventCore>() == 8);
 const _: () = assert!(offset_of!(EventCore, target) == 0);
 const _: () = assert!(offset_of!(EventCore, related_target) == 4);
 const _: () = assert!(offset_of!(EventCore, current_target) == 8);
@@ -755,4 +757,3 @@ const _: () = assert!(offset_of!(EventCore, path) == 24);
 const _: () = assert!(offset_of!(EventCore, r#type) == 56);
 const _: () = assert!(offset_of!(EventCore, time_stamp) == 64);
 const _: () = assert!(offset_of!(EventCore, touch_target_list) == 72);
-const _: () = assert!(offset_of!(EventCore, kind) == 88);

@@ -55,20 +55,23 @@ pub(crate) struct PointerEventInit<'vm> {
 /// UIEvents::PointerEventData when it creates one.
 #[repr(C)]
 #[derive(Clone, Copy)]
+// NB: The doubles come first, so that the struct has no padding between its fields.
 pub(crate) struct PointerEventData {
-    pointer_id: i32,
     width: f64,
     height: f64,
+    altitude_angle: f64,
+    azimuth_angle: f64,
+    pointer_id: i32,
     pressure: f32,
     tangential_pressure: f32,
     tilt_x: i32,
     tilt_y: i32,
     twist: i32,
-    altitude_angle: f64,
-    azimuth_angle: f64,
-    is_primary: bool,
     persistent_device_id: i32,
+    is_primary: bool,
 }
+
+const _: () = assert!(size_of::<PointerEventData>() == 64);
 
 // https://w3c.github.io/pointerevents/#pointerevent-interface
 #[derive(Trace)]
