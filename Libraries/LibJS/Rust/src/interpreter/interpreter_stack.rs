@@ -18,6 +18,9 @@ use crate::layout::vm::InterpreterStack;
 /// takes a value's room in.
 pub const MAXIMUM_ARGUMENT_COUNT: u64 = (InterpreterStackMemory::SIZE / size_of::<Value>()) as u64;
 
+// NB: GetArgumentCount gives the count as an i32.
+const _: () = assert!(MAXIMUM_ARGUMENT_COUNT <= i32::MAX as u64);
+
 /// The memory execution contexts are bump-allocated from, by the runtime and by the interpreter itself.
 pub struct InterpreterStackMemory {
     memory: NonNull<u8>,

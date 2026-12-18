@@ -2383,11 +2383,7 @@ handler ThrowNotAFunction(
 handler GetArgumentCount(
     dst: out Operand
 ) {
-    let count = exec_ctx.passed_argument_count;
-    guard count <= INT32_MAX else {
-        call_slow_path(get_argument_count);
-    };
-    store(dst, box_i32(assume_i32(count)));
+    store(dst, box_i32(assume_i32(exec_ctx.passed_argument_count)));
     dispatch_next;
 }
 
