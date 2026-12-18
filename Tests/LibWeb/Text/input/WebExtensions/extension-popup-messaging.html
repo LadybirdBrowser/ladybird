@@ -1,0 +1,62 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script>
+    promiseTest(async () => {
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("popup-messaging"));
+        const server = httpTestServer();
+        const page = async (host, name, body) => {
+            const url = new URL(
+                await server.createEcho("GET", `/${uuid}/${name}`, {
+                    status: 200,
+                    headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
+                    body: "<!doctype html>" + body,
+                })
+            );
+            url.hostname = host + ".popup.localhost";
+            return url.href;
+        };
+        const { nextMessage } = messageQueue();
+        let tab;
+        try {
+            const nested = await page("b", "nested", "nested");
+            const cross = await page("b", "cross", `<iframe src="${nested}"></iframe>`);
+            const same = await page("a", "same", "same");
+            const url = await page(
+                "a",
+                "main",
+                `
+                <script>
+                    let ready = 0;
+                    const scripts = new Promise(resolve => {
+                        addEventListener("message", event => {
+                            if (event.data.ready === "${uuid}" && ++ready === 4) resolve();
+                            if (event.data.rows || event.data.error || event.data.closed) opener.postMessage(event.data, "*");
+                        });
+                    });
+                    addEventListener("load", async () => {
+                        await scripts;
+                        const error = await internals.openExtensionPopup("${id}");
+                        if (error) return opener.postMessage({ error }, "*");
+                        let state = internals.extensionPopupState();
+                        while (JSON.parse(state)) state = await internals.extensionPopupStateChange(state);
+                        opener.postMessage({ done: true }, "*");
+                    });
+                <\/script>
+                <iframe src="${same}"></iframe><iframe src="${cross}"></iframe>
+                <iframe src="about:blank"></iframe><iframe srcdoc="inline"></iframe>
+            `
+            );
+            tab = window.open(url);
+            const report = await nextMessage(message => message.rows || message.error);
+            if (report.error) throw new Error(report.error);
+            for (const row of report.rows) println(row);
+            await nextMessage(message => message.done);
+            const { closed, answer } = await nextMessage(message => message.closed);
+            println(`after close: ${closed} late replies, background: ${answer}`);
+        } finally {
+            tab?.close();
+            await internals.unloadExtension(id);
+        }
+    });
+</script>
