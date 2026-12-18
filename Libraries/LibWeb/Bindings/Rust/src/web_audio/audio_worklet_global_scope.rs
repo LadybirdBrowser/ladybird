@@ -193,7 +193,7 @@ pub(crate) fn register_processor(
     }
 
     // 4. Let prototype be the result of Get(O=processorCtor, P="prototype").
-    let prototype = processor_ctor_object.get(vm, &PropertyKey::from_utf8("prototype"))?;
+    let prototype = processor_ctor_object.get(vm, const { &PropertyKey::from_constant_string("prototype") })?;
 
     // 5. If the result of Type(argument=prototype) is not Object, throw a TypeError.
     if !prototype.is_object() {

@@ -283,7 +283,7 @@ pub(crate) fn define_chrome_property(realm: Gc<Realm>) {
     );
     realm.global_object().define_direct_property(
         vm,
-        &PropertyKey::from_utf8("chrome"),
+        const { &PropertyKey::from_constant_string("chrome") },
         Value::from_object(chrome),
         PropertyAttributes::new(Attribute::WRITABLE | Attribute::ENUMERABLE),
     );

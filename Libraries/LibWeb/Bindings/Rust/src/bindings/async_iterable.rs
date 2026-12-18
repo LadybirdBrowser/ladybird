@@ -252,7 +252,7 @@ fn native_function<C: Trace + Copy + 'static>(
         },
         |vm: &Vm, function: &NativeSteps<C, BuiltinSteps<C>>| (function.steps)(vm, function.captures),
         0,
-        &PropertyKey::from_utf8(""),
+        const { &PropertyKey::from_constant_string("") },
         Some(realm),
         None,
         None,

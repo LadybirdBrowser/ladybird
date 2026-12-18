@@ -293,7 +293,7 @@ pub(crate) fn react_to_promise<C: Trace + Copy + 'static>(
     on_rejected: Option<ReactionSteps<C>>,
 ) -> WebIdlPromise {
     let realm = promise_realm(promise);
-    let name = PropertyKey::from_utf8("");
+    let name = const { PropertyKey::from_constant_string("") };
 
     // 1. Let onFulfilledSteps be the following steps given argument V:
     let on_fulfilled_steps = |vm: &Vm, function: &NativeSteps<(C, Gc<Realm>), Option<ReactionSteps<C>>>| {
@@ -606,7 +606,7 @@ fn wait_for_all_with_steps(
     promises: &[WebIdlPromise],
     make_steps: impl FnOnce(&DeferGc<'_>) -> WaitForAllSteps,
 ) {
-    let name = PropertyKey::from_utf8("");
+    let name = const { PropertyKey::from_constant_string("") };
 
     // 1. Let fullfilledCount be 0.
     // 2. Let rejected be false.
@@ -717,7 +717,7 @@ pub(crate) fn queue_a_microtask<C: Trace + Copy + 'static>(vm: &Vm, realm: Gc<Re
             Ok(Value::UNDEFINED)
         },
         0,
-        &PropertyKey::from_utf8(""),
+        const { &PropertyKey::from_constant_string("") },
         Some(realm),
         None,
         None,

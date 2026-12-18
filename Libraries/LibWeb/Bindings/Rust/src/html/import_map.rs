@@ -158,7 +158,7 @@ fn parse_an_import_map_string(vm: &Vm, input: Utf16View<'_>, base_url: &Url) -> 
     let mut sorted_and_normalized_imports = ModuleSpecifierMap::new();
 
     // 4. If parsed["imports"] exists, then:
-    let imports_key = PropertyKey::from_utf8("imports");
+    let imports_key = const { PropertyKey::from_constant_string("imports") };
     if parsed_object.has_property(vm, &imports_key)? {
         let imports = parsed_object.get(vm, &imports_key)?;
 
@@ -179,7 +179,7 @@ fn parse_an_import_map_string(vm: &Vm, input: Utf16View<'_>, base_url: &Url) -> 
     let mut sorted_and_normalized_scopes = BTreeMap::new();
 
     // 6. If parsed["scopes"] exists, then:
-    let scopes_key = PropertyKey::from_utf8("scopes");
+    let scopes_key = const { PropertyKey::from_constant_string("scopes") };
     if parsed_object.has_property(vm, &scopes_key)? {
         let scopes = parsed_object.get(vm, &scopes_key)?;
 
@@ -200,7 +200,7 @@ fn parse_an_import_map_string(vm: &Vm, input: Utf16View<'_>, base_url: &Url) -> 
     let mut normalized_integrity = HashMap::new();
 
     // 8. If parsed["integrity"] exists, then:
-    let integrity_key = PropertyKey::from_utf8("integrity");
+    let integrity_key = const { PropertyKey::from_constant_string("integrity") };
     if parsed_object.has_property(vm, &integrity_key)? {
         let integrity = parsed_object.get(vm, &integrity_key)?;
 

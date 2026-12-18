@@ -337,7 +337,7 @@ pub(crate) fn normalize_an_algorithm(
     // 3. If an error occurred, return the error and terminate this algorithm.
     // Note: We're not going to bother creating an Algorithm object, all we want is the name attribute so that we can
     //       fetch the actual algorithm factory from the registeredAlgorithms map.
-    let initial_algorithm = algorithm.get(vm, &PropertyKey::from_utf8("name"))?;
+    let initial_algorithm = algorithm.get(vm, const { &PropertyKey::from_constant_string("name") })?;
 
     if initial_algorithm.is_undefined() {
         return vm
@@ -3334,7 +3334,7 @@ fn create_algorithm_dictionary(vm: &Vm, realm: Gc<Realm>, name: &Utf16String) ->
     let dictionary = with_call_context(vm, realm, create_dictionary_object);
     dictionary.create_data_property(
         vm,
-        &PropertyKey::from_utf8("name"),
+        const { &PropertyKey::from_constant_string("name") },
         Value::from_string(PrimitiveString::create(vm, name.clone())),
         None,
         None,

@@ -146,7 +146,7 @@ fn create_key_algorithm_object(cx: &BrandedCallContext<'_>, name: &Utf16String) 
     let object = create_dictionary_object(cx);
     object.create_data_property_or_throw(
         cx.vm(),
-        &PropertyKey::from_utf8("name"),
+        const { &PropertyKey::from_constant_string("name") },
         Value::from_string(PrimitiveString::create(cx.vm(), name.clone())),
     )?;
     Ok(object)
@@ -193,7 +193,7 @@ fn create_algorithm_object(cx: &BrandedCallContext<'_>, algorithm: &InternalAlgo
             )?;
             object.create_data_property_or_throw(
                 vm,
-                &PropertyKey::from_utf8("hash"),
+                const { &PropertyKey::from_constant_string("hash") },
                 Value::from_object(create_key_algorithm_object(cx, hash)?),
             )?;
             Ok(object)
@@ -211,7 +211,7 @@ fn create_algorithm_object(cx: &BrandedCallContext<'_>, algorithm: &InternalAlgo
             let object = create_key_algorithm_object(cx, name)?;
             object.create_data_property_or_throw(
                 vm,
-                &PropertyKey::from_utf8("length"),
+                const { &PropertyKey::from_constant_string("length") },
                 Value::from_i32(i32::from(*length)),
             )?;
             Ok(object)
@@ -220,12 +220,12 @@ fn create_algorithm_object(cx: &BrandedCallContext<'_>, algorithm: &InternalAlgo
             let object = create_key_algorithm_object(cx, name)?;
             object.create_data_property_or_throw(
                 vm,
-                &PropertyKey::from_utf8("hash"),
+                const { &PropertyKey::from_constant_string("hash") },
                 Value::from_object(create_key_algorithm_object(cx, hash)?),
             )?;
             object.create_data_property_or_throw(
                 vm,
-                &PropertyKey::from_utf8("length"),
+                const { &PropertyKey::from_constant_string("length") },
                 Value::from_f64(f64::from(*length)),
             )?;
             Ok(object)
@@ -234,7 +234,7 @@ fn create_algorithm_object(cx: &BrandedCallContext<'_>, algorithm: &InternalAlgo
             let object = create_key_algorithm_object(cx, name)?;
             object.create_data_property_or_throw(
                 vm,
-                &PropertyKey::from_utf8("length"),
+                const { &PropertyKey::from_constant_string("length") },
                 Value::from_f64(f64::from(*length)),
             )?;
             Ok(object)

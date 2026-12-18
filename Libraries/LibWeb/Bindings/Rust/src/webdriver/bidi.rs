@@ -3165,7 +3165,7 @@ fn create_a_channel(vm: &Vm, realm: Gc<Realm>, protocol_value: &JsonObject) -> V
             Ok(Value::UNDEFINED)
         },
         1,
-        &PropertyKey::from_utf8(""),
+        const { &PropertyKey::from_constant_string("") },
         Some(realm),
         None,
         None,

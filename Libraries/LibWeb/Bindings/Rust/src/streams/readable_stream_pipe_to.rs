@@ -594,7 +594,7 @@ pub(crate) fn readable_stream_pipe_to(
                 Ok(Value::UNDEFINED)
             },
             0,
-            &PropertyKey::from_utf8(""),
+            const { &PropertyKey::from_constant_string("") },
             Some(cx.realm()),
             None,
             None,

@@ -357,7 +357,7 @@ fn resolve_database_info_list_promise(vm: &Vm, realm: Gc<Realm>, promise: Stored
         // 4.3.3. Set info’s name dictionary member to db’s name.
         info.create_data_property(
             vm,
-            &PropertyKey::from_utf8("name"),
+            const { &PropertyKey::from_constant_string("name") },
             Value::from_string(PrimitiveString::create(vm, name)),
             None,
             None,
@@ -370,7 +370,7 @@ fn resolve_database_info_list_promise(vm: &Vm, realm: Gc<Realm>, promise: Stored
         )]
         info.create_data_property(
             vm,
-            &PropertyKey::from_utf8("version"),
+            const { &PropertyKey::from_constant_string("version") },
             Value::from_f64(version as f64),
             None,
             None,

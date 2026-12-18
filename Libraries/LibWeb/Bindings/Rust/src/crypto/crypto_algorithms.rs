@@ -832,11 +832,11 @@ pub(crate) struct HmacImportParams {
 
 impl HmacImportParams {
     pub(crate) fn from_value(vm: &Vm, realm: Gc<Realm>, object: Gc<Object>) -> WebIdlResult<Self> {
-        let hash_value = object.get(vm, &PropertyKey::from_utf8("hash"))?;
+        let hash_value = object.get(vm, const { &PropertyKey::from_constant_string("hash") })?;
         let hash = hash_algorithm_identifier_from_value(vm, realm, hash_value, None)?;
 
         let mut length = None;
-        let length_property = PropertyKey::from_utf8("length");
+        let length_property = const { PropertyKey::from_constant_string("length") };
         if object.has_property(vm, &length_property)? {
             let length_value = object.get(vm, &length_property)?;
             length = Some(to_unsigned_long_enforcing_range(vm, length_value)?);
@@ -855,11 +855,11 @@ pub(crate) struct HmacKeyGenParams {
 
 impl HmacKeyGenParams {
     pub(crate) fn from_value(vm: &Vm, realm: Gc<Realm>, object: Gc<Object>) -> WebIdlResult<Self> {
-        let hash_value = object.get(vm, &PropertyKey::from_utf8("hash"))?;
+        let hash_value = object.get(vm, const { &PropertyKey::from_constant_string("hash") })?;
         let hash = hash_algorithm_identifier_from_value(vm, realm, hash_value, None)?;
 
         let mut length = None;
-        let length_property = PropertyKey::from_utf8("length");
+        let length_property = const { PropertyKey::from_constant_string("length") };
         if object.has_property(vm, &length_property)? {
             let length_value = object.get(vm, &length_property)?;
             length = Some(to_unsigned_long_enforcing_range(vm, length_value)?);
@@ -1396,7 +1396,7 @@ impl KmacKeyGenParams {
     pub(crate) fn from_value(vm: &Vm, object: Gc<Object>) -> WebIdlResult<Self> {
         // NB: An absent length stays unset until the operation chooses its default.
         let mut length = None;
-        let length_property = PropertyKey::from_utf8("length");
+        let length_property = const { PropertyKey::from_constant_string("length") };
         if object.has_property(vm, &length_property)? {
             let length_value = object.get(vm, &length_property)?;
             length = Some(to_unsigned_long_enforcing_range(vm, length_value)?);
@@ -1416,7 +1416,7 @@ impl KmacImportParams {
     pub(crate) fn from_value(vm: &Vm, object: Gc<Object>) -> WebIdlResult<Self> {
         // NB: An absent length stays unset until the operation chooses its default.
         let mut length = None;
-        let length_property = PropertyKey::from_utf8("length");
+        let length_property = const { PropertyKey::from_constant_string("length") };
         if object.has_property(vm, &length_property)? {
             let length_value = object.get(vm, &length_property)?;
             length = Some(to_unsigned_long_enforcing_range(vm, length_value)?);
@@ -1912,10 +1912,10 @@ pub(crate) struct HkdfParams {
 
 impl HkdfParams {
     pub(crate) fn from_value(vm: &Vm, realm: Gc<Realm>, object: Gc<Object>) -> WebIdlResult<Self> {
-        let hash_value = object.get(vm, &PropertyKey::from_utf8("hash"))?;
+        let hash_value = object.get(vm, const { &PropertyKey::from_constant_string("hash") })?;
         let hash = hash_algorithm_identifier_from_value(vm, realm, hash_value, None)?;
 
-        let salt_value = object.get(vm, &PropertyKey::from_utf8("salt"))?;
+        let salt_value = object.get(vm, const { &PropertyKey::from_constant_string("salt") })?;
         let Some(salt_source) = buffer_source_type_of(salt_value) else {
             return vm
                 .throw_completion(ErrorKind::TypeError, ErrorType::NotAnObjectOfType, &[&"BufferSource"])
@@ -1923,7 +1923,7 @@ impl HkdfParams {
         };
         let salt = get_a_copy_of_the_bytes(vm, salt_source)?;
 
-        let info_value = object.get(vm, &PropertyKey::from_utf8("info"))?;
+        let info_value = object.get(vm, const { &PropertyKey::from_constant_string("info") })?;
         let Some(info_source) = buffer_source_type_of(info_value) else {
             return vm
                 .throw_completion(ErrorKind::TypeError, ErrorType::NotAnObjectOfType, &[&"BufferSource"])
@@ -1945,7 +1945,7 @@ pub(crate) struct Pbkdf2Params {
 
 impl Pbkdf2Params {
     pub(crate) fn from_value(vm: &Vm, realm: Gc<Realm>, object: Gc<Object>) -> WebIdlResult<Self> {
-        let salt_value = object.get(vm, &PropertyKey::from_utf8("salt"))?;
+        let salt_value = object.get(vm, const { &PropertyKey::from_constant_string("salt") })?;
 
         let Some(salt_source) = buffer_source_type_of(salt_value) else {
             return vm
@@ -1955,10 +1955,10 @@ impl Pbkdf2Params {
 
         let salt = get_a_copy_of_the_bytes(vm, salt_source)?;
 
-        let iterations_value = object.get(vm, &PropertyKey::from_utf8("iterations"))?;
+        let iterations_value = object.get(vm, const { &PropertyKey::from_constant_string("iterations") })?;
         let iterations = to_unsigned_long_enforcing_range(vm, iterations_value)?;
 
-        let hash_value = object.get(vm, &PropertyKey::from_utf8("hash"))?;
+        let hash_value = object.get(vm, const { &PropertyKey::from_constant_string("hash") })?;
         let hash = hash_algorithm_identifier_from_value(vm, realm, hash_value, None)?;
 
         Ok(Self { salt, iterations, hash })
@@ -1978,7 +1978,7 @@ pub(crate) struct Argon2Params {
 
 impl Argon2Params {
     pub(crate) fn from_value(vm: &Vm, object: Gc<Object>) -> WebIdlResult<Self> {
-        let nonce_property = PropertyKey::from_utf8("nonce");
+        let nonce_property = const { PropertyKey::from_constant_string("nonce") };
         if !object.has_property(vm, &nonce_property)? {
             return vm
                 .throw_completion(ErrorKind::TypeError, ErrorType::MissingRequiredProperty, &[&"nonce"])
@@ -2008,7 +2008,7 @@ impl Argon2Params {
         let passes = extract_u32_value("passes")?;
 
         let mut version = None;
-        let version_property = PropertyKey::from_utf8("version");
+        let version_property = const { PropertyKey::from_constant_string("version") };
         if object.has_property(vm, &version_property)? {
             let version_value = object.get(vm, &version_property)?;
             version = Some(to_octet_enforcing_range(vm, version_value)?);
@@ -2536,7 +2536,7 @@ struct AesCbcParams {
 
 impl AesCbcParams {
     fn from_value(vm: &Vm, object: Gc<Object>) -> WebIdlResult<Self> {
-        let iv_value = object.get(vm, &PropertyKey::from_utf8("iv"))?;
+        let iv_value = object.get(vm, const { &PropertyKey::from_constant_string("iv") })?;
         let Some(iv_source) = buffer_source_type_of(iv_value) else {
             return vm
                 .throw_completion(ErrorKind::TypeError, ErrorType::NotAnObjectOfType, &[&"BufferSource"])
@@ -2556,7 +2556,7 @@ struct AesCtrParams {
 
 impl AesCtrParams {
     fn from_value(vm: &Vm, object: Gc<Object>) -> WebIdlResult<Self> {
-        let iv_value = object.get(vm, &PropertyKey::from_utf8("counter"))?;
+        let iv_value = object.get(vm, const { &PropertyKey::from_constant_string("counter") })?;
         let Some(iv_source) = buffer_source_type_of(iv_value) else {
             return vm
                 .throw_completion(ErrorKind::TypeError, ErrorType::NotAnObjectOfType, &[&"BufferSource"])
@@ -2564,7 +2564,7 @@ impl AesCtrParams {
         };
         let iv = get_a_copy_of_the_bytes(vm, iv_source)?;
 
-        let length_value = object.get(vm, &PropertyKey::from_utf8("length"))?;
+        let length_value = object.get(vm, const { &PropertyKey::from_constant_string("length") })?;
         let length = to_octet_enforcing_range(vm, length_value)?;
 
         Ok(Self { counter: iv, length })
@@ -2578,7 +2578,7 @@ struct AesKeyGenParams {
 
 impl AesKeyGenParams {
     fn from_value(vm: &Vm, object: Gc<Object>) -> WebIdlResult<Self> {
-        let length_value = object.get(vm, &PropertyKey::from_utf8("length"))?;
+        let length_value = object.get(vm, const { &PropertyKey::from_constant_string("length") })?;
         let length = to_unsigned_short_enforcing_range(vm, length_value)?;
 
         Ok(Self { length })
@@ -2592,7 +2592,7 @@ struct AesDerivedKeyParams {
 
 impl AesDerivedKeyParams {
     fn from_value(vm: &Vm, object: Gc<Object>) -> WebIdlResult<Self> {
-        let length_value = object.get(vm, &PropertyKey::from_utf8("length"))?;
+        let length_value = object.get(vm, const { &PropertyKey::from_constant_string("length") })?;
         let length = to_unsigned_short_enforcing_range(vm, length_value)?;
 
         Ok(Self { length })
@@ -2608,7 +2608,7 @@ struct AeadParams {
 
 impl AeadParams {
     fn from_value(vm: &Vm, object: Gc<Object>) -> WebIdlResult<Self> {
-        let iv_value = object.get(vm, &PropertyKey::from_utf8("iv"))?;
+        let iv_value = object.get(vm, const { &PropertyKey::from_constant_string("iv") })?;
         let Some(iv_source) = buffer_source_type_of(iv_value) else {
             return vm
                 .throw_completion(ErrorKind::TypeError, ErrorType::NotAnObjectOfType, &[&"BufferSource"])
@@ -5406,7 +5406,7 @@ impl RsaHashedKeyGenParams {
                 .map_err(Into::into);
         }
 
-        let hash_value = object.get(vm, &PropertyKey::from_utf8("hash"))?;
+        let hash_value = object.get(vm, const { &PropertyKey::from_constant_string("hash") })?;
         let hash = hash_algorithm_identifier_from_value(vm, realm, hash_value, None)?;
         let public_exponent = big_integer_from_api_big_integer(vm, public_exponent)?;
 
@@ -5437,7 +5437,7 @@ struct RsaHashedImportParams {
 
 impl RsaHashedImportParams {
     fn from_value(vm: &Vm, realm: Gc<Realm>, object: Gc<Object>) -> WebIdlResult<Self> {
-        let hash_value = object.get(vm, &PropertyKey::from_utf8("hash"))?;
+        let hash_value = object.get(vm, const { &PropertyKey::from_constant_string("hash") })?;
         let hash = hash_algorithm_identifier_from_value(vm, realm, hash_value, None)?;
         Ok(Self { hash })
     }
@@ -5450,7 +5450,7 @@ struct RsaOaepParams {
 
 impl RsaOaepParams {
     fn from_value(vm: &Vm, object: Gc<Object>) -> WebIdlResult<Self> {
-        let label_value = object.get(vm, &PropertyKey::from_utf8("label"))?;
+        let label_value = object.get(vm, const { &PropertyKey::from_constant_string("label") })?;
 
         let mut label = Bytes::new(Vec::new());
         if !label_value.is_nullish() {
@@ -7682,7 +7682,7 @@ struct EcdsaParams {
 
 impl EcdsaParams {
     fn from_value(vm: &Vm, realm: Gc<Realm>, object: Gc<Object>) -> WebIdlResult<Self> {
-        let hash_value = object.get(vm, &PropertyKey::from_utf8("hash"))?;
+        let hash_value = object.get(vm, const { &PropertyKey::from_constant_string("hash") })?;
         let hash = hash_algorithm_identifier_from_value(vm, realm, hash_value, None)?;
         Ok(Self { hash })
     }
@@ -7708,7 +7708,10 @@ struct EcdhKeyDeriveParams {
 
 impl EcdhKeyDeriveParams {
     fn from_value(vm: &Vm, object: Gc<Object>) -> WebIdlResult<Self> {
-        let public_key = crypto_key_from_value(vm, object.get(vm, &PropertyKey::from_utf8("public"))?)?;
+        let public_key = crypto_key_from_value(
+            vm,
+            object.get(vm, const { &PropertyKey::from_constant_string("public") })?,
+        )?;
         Ok(Self { public_key })
     }
 }
@@ -9541,7 +9544,7 @@ struct Ed448Params {
 impl Ed448Params {
     fn from_value(vm: &Vm, object: Gc<Object>) -> WebIdlResult<Self> {
         let mut context = None;
-        let context_property = PropertyKey::from_utf8("context");
+        let context_property = const { PropertyKey::from_constant_string("context") };
         if object.has_property(vm, &context_property)? {
             let context_value = object.get(vm, &context_property)?;
             let Some(context_source) = buffer_source_type_of(context_value) else {

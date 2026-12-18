@@ -161,7 +161,7 @@ impl CloseWatcher {
                     Ok(Value::UNDEFINED)
                 },
                 0,
-                &PropertyKey::from_utf8(""),
+                const { &PropertyKey::from_constant_string("") },
                 Some(realm),
                 None,
                 None,

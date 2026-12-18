@@ -378,7 +378,7 @@ fn create_a_parser_options_callback_argument(
         let argument = create_dictionary_object(cx);
         argument.create_data_property(
             vm,
-            &PropertyKey::from_utf8("runScripts"),
+            const { &PropertyKey::from_constant_string("runScripts") },
             Value::from_bool(run_scripts_input),
             None,
             None,
@@ -393,7 +393,7 @@ fn create_a_parser_options_callback_argument(
             let sanitizer = get_a_sanitizer_from_sanitizer_input(vm, sanitizer_input)?;
             argument.create_data_property(
                 vm,
-                &PropertyKey::from_utf8("sanitizer"),
+                const { &PropertyKey::from_constant_string("sanitizer") },
                 Value::from_object(wrap(cx, sanitizer)),
                 None,
                 None,

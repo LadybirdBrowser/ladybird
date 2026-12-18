@@ -264,7 +264,7 @@ fn cancel_when_aborted(
             Ok(Value::UNDEFINED)
         },
         0,
-        &PropertyKey::from_utf8(""),
+        const { &PropertyKey::from_constant_string("") },
         Some(promise.realm()),
         None,
         None,

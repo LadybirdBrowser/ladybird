@@ -340,7 +340,7 @@ impl PerformanceObserver {
             if let Some(dropped_entries_count) = dropped_entries_count {
                 callback_options.create_data_property(
                     vm,
-                    &PropertyKey::from_utf8("droppedEntriesCount"),
+                    const { &PropertyKey::from_constant_string("droppedEntriesCount") },
                     dropped_entries_count.to_js(cx)?,
                     None,
                     None,

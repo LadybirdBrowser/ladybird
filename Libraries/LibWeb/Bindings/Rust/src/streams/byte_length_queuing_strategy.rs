@@ -72,7 +72,7 @@ fn byte_length_queuing_strategy_size_function(cx: &BrandedCallContext<'_>) -> Gc
         cx.vm(),
         web_native!(steps),
         1,
-        &PropertyKey::from_utf8("size"),
+        const { &PropertyKey::from_constant_string("size") },
         Some(cx.realm()),
         None,
         None,

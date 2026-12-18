@@ -438,8 +438,12 @@ impl FileReader {
         assert!(promise_value.is_object());
         let result = promise_value.as_object();
 
-        let value = result.get(vm, &PropertyKey::from_utf8("value")).must();
-        let done = result.get(vm, &PropertyKey::from_utf8("done")).must();
+        let value = result
+            .get(vm, const { &PropertyKey::from_constant_string("value") })
+            .must();
+        let done = result
+            .get(vm, const { &PropertyKey::from_constant_string("done") })
+            .must();
 
         let byte_sequence = if !done.as_bool() && value.is_object() {
             value

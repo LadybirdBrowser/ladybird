@@ -334,7 +334,7 @@ fn run_generated_sdp_steps<'p>(
     let sdp = description
         .raw()
         .as_object()
-        .get(cx.vm(), &PropertyKey::from_utf8("sdp"))?
+        .get(cx.vm(), const { &PropertyKey::from_constant_string("sdp") })?
         .to_utf16_string(cx.vm())?;
     let mut result = core::ptr::null_mut();
     let mut exception = HookException::new();

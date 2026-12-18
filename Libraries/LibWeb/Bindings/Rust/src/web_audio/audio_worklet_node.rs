@@ -285,7 +285,7 @@ impl AudioWorkletNode {
         options_object
             .create_data_property(
                 vm,
-                &PropertyKey::from_utf8("numberOfInputs"),
+                const { &PropertyKey::from_constant_string("numberOfInputs") },
                 Value::from_f64(f64::from(options.number_of_inputs)),
                 None,
                 None,
@@ -294,7 +294,7 @@ impl AudioWorkletNode {
         options_object
             .create_data_property(
                 vm,
-                &PropertyKey::from_utf8("numberOfOutputs"),
+                const { &PropertyKey::from_constant_string("numberOfOutputs") },
                 Value::from_f64(f64::from(options.number_of_outputs)),
                 None,
                 None,
@@ -317,7 +317,7 @@ impl AudioWorkletNode {
             options_object
                 .create_data_property(
                     vm,
-                    &PropertyKey::from_utf8("outputChannelCount"),
+                    const { &PropertyKey::from_constant_string("outputChannelCount") },
                     Value::from_object(array),
                     None,
                     None,
@@ -339,7 +339,7 @@ impl AudioWorkletNode {
             options_object
                 .create_data_property(
                     vm,
-                    &PropertyKey::from_utf8("parameterData"),
+                    const { &PropertyKey::from_constant_string("parameterData") },
                     Value::from_object(data),
                     None,
                     None,
@@ -354,7 +354,7 @@ impl AudioWorkletNode {
         options_object
             .create_data_property(
                 vm,
-                &PropertyKey::from_utf8("processorOptions"),
+                const { &PropertyKey::from_constant_string("processorOptions") },
                 Value::from_object(processor_options),
                 None,
                 None,
@@ -646,23 +646,24 @@ impl AudioWorkletNode {
                         }
 
                         // 4.4.4.7. Let getResult be Get(O, "process").
-                        let process_value = match processor_object.get(vm, &PropertyKey::from_utf8("process")) {
-                            Ok(value) if value.is_function() => value,
-                            Ok(_) => {
-                                let error = vm
-                                    .throw_completion_with_message::<()>(
-                                        ErrorKind::TypeError,
-                                        "AudioWorkletProcessor.process must be a function".to_string(),
-                                    )
-                                    .unwrap_err();
-                                pump_error = Some(error.value());
-                                return;
-                            }
-                            Err(error) => {
-                                pump_error = Some(error.value());
-                                return;
-                            }
-                        };
+                        let process_value =
+                            match processor_object.get(vm, const { &PropertyKey::from_constant_string("process") }) {
+                                Ok(value) if value.is_function() => value,
+                                Ok(_) => {
+                                    let error = vm
+                                        .throw_completion_with_message::<()>(
+                                            ErrorKind::TypeError,
+                                            "AudioWorkletProcessor.process must be a function".to_string(),
+                                        )
+                                        .unwrap_err();
+                                    pump_error = Some(error.value());
+                                    return;
+                                }
+                                Err(error) => {
+                                    pump_error = Some(error.value());
+                                    return;
+                                }
+                            };
 
                         // 4.4.4.11. Set [[callable process]] to true.
                         processor.callable_process.set(true);
