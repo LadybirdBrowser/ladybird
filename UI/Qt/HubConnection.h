@@ -216,6 +216,7 @@ private:
     virtual void view_finish_handling_drag_event(u64 view_id, u64 input_id, Web::DragEvent event) override;
     virtual void view_release_input(u64 view_id, u64 input_id) override;
     virtual void view_state_changed(u64 view_id, Hub::ViewState state) override;
+    virtual void view_single_word_host_resolved(u64 view_id, u64 lookup_id, URL::URL url) override;
     virtual void view_load_start(u64 view_id) override;
     virtual void view_load_finish(u64 view_id, URL::URL url) override;
     virtual void view_activate_tab(u64 view_id) override;
@@ -227,7 +228,7 @@ private:
     virtual void view_title_change(u64 view_id, Utf16String title) override;
     virtual void view_url_change(u64 view_id, URL::URL url) override;
     virtual void view_loading_state_change(u64 view_id, bool is_loading) override;
-    virtual void view_top_level_navigation_commit(u64 view_id) override;
+    virtual void view_top_level_navigation_commit(u64 view_id, bool commits_load) override;
     virtual void view_browser_history_traversal_complete(u64 view_id) override;
     virtual void view_cursor_change(u64 view_id, Gfx::Cursor cursor) override;
     virtual void view_input_method_state_change(u64 view_id) override;

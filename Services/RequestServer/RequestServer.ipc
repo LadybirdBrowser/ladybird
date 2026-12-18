@@ -39,6 +39,7 @@ endpoint RequestServer
     // Looks up a host that something other than a request connects to, such as a WebRTC ICE server, so that the
     // browser's DNS settings apply to it too.
     resolve_host(u64 lookup_id, ByteString host, bool cache_only, bool bypass_cache) =|
+    probe_host(u64 lookup_id, ByteString host) =|
 
     look_up_known_hsts_host(u64 lookup_id, String host) =|
 

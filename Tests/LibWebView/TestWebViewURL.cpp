@@ -375,6 +375,17 @@ TEST_CASE(single_label_host_with_path)
         expect_search_url_equals_sanitized_url(input);
 }
 
+TEST_CASE(single_word_search_host)
+{
+    EXPECT_EQ(WebView::single_word_search_url("qa--server"sv)->serialize(), "http://qa--server/"sv);
+    EXPECT_EQ(WebView::single_word_search_url("Zabbix"sv)->serialize(), "http://zabbix/"sv);
+    EXPECT_EQ(WebView::single_word_search_url("dev-box2"sv)->serialize(), "http://dev-box2/"sv);
+    for (auto input : { ""sv, " "sv, "two words"sv, "a\tb"sv, "host.name"sv, "zabbix."sv, "zabbix/"sv, "user@host"sv,
+             "a?b"sv, "a#b"sv, "box:80"sv, "-host"sv, "host-"sv, "-büro"sv, "büro-"sv, "a_b"sv, "c++"sv, "%61"sv, "127"sv, "0x7f"sv,
+             "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"sv })
+        EXPECT(!WebView::single_word_search_url(input).has_value());
+}
+
 TEST_CASE(abbreviated_ipv4_user_input)
 {
     for (auto input : { "127\\notes"sv, "127\\notes:8000"sv, "0x7f"sv, "0X7F"sv, "0x7f.1"sv, "127.0x1/path"sv, "0177"sv, "%31%32%37"sv, "127.0.0.1."sv }) {

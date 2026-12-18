@@ -138,6 +138,7 @@ CUSTOM_VIEW_CALLS = {
     "request_close_preflight",
     "take_frame_snapshot",
     "load",
+    "check_single_word_search",
     "load_navigation",
     "decline_discard",
     "translate_to",

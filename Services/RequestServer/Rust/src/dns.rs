@@ -526,6 +526,38 @@ pub async fn detect_server(server: &Rc<Server>, host: &str, port: u16, loopback_
 }
 
 impl Resolver {
+    pub async fn probe_host(
+        server: &Rc<Server>,
+        settings: &DnsSettings,
+        host: &str,
+        options: LookupOptions,
+    ) -> Option<Vec<IpAddr>> {
+        let mut bytes = [0u8; 16];
+        getrandom::fill(&mut bytes).ok()?;
+        let name: String = bytes.iter().map(|byte| char::from(b'a' + byte % 26)).collect();
+        let resolver = Self::new(server, settings);
+        let link_local = libdns_rust::resolver::is_link_local_name(host);
+        {
+            let mut dns = resolver.resolver.borrow_mut();
+            if link_local || dns.matches_system_resolver_domain(host) {
+                let mut domains = settings.system_resolver_domains.clone();
+                domains.push(name.clone());
+                dns.set_system_resolver_domains(domains, Instant::now());
+            } else if dns.matches_system_resolver_domain(&name) {
+                return None;
+            }
+        }
+        let probe_options = LookupOptions {
+            query_aaaa_without_global_ipv6: link_local || options.query_aaaa_without_global_ipv6,
+            ..options
+        };
+        let (host, probe) = tokio::join!(resolver.lookup(host, options), resolver.lookup(&name, probe_options));
+        if !probe.ok()?.addresses().is_empty() {
+            return None;
+        }
+        Some(host.ok()?.addresses())
+    }
+
     /// Makes a resolver, which must be made and used inside a `tokio::task::LocalSet`.
     pub fn new(server: &Rc<Server>, settings: &DnsSettings) -> Rc<Self> {
         let mut resolver = libdns_rust::resolver::Resolver::new(
