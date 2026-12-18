@@ -3,14 +3,6 @@
 
 # Typed Flap bytecode semantics for the JavaScript interpreter.
 
-inline fn max(lhs: u32, rhs: u32) -> u32 {
-    if lhs >= rhs {
-        lhs
-    } else {
-        rhs
-    }
-}
-
 inline fn call_length(count: u32) -> u32 {
     # NB: 7 is what a Call takes up before its arguments, which are a byte each. Any call breaks if it goes out of date.
     let length: u32 = count + 7;
@@ -167,14 +159,6 @@ inline fn load_direct_getter_wrapper(
     }
 }
 
-inline fn move_operand(dst: out Operand, src: in Operand) {
-    let mut dst_index: u32;
-    load8(dst_index, [pb, pc, dst]);
-    let mut src_index: u32;
-    load8(src_index, [pb, pc, src]);
-    values[dst_index] = values[src_index];
-}
-
 inline fn numeric_value_to_f64(value: Value, else failure: Label) -> f64 {
     match value {
         Value<i32>(integer) => {
@@ -260,12 +244,6 @@ inline fn load_private_element_cache(
     let environment: Environment = alias(ecmascript_function.private_environment);
     guard property_cache.key is box_cell(environment) else miss;
     property_cache
-}
-
-inline fn array_index(value: Value, else failure: Label) -> u32 {
-    guard let Value<i32>(signed_index) = value else failure;
-    let index = u32(signed_index);
-    index
 }
 
 inline fn load_global_variable_cache(
