@@ -22,17 +22,10 @@ public:
 
     virtual ~AudioWorkletGlobalScope() override;
 
-    GC::Ptr<GC::ForeignCell> state() const { return m_state; }
-    void set_state(GC::Ref<GC::ForeignCell> state) { m_state = state; }
-
     virtual void initialize_web_interfaces_impl() override;
 
 private:
     AudioWorkletGlobalScope();
-
-    virtual void visit_edges(Cell::Visitor&) override;
-
-    GC::Ptr<GC::ForeignCell> m_state;
 };
 
 }
