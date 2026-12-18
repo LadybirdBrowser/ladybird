@@ -46,7 +46,6 @@ void web_webidl_react_to_promise_with_callbacks(WebIDL::Promise&, WebIDL::Callba
 
 // Called by Bindings/Rust/src/html/navigator.rs.
 Window* web_html_navigator_window(Navigator&);
-Window* web_html_navigator_window_and_current_window(Navigator&, Window** current_window);
 void* web_html_navigator_object(Navigator&, NavigatorObject);
 bool web_html_navigator_boolean(Navigator&, NavigatorBoolean);
 
@@ -137,12 +136,6 @@ void Navigator::webkit_get_user_media(MediaCapture::MediaStreamConstraints const
 
 Window* web_html_navigator_window(Navigator& navigator)
 {
-    return &navigator.window();
-}
-
-Window* web_html_navigator_window_and_current_window(Navigator& navigator, Window** current_window)
-{
-    *current_window = &HTML::current_window();
     return &navigator.window();
 }
 

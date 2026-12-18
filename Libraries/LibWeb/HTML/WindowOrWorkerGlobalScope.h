@@ -60,8 +60,6 @@ public:
     static bool expose_experimental_interfaces();
     static bool expose_experimental_interface(EnvironmentSettingsObject const&, StringView name);
 
-    [[nodiscard]] GC::Ref<HighResolutionTime::Performance> performance();
-
 protected:
     void visit_edges(GC::Cell::Visitor&);
 

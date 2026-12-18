@@ -6,23 +6,11 @@
 
 //! The C ABI through which LibWeb's C++ reaches the performance timeline of a global object.
 
-use core::ffi::c_void;
-
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
-use crate::bindings::interface::{InterfaceCell, cell_into_abi};
+use crate::bindings::interface::InterfaceCell;
 use crate::performance_timeline::performance_entry::AnyPerformanceEntry;
 use crate::performance_timeline::performance_timeline::PerformanceTimeline;
-
-/// https://w3c.github.io/hr-time/#dom-windoworworkerglobalscope-performance
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_performance_timeline_performance(
-    settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
-) -> *mut c_void {
-    let vm = settings.vm();
-    let realm = CppEnvironmentSettingsObject::from_lent(settings).realm();
-    cell_into_abi(PerformanceTimeline::of(vm, realm).performance(vm))
-}
 
 /// https://w3c.github.io/performance-timeline/#dfn-queue-a-performanceentry, for an entry whose relevant global object
 /// is that of the realm, a Window or a WorkerGlobalScope.

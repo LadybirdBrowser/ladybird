@@ -325,14 +325,6 @@ EnvironmentSettingsObject& current_settings_object()
     return *static_cast<EnvironmentSettingsObject*>(web_html_current_settings_object());
 }
 
-Window& current_window()
-{
-    // NB: The global object of the current settings object is the current global object.
-    auto* window = as_if<Window>(current_settings_object().global_object_impl());
-    VERIFY(window);
-    return *window;
-}
-
 EnvironmentSettingsObject& relevant_settings_object(Window const& window)
 {
     return const_cast<Window&>(window).relevant_settings_object();
