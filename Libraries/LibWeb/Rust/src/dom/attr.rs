@@ -40,7 +40,6 @@ use super::strings::BorrowedString;
 use super::strings::FlyStringField;
 use super::strings::StringField;
 use super::strings::units_contain_ascii_uppercase;
-use super::strings::units_equal_ascii;
 use super::strings::units_start_with_ascii;
 use crate::stage::MainThread;
 
@@ -158,7 +157,7 @@ pub(super) fn attr_value(main_thread: &mut MainThread<'_>, core: &AttrCore) -> a
     let element = unsafe { NodeRef::from_pointer(element) };
     let name = core.qualified_name.parts();
     attributes::synchronize_attribute(main_thread, element, || {
-        name.namespace().is_none() && units_equal_ascii(name.local_name().units(), "style")
+        name.namespace().is_none() && name.local_name().raw_identity() == ak::fly_string_raw!("style")
     });
     let attribute = element
         .element_core()
@@ -341,24 +340,24 @@ pub(super) fn ensure_attribute_node_at(main_thread: &mut MainThread<'_>, element
     attr
 }
 
-/// The XLink namespace.
-/// https://infra.spec.whatwg.org/#xlink-namespace
-const XLINK_NAMESPACE: &str = "http://www.w3.org/1999/xlink";
-
 /// Whether getting the Trusted Type data for an attribute named `name` can find data, on some element: where the name
 /// has no namespace and its local name can be that of an event handler content attribute, or the name is in the table
 /// of the algorithm.
 /// https://w3c.github.io/trusted-types/dist/spec/#get-trusted-type-data-for-attribute
 fn trusted_type_data_can_exist(name: &QualifiedNameImpl) -> bool {
-    let local_name_is = |ascii: &str| units_equal_ascii(name.local_name().units(), ascii);
+    let local_name = name.local_name().raw_identity();
     match name.namespace() {
         None => {
             units_start_with_ascii(name.local_name().units(), "on")
-                || local_name_is("srcdoc")
-                || local_name_is("src")
-                || local_name_is("href")
+                || matches!(
+                    local_name,
+                    ak::fly_string_raw!("srcdoc") | ak::fly_string_raw!("src") | ak::fly_string_raw!("href")
+                )
         }
-        Some(namespace) => units_equal_ascii(namespace.units(), XLINK_NAMESPACE) && local_name_is("href"),
+        Some(namespace) => {
+            namespace.raw_identity() == crate::namespace::XLINK.raw_identity()
+                && local_name == ak::fly_string_raw!("href")
+        }
     }
 }
 
@@ -396,7 +395,7 @@ fn change_attribute_node(
     // NB: Script may have changed the declarations of the element's inline style since they were last written to its
     //     style attribute, which they are first, so that changing the attribute replaces what they wrote.
     attributes::synchronize_attribute(main_thread, element, || {
-        name.namespace().is_none() && units_equal_ascii(name.local_name().units(), "style")
+        name.namespace().is_none() && name.local_name().raw_identity() == ak::fly_string_raw!("style")
     });
     let index = element
         .element_core()

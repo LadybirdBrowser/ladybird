@@ -50,7 +50,7 @@ fn source_of_language(main_thread: &MainThread<'_>, element: NodeRef) -> Source 
     //      Use the value of that attribute.
     let xml_lang = view.attributes().iter().find(|attribute| {
         let name = attribute.name();
-        units_equal_ascii(name.local_name().units(), "lang")
+        name.local_name().raw_identity() == ak::fly_string_raw!("lang")
             && name
                 .namespace()
                 .is_some_and(|namespace| units_equal_ascii(namespace.units(), XML_NAMESPACE))

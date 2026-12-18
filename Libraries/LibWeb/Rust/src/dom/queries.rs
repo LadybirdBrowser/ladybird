@@ -665,10 +665,10 @@ pub(super) fn locate_a_namespace(node: NodeRef, prefix: Option<BorrowedString>) 
             }
             let matches = match (prefix, name.prefix()) {
                 (Some(prefix), Some(attribute_prefix)) => {
-                    units_equal_ascii(attribute_prefix.units(), "xmlns")
+                    attribute_prefix.raw_identity() == ak::fly_string_raw!("xmlns")
                         && units_equal(name.local_name().units(), prefix.units())
                 }
-                (None, None) => units_equal_ascii(name.local_name().units(), "xmlns"),
+                (None, None) => name.local_name().raw_identity() == ak::fly_string_raw!("xmlns"),
                 _ => false,
             };
             if matches {
@@ -709,7 +709,7 @@ fn locate_a_namespace_prefix(mut element: NodeRef, namespace: BorrowedString) ->
             let name = attribute.name().parts();
             if name
                 .prefix()
-                .is_some_and(|prefix| units_equal_ascii(prefix.units(), "xmlns"))
+                .is_some_and(|prefix| prefix.raw_identity() == ak::fly_string_raw!("xmlns"))
                 && units_equal(attribute.value().units(), namespace.units())
             {
                 return LocatedNamespace::string(name.local_name().raw_identity());
@@ -821,8 +821,10 @@ fn get_in_scope_prefixes(node: NodeRef) -> SmallVec<[SeenPrefix; 8]> {
             }
 
             let (kind, string) = match name.prefix() {
-                None if units_equal_ascii(name.local_name().units(), "xmlns") => (InScopePrefixKind::Empty, 0),
-                Some(prefix) if units_equal_ascii(prefix.units(), "xmlns") => {
+                None if name.local_name().raw_identity() == ak::fly_string_raw!("xmlns") => {
+                    (InScopePrefixKind::Empty, 0)
+                }
+                Some(prefix) if prefix.raw_identity() == ak::fly_string_raw!("xmlns") => {
                     (InScopePrefixKind::String, name.local_name().raw_identity())
                 }
                 _ => continue,

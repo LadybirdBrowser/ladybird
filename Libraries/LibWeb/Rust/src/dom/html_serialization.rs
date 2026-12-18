@@ -151,7 +151,7 @@ impl Serializer<'_, '_> {
         // mode, followed by a U+0022 QUOTATION MARK character (").
         let has_is_attribute = core.attributes().iter().any(|attribute| {
             let name = attribute.name().parts();
-            name.prefix().is_none() && units_equal_ascii(name.local_name().units(), "is")
+            name.prefix().is_none() && name.local_name().raw_identity() == ak::fly_string_raw!("is")
         });
         if !has_is_attribute && let Some(is_value) = is_value(element) {
             append_ascii(self.markup, " is=\"");
@@ -187,7 +187,7 @@ impl Serializer<'_, '_> {
             }
             // -> If the attribute is in the XMLNS namespace and the attribute's local name is xmlns:
             else if namespace_is(attribute_namespace, XMLNS_NAMESPACE)
-                && units_equal_ascii(local_name.as_units(), "xmlns")
+                && local_name.raw_identity() == ak::fly_string_raw!("xmlns")
             {
                 // The attribute's serialized name is the string "xmlns".
                 append_ascii(self.markup, "xmlns");
@@ -427,14 +427,18 @@ impl Serializer<'_, '_> {
             .qualified_name()
             .parts()
             .local_name()
-            .units();
-        if ["style", "script", "xmp", "iframe", "noembed", "noframes", "plaintext"]
-            .iter()
-            .any(|name| units_equal_ascii(local_name, name))
-        {
-            return true;
+            .raw_identity();
+        match local_name {
+            ak::fly_string_raw!("style")
+            | ak::fly_string_raw!("script")
+            | ak::fly_string_raw!("xmp")
+            | ak::fly_string_raw!("iframe")
+            | ak::fly_string_raw!("noembed")
+            | ak::fly_string_raw!("noframes")
+            | ak::fly_string_raw!("plaintext") => true,
+            ak::fly_string_raw!("noscript") => !hooks::scripting_is_disabled(self.main_thread, parent),
+            _ => false,
         }
-        units_equal_ascii(local_name, "noscript") && !hooks::scripting_is_disabled(self.main_thread, parent)
     }
 }
 

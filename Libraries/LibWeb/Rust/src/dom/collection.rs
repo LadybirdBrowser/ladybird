@@ -58,7 +58,6 @@ use super::rare_extras::rare_extras;
 use super::strings::FlyStringField;
 use super::strings::equals_ignoring_ascii_case;
 use super::strings::units_equal;
-use super::strings::units_equal_ascii;
 use super::tree_version::dom_tree_version;
 use super::tree_version::last_stamp;
 use super::tree_version::take_next_stamp;
@@ -762,7 +761,7 @@ fn matches(main_thread: &MainThread<'_>, collection: &Collection, node: NodeRef)
         CollectionFilter::OptionElements => node.class_id() == NodeClassId::HTMLOptionElement,
         CollectionFilter::RowElements => node.class_id() == NodeClassId::HTMLTableRowElement,
         CollectionFilter::CellElements => node.class_id() == NodeClassId::HTMLTableCellElement,
-        CollectionFilter::TBodyElements => units_equal_ascii(element().local_name().units(), "tbody"),
+        CollectionFilter::TBodyElements => element().local_name().raw_identity() == ak::fly_string_raw!("tbody"),
         CollectionFilter::ListedElements => is_listed(node),
         CollectionFilter::SelectOptions => is_option_of_select(node, core.root()),
         CollectionFilter::SelectedOptions => is_option_of_select(node, core.root()) && option::selectedness(node),
@@ -1601,7 +1600,7 @@ pub(crate) fn elements_by_tag_name(
 /// https://dom.spec.whatwg.org/#concept-getelementsbytagname
 fn elements_by_tag_name_recipe(qualified_name: &Utf16FlyString, in_html_document: bool) -> CollectionRecipe {
     // 1. If qualifiedName is "*" (U+002A), return a HTMLCollection rooted at root, whose filter matches only descendant elements.
-    if units_equal_ascii(qualified_name.as_units(), "*") {
+    if qualified_name.raw_identity() == ak::fly_string_raw!("*") {
         return CollectionRecipe::of_descendants(CollectionFilter::All, CollectionNames::default());
     }
 
@@ -1633,7 +1632,7 @@ pub fn elements_by_tag_name_ns_recipe(
 ) -> CollectionRecipe {
     // 1. If namespace is the empty string, set it to null.
     let namespace = namespace.filter(|namespace| namespace.length_in_code_units() != 0);
-    let is_star = |name: &Utf16FlyString| units_equal_ascii(name.as_units(), "*");
+    let is_star = |name: &Utf16FlyString| name.raw_identity() == ak::fly_string_raw!("*");
     let namespace_is_star = namespace.as_ref().is_some_and(is_star);
 
     // 2. If both namespace and localName are "*" (U+002A), return a HTMLCollection rooted at root, whose filter matches descendant elements.

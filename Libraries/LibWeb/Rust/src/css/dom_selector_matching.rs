@@ -487,10 +487,7 @@ pub unsafe extern "C" fn rust_dom_selector_program_create(
         descendant_lists,
     } = collect_query_names(&selectors);
     // The list includes both the written and the ASCII-lowercase names, even in nested selectors.
-    let reads_style_attribute = attribute_names.iter().any(|raw| {
-        // SAFETY: The process atoms keep the names collected from the selectors alive.
-        *raw != 0 && crate::dom::strings::units_equal_ascii(unsafe { ak::utf16_string_units(raw) }, "style")
-    });
+    let reads_style_attribute = attribute_names.contains(&ak::fly_string_raw!("style"));
     attribute_names.sort_unstable();
     attribute_names.dedup();
     let subject = subject_requirements(&selectors);

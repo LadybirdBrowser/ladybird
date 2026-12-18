@@ -1621,7 +1621,8 @@ fn function_lang(language: &ak::Utf16String, context: &Context) -> bool {
         };
         let Some(xml_lang) = element_core.attributes().iter().find(|attribute| {
             let name = attribute.name();
-            namespace_is(name.namespace(), XML_NAMESPACE) && units_equal_ascii(name.local_name().units(), "lang")
+            namespace_is(name.namespace(), XML_NAMESPACE)
+                && name.local_name().raw_identity() == ak::fly_string_raw!("lang")
         }) else {
             continue;
         };
