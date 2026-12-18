@@ -1,0 +1,49 @@
+Ladybird uses the same creator origin for manifest and registered
+scripts. A data document gets it from the initiator origin that its
+history entry records, so a document recreated by going back or
+reloading matches its creator again, and a blob document gets it from
+the blob store. A sandboxed HTTP or HTTPS document passes on the origin
+of its own creation URL even when its document origin is opaque. The Hub
+keeps the precursor of an opaque initiator with the history entry, so
+removing the source frame doesn’t lose it.
+
+When a top-level navigation creates an about:blank document that
+inherits the source’s tuple origin, Ladybird uses that origin as the
+principal URL. So, both blank matching and origin fallback apply. A
+navigation from the browser UI has no source to match.
+
+Firefox’s nsScriptSecurityManager::GetChannelResultPrincipal uses
+the unsandboxed principal as the precursor. NullPrincipal::CreateURI
+preserves it, and DocInfo::PrincipalURL uses it for matching. In
+Chromium, NavigationRequest::GetOriginForURLLoaderFactoryBeforeResponse
+derives an opaque origin from the URL’s origin for a sandboxed frame.
+ContentScriptInjectionUrlGetter::Get uses the precursor tuple. WebKit’s
+LocalFrame::injectUserScriptImmediately checks the immediate parent URL.
+A data parent has no host to match.
+
+For a blank popup, Firefox’s DocInfo::PrincipalURL takes the URI
+from the inherited principal. Chromium uses the origin for fallback
+and follows GetLocalParentOrOpener for blank matching. WebKit checks
+only a parent document, which a popup doesn’t have. Ladybird uses
+the recorded origin, so it can’t match on the opener’s full path.
+
+Firefox 162.0.1 and Chromium 149.0.7827.55 both ran a script with
+origin fallback in data, blob, and sandboxed srcdoc frames of a
+matching page, and in data and blob frames nested inside those. Both
+also ran it in data and blob frames created by a sandboxed frame that
+was loaded from the matching host. And both ran it, and a script with
+blank matching, in a popup that a matching page had navigated to
+about:blank. After a data or blob frame went to a page on another host
+and back, both ran it in the recreated frame again, also when a
+sandboxed frame had created it. And both ran a script declared in the
+manifest of an extension with no host permissions in all of those
+frames. Neither ran it in any frame of a page that didn’t match. The
+WebKit comparison is from reading its source only.
+
+A blank or srcdoc document that inherits its origin falls back on that
+origin in Ladybird, so an origin-fallback script also runs in such a
+child of a blob document, whose URL no match pattern names. In Firefox
+162.0.1 and Chromium 149.0.7827.55, an origin-fallback script ran in a
+blank child and in a srcdoc child of a blob frame and of a data frame. A
+script with only match_about_blank ran in the blob frame’s children in
+Firefox, and didn’t in Chromium or Ladybird.
