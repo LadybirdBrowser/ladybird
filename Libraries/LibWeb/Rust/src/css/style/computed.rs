@@ -917,54 +917,25 @@ impl PartialEq for InstalledStyle {
     }
 }
 
-/// A pseudo-element's [`InstalledStyle`], with its kind.
-#[derive(Clone, PartialEq)]
-pub(crate) struct InstalledPseudoStyle {
-    pub(super) kind: u8,
-    pub(super) style: InstalledStyle,
-}
-
 /// How many elements a chunk of the installed style columns holds.
 const INSTALLED_STYLE_CHUNK: usize = 64;
 
-/// The styles installed for an element's pseudo-elements, of which it rarely has more than one.
-type InstalledPseudoStyles = smallvec::SmallVec<[InstalledPseudoStyle; 1]>;
-
-/// The styles installed for the elements and their pseudo-elements, by element slot, as one
-/// installation left them: a published generation of the sets' columns, which later
-/// installations do not change. Publishing one costs a reference count however many elements
-/// there are, and a reader holding it keeps the records it names alive.
+/// The styles installed for the elements, by element slot, as one installation left them: a
+/// published generation of the sets' column, which later installations do not change. Publishing
+/// one costs a reference count however many elements there are, and a reader holding it keeps the
+/// records it names alive.
+// NB: No reader asks for the styles of pseudo-elements, which the sets answer themselves, so no
+//     column of them is published: one cost an allocation or two for every element with a
+//     pseudo-element.
 #[derive(Clone, Default)]
 pub(crate) struct InstalledStyles {
     elements: crate::cow_column::ColumnSnapshot<Option<InstalledStyle>, INSTALLED_STYLE_CHUNK>,
-    pseudo_elements:
-        crate::cow_column::ColumnSnapshot<Option<std::sync::Arc<InstalledPseudoStyles>>, INSTALLED_STYLE_CHUNK>,
 }
 
 impl InstalledStyles {
     /// The style installed for the element `node`, if any.
     pub(crate) fn element(&self, node: StyleNodeID) -> Option<&InstalledStyle> {
         self.elements.get(node.element_index()? as usize)?.as_ref()
-    }
-
-    /// The styles installed for the pseudo-elements of `node`, by kind, in no particular order.
-    pub(crate) fn pseudo_elements(&self, node: StyleNodeID) -> &[InstalledPseudoStyle] {
-        node.element_index()
-            .and_then(|index| {
-                self.pseudo_elements
-                    .get(index as usize)?
-                    .as_deref()
-                    .map(|styles| &**styles)
-            })
-            .unwrap_or(&[])
-    }
-
-    /// The style installed for the pseudo-element of `kind` of `node`, if any.
-    pub(crate) fn pseudo_element(&self, node: StyleNodeID, kind: u8) -> Option<&InstalledStyle> {
-        self.pseudo_elements(node)
-            .iter()
-            .find(|pseudo| pseudo.kind == kind)
-            .map(|pseudo| &pseudo.style)
     }
 }
 
@@ -976,13 +947,6 @@ pub struct ComputedGroupSets {
     installed: InstalledRecords,
     /// The installed record each element is assigned, by element index.
     installed_column: crate::cow_column::CowColumn<Option<InstalledStyle>, INSTALLED_STYLE_CHUNK>,
-    /// The installed records of each element's pseudo-elements, as the pseudo rows held them when
-    /// the column was last published, by element index. A row is one thin pointer: most elements
-    /// have none.
-    installed_pseudo_column:
-        crate::cow_column::CowColumn<Option<std::sync::Arc<InstalledPseudoStyles>>, INSTALLED_STYLE_CHUNK>,
-    /// The elements whose pseudo rows moved since the pseudo column was last published.
-    pseudo_rows_moved: crate::fork::ForkShared<Vec<StyleNodeID>>,
     /// Long-lived immutable readers pin only the records they actually read. Expired readers leave weak entries
     /// that the next lease removes, so they neither block reclamation nor need to call back into the owner.
     hover_frame_leases: std::sync::Arc<std::sync::Mutex<Vec<std::sync::Weak<HoverFrameLease>>>>,
@@ -1019,8 +983,6 @@ impl Default for ComputedGroupSets {
         Self {
             installed: InstalledRecords::default(),
             installed_column: Default::default(),
-            installed_pseudo_column: Default::default(),
-            pseudo_rows_moved: Default::default(),
             hover_frame_leases: std::sync::Arc::default(),
             released_records_reading_leases: MIN_RECORDS_RELEASED_BEFORE_READING_LEASES,
             released_records_sweeping: MIN_RECORDS_RELEASED_BEFORE_SWEEPING,
@@ -1053,8 +1015,6 @@ impl ComputedGroupSets {
         report.add(
             super::memory_report::MemoryOwner::Installed,
             self.installed_column.len() * size_of::<Option<InstalledStyle>>()
-                + self.installed_pseudo_column.len() * size_of::<Option<std::sync::Arc<InstalledPseudoStyles>>>()
-                + vec_bytes(&self.pseudo_rows_moved)
                 + self.animation_overlay_column.0.row_bytes()
                 + self.animation_overlay_slots.heap_size()
                 + self.animation_overlay_slots_by_record.heap_size()
@@ -1178,7 +1138,6 @@ impl ComputedGroupSets {
         node: StyleNodeID,
         target: super::pipeline::PseudoElementTarget,
     ) -> Option<&mut PseudoComputedRow> {
-        self.pseudo_rows_moved.push(node);
         self.pseudo_rows_by_node
             .get_mut(&node)
             .and_then(|rows| rows.iter_mut().find(|row| row.target() == target))
@@ -1189,7 +1148,6 @@ impl ComputedGroupSets {
         node: StyleNodeID,
         target: super::pipeline::PseudoElementTarget,
     ) -> &mut PseudoComputedRow {
-        self.pseudo_rows_moved.push(node);
         let index = node.element_index().expect("only elements hold pseudo-element records") as usize;
         let rows = self.pseudo_rows_by_node.entry(node).or_default();
         if rows.is_empty() {
@@ -1203,7 +1161,6 @@ impl ComputedGroupSets {
     }
 
     fn remove_empty_pseudo_row(&mut self, node: StyleNodeID, target: super::pipeline::PseudoElementTarget) {
-        self.pseudo_rows_moved.push(node);
         let Some(rows) = self.pseudo_rows_by_node.get(&node) else {
             return;
         };
@@ -1335,43 +1292,27 @@ impl ComputedGroupSets {
         }
     }
 
-    /// The styles installed for every element and pseudo-element now, as a generation later
-    /// installations leave as it is.
+    /// The styles installed for every element now, as a generation later installations leave as
+    /// it is.
     pub(crate) fn publish_installed_styles(&mut self) -> InstalledStyles {
-        let mut moved = std::mem::take(&mut self.pseudo_rows_moved);
-        moved.sort_unstable();
-        moved.dedup();
-        for &node in moved.iter() {
-            let Some(index) = node.element_index().map(|index| index as usize) else {
-                continue;
-            };
-            let styles: InstalledPseudoStyles = self
-                .pseudo_rows(node)
-                .iter()
-                .filter(|row| row.highlight_name.is_none())
-                .filter_map(|row| {
-                    let id = row.installed?;
-                    Some(InstalledPseudoStyle {
-                        kind: row.kind,
-                        style: InstalledStyle {
-                            id,
-                            record: self.installed.get(id)?.record().clone(),
-                        },
-                    })
-                })
-                .collect();
-            let styles = (!styles.is_empty()).then(|| std::sync::Arc::new(styles));
-            if styles.is_some() {
-                self.installed_pseudo_column.grow_to(index + 1);
-            }
-            let _ = self.installed_pseudo_column.set(index, styles);
-        }
-        moved.clear();
-        self.pseudo_rows_moved = moved;
         InstalledStyles {
             elements: self.installed_column.publish(),
-            pseudo_elements: self.installed_pseudo_column.publish(),
         }
+    }
+
+    /// The record installed for the pseudo-element of `kind` of `node`, beneath any animation
+    /// overlay, if any: what [`InstalledStyles`] once published for it.
+    pub(super) fn installed_pseudo_style_record(&self, node: StyleNodeID, kind: u8) -> Option<FinalStyleRecordID> {
+        self.pseudo_rows(node)
+            .iter()
+            .filter(|row| row.highlight_name.is_none())
+            .filter_map(|row| {
+                let id = row.installed?;
+                self.installed.get(id)?;
+                Some((row.kind, id))
+            })
+            .find(|&(row_kind, _)| row_kind == kind)
+            .map(|(_, id)| FinalStyleRecordID::installed(id))
     }
 
     pub(super) fn assigned_style_record(&self, node: StyleNodeID) -> Option<FinalStyleRecordID> {
@@ -1900,7 +1841,6 @@ impl ComputedGroupSets {
         if let Some(slot) = self.animation_overlay_column.take(index) {
             self.release_animation_overlay_assignment(slot);
         }
-        self.pseudo_rows_moved.push(node);
         if let Some(rows) = self.pseudo_rows_by_node.remove(&node) {
             self.elements_with_pseudo_rows.set(index, false);
             for row in rows {

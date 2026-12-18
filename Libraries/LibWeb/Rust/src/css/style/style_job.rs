@@ -453,23 +453,27 @@ impl StyleJob {
             installed_styles,
         };
         if engine.process_style.verifies_reads {
-            verify_installed_styles(answer.installed_styles(), answer.rows());
+            verify_installed_styles(answer.installed_styles(), &engine.computed_group_sets, answer.rows());
         }
         answer
     }
 }
 
 /// Checks that `styles` install what `rows` do.
-fn verify_installed_styles(styles: &super::computed::InstalledStyles, rows: &[super::bridge::FfiStyleDelta]) {
+fn verify_installed_styles(
+    styles: &super::computed::InstalledStyles,
+    sets: &super::computed::ComputedGroupSets,
+    rows: &[super::bridge::FfiStyleDelta],
+) {
     for row in rows {
         let Some(node) = StyleNodeID::from_raw(row.style_node) else {
             continue;
         };
         let installed = match row.pseudo_kind {
-            u8::MAX => styles.element(node),
-            kind => styles.pseudo_element(node, kind),
+            u8::MAX => styles.element(node).map(|style| style.final_style_record()),
+            kind => sets.installed_pseudo_style_record(node, kind),
         };
-        let installed = installed.map_or(0, |style| style.final_style_record().raw());
+        let installed = installed.map_or(0, |record| record.raw());
         if installed != row.new_style_record {
             ak::warnln!(
                 "the installed styles hold record {installed} for node {} (pseudo-element {}), the row installs {}",
