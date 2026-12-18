@@ -592,14 +592,13 @@ fn run_command(
         Vec::new()
     };
 
-    let is_user_input_type =
-        |name: &str| user_input_type.is_some_and(|input_type| units_equal_ascii(input_type.as_units(), name));
+    let is_user_input_type = |name: usize| user_input_type.is_some_and(|input_type| input_type.raw_identity() == name);
 
     // INTEROP: Chromium distinguishes pastes that begin inside text from pastes at an element boundary when deciding
     //          whether a trailing line break is merely a placeholder. Record this before caret canonicalization can
     //          turn an element-level boundary into an equivalent text position.
     let range_before_command = active_range_points(main_thread, document);
-    let paste_started_in_text_node = is_user_input_type("insertFromPaste")
+    let paste_started_in_text_node = is_user_input_type(ak::fly_string_raw!("insertFromPaste"))
         && range_before_command.is_some_and(|(start, _)| is_text(start.0))
         // INTEROP: An Apple-interchange-newline represents an intentional paragraph boundary, not a fragment-ending
         //          placeholder. Blink and WebKit preserve the destination paragraph's trailing break in this case.
@@ -675,7 +674,8 @@ fn run_command(
 
     // AD-HOC: Record the mutations performed by the command action on the editing history, so the user can undo them.
     // NB: The early return below ends the recording itself, before the recording is ended explicitly.
-    let is_cut_or_paste = is_user_input_type("deleteByCut") || is_user_input_type("insertFromPaste");
+    let is_cut_or_paste = is_user_input_type(ak::fly_string_raw!("deleteByCut"))
+        || is_user_input_type(ak::fly_string_raw!("insertFromPaste"));
     if let Some(affected_editing_host) = affected_editing_host {
         // INTEROP: Cut and paste are standalone undo units in Chromium: they never coalesce with typing or deletion
         //          runs, so they categorize as Other even though they run the delete and insertText commands.
@@ -802,8 +802,8 @@ fn run_command(
 
         // AD-HOC: For insertText, we do what other browsers do and set data to value. A paste carries null data even
         //         though it runs the insertText command.
-        let data = (units_equal_ascii(input_type.as_units(), "insertText")
-            || units_equal_ascii(input_type.as_units(), "insertCompositionText"))
+        let data = (input_type.raw_identity() == ak::fly_string_raw!("insertText")
+            || input_type.raw_identity() == ak::fly_string_raw!("insertCompositionText"))
         .then_some(value);
         input_event = Some((input_type, data));
     }

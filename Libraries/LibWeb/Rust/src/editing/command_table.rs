@@ -17,7 +17,7 @@ use crate::dom::element_factory::create_element_in_html_namespace;
 use crate::dom::node_core::{DOCUMENT_EDITING_CSS_STYLING_FLAG, DOCUMENT_EDITING_DEFAULT_SINGLE_LINE_CONTAINER_IS_P};
 use crate::dom::node_ref::NodeRef;
 use crate::dom::rooted_nodes::with_rooted_nodes;
-use crate::dom::strings::{equals_ignoring_ascii_case, units_equal_ascii};
+use crate::dom::strings::equals_ignoring_ascii_case;
 use crate::editing::algorithms::JustifyAlignment;
 use crate::editing::algorithms::{
     NodeOrName, active_range, ascii, block_extend_a_range, has_local_name, is_additional_formattable_block_name,
@@ -368,8 +368,8 @@ fn format_block_action(main_thread: &mut MainThread<'_>, document: NodeRef, valu
                 //    disallowed ancestors of the result.
                 // INTEROP: Browsers do not merge the sectioning and grouping elements that they also support with
                 //          their siblings.
-                let merges_with_siblings = !units_equal_ascii(tag_name.as_units(), "div")
-                    && !units_equal_ascii(tag_name.as_units(), "p")
+                let merges_with_siblings = tag_name.raw_identity() != ak::fly_string_raw!("div")
+                    && tag_name.raw_identity() != ak::fly_string_raw!("p")
                     && !is_additional_formattable_block_name(tag_name.as_units());
                 let result = wrap(
                     main_thread,

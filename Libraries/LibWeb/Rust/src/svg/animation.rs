@@ -510,10 +510,10 @@ pub(crate) fn animation_attribute_change_steps(
     _: Option<BorrowedString>,
     _: bool,
 ) {
-    if units_equal_ascii(name.local_name().units(), "href")
+    if name.local_name().raw_identity() == ak::fly_string_raw!("href")
         && name
             .namespace()
-            .is_none_or(|ns| units_equal_ascii(ns.units(), "http://www.w3.org/1999/xlink"))
+            .is_none_or(|ns| ns.raw_identity() == crate::namespace::XLINK.raw_identity())
     {
         update_animation(main_thread, element);
         return;
@@ -521,28 +521,41 @@ pub(crate) fn animation_attribute_change_steps(
     if name.namespace().is_some() {
         return;
     }
-    let class_names: &[&str] = match element.class_id() {
+    let class_names: &[usize] = match element.class_id() {
         NodeClassId::SVGAnimateElement | NodeClassId::SVGAnimateTransformElement => &[
-            "type",
-            "accumulate",
-            "additive",
-            "by",
-            "calcMode",
-            "from",
-            "keySplines",
-            "keyTimes",
-            "to",
-            "values",
+            ak::fly_string_raw!("type"),
+            ak::fly_string_raw!("accumulate"),
+            ak::fly_string_raw!("additive"),
+            ak::fly_string_raw!("by"),
+            ak::fly_string_raw!("calcMode"),
+            ak::fly_string_raw!("from"),
+            ak::fly_string_raw!("keySplines"),
+            ak::fly_string_raw!("keyTimes"),
+            ak::fly_string_raw!("to"),
+            ak::fly_string_raw!("values"),
         ],
-        NodeClassId::SVGAnimateMotionElement => &["additive", "by", "from", "path", "rotate", "to"],
-        NodeClassId::SVGSetElement => &["to"],
+        NodeClassId::SVGAnimateMotionElement => &[
+            ak::fly_string_raw!("additive"),
+            ak::fly_string_raw!("by"),
+            ak::fly_string_raw!("from"),
+            ak::fly_string_raw!("path"),
+            ak::fly_string_raw!("rotate"),
+            ak::fly_string_raw!("to"),
+        ],
+        NodeClassId::SVGSetElement => &[ak::fly_string_raw!("to")],
         _ => &[],
     };
-    let local_name = name.local_name().units();
-    if ["attributeName", "begin", "dur", "fill", "repeatCount"]
-        .iter()
-        .chain(class_names)
-        .any(|name| units_equal_ascii(local_name, name))
+    let local_name = name.local_name().raw_identity();
+    if [
+        ak::fly_string_raw!("attributeName"),
+        ak::fly_string_raw!("begin"),
+        ak::fly_string_raw!("dur"),
+        ak::fly_string_raw!("fill"),
+        ak::fly_string_raw!("repeatCount"),
+    ]
+    .iter()
+    .chain(class_names)
+    .any(|&name| local_name == name)
     {
         update_animation(main_thread, element);
     }
@@ -2169,10 +2182,10 @@ pub(crate) fn mpath_attribute_change_steps(
     _: Option<BorrowedString>,
     _: bool,
 ) {
-    if units_equal_ascii(name.local_name().units(), "href")
+    if name.local_name().raw_identity() == ak::fly_string_raw!("href")
         && name
             .namespace()
-            .is_none_or(|namespace| units_equal_ascii(namespace.units(), "http://www.w3.org/1999/xlink"))
+            .is_none_or(|namespace| namespace.raw_identity() == crate::namespace::XLINK.raw_identity())
     {
         motion_path_changed(main_thread, mpath.parent());
     }
