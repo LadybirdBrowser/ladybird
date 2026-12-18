@@ -2,11 +2,10 @@ Harness status: OK
 
 Found 6 tests
 
-4 Pass
-2 Fail
+6 Pass
 Pass	javascript: URL in an unsandboxed popup runs with allow-scripts
 Pass	javascript: URL in the unsandboxed top-level document runs with allow-scripts
-Fail	javascript: URL in an unsandboxed popup does not run without allow-scripts
-Fail	javascript: URL in the unsandboxed top-level document does not run without allow-scripts
+Pass	javascript: URL in an unsandboxed popup does not run without allow-scripts
+Pass	javascript: URL in the unsandboxed top-level document does not run without allow-scripts
 Pass	javascript: URL that does not run without allow-scripts still reports a CSP violation
 Pass	iframe whose javascript: URL does not run without allow-scripts still fires load
