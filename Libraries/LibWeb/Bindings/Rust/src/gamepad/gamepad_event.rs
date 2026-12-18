@@ -7,17 +7,15 @@
 
 //! GamepadEvent, https://w3c.github.io/gamepad/#dom-gamepadevent
 
-use core::ffi::c_void;
-use core::ptr::NonNull;
+use core::mem::offset_of;
 
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::event_target::CppEvent;
-use crate::bindings::interface::{Ref, Wrappable, allocate};
+use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
-use crate::dom::event::EventInit;
+use crate::dom::event::{Event, EventInit};
 use crate::gamepad::gamepad::Gamepad;
 
 /// The dictionary GamepadEventInit of Gamepad/GamepadEvent.idl.
@@ -28,16 +26,21 @@ pub(crate) struct GamepadEventInit {
 
 // https://w3c.github.io/gamepad/#dom-gamepadevent
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct GamepadEvent {
-    event: CppEvent,
+    event: Event,
     gamepad: Option<Ref<Gamepad>>,
 }
 
-impl Wrappable for GamepadEvent {
-    fn cpp_parent(&self) -> Option<NonNull<c_void>> {
-        self.event.as_cpp_parent()
+impl Inherits<Event> for GamepadEvent {
+    const PARENT_IS_AT_START: bool = offset_of!(Self, event) == 0;
+
+    fn parent(&self) -> &Event {
+        &self.event
     }
 }
+
+impl Wrappable for GamepadEvent {}
 
 impl GamepadEvent {
     pub(crate) fn create(
@@ -46,19 +49,11 @@ impl GamepadEvent {
         event_name: &Utf16String,
         event_init: GamepadEventInit,
     ) -> Ref<GamepadEvent> {
-        let event = CppEvent::create_for_owner(
-            realm,
-            event_name,
-            event_init.parent.bubbles,
-            event_init.parent.cancelable,
-            event_init.parent.composed,
-        );
-        let object = allocate(vm, |_| GamepadEvent {
+        let event = Event::new::<GamepadEvent>(realm, event_name, &event_init.parent);
+        allocate(vm, |_| GamepadEvent {
             event,
             gamepad: event_init.gamepad,
-        });
-        object.event.set_owner(object);
-        object
+        })
     }
 
     pub(crate) fn construct(
@@ -67,10 +62,6 @@ impl GamepadEvent {
         event_init_dict: GamepadEventInit,
     ) -> WebIdlResult<Ref<GamepadEvent>> {
         Ok(Self::create(cx.vm(), cx.realm(), &r#type, event_init_dict))
-    }
-
-    pub(crate) fn event(&self) -> &CppEvent {
-        &self.event
     }
 
     pub(crate) fn gamepad(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Ref<Gamepad>>> {

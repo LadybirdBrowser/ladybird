@@ -72,12 +72,13 @@ use crate::bindings::conversions::EmptyDictionary;
 use crate::bindings::conversions::ToJs;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
-use crate::bindings::event_target::{CppEvent, CppEventTarget, GetTheParent};
+use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::with_temporary_execution_context_and_callbacks;
 use crate::bindings::interface::{Inherits, InterfaceCell, Ref, Wrappable, Wrapped, cell_into_abi};
 use crate::bindings::promise::{exception_value, pending_steps, run_pending_steps};
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValue};
 use crate::bindings::{Exception, WebIdlResult};
+use crate::dom::event::Event;
 use crate::html::exception_reporting::report_the_exception;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -362,7 +363,7 @@ impl BaseAudioContext {
                 continue;
             };
             self.queue_a_media_element_task(vm, node, |_, node| {
-                node.event_target().dispatch_event(&CppEvent::create(
+                node.event_target().dispatch_event(Event::create(
                     node.context_value().realm(),
                     "ended",
                     false,
@@ -395,7 +396,7 @@ impl BaseAudioContext {
 
     pub(crate) fn dispatch_statechange(&self) {
         self.event_target
-            .dispatch_event(&CppEvent::create(self.realm(), "statechange", false, false, false));
+            .dispatch_event(Event::create(self.realm(), "statechange", false, false, false));
     }
 
     pub(super) fn audio_worklet_value(&self, vm: &Vm) -> Ref<AudioWorklet> {

@@ -113,7 +113,7 @@ pub(crate) trait Wrappable {
         None
     }
 
-    /// The C++ EventTarget or Event that the object owns, which its wrappers hold as their wrappable
+    /// The C++ EventTarget that the object owns, which its wrappers hold as their wrappable
     /// (bindings::event_target).
     fn cpp_parent(&self) -> Option<NonNull<c_void>> {
         None
@@ -164,6 +164,16 @@ pub(crate) trait Inherits<Parent> {
     const PARENT_IS_AT_START: bool = false;
 
     fn parent(&self) -> &Parent;
+}
+
+/// The cell is still of its own class, so wrapping the result would make a wrapper of the wrong interface.
+pub(crate) fn upcast<T: Interface + Inherits<P>, P: Interface>(object: Ref<T>) -> Ref<P> {
+    const {
+        assert!(T::PARENT_IS_AT_START);
+        assert!(Wrapped::<T>::IMPLEMENTATION_OFFSET_IN_CELL == Wrapped::<P>::IMPLEMENTATION_OFFSET_IN_CELL);
+    };
+    // SAFETY: The cell is live, and its implementation starts with that of `P`, at the same offset.
+    unsafe { Gc::from_non_null(object.as_non_null().cast()) }
 }
 
 /// An implementation of an interface, as the generated bindings of the interface describe it.
@@ -427,6 +437,26 @@ pub(in crate::bindings) fn this_implementation<'vm, T: Interface>(
 ) -> ThrowCompletionOr<(Gc<Object>, Ref<T>, CallContext<'vm>)> {
     let (wrapper, realm) = this_object(vm, T::wrapper_class(), T::NAME, identifier, check_type)?;
     Ok((wrapper, implementation_of(wrapper), CallContext::new(vm, realm)))
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct InterfaceWrapper(fn(&BrandedCallContext<'_>, *mut c_void) -> Gc<Object>);
+
+impl InterfaceWrapper {
+    pub(crate) fn of<T: Interface>() -> Self {
+        Self(|cx, cell| {
+            // SAFETY: Guaranteed by the caller of wrap().
+            let object = unsafe { cell_if_abi::<T>(cell) };
+            wrap(cx, object.expect("the object is of the interface"))
+        })
+    }
+
+    /// # Safety
+    ///
+    /// `cell` must be the live cell of an object of an interface implemented in Rust.
+    pub(crate) unsafe fn wrap(self, cx: &BrandedCallContext<'_>, cell: *mut c_void) -> Gc<Object> {
+        (self.0)(cx, cell)
+    }
 }
 
 /// The wrapper of the object in the wrapper world of the realm of the call context, which the first call for that

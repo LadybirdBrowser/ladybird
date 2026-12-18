@@ -7,7 +7,7 @@
 //! RTCTrackEvent, https://w3c.github.io/webrtc-pc/#rtctrackevent
 
 use core::ffi::c_void;
-use core::ptr::NonNull;
+use core::mem::offset_of;
 
 use ak::Utf16String;
 use libjs_rust::api::{Gc, MarkedVec, Realm, Trace, Vm};
@@ -16,11 +16,10 @@ use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
-use crate::bindings::event_target::CppEvent;
-use crate::bindings::interface::{Ref, Wrappable, allocate, cell_from_abi};
+use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, cell_from_abi, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
 use crate::css::css_rule::wrap_cpp_cell;
-use crate::dom::event::EventInit;
+use crate::dom::event::{Event, EventInit};
 use crate::media_capture::media_stream::MediaStream;
 
 /// The dictionary RTCTrackEventInit of WebRTC/RTCTrackEvent.idl.
@@ -34,19 +33,24 @@ pub(crate) struct RTCTrackEventInit<'vm> {
 
 // https://w3c.github.io/webrtc-pc/#rtctrackevent
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct RTCTrackEvent {
-    event: CppEvent,
+    event: Event,
     receiver: CppCell,
     track: CppCell,
     streams: Vec<Ref<MediaStream>>,
     transceiver: CppCell,
 }
 
-impl Wrappable for RTCTrackEvent {
-    fn cpp_parent(&self) -> Option<NonNull<c_void>> {
-        self.event.as_cpp_parent()
+impl Inherits<Event> for RTCTrackEvent {
+    const PARENT_IS_AT_START: bool = offset_of!(Self, event) == 0;
+
+    fn parent(&self) -> &Event {
+        &self.event
     }
 }
+
+impl Wrappable for RTCTrackEvent {}
 
 impl RTCTrackEvent {
     #[allow(clippy::too_many_arguments, reason = "the members of an RTCTrackEventInit")]
@@ -60,22 +64,14 @@ impl RTCTrackEvent {
         streams: &MarkedVec<'_, Ref<MediaStream>>,
         transceiver: CppCell,
     ) -> Ref<RTCTrackEvent> {
-        let event = CppEvent::create_for_owner(
-            realm,
-            event_name,
-            event_init.bubbles,
-            event_init.cancelable,
-            event_init.composed,
-        );
-        let object = allocate(vm, |_| RTCTrackEvent {
+        let event = Event::new::<RTCTrackEvent>(realm, event_name, event_init);
+        allocate(vm, |_| RTCTrackEvent {
             event,
             receiver,
             track,
             streams: streams.to_vec(),
             transceiver,
-        });
-        object.event.set_owner(object);
-        object
+        })
     }
 
     // https://w3c.github.io/webrtc-pc/#dom-rtctrackevent-constructor
@@ -98,10 +94,6 @@ impl RTCTrackEvent {
             &streams,
             transceiver,
         ))
-    }
-
-    pub(crate) fn event(&self) -> &CppEvent {
-        &self.event
     }
 
     // https://w3c.github.io/webrtc-pc/#dom-rtctrackevent-receiver
@@ -127,9 +119,6 @@ impl RTCTrackEvent {
     }
 }
 
-/// The Event of a new track event in the realm of the settings object, for an RTCPeerConnection to fire, of the
-/// receiver, the track, the streams and the transceiver.
-///
 /// # Safety
 ///
 /// The receiver, the track, the transceiver and the `stream_count` streams at `streams` must be live cells of their
@@ -174,5 +163,5 @@ pub unsafe extern "C" fn web_rust_rtc_track_event_create(
         &stream_cells,
         transceiver,
     );
-    event.event.as_ptr()
+    cell_into_abi(event)
 }

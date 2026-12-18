@@ -36,12 +36,13 @@ use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 use crate::bindings::conversions::ToJs;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::dom_node::dom_exception;
-use crate::bindings::event_target::{CppEvent, CppEventTarget, GetTheParent};
+use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Inherits, InterfaceCell, Ref, Wrappable, allocate, cell_if_abi, cell_into_abi};
 use crate::bindings::promise::{pending_steps, run_pending_steps};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::clipboard::clipboard::string_to_code_points;
+use crate::dom::event::Event;
 use crate::html::audio_track_list::AudioTrackList;
 use crate::html::text_track::{TextTrack, TextTrackMode};
 use crate::html::text_track_list::TextTrackList;
@@ -420,7 +421,7 @@ impl MediaSource {
     /// Queues a task to fire an event named the name at the target, an object of this MediaSource.
     pub(crate) fn queue_a_task_to_fire_an_event(&self, vm: &Vm, target: &CppEventTarget, name: &'static str) {
         self.queue_a_media_source_task(vm, (target.clone(), self.realm, name), |_, (target, realm, name)| {
-            target.dispatch_event(&CppEvent::create(realm, name, false, false, false));
+            target.dispatch_event(Event::create(realm, name, false, false, false));
         });
     }
 
@@ -436,7 +437,7 @@ impl MediaSource {
             vm,
             (list.clone(), self.realm, name, track),
             |vm, (list, realm, name, track)| {
-                list.dispatch_event(&create_track_event(vm, realm, name, track));
+                list.dispatch_event(create_track_event(vm, realm, name, track));
             },
         );
     }

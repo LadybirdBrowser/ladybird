@@ -8,17 +8,17 @@
 //! PageTransitionEvent, https://html.spec.whatwg.org/multipage/nav-history-apis.html#pagetransitionevent
 
 use core::ffi::c_void;
-use core::ptr::NonNull;
+use core::mem::offset_of;
 
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::event_target::{CppEvent, current_high_resolution_time};
-use crate::bindings::interface::{Ref, Wrappable, allocate};
+use crate::bindings::event_target::current_high_resolution_time;
+use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::world::BrandedCallContext;
-use crate::dom::event::EventInit;
+use crate::dom::event::{Event, EventInit};
 
 /// The dictionary PageTransitionEventInit of HTML/PageTransitionEvent.idl.
 pub(crate) struct PageTransitionEventInit {
@@ -28,16 +28,21 @@ pub(crate) struct PageTransitionEventInit {
 
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#pagetransitionevent
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct PageTransitionEvent {
-    event: CppEvent,
+    event: Event,
     persisted: bool,
 }
 
-impl Wrappable for PageTransitionEvent {
-    fn cpp_parent(&self) -> Option<NonNull<c_void>> {
-        self.event.as_cpp_parent()
+impl Inherits<Event> for PageTransitionEvent {
+    const PARENT_IS_AT_START: bool = offset_of!(Self, event) == 0;
+
+    fn parent(&self) -> &Event {
+        &self.event
     }
 }
+
+impl Wrappable for PageTransitionEvent {}
 
 impl PageTransitionEvent {
     pub(crate) fn create(
@@ -46,19 +51,11 @@ impl PageTransitionEvent {
         event_name: &Utf16String,
         event_init: PageTransitionEventInit,
     ) -> Ref<PageTransitionEvent> {
-        let event = CppEvent::create_for_owner_at(
-            time_stamp,
-            event_name,
-            event_init.parent.bubbles,
-            event_init.parent.cancelable,
-            event_init.parent.composed,
-        );
-        let object = allocate(vm, |_| PageTransitionEvent {
+        let event = Event::new_at::<PageTransitionEvent>(time_stamp, event_name, &event_init.parent);
+        allocate(vm, |_| PageTransitionEvent {
             event,
             persisted: event_init.persisted,
-        });
-        object.event.set_owner(object);
-        object
+        })
     }
 
     pub(crate) fn construct(
@@ -74,17 +71,12 @@ impl PageTransitionEvent {
         ))
     }
 
-    pub(crate) fn event(&self) -> &CppEvent {
-        &self.event
-    }
-
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-pagetransitionevent-persisted
     pub(crate) fn persisted(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         Ok(self.persisted)
     }
 }
 
-/// The Event of a new trusted PageTransitionEvent, for the implementation to fire.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_page_transition_event_create(
     time_stamp: f64,
@@ -105,5 +97,5 @@ pub extern "C" fn web_rust_page_transition_event_create(
     };
     let r#type: Utf16String = r#type.to_utf16_fly_string().into();
     let event = PageTransitionEvent::create(vm, time_stamp, &r#type, event_init);
-    event.event().as_ptr()
+    cell_into_abi(event)
 }

@@ -7,17 +7,11 @@
 #pragma once
 
 #include <AK/Utf16FlyString.h>
-#include <LibWeb/Bindings/Wrappable.h>
+#include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/DOM/EventTarget.h>
+#include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/Export.h>
 #include <LibWebCommon/HighResolutionTime/DOMHighResTimeStamp.h>
-
-namespace Web::Bindings {
-
-enum class InterfaceName : u16;
-class RustInterfaceCell;
-
-}
 
 namespace Web::DOM {
 
@@ -27,110 +21,45 @@ struct EventInit {
     bool composed { false };
 };
 
-class WEB_API Event : public Bindings::GCAllocatedWrappable {
-    WEB_WRAPPABLE(Event, Bindings::GCAllocatedWrappable);
-    GC_DECLARE_ALLOCATOR(Event);
+// https://dom.spec.whatwg.org/#event
+class WEB_API Event : public Bindings::RustInterfaceCell {
+    WEB_RUST_INTERFACE(Event, event)
 
 public:
-    virtual Bindings::RustInterfaceCell* rust_event_owner(Bindings::InterfaceName) const { return nullptr; }
-
-    enum Phase : u16 {
-        None = 0,
-        CapturingPhase = 1,
-        AtTarget = 2,
-        BubblingPhase = 3,
-    };
-
-    // FIXME: These need explicit marking somehow.
-    using TouchTargetList = Vector<GC::Ptr<EventTarget>>;
+    template<typename T>
+    bool fast_is() const = delete;
 
     // NB: This takes the relevant settings object of the global object that the event is created in, which gives the
     //     time stamp of the event.
     [[nodiscard]] static GC::Ref<Event> create(HTML::EnvironmentSettingsObject const& relevant_settings_object, Utf16FlyString const& event_name, EventInit const& event_init = {});
     [[nodiscard]] static GC::Ref<Event> create(Utf16FlyString const& event_name, HighResolutionTime::DOMHighResTimeStamp);
     [[nodiscard]] static GC::Ref<Event> create(Utf16FlyString const& event_name, EventInit const& event_init, HighResolutionTime::DOMHighResTimeStamp);
-    [[nodiscard]] static GC::Ref<Event> create_for_constructor(Utf16FlyString const& event_name, EventInit const& event_init, HighResolutionTime::DOMHighResTimeStamp);
 
-    Event(Utf16FlyString const& type, HighResolutionTime::DOMHighResTimeStamp);
-    Event(Utf16FlyString const& type, EventInit const&, HighResolutionTime::DOMHighResTimeStamp);
-    template<typename EventInitLike>
-    Event(Utf16FlyString const& type, EventInitLike const& event_init, HighResolutionTime::DOMHighResTimeStamp time_stamp)
-        : Bindings::GCAllocatedWrappable()
-        , m_type(type)
-        , m_time_stamp(time_stamp)
-    {
-        m_event_core.bubbles = event_init.bubbles;
-        m_event_core.cancelable = event_init.cancelable;
-        m_event_core.composed = event_init.composed;
-        m_event_core.initialized = true;
-        m_event_core.is_trusted = true;
-    }
+    Utf16FlyString const& type() const { return core().type; }
 
-    virtual ~Event() = default;
+    GC::Ptr<EventTarget> target() const { return core().target; }
 
-    // https://dom.spec.whatwg.org/#dom-event-timestamp
-    HighResolutionTime::DOMHighResTimeStamp time_stamp() const { return m_time_stamp; }
+    void set_related_target(GC::Ptr<EventTarget> related_target) { core().related_target = related_target; }
 
-    Utf16FlyString const& type() const { return m_type; }
-    void set_type(Utf16FlyString const& type) { m_type = type; }
+    GC::Ptr<EventTarget> current_target() const { return core().current_target; }
 
-    GC::Ptr<EventTarget> target() const { return m_event_core.target; }
+    void set_in_passive_listener(bool in_passive_listener) { core().in_passive_listener = in_passive_listener; }
 
-    GC::Ptr<EventTarget> related_target() const { return m_event_core.related_target; }
-    void set_related_target(GC::Ptr<EventTarget> related_target) { m_event_core.related_target = related_target; }
+    void set_bubbles(bool bubbles) { core().bubbles = bubbles; }
 
-    bool cancelled() const { return m_event_core.canceled; }
+    void set_cancelable(bool cancelable) { core().cancelable = cancelable; }
 
-    void set_in_passive_listener(bool in_passive_listener) { m_event_core.in_passive_listener = in_passive_listener; }
+    void set_composed(bool composed) { core().composed = composed; }
 
-    bool composed() const { return m_event_core.composed; }
-    void set_composed(bool composed) { m_event_core.composed = composed; }
+    bool is_trusted() const { return core().is_trusted; }
+    void set_is_trusted(bool is_trusted) { core().is_trusted = is_trusted; }
 
-    void prevent_default() { set_cancelled_flag(); }
-
-    GC::Ptr<EventTarget> current_target() const { return m_event_core.current_target; }
-
-    // https://dom.spec.whatwg.org/#event-path, which the dispatch in libweb_rust builds in the event's core.
-    ReadonlySpan<RustFFI::EventPathItem> path() const { return { m_event_core.path.items, m_event_core.path.size }; }
-
-    void set_touch_target_list(ReadonlySpan<GC::Member<EventTarget>>);
-    TouchTargetList& touch_target_list() { return m_touch_target_list; }
-
-    bool bubbles() const { return m_event_core.bubbles; }
-    void set_bubbles(bool bubbles) { m_event_core.bubbles = bubbles; }
-
-    bool cancelable() const { return m_event_core.cancelable; }
-    void set_cancelable(bool cancelable) { m_event_core.cancelable = cancelable; }
-
-    bool is_trusted() const { return m_event_core.is_trusted; }
-    void set_is_trusted(bool is_trusted) { m_event_core.is_trusted = is_trusted; }
-
-    void init_event(Utf16FlyString const&, bool, bool);
-
-    void set_time_stamp(double time_stamp) { m_time_stamp = time_stamp; }
-
-    template<typename T>
-    bool fast_is() const = delete;
-
-    virtual bool is_mouse_event() const { return false; }
-    virtual bool is_pointer_event() const { return false; }
-
-protected:
-    void initialize_event(Utf16FlyString const&, bool, bool);
-
-    virtual void visit_edges(GC::Cell::Visitor&) override;
+    // https://dom.spec.whatwg.org/#dom-event-preventdefault
+    void prevent_default();
 
 private:
-    Utf16FlyString m_type;
-    // NB: The constructors initialize isTrusted to true. Every way that script obtains an event initializes it to false:
-    //     the bindings for constructors, createEvent(), initEvent(), dispatchEvent() and click().
-    RustFFI::EventCore m_event_core {};
-
-    TouchTargetList m_touch_target_list;
-
-    HighResolutionTime::DOMHighResTimeStamp m_time_stamp { 0 };
-
-    void set_cancelled_flag();
+    RustFFI::EventCore& core() { return *reinterpret_cast<RustFFI::EventCore*>(reinterpret_cast<u8*>(this) + RustFFI::EVENT_CORE_OFFSET); }
+    RustFFI::EventCore const& core() const { return const_cast<Event&>(*this).core(); }
 };
 
 }

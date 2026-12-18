@@ -103,6 +103,7 @@ from Generators.libweb_bindings.rust_types import is_branded_type
 from Generators.libweb_bindings.rust_types import is_constructor_implemented_in_rust
 from Generators.libweb_bindings.rust_types import is_cpp_getter
 from Generators.libweb_bindings.rust_types import is_dom_node_handle_union
+from Generators.libweb_bindings.rust_types import is_event_interface
 from Generators.libweb_bindings.rust_types import is_implemented_in_rust
 from Generators.libweb_bindings.rust_types import is_member_implemented_in_rust
 from Generators.libweb_bindings.rust_types import is_promise_type
@@ -1335,7 +1336,6 @@ RUST_BINDINGS_IMPORTS = """    #![allow(unused_imports)]
         EVENT_TARGET_IS_SHARED_WORKER_GLOBAL_SCOPE, EVENT_TARGET_IS_WORKER_GLOBAL_SCOPE,
     };
     use crate::bindings::dom_node::{DomNode, this_node_of_class, to_dom_node};
-    use crate::bindings::dom_event::{DomEvent, this_event};
     use crate::bindings::location::{LocationReceiver, SecurityCheck, this_location};
     use crate::bindings::event_target::{event_handler_attribute, set_event_handler_attribute};
     use crate::bindings::global_object::{
@@ -1607,6 +1607,8 @@ def write_rust_interface(
 
 """
     )
+    if is_event_interface(interface, context):
+        write_event_interface(out, context, interface)
     write_this_implementation(out, context, interface)
 
     defined_property_names: List[str] = []
@@ -2564,6 +2566,28 @@ def write_rust_static_operation_function(
     out.write("    }\n")
 
 
+def write_event_interface(out: TextIO, context: GenerationContext, interface: Interface) -> None:
+    """The implementation of EventInterface for Event or an interface that inherits from it."""
+    parent = context.interfaces.get(interface.parent_name)
+    if parent is not None:
+        parent_path = rust_interface_path(parent)
+        out.write(
+            f"""    const _: () = assert!(
+        <Implementation as Inherits<{parent_path}>>::PARENT_IS_AT_START
+            && Wrapped::<Implementation>::IMPLEMENTATION_OFFSET_IN_CELL
+                == Wrapped::<{parent_path}>::IMPLEMENTATION_OFFSET_IN_CELL
+    );
+
+"""
+        )
+    out.write(
+        """    // SAFETY: The implementation is an Event, or starts with one, as the assertions of the interfaces it inherits from
+    //         check.
+    unsafe impl crate::dom::event::EventInterface for Implementation {}
+"""
+    )
+
+
 def write_this_implementation(out: TextIO, context: GenerationContext, interface: Interface) -> None:
     """The function that finds what an attribute or an operation of the interface runs on. For an interface that
     others inherit from, that is an object of any of them, which the implementation of each reaches the inherited
@@ -2580,6 +2604,24 @@ def write_this_implementation(out: TextIO, context: GenerationContext, interface
     ) -> ThrowCompletionOr<(Ref<Implementation>, CallContext<'vm>)> {
         let (object, realm) = this_object(vm, Implementation::wrapper_class(), Implementation::NAME, identifier, check_type)?;
         Ok((implementation_of(object), CallContext::new(vm, realm)))
+    }
+"""
+        )
+        return
+
+    if is_event_interface(interface, context):
+        out.write(
+            """
+    /// The object that an attribute or an operation runs on, and the context it runs in.
+    fn this_implementation<'vm>(
+        vm: &'vm Vm,
+        identifier: &str,
+        check_type: SecurityCheckType,
+    ) -> ThrowCompletionOr<(Ref<Implementation>, CallContext<'vm>)> {
+        let (object, realm) = this_object(vm, Implementation::wrapper_class(), Implementation::NAME, identifier, check_type)?;
+        // SAFETY: The object is a wrapper of an object of the interface or of one that inherits from it.
+        let event = unsafe { crate::dom::event::event_of_wrapper(object) };
+        Ok((event, CallContext::new(vm, realm)))
     }
 """
         )
@@ -3086,13 +3128,13 @@ def write_rust_constructor(
             {call}.map_err(|exception| exception.throw_in_current_realm(cx.vm()))?;
 """
     )
-    if any(parent.name == "Event" for parent in context.inheritance_stack(interface)):
+    if is_event_interface(interface, context):
         steps.write(
             """        let implementation: crate::bindings::interface::Ref<Implementation> =
             crate::bindings::interface::ConstructedObject::into_object(implementation, vm);
         // https://dom.spec.whatwg.org/#dom-event-istrusted
         // When an event is created the attribute must be initialized to false.
-        implementation.event().set_is_trusted(false);
+        <Implementation as crate::dom::event::EventInterface>::event(&implementation).core().set_is_trusted(false);
 """
         )
     steps.write(
@@ -3525,8 +3567,6 @@ pub(crate) mod {rust_module_name(interface)} {{
         this_type = "DomEventTarget"
     elif interface.name == "Location":
         this_type = "LocationReceiver"
-    elif interface.name == "Event":
-        this_type = "DomEvent"
     else:
         this_type = "CppInterface"
     cross_origin_methods = set()
@@ -3624,18 +3664,6 @@ pub(crate) mod {rust_module_name(interface)} {{
     ) -> ThrowCompletionOr<(LocationReceiver, CallContext<'vm>)> {
         let (location, realm) = this_location(vm, identifier, check_type, SecurityCheck::Deferred)?;
         Ok((location, CallContext::new(vm, realm)))
-    }
-"""
-    elif interface.name == "Event":
-        this_implementation = """    /// The event that an attribute or an operation runs on, and the context it runs in.
-    #[inline(always)]
-    fn this_implementation<'vm>(
-        vm: &'vm Vm,
-        identifier: &str,
-        check_type: SecurityCheckType,
-    ) -> ThrowCompletionOr<(DomEvent, CallContext<'vm>)> {
-        let (event, realm) = this_event(vm, identifier, check_type)?;
-        Ok((event, CallContext::new(vm, realm)))
     }
 """
     elif wrapper_host_class_checks_this(interface, context):
@@ -3882,6 +3910,12 @@ def write_rust_wrap_for_cpp(out: TextIO, context: GenerationContext, usage: Defi
             return f"""        {rust_module_name(interface)}::INTERFACE_NAME => {{
             // SAFETY: The caller passes the cell of an object of the interface.
             wrap(cx, unsafe {{ cell_from_abi::<{rust_interface_path(interface)}>(cell) }})
+        }}
+"""
+        if is_event_interface(interface, context):
+            return f"""        {rust_module_name(interface)}::INTERFACE_NAME => {{
+            // SAFETY: The caller passes the live cell of an event.
+            crate::dom::event::AnyEvent::of_cell(unsafe {{ &*cell.cast() }}).wrap(cx)
         }}
 """
         # NB: C++ names an object of an interface that others inherit from by that interface, whichever of them the

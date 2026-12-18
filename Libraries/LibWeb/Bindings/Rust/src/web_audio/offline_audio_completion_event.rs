@@ -5,18 +5,16 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use core::ffi::c_void;
-use core::ptr::NonNull;
+use core::mem::offset_of;
 
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 
 use super::audio_buffer::AudioBuffer;
 use crate::bindings::WebIdlResult;
-use crate::bindings::event_target::CppEvent;
-use crate::bindings::interface::{Ref, Wrappable, allocate};
+use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
-use crate::dom::event::EventInit;
+use crate::dom::event::{Event, EventInit};
 
 pub(crate) struct OfflineAudioCompletionEventInit {
     pub(crate) parent: EventInit,
@@ -24,25 +22,28 @@ pub(crate) struct OfflineAudioCompletionEventInit {
 }
 
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct OfflineAudioCompletionEvent {
-    pub(crate) event: CppEvent,
+    event: Event,
     rendered_buffer: Option<Ref<AudioBuffer>>,
 }
 
-impl Wrappable for OfflineAudioCompletionEvent {
-    fn cpp_parent(&self) -> Option<NonNull<c_void>> {
-        self.event.as_cpp_parent()
+impl Inherits<Event> for OfflineAudioCompletionEvent {
+    const PARENT_IS_AT_START: bool = offset_of!(Self, event) == 0;
+
+    fn parent(&self) -> &Event {
+        &self.event
     }
 }
 
+impl Wrappable for OfflineAudioCompletionEvent {}
+
 impl OfflineAudioCompletionEvent {
-    pub(crate) fn create(vm: &Vm, event: CppEvent, rendered_buffer: Ref<AudioBuffer>) -> Ref<Self> {
-        let object = allocate(vm, |_| Self {
+    pub(crate) fn create(vm: &Vm, event: Event, rendered_buffer: Ref<AudioBuffer>) -> Ref<Self> {
+        allocate(vm, |_| Self {
             event,
             rendered_buffer: Some(rendered_buffer),
-        });
-        object.event.set_owner(object);
-        object
+        })
     }
 
     pub(crate) fn construct(
@@ -50,18 +51,8 @@ impl OfflineAudioCompletionEvent {
         r#type: Utf16String,
         event_init_dict: OfflineAudioCompletionEventInit,
     ) -> WebIdlResult<Ref<Self>> {
-        let event = CppEvent::create_for_owner(
-            cx.realm(),
-            &r#type,
-            event_init_dict.parent.bubbles,
-            event_init_dict.parent.cancelable,
-            event_init_dict.parent.composed,
-        );
+        let event = Event::new::<OfflineAudioCompletionEvent>(cx.realm(), &r#type, &event_init_dict.parent);
         Ok(Self::create(cx.vm(), event, event_init_dict.rendered_buffer))
-    }
-
-    pub(crate) fn event(&self) -> &CppEvent {
-        &self.event
     }
 
     pub(crate) fn rendered_buffer(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<AudioBuffer>> {

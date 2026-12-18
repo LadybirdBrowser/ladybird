@@ -11,21 +11,19 @@
 use crate::bindings::world::on_main_thread;
 use core::ffi::c_void;
 use core::ptr::NonNull;
-use libweb_rust::dom::bindings::OnMainThreadByContract;
 
 use libjs_rust::api::{
     Gc, Object, PrimitiveString, PropertyKey, RawNativeFunction, RawNativeFunctionPointer, Realm, ThrowCompletionOr,
-    Value, Vm, wrappable_of,
+    Value, Vm,
 };
-use libweb_rust::dom::bindings::{self as dom_bindings, EventState};
 use libweb_rust::dom::event::EventCell;
 use libweb_rust::dom::event_handlers;
 
 use crate::bindings::callback::CallbackFunction;
-use crate::bindings::interface::InterfaceCell;
 use crate::bindings::realm_data::{WrapperWorld, wrapper_world_of};
 use crate::bindings::world::with_call_context;
 use crate::bindings::world_boundary::web_native;
+use crate::dom::event::AnyEvent;
 use crate::dom::event_handlers::current_value_of_event_handler;
 use crate::dom::event_listener_invocation::invoke_event_handler;
 use crate::html::before_unload_event::BeforeUnloadEvent;
@@ -33,28 +31,15 @@ use crate::html::error_event::ErrorEvent;
 
 unsafe extern "C" {
     /// Steps 4 and 5 of the event handler processing algorithm, given callback, the current value of the event
-    /// handler, a WebIDL::CallbackType: returns it, or null if the algorithm returns before it invokes it. Writes the
-    /// ErrorEvent that the event is if special error event handling is true, the BeforeUnloadEvent that the event is
-    /// if it is one, and whether the event's type is beforeunload, to the out parameters.
+    /// handler, a WebIDL::CallbackType: returns it, or null if the algorithm returns before it invokes it. Writes
+    /// whether special error event handling is true for an ErrorEvent object, and whether the event's type is
+    /// beforeunload, to the out parameters.
     fn web_dom_event_handler_callback_for_event(
-        event: *mut c_void,
+        event: &EventCell,
         callback: *mut c_void,
-        special_error_event: *mut *const InterfaceCell,
-        before_unload_event: *mut *const InterfaceCell,
+        is_special_error_event: *mut bool,
         is_beforeunload: *mut bool,
     ) -> *mut c_void;
-}
-
-/// Sets the canceled flag of `event`, https://dom.spec.whatwg.org/#canceled-flag
-fn set_canceled_flag(event: NonNull<c_void>) {
-    // SAFETY: The event is live, and the bindings run on the main thread.
-    unsafe {
-        dom_bindings::set_event_state(
-            OnMainThreadByContract::new(),
-            event.cast::<EventCell>().as_ref(),
-            EventState::Canceled,
-        );
-    }
 }
 
 /// The steps of the callback of the listener that activating an event handler adds: the event handler processing
@@ -77,14 +62,12 @@ fn other_world_event_handler_listener_steps(vm: &Vm) -> ThrowCompletionOr<Value>
 
 /// The Event that the listener of an event handler is called with.
 #[inline(always)]
-fn event_of_listener_call(vm: &Vm) -> NonNull<c_void> {
+fn event_of_listener_call(vm: &Vm) -> AnyEvent {
     // The event dispatcher should only call this with one argument.
     assert_eq!(vm.argument_count(), 1);
 
     // The argument must be an object and it must be an Event.
-    let argument = vm.argument(0);
-    assert!(argument.is_object());
-    wrappable_of(&argument.as_object()).expect("the listener of an event handler is called with an Event")
+    AnyEvent::of_value(vm.argument(0)).expect("the listener of an event handler is called with an Event")
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#the-event-handler-processing-algorithm
@@ -92,7 +75,7 @@ fn event_of_listener_call(vm: &Vm) -> NonNull<c_void> {
 #[inline(always)]
 fn process_event_handler_for_event(
     vm: &Vm,
-    event: NonNull<c_void>,
+    event: AnyEvent,
     other_world: Option<WrapperWorld>,
 ) -> ThrowCompletionOr<()> {
     // FIXME: 1. If the result of WebDriver BiDi scripting is enabled with eventTarget's relevant settings object is
@@ -105,11 +88,11 @@ fn process_event_handler_for_event(
     // 5. Let special error event handling be true if event is an ErrorEvent object, event's type is error, and event's
     //    currentTarget implements the WindowOrWorkerGlobalScope mixin. Otherwise, let special error event handling be
     //    false.
-    // SAFETY: The event and the world are live, and the bindings run on the main thread.
+    // SAFETY: The world is live, and the bindings run on the main thread.
     let value = unsafe {
         event_handlers::current_event_handler_for_event(
             on_main_thread(vm),
-            event.cast::<EventCell>().as_ref(),
+            event.cell(),
             other_world.and_then(|world| NonNull::new(world.as_ptr())),
         )
     };
@@ -118,16 +101,14 @@ fn process_event_handler_for_event(
     let Some(callback) = current_value_of_event_handler(vm, value) else {
         return Ok(());
     };
-    let mut special_error_event: *const InterfaceCell = core::ptr::null();
-    let mut before_unload_event: *const InterfaceCell = core::ptr::null();
+    let mut is_special_error_event = false;
     let mut is_beforeunload = false;
     // SAFETY: The event and the callback are live, and the out parameters outlive the call.
     let callback = unsafe {
         web_dom_event_handler_callback_for_event(
-            event.as_ptr(),
+            event.cell(),
             callback.as_ptr(),
-            &raw mut special_error_event,
-            &raw mut before_unload_event,
+            &raw mut is_special_error_event,
             &raw mut is_beforeunload,
         )
     };
@@ -136,11 +117,8 @@ fn process_event_handler_for_event(
     }
     // SAFETY: LibWeb returns a live WebIDL::CallbackType.
     let callback = unsafe { CallbackFunction::from_raw(callback) };
-    // SAFETY: LibWeb writes null or the cell of a live ErrorEvent, which the event keeps alive.
-    let special_error_event = unsafe { special_error_event.as_ref() }.map(InterfaceCell::implementation::<ErrorEvent>);
-    // SAFETY: LibWeb writes null or the cell of a live BeforeUnloadEvent, which the event keeps alive.
-    let before_unload_event =
-        unsafe { before_unload_event.as_ref() }.map(InterfaceCell::implementation::<BeforeUnloadEvent>);
+    let special_error_event = event.downcast::<ErrorEvent>().filter(|_| is_special_error_event);
+    let before_unload_event = event.downcast::<BeforeUnloadEvent>();
 
     // 6. Process the Event object event as follows:
     //    -> If special error event handling is true
@@ -181,7 +159,7 @@ fn process_event_handler_for_event(
         //        If return value is not null, then:
         if !return_value.is_nullish() {
             // 1. Set event's canceled flag.
-            set_canceled_flag(event);
+            event.core().set_canceled();
 
             // 2. If event's returnValue attribute's value is the empty string, then set event's returnValue
             //    attribute's value to return value.
@@ -197,7 +175,7 @@ fn process_event_handler_for_event(
         // NB: the return type of EventHandler is `any`, so no coercion happens, meaning we have to check if it's a
         //     boolean first.
         if return_value.is_boolean() && return_value.as_bool() {
-            set_canceled_flag(event);
+            event.core().set_canceled();
         }
     } else {
         // -> Otherwise
@@ -208,7 +186,7 @@ fn process_event_handler_for_event(
         //       BeforeUnloadEvent object, then return value will never be false, since in such cases return value will
         //       have been coerced into either null or a DOMString.
         if return_value.is_boolean() && !return_value.as_bool() && !is_beforeunload {
-            set_canceled_flag(event);
+            event.core().set_canceled();
         }
     }
 

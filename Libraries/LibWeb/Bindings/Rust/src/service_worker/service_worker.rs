@@ -16,10 +16,11 @@ use libjs_rust::api::{Gc, MarkedVec, Realm, Trace, Value, Vm};
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::UsvString;
 use crate::bindings::environment_settings_object::settings_object_of_realm;
-use crate::bindings::event_target::{CppEvent, CppEventTarget, GetTheParent};
+use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::realm_data::realm_data;
 use crate::bindings::world::{self, BrandedCallContext, StoredValue};
+use crate::dom::event::Event;
 use crate::html::message_port::StructuredSerializeOptions;
 use crate::html::structured_serialize::transfer_record::TransferRecord;
 use crate::html::structured_serialize::{TransferListEntry, structured_serialize_with_transfer};
@@ -228,8 +229,8 @@ pub(crate) fn service_worker_state_changed(vm: &Vm, worker: &ServiceWorkerDescri
         worker_object.state.set(worker.state);
 
         // 5. Fire an event named statechange at workerObj.
-        let event = CppEvent::create(worker_object.realm, "statechange", false, false, false);
-        event.set_is_trusted(true);
-        worker_object.event_target.dispatch_event(&event);
+        let event = Event::create(worker_object.realm, "statechange", false, false, false);
+        event.core().set_is_trusted(true);
+        worker_object.event_target.dispatch_event(event);
     }
 }

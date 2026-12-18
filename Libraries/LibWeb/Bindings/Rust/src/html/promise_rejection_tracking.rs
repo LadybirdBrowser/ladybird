@@ -154,7 +154,7 @@ pub(crate) fn host_promise_rejection_tracker(vm: &Vm, promise: Gc<Promise>, oper
                 (realm, promise),
                 |vm, (realm, promise)| {
                     let event = create_promise_rejection_event(vm, realm, "rejectionhandled", false, promise);
-                    global_event_target(realm).dispatch_event(event.event());
+                    global_event_target(realm).dispatch_event(event);
                 },
             );
         }
@@ -223,7 +223,7 @@ fn fire_unhandled_rejection_events(vm: &Vm, (realm, list): (Gc<Realm>, Vec<Gc<Pr
         //    initialized to p, and the reason attribute initialized to the value of p's [[PromiseResult]] internal
         //    slot.
         let event = create_promise_rejection_event(vm, realm, "unhandledrejection", true, promise);
-        let not_handled = global_event_target(realm).dispatch_event(event.event());
+        let not_handled = global_event_target(realm).dispatch_event(event);
 
         // 3. If notHandled is false, then the promise rejection is handled. Otherwise, the promise rejection is not
         //    handled.

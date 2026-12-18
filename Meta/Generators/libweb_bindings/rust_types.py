@@ -394,7 +394,7 @@ def rust_implemented_members(interface: Optional[Interface]) -> Optional[Interfa
 
 # The interfaces implemented in C++ that an interface implemented in Rust can inherit from
 # (Libraries/LibWeb/Bindings/RustEventTarget.h).
-CPP_PARENT_INTERFACES = ("EventTarget", "Event", "UIEvent")
+CPP_PARENT_INTERFACES = ("EventTarget",)
 
 
 def cpp_ancestor(interface: Interface, context: GenerationContext) -> Optional[Interface]:
@@ -745,6 +745,12 @@ def inheriting_interfaces(interface: Interface, context: GenerationContext) -> L
     return inheriting
 
 
+def is_event_interface(interface: Interface, context: GenerationContext) -> bool:
+    """Whether the interface is Event or inherits from it. The implementation of each of them starts with that of the
+    interface it inherits from, so the Rust bindings hold an event of any of them as an AnyEvent."""
+    return any(ancestor.name == "Event" for ancestor in context.inheritance_stack(interface))
+
+
 def rust_interface_path(interface: Interface) -> str:
     """The Rust path of the implementation of an interface: crate::encoding::text_encoder::TextEncoder for
     Encoding/TextEncoder.idl."""
@@ -1066,6 +1072,8 @@ def rust_type(idl_type: IDLType, context: GenerationContext, what: str, is_resul
         return callback_interface_rust_type()
     interface = rust_interface(idl_type, context)
     if interface is not None:
+        if interface.name == "Event":
+            return rust_any_interface_path(interface)
         if inheriting_interfaces(interface, context) and not is_result:
             # NB: An object of such a type is a cell of any of several classes, which Ref<T> cannot express. An object
             #     that an implementation returns is one of exactly the interface, whose cell it created.

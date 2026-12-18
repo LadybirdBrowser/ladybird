@@ -20,13 +20,14 @@ use libjs_rust::api::{ArrayBuffer, ArrayBufferShared, Gc, Object, PrimitiveStrin
 use crate::bindings::conversions::{BufferSource, UsvString};
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
-use crate::bindings::event_target::{CppEvent, CppEventTarget, GetTheParent};
+use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{
     InterfaceCell, Wrappable, allocate, cell_from_abi, cell_into_abi, with_temporary_execution_context, wrap,
 };
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::with_call_context;
 use crate::bindings::{Exception, WebIdlResult};
+use crate::dom::event::Event;
 use crate::file_api::blob::{AnyBlob, Blob};
 use crate::html::message_event::{MessageEvent, MessageEventInit};
 use crate::web_sockets::web_socket::BinaryType;
@@ -265,7 +266,7 @@ impl RTCDataChannel {
 
     fn fire_simple_event(&self, event_name: &str) {
         self.event_target
-            .dispatch_event(&CppEvent::create(self.realm, event_name, false, false, false));
+            .dispatch_event(Event::create(self.realm, event_name, false, false, false));
     }
 }
 
@@ -387,6 +388,6 @@ pub unsafe extern "C" fn web_rust_rtc_data_channel_on_message(
         let mut event_init = MessageEventInit::new(vm);
         event_init.data = data.into();
         let event = MessageEvent::create(vm, realm, &Utf16String::from_ascii(b"message"), event_init, None);
-        channel.event_target.dispatch_event(event.event());
+        channel.event_target.dispatch_event(event);
     });
 }

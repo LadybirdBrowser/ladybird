@@ -23,8 +23,6 @@
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/UIEvents/EventNames.h>
-#include <LibWeb/UIEvents/MouseEvent.h>
-#include <LibWeb/UIEvents/Touch.h>
 
 namespace Web::DOM {
 
@@ -56,10 +54,13 @@ extern "C" Event* web_dom_create_focus_event(Node* target, RustFFI::FocusEventTy
 //     Libraries/LibWeb/Bindings/Rust/src/dom/event_listener_invocation.rs.
 extern "C" bool web_dom_invoke_event_listener(WebIDL::CallbackType&, Event&);
 
-// NB: Whether the listener's callback is of the wrapper world of an event that is for one world, given the object of
-//     the interface implemented in Rust that owns the event, which the Rust bindings find the world in, in
-//     Libraries/LibWeb/Bindings/Rust/src/dom/event_listener_invocation.rs.
-extern "C" bool web_dom_listener_is_of_world_of_event(WebIDL::CallbackType&, Bindings::RustInterfaceCell* error_event, Bindings::RustInterfaceCell* promise_rejection_event);
+// Defined in Bindings/Rust/src/dom/event_listener_invocation.rs.
+extern "C" bool web_dom_listener_is_of_world_of_event(Event&, WebIDL::CallbackType&);
+
+// Defined in Bindings/Rust/src/ui_events/pointer_event.rs and touch_event.rs.
+extern "C" bool web_dom_is_mouse_pointer_event(Event*);
+extern "C" void web_dom_set_target_of_coalesced_events(Event*);
+extern "C" void web_dom_retarget_touch_lists(Event*);
 
 // https://dom.spec.whatwg.org/#concept-event-listener-invoke
 // Steps 8 to 15 of https://dom.spec.whatwg.org/#concept-event-listener-inner-invoke, for the Rust bindings, which ran
@@ -127,19 +128,12 @@ bool web_dom_run_listener_with_window(Event& event, WebIDL::CallbackType& callba
 struct RustEventHooks {
     static bool listener_is_of_world_of_event(Event* event, DOMEventListener* listener)
     {
-        auto* error_event = event->rust_event_owner(Bindings::InterfaceName::ErrorEvent);
-        auto* promise_rejection_event = error_event ? nullptr : event->rust_event_owner(Bindings::InterfaceName::PromiseRejectionEvent);
-        return web_dom_listener_is_of_world_of_event(listener->callback->callback(), error_event, promise_rejection_event);
+        return web_dom_listener_is_of_world_of_event(*event, listener->callback->callback());
     }
 
     static void event_listener_list_changed(EventTarget* target, u8 steps)
     {
         target->run_event_listener_list_changed_steps(steps);
-    }
-
-    static void set_event_type(Event* event, size_t type)
-    {
-        event->set_type(Utf16FlyString::from_raw(type));
     }
 
     static EventTarget* get_the_parent(EventTarget* target, Event* event)
@@ -155,22 +149,6 @@ struct RustEventHooks {
     static bool is_disabled_form_control(EventTarget* target)
     {
         return as<Element>(*target).is_disabled_form_control();
-    }
-
-    static bool is_mouse_pointer_event(Event* event)
-    {
-        return UIEvents::pointer_event_pointer_type(*event) == u"mouse"sv;
-    }
-
-    static void set_touch_target_list(Event* event, ReadonlySpan<GC::Member<EventTarget>> touch_targets)
-    {
-        event->set_touch_target_list(touch_targets);
-        UIEvents::retarget_touch_lists(*event);
-    }
-
-    static void set_target_of_coalesced_events(Event* event)
-    {
-        UIEvents::set_target_of_coalesced_events(*event);
     }
 
     static void run_activation_behavior(Event* event, EventTarget* activation_target)
@@ -269,13 +247,12 @@ static constexpr RustFFI::EventHooks s_rust_event_hooks {
     .run_listener = web_dom_run_listener,
     .listener_is_of_world_of_event = RustEventHooks::listener_is_of_world_of_event,
     .event_listener_list_changed = RustEventHooks::event_listener_list_changed,
-    .set_event_type = RustEventHooks::set_event_type,
     .get_the_parent = RustEventHooks::get_the_parent,
     .has_activation_behavior = RustEventHooks::has_activation_behavior,
     .is_disabled_form_control = RustEventHooks::is_disabled_form_control,
-    .is_mouse_pointer_event = RustEventHooks::is_mouse_pointer_event,
-    .set_touch_target_list = RustEventHooks::set_touch_target_list,
-    .set_target_of_coalesced_events = RustEventHooks::set_target_of_coalesced_events,
+    .is_mouse_pointer_event = web_dom_is_mouse_pointer_event,
+    .retarget_touch_lists = web_dom_retarget_touch_lists,
+    .set_target_of_coalesced_events = web_dom_set_target_of_coalesced_events,
     .run_activation_behavior = RustEventHooks::run_activation_behavior,
     .create_event_handler_listener = RustEventHooks::create_event_handler_listener,
     .inline_event_handler_is_blocked = RustEventHooks::inline_event_handler_is_blocked,
@@ -312,11 +289,8 @@ bool EventDispatcher::dispatch(GC::Ref<EventTarget> target, Event& event, bool l
     // NOTE: legacy target override flag is only used by HTML and only when target is a Window object.
     GC::Ref<EventTarget> target_override = legacy_target_override ? GC::Ref<EventTarget> { as<HTML::Window>(*target).associated_document() } : target;
 
-    // NB: libweb_rust runs the other steps, see Rust/src/dom/dispatch.rs, given which of the interfaces that the steps
-    //     treat apart the event implements.
-    auto kind = event.is_pointer_event() ? RustFFI::EventKind::PointerEvent : event.is_mouse_event() ? RustFFI::EventKind::MouseEvent
-                                                                                                     : RustFFI::EventKind::Other;
-    return RustFFI::rust_dom_dispatch(&event, target.ptr(), target_override.ptr(), kind, &legacy_output_did_listeners_throw);
+    // NB: libweb_rust runs the other steps, see Rust/src/dom/dispatch.rs.
+    return RustFFI::rust_dom_dispatch(&event, target.ptr(), target_override.ptr(), &legacy_output_did_listeners_throw);
 }
 
 // The "get the parent" of target given event, which is not being dispatched, as it would be if origin were the

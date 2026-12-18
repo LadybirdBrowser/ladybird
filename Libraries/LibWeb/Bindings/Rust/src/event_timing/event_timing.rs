@@ -11,20 +11,20 @@ use core::ffi::c_void;
 use ak::Utf16String;
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, Trace, Vm};
 
-use libweb_rust::dom::bindings::{self as dom_bindings, EventTargetCell};
+use libweb_rust::dom::bindings::{self as dom_bindings, EventCell, EventTargetCell};
 
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::relevant_settings_object;
-use crate::bindings::event_target::CppEvent;
 use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::{InterfaceCell, Ref, cell_into_abi};
+use crate::dom::event::AnyEvent;
 use crate::event_timing::event_counts::EventCounts;
 use crate::event_timing::performance_event_timing::PerformanceEventTiming;
 use crate::performance_timeline::performance_entry::AnyPerformanceEntry;
 use crate::performance_timeline::performance_timeline::PerformanceTimeline;
 use crate::ui_events::input_event::InputEvent;
 use crate::ui_events::keyboard_event::KeyboardEvent;
-use crate::ui_events::mouse_event::is_mouse_event;
+use crate::ui_events::mouse_event::MouseEvent;
 use crate::ui_events::pointer_event::{MOUSE_POINTER_ID, NON_POINTER_ID, PointerEvent};
 
 unsafe extern "C" {
@@ -189,14 +189,14 @@ fn increase_interaction_count(state: &WindowEventTimingState) {
 }
 
 // https://w3c.github.io/event-timing/#compute-interactionid
-fn compute_interaction_id(vm: &Vm, event: &CppEvent, window: &CppWindow) -> u64 {
+fn compute_interaction_id(vm: &Vm, event: AnyEvent, window: &CppWindow) -> u64 {
     // 1. If event's isTrusted attribute value is false, return 0.
-    if !event.is_trusted() {
+    if !event.core().is_trusted() {
         return 0;
     }
 
     // 2. Let type be event's type attribute value.
-    let r#type = event.r#type();
+    let r#type = Utf16String::from(event.core().r#type());
     // 3. If type is not one among keyup, compositionstart, input, pointercancel, pointerup, click, or contextmenu,
     //    return 0.
     // AD-HOC: keydown and keypress get an interactionId too, see below.
@@ -230,7 +230,7 @@ fn compute_interaction_id(vm: &Vm, event: &CppEvent, window: &CppWindow) -> u64 
     //         is counted here instead of at the keyup. This matches other engines.
     //         Spec issue: https://github.com/w3c/event-timing/issues/153
     if r#type == "keydown" {
-        let Some(keyboard_event) = KeyboardEvent::of_event(event) else {
+        let Some(keyboard_event) = event.downcast::<KeyboardEvent>() else {
             return 0;
         };
         if keyboard_event.is_composing_flag() {
@@ -250,7 +250,7 @@ fn compute_interaction_id(vm: &Vm, event: &CppEvent, window: &CppWindow) -> u64 
 
     // 8. If type is keyup:
     if r#type == "keyup" {
-        let Some(keyboard_event) = KeyboardEvent::of_event(event) else {
+        let Some(keyboard_event) = event.downcast::<KeyboardEvent>() else {
             return 0;
         };
 
@@ -311,7 +311,7 @@ fn compute_interaction_id(vm: &Vm, event: &CppEvent, window: &CppWindow) -> u64 
         // 1. If event is not an instance of InputEvent, return 0.
         // NOTE: This check is done to exclude Events for which the type is input but that are not about modified text
         //       content.
-        let Some(input_event) = InputEvent::of_event(event) else {
+        let Some(input_event) = event.downcast::<InputEvent>() else {
             return 0;
         };
 
@@ -331,9 +331,9 @@ fn compute_interaction_id(vm: &Vm, event: &CppEvent, window: &CppWindow) -> u64 
     // 1. Let pointerId be event's pointerId attribute value.
     // AD-HOC: We dispatch click and contextmenu events as MouseEvents rather than PointerEvents, so they have no
     //         pointerId. They come from the mouse, so they use the pointerId of the mouse instead.
-    let pointer_id = if let Some(pointer_event) = PointerEvent::of_event(event) {
+    let pointer_id = if let Some(pointer_event) = event.downcast::<PointerEvent>() {
         pointer_event.pointer_id_value()
-    } else if is_mouse_event(event) {
+    } else if MouseEvent::of_event(event).is_some() {
         MOUSE_POINTER_ID
     } else {
         return 0;
@@ -427,7 +427,7 @@ fn compute_interaction_id(vm: &Vm, event: &CppEvent, window: &CppWindow) -> u64 
 // https://w3c.github.io/event-timing/#initialize-event-timing
 fn initialize_event_timing(
     vm: &Vm,
-    event: &CppEvent,
+    event: AnyEvent,
     processing_start: f64,
     interaction_id: u64,
 ) -> Ref<PerformanceEventTiming> {
@@ -444,10 +444,10 @@ fn initialize_event_timing(
     // 9. Return timingEntry.
     PerformanceEventTiming::create(
         vm,
-        event.r#type(),
-        event.time_stamp(),
+        event.core().r#type().into(),
+        event.core().time_stamp(),
         processing_start,
-        event.cancelable(),
+        event.core().cancelable(),
         interaction_id,
     )
 }
@@ -456,7 +456,7 @@ fn initialize_event_timing(
 fn finalize_event_timing(
     vm: &Vm,
     timing_entry: Ref<PerformanceEventTiming>,
-    event: &CppEvent,
+    event: AnyEvent,
     relevant_global: &CppWindow,
     target_node: Option<CppCell>,
     target_selector: Utf16String,
@@ -485,11 +485,13 @@ fn finalize_event_timing(
     timing_entry.set_target_selector(target_selector);
 
     // 8. If event's type attribute value is pointerdown:
-    let r#type = event.r#type();
+    let r#type = Utf16String::from(event.core().r#type());
     if r#type == "pointerdown" {
         // 1. Let pendingPointerDowns be relevantGlobal's pending pointer downs.
         // 2. Let pointerId be event's pointerId.
-        let pointer_id = PointerEvent::of_event(event).map_or(0, |pointer_event| pointer_event.pointer_id_value());
+        let pointer_id = event
+            .downcast::<PointerEvent>()
+            .map_or(0, |pointer_event| pointer_event.pointer_id_value());
 
         // 3. If pendingPointerDowns[pointerId] exists:
         if let Some(previous_pointer_down_entry) = state.pending_pointer_down(pointer_id) {
@@ -509,7 +511,7 @@ fn finalize_event_timing(
     }
     // 9. Otherwise, if event's type attribute value is keydown:
     else if r#type == "keydown"
-        && let Some(keyboard_event) = KeyboardEvent::of_event(event)
+        && let Some(keyboard_event) = event.downcast::<KeyboardEvent>()
     {
         // 1. If event's isComposing attribute value is true:
         if keyboard_event.is_composing_flag() {
@@ -734,19 +736,19 @@ fn dispatch_pending_event_timing_entries(vm: &Vm, window: &CppWindow) {
 /// https://w3c.github.io/event-timing/#sec-modifications-DOM
 #[unsafe(no_mangle)]
 pub extern "C" fn web_dom_initialize_event_timing(
-    event: &LentCppCell<cpp_class::Event>,
+    event: &EventCell,
     window: &LentCppCell<cpp_class::Window>,
     processing_start: f64,
 ) -> *mut c_void {
-    let vm = event.vm();
-    let (event, window) = (CppEvent::from_lent(event), CppWindow::from_lent(window));
+    let vm = Vm::of_this_thread();
+    let (event, window) = (AnyEvent::of_cell(event), CppWindow::from_lent(window));
 
     // 1. Let interactionId be the result of computing interactionId given event.
-    let interaction_id = compute_interaction_id(vm, &event, &window);
+    let interaction_id = compute_interaction_id(vm, event, &window);
 
     // 2. Let timingEntry be the result of initializing event timing given event, the current high resolution time, and
     //    interactionId.
-    cell_into_abi(initialize_event_timing(vm, &event, processing_start, interaction_id))
+    cell_into_abi(initialize_event_timing(vm, event, processing_start, interaction_id))
 }
 
 /// Finalizes event timing for `timing_entry`, `event` and `target`, whose relevant global object is the Window
@@ -755,7 +757,7 @@ pub extern "C" fn web_dom_initialize_event_timing(
 #[unsafe(no_mangle)]
 pub extern "C" fn web_dom_finalize_event_timing(
     timing_entry: &InterfaceCell,
-    event: &LentCppCell<cpp_class::Event>,
+    event: &EventCell,
     relevant_global: &LentCppCell<cpp_class::Window>,
     target: &EventTargetCell,
     processing_end: f64,
@@ -771,7 +773,7 @@ pub extern "C" fn web_dom_finalize_event_timing(
     finalize_event_timing(
         vm,
         timing_entry.object::<PerformanceEventTiming>(),
-        &CppEvent::from_lent(event),
+        AnyEvent::of_cell(event),
         &CppWindow::from_lent(relevant_global),
         target_node,
         target_selector,

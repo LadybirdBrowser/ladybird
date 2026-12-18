@@ -7,8 +7,7 @@
 //! AnimationEvent, https://drafts.csswg.org/css-animations-2/#interface-animationevent
 
 use core::cell::RefCell;
-use core::ffi::c_void;
-use core::ptr::NonNull;
+use core::mem::offset_of;
 
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Trace, Visitor, Vm};
@@ -17,11 +16,9 @@ use libweb_rust::AnimationRecordRef;
 use super::css_animation::CSSAnimation;
 use crate::animations::animation::{Animation, AnyAnimation, animation_object};
 use crate::bindings::WebIdlResult;
-use crate::bindings::event_target::CppEvent;
-use crate::bindings::interface::Inherits;
-use crate::bindings::interface::{Ref, Wrappable, allocate};
+use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
-use crate::dom::event::EventInit;
+use crate::dom::event::{Event, EventInit};
 
 /// The animation an event names, as its record. The event visits what keeps the record's object, or the elements the
 /// record names, alive.
@@ -78,8 +75,9 @@ pub(crate) struct AnimationEventInit {
 
 // https://drafts.csswg.org/css-animations-2/#interface-animationevent
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct AnimationEvent {
-    event: CppEvent,
+    event: Event,
     #[gc(untraced)]
     animation_name: Utf16String,
     elapsed_time: f64,
@@ -88,12 +86,16 @@ pub(crate) struct AnimationEvent {
     animation: Option<EventAnimation>,
 }
 
+impl Inherits<Event> for AnimationEvent {
+    const PARENT_IS_AT_START: bool = offset_of!(Self, event) == 0;
+
+    fn parent(&self) -> &Event {
+        &self.event
+    }
+}
+
 impl Wrappable for AnimationEvent {
     const TRACED_ON_OWNER_THREAD_ONLY: bool = true;
-    fn cpp_parent(&self) -> Option<NonNull<c_void>> {
-        self.event.as_cpp_parent()
-    }
-
     const FINALIZES: bool = true;
 
     fn finalize(object: Ref<Self>) {
@@ -125,22 +127,14 @@ impl AnimationEvent {
         event_init: AnimationEventInit,
         animation: Option<EventAnimation>,
     ) -> Ref<AnimationEvent> {
-        let event = CppEvent::create_for_owner(
-            realm,
-            event_name,
-            event_init.parent.bubbles,
-            event_init.parent.cancelable,
-            event_init.parent.composed,
-        );
-        let object = allocate(vm, |_| AnimationEvent {
+        let event = Event::new::<AnimationEvent>(realm, event_name, &event_init.parent);
+        allocate(vm, |_| AnimationEvent {
             event,
             animation_name: event_init.animation_name,
             elapsed_time: event_init.elapsed_time,
             pseudo_element: event_init.pseudo_element,
             animation,
-        });
-        object.event.set_owner(object);
-        object
+        })
     }
 
     pub(crate) fn construct(
@@ -149,10 +143,6 @@ impl AnimationEvent {
         animation_event_init_dict: AnimationEventInit,
     ) -> WebIdlResult<Ref<AnimationEvent>> {
         Ok(Self::create(cx.vm(), cx.realm(), &r#type, animation_event_init_dict))
-    }
-
-    pub(crate) fn event(&self) -> &CppEvent {
-        &self.event
     }
 
     pub(crate) fn animation_name(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {

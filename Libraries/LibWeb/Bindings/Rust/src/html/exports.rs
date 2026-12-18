@@ -31,6 +31,7 @@ use crate::bindings::conversions::UsvString;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::event_target::CppEventTarget;
+use crate::bindings::interface::Ref;
 use crate::bindings::interface::{InterfaceCell, cell_from_abi, cell_into_abi, wrap};
 use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::pending_exception::completed_normally;
@@ -380,9 +381,7 @@ pub unsafe extern "C" fn web_rust_html_storage_for_each_item(
     }
 }
 
-/// The Event of a new StorageEvent whose type is the empty string and whose attributes are their defaults, for
-/// createEvent().
-pub(crate) fn create_storage_event_for_create_event(vm: &Vm, time_stamp: f64) -> *mut c_void {
+pub(crate) fn create_storage_event_for_create_event(vm: &Vm, time_stamp: f64) -> Ref<StorageEvent> {
     let event_init = StorageEventInit {
         parent: EventInit::default(),
         key: None,
@@ -392,13 +391,8 @@ pub(crate) fn create_storage_event_for_create_event(vm: &Vm, time_stamp: f64) ->
         storage_area: None,
     };
     StorageEvent::create(vm, time_stamp, &Utf16String::from_utf8(""), event_init)
-        .event()
-        .as_ptr()
 }
 
-/// The Event of a new trusted MessageEvent whose time stamp is the given one, for C++ to fire. Its origin is the
-/// origin if there is one, and the empty string otherwise.
-///
 /// # Safety
 ///
 /// Each port must be live, and so must the source if it is not null. The type, the port array and the origin are lent
@@ -431,7 +425,7 @@ pub unsafe extern "C" fn web_rust_html_create_message_event(
     let origin = (!origin.is_null()).then(|| unsafe { (*origin).to_origin() });
     let r#type: Utf16String = r#type.to_utf16_fly_string().into();
     let event = MessageEvent::create_at(vm, time_stamp, &r#type, event_init, origin);
-    event.event().as_ptr()
+    cell_into_abi(event)
 }
 
 /// # Safety

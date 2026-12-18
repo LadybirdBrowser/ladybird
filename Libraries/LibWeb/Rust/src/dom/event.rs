@@ -4,8 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The core of an event: the flags, targets and path that dispatching an event reads and writes, whose layout is
-//! defined here, and which C++ embeds in DOM::Event and reads and writes in place.
+//! The core of an event, which C++ reads and writes in place.
 //! https://dom.spec.whatwg.org/#interface-event
 
 use core::alloc::Layout;
@@ -18,43 +17,16 @@ use core::ptr::NonNull;
 
 use libgc_api::Trace;
 
-use super::direct_getters::{Field, FieldKind};
+use super::direct_getters::{Field, FieldKind, member};
 use super::event_target::EventTargetMember;
 use super::event_target::EventTargetRef;
 use super::node_ref::NodeRef;
-use super::raw_buffer::reallocate;
+use super::raw_buffer::{RawBuffer, reallocate};
+use super::strings::FlyStringField;
 use crate::stage::MainThread;
 
-/// Where DOM::Event embeds its core, in bytes from the start of the event's cell, which Event.cpp asserts.
-pub const EVENT_CORE_OFFSET: usize = 32;
-/// Where DOM::Event keeps the AK::Utf16FlyString of its type attribute value, in bytes from the start of the event's cell,
-/// which Event.cpp asserts.
-pub const EVENT_TYPE_OFFSET: usize = 24;
-/// Where DOM::Event keeps its touch target list, an AK::Vector<GC::Ptr<DOM::EventTarget>> with no inline capacity, in
-/// bytes from the start of the event's cell, which Event.cpp asserts.
-pub const EVENT_TOUCH_TARGET_LIST_OFFSET: usize = 88;
-/// Where DOM::Event keeps its time stamp, an f64, in bytes from the start of the event's cell, which Event.cpp asserts.
-pub const EVENT_TIME_STAMP_OFFSET: usize = 112;
-/// Where DOM::Event keeps the GC::Member that names its target, in bytes from the start of the event's cell.
-pub const EVENT_TARGET_MEMBER_OFFSET: usize = EVENT_CORE_OFFSET + offset_of!(EventCore, target);
-
-impl super::direct_getters::Fields {
-    pub const UI_EVENT_DETAIL: Field = Field::new(UI_EVENT_DETAIL_OFFSET, FieldKind::Int32);
-    pub const EVENT_CURRENT_TARGET: Field =
-        super::direct_getters::member(EVENT_CORE_OFFSET + offset_of!(EventCore, current_target));
-    pub const EVENT_EVENT_PHASE: Field =
-        Field::new(EVENT_CORE_OFFSET + offset_of!(EventCore, event_phase), FieldKind::Uint8);
-    pub const EVENT_CANCEL_BUBBLE: Field = Field::flag(EVENT_CORE_OFFSET + offset_of!(EventCore, stop_propagation), 1);
-    pub const EVENT_BUBBLES: Field = Field::flag(EVENT_CORE_OFFSET + offset_of!(EventCore, bubbles), 1);
-    pub const EVENT_CANCELABLE: Field = Field::flag(EVENT_CORE_OFFSET + offset_of!(EventCore, cancelable), 1);
-    pub const EVENT_DEFAULT_PREVENTED: Field = Field::flag(EVENT_CORE_OFFSET + offset_of!(EventCore, canceled), 1);
-    pub const EVENT_COMPOSED: Field = Field::flag(EVENT_CORE_OFFSET + offset_of!(EventCore, composed), 1);
-    pub const EVENT_IS_TRUSTED: Field = Field::flag(EVENT_CORE_OFFSET + offset_of!(EventCore, is_trusted), 1);
-}
-
-/// Where UIEvents::UIEvent keeps its detail, in bytes from the start of the event's cell, which UIEvent.cpp asserts.
-pub const UI_EVENT_DETAIL_OFFSET: usize = 128;
-
+/// Where the cell of an event holds its core, in bytes from its start, which the bindings assert.
+pub const EVENT_CORE_OFFSET: usize = 24;
 /// The values of the eventPhase attribute, which C++ names DOM::Event::Phase.
 /// https://dom.spec.whatwg.org/#dom-event-eventphase
 pub const EVENT_PHASE_NONE: u8 = 0;
@@ -62,14 +34,13 @@ pub const EVENT_PHASE_CAPTURING: u8 = 1;
 pub const EVENT_PHASE_AT_TARGET: u8 = 2;
 pub const EVENT_PHASE_BUBBLING: u8 = 3;
 
-/// A DOM::Event as C++ allocates it: the start of the event's cell, with the event's core EVENT_CORE_OFFSET bytes into
-/// it. FFI entry points take events as references to it, which C++ sees as DOM::Event pointers.
+/// The cell of an event, which C++ sees as a DOM::Event.
 #[repr(C)]
 pub struct EventCell {
     // NB: The cell's state changes behind shared references to it, see NodeCell.
     _opaque: UnsafeCell<[u8; 0]>,
-    // NB: C++ owns the cell, which Rust never moves, and which stays on the main thread.
-    _owned_by_cpp: PhantomData<(*mut u8, PhantomPinned)>,
+    // NB: The collector owns the cell, which stays on the main thread.
+    _owned_by_heap: PhantomData<(*mut u8, PhantomPinned)>,
 }
 
 /// An item of an event's path, laid out as C++ reads it, which only Rust writes.
@@ -304,7 +275,58 @@ impl EventPath {
     }
 }
 
-/// The state of an event that dispatch reads and writes, which C++ embeds in DOM::Event as its only storage of it.
+#[repr(u8)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum EventKind {
+    /// Neither MouseEvent nor PointerEvent.
+    Other,
+    /// MouseEvent, and not PointerEvent.
+    MouseEvent,
+    /// PointerEvent, which inherits from MouseEvent.
+    PointerEvent,
+}
+
+/// https://dom.spec.whatwg.org/#event-touch-target-list
+#[repr(transparent)]
+pub struct TouchTargetList(RawBuffer<EventTargetMember>);
+
+// SAFETY: Visits every touch target in place.
+unsafe impl Trace for TouchTargetList {
+    #[inline]
+    fn trace<'c>(&'c self, visitor: &mut libgc_api::Visitor<'c>) {
+        // SAFETY: The event owns the buffer, which no finalizer or sweep callback of another cell touches.
+        unsafe { visitor.visit_owned_slots(self.0.as_slice()) };
+    }
+}
+
+impl TouchTargetList {
+    #[inline(always)]
+    pub(super) fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    /// # Safety
+    ///
+    /// Nothing may set the list while the slice is borrowed.
+    #[inline(always)]
+    pub(super) unsafe fn as_slice(&self) -> &[EventTargetMember] {
+        // SAFETY: Guaranteed by the caller.
+        unsafe { self.0.as_slice() }
+    }
+
+    pub(super) fn set(&self, touch_targets: impl ExactSizeIterator<Item = Option<EventTargetRef>>) {
+        let count = touch_targets.len();
+        self.0.clear();
+        self.0.reserve(count, 0);
+        for (index, touch_target) in touch_targets.enumerate() {
+            // SAFETY: The buffer has room for `count` touch targets.
+            unsafe { self.0.as_ptr().add(index).write(EventTargetMember::new(touch_target)) };
+        }
+        // SAFETY: The first `count` touch targets are written.
+        unsafe { self.0.set_len(count) };
+    }
+}
+
 /// https://dom.spec.whatwg.org/#concept-event
 #[derive(Trace)]
 #[repr(C)]
@@ -338,14 +360,128 @@ pub struct EventCore {
     dispatch: Cell<bool>,
     /// https://dom.spec.whatwg.org/#dom-event-istrusted
     is_trusted: Cell<bool>,
-    /// Whether the event is dispatched only to the listeners of one wrapper world, which the object of the interface
-    /// that owns the event knows. C++ reads and sets it.
+    /// Whether only the listeners of one wrapper world see the event.
     is_for_one_world: Cell<bool>,
     /// https://dom.spec.whatwg.org/#event-path
     path: EventPath,
+    /// https://dom.spec.whatwg.org/#dom-event-type
+    #[gc(untraced)]
+    r#type: FlyStringField,
+    /// https://dom.spec.whatwg.org/#dom-event-timestamp
+    time_stamp: Cell<f64>,
+    /// https://dom.spec.whatwg.org/#event-touch-target-list
+    touch_target_list: TouchTargetList,
+    #[gc(untraced)]
+    kind: EventKind,
+}
+
+impl Drop for EventCore {
+    fn drop(&mut self) {
+        self.path.clear();
+        self.touch_target_list.0.free();
+        // SAFETY: The field holds a live string, which nothing reads after this.
+        drop(unsafe { self.r#type.take() });
+    }
 }
 
 impl EventCore {
+    pub const CURRENT_TARGET_GETTER: Field = member(offset_of!(EventCore, current_target));
+    pub const EVENT_TARGET_GETTER: Field = member(offset_of!(EventCore, target));
+    pub const EVENT_PHASE_GETTER: Field = Field::new(offset_of!(EventCore, event_phase), FieldKind::Uint8);
+    pub const CANCEL_BUBBLE_GETTER: Field = Field::flag(offset_of!(EventCore, stop_propagation), 1);
+    pub const BUBBLES_GETTER: Field = Field::flag(offset_of!(EventCore, bubbles), 1);
+    pub const CANCELABLE_GETTER: Field = Field::flag(offset_of!(EventCore, cancelable), 1);
+    pub const DEFAULT_PREVENTED_GETTER: Field = Field::flag(offset_of!(EventCore, canceled), 1);
+    pub const COMPOSED_GETTER: Field = Field::flag(offset_of!(EventCore, composed), 1);
+    pub const IS_TRUSTED_GETTER: Field = Field::flag(offset_of!(EventCore, is_trusted), 1);
+
+    pub fn new(
+        kind: EventKind,
+        r#type: ak::Utf16FlyString,
+        bubbles: bool,
+        cancelable: bool,
+        composed: bool,
+        time_stamp: f64,
+    ) -> Self {
+        Self {
+            target: EventTargetMember::null(),
+            related_target: EventTargetMember::null(),
+            current_target: EventTargetMember::null(),
+            event_phase: Cell::new(EVENT_PHASE_NONE),
+            bubbles: Cell::new(bubbles),
+            cancelable: Cell::new(cancelable),
+            stop_propagation: Cell::new(false),
+            stop_immediate_propagation: Cell::new(false),
+            canceled: Cell::new(false),
+            in_passive_listener: Cell::new(false),
+            composed: Cell::new(composed),
+            initialized: Cell::new(false),
+            dispatch: Cell::new(false),
+            is_trusted: Cell::new(false),
+            is_for_one_world: Cell::new(false),
+            path: EventPath {
+                items: Cell::new(core::ptr::null_mut()),
+                size: Cell::new(0),
+                capacity: Cell::new(0),
+                touch_targets: Cell::new(core::ptr::null_mut()),
+                touch_target_count: Cell::new(0),
+            },
+            r#type: FlyStringField::from_owned(r#type),
+            time_stamp: Cell::new(time_stamp),
+            touch_target_list: TouchTargetList(RawBuffer::new()),
+            kind,
+        }
+    }
+
+    pub fn r#type(&self) -> ak::Utf16FlyString {
+        self.r#type.to_fly_string()
+    }
+
+    /// The raw word of the interned string of the type attribute value.
+    #[inline(always)]
+    pub(super) fn type_raw(&self) -> usize {
+        self.r#type.raw_identity()
+    }
+
+    pub fn set_type(&self, r#type: ak::Utf16FlyString) {
+        // SAFETY: The field holds a live string, whose code units no caller of type_raw() borrows.
+        drop(unsafe { self.r#type.replace(r#type) });
+    }
+
+    #[inline(always)]
+    pub fn time_stamp(&self) -> f64 {
+        self.time_stamp.get()
+    }
+
+    pub fn set_time_stamp(&self, time_stamp: f64) {
+        self.time_stamp.set(time_stamp);
+    }
+
+    #[inline(always)]
+    pub(super) fn touch_target_list(&self) -> &TouchTargetList {
+        &self.touch_target_list
+    }
+
+    #[inline(always)]
+    pub fn kind(&self) -> EventKind {
+        self.kind
+    }
+
+    #[inline(always)]
+    pub fn set_bubbles(&self, bubbles: bool) {
+        self.bubbles.set(bubbles);
+    }
+
+    #[inline(always)]
+    pub fn set_cancelable(&self, cancelable: bool) {
+        self.cancelable.set(cancelable);
+    }
+
+    #[inline(always)]
+    pub fn unset_canceled(&self) {
+        self.canceled.set(false);
+    }
+
     /// # Safety
     ///
     /// The event's cell must be alive, which keeps its targets alive.
@@ -394,22 +530,22 @@ impl EventCore {
     }
 
     #[inline(always)]
-    pub(super) fn event_phase(&self) -> u8 {
+    pub fn event_phase(&self) -> u8 {
         self.event_phase.get()
     }
 
     #[inline(always)]
-    pub(super) fn bubbles(&self) -> bool {
+    pub fn bubbles(&self) -> bool {
         self.bubbles.get()
     }
 
     #[inline(always)]
-    pub(super) fn cancelable(&self) -> bool {
+    pub fn cancelable(&self) -> bool {
         self.cancelable.get()
     }
 
     #[inline(always)]
-    pub(super) fn stop_propagation(&self) -> bool {
+    pub fn stop_propagation(&self) -> bool {
         self.stop_propagation.get()
     }
 
@@ -419,17 +555,17 @@ impl EventCore {
     }
 
     #[inline(always)]
-    pub(super) fn canceled(&self) -> bool {
+    pub fn canceled(&self) -> bool {
         self.canceled.get()
     }
 
     #[inline(always)]
-    pub(super) fn composed(&self) -> bool {
+    pub fn composed(&self) -> bool {
         self.composed.get()
     }
 
     #[inline(always)]
-    pub(super) fn is_trusted(&self) -> bool {
+    pub fn is_trusted(&self) -> bool {
         self.is_trusted.get()
     }
 
@@ -439,22 +575,22 @@ impl EventCore {
     }
 
     #[inline(always)]
-    pub(super) fn set_is_trusted(&self, is_trusted: bool) {
+    pub fn set_is_trusted(&self, is_trusted: bool) {
         self.is_trusted.set(is_trusted);
     }
 
     #[inline(always)]
-    pub(super) fn initialized(&self) -> bool {
+    pub fn initialized(&self) -> bool {
         self.initialized.get()
     }
 
     #[inline(always)]
-    pub(super) fn set_initialized(&self, initialized: bool) {
+    pub fn set_initialized(&self, initialized: bool) {
         self.initialized.set(initialized);
     }
 
     #[inline(always)]
-    pub(super) fn dispatch(&self) -> bool {
+    pub fn dispatch(&self) -> bool {
         self.dispatch.get()
     }
 
@@ -465,7 +601,7 @@ impl EventCore {
 
     /// https://dom.spec.whatwg.org/#set-the-canceled-flag
     #[inline(always)]
-    pub(super) fn set_the_canceled_flag(&self) {
+    pub fn set_the_canceled_flag(&self) {
         // To set the canceled flag, given an event event, if event's cancelable attribute value is true and event's in
         // passive listener flag is unset, then set event's canceled flag, and do nothing otherwise.
         if self.cancelable.get() && !self.in_passive_listener.get() {
@@ -474,33 +610,33 @@ impl EventCore {
     }
 
     #[inline(always)]
-    pub(super) fn set_canceled(&self) {
+    pub fn set_canceled(&self) {
         self.canceled.set(true);
     }
 
     #[inline(always)]
-    pub(super) fn set_stop_propagation(&self) {
+    pub fn set_stop_propagation(&self) {
         self.stop_propagation.set(true);
     }
 
     #[inline(always)]
-    pub(super) fn set_stop_immediate_propagation(&self) {
+    pub fn set_stop_immediate_propagation(&self) {
         self.stop_immediate_propagation.set(true);
     }
 
     #[inline(always)]
-    pub(super) fn set_for_one_world(&self) {
+    pub fn set_for_one_world(&self) {
         self.is_for_one_world.set(true);
     }
 
     /// https://dom.spec.whatwg.org/#in-passive-listener-flag
     #[inline(always)]
-    pub(super) fn set_in_passive_listener(&self, in_passive_listener: bool) {
+    pub fn set_in_passive_listener(&self, in_passive_listener: bool) {
         self.in_passive_listener.set(in_passive_listener);
     }
 
     #[inline(always)]
-    pub(super) fn unset_propagation_flags(&self) {
+    pub fn unset_propagation_flags(&self) {
         self.stop_propagation.set(false);
         self.stop_immediate_propagation.set(false);
     }
@@ -544,6 +680,11 @@ impl EventRef {
         self.core().is_trusted()
     }
 
+    #[inline(always)]
+    pub(crate) fn is_mouse_event(self) -> bool {
+        self.core().kind() != EventKind::Other
+    }
+
     /// The event's target, where it is a node.
     #[inline(always)]
     pub(crate) fn target_node(self) -> Option<NodeRef> {
@@ -555,53 +696,7 @@ impl EventRef {
     /// until its type changes.
     #[inline(always)]
     pub(crate) fn type_raw(self) -> usize {
-        // SAFETY: Every event keeps its type EVENT_TYPE_OFFSET bytes into its cell, which Event.cpp asserts, and the
-        //         event is alive for as long as the reference is held.
-        unsafe { *self.cell.as_ptr().cast::<u8>().add(EVENT_TYPE_OFFSET).cast::<usize>() }
-    }
-
-    /// https://dom.spec.whatwg.org/#event-touch-target-list
-    ///
-    /// The view is valid until C++ changes the list, which it does only where a listener runs or a hook sets it.
-    #[inline(always)]
-    pub(crate) fn touch_target_list(self) -> *const [Option<EventTargetRef>] {
-        /// An AK::Vector with no inline capacity, as Vector.h lays it out: its size, its capacity, and its buffer.
-        #[repr(C)]
-        struct VectorWithNoInlineCapacity {
-            size: usize,
-            capacity: usize,
-            outline_buffer: *const Option<EventTargetRef>,
-        }
-        // SAFETY: Every event keeps its touch target list EVENT_TOUCH_TARGET_LIST_OFFSET bytes into its cell, which
-        //         Event.cpp asserts, and the event is alive for as long as the reference is held.
-        let list = unsafe {
-            &*self
-                .cell
-                .as_ptr()
-                .cast::<u8>()
-                .add(EVENT_TOUCH_TARGET_LIST_OFFSET)
-                .cast::<VectorWithNoInlineCapacity>()
-        };
-        if list.size == 0 {
-            return &[];
-        }
-        // NB: A GC::Ptr<DOM::EventTarget> is laid out as an Option<EventTargetRef>.
-        core::ptr::slice_from_raw_parts(list.outline_buffer, list.size)
-    }
-
-    /// https://dom.spec.whatwg.org/#dom-event-timestamp
-    #[inline(always)]
-    pub(crate) fn time_stamp(self) -> f64 {
-        // SAFETY: Every event keeps its time stamp EVENT_TIME_STAMP_OFFSET bytes into its cell, which Event.cpp asserts,
-        //         and the event is alive for as long as the reference is held.
-        unsafe {
-            *self
-                .cell
-                .as_ptr()
-                .cast::<u8>()
-                .add(EVENT_TIME_STAMP_OFFSET)
-                .cast::<f64>()
-        }
+        self.core().type_raw()
     }
 
     /// The event's core, read for as long as the reference is borrowed, during which nothing may call into C++.
@@ -616,42 +711,12 @@ impl EventRef {
                 options(nomem, nostack, preserves_flags),
             );
         }
-        // SAFETY: Every event embeds its core EVENT_CORE_OFFSET bytes into its cell, which Event.cpp asserts, and the
+        // SAFETY: Every event embeds its core EVENT_CORE_OFFSET bytes into its cell, which the bindings assert, and the
         //         event is alive for as long as the reference is held.
         unsafe {
             &*core::ptr::with_exposed_provenance::<u8>(address)
                 .add(EVENT_CORE_OFFSET)
                 .cast::<EventCore>()
-        }
-    }
-}
-
-#[cfg(test)]
-impl EventCore {
-    pub(crate) fn for_test(bubbles: bool, composed: bool) -> Self {
-        Self {
-            target: EventTargetMember::new(None),
-            related_target: EventTargetMember::new(None),
-            current_target: EventTargetMember::new(None),
-            event_phase: Cell::new(EVENT_PHASE_NONE),
-            bubbles: Cell::new(bubbles),
-            cancelable: Cell::new(false),
-            stop_propagation: Cell::new(false),
-            stop_immediate_propagation: Cell::new(false),
-            canceled: Cell::new(false),
-            in_passive_listener: Cell::new(false),
-            composed: Cell::new(composed),
-            initialized: Cell::new(true),
-            dispatch: Cell::new(false),
-            is_trusted: Cell::new(false),
-            is_for_one_world: Cell::new(false),
-            path: EventPath {
-                items: Cell::new(core::ptr::null_mut()),
-                size: Cell::new(0),
-                capacity: Cell::new(0),
-                touch_targets: Cell::new(core::ptr::null_mut()),
-                touch_target_count: Cell::new(0),
-            },
         }
     }
 }
@@ -670,7 +735,7 @@ const _: () = assert!(offset_of!(EventPath, size) == 8);
 const _: () = assert!(offset_of!(EventPath, capacity) == 12);
 const _: () = assert!(offset_of!(EventPath, touch_targets) == 16);
 const _: () = assert!(offset_of!(EventPath, touch_target_count) == 24);
-const _: () = assert!(size_of::<EventCore>() == 56 && align_of::<EventCore>() == 8);
+const _: () = assert!(size_of::<EventCore>() == 96 && align_of::<EventCore>() == 8);
 const _: () = assert!(offset_of!(EventCore, target) == 0);
 const _: () = assert!(offset_of!(EventCore, related_target) == 4);
 const _: () = assert!(offset_of!(EventCore, current_target) == 8);
@@ -687,3 +752,7 @@ const _: () = assert!(offset_of!(EventCore, dispatch) == 21);
 const _: () = assert!(offset_of!(EventCore, is_trusted) == 22);
 const _: () = assert!(offset_of!(EventCore, is_for_one_world) == 23);
 const _: () = assert!(offset_of!(EventCore, path) == 24);
+const _: () = assert!(offset_of!(EventCore, r#type) == 56);
+const _: () = assert!(offset_of!(EventCore, time_stamp) == 64);
+const _: () = assert!(offset_of!(EventCore, touch_target_list) == 72);
+const _: () = assert!(offset_of!(EventCore, kind) == 88);

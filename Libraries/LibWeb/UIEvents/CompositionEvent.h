@@ -17,8 +17,7 @@
 namespace Web::UIEvents {
 
 // https://w3c.github.io/uievents/#interface-compositionevent
-// CompositionEvent is implemented in Rust (Bindings/Rust/src/ui_events/composition_event.rs). C++ creates the events it fires as the UIEvent that
-// a CompositionEvent owns.
+// Implemented in Bindings/Rust/src/ui_events/composition_event.rs.
 GC::Ref<DOM::Event> create_composition_event(Utf16FlyString const& type, UIEventInit const&, Utf16String const& data, HighResolutionTime::DOMHighResTimeStamp);
 
 }

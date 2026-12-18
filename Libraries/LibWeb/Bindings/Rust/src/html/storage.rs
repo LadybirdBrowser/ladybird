@@ -196,7 +196,7 @@ pub(crate) fn dispatch_storage_events(
                     &Utf16String::from_utf8("storage"),
                     event_init,
                 );
-                remote_storage.window().as_event_target().dispatch_event(event.event());
+                remote_storage.window().as_event_target().dispatch_event(event);
             },
         );
     }

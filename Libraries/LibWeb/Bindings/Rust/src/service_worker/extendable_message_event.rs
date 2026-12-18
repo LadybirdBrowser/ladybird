@@ -6,8 +6,7 @@
 
 //! ExtendableMessageEvent, https://w3c.github.io/ServiceWorker/#extendablemessageevent-interface
 
-use core::ffi::c_void;
-use core::ptr::NonNull;
+use core::mem::offset_of;
 
 use ak::Utf16String;
 use libjs_rust::api::{Gc, MarkedVec, Must, Object, Realm, Trace, Value, Vm};
@@ -15,10 +14,10 @@ use liburl_rust::origin::Origin;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::{UsvString, frozen_array_to_js, rooted_sequence_to_js};
-use crate::bindings::event_target::CppEvent;
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, wrap};
 use crate::bindings::setlike::WorldEntries;
 use crate::bindings::world::{self, BrandedCallContext, StoredValue, ToWorldValue};
+use crate::dom::event::Event;
 use crate::html::message_port::MessagePort;
 use crate::service_worker::client::AnyClient;
 use crate::service_worker::extendable_event::{ExtendableEvent, ExtendableEventInit};
@@ -46,6 +45,7 @@ pub(crate) struct ExtendableMessageEventInit<'vm> {
 
 // https://w3c.github.io/ServiceWorker/#extendablemessageevent-interface
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct ExtendableMessageEvent {
     extendable_event: ExtendableEvent,
     data: StoredValue,
@@ -60,13 +60,11 @@ pub(crate) struct ExtendableMessageEvent {
     ports_arrays: WorldEntries<Object>,
 }
 
-impl Wrappable for ExtendableMessageEvent {
-    fn cpp_parent(&self) -> Option<NonNull<c_void>> {
-        self.extendable_event.cpp_parent()
-    }
-}
+impl Wrappable for ExtendableMessageEvent {}
 
 impl Inherits<ExtendableEvent> for ExtendableMessageEvent {
+    const PARENT_IS_AT_START: bool = offset_of!(Self, extendable_event) == 0;
+
     fn parent(&self) -> &ExtendableEvent {
         &self.extendable_event
     }
@@ -94,24 +92,16 @@ impl ExtendableMessageEvent {
         fields: ExtendableMessageEventFields,
         ports: &MarkedVec<'_, Ref<MessagePort>>,
     ) -> Ref<Self> {
-        let event = CppEvent::create_for_owner(
-            realm,
-            event_type,
-            event_init.parent.bubbles,
-            event_init.parent.cancelable,
-            event_init.parent.composed,
-        );
-        let object = allocate(vm, |_| Self {
-            extendable_event: ExtendableEvent::new(vm, event),
+        let event = Event::new::<Self>(realm, event_type, &event_init.parent);
+        allocate(vm, |_| Self {
+            extendable_event: ExtendableEvent::new(event),
             data: fields.data,
             origin: fields.origin,
             last_event_id: fields.last_event_id,
             source: fields.source,
             ports: ports.to_vec(),
             ports_arrays: WorldEntries::default(),
-        });
-        object.extendable_event.event().set_owner(object);
-        object
+        })
     }
 
     pub(crate) fn construct(
@@ -132,10 +122,6 @@ impl ExtendableMessageEvent {
             },
             &event_init_dict.ports,
         ))
-    }
-
-    pub(crate) fn event(&self) -> &CppEvent {
-        self.extendable_event.event()
     }
 
     // https://w3c.github.io/ServiceWorker/#dom-extendablemessageevent-data

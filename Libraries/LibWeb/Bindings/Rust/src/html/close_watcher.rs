@@ -20,11 +20,12 @@ use libweb_rust::dom::bindings::{self as dom_bindings, CloseWatcherException, Cl
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::dom_exception;
-use crate::bindings::event_target::{CppEvent, CppEventTarget, GetTheParent};
+use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::global_object::{CppWindow, window_from_global_object};
 use crate::bindings::interface::{Ref, Wrappable, allocate, cell_from_abi, cell_into_abi};
 use crate::bindings::world::{BrandedCallContext, on_main_thread};
 use crate::dom::abort_signal::{AbortAlgorithm, AbortSignal};
+use crate::dom::event::Event;
 
 #[derive(Default)]
 pub(crate) struct CloseWatcherOptions {
@@ -77,7 +78,7 @@ unsafe fn fire_cancel_event(object: NonNull<c_void>, cancelable: bool) -> bool {
     let object = unsafe { cell_from_abi::<CloseWatcher>(object.as_ptr()) };
     object
         .event_target
-        .dispatch_event(&CppEvent::create(object.realm, "cancel", false, cancelable, false))
+        .dispatch_event(Event::create(object.realm, "cancel", false, cancelable, false))
 }
 
 /// Fires an event named close at the CloseWatcher object whose cell starts at `object`.
@@ -90,7 +91,7 @@ unsafe fn fire_close_event(object: NonNull<c_void>) {
     let object = unsafe { cell_from_abi::<CloseWatcher>(object.as_ptr()) };
     object
         .event_target
-        .dispatch_event(&CppEvent::create(object.realm, "close", false, false, false));
+        .dispatch_event(Event::create(object.realm, "close", false, false, false));
 }
 
 fn close_watcher_exception(exception: CloseWatcherException) -> crate::bindings::Exception {

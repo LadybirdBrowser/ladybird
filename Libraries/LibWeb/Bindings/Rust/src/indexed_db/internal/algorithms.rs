@@ -22,13 +22,14 @@ use libunicode_rust::character_types::{
 
 use crate::bindings::conversions::{ToJs, buffer_source_type_of};
 use crate::bindings::cpp_cell::CppCell;
-use crate::bindings::event_target::{CppEvent, CppEventTarget};
+use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{
     Interface, Ref, implementation_if, implementation_of, with_temporary_execution_context_and_callbacks,
 };
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::with_call_context;
 use crate::bindings::{Exception, MustNotThrow, WebIdlResult};
+use crate::dom::event::Event;
 use crate::dom::event::EventInit;
 use crate::file_api::blob::{AnyBlob, Blob};
 use crate::file_api::file::File;
@@ -176,7 +177,7 @@ pub(crate) fn fire_a_version_change_event(
     // 6. Let legacyOutputDidListenersThrowFlag be false.
     // 7. Dispatch event at target with legacyOutputDidListenersThrowFlag.
     // 8. Return legacyOutputDidListenersThrowFlag.
-    target.dispatch_event_with_legacy_output_did_listeners_throw_flag(event.event())
+    target.dispatch_event_with_legacy_output_did_listeners_throw_flag(event)
 }
 
 // https://w3c.github.io/IndexedDB/#convert-value-to-key
@@ -355,7 +356,7 @@ pub(crate) fn close_a_database_connection(
 
                 // 4. If the forced flag is true, then fire an event named close at connection.
                 if forced {
-                    connection.event_target().dispatch_event(&CppEvent::create(
+                    connection.event_target().dispatch_event(Event::create(
                         connection.realm(),
                         "close",
                         false,
@@ -639,7 +640,7 @@ pub(crate) fn abort_a_transaction(vm: &Vm, transaction: Ref<IDBTransaction>, err
                 //      attributes initialized to true.
                 request
                     .event_target()
-                    .dispatch_event(&CppEvent::create(request.realm(), "error", true, true, false));
+                    .dispatch_event(Event::create(request.realm(), "error", true, true, false));
             }),
         );
     }
@@ -661,13 +662,9 @@ pub(crate) fn abort_a_transaction(vm: &Vm, transaction: Ref<IDBTransaction>, err
             }
 
             // 7.2. Fire an event named abort at transaction with its bubbles attribute initialized to true.
-            transaction.event_target().dispatch_event(&CppEvent::create(
-                transaction.realm(),
-                "abort",
-                true,
-                false,
-                false,
-            ));
+            transaction
+                .event_target()
+                .dispatch_event(Event::create(transaction.realm(), "abort", true, false, false));
 
             // 7.3. If transaction is an upgrade transaction, then:
             if transaction.is_upgrade_transaction() {
@@ -930,7 +927,7 @@ pub(crate) fn commit_a_transaction(vm: &Vm, transaction: Ref<IDBTransaction>) {
                             IDBTransaction::set_finished(vm, transaction);
 
                             // 2.5.3. Fire an event named complete at transaction.
-                            transaction.event_target().dispatch_event(&CppEvent::create(
+                            transaction.event_target().dispatch_event(Event::create(
                                 transaction.realm(),
                                 "complete",
                                 false,
@@ -1258,7 +1255,7 @@ pub(crate) fn fire_an_error_event(vm: &Vm, request: AnyIDBRequest) {
     // 1. Let event be the result of creating an event using Event.
     // 2. Set event’s type attribute to "error".
     // 3. Set event’s bubbles and cancelable attributes to true.
-    let event = CppEvent::create(request.realm(), "error", true, true, false);
+    let event = Event::create(request.realm(), "error", true, true, false);
 
     // 4. Let transaction be request’s transaction.
     let transaction = request.transaction_object().expect("the request has a transaction");
@@ -1272,7 +1269,7 @@ pub(crate) fn fire_an_error_event(vm: &Vm, request: AnyIDBRequest) {
     // 7. Dispatch event at request with legacyOutputDidListenersThrowFlag.
     let legacy_output_did_listeners_throw_flag = request
         .event_target()
-        .dispatch_event_with_legacy_output_did_listeners_throw_flag(&event);
+        .dispatch_event_with_legacy_output_did_listeners_throw_flag(event);
 
     // 8. If transaction’s state is active, then:
     if transaction.state() == TransactionState::Active {
@@ -1294,7 +1291,7 @@ pub(crate) fn fire_an_error_event(vm: &Vm, request: AnyIDBRequest) {
         }
 
         // 3. If event’s canceled flag is false, then run abort a transaction using transaction and request's error, and terminate these steps.
-        if !event.canceled() {
+        if !event.core().canceled() {
             abort_a_transaction(vm, transaction, request.error_object());
             return;
         }
@@ -1311,7 +1308,7 @@ pub(crate) fn fire_a_success_event(vm: &Vm, request: AnyIDBRequest) {
     // 1. Let event be the result of creating an event using Event.
     // 2. Set event’s type attribute to "success".
     // 3. Set event’s bubbles and cancelable attributes to false.
-    let event = CppEvent::create(request.realm(), "success", false, false, false);
+    let event = Event::create(request.realm(), "success", false, false, false);
 
     // 4. Let transaction be request’s transaction.
     let transaction = request.transaction_object().expect("the request has a transaction");
@@ -1325,7 +1322,7 @@ pub(crate) fn fire_a_success_event(vm: &Vm, request: AnyIDBRequest) {
     // 7. Dispatch event at request with legacyOutputDidListenersThrowFlag.
     let legacy_output_did_listeners_throw_flag = request
         .event_target()
-        .dispatch_event_with_legacy_output_did_listeners_throw_flag(&event);
+        .dispatch_event_with_legacy_output_did_listeners_throw_flag(event);
 
     // 8. If transaction’s state is active, then:
     if transaction.state() == TransactionState::Active {

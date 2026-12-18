@@ -7,7 +7,7 @@
 //! RTCPeerConnectionIceEvent, https://w3c.github.io/webrtc-pc/#rtcpeerconnectioniceevent
 
 use core::ffi::c_void;
-use core::ptr::NonNull;
+use core::mem::offset_of;
 
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
@@ -15,10 +15,9 @@ use libjs_rust::api::{Gc, Realm, Trace, Vm};
 use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
-use crate::bindings::event_target::CppEvent;
-use crate::bindings::interface::{Ref, Wrappable, allocate};
+use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
-use crate::dom::event::EventInit;
+use crate::dom::event::{Event, EventInit};
 use crate::web_rtc::rtc_ice_candidate::{RTCIceCandidate, RTCIceCandidateInit};
 
 /// The dictionary RTCPeerConnectionIceEventInit of WebRTC/RTCPeerConnectionIceEvent.idl.
@@ -30,17 +29,22 @@ pub(crate) struct RTCPeerConnectionIceEventInit {
 
 // https://w3c.github.io/webrtc-pc/#rtcpeerconnectioniceevent
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct RTCPeerConnectionIceEvent {
-    event: CppEvent,
+    event: Event,
     candidate: Option<Ref<RTCIceCandidate>>,
     url: Option<Utf16String>,
 }
 
-impl Wrappable for RTCPeerConnectionIceEvent {
-    fn cpp_parent(&self) -> Option<NonNull<c_void>> {
-        self.event.as_cpp_parent()
+impl Inherits<Event> for RTCPeerConnectionIceEvent {
+    const PARENT_IS_AT_START: bool = offset_of!(Self, event) == 0;
+
+    fn parent(&self) -> &Event {
+        &self.event
     }
 }
+
+impl Wrappable for RTCPeerConnectionIceEvent {}
 
 impl RTCPeerConnectionIceEvent {
     fn create(
@@ -49,20 +53,12 @@ impl RTCPeerConnectionIceEvent {
         event_name: &Utf16String,
         event_init: RTCPeerConnectionIceEventInit,
     ) -> Ref<RTCPeerConnectionIceEvent> {
-        let event = CppEvent::create_for_owner(
-            realm,
-            event_name,
-            event_init.parent.bubbles,
-            event_init.parent.cancelable,
-            event_init.parent.composed,
-        );
-        let object = allocate(vm, |_| RTCPeerConnectionIceEvent {
+        let event = Event::new::<RTCPeerConnectionIceEvent>(realm, event_name, &event_init.parent);
+        allocate(vm, |_| RTCPeerConnectionIceEvent {
             event,
             candidate: event_init.candidate,
             url: event_init.url.flatten(),
-        });
-        object.event.set_owner(object);
-        object
+        })
     }
 
     // https://w3c.github.io/webrtc-pc/#dom-rtcpeerconnectioniceevent-constructor
@@ -72,10 +68,6 @@ impl RTCPeerConnectionIceEvent {
         event_init_dict: RTCPeerConnectionIceEventInit,
     ) -> WebIdlResult<Ref<RTCPeerConnectionIceEvent>> {
         Ok(Self::create(cx.vm(), cx.realm(), &r#type, event_init_dict))
-    }
-
-    pub(crate) fn event(&self) -> &CppEvent {
-        &self.event
     }
 
     // https://w3c.github.io/webrtc-pc/#dom-rtcpeerconnectioniceevent-candidate
@@ -89,7 +81,7 @@ impl RTCPeerConnectionIceEvent {
     }
 }
 
-/// The Event of a new icecandidate event in the realm of the settings object, for the RTCPeerConnection to fire, of an
+/// A new icecandidate event in the realm of the settings object, for the RTCPeerConnection to fire, of an
 /// RTCIceCandidate with the candidate, the media stream identification tag (zero where it has none) and the index of
 /// the media description (negative where it has none), or of none where the candidate is zero, which ends the
 /// candidates. Takes over the strings.
@@ -131,5 +123,5 @@ pub extern "C" fn web_rust_rtc_peer_connection_ice_event_create(
             url: None,
         },
     );
-    event.event().as_ptr()
+    cell_into_abi(event)
 }

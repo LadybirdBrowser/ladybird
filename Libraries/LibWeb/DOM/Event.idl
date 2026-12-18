@@ -1,35 +1,35 @@
 // https://dom.spec.whatwg.org/#event
-[Exposed=*]
+[Exposed=*, ImplementedIn=Rust]
 interface Event {
-    [ImplementedIn=Rust] constructor(DOMString type, optional EventInit eventInitDict = {});
+    constructor(DOMString type, optional EventInit eventInitDict = {});
 
-    [ImplementedIn=Rust] readonly attribute [FlyString] DOMString type;
-    [DirectGetter, ImplementedIn=Rust, ReturnsJSValue] readonly attribute EventTarget? target;
-    [DirectGetter=event_target, ImplementedIn=Rust, ReturnsJSValue] readonly attribute EventTarget? srcElement; // legacy
-    [DirectGetter, ImplementedIn=Rust, ReturnsJSValue] readonly attribute EventTarget? currentTarget;
-    [ImplementedIn=Rust, ReturnsJSValue] sequence<EventTarget> composedPath();
+    readonly attribute [FlyString] DOMString type;
+    [DirectGetter, ReturnsJSValue] readonly attribute EventTarget? target;
+    [DirectGetter=event_target, ReturnsJSValue] readonly attribute EventTarget? srcElement; // legacy
+    [DirectGetter, ReturnsJSValue] readonly attribute EventTarget? currentTarget;
+    [ReturnsJSValue] sequence<EventTarget> composedPath();
 
     const unsigned short NONE = 0;
     const unsigned short CAPTURING_PHASE = 1;
     const unsigned short AT_TARGET = 2;
     const unsigned short BUBBLING_PHASE = 3;
-    [ImplementedIn=Rust, DirectGetter] readonly attribute unsigned short eventPhase;
+    [DirectGetter] readonly attribute unsigned short eventPhase;
 
-    [ImplementedIn=Rust] undefined stopPropagation();
-    [ImplementedIn=Rust, DirectGetter] attribute boolean cancelBubble; // legacy alias of .stopPropagation()
-    [ImplementedIn=Rust] undefined stopImmediatePropagation();
+    undefined stopPropagation();
+    [DirectGetter] attribute boolean cancelBubble; // legacy alias of .stopPropagation()
+    undefined stopImmediatePropagation();
 
-    [ImplementedIn=Rust, DirectGetter] readonly attribute boolean bubbles;
-    [ImplementedIn=Rust, DirectGetter] readonly attribute boolean cancelable;
-    [ImplementedIn=Rust] attribute boolean returnValue;  // legacy
-    [ImplementedIn=Rust] undefined preventDefault();
-    [ImplementedIn=Rust, DirectGetter] readonly attribute boolean defaultPrevented;
-    [ImplementedIn=Rust, DirectGetter] readonly attribute boolean composed;
+    [DirectGetter] readonly attribute boolean bubbles;
+    [DirectGetter] readonly attribute boolean cancelable;
+    attribute boolean returnValue;  // legacy
+    undefined preventDefault();
+    [DirectGetter] readonly attribute boolean defaultPrevented;
+    [DirectGetter] readonly attribute boolean composed;
 
-    [LegacyUnforgeable, ImplementedIn=Rust, DirectGetter] readonly attribute boolean isTrusted;
-    [ImplementedIn=Rust] readonly attribute DOMHighResTimeStamp timeStamp;
+    [LegacyUnforgeable, DirectGetter] readonly attribute boolean isTrusted;
+    readonly attribute DOMHighResTimeStamp timeStamp;
 
-    [ImplementedIn=Rust] undefined initEvent([FlyString] DOMString type, optional boolean bubbles = false, optional boolean cancelable = false); // legacy
+    undefined initEvent([FlyString] DOMString type, optional boolean bubbles = false, optional boolean cancelable = false); // legacy
 };
 
 dictionary EventInit {

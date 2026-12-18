@@ -15,9 +15,9 @@ use libjs_rust::api::Vm;
 
 use super::canvas::Canvas;
 use super::context::{ContextParameters, ContextState, Offscreen, OnScreen, RenderingContext2D};
-use crate::bindings::event_target::CppEvent;
 use crate::bindings::interface::{InterfaceCell, Ref, allocate};
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
+use crate::dom::event::Event;
 use crate::html::canvas_draw_image::CanvasImageSource;
 use crate::html::canvas_rendering_context2d_settings::CanvasRenderingContext2DSettings;
 use crate::html::image_bitmap::ImageBitmap;
@@ -143,8 +143,8 @@ pub extern "C" fn web_canvas_2d_context_notify_backing_storage_lost(context: &In
             let Some(realm) = canvas.relevant_realm() else {
                 return;
             };
-            let event = CppEvent::create(realm, "contextlost", false, true, false);
-            let should_restore = canvas.event_target().dispatch_event(&event);
+            let event = Event::create(realm, "contextlost", false, true, false);
+            let should_restore = canvas.event_target().dispatch_event(event);
 
             // 6. If shouldRestore is false, then abort these steps.
             if !should_restore {
@@ -166,8 +166,8 @@ pub extern "C" fn web_canvas_2d_context_notify_backing_storage_lost(context: &In
             let Some(realm) = canvas.relevant_realm() else {
                 return;
             };
-            let event = CppEvent::create(realm, "contextrestored", false, false, false);
-            canvas.event_target().dispatch_event(&event);
+            let event = Event::create(realm, "contextrestored", false, false, false);
+            canvas.event_target().dispatch_event(event);
         },
     );
 }

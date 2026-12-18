@@ -7,18 +7,17 @@
 
 //! StorageEvent, https://html.spec.whatwg.org/multipage/webstorage.html#storageevent
 
-use core::ffi::c_void;
-use core::ptr::NonNull;
+use core::mem::offset_of;
 
 use ak::Utf16String;
 use libjs_rust::api::{GcRefCell, Trace, Vm};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::UsvString;
-use crate::bindings::event_target::{CppEvent, current_high_resolution_time};
-use crate::bindings::interface::{Ref, Wrappable, allocate};
+use crate::bindings::event_target::current_high_resolution_time;
+use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
-use crate::dom::event::EventInit;
+use crate::dom::event::{Event, EventInit};
 use crate::html::storage::Storage;
 
 /// The dictionary StorageEventInit of HTML/StorageEvent.idl.
@@ -43,16 +42,21 @@ struct StorageEventState {
 
 // https://html.spec.whatwg.org/multipage/webstorage.html#storageevent
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct StorageEvent {
-    event: CppEvent,
+    event: Event,
     state: GcRefCell<StorageEventState>,
 }
 
-impl Wrappable for StorageEvent {
-    fn cpp_parent(&self) -> Option<NonNull<c_void>> {
-        self.event.as_cpp_parent()
+impl Inherits<Event> for StorageEvent {
+    const PARENT_IS_AT_START: bool = offset_of!(Self, event) == 0;
+
+    fn parent(&self) -> &Event {
+        &self.event
     }
 }
+
+impl Wrappable for StorageEvent {}
 
 impl StorageEvent {
     pub(crate) fn create(
@@ -61,14 +65,8 @@ impl StorageEvent {
         event_name: &Utf16String,
         event_init: StorageEventInit,
     ) -> Ref<StorageEvent> {
-        let event = CppEvent::create_for_owner_at(
-            time_stamp,
-            event_name,
-            event_init.parent.bubbles,
-            event_init.parent.cancelable,
-            event_init.parent.composed,
-        );
-        let object = allocate(vm, |_| StorageEvent {
+        let event = Event::new_at::<StorageEvent>(time_stamp, event_name, &event_init.parent);
+        allocate(vm, |_| StorageEvent {
             event,
             state: GcRefCell::new(StorageEventState {
                 key: event_init.key,
@@ -77,9 +75,7 @@ impl StorageEvent {
                 url: event_init.url,
                 storage_area: event_init.storage_area,
             }),
-        });
-        object.event.set_owner(object);
-        object
+        })
     }
 
     pub(crate) fn construct(
@@ -93,10 +89,6 @@ impl StorageEvent {
             &r#type,
             event_init_dict,
         ))
-    }
-
-    pub(crate) fn event(&self) -> &CppEvent {
-        &self.event
     }
 
     pub(crate) fn key(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Utf16String>> {
@@ -135,11 +127,11 @@ impl StorageEvent {
     ) -> WebIdlResult<()> {
         // The initStorageEvent(type, bubbles, cancelable, key, oldValue, newValue, url, storageArea) method must initialize
         // the event in a manner analogous to the similarly-named initEvent() method. [DOM]
-        if self.event.dispatched() {
+        if self.event.core().dispatch() {
             return Ok(());
         }
 
-        self.event.initialize_event(&r#type, bubbles, cancelable);
+        self.event.initialize(&r#type, bubbles, cancelable);
         *self.state.borrow_mut(cx.vm()) = StorageEventState {
             key,
             old_value,

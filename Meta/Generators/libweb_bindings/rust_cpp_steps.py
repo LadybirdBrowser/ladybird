@@ -69,6 +69,7 @@ from Generators.libweb_bindings.rust_types import has_cpp_steps
 from Generators.libweb_bindings.rust_types import holds_dom_node_handles
 from Generators.libweb_bindings.rust_types import inheriting_interfaces
 from Generators.libweb_bindings.rust_types import is_constructor_implemented_in_rust
+from Generators.libweb_bindings.rust_types import is_event_interface
 from Generators.libweb_bindings.rust_types import is_sequence_of_cells
 from Generators.libweb_bindings.rust_types import is_window_proxy
 from Generators.libweb_bindings.rust_types import named_special_operations
@@ -479,7 +480,7 @@ def rust_core_slot_writes(
     named_rust_interface = rust_interface(idl_type, context)
     if named_rust_interface is not None:
         inheriting = inheriting_interfaces(named_rust_interface, context)
-        if not inheriting:
+        if not inheriting or is_event_interface(named_rust_interface, context):
             return [f"slots[{offset}] = {expression}.as_ptr() as u64;"]
         # NB: The value is an object of the interface or of one that inherits from it, whose cell C++ holds as one of
         #     the interface.
@@ -582,11 +583,11 @@ def write_rust_cpp_steps_export_declaration(out: TextIO, interface: Interface, t
     """The declaration of the export, and the functions through which the bindings of the members call it. The type of
     the object that the members run on is None if only constructors call the export."""
     export = cpp_steps_export(interface)
-    # NB: The export receives a node, an event target or an event as the start of its cell, and any other
-    #     object as the Bindings::Wrappable that its wrapper wraps, see cpp_receiver().
+    # NB: The export receives a node or an event target as the start of its cell, and any other object as the
+    #     Bindings::Wrappable that its wrapper wraps, see cpp_receiver().
     if this_type is None:
         pointer = None
-    elif this_type in ("DomNode", "DomEvent"):
+    elif this_type == "DomNode":
         pointer = "implementation.as_ptr()"
     elif this_type == "DomEventTarget":
         pointer = "core::ptr::from_ref(implementation.cell()).cast_mut().cast()"
@@ -976,8 +977,6 @@ def cpp_receiver(interface: Interface, context: GenerationContext, includes: Gen
         base = "DOM::Node"
     elif interface.name == "EventTarget" or global_scope_event_target_flag(interface) is not None:
         base = "DOM::EventTarget"
-    elif interface.name == "Event":
-        base = "DOM::Event"
     else:
         includes.add("LibWeb/Bindings/Wrappable.h")
         # NB: The Rust bindings have checked that the wrapper is one of an object of the interface, and hand over the

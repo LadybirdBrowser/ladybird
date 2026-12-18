@@ -324,7 +324,7 @@ impl BroadcastChannel {
                     MessageEventInit::new(vm),
                     Some(message.source_origin.clone()),
                 );
-                destination.event_target.dispatch_event(event.event());
+                destination.event_target.dispatch_event(event);
                 return;
             };
 
@@ -339,7 +339,7 @@ impl BroadcastChannel {
                 event_init,
                 Some(message.source_origin.clone()),
             );
-            destination.event_target.dispatch_event(event.event());
+            destination.event_target.dispatch_event(event);
         });
     }
 

@@ -60,6 +60,7 @@ pub use super::dispatch::PlatformInputEvent;
 pub use super::dispatch::PlatformKeyboardEvent;
 pub use super::dispatch::UserInputEventType;
 use super::dispatch::event_composed_path as dispatch_event_composed_path;
+use super::dispatch::retarget;
 use super::dispatch::retarget_node;
 use super::document as document_steps;
 pub use super::document::CreateElementError;
@@ -68,6 +69,7 @@ use super::element;
 pub use super::element::CustomElementState;
 use super::element_factory::create_element_in_html_namespace;
 pub use super::event::EventCell;
+use super::event::EventCore;
 use super::event::EventRef;
 use super::event_handlers::erase_all_event_listeners_and_handlers;
 use super::event_listeners::callback_object_identity;
@@ -271,257 +273,73 @@ pub use crate::stage::OnMainThread;
 use crate::svg::reflected_objects;
 pub use crate::svg::reflected_objects::SynchronizeSteps as SvgSynchronizeSteps;
 
-/// The booleans of an event that its cancelBubble, bubbles, cancelable, returnValue, defaultPrevented and composed
-/// attributes return.
-#[derive(Clone, Copy)]
-pub enum EventBoolean {
-    /// https://dom.spec.whatwg.org/#dom-event-cancelbubble
-    CancelBubble,
-    /// https://dom.spec.whatwg.org/#dom-event-bubbles
-    Bubbles,
-    /// https://dom.spec.whatwg.org/#dom-event-cancelable
-    Cancelable,
-    /// https://dom.spec.whatwg.org/#dom-event-returnvalue
-    ReturnValue,
-    /// https://dom.spec.whatwg.org/#dom-event-defaultprevented
-    DefaultPrevented,
-    /// https://dom.spec.whatwg.org/#dom-event-composed
-    Composed,
-    /// https://dom.spec.whatwg.org/#dom-event-istrusted
-    IsTrusted,
-    /// https://dom.spec.whatwg.org/#dispatch-flag
-    Dispatch,
-}
-
-/// The boolean `which` of `this`, an event.
-#[inline(always)]
-pub fn event_boolean(cx: impl OnMainThread, this: &EventCell, which: EventBoolean) -> bool {
-    let event = event(cx, this);
-    let core = event.core();
-    match which {
-        // The cancelBubble getter steps are to return true if this's stop propagation flag is set; otherwise false.
-        EventBoolean::CancelBubble => core.stop_propagation(),
-        EventBoolean::Bubbles => core.bubbles(),
-        EventBoolean::Cancelable => core.cancelable(),
-        // The returnValue getter steps are to return false if this's canceled flag is set; otherwise true.
-        EventBoolean::ReturnValue => !core.canceled(),
-        // The defaultPrevented getter steps are to return true if this's canceled flag is set; otherwise false.
-        EventBoolean::DefaultPrevented => core.canceled(),
-        EventBoolean::Composed => core.composed(),
-        // The isTrusted attribute must return the value it was initialized to.
-        EventBoolean::IsTrusted => core.is_trusted(),
-        EventBoolean::Dispatch => core.dispatch(),
-    }
-}
-
-/// https://dom.spec.whatwg.org/#dom-event-type
-#[inline(always)]
-pub fn event_type(cx: impl OnMainThread, this: &EventCell) -> Utf16FlyString {
-    let event = event(cx, this);
-    // SAFETY: The event holds a reference to its type, which this takes one of its own of.
-    unsafe { Utf16FlyString::from_raw_borrowed(event.type_raw()) }
-}
-
-/// https://dom.spec.whatwg.org/#dom-event-timestamp
-#[inline(always)]
-pub fn event_time_stamp(cx: impl OnMainThread, this: &EventCell) -> f64 {
-    event(cx, this).time_stamp()
-}
-
-/// The steps of an event that its methods and attribute setters run.
-#[derive(Clone, Copy)]
-pub enum EventSteps {
-    /// https://dom.spec.whatwg.org/#dom-event-stoppropagation
-    StopPropagation,
-    /// https://dom.spec.whatwg.org/#dom-event-stopimmediatepropagation
-    StopImmediatePropagation,
-    /// https://dom.spec.whatwg.org/#dom-event-preventdefault
-    PreventDefault,
-    /// https://dom.spec.whatwg.org/#dom-event-cancelbubble
-    SetCancelBubble(bool),
-    /// https://dom.spec.whatwg.org/#dom-event-returnvalue
-    SetReturnValue(bool),
-}
-
-/// Runs the steps `which` of `this`, an event.
-#[inline(always)]
-pub fn run_event_steps(cx: impl OnMainThread, this: &EventCell, which: EventSteps) {
-    let event = event(cx, this);
-    let core = event.core();
-    match which {
-        // The stopPropagation() method steps are to set this's stop propagation flag.
-        EventSteps::StopPropagation => core.set_stop_propagation(),
-        // The stopImmediatePropagation() method steps are to set this's stop propagation flag and this's stop immediate
-        // propagation flag.
-        EventSteps::StopImmediatePropagation => {
-            core.set_stop_propagation();
-            core.set_stop_immediate_propagation();
-        }
-        // The preventDefault() method steps are to set the canceled flag with this.
-        EventSteps::PreventDefault => core.set_the_canceled_flag(),
-        // The cancelBubble setter steps are to set this's stop propagation flag if the given value is true; otherwise
-        // do nothing.
-        EventSteps::SetCancelBubble(value) => {
-            if value {
-                core.set_stop_propagation();
-            }
-        }
-        // The returnValue setter steps are to set the canceled flag with this if the given value is false; otherwise do
-        // nothing.
-        EventSteps::SetReturnValue(value) => {
-            if !value {
-                core.set_the_canceled_flag();
-            }
-        }
-    }
-}
-
-/// A flag or attribute of an event that the bindings set, see set_event_state().
-#[derive(Clone, Copy)]
-pub enum EventState {
-    /// Initializes the event's isTrusted attribute to the value.
-    /// https://dom.spec.whatwg.org/#dom-event-istrusted
-    IsTrusted(bool),
-    /// Sets or unsets the event's initialized flag.
-    /// https://dom.spec.whatwg.org/#initialized-flag
-    Initialized(bool),
-    /// Sets the event's canceled flag, whatever its cancelable attribute and in passive listener flag.
-    /// https://dom.spec.whatwg.org/#canceled-flag
-    Canceled,
-    /// Makes the event one that is dispatched only to the listeners of one wrapper world.
-    ForOneWorld,
-    /// Sets or unsets the event's in passive listener flag.
-    /// https://dom.spec.whatwg.org/#in-passive-listener-flag
-    InPassiveListener(bool),
-}
-
-/// Sets the state `which` of `this`, an event.
-#[inline(always)]
-pub fn set_event_state(cx: impl OnMainThread, this: &EventCell, which: EventState) {
-    let event = event(cx, this);
-    let core = event.core();
-    match which {
-        EventState::IsTrusted(is_trusted) => core.set_is_trusted(is_trusted),
-        EventState::Initialized(initialized) => core.set_initialized(initialized),
-        EventState::Canceled => core.set_canceled(),
-        EventState::ForOneWorld => core.set_for_one_world(),
-        EventState::InPassiveListener(in_passive_listener) => core.set_in_passive_listener(in_passive_listener),
-    }
-}
-
-/// Sets the target of `this`, an event, to `target`.
 /// https://dom.spec.whatwg.org/#event-target
 #[inline(always)]
-pub fn set_event_target(cx: impl OnMainThread, this: &EventCell, target: Option<&EventTargetCell>) {
-    let event = event(cx, this);
-    let target = target.map(|target| event_target(cx, target));
-    event.core().set_target(target);
+pub fn set_event_target(cx: impl OnMainThread, event: &EventCore, target: Option<&EventTargetCell>) {
+    event.set_target(target.map(|target| event_target(cx, target)));
 }
 
-/// The relatedTarget of `this`, an event, unretargeted.
 /// https://dom.spec.whatwg.org/#event-relatedtarget
 #[inline(always)]
-pub fn event_related_target(cx: impl OnMainThread, this: &EventCell) -> Option<NonNull<EventTargetCell>> {
-    let event = event(cx, this);
-    // SAFETY: The event is live, and keeps its related target alive.
-    let related_target = unsafe { event.core().related_target() }?;
+pub fn event_related_target(_: impl OnMainThread, event: &EventCore) -> Option<NonNull<EventTargetCell>> {
+    // SAFETY: The core is that of a live event, which keeps its related target alive.
+    let related_target = unsafe { event.related_target() }?;
     NonNull::new(related_target.as_ptr().cast_mut())
 }
 
-/// Sets the relatedTarget of `this`, an event, to `related_target`.
 /// https://dom.spec.whatwg.org/#event-relatedtarget
 #[inline(always)]
-pub fn set_event_related_target(cx: impl OnMainThread, this: &EventCell, related_target: Option<&EventTargetCell>) {
-    let event = event(cx, this);
-    let related_target = related_target.map(|target| event_target(cx, target));
-    event.core().set_related_target(related_target);
+pub fn set_event_related_target(cx: impl OnMainThread, event: &EventCore, related_target: Option<&EventTargetCell>) {
+    event.set_related_target(related_target.map(|target| event_target(cx, target)));
 }
 
-/// Why dispatchEvent() threw an "InvalidStateError" DOMException.
-pub enum DispatchEventError {
-    /// The event's dispatch flag is set.
-    BeingDispatched,
-    /// The event's initialized flag is not set.
-    NotInitialized,
-}
-
-/// Steps 1 and 2 of dispatchEvent(), which come before dispatching the event.
-/// https://dom.spec.whatwg.org/#dom-eventtarget-dispatchevent
-#[inline(always)]
-pub fn prepare_to_dispatch_event_for_bindings(
-    cx: impl OnMainThread,
-    event: &EventCell,
-) -> Result<(), DispatchEventError> {
-    let event = self::event(cx, event);
-    let core = event.core();
-
-    // 1. If event's dispatch flag is set, or if its initialized flag is not set, then throw an "InvalidStateError"
-    //    DOMException.
-    if core.dispatch() {
-        return Err(DispatchEventError::BeingDispatched);
-    }
-    if !core.initialized() {
-        return Err(DispatchEventError::NotInitialized);
-    }
-
-    // 2. Initialize event's isTrusted attribute to false.
-    core.set_is_trusted(false);
-    Ok(())
-}
-
-/// Dispatches `event`, which prepare_to_dispatch_event_for_bindings() made not trusted, to `target`, for
-/// dispatchEvent(), and returns false if the event's canceled flag is set, and true otherwise. `is_mouse_event` tells
-/// whether the event is a MouseEvent object.
-/// https://dom.spec.whatwg.org/#concept-event-dispatch
-pub fn dispatch_untrusted_event(
-    cx: impl OnMainThread,
-    event: &EventCell,
-    target: &EventTargetCell,
-    is_mouse_event: impl FnOnce() -> bool,
-) -> bool {
-    let mut main_thread = main_thread(cx);
-    let (event, target) = (self::event(cx, event), event_target(cx, target));
-    super::dispatch::dispatch_untrusted_event(&mut main_thread, event, target, is_mouse_event)
-}
-
-/// https://w3c.github.io/uievents/#dom-uievent-detail
-///
-/// # Safety
-///
-/// The event must be a live UIEvent.
-#[inline(always)]
-pub unsafe fn ui_event_detail(this: &EventCell) -> i32 {
-    // SAFETY: A UIEvent keeps its detail UI_EVENT_DETAIL_OFFSET bytes into its cell, which UIEvent.cpp asserts, and the
-    //         caller passes a live one.
+/// https://dom.spec.whatwg.org/#event-touch-target-list
+pub fn touch_target_list(_: impl OnMainThread, event: &EventCore) -> Vec<Option<NonNull<EventTargetCell>>> {
+    // SAFETY: Nothing sets the list while this reads it, and the core is that of a live event, which keeps its touch
+    //         targets alive.
     unsafe {
-        core::ptr::from_ref(this)
-            .byte_add(crate::dom::event::UI_EVENT_DETAIL_OFFSET)
-            .cast::<i32>()
-            .read()
+        event
+            .touch_target_list()
+            .as_slice()
+            .iter()
+            .map(|touch_target| NonNull::new(EventTargetRef::from_member(touch_target)?.as_ptr().cast_mut()))
+            .collect()
     }
 }
 
-/// https://dom.spec.whatwg.org/#dom-event-eventphase
-#[inline(always)]
-pub fn event_phase(cx: impl OnMainThread, this: &EventCell) -> u16 {
-    let event = event(cx, this);
-    u16::from(event.core().event_phase())
+/// https://dom.spec.whatwg.org/#event-touch-target-list
+pub fn set_touch_target_list(cx: impl OnMainThread, event: &EventCore, touch_targets: &[&EventTargetCell]) {
+    event
+        .touch_target_list()
+        .set(touch_targets.iter().map(|target| Some(event_target(cx, target))));
 }
 
-/// https://dom.spec.whatwg.org/#dom-event-target
+pub fn event_target_of_node(node: &NodeCell) -> &EventTargetCell {
+    // SAFETY: The cell of a node is that of the EventTarget that it is.
+    unsafe { &*core::ptr::from_ref(node).cast() }
+}
+
+/// https://dom.spec.whatwg.org/#concept-event-dispatch
+pub fn dispatch_untrusted_event(cx: impl OnMainThread, event: &EventCell, target: &EventTargetCell) -> bool {
+    let mut main_thread = main_thread(cx);
+    // SAFETY: The reference to the cell is valid for the call, so the event is live.
+    let event = unsafe { EventRef::from_cell(event, &main_thread) };
+    super::dispatch::dispatch_untrusted_event(&mut main_thread, event, event_target(cx, target))
+}
+
+/// https://dom.spec.whatwg.org/#event-target
 #[inline(always)]
-pub fn event_target_attribute(cx: impl OnMainThread, this: &EventCell) -> Option<NonNull<EventTargetCell>> {
-    let event = event(cx, this);
-    // SAFETY: The event is live, and keeps its target alive.
-    let target = unsafe { event.core().target() }?;
+pub fn target_of_event(_: impl OnMainThread, event: &EventCore) -> Option<NonNull<EventTargetCell>> {
+    // SAFETY: The core is that of a live event, which keeps its target alive.
+    let target = unsafe { event.target() }?;
     NonNull::new(target.as_ptr().cast_mut())
 }
 
 /// https://dom.spec.whatwg.org/#dom-event-composedpath
 ///
 /// The event keeps the targets alive until it is dispatched anew, which no step that does not run script does.
-pub fn event_composed_path(cx: impl OnMainThread, this: &EventCell) -> Vec<NonNull<EventTargetCell>> {
-    let composed_path = dispatch_event_composed_path(event(cx, this));
+pub fn event_composed_path(_: impl OnMainThread, event: &EventCore) -> Vec<NonNull<EventTargetCell>> {
+    let composed_path = dispatch_event_composed_path(event);
     composed_path
         .into_iter()
         .filter_map(|target| NonNull::new(target.as_ptr().cast_mut()))
@@ -530,11 +348,22 @@ pub fn event_composed_path(cx: impl OnMainThread, this: &EventCell) -> Vec<NonNu
 
 /// https://dom.spec.whatwg.org/#dom-event-currenttarget
 #[inline(always)]
-pub fn event_current_target(cx: impl OnMainThread, this: &EventCell) -> Option<NonNull<EventTargetCell>> {
-    let event = event(cx, this);
-    // SAFETY: The event is live, and keeps its current target alive.
-    let current_target = unsafe { event.core().current_target() }?;
+pub fn event_current_target(_: impl OnMainThread, event: &EventCore) -> Option<NonNull<EventTargetCell>> {
+    // SAFETY: The core is that of a live event, which keeps its current target alive.
+    let current_target = unsafe { event.current_target() }?;
     NonNull::new(current_target.as_ptr().cast_mut())
+}
+
+/// https://dom.spec.whatwg.org/#retarget
+pub fn retarget_against_current_target(
+    cx: impl OnMainThread,
+    event: &EventCore,
+    target: &EventTargetCell,
+) -> NonNull<EventTargetCell> {
+    // SAFETY: The core is that of a live event, which keeps its current target alive.
+    let current_target = unsafe { event.current_target() };
+    let retargeted = retarget(Some(event_target(cx, target)), current_target).expect("a target is retargeted to one");
+    NonNull::new(retargeted.as_ptr().cast_mut()).expect("a reference to a target is not null")
 }
 
 /// The class of the C++ object that a wrapper wraps, which is NodeClassId::NotANode for one that is no node.
@@ -707,13 +536,6 @@ fn main_thread(cx: impl OnMainThread) -> MainThread<'static> {
 pub(crate) fn event_target(cx: impl OnMainThread, this: &EventTargetCell) -> EventTargetRef {
     // SAFETY: The reference to the cell is valid for the call, so the event target is live.
     unsafe { EventTargetRef::from_cell(this, &main_thread(cx)) }
-}
-
-/// The event, as the steps of a member of Event hold it.
-#[inline(always)]
-fn event(cx: impl OnMainThread, this: &EventCell) -> EventRef {
-    // SAFETY: The reference to the cell is valid for the call, so the event is live.
-    unsafe { EventRef::from_cell(this, &main_thread(cx)) }
 }
 
 /// The wrapper of the Bindings::Wrappable whose cell starts at `wrappable` in the main world, or none while it has

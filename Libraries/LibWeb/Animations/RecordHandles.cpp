@@ -296,7 +296,6 @@ enum class StyleUpdateScope : u8 {
 };
 void web_animation_update_style_of_element(DOM::Node*, bool has_pseudo_element, u8 pseudo_element, StyleUpdateScope);
 void web_animation_append_pending_playback_event(DOM::Document*, RustFFI::AnimationCell const*, RustFFI::PlaybackEventType, RustFFI::OptionalTimeValue current_time, RustFFI::OptionalTimeValue timeline_time, RustFFI::OptionalNumber scheduled_event_time, double time_stamp);
-void web_animation_event_set_time_stamp(DOM::Event*, double time_stamp);
 }
 
 // NB: Script observes a CSS animation or transition with the style of its owning element computed, and the play state
@@ -359,11 +358,6 @@ void web_animation_append_pending_playback_event(DOM::Document* document, RustFF
                                                                               .scheduled_event_time = scheduled_event_time,
                                                                               .time_stamp = time_stamp,
                                                                           });
-}
-
-void web_animation_event_set_time_stamp(DOM::Event* event, double time_stamp)
-{
-    event->set_time_stamp(time_stamp);
 }
 
 void AnimationRef::visit_edges(GC::Cell::Visitor& visitor) const

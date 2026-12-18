@@ -33,7 +33,7 @@ use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, WeakCppCell, cpp_class};
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
-use crate::bindings::event_target::{CppEvent, CppEventTarget};
+use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::Ref;
 use crate::bindings::world::{BrandedCallContext, on_main_thread};
@@ -41,6 +41,7 @@ use crate::css::media_query_list::matches_the_environment;
 use crate::dom::document::CppDocument;
 use crate::dom::dom_token_list::{DOMTokenList, reflected_token_list};
 use crate::dom::element::CppElement;
+use crate::dom::event::Event;
 use crate::domurl::url::parse_url;
 use crate::fetch::fetching::{
     BodyIntent, FetchAlgorithms, ProcessResponseConsumeBody, ProcessResponseConsumeBodySteps, UseParallelQueue, fetch,
@@ -169,7 +170,7 @@ fn fire_an_event(element: &CppElement, name: &str) {
     // SAFETY: The element is live, and is an EventTarget whose cell starts where the element's does, as EventTarget is
     //         its primary base class.
     let event_target = unsafe { CppEventTarget::from_raw(element.as_ptr()) };
-    event_target.dispatch_event(&CppEvent::create(realm, name, false, false, false));
+    event_target.dispatch_event(Event::create(realm, name, false, false, false));
 }
 
 fn fetch_generation_of(el: &CppElement) -> u64 {

@@ -8,18 +8,18 @@
 //! HashChangeEvent, https://html.spec.whatwg.org/multipage/nav-history-apis.html#hashchangeevent
 
 use core::ffi::c_void;
-use core::ptr::NonNull;
+use core::mem::offset_of;
 
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::UsvString;
-use crate::bindings::event_target::{CppEvent, current_high_resolution_time};
-use crate::bindings::interface::{Ref, Wrappable, allocate};
+use crate::bindings::event_target::current_high_resolution_time;
+use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::lent_string::{LentUtf16FlyString, LentUtf16String};
 use crate::bindings::world::BrandedCallContext;
-use crate::dom::event::EventInit;
+use crate::dom::event::{Event, EventInit};
 
 /// The dictionary HashChangeEventInit of HTML/HashChangeEvent.idl.
 pub(crate) struct HashChangeEventInit {
@@ -30,17 +30,22 @@ pub(crate) struct HashChangeEventInit {
 
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#hashchangeevent
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct HashChangeEvent {
-    event: CppEvent,
+    event: Event,
     old_url: UsvString,
     new_url: UsvString,
 }
 
-impl Wrappable for HashChangeEvent {
-    fn cpp_parent(&self) -> Option<NonNull<c_void>> {
-        self.event.as_cpp_parent()
+impl Inherits<Event> for HashChangeEvent {
+    const PARENT_IS_AT_START: bool = offset_of!(Self, event) == 0;
+
+    fn parent(&self) -> &Event {
+        &self.event
     }
 }
+
+impl Wrappable for HashChangeEvent {}
 
 impl HashChangeEvent {
     pub(crate) fn create(
@@ -49,20 +54,12 @@ impl HashChangeEvent {
         event_name: &Utf16String,
         event_init: HashChangeEventInit,
     ) -> Ref<HashChangeEvent> {
-        let event = CppEvent::create_for_owner_at(
-            time_stamp,
-            event_name,
-            event_init.parent.bubbles,
-            event_init.parent.cancelable,
-            event_init.parent.composed,
-        );
-        let object = allocate(vm, |_| HashChangeEvent {
+        let event = Event::new_at::<HashChangeEvent>(time_stamp, event_name, &event_init.parent);
+        allocate(vm, |_| HashChangeEvent {
             event,
             old_url: event_init.old_url,
             new_url: event_init.new_url,
-        });
-        object.event.set_owner(object);
-        object
+        })
     }
 
     pub(crate) fn construct(
@@ -78,10 +75,6 @@ impl HashChangeEvent {
         ))
     }
 
-    pub(crate) fn event(&self) -> &CppEvent {
-        &self.event
-    }
-
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-hashchangeevent-oldurl
     pub(crate) fn old_url(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
         Ok(self.old_url.clone())
@@ -93,7 +86,6 @@ impl HashChangeEvent {
     }
 }
 
-/// The Event of a new trusted HashChangeEvent, for the implementation to fire.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_hash_change_event_create(
     time_stamp: f64,
@@ -109,18 +101,14 @@ pub extern "C" fn web_rust_hash_change_event_create(
     };
     let r#type: Utf16String = r#type.to_utf16_fly_string().into();
     let event = HashChangeEvent::create(vm, time_stamp, &r#type, event_init);
-    event.event().as_ptr()
+    cell_into_abi(event)
 }
 
-/// The Event of a new HashChangeEvent whose type is the empty string and whose attributes are their
-/// defaults, for createEvent().
-pub(crate) fn create_hash_change_event_for_create_event(vm: &Vm, time_stamp: f64) -> *mut c_void {
+pub(crate) fn create_hash_change_event_for_create_event(vm: &Vm, time_stamp: f64) -> Ref<HashChangeEvent> {
     let event_init = HashChangeEventInit {
         parent: EventInit::default(),
         old_url: UsvString::from_ascii(b""),
         new_url: UsvString::from_ascii(b""),
     };
     HashChangeEvent::create(vm, time_stamp, &Utf16String::from_utf8(""), event_init)
-        .event()
-        .as_ptr()
 }

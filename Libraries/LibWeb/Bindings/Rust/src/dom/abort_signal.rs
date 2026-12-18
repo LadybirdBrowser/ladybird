@@ -14,12 +14,13 @@ use ak::Utf16String;
 use libjs_rust::api::{Gc, GcRefCell, MarkedVec, NativeFunction, Realm, Throw, Trace, Value, Vm, call};
 
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
-use crate::bindings::event_target::{CppEvent, CppEventTarget, GetTheParent};
+use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::global_object::window_or_worker_global_scope_from_global_object;
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate};
 use crate::bindings::promise::{OnceSteps, TaskSource, exception_value, queue_a_global_task};
 use crate::bindings::world::{self, BrandedCallContext, StoredValue};
 use crate::bindings::{Exception, WebIdlResult};
+use crate::dom::event::Event;
 
 unsafe extern "C" {
     fn web_dom_run_abort_algorithm(algorithm: *mut c_void);
@@ -219,7 +220,7 @@ impl AbortSignal {
 
         // 3. Fire an event named abort at signal.
         self.event_target
-            .dispatch_event(&CppEvent::create(realm, "abort", false, false, false));
+            .dispatch_event(Event::create(realm, "abort", false, false, false));
     }
 
     // https://dom.spec.whatwg.org/#dom-abortsignal-throwifaborted

@@ -24,6 +24,8 @@ use super::event::EVENT_PHASE_BUBBLING;
 use super::event::EVENT_PHASE_CAPTURING;
 use super::event::EVENT_PHASE_NONE;
 use super::event::EventCell;
+use super::event::EventCore;
+use super::event::EventKind;
 use super::event::EventPathItem;
 use super::event::EventRef;
 use super::event::RawEventRef;
@@ -78,24 +80,6 @@ const DISPATCH_PATH_ENDS_BELOW_DISABLED_FORM_CONTROL: u8 = 1 << 2;
 /// Whether the event is a trusted PointerEvent, whose coalesced events have its target.
 const DISPATCH_IS_TRUSTED_POINTER_EVENT: u8 = 1 << 3;
 
-/// Which of the interfaces that the dispatch treats apart an event implements, as only the class of the event tells.
-#[repr(u8)]
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum EventKind {
-    /// Neither MouseEvent nor PointerEvent.
-    Other,
-    /// MouseEvent, and not PointerEvent.
-    MouseEvent,
-    /// PointerEvent, which inherits from MouseEvent.
-    PointerEvent,
-}
-
-impl EventKind {
-    fn is_mouse_event(self) -> bool {
-        self != EventKind::Other
-    }
-}
-
 /// The type of an event that is being dispatched, as dispatching it works it out first.
 #[derive(Clone, Copy)]
 pub(crate) struct EventTypes {
@@ -134,8 +118,6 @@ pub struct EventHooks {
     pub listener_is_of_world_of_event: unsafe extern "C" fn(event: RawEventRef, listener: RawEventListenerRef) -> bool,
     /// See [`event_listener_list_changed`].
     pub event_listener_list_changed: unsafe extern "C" fn(target: RawEventTargetRef, steps: u8),
-    /// See [`set_event_type`].
-    pub set_event_type: unsafe extern "C" fn(event: RawEventRef, event_type: usize),
     /// See [`get_the_parent_of_object`].
     pub get_the_parent:
         unsafe extern "C" fn(target: RawEventTargetRef, event: RawEventRef) -> RawNullableEventTargetRef,
@@ -143,9 +125,10 @@ pub struct EventHooks {
     pub has_activation_behavior: unsafe extern "C" fn(target: RawEventTargetRef) -> bool,
     /// See [`is_disabled_form_control`].
     pub is_disabled_form_control: unsafe extern "C" fn(target: RawEventTargetRef) -> bool,
+    /// Whether the event is a PointerEvent whose pointerType is "mouse".
     pub is_mouse_pointer_event: unsafe extern "C" fn(event: RawEventRef) -> bool,
-    /// See [`set_touch_target_list`].
-    pub set_touch_target_list: unsafe extern "C" fn(event: RawEventRef, touch_targets: ak::Span<'_, EventTargetMember>),
+    /// Retargets the touch lists of the event against its currentTarget, if it is a TouchEvent.
+    pub retarget_touch_lists: unsafe extern "C" fn(event: RawEventRef),
     /// See [`set_target_of_coalesced_events`].
     pub set_target_of_coalesced_events: unsafe extern "C" fn(event: RawEventRef),
     /// See [`run_activation_behavior`].
@@ -453,7 +436,6 @@ fn dispatch_event_at(main_thread: &mut MainThread<'_>, event: EventRef, target: 
         event,
         target,
         target,
-        || EventKind::Other,
         &mut legacy_output_did_listeners_throw,
     )
 }
@@ -592,12 +574,12 @@ pub(super) fn window_of_document(
     unsafe { (hooks(main_thread).window_of_document)(document, which) }.into()
 }
 
-/// Sets `event`'s type attribute value to the interned string whose raw word is `event_type`, which C++ keeps.
-///
-/// Runs no script.
-fn set_event_type(main_thread: &mut MainThread<'_>, event: EventRef, event_type: usize) {
-    // SAFETY: The callback is called on the main thread with a live event and a live interned string.
-    unsafe { (hooks(main_thread).set_event_type)(event, event_type) };
+/// Sets `event`'s type attribute value to the interned string whose raw word is `event_type`.
+fn set_event_type(event: EventRef, event_type: usize) {
+    // SAFETY: The caller keeps the interned string alive.
+    event
+        .core()
+        .set_type(unsafe { ak::Utf16FlyString::from_raw_borrowed(event_type) });
 }
 
 /// The "get the parent" of `target`, an object that is no node, given `event`, which C++ answers for an object whose
@@ -641,8 +623,14 @@ pub(crate) fn is_mouse_pointer_event(main_thread: &mut MainThread<'_>, event: Ev
 ///
 /// Allocates. Runs no script, and leaves the tree as it is.
 fn set_touch_target_list(main_thread: &mut MainThread<'_>, event: EventRef, touch_targets: &[EventTargetMember]) {
-    // SAFETY: The callback is called on the main thread with a live event, and targets the event's path keeps alive.
-    unsafe { (hooks(main_thread).set_touch_target_list)(event, ak::Span::new(touch_targets)) }
+    event.core().touch_target_list().set(
+        touch_targets
+            .iter()
+            // SAFETY: The event's path keeps the touch targets alive.
+            .map(|touch_target| unsafe { EventTargetRef::from_member(touch_target) }),
+    );
+    // SAFETY: The callback is called on the main thread with a live event.
+    unsafe { (hooks(main_thread).retarget_touch_lists)(event) }
 }
 
 /// Gives the coalesced events of `event`, a trusted PointerEvent, its target.
@@ -959,7 +947,7 @@ fn root_is_shadow_including_inclusive_ancestor_of(root: NodeRef, node: NodeRef) 
 }
 
 /// https://dom.spec.whatwg.org/#retarget
-fn retarget(a: Option<EventTargetRef>, b: Option<EventTargetRef>) -> Option<EventTargetRef> {
+pub(super) fn retarget(a: Option<EventTargetRef>, b: Option<EventTargetRef>) -> Option<EventTargetRef> {
     let mut a = a?;
     // To retarget an object A against an object B, repeat these steps until they return an object:
     loop {
@@ -1079,9 +1067,7 @@ pub(crate) fn dispatch(
         type_is_load: flags & DISPATCH_TYPE_IS_LOAD != 0,
     };
     let is_trusted = event.core().is_trusted();
-    // NB: C++ replaces the event's touch target list as listeners run, so it is read only before any of them does.
-    let touch_target_list = event.touch_target_list();
-    let had_touch_targets = touch_target_list.len() != 0;
+    let had_touch_targets = event.core().touch_target_list().len() != 0;
     let is_activation_event = flags & DISPATCH_IS_ACTIVATION_EVENT != 0;
     let path_ends_below_disabled_form_control = flags & DISPATCH_PATH_ENDS_BELOW_DISABLED_FORM_CONTROL != 0;
 
@@ -1115,13 +1101,14 @@ pub(crate) fn dispatch(
         // 1. Let touchTargets be a new list.
         // 2. For each touchTarget of event's touch target list, append the result of retargeting touchTarget against
         //    target to touchTargets.
-        // SAFETY: The list is live and unchanged until a listener runs, after the last use of this view of it.
-        let touch_target_list = unsafe { &*touch_target_list };
+        // SAFETY: The list is unchanged until a listener runs, after the last use of this view of it.
+        let touch_target_list = unsafe { event.core().touch_target_list().as_slice() };
         event.core().path().begin(touch_target_list.len());
         let touch_targets_against = |against: EventTargetRef| {
             touch_target_list
                 .iter()
-                .map(move |&touch_target| retarget(touch_target, Some(against)))
+                // SAFETY: The event keeps its touch targets alive.
+                .map(move |touch_target| retarget(unsafe { EventTargetRef::from_member(touch_target) }, Some(against)))
         };
 
         // 3. Append to an event path with event, target, targetOverride, relatedTarget, touchTargets, and false.
@@ -1581,7 +1568,7 @@ fn invoke(
                 if types.legacy_event_type == 0 {
                     return;
                 }
-                set_event_type(main_thread, event, types.legacy_event_type);
+                set_event_type(event, types.legacy_event_type);
 
                 // 3. Inner invoke with event, listeners, phase, invocationTargetInShadowTree, and
                 //    legacyOutputDidListenersThrowFlag if given.
@@ -1597,7 +1584,7 @@ fn invoke(
                 );
 
                 // 4. Set event's type attribute value to originalEventType.
-                set_event_type(main_thread, event, original_event_type);
+                set_event_type(event, original_event_type);
             }
         },
     );
@@ -1793,15 +1780,13 @@ fn legacy_event_type(main_thread: &mut MainThread<'_>, event_type: usize) -> usi
 }
 
 /// Dispatches `event` to `target`, with `target_override` as targetOverride, and returns false if the event's canceled
-/// flag is set, and true otherwise. `kind` tells which interfaces the event implements, which only the class of the
-/// event knows, and which only the steps for some types of events ask.
+/// flag is set, and true otherwise.
 /// https://dom.spec.whatwg.org/#concept-event-dispatch
 pub(crate) fn dispatch_event(
     main_thread: &mut MainThread<'_>,
     event: EventRef,
     target: EventTargetRef,
     target_override: EventTargetRef,
-    kind: impl FnOnce() -> EventKind,
     legacy_output_did_listeners_throw: &mut bool,
 ) -> DispatchOutcome {
     let event_type = event.type_raw();
@@ -1846,24 +1831,19 @@ pub(crate) fn dispatch_event(
     }
 
     let mut flags = 0;
-    // NB: Only some types of events ask for the kind, which the caller may have to work out.
-    let mut kind_of_event = Some(kind);
-    let mut known_kind = None;
-    let mut kind =
-        move || *known_kind.get_or_insert_with(|| (kind_of_event.take().expect("the kind is worked out once"))());
     // 4. Let isActivationEvent be true, if event is a MouseEvent object and event's type attribute is "click";
     //    otherwise false.
-    if event_type == CLICK && kind().is_mouse_event() {
+    if event_type == CLICK && event.is_mouse_event() {
         flags |= DISPATCH_IS_ACTIVATION_EVENT;
     }
     if event_type == LOAD {
         flags |= DISPATCH_TYPE_IS_LOAD;
     }
-    if is_trusted && kind().is_mouse_event() {
+    if is_trusted && event.is_mouse_event() {
         if event_type == CLICK || event_type_is_one_of(event_type, &["mousedown", "mouseup", "dblclick"]) {
             flags |= DISPATCH_PATH_ENDS_BELOW_DISABLED_FORM_CONTROL;
         }
-        if kind() == EventKind::PointerEvent {
+        if event.core().kind() == EventKind::PointerEvent {
             flags |= DISPATCH_IS_TRUSTED_POINTER_EVENT;
         }
     }
@@ -1918,14 +1898,12 @@ pub(crate) fn dispatch_event(
 }
 
 /// Dispatches `event`, whose isTrusted attribute is false, to `target`, as dispatching does without the legacy target
-/// override flag, and returns false if the event's canceled flag is set, and true otherwise. `is_mouse_event` tells
-/// whether the event is a MouseEvent object, which the bindings know, and which only an event whose type is click asks.
+/// override flag, and returns false if the event's canceled flag is set, and true otherwise.
 /// https://dom.spec.whatwg.org/#concept-event-dispatch
 pub(crate) fn dispatch_untrusted_event(
     main_thread: &mut MainThread<'_>,
     event: EventRef,
     target: EventTargetRef,
-    is_mouse_event: impl FnOnce() -> bool,
 ) -> bool {
     debug_assert!(!event.is_trusted());
     let event_type = event.type_raw();
@@ -1936,7 +1914,7 @@ pub(crate) fn dispatch_untrusted_event(
     let mut flags = 0;
     // 4. Let isActivationEvent be true, if event is a MouseEvent object and event's type attribute is "click";
     //    otherwise false.
-    if event_type == CLICK && is_mouse_event() {
+    if event_type == CLICK && event.is_mouse_event() {
         flags |= DISPATCH_IS_ACTIVATION_EVENT;
     }
     if event_type == LOAD {
@@ -1977,7 +1955,6 @@ pub unsafe extern "C" fn rust_dom_dispatch(
     event: &EventCell,
     target: &EventTargetCell,
     target_override: &EventTargetCell,
-    kind: EventKind,
     legacy_output_did_listeners_throw: &mut bool,
 ) -> bool {
     // SAFETY: Guaranteed by the caller.
@@ -1995,7 +1972,6 @@ pub unsafe extern "C" fn rust_dom_dispatch(
         event,
         target,
         target_override,
-        || kind,
         legacy_output_did_listeners_throw,
     )
     .not_canceled
@@ -2010,7 +1986,7 @@ enum ComposedPathPosition {
 
 /// The composed path of `event`, whose targets the event keeps alive for as long as it is not dispatched anew.
 /// https://dom.spec.whatwg.org/#dom-event-composedpath
-pub(crate) fn event_composed_path(event: EventRef) -> VecDeque<EventTargetRef> {
+pub(crate) fn event_composed_path(event: &EventCore) -> VecDeque<EventTargetRef> {
     // 1. Let composedPath be an empty list.
     let mut composed_path = VecDeque::new();
     let mut add = |target: EventTargetRef, position: ComposedPathPosition| match position {
@@ -2018,10 +1994,10 @@ pub(crate) fn event_composed_path(event: EventRef) -> VecDeque<EventTargetRef> {
         ComposedPathPosition::Append => composed_path.push_back(target),
     };
     // SAFETY: The event is alive, which keeps the targets of its path alive.
-    let invocation_target = |index: usize| unsafe { event.core().path().items()[index].invocation_target() };
+    let invocation_target = |index: usize| unsafe { event.path().items()[index].invocation_target() };
 
     // 2. Let path be this’s path.
-    let path_size = event.core().path().items().len();
+    let path_size = event.path().items().len();
 
     // 3. If path is empty, then return composedPath.
     if path_size == 0 {
@@ -2032,7 +2008,7 @@ pub(crate) fn event_composed_path(event: EventRef) -> VecDeque<EventTargetRef> {
     // 5. Assert: currentTarget is an EventTarget object.
     // NB: If path is not empty, then the event is being dispatched and will have a currentTarget.
     // SAFETY: The event is alive, which keeps its currentTarget alive.
-    let current_target = unsafe { event.core().current_target() }.expect("an event with a path has a currentTarget");
+    let current_target = unsafe { event.current_target() }.expect("an event with a path has a currentTarget");
 
     // 6. Append currentTarget to composedPath.
     add(current_target, ComposedPathPosition::Append);
@@ -2048,7 +2024,7 @@ pub(crate) fn event_composed_path(event: EventRef) -> VecDeque<EventTargetRef> {
     // 10. While index is greater than or equal to 0:
     for index in (0..path_size).rev() {
         let (root_of_closed_tree, slot_in_closed_tree) = {
-            let item = &event.core().path().items()[index];
+            let item = &event.path().items()[index];
             (item.root_of_closed_tree(), item.slot_in_closed_tree())
         };
 
@@ -2079,7 +2055,7 @@ pub(crate) fn event_composed_path(event: EventRef) -> VecDeque<EventTargetRef> {
     // 13. While index is greater than or equal to 0:
     for index in (0..current_target_index).rev() {
         let (root_of_closed_tree, slot_in_closed_tree) = {
-            let item = &event.core().path().items()[index];
+            let item = &event.path().items()[index];
             (item.root_of_closed_tree(), item.slot_in_closed_tree())
         };
 
@@ -2116,7 +2092,7 @@ pub(crate) fn event_composed_path(event: EventRef) -> VecDeque<EventTargetRef> {
     // 16. While index is less than path’s size:
     for index in current_target_index + 1..path_size {
         let (root_of_closed_tree, slot_in_closed_tree) = {
-            let item = &event.core().path().items()[index];
+            let item = &event.path().items()[index];
             (item.root_of_closed_tree(), item.slot_in_closed_tree())
         };
 
@@ -2201,10 +2177,8 @@ pub unsafe extern "C" fn rust_dom_retarget(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dom::event::EventCore;
     use crate::dom::test_tree;
 
-    /// An event's cell, with its core where DOM::Event has it.
     #[repr(C, align(8))]
     struct TestEvent {
         header: [u8; crate::dom::event::EVENT_CORE_OFFSET],
@@ -2214,7 +2188,14 @@ mod tests {
     fn test_event(composed: bool) -> Box<TestEvent> {
         Box::new(TestEvent {
             header: [0; crate::dom::event::EVENT_CORE_OFFSET],
-            core: EventCore::for_test(true, composed),
+            core: EventCore::new(
+                EventKind::Other,
+                ak::Utf16FlyString::from_utf8(""),
+                true,
+                false,
+                composed,
+                0.0,
+            ),
         })
     }
 

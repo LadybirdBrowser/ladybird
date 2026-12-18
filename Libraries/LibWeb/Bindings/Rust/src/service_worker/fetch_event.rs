@@ -8,22 +8,22 @@
 
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
-use core::ptr::NonNull;
+use core::mem::offset_of;
 
 use ak::Utf16String;
 use libjs_rust::api::{CellRoot, EmbedderCell, Gc, GcRefCell, Realm, Trace, Vm};
 
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::settings_object_argument;
-use crate::bindings::event_target::{CppEvent, CppEventTarget};
+use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{
-    Inherits, Ref, Wrappable, Wrapped, allocate, cell_from_abi, cell_into_abi, implementation_if_wrapper,
+    Inherits, Ref, Wrappable, Wrapped, allocate, cell_from_abi, cell_into_abi, implementation_if_wrapper, upcast,
     with_temporary_execution_context, with_temporary_execution_context_and_callbacks,
 };
 use crate::bindings::promise::promise_from_abi;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{Exception, MustNotThrow, WebIdlResult};
-use crate::dom::event::EventInit;
+use crate::dom::event::{Event, EventInit, EventInterface};
 use crate::fetch::request::Request;
 use crate::fetch::response::Response;
 use crate::service_worker::extendable_event::{ExtendableEvent, ExtendableEventInit, add_lifetime_promise};
@@ -67,6 +67,7 @@ pub(crate) struct FetchEventInit {
 
 // https://w3c.github.io/ServiceWorker/#fetchevent-interface
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct FetchEvent {
     extendable_event: ExtendableEvent,
     request: Ref<Request>,
@@ -111,13 +112,11 @@ pub(crate) fn forget_fetch_events_of_agent() {
 
 type WaitingFetchEvent = (u64, Ref<FetchEvent>, CellRoot<EmbedderCell<Wrapped<FetchEvent>>>);
 
-impl Wrappable for FetchEvent {
-    fn cpp_parent(&self) -> Option<NonNull<c_void>> {
-        self.extendable_event.cpp_parent()
-    }
-}
+impl Wrappable for FetchEvent {}
 
 impl Inherits<ExtendableEvent> for FetchEvent {
+    const PARENT_IS_AT_START: bool = offset_of!(Self, extendable_event) == 0;
+
     fn parent(&self) -> &ExtendableEvent {
         &self.extendable_event
     }
@@ -125,13 +124,7 @@ impl Inherits<ExtendableEvent> for FetchEvent {
 
 impl FetchEvent {
     fn create(vm: &Vm, realm: Gc<Realm>, event_type: &Utf16String, event_init: FetchEventInit) -> Ref<Self> {
-        let event = CppEvent::create_for_owner(
-            realm,
-            event_type,
-            event_init.parent.parent.bubbles,
-            event_init.parent.parent.cancelable,
-            event_init.parent.parent.composed,
-        );
+        let event = Event::new::<Self>(realm, event_type, &event_init.parent.parent);
 
         // When an event is created the attribute must be initialized to a promise resolved with undefined.
         let preload_response = event_init
@@ -141,8 +134,8 @@ impl FetchEvent {
         // When an event is created the attribute must be initialized to a pending promise.
         let handled = event_init.handled.unwrap_or_else(|| StoredPromise::create(vm, realm));
 
-        let object = allocate(vm, |_| Self {
-            extendable_event: ExtendableEvent::new(vm, event),
+        allocate(vm, |_| Self {
+            extendable_event: ExtendableEvent::new(event),
             request: event_init.request,
             preload_response,
             client_id: event_init.client_id,
@@ -156,9 +149,7 @@ impl FetchEvent {
             respond_with_error_flag: Cell::new(false),
             waiting_dispatch: Cell::new(None),
             waiting_extended_event_id: Cell::new(None),
-        });
-        object.extendable_event.event().set_owner(object);
-        object
+        })
     }
 
     pub(crate) fn construct(
@@ -167,10 +158,6 @@ impl FetchEvent {
         event_init_dict: FetchEventInit,
     ) -> WebIdlResult<Ref<Self>> {
         Ok(Self::create(cx.vm(), cx.realm(), &r#type, event_init_dict))
-    }
-
-    pub(crate) fn event(&self) -> &CppEvent {
-        self.extendable_event.event()
     }
 
     // https://w3c.github.io/ServiceWorker/#fetch-event-request
@@ -218,10 +205,10 @@ impl FetchEvent {
         let vm = cx.vm();
 
         // 1. Let event be this.
-        let event = this.extendable_event.event();
+        let event = this.event();
 
         // 2. If event's dispatch flag is unset, throw an "InvalidStateError" DOMException.
-        if !event.dispatched() {
+        if !event.core().dispatch() {
             return Err(Exception::Dom(
                 "InvalidStateError",
                 Utf16String::from_utf8("respondWith() was called on an event that is not being dispatched"),
@@ -238,10 +225,11 @@ impl FetchEvent {
 
         // 4. Add lifetime promise r to event.
         // NOTE: event.respondWith(r) extends the lifetime of the event by default as if event.waitUntil(r) is called.
-        add_lifetime_promise(vm, this.extendable_event.lifetime(), r)?;
+        add_lifetime_promise(vm, upcast(*this), r)?;
 
         // 5. Set event's stop propagation flag and stop immediate propagation flag.
-        event.stop_immediate_propagation();
+        event.core().set_stop_propagation();
+        event.core().set_stop_immediate_propagation();
 
         // 6. Set event's respond-with entered flag.
         this.respond_with_entered_flag.set(true);
@@ -461,8 +449,7 @@ fn dispatch_fetch_event(
         };
         FetchEvent::create(vm, realm, &Utf16String::from_ascii(b"fetch"), event_init)
     });
-    let cpp_event = event.extendable_event.event().clone();
-    cpp_event.set_is_trusted(true);
+    event.event().core().set_is_trusted(true);
 
     // FIXME: 17.4.12. Let timingInfo's fetch event dispatch time to the coarsened shared current time given
     //                 useHighResPerformanceTimers.
@@ -470,16 +457,13 @@ fn dispatch_fetch_event(
     // 17.4.13. Dispatch e at activeWorker's global object.
     // NB: The execution context must not stay on the stack while the event is dispatched, so that a microtask
     //     checkpoint can be performed after each listener.
-    global.dispatch_event(&cpp_event);
+    global.dispatch_event(event);
 
     with_temporary_execution_context(realm, || {
         // 17.4.14. Invoke Update Service Worker Extended Events Set with activeWorker and e.
         // NB: on_ended cancels the event's navigation preload once the event has ended.
-        let extended_event_id = update_service_worker_extended_events_set_with_end_steps(
-            vm,
-            event.extendable_event.lifetime(),
-            Some((ctx, on_ended)),
-        );
+        let extended_event_id =
+            update_service_worker_extended_events_set_with_end_steps(vm, upcast(event), Some((ctx, on_ended)));
 
         // 17.4.15. If e's respond-with entered flag is set, set respondWithEntered to true.
         // 17.4.19. If e's canceled flag is set, set eventCanceled to true.
@@ -487,7 +471,7 @@ fn dispatch_fetch_event(
         // NB: The C++ side signals abort on abortController when the fetch is stopped.
         let dispatched = DispatchedFetchEvent {
             respond_with_entered: event.respond_with_entered_flag.get(),
-            event_canceled: cpp_event.canceled(),
+            event_canceled: event.event().core().canceled(),
             ctx,
             on_settled,
         };

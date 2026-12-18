@@ -18,9 +18,8 @@
 
 namespace Web::UIEvents {
 
-// InputEvent (https://w3c.github.io/uievents/#inputevent) is implemented in Rust
-// (Bindings/Rust/src/ui_events/input_event.rs). C++ creates the input events it fires as the Bindings::RustUIEvent
-// that such an object owns.
+// https://w3c.github.io/uievents/#inputevent
+// Implemented in Bindings/Rust/src/ui_events/input_event.rs.
 
 struct InputEventOptions {
     bool cancelable { false };

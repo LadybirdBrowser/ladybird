@@ -7,7 +7,7 @@
 //! RTCTransformEvent, https://w3c.github.io/webrtc-encoded-transform/#rtctransformevent
 
 use core::ffi::c_void;
-use core::ptr::NonNull;
+use core::mem::offset_of;
 
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
@@ -15,23 +15,28 @@ use libjs_rust::api::{Trace, Vm};
 use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
-use crate::bindings::event_target::CppEvent;
-use crate::bindings::interface::{Ref, Wrappable, allocate, cell_from_abi};
+use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, cell_from_abi, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
+use crate::dom::event::{Event, EventInit};
 use crate::web_rtc::rtc_rtp_script_transformer::RTCRtpScriptTransformer;
 
 // https://w3c.github.io/webrtc-encoded-transform/#rtctransformevent
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct RTCTransformEvent {
-    event: CppEvent,
+    event: Event,
     transformer: Ref<RTCRtpScriptTransformer>,
 }
 
-impl Wrappable for RTCTransformEvent {
-    fn cpp_parent(&self) -> Option<NonNull<c_void>> {
-        self.event.as_cpp_parent()
+impl Inherits<Event> for RTCTransformEvent {
+    const PARENT_IS_AT_START: bool = offset_of!(Self, event) == 0;
+
+    fn parent(&self) -> &Event {
+        &self.event
     }
 }
+
+impl Wrappable for RTCTransformEvent {}
 
 impl RTCTransformEvent {
     // https://w3c.github.io/webrtc-encoded-transform/#dom-rtctransformevent-transformer
@@ -40,9 +45,6 @@ impl RTCTransformEvent {
     }
 }
 
-/// The Event of a new rtctransform event in the realm of the settings object, of the transformer, for a
-/// DedicatedWorkerGlobalScope to fire.
-///
 /// # Safety
 ///
 /// `transformer` must be a live RTCRtpScriptTransformer.
@@ -53,10 +55,9 @@ pub unsafe extern "C" fn web_rust_rtc_transform_event_create(
 ) -> *mut c_void {
     let vm = Vm::of_this_thread();
     let realm = CppEnvironmentSettingsObject::from_lent(settings).realm();
-    let event = CppEvent::create_for_owner(realm, &Utf16String::from_ascii(b"rtctransform"), false, false, false);
+    let event =
+        Event::new::<RTCTransformEvent>(realm, &Utf16String::from_ascii(b"rtctransform"), &EventInit::default());
     // SAFETY: The caller passes a live RTCRtpScriptTransformer.
     let transformer = unsafe { cell_from_abi::<RTCRtpScriptTransformer>(transformer) };
-    let object = allocate(vm, |_| RTCTransformEvent { event, transformer });
-    object.event.set_owner(object);
-    object.event.as_ptr()
+    cell_into_abi(allocate(vm, |_| RTCTransformEvent { event, transformer }))
 }

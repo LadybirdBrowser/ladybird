@@ -10,6 +10,7 @@
 
 use core::cell::Cell;
 use core::ffi::c_void;
+use core::mem::offset_of;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
@@ -18,12 +19,12 @@ use libjs_rust::api::{Gc, Object, Trace, Value, Vm};
 use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
-use crate::bindings::event_target::{CppEvent, current_high_resolution_time};
-use crate::bindings::interface::{Ref, Wrappable, allocate};
+use crate::bindings::event_target::current_high_resolution_time;
+use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::world::{self, BrandedCallContext, StoredValue};
 use crate::bindings::wrapper::wrap_rust_interface_object;
-use crate::dom::event::EventInit;
+use crate::dom::event::{Event, EventInit};
 
 /// The dictionary CustomEventInit of DOM/CustomEvent.idl.
 pub(crate) struct CustomEventInit {
@@ -33,17 +34,22 @@ pub(crate) struct CustomEventInit {
 
 // https://dom.spec.whatwg.org/#customevent
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct CustomEvent {
-    event: CppEvent,
+    event: Event,
     // https://dom.spec.whatwg.org/#dom-customevent-initcustomevent-type-bubbles-cancelable-detail-detail
     detail: Cell<StoredValue>,
 }
 
-impl Wrappable for CustomEvent {
-    fn cpp_parent(&self) -> Option<NonNull<c_void>> {
-        self.event.as_cpp_parent()
+impl Inherits<Event> for CustomEvent {
+    const PARENT_IS_AT_START: bool = offset_of!(Self, event) == 0;
+
+    fn parent(&self) -> &Event {
+        &self.event
     }
 }
+
+impl Wrappable for CustomEvent {}
 
 impl CustomEvent {
     pub(crate) fn create(
@@ -52,19 +58,11 @@ impl CustomEvent {
         event_name: &Utf16String,
         event_init: CustomEventInit,
     ) -> Ref<CustomEvent> {
-        let event = CppEvent::create_for_owner_at(
-            time_stamp,
-            event_name,
-            event_init.parent.bubbles,
-            event_init.parent.cancelable,
-            event_init.parent.composed,
-        );
-        let object = allocate(vm, |_| CustomEvent {
+        let event = Event::new_at::<CustomEvent>(time_stamp, event_name, &event_init.parent);
+        allocate(vm, |_| CustomEvent {
             event,
             detail: Cell::new(event_init.detail),
-        });
-        object.event.set_owner(object);
-        object
+        })
     }
 
     pub(crate) fn construct(
@@ -78,10 +76,6 @@ impl CustomEvent {
             &r#type,
             event_init_dict,
         ))
-    }
-
-    pub(crate) fn event(&self) -> &CppEvent {
-        &self.event
     }
 
     // https://dom.spec.whatwg.org/#dom-customevent-detail
@@ -99,12 +93,12 @@ impl CustomEvent {
         detail: world::Value<'w>,
     ) -> WebIdlResult<()> {
         // 1. If this’s dispatch flag is set, then return.
-        if self.event.dispatched() {
+        if self.event.core().dispatch() {
             return Ok(());
         }
 
         // 2. Initialize this with type, bubbles, and cancelable.
-        self.event.initialize_event(&r#type, bubbles, cancelable);
+        self.event.initialize(&r#type, bubbles, cancelable);
 
         // 3. Set this’s detail attribute to detail.
         self.detail.set(StoredValue::store(detail));
@@ -112,9 +106,7 @@ impl CustomEvent {
     }
 }
 
-/// The Event of a new trusted CustomEvent, for the implementation to fire, whose detail is the wrapper, in the realm of
-/// the settings object, of an object of an interface implemented in Rust, whose Web::Bindings::InterfaceName is
-/// `interface_name`.
+/// `interface_name` is the Web::Bindings::InterfaceName of the detail.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_custom_event_create_with_interface_detail(
     time_stamp: f64,
@@ -133,8 +125,6 @@ pub extern "C" fn web_rust_custom_event_create_with_interface_detail(
     create_trusted_custom_event(vm, time_stamp, &r#type.to_utf16_fly_string().into(), detail)
 }
 
-/// The Event of a new trusted CustomEvent of the type with the detail whose time stamp is the given one, for the
-/// implementation to fire.
 pub(crate) fn create_trusted_custom_event(
     vm: &Vm,
     time_stamp: f64,
@@ -146,16 +136,13 @@ pub(crate) fn create_trusted_custom_event(
         detail: detail.into(),
     };
     let event = CustomEvent::create(vm, time_stamp, r#type, event_init);
-    event.event().as_ptr()
+    cell_into_abi(event)
 }
 
-/// The Event of a new CustomEvent whose type is the empty string, for createEvent().
-pub(crate) fn create_custom_event_for_create_event(vm: &Vm, time_stamp: f64) -> *mut c_void {
+pub(crate) fn create_custom_event_for_create_event(vm: &Vm, time_stamp: f64) -> Ref<CustomEvent> {
     let event_init = CustomEventInit {
         parent: EventInit::default(),
         detail: StoredValue::NULL,
     };
     CustomEvent::create(vm, time_stamp, &Utf16String::from_utf8(""), event_init)
-        .event()
-        .as_ptr()
 }

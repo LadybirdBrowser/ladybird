@@ -6,8 +6,7 @@
 
 //! TransitionEvent, https://drafts.csswg.org/css-transitions-2/#interface-transitionevent-idl
 
-use core::ffi::c_void;
-use core::ptr::NonNull;
+use core::mem::offset_of;
 
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
@@ -16,11 +15,9 @@ use super::animation_event::EventAnimation;
 use super::css_transition::CSSTransition;
 use crate::animations::animation::AnyAnimation;
 use crate::bindings::WebIdlResult;
-use crate::bindings::event_target::CppEvent;
-use crate::bindings::interface::Inherits;
-use crate::bindings::interface::{Ref, Wrappable, allocate};
+use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
-use crate::dom::event::EventInit;
+use crate::dom::event::{Event, EventInit};
 
 /// The dictionary TransitionEventInit of CSS/TransitionEvent.idl.
 pub(crate) struct TransitionEventInit {
@@ -33,8 +30,9 @@ pub(crate) struct TransitionEventInit {
 
 // https://drafts.csswg.org/css-transitions-2/#interface-transitionevent-idl
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct TransitionEvent {
-    event: CppEvent,
+    event: Event,
     #[gc(untraced)]
     property_name: Utf16String,
     elapsed_time: f64,
@@ -43,12 +41,16 @@ pub(crate) struct TransitionEvent {
     animation: Option<EventAnimation>,
 }
 
+impl Inherits<Event> for TransitionEvent {
+    const PARENT_IS_AT_START: bool = offset_of!(Self, event) == 0;
+
+    fn parent(&self) -> &Event {
+        &self.event
+    }
+}
+
 impl Wrappable for TransitionEvent {
     const TRACED_ON_OWNER_THREAD_ONLY: bool = true;
-    fn cpp_parent(&self) -> Option<NonNull<c_void>> {
-        self.event.as_cpp_parent()
-    }
-
     const FINALIZES: bool = true;
 
     fn finalize(object: Ref<Self>) {
@@ -80,22 +82,14 @@ impl TransitionEvent {
         event_init: TransitionEventInit,
         animation: Option<EventAnimation>,
     ) -> Ref<TransitionEvent> {
-        let event = CppEvent::create_for_owner(
-            realm,
-            event_name,
-            event_init.parent.bubbles,
-            event_init.parent.cancelable,
-            event_init.parent.composed,
-        );
-        let object = allocate(vm, |_| TransitionEvent {
+        let event = Event::new::<TransitionEvent>(realm, event_name, &event_init.parent);
+        allocate(vm, |_| TransitionEvent {
             event,
             property_name: event_init.property_name,
             elapsed_time: event_init.elapsed_time,
             pseudo_element: event_init.pseudo_element,
             animation,
-        });
-        object.event.set_owner(object);
-        object
+        })
     }
 
     pub(crate) fn construct(
@@ -104,10 +98,6 @@ impl TransitionEvent {
         transition_event_init_dict: TransitionEventInit,
     ) -> WebIdlResult<Ref<TransitionEvent>> {
         Ok(Self::create(cx.vm(), cx.realm(), &r#type, transition_event_init_dict))
-    }
-
-    pub(crate) fn event(&self) -> &CppEvent {
-        &self.event
     }
 
     pub(crate) fn property_name(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {

@@ -278,7 +278,7 @@ fn posted_message_task_steps(vm: &Vm, posted_message: Gc<EmbedderCell<PostedMess
                 event_init,
                 Some(origin.clone()),
             );
-            target_window.dispatch_event(event.event());
+            target_window.dispatch_event(event);
             return;
         };
 
@@ -309,7 +309,7 @@ fn posted_message_task_steps(vm: &Vm, posted_message: Gc<EmbedderCell<PostedMess
             event_init,
             Some(origin.clone()),
         );
-        target_window.dispatch_event(event.event());
+        target_window.dispatch_event(event);
     });
 }
 

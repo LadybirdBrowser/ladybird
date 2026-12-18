@@ -32,13 +32,14 @@ use libweb_rust::dom::bindings::OnMainThread;
 
 use crate::bindings::Exception;
 use crate::bindings::dom_node::DomNode;
-use crate::bindings::event_target::{CppEvent, CppEventTarget};
+use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::with_temporary_execution_context_and_callbacks;
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::bindings::world::on_main_thread;
 use crate::bindings::world::{self, StoredPromise};
 use crate::dom::document::CppDocument;
+use crate::dom::event::Event;
 use crate::dom::node::node_of;
 use crate::html::custom_element_algorithms::document_relevant_realm;
 
@@ -163,9 +164,9 @@ fn page_id_of_document(document: DomNode) -> u64 {
 
 fn fire_a_pointer_lock_event(realm: Gc<Realm>, document: DomNode, event_name: &str) {
     // INTEROP: The spec fires an event that does not bubble, but most engines fire one that bubbles to the window.
-    let event = CppEvent::create(realm, event_name, true, false, false);
+    let event = Event::create(realm, event_name, true, false, false);
     // SAFETY: The node is a live document, which is an EventTarget.
-    unsafe { CppEventTarget::from_raw(document.as_ptr()) }.dispatch_event(&event);
+    unsafe { CppEventTarget::from_raw(document.as_ptr()) }.dispatch_event(event);
 }
 
 /// The error that a lock request fails with, https://webidl.spec.whatwg.org/#dfn-error-names-table.
