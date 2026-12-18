@@ -7,7 +7,6 @@ members = [
     "Libraries/LibCore/Rust",
     "Libraries/LibCrypto/Rust",
     "Libraries/LibDNS/Rust",
-    "Libraries/LibFetch/ContentBlocker/Rust",
     "Libraries/LibFetch/Rust",
     "Libraries/LibGC/Rust",
     "Libraries/LibGC/RustAPI",

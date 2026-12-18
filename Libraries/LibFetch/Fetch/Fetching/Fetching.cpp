@@ -44,8 +44,8 @@
 #include <LibFetch/Loader/LoaderConfig.h>
 #include <LibFetch/MixedContent/AbstractOperations.h>
 #include <LibFetch/ReferrerPolicy/AbstractOperations.h>
+#include <LibFetch/RustFFI.h>
 #include <LibFetch/SRI/IntegrityPolicy.h>
-#include <LibFetch/SRI/SRI.h>
 #include <LibFetch/UpgradeInsecureRequests/AbstractOperations.h>
 #include <LibHTTP/Cache/MemoryCache.h>
 #include <LibHTTP/Cache/Utilities.h>
@@ -850,7 +850,7 @@ void run_main_fetch_parallel_steps(Engine::MainFetchInput input, NonnullRefPtr<E
             // 3. Let processBody given bytes be these steps:
             auto process_body = [request, response, fetch_params, process_body_error](ByteBuffer bytes) {
                 // 1. If bytes do not match request’s integrity metadata, then run processBodyError and abort these steps.
-                if (!TRY_OR_IGNORE(SRI::do_bytes_match_metadata_list(bytes, request->integrity_metadata()))) {
+                if (!RustFFI::fetch_sri_do_bytes_match_metadata_list(bytes.bytes(), request->integrity_metadata().raw_identity())) {
                     process_body_error();
                     return;
                 }

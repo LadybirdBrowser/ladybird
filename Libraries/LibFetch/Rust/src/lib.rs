@@ -6,8 +6,24 @@
 
 //! The records of Fetch, https://fetch.spec.whatwg.org/
 
+#[cfg(feature = "allocator")]
+extern crate ladybird_allocator;
+
+#[cfg(feature = "cpp")]
+#[path = "../../../RustDemangle.rs"]
+mod rust_demangle;
+
+#[cfg(any(feature = "cpp", test))]
+#[path = "../../../RustPanic.rs"]
+mod rust_panic;
+
+#[cfg(any(feature = "cpp", test))]
+mod content_blocker;
+#[cfg(feature = "cpp")]
+mod cpp;
 pub mod ffi;
 pub mod infrastructure;
+pub mod sri;
 
 /// The objects of the embedder of Fetch that its records refer to.
 pub trait Embedder {

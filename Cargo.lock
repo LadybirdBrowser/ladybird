@@ -1974,9 +1974,17 @@ dependencies = [
 name = "libfetch_rust"
 version = "0.1.0"
 dependencies = [
+ "adblock",
  "ak",
+ "base64",
+ "cbindgen",
+ "ladybird_allocator",
+ "ladybird_build_support",
+ "libcrypto_rust",
  "libhttp_rust",
  "liburl_rust",
+ "rustc-demangle",
+ "serde_json",
 ]
 
 [[package]]
@@ -2373,18 +2381,6 @@ dependencies = [
  "rustc-demangle",
  "serde_json",
  "smallvec",
-]
-
-[[package]]
-name = "libweb_content_blocker_rust"
-version = "0.1.0"
-dependencies = [
- "adblock",
- "ak",
- "ladybird_allocator",
- "ladybird_build_support",
- "rustc-demangle",
- "serde_json",
 ]
 
 [[package]]

@@ -5,8 +5,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibFetch/RustFFI.h>
 #include <LibFetch/SRI/IntegrityPolicy.h>
-#include <LibFetch/SRI/SRI.h>
 #include <LibWebCommon/Fetch/Infrastructure/URL.h>
 #include <LibWebCommon/HTML/PolicyContainers.h>
 
@@ -21,10 +21,10 @@ ContentSecurityPolicy::Directives::Directive::Result should_request_be_blocked_b
     auto const& policy_container = request->policy_container().get<NonnullRefPtr<HTML::PolicyContainer const>>();
 
     // 2. Let parsedMetadata be the result of calling parse metadata with request’s integrity metadata.
-    auto parsed_metadata = MUST(parse_metadata(request->integrity_metadata().utf16_view()));
+    auto has_parsed_metadata = Fetch::RustFFI::fetch_sri_has_metadata(request->integrity_metadata().raw_identity());
 
     // 3. If parsedMetadata is not the empty set and request’s mode is either "cors" or "same-origin", return "Allowed".
-    if (!parsed_metadata.is_empty() && (request->mode() == Fetch::Infrastructure::Request::Mode::CORS || request->mode() == Fetch::Infrastructure::Request::Mode::SameOrigin))
+    if (has_parsed_metadata && (request->mode() == Fetch::Infrastructure::Request::Mode::CORS || request->mode() == Fetch::Infrastructure::Request::Mode::SameOrigin))
         return ContentSecurityPolicy::Directives::Directive::Result::Allowed;
 
     // 4. If request’s url is local, return "Allowed".
