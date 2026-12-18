@@ -441,16 +441,6 @@ bool Font::is_emoji_font() const
         auto* hb_font = harfbuzz_font();
         hb_face_t* face = hb_font_get_face(hb_font);
 
-        // hb_ot_color_has_layers() only reports COLRv0 layered glyphs; COLRv1 fonts (e.g. Noto Color Emoji's COLRv1
-        // build) carry a paint graph instead, reported by hb_ot_color_has_paint().
-        bool has_colr = hb_ot_color_has_layers(face) || hb_ot_color_has_paint(face);
-        bool has_svg = hb_ot_color_has_svg(face);
-
-        bool has_sbix = face_has_table(face, FourCC { "sbix" });
-        bool has_cbdt = face_has_table(face, FourCC { "CBDT" });
-        bool has_cblc = face_has_table(face, FourCC { "CBLC" });
-        bool has_any_color = has_colr || has_svg || has_sbix || (has_cbdt && has_cblc);
-
         auto looks_like_text = [&]() {
             hb_codepoint_t uppercase_a_glyph_id = 0;
             hb_codepoint_t lowercase_a_glyph_id = 0;
@@ -459,7 +449,16 @@ bool Font::is_emoji_font() const
             return has_uppercase_a && has_lowercase_a;
         }();
 
-        auto verdict = (name_contains_emoji && !looks_like_text) || (has_any_color && !looks_like_text) ? TriState::True : TriState::False;
+        // NB: HarfBuzz validates the entire COLR table when asked about layers or paints.
+        //     Checking the table directory avoids paging in megabytes of glyph data during font fallback.
+        auto has_color_tables = [&] {
+            return face_has_table(face, FourCC { "COLR" })
+                || face_has_table(face, FourCC { "SVG " })
+                || face_has_table(face, FourCC { "sbix" })
+                || (face_has_table(face, FourCC { "CBDT" }) && face_has_table(face, FourCC { "CBLC" }));
+        };
+
+        auto verdict = !looks_like_text && (name_contains_emoji || has_color_tables()) ? TriState::True : TriState::False;
         m_is_emoji_font.store(verdict, AK::MemoryOrder::memory_order_relaxed);
         return verdict == TriState::True;
     }
