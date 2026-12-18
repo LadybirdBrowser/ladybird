@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/long-glyph-run-shadow-ref.html">
+<style>
+    div {
+        width: 128px;
+        height: 128px;
+        overflow: hidden;
+        text-indent: calc(64px - 16777216px);
+        white-space: pre;
+        font: 128px/1 Ahem;
+        letter-spacing: -120px;
+        color: transparent;
+        text-shadow: 0 0 260px black;
+    }
+</style>
+<div></div>
+<script>
+    document.querySelector("div").textContent = "X".repeat(2 ** 21 + 256);
+</script>

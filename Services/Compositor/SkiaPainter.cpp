@@ -793,11 +793,44 @@ void SkiaPainter::draw_glyph_run(RustFFI::GlyphRunDraw const& draw, RustFFI::Ffi
         canvas.drawGlyphs({ run->glyph_ids.data(), run->glyph_ids.size() }, { run->positions.data(), run->positions.size() }, baseline_start, run->font, *paint);
         return;
     }
-    auto blob = raster_cache().text_blob(*font, draw.font_id, draw.scale, draw.glyphs, draw.font_smoothing, draw.lcd_antialiased);
-    if (!blob)
+    // SkCanvas::drawTextBlob() skips the entire blob if it has more than 2^21 glyphs.
+    constexpr size_t max_glyphs_per_blob = 1 << 21;
+    bool needs_combined_bounds = draw.glyphs.size() > max_glyphs_per_blob && (glyph_paint.blur_sigma > 0 || paint->getImageFilter());
+    Vector<sk_sp<SkTextBlob>> blobs;
+    auto bounds = SkRect::MakeEmpty();
+    auto remaining = draw.glyphs;
+    while (!remaining.is_empty()) {
+        auto glyphs = remaining.trim(max_glyphs_per_blob);
+        remaining = remaining.slice(glyphs.size());
+        auto blob = raster_cache().text_blob(*font, draw.font_id, draw.scale, glyphs, draw.font_smoothing, draw.lcd_antialiased);
+        if (!blob)
+            continue;
+        if (needs_combined_bounds) {
+            bounds.join(blob->bounds());
+            blobs.append(move(blob));
+            continue;
+        }
+        blur_glyphs(canvas, *paint, glyph_paint, [&] { return blob->bounds().makeOffset(baseline_start); });
+        canvas.drawTextBlob(blob.get(), baseline_start.x(), baseline_start.y(), *paint);
+    }
+    if (blobs.is_empty())
         return;
-    blur_glyphs(canvas, *paint, glyph_paint, [&] { return blob->bounds().makeOffset(baseline_start); });
-    canvas.drawTextBlob(blob.get(), baseline_start.x(), baseline_start.y(), *paint);
+
+    bounds.offset(baseline_start);
+    blur_glyphs(canvas, *paint, glyph_paint, [&] { return bounds; });
+
+    // Blurring each blob separately would composite overlapping shadows at the breaks between blobs.
+    SkAutoCanvasRestore restore(&canvas, false);
+    if (paint->getImageFilter()) {
+        SkPaint layer;
+        layer.setImageFilter(paint->refImageFilter());
+        layer.setBlender(paint->refBlender());
+        canvas.saveLayer(&bounds, &layer);
+        paint->setImageFilter(nullptr);
+        paint->setBlender(nullptr);
+    }
+    for (auto const& blob : blobs)
+        canvas.drawTextBlob(blob.get(), baseline_start.x(), baseline_start.y(), *paint);
 }
 
 void SkiaPainter::bounds_of_glyph_run(RustFFI::GlyphRunDraw const& draw, Gfx::FloatRect& bounds)
