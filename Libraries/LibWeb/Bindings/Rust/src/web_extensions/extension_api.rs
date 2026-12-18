@@ -498,6 +498,9 @@ pub unsafe extern "C" fn web_extensions_run_surface_script(
     let realm = state
         .world_realm()
         .unwrap_or_else(|| vm.current_realm().expect("the caller runs the script in a realm"));
+    if is_content_script {
+        crate::html::devtools_console::attach_content_script_console(vm, realm);
+    }
     // SAFETY: The caller gives the string up.
     let bootstrap_json = unsafe { Utf16String::from_raw_owned(bootstrap_json) };
     let Some(record) = state.script_record() else {

@@ -37,6 +37,7 @@ class DEVTOOLS_API DevToolsDelegate {
 public:
     virtual ~DevToolsDelegate() = default;
 
+    virtual Optional<String> extension_id_for_source(StringView) const { return {}; }
     virtual Vector<TabDescription> tab_list() const { return {}; }
     virtual Vector<CSSProperty> css_property_list() const { return {}; }
     virtual void navigate_tab(TabDescription const&, String const&) const { }

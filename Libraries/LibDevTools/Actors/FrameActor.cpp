@@ -431,6 +431,16 @@ void FrameActor::on_console_message(WebView::ConsoleOutput console_output)
 
     JsonObject message;
 
+    auto set_location = [&](WebView::StackFrame const& location) {
+        if (location.file.has_value()) {
+            if (auto id = devtools().delegate().extension_id_for_source(*location.file); id.has_value())
+                message.set("addonId"sv, id.release_value());
+        }
+        message.set("filename"sv, location.file.value_or("unknown"_string));
+        message.set("lineNumber"sv, static_cast<i64>(location.line.value_or(0)));
+        message.set("columnNumber"sv, static_cast<i64>(location.column.value_or(0)));
+    };
+
     console_output.output.visit(
         [&](WebView::ConsoleLog& log) {
             switch (log.type) {
@@ -489,9 +499,7 @@ void FrameActor::on_console_message(WebView::ConsoleOutput console_output)
             }
 
             if (log.location.has_value()) {
-                message.set("filename"sv, log.location->file.value_or("unknown"_string));
-                message.set("lineNumber"sv, static_cast<i64>(log.location->line.value_or(0)));
-                message.set("columnNumber"sv, static_cast<i64>(log.location->column.value_or(0)));
+                set_location(*log.location);
             } else {
                 message.set("filename"sv, "<eval>"sv);
                 message.set("lineNumber"sv, 1);
@@ -525,10 +533,7 @@ void FrameActor::on_console_message(WebView::ConsoleOutput console_output)
                 message.set("lineNumber"sv, 0);
                 message.set("columnNumber"sv, 0);
             } else {
-                auto const& first_frame = trace.stack.first();
-                message.set("filename"sv, first_frame.file.value_or("unknown"_string));
-                message.set("lineNumber"sv, static_cast<i64>(first_frame.line.value_or(0)));
-                message.set("columnNumber"sv, static_cast<i64>(first_frame.column.value_or(0)));
+                set_location(trace.stack.first());
             }
 
             console_messages.must_append(move(message));
@@ -567,6 +572,18 @@ void FrameActor::on_console_message(WebView::ConsoleOutput console_output)
             exception.set("preview"sv, move(preview));
 
             JsonObject page_error;
+            for (auto const& frame : error.trace) {
+                if (!frame.file.has_value())
+                    continue;
+                auto id = devtools().delegate().extension_id_for_source(*frame.file);
+                if (!id.has_value())
+                    continue;
+                page_error.set("addonId"sv, id.release_value());
+                page_error.set("sourceName"sv, *frame.file);
+                page_error.set("lineNumber"sv, static_cast<i64>(frame.line.value_or(0)));
+                page_error.set("columnNumber"sv, static_cast<i64>(frame.column.value_or(0)));
+                break;
+            }
             page_error.set("error"sv, true);
             page_error.set("exception"sv, move(exception));
             page_error.set("hasException"sv, !error.trace.is_empty());
