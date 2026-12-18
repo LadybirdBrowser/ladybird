@@ -8,7 +8,7 @@
 
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
-use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::html::sanitizer::SetHTMLUnsafeOptions;
 use crate::html::sanitizer_configuration::SanitizerConfiguration;
 
@@ -57,10 +57,4 @@ impl TrustedHTMLParserOptions {
     pub(crate) fn run_scripts(&self) -> bool {
         self.run_scripts
     }
-}
-
-/// The runScripts of the TrustedHTMLParserOptions.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_trusted_types_trusted_html_parser_options_run_scripts(cell: &InterfaceCell) -> bool {
-    cell.object::<TrustedHTMLParserOptions>().run_scripts()
 }
