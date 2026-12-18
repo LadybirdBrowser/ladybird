@@ -433,6 +433,16 @@ static ErrorOr<void> append_allowed_mach_services(StringBuilder& builder, Seatbe
 )~~~"sv);
     }
 
+    // ScreenCaptureKit presents the system's picker and starts a capture through the daemon of ReplayKit, which lends
+    // the frames in surfaces. AppKit, which the picker also sets up, reaches more than this, so a helper that captures
+    // sets AppKit up before it applies its sandbox.
+    if (has_flag(options.system_services, SystemService::ScreenCapture)) {
+        builder.append(R"~~~(
+(allow mach-lookup
+    (global-name "com.apple.replayd"))
+)~~~"sv);
+    }
+
     // CoreGraphics and CoreVideo reach the window server for anything about displays. Without it,
     // CGGetActiveDisplayList() reports no displays and CVDisplayLinkCreateWithCGDisplay() fails with
     // kCVReturnInvalidDisplay. The GPU processes of Chromium and WebKit allow the same service.
