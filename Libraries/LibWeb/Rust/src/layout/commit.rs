@@ -621,10 +621,14 @@ impl<'tree> Commit<'_, 'tree> {
         if fragment.line_data.is_some() {
             line_root_changes_for_children = LineRootChanges::of_link(link_change);
         }
+        // The committed link and the pieces at the line root already give this box's size.
         let content_size_change = if row_existed_before_this_commit {
+            if !keeps_committed_subtree || link_change.content_size_change.is_some() {
+                self.arena_mut().gather_layout_style_snapshot_geometry(node);
+            }
             link_change.content_size_change
         } else {
-            self.arena().content_size_change_of_rebuilt_box(node)
+            self.arena_mut().gather_rebuilt_box_geometry(node)
         };
         if let Some((old_content_size, new_content_size)) = content_size_change
             && crate::layout::node_facts::node_style_view(self.arena().data(node)).is_some_and(|style| {
@@ -638,9 +642,6 @@ impl<'tree> Commit<'_, 'tree> {
             ));
         }
         if keeps_committed_subtree {
-            if !row_existed_before_this_commit || content_size_change.is_some() {
-                self.arena_mut().gather_layout_style_snapshot_geometry(node);
-            }
             self.arena_mut().refresh_paint_order_inputs(node);
             return None;
         }
@@ -669,7 +670,6 @@ impl<'tree> Commit<'_, 'tree> {
         } else if row_existed_before_this_commit {
             self.clear_line_data(node);
         }
-        self.arena_mut().gather_layout_style_snapshot_geometry(node);
         // NB: A link can change what orders the painting of a box that keeps its fragment, such as whether collapsed
         //     columns hide it.
         if new_parent.is_some_and(|parent| {
