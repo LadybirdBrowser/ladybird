@@ -18,7 +18,7 @@ use libweb_html_tokenizer::entities::named_character_reference_code_points;
 use libxml_rust::tape::kind;
 
 use crate::dom::attributes::release_qualified_name;
-use crate::dom::attributes::set_an_attribute_value;
+use crate::dom::attributes::{reserve_attributes, set_an_attribute_value};
 use crate::dom::character_data::replace_data;
 use crate::dom::element_factory::ElementRegistry;
 use crate::dom::element_factory::create_an_element;
@@ -402,6 +402,7 @@ impl<'a> XmlDocumentBuilder<'a> {
             assert!(validity == PreInsertValidity::Valid, "the parser appends a valid child");
         });
 
+        reserve_attributes(element, attributes.len());
         let xmlns_namespace = crate::namespace::XMLNS.clone();
         for &(attribute_row, value) in attributes {
             let name_string = rows.name(attribute_row);
