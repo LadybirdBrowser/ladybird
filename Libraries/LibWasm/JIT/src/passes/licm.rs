@@ -17,7 +17,7 @@
 //! from its stack slot in every iteration, which costs about what computing it again does. In a loop that calls a
 //! leaf 10 million times, hoisting the callee's `FunctionHeader` made it 16% slower.
 
-use crate::ir::{BlockId, Effect, FLAG_IMMUTABLE, Func, NONE, Op, Value};
+use crate::ir::{BlockId, Effect, Func, NONE, Op, Value};
 use crate::passes::cleanup::Liveliness;
 
 #[derive(Default)]
@@ -26,7 +26,7 @@ pub struct Licm {
     pub home: Vec<BlockId>,
     /// The block of each body node.
     block_of: Vec<BlockId>,
-    /// Per loop: whether it calls, and the globals it sets.
+    /// Per loop: whether it calls, and the alias classes of the globals it sets.
     calls: Vec<bool>,
     globals_set: Vec<Vec<u32>>,
     /// How many nodes moved.
@@ -59,7 +59,7 @@ impl Licm {
                 }
                 let global = match node.op {
                     Op::Call | Op::Helper => None,
-                    Op::GlobalSet => Some(node.args[2]),
+                    Op::GlobalSet => Some(func.global_alias_class(node.args[2])),
                     _ => continue,
                 };
                 let mut loop_index = block.loop_index;
@@ -88,7 +88,7 @@ impl Licm {
                 }
                 let global = match node.effect() {
                     Effect::Pure if node.op != Op::CallResult => None,
-                    Effect::Read if node.op == Op::GlobalGet && node.flags & FLAG_IMMUTABLE == 0 => Some(node.args[1]),
+                    Effect::Read if node.op == Op::GlobalGet => Some(func.global_alias_class(node.args[1])),
                     _ => continue,
                 };
                 let mut target = NONE;
