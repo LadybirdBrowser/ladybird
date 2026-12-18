@@ -203,18 +203,6 @@ void StorageJar::mark_accessed(StorageEndpointType storage_endpoint, String cons
         m_persisted_storage->warn_of_failure("mark as accessed"sv, result.error());
 }
 
-Vector<Utf16String> StorageJar::get_all_keys(StorageEndpointType storage_endpoint, String const& storage_key)
-{
-    if (!m_persisted_storage.has_value())
-        return m_transient_storage.get_keys(storage_endpoint, storage_key);
-    auto keys = m_persisted_storage->get_keys(storage_endpoint, storage_key);
-    if (keys.is_error()) {
-        m_persisted_storage->warn_of_failure("read"sv, keys.error());
-        return {};
-    }
-    return keys.release_value();
-}
-
 u64 StorageJar::usage(String const& storage_key)
 {
     if (!m_persisted_storage.has_value())
