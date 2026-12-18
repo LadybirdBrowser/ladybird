@@ -249,7 +249,6 @@ class HighlightRegistry;
 class KeywordStyleValue;
 class Length;
 class LengthPercentage;
-class LengthPercentageOrAuto;
 class LengthStyleValue;
 class MediaList;
 class MediaQueryList;

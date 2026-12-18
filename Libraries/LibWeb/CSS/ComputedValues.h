@@ -416,13 +416,6 @@ private:
         }
     }
 
-    static LengthPercentageOrAuto length_percentage_or_auto(ComputedValuesFFI::ComputedLengthPercentageOrAuto const& value)
-    {
-        if (value.is_auto)
-            return LengthPercentageOrAuto::make_auto();
-        return LengthPercentage::view(value.value);
-    }
-
     static size_t property_bitmap_index(PropertyID property_id)
     {
         VERIFY(property_id >= first_longhand_property_id && property_id <= last_longhand_property_id);
