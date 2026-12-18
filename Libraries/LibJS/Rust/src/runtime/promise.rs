@@ -11,12 +11,12 @@ use ak::Utf16String;
 use libgc_api::Trace;
 
 use crate::embedding::host::host_object::host_object_has_impure_lookup_internal_methods;
-use crate::gc::class::{ExternalMemorySize, GcCell, define_cell};
+use crate::gc::class::{GcCell, define_cell};
 use crate::gc::defer_gc::DeferGc;
-use crate::gc::gc_ref_cell::GcRefCell;
 use crate::gc::heap_function::create_heap_function;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
+use crate::layout::member::NullableMember;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::call_function_object;
@@ -253,27 +253,14 @@ pub struct Promise {
     /// Whether something may resolve the promise: resolving functions CreateResolvingFunctions made for it, or the
     /// direct resolve() of a promise nothing else resolves.
     has_resolver: Cell<bool>,
+    /// [[PromiseFulfillReactions]] and [[PromiseRejectReactions]], as a list that starts at the reactions added last.
+    reactions: NullableMember<PromiseReaction>,
     result: Cell<Value>, // [[PromiseResult]]
-    #[gc(owned = "only the mutator changes the reactions, and only the promise's destructor frees them")]
-    fulfill_reactions: GcRefCell<Vec<Gc<PromiseReaction>>>, // [[PromiseFulfillReactions]]
-    #[gc(owned = "only the mutator changes the reactions, and only the promise's destructor frees them")]
-    reject_reactions: GcRefCell<Vec<Gc<PromiseReaction>>>, // [[PromiseRejectReactions]]
 }
 
-define_cell!(
-    Promise,
-    Object,
-    extends: [Object],
-    external_memory_size: external_memory_size
-);
+const _: () = assert!(size_of::<Promise>() == 48);
 
-// Promise::external_memory_size(), which counts the reactions in place of the storage Object counts.
-impl ExternalMemorySize for Promise {
-    fn external_memory_size(&self) -> usize {
-        self.fulfill_reactions.borrow().capacity() * size_of::<Gc<PromiseReaction>>()
-            + self.reject_reactions.borrow().capacity() * size_of::<Gc<PromiseReaction>>()
-    }
-}
+define_cell!(Promise, Object, extends: [Object]);
 
 impl Deref for Promise {
     type Target = Object;
@@ -299,9 +286,8 @@ impl Promise {
             state: Cell::new(PromiseState::Pending),
             is_handled: Cell::new(false),
             has_resolver: Cell::new(false),
+            reactions: NullableMember::null(),
             result: Cell::new(Value::UNDEFINED),
-            fulfill_reactions: GcRefCell::new(Vec::new()),
-            reject_reactions: GcRefCell::new(Vec::new()),
         }
     }
 
@@ -543,8 +529,6 @@ impl Promise {
 
         // 7. Perform TriggerPromiseReactions(reactions, value).
         self.trigger_reactions(vm);
-        drop(self.fulfill_reactions.replace(Vec::new()));
-        drop(self.reject_reactions.replace(Vec::new()));
 
         // 8. Return unused.
     }
@@ -576,8 +560,6 @@ impl Promise {
 
         // 8. Perform TriggerPromiseReactions(reactions, reason).
         self.trigger_reactions(vm);
-        drop(self.fulfill_reactions.replace(Vec::new()));
-        drop(self.reject_reactions.replace(Vec::new()));
 
         // 9. Return unused.
     }
@@ -585,19 +567,29 @@ impl Promise {
     // 27.2.1.8 TriggerPromiseReactions ( reactions, argument ), https://tc39.es/ecma262/#sec-triggerpromisereactions
     fn trigger_reactions(&self, vm: &Vm) {
         assert!(self.is_settled());
-        let reactions = if self.state.get() == PromiseState::Fulfilled {
-            &self.fulfill_reactions
+        let reaction_type = if self.state.get() == PromiseState::Fulfilled {
+            PromiseReactionType::Fulfill
         } else {
-            &self.reject_reactions
+            PromiseReactionType::Reject
         };
 
+        // NB: The list starts at the reactions added last, and the jobs are enqueued in the order they were added in.
+        let mut reactions = None;
+        let mut added_before = self.reactions.get();
+        self.reactions.set(None);
+        while let Some(reaction) = added_before {
+            added_before = reaction.next();
+            reaction.set_next(reactions);
+            reactions = Some(reaction);
+        }
+
         // 1. For each element reaction of reactions, do
-        let reaction_count = reactions.borrow().len();
-        for index in 0..reaction_count {
-            let reaction = reactions.borrow()[index];
+        while let Some(reaction) = reactions {
+            reactions = reaction.next();
+            reaction.set_next(None);
 
             // a. Let job be NewPromiseReactionJob(reaction, argument).
-            let job = create_promise_reaction_job(vm, reaction, self.result.get());
+            let job = create_promise_reaction_job(vm, reaction, reaction_type, self.result.get());
 
             // b. Perform HostEnqueuePromiseJob(job.[[Job]], job.[[Realm]]).
             vm.host_enqueue_promise_job()(vm, job.job, job.realm);
@@ -618,54 +610,47 @@ impl Promise {
         // 2. If resultCapability is not present, then
         //     a. Set resultCapability to undefined.
 
-        // OPTIMIZATION: A settled promise only uses one of these reactions. Create both reactions for a pending promise, but
-        //               defer their creation until the promise state determines which ones are needed.
-        let create_fulfill_reaction = || {
-            // 3. If IsCallable(onFulfilled) is false, then
-            //     a. Let onFulfilledJobCallback be empty.
-            // 4. Else,
-            //     a. Let onFulfilledJobCallback be HostMakeJobCallback(onFulfilled).
-            let on_fulfilled_job_callback = on_fulfilled
+        // OPTIMIZATION: A settled promise only uses one of these reactions, so only a pending promise gets the handlers
+        //               of both.
+        // 3. If IsCallable(onFulfilled) is false, then
+        //     a. Let onFulfilledJobCallback be empty.
+        // 4. Else,
+        //     a. Let onFulfilledJobCallback be HostMakeJobCallback(onFulfilled).
+        let make_on_fulfilled_job_callback = || {
+            on_fulfilled
                 .is_function()
-                .then(|| vm.host_make_job_callback()(vm, on_fulfilled.as_function()));
-
-            // 7. Let fulfillReaction be the PromiseReaction Record { [[Capability]]: resultCapability, [[Type]]: fulfill, [[Handler]]: onFulfilledJobCallback }.
-            PromiseReaction::create(
-                vm,
-                PromiseReactionType::Fulfill,
-                result_capability,
-                on_fulfilled_job_callback,
-            )
+                .then(|| vm.host_make_job_callback()(vm, on_fulfilled.as_function()))
         };
 
-        let create_reject_reaction = || {
-            // 5. If IsCallable(onRejected) is false, then
-            //     a. Let onRejectedJobCallback be empty.
-            // 6. Else,
-            //     a. Let onRejectedJobCallback be HostMakeJobCallback(onRejected).
-            let on_rejected_job_callback = on_rejected
+        // 5. If IsCallable(onRejected) is false, then
+        //     a. Let onRejectedJobCallback be empty.
+        // 6. Else,
+        //     a. Let onRejectedJobCallback be HostMakeJobCallback(onRejected).
+        let make_on_rejected_job_callback = || {
+            on_rejected
                 .is_function()
-                .then(|| vm.host_make_job_callback()(vm, on_rejected.as_function()));
-
-            // 8. Let rejectReaction be the PromiseReaction Record { [[Capability]]: resultCapability, [[Type]]: reject, [[Handler]]: onRejectedJobCallback }.
-            PromiseReaction::create(
-                vm,
-                PromiseReactionType::Reject,
-                result_capability,
-                on_rejected_job_callback,
-            )
+                .then(|| vm.host_make_job_callback()(vm, on_rejected.as_function()))
         };
+
+        // 7. Let fulfillReaction be the PromiseReaction Record { [[Capability]]: resultCapability, [[Type]]: fulfill, [[Handler]]: onFulfilledJobCallback }.
+        // 8. Let rejectReaction be the PromiseReaction Record { [[Capability]]: resultCapability, [[Type]]: reject, [[Handler]]: onRejectedJobCallback }.
+        // NB: One cell holds both reactions.
 
         match self.state.get() {
             // 9. If promise.[[PromiseState]] is pending, then
             PromiseState::Pending => {
                 // a. Append fulfillReaction as the last element of the List that is promise.[[PromiseFulfillReactions]].
-                let fulfill_reaction = create_fulfill_reaction();
-                self.fulfill_reactions.borrow_mut(vm).push(fulfill_reaction);
-
                 // b. Append rejectReaction as the last element of the List that is promise.[[PromiseRejectReactions]].
-                let reject_reaction = create_reject_reaction();
-                self.reject_reactions.borrow_mut(vm).push(reject_reaction);
+                let on_fulfilled_job_callback = make_on_fulfilled_job_callback();
+                let on_rejected_job_callback = make_on_rejected_job_callback();
+                let reaction = PromiseReaction::create(
+                    vm,
+                    result_capability,
+                    on_fulfilled_job_callback,
+                    on_rejected_job_callback,
+                );
+                reaction.set_next(self.reactions.get());
+                self.reactions.set(Some(reaction));
             }
             // 10. Else if promise.[[PromiseState]] is fulfilled, then
             PromiseState::Fulfilled => {
@@ -673,8 +658,10 @@ impl Promise {
                 let value = self.result.get();
 
                 // b. Let fulfillJob be NewPromiseReactionJob(fulfillReaction, value).
-                let fulfill_reaction = create_fulfill_reaction();
-                let fulfill_job = create_promise_reaction_job(vm, fulfill_reaction, value);
+                let fulfill_reaction =
+                    PromiseReaction::create(vm, result_capability, make_on_fulfilled_job_callback(), None);
+                let fulfill_job =
+                    create_promise_reaction_job(vm, fulfill_reaction, PromiseReactionType::Fulfill, value);
 
                 // c. Perform HostEnqueuePromiseJob(fulfillJob.[[Job]], fulfillJob.[[Realm]]).
                 vm.host_enqueue_promise_job()(vm, fulfill_job.job, fulfill_job.realm);
@@ -692,8 +679,9 @@ impl Promise {
                 }
 
                 // d. Let rejectJob be NewPromiseReactionJob(rejectReaction, reason).
-                let reject_reaction = create_reject_reaction();
-                let reject_job = create_promise_reaction_job(vm, reject_reaction, reason);
+                let reject_reaction =
+                    PromiseReaction::create(vm, result_capability, None, make_on_rejected_job_callback());
+                let reject_job = create_promise_reaction_job(vm, reject_reaction, PromiseReactionType::Reject, reason);
 
                 // e. Perform HostEnqueuePromiseJob(rejectJob.[[Job]], rejectJob.[[Realm]]).
                 vm.host_enqueue_promise_job()(vm, reject_job.job, reject_job.realm);
