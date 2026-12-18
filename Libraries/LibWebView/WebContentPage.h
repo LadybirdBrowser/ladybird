@@ -28,6 +28,7 @@
 #include <LibWebCommon/PermissionsPolicy/PermissionsPolicy.h>
 #include <LibWebCommon/StorageAPI/StorageEndpoint.h>
 #include <LibWebView/AuthenticatorManager.h>
+#include <LibWebView/CaptureAuthorizer.h>
 #include <LibWebView/Export.h>
 #include <LibWebView/Forward.h>
 #include <LibWebView/OngoingNavigation.h>
@@ -161,12 +162,10 @@ public:
     // Whether the AudioServer has recently heard the page, muted or not.
     Audio::Audibility audibility() const { return m_audibility; }
     void set_audibility(Audio::Audibility);
-    // Whether the AudioServer holds a capture stream for the page.
-    bool is_capturing_audio() const { return m_capturing_audio; }
-    void set_capturing_audio(bool);
-    // Whether the CameraServer holds a capture stream for the page.
-    bool is_capturing_video() const { return m_capturing_video; }
-    void set_capturing_video(bool);
+    // Whether the helper that serves the device, such as the AudioServer for the microphone, holds a capture stream for
+    // the page.
+    bool is_capturing(CaptureDevice device) const { return m_capturing_devices.contains(device); }
+    void set_capturing(CaptureDevice, bool);
 
     // The channel to the WebUI this page shows, if it shows one. Each page has its own, so two WebUI pages in one
     // process each keep theirs.
@@ -617,8 +616,7 @@ private:
     RefPtr<WebUI> m_web_ui;
     Audio::Audibility m_audibility { Audio::Audibility::Inaudible };
     RefPtr<SharedSystemSleepInhibitor> m_system_sleep_inhibitor;
-    bool m_capturing_audio { false };
-    bool m_capturing_video { false };
+    HashTable<CaptureDevice> m_capturing_devices;
     Optional<PresentedBackingStores> m_presented_backing_stores;
     bool m_needs_beforeunload_check { true };
     bool m_has_reported_needs_beforeunload_check { false };

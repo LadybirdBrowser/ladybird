@@ -3663,14 +3663,14 @@ void WebContentPage::update_system_sleep_inhibitor()
     m_system_sleep_inhibitor = SharedSystemSleepInhibitor::for_reason(reason);
 }
 
-void WebContentPage::set_capturing_audio(bool capturing)
+void WebContentPage::set_capturing(CaptureDevice device, bool capturing)
 {
-    if (m_capturing_audio == capturing)
+    auto changed = capturing ? m_capturing_devices.set(device) == HashSetResult::InsertedNewEntry : m_capturing_devices.remove(device);
+    if (!changed)
         return;
-    m_capturing_audio = capturing;
     if (m_traversable) {
         if (auto view = m_traversable->view(); view.has_value())
-            view->update_microphone_capture({});
+            view->update_capture({}, device);
     }
 }
 
@@ -3682,17 +3682,6 @@ void WebContentPage::did_change_media_session_state(Optional<Web::MediaSession::
     if (!view.has_value())
         return;
     Application::the().media_session_coordinator().update({ view->view_id(), m_id, view->is_private() == IsPrivate::Yes }, move(state), view->title().to_utf8());
-}
-
-void WebContentPage::set_capturing_video(bool capturing)
-{
-    if (m_capturing_video == capturing)
-        return;
-    m_capturing_video = capturing;
-    if (m_traversable) {
-        if (auto view = m_traversable->view(); view.has_value())
-            view->update_camera_capture({});
-    }
 }
 
 void WebContentPage::did_change_screen_wake_lock_state(Web::ScreenWakeLockState wake_lock_state)
@@ -5858,13 +5847,13 @@ Messages::WebContentTestClient::DidRequestTabIsUsingMicrophoneForTestingResponse
 Messages::WebContentTestClient::DidRequestTabIsCapturingAudioForTestingResponse WebContentPage::did_request_tab_is_capturing_audio_for_testing()
 {
     auto view = traversable().view();
-    return view.has_value() && view->is_capturing_audio();
+    return view.has_value() && view->is_capturing(CaptureDevice::Microphone);
 }
 
 Messages::WebContentTestClient::DidRequestTabIsCapturingVideoForTestingResponse WebContentPage::did_request_tab_is_capturing_video_for_testing()
 {
     auto view = traversable().view();
-    return view.has_value() && view->is_capturing_video();
+    return view.has_value() && view->is_capturing(CaptureDevice::Camera);
 }
 
 void WebContentPage::report_audio_capture_for_testing(Web::PageId labelled_page_id, bool capturing)

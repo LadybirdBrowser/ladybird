@@ -64,6 +64,7 @@
 #include <LibWebView/AudioServerActivity.h>
 #include <LibWebView/BlobURLStore.h>
 #include <LibWebView/BrowsingSession.h>
+#include <LibWebView/CaptureAuthorizer.h>
 #include <LibWebView/ChildIdentity.h>
 #include <LibWebView/Forward.h>
 #include <LibWebView/IndexedDBRegistry.h>
@@ -401,11 +402,13 @@ private:
     bool page_permits_audio_capture(WebContentPage const&) const;
     void decide_audio_capture_request(u64 request_id, Audio::PlaybackGroupId);
     void send_audio_capture_decision(u64 request_id, bool allowed);
-    void update_audio_capture_indicators();
     // Whether the tab the page is part of has the permission, by the site's decision or, for a file, by its own grant.
     bool page_may_capture(WebContentPage const&, Web::Permissions::PermissionName, HashTable<String> const& file_grants) const;
     // Whether the page's documents may use what the tab was granted, too.
     bool page_permits_capture(WebContentPage const&, Web::Permissions::PermissionName, Web::PermissionsPolicy::PolicyControlledFeature, HashTable<String> const& file_grants) const;
+    bool page_permits_capture_from(WebContentPage const&, CaptureDevice) const;
+    Vector<Web::PageId> capture_stream_labels(CaptureDevice) const;
+    void update_capture_indicators(CaptureDevice);
 
     ErrorOr<IPC::TransportHandle> connect_camera_server_client();
     ErrorOr<void> ensure_camera_server_controller();
@@ -413,7 +416,6 @@ private:
     bool page_permits_camera_capture(WebContentPage const&) const;
     WebContentPage* page_permitting_camera_capture() const;
     void decide_camera_capture_request(u64 request_id, u64 page_label);
-    void update_camera_capture_indicators();
 
     // The controller connections to the MediaServer and AudioServer spawned for this process, from its first media use
     // until it exits. The AudioServer mixes for this process alone, so a compromised one hears only its own site.
@@ -433,7 +435,7 @@ private:
     HashTable<Audio::PlaybackGroupId> m_muted_audio_playback_groups;
     AudioServerActivity m_audio_server_activity {
         [this](Audio::PlaybackGroupId group, Audio::Audibility audibility) { did_change_audio_playback_audibility(group, audibility); },
-        [this] { update_audio_capture_indicators(); },
+        [this] { update_capture_indicators(CaptureDevice::Microphone); },
     };
     // The CameraServer spawned for this process, from the first time it looks for a camera until it exits; it is told
     // what the AudioServer is of the microphone, and rules on nothing itself either.

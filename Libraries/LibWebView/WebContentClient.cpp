@@ -453,11 +453,11 @@ void WebContentClient::release_memory_of_hidden_tabs()
         auto view = page->traversable().view();
         if (!view.has_value())
             continue;
-        auto plays_or_records_sound = view->is_playing_audio() || view->is_capturing_audio();
+        auto plays_or_records_sound = view->is_playing_audio() || view->is_capturing(CaptureDevice::Microphone);
         // NB: A view that another view owns has no tab of its own, and its capture shows on its owner.
         if (auto owner_view_id = view->owner_view_id(); owner_view_id.has_value()) {
             if (auto owner = ViewImplementation::find_view_by_id(*owner_view_id); owner.has_value())
-                plays_or_records_sound |= owner->is_playing_audio() || owner->is_capturing_audio();
+                plays_or_records_sound |= owner->is_playing_audio() || owner->is_capturing(CaptureDevice::Microphone);
         }
         if (plays_or_records_sound) {
             m_release_memory_of_hidden_tabs_timer->restart();
@@ -1746,7 +1746,7 @@ ErrorOr<void> WebContentClient::grant_audio_capture_to_file(URL::URL const& url)
 void WebContentClient::update_audio_capture_permission()
 {
     // A page that comes to permit capture, or stops, can take over a stream labelled for no permitting page.
-    update_audio_capture_indicators();
+    update_capture_indicators(CaptureDevice::Microphone);
 
     auto permitted = audio_capture_permitted();
     if (permitted == m_audio_capture_permitted)
@@ -1877,23 +1877,51 @@ void WebContentClient::send_audio_capture_decision(u64 request_id, bool allowed)
     m_audio_server_client->async_capture_decided(request_id, allowed);
 }
 
-// The AudioServer counts every capture stream of the process, but the renderer labels them, so a label counts only for a
-// page that permits capture. A stream with any other label is shown on every such page, as the process could be
-// capturing for any of them.
-void WebContentClient::update_audio_capture_indicators()
+// The pages that the helper serving the device holds capture streams for, as the renderer labelled the streams.
+Vector<Web::PageId> WebContentClient::capture_stream_labels(CaptureDevice device) const
+{
+    Vector<Web::PageId> labels;
+    switch (device) {
+    case CaptureDevice::Microphone:
+        for (auto group : m_audio_server_activity.capturing_groups())
+            labels.append(page_id_of_audio_playback_group(group));
+        break;
+    case CaptureDevice::Camera:
+        for (auto label : m_camera_capturing_labels)
+            labels.append(Web::PageId { label });
+        break;
+    }
+    return labels;
+}
+
+bool WebContentClient::page_permits_capture_from(WebContentPage const& page, CaptureDevice device) const
+{
+    switch (device) {
+    case CaptureDevice::Microphone:
+        return page_permits_audio_capture(page);
+    case CaptureDevice::Camera:
+        return page_permits_camera_capture(page);
+    }
+    VERIFY_NOT_REACHED();
+}
+
+// The helper that serves the device counts every capture stream of the process, but the renderer labels them, so a
+// label counts only for a page that permits capture. A stream with any other label is shown on every such page, as the
+// process could be capturing for any of them.
+void WebContentClient::update_capture_indicators(CaptureDevice device)
 {
     HashTable<Web::PageId> labelled_pages;
     auto shown_on_every_permitting_page = false;
-    for (auto group : m_audio_server_activity.capturing_groups()) {
-        if (auto* page = this->page(page_id_of_audio_playback_group(group)); page && page_permits_audio_capture(*page))
+    for (auto label : capture_stream_labels(device)) {
+        if (auto* page = this->page(label); page && page_permits_capture_from(*page, device))
             labelled_pages.set(page->id());
         else
             shown_on_every_permitting_page = true;
     }
 
     for (auto const& [page_id, page] : m_pages) {
-        auto capturing = labelled_pages.contains(page_id) || (shown_on_every_permitting_page && page_permits_audio_capture(*page));
-        page->set_capturing_audio(capturing);
+        auto capturing = labelled_pages.contains(page_id) || (shown_on_every_permitting_page && page_permits_capture_from(*page, device));
+        page->set_capturing(device, capturing);
     }
 }
 
@@ -2028,7 +2056,7 @@ ErrorOr<void> WebContentClient::ensure_camera_server_controller()
 
     // Whatever the last server captured for went with it.
     m_camera_capturing_labels.clear();
-    update_camera_capture_indicators();
+    update_capture_indicators(CaptureDevice::Camera);
 
     if (!preferred_camera().is_empty())
         m_camera_server_client->async_set_preferred_device(preferred_camera());
@@ -2046,14 +2074,14 @@ ErrorOr<void> WebContentClient::ensure_camera_server_controller()
             self->m_camera_capturing_labels.set(page_label);
         else
             self->m_camera_capturing_labels.remove(page_label);
-        self->update_camera_capture_indicators();
+        self->update_capture_indicators(CaptureDevice::Camera);
     };
     m_camera_server_client->on_death = [weak_self = make_weak_ptr<WebContentClient>()] {
         auto self = weak_self.strong_ref();
         if (!self)
             return;
         self->m_camera_capturing_labels.clear();
-        self->update_camera_capture_indicators();
+        self->update_capture_indicators(CaptureDevice::Camera);
     };
 
     // A server that isn't told everything gets no clients; the next attempt starts over with another.
@@ -2087,7 +2115,7 @@ ErrorOr<void> WebContentClient::grant_camera_capture_to_file(URL::URL const& url
 void WebContentClient::update_camera_capture_permission()
 {
     // A page that comes to permit capture, or stops, can take over a stream labelled for no permitting page.
-    update_camera_capture_indicators();
+    update_capture_indicators(CaptureDevice::Camera);
 
     auto permitted = page_permitting_camera_capture() != nullptr;
     if (permitted == m_camera_capture_permitted)
@@ -2143,26 +2171,6 @@ void WebContentClient::decide_camera_capture_request(u64 request_id, u64 page_la
         // The user may have taken the permission away while the system asked.
         self->m_camera_server_client->async_capture_decided(request_id, authorized && self->page_permitting_camera_capture());
     });
-}
-
-// The CameraServer counts every capture stream of the process, but the renderer labels them, so a label counts only for
-// a page that permits capture. A stream with any other label is shown on every such page, as the process could be
-// capturing for any of them.
-void WebContentClient::update_camera_capture_indicators()
-{
-    HashTable<Web::PageId> labelled_pages;
-    auto shown_on_every_permitting_page = false;
-    for (auto label : m_camera_capturing_labels) {
-        if (auto* page = this->page(Web::PageId { label }); page && page_permits_camera_capture(*page))
-            labelled_pages.set(page->id());
-        else
-            shown_on_every_permitting_page = true;
-    }
-
-    for (auto const& [page_id, page] : m_pages) {
-        auto capturing = labelled_pages.contains(page_id) || (shown_on_every_permitting_page && page_permits_camera_capture(*page));
-        page->set_capturing_video(capturing);
-    }
 }
 
 Messages::WebContentClient::RequestCameraServerConnectionResponse WebContentClient::request_camera_server_connection()
