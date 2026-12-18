@@ -622,15 +622,23 @@ impl PaintableRowStore {
         }
     }
 
+    pub(crate) fn committed_fragment_link(
+        &self,
+        layout_slot_index: u32,
+        layout_slot_generation: u8,
+    ) -> Option<&fragment_tree::FragmentLink> {
+        self.committed_fragment_links
+            .get(layout_slot_index as usize)
+            .and_then(|slot| slot.link_for(layout_slot_generation))
+    }
+
     pub(crate) fn committed_fragment_link_cloned(
         &self,
         layout_slot_index: u32,
         layout_slot_generation: u8,
     ) -> Option<fragment_tree::FragmentLink> {
-        self.committed_fragment_links
-            .get(layout_slot_index as usize)
-            .filter(|slot| slot.layout_slot_generation == layout_slot_generation)
-            .and_then(|slot| slot.link.clone())
+        self.committed_fragment_link(layout_slot_index, layout_slot_generation)
+            .cloned()
     }
 
     pub(crate) fn with_committed_fragment_link<R>(
@@ -639,12 +647,7 @@ impl PaintableRowStore {
         layout_slot_generation: u8,
         read: impl FnOnce(Option<&fragment_tree::FragmentLink>) -> R,
     ) -> R {
-        let slots = &self.committed_fragment_links;
-        read(
-            slots
-                .get(layout_slot_index as usize)
-                .and_then(|slot| slot.link_for(layout_slot_generation)),
-        )
+        read(self.committed_fragment_link(layout_slot_index, layout_slot_generation))
     }
 
     pub(crate) fn set_committed_fragment_link(
