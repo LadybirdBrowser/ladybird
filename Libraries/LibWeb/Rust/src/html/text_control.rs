@@ -36,8 +36,6 @@ use crate::html::input_state::INPUT_FACT_HAS_SELECTABLE_TEXT;
 use crate::html::input_state::INPUT_FACT_SELECT_APPLIES;
 use crate::html::input_state::INPUT_FACT_SELECTION_APPLIES;
 use crate::html::input_state::INPUT_FACT_SELECTION_DIRECTION_APPLIES;
-use crate::html::presentational_hints::attribute_in_no_namespace;
-use crate::html::presentational_hints::equals_ignoring_case;
 use crate::html::text_area;
 use crate::stage::MainThread;
 
@@ -341,12 +339,7 @@ pub(crate) fn set_user_validity(main_thread: &mut MainThread<'_>, text_control: 
 /// What changing the relevant value of `text_control` does to its selection and its directionality.
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-textarea/input-relevant-value
 pub(crate) fn relevant_value_was_changed(main_thread: &mut MainThread<'_>, text_control: NodeRef) {
-    let has_auto_dir = text_control
-        .read(main_thread)
-        .as_element()
-        .and_then(|element| attribute_in_no_namespace(element, ak::fly_string_raw!("dir")))
-        .is_some_and(|dir| equals_ignoring_case(dir.units(), "auto"));
-    if has_auto_dir {
+    if crate::html::directionality::has_auto_directionality(main_thread, text_control) {
         language_inputs::invalidate_style_after_directionality_change(main_thread, text_control);
     }
 
