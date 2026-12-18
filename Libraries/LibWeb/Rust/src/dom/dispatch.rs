@@ -49,8 +49,6 @@ use super::node_core::NodeType;
 use super::node_ref::NodeRef;
 use super::node_ref::RawNodeRef;
 use super::node_ref::RawNullableNodeRef;
-use super::strings::BorrowedString;
-use super::strings::units_equal_ascii;
 use crate::dom::element_core::BUTTON_TYPE_STATE_RESET;
 use crate::dom::element_core::INPUT_TYPE_STATE_RESET_BUTTON;
 use crate::html::attr_associated::ReflectedElementAttribute;
@@ -1670,26 +1668,39 @@ fn inner_invoke(
     found
 }
 
-/// The raw word of the interned string "click", which is short.
-const CLICK: usize = ak::utf16_short_string_raw("click").expect("click is a short string");
-/// The raw word of the interned string "load", which is short.
-pub(crate) const LOAD: usize = ak::utf16_short_string_raw("load").expect("load is a short string");
-/// The raw word of the interned string "error", which is short.
-pub(crate) const ERROR: usize = ak::utf16_short_string_raw("error").expect("error is a short string");
-/// The raw word of the interned string "change", which is short.
-pub(crate) const CHANGE: usize = ak::utf16_short_string_raw("change").expect("change is a short string");
-/// The raw word of the interned string "input", which is short.
-pub(crate) const INPUT: usize = ak::utf16_short_string_raw("input").expect("input is a short string");
-/// The raw word of the interned string "reset", which is short.
-pub(crate) const RESET: usize = ak::utf16_short_string_raw("reset").expect("reset is a short string");
-/// The raw word of the interned string "invalid", which is short.
-pub(crate) const INVALID: usize = ak::utf16_short_string_raw("invalid").expect("invalid is a short string");
-/// The raw word of the interned string "scroll", which is short.
-pub(crate) const SCROLL: usize = ak::utf16_short_string_raw("scroll").expect("scroll is a short string");
+/// The raw word of the interned string "click".
+const CLICK: usize = ak::fly_string_raw!("click");
+/// The raw word of the interned string "load".
+pub(crate) const LOAD: usize = ak::fly_string_raw!("load");
+/// The raw word of the interned string "error".
+pub(crate) const ERROR: usize = ak::fly_string_raw!("error");
+/// The raw word of the interned string "change".
+pub(crate) const CHANGE: usize = ak::fly_string_raw!("change");
+/// The raw word of the interned string "input".
+pub(crate) const INPUT: usize = ak::fly_string_raw!("input");
+/// The raw word of the interned string "reset".
+pub(crate) const RESET: usize = ak::fly_string_raw!("reset");
+/// The raw word of the interned string "invalid".
+pub(crate) const INVALID: usize = ak::fly_string_raw!("invalid");
+/// The raw word of the interned string "scroll".
+pub(crate) const SCROLL: usize = ak::fly_string_raw!("scroll");
 
-/// The types of the events that are considered for Event Timing, in the order the spec lists them.
-/// https://w3c.github.io/event-timing/#considered-for-event-timing
-pub const EVENT_TYPES_CONSIDERED_FOR_EVENT_TIMING: [&str; 36] = [
+/// Defines EVENT_TYPES_CONSIDERED_FOR_EVENT_TIMING, the types of the events that are considered for Event Timing, and
+/// is_event_type_considered_for_event_timing(), which tells whether an event type is one of them.
+macro_rules! event_types_considered_for_event_timing {
+    ($($event_type:tt,)*) => {
+        /// The types of the events that are considered for Event Timing, in the order the spec lists them.
+        /// https://w3c.github.io/event-timing/#considered-for-event-timing
+        pub const EVENT_TYPES_CONSIDERED_FOR_EVENT_TIMING: [&str; [$($event_type),*].len()] = [$($event_type),*];
+
+        /// Whether `event_type` is the type of the events that are considered for Event Timing.
+        fn is_event_type_considered_for_event_timing(event_type: usize) -> bool {
+            matches!(event_type, $(ak::fly_string_raw!($event_type))|*)
+        }
+    };
+}
+
+event_types_considered_for_event_timing! {
     // MouseEvents
     "auxclick",
     "click",
@@ -1733,13 +1744,6 @@ pub const EVENT_TYPES_CONSIDERED_FOR_EVENT_TIMING: [&str; 36] = [
     "dragleave",
     "dragover",
     "drop",
-];
-
-/// Whether the event type whose interned string's raw word is `event_type` is one of `types`.
-fn event_type_is_one_of(event_type: usize, types: &[&str]) -> bool {
-    // SAFETY: The event keeps its type alive for as long as it is dispatched.
-    let event_type = unsafe { BorrowedString::from_raw(event_type) };
-    types.iter().any(|ascii| units_equal_ascii(event_type.units(), ascii))
 }
 
 /// https://w3c.github.io/event-timing/#considered-for-event-timing
@@ -1755,22 +1759,20 @@ fn is_considered_for_event_timing(event: EventRef) -> bool {
     //    keypress, keyup, beforeinput, input, compositionstart, compositionupdate, compositionend, dragstart, dragend,
     //    dragenter, dragleave, dragover, drop, return true.
     // 3. Return false.
-    event_type_is_one_of(event.type_raw(), &EVENT_TYPES_CONSIDERED_FOR_EVENT_TIMING)
+    is_event_type_considered_for_event_timing(event.type_raw())
 }
 
 /// The legacy event type of a trusted event whose type is `event_type`, or 0 if it has none.
 /// https://dom.spec.whatwg.org/#concept-event-listener-invoke
 fn legacy_event_type(main_thread: &mut MainThread<'_>, event_type: usize) -> usize {
     // INTEROP: Other browsers use mousewheel as the legacy event type for trusted wheel events.
-    if !event_type_is_one_of(
+    if !matches!(
         event_type,
-        &[
-            "animationend",
-            "animationiteration",
-            "animationstart",
-            "transitionend",
-            "wheel",
-        ],
+        ak::fly_string_raw!("animationend")
+            | ak::fly_string_raw!("animationiteration")
+            | ak::fly_string_raw!("animationstart")
+            | ak::fly_string_raw!("transitionend")
+            | ak::fly_string_raw!("wheel")
     ) {
         return 0;
     }
@@ -1840,7 +1842,13 @@ pub(crate) fn dispatch_event(
         flags |= DISPATCH_TYPE_IS_LOAD;
     }
     if is_trusted && event.is_mouse_event() {
-        if event_type == CLICK || event_type_is_one_of(event_type, &["mousedown", "mouseup", "dblclick"]) {
+        if matches!(
+            event_type,
+            ak::fly_string_raw!("click")
+                | ak::fly_string_raw!("mousedown")
+                | ak::fly_string_raw!("mouseup")
+                | ak::fly_string_raw!("dblclick")
+        ) {
             flags |= DISPATCH_PATH_ENDS_BELOW_DISABLED_FORM_CONTROL;
         }
         if event.core().kind() == EventKind::PointerEvent {
