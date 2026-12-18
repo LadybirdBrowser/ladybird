@@ -417,6 +417,7 @@ impl Builder {
             self.local_types.extend(std::iter::repeat_n(local, count as usize));
         }
         self.current.resize(self.local_types.len(), (NONE, NONE));
+        func.imported_global_count = module.imported_global_count;
         self.global_epochs.resize(module.global_space.len(), 0);
 
         let mut entry = self.new_block(func);
@@ -1982,17 +1983,18 @@ impl Builder {
         self.pure(func, Node::new(Op::LoadPointer, Type::Pointer, 0, [globals, offset, 0]))
     }
 
+    // Imports share an epoch, but their values can differ, so the key still includes the global index.
+    fn global_key(&self, func: &Func, global: u32, ty: Type) -> NumberingKey {
+        let epoch = self.global_epochs[func.global_alias_class(global) as usize];
+        numbering_key(&Node::new(Op::GlobalGet, ty, 0, [global, epoch, self.call_epoch]))
+    }
+
     fn global_get(&mut self, func: &mut Func, module: &Module, global: u32) {
         let ty = module.global_space[global as usize];
         let value_type = ir_type(ty.value).expect("the JIT has a type for every value");
         let storage = self.global_storage(func, global);
         let value = if ty.mutable {
-            let key = numbering_key(&Node::new(
-                Op::GlobalGet,
-                value_type,
-                0,
-                [global, self.global_epochs[global as usize], self.call_epoch],
-            ));
+            let key = self.global_key(func, global, value_type);
             if let Some(value) = self.numbering.get(key)
                 && value != NONE
             {
@@ -2016,14 +2018,9 @@ impl Builder {
         let storage = self.global_storage(func, global);
         let ty = func.node(value).ty;
         Self::append(func, Node::new(Op::GlobalSet, Type::None, 0, [storage, value, global]));
-        self.global_epochs[global as usize] += 1;
+        self.global_epochs[func.global_alias_class(global) as usize] += 1;
         // The global holds the stored value until it changes again.
-        let key = numbering_key(&Node::new(
-            Op::GlobalGet,
-            ty,
-            0,
-            [global, self.global_epochs[global as usize], self.call_epoch],
-        ));
+        let key = self.global_key(func, global, ty);
         self.number(key, value);
     }
 }

@@ -143,10 +143,11 @@ identities, constants to the right, `eqz` of a comparison as the inverted compar
 by constants that cannot trap. Floats are not folded, since NaN payloads are observable.
 
 Pure nodes are value numbered in a table whose entries are undone when the construct that made them
-ends, so every hit dominates its use. Constants are numbered function-wide. Global values are
-numbered too, keyed by epochs that `global.set` of the global and calls advance; a loop advances
-them at its header, since its body may write any global before the header runs again, and
-`global.set` makes the stored value the global's known value.
+ends, so every hit dominates its use. Constants are numbered function-wide. A mutable global's key
+includes its index and an epoch that `global.set` advances. Imported globals share an epoch because
+two imports can refer to the same global. Each defined global has its own epoch. A store makes the
+stored value known only for the index it writes. Calls and loop headers invalidate all mutable
+globals, since a loop body may write any global before the header runs again.
 
 The builder's maps are `table::Table`s, whose emptying costs nothing, so that small functions after
 a large one do not pay for its capacity.
@@ -166,7 +167,8 @@ These are the only pure variadic nodes but phis: they are made after value numbe
 
 `passes/licm.rs` finds, for each node in a loop, the outermost loop it is invariant in: a pure node
 none of whose inputs that loop defines (or each of which moves out of it too), or the value of a
-global the loop does not set. Pure nodes never trap, so they may run where the loop would not have.
+global the loop does not set. A write to any imported global keeps reads of all mutable imports in
+the loop. Pure nodes never trap, so they may run where the loop would not have.
 Memory loads stay, since one could trap. Loops that call keep everything: a call clobbers every
 register, so a value computed before the loop would be reloaded from its slot in every iteration,
 which costs what computing it again does.

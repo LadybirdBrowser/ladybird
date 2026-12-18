@@ -907,6 +907,7 @@ pub struct Func {
     pub predecessors: Vec<BlockId>,
     pub successors: Vec<BlockId>,
     pub loops: Vec<Loop>,
+    pub imported_global_count: u32,
     /// The type of each parameter and result.
     pub params: Vec<Type>,
     pub results: Vec<Type>,
@@ -921,8 +922,14 @@ impl Func {
         self.predecessors.clear();
         self.successors.clear();
         self.loops.clear();
+        self.imported_global_count = 0;
         self.params.clear();
         self.results.clear();
+    }
+
+    /// Two imports can refer to the same mutable global. Each global defined by the module has its own storage.
+    pub fn global_alias_class(&self, global: u32) -> u32 {
+        if global < self.imported_global_count { 0 } else { global }
     }
 
     pub fn node(&self, value: Value) -> &Node {
