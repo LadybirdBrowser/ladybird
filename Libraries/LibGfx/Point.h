@@ -10,7 +10,6 @@
 #include <AK/Math.h>
 #include <AK/StdLibExtras.h>
 #include <LibGfx/Forward.h>
-#include <LibGfx/Orientation.h>
 #include <math.h>
 
 namespace Gfx {
@@ -158,34 +157,6 @@ public:
         m_x /= factor;
         m_y /= factor;
         return *this;
-    }
-
-    [[nodiscard]] T primary_offset_for_orientation(Orientation orientation) const
-    {
-        return orientation == Orientation::Vertical ? y() : x();
-    }
-
-    void set_primary_offset_for_orientation(Orientation orientation, T value)
-    {
-        if (orientation == Orientation::Vertical) {
-            set_y(value);
-        } else {
-            set_x(value);
-        }
-    }
-
-    [[nodiscard]] T secondary_offset_for_orientation(Orientation orientation) const
-    {
-        return orientation == Orientation::Vertical ? x() : y();
-    }
-
-    void set_secondary_offset_for_orientation(Orientation orientation, T value)
-    {
-        if (orientation == Orientation::Vertical) {
-            set_x(value);
-        } else {
-            set_y(value);
-        }
     }
 
     [[nodiscard]] float distance_from(Point<T> const& other) const
