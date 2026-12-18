@@ -7,7 +7,6 @@
 #pragma once
 
 #include <AK/Format.h>
-#include <LibGfx/Orientation.h>
 #include <LibGfx/Point.h>
 
 namespace Gfx {
@@ -115,34 +114,6 @@ public:
         m_width *= factor;
         m_height *= factor;
         return *this;
-    }
-
-    [[nodiscard]] constexpr T primary_size_for_orientation(Orientation orientation) const
-    {
-        return orientation == Orientation::Vertical ? height() : width();
-    }
-
-    constexpr void set_primary_size_for_orientation(Orientation orientation, T value)
-    {
-        if (orientation == Orientation::Vertical) {
-            set_height(value);
-        } else {
-            set_width(value);
-        }
-    }
-
-    [[nodiscard]] constexpr T secondary_size_for_orientation(Orientation orientation) const
-    {
-        return orientation == Orientation::Vertical ? width() : height();
-    }
-
-    constexpr void set_secondary_size_for_orientation(Orientation orientation, T value)
-    {
-        if (orientation == Orientation::Vertical) {
-            set_width(value);
-        } else {
-            set_height(value);
-        }
     }
 
     template<typename U>
