@@ -2860,13 +2860,14 @@ void TabBar::update_capture_indicators()
         return;
 
     auto indicators_changed = false;
-    auto update_indicators = [&](HashMap<Tab const*, TabCaptureIndicator*>& indicators, TabCaptureIndicator::Device device, WebView::TabIndicator tab_indicator) {
+    for (auto device : WebView::CAPTURE_DEVICES) {
         HashTable<Tab const*> capturing_tabs;
         for (int index = 0; index < count(); ++index) {
-            if (auto* tab = m_tab_widget ? m_tab_widget->tab(index) : nullptr; tab && tab->is_loaded() && tab->view().tab_indicator_visible(tab_indicator))
+            if (auto* tab = m_tab_widget ? m_tab_widget->tab(index) : nullptr; tab && tab->is_loaded() && tab->view().tab_indicator_visible(WebView::tab_indicator_of(device)))
                 capturing_tabs.set(tab);
         }
 
+        auto& indicators = m_capture_indicators.ensure(device);
         indicators.remove_all_matching([&](Tab const* tab, TabCaptureIndicator* indicator) {
             if (capturing_tabs.contains(tab))
                 return false;
@@ -2882,9 +2883,7 @@ void TabBar::update_capture_indicators()
                 indicators_changed = true;
             }
         }
-    };
-    update_indicators(m_microphone_indicators, TabCaptureIndicator::Device::Microphone, WebView::TabIndicator::UsingMicrophone);
-    update_indicators(m_camera_indicators, TabCaptureIndicator::Device::Camera, WebView::TabIndicator::UsingCamera);
+    }
 
     // NB: A horizontal tab with a microphone or a camera has a larger minimum width, and a pinned one with them and a
     //     speaker is wider (see tabSizeHint()).
@@ -2898,25 +2897,25 @@ void TabBar::update_capture_indicators()
     update();
 }
 
-TabCaptureIndicator* TabBar::microphone_indicator(int index) const
+TabCaptureIndicator* TabBar::capture_indicator(int index, WebView::CaptureDevice device) const
 {
     auto* tab = m_tab_widget ? m_tab_widget->tab(index) : nullptr;
     if (!tab)
         return nullptr;
-    return m_microphone_indicators.get(tab).value_or(nullptr);
-}
-
-TabCaptureIndicator* TabBar::camera_indicator(int index) const
-{
-    auto* tab = m_tab_widget ? m_tab_widget->tab(index) : nullptr;
-    if (!tab)
+    auto indicators = m_capture_indicators.get(device);
+    if (!indicators.has_value())
         return nullptr;
-    return m_camera_indicators.get(tab).value_or(nullptr);
+    return indicators->get(tab).value_or(nullptr);
 }
 
 int TabBar::capture_indicator_count(int index) const
 {
-    return (microphone_indicator(index) ? 1 : 0) + (camera_indicator(index) ? 1 : 0);
+    auto indicator_count = 0;
+    for (auto device : WebView::CAPTURE_DEVICES) {
+        if (capture_indicator(index, device))
+            ++indicator_count;
+    }
+    return indicator_count;
 }
 
 // The width of the tabs, which the bar reaches past on the page's side, where the selected tab joins the page's frame.
@@ -6252,20 +6251,21 @@ void TabBarButton::paintEvent(QPaintEvent*)
     painter.drawPixmap(QStyle::alignedRect(layoutDirection(), Qt::AlignCenter, iconSize(), rect()).topLeft(), icon_pixmap);
 }
 
-TabCaptureIndicator::TabCaptureIndicator(Device device, QWidget* parent)
+TabCaptureIndicator::TabCaptureIndicator(WebView::CaptureDevice device, QWidget* parent)
     : QLabel(parent)
-    , m_device(device)
 {
     switch (device) {
-    case Device::Microphone:
+    case WebView::CaptureDevice::Microphone:
         setObjectName("LadybirdTabMicrophone");
         setToolTip("Using your microphone");
         setAccessibleName("Using your microphone");
+        m_icon = ChromeIcon::Microphone;
         break;
-    case Device::Camera:
+    case WebView::CaptureDevice::Camera:
         setObjectName("LadybirdTabCamera");
         setToolTip("Using your camera");
         setAccessibleName("Using your camera");
+        m_icon = ChromeIcon::Camera;
         break;
     }
     setFocusPolicy(Qt::NoFocus);
@@ -6312,8 +6312,7 @@ void TabCaptureIndicator::paintEvent(QPaintEvent*)
     auto const& chrome = Theme::chrome(*this);
     auto takes_icon_color = m_placement != TabBarButton::Placement::Tab && ChromeStyle::window_activity(*this) == ChromeStyle::WindowActivity::Active;
     QRect glyph_rect { (width() - glyph_size) / 2, (height() - glyph_size) / 2, glyph_size, glyph_size };
-    auto icon = m_device == Device::Camera ? ChromeIcon::Camera : ChromeIcon::Microphone;
-    create_chrome_icon(icon, takes_icon_color ? chrome.icon : chrome.muted).paint(&painter, glyph_rect);
+    create_chrome_icon(m_icon, takes_icon_color ? chrome.icon : chrome.muted).paint(&painter, glyph_rect);
 }
 
 }
