@@ -26,6 +26,7 @@ from Generators.libweb_bindings.intrinsics import write_intrinsic_definitions_he
 from Generators.libweb_bindings.intrinsics import write_intrinsic_definitions_implementation
 from Generators.libweb_bindings.intrinsics import write_wrapper_factory_implementation
 from Generators.libweb_bindings.json_conversions import check_no_cpp_json_conversions
+from Generators.libweb_bindings.property_keys import names_that_are_no_constants
 from Generators.libweb_bindings.rust_interface_objects import write_rust_interface_objects
 from Generators.libweb_bindings.rust_interface_objects import write_rust_wrapper_classes
 from Generators.libweb_bindings.rust_usage import DefinitionUsage
@@ -293,6 +294,14 @@ def main() -> int:
     rust_bindings_path = output_directory / "RustBindings.rs"
     write_generated_file(rust_bindings_path, write_rust_bindings, context, usage, interface_sets)
     output_files.append(rust_bindings_path)
+
+    if names := names_that_are_no_constants(context):
+        print(
+            f"error: the Rust bindings use these names for constant property keys, which are not static strings: {names}. "
+            "Meta/Generators/libweb_bindings/property_keys.py says which names are.",
+            file=sys.stderr,
+        )
+        return 1
 
     try:
         rust_types.check_raw_script_value_definitions()

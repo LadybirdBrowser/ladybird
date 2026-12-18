@@ -6,19 +6,23 @@
 
 A key is a constant only for a name that fits a short string or that is a static string. So
 Meta/Generators/generate_utf16_static_strings.py puts every name that this module gives in AK's table of static
-strings.
+strings, and the bindings generator checks that it uses no other name for a constant key.
 """
 
 import re
 
 from pathlib import Path
 
+from Generators.generate_utf16_static_strings import is_short_string
 from Generators.libweb_bindings.context import GenerationContext
 from Generators.libweb_bindings.operations import operation_is_default_to_json
 from Utils.webidl_parser import Module
 from Utils.webidl_parser import parse_module
 
 IDL_FILES_LIST_ENTRY = re.compile(r"^libweb_js_bindings\(([\w/]+)\)$", re.MULTILINE)
+
+# The names of the constant keys that the generated code uses.
+used_property_key_names: set[str] = set()
 
 
 def property_key_names(context: GenerationContext) -> set[str]:
@@ -48,3 +52,17 @@ def read_idl_files(idl_files_list: Path) -> list[Module]:
         if path.exists():
             modules.append(parse_module(path, path.read_text(encoding="utf-8")))
     return modules
+
+
+def rust_property_key(name: str) -> str:
+    """A `&'static PropertyKey` of the name, as a constant. The key is a string key, which is the key of the name
+    only if the name is not an array index, as no IDL identifier is."""
+    assert not name[:1].isdigit(), f"{name} could be an array index"
+    used_property_key_names.add(name)
+    return f'const {{ &PropertyKey::from_constant_string("{name}") }}'
+
+
+def names_that_are_no_constants(context: GenerationContext) -> list[str]:
+    """The names that the generated code uses for a constant key, but that are neither short nor in AK's table."""
+    names = property_key_names(context)
+    return sorted(name for name in used_property_key_names if name not in names and not is_short_string(name))

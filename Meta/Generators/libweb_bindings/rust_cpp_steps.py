@@ -56,6 +56,7 @@ from Generators.libweb_bindings.includes import GeneratedIncludes
 from Generators.libweb_bindings.operations import bindings_operation_call
 from Generators.libweb_bindings.operations import bindings_wrapper_header_for_operation
 from Generators.libweb_bindings.operations import implementation_operation_call
+from Generators.libweb_bindings.property_keys import rust_property_key
 from Generators.libweb_bindings.realms import cpp_steps_settings_object_realm
 from Generators.libweb_bindings.rust_names import rust_identifier
 from Generators.libweb_bindings.rust_names import rust_local_name
@@ -1613,7 +1614,7 @@ def rust_cpp_steps_result(
             if words[{2 * index}] != 0 {{
                 let word = words[{2 * index + 1}];
                 let value = {member_value}?;
-                dictionary_object.create_data_property(cx.vm(), &libjs_rust::api::PropertyKey::from_utf8("{member.name}"), value, None, None)?;
+                dictionary_object.create_data_property(cx.vm(), {rust_property_key(member.name)}, value, None, None)?;
             }}"""
         return f"""{{
         // SAFETY: The C++ steps hand over a sequence of whether each member of the dictionary is present and the word
