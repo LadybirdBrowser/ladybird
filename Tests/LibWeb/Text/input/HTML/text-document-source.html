@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<iframe id="frame"></iframe>
+<script>
+    promiseTest(async () => {
+        for (const [type, text] of [
+            ["text/plain;charset=utf-8", "\n<em>caf\u00e9</em> & more\r\n"],
+            ["application/json", '{\n  "value": "<tag>"\n}\n'],
+        ]) {
+            const url = URL.createObjectURL(new Blob([text], { type }));
+            await new Promise(resolve => {
+                frame.onload = resolve;
+                frame.src = url;
+            });
+            URL.revokeObjectURL(url);
+            const doc = frame.contentDocument;
+            doc.querySelector("pre").textContent = "edited";
+            println(`${type}: ${internals.documentSource(doc) === text}`);
+        }
+    });
+</script>

@@ -99,6 +99,7 @@
 #include <LibWeb/Layout/NodeArena.h>
 #include <LibWeb/Layout/TreeBuilderRustFFI.h>
 #include <LibWeb/Loader/ResourceLoader.h>
+#include <LibWeb/Loader/SourceHighlighter.h>
 #include <LibWeb/MediaCapture/EncodedVideoSource.h>
 #include <LibWeb/MediaCapture/MediaStreamTrack.h>
 #include <LibWeb/MediaClient/Client.h>
@@ -3418,6 +3419,23 @@ Utf16String Internals::canvas_color_scheme()
     Layout::ForcedReadScope read { document };
     document.update_layout(DOM::UpdateLayoutReason::Debugging);
     return CSS::preferred_color_scheme_to_utf16_fly_string(document.canvas_color_scheme(read)).to_utf16_string();
+}
+
+String Internals::highlighted_source(DOM::Document const& document) const
+{
+    return highlight_source(document.url(), document.base_url(), document.source().to_utf8(), Syntax::Language::HTML);
+}
+
+Vector<Utf16String> Internals::debugger_sources(DOM::Document const& document) const
+{
+    Vector<Utf16String> sources;
+    auto const& registry = document.script_registry();
+    auto source = document.source();
+    for (auto const& entry : registry.scripts()) {
+        if (auto content = registry.script_content(entry.key, source.utf16_view()); content.has_value())
+            sources.append(move(content->text));
+    }
+    return sources;
 }
 
 Vector<String> Internals::image_request_urls(DOM::Document const& document) const

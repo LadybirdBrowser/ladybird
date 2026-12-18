@@ -115,6 +115,7 @@ unsafe extern "C" {
         element: NonNull<NodeCell>,
         source_text: usize,
         source_line_number: usize,
+        from_document_source: bool,
         options: &FfiScriptFetchOptions,
     );
     /// The result of creating a classic script using `source_text`, which starts on the line `source_line_number`, the
@@ -123,6 +124,7 @@ unsafe extern "C" {
         element: NonNull<NodeCell>,
         source_text: usize,
         source_line_number: usize,
+        from_document_source: bool,
         options: &FfiScriptFetchOptions,
     ) -> NonNull<c_void>;
     /// The result of creating an import map parse result given `source_text` and the document base URL of the node
@@ -258,6 +260,7 @@ const SCRIPT_PARSER_IS_CHANGING_CHILDREN: u8 = 1 << 4;
 const SCRIPT_CHILDREN_CHANGED_BY_API: u8 = 1 << 5;
 /// Whether script of the main world ever changed the children of the element.
 const SCRIPT_CHILDREN_CHANGED_BY_MAIN_WORLD: u8 = 1 << 6;
+const SCRIPT_FROM_DOCUMENT_SOURCE: u8 = 1 << 7;
 
 impl Default for ScriptCore {
     fn default() -> Self {
@@ -366,6 +369,12 @@ impl ScriptCore {
             Some(cell) => self.result_cell.set(cell),
             None => self.result_cell.clear(),
         }
+    }
+
+    fn document_source_line(&self) -> Option<usize> {
+        self.parser_document()?;
+        (self.has(SCRIPT_FROM_DOCUMENT_SOURCE) && !self.has(SCRIPT_CHILDREN_CHANGED_BY_API))
+            .then_some(self.source_line_number.get())
     }
 
     fn parser_document(&self) -> Option<NodeRef> {
@@ -777,8 +786,15 @@ pub(crate) fn set_already_started(main_thread: &mut MainThread<'_>, element: Nod
 
 /// Sets the parser document of the script element `element` to `document`.
 /// https://html.spec.whatwg.org/multipage/scripting.html#parser-document
-pub(crate) fn set_parser_document(main_thread: &mut MainThread<'_>, element: NodeRef, document: NodeRef) {
-    script_core(main_thread, element).set_parser_document(Some(document));
+pub(crate) fn set_parser_document(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    document: NodeRef,
+    from_source: bool,
+) {
+    let core = script_core(main_thread, element);
+    core.set_parser_document(Some(document));
+    core.set(SCRIPT_FROM_DOCUMENT_SOURCE, from_source);
 }
 
 /// Sets the line that the script text of the script element `element` starts on.
@@ -1173,12 +1189,14 @@ fn fetch_inline_module_script(main_thread: &mut MainThread<'_>, element: NodeRef
     //    1. Queue an element task on the networking task source given el to perform the following steps:
     //       1. Mark as ready el given result.
     let source_text = core.script_text.borrow().clone();
+    let document_line = core.document_source_line();
     // SAFETY: The element is live, and the string and the options live for the call.
     options.with_ffi(|options| unsafe {
         web_html_script_element_fetch_an_inline_module_script_graph(
             element.cell().into(),
             source_text.raw_identity(),
-            core.source_line_number.get(),
+            document_line.unwrap_or(1),
+            document_line.is_some(),
             options,
         );
     });
@@ -1607,12 +1625,14 @@ pub(crate) fn prepare_script(main_thread: &mut MainThread<'_>, element: NodeRef)
                 //    URL, and options.
                 let source_text = core.script_text.borrow().clone();
                 let options = script_element_fetch_options(main_thread, element, core);
+                let document_line = core.document_source_line();
                 // SAFETY: The element is live, and the string and the options live for the call.
                 let script = options.with_ffi(|options| unsafe {
                     web_html_script_element_create_a_classic_script(
                         element.cell().into(),
                         source_text.raw_identity(),
-                        core.source_line_number.get(),
+                        document_line.unwrap_or(1),
+                        document_line.is_some(),
                         options,
                     )
                 });

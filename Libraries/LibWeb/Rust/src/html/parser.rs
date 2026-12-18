@@ -574,7 +574,8 @@ unsafe extern "C" fn create_an_element_for_the_token(
     // AD-HOC: The parser sets up SVG script elements like HTML script elements, matching other engines.
     if script::is_script_element_class(element.class_id()) {
         if !parser.parsing_fragment && parser.scripting_mode != ParserScriptingMode::Fragment {
-            script::set_parser_document(&mut main_thread, element, parser_document);
+            let from_source = !parser.with_tokenizer(|tokenizer| tokenizer.is_reading_inserted_input());
+            script::set_parser_document(&mut main_thread, element, parser_document, from_source);
         }
         if parser.scripting_mode != ParserScriptingMode::Fragment {
             script::set_force_async(&mut main_thread, element, false);

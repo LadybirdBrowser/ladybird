@@ -1,0 +1,2 @@
+classic line 1: throw new Error("classic");
+module line 2: throw new Error("module");

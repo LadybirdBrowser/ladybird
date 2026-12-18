@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    removeTestErrorHandler();
+    const errors = [];
+    window.onerror = (message, url, line, column, error) => {
+        errors.push({ label: error.message, line });
+        return true;
+    };
+    document.write('<script>throw new Error("classic");<\/script>');
+    document.write('<script type="module">\nthrow new Error("module");<\/script>');
+
+    test(() => {
+        const sources = internals.debuggerSources(document);
+        for (const { label, line } of errors) {
+            const source = sources.find(text => text.trim() === `throw new Error("${label}");`);
+            println(`${label} line ${line}: ${source?.split("\n")[line - 1]}`);
+        }
+    });
+</script>

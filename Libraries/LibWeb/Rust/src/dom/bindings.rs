@@ -1929,6 +1929,12 @@ impl DocumentParser {
         self.parser().run_and_record_source();
     }
 
+    pub fn run_and_record_inserted_source(self, source: &ak::Utf16String) {
+        let parser = self.parser();
+        parser::set_document_source(parser.document(), source);
+        parser.run_until_completion(false);
+    }
+
     /// The cell of the parser.
     pub fn as_ptr(self) -> *mut c_void {
         self.0.as_ptr().cast()

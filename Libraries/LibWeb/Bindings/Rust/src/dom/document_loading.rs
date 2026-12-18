@@ -431,7 +431,7 @@ impl ProcessBody for LoadTextDocumentSteps {
             parser.switch_the_tokenizer_to_the_plaintext_state();
             parser.insert_input_at_insertion_point(&decoded);
             parser.insert_eof();
-            parser.run_and_record_source();
+            parser.run_and_record_inserted_source(&decoded);
 
             set_document_encoding(on_main_thread(vm), document.cell(), encoding);
             link_headers.process(vm, &document);
