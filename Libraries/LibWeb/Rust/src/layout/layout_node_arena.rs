@@ -1199,11 +1199,16 @@ impl HostStyle {
 }
 
 #[derive(Clone, Copy, Default)]
+// OPTIMIZATION: Whether a commit met the link is a flag beside the generation, not an Option around the holder, which
+//               would take a word of its own: an invalid holder means the top of a pass.
 struct CommittedLinkHolder {
     generation: u8,
-    holder: Option<NodeSlotId>,
+    was_met: bool,
+    holder: NodeSlotId,
     met_at_commit: u32,
 }
+
+const _: () = assert!(size_of::<CommittedLinkHolder>() == 12);
 
 #[derive(Clone)]
 struct MathLayoutFacts {
@@ -1610,7 +1615,8 @@ impl LayoutNodeArena {
         }
         self.committed_link_holders[index] = CommittedLinkHolder {
             generation: id.generation(),
-            holder: Some(holder),
+            was_met: true,
+            holder,
             met_at_commit: commit,
         };
     }
@@ -1620,7 +1626,8 @@ impl LayoutNodeArena {
         self.committed_link_holders
             .get(id.slot_index() as usize)
             .filter(|holder| holder.generation == id.generation())
-            .and_then(|holder| holder.holder.map(|node| (node, holder.met_at_commit)))
+            .filter(|holder| holder.was_met)
+            .map(|holder| (holder.holder, holder.met_at_commit))
     }
 
     pub(crate) fn take_pass_level_committed_links(&mut self) -> Vec<NodeSlotId> {
