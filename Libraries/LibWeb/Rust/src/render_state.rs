@@ -691,6 +691,7 @@ impl ChangeQueue {
 
     fn push(&self, change: ArenaChange, mut follow: impl FnMut(QueuedStyleChange<'_>)) {
         use crate::css::style::boundary::StyleChange;
+        use crate::css::style::engine_calls::EngineWrite;
         use crate::layout::layout_changes::LayoutChange;
         use crate::painting::paint_changes::PaintChange;
         let held = self.holds(&change);
@@ -719,16 +720,31 @@ impl ChangeQueue {
             queued.pop();
             return;
         }
-        // A mark on the box the last write marks folds into it.
-        if let ArenaChange::Layout(LayoutChange::MarkBox { target, marks }) = &change
-            && let Some(ArenaChange::Layout(LayoutChange::MarkBox {
+        // OPTIMIZATION: Merge marks on the same box across a text write. The write neither reads nor changes
+        //               the box, and the marks do not read the characters.
+        if let ArenaChange::Layout(LayoutChange::MarkBox { target, marks }) = &change {
+            let previous = match &mut queued[..] {
+                [.., previous, ArenaChange::Engine(EngineWrite::TextData { .. })] if marks.text_data_changed => {
+                    Some(previous)
+                }
+                changes => changes.last_mut(),
+            };
+            if let Some(ArenaChange::Layout(LayoutChange::MarkBox {
                 target: last_target,
                 marks: last_marks,
-            })) = queued.last_mut()
-            && last_target == target
+            })) = previous
+                && last_target == target
+            {
+                last_marks.merge(*marks);
+                return;
+            }
+        }
+        // Each text write replaces both the characters and the white space facts of the node.
+        if let ArenaChange::Engine(EngineWrite::TextData { node, .. }) = &change
+            && let Some(ArenaChange::Engine(EngineWrite::TextData { node: previous, .. })) = queued.last()
+            && node == previous
         {
-            last_marks.merge(*marks);
-            return;
+            queued.pop();
         }
         // Replaced content facts replace those of the same kind queued for the same box since the last write that may
         // rebind it. The earlier entry becomes a no-op rather than taking the new facts, as facts queued between them
@@ -1151,6 +1167,52 @@ mod tests {
             queue.queued.borrow().len(),
             1,
             "a write queued meanwhile waits for the next application"
+        );
+    }
+
+    #[test]
+    fn consecutive_text_edits_keep_one_layout_mark_and_the_last_text() {
+        use crate::css::style::engine_calls::EngineWrite;
+        use crate::css::style::tree::StyleNodeID;
+        use crate::layout::layout_changes::LayoutChange;
+        use crate::layout::tree_update_marks::{FfiBoxMarks, MarkedBox};
+
+        let queue = ChangeQueue::default();
+        let text = StyleNodeID::text(1);
+        let mark = |node, repaint| {
+            ArenaChange::Layout(LayoutChange::MarkBox {
+                target: MarkedBox::Node(Some(node)),
+                marks: FfiBoxMarks {
+                    text_data_changed: true,
+                    repaint,
+                    ..Default::default()
+                },
+            })
+        };
+        let write = |node: StyleNodeID, data: &str| {
+            ArenaChange::Engine(EngineWrite::TextData {
+                node: node.raw(),
+                data: ak::Utf16String::from_ascii(data.as_bytes()),
+            })
+        };
+        for data in ["first", "second", " "] {
+            queue.push(mark(text, false), |_| {});
+            queue.push(write(text, data), |_| {});
+        }
+        queue.push(mark(text, true), |_| {});
+        queue.push(write(text, "third"), |_| {});
+        let other = StyleNodeID::text(2);
+        queue.push(write(other, "x"), |_| {});
+        queue.push(mark(other, false), |_| {});
+        let queued = queue.queued.borrow();
+        assert_eq!(queued.len(), 4);
+        assert!(
+            matches!(&queued[0], ArenaChange::Layout(LayoutChange::MarkBox { marks, .. }) if marks.text_data_changed && marks.repaint)
+        );
+        assert!(matches!(&queued[1], ArenaChange::Engine(EngineWrite::TextData { data, .. }) if *data == "third"));
+        assert!(matches!(&queued[2], ArenaChange::Engine(EngineWrite::TextData { node, .. }) if *node == other.raw()));
+        assert!(
+            matches!(&queued[3], ArenaChange::Layout(LayoutChange::MarkBox { marks, .. }) if marks.text_data_changed)
         );
     }
 

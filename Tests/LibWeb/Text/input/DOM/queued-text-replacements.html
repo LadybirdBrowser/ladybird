@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    span {
+        font: 20px/1 monospace;
+        white-space: pre;
+    }
+</style>
+<span>a</span>
+<script>
+    test(() => {
+        const span = document.querySelector("span");
+        const text = span.firstChild;
+        const observer = new MutationObserver(() => {});
+        observer.observe(text, { characterDataOldValue: true });
+        const width = () => span.getBoundingClientRect().width;
+        const original = width();
+
+        text.data = "aa";
+        text.data = "aaa";
+        text.data = "aaaa";
+        const wide = width();
+        println(wide > original * 3);
+        text.data = "a";
+        text.data = "";
+        println(span.matches(":empty"));
+        println(width() === 0);
+        text.data = "  ";
+        text.data = "a";
+        println(!span.matches(":empty"));
+        println(width() === original);
+        println(JSON.stringify(observer.takeRecords().map(record => record.oldValue)));
+    });
+</script>
