@@ -372,23 +372,38 @@ struct DefaultScrollShiftAnchorSlot {
     anchor: NodeSlotId,
 }
 
+/// A text slot: the generation of the row last using it in the top 8 bits, and where its state is in
+/// [`TextSlots::states`] in the low 24, or [`TextNodeSlot::NO_STATE`]. A slot holds at most one state and the arena
+/// fewer than 2^24 slots, so the place of a state fits in 24 bits.
 #[derive(Clone, Copy)]
-struct TextNodeSlot {
-    generation: u8,
-    /// Where the slot's state is in [`TextSlots::states`], or [`TextNodeSlot::NO_STATE`].
-    state: u32,
-}
+struct TextNodeSlot(u32);
+
+const _: () = assert!(size_of::<TextNodeSlot>() == 4);
 
 impl TextNodeSlot {
-    const NO_STATE: u32 = u32::MAX;
+    const NO_STATE: u32 = (1 << 24) - 1;
+
+    fn generation(self) -> u8 {
+        (self.0 >> 24) as u8
+    }
+
+    fn state(self) -> u32 {
+        self.0 & Self::NO_STATE
+    }
+
+    fn set_generation(&mut self, generation: u8) {
+        self.0 = (u32::from(generation) << 24) | self.state();
+    }
+
+    fn set_state(&mut self, state: u32) {
+        assert!(state <= Self::NO_STATE, "text states fit in 24 bits");
+        self.0 = (self.0 & !Self::NO_STATE) | state;
+    }
 }
 
 impl Default for TextNodeSlot {
     fn default() -> Self {
-        Self {
-            generation: 0,
-            state: Self::NO_STATE,
-        }
+        Self(Self::NO_STATE)
     }
 }
 
@@ -411,8 +426,8 @@ impl TextSlots {
     fn state_index(&self, id: NodeSlotId) -> Option<u32> {
         self.slots
             .get(id.slot_index() as usize)
-            .filter(|slot| slot.generation == id.generation() && slot.state != TextNodeSlot::NO_STATE)
-            .map(|slot| slot.state)
+            .filter(|slot| slot.generation() == id.generation() && slot.state() != TextNodeSlot::NO_STATE)
+            .map(|slot| slot.state())
     }
 
     fn state(&self, id: NodeSlotId) -> Option<&TextNodeState> {
@@ -425,18 +440,19 @@ impl TextSlots {
         if self.slots.len() <= index {
             self.slots.resize_with_default(index + 1);
         }
-        if self.slots[index].generation != id.generation() {
+        if self.slots[index].generation() != id.generation() {
             self.release_state(index);
-            self.slots[index].generation = id.generation();
+            self.slots[index].set_generation(id.generation());
         }
-        if self.slots[index].state == TextNodeSlot::NO_STATE {
-            self.slots[index].state = match self.vacant_states.pop() {
+        if self.slots[index].state() == TextNodeSlot::NO_STATE {
+            let state = match self.vacant_states.pop() {
                 Some(state) => state,
                 None => {
                     self.states.push(TextNodeState::default());
                     u32::try_from(self.states.len() - 1).expect("text states fit in u32")
                 }
             };
+            self.slots[index].set_state(state);
         }
         TextStateMut { slots: self, index }
     }
@@ -452,7 +468,8 @@ impl TextSlots {
 
     /// Lets go of the state of the slot at `index`, if it has one.
     fn release_state(&mut self, index: usize) {
-        let state = std::mem::replace(&mut self.slots[index].state, TextNodeSlot::NO_STATE);
+        let state = self.slots[index].state();
+        self.slots[index].set_state(TextNodeSlot::NO_STATE);
         if state != TextNodeSlot::NO_STATE {
             self.states[state as usize] = TextNodeState::default();
             self.vacant_states.push(state);
@@ -465,11 +482,11 @@ impl TextSlots {
         let published = self
             .slots
             .get(index)
-            .filter(|slot| slot.state != TextNodeSlot::NO_STATE)
+            .filter(|slot| slot.state() != TextNodeSlot::NO_STATE)
             .map(|slot| {
-                let state = &self.states[slot.state as usize];
+                let state = &self.states[slot.state() as usize];
                 PublishedTextSlot {
-                    generation: slot.generation,
+                    generation: slot.generation(),
                     first_letter: state.first_letter,
                     precedes_writing_suggestion: state.precedes_writing_suggestion,
                     rendered: state.content.as_ref().map(|content| content.rendered().clone()),
@@ -499,13 +516,13 @@ impl Deref for TextStateMut<'_> {
     type Target = TextNodeState;
 
     fn deref(&self) -> &TextNodeState {
-        &self.slots.states[self.slots.slots[self.index].state as usize]
+        &self.slots.states[self.slots.slots[self.index].state() as usize]
     }
 }
 
 impl DerefMut for TextStateMut<'_> {
     fn deref_mut(&mut self) -> &mut TextNodeState {
-        &mut self.slots.states[self.slots.slots[self.index].state as usize]
+        &mut self.slots.states[self.slots.slots[self.index].state() as usize]
     }
 }
 
@@ -924,13 +941,14 @@ pub(crate) struct PublishedBoundRows {
 }
 
 /// The rows an element's pseudo-elements are bound to, by kind. An element is in the map only while one of them is
-/// bound, so that one lookup answers for all of its pseudo-elements.
+/// bound, so that one lookup answers for all of its pseudo-elements. Kind `k` is at `k - 1`: kind 0 is no
+/// pseudo-element, and has no row here.
 #[derive(Clone, Copy)]
-struct PseudoElementRows([NodeSlotId; super::node_data::GENERATED_FOR_LAST_SYNTHETIC as usize + 1]);
+struct PseudoElementRows([NodeSlotId; super::node_data::GENERATED_FOR_LAST_SYNTHETIC as usize]);
 
 impl PseudoElementRows {
     fn row(rows: Option<&Self>, generated_for: u8) -> NodeSlotId {
-        rows.and_then(|rows| rows.0.get(usize::from(generated_for)))
+        rows.and_then(|rows| rows.0.get(usize::from(generated_for.checked_sub(1)?)))
             .copied()
             .unwrap_or(NodeSlotId::INVALID)
     }
@@ -982,7 +1000,7 @@ impl BoundRows {
                 .or_insert_with(|| PseudoElementRows([NodeSlotId::INVALID; _]));
             let slot = element_rows
                 .0
-                .get_mut(usize::from(generated_for))
+                .get_mut(usize::from(generated_for).wrapping_sub(1))
                 .expect("only an element's synthetic pseudo-elements are bound to rows");
             *slot = row;
             if element_rows.0.iter().all(|row| row.is_invalid()) {
@@ -1256,9 +1274,10 @@ pub(crate) struct LayoutNodeArena {
     /// only asks about pseudo-element rows. Almost every document has none, so an empty set lets that discovery skip
     /// the pseudo-elements of every box it places.
     rows_positioned_against_implicit_anchor: CowSet<NodeSlotId>,
-    /// The style record whose image resources the host was last owed for each row, or zero. A row whose record has not
-    /// changed since holds those resources still, so a build that visits it again owes it nothing.
-    image_resources_owed_records: ForkVec<u64>,
+    /// Whether the host was owed the image resources of each row's current style record. A row whose record has not
+    /// changed since holds those resources still, so a build that visits it again owes it nothing. Every change of a
+    /// row's record clears it, so it needs no copy of the record it was owed for.
+    image_resources_owed: ForkVec<bool>,
     style_record_pins: ForkVec<ArenaStylePin>,
     /// The style record the host pinned for its readers of a row that outlive the row's place in
     /// the tree (a detached box is read until its row is freed), or zero. A pin is counted, so this
@@ -1513,7 +1532,7 @@ impl LayoutNodeArena {
     /// The bytes of the columns that name the style record each row is built from.
     pub(crate) fn style_column_heap_size(&self) -> usize {
         self.style_records.row_bytes()
-            + self.image_resources_owed_records.row_bytes()
+            + self.image_resources_owed.row_bytes()
             + self.style_record_pins.row_bytes()
             + self.style_records_pinned_by_host.row_bytes()
     }
@@ -1527,7 +1546,7 @@ impl LayoutNodeArena {
             style_records: ForkVec::default(),
             rows_naming_uninstalled_records: 0,
             rows_positioned_against_implicit_anchor: Default::default(),
-            image_resources_owed_records: ForkVec::default(),
+            image_resources_owed: ForkVec::default(),
             style_record_pins: ForkVec::default(),
             style_records_pinned_by_host: ForkVec::default(),
             derived_styles_shown_before_host_installs: Default::default(),
@@ -1825,7 +1844,7 @@ impl LayoutNodeArena {
         }
         self.slot_metadata.resize_with_default(end);
         self.style_records.resize_with_default(end);
-        self.image_resources_owed_records.resize_with_default(end);
+        self.image_resources_owed.resize_with_default(end);
         self.style_record_pins.resize_with_default(end);
         self.style_records_pinned_by_host.resize_with_default(end);
         self.style_nodes.resize_with_default(end);
@@ -1868,7 +1887,7 @@ impl LayoutNodeArena {
             }
             self.slot_metadata.push(SlotMetadata::default());
             self.style_records.push(0);
-            self.image_resources_owed_records.push(0);
+            self.image_resources_owed.push(false);
             self.style_record_pins.push(ArenaStylePin::None);
             self.style_records_pinned_by_host.push(0);
             self.style_nodes.push(None);
@@ -2080,7 +2099,7 @@ impl LayoutNodeArena {
         self.unbind_row(id);
         self.set_node_style_node(id, None);
         self.replace_style_record(index as usize, 0);
-        self.image_resources_owed_records[index as usize] = 0;
+        self.image_resources_owed[index as usize] = false;
         self.style_record_pins[index as usize] = ArenaStylePin::None;
         self.style_records_pinned_by_host[index as usize] = 0;
 
@@ -3485,7 +3504,7 @@ impl LayoutNodeArena {
     fn replace_style_record(&mut self, index: usize, record: u64) -> u64 {
         let previous = std::mem::replace(&mut self.style_records[index], record);
         if previous != record {
-            self.image_resources_owed_records[index] = 0;
+            self.image_resources_owed[index] = false;
             self.rows_naming_uninstalled_records += u32::from(crate::css::style::names_an_uninstalled_record(record));
             self.rows_naming_uninstalled_records -= u32::from(crate::css::style::names_an_uninstalled_record(previous));
         }
@@ -3502,7 +3521,7 @@ impl LayoutNodeArena {
         }
         let index = id.slot_index() as usize;
         let record = self.style_records[index];
-        record == 0 || std::mem::replace(&mut self.image_resources_owed_records[index], record) != record
+        record == 0 || !std::mem::replace(&mut self.image_resources_owed[index], true)
     }
 
     pub(crate) fn node_style_record(&self, id: NodeSlotId) -> u64 {
