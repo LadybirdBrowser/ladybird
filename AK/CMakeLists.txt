@@ -61,21 +61,21 @@ set(UTF16_STATIC_STRING_MANIFEST "${LADYBIRD_SOURCE_DIR}/Meta/static-fly-string-
 file(STRINGS "${UTF16_STATIC_STRING_MANIFEST}" UTF16_STATIC_STRING_LISTS REGEX "^[^#]")
 list(TRANSFORM UTF16_STATIC_STRING_LISTS PREPEND "${LADYBIRD_SOURCE_DIR}/")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${UTF16_STATIC_STRING_MANIFEST}")
+# NB: The generator writes an output only if it changes, and the depfile names the IDL files and the Python modules
+#     that it reads besides the lists. The ak crate of every cargo build takes the Rust output (see AK/Rust/build.rs).
 add_custom_command(
-    OUTPUT Utf16StaticStringTable.h Utf16StaticStringTable.cpp Utf16StaticStringEntries.h
+    OUTPUT Utf16StaticStringTable.h Utf16StaticStringTable.cpp Utf16StaticStringEntries.h Utf16StaticFlyStrings.rs
     COMMAND ${Python3_EXECUTABLE} "${UTF16_STATIC_STRING_GENERATOR}"
             --manifest "${UTF16_STATIC_STRING_MANIFEST}" --source-root "${LADYBIRD_SOURCE_DIR}"
-            --header Utf16StaticStringTable.h.tmp --implementation Utf16StaticStringTable.cpp.tmp
-            --entries Utf16StaticStringEntries.h.tmp
-    COMMAND "${CMAKE_COMMAND}" -E copy_if_different Utf16StaticStringTable.h.tmp Utf16StaticStringTable.h
-    COMMAND "${CMAKE_COMMAND}" -E copy_if_different Utf16StaticStringTable.cpp.tmp Utf16StaticStringTable.cpp
-    COMMAND "${CMAKE_COMMAND}" -E copy_if_different Utf16StaticStringEntries.h.tmp Utf16StaticStringEntries.h
-    COMMAND "${CMAKE_COMMAND}" -E remove Utf16StaticStringTable.h.tmp Utf16StaticStringTable.cpp.tmp
-            Utf16StaticStringEntries.h.tmp
+            --header Utf16StaticStringTable.h --implementation Utf16StaticStringTable.cpp
+            --entries Utf16StaticStringEntries.h --rust Utf16StaticFlyStrings.rs
+            --depfile "${CMAKE_CURRENT_BINARY_DIR}/Utf16StaticStringTable.d"
     VERBATIM
     DEPENDS "${UTF16_STATIC_STRING_GENERATOR}" "${UTF16_STATIC_STRING_MANIFEST}" ${UTF16_STATIC_STRING_LISTS}
+    DEPFILE "${CMAKE_CURRENT_BINARY_DIR}/Utf16StaticStringTable.d"
 )
 list(APPEND SOURCES "${CMAKE_CURRENT_BINARY_DIR}/Utf16StaticStringTable.cpp")
+set(LADYBIRD_STATIC_FLY_STRINGS "${CMAKE_CURRENT_BINARY_DIR}/Utf16StaticFlyStrings.rs" PARENT_SCOPE)
 
 ladybird_lib(AK ak)
 

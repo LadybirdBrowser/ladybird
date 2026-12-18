@@ -13,25 +13,27 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// Runs Meta/Generators/generate_utf16_static_strings.py, which also generates the table that AK compiles, so that
-/// this crate and AK have the same static strings.
+/// this crate and AK have the same static strings. A CMake build has generated the file with AK's table, and passes it.
 fn generate_static_fly_strings() {
+    let output = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR")).join("utf16_static_fly_strings.rs");
+
+    // NB: CMake writes the file only when it changes, so that an edit of an IDL file that changes no name of a property
+    //     key does not build this crate and every crate that depends on it again.
+    println!("cargo:rerun-if-env-changed=LADYBIRD_STATIC_FLY_STRINGS");
+    if let Some(generated) = env::var_os("LADYBIRD_STATIC_FLY_STRINGS") {
+        println!("cargo:rerun-if-changed={}", Path::new(&generated).display());
+        std::fs::copy(&generated, &output).expect("Failed to copy the static fly strings");
+        return;
+    }
+
     let manifest_directory = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
     let source_root = manifest_directory.join("../..");
     let generator = source_root.join("Meta/Generators/generate_utf16_static_strings.py");
     let manifest = source_root.join("Meta/static-fly-string-sources.txt");
-    let output = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR")).join("utf16_static_fly_strings.rs");
 
     println!("cargo:rerun-if-env-changed=LADYBIRD_PYTHON");
-    println!("cargo:rerun-if-changed={}", generator.display());
-    println!("cargo:rerun-if-changed={}", manifest.display());
-    let lists = std::fs::read_to_string(&manifest).expect("Failed to read the manifest of static fly strings");
-    for list in lists.lines().map(str::trim) {
-        if !list.is_empty() && !list.starts_with('#') {
-            println!("cargo:rerun-if-changed={}", source_root.join(list).display());
-        }
-    }
-
     let python = env::var_os("LADYBIRD_PYTHON").unwrap_or_else(|| "python3".into());
+    // NB: The generator prints a cargo:rerun-if-changed line for each file that it reads.
     let status = Command::new(&python)
         .arg(&generator)
         .arg("--manifest")
@@ -40,6 +42,7 @@ fn generate_static_fly_strings() {
         .arg(&source_root)
         .arg("--rust")
         .arg(&output)
+        .arg("--cargo-dependencies")
         .status()
         .unwrap_or_else(|error| panic!("Failed to run {}: {error}", python.display()));
     assert!(status.success(), "Failed to generate the static fly strings");
