@@ -203,12 +203,14 @@ private:
     HashMap<u64, PendingDescription> m_pending_description_payloads;
     bool is_setting_local_description() const;
     void settle_local_description(u64 request_id, bool ok, String const& error_message);
+    void apply_held_signaling_state();
     void update_transceivers(Vector<WebRTCClient::TransceiverState> const&);
     static void apply_transceiver_state(RTCRtpTransceiver&, WebRTCClient::TransceiverState const&);
     // Where the transceivers that a remote description made stand, until their tracks make them known here.
     HashMap<u64, WebRTCClient::TransceiverState> m_states_of_unknown_transceivers;
     // ICE events the helper sent before the local description they follow was set; see on_ice_candidate_received().
     Vector<Function<void()>> m_held_ice_events;
+    Optional<Bindings::RTCSignalingState> m_held_signaling_state;
     // [[LastCreatedAnswer]]
     Utf16String m_last_created_answer;
     // [[CurrentLocalDescription]]

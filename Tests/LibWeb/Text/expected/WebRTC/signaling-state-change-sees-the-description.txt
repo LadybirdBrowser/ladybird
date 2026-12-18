@@ -1,0 +1,4 @@
+offerer have-local-offer: local offer, remote null
+answerer have-remote-offer: local null, remote offer
+answerer stable: local answer, remote offer
+offerer stable: local offer, remote answer
