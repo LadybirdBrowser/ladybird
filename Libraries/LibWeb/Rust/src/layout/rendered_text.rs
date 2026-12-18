@@ -190,7 +190,7 @@ pub(crate) struct TextChunkCacheKey {
 }
 
 pub(crate) struct CachedTextChunks {
-    key: TextChunkCacheKey,
+    pub(super) key: TextChunkCacheKey,
     chunks: CachedChunks,
     /// The letter and word spacing, as their bits, for which horizontal LTR preparation kept every original chunk
     /// separate, or `NO_SPACING_NOTED`. The first spacing noted stays.
