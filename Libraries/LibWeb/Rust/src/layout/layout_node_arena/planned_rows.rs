@@ -371,7 +371,7 @@ impl LayoutNodeArena {
         if rows != 0 {
             self.slot_metadata.reserve_log(rows);
             self.style_records.reserve_log(rows);
-            self.image_resources_owed_records.reserve_log(rows);
+            self.image_resources_owed.reserve_log(rows);
             self.style_record_pins.reserve_log(rows);
             self.style_nodes.reserve_log(rows);
             self.next_rows_with_same_style_node.reserve_log(rows);
@@ -504,7 +504,7 @@ impl LayoutNodeArena {
                 self.note_tree_build_allocation(NodeSlotId::new(index as u32, FRESH_ROW_GENERATION));
             }
         }
-        self.image_resources_owed_records.resize_with_default(end);
+        self.image_resources_owed.resize_with_default(end);
         self.style_records_pinned_by_host.resize_with_default(end);
         self.next_rows_with_same_style_node.resize_with_default(end);
         self.next_rows_built_for_same_node.resize_with_default(end);
