@@ -288,6 +288,7 @@ ErrorOr<void, String> Application::open_extension_popup(ViewImplementation& owne
     auto& opened_popup = *popup;
     m_extension_popups.set(owner_view.view_id(), popup.release_nonnull());
     opened_popup.load(url);
+    refresh_tab_list();
     extension_popup_state_may_have_changed(owner_view.view_id());
     return {};
 }
@@ -297,6 +298,7 @@ void Application::close_extension_popup(u64 owner_view_id)
 {
     if (!m_extension_popups.take(owner_view_id).has_value())
         return;
+    refresh_tab_list();
     extension_popup_state_may_have_changed(owner_view_id);
 }
 
@@ -339,7 +341,10 @@ void Application::extension_popup_state_may_have_changed(u64 owner_view_id)
 
 void Application::close_all_extension_popups()
 {
+    if (m_extension_popups.is_empty())
+        return;
     auto popups = move(m_extension_popups);
+    refresh_tab_list();
 }
 
 ExtensionPopup* Application::extension_popup_of_tab(u64 owner_view_id)

@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/HashMap.h>
 #include <AK/JsonObject.h>
 #include <LibDevTools/Actors/DeviceActor.h>
 #include <LibDevTools/Actors/ParentAccessibilityActor.h>
@@ -149,11 +150,20 @@ void RootActor::handle_message(Message const& message)
     if (message.type == "listTabs"sv) {
         m_has_sent_tab_list_changed_since_last_list_tabs_request = false;
 
-        JsonArray tabs;
+        HashMap<u64, TabActor*> actors;
+        for (auto const& actor : devtools().actor_registry()) {
+            if (auto* tab = as_if<TabActor>(*actor.value))
+                actors.set(tab->description().id, tab);
+        }
 
-        for (auto& tab_description : devtools().delegate().tab_list()) {
-            auto& actor = devtools().register_actor<TabActor>(move(tab_description));
-            tabs.must_append(actor.serialize_description());
+        JsonArray tabs;
+        for (auto& description : devtools().delegate().tab_list()) {
+            auto* actor = actors.get(description.id).value_or(nullptr);
+            if (actor)
+                actor->set_description(move(description));
+            else
+                actor = &devtools().register_actor<TabActor>(move(description));
+            tabs.must_append(actor->serialize_description());
         }
 
         response.set("tabs"sv, move(tabs));
