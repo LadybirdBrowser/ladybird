@@ -24,6 +24,7 @@ use crate::bindings::promise::promise_from_abi;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{Exception, MustNotThrow, WebIdlResult};
 use crate::dom::event::{Event, EventInit, EventInterface};
+use crate::fetch::infrastructure::http::response_view::CppResponseView;
 use crate::fetch::request::Request;
 use crate::fetch::response::Response;
 use crate::service_worker::extendable_event::{ExtendableEvent, ExtendableEventInit, add_lifetime_promise};
@@ -276,7 +277,10 @@ impl FetchEvent {
             };
 
             // NB: An opaque filtered response has no body, and the body of its internal response is the one to read.
-            let stream = response_object.response().unsafe_body().map(|body| body.stream());
+            let stream = response_object
+                .engine_response()
+                .unsafe_body()
+                .map(|body| body.stream());
 
             // AD-HOC: A response whose body is disturbed or locked gives a network error, matching other engines.
             if stream.is_some_and(|stream| stream.disturbed() || is_readable_stream_locked(stream)) {
@@ -343,7 +347,8 @@ impl FetchEvent {
             let reader = response
                 .and(*self.potential_response_body_reader.borrow())
                 .map_or(core::ptr::null_mut(), cell_into_abi);
-            let response = response.map_or(core::ptr::null_mut(), |response| response.response().as_ptr());
+            let response = response.map(|response| response.engine_response());
+            let response = response.as_ref().map_or(core::ptr::null_mut(), CppResponseView::as_ptr);
             // SAFETY: The context and the function are what C++ passed with the event, which it keeps until it is
             //         called.
             unsafe { (dispatched.on_settled)(dispatched.ctx, outcome as u8, response, reader) };

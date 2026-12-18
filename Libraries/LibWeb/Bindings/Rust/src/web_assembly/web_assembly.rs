@@ -326,7 +326,7 @@ fn consume_webassembly_response(
 ) -> ThrowCompletionOr<StoredPromise> {
     // 1. Let response be unwrappedSource’s response.
     let response_object = to_interface::<Response>(vm, unwrapped_source)?;
-    let response = response_object.response();
+    let response = response_object.engine_response();
 
     // 2. Let mimeType be the result of getting `Content-Type` from response’s header list.
     // 3. If mimeType is null, reject returnValue with a TypeError and abort these substeps.

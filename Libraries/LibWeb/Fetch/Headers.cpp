@@ -16,13 +16,8 @@ extern "C" {
 // Declared in Bindings/Rust/src/fetch/infrastructure/http/header_list.rs.
 HTTP::HeaderList* web_fetch_header_list_create();
 void web_fetch_header_list_unref(HTTP::HeaderList*);
-bool web_fetch_header_list_contains(HTTP::HeaderList const*, ReadonlyBytes name);
 bool web_fetch_header_list_get(HTTP::HeaderList const*, ReadonlyBytes name, void* bytes, void (*on_bytes)(void*, ReadonlyBytes));
-void web_fetch_header_list_for_each_value(HTTP::HeaderList const*, ReadonlyBytes name, void* values, void (*on_value)(void*, ReadonlyBytes));
 void web_fetch_header_list_append(HTTP::HeaderList*, ReadonlyBytes name, ReadonlyBytes value);
-void web_fetch_header_list_delete(HTTP::HeaderList*, ReadonlyBytes name);
-void web_fetch_header_list_set(HTTP::HeaderList*, ReadonlyBytes name, ReadonlyBytes value);
-void web_fetch_header_list_sort_and_combine(HTTP::HeaderList const*, void* headers, void (*on_header)(void*, ReadonlyBytes name, ReadonlyBytes value));
 bool web_fetch_header_list_for_each(HTTP::HeaderList const*, void* context, bool (*on_header)(void*, ReadonlyBytes name, ReadonlyBytes value));
 
 // Declared in Bindings/Rust/src/fetch/headers.rs.
@@ -44,11 +39,6 @@ void web_fetch_header_list_unref(HTTP::HeaderList* header_list)
     header_list->unref();
 }
 
-bool web_fetch_header_list_contains(HTTP::HeaderList const* header_list, ReadonlyBytes name)
-{
-    return header_list->contains(StringView { name });
-}
-
 bool web_fetch_header_list_get(HTTP::HeaderList const* header_list, ReadonlyBytes name, void* bytes, void (*on_bytes)(void*, ReadonlyBytes))
 {
     auto value = header_list->get(StringView { name });
@@ -58,33 +48,9 @@ bool web_fetch_header_list_get(HTTP::HeaderList const* header_list, ReadonlyByte
     return true;
 }
 
-void web_fetch_header_list_for_each_value(HTTP::HeaderList const* header_list, ReadonlyBytes name, void* values, void (*on_value)(void*, ReadonlyBytes))
-{
-    header_list->for_each_header_value(StringView { name }, [&](ByteString const& value) {
-        on_value(values, value.bytes());
-        return IterationDecision::Continue;
-    });
-}
-
 void web_fetch_header_list_append(HTTP::HeaderList* header_list, ReadonlyBytes name, ReadonlyBytes value)
 {
     header_list->append({ ByteString { name }, ByteString { value } });
-}
-
-void web_fetch_header_list_delete(HTTP::HeaderList* header_list, ReadonlyBytes name)
-{
-    header_list->delete_(StringView { name });
-}
-
-void web_fetch_header_list_set(HTTP::HeaderList* header_list, ReadonlyBytes name, ReadonlyBytes value)
-{
-    header_list->set({ ByteString { name }, ByteString { value } });
-}
-
-void web_fetch_header_list_sort_and_combine(HTTP::HeaderList const* header_list, void* headers, void (*on_header)(void*, ReadonlyBytes name, ReadonlyBytes value))
-{
-    for (auto const& header : header_list->sort_and_combine())
-        on_header(headers, header.name.bytes(), header.value.bytes());
 }
 
 // Calls on_header with each header, until it returns false. Returns whether it got every header.

@@ -37,7 +37,6 @@ use crate::bindings::{Exception, MustNotThrow, WebIdlResult};
 use crate::encoding::text_decoder_stream::TextDecoderStream;
 use crate::encoding::utf8;
 use crate::fetch::infrastructure::http::bodies::CppBody;
-use crate::fetch::infrastructure::http::response_view::CppResponseView;
 use crate::file_api::blob::Blob;
 use crate::file_api::file::File;
 use crate::streams::algorithms::{CancelAlgorithm, PullAlgorithm, StartAlgorithm};
@@ -85,15 +84,14 @@ pub(crate) fn body_used(body: Option<&CppBody>) -> bool {
 }
 
 /// https://fetch.spec.whatwg.org/#concept-body-consume-body, with the conversion of the member that runs it. The
-/// request or the response is that of the object, whose header list gives its MIME type.
+/// header list is that of the request or the response of the object, which gives its MIME type.
 /// NB: The binding of the member creates the promise in the object's relevant realm.
 pub(crate) fn consume_body(
     vm: &Vm,
     promise: StoredPromise,
     body: Option<&CppBody>,
     r#type: ConsumeBodyType,
-    request_header_list: Option<&Rc<RefCell<HeaderList>>>,
-    response: Option<&CppResponseView>,
+    header_list: &Rc<RefCell<HeaderList>>,
 ) {
     let realm = promise.realm();
 
@@ -110,8 +108,7 @@ pub(crate) fn consume_body(
     let steps = ConsumeBodySteps {
         promise,
         r#type,
-        request_header_list: request_header_list.cloned(),
-        response: response.cloned(),
+        header_list: header_list.clone(),
     };
 
     // 5. If object’s body is null, then run successSteps with an empty byte sequence.
@@ -131,8 +128,7 @@ struct ConsumeBodySteps {
     #[gc(untraced)]
     r#type: ConsumeBodyType,
     #[gc(untraced)]
-    request_header_list: Option<Rc<RefCell<HeaderList>>>,
-    response: Option<CppResponseView>,
+    header_list: Rc<RefCell<HeaderList>>,
 }
 
 impl ConsumeBodySteps {
@@ -235,15 +231,9 @@ impl ConsumeBodySteps {
         // arguments and returns failure or a MIME type.
         // A Request object’s MIME type is to return the result of extracting a MIME type from its request’s header
         // list.
-        if let Some(request_header_list) = &self.request_header_list {
-            return extract_mime_type(&*request_header_list.borrow());
-        }
         // A Response object’s MIME type is to return the result of extracting a MIME type from its response’s header
         // list.
-        self.response
-            .as_ref()
-            .expect("the object is a Request or a Response")
-            .extract_mime_type()
+        extract_mime_type(&*self.header_list.borrow())
     }
 }
 

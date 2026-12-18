@@ -22,7 +22,6 @@ use crate::bindings::interface::{Ref, Wrappable, allocate, implementation_of};
 use crate::bindings::iterable::{IterationKind, PairIterable};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
-use crate::fetch::infrastructure::http::header_list::CppHeaderList;
 
 unsafe extern "C" {
     fn web_fetch_is_forbidden_request_header(name: ak::Span<'_, u8>, value: ak::Span<'_, u8>) -> bool;
@@ -107,83 +106,14 @@ impl Guard {
     }
 }
 
-/// The header list of a Headers object: that of a request of Rust, which it shares with the request, or one that
-/// LibHTTP holds.
-pub(crate) enum HeadersHeaderList {
-    Rust(Rc<RefCell<HeaderList>>),
-    Cpp(CppHeaderList),
-}
-
-impl HeadersHeaderList {
-    /// https://fetch.spec.whatwg.org/#header-list-contains
-    pub(crate) fn contains(&self, name: &[u8]) -> bool {
-        match self {
-            Self::Rust(header_list) => header_list.borrow().contains(name),
-            Self::Cpp(header_list) => header_list.contains(name),
-        }
-    }
-
-    /// https://fetch.spec.whatwg.org/#concept-header-list-get
-    fn get(&self, name: &[u8]) -> Option<Vec<u8>> {
-        match self {
-            Self::Rust(header_list) => header_list.borrow().get(name),
-            Self::Cpp(header_list) => header_list.get(name),
-        }
-    }
-
-    /// The values of all headers whose name is a byte-case-insensitive match for the name, in order.
-    fn values_of(&self, name: &[u8]) -> Vec<Vec<u8>> {
-        match self {
-            Self::Rust(header_list) => header_list.borrow().values_of(name).map(<[u8]>::to_vec).collect(),
-            Self::Cpp(header_list) => header_list.values_of(name),
-        }
-    }
-
-    /// https://fetch.spec.whatwg.org/#concept-header-list-append
-    pub(crate) fn append(&self, name: &[u8], value: &[u8]) {
-        match self {
-            Self::Rust(header_list) => header_list.borrow_mut().append(Header::new(name, value)),
-            Self::Cpp(header_list) => header_list.append(name, value),
-        }
-    }
-
-    /// https://fetch.spec.whatwg.org/#concept-header-list-delete
-    fn delete(&self, name: &[u8]) {
-        match self {
-            Self::Rust(header_list) => header_list.borrow_mut().delete(name),
-            Self::Cpp(header_list) => header_list.delete(name),
-        }
-    }
-
-    /// https://fetch.spec.whatwg.org/#concept-header-list-set
-    fn set(&self, name: &[u8], value: &[u8]) {
-        match self {
-            Self::Rust(header_list) => header_list.borrow_mut().set(Header::new(name, value)),
-            Self::Cpp(header_list) => header_list.set(name, value),
-        }
-    }
-
-    /// https://fetch.spec.whatwg.org/#concept-header-list-sort-and-combine
-    fn sort_and_combine(&self) -> Vec<(Vec<u8>, Vec<u8>)> {
-        match self {
-            Self::Rust(header_list) => header_list
-                .borrow()
-                .sort_and_combine()
-                .into_iter()
-                .map(|header| (header.name, header.value))
-                .collect(),
-            Self::Cpp(header_list) => header_list.sort_and_combine(),
-        }
-    }
-}
-
 // https://fetch.spec.whatwg.org/#headers-class
 #[derive(Trace)]
 pub(crate) struct Headers {
     // https://fetch.spec.whatwg.org/#concept-headers-header-list
     // A Headers object has an associated header list (a header list), which is initially empty.
+    // NB: The request or the response whose header list it is shares it.
     #[gc(untraced)]
-    header_list: HeadersHeaderList,
+    header_list: Rc<RefCell<HeaderList>>,
 
     // https://fetch.spec.whatwg.org/#concept-headers-guard
     // A Headers object also has an associated guard, which is a headers guard. A headers guard is "immutable",
@@ -196,16 +126,11 @@ impl Wrappable for Headers {}
 
 impl Headers {
     /// A new Headers object whose header list is the header list and whose guard is the guard.
-    pub(crate) fn create(vm: &Vm, header_list: HeadersHeaderList, guard: Guard) -> Ref<Self> {
+    pub(crate) fn create(vm: &Vm, header_list: Rc<RefCell<HeaderList>>, guard: Guard) -> Ref<Self> {
         allocate(vm, |_| Self {
             header_list,
             guard: Cell::new(guard),
         })
-    }
-
-    /// https://fetch.spec.whatwg.org/#concept-headers-header-list
-    pub(crate) fn header_list(&self) -> &HeadersHeaderList {
-        &self.header_list
     }
 
     /// https://fetch.spec.whatwg.org/#concept-headers-guard
@@ -222,7 +147,7 @@ impl Headers {
         // The new Headers(init) constructor steps are:
         // 1. Set this’s guard to "none".
         let headers = Self {
-            header_list: HeadersHeaderList::Rust(Rc::default()),
+            header_list: Rc::default(),
             guard: Cell::new(Guard::None),
         };
 
@@ -263,12 +188,12 @@ impl Headers {
         }
 
         // 3. If this’s header list does not contain name, then return.
-        if !self.header_list.contains(name) {
+        if !self.header_list.borrow().contains(name) {
             return Ok(());
         }
 
         // 4. Delete name from this’s header list.
-        self.header_list.delete(name);
+        self.header_list.borrow_mut().delete(name);
 
         // 5. If this’s guard is "request-no-cors", then remove privileged no-CORS request-headers from this.
         if guard == Guard::RequestNoCors {
@@ -288,7 +213,11 @@ impl Headers {
         }
 
         // 2. Return the result of getting name from this’s header list.
-        Ok(self.header_list.get(name.as_bytes()).map(ByteString::from_bytes))
+        Ok(self
+            .header_list
+            .borrow()
+            .get(name.as_bytes())
+            .map(ByteString::from_bytes))
     }
 
     // https://fetch.spec.whatwg.org/#dom-headers-getsetcookie
@@ -299,9 +228,9 @@ impl Headers {
         //    `Set-Cookie`, in order.
         Ok(self
             .header_list
+            .borrow()
             .values_of(b"Set-Cookie")
-            .into_iter()
-            .map(ByteString::from_bytes)
+            .map(|value| ByteString::from_bytes(value.to_vec()))
             .collect())
     }
 
@@ -315,7 +244,7 @@ impl Headers {
         }
 
         // 2. Return true if this’s header list contains name; otherwise false.
-        Ok(self.header_list.contains(name.as_bytes()))
+        Ok(self.header_list.borrow().contains(name.as_bytes()))
     }
 
     // https://fetch.spec.whatwg.org/#dom-headers-set
@@ -340,7 +269,7 @@ impl Headers {
         }
 
         // 4. Set (name, value) in this’s header list.
-        self.header_list.set(name, value);
+        self.header_list.borrow_mut().set(Header::new(name, value));
 
         // 5. If this’s guard is "request-no-cors", then remove privileged no-CORS request-headers from this.
         if guard == Guard::RequestNoCors {
@@ -392,7 +321,7 @@ impl Headers {
             // 1. Let temporaryValue be the result of getting name from headers’s header list.
             // 2. If temporaryValue is null, then set temporaryValue to value.
             // 3. Otherwise, set temporaryValue to temporaryValue, followed by 0x2C 0x20, followed by value.
-            let temporary_value = match self.header_list.get(name) {
+            let temporary_value = match self.header_list.borrow().get(name) {
                 None => value.to_vec(),
                 Some(mut temporary_value) => {
                     temporary_value.extend_from_slice(b", ");
@@ -408,7 +337,7 @@ impl Headers {
         }
 
         // 4. Append (name, value) to headers’s header list.
-        self.header_list.append(name, value);
+        self.header_list.borrow_mut().append(Header::new(name, value));
 
         // 5. If headers’s guard is "request-no-cors", then remove privileged no-CORS request-headers from headers.
         if guard == Guard::RequestNoCors {
@@ -451,7 +380,7 @@ impl Headers {
 
         // 1. For each headerName of privileged no-CORS request-header names:
         //     1. Delete headerName from headers’s header list.
-        self.header_list.delete(b"Range");
+        self.header_list.borrow_mut().delete(b"Range");
     }
 }
 
@@ -469,9 +398,15 @@ impl PairIterable for Headers {
         // The value pairs to iterate over are the return value of running sort and combine with this’s header list.
         target
             .header_list
+            .borrow()
             .sort_and_combine()
             .into_iter()
-            .map(|(name, value)| (ByteString::from_bytes(name), ByteString::from_bytes(value)))
+            .map(|header| {
+                (
+                    ByteString::from_bytes(header.name),
+                    ByteString::from_bytes(header.value),
+                )
+            })
             .collect::<Vec<_>>()
     }
 }

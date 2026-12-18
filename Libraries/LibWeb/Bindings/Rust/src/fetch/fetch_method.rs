@@ -343,10 +343,8 @@ fn abort_the_fetch_call(
     };
 
     // 4. Let response be responseObject’s response.
-    let response = response_object.response();
-
     // 5. If response’s body is non-null and is readable, then error response’s body with error.
-    if let Some(body) = response.body() {
+    if let Some(body) = response_object.associated_body() {
         let stream = body.stream();
         if stream.is_readable() {
             ReadableStream::error(stream, vm, error);

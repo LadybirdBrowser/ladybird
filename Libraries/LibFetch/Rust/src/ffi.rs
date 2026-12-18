@@ -22,6 +22,7 @@ use crate::infrastructure::http::request::{
     ReferrerKind, ReferrerPolicy, Request, RequestOrigin, RequestPolicyContainer, ResponseTainting, ServiceWorkersMode,
     TraversableForUserPrompts,
 };
+use crate::infrastructure::http::response::{CacheState, RedirectTaint, Response, ResponseType};
 
 /// A header, whose name and value are lent.
 #[repr(C)]
@@ -86,14 +87,7 @@ pub struct FfiRequest<'a> {
 /// Calls `f` with the request lent, except for its client, policy container and body.
 pub fn lend_request<E: Embedder, R>(request: &Request<E>, f: impl FnOnce(&FfiRequest<'_>) -> R) -> R {
     let header_list = request.header_list.borrow();
-    let headers: Vec<FfiHeader<'_>> = header_list
-        .headers()
-        .iter()
-        .map(|header| FfiHeader {
-            name: Span::new(&header.name),
-            value: Span::new(&header.value),
-        })
-        .collect();
+    let headers = lend_header_list(&header_list);
     let url_list: Vec<RustUrl> = request.url_list.iter().map(RustUrl::from_url).collect();
     let redirect_chain: Vec<RustUrl> = request.redirect_chain.iter().map(RustUrl::from_url).collect();
     let origin = match &request.origin {
@@ -173,19 +167,10 @@ pub unsafe fn request_from_ffi<E: Embedder>(
     let url = |url: &RustUrl| unsafe { url.to_url() };
     // SAFETY: Guaranteed by the caller.
     let origin = |origin: *const FfiOrigin| unsafe { origin.as_ref() }.map(|origin| unsafe { origin.to_origin() });
-    let header_list = HeaderList::from(
-        request
-            .header_list
-            .as_slice()
-            .iter()
-            .map(|header| Header::new(header.name.as_slice(), header.value.as_slice()))
-            .collect::<Vec<_>>(),
-    );
-
     Request {
         method: request.method.as_slice().to_vec(),
         local_urls_only: request.local_urls_only,
-        header_list: Rc::new(RefCell::new(header_list)),
+        header_list: header_list_from_ffi(&request.header_list),
         unsafe_request: request.unsafe_request,
         body,
         client,
@@ -229,5 +214,115 @@ pub unsafe fn request_from_ffi<E: Embedder>(
         prevent_no_cache_cache_control_header_modification: request.prevent_no_cache_cache_control_header_modification,
         done: request.done,
         timing_allow_failed: request.timing_allow_failed,
+    }
+}
+
+/// A response, whose fields are lent. A field that is null or an enumeration value has a flag that says whether it is
+/// non-null. The body crosses next to it.
+#[repr(C)]
+pub struct FfiResponse<'a> {
+    pub r#type: ResponseType,
+    pub aborted: bool,
+    pub url_list: Span<'a, RustUrl>,
+    pub status: u16,
+    pub status_message: Span<'a, u8>,
+    pub header_list: Span<'a, FfiHeader<'a>>,
+    pub has_cache_state: bool,
+    pub cache_state: CacheState,
+    pub cors_exposed_header_name_list: Span<'a, Span<'a, u8>>,
+    pub range_requested: bool,
+    pub request_includes_credentials: bool,
+    pub timing_allow_passed: bool,
+    pub redirect_taint: RedirectTaint,
+    pub has_network_error_message: bool,
+    /// UTF-8.
+    pub network_error_message: Span<'a, u8>,
+}
+
+fn lend_header_list(header_list: &HeaderList) -> Vec<FfiHeader<'_>> {
+    header_list
+        .headers()
+        .iter()
+        .map(|header| FfiHeader {
+            name: Span::new(&header.name),
+            value: Span::new(&header.value),
+        })
+        .collect()
+}
+
+fn header_list_from_ffi(header_list: &Span<'_, FfiHeader<'_>>) -> Rc<RefCell<HeaderList>> {
+    Rc::new(RefCell::new(HeaderList::from(
+        header_list
+            .as_slice()
+            .iter()
+            .map(|header| Header::new(header.name.as_slice(), header.value.as_slice()))
+            .collect::<Vec<_>>(),
+    )))
+}
+
+/// Calls `f` with the response lent, except for its body.
+pub fn lend_response<E: Embedder, R>(response: &Response<E>, f: impl FnOnce(&FfiResponse<'_>) -> R) -> R {
+    let header_list = response.header_list.borrow();
+    let headers = lend_header_list(&header_list);
+    let url_list: Vec<RustUrl> = response.url_list.iter().map(RustUrl::from_url).collect();
+    let cors_exposed_header_name_list: Vec<Span<'_, u8>> = response
+        .cors_exposed_header_name_list
+        .iter()
+        .map(|name| Span::new(name))
+        .collect();
+
+    f(&FfiResponse {
+        r#type: response.r#type,
+        aborted: response.aborted,
+        url_list: Span::new(&url_list),
+        status: response.status,
+        status_message: Span::new(&response.status_message),
+        header_list: Span::new(&headers),
+        has_cache_state: response.cache_state.is_some(),
+        cache_state: response.cache_state.unwrap_or(CacheState::Local),
+        cors_exposed_header_name_list: Span::new(&cors_exposed_header_name_list),
+        range_requested: response.range_requested,
+        request_includes_credentials: response.request_includes_credentials,
+        timing_allow_passed: response.timing_allow_passed,
+        redirect_taint: response.redirect_taint,
+        has_network_error_message: response.network_error_message.is_some(),
+        network_error_message: Span::new(response.network_error_message.as_deref().unwrap_or("").as_bytes()),
+    })
+}
+
+/// A response whose fields are copies of those of the lent response, with the body.
+///
+/// # Safety
+///
+/// What `response` lends must be live for the call: its spans, and the URLs they hold.
+pub unsafe fn response_from_ffi<E: Embedder>(response: &FfiResponse<'_>, body: Option<E::Body>) -> Response<E> {
+    Response {
+        r#type: response.r#type,
+        aborted: response.aborted,
+        // SAFETY: Guaranteed by the caller.
+        url_list: response
+            .url_list
+            .as_slice()
+            .iter()
+            .map(|url| unsafe { url.to_url() })
+            .collect(),
+        status: response.status,
+        status_message: response.status_message.as_slice().to_vec(),
+        header_list: header_list_from_ffi(&response.header_list),
+        body,
+        cache_state: response.has_cache_state.then_some(response.cache_state),
+        cors_exposed_header_name_list: response
+            .cors_exposed_header_name_list
+            .as_slice()
+            .iter()
+            .map(|name| name.as_slice().to_vec())
+            .collect(),
+        range_requested: response.range_requested,
+        request_includes_credentials: response.request_includes_credentials,
+        timing_allow_passed: response.timing_allow_passed,
+        redirect_taint: response.redirect_taint,
+        network_error_message: response.has_network_error_message.then(|| {
+            String::from_utf8(response.network_error_message.as_slice().to_vec()).expect("the message is UTF-8")
+        }),
     }
 }
