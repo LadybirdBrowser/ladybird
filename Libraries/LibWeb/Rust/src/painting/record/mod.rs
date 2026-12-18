@@ -67,8 +67,6 @@ pub struct RecordingOutput {
     /// The chunks of the display list in paint order: the canvas, recorded outside the walked scopes, the chunks of
     /// those, and the inspector's overlays.
     pub(crate) chunks: Arc<[Arc<order_tree::RecordedChunk>]>,
-    /// The display list's tape: its chunks one after another.
-    pub display_list: Arc<RecordedDisplayList>,
     /// The scopes the recording walked, with what each part of them recorded, which the next recording reuses its
     /// clean output by.
     pub(crate) recorded_root: Option<Arc<order_tree::RecordedScope>>,
@@ -99,6 +97,15 @@ pub struct RecordingOutput {
     pub async_scrolling_metadata: Option<libcompositing_rust::ipc_types::Compositing_AsyncScrollingMetadata>,
     /// Where the records of the tape come from, by their offsets in it, for a recording that notes it.
     pub(crate) record_notes: Option<Arc<crate::painting::display_list::recorder::RecordNotes>>,
+}
+
+impl RecordingOutput {
+    /// The display list's tape: its chunks one after another, each as the publication of the recording left it.
+    // NB: Nothing that runs each frame reads the list as one tape, so it is made when asked rather than kept beside the
+    //     chunks, which would hold every byte of the list twice for as long as the recording lives.
+    pub fn display_list(&self) -> RecordedDisplayList {
+        RecordedDisplayList::of_chunks(self.chunks.iter().map(|chunk| &**chunk.latest()))
+    }
 }
 
 pub(crate) struct RecordingResult {

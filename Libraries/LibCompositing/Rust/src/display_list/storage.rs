@@ -280,6 +280,21 @@ impl DisplayListStorage {
         )
     }
 
+    /// The list of a recording this process made of `chunks`, one after another, against `visual_context_tree`: the
+    /// list `recorded` makes of the tape of those chunks, without putting the tape together first.
+    pub fn recorded_chunks<'a>(
+        chunks: impl Iterator<Item = &'a Chunk>,
+        visual_context_tree: Arc<VisualContextTree>,
+    ) -> Arc<Self> {
+        Self::new(
+            chunks
+                .filter(|chunk| !chunk.runs.is_empty())
+                .map(|chunk| Arc::new(ListChunk::copied(&chunk.records, &chunk.runs, 0)))
+                .collect(),
+            Some(visual_context_tree),
+        )
+    }
+
     /// An empty list, recorded against a tree with no node but the visual viewport.
     pub fn empty() -> Arc<Self> {
         Self::new(Vec::new(), Some(Arc::new(VisualContextTree::create_identity())))

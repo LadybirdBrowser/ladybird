@@ -159,8 +159,25 @@ pub struct RecordedDisplayList {
 
 impl RecordedDisplayList {
     /// The tape that holds `chunks` one after another, cut into them.
-    pub fn of_chunks<'a>(chunks: impl IntoIterator<Item = &'a Chunk>) -> Self {
-        let mut list = Self::default();
+    pub fn of_chunks<'a, I>(chunks: I) -> Self
+    where
+        I: IntoIterator<Item = &'a Chunk>,
+        I::IntoIter: Clone,
+    {
+        let chunks = chunks.into_iter();
+        // NB: The tape lives as long as its recording does, so it is allocated at its exact size rather than grown by
+        //     doubling, which would leave up to as much slack again in it.
+        let (byte_count, run_count, chunk_count) = chunks
+            .clone()
+            .filter(|chunk| !chunk.records.is_empty())
+            .fold((0, 0, 0), |(bytes, runs, count), chunk| {
+                (bytes + chunk.records.len(), runs + chunk.runs.len(), count + 1)
+            });
+        let mut list = Self {
+            bytes: Vec::with_capacity(byte_count),
+            command_runs: Vec::with_capacity(run_count),
+            chunks: Vec::with_capacity(chunk_count),
+        };
         for chunk in chunks {
             if chunk.records.is_empty() {
                 continue;

@@ -358,7 +358,7 @@ pub unsafe extern "C" fn render_state_rasterize_last_recording(
     rasterize(
         &poster,
         token,
-        &recording.display_list,
+        &recording.display_list(),
         tree,
         Vec::new(),
         recording.root_group_color,

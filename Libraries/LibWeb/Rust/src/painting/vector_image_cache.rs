@@ -134,7 +134,7 @@ pub unsafe extern "C" fn render_state_keep_last_recording_as_vector_image(
     let vector_image = crate::painting::ffi::read_arena(host, read, viewport_size, |arena, viewport_size| {
         let recording = arena.paint_state().last_recording.clone()?;
         Some(VectorImageRecords::recorded(
-            &recording.display_list,
+            &recording.display_list(),
             &recording.resources,
             viewport_size,
         ))

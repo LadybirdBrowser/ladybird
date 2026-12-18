@@ -320,8 +320,9 @@ pub unsafe extern "C" fn painting_dump(
         crate::painting::ffi::read_arena(host, read, (), |arena, ()| arena.paint_state().last_recording.clone())
             .expect("the dump records the document first");
     // The dump shows the tape as the compositor replays it, with the records of the SVG images it draws.
+    let tape = recording.display_list();
     let display_list = DisplayListStorage::recorded(
-        &display_list_holding_vector_image_records(&recording.display_list, &recording.resources.vector_images),
+        &display_list_holding_vector_image_records(&tape, &recording.resources.vector_images),
         recording
             .visual_context_tree
             .clone()
@@ -338,7 +339,7 @@ pub unsafe extern "C" fn painting_dump(
     };
     let record_notes = (options.owners || options.text).then(|| {
         let record_notes = recording.record_notes.clone().unwrap_or_default();
-        record_notes_in_tape_order(&recording.display_list, &record_notes)
+        record_notes_in_tape_order(&tape, &record_notes)
     });
     let owner_labels = record_notes
         .as_ref()

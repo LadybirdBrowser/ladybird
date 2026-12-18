@@ -58,27 +58,18 @@ pub(crate) fn render_vector_images(
 }
 
 /// Patches the placeholders of SVG images in `output` with the ids of `vector_images`, one for each image: finishes
-/// every chunk of the recording that draws one, and the display list's tape with it.
+/// every chunk of the recording that draws one.
 fn patch_vector_image_placeholders(output: &mut RecordingOutput, vector_images: &[Arc<VectorImageRecords>]) {
     let id_field_offset = std::mem::offset_of!(PaintVectorImage, vector_image_id);
-    let chunks = Arc::clone(&output.chunks);
-    let display_list = Arc::make_mut(&mut output.display_list);
-    debug_assert_eq!(
-        chunks.len(),
-        display_list.chunks.len(),
-        "a tape holds one chunk for each of the list's"
-    );
-    let mut chunk_start = 0;
-    for (index, chunk) in chunks.iter().enumerate() {
-        let chunk_end = display_list.chunks[index].byte_end as usize;
-        let records = chunk_start..chunk_end;
-        chunk_start = chunk_end;
+    for chunk in output.chunks.iter() {
         if !chunk.draws_vector_image_placeholders() || chunk.finished().is_some() {
             continue;
         }
+        let recorded = chunk.recorded();
+        let mut records = recorded.records.clone();
         let mut patch_offsets = Vec::new();
         crate::painting::display_list::nested_records::for_each_command_including_nested(
-            &display_list.bytes[records.clone()],
+            &records,
             &mut |command_type, payload_offset, payload| {
                 if command_type != DisplayListCommandType::PaintVectorImage {
                     return;
@@ -87,22 +78,21 @@ fn patch_vector_image_placeholders(output: &mut RecordingOutput, vector_images: 
                     crate::painting::display_list::builder::read_command::<PaintVectorImage>(payload).vector_image_id;
                 if is_vector_image_placeholder(id) {
                     patch_offsets.push((
-                        records.start + payload_offset + id_field_offset,
+                        payload_offset + id_field_offset,
                         vector_images[vector_image_placeholder_index(id)].id(),
                     ));
                 }
             },
         );
         for &(offset, resolved_id) in &patch_offsets {
-            display_list.bytes[offset..offset + std::mem::size_of::<u64>()]
+            records[offset..offset + std::mem::size_of::<u64>()]
                 .copy_from_slice(&DisplayListResourceId(resolved_id).0.to_ne_bytes());
         }
-        let finished = chunk.finish(Chunk::named(
-            display_list.bytes[records].to_vec(),
-            chunk.recorded().runs.clone(),
-        ));
-        display_list.chunks[index].id = finished.id;
+        chunk.finish(Chunk::named(records, recorded.runs.clone()));
     }
+    // A recording that patched placeholders draws a display list of its own, never the one published last, even where
+    // it copied every chunk of that one.
+    output.chunks = output.chunks.iter().cloned().collect();
 }
 
 /// Publishes a pending recording from the document: hands its resources to the host and takes
@@ -208,16 +198,19 @@ fn drawn_vector_image_ids(
         return drawn;
     }
     let mut drawn_ids = std::collections::HashSet::new();
-    crate::painting::display_list::nested_records::for_each_command_including_nested(
-        &output.display_list.bytes,
-        &mut |command_type, _, payload| {
-            if command_type == DisplayListCommandType::PaintVectorImage {
-                drawn_ids.insert(
-                    crate::painting::display_list::builder::read_command::<PaintVectorImage>(payload).vector_image_id,
-                );
-            }
-        },
-    );
+    for chunk in output.chunks.iter() {
+        crate::painting::display_list::nested_records::for_each_command_including_nested(
+            &chunk.latest().records,
+            &mut |command_type, _, payload| {
+                if command_type == DisplayListCommandType::PaintVectorImage {
+                    drawn_ids.insert(
+                        crate::painting::display_list::builder::read_command::<PaintVectorImage>(payload)
+                            .vector_image_id,
+                    );
+                }
+            },
+        );
+    }
     for &(request, id) in carried {
         if drawn_ids.contains(&DisplayListResourceId(id))
             && !drawn.iter().any(|(drawn_request, _)| *drawn_request == request)
@@ -264,7 +257,9 @@ fn publish_resources(
     }
     // What the recording copied from the one it read paint commands from draws what that one drew.
     if let Some(source) = recorder.published_recording.as_deref() {
-        display_list_resources.complete_from(&summary_of(&output.display_list), &source.resources);
+        for chunk in output.chunks.iter() {
+            display_list_resources.complete_from(&summary_of(chunk.latest()), &source.resources);
+        }
     }
     output.resources = display_list_resources;
     // A recording whose chunks and spaces are those of the one published last draws the images at the scales that one
@@ -289,7 +284,7 @@ fn publish_resources(
     output.vector_image_ids_by_request =
         drawn_vector_image_ids(&output, &vector_image_render_requests, &resolved_ids, published);
     output.is_identical_to_published_recording = recorder.published_recording.as_ref().is_some_and(|source| {
-        Arc::ptr_eq(&output.display_list, &source.display_list)
+        Arc::ptr_eq(&output.chunks, &source.chunks)
             && output.hit_test_items_stamp == source.hit_test_items_stamp
             && output.recorded_structural_epoch == source.recorded_structural_epoch
             && output.wheel_event_listener_state_generation == source.wheel_event_listener_state_generation

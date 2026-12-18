@@ -954,6 +954,7 @@ pub unsafe extern "C" fn render_state_snapshot_element(
         (pending, recorder)
     });
     let output = crate::painting::record::publish::publish_to_host(pending, &recorder, &main_thread, &publish);
+    let display_list = output.display_list();
 
     let geometry = geometry_inside_context(&tree, &scroll_offsets, context);
     let border_box_in_raster = geometry
@@ -961,9 +962,8 @@ pub unsafe extern "C" fn render_state_snapshot_element(
         .bounds_in_root_of_rect_drawn_in(space, border_box)
         .filter(|rect| !rect.is_empty())
         .map_or(Reach::Nothing, Reach::Within);
-    let Reach::Within(bounds) =
-        bounds_of_runs_inside_context(&tree, &output.display_list.command_runs, context, &geometry)
-            .united(border_box_in_raster)
+    let Reach::Within(bounds) = bounds_of_runs_inside_context(&tree, &display_list.command_runs, context, &geometry)
+        .united(border_box_in_raster)
     else {
         return RasterizationOutcome::NotRasterized;
     };
@@ -1016,7 +1016,7 @@ pub unsafe extern "C" fn render_state_snapshot_element(
     let outcome = crate::painting::rasterize::rasterize(
         &poster,
         token,
-        &output.display_list,
+        &display_list,
         tree,
         scroll_offsets,
         libgfx_rust::Color::TRANSPARENT,
