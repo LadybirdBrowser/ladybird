@@ -28,7 +28,9 @@ int return_code_for_errors()
 
 }
 
-int main(int argc, char** argv)
+// NB: A process that is made as a copy of another gets a new value to guard its stack with, while this is running.
+//     See Core::Zygote::serve_if_started_as_zygote().
+NO_STACK_PROTECTOR int main(int argc, char** argv)
 {
     tzset();
 

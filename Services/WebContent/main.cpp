@@ -185,7 +185,7 @@ struct ProcessState {
 //     stays on the stack for the life of the process, below every collection. A collection from the outermost turn of
 //     the event loop takes no roots from the stack, so no frame that is still on the stack then may hold the only
 //     reference to a cell. Keep ladybird_main() down to what has to outlive the event loop, and never a cell.
-NEVER_INLINE static ErrorOr<ProcessState> initialize_process(Main::Arguments arguments)
+NEVER_INLINE NO_STACK_PROTECTOR static ErrorOr<ProcessState> initialize_process(Main::Arguments arguments)
 {
     WebView::platform_init();
 
@@ -394,7 +394,8 @@ NEVER_INLINE static ErrorOr<ProcessState> initialize_process(Main::Arguments arg
     return ProcessState { move(webcontent_client), move(stats_log) };
 }
 
-ErrorOr<int> ladybird_main(Main::Arguments arguments)
+// NB: NO_STACK_PROTECTOR, as is initialize_process(): see Core::Zygote::serve_if_started_as_zygote().
+NO_STACK_PROTECTOR ErrorOr<int> ladybird_main(Main::Arguments arguments)
 {
 #if !defined(AK_OS_WINDOWS)
     MUST(Core::System::signal(SIGPIPE, SIG_IGN));

@@ -49,6 +49,8 @@ public:
     // In a process that was started on its own, this returns at once. In a zygote, it returns once in every copy, with
     // the handles of that copy in place for take_inherited_handle() and take_inherited_socket().
     // A zygote first does `work_worth_doing_only_to_share`: what a process on its own does later, or on another thread.
+    // NB: A copy gets a new value to guard its stack with, so this has to be called from main(), through functions
+    //     that are all NO_STACK_PROTECTOR: one that is not would find the value changed when it returns.
     enum class StartedFrom : u8 {
         Executable,
         Zygote,
