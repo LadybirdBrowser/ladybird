@@ -196,7 +196,9 @@ function navigate_frame() { frame.srcdoc = frame.getAttribute("srcdoc") + "<!-- 
     VERIFY(!hovered_url.has_value());
 
     view->load_html(R"~~~(<!DOCTYPE html>
-<iframe style="position:fixed;inset:0;border:0" srcdoc="
+<style>iframe:hover { background: red; }</style>
+<a href="https://example.org/parent" onmousemove="document.title = 'over parent link'" style="position:fixed;left:500px;top:0;width:300px;height:150px">Parent</a>
+<iframe id="frame" style="position:fixed;inset:0;border:0" srcdoc="
     <a href='https://example.org/child' style='position:fixed;inset:0'>Link</a>
     <script>
         const link = document.querySelector('a');
@@ -208,21 +210,53 @@ function navigate_frame() { frame.srcdoc = frame.getAttribute("srcdoc") + "<!-- 
             event.preventDefault();
             this.style.display = 'none';
         };
+        // Let the parent's render clock report the view exit while the child is still handling it.
+        link.addEventListener('mouseout', () => {
+            const end = performance.now() + 80;
+            while (performance.now() < end) {}
+        }, { once: true });
         link.onmouseout = () => {
             requestAnimationFrame(() => parent.document.title = 'left child link');
         };
     </script>"></iframe>)~~~"sv);
     Core::EventLoop::current().spin_until([&]() { return loads_finished >= 6; });
-    move_mouse_to(*view, { 20, 20 });
-    Core::EventLoop::current().spin_until([&]() { return last_title == "over child link"sv; });
-    VERIFY(hovered_url.has_value());
-    VERIFY(hovered_url->serialize() == "https://example.org/child"sv);
+    auto hover_child_link = [&](Web::DevicePixelPoint position) {
+        move_mouse_to(*view, position);
+        Core::EventLoop::current().spin_until([&]() { return last_title == "over child link"sv; });
+        VERIFY(hovered_url.has_value());
+        VERIFY(hovered_url->serialize() == "https://example.org/child"sv);
+    };
 
+    hover_child_link({ 20, 20 });
+    leave_view(*view);
+    Core::EventLoop::current().spin_until([&]() { return last_title == "left child link"sv; });
+    EXPECT(!hovered_url.has_value());
+
+    hover_child_link({ 20, 20 });
+    move_mouse_to(*view, { 600, 500 });
+    Core::EventLoop::current().spin_until([&]() { return last_title == "left child link"sv; });
+    EXPECT(!hovered_url.has_value());
+
+    move_mouse_to(*view, { 600, 20 });
+    Core::EventLoop::current().spin_until([&]() {
+        return last_title == "over parent link"sv && hovered_url.has_value() && hovered_url->serialize() == "https://example.org/parent"sv;
+    });
+    view->run_javascript(R"~~~(
+        frame.contentDocument.querySelector("a").onmouseover = () => {
+            requestAnimationFrame(() => document.title = "frame under pointer");
+        };
+        frame.style.left = "500px";
+    )~~~"_string);
+    Core::EventLoop::current().spin_until([&]() { return last_title == "frame under pointer"sv; });
+    EXPECT(hovered_url.has_value() && hovered_url->serialize() == "https://example.org/child"sv);
+
+    Web::DevicePixelPoint click_position { 520, 20 };
+    hover_child_link(click_position);
     for (auto type : { Web::MouseEvent::Type::MouseDown, Web::MouseEvent::Type::MouseUp }) {
         view->enqueue_input_event(Web::MouseEvent {
             .type = type,
-            .position = { 20, 20 },
-            .screen_position = { 20, 20 },
+            .position = click_position,
+            .screen_position = click_position,
             .button = Web::UIEvents::MouseButton::Primary,
             .buttons = type == Web::MouseEvent::Type::MouseDown ? Web::UIEvents::MouseButton::Primary : Web::UIEvents::MouseButton::None,
             .click_count = type == Web::MouseEvent::Type::MouseDown ? 1 : 0,

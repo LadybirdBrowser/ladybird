@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<div style="position: fixed; inset: 0"></div>
+<iframe style="position: fixed; inset: 0; border: 0" srcdoc="<a href='https://example.org/link' style='position: fixed; inset: 0'>Link</a>"></iframe>
+<script>
+    asyncTest(async done => {
+        const iframe = document.querySelector("iframe");
+        await srcdocLoaded(iframe);
+        let leaves = 0;
+        iframe.contentDocument.querySelector("a").addEventListener("mouseleave", () => ++leaves);
+        internals.queueMouseMove(400, 30);
+        await twoFramesLanded();
+        internals.queueMouseMove(30, 30);
+        await twoFramesLanded();
+        println("Inside the iframe: " + internals.hoveredLink());
+        iframe.style.left = "450px";
+        await twoFramesLanded();
+        await twoFramesLanded();
+        println("After the iframe moved: " + internals.hoveredLink());
+        println("Leaves: " + leaves);
+        done();
+    });
+</script>
