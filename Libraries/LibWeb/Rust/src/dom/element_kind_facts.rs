@@ -135,7 +135,7 @@ const LISTED_CLASSES: &[(NodeClassId, ClassFacts)] = &[
     ),
     (
         NodeClassId::HTMLImageElement,
-        ClassFacts::adjustment(DISALLOW_DISPLAY_CONTENTS),
+        ClassFacts::of(DISALLOW_DISPLAY_CONTENTS, construction::IS_HTML_IMAGE_ELEMENT),
     ),
     (
         NodeClassId::HTMLInputElement,

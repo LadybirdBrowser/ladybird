@@ -1186,7 +1186,14 @@ impl<'a> Planner<'a> {
 
     /// Lists what the commit does for `node`, the principal box of `element` the walk just placed, with `record`, whose
     /// facts are `style_facts`: see [`CommitLists`].
-    fn list_element_row(&mut self, node: NodeSlotId, element: StyleNodeID, record: u64, style_facts: u32) {
+    fn list_element_row(
+        &mut self,
+        node: NodeSlotId,
+        element: StyleNodeID,
+        record: u64,
+        style_facts: u32,
+        construction_facts: u32,
+    ) {
         use crate::layout::layout_node_arena::{
             OwedImageResources, planned_element_row_notes_its_style, planned_style_may_have_facts,
         };
@@ -1197,13 +1204,28 @@ impl<'a> Planner<'a> {
             self.answered_marks.push(element);
         }
         let stamped_by_builder = facts & box_fact::STAMPED_BY_BUILDER != 0;
-        self.owed_images.push((
-            slot,
-            OwedImageResources::StyleResources {
-                owns_content_replacement_image: stamped_by_builder
-                    && facts & box_fact::OWNS_CONTENT_REPLACEMENT_IMAGE != 0,
-            },
-        ));
+        // A row stamped with the element's own style starts with no images
+        // to clear. Only ask the host to visit it if it has images to load
+        // or takes paint facts from its element. An img may have a map even
+        // when it gets an ordinary box for its alt text. Leave viewport
+        // propagation and boxes stamped by the builder to the finished build.
+        if stamped_by_builder
+            || construction_facts
+                & (element_construction_fact::IS_HTML_IMAGE_ELEMENT
+                    | element_construction_fact::IS_DOCUMENT_ELEMENT
+                    | element_construction_fact::IS_BODY)
+                != 0
+            || node_facts::kind_takes_paint_facts_from_element(planned.kind())
+            || self.engine.style_record_holds_image_values(record)
+        {
+            self.owed_images.push((
+                slot,
+                OwedImageResources::StyleResources {
+                    owns_content_replacement_image: stamped_by_builder
+                        && facts & box_fact::OWNS_CONTENT_REPLACEMENT_IMAGE != 0,
+                },
+            ));
+        }
         let mut one_by_one = self.placed_row_is_committed_one_by_one(planned)
             || stamped_by_builder
             || facts & box_fact::HOLDS_HIGHLIGHT_STYLE != 0
@@ -2479,7 +2501,7 @@ impl<'a> Planner<'a> {
         } else {
             self.place(parent, node, is_inline_outside, ChildPosition::Append);
         }
-        self.list_element_row(node, element, record, style_facts);
+        self.list_element_row(node, element, record, style_facts, construction_facts);
         if let Some(wrapper) = table_wrapper {
             self.tree.note_table_wrapper(wrapper, node);
         }
