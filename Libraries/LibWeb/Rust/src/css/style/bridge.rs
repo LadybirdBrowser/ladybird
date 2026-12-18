@@ -828,6 +828,7 @@ pub mod element_construction_fact {
     /// A select element that renders as a drop-down box, rather than as a list box.
     pub const IS_DROP_DOWN_SELECT_ELEMENT: u32 = 1 << 21;
     pub const IS_SVG_MARKER_ELEMENT: u32 = 1 << 22;
+    pub const IS_HTML_IMAGE_ELEMENT: u32 = 1 << 23;
 }
 
 /// Which principal box an element asks for before its computed style has a say. The element's own
