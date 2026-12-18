@@ -68,6 +68,8 @@ impl VectorImageRecords {
         if records_blend_with_content_painted_before_them(&records) {
             records = records_in_isolated_group(&records, viewport_size);
         }
+        // The records live as long as the image does, and were reserved for every image they might name.
+        records.shrink_to_fit();
         let mut drawn = DisplayListResources::default();
         drawn.include_fonts_and_image_frames(&resources.with_vector_image_resources());
         Arc::new(Self {
@@ -396,6 +398,8 @@ pub(crate) fn chunk_holding_vector_image_records(
             ..*run
         });
     }
+    // The chunk is kept for as long as the compositor keeps it, and its bytes grew by doubling as images were taken in.
+    bytes.shrink_to_fit();
     Chunk::named(bytes, runs)
 }
 
