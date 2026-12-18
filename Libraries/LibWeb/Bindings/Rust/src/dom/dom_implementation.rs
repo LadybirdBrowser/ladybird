@@ -11,16 +11,15 @@
 use core::ffi::c_void;
 
 use ak::Utf16String;
-use libjs_rust::api::{Trace, Utf16View};
+use libjs_rust::api::{Trace, Utf16View, Vm};
 use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::node_class::NodeClassId;
 
 use super::document::{CppDocument, DOMStringOrElementCreationOptions, ElementCreationOptions, create_element_ns};
 use super::node::node_of;
 use crate::bindings::conversions::CppInterface;
-use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::dom_node::{DomNode, HTMLElementLocalName, check_validity, create_an_html_element, dom_exception};
-use crate::bindings::interface::{Wrappable, allocate, cell_into_abi};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{MustNotThrow, WebIdlResult};
 use crate::trusted_types::trusted_type_policy_factory::{HTML_NAMESPACE, SVG_NAMESPACE};
@@ -38,13 +37,6 @@ pub(crate) struct DOMImplementation {
 
 impl Wrappable for DOMImplementation {}
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_dom_implementation_create(document: &LentCppCell<cpp_class::Document>) -> *mut c_void {
-    let vm = document.vm();
-    let associated_document = CppDocument::from_lent(document);
-    cell_into_abi(allocate(vm, |_| DOMImplementation { associated_document }))
-}
-
 /// https://dom.spec.whatwg.org/#concept-node-append
 fn append(cx: &BrandedCallContext<'_>, node: DomNode, parent: DomNode) -> WebIdlResult<()> {
     // To append a node node to a node parent: pre-insert node into parent before null.
@@ -52,6 +44,10 @@ fn append(cx: &BrandedCallContext<'_>, node: DomNode, parent: DomNode) -> WebIdl
 }
 
 impl DOMImplementation {
+    pub(crate) fn create(vm: &Vm, associated_document: CppDocument) -> Ref<Self> {
+        allocate(vm, |_| DOMImplementation { associated_document })
+    }
+
     /// https://dom.spec.whatwg.org/#dom-domimplementation-createdocumenttype
     pub(crate) fn create_document_type(
         &self,

@@ -5,7 +5,6 @@
  */
 
 #include <AK/Utf16String.h>
-#include <LibWeb/CSS/StyleSheetList.h>
 #include <LibWeb/DOM/BindingsGlue.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
@@ -33,7 +32,6 @@ enum class NodeElement : u8 {
 // The objects of a node that web_dom_node_object() reads.
 enum class NodeObject : u8 {
     CustomElementRegistry,
-    StyleSheets,
     Labels,
     CustomStateSet,
 };
@@ -74,10 +72,6 @@ void* web_dom_node_object(Node* node, NodeObject which)
     switch (which) {
     case NodeObject::CustomElementRegistry:
         return HTML::look_up_a_custom_element_registry(*node).ptr();
-    case NodeObject::StyleSheets:
-        if (auto* document = as_if<Document>(*node))
-            return Bindings::style_sheets(*document).ptr();
-        return Bindings::style_sheets(as<ShadowRoot>(*node)).ptr();
     case NodeObject::Labels:
         return as<HTML::HTMLElement>(*node).labels().ptr();
     case NodeObject::CustomStateSet:

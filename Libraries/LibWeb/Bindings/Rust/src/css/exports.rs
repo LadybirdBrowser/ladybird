@@ -48,7 +48,6 @@ use super::media_list::MediaList;
 use super::media_query_list::MediaQueryList;
 use super::style_property_map::StylePropertyMap;
 use super::style_property_map_read_only::StylePropertyMapReadOnly;
-use super::style_sheet_list::StyleSheetList;
 use super::visual_viewport::VisualViewport;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class, vm_of_cell};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
@@ -518,14 +517,6 @@ pub unsafe extern "C" fn web_css_style_sheet_create(
 pub extern "C" fn web_css_style_sheet_state(sheet: &InterfaceCell) -> *mut c_void {
     let sheet: Ref<CSSStyleSheet> = sheet.object();
     sheet.state_cell().as_ptr()
-}
-
-/// A new StyleSheetList of the sheets of `node`, a Document or ShadowRoot.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_css_style_sheet_list_create(node: &LentCppCell<cpp_class::Node>) -> *mut c_void {
-    let vm = node.vm();
-    let node = CppCell::from_lent(node);
-    cell_into_abi(allocate(vm, |_| StyleSheetList::new(node)))
 }
 
 /// A new VisualViewport of the document.

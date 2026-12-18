@@ -15,10 +15,11 @@
 //! top_layer.rs), the lists of pending fullscreen events of documents (see fullscreen.rs), and the constraint
 //! validation state of submittable elements (see html/constraint_validation.rs), the submission value and the state of
 //! form-associated custom elements (see html/form_associated_custom_element.rs), the attached internals of custom
-//! elements, the DOMTokenLists of the reflected IDL attributes of elements (see html/reflected_token_lists.rs), the
-//! state of SVG script elements and the scripts that documents are going to execute (see html/script.rs), and the lists
-//! of speculative fetch URLs of documents (see html/speculative_html_parser.rs). Most nodes have none of these, so a
-//! node spends no more than the one pointer of its rare data on them.
+//! elements, the DOMTokenLists of the reflected IDL attributes of elements (see html/reflected_token_lists.rs) and the
+//! objects that nodes keep once they made them, such as those of [SameObject] attributes (see
+//! svg/reflected_objects.rs), the state of SVG script elements and the scripts that documents are going to execute (see
+//! html/script.rs), and the lists of speculative fetch URLs of documents (see html/speculative_html_parser.rs). Most
+//! nodes have none of these, so a node spends no more than the one pointer of its rare data on them.
 //!
 //! Only Rust reads and writes the extras, and frees them as C++ destroys the rare data, which happens as the node is
 //! destroyed, never in a finalizer.
@@ -123,8 +124,8 @@ pub(crate) struct RarerExtras {
     pub(crate) attached_internals: WrappableMember,
     /// The radio button groups of a form, document or shadow root.
     pub(crate) radio_button_groups: RadioButtonGroupsField,
-    /// The DOMTokenLists of the reflected IDL attributes of an element, and the objects of the reflecting IDL
-    /// attributes of an SVG element.
+    /// The DOMTokenLists of the reflected IDL attributes of an element, the objects of the reflecting IDL attributes
+    /// of an SVG element, and the objects a node keeps once it made them, see svg/reflected_objects.rs.
     pub(crate) reflected_objects: ReflectedObjectsField,
     /// The fields of a date and time input.
     pub(crate) date_time_fields: DateTimeFieldsField,

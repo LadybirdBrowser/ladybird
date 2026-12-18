@@ -12,12 +12,13 @@ use core::ffi::c_void;
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{MarkedVec, Vm};
 use libweb_rust::dom::bindings::{
-    self as dom_bindings, ChildCollection, CollectionRecipe, HookException, OnMainThread,
+    self as dom_bindings, ChildCollection, CollectionRecipe, HookException, KeptObject, OnMainThread,
 };
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::dom_node::{DomNode, discard_hook_exception, hook_exception};
-use crate::bindings::interface::{Interface, Ref, cell_from_abi};
+use crate::bindings::cpp_cell::CppCell;
+use crate::bindings::dom_node::{DomNode, discard_hook_exception, hook_exception, kept_object};
+use crate::bindings::interface::{Interface, Ref, allocate, cell_from_abi};
 use crate::bindings::world::{self, BrandedCallContext, ToWorldValue, on_main_thread};
 use crate::css::style_sheet_list::StyleSheetList;
 use crate::dom::collection::{new_collection, nodes_of};
@@ -40,9 +41,8 @@ enum NodeElement {
 #[repr(u8)]
 pub(crate) enum NodeObject {
     CustomElementRegistry = 0,
-    StyleSheets = 1,
-    Labels = 2,
-    CustomStateSet = 3,
+    Labels = 1,
+    CustomStateSet = 2,
 }
 
 unsafe extern "C" {
@@ -121,11 +121,11 @@ pub(crate) fn custom_element_registry(
 }
 
 /// https://drafts.csswg.org/cssom/#dom-documentorshadowroot-stylesheets
-pub(crate) fn style_sheets(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<StyleSheetList>> {
-    // SAFETY: The node is a live document or shadow root, which keeps its StyleSheetList.
-    let style_sheets = unsafe { web_dom_node_object(this.as_ptr(), NodeObject::StyleSheets) };
-    // SAFETY: LibWeb returns the cell of a live StyleSheetList.
-    Ok(unsafe { cell_from_abi(style_sheets) })
+pub(crate) fn style_sheets(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<StyleSheetList>> {
+    Ok(kept_object(this, cx, KeptObject::StyleSheets, |vm| {
+        // SAFETY: The node is a live document or shadow root.
+        allocate(vm, |_| StyleSheetList::new(unsafe { CppCell::from_raw(this.as_ptr()) }))
+    }))
 }
 
 /// The states set of the element, which LibWeb makes on first use.

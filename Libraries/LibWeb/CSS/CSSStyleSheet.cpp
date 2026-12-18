@@ -14,7 +14,6 @@
 #include <LibWeb/CSS/CSSStyleSheet.h>
 #include <LibWeb/CSS/StyleScope.h>
 #include <LibWeb/CSS/StyleSheetImport.h>
-#include <LibWeb/CSS/StyleSheetList.h>
 #include <LibWeb/CSS/StyleSheetState.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
@@ -62,7 +61,6 @@ GC_DEFINE_ALLOCATOR(StyleSheetStateCell);
 extern "C" {
 void* web_css_style_sheet_create(void* state, Parser::ValueParserFFI::NativeStyleSheet const* native);
 void* web_css_style_sheet_state(void* sheet);
-void* web_css_style_sheet_list_create(void* node);
 }
 
 // NB: What the implementation of the sheets in Rust asks of the C++ code of LibWeb.
@@ -107,12 +105,6 @@ StyleSheetState& CSSStyleSheet::state() const
 void CSSStyleSheet::update_owner_chain()
 {
     state_cell_of(web_css_style_sheet_state(this)).update_owner_chain();
-}
-
-GC::Ref<StyleSheetList> StyleSheetList::create(DOM::Node& document_or_shadow_root)
-{
-    auto* list = web_css_style_sheet_list_create(static_cast<GC::Cell*>(&document_or_shadow_root));
-    return *static_cast<StyleSheetList*>(list);
 }
 
 void* web_css_style_sheet_construct(void* document, bool has_base_url, FlatPtr base_url, void* media_list, FlatPtr media_text, bool disabled)

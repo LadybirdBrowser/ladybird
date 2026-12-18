@@ -19,8 +19,8 @@ use libjs_rust::api::{
     log_exception_if_enabled, wrappable_of,
 };
 use libweb_rust::dom::bindings::{
-    self as dom_bindings, CollectionFilter, HookException, NodeOrString, NodeOrStringKind, NodesOrStringsMethod,
-    PreInsertValidity,
+    self as dom_bindings, CollectionFilter, HookException, KeptObject, NodeOrString, NodeOrStringKind,
+    NodesOrStringsMethod, PreInsertValidity,
 };
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::{NodeClass, NodeClassId, NodeSubclass, node_classes};
@@ -30,7 +30,7 @@ use crate::bindings::conversions::{CppInterface, ToJs};
 use crate::bindings::cpp_cell::vm_of_cell;
 use crate::bindings::global_object::realm_window_associated_document;
 use crate::bindings::interface::{
-    ConstructedCppObject, Interface, Ref, SecurityCheckType, cell_from_abi, perform_a_security_check,
+    ConstructedCppObject, Interface, Ref, SecurityCheckType, cell_from_abi, cell_into_abi, perform_a_security_check,
 };
 use crate::bindings::pending_exception::take_pending_exception;
 use crate::bindings::services::web_bindings_take_hook_exception;
@@ -227,6 +227,25 @@ pub(crate) fn kept_collection<T: Interface>(
     let collection = dom_bindings::kept_collection(cx, this.cell(), filter);
     // SAFETY: The node keeps the cell of the collection alive.
     unsafe { cell_from_abi(collection.as_ptr()) }
+}
+
+/// The object of `this` that `which` names, which `create` makes the first time it is asked for, and which `this` keeps
+/// and so returns each time, as the attributes with the [SameObject] extended attribute do. `T` must be the interface
+/// of the objects that `which` names.
+pub(crate) fn kept_object<T: Interface>(
+    this: &DomNode,
+    cx: &BrandedCallContext<'_>,
+    which: KeptObject,
+    create: impl FnOnce(&Vm) -> Ref<T>,
+) -> Ref<T> {
+    // SAFETY: `create` makes an object of the interface of the objects that `which` names.
+    let object = unsafe {
+        dom_bindings::kept_object(cx, this.cell(), which, || {
+            NonNull::new(cell_into_abi(create(cx.vm()))).expect("an object has a cell")
+        })
+    };
+    // SAFETY: The node keeps the cell of the object alive.
+    unsafe { cell_from_abi(object.as_ptr()) }
 }
 
 /// The wrapper of the Bindings::Wrappable whose cell starts at `wrappable` in the wrapper world of the realm of the
