@@ -280,6 +280,7 @@ static bool is_remote_address_meeting_local_row(AutocompleteSuggestion const& on
 static void merge_suggestion(AutocompleteSuggestion& existing, SuggestionDestination& existing_destination, AutocompleteSuggestion suggestion, SuggestionDestination destination)
 {
     auto is_verbatim = existing.is_verbatim || suggestion.is_verbatim;
+    auto is_visited_host = existing.is_visited_host || suggestion.is_visited_host;
     auto can_be_automatically_selected = existing.can_be_automatically_selected || suggestion.can_be_automatically_selected;
     auto can_be_inline_completed = existing.can_be_inline_completed || suggestion.can_be_inline_completed;
     auto match_relevance = max(existing.match_relevance, suggestion.match_relevance);
@@ -321,6 +322,7 @@ static void merge_suggestion(AutocompleteSuggestion& existing, SuggestionDestina
         existing.favicon_png = move(suggestion.favicon_png);
 
     existing.is_verbatim = is_verbatim;
+    existing.is_visited_host = is_visited_host;
     existing.can_be_automatically_selected = can_be_automatically_selected;
     existing.can_be_inline_completed = can_be_inline_completed;
     existing.relevance = relevance;
@@ -389,6 +391,8 @@ static bool is_remote_suggestion(AutocompleteSuggestion const& suggestion, Strin
 
 static bool suggestion_is_better(AutocompleteSuggestion const& left, AutocompleteSuggestion const& right)
 {
+    if (left.is_visited_host != right.is_visited_host)
+        return left.is_visited_host;
     if (left.relevance != right.relevance)
         return left.relevance > right.relevance;
     if (left.is_verbatim != right.is_verbatim)
@@ -410,7 +414,7 @@ static bool are_equivalent_origin_presentations(AutocompleteSuggestion const& le
     if (left.source == AutocompleteSuggestionSource::Search || right.source == AutocompleteSuggestionSource::Search)
         return false;
     // NB: The row for the text as typed goes to the host the user typed, so it is not folded into a row for another.
-    if (left.is_verbatim || right.is_verbatim)
+    if (left.is_verbatim || right.is_verbatim || left.is_visited_host || right.is_visited_host)
         return false;
     if (!is_origin_navigation(left) || !is_origin_navigation(right))
         return false;
@@ -482,6 +486,8 @@ static void coalesce_equivalent_origin_presentations(Vector<AutocompleteSuggesti
 
 static u8 short_query_origin_preference(AutocompleteSuggestion const& suggestion, size_t query_length)
 {
+    if (suggestion.is_visited_host)
+        return 4;
     if (suggestion.adaptive_relevance > 0 && suggestion.can_be_automatically_selected)
         return 3;
     if (suggestion.source == AutocompleteSuggestionSource::Bookmark

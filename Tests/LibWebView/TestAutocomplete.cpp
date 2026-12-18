@@ -10,6 +10,7 @@
 #include <LibRequests/Request.h>
 #include <LibRequests/RequestClient.h>
 #include <LibTest/TestCase.h>
+#include <LibURL/Parser.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/Autocomplete.h>
 #include <LibWebView/AutocompleteRanker.h>
@@ -280,9 +281,65 @@ TEST_CASE(autocomplete)
         Core::EventLoop::current().spin_until([&]() { return choose_search_engine_query_completed; });
     }
 
-    WebView::Application::settings().set_search_engine_settings({
-        .engine = WebView::Application::settings().find_search_engine_by_name("Google"sv),
-    });
+    {
+        auto history = WebView::HistoryStore::create();
+        WebView::Autocomplete autocomplete { *app, WebView::IsPrivate::No };
+        Vector<WebView::AutocompleteBookmark> bookmarks;
+        using Source = WebView::AutocompleteSuggestionSource;
+        auto check_default = [&](String query, StringView expected, Source action = Source::Search) {
+            bool completed = false;
+            autocomplete.on_autocomplete_query_complete = [&](auto, auto const& suggestions, WebView::AutocompleteResultKind kind) {
+                if (kind != WebView::AutocompleteResultKind::Final)
+                    return;
+                EXPECT_EQ(suggestions.first().text, expected);
+                EXPECT(suggestions.first().can_be_automatically_selected);
+                EXPECT(suggestions.contains([&](auto const& row) {
+                    if (action == Source::ChooseSearchEngine)
+                        return row.source == action && row.text == "about:settings#search"sv;
+                    return row.source == action && row.text == query;
+                }));
+                autocomplete.cancel_pending_query();
+                completed = true;
+            };
+            auto entries = history->autocomplete_entries(query);
+            auto rows = WebView::rank_history_suggestions(query, move(entries), 8);
+            rows.extend(WebView::rank_bookmark_suggestions(query, bookmarks, 8));
+            rows.extend(WebView::rank_engagement_suggestions(query, history->omnibox_engagements(query), 8));
+            autocomplete.query_autocomplete_engine(7, query, WebView::default_autocomplete_suggestion_limit, move(rows));
+            Core::EventLoop::current().spin_until([&] { return completed; });
+        };
+
+        history->record_visit(URL::Parser::basic_parse("http://db/"sv).value());
+        for (auto host : { "one"sv, "two"sv, "three"sv, "four"sv })
+            bookmarks.append({ .url = MUST(String::formatted("https://{}.example/", host)), .title = "db"_string, .folder = {}, .favicon_png = {} });
+        check_default("db"_string, "http://db/"sv, Source::ChooseSearchEngine);
+
+        WebView::Application::settings().set_search_engine_settings({
+            .engine = WebView::Application::settings().find_search_engine_by_name("Google"sv),
+        });
+        check_default("db"_string, "http://db/"sv);
+        bookmarks.clear();
+
+        history->record_visit(URL::Parser::basic_parse("https://zabbix.example/"sv).value(), "zabbix"_string);
+        check_default("zabbix"_string, "zabbix"sv);
+        history->record_visit(URL::Parser::basic_parse("http://zabbix/"sv).value());
+        check_default("zabbix"_string, "http://zabbix/"sv);
+        history->record_visit(URL::Parser::basic_parse("https://devbox:8443/docs?q=test"sv).value());
+        check_default("DevBox"_string, "https://devbox:8443/"sv);
+        bookmarks.append({ .url = "http://db/admin"_string, .title = "db"_string, .folder = {}, .favicon_png = {} });
+        check_default("db"_string, "http://db/"sv);
+        for (auto host : { "one"sv, "two"sv, "three"sv })
+            bookmarks.append({ .url = MUST(String::formatted("https://{}.example/", host)), .title = "db"_string, .folder = {}, .favicon_png = {} });
+        for (size_t i = 0; i < 2; ++i)
+            history->record_omnibox_engagement({ .input = "db"_string, .destination_kind = WebView::OmniboxDestinationKind::Search, .destination = "db tools"_string, .was_explicit = true });
+        check_default("db"_string, "http://db/"sv);
+        for (size_t i = 0; i < 4; ++i)
+            history->record_visit(URL::Parser::basic_parse("http://xn--bro-hoaa/"sv).value(), {}, UnixDateTime::now(), WebView::HistoryVisitTransition::Omnibox);
+        check_default("büro"_string, "büro"sv);
+        history->record_visit(URL::Parser::basic_parse("http://xn--bro-hoa/"sv).value());
+        check_default("büro"_string, "http://xn--bro-hoa/"sv);
+    }
+
     auto whitespace_query_completed = false;
     {
         WebView::Autocomplete autocomplete { *app, WebView::IsPrivate::No };
