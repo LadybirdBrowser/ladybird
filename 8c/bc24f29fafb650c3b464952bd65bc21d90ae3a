@@ -1,0 +1,7 @@
+Ladybird delivers the queued messages to both receivers before their
+disconnect events. Firefox’s Port.recvPortMessage and recvPortDisconnect
+dispatch those events to the receivers. Chromium’s GinPort dispatches
+messages until DispatchOnDisconnect closes the port. WebKit exposes both
+events through WebExtensionAPIPort.
+
+The comparison is based on reading the engine sources only.
