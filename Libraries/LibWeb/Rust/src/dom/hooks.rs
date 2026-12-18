@@ -2869,10 +2869,6 @@ pub enum ImageRequestStep {
     SharedResourceRequestForUrl,
     /// Removes the callbacks with the id of the number from the shared resource request.
     RemoveCallbacks,
-    /// Whether the shared resource request is fetching, as 1 or 0.
-    SharedResourceRequestIsFetching,
-    /// The image data of the shared resource request, or 0.
-    SharedResourceRequestImageData,
     /// Takes the resource from a navigation response that the img element was given, which its next request presents
     /// instead of fetching the image, or answers 0.
     TakeResourceFromNavigationResponse,

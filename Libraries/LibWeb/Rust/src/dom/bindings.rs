@@ -3637,6 +3637,12 @@ pub fn tab_index(cx: impl OnMainThread, this: &NodeCell) -> i32 {
     html_focus::tab_index(&main_thread, element)
 }
 
+/// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-complete
+pub fn image_complete(cx: impl OnMainThread, this: &NodeCell) -> bool {
+    let (mut main_thread, img) = main_thread_and_node(cx, this);
+    crate::html::image::complete(&mut main_thread, img)
+}
+
 /// https://html.spec.whatwg.org/multipage/interaction.html#dom-focus
 pub fn focus(cx: impl OnMainThread, this: &NodeCell, prevent_scroll: bool, focus_visible: Option<bool>) {
     let (mut main_thread, element) = main_thread_and_node(cx, this);
