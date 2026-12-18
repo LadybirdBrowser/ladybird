@@ -2417,6 +2417,20 @@ static void paint_menu_item(QStyleOptionMenuItem const& item, QPainter& painter,
     painter.restore();
 }
 
+static bool is_in_ladybird_menu(QMenu const& menu)
+{
+    if (menu.objectName() == "LadybirdMenu")
+        return true;
+
+    // The menu bar shares these submenus, so only a parent in the open Ladybird menu counts.
+    for (auto* object : menu.menuAction()->associatedObjects()) {
+        auto* parent = qobject_cast<QMenu*>(object);
+        if (parent && parent->isVisible() && is_in_ladybird_menu(*parent))
+            return true;
+    }
+    return false;
+}
+
 class ApplicationStyle final : public QProxyStyle {
 public:
     AK_ALLOC_WITH_KMALLOC;
@@ -2500,8 +2514,12 @@ public:
             return TOOLTIP_DELAY_MS;
         if (hint == SH_ToolTip_FallAsleepDelay)
             return TOOLTIP_GRACE_PERIOD_MS;
-        if (hint == SH_MenuBar_AltKeyNavigation && show_menu_bar_option_available() && widget && widget->objectName() == "LadybirdMenuBar")
-            return true;
+        if (hint == SH_MenuBar_AltKeyNavigation) {
+            if (auto const* menu = qobject_cast<QMenu const*>(widget); menu && is_in_ladybird_menu(*menu))
+                return false;
+            if (show_menu_bar_option_available() && widget && widget->objectName() == "LadybirdMenuBar")
+                return true;
+        }
         if (hint == SH_Menu_Scrollable && is<WidthLimitedMenu>(widget))
             return true;
         if (hint == SH_Menu_SubMenuPopupDelay || hint == SH_Menu_SubMenuSloppyCloseTimeout)
