@@ -724,11 +724,6 @@ void StyleSheetState::set_parent_css_style_sheet(StyleSheetState* parent)
 namespace Web {
 
 // NB: What the style elements ask of C++, see Rust/src/html/style_element.rs.
-bool DOM::RustFFI::web_html_style_element_document_is_temporary_for_fragment_parsing(DOM::Node* element)
-{
-    return element->document().is_temporary_document_for_fragment_parsing();
-}
-
 bool DOM::RustFFI::web_html_style_element_inline_behavior_is_blocked_by_csp(DOM::Node* element, size_t source_text)
 {
     using ContentSecurityPolicy::Directives::Directive;
