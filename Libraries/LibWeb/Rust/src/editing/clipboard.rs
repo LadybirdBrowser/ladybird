@@ -30,7 +30,7 @@ use crate::dom::range::{
 };
 use crate::dom::remove::remove;
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
-use crate::dom::strings::{BorrowedString, push_units, units_equal_ascii};
+use crate::dom::strings::{BorrowedString, push_units};
 use crate::dom::xml_serialization::xml_serialization_of_children;
 use crate::editing::algorithms::{
     BoundaryPoint, child_at_index, create_html_element, data_consists_of, has_class, has_local_name, is_br,
@@ -1716,7 +1716,7 @@ fn is_active_element(element: NodeRef) -> bool {
 fn is_unsafe_attribute(main_thread: &mut MainThread<'_>, element: NodeRef, attribute: &Attribute) -> bool {
     let name = attribute.name().parts().local_name().units();
     if (name.len() >= 2 && name.code_unit_at(0) == u16::from(b'o') && name.code_unit_at(1) == u16::from(b'n'))
-        || units_equal_ascii(name, "srcdoc")
+        || attribute.name().parts().local_name().raw_identity() == ak::fly_string_raw!("srcdoc")
     {
         return true;
     }

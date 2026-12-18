@@ -27,7 +27,7 @@ use crate::dom::rare_extras::{ensure_rare_extras, rare_extras};
 use crate::dom::remove::remove_all_children;
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
 use crate::dom::slots::set_uses_document_style_sheets;
-use crate::dom::strings::{BorrowedString, units_equal_ascii};
+use crate::dom::strings::BorrowedString;
 use crate::dom::trace::WrappableMember;
 use crate::editing::document_editing::WeakNode;
 use crate::html::body::changed_attribute_value;
@@ -79,13 +79,11 @@ enum Dimension {
 }
 
 impl Dimension {
-    fn of_attribute(local_name: Utf16StringUnits<'_>) -> Option<Self> {
-        if units_equal_ascii(local_name, "width") {
-            Some(Self::Width)
-        } else if units_equal_ascii(local_name, "height") {
-            Some(Self::Height)
-        } else {
-            None
+    fn of_attribute(local_name: usize) -> Option<Self> {
+        match local_name {
+            WIDTH => Some(Self::Width),
+            HEIGHT => Some(Self::Height),
+            _ => None,
         }
     }
 
@@ -511,8 +509,8 @@ pub(crate) fn attribute_change_steps(
     _old_value: Option<BorrowedString>,
     _value_changed: bool,
 ) {
-    let local_name = name.local_name().units();
-    if units_equal_ascii(local_name, "href") || units_equal_ascii(local_name, "xlink:href") {
+    let local_name = name.local_name().raw_identity();
+    if local_name == ak::fly_string_raw!("href") || local_name == ak::fly_string_raw!("xlink:href") {
         // AD-HOC: A disconnected use element processes the URL once it is inserted. By then, an instance is linked to
         //         its corresponding element, and cycle checks can see its enclosing instances.
         if !use_element.is_connected() {

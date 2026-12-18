@@ -15,7 +15,7 @@ use crate::dom::node_core::NodePointer;
 use crate::dom::node_ref::{NodeRef, RawNodeRef};
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::rooted_nodes::with_rooted_nodes;
-use crate::dom::strings::{BorrowedString, units_equal, units_equal_ascii};
+use crate::dom::strings::{BorrowedString, units_equal};
 use crate::editing::document_editing::WeakNode;
 use crate::stage::MainThread;
 use crate::svg::geometry::republish_attribute_facts;
@@ -204,7 +204,7 @@ pub(crate) fn view_attribute_change_steps(
 ) {
     // NB: An <svg> that has made this element its active view takes its view box from here, so the change has to reach
     //     that element's published facts as well as this one's.
-    if !units_equal_ascii(name.local_name().units(), "viewBox") {
+    if name.local_name().raw_identity() != ak::fly_string_raw!("viewBox") {
         return;
     }
     with_rooted_nodes(main_thread, |main_thread, svg_elements| {

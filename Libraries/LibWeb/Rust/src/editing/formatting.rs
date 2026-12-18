@@ -2155,8 +2155,8 @@ pub(crate) fn selections_list_state(main_thread: &mut MainThread<'_>, document: 
 
 /// https://w3c.github.io/editing/docs/execCommand/#toggle-lists
 pub(crate) fn toggle_lists(main_thread: &mut MainThread<'_>, document: NodeRef, tag_name: &ak::Utf16FlyString) {
-    let tag_name_is_ol = units_equal_ascii(tag_name.as_units(), "ol");
-    assert!(tag_name_is_ol || units_equal_ascii(tag_name.as_units(), "ul"));
+    let tag_name_is_ol = tag_name.raw_identity() == ak::fly_string_raw!("ol");
+    assert!(tag_name_is_ol || tag_name.raw_identity() == ak::fly_string_raw!("ul"));
 
     // 1. Let mode be "disable" if the selection's list state is tag name, and "enable" otherwise.
     let list_state = selections_list_state(main_thread, document);

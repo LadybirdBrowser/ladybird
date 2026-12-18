@@ -127,11 +127,11 @@ pub(crate) fn is_simple_indentation_element(main_thread: &mut MainThread<'_>, no
 
     // that has no attributes except possibly
     as_element(main_thread, node).attributes().iter().all(|attribute| {
-        let name = attribute.name().parts().local_name().units();
+        let name = attribute.name().parts().local_name().raw_identity();
 
         // * a style attribute that sets no properties other than "margin", "border", "padding", or subproperties of
         //   those;
-        if units_equal_ascii(name, "style") {
+        if name == ak::fly_string_raw!("style") {
             return block.as_ref().is_none_or(|block| {
                 block.properties().iter().all(|declaration| {
                     matches!(
@@ -157,7 +157,7 @@ pub(crate) fn is_simple_indentation_element(main_thread: &mut MainThread<'_>, no
         }
 
         // * and/or a dir attribute.
-        units_equal_ascii(name, "dir")
+        name == ak::fly_string_raw!("dir")
     })
 }
 
