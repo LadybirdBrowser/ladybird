@@ -10,7 +10,6 @@ use libgc_api::Trace;
 
 use crate::gc::class::{GcCell, define_cell};
 use crate::gc::gc_ref_cell::GcRefCell;
-use crate::gc::heap_function::create_heap_function;
 use crate::interpreter::execution_context::OwnedExecutionContext;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::{CellHeader, Gc};
@@ -19,6 +18,7 @@ use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Completion, CompletionType, ThrowCompletionOr};
 use crate::runtime::native_function::NativeFunction;
 use crate::runtime::promise::{Promise, PromiseState, promise_resolve};
+use crate::runtime::promise_jobs::PromiseJob;
 use crate::runtime::realm::Realm;
 use crate::runtime::special_property_cache::{self, SpecialPropertyKey};
 
@@ -189,16 +189,16 @@ impl AsyncFunctionDriverWrapper {
     }
 
     fn schedule_resume(this: Gc<Self>, vm: &Vm, value: Value, fulfilled: bool) {
-        let job = create_heap_function(
-            vm,
-            (this, value, fulfilled),
-            |vm, &(this, value, fulfilled): &(Gc<Self>, Value, bool)| Self::resume(this, vm, value, fulfilled),
-        );
+        let job = PromiseJob::ResumeAsyncFunction {
+            driver: this,
+            value,
+            fulfilled,
+        };
         vm.host_enqueue_promise_job()(vm, job, vm.current_realm());
     }
 
     /// Runs the reaction of an await, in the async function's own frame.
-    fn resume(this: Gc<Self>, vm: &Vm, value: Value, fulfilled: bool) -> ThrowCompletionOr<Value> {
+    pub fn resume(this: Gc<Self>, vm: &Vm, value: Value, fulfilled: bool) -> ThrowCompletionOr<Value> {
         // 3.a. Perform Completion(RunSuspendedContext(asyncContext, NormalCompletion(value))).
         // 5.a. Perform Completion(RunSuspendedContext(asyncContext, ThrowCompletion(reason))).
 

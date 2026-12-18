@@ -15,8 +15,8 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use libjs_rust::api::{
-    AgentRecord, EmbedderClass, EmbedderValue, ForeignCellSlot, FunctionObject, Gc, HeapFunction, JobCallback, Object,
-    OwnedExecutionContext, Realm, ScriptOrModule, ThrowCompletionOr, Trace, Value, Vm, call,
+    AgentRecord, EmbedderClass, EmbedderValue, ForeignCellSlot, FunctionObject, Gc, JobCallback, Object,
+    OwnedExecutionContext, PromiseJob, Realm, ScriptOrModule, ThrowCompletionOr, Trace, Value, Vm, call,
 };
 
 use crate::bindings::callback::CallbackFunction;
@@ -90,7 +90,7 @@ const _: () = assert!(size_of::<MicrotaskCheckpointState>() == 48);
 /// A microtask, https://html.spec.whatwg.org/multipage/webappapis.html#microtask, by what its steps are.
 #[derive(Trace)]
 pub(crate) enum Microtask {
-    PromiseJob(PromiseJob),
+    PromiseJob(PromiseJobMicrotask),
     Callback(CallbackMicrotask),
     Steps(StepsMicrotask),
     CppSteps(CppStepsMicrotask),
@@ -98,8 +98,8 @@ pub(crate) enum Microtask {
 
 /// The steps that HostEnqueuePromiseJob queues a microtask to perform.
 #[derive(Trace)]
-pub(crate) struct PromiseJob {
-    job: Gc<HeapFunction>,
+pub(crate) struct PromiseJobMicrotask {
+    job: PromiseJob,
     /// The realm whose settings object is the job settings, if any.
     realm: Option<Gc<Realm>>,
     script_or_module: ScriptOrModule,
@@ -268,7 +268,7 @@ fn run_microtask(vm: &Vm, microtask: Microtask) {
 
 /// The steps that HostEnqueuePromiseJob queues a microtask to perform.
 // https://html.spec.whatwg.org/multipage/webappapis.html#hostenqueuepromisejob
-fn run_promise_job(vm: &Vm, job: &PromiseJob) {
+fn run_promise_job(vm: &Vm, job: &PromiseJobMicrotask) {
     let job_settings = job.realm.map(|realm| settings_object_of_realm(vm, realm));
 
     // NB: The dummy execution context has to be kept up here to keep it alive for the duration of the function.
@@ -302,10 +302,10 @@ fn run_promise_job(vm: &Vm, job: &PromiseJob) {
 
     // 2. Let result be job().
     let result = match job.realm.zip(job_settings.as_ref()) {
-        Some((realm, job_settings)) => run_in_realm_of_world(vm, realm, job_settings, job.script_or_module, || {
-            HeapFunction::call(job.job, vm)
-        }),
-        None => HeapFunction::call(job.job, vm),
+        Some((realm, job_settings)) => {
+            run_in_realm_of_world(vm, realm, job_settings, job.script_or_module, || job.job.run(vm))
+        }
+        None => job.job.run(vm),
     };
 
     // 3. If job settings is not null, then clean up after running script with job settings.
@@ -420,7 +420,7 @@ pub(crate) fn perform_a_microtask_checkpoint(vm: &Vm) {
 }
 
 /// HostEnqueuePromiseJob(job, realm), https://html.spec.whatwg.org/multipage/webappapis.html#hostenqueuepromisejob
-fn host_enqueue_promise_job(vm: &Vm, job: Gc<HeapFunction>, realm: Option<Gc<Realm>>) {
+fn host_enqueue_promise_job(vm: &Vm, job: PromiseJob, realm: Option<Gc<Realm>>) {
     // IMPLEMENTATION DEFINED: The JS spec says we must take implementation defined steps to make the currently active
     //                         script or module at the time of HostEnqueuePromiseJob being invoked also be the active
     //                         script or module of the job at the time of its invocation. This means taking it here
@@ -441,7 +441,7 @@ fn host_enqueue_promise_job(vm: &Vm, job: Gc<HeapFunction>, realm: Option<Gc<Rea
         active_script_realm(script_or_module).and_then(|script_realm| decoded_svg_document_of_realm(vm, script_realm));
     queue_a_microtask(
         vm,
-        Microtask::PromiseJob(PromiseJob {
+        Microtask::PromiseJob(PromiseJobMicrotask {
             job,
             realm,
             script_or_module,

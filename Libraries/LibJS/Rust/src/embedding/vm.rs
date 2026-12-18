@@ -20,6 +20,7 @@ use crate::layout::host_class::{JSCompletion, JSVM, JSValue};
 use crate::layout::value::Value;
 use crate::layout::vm::{VM_ALIGN, VM_SIZE};
 use crate::runtime::job_callback::call_job_callback;
+use crate::runtime::promise_jobs::PromiseJob;
 
 // LibJS/Embedding/Layout.h tells an embedder to reserve this much storage for the VM.
 const _: () = assert!(size_of::<Vm>() <= VM_SIZE, "the Vm outgrew VM_SIZE in src/layout/vm.rs");
@@ -165,7 +166,7 @@ pub unsafe extern "C" fn js_vm_default_host_enqueue_promise_job(
             optional_cell_from_abi(realm),
         )
     };
-    default_host_enqueue_promise_job(vm, job, realm);
+    default_host_enqueue_promise_job(vm, PromiseJob::Function(job), realm);
 }
 
 /// The runtime's own counterpart of a promise_job_queue_is_empty hook: whether the VM's own queue of promise jobs is
