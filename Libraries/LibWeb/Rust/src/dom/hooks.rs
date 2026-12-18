@@ -782,8 +782,6 @@ pub struct ElementStepHooks {
     pub close_watcher_manager: unsafe extern "C" fn(window: RawEventTargetRef) -> NonNull<CloseWatcherManagerField>,
     /// See [`window_step`].
     pub window_step: unsafe extern "C" fn(window: RawEventTargetRef, step: WindowStep) -> bool,
-    /// See [`fire_cancel_event`].
-    pub fire_cancel_event: unsafe extern "C" fn(dialog: RawNodeRef, cancelable: bool) -> bool,
     /// See [`update_layout_for_caret_navigation`].
     pub update_layout_for_caret_navigation: unsafe extern "C" fn(node: RawNodeRef),
     /// See [`resolved_value`].
@@ -1886,16 +1884,6 @@ pub enum WindowStep {
 pub(crate) fn window_step(main_thread: &mut MainThread<'_>, window: EventTargetRef, step: WindowStep) -> bool {
     // SAFETY: The callback is called on the main thread with a live window.
     unsafe { (hooks(main_thread).element_steps.window_step)(window, step) }
-}
-
-/// Fires an event named cancel at `dialog`, a dialog element, with the cancelable attribute initialized to
-/// `cancelable`, and answers the result of firing it.
-///
-/// Can run script, allocate and change the tree.
-#[inline]
-pub(crate) fn fire_cancel_event(main_thread: &mut MainThread<'_>, dialog: NodeRef, cancelable: bool) -> bool {
-    // SAFETY: The callback is called on the main thread with a live element.
-    unsafe { (hooks(main_thread).element_steps.fire_cancel_event)(dialog, cancelable) }
 }
 
 /// Updates the layout of the document of `node`, where `node` is connected, as caret navigation reads it, and catches up

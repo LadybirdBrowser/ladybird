@@ -1684,6 +1684,8 @@ pub(crate) const RESET: usize = ak::fly_string_raw!("reset");
 pub(crate) const INVALID: usize = ak::fly_string_raw!("invalid");
 /// The raw word of the interned string "scroll".
 pub(crate) const SCROLL: usize = ak::fly_string_raw!("scroll");
+/// The raw word of the interned string "cancel".
+pub(crate) const CANCEL: usize = ak::fly_string_raw!("cancel");
 
 /// Defines EVENT_TYPES_CONSIDERED_FOR_EVENT_TIMING, the types of the events that are considered for Event Timing, and
 /// is_event_type_considered_for_event_timing(), which tells whether an event type is one of them.
