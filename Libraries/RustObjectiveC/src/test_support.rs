@@ -10,6 +10,7 @@ use crate::runtime::{Class, Id, send};
 use crate::sel;
 use std::ffi::{CStr, c_void};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::time::Duration;
 
 // The runtime has the classes of Foundation only once Foundation is loaded.
 #[link(name = "Foundation", kind = "framework")]
@@ -55,6 +56,16 @@ impl DropCount {
 
     pub fn count(&self) -> usize {
         *self.0.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Whether the count reaches the number before the timeout.
+    pub fn wait_for_count(&self, count: usize, timeout: Duration) -> bool {
+        let (dropped, condition) = &*self.0;
+        let dropped = dropped.lock().unwrap_or_else(PoisonError::into_inner);
+        let (dropped, _) = condition
+            .wait_timeout_while(dropped, timeout, |dropped| *dropped < count)
+            .unwrap_or_else(PoisonError::into_inner);
+        *dropped == count
     }
 }
 
