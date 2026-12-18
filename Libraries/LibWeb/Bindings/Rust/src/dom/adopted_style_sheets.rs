@@ -78,23 +78,24 @@ fn css_style_sheet_from_value(value: Value) -> Option<Ref<CSSStyleSheet>> {
     implementation_if_wrapper::<CSSStyleSheet>(value.as_object())
 }
 
-// NB: The engine holds each sheet once. A sheet that the array holds more than once is placed at its last occurrence,
-//     where its rules win the cascade.
-fn last_index_of(array: Gc<HostArray>, style_sheet: Ref<CSSStyleSheet>, skipped_index: u32) -> Option<u32> {
-    (0..array.indexed_array_like_size()).rev().find(|&index| {
-        index != skipped_index && element_value(array, index).and_then(css_style_sheet_from_value) == Some(style_sheet)
+/// The sheets in the backing list from `start` on, with their indices.
+/// A hole or a non-sheet defined by script contributes nothing.
+fn sheets_from(array: Gc<HostArray>, start: u32) -> impl DoubleEndedIterator<Item = (u32, Ref<CSSStyleSheet>)> + Clone {
+    (start..array.indexed_array_like_size()).filter_map(move |index| {
+        let sheet = css_style_sheet_from_value(element_value(array, index)?)?;
+        Some((index, sheet))
     })
 }
 
 /// The first sheet after the index that the engine places there, which is one that does not occur again later.
 fn first_sheet_after(array: Gc<HostArray>, index: u32, skipped_index: u32) -> Option<Ref<CSSStyleSheet>> {
-    (index + 1..array.indexed_array_like_size())
-        .filter(|&next_index| next_index != skipped_index)
-        .filter_map(|next_index| {
-            let style_sheet = element_value(array, next_index).and_then(css_style_sheet_from_value)?;
-            (last_index_of(array, style_sheet, skipped_index) == Some(next_index)).then_some(style_sheet)
-        })
-        .next()
+    let mut following = sheets_from(array, index.saturating_add(1)).filter(|&(i, _)| i != skipped_index);
+    while let Some((_, sheet)) = following.next() {
+        if !following.clone().any(|(_, later)| later == sheet) {
+            return Some(sheet);
+        }
+    }
+    None
 }
 
 /// Announces the sheet to the engine, before the sheet that it places after the index.
@@ -144,7 +145,9 @@ impl ObservableArrayType for AdoptedStyleSheets {
         // Adopted sheets are not in any StyleSheetList, so nothing else announces them to the engine. Observable array
         // operations can write displaced entries before the insertion point, so preserve their final order by
         // attaching before the entry currently following this index.
-        if last_index_of(array, style_sheet, index).is_some_and(|last_index| last_index > index) {
+        // The engine holds each sheet once, at its last occurrence. Only a
+        // later occurrence can keep this one from counting.
+        if sheets_from(array, index.saturating_add(1)).any(|(_, sheet)| sheet == style_sheet) {
             return Ok(());
         }
         attach(array, style_sheet, index, index);
@@ -168,10 +171,11 @@ impl ObservableArrayType for AdoptedStyleSheets {
         }
 
         // NB: The deleted value is still at index.
-        match last_index_of(array, style_sheet, index) {
+        let last = sheets_from(array, 0).rfind(|&(i, sheet)| i != index && sheet == style_sheet);
+        match last {
             None => scope_sheets::adopted_sheet_detached(cx, node_cell, style_sheet.native()),
-            Some(last_index) if last_index > index => {}
-            Some(last_index) => attach(array, style_sheet, last_index, index),
+            Some((last_index, _)) if last_index > index => {}
+            Some((last_index, _)) => attach(array, style_sheet, last_index, index),
         }
         Ok(())
     }
@@ -184,10 +188,8 @@ impl ObservableArrayType for AdoptedStyleSheets {
         // SAFETY: The array keeps its document or shadow root alive, and the change runs on the main thread.
         let (node, cx) = unsafe { (document_or_shadow_root_cell(array), OnMainThreadByContract::new()) };
         scope_sheets::adopted_sheets_changed(cx, node, |callback| {
-            for index in 0..main_array.indexed_array_like_size() {
-                if let Some(style_sheet) = element_value(main_array, index).and_then(css_style_sheet_from_value) {
-                    callback(style_sheet.native());
-                }
+            for (_, sheet) in sheets_from(main_array, 0) {
+                callback(sheet.native());
             }
         });
     }
