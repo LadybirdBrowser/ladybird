@@ -482,12 +482,6 @@ unsigned HTMLImageElement::natural_height() const
     return density_corrected_natural_width_and_height().height().to_int();
 }
 
-// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-complete
-bool HTMLImageElement::complete() const
-{
-    return DOM::RustFFI::rust_html_image_complete(this, &m_image_core);
-}
-
 // https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-currentsrc
 Utf16String HTMLImageElement::current_src() const
 {
@@ -642,10 +636,6 @@ size_t HTMLImageElement::rust_image_request_step(DOM::Node* node, DOM::RustFFI::
     case RemoveCallbacks:
         shared_resource_request->remove_callbacks(static_cast<u64>(number));
         return 0;
-    case SharedResourceRequestIsFetching:
-        return shared_resource_request->is_fetching();
-    case SharedResourceRequestImageData:
-        return bit_cast<FlatPtr>(shared_resource_request->image_data().ptr());
     case TakeResourceFromNavigationResponse:
         return bit_cast<FlatPtr>(exchange(image.m_resource_from_navigation_response, nullptr).ptr());
     case EncodingParseAndSerializeUrl:

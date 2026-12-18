@@ -688,6 +688,11 @@ fn await_the_fetch(vm: &Vm, captures: &ImageContinuationCaptures) -> u64 {
     )
 }
 
+/// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-complete
+pub(crate) fn complete(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
+    Ok(dom_bindings::image_complete(cx, this.cell()))
+}
+
 /// https://drafts.csswg.org/cssom-view/#dom-htmlimageelement-x
 pub(crate) fn x(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<i32> {
     long_layout_metric(this, cx, LayoutMetric::HTMLImageElementX)

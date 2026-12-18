@@ -88,7 +88,7 @@ fn image_provider_core(element: NodeRef) -> Option<Option<&'static ImageProvider
 /// # Safety
 ///
 /// `request` must be a live shared resource request.
-unsafe fn image_data_of_shared_resource_request(request: NonNull<c_void>) -> Option<NonNull<c_void>> {
+pub(crate) unsafe fn image_data_of_shared_resource_request(request: NonNull<c_void>) -> Option<NonNull<c_void>> {
     // SAFETY: Guaranteed by the caller. The facts of a shared resource request start with its image data.
     NonNull::new(unsafe {
         request
@@ -97,6 +97,31 @@ unsafe fn image_data_of_shared_resource_request(request: NonNull<c_void>) -> Opt
             .cast::<*mut c_void>()
             .read()
     })
+}
+
+/// The state of the C++ HTML::SharedResourceRequest at `request`.
+///
+/// # Safety
+///
+/// `request` must be a live shared resource request.
+unsafe fn state_of_shared_resource_request(request: NonNull<c_void>) -> u8 {
+    // SAFETY: Guaranteed by the caller. The facts of a shared resource request hold its state at the offset.
+    unsafe {
+        request
+            .cast::<u8>()
+            .add(SHARED_RESOURCE_REQUEST_FACTS_OFFSET + SHARED_RESOURCE_REQUEST_FACTS_STATE_OFFSET)
+            .read()
+    }
+}
+
+/// Whether the C++ HTML::SharedResourceRequest at `request` is fetching.
+///
+/// # Safety
+///
+/// `request` must be a live shared resource request.
+pub(crate) unsafe fn shared_resource_request_is_fetching(request: NonNull<c_void>) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    unsafe { state_of_shared_resource_request(request) == SHARED_RESOURCE_REQUEST_STATE_FETCHING }
 }
 
 /// The decoded image data that `element` shows in its image box, or none, and the pixel density it shows the image at:
@@ -122,13 +147,8 @@ pub(crate) fn shared_resource_request_is_pending(element: NodeRef) -> bool {
     else {
         return false;
     };
-    // SAFETY: The element traces its shared resource request, whose facts start at the offset and hold its state.
-    let state = unsafe {
-        request
-            .cast::<u8>()
-            .add(SHARED_RESOURCE_REQUEST_FACTS_OFFSET + SHARED_RESOURCE_REQUEST_FACTS_STATE_OFFSET)
-            .read()
-    };
+    // SAFETY: The element traces its shared resource request.
+    let state = unsafe { state_of_shared_resource_request(request) };
     matches!(
         state,
         SHARED_RESOURCE_REQUEST_STATE_NEW | SHARED_RESOURCE_REQUEST_STATE_FETCHING

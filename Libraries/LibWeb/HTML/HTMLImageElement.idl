@@ -23,7 +23,7 @@ interface HTMLImageElement : HTMLElement {
     [CEReactions] attribute unsigned long height;
     readonly attribute unsigned long naturalWidth;
     readonly attribute unsigned long naturalHeight;
-    readonly attribute boolean complete;
+    [ImplementedIn=Rust] readonly attribute boolean complete;
     readonly attribute USVString currentSrc;
     [CEReactions, Reflect=referrerpolicy, Enumerated=ReferrerPolicy] attribute DOMString referrerPolicy;
     [CEReactions, Enumerated=Decoding, Reflect] attribute DOMString decoding;

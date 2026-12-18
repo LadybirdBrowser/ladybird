@@ -48,6 +48,7 @@ use crate::dom::strings::units_equal;
 use crate::dom::strings::units_slice;
 use crate::html::available_images::{AvailableImageKey, AvailableImages};
 use crate::html::body::changed_attribute_value;
+use crate::html::image_provider::{image_data_of_shared_resource_request, shared_resource_request_is_fetching};
 use crate::html::microsyntaxes::parse_non_negative_integer_units;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::equals_ignoring_case;
@@ -175,6 +176,22 @@ impl ImageRequest {
 
     fn shared_resource_request(&self) -> *mut c_void {
         self.facts.shared_resource_request.get()
+    }
+
+    fn is_available_or_fetching(&self) -> bool {
+        // SAFETY: The img element traces the shared resource request of its request.
+        self.is_available()
+            || NonNull::new(self.shared_resource_request())
+                .is_some_and(|request| unsafe { shared_resource_request_is_fetching(request) })
+    }
+
+    /// Sets the image data of the request to that of its fetched resource.
+    fn set_image_data_from_fetch(&self) {
+        let shared_resource_request =
+            NonNull::new(self.shared_resource_request()).expect("a fetched request has its resource");
+        // SAFETY: The img element traces the shared resource request of its request.
+        let image_data = unsafe { image_data_of_shared_resource_request(shared_resource_request) };
+        self.set_image_data(image_data.map_or(core::ptr::null_mut(), NonNull::as_ptr));
     }
 }
 
@@ -322,11 +339,6 @@ impl Image<'_> {
     }
 
     #[inline(always)]
-    fn cell_step(self, main_thread: &mut MainThread<'_>, step: ImageRequestStep, cell: *mut c_void) -> usize {
-        hooks::image_request_step(main_thread, self.img, step, cell, 0, 0.0, None)
-    }
-
-    #[inline(always)]
     fn string_step(
         self,
         main_thread: &mut MainThread<'_>,
@@ -399,28 +411,6 @@ impl Image<'_> {
                 None,
             );
         }
-    }
-
-    fn is_available_or_fetching(self, main_thread: &mut MainThread<'_>, request: &ImageRequest) -> bool {
-        request.is_available()
-            || (!request.shared_resource_request().is_null()
-                && self.cell_step(
-                    main_thread,
-                    ImageRequestStep::SharedResourceRequestIsFetching,
-                    request.shared_resource_request(),
-                ) != 0)
-    }
-
-    /// Sets the image data of `request` to that of its fetched resource.
-    fn set_image_data_from_fetch(self, main_thread: &mut MainThread<'_>, request: &ImageRequest) {
-        let shared_resource_request = request.shared_resource_request();
-        assert!(!shared_resource_request.is_null(), "a fetched request has its resource");
-        let image_data = self.cell_step(
-            main_thread,
-            ImageRequestStep::SharedResourceRequestImageData,
-            shared_resource_request,
-        );
-        request.set_image_data(image_data as *mut c_void);
     }
 
     /// Aborts the image request for the current request and the pending request.
@@ -999,7 +989,7 @@ fn rest_of_update_the_image_data(main_thread: &mut MainThread<'_>, image: Image<
     fetch_state.cors_setting = image.core.cors_setting.get();
 
     // AD-HOC: If the image request is already available or fetching, no need to start another fetch.
-    if image.is_available_or_fetching(main_thread, &image_request) {
+    if image_request.is_available_or_fetching() {
         image.queue_waiting_for_fetch(main_thread, ImageContinuation::AwaitTheFetch, &fetch_state);
         return;
     }
@@ -1136,7 +1126,7 @@ fn fetch_succeeded(main_thread: &mut MainThread<'_>, image: Image<'_>, state: &I
         return;
     };
 
-    image.set_image_data_from_fetch(main_thread, &image_request);
+    image_request.set_image_data_from_fetch();
 
     // 1. If image request is the pending request, abort the image request for the current request, upgrade the pending
     //    request to the current request and prepare image request for presentation given element.
@@ -1174,11 +1164,10 @@ fn fetch_succeeded(main_thread: &mut MainThread<'_>, image: Image<'_>, state: &I
         Some(originating_document),
     ) != 0
     {
-        let image_data = image.cell_step(
-            main_thread,
-            ImageRequestStep::SharedResourceRequestImageData,
-            shared_resource_request,
-        ) as *mut c_void;
+        let image_data = NonNull::new(shared_resource_request)
+            // SAFETY: The img element traces the shared resource request of its request.
+            .and_then(|request| unsafe { image_data_of_shared_resource_request(request) })
+            .map_or(core::ptr::null_mut(), NonNull::as_ptr);
         let key = image.available_image_key(
             main_thread,
             state_string(state.url),
@@ -1446,7 +1435,7 @@ fn environment_fetch_succeeded(main_thread: &mut MainThread<'_>, image: Image<'_
     //         canvas).
     // NB: Only the pending request finishes the update, so a request that is no longer the img element's keeps no data.
     if let Some(image_request) = image.core.request_with_serial(state.image_request) {
-        image.set_image_data_from_fetch(main_thread, &image_request);
+        image_request.set_image_data_from_fetch();
     }
 
     // 18.6.3. Queue an element task on the DOM manipulation task source given the img element and finishUpdate.
@@ -1502,7 +1491,8 @@ fn environment_image_task(main_thread: &mut MainThread<'_>, image: Image<'_>, st
 }
 
 /// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-complete
-fn complete(main_thread: &mut MainThread<'_>, image: Image<'_>) -> bool {
+pub(crate) fn complete(main_thread: &mut MainThread<'_>, img: NodeRef) -> bool {
+    let image = image_of(img);
     // The IDL attribute complete must return true if any of the following conditions is true:
 
     // - Both the src attribute and the srcset attribute are omitted.
@@ -1904,21 +1894,6 @@ pub unsafe extern "C" fn rust_html_image_react_to_changes_in_the_environment(img
     // SAFETY: Guaranteed by the caller.
     let image = unsafe { image(img, core, &main_thread) };
     react_to_changes_in_the_environment(&mut main_thread, image);
-}
-
-/// Answers the complete IDL attribute of `img`. Runs no script.
-/// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-complete
-///
-/// # Safety
-///
-/// The img element must be live, its core must be the one it embeds, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_image_complete(img: &NodeCell, core: &ImageCore) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: Guaranteed by the caller.
-    let image = unsafe { image(img, core, &main_thread) };
-    complete(&mut main_thread, image)
 }
 
 /// Releases what the core of an img element holds, as the element is finalized.
