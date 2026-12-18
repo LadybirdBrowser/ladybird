@@ -7,6 +7,7 @@
 //! Internals, the interface through which tests reach into the engine.
 
 use core::ffi::c_void;
+use core::fmt::Display;
 use core::ptr::NonNull;
 
 use ak::{Utf16FlyString, Utf16String};
@@ -22,12 +23,14 @@ use libweb_rust::dom::render_state_testing;
 use crate::animations::animation_timeline::{AnyAnimationTimeline, timeline_object_of_record};
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::{CppInterface, UsvString, window_proxy_cell, window_proxy_from_object};
+use crate::bindings::cpp_cell::vm_of_cell;
 use crate::bindings::dom_node::{hook_exception, wrap_node_in_realm};
 use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::global_object::{CppWindow, realm_window_associated_document, window_cell_of_global_object};
 use crate::bindings::interface::Ref;
-use crate::bindings::interface::{Inherits, allocate};
-use crate::bindings::world::{self, BrandedCallContext, StoredValue, ToWorldValue, ValueOfOtherWorlds};
+use crate::bindings::interface::{Inherits, allocate, with_temporary_execution_context};
+use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValue, ToWorldValue, ValueOfOtherWorlds};
+use crate::bindings::world_realms::principal_realm_of_window;
 use crate::bindings::wrapper::wrap_wrappable_in_realm;
 use crate::dom::html_collection::AnyHTMLCollection;
 use crate::dom::node_iterator::node_of_wrapper;
@@ -39,6 +42,8 @@ use crate::html::environments::realm_execution_context_of_cell;
 use crate::html::scripts::javascript_state_of;
 use crate::html::timers::{GlobalTimersRef, timers_of, timers_of_window_if_any};
 use crate::internals::internal_animation_timeline::InternalAnimationTimeline;
+use crate::notifications_api::notification::Notification;
+use crate::service_worker::service_worker::ServiceWorker;
 use crate::web_assembly::is_object_of_webassembly;
 use crate::web_rtc::rtc_encoded_audio_frame::{self, RTCEncodedAudioFrame};
 use crate::web_rtc::rtc_encoded_video_frame::{self, RTCEncodedVideoFrame};
@@ -51,6 +56,25 @@ use libweb_rust::dom::node_directory::live_node_from_unique_id;
 use libweb_rust::web_animations::{TimelineDescription, TimelineRecordRef};
 
 unsafe extern "C" {
+    /// Has the page client of the window make the request of a test with the arguments, AK::Utf16Strings that the
+    /// caller gives up, and gives up the answer, an AK::Utf16String.
+    fn web_page_client_make_request_for_testing(
+        window: NonNull<c_void>,
+        action: ak::Span<'_, u8>,
+        arguments: ak::Span<'_, usize>,
+    ) -> usize;
+
+    /// Has the page client of the window make the request of a test that the browser answers later, with the action
+    /// and the argument, AK::Utf16Strings that the caller gives up. The answer, an AK::Utf16String that the callee
+    /// gives up, calls back with the cell, which lives until then.
+    fn web_page_client_request_extension_change_for_testing(
+        window: NonNull<c_void>,
+        action: usize,
+        argument: usize,
+        cell: *mut c_void,
+        on_answer: unsafe extern "C" fn(*mut c_void, usize),
+    );
+
     /// The RealmExecutionContext cell of the realm that the window of the Internals object has in the world of the
     /// name, which the window keeps alive.
     fn web_internals_world_realm_execution_context(internals: *mut c_void, world_name: usize) -> NonNull<c_void>;
@@ -1168,4 +1192,689 @@ pub(crate) fn presented_opacity(
     element: CppInterface,
 ) -> WebIdlResult<Option<f64>> {
     Ok(render_state_testing::presented_opacity(cx, node_of_wrapper(element).cell()).map(f64::from))
+}
+
+/// The Window of the Internals object, as the start of its cell.
+fn window(cx: &BrandedCallContext<'_>) -> NonNull<c_void> {
+    window_cell_of_global_object(cx.realm().global_object())
+        .expect("the global object of the realm is a Window")
+        .cast()
+}
+
+/// The text of a number or a boolean that a request of a test takes as an argument.
+fn text(value: impl Display) -> Utf16String {
+    Utf16String::from_utf8(&value.to_string())
+}
+
+/// Has the browser carry out the request of a test, named by the action, with the arguments, and gives its answer, see
+/// PageClient::page_did_make_request_for_testing().
+fn request<const N: usize>(cx: &BrandedCallContext<'_>, action: &str, arguments: [Utf16String; N]) -> Utf16String {
+    let arguments = arguments.map(Utf16String::into_raw);
+    // SAFETY: The window is live, the callee takes the arguments, and it gives up the answer.
+    unsafe {
+        Utf16String::from_raw_owned(web_page_client_make_request_for_testing(
+            window(cx),
+            ak::Span::new(action.as_bytes()),
+            ak::Span::new(&arguments),
+        ))
+    }
+}
+
+/// A promise in the realm of the window of the Internals object that the answer of the browser to a request of a test
+/// resolves, with an execution context of that realm on the stack.
+#[derive(Trace)]
+struct PendingAnswer {
+    realm: Gc<Realm>,
+    promise: StoredPromise,
+}
+
+static PENDING_ANSWER_CLASS: EmbedderClass<PendingAnswer> = EmbedderClass::new("PendingAnswer");
+
+impl EmbedderValue for PendingAnswer {
+    const CLASS: &'static EmbedderClass<Self> = &PENDING_ANSWER_CLASS;
+}
+
+impl PendingAnswer {
+    fn new(cx: &BrandedCallContext<'_>) -> Self {
+        // SAFETY: The window is live.
+        let realm = unsafe { principal_realm_of_window(window(cx)) };
+        Self {
+            realm,
+            promise: StoredPromise::create(cx.vm(), realm),
+        }
+    }
+
+    fn resolve(&self, vm: &Vm, answer: Utf16String) {
+        with_temporary_execution_context(self.realm, || self.promise.resolve(vm, answer));
+    }
+}
+
+unsafe extern "C" fn did_answer(pending: *mut c_void, answer: usize) {
+    // SAFETY: LibWeb passes the cell that ask() made, which it kept alive, and gives up the answer.
+    let (vm, pending, answer) = unsafe {
+        (
+            vm_of_cell(pending),
+            &*pending.cast::<EmbedderCell<PendingAnswer>>(),
+            Utf16String::from_raw_owned(answer),
+        )
+    };
+    pending.resolve(vm, answer);
+}
+
+/// Has the browser carry out the request of a test that it answers later, and gives the promise that its answer
+/// resolves, as script of the world of the call sees it, see PageClient::page_did_request_extension_change_for_testing().
+fn ask<'w>(cx: &BrandedCallContext<'w>, action: &str, argument: Utf16String) -> world::Promise<'w> {
+    ask_with_action(cx, Utf16String::from_utf8(action), argument)
+}
+
+fn ask_with_action<'w>(cx: &BrandedCallContext<'w>, action: Utf16String, argument: Utf16String) -> world::Promise<'w> {
+    let pending = PendingAnswer::new(cx);
+    let promise = pending.promise;
+    let pending = PENDING_ANSWER_CLASS.allocate(cx.vm(), |_| pending);
+    // SAFETY: The window and the cell are live, the callee takes the strings, and the function that it hands the page
+    //         client keeps the cell alive until the answer calls back.
+    unsafe {
+        web_page_client_request_extension_change_for_testing(
+            window(cx),
+            action.into_raw(),
+            argument.into_raw(),
+            pending.as_ptr().cast(),
+            did_answer,
+        );
+    }
+    promise.load(cx)
+}
+
+pub(crate) fn answer_next_extension_permission_prompt<'w>(
+    _this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
+    id: Utf16String,
+    answer: Utf16String,
+) -> WebIdlResult<world::Promise<'w>> {
+    let prefix = Utf16String::from_utf8("permission-");
+    let action = Utf16String::from_units_concatenation([prefix.as_units(), answer.as_units()]);
+    Ok(ask_with_action(cx, action, id))
+}
+
+pub(crate) fn change_history_for_testing<'w>(
+    _this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
+    action: Utf16String,
+    json: Utf16String,
+) -> WebIdlResult<world::Promise<'w>> {
+    if !["history-visit", "history-remove", "bookmarks-set", "sessions-close"]
+        .iter()
+        .any(|known| action == *known)
+    {
+        let pending = PendingAnswer::new(cx);
+        pending.resolve(cx.vm(), Utf16String::from_utf8("Unknown action"));
+        return Ok(pending.promise.load(cx));
+    }
+    Ok(ask_with_action(cx, action, json))
+}
+
+pub(crate) fn set_test_timeout(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    milliseconds: f64,
+) -> WebIdlResult<()> {
+    request(cx, "set-test-timeout", [text(milliseconds)]);
+    Ok(())
+}
+
+pub(crate) fn copy_selection(_this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    request(cx, "copy-selection", []);
+    Ok(())
+}
+
+pub(crate) fn cut_selection(_this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    request(cx, "cut-selection", []);
+    Ok(())
+}
+
+pub(crate) fn paste_from_clipboard(_this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    request(cx, "paste-from-clipboard", []);
+    Ok(())
+}
+
+pub(crate) fn expire_cookies_with_time_offset(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    seconds: i64,
+) -> WebIdlResult<()> {
+    request(cx, "expire-cookies-with-time-offset", [text(seconds)]);
+    Ok(())
+}
+
+pub(crate) fn simulate_worker_request_server_connection_loss(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+) -> WebIdlResult<()> {
+    request(cx, "simulate-worker-request-server-connection-loss", []);
+    Ok(())
+}
+
+pub(crate) fn terminate_service_worker(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    worker: Ref<ServiceWorker>,
+) -> WebIdlResult<()> {
+    request(cx, "terminate-service-worker", [text(worker.id()), text(false)]);
+    Ok(())
+}
+
+pub(crate) fn kill_service_worker_process(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    worker: Ref<ServiceWorker>,
+) -> WebIdlResult<()> {
+    request(cx, "terminate-service-worker", [text(worker.id()), text(true)]);
+    Ok(())
+}
+
+pub(crate) fn reload_stored_service_worker_registrations(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+) -> WebIdlResult<()> {
+    request(cx, "reload-stored-service-worker-registrations", []);
+    Ok(())
+}
+
+pub(crate) fn set_browser_zoom(_this: &CppInterface, cx: &BrandedCallContext<'_>, factor: f64) -> WebIdlResult<()> {
+    request(cx, "set-browser-zoom", [text(factor)]);
+    Ok(())
+}
+
+pub(crate) fn set_device_pixel_ratio(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    ratio: f64,
+) -> WebIdlResult<()> {
+    request(cx, "set-device-pixel-ratio", [text(ratio)]);
+    Ok(())
+}
+
+pub(crate) fn dump_ui_process_session_history(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+) -> WebIdlResult<Utf16String> {
+    Ok(request(cx, "ui-process-session-history", []))
+}
+
+pub(crate) fn dump_ui_process_session_history_without_update(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+) -> WebIdlResult<Utf16String> {
+    Ok(request(cx, "ui-process-session-history", []))
+}
+
+pub(crate) fn capture_session_history_snapshot(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+) -> WebIdlResult<bool> {
+    Ok(request(cx, "capture-session-history-snapshot", []) == "true")
+}
+
+pub(crate) fn restore_captured_session_history_snapshot(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+) -> WebIdlResult<bool> {
+    Ok(request(cx, "restore-session-history-snapshot", []) == "true")
+}
+
+pub(crate) fn record_reported_session_history(_this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
+    Ok(request(cx, "record-reported-session-history", []) == "true")
+}
+
+pub(crate) fn dump_reported_session_history(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+) -> WebIdlResult<Utf16String> {
+    Ok(request(cx, "reported-session-history", []))
+}
+
+pub(crate) fn dump_site_isolation_process_tree(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+) -> WebIdlResult<Utf16String> {
+    Ok(request(cx, "site-isolation-process-tree", []))
+}
+
+pub(crate) fn crash_remote_frame_processes(_this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    request(cx, "crash-remote-frame-processes", []);
+    Ok(())
+}
+
+pub(crate) fn close_tab_through_ui_process(_this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    request(cx, "close-tab", []);
+    Ok(())
+}
+
+pub(crate) fn stop_loading_through_ui_process(_this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    request(cx, "stop-loading", []);
+    Ok(())
+}
+
+pub(crate) fn reload_through_ui_process(_this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    request(cx, "reload", [text(false)]);
+    Ok(())
+}
+
+pub(crate) fn reload_bypassing_cache_through_ui_process(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+) -> WebIdlResult<()> {
+    request(cx, "reload", [text(true)]);
+    Ok(())
+}
+
+pub(crate) fn traverse_history_through_ui_process(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    delta: i32,
+) -> WebIdlResult<()> {
+    request(cx, "traverse-history-by-delta", [text(delta)]);
+    Ok(())
+}
+
+pub(crate) fn set_next_permission_prompt_outcome(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    name: Utf16String,
+    outcome: Utf16String,
+    held: bool,
+) -> WebIdlResult<()> {
+    request(cx, "set-next-permission-prompt-outcome", [name, outcome, text(held)]);
+    Ok(())
+}
+
+pub(crate) fn set_paste_popup_answer(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    answer: Utf16String,
+    reads: u32,
+) -> WebIdlResult<()> {
+    request(cx, "set-paste-confirmation-answer", [answer, text(reads)]);
+    Ok(())
+}
+
+pub(crate) fn set_system_microphone_authorization(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    authorization: Utf16String,
+    answer: Utf16String,
+    held: bool,
+) -> WebIdlResult<()> {
+    request(
+        cx,
+        "set-system-microphone-authorization",
+        [authorization, answer, text(held)],
+    );
+    Ok(())
+}
+
+pub(crate) fn release_system_microphone_answer(_this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    request(cx, "release-system-microphone-answer", []);
+    Ok(())
+}
+
+pub(crate) fn microphone_state(_this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+    Ok(request(cx, "microphone-state", []))
+}
+
+pub(crate) fn set_system_camera_authorization(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    authorization: Utf16String,
+    answer: Utf16String,
+    held: bool,
+) -> WebIdlResult<()> {
+    request(
+        cx,
+        "set-system-camera-authorization",
+        [authorization, answer, text(held)],
+    );
+    Ok(())
+}
+
+pub(crate) fn release_system_camera_answer(_this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    request(cx, "release-system-camera-answer", []);
+    Ok(())
+}
+
+pub(crate) fn camera_state(_this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+    Ok(request(cx, "camera-state", []))
+}
+
+pub(crate) fn release_held_permission_prompt(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    waiters: u32,
+) -> WebIdlResult<()> {
+    request(cx, "release-held-permission-prompt", [text(waiters)]);
+    Ok(())
+}
+
+pub(crate) fn virtual_authenticator_command_for_testing(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    command: Utf16String,
+    parameters: Utf16String,
+) -> WebIdlResult<Utf16String> {
+    Ok(request(cx, "virtual-authenticator-command", [command, parameters]))
+}
+
+pub(crate) fn notifications_state_for_testing(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+) -> WebIdlResult<Utf16String> {
+    Ok(request(cx, "notifications-state", []))
+}
+
+pub(crate) fn extension_popup_state(_this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+    Ok(request(cx, "extension-popup-state", []))
+}
+
+pub(crate) fn click_notification_for_testing(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    notification: Ref<Notification>,
+) -> WebIdlResult<()> {
+    request(cx, "click-notification", [text(notification.id.get())]);
+    Ok(())
+}
+
+pub(crate) fn click_notification_by_id_for_testing(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    browser_notification_id: u64,
+) -> WebIdlResult<()> {
+    request(cx, "click-notification-by-id", [text(browser_notification_id)]);
+    Ok(())
+}
+
+pub(crate) fn dismiss_notification_for_testing(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    notification: Ref<Notification>,
+) -> WebIdlResult<()> {
+    request(cx, "dismiss-notification", [text(notification.id.get())]);
+    Ok(())
+}
+
+pub(crate) fn hold_next_notification_show_for_testing(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+) -> WebIdlResult<()> {
+    request(cx, "hold-next-notification-show", []);
+    Ok(())
+}
+
+pub(crate) fn fail_held_notification_show_for_testing(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+) -> WebIdlResult<()> {
+    request(cx, "fail-held-notification-show", []);
+    Ok(())
+}
+
+pub(crate) fn tab_is_playing_audio(_this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
+    Ok(request(cx, "tab-is-playing-audio", []) == "true")
+}
+
+pub(crate) fn tab_is_heard_playing_audio(_this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
+    Ok(request(cx, "tab-is-heard-playing-audio", []) == "true")
+}
+
+pub(crate) fn tab_is_using_microphone(_this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
+    Ok(request(cx, "tab-is-using-microphone", []) == "true")
+}
+
+pub(crate) fn tab_is_capturing_video(_this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
+    Ok(request(cx, "tab-is-capturing-video", []) == "true")
+}
+
+pub(crate) fn tab_is_capturing_audio(_this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
+    Ok(request(cx, "tab-is-capturing-audio", []) == "true")
+}
+
+pub(crate) fn report_audio_capture_of_unknown_page(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    capturing: bool,
+) -> WebIdlResult<()> {
+    request(cx, "report-audio-capture", [text(u64::MAX), text(capturing)]);
+    Ok(())
+}
+
+pub(crate) fn report_audio_capture_of_page(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    page_id: u64,
+    capturing: bool,
+) -> WebIdlResult<()> {
+    request(cx, "report-audio-capture", [text(page_id), text(capturing)]);
+    Ok(())
+}
+
+pub(crate) fn retire_picture_in_picture_window(_this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    request(cx, "retire-picture-in-picture-window", []);
+    Ok(())
+}
+
+pub(crate) fn set_system_visibility_state(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    state: Utf16String,
+) -> WebIdlResult<()> {
+    request(cx, "set-system-visibility-state", [state]);
+    Ok(())
+}
+
+pub(crate) fn load_test_extension<'w>(
+    _this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
+    name: Utf16String,
+) -> WebIdlResult<world::Promise<'w>> {
+    Ok(ask(cx, "load", name))
+}
+
+pub(crate) fn unload_extension<'w>(
+    _this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
+    id: Utf16String,
+) -> WebIdlResult<world::Promise<'w>> {
+    Ok(ask(cx, "unload", id))
+}
+
+pub(crate) fn set_extension_private_browsing_allowed<'w>(
+    _this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
+    id: Utf16String,
+    allowed: bool,
+) -> WebIdlResult<world::Promise<'w>> {
+    Ok(ask(cx, if allowed { "allow-private" } else { "deny-private" }, id))
+}
+
+pub(crate) fn extension_uninstall_url<'w>(
+    _this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
+    id: Utf16String,
+) -> WebIdlResult<world::Promise<'w>> {
+    Ok(ask(cx, "uninstall-url", id))
+}
+
+pub(crate) fn forget_extension_and_load_again<'w>(
+    _this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
+    id: Utf16String,
+) -> WebIdlResult<world::Promise<'w>> {
+    Ok(ask(cx, "forget-and-load", id))
+}
+
+pub(crate) fn restart_extension_as_at_browser_start<'w>(
+    _this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
+    id: Utf16String,
+) -> WebIdlResult<world::Promise<'w>> {
+    Ok(ask(cx, "restart-at-start", id))
+}
+
+pub(crate) fn start_extension_background_page<'w>(
+    _this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
+    id: Utf16String,
+) -> WebIdlResult<world::Promise<'w>> {
+    Ok(ask(cx, "start-background", id))
+}
+
+pub(crate) fn extension_request_held_at_start<'w>(
+    _this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
+) -> WebIdlResult<world::Promise<'w>> {
+    Ok(ask(cx, "wait-held", Utf16String::default()))
+}
+
+pub(crate) fn no_extension_event_waits_for_request<'w>(
+    _this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
+    url: UsvString,
+) -> WebIdlResult<world::Promise<'w>> {
+    Ok(ask(cx, "wait-no-event", url.into()))
+}
+
+pub(crate) fn click_extension_action<'w>(
+    _this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
+    id: Utf16String,
+) -> WebIdlResult<world::Promise<'w>> {
+    Ok(ask(cx, "click-action", id))
+}
+
+pub(crate) fn extension_action_state<'w>(
+    _this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
+    id: Utf16String,
+) -> WebIdlResult<world::Promise<'w>> {
+    Ok(ask(cx, "action-state", id))
+}
+
+pub(crate) fn extension_background_page_loaded<'w>(
+    _this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
+    id: Utf16String,
+) -> WebIdlResult<world::Promise<'w>> {
+    Ok(ask(cx, "wait", id))
+}
+
+pub(crate) fn report_window_for_testing<'w>(
+    _this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
+    report: Utf16String,
+) -> WebIdlResult<world::Promise<'w>> {
+    Ok(ask(cx, "window-report", report))
+}
+
+pub(crate) fn window_request_for_testing<'w>(
+    _this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
+) -> WebIdlResult<world::Promise<'w>> {
+    Ok(ask(cx, "window-request", Utf16String::default()))
+}
+
+pub(crate) fn answer_window_request_for_testing<'w>(
+    _this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
+    answer: Utf16String,
+) -> WebIdlResult<world::Promise<'w>> {
+    Ok(ask(cx, "window-request-done", answer))
+}
+
+pub(crate) fn hold_tab_placement_for_testing<'w>(
+    _this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
+) -> WebIdlResult<world::Promise<'w>> {
+    Ok(ask(cx, "tab-placement-hold", Utf16String::default()))
+}
+
+pub(crate) fn release_tab_placement_for_testing<'w>(
+    _this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
+    tab_id: Utf16String,
+) -> WebIdlResult<world::Promise<'w>> {
+    Ok(ask(cx, "tab-placement-release", tab_id))
+}
+
+pub(crate) fn extension_menu_items_for_testing<'w>(
+    _this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
+    context: Utf16String,
+) -> WebIdlResult<world::Promise<'w>> {
+    Ok(ask(cx, "menu-items", context))
+}
+
+pub(crate) fn extension_menu_item_click_for_testing<'w>(
+    _this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
+    id: u64,
+    modifiers: u32,
+) -> WebIdlResult<world::Promise<'w>> {
+    Ok(ask(cx, "menu-click", text(format_args!("{id} {modifiers}"))))
+}
+
+pub(crate) fn before_unload_prompt_requested<'w>(
+    _this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
+    origin: Utf16String,
+) -> WebIdlResult<world::Promise<'w>> {
+    Ok(ask(cx, "beforeunload-prompted", origin))
+}
+
+pub(crate) fn hold_before_unload_prompts<'w>(
+    _this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
+    origin: Utf16String,
+) -> WebIdlResult<world::Promise<'w>> {
+    Ok(ask(cx, "beforeunload-hold", origin))
+}
+
+pub(crate) fn wait_for_before_unload_prompt<'w>(
+    _this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
+    origin: Utf16String,
+) -> WebIdlResult<world::Promise<'w>> {
+    Ok(ask(cx, "beforeunload-wait", origin))
+}
+
+pub(crate) fn answer_before_unload_prompt<'w>(
+    _this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
+    origin: Utf16String,
+    accept: bool,
+) -> WebIdlResult<world::Promise<'w>> {
+    Ok(ask(
+        cx,
+        if accept {
+            "beforeunload-accept"
+        } else {
+            "beforeunload-refuse"
+        },
+        origin,
+    ))
+}
+
+pub(crate) fn open_extension_popup<'w>(
+    _this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
+    extension_id: Utf16String,
+) -> WebIdlResult<world::Promise<'w>> {
+    Ok(ask(cx, "open-popup", extension_id))
+}
+
+pub(crate) fn extension_popup_state_change<'w>(
+    _this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
+    state: Utf16String,
+) -> WebIdlResult<world::Promise<'w>> {
+    Ok(ask(cx, "popup-state-change", state))
 }
