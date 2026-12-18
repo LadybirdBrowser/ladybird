@@ -1907,9 +1907,9 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
             fragment.white_space_collapse,
             white_space_collapse::COLLAPSE | white_space_collapse::PRESERVE_BREAKS
         ) && (fragment.is_justifiable_whitespace()
-            || (fragment.length_in_code_units > 0
+            || (fragment.length_in_code_units() > 0
                 && fragment.collapsible_trailing_whitespace().length_in_code_units as usize
-                    == fragment.length_in_code_units))
+                    == fragment.length_in_code_units()))
     }
 
     /// The outside markers whose list items have the line at `line_index` as their first line box.
@@ -1936,7 +1936,7 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
             // NB: Only the empty edges of inline boxes that end after the soft hyphen can follow its fragment. An atomic
             //     inline after it means the line broke after that instead.
             let Some(fragment_index) = line.fragments.iter().rposition(|fragment| {
-                fragment.glyphs.is_some() || fragment.length_in_code_units != 0 || fragment.is_atomic_inline
+                fragment.glyphs.is_some() || fragment.length_in_code_units() != 0 || fragment.is_atomic_inline
             }) else {
                 return;
             };
@@ -1945,8 +1945,10 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
                 return;
             };
             let text_content = self.context().pass.text_content(fragment.layout_node);
-            if !text_chunker::breaks_at_soft_hyphen(&text_content.text, fragment.start + fragment.length_in_code_units)
-            {
+            if !text_chunker::breaks_at_soft_hyphen(
+                &text_content.text,
+                fragment.start() + fragment.length_in_code_units(),
+            ) {
                 return;
             }
             let style = self.style(fragment.style_source);
@@ -1974,7 +1976,7 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
                 glyphs.language,
                 text_type,
                 glyphs.is_upright,
-                fragment.length_in_code_units - 1,
+                fragment.length_in_code_units() - 1,
             )
         };
         let inline_size = CssPixels::nearest_value_for_f32(hyphen.width);
@@ -2783,8 +2785,8 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
         let previous = self.line_count() - 2;
         if let Some(fragment) = self.line_mut(previous).fragments.last_mut()
             && fragment.layout_node == whitespace.node
-            && fragment.start
-                + fragment.length_in_code_units
+            && fragment.start()
+                + fragment.length_in_code_units()
                 + fragment.trimmed_trailing_whitespace.length_in_code_units as usize
                 == whitespace.offset_in_node
         {

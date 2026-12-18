@@ -436,8 +436,8 @@ fn compute_skip_ink_segments<O: Observer>(
             .source
             .rendered_text(fragment.layout_node)
             .map(|rendered_text| {
-                let end = (fragment.start + fragment.length_in_code_units).min(rendered_text.text.len());
-                crate::layout::text_chunker::cjk_script_runs(&rendered_text.text[fragment.start.min(end)..end])
+                let end = (fragment.start() + fragment.length_in_code_units()).min(rendered_text.text.len());
+                crate::layout::text_chunker::cjk_script_runs(&rendered_text.text[fragment.start().min(end)..end])
             })
             .unwrap_or_default()
     } else {

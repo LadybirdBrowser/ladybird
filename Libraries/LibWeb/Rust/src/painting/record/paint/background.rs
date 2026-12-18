@@ -1487,7 +1487,7 @@ fn append_text_clip_paths<O: Observer>(recorder: &mut PaintRecorder<'_, O>, frag
         let span = crate::painting::record::paint::text::RenderSpan {
             fragment_index: fragment_index as u32,
             start_code_unit: 0,
-            end_code_unit: fragment.length_in_code_units,
+            end_code_unit: fragment.length_in_code_units(),
             text_color: 0,
             shadow_layers: Vec::new(),
             highlights: Vec::new(),

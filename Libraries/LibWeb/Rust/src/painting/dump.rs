@@ -125,25 +125,25 @@ fn dump_fragment(
     out.extend_from_slice(b" from ");
     push_class_name(out, kind);
     out.extend_from_slice(b" start: ");
-    push_usize(out, fragment.start);
+    push_usize(out, fragment.start());
     out.extend_from_slice(b", length: ");
-    push_usize(out, fragment.length_in_code_units);
+    push_usize(out, fragment.length_in_code_units());
     out.extend_from_slice(b", rect: ");
     push_css_pixel_rect(&mut Utf8Sink(out), text_fragment::absolute_rect(layout_arena, fragment));
     out.extend_from_slice(b" baseline: ");
     push_css_pixels(&mut Utf8Sink(out), fragment.baseline);
     out.push(b'\n');
-    if fragment.length_in_code_units > 0 {
+    if fragment.length_in_code_units() > 0 {
         push_indent(out, indent);
         out.extend_from_slice(b"      \"");
         if node_facts::kind_is_text(kind)
             && let Some(content) = layout_arena.rendered_text(fragment.layout_node)
         {
             let end = fragment
-                .start
-                .saturating_add(fragment.length_in_code_units)
+                .start()
+                .saturating_add(fragment.length_in_code_units())
                 .min(content.text.len());
-            let start = fragment.start.min(end);
+            let start = fragment.start().min(end);
             push_text_wtf8(out, &content.text[start..end]);
         }
         out.extend_from_slice(b"\"\n");

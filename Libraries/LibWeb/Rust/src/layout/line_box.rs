@@ -231,20 +231,21 @@ impl LineBoxData {
                     && last_glyphs.language == glyphs.language
                     && last_glyphs.is_upright == glyphs.is_upright
             })
-            && last.start + last.length_in_code_units == start
+            && last.start() + last.length_in_code_units() == start
             && match (last.bidi_position, bidi) {
                 (None, None) => true,
                 (Some(previous), Some((position, paragraph))) => {
                     previous.paragraph == position.paragraph
-                        && previous.offset + last.length_in_code_units == position.offset
+                        && previous.offset + last.length_in_code_units() == position.offset
                         && paragraph.shaping_level_at(previous.offset) == paragraph.shaping_level_at(position.offset)
                 }
                 _ => false,
             }
         {
             debug_assert_eq!(last.block_length, content_block_size());
-            last.length_in_code_units += length;
-            last.append_glyph_run(glyphs, content_inline_size, start - last.start);
+            let merged_length = last.length_in_code_units() + length;
+            last.set_length_in_code_units(merged_length);
+            last.append_glyph_run(glyphs, content_inline_size, start - last.start());
             last.bidi_edges.1 += trailing_size + trailing_margin;
             last.bidi_edges_on_left += bidi_edges_on_left;
             if let Some(mut edges) = bidi_inline_box_edges {
@@ -319,13 +320,13 @@ impl LineBoxData {
             .filter_map(|fragment| {
                 let position = fragment.bidi_position?;
                 debug_assert_eq!(position.paragraph, first.paragraph);
-                Some(position.offset + fragment.length_in_code_units.max(1))
+                Some(position.offset + fragment.length_in_code_units().max(1))
             })
             .max()
             .unwrap();
         let (indices, trailing_whitespace_start) = paragraph.visual_indices(first.offset..end);
         for fragment in &mut self.fragments {
-            if fragment.length_in_code_units != 0
+            if fragment.length_in_code_units() != 0
                 && !fragment.is_fully_truncated
                 && fragment
                     .bidi_position
@@ -408,7 +409,7 @@ impl LineBoxData {
             };
             if previous.is_fully_truncated
                 || next.is_fully_truncated
-                || previous_position.offset + previous.length_in_code_units.max(1) != next_position.offset
+                || previous_position.offset + previous.length_in_code_units().max(1) != next_position.offset
                 || level_at(previous_position) != level_at(next_position)
             {
                 continue;
@@ -660,8 +661,8 @@ impl LineBoxData {
             } else {
                 fragment.trailing_whitespace
             };
-            let is_all_trailing_whitespace = fragment.length_in_code_units > 0
-                && trailing_whitespace.length_in_code_units as usize == fragment.length_in_code_units;
+            let is_all_trailing_whitespace = fragment.length_in_code_units() > 0
+                && trailing_whitespace.length_in_code_units as usize == fragment.length_in_code_units();
             let carries_bidi_edges = fragment.bidi_position.is_some() && fragment.bidi_edges != Default::default();
             if is_all_trailing_whitespace && (!fragment.is_justifiable_whitespace() || carries_bidi_edges) {
                 whitespace_inline_size += trailing_whitespace.inline_size;
@@ -680,7 +681,7 @@ impl LineBoxData {
             whitespace_inline_size += fragment.inline_length;
             if should_remove {
                 let removed = line_box_fragment::TrailingWhitespace {
-                    length_in_code_units: line_box_fragment::code_units_u32(fragment.length_in_code_units),
+                    length_in_code_units: line_box_fragment::code_units_u32(fragment.length_in_code_units()),
                     inline_size: fragment.inline_length,
                     ascii_inline_size: fragment.inline_length,
                 };
@@ -777,7 +778,7 @@ impl LineBoxData {
             if fragment.is_atomic_inline {
                 break;
             }
-            if fragment.length_in_code_units == 0 {
+            if fragment.length_in_code_units() == 0 {
                 continue;
             }
             if !matches!(
@@ -787,7 +788,7 @@ impl LineBoxData {
                 break;
             }
             let whitespace = fragment.trailing_whitespace;
-            let is_all_whitespace = whitespace.length_in_code_units as usize == fragment.length_in_code_units;
+            let is_all_whitespace = whitespace.length_in_code_units as usize == fragment.length_in_code_units();
             if !is_all_whitespace && fragment.current_insert_direction != self.direction {
                 break;
             }
@@ -806,11 +807,11 @@ impl LineBoxData {
                 break;
             }
             self.record.inline_length -= whitespace.inline_size;
-            if whitespace.length_in_code_units as usize == fragment.length_in_code_units {
+            if whitespace.length_in_code_units as usize == fragment.length_in_code_units() {
                 self.fragments.pop();
                 continue;
             }
-            fragment.length_in_code_units -= whitespace.length_in_code_units as usize;
+            fragment.length_in_code_units -= whitespace.length_in_code_units;
             fragment.inline_length -= whitespace.inline_size;
             fragment.record.trimmed_trailing_whitespace += whitespace;
             break;

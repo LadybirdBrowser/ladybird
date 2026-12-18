@@ -158,8 +158,8 @@ impl LineBoxFragmentData {
         let record = inline_content::FragmentRecord {
             layout_node,
             style_source: facts.style_source,
-            start,
-            length_in_code_units,
+            start: code_units_u32(start),
+            length_in_code_units: code_units_u32(length_in_code_units),
             inline_offset,
             block_offset,
             relpos_delta: FfiCssPixelPoint::default(),
@@ -227,14 +227,14 @@ impl LineBoxFragmentData {
     }
 
     pub(crate) fn text(&self) -> &[u16] {
-        if self.length_in_code_units == 0 || self.is_block_ellipsis || self.is_text_overflow_ellipsis {
+        if self.length_in_code_units() == 0 || self.is_block_ellipsis || self.is_text_overflow_ellipsis {
             return &[];
         }
         assert!(!self.text_utf16.is_null());
-        assert!(self.start + self.length_in_code_units <= self.text_length_in_code_units);
+        assert!(self.start() + self.length_in_code_units() <= self.text_length_in_code_units);
         // SAFETY: The text snapshot owns this buffer for the layout-state
         // lifetime, and the asserted range comes from its chunk snapshot.
-        unsafe { ak::slice_from_raw_parts(self.text_utf16.add(self.start), self.length_in_code_units) }
+        unsafe { ak::slice_from_raw_parts(self.text_utf16.add(self.start()), self.length_in_code_units()) }
     }
 
     pub(super) fn collapsible_trailing_whitespace(&self) -> TrailingWhitespace {
@@ -257,10 +257,10 @@ impl LineBoxFragmentData {
     }
 
     pub(super) fn remove_trailing_whitespace(&mut self, whitespace: TrailingWhitespace) {
-        self.length_in_code_units -= whitespace.length_in_code_units as usize;
+        self.length_in_code_units -= whitespace.length_in_code_units;
         self.inline_length -= whitespace.inline_size;
         if whitespace.length_in_code_units > 0 {
-            self.remove_glyphs_from(self.length_in_code_units);
+            self.remove_glyphs_from(self.length_in_code_units());
         }
         self.trailing_whitespace.length_in_code_units -= whitespace.length_in_code_units;
         self.trailing_whitespace.inline_size -= whitespace.inline_size;
@@ -315,7 +315,7 @@ impl LineBoxFragmentData {
             .as_ref()
             .expect("a text prefix has shaping boundaries");
         let mut prefix: Option<Self> = None;
-        let mut start = self.start;
+        let mut start = self.start();
         for &(run_end, text_type) in &text.runs {
             let run_end = run_end.min(end);
             if run_end <= start {
@@ -341,7 +341,7 @@ impl LineBoxFragmentData {
                 is_upright: glyphs.is_upright,
             };
             if let Some(prefix) = &mut prefix {
-                prefix.append_glyph_run(&run, inline_size, start - self.start);
+                prefix.append_glyph_run(&run, inline_size, start - self.start());
             } else {
                 let mut record = self.record.clone();
                 record.inline_length = inline_size;
@@ -376,7 +376,7 @@ impl LineBoxFragmentData {
     }
 
     pub(super) fn is_bidi_inline_edge(&self) -> bool {
-        self.bidi_position.is_some() && self.length_in_code_units == 0 && !self.is_atomic_inline
+        self.bidi_position.is_some() && self.length_in_code_units() == 0 && !self.is_atomic_inline
     }
 
     pub(crate) fn is_justifiable_whitespace(&self) -> bool {
