@@ -196,6 +196,10 @@ fn generate_instruction_dump_from_bytes(
                     writeln!(w, "                dumper.append(\")\\u{{1b}}[0m\");")?;
                     writeln!(w, "            }}")?;
                 }
+                "TemplateObjectCacheIndex" => writeln!(
+                    w,
+                    "            dumper.append_piece(|dumper| dumper.append_template_strings({rname}));"
+                )?,
                 "StringTableIndex" => writeln!(
                     w,
                     "            dumper.append_piece(|dumper| dumper.append_string({rname}.0));"

@@ -4457,10 +4457,7 @@ handler AsyncDisposeResourcesStep(
 
 handler GetTemplateObject(
     dst: out Operand,
-    strings_are_in_array: bool,
-    strings_count: u8,
-    cache: TemplateObjectCacheIndex,
-    strings: Operand[]
+    site: TemplateObjectCacheIndex
 ) @cold = call_slow_path(get_template_object);
 
 handler NewFunction(

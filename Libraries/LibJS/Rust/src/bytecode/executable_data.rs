@@ -14,7 +14,7 @@ use num_bigint::BigInt;
 
 use super::constant::AbstractOperationKind;
 use super::constant::WellKnownSymbolKind;
-use super::operand::IdentifierTableIndex;
+use super::operand::{IdentifierTableIndex, StringTableIndex};
 use super::source_map::{SourceMapEntries, SourceOffset};
 use crate::compile::SharedFunctionDescription;
 use crate::compile::utf16_string_memory_size;
@@ -266,6 +266,14 @@ pub struct ExecutableData {
 // NB: Every compiled function has these bytes.
 const _: () = assert!(size_of::<ExecutableData>() == 136);
 
+/// One string of a tagged template. It has no cooked value if it has an invalid escape.
+pub struct TemplateString {
+    pub cooked: Option<StringTableIndex>,
+    pub raw: StringTableIndex,
+}
+
+pub type TemplateStrings = Box<[TemplateString]>;
+
 /// The parts of code that few codes have.
 #[derive(Default)]
 pub(super) struct RareExecutableData {
@@ -275,7 +283,7 @@ pub(super) struct RareExecutableData {
     pub(super) strict_ranges: Box<[StrictRange]>,
     pub(super) string_table: Box<[ak::Utf16FlyString]>,
     pub(super) binding_names: Box<[IdentifierTableIndex]>,
-    pub(super) template_object_cache_count: u32,
+    pub(super) template_strings: BlockSlice<TemplateStrings>,
     pub(super) object_property_iterator_cache_count: u32,
     pub(super) environment_layouts: BlockSlice<Option<Arc<EnvironmentLayout>>>,
 }
@@ -286,7 +294,7 @@ impl RareExecutableData {
             && self.strict_ranges.is_empty()
             && self.string_table.is_empty()
             && self.binding_names.is_empty()
-            && self.template_object_cache_count == 0
+            && self.template_strings.is_empty()
             && self.object_property_iterator_cache_count == 0
             && self.environment_layouts.is_empty();
         (!is_empty).then(|| Box::new(self))
@@ -311,10 +319,11 @@ unsafe impl crate::gc::lint_markers::HoldsNoCells for ExecutableData {}
 unsafe impl crate::gc::lint_markers::HoldsNoCells for RareExecutableData {}
 
 impl ExecutableData {
-    pub fn template_object_cache_count(&self) -> u32 {
+    /// The strings of each tagged template in the code.
+    pub fn template_strings(&self) -> &[TemplateStrings] {
         self.rare_data
             .as_deref()
-            .map_or(0, |rare_data| rare_data.template_object_cache_count)
+            .map_or(&[], |rare_data| &rare_data.template_strings)
     }
 
     pub fn object_property_iterator_cache_count(&self) -> u32 {
@@ -386,6 +395,12 @@ impl ExecutableData {
                     + size_of_val(&*rare_data.strict_ranges)
                     + size_of_val(&*rare_data.string_table)
                     + size_of_val(&*rare_data.binding_names)
+                    + size_of_val(&*rare_data.template_strings)
+                    + rare_data
+                        .template_strings
+                        .iter()
+                        .map(|strings| size_of_val(&**strings))
+                        .sum::<usize>()
                     + size_of_val(&*rare_data.environment_layouts)
                     + rare_data
                         .environment_layouts

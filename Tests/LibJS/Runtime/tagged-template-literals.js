@@ -89,6 +89,21 @@ describe("tagged template literal functionality", () => {
         expect(review`${name} is a ${rating} project!`).toBe("**SerenityOS** is a _great_ project!");
     });
 
+    test("a large template caches its strings separately from its substitutions", () => {
+        const tag = (strings, ...values) => ({ strings, values });
+        const run = new Function("tag", "value", "return tag`" + "\\n${value}".repeat(100) + "\\xZ`");
+        const first = run(tag, 1);
+        const second = run(tag, 2);
+        expect(first.strings).toBe(second.strings);
+        expect(first.strings).toHaveLength(101);
+        expect(first.strings[99]).toBe("\n");
+        expect(first.strings.raw[99]).toBe("\\n");
+        expect(first.strings[100]).toBeUndefined();
+        expect(first.strings.raw[100]).toBe("\\xZ");
+        expect(first.values).toEqual(Array(100).fill(1));
+        expect(second.values).toEqual(Array(100).fill(2));
+    });
+
     test("template object structure", () => {
         const getTemplateObject = (...rest) => rest;
         const getRawTemplateStrings = arr => arr.raw;

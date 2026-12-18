@@ -14,7 +14,7 @@ use super::instruction::instruction_length_from_bytes;
 use super::instruction::instruction_name_from_opcode;
 use super::instruction::visit_labels_from_bytes;
 use super::native_disassembler::disassemble;
-use super::operand::{IdentifierTableIndex, Operand};
+use super::operand::{IdentifierTableIndex, Operand, StringTableIndex};
 use crate::bytecode::dump_options::should_dump_interpreter_assembly;
 use crate::layout::value::Value;
 use crate::utf16::Utf16View;
@@ -299,6 +299,31 @@ impl BytecodeDumper<'_> {
         self.append(name);
         self.append(":");
         self.append(mode);
+    }
+
+    pub fn append_template_strings(&mut self, site: u32) {
+        let strings = &self.executable.code().template_strings()[site as usize];
+        self.append("cooked:");
+        self.append_template_parts(strings.iter().map(|part| part.cooked));
+        self.append(", raw:");
+        self.append_template_parts(strings.iter().map(|part| Some(part.raw)));
+    }
+
+    fn append_template_parts(&mut self, parts: impl Iterator<Item = Option<StringTableIndex>>) {
+        self.append("[");
+        for (i, part) in parts.enumerate() {
+            if i != 0 {
+                self.append(", ");
+            }
+            if let Some(index) = part {
+                self.append("\"");
+                self.append_string(index.0);
+                self.append("\"");
+            } else {
+                self.append("Undefined");
+            }
+        }
+        self.append("]");
     }
 
     pub fn append_operand_list(&mut self, name: &str, bytes: &[u8], offset: usize, count: usize) {
