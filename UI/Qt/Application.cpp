@@ -6,6 +6,7 @@
 
 #include <AK/AllOf.h>
 #include <AK/Hex.h>
+#include <AK/Utf8View.h>
 #include <LibCore/ArgsParser.h>
 #include <LibCore/BrowserVersion.h>
 #include <LibCore/Environment.h>
@@ -3055,26 +3056,68 @@ public:
     bool ends_partway_through_a_character() const { return state.remainingChars != 0; }
 };
 
-static bool is_utf8_plain_text(Web::MimeSniff::MimeType const& mime_type)
+static ByteString read_plain_text_from_mime_data(QMimeData const& mime_data, QStringList const& formats)
 {
-    auto charset = mime_type.parameters().get("charset"sv);
-    return !charset.has_value() || charset->equals_ignoring_ascii_case("utf-8"sv);
-}
-
-// The page reads plain text as UTF-8, so text in another charset is decoded from that charset first. Text in a charset
-// Qt doesn't know reads as empty, so that another type the text is offered under is read instead.
-static ByteString plain_text_as_utf8(QByteArray const& data, Web::MimeSniff::MimeType const& mime_type)
-{
-    if (is_utf8_plain_text(mime_type))
-        return ak_byte_string_from_qbytearray(data);
-
-    FinishingStringDecoder decoder(mime_type.parameters().get("charset"sv)->to_byte_string().characters());
-    if (!decoder.isValid())
+    // On Wayland, Qt lists "text/plain;charset=utf-8" as "text/plain", but still answers the exact request.
+    auto const utf8_format = QStringLiteral("text/plain;charset=utf-8");
+    Optional<ByteString> invalid_utf8_text;
+    auto read_utf8_text = [&](QString const& format) -> Optional<ByteString> {
+        auto data = mime_data.data(format);
+        if (data.isEmpty())
+            return {};
+        auto text = ak_byte_string_from_qbytearray(data);
+        if (Utf8View { text.view() }.validate(AllowLonelySurrogates::No))
+            return text;
+        if (!invalid_utf8_text.has_value())
+            invalid_utf8_text = move(text);
         return {};
-    QString text = decoder.decode(data);
-    if (decoder.hasError() || decoder.ends_partway_through_a_character())
-        return {};
-    return ak_byte_string_from_qstring(text);
+    };
+    if (auto text = read_utf8_text(utf8_format); text.has_value())
+        return text.release_value();
+
+    struct EncodedText {
+        QString format;
+        String charset;
+    };
+    Vector<EncodedText> other_charsets;
+    QStringList unspecified_charsets;
+    for (auto const& format : formats) {
+        if (format == utf8_format)
+            continue;
+        auto type = Web::MimeSniff::MimeType::parse(ak_string_from_qstring(format));
+        if (!type.has_value() || type->essence() != "text/plain"sv)
+            continue;
+
+        auto charset = type->parameters().get("charset"sv);
+        if (!charset.has_value()) {
+            unspecified_charsets.append(format);
+        } else if (charset->equals_ignoring_ascii_case("utf-8"sv)) {
+            if (auto text = read_utf8_text(format); text.has_value())
+                return text.release_value();
+        } else {
+            other_charsets.append({ format, *charset });
+        }
+    }
+
+    if (formats.contains("UTF8_STRING")) {
+        if (auto text = read_utf8_text(QStringLiteral("UTF8_STRING")); text.has_value())
+            return text.release_value();
+    }
+
+    for (auto const& [format, charset] : other_charsets) {
+        FinishingStringDecoder decoder(charset.to_byte_string().characters());
+        if (!decoder.isValid())
+            continue;
+        QString text = decoder.decode(mime_data.data(format));
+        if (!text.isEmpty() && !decoder.hasError() && !decoder.ends_partway_through_a_character())
+            return ak_byte_string_from_qstring(text);
+    }
+
+    for (auto const& format : unspecified_charsets) {
+        if (auto data = mime_data.data(format); !data.isEmpty())
+            return ak_byte_string_from_qbytearray(data);
+    }
+    return invalid_utf8_text.value_or({});
 }
 
 Web::Clipboard::SystemClipboardItem clipboard_item_from_mime_data(QMimeData const& mime_data)
@@ -3102,7 +3145,8 @@ Web::Clipboard::SystemClipboardItem clipboard_item_from_mime_data(QMimeData cons
     if (representations.is_empty()) {
         bool read_plain_text = false;
 
-        for (auto const& format : mime_data.formats()) {
+        auto const formats = mime_data.formats();
+        for (auto const& format : formats) {
             auto mime_type = ak_string_from_qstring(format);
             if (mime_type == "text/uri-list"sv)
                 continue;
@@ -3110,32 +3154,13 @@ Web::Clipboard::SystemClipboardItem clipboard_item_from_mime_data(QMimeData cons
             // Qt can expose X11 selection targets such as SAVE_TARGETS alongside MIME types. These are clipboard
             // protocol requests, not pasteable data, and reading them can block until Qt's Wayland pipe times out.
             auto parsed_mime_type = Web::MimeSniff::MimeType::parse(mime_type);
-            if (!parsed_mime_type.has_value())
-                continue;
-
-            // An app can offer its text under several types and answer only some of them, as with a password manager
-            // that offers text/plain;charset=utf-8 but answers only UTF8_STRING on X11. So the plain-text types are
-            // read in the order they're offered, and the first text one answers goes over as the one text/plain
-            // representation, rather than one for each type, where a type the app doesn't answer reads as empty text.
-            if (parsed_mime_type->essence() == "text/plain"sv) {
-                if (!exchange(read_plain_text, true)) {
-                    // The UTF-8 types are read first, so that text goes over as it's offered wherever it can.
-                    ByteString text;
-                    for (auto utf8 : { true, false }) {
-                        for (auto const& text_format : mime_data.formats()) {
-                            if (!text.is_empty())
-                                break;
-                            auto text_mime_type = Web::MimeSniff::MimeType::parse(ak_string_from_qstring(text_format));
-                            if (!text_mime_type.has_value() || text_mime_type->essence() != "text/plain"sv)
-                                continue;
-                            if (is_utf8_plain_text(*text_mime_type) == utf8)
-                                text = plain_text_as_utf8(mime_data.data(text_format), *text_mime_type);
-                        }
-                    }
-                    representations.empend("text/plain"_string, move(text));
-                }
+            if (mime_type == "UTF8_STRING"sv || (parsed_mime_type.has_value() && parsed_mime_type->essence() == "text/plain"sv)) {
+                if (!exchange(read_plain_text, true))
+                    representations.empend("text/plain"_string, read_plain_text_from_mime_data(mime_data, formats));
                 continue;
             }
+            if (!parsed_mime_type.has_value())
+                continue;
 
             auto data = ak_byte_string_from_qbytearray(mime_data.data(format));
             representations.empend(move(mime_type), move(data));
