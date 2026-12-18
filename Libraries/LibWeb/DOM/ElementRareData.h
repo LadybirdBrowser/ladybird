@@ -17,8 +17,7 @@ namespace Web::DOM {
 
 struct Element::RareData
     : Node::RareData
-    , SlottableMixin::RareData
-    , ARIA::ARIAMixin::RareData {
+    , SlottableMixin::RareData {
     AK_ALLOC_WITH_KMALLOC;
 
     virtual ~RareData() override;
@@ -27,8 +26,9 @@ struct Element::RareData
     GC::Ptr<CSS::StylePropertyMap> attribute_style_map;
     GC::Ptr<DOMTokenList> class_list;
     mutable OwnPtr<PseudoElementData> pseudo_element_data;
+    // NB: Few elements have an ARIA element reference, and many have rare data, so the references are a block of their own.
+    OwnPtr<ARIA::ARIAMixin::RareData> aria;
     CustomHighlightStyles custom_highlight_styles;
-    Optional<CSS::PseudoElement> associated_shadow_host_pseudo_element;
 
     // The presentational hints the element last published to its style engine, which only elements whose attributes
     // map to hints have.
@@ -66,6 +66,9 @@ struct Element::RareData
     //         then passed down to here. This is used by Content Security Policy to disable the nonce attribute if this
     //         flag is set.
     bool had_duplicate_attribute_during_tokenization { false };
+
+    // NB: Among the bools, where it takes no padding of its own.
+    Optional<CSS::PseudoElement> associated_shadow_host_pseudo_element;
 
     // https://drafts.csswg.org/css-contain/#proximity-to-the-viewport
     ProximityToTheViewport proximity_to_the_viewport { ProximityToTheViewport::NotDetermined };

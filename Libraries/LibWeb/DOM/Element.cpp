@@ -186,17 +186,22 @@ SlottableMixin::RareData& Element::ensure_slottable_rare_data()
 
 ARIA::ARIAMixin::RareData* Element::aria_rare_data()
 {
-    return element_rare_data();
+    auto* rare_data = element_rare_data();
+    return rare_data ? rare_data->aria.ptr() : nullptr;
 }
 
 ARIA::ARIAMixin::RareData const* Element::aria_rare_data() const
 {
-    return element_rare_data();
+    auto const* rare_data = element_rare_data();
+    return rare_data ? rare_data->aria.ptr() : nullptr;
 }
 
 ARIA::ARIAMixin::RareData& Element::ensure_aria_rare_data()
 {
-    return ensure_element_rare_data();
+    auto& rare_data = ensure_element_rare_data();
+    if (!rare_data.aria)
+        rare_data.aria = make<ARIA::ARIAMixin::RareData>();
+    return *rare_data.aria;
 }
 
 Element::RareData& Element::ensure_element_rare_data() const

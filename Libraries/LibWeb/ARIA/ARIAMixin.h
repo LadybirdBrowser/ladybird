@@ -72,6 +72,8 @@ public:
 
 protected:
     struct RareData {
+        AK_ALLOC_WITH_KMALLOC;
+
 #define __ENUMERATE_ARIA_ATTRIBUTE(attribute, referencing_attribute) \
     GC::Weak<DOM::Element> attribute;
         ENUMERATE_ARIA_ELEMENT_REFERENCING_ATTRIBUTES
