@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<style>
+    :root { view-transition-name: none; }
+    #light { width: 10px; height: 10px; view-transition-name: light; }
+</style>
+<div>
+    <template shadowrootmode="open">
+        <style>
+            div { width: 10px; height: 10px; view-transition-name: shadow; }
+            p { view-transition-name: match-element; }
+        </style>
+        <div></div>
+        <p></p>
+    </template>
+</div>
+<div id="light"></div>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const first = document.startViewTransition();
+        await first.ready;
+        const pseudoElements = new Set(document.getAnimations().map(animation => animation.effect.pseudoElement));
+        println(`animated: ${[...pseudoElements].sort().join(" ")}`);
+        first.skipTransition();
+        await first.finished;
+
+        // The name of an element of the document that a shadow tree uses too.
+        light.style.viewTransitionName = "shadow";
+        const second = document.startViewTransition();
+        println(`same name as in the shadow tree: ${await second.ready.then(() => "ready", error => error.name)}`);
+        second.skipTransition();
+        await second.finished;
+        done();
+    });
+</script>
