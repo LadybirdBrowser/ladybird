@@ -1,0 +1,150 @@
+$f1d19559 loop-values-in-loop-variables.js:19:1
+  Registers: 9
+  Blocks:    1
+  Constants:
+    [0] = Undefined
+    [1] = Int32(1)
+
+block0:
+  [   0] Enter
+  [   1] Mov dst:reg5, src:Undefined
+  [   4] GetGlobal value_feedback:0, dst:reg6, `lexical`
+  [   c] NewPrimitiveArray dst:reg7, elements:[1]
+  [  1a] NewObject dst:reg8
+  [  1e] InitObjectLiteralProperty object:reg8, `a`, src:Int32(1), shape_cache_index:0, property_offset:0, is_last:true
+  [  27] Call call_feedback:0, dst:reg5, callee:reg6, this_value:Undefined, arguments:[reg7, reg8]
+  [  30] GetGlobal value_feedback:1, dst:reg6, `lastValueOfVar`
+  [  38] NewPrimitiveArray dst:reg7, elements:[1]
+  [  46] Call call_feedback:1, dst:reg5, callee:reg6, this_value:Undefined, arguments:[reg7]
+  [  4e] GetGlobal value_feedback:2, dst:reg6, `captured`
+  [  56] NewPrimitiveArray dst:reg7, elements:[1]
+  [  64] Call call_feedback:2, dst:reg5, callee:reg6, this_value:Undefined, arguments:[reg7]
+  [  6c] End value:reg5
+
+
+lexical$195933be loop-values-in-loop-variables.js:2:9
+  Registers: 11
+  Blocks:    9
+  Locals:    sum~0, value~1, key~2
+  Constants:
+    [0] = Int32(0)
+    [1] = <Empty>
+
+block0:
+  [   0] Enter
+  [   1] Mov dst:sum~0, src:Int32(0)
+  [   4] Mov dst:value~1, src:<Empty>
+  [   7] Mov dst:reg5, src:arg0
+  [   a] GetIterator dst_iterator_object:reg6, dst_iterator_next:reg7, dst_iterator_done:reg8, iterable:reg5, mode:SyncAllowFastArray
+
+block1:
+  [  12] IteratorNextUnpack dst_value:reg5, iterator_object:reg6, iterator_next:reg7, iterator_done:reg8
+  [  17] JumpTrue condition:reg8, target:block4
+
+block2:
+  [  1d] Mov dst:value~1, src:reg5
+  [  20] Add arith_feedback:0, dst:sum~0, lhs:sum~0, rhs:value~1
+  [  26] JumpLoop target:block1
+
+block3:
+  [  2b] Catch value_feedback:0, dst:reg9
+  [  2f] IteratorClose iterator_object:reg6, iterator_next:reg7, exception:reg9
+  [  35] Throw src:reg9
+
+block4:
+  [  37] Mov dst:key~2, src:<Empty>
+  [  3a] Mov dst:reg5, src:arg1
+  [  3d] JumpNullish condition:reg5, true_target:block8, false_target:block5
+
+block5:
+  [  47] GetObjectPropertyIterator dst_keys:reg7, dst_receiver:reg6, object:reg5
+  [  4f] Mov dst:reg8, src:Int32(0)
+
+block6:
+  [  52] ObjectPropertyIteratorNext dst_value:reg5, dst_done:reg9, receiver:reg6, keys:reg7, cursor:reg8
+  [  58] JumpTrue condition:reg9, target:block8
+
+block7:
+  [  5e] Mov dst:key~2, src:reg5
+  [  61] GetByValue keyed_feedback:0, dst:reg10, base:arg1, property:key~2
+  [  69] Add arith_feedback:1, dst:sum~0, lhs:sum~0, rhs:reg10
+  [  6f] JumpLoop target:block6
+
+block8:
+  [  74] Return value:sum~0
+
+Exception handlers:
+  [  1d ..   2b] => handler block3
+
+
+lastValueOfVar$3db5512f loop-values-in-loop-variables.js:9:14
+  Registers: 10
+  Blocks:    5
+  Locals:    value~0
+  Constants:
+    [0] = Undefined
+
+block0:
+  [   0] Enter
+  [   1] Mov dst:value~0, src:Undefined
+  [   4] Mov dst:reg5, src:arg0
+  [   7] GetIterator dst_iterator_object:reg6, dst_iterator_next:reg7, dst_iterator_done:reg8, iterable:reg5, mode:SyncAllowFastArray
+
+block1:
+  [   f] IteratorNextUnpack dst_value:reg5, iterator_object:reg6, iterator_next:reg7, iterator_done:reg8
+  [  14] JumpTrue condition:reg8, target:block4
+
+block2:
+  [  1a] Mov dst:value~0, src:reg5
+  [  1d] JumpLoop target:block1
+
+block3:
+  [  22] Catch value_feedback:0, dst:reg9
+  [  26] IteratorClose iterator_object:reg6, iterator_next:reg7, exception:reg9
+  [  2c] Throw src:reg9
+
+block4:
+  [  2e] Return value:value~0
+
+Exception handlers:
+  [  1a ..   22] => handler block3
+
+
+captured$736ab517 loop-values-in-loop-variables.js:14:23
+  Registers: 12
+  Blocks:    5
+  Locals:    functions~0
+  Environment layout 0:
+    [0] `value` StrictImmutable = <Empty>
+
+block0:
+  [   0] Enter
+  [   1] GetLexicalEnvironment dst:reg4
+  [   3] NewArray dst:functions~0
+  [   6] Mov dst:reg5, src:arg0
+  [   9] GetIterator dst_iterator_object:reg6, dst_iterator_next:reg7, dst_iterator_done:reg8, iterable:reg5, mode:SyncAllowFastArray
+
+block1:
+  [  11] IteratorNextUnpack dst_value:reg5, iterator_object:reg6, iterator_next:reg7, iterator_done:reg8
+  [  16] JumpTrue condition:reg8, target:block4
+
+block2:
+  [  1c] CreateLexicalEnvironment dst:reg9, parent:reg4, layout:0
+  [  23] InitializeLexicalBinding `value`, src:reg5
+  [  28] GetById dst:reg10, base:functions~0, `push`
+  [  2f] NewFunction dst:reg11, shared_function_data_index:0
+  [  34] Call call_feedback:0, dst:reg10, callee:reg10, this_value:functions~0, arguments:[reg11]
+  [  3c] SetLexicalEnvironment environment:reg4
+  [  3e] JumpLoop target:block1
+
+block3:
+  [  43] Catch value_feedback:0, dst:reg9
+  [  47] SetLexicalEnvironment environment:reg4
+  [  49] IteratorClose iterator_object:reg6, iterator_next:reg7, exception:reg9
+  [  4f] Throw src:reg9
+
+block4:
+  [  51] Return value:functions~0
+
+Exception handlers:
+  [  1c ..   43] => handler block3
