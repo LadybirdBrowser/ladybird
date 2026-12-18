@@ -182,7 +182,7 @@ macro_rules! matrix_element {
 matrix_element!(f32);
 matrix_element!(f64);
 
-/// A 4x4 matrix whose elements are stored row by row, with the arithmetic of Gfx::Matrix4x4.
+/// A 4x4 matrix stored in row-major order.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Matrix4x4<T> {
     pub elements: [[T; 4]; 4],
