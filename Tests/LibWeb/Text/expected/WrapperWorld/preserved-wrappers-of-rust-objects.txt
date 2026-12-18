@@ -1,0 +1,7 @@
+expando: 1
+prototype: 2
+extensible: false
+weak reference: true
+expando of an object with indexed properties: 3
+main world: undefined, undefined
+wrapper of an unreachable object is collected: true

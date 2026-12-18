@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // A wrapper with state of its own lives as long as its object does outside the main world too.
+    asyncTest(async done => {
+        const inWorld = source => internals.evaluateInWorld("extension", source);
+
+        inWorld(`
+            document.implementation.expando = 1;
+            Object.setPrototypeOf(getSelection(), { __proto__: Selection.prototype, fromPrototype: 2 });
+            Object.preventExtensions(navigator.permissions);
+            globalThis.weakReference = new WeakRef(performance.timing);
+            document.styleSheets.expando = 3;
+
+            globalThis.unreachable = (() => {
+                const point = new DOMPoint();
+                point.expando = 4;
+                return new WeakRef(point);
+            })();
+        `);
+
+        await collectGarbageUntil(() => inWorld("unreachable.deref() === undefined"));
+
+        println(`expando: ${inWorld("document.implementation.expando")}`);
+        println(`prototype: ${inWorld("getSelection().fromPrototype")}`);
+        println(`extensible: ${inWorld("Object.isExtensible(navigator.permissions)")}`);
+        println(`weak reference: ${inWorld("weakReference.deref() === performance.timing")}`);
+        println(`expando of an object with indexed properties: ${inWorld("document.styleSheets.expando")}`);
+        println(`main world: ${document.implementation.expando}, ${getSelection().fromPrototype}`);
+        println(`wrapper of an unreachable object is collected: ${inWorld("unreachable.deref() === undefined")}`);
+        done();
+    });
+</script>
