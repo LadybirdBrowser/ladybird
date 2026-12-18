@@ -2374,11 +2374,11 @@ handler ThrowIfNullish(
     dispatch_next;
 }
 
-handler ThrowConstAssignment() @cold = call_slow_path(throw_const_assignment);
+handler ThrowConstAssignment() @terminator @cold = call_slow_path(throw_const_assignment);
 
 handler ThrowNotAFunction(
     src: Operand
-) @cold = call_slow_path(throw_not_a_function);
+) @terminator @cold = call_slow_path(throw_not_a_function);
 
 handler GetArgumentCount(
     dst: out Operand

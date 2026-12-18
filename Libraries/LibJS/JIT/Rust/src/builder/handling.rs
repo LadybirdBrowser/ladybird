@@ -327,15 +327,23 @@ mod tests {
     }
 
     #[test]
-    fn terminators_are_native_generic_jumps_or_unsupported() {
+    fn generic_terminators_are_jumps_or_throws() {
         for opcode in all_opcodes() {
+            if matches!(
+                opcode,
+                OpCode::Throw | OpCode::ThrowConstAssignment | OpCode::ThrowNotAFunction
+            ) {
+                assert!(opcode.is_terminator());
+                assert!(!opcode.can_fall_through());
+                continue;
+            }
             if !opcode.is_terminator() {
                 continue;
             }
             match handling(opcode) {
                 Handling::Native | Handling::Unsupported(_) => {}
                 Handling::Generic(_) | Handling::Expanded(_) => assert!(
-                    opcode.name().starts_with("Jump") || opcode == OpCode::Throw,
+                    opcode.name().starts_with("Jump"),
                     "{} is a generic terminator",
                     opcode.name()
                 ),

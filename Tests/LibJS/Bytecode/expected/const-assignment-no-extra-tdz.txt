@@ -29,16 +29,14 @@ Exception handlers:
   [   7 ..   1b] => handler block2
 
 
-f$31a881d5 const-assignment-no-extra-tdz.js:2:11
+f$d200fff7 const-assignment-no-extra-tdz.js:2:11
   Registers: 5
   Blocks:    1
   Locals:    x~0
   Constants:
     [0] = Int32(1)
-    [1] = Undefined
 
 block0:
   [   0] Enter
   [   1] Mov dst:x~0, src:Int32(1)
   [   4] ThrowConstAssignment
-  [   5] End value:Undefined
