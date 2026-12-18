@@ -72,50 +72,6 @@ constexpr FFmpegFunctions::CodecIDTable codec_ids_of_these_headers()
     return codec_ids;
 }
 
-static inline CodecID media_codec_id_from_ffmpeg_codec_id(AVCodecID codec)
-{
-    switch (codec) {
-    case AV_CODEC_ID_VP8:
-        return CodecID::VP8;
-    case AV_CODEC_ID_VP9:
-        return CodecID::VP9;
-    case AV_CODEC_ID_H264:
-        return CodecID::H264;
-    case AV_CODEC_ID_HEVC:
-        return CodecID::H265;
-    case AV_CODEC_ID_MP3:
-        return CodecID::MP3;
-    case AV_CODEC_ID_AAC:
-        return CodecID::AAC;
-    case AV_CODEC_ID_AV1:
-        return CodecID::AV1;
-    case AV_CODEC_ID_THEORA:
-        return CodecID::Theora;
-    case AV_CODEC_ID_VORBIS:
-        return CodecID::Vorbis;
-    case AV_CODEC_ID_OPUS:
-        return CodecID::Opus;
-    case AV_CODEC_ID_FLAC:
-        return CodecID::FLAC;
-    case AV_CODEC_ID_PCM_U8:
-        return CodecID::U8;
-    case AV_CODEC_ID_PCM_S16LE:
-        return CodecID::S16LE;
-    case AV_CODEC_ID_PCM_S24LE:
-        return CodecID::S24LE;
-    case AV_CODEC_ID_PCM_S32LE:
-        return CodecID::S32LE;
-    case AV_CODEC_ID_PCM_F32LE:
-        return CodecID::F32LE;
-    case AV_CODEC_ID_PCM_ALAW:
-        return CodecID::ALaw;
-    case AV_CODEC_ID_PCM_MULAW:
-        return CodecID::MuLaw;
-    default:
-        return CodecID::Unknown;
-    }
-}
-
 static inline AVMediaType ffmpeg_media_type_from_track_type(TrackType track_type)
 {
     switch (track_type) {
@@ -127,25 +83,6 @@ static inline AVMediaType ffmpeg_media_type_from_track_type(TrackType track_type
         return AVMediaType::AVMEDIA_TYPE_SUBTITLE;
     case TrackType::Unknown:
         return AVMediaType::AVMEDIA_TYPE_UNKNOWN;
-    }
-    VERIFY_NOT_REACHED();
-}
-
-static inline TrackType track_type_from_ffmpeg_media_type(AVMediaType media_type)
-{
-    switch (media_type) {
-    case AVMediaType::AVMEDIA_TYPE_VIDEO:
-        return TrackType::Video;
-    case AVMediaType::AVMEDIA_TYPE_AUDIO:
-        return TrackType::Audio;
-    case AVMediaType::AVMEDIA_TYPE_SUBTITLE:
-        return TrackType::Subtitles;
-    case AVMediaType::AVMEDIA_TYPE_DATA:
-    case AVMediaType::AVMEDIA_TYPE_ATTACHMENT:
-    case AVMediaType::AVMEDIA_TYPE_UNKNOWN:
-        return TrackType::Unknown;
-    case AVMediaType::AVMEDIA_TYPE_NB:
-        VERIFY_NOT_REACHED();
     }
     VERIFY_NOT_REACHED();
 }
