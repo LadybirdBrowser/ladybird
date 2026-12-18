@@ -30,6 +30,7 @@ use super::element_core::ELEMENT_EXTRA_HAS_REFLECTED_TOKEN_LISTS;
 use super::element_core::ELEMENT_EXTRA_HAS_SVG_REFLECTED_OBJECTS;
 use super::element_core::ELEMENT_IS_CUSTOM;
 use super::element_core::ELEMENT_IS_FORM_ASSOCIATED_CUSTOM;
+use super::element_core::ElementCore;
 use super::element_core::SharedElementData;
 use super::element_steps;
 use super::hooks;
@@ -529,9 +530,8 @@ enum ChangedElement {
     /// An element that the fragment parser just made and appends an attribute to, see
     /// append_an_attribute_to_new_element().
     NewFromParser,
-    /// An element that the fragment parser just made, which adopted a list that holds all of its attributes, and the ID
-    /// and the classes that their values give it, see append_attributes_to_new_element().
-    NewFromParserWithSharedList,
+    /// A new element that adopted a list with all of its attributes, including the ID and parsed classes.
+    NewWithSharedList,
 }
 
 /// https://dom.spec.whatwg.org/#handle-attribute-changes
@@ -595,7 +595,7 @@ fn handle_attribute_changes_of(
     //     connected element whose ID changes also moves between the entries of its tree's map of elements by ID, see
     //     id_map.rs, and the style engine hears of its new ID. All of these happen before C++ hears of the change,
     //     whose steps for the id only tell the other systems keyed by the ID.
-    let keeps_id_and_classes = changed_element != ChangedElement::NewFromParserWithSharedList;
+    let keeps_id_and_classes = changed_element != ChangedElement::NewWithSharedList;
     if keeps_id_and_classes && value_changed && name_facts & LOCAL_NAME_IS_ID != 0 {
         let old_id = set_id(element, new_value);
         // NB: Setting the ID an element already has, as an empty value does where it had none, moves nothing.
@@ -1300,10 +1300,49 @@ pub unsafe extern "C" fn rust_dom_append_an_attribute(
     release_qualified_name(&mut main_thread, name);
 }
 
-enum RepeatedAttributeSteps {
+#[derive(Clone, Copy)]
+enum SharedAttributeSteps {
     None,
     SetInputType(u8),
     RunLast,
+}
+
+impl SharedAttributeSteps {
+    fn for_last_attribute(element: NodeRef, source: &ElementCore, needs_steps: bool) -> Self {
+        if !needs_steps {
+            Self::None
+        } else if element.class_id() == NodeClassId::HTMLInputElement
+            && let Some(state) = input_attributes::repeated_type_attribute(source)
+        {
+            Self::SetInputType(state)
+        } else {
+            Self::RunLast
+        }
+    }
+
+    /// The new element has no parent or children and the caller keeps the list alive across the steps.
+    fn adopt(self, main_thread: &mut MainThread<'_>, element: NodeRef, list: &SharedElementData, filter_bits: u64) {
+        let core = element.element_core().expect("only an element has attributes");
+        core.data().adopt(list);
+        core.subtree_name_filter_cell().set(filter_bits);
+        match self {
+            Self::None => {}
+            Self::SetInputType(state) => core.set_class_state(state),
+            Self::RunLast => {
+                // The reference we hold to the list keeps both the name and the value alive,
+                // even if the steps change the element's attributes.
+                let last = core.attributes().last().expect("only a nonempty run is shared");
+                handle_attribute_changes_of(
+                    main_thread,
+                    element,
+                    NonNull::from(last.name().parts()),
+                    None,
+                    Some(last.value().raw()),
+                    ChangedElement::NewWithSharedList,
+                );
+            }
+        }
+    }
 }
 
 /// A shared attribute list for one tag in one scanned fragment. The parser holds a reference until it finishes
@@ -1311,7 +1350,7 @@ enum RepeatedAttributeSteps {
 pub(crate) struct RepeatedAttributes {
     start: u32,
     class: NodeClassId,
-    steps: RepeatedAttributeSteps,
+    steps: SharedAttributeSteps,
     list: SharedElementData,
     filter_bits: u64,
 }
@@ -1325,27 +1364,7 @@ impl RepeatedAttributes {
         if self.start != start || self.class != element.class_id() || !adoption_is_unobserved(element) {
             return false;
         }
-        let core = element.element_core().expect("only an element has attributes");
-        core.data().adopt(&self.list);
-        // The parser adopts the list before linking the element or adding any children.
-        core.subtree_name_filter_cell().set(self.filter_bits);
-        match self.steps {
-            RepeatedAttributeSteps::None => {}
-            RepeatedAttributeSteps::SetInputType(state) => core.set_class_state(state),
-            RepeatedAttributeSteps::RunLast => {
-                // The reference we hold to the list keeps both the name and the value alive,
-                // even if the steps change the element's attributes.
-                let last = core.attributes().last().expect("only a nonempty run is shared");
-                handle_attribute_changes_of(
-                    main_thread,
-                    element,
-                    NonNull::from(last.name().parts()),
-                    None,
-                    Some(last.value().raw()),
-                    ChangedElement::NewFromParserWithSharedList,
-                );
-            }
-        }
+        self.steps.adopt(main_thread, element, &self.list, self.filter_bits);
         true
     }
 
@@ -1423,15 +1442,7 @@ pub(crate) unsafe fn append_attributes_to_new_element(
             *repeated = core.data().share().map(|list| RepeatedAttributes {
                 start,
                 class: element.class_id(),
-                steps: if no_steps {
-                    RepeatedAttributeSteps::None
-                } else if element.class_id() == NodeClassId::HTMLInputElement
-                    && let Some(state) = input_attributes::repeated_type_attribute(core)
-                {
-                    RepeatedAttributeSteps::SetInputType(state)
-                } else {
-                    RepeatedAttributeSteps::RunLast
-                },
+                steps: SharedAttributeSteps::for_last_attribute(element, core, !no_steps),
                 list,
                 filter_bits,
             });
@@ -1459,7 +1470,7 @@ pub(crate) unsafe fn append_attributes_to_new_element(
                 name,
                 None,
                 Some(value.raw_identity()),
-                ChangedElement::NewFromParserWithSharedList,
+                ChangedElement::NewWithSharedList,
             );
         }
         return;
@@ -1568,7 +1579,7 @@ fn name_needs_no_attribute_changes_on_adoption(name: &QualifiedNameImpl) -> bool
 ///     - The editing history hears of the change through the attribute_changed hook, only in a document that has one,
 ///       which this checks for.
 ///     - A mutation listener hears of every change in the document. An observer must be registered on the
-///       element or one of its ancestors. The parser hasn't given the element a parent yet.
+///       element or one of its ancestors. The new element has no parent yet.
 ///     - The custom element reaction is enqueued only for a custom element, which this checks for.
 ///     - The style engine hears of the change only for ChangedElement::Any.
 ///     - The element's ID and classes are kept only for elements other than those with a shared list, which come with
