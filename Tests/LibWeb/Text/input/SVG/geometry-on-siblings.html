@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    .fixed rect { width: 7px; }
+    .logical rect { inline-size: 4px; }
+    .fixed path { d: path("M 1 1 L 5 1"); }
+</style>
+<svg xmlns="http://www.w3.org/2000/svg"></svg>
+<script>
+    test(() => {
+        const svg = document.querySelector("svg");
+        const rects = [];
+        const paths = [];
+        for (let i = 0; i < 12; ++i) {
+            const rect = document.createElementNS(svg.namespaceURI, "rect");
+            rect.setAttribute("x", i);
+            rect.setAttribute("width", i + 1);
+            rect.setAttribute("height", "10");
+            rect.setAttribute("fill", i % 2 ? "red" : "green");
+            const path = document.createElementNS(svg.namespaceURI, "path");
+            path.setAttribute("d", `M 1 1 L ${2 + i} 1`);
+            rects.push(rect);
+            paths.push(path);
+            svg.append(rect, path);
+        }
+
+        function checkGeometry() {
+            println(rects.map(rect => getComputedStyle(rect).x).join(" "));
+            println(rects.map(rect => rect.getBBox().width).join(" "));
+            println(paths.map(path => path.getTotalLength()).join(" "));
+        }
+
+        checkGeometry();
+        println(rects.every((rect, i) => getComputedStyle(rect).fill === (i % 2 ? "rgb(255, 0, 0)" : "rgb(0, 128, 0)")));
+        svg.setAttribute("class", "fixed");
+        checkGeometry();
+        svg.setAttribute("class", "logical");
+        rects[0].setAttribute("x", "20");
+        paths[1].setAttribute("d", "M 1 1 L 41 1");
+        checkGeometry();
+
+        // A percentage needs the viewport and cannot reuse a sibling's pixel width.
+        svg.removeAttribute("class");
+        svg.setAttribute("width", "200");
+        rects[1].setAttribute("width", "25%");
+        println(rects.slice(0, 3).map(rect => rect.getBBox().width).join(" "));
+        rects[1].setAttribute("width", "12");
+        println(rects.slice(0, 3).map(rect => rect.getBBox().width).join(" "));
+    });
+</script>
