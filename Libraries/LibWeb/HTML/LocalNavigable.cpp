@@ -1670,12 +1670,18 @@ static GC::Ref<HTML::BrowsingContext> obtain_a_browsing_context_to_use_for_a_nav
     auto browsing_context = navigable.active_browsing_context();
 
     // NB: Steps 2 to 9 decide whether to switch browsing context groups, and return browsingContext otherwise.
-    if (!navigation_params.initialization.new_browsing_context_group_id.has_value())
+    if (!navigation_params.initialization.new_browsing_context_group_id.has_value()) {
+        // NB: This process may have created browsingContext without its popup sandboxing flag set.
+        browsing_context->set_popup_sandboxing_flag_set(navigation_params.initialization.popup_sandboxing_flags);
         return *browsing_context;
+    }
 
     // 10. Let newBrowsingContext be the first return value of creating a new top-level browsing context and document.
     auto new_browsing_context = HTML::BrowsingContext::create_a_new_browsing_context_and_document(navigable.page(), nullptr, nullptr).browsing_context;
     new_browsing_context->set_browsing_context_group_id(*navigation_params.initialization.new_browsing_context_group_id);
+
+    // NB: The UI process ran steps 13 and 14, which set newBrowsingContext's popup sandboxing flag set.
+    new_browsing_context->set_popup_sandboxing_flag_set(navigation_params.initialization.popup_sandboxing_flags);
 
     // 15. Return newBrowsingContext.
     return new_browsing_context;
@@ -2548,6 +2554,7 @@ GC::Ptr<PendingDocument> LocalNavigable::evaluate_javascript_url(URL::URL const&
         .active_service_worker = reuse_window ? window_settings.active_service_worker : Optional<ServiceWorker::ServiceWorkerDescriptor> {},
         .agent_cluster_is_origin_keyed = window_settings.agent_cluster_is_origin_keyed() || new_document_origin.is_opaque() || window_settings.agent_cluster_cross_origin_isolation_mode() != CrossOriginIsolationMode::None,
         .new_browsing_context_group_id = {},
+        .popup_sandboxing_flags = active_browsing_context()->popup_sandboxing_flag_set(),
         .referrer = {},
         .navigation_cache_mode = {},
     };
