@@ -1145,8 +1145,8 @@ impl SnapshotBuilder<'_> {
         }
         let mut shape = shape;
         for index in 0..constructor.fields_count() {
-            let name = constructor.field(index).name;
-            let key = name.storage_key();
+            let field = constructor.field(index);
+            let key = field.name.storage_key();
             // NB: Fields with index names go to the indexed elements.
             if key.is_number() {
                 return (definitions, None);
@@ -1167,7 +1167,7 @@ impl SnapshotBuilder<'_> {
                     new_shape: None,
                 },
                 None => {
-                    let attributes = match name {
+                    let attributes = match field.name {
                         ClassElementName::PropertyKey(_) => DEFAULT_ATTRIBUTES,
                         ClassElementName::PrivateName(_) => PropertyAttributes::new(Attribute::WRITABLE),
                     };

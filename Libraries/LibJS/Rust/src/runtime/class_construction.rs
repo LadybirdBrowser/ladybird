@@ -323,7 +323,7 @@ pub fn construct_class(
 
     for index in 0..static_private_methods.len() {
         class_constructor
-            .private_method_or_accessor_add(vm, static_private_methods.get(index).expect("the index is in bounds"))?;
+            .private_method_or_accessor_add(vm, &static_private_methods.get(index).expect("the index is in bounds"))?;
     }
 
     for index in 0..static_elements.len() {

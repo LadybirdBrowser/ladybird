@@ -1061,7 +1061,7 @@ pub fn add_private_methods(vm: &Vm, pc: u32, values: &mut op::AddPrivateMethodsV
         asm_try!(
             vm,
             pc,
-            object.private_method_or_accessor_add(vm, constructor.private_method(index))
+            object.private_method_or_accessor_add(vm, &constructor.private_method(index))
         );
     }
     SlowPathControl::continue_at(pc + op::AddPrivateMethods::LENGTH)

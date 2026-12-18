@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use core::cell::{Cell, OnceCell};
+use core::cell::{Cell, OnceCell, Ref};
 use core::ops::{ControlFlow, Deref};
 use core::ptr::NonNull;
 
@@ -1058,9 +1058,10 @@ impl EcmascriptFunctionObject {
             .map_or(0, |class_data| class_data.borrow().fields.len())
     }
 
-    /// A copy of the field record at `index` of [[Fields]].
-    pub fn field(&self, index: usize) -> ClassFieldDefinition {
-        self.class_data().expect("the function has class data").borrow().fields[index].clone()
+    /// The field record at `index` of [[Fields]], to which nothing adds once the class is defined.
+    pub fn field(&self, index: usize) -> Ref<'_, ClassFieldDefinition> {
+        let class_data = self.class_data().expect("the function has class data").borrow();
+        Ref::map(class_data, |class_data| &class_data.fields[index])
     }
 
     pub fn add_field(&self, vm: &Vm, field: ClassFieldDefinition) {
@@ -1072,13 +1073,10 @@ impl EcmascriptFunctionObject {
             .map_or(0, |class_data| class_data.borrow().private_methods.len())
     }
 
-    /// A copy of the element at `index` of [[PrivateMethods]].
-    pub fn private_method(&self, index: usize) -> PrivateElement {
-        self.class_data()
-            .expect("the function has class data")
-            .borrow()
-            .private_methods[index]
-            .clone()
+    /// The element at `index` of [[PrivateMethods]], to which nothing adds once the class is defined.
+    pub fn private_method(&self, index: usize) -> Ref<'_, PrivateElement> {
+        let class_data = self.class_data().expect("the function has class data").borrow();
+        Ref::map(class_data, |class_data| &class_data.private_methods[index])
     }
 
     pub fn add_private_method(&self, vm: &Vm, method: PrivateElement) {
