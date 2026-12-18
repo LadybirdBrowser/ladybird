@@ -245,7 +245,6 @@ class FontComputer;
 class FontFace;
 class FontFaceState;
 class FontFaceSet;
-class FrequencyPercentage;
 class HighlightRegistry;
 class KeywordStyleValue;
 class Length;
@@ -269,7 +268,6 @@ class StyleSheetImport;
 class StyleSheetList;
 class StyleValue;
 class StyleValueList;
-class TimePercentage;
 class URL;
 class VisualViewport;
 

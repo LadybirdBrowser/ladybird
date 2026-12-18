@@ -23,7 +23,7 @@ const SVG_ANGLETYPE_DEG: u16 = 2;
 const SVG_ANGLETYPE_RAD: u16 = 3;
 const SVG_ANGLETYPE_GRAD: u16 = 4;
 
-/// The units of an <angle>, in the order of CSS::AngleUnit.
+/// The units of an <angle>, in the order returned by `parse_svg_angle`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum AngleUnit {
     Deg,
@@ -39,7 +39,7 @@ impl AngleUnit {
             1 => Self::Grad,
             2 => Self::Rad,
             3 => Self::Turn,
-            _ => unreachable!("CSS::AngleUnit has four units"),
+            _ => unreachable!("CSS has four angle units"),
         }
     }
 
@@ -61,7 +61,6 @@ impl AngleUnit {
         }
     }
 
-    /// The ratio of a degree to this unit, as CSS::ratio_between_units(AngleUnit::Deg, unit) has it.
     fn ratio_from_degrees(self) -> f64 {
         if self == Self::Deg {
             return 1.0;

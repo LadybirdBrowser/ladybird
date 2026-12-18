@@ -2123,7 +2123,7 @@ fn canonicalize_animation_range(value: &StyleValueData, default_offset: f64) -> 
 /// Returns `None` when the value is already canonical.
 #[allow(clippy::arc_with_non_send_sync)]
 fn canonicalize_offset_rotate(value: &StyleValueData) -> Option<StyleValueArc> {
-    // NB: The C++ AngleUnit for degrees.
+    // NB: The index of degrees in Units.json.
     const DEGREES: u8 = 0;
     let degrees = match value {
         StyleValueData::Keyword {

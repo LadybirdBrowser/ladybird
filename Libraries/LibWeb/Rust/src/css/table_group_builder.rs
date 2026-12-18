@@ -975,8 +975,7 @@ pub(crate) fn angle_unit_index(name: &str) -> usize {
         .expect("the angle unit table names every unit")
 }
 
-/// The C++ Angle::to_radians: the ratio between the value's unit and rad,
-/// times the value.
+/// Convert to radians using the ratio between the two units.
 pub(crate) fn angle_value_to_radians(value: f64, unit: u8) -> f64 {
     let rad = angle_unit_index("rad");
     if unit as usize == rad {

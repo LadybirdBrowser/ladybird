@@ -112,7 +112,7 @@ pub fn parse_svg_length_list(input: ak::Utf16StringUnits<'_>) -> Vec<(u8, u8, f6
         .collect()
 }
 
-/// `input` parsed using the CSS syntax [ <number> | <angle> ], as its value and, for an <angle>, its `CSS::AngleUnit`.
+/// Parses a CSS number or angle and returns its value and optional angle unit index.
 pub fn parse_svg_angle(input: ak::Utf16StringUnits<'_>) -> Option<(f32, Option<u8>)> {
     let input = code_units(input);
     if let Some(StyleValueData::Number { value }) =

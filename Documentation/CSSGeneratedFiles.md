@@ -398,7 +398,6 @@ The generated code provides:
 
 This is a JSON object with the keys being dimension type names, and the values being objects. Those objects' keys are
 unit names, and their values are data about each unit.
-It generates `Units.h` and `Units.cpp`.
 
 Each unit has the following properties:
 
@@ -406,16 +405,11 @@ Each unit has the following properties:
 |----------------------------|------------------------------------------------------------------------------------------------------------------------------------|
 | `is-canonical-unit`        | Boolean, default `false`. Each dimension has one canonical unit.                                                                   |
 | `number-of-canonical-unit` | Number. How many of the canonical units 1 of this is equivalent to. Ignore this for relative units, and the canonical unit itself. |
-| `is-relative-to`           | String. Some length units are relative to the font or viewport. Set this to `"font"` or `"viewport"` for those.                    |
+| `relative-to`              | String. A relative length uses `"font"`, `"viewport"` or `"container"` as its reference.                                            |
 
-The generated code provides:
-- A `DimensionType` enum, listing each type of dimension that has units defined.
-- `Optional<DimensionType> dimension_for_unit(StringView)` for querying which dimension a unit applies to, if any.
-- A `FooUnit` enum for each dimension "foo", which lists all the units of that dimension.
-- For each of those...
-  - `constexpr FooUnit canonical_foo_unit()` which is the canonical unit for that type.
-  - `Optional<FooUnit> string_to_foo_unit(StringView)` for parsing a unit from a string.
-  - `StringView to_string(FooUnit)` for serializing those units.
-  - `bool units_are_compatible(FooUnit, FooUnit)` which returns whether these are compatible - basically whether you can convert from one to the other.
-  - `double ratio_between_units(FooUnit, FooUnit)` to get a multiplier for converting the first unit into the second.
-- `bool is_absolute(LengthUnit)`, `bool is_font_relative(LengthUnit)`, `bool is_viewport_relative(LengthUnit)`, and `bool is_relative(LengthUnit)` for checking the category of length units.
+The C++ generator uses the length entries to produce the following in `Units.h` and `Units.cpp`.
+
+- `LengthUnit` lists the length units in the same order used by Rust.
+- `Utf16FlyString to_string(LengthUnit)` gives the unit name.
+- `double ratio_between_units(LengthUnit, LengthUnit)` gives the multiplier for converting between absolute lengths.
+- `is_absolute`, `is_font_relative`, `is_container_relative` and `is_viewport_relative` classify a length unit.
