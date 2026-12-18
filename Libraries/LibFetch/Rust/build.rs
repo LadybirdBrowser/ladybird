@@ -18,19 +18,28 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?);
     let out_dir = PathBuf::from(env::var("OUT_DIR")?);
-    for (config, source, header) in [
-        ("cpp_cbindgen.toml", "src/cpp.rs", "RustFFI.h"),
+    for (config, sources, header) in [
+        (
+            "cpp_cbindgen.toml",
+            ["src/cpp.rs", "src/ffi.rs", "src/memory_cache.rs"].as_slice(),
+            "RustFFI.h",
+        ),
         (
             "content_blocker_cbindgen.toml",
-            "src/content_blocker.rs",
+            ["src/content_blocker.rs"].as_slice(),
             "ContentBlockerRustFFI.h",
         ),
     ] {
         println!("cargo:rerun-if-changed={config}");
-        println!("cargo:rerun-if-changed={source}");
+        for source in sources {
+            println!("cargo:rerun-if-changed={source}");
+        }
         ladybird_build_support::generate_ffi_header_strict(
             cbindgen::Config::from_file(manifest_dir.join(config))?,
-            &[manifest_dir.join(source)],
+            &sources
+                .iter()
+                .map(|source| manifest_dir.join(source))
+                .collect::<Vec<_>>(),
             &out_dir,
             Path::new(header),
         );

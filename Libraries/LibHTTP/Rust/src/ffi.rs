@@ -12,11 +12,10 @@ use core::ffi::c_void;
 use ak::Span;
 
 use crate::cache::{
-    CacheLifetimeStatus, CacheMode, cache_lifetime_status, calculate_age, calculate_freshness_lifetime,
+    CacheLifetimeStatus, cache_lifetime_status, calculate_age, calculate_freshness_lifetime,
     can_freshen_stored_response, compute_maximum_disk_cache_size, contains_cache_control_directive, create_vary_key,
-    extract_cache_control_directive, has_preconditions, is_cacheable_request, is_cacheable_response,
-    is_header_exempted_from_storage, remove_connection_specific_fields, request_permits_stale_responses,
-    update_header_fields,
+    extract_cache_control_directive, is_cacheable_request, is_cacheable_response, is_header_exempted_from_storage,
+    remove_connection_specific_fields, update_header_fields,
 };
 use crate::cookie::{
     CookieToValidate, ParsedCookie, SameSite, cookie_contains_invalid_control_character, default_path, domain_matches,
@@ -622,20 +621,6 @@ pub extern "C" fn http_create_vary_key(
 #[unsafe(no_mangle)]
 pub extern "C" fn http_is_cacheable_request(method: Span<'_, u8>, request_headers: Span<'_, FfiHeader<'_>>) -> bool {
     abort_on_panic(|| is_cacheable_request(method.as_slice(), request_headers.as_slice()))
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn http_has_preconditions(request_headers: Span<'_, FfiHeader<'_>>) -> bool {
-    abort_on_panic(|| has_preconditions(request_headers.as_slice()))
-}
-
-/// `cache_mode` is the value of an HTTP::CacheMode, which may have come from another process unchecked.
-#[unsafe(no_mangle)]
-pub extern "C" fn http_request_permits_stale_responses(
-    cache_mode: u8,
-    request_headers: Span<'_, FfiHeader<'_>>,
-) -> bool {
-    abort_on_panic(|| request_permits_stale_responses(CacheMode::from_u8(cache_mode), request_headers.as_slice()))
 }
 
 #[unsafe(no_mangle)]

@@ -23,6 +23,8 @@ mod content_blocker;
 mod cpp;
 pub mod ffi;
 pub mod infrastructure;
+#[cfg(any(feature = "cpp", test))]
+mod memory_cache;
 pub mod sri;
 
 /// The objects of the embedder of Fetch that its records refer to.

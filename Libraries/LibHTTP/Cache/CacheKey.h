@@ -15,14 +15,6 @@
 
 namespace HTTP {
 
-// A memory cache already belongs to a single partition.
-struct CacheKey {
-    String url;
-    String method;
-
-    bool operator==(CacheKey const&) const = default;
-};
-
 // A SHA-256 digest. It is not truncated, so that pages cannot construct colliding requests.
 struct CacheDigest {
     static Optional<CacheDigest> from_bytes(ReadonlyBytes bytes)
@@ -42,11 +34,6 @@ struct CacheDigest {
 }
 
 namespace AK {
-
-template<>
-struct Traits<HTTP::CacheKey> : DefaultTraits<HTTP::CacheKey> {
-    static unsigned hash(HTTP::CacheKey const& key) { return pair_int_hash(key.url.hash(), key.method.hash()); }
-};
 
 template<>
 struct Traits<HTTP::CacheDigest> : DefaultTraits<HTTP::CacheDigest> {

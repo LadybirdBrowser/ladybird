@@ -15,13 +15,19 @@
 #include <LibFetch/Fetch/Engine/FetchBodyDeliveryGate.h>
 #include <LibFetch/Fetch/Engine/FetchByteChannel.h>
 #include <LibGC/HoldsNoCellEdges.h>
-#include <LibHTTP/Cache/MemoryCache.h>
 #include <LibRequests/Request.h>
 
 namespace Web::Fetch::Infrastructure {
 
 class FetchParams;
 class Response;
+
+}
+
+namespace Web::Fetch::RustFFI {
+
+struct HttpCachePartition;
+enum class StoredResponse : u8;
 
 }
 
@@ -46,8 +52,9 @@ public:
     [[nodiscard]] NonnullRefPtr<Engine::FetchBodyDeliveryGate> const& delivery_gate() const { return m_delivery_gate; }
 
     // The pump records the body's sizes in the response once the body completes. The body it keeps for an HTTP cache
-    // includes the bytes that arrived before the response.
-    void set_response(NonnullRefPtr<Fetch::Infrastructure::Response>, RefPtr<HTTP::MemoryCache> = {});
+    // includes the bytes that arrived before the response. The pump takes over the memory cache of the HTTP cache
+    // partition that stored the response.
+    void set_response(NonnullRefPtr<Fetch::Infrastructure::Response>, RustFFI::HttpCachePartition* = nullptr);
 
     void handle_network_data(Requests::ResponseData);
     void set_cached_response_body(Core::ImmutableBytes);
@@ -61,8 +68,9 @@ private:
     NetworkBodyPump(RefPtr<Infrastructure::FetchParams const>, NonnullRefPtr<Engine::FetchByteChannel>, NonnullRefPtr<Engine::FetchBodyDeliveryGate>);
 
     // Drops a pending memory-cache entry that matches the response's request, for a body that will not finish arriving.
-    void abandon_cache_entry(HTTP::MemoryCache::StoredResponse);
+    void abandon_cache_entry(RustFFI::StoredResponse);
     void finalize_cache_entry();
+    void release_cache_partition();
 
     RefPtr<Infrastructure::FetchParams const> m_fetch_params;
     RefPtr<Fetch::Infrastructure::Response> m_response;
@@ -70,7 +78,7 @@ private:
     NonnullRefPtr<Engine::FetchByteChannel> m_channel;
     NonnullRefPtr<Engine::FetchBodyDeliveryGate> m_delivery_gate;
 
-    RefPtr<HTTP::MemoryCache> m_http_cache;
+    RustFFI::HttpCachePartition* m_http_cache { nullptr };
 
     // Whole-response buffer retained until the response arrives, then only when m_http_cache is non-null, for
     // finalize_entry().
