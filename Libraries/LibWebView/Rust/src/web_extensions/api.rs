@@ -586,7 +586,14 @@ fn send_message(extension_id: &str, arguments: &[Value]) -> Result<Answer, Strin
     if !target.is_null() && target.as_str() != Some(extension_id) {
         return Err(NO_RECEIVER_ERROR.to_owned());
     }
-    Ok(Answer::SendMessage(message.to_string()))
+    message_json(message).map(Answer::SendMessage)
+}
+
+pub(super) fn message_json(message: &Value) -> Result<String, String> {
+    if !message.is_string() {
+        return Err("The message is not a string".to_owned());
+    }
+    Ok(message.to_string())
 }
 
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/connect
@@ -862,13 +869,15 @@ mod tests {
         assert!(is_error(&request("connect", r#"[null,{"name":1}]"#)));
         assert!(is_error(&request("connect", "[null,1]")));
         assert!(is_error(&request("connect", "[null]")));
-        assert_eq!(
-            request("postPortMessage", r#"[7,{"a":[1]}]"#),
-            Answer::PostPortMessage {
-                port_id: 7,
-                message_json: r#"{"a":[1]}"#.to_owned()
-            }
-        );
+        for message in [r#"{"a":[1]}"#, r#""YWJj""#] {
+            assert_eq!(
+                request("postPortMessage", &format!("[7,{message}]")),
+                Answer::PostPortMessage {
+                    port_id: 7,
+                    message_json: message.to_owned()
+                }
+            );
+        }
         assert!(is_error(&request("postPortMessage", r#"[-1,1]"#)));
         assert!(is_error(&request("postPortMessage", r#"["7",1]"#)));
         assert_eq!(request("disconnectPort", "[7]"), Answer::DisconnectPort(7));
@@ -879,18 +888,24 @@ mod tests {
     }
 
     #[test]
-    fn messages_go_only_to_the_extension_itself() {
-        let message = Answer::SendMessage(r#"{"b":1,"a":[2]}"#.to_owned());
+    fn one_time_messages_are_opaque_strings() {
+        let send = |arguments: &str| handle_request(context(None), "runtime", "sendMessage", arguments);
+        assert!(is_error(&send("[null,{},null]")));
         assert_eq!(
-            handle_request(
-                context(None),
-                "runtime",
-                "sendMessage",
-                r#"[null,{"b":1,"a":[2]},null]"#
-            ),
+            send(r#"[null,"not a record",null]"#),
+            Answer::SendMessage(r#""not a record""#.to_owned())
+        );
+        assert!(check_request("runtime", "sendMessage", MAX_ARGUMENTS_LENGTH + 1).is_err());
+    }
+
+    #[test]
+    fn messages_go_only_to_the_extension_itself() {
+        let message = Answer::SendMessage(r#""YWJj""#.to_owned());
+        assert_eq!(
+            handle_request(context(None), "runtime", "sendMessage", r#"[null,"YWJj",null]"#),
             message
         );
-        let to_itself = format!(r#"["{ID}",{{"b":1,"a":[2]}},{{}}]"#);
+        let to_itself = format!(r#"["{ID}","YWJj",{{}}]"#);
         assert_eq!(
             handle_request(context(None), "runtime", "sendMessage", &to_itself),
             message
