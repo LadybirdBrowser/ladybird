@@ -90,7 +90,6 @@ public:
     bool clear_storage_key(StorageEndpointType storage_endpoint, String const& storage_key);
     // The storage keys from the first up to the end, but not the end, that have local storage items kept on disk.
     Vector<String> storage_keys_in_range(String const& first, String const& end) const;
-    Vector<Utf16String> get_all_keys(StorageEndpointType storage_endpoint, String const& storage_key);
     // Reads don't reach the jar once a process mirrors a bottle, so a mirror marks the bottle accessed when it loads it.
     void mark_accessed(StorageEndpointType storage_endpoint, String const& storage_key);
     u64 usage(String const& storage_key);
