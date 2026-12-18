@@ -18,6 +18,7 @@
 #include <QColor>
 #include <Qt>
 
+class QDialog;
 class QDrag;
 class QMargins;
 class QTimer;
@@ -41,6 +42,9 @@ void make_appkit_window_resizable(QWidget&);
 void keep_appkit_window_visible_while_inactive(QWidget&);
 // For windows that animate their own showing and hiding.
 void disable_appkit_window_animations(QWidget&);
+// For dialogs that draw all of their own background. Opens the dialog as a sheet, without the background AppKit gives
+// every sheet.
+void open_appkit_sheet_without_background(QDialog&);
 void show_appkit_link_cursor(bool is_over_link);
 int appkit_window_corner_radius();
 void ensure_appkit_window_is_exposed(QWidget&);
