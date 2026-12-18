@@ -56,10 +56,16 @@ fn code_units(string: &UsvString) -> impl Iterator<Item = u16> + '_ {
 
 // https://url.spec.whatwg.org/#concept-urlencoded-string-parser
 pub(crate) fn parse_query(input: &str) -> Vec<Tuple> {
-    form_urlencoded::parse(input.as_bytes())
-        .into_iter()
-        .map(|(name, value)| (UsvString::from_utf8(&name), UsvString::from_utf8(&value)))
-        .collect()
+    // NB: Collecting the parsed tuples in place would keep their allocation, which is grown by doubling and sized for
+    //     tuples of two Strings, three times the size of ours. The list lives as long as its URLSearchParams.
+    let parsed = form_urlencoded::parse(input.as_bytes());
+    let mut list = Vec::with_capacity(parsed.len());
+    list.extend(
+        parsed
+            .into_iter()
+            .map(|(name, value)| (UsvString::from_utf8(&name), UsvString::from_utf8(&value))),
+    );
+    list
 }
 
 impl URLSearchParams {
