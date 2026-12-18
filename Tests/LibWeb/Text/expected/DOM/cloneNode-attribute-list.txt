@@ -1,0 +1,11 @@
+true
+0
+a/second/initial/inner
+b/first second/shallow/
+a/first second/edited/edited
+data-x/initial
+class/inner
+true
+second/separate
+checkbox/true/on/x/button
+checkbox/true/button

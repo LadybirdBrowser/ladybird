@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<template id="source"><section id="a" class="first second" data-x="initial"><input class="inner"></section></template>
+<div id="container"></div>
+<script>
+    test(() => {
+        const original = source.content.firstElementChild;
+        const shallow = original.cloneNode();
+        const copy = document.importNode(original, true);
+        container.append(copy);
+        println(container.querySelector("#a.second[data-x=initial] .inner") === copy.firstElementChild);
+        println(shallow.childNodes.length);
+
+        const observer = new MutationObserver(() => {});
+        observer.observe(container, { attributes: true, attributeOldValue: true, subtree: true });
+        original.classList.remove("first");
+        shallow.id = "b";
+        shallow.dataset.x = "shallow";
+        copy.getAttributeNode("data-x").value = "edited";
+        copy.firstElementChild.className = "edited";
+        for (const element of [original, shallow, copy])
+            println([element.id, element.className, element.dataset.x, element.firstElementChild?.className].join("/"));
+        for (const record of observer.takeRecords())
+            println([record.attributeName, record.oldValue].join("/"));
+
+        const withMap = original.attributes;
+        const another = original.cloneNode();
+        another.getAttributeNode("class").value = "separate";
+        println(withMap.getNamedItem("class").ownerElement === original);
+        println([original.className, another.className].join("/"));
+
+        source.innerHTML = '<input class="box" type="checkbox"><input type="checkbox" value="x"><button id="submit" type="button"></button>';
+        const checkbox = source.content.firstElementChild;
+        checkbox.checked = true;
+        const controls = document.importNode(source.content, true);
+        const [first, second, button] = controls.children;
+        println([first.type, first.checked, first.value, second.value, button.type].join("/"));
+        first.type = "text";
+        button.removeAttribute("type");
+        println([checkbox.type, checkbox.checked, source.content.lastElementChild.type].join("/"));
+    });
+</script>
