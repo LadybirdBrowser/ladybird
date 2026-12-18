@@ -1,0 +1,9 @@
+Ladybird offers All Files after its *.xpi and *.zip filter when
+installing an extension. Firefox’s installAddonsFromFilePicker()
+offers *.xpi, *.jar and *.zip, then nsIFilePicker.filterAll.
+
+Chromium’s DeveloperPrivateLoadUnpackedFunction::ShowSelectFileDialog()
+selects an existing folder. WebKit’s WKWebExtension takes a bundle
+or a file URL from the app, so neither specifies an archive filter.
+
+The comparison comes from reading the sources only.
