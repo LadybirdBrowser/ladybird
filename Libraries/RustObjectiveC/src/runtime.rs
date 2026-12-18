@@ -60,6 +60,7 @@ unsafe extern "C" {
     fn objc_msgSend();
     #[cfg(target_arch = "x86_64")]
     fn objc_msgSend_stret();
+    fn objc_msgSendSuper();
     fn objc_retain(object: *mut c_void) -> *mut c_void;
     fn objc_release(object: *mut c_void);
     fn objc_autoreleasePoolPush() -> *mut c_void;
@@ -115,6 +116,11 @@ impl Class {
     pub fn named(name: &CStr) -> Option<Class> {
         // SAFETY: The name is a C string.
         NonNull::new(unsafe { objc_getClass(name.as_ptr()) }).map(Class)
+    }
+
+    /// A class that `objc_allocateClassPair` made, which is used as one only while the runtime keeps it.
+    pub(crate) fn from_allocated(class: NonNull<c_void>) -> Class {
+        Class(class)
     }
 
     pub fn as_ptr(self) -> *mut c_void {
@@ -229,6 +235,41 @@ fn messenger_answering(_size_of_answer: usize) -> unsafe extern "C" fn() {
 pub unsafe fn send<A: MessageArguments, R: Encode>(receiver: *mut c_void, selector: Sel, arguments: A) -> R {
     // SAFETY: The caller vouches for the message, and the messenger returns `R` as the C calling convention does.
     unsafe { A::send_through(messenger_answering(size_of::<R>()), receiver, selector, arguments) }
+}
+
+// `struct objc_super` of <objc/message.h>.
+#[repr(C)]
+struct SuperclassReceiver {
+    receiver: *mut c_void,
+    superclass: *mut c_void,
+}
+
+/// Sends a message that answers nothing to the receiver as its superclass implements it, as `[super ...]` does.
+///
+/// # Safety
+///
+/// The receiver must be a live object of a subclass of the superclass, which answers the selector with a method that
+/// takes these arguments and returns nothing.
+pub(crate) unsafe fn send_to_superclass<A: MessageArguments>(
+    receiver: *mut c_void,
+    superclass: Class,
+    selector: Sel,
+    arguments: A,
+) {
+    let mut superclass_receiver = SuperclassReceiver {
+        receiver,
+        superclass: superclass.as_ptr(),
+    };
+    // SAFETY: `objc_msgSendSuper` takes the receiver and the class to look the method up from, and the caller vouches
+    // for the message.
+    unsafe {
+        A::send_through::<()>(
+            objc_msgSendSuper,
+            (&raw mut superclass_receiver).cast(),
+            selector,
+            arguments,
+        );
+    }
 }
 
 /// An object as a block or a method is passed it, of which it holds no reference. It is live for the call, and is
