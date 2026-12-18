@@ -74,7 +74,10 @@ fn layout_replaced_with_children(
         formatting_context::RunRequest::of_child(run, wrapper, plan, wrapper_cells),
         formatting_context::RunSideInputs::default(),
     );
-    let wrapper_result = *wrapper_outcome.result().expect("a run creates its root's result");
+    let wrapper_automatic_content_block_size = wrapper_outcome
+        .result()
+        .expect("a run creates its root's result")
+        .automatic_content_block_size;
     wrapper_outcome.report_percentage_block_size_dependency_of(run, wrapper);
     formatting_context::place_child(
         run,
@@ -86,7 +89,7 @@ fn layout_replaced_with_children(
     );
 
     formatting_context::ChildLayoutResult {
-        automatic_content_block_size: wrapper_result.automatic_content_block_size,
+        automatic_content_block_size: wrapper_automatic_content_block_size,
         baselines: formatting_context::DerivedBaselines::default(),
         ..formatting_context::ChildLayoutResult::default()
     }

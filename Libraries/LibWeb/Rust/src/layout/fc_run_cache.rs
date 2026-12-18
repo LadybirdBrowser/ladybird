@@ -626,6 +626,7 @@ impl FcRunCacheStore {
             {
                 let first = sizer.arc_shallow(held);
                 if first != 0 {
+                    bytes += held.result.outcome.rare.as_deref().map_or(0, size_of_val);
                     entry(held, sizer);
                 }
                 bytes += first;
