@@ -170,6 +170,7 @@ function(_rust_crate_build_command)
             "${workspace_dir}/Cargo.lock" "${workspace_dir}/Cargo.toml"
             "${RUST_RUSTC}" "${CMAKE_SOURCE_DIR}/rust-toolchain.toml"
             ${RUST_COMPILER_CACHE_SERVER}
+            "${LADYBIRD_STATIC_FLY_STRINGS}"
             ${ARG_GENERATED_SOURCES}
         DEPFILE "${ARG_DEPFILE}"
         COMMENT "Building Rust crate ${ARG_CRATE_NAME}"
@@ -329,6 +330,7 @@ function(build_rust_binary)
             "${workspace_dir}/Cargo.lock" "${workspace_dir}/Cargo.toml"
             "${RUST_RUSTC}" "${CMAKE_SOURCE_DIR}/rust-toolchain.toml"
             ${RUST_COMPILER_CACHE_SERVER}
+            "${LADYBIRD_STATIC_FLY_STRINGS}"
             ${import_libraries}
         DEPFILE "${depfile}"
         COMMENT "Building Rust binary ${ARG_BINARY_NAME}"
@@ -389,6 +391,7 @@ function(test_rust_crate)
         USES_TERMINAL
         COMMAND_EXPAND_LISTS
     )
+    add_dependencies(${ARG_CRATE_NAME}-test AK)
 endfunction()
 
 # Shared cargo setup for Rust build and test targets.
@@ -472,6 +475,8 @@ function(_rust_crate_common_setup)
     if (Python3_EXECUTABLE)
         list(APPEND cargo_env "LADYBIRD_PYTHON=${Python3_EXECUTABLE}")
     endif()
+    # The static fly strings that AK generates, which the ak crate takes in place of generating them itself.
+    list(APPEND cargo_env "LADYBIRD_STATIC_FLY_STRINGS=${LADYBIRD_STATIC_FLY_STRINGS}")
     list(APPEND cargo_env "LLVM_LIBC_INCLUDE_DIR=${LLVM_LIBC_INCLUDE_DIR}/llvm-libc")
 
     # On Windows, rustc invokes the linker directly with MSVC-style flags, so we must not override it with a

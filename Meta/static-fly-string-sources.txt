@@ -2,7 +2,8 @@
 # table that Meta/Generators/generate_utf16_static_strings.py lays out. Paths are relative to the repository root.
 #
 # A C++ header gives its `__ENUMERATE_FOO(name)` and `__ENUMERATE_FOO(name, "string")` entries, and a Rust file gives
-# the `name,` and `name = "string",` entries of its `define_foo! { ... }` blocks.
+# the `name,` and `name = "string",` entries of its `define_foo! { ... }` blocks. Libraries/LibWeb/idl_files.cmake gives
+# the names of the property keys that the Rust bindings of the IDL files it lists make.
 
 Libraries/LibJS/Rust/src/runtime/common_property_names.rs
 Libraries/LibWeb/ARIA/AttributeNames.h
@@ -18,3 +19,4 @@ Libraries/LibWeb/SVG/TagNames.h
 Libraries/LibWeb/ServiceWorker/EventNames.h
 Libraries/LibWeb/UIEvents/EventNames.h
 Libraries/LibWeb/UIEvents/InputTypes.h
+Libraries/LibWeb/idl_files.cmake

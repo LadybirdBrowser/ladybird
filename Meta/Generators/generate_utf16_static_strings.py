@@ -14,14 +14,19 @@ the lists that a manifest names, lays out the table, and writes:
 - the offset of every string that a C++ list has, for C++ to find at compile time (--entries)
 - the table and a constant for every string, for the ak crate (--rust)
 
-The strings of the C++ lists come first in the table, so that a change to a Rust list changes no offset that C++ code
-has, and makes no C++ code compile again but the table itself.
+Besides the lists, the manifest can name Libraries/LibWeb/idl_files.cmake, for the names of the property keys that the
+Rust bindings of the IDL files it lists make (see Meta/Generators/libweb_bindings/property_keys.py).
+
+The strings of the C++ lists come first in the table, then those of the Rust lists, then the names from the IDL files,
+so that a change to a Rust list or to an IDL file changes no offset that C++ code has, and makes no C++ code compile
+again but the table itself.
 
 A string that fits a short string (up to 7 ASCII bytes on a 64-bit machine) is never static, as its Utf16FlyString is
 already a constant. The Rust output still has a constant for it, so that every listed name can be a `match` pattern.
 """
 
 import argparse
+import io
 import re
 import sys
 
@@ -76,6 +81,20 @@ def read_list(path: Path) -> list[str]:
     if not strings:
         sys.exit(f"{path}: found no strings")
     return strings
+
+
+def read_property_key_names(idl_files_list: Path) -> tuple[list[str], list[Path]]:
+    """Returns the names of the property keys that the Rust bindings of the IDL files that a list names make, and the
+    paths of the IDL files."""
+    sys.path.append(str(Path(__file__).resolve().parent.parent))
+    from Generators.libweb_bindings.context import GenerationContext
+    from Generators.libweb_bindings.property_keys import property_key_names
+    from Generators.libweb_bindings.property_keys import read_idl_files
+
+    modules = read_idl_files(idl_files_list)
+    if not modules:
+        sys.exit(f"{idl_files_list}: found no IDL files")
+    return sorted(property_key_names(GenerationContext(modules))), [module.path for module in modules]
 
 
 def read_manifest(manifest: Path, source_root: Path) -> list[Path]:
@@ -152,11 +171,13 @@ class StaticString:
 
 
 class Table:
-    def __init__(self, cpp_strings: list[str], rust_strings: list[str]):
-        # Every listed string once, short ones too: those of the C++ lists, then those that only a Rust list has.
+    def __init__(self, cpp_strings: list[str], rust_strings: list[str], idl_strings: list[str]):
+        # Every listed string once, short ones too: those of the C++ lists, then those that only a Rust list has, then
+        # those that only the IDL files have.
         cpp_strings_in_order = sorted(set(cpp_strings), key=utf16_code_units)
         rust_strings_in_order = sorted(set(rust_strings) - set(cpp_strings), key=utf16_code_units)
-        self.all_strings = cpp_strings_in_order + rust_strings_in_order
+        idl_strings_in_order = sorted(set(idl_strings) - set(cpp_strings) - set(rust_strings), key=utf16_code_units)
+        self.all_strings = cpp_strings_in_order + rust_strings_in_order + idl_strings_in_order
         self.static_strings: list[StaticString] = []
         offset = 0
         for string in self.all_strings:
@@ -415,6 +436,30 @@ macro_rules! fly_string_raw {
 """)
 
 
+def write_if_changed(path: Path, write, table: Table) -> None:
+    """Writes the file only if its content changes, so that nothing that depends on it builds again."""
+    out = io.StringIO()
+    write(out, table)
+    content = out.getvalue()
+    if path.exists() and path.read_text(encoding="utf-8") == content:
+        return
+    with open(path, "w", encoding="utf-8", newline="\n") as file:
+        file.write(content)
+
+
+def depfile_path(path: Path) -> str:
+    return str(path).replace("\\", "/").replace(" ", "\\ ")
+
+
+def dependencies(inputs: list[Path]) -> list[Path]:
+    """The files that the outputs depend on: the inputs and the Python modules of the generator."""
+    meta = Path(__file__).resolve().parent.parent
+    modules = {
+        Path(file).resolve() for module in list(sys.modules.values()) if (file := getattr(module, "__file__", None))
+    }
+    return inputs + sorted(module for module in modules if module.is_relative_to(meta))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--manifest", required=True, type=Path, help="The file that names the lists of strings")
@@ -423,14 +468,29 @@ def main() -> None:
     parser.add_argument("--entries", type=Path)
     parser.add_argument("--implementation", type=Path)
     parser.add_argument("--rust", type=Path)
+    parser.add_argument("--depfile", type=Path, help="Writes the files that the outputs depend on, for the build")
+    parser.add_argument(
+        "--cargo-dependencies", action="store_true", help="Prints the files that the outputs depend on, for cargo"
+    )
     arguments = parser.parse_args()
 
     cpp_strings = []
     rust_strings = []
+    idl_strings = []
+    inputs = [arguments.manifest]
     for path in read_manifest(arguments.manifest, arguments.source_root):
-        (rust_strings if path.suffix == ".rs" else cpp_strings).extend(read_list(path))
-    table = Table(cpp_strings, rust_strings)
+        inputs.append(path)
+        if path.name == "idl_files.cmake":
+            names, idl_files = read_property_key_names(path)
+            idl_strings.extend(names)
+            inputs.extend(idl_files)
+        elif path.suffix == ".rs":
+            rust_strings.extend(read_list(path))
+        else:
+            cpp_strings.extend(read_list(path))
+    table = Table(cpp_strings, rust_strings, idl_strings)
 
+    outputs = []
     for path, write in (
         (arguments.header, write_header),
         (arguments.entries, write_entries),
@@ -438,8 +498,17 @@ def main() -> None:
         (arguments.rust, write_rust),
     ):
         if path is not None:
-            with open(path, "w", encoding="utf-8", newline="\n") as out:
-                write(out, table)
+            write_if_changed(path, write, table)
+            outputs.append(path)
+
+    if arguments.depfile is not None:
+        with open(arguments.depfile, "w", encoding="utf-8", newline="\n") as depfile:
+            depfile.write(" ".join(depfile_path(path) for path in outputs) + ":")
+            depfile.writelines(f" \\\n {depfile_path(path)}" for path in dependencies(inputs))
+            depfile.write("\n")
+    if arguments.cargo_dependencies:
+        for path in dependencies(inputs):
+            print(f"cargo:rerun-if-changed={path}")
 
 
 if __name__ == "__main__":
