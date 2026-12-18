@@ -9,8 +9,6 @@
 #pragma once
 
 #include <AK/Assertions.h>
-#include <AK/Concepts.h>
-#include <AK/MutexPolicy.h>
 #include <AK/Noncopyable.h>
 #include <AK/Platform.h>
 #include <AK/Types.h>
@@ -21,26 +19,14 @@
 
 namespace AK {
 
-template<typename RecursivePolicy, typename InterprocessPolicy>
-class MutexBase;
-
-template<typename T>
-requires Detail::IsIntraprocess<T> && Detail::IsNonRecursive<T>
-class ConditionVariableBase;
-
-template<typename RecursivePolicy, typename InterprocessPolicy>
+template<bool recursive>
 class MutexBase {
     AK_MAKE_NONCOPYABLE(MutexBase);
     AK_MAKE_NONMOVABLE(MutexBase);
 
-    template<typename T>
-    requires Detail::IsIntraprocess<T> && Detail::IsNonRecursive<T>
-    friend class ConditionVariableBase;
+    friend class ConditionVariable;
 
 public:
-    using InterprocessPolicyType = InterprocessPolicy;
-    using RecursivePolicyType = RecursivePolicy;
-
     MutexBase();
     ~MutexBase();
 
@@ -53,11 +39,7 @@ private:
     static consteval u64 storage_size()
     {
 #ifdef AK_OS_WINDOWS
-        if constexpr (IsSame<InterprocessPolicy, PolicyInterprocess>) {
-            // Size of a handle
-            return sizeof(void*);
-        }
-        if constexpr (IsSame<RecursivePolicy, PolicyRecursive>) {
+        if constexpr (recursive) {
             // The size of a critical section. This is guaranteed
             return 40;
         }
@@ -71,10 +53,8 @@ private:
     alignas(void*) unsigned char m_storage[storage_size()];
 };
 
-using Mutex = MutexBase<PolicyNonRecursive, PolicyIntraprocess>;
-using RecursiveMutex = MutexBase<PolicyRecursive, PolicyIntraprocess>;
-using IPCMutex = MutexBase<PolicyNonRecursive, PolicyInterprocess>;
-using IPCRecursiveMutex = MutexBase<PolicyRecursive, PolicyInterprocess>;
+using Mutex = MutexBase<false>;
+using RecursiveMutex = MutexBase<true>;
 
 template<typename MutexType>
 class [[nodiscard]] MutexLocker {
@@ -104,8 +84,6 @@ MutexLocker(MutexType&) -> MutexLocker<MutexType>;
 }
 
 #if USING_AK_GLOBALLY
-using AK::IPCMutex;
-using AK::IPCRecursiveMutex;
 using AK::Mutex;
 using AK::MutexLocker;
 using AK::RecursiveMutex;

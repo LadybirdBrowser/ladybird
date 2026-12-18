@@ -23,20 +23,15 @@ ALWAYS_INLINE PCONDITION_VARIABLE to_impl(void* ptr)
 
 }
 
-template<typename MutexType>
-requires Detail::IsIntraprocess<MutexType> && Detail::IsNonRecursive<MutexType>
-ConditionVariableBase<MutexType>::ConditionVariableBase(MutexType& to_wait_on)
+ConditionVariable::ConditionVariable(Mutex& to_wait_on)
     : m_to_wait_on(to_wait_on)
 {
     InitializeConditionVariable(to_impl(m_storage));
 }
 
-template<typename MutexType>
-requires Detail::IsIntraprocess<MutexType> && Detail::IsNonRecursive<MutexType>
-ConditionVariableBase<MutexType>::~ConditionVariableBase() = default;
+ConditionVariable::~ConditionVariable() = default;
 
-template<>
-void ConditionVariableBase<Mutex>::wait()
+void ConditionVariable::wait()
 {
     BOOL result = SleepConditionVariableSRW(to_impl(m_storage), reinterpret_cast<PSRWLOCK>(m_to_wait_on.m_storage), INFINITE, 0);
     if (!result) {
@@ -45,8 +40,7 @@ void ConditionVariableBase<Mutex>::wait()
     }
 }
 
-template<>
-bool ConditionVariableBase<Mutex>::wait_for(AK::Duration const& timeout)
+bool ConditionVariable::wait_for(AK::Duration const& timeout)
 {
     if (timeout <= AK::Duration::zero())
         return false;
@@ -63,20 +57,14 @@ bool ConditionVariableBase<Mutex>::wait_for(AK::Duration const& timeout)
     VERIFY_NOT_REACHED();
 }
 
-template<typename MutexType>
-requires Detail::IsIntraprocess<MutexType> && Detail::IsNonRecursive<MutexType>
-void ConditionVariableBase<MutexType>::signal()
+void ConditionVariable::signal()
 {
     WakeConditionVariable(to_impl(m_storage));
 }
 
-template<typename MutexType>
-requires Detail::IsIntraprocess<MutexType> && Detail::IsNonRecursive<MutexType>
-void ConditionVariableBase<MutexType>::broadcast()
+void ConditionVariable::broadcast()
 {
     WakeAllConditionVariable(to_impl(m_storage));
 }
-
-template class ConditionVariableBase<Mutex>;
 
 }

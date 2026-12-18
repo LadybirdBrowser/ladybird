@@ -7,11 +7,9 @@
 
 #pragma once
 
-#include <AK/Concepts.h>
 #include <AK/Forward.h>
 #include <AK/Function.h>
 #include <AK/Mutex.h>
-#include <AK/MutexPolicy.h>
 #include <AK/Noncopyable.h>
 #include <AK/Platform.h>
 
@@ -24,15 +22,13 @@ namespace AK {
 // A signaling condition variable that wraps over the platform APIs.
 // On posix it is a wrapper of pthread_cond_*.
 // On Windows it wraps ConditionVariable
-template<typename MutexType>
-requires Detail::IsIntraprocess<MutexType> && Detail::IsNonRecursive<MutexType>
-class ConditionVariableBase {
-    AK_MAKE_NONCOPYABLE(ConditionVariableBase);
-    AK_MAKE_NONMOVABLE(ConditionVariableBase);
+class ConditionVariable {
+    AK_MAKE_NONCOPYABLE(ConditionVariable);
+    AK_MAKE_NONMOVABLE(ConditionVariable);
 
 public:
-    ConditionVariableBase(MutexType& to_wait_on);
-    ~ConditionVariableBase();
+    ConditionVariable(Mutex& to_wait_on);
+    ~ConditionVariable();
 
     // As with pthread APIs, the mutex must be locked or undefined behavior ensues.
     // Condition variables are allowed spurious wakeups. As such waiting on a condition in a loop is preferred.
@@ -58,13 +54,8 @@ private:
 #endif
 
     alignas(StorageType) unsigned char m_storage[sizeof(StorageType)];
-    MutexType& m_to_wait_on;
+    Mutex& m_to_wait_on;
 };
-
-template<typename MutexType>
-ConditionVariableBase(MutexType&) -> ConditionVariableBase<MutexType>;
-
-using ConditionVariable = ConditionVariableBase<Mutex>;
 
 }
 

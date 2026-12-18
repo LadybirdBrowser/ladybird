@@ -23,9 +23,7 @@ ALWAYS_INLINE pthread_cond_t* to_impl(void* ptr)
 
 }
 
-template<typename MutexType>
-requires Detail::IsIntraprocess<MutexType> && Detail::IsNonRecursive<MutexType>
-ConditionVariableBase<MutexType>::ConditionVariableBase(MutexType& to_wait_on)
+ConditionVariable::ConditionVariable(Mutex& to_wait_on)
     : m_to_wait_on(to_wait_on)
 {
     static_assert(sizeof(m_storage) == sizeof(pthread_cond_t));
@@ -45,25 +43,19 @@ ConditionVariableBase<MutexType>::ConditionVariableBase(MutexType& to_wait_on)
 #endif
 }
 
-template<typename MutexType>
-requires Detail::IsIntraprocess<MutexType> && Detail::IsNonRecursive<MutexType>
-ConditionVariableBase<MutexType>::~ConditionVariableBase()
+ConditionVariable::~ConditionVariable()
 {
     int result = pthread_cond_destroy(to_impl(m_storage));
     VERIFY(result == 0);
 }
 
-template<typename MutexType>
-requires Detail::IsIntraprocess<MutexType> && Detail::IsNonRecursive<MutexType>
-void ConditionVariableBase<MutexType>::wait()
+void ConditionVariable::wait()
 {
     int result = pthread_cond_wait(to_impl(m_storage), reinterpret_cast<pthread_mutex_t*>(m_to_wait_on.m_storage));
     VERIFY(result == 0);
 }
 
-template<typename MutexType>
-requires Detail::IsIntraprocess<MutexType> && Detail::IsNonRecursive<MutexType>
-bool ConditionVariableBase<MutexType>::wait_for(AK::Duration const& timeout)
+bool ConditionVariable::wait_for(AK::Duration const& timeout)
 {
     if (timeout <= AK::Duration::zero())
         return false;
@@ -82,22 +74,16 @@ bool ConditionVariableBase<MutexType>::wait_for(AK::Duration const& timeout)
     return true;
 }
 
-template<typename MutexType>
-requires Detail::IsIntraprocess<MutexType> && Detail::IsNonRecursive<MutexType>
-void ConditionVariableBase<MutexType>::signal()
+void ConditionVariable::signal()
 {
     int result = pthread_cond_signal(to_impl(m_storage));
     VERIFY(result == 0);
 }
 
-template<typename MutexType>
-requires Detail::IsIntraprocess<MutexType> && Detail::IsNonRecursive<MutexType>
-void ConditionVariableBase<MutexType>::broadcast()
+void ConditionVariable::broadcast()
 {
     int result = pthread_cond_broadcast(to_impl(m_storage));
     VERIFY(result == 0);
 }
-
-template class ConditionVariableBase<Mutex>;
 
 }
