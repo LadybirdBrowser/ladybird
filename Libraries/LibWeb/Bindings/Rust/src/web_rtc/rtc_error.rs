@@ -4,20 +4,15 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The constructor of RTCError, https://w3c.github.io/webrtc-pc/#rtcerror-interface
-
-use core::ffi::c_void;
-use core::ptr::NonNull;
+//! RTCError, https://w3c.github.io/webrtc-pc/#rtcerror-interface
 
 use ak::Utf16String;
+use libjs_rust::api::Trace;
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::interface::ConstructedCppCell;
+use crate::bindings::interface::{Inherits, Wrappable};
 use crate::bindings::world::BrandedCallContext;
-
-unsafe extern "C" {
-    fn web_rtc_error_create_for_constructor() -> *mut c_void;
-}
+use crate::webidl::dom_exception::DOMException;
 
 // https://w3c.github.io/webrtc-pc/#rtcerrordetailtype-enum
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -42,16 +37,26 @@ pub(crate) struct RTCErrorInit {
     pub(crate) sent_alert: Option<u32>,
 }
 
-/// https://w3c.github.io/webrtc-pc/#dom-rtcerror-constructor
-pub(crate) fn construct(
-    _: &BrandedCallContext<'_>,
-    _: RTCErrorInit,
-    _: Utf16String,
-) -> WebIdlResult<ConstructedCppCell> {
-    // FIXME: RTCError is a stub. Populate errorDetail, sdpLineNumber and the others from init, and use the message.
-    // SAFETY: LibWeb creates a new RTCError.
-    let error = unsafe { web_rtc_error_create_for_constructor() };
-    Ok(ConstructedCppCell(
-        NonNull::new(error).expect("LibWeb creates the error"),
-    ))
+// https://w3c.github.io/webrtc-pc/#rtcerror-interface
+#[derive(Trace)]
+pub(crate) struct RTCError {
+    dom_exception: DOMException,
+}
+
+impl Wrappable for RTCError {}
+
+impl Inherits<DOMException> for RTCError {
+    fn parent(&self) -> &DOMException {
+        &self.dom_exception
+    }
+}
+
+impl RTCError {
+    /// https://w3c.github.io/webrtc-pc/#dom-rtcerror-constructor
+    pub(crate) fn construct(_: &BrandedCallContext<'_>, _: RTCErrorInit, _: Utf16String) -> WebIdlResult<Self> {
+        // FIXME: RTCError is a stub. Populate errorDetail, sdpLineNumber and the others from init, and use the message.
+        Ok(Self {
+            dom_exception: DOMException::new(Utf16String::from_utf8("OperationError"), Utf16String::default()),
+        })
+    }
 }

@@ -1,12 +1,12 @@
 // https://webidl.spec.whatwg.org/#idl-DOMException
-[Exposed=*, Serializable, RustBindings]
+[Exposed=*, Serializable, ImplementedIn=Rust]
 interface DOMException {
 
-    [ImplementedIn=Rust] constructor(optional DOMString message = "", optional DOMString name = "Error");
+    constructor(optional DOMString message = "", optional DOMString name = "Error");
 
-    [ImplementedIn=Rust] readonly attribute DOMString name;
-    [ImplementedIn=Rust] readonly attribute DOMString message;
-    [ImplementedIn=Rust] readonly attribute unsigned short code;
+    readonly attribute DOMString name;
+    readonly attribute DOMString message;
+    readonly attribute unsigned short code;
 
     const unsigned short INDEX_SIZE_ERR = 1;
     const unsigned short DOMSTRING_SIZE_ERR = 2;

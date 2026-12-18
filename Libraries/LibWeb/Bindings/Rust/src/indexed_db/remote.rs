@@ -24,7 +24,6 @@ use crate::bindings::environment_settings_object::relevant_settings_object;
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::{Ref, Wrapped};
 use crate::indexed_db::client;
-use crate::indexed_db::cpp::DomException;
 use crate::indexed_db::idb_database::IDBDatabase;
 use crate::indexed_db::idb_request::AnyIDBRequest;
 use crate::indexed_db::idb_transaction::IDBTransaction;
@@ -34,6 +33,7 @@ use crate::indexed_db::internal::function::{Function, FunctionWith, NoCells, cre
 use crate::indexed_db::internal::index::Index;
 use crate::indexed_db::internal::object_store::ObjectStore;
 use crate::indexed_db::internal::storage::storage;
+use crate::webidl::dom_exception::AnyDOMException;
 
 pub(crate) struct CellMap<K, V>(HashMap<K, V>);
 
@@ -312,7 +312,7 @@ pub(crate) fn perform_now(
     );
 }
 
-pub(crate) fn dom_exception_from(error: &BackendError) -> DomException {
+pub(crate) fn dom_exception_from(error: &BackendError) -> AnyDOMException {
     let name = match error.kind {
         ErrorKind::Abort => "AbortError",
         ErrorKind::Constraint => "ConstraintError",
@@ -324,7 +324,7 @@ pub(crate) fn dom_exception_from(error: &BackendError) -> DomException {
         ErrorKind::Version => "VersionError",
         ErrorKind::QuotaExceeded => "QuotaExceededError",
     };
-    DomException::create(name, &error.message)
+    AnyDOMException::create(name, &error.message)
 }
 
 pub(crate) fn name_from(string: &Utf16String) -> Name {

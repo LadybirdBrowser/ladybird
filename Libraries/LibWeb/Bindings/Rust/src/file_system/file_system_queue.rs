@@ -20,8 +20,7 @@ use crate::bindings::world::{BrandedCallContext, StoredPromise, ToWorldValue, wi
 use crate::bindings::{Exception, WebIdlResult};
 use crate::file_system::entry::FileSystemError;
 use crate::storage_api::storage_manager::queue_a_storage_task;
-use crate::webidl::dom_exception::DOMExceptionFields;
-use crate::webidl::quota_exceeded_error::{self, QuotaExceededErrorFields};
+use crate::webidl::quota_exceeded_error;
 
 /// The exception that an interface rejects a promise with, or throws, when an operation on an entry fails.
 pub(crate) fn exception_for(cx: &BrandedCallContext<'_>, error: FileSystemError) -> Exception {
@@ -35,17 +34,9 @@ pub(crate) fn exception_for(cx: &BrandedCallContext<'_>, error: FileSystemError)
         ),
         FileSystemError::Failed => ("UnknownError", "The file system failed"),
         FileSystemError::QuotaExceeded => {
-            let fields = QuotaExceededErrorFields {
-                dom_exception: DOMExceptionFields {
-                    name: Utf16String::from_utf8("QuotaExceededError"),
-                    message: Utf16String::from_utf8("The file system has no room for the file"),
-                },
-                quota: None,
-                requested: None,
-            };
             return Exception::Thrown(Throw::new(Value::from_object(quota_exceeded_error::create(
                 cx.realm(),
-                &fields,
+                Utf16String::from_utf8("The file system has no room for the file"),
             ))));
         }
     };

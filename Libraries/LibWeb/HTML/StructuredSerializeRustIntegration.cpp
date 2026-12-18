@@ -44,7 +44,6 @@ void const* web_structured_serialize_ipc_record_side_table(IPCSerializationRecor
 bool web_structured_serialize_current_settings_object_agent_cluster(u64* agent_cluster);
 bool web_structured_serialize_current_settings_object_cross_origin_isolated_capability();
 
-bool web_structured_serialize_cpp_interface_name(Bindings::Wrappable*, u16* interface_name);
 bool web_structured_serialize_is_exposed(u16 interface_name, EnvironmentSettingsObject*);
 
 ImageBitmapSharedPixels* web_structured_serialize_gather_image_bitmap_pixels(Gfx::DecodedImageFrame const* const* frames, size_t count, u32 buffer_index, Core::Handle::NativeType* shared_memory, size_t* size);
@@ -130,15 +129,6 @@ bool web_structured_serialize_current_settings_object_agent_cluster(u64* agent_c
 bool web_structured_serialize_current_settings_object_cross_origin_isolated_capability()
 {
     return current_settings_object().cross_origin_isolated_capability() == CanUseCrossOriginIsolatedAPIs::Yes;
-}
-
-bool web_structured_serialize_cpp_interface_name(Bindings::Wrappable* wrappable, u16* interface_name)
-{
-    // NB: The interface of an object owned by a Rust interface object is the Rust object's, which has already been asked.
-    if (wrappable->is_owned_by_rust_interface_object())
-        return false;
-    *interface_name = to_underlying(wrappable->interface_name());
-    return true;
 }
 
 bool web_structured_serialize_is_exposed(u16 interface_name, EnvironmentSettingsObject* settings_object)

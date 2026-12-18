@@ -27,8 +27,7 @@ use crate::dom::event::EventInit;
 use crate::html::storage_event::{StorageEvent, StorageEventInit};
 use crate::storage_api::storage_bottle::StorageBottle;
 use crate::storage_api::storage_key::{StorageKey, obtain_a_storage_key};
-use crate::webidl::dom_exception::DOMExceptionFields;
-use crate::webidl::quota_exceeded_error::{self, QuotaExceededErrorFields};
+use crate::webidl::quota_exceeded_error;
 
 unsafe extern "C" {
     fn web_html_window_storage(window: *mut c_void, storage_type: u8) -> *mut c_void;
@@ -303,17 +302,9 @@ impl Storage {
 
     fn quota_exceeded_error(&self, cx: &BrandedCallContext<'_>) -> Exception {
         let quota = self.map.quota().expect("a bottle that refuses a value has a quota");
-        let fields = QuotaExceededErrorFields {
-            dom_exception: DOMExceptionFields {
-                name: Utf16String::from_utf8("QuotaExceededError"),
-                message: Utf16String::from_utf8(&format!("Unable to store more than {quota} bytes in storage")),
-            },
-            quota: None,
-            requested: None,
-        };
         Exception::Thrown(Throw::new(Value::from_object(quota_exceeded_error::create(
             cx.realm(),
-            &fields,
+            Utf16String::from_utf8(&format!("Unable to store more than {quota} bytes in storage")),
         ))))
     }
 

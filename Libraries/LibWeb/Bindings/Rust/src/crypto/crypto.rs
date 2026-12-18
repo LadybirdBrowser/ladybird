@@ -17,8 +17,7 @@ use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::crypto::subtle_crypto::SubtleCrypto;
-use crate::webidl::dom_exception::DOMExceptionFields;
-use crate::webidl::quota_exceeded_error::{self, QuotaExceededErrorFields};
+use crate::webidl::quota_exceeded_error;
 
 #[derive(Trace)]
 pub(crate) struct Crypto {
@@ -90,15 +89,8 @@ impl Crypto {
         // 2. Let byteLength be the byte length of array.
         // 3. If byteLength is greater than 65536, throw a QuotaExceededError and terminate the algorithm.
         if typed_array_byte_length(&typed_array_record) > 65536 {
-            let fields = QuotaExceededErrorFields {
-                dom_exception: DOMExceptionFields {
-                    name: Utf16String::from_ascii(b"QuotaExceededError"),
-                    message: Utf16String::from_ascii(b"array's byteLength may not be greater than 65536"),
-                },
-                quota: None,
-                requested: None,
-            };
-            return Err(Throw::new(Value::from_object(quota_exceeded_error::create(cx.realm(), &fields))).into());
+            let message = Utf16String::from_ascii(b"array's byteLength may not be greater than 65536");
+            return Err(Throw::new(Value::from_object(quota_exceeded_error::create(cx.realm(), message))).into());
         }
 
         // 4. Let bytes be a byte sequence of length byteLength.

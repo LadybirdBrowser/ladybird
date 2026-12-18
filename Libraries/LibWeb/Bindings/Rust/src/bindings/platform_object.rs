@@ -46,6 +46,7 @@ use crate::bindings::wrapper::{
     wrap_wrappable_in_realm,
 };
 use crate::html::named_items::{document_named_item_value, form_named_item_value, window_named_item_value};
+use crate::webidl::dom_exception::AnyDOMException;
 
 /// Reads the value of an indexed property of a wrapper, if the index is a supported property index. The special
 /// operations of the interfaces implemented in Rust are the entry points that the generated bindings define for them.
@@ -161,9 +162,6 @@ pub(crate) const PLATFORM_OBJECT_HOST_CLASS_FLAGS: u32 = JS_HOST_CLASS_IS_PLATFO
     | JS_HOST_CLASS_NOT_ELIGIBLE_FOR_OWN_PROPERTY_ENUMERATION_FAST_PATH;
 
 unsafe extern "C" {
-    /// The error data of the DOMException.
-    fn web_bindings_dom_exception_error_data(exception: *mut c_void) -> *mut c_void;
-
     /// Calls `callback` with each supported property name of an implementation object of LibWeb's C++, given as its
     /// Bindings::Wrappable, which it lends as an AK::Utf16FlyString, until `callback` returns false. Returns whether it
     /// got through every name.
@@ -210,9 +208,7 @@ pub(crate) static web_bindings_dom_exception_wrapper_hooks: JSHostObjectHooks = 
 unsafe extern "C" fn dom_exception_error_data(wrapper: *mut JSObject) -> *mut c_void {
     // SAFETY: The runtime lends the hook a live wrapper of its class.
     let wrapper = unsafe { object_from_abi(wrapper) };
-    let exception = wrappable_of(&wrapper).expect("a wrapper of a DOMException wraps one");
-    // SAFETY: The wrapper keeps the DOMException that it wraps alive.
-    unsafe { web_bindings_dom_exception_error_data(exception.as_ptr()) }
+    AnyDOMException::of_wrapper(wrapper).error_data().as_ptr().cast()
 }
 
 /// The hooks of the wrappers of [Global] interfaces, whose prototype their host class flags make immutable.

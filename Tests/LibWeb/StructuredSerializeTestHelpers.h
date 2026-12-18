@@ -889,3 +889,5 @@ template<>
 constexpr StringView interface_name_for_testing<Web::Geometry::DOMRectReadOnly>() { return "DOMRectReadOnly"sv; }
 template<>
 constexpr StringView interface_name_for_testing<Web::HTML::ImageBitmap>() { return "ImageBitmap"sv; }
+template<>
+constexpr StringView interface_name_for_testing<Web::WebIDL::DOMException>() { return "DOMException"sv; }

@@ -167,7 +167,6 @@ namespace Web::WebRTC {
 class RTCDataChannel;
 class RTCEncodedAudioFrame;
 class RTCEncodedVideoFrame;
-class RTCError;
 class RTCPeerConnection;
 class RTCRtpReceiver;
 class RTCRtpScriptTransform;

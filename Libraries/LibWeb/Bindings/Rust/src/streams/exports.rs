@@ -8,7 +8,6 @@
 //! specifications that LibWeb implements in C++.
 
 use core::ffi::c_void;
-use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{Value, Vm};
@@ -22,7 +21,6 @@ use crate::bindings::pending_exception::completed_normally;
 use crate::bindings::promise::exception_value;
 use crate::bindings::world::StoredPromise;
 use crate::bindings::world::with_call_context;
-use crate::bindings::wrapper::wrap_wrappable_in_realm;
 use crate::streams::algorithms::{CancelAlgorithm, PullAlgorithm};
 use crate::streams::cpp::{CppBytesSteps, CppFailureSteps, CppPromiseAlgorithm, CppReadRequest};
 use crate::streams::readable_byte_stream_controller::readable_byte_stream_controller_enqueue_native_bytes;
@@ -32,6 +30,7 @@ use crate::streams::readable_stream_default_reader::{ReadAllBytesSteps, Readable
 use crate::streams::readable_stream_generic_reader::ReadableStreamGenericReader;
 use crate::streams::readable_stream_tee::readable_stream_tee;
 use crate::streams::underlying_source::ReadableStreamController;
+use crate::webidl::dom_exception::AnyDOMException;
 
 fn promise_into_abi(promise: StoredPromise) -> *mut c_void {
     promise.as_ptr().cast()
@@ -192,21 +191,12 @@ pub extern "C" fn web_rust_readable_stream_close(stream: &InterfaceCell) {
     ReadableStream::close(stream, vm);
 }
 
-/// https://streams.spec.whatwg.org/#readablestream-error, with the wrapper in the realm of the stream of a DOMException,
-/// a WebIDL::DOMException.
-///
-/// # Safety
-///
-/// `exception` must be the cell of a live DOMException.
+/// https://streams.spec.whatwg.org/#readablestream-error, with the wrapper in the realm of the stream of a DOMException.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_readable_stream_error_with_dom_exception(
-    stream: &InterfaceCell,
-    exception: NonNull<c_void>,
-) {
+pub extern "C" fn web_rust_readable_stream_error_with_dom_exception(stream: &InterfaceCell, exception: &InterfaceCell) {
     let vm = stream.vm();
     let stream = stream.object::<ReadableStream>();
-    // SAFETY: Guaranteed by the caller.
-    let error = unsafe { wrap_wrappable_in_realm(vm, stream.realm(), exception) };
+    let error = with_call_context(vm, stream.realm(), |cx| AnyDOMException::of_cell(exception).wrap(cx));
     ReadableStream::error(stream, vm, Value::from_object(error));
 }
 

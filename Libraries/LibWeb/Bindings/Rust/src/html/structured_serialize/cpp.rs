@@ -15,8 +15,8 @@ use core::mem::ManuallyDrop;
 use core::ptr::NonNull;
 
 use libjs_rust::api::{
-    ArrayBuffer, AsSharedMemory, CellRoot, Gc, NO_DESCRIPTOR, Object, RawDescriptor, Realm, Throw, Value, Vm,
-    raw_descriptor, release_stores_of_lost_messages, wrappable_of,
+    ArrayBuffer, AsSharedMemory, CellRoot, Gc, NO_DESCRIPTOR, RawDescriptor, Realm, Throw, Value, Vm, raw_descriptor,
+    release_stores_of_lost_messages,
 };
 
 use crate::bindings::Exception;
@@ -25,7 +25,7 @@ use crate::bindings::interface::implementation_if_wrapper;
 use crate::html::image_bitmap::ImageBitmap;
 use crate::html::structured_serialize::TransferListEntry;
 use crate::html::structured_serialize::message_record::SharedMemory;
-use crate::webidl::dom_exception::{self, DOMExceptionFields};
+use crate::webidl::dom_exception;
 
 unsafe extern "C" {
     fn web_structured_serialize_set_ipc_record(record: *mut c_void, data: ak::Span<'_, u8>, side_table: *mut c_void);
@@ -36,8 +36,6 @@ unsafe extern "C" {
 
     fn web_structured_serialize_current_settings_object_agent_cluster(agent_cluster: &mut u64) -> bool;
     fn web_structured_serialize_current_settings_object_cross_origin_isolated_capability() -> bool;
-
-    fn web_structured_serialize_cpp_interface_name(wrappable: *mut c_void, interface_name: &mut u16) -> bool;
 
     fn web_structured_serialize_is_exposed(interface_name: u16, settings_object: *mut c_void) -> bool;
 
@@ -218,11 +216,11 @@ pub(crate) fn gather_image_bitmap_pixels(
 /// NB: `_reason` tells readers of the caller what is wrong with the record. Scripts see the same message for every
 ///     record that is rejected.
 pub(crate) fn data_clone_error_from_serialization_error(realm: Gc<Realm>, _reason: &str) -> Exception {
-    let fields = DOMExceptionFields {
-        name: ak::Utf16String::from_ascii(b"DataCloneError"),
-        message: ak::Utf16String::from_ascii(b"Unable to process structured serialized data"),
-    };
-    Exception::Thrown(Throw::new(Value::from_object(dom_exception::create(realm, &fields))))
+    Exception::Thrown(Throw::new(Value::from_object(dom_exception::create(
+        realm,
+        ak::Utf16String::from_ascii(b"DataCloneError"),
+        ak::Utf16String::from_ascii(b"Unable to process structured serialized data"),
+    ))))
 }
 
 /// The agent cluster of the current settings object, if it has one.
@@ -242,15 +240,6 @@ pub(crate) fn current_settings_object_cross_origin_isolated_capability() -> bool
 /// The agent cluster of the environment settings object of the realm, if it has one.
 pub(crate) fn realm_agent_cluster(realm: Gc<Realm>) -> Option<u64> {
     settings_object_of_realm(Vm::of_this_thread(), realm).agent_cluster()
-}
-
-/// The primary interface of a C++ implementation object, if the object wraps one.
-pub(crate) fn cpp_serializable_interface_name(object: Gc<Object>) -> Option<u16> {
-    let wrappable = wrappable_of(&object)?;
-    let mut interface_name = 0;
-    // SAFETY: The implementation object is live, and the call writes the identifier.
-    unsafe { web_structured_serialize_cpp_interface_name(wrappable.as_ptr(), &mut interface_name) }
-        .then_some(interface_name)
 }
 
 /// https://webidl.spec.whatwg.org/#dfn-exposed

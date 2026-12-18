@@ -32,7 +32,7 @@ use crate::html::fetching::settings_object_of_script;
 use crate::html::scripts::javascript_state_of;
 use crate::html::window_or_worker_global_scope::global_scope_objects;
 use crate::webdriver::bidi::error_reporting_steps;
-use crate::webidl::dom_exception::DOMExceptionFields;
+use crate::webidl::dom_exception::AnyDOMException;
 
 unsafe extern "C" {
     /// Whether the HTML::Script is a classic script whose muted errors is true.
@@ -103,11 +103,6 @@ impl ErrorInformation {
     }
 }
 
-/// The name and the message of the object, if it is a DOMException.
-fn dom_exception_fields(object: Gc<Object>) -> Option<DOMExceptionFields> {
-    DOMExceptionFields::of_if_dom_exception(object)
-}
-
 /// The value as AK's formatter of a JS::Value shows it.
 fn formatted_utf16(value: Value) -> Utf16String {
     if value.is_empty() {
@@ -148,8 +143,11 @@ pub(crate) fn extract_error_information(vm: &Vm, exception: Value) -> ErrorInfor
             let object = exception.as_object();
 
             // NB: A DOMException's name and message are accessors on its prototype.
-            if let Some(fields) = dom_exception_fields(object) {
-                break 'message prefix_with_name(fields.name, fields.message);
+            if let Some(dom_exception) = AnyDOMException::of_value(exception) {
+                break 'message prefix_with_name(
+                    dom_exception.name_string().clone(),
+                    dom_exception.message_string().clone(),
+                );
             }
 
             // NB: Whatever script threw must not get to run here, so stay away from the traps of a proxy. What is left
@@ -236,12 +234,16 @@ pub(crate) fn report_exception_to_console(vm: &Vm, value: Value, realm: Gc<Realm
         let object = value.as_object();
         let name = object.get_without_side_effects(vm, &vm.names.name);
         let message = object.get_without_side_effects(vm, &vm.names.message);
-        let dom_exception = dom_exception_fields(object);
+        let dom_exception = AnyDOMException::of_value(value);
         if name.is_accessor() || message.is_accessor() {
             // NB: The result is not going to be useful, let's just print the value. This affects DOMExceptions, for
             //     example.
             let text = match &dom_exception {
-                Some(fields) => format!("{}: {}", utf8(&fields.name), utf8(&fields.message)),
+                Some(exception) => format!(
+                    "{}: {}",
+                    utf8(exception.name_string()),
+                    utf8(exception.message_string())
+                ),
                 None => formatted(value),
             };
             ak::warnln!(
@@ -257,7 +259,7 @@ pub(crate) fn report_exception_to_console(vm: &Vm, value: Value, realm: Gc<Realm
         }
         if let Some(error_data) = object.error_data() {
             let (exception_name, exception_message) = match dom_exception {
-                Some(fields) => (fields.name, fields.message),
+                Some(exception) => (exception.name_string().clone(), exception.message_string().clone()),
                 None => (
                     name.to_utf16_string_without_side_effects(),
                     message.to_utf16_string_without_side_effects(),

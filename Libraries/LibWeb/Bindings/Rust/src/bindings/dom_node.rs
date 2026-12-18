@@ -30,13 +30,15 @@ use crate::bindings::conversions::{CppInterface, ToJs};
 use crate::bindings::cpp_cell::vm_of_cell;
 use crate::bindings::global_object::realm_window_associated_document;
 use crate::bindings::interface::{
-    ConstructedCppObject, Interface, Ref, SecurityCheckType, cell_from_abi, cell_into_abi, perform_a_security_check,
+    ConstructedCppObject, Interface, InterfaceCell, Ref, SecurityCheckType, cell_from_abi, cell_into_abi,
+    perform_a_security_check,
 };
 use crate::bindings::pending_exception::take_pending_exception;
 use crate::bindings::services::web_bindings_take_hook_exception;
-use crate::bindings::world::BrandedCallContext;
+use crate::bindings::world::{BrandedCallContext, with_call_context};
 use crate::bindings::wrapper::wrap_wrappable_in_realm;
 use crate::bindings::{Exception, WebIdlResult};
+use crate::webidl::dom_exception::AnyDOMException;
 use crate::webidl::promise::{SimpleExceptionType, simple_exception_value};
 
 /// A node that a binding runs on, receives or returns, as the start of its cell.
@@ -531,14 +533,11 @@ fn hook_exception_value(realm: Gc<Realm>, exception: &mut HookException) -> Valu
             SimpleExceptionType::from_raw(simple_exception_type),
             unsafe { Utf16String::from_raw_owned(message) },
         ),
-        // SAFETY: LibWeb writes a live DOMException.
-        1 => Value::from_object(unsafe {
-            wrap_wrappable_in_realm(
-                vm,
-                realm,
-                NonNull::new(dom_exception).expect("LibWeb writes a DOMException"),
-            )
-        }),
+        1 => {
+            // SAFETY: LibWeb writes a live DOMException.
+            let dom_exception = AnyDOMException::of_cell(unsafe { InterfaceCell::from_raw(dom_exception) });
+            Value::from_object(with_call_context(vm, realm, |cx| dom_exception.wrap(cx)))
+        }
         _ => take_pending_exception(),
     }
 }

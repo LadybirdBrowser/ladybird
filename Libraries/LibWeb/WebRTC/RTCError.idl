@@ -1,8 +1,8 @@
 // https://w3c.github.io/webrtc-pc/#rtcerror-interface
 
-[Exposed=Window]
+[Exposed=Window, ImplementedIn=Rust]
 interface RTCError : DOMException {
-    [ImplementedIn=Rust] constructor(RTCErrorInit init, optional DOMString message = "");
+    constructor(RTCErrorInit init, optional DOMString message = "");
     [FIXME] readonly attribute RTCErrorDetailType errorDetail;
     [FIXME] readonly attribute long? sdpLineNumber;
     [FIXME] readonly attribute long? sctpCauseCode;
