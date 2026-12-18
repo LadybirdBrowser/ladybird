@@ -1278,10 +1278,12 @@ static Optional<NSRange> textRange(id value, NSUInteger length)
     if ([attribute isEqualToString:NSAccessibilityFocusedAttribute])
         return YES;
     auto const* data = [self nodeData];
-    return data && data->details->text_control_selection_utf16.has_value() && data->is_editable
-        && ([attribute isEqualToString:NSAccessibilitySelectedTextRangeAttribute]
-            || [attribute isEqualToString:NSAccessibilitySelectedTextAttribute]
-            || [attribute isEqualToString:NSAccessibilityValueAttribute]);
+    if (!data || !data->details->text_control_selection_utf16.has_value() || data->is_disabled)
+        return NO;
+    if ([attribute isEqualToString:NSAccessibilitySelectedTextRangeAttribute])
+        return YES;
+    return data->is_editable
+        && ([attribute isEqualToString:NSAccessibilitySelectedTextAttribute] || [attribute isEqualToString:NSAccessibilityValueAttribute]);
 }
 
 - (void)accessibilitySetValue:(id)value forAttribute:(NSString*)attribute
