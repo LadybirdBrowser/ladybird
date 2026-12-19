@@ -61,6 +61,10 @@ struct WindowControlButtons {
     WindowControlButton* close { nullptr };
 };
 
+#if defined(AK_OS_LINUX)
+void read_portal_button_layout();
+#endif
+
 bool window_controls_on_left();
 void set_window_control_button_order(QWidget&, bool on_left);
 WindowControlButtons create_window_control_buttons(QWidget& parent, char const* object_name, QSize icon_size, QSize button_size);

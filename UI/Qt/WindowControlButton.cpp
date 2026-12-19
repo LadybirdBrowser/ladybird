@@ -27,10 +27,17 @@
 #    include <LibCore/Environment.h>
 #    include <LibFileSystem/FileSystem.h>
 #    include <UI/Qt/BrowserWindow.h>
+#    include <UI/Qt/StringUtils.h>
 
 #    include <QApplication>
+#    include <QDBusConnection>
+#    include <QDBusMessage>
+#    include <QDBusPendingCallWatcher>
+#    include <QDBusPendingReply>
+#    include <QDBusVariant>
 #    include <QSettings>
 #    include <QStandardPaths>
+#    include <QThreadPool>
 // NB: GLib uses "signals" as a name, which Qt defines as a keyword.
 #    pragma push_macro("signals")
 #    undef signals
@@ -181,27 +188,11 @@ static void set_gnome_button_layout(DesktopWindowButtons& buttons, StringView la
     buttons.close = layout.contains("close"sv);
 }
 
-static void apply_portal_button_layout(GVariant* reply)
+static void apply_portal_button_layout(QString const& layout)
 {
-    GVariant* value = nullptr;
-    g_variant_get(reply, "(v)", &value);
-    g_variant_unref(reply);
-    if (g_variant_is_of_type(value, G_VARIANT_TYPE_VARIANT)) {
-        auto* inner_value = g_variant_get_variant(value);
-        g_variant_unref(value);
-        value = inner_value;
-    }
-    if (!g_variant_is_of_type(value, G_VARIANT_TYPE_STRING)) {
-        g_variant_unref(value);
-        return;
-    }
-
     auto& buttons = desktop_window_buttons();
     auto previous_buttons = buttons;
-    gsize layout_length = 0;
-    auto const* layout = g_variant_get_string(value, &layout_length);
-    set_gnome_button_layout(buttons, StringView { layout, layout_length });
-    g_variant_unref(value);
+    set_gnome_button_layout(buttons, ak_byte_string_from_qstring(layout));
     if (buttons == previous_buttons)
         return;
 
@@ -215,41 +206,35 @@ static void apply_portal_button_layout(GVariant* reply)
     }
 }
 
-static void call_settings_method(GDBusConnection* connection, char const* method, GAsyncReadyCallback callback)
+static void read_button_layout(QDBusConnection const& bus, bool use_deprecated_read = false)
 {
-    g_dbus_connection_call(connection, PORTAL_BUS_NAME, PORTAL_OBJECT_PATH, SETTINGS_INTERFACE, method,
-        g_variant_new("(ss)", WM_PREFERENCES_SCHEMA, BUTTON_LAYOUT_KEY), G_VARIANT_TYPE("(v)"), G_DBUS_CALL_FLAGS_NONE, -1,
-        nullptr, callback, nullptr);
+    auto message = QDBusMessage::createMethodCall(PORTAL_BUS_NAME, PORTAL_OBJECT_PATH, SETTINGS_INTERFACE, use_deprecated_read ? "Read" : "ReadOne");
+    message << QString(WM_PREFERENCES_SCHEMA) << QString(BUTTON_LAYOUT_KEY);
+    auto* watcher = new QDBusPendingCallWatcher(bus.asyncCall(message), qApp);
+    QObject::connect(watcher, &QDBusPendingCallWatcher::finished, qApp, [bus, use_deprecated_read](QDBusPendingCallWatcher* watcher) {
+        watcher->deleteLater();
+        QDBusPendingReply<QDBusVariant> reply = *watcher;
+        if (reply.isError()) {
+            if (!use_deprecated_read && reply.error().type() == QDBusError::UnknownMethod)
+                read_button_layout(bus, true);
+            return;
+        }
+
+        auto value = reply.value().variant();
+        if (value.typeId() == qMetaTypeId<QDBusVariant>())
+            value = value.value<QDBusVariant>().variant();
+        if (value.typeId() == QMetaType::QString)
+            apply_portal_button_layout(value.toString());
+    });
 }
 
-static void did_read_portal_button_layout(GObject* source, GAsyncResult* result, gpointer)
+void read_portal_button_layout()
 {
-    if (auto* reply = g_dbus_connection_call_finish(G_DBUS_CONNECTION(source), result, nullptr))
-        apply_portal_button_layout(reply);
-}
-
-static void did_read_one_portal_button_layout(GObject* source, GAsyncResult* result, gpointer)
-{
-    auto* connection = G_DBUS_CONNECTION(source);
-    GError* error = nullptr;
-    auto* reply = g_dbus_connection_call_finish(connection, result, &error);
-    // Portals before version 2 have only Settings.Read, which wraps the value in one more variant.
-    if (!reply && g_error_matches(error, G_DBUS_ERROR, G_DBUS_ERROR_UNKNOWN_METHOD))
-        call_settings_method(connection, "Read", did_read_portal_button_layout);
-    g_clear_error(&error);
-    if (reply)
-        apply_portal_button_layout(reply);
-}
-
-static void read_portal_button_layout()
-{
-    // Connecting synchronously sends the read while the first window is being built, so its answer is usually in
-    // before that window is painted.
-    auto* connection = g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, nullptr);
-    if (!connection)
-        return;
-    call_settings_method(connection, "ReadOne", did_read_one_portal_button_layout);
-    g_object_unref(connection);
+    QThreadPool::globalInstance()->start([application = QCoreApplication::instance()] {
+        auto bus = QDBusConnection::sessionBus();
+        if (bus.isConnected())
+            QMetaObject::invokeMethod(application, [bus] { read_button_layout(bus); });
+    });
 }
 
 static Optional<ByteString> read_gsettings_button_layout()

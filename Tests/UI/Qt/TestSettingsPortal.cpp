@@ -8,6 +8,7 @@
 #include <LibTest/TestCase.h>
 #include <UI/Qt/SystemAppearance.h>
 #include <UI/Qt/Theme.h>
+#include <UI/Qt/WindowControlButton.h>
 
 #include <QApplication>
 #include <QDBusConnection>
@@ -31,10 +32,22 @@ public:
 
     bool handleMessage(QDBusMessage const& message, QDBusConnection const& connection) override
     {
-        if (message.interface() != settings || message.signature() != "ss" || message.arguments()[0].toString() != appearance)
+        if (message.interface() != settings || message.signature() != "ss")
             return false;
 
+        auto namespace_ = message.arguments()[0].toString();
         auto key = message.arguments()[1].toString();
+        if (namespace_ == "org.gnome.desktop.wm.preferences" && key == "button-layout") {
+            if (message.member() == "ReadOne" && !legacy)
+                return connection.send(message.createReply(QVariant::fromValue(QDBusVariant("appmenu:close"))));
+            if (message.member() == "Read" && legacy) {
+                auto layout = QVariant::fromValue(QDBusVariant(":minimize,close"));
+                return connection.send(message.createReply(QVariant::fromValue(QDBusVariant(layout))));
+            }
+            return connection.send(message.createErrorReply(QDBusError::UnknownMethod, "Unknown method"));
+        }
+        if (namespace_ != appearance)
+            return false;
         auto value = QVariant::fromValue(QDBusVariant(1u));
         if (message.member() == "ReadOne" && key == "color-scheme")
             return connection.send(message.createReply(value));
@@ -42,9 +55,11 @@ public:
             return connection.send(message.createReply(QVariant::fromValue(QDBusVariant(value))));
         return connection.send(message.createErrorReply(QDBusError::UnknownMethod, "Unknown method"));
     }
+
+    bool legacy { false };
 };
 
-TEST_CASE(system_appearance_reads_and_follows_the_settings_portal)
+TEST_CASE(desktop_appearance_and_window_buttons_from_the_settings_portal)
 {
     QProcess daemon;
     daemon.start("dbus-daemon", { "--session", "--nofork", "--print-address=1" });
@@ -60,6 +75,7 @@ TEST_CASE(system_appearance_reads_and_follows_the_settings_portal)
     qputenv("QT_QPA_PLATFORM", "offscreen");
     qputenv("QT_NO_GLIB", "1");
     qunsetenv("QT_QPA_PLATFORMTHEME");
+    qunsetenv("XDG_CURRENT_DESKTOP");
     int argc = 1;
     char name[] = "TestSettingsPortal";
     char* argv[] = { name, nullptr };
@@ -81,4 +97,16 @@ TEST_CASE(system_appearance_reads_and_follows_the_settings_portal)
     change("color-scheme", 2);
     change("reduced-motion", 0);
     EXPECT(QTest::qWaitFor([&] { return !system.prefers_dark() && !Theme::is_dark() && !system.prefers_reduced_motion(); }));
+
+    QWidget window;
+    auto buttons = Ladybird::create_window_control_buttons(window, "buttons", { 16, 16 }, { 24, 24 });
+    Ladybird::read_portal_button_layout();
+    EXPECT(QTest::qWaitFor([&] { return buttons.minimize->isHidden() && buttons.maximize->isHidden() && !buttons.close->isHidden(); }));
+
+    auto later_buttons = Ladybird::create_window_control_buttons(window, "later", { 16, 16 }, { 24, 24 });
+    EXPECT(later_buttons.minimize->isHidden() && later_buttons.maximize->isHidden() && !later_buttons.close->isHidden());
+
+    portal.legacy = true;
+    Ladybird::read_portal_button_layout();
+    EXPECT(QTest::qWaitFor([&] { return !buttons.minimize->isHidden() && buttons.maximize->isHidden() && !buttons.close->isHidden(); }));
 }
