@@ -2165,8 +2165,12 @@ pub(crate) fn presented_color_for_testing(host: &DocumentHost, element: StyleNod
 /// document knows of, and notes the id of one that is not, which the host handles: an older event moves neither the
 /// hover nor the pointer.
 #[unsafe(no_mangle)]
-pub extern "C" fn document_host_mouse_event_is_outdated(host: &DocumentHost, input_event_id: u64) -> bool {
-    let outdated = host.mouse_event_is_outdated(input_event_id);
+pub extern "C" fn document_host_mouse_event_is_outdated(
+    host: &DocumentHost,
+    input_event_id: u64,
+    is_wheel_event: bool,
+) -> bool {
+    let outdated = host.mouse_event_is_outdated(input_event_id, is_wheel_event);
     if outdated && hover::logs_hover() {
         ak::warnln!(
             "{} hover lane: mouse event {input_event_id} is older than the newest pointer move",

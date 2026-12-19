@@ -4299,7 +4299,7 @@ void EventHandler::track_the_effective_position_of_the_legacy_mouse_pointer(GC::
     // host's ID too, or a hover after dispatch still reports the ID of an earlier move.
     if (m_handling_input_event_id && !m_navigable->is_local_root()) {
         auto* arena = document.layout_node_arena_if_created();
-        if (arena && Layout::RustFFI::document_host_mouse_event_is_outdated(arena->host(), m_handling_input_event_id))
+        if (arena && Layout::RustFFI::document_host_mouse_event_is_outdated(arena->host(), m_handling_input_event_id, false))
             return;
     }
     // https://w3c.github.io/pointerlock/#dfn-pointer-lock-state

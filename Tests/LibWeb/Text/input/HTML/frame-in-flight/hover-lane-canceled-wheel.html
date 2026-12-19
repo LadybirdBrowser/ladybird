@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<style>
+    a { position: fixed; top: 0; width: 100px; height: 100px; }
+    #one { left: 0; }
+    #two { left: 100px; }
+    a:hover { background: green; }
+</style>
+<a id="one" href="https://example.org/one">One</a>
+<a id="two" href="https://example.org/two">Two</a>
+<script>
+    promiseTest(async () => {
+        const events = [];
+        one.addEventListener("mouseleave", () => events.push("leave"));
+        two.addEventListener("mouseenter", () => events.push("enter"));
+        two.addEventListener("wheel", event => {
+            event.preventDefault();
+            events.push(`wheel canceled: ${event.defaultPrevented}`);
+        }, { passive: false });
+
+        internals.mouseMove(50, 50);
+        await twoFramesLanded();
+        println(internals.hoveredLink());
+
+        await whileLaneHovers(async () => {
+            internals.moveHoverPointer(150, 50);
+            const wheel = internals.wheelThroughUIProcess(150, 50, 0, 10);
+            // A key makes the event loop process queued input before the next rendering opportunity.
+            internals.sendKeyThroughUIProcess("Escape");
+            await wheel;
+        });
+        await twoFramesLanded();
+        println(events.join(", "));
+        println(internals.hoveredLink());
+        println(document.querySelector("a:hover")?.id);
+    });
+</script>
