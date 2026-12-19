@@ -1,0 +1,2 @@
+error: code 4
+play() rejected: AbortError

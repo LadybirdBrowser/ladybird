@@ -2581,8 +2581,12 @@ void HTMLMediaElement::process_media_data(DOM::RustFFI::MediaFetchingStatus fetc
 void HTMLMediaElement::handle_media_source_failure(Utf16String const& error_message)
 {
     auto promises = take_pending_play_promises();
-    if (!DOM::RustFFI::rust_html_media_dedicated_media_source_failure_steps(this, error_message.raw_identity()))
+    if (!DOM::RustFFI::rust_html_media_dedicated_media_source_failure_steps(this, error_message.raw_identity())) {
+        // AD-HOC: The load algorithm aborted these steps after the promises were taken, so it couldn't reject them.
+        //         Reject them as it rejects pending play promises.
+        reject_pending_play_promises<WebIDL::AbortError>(promises, "Media playback was aborted"_utf16);
         return;
+    }
 
     // 6. Reject pending play promises with promises and a "NotSupportedError" DOMException.
     reject_pending_play_promises<WebIDL::NotSupportedError>(promises, "Media is not supported"_utf16);
