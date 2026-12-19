@@ -34,14 +34,11 @@ use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValu
 use crate::bindings::wrapper::main_world_wrapper;
 use crate::bindings::wrapper::wrap_rust_interface_object;
 use crate::bindings::{Exception, WebIdlResult};
-use crate::clipboard::clipboard::Clipboard;
 use crate::cookie_store::cookie_store::CookieStore;
-use crate::credential_management::credentials_container::CredentialsContainer;
 use crate::crypto::crypto::Crypto;
 use crate::css::font_face_set::FontFaceSet;
 use crate::css::screen::Screen;
 use crate::fetch::request::{RequestInfo, RequestInit, fetch_steps};
-use crate::geolocation::geolocation::Geolocation;
 use crate::html::animation_frame_callbacks;
 use crate::html::bar_prop::BarProp;
 use crate::html::exception_reporting::{OmitError, report_an_exception};
@@ -49,8 +46,7 @@ use crate::html::external::External;
 use crate::html::location::Location;
 use crate::html::message_port::StructuredSerializeOptions;
 use crate::html::microtask_queue;
-use crate::html::mime_type_array::MimeTypeArray;
-use crate::html::plugin_array::PluginArray;
+use crate::html::navigator::Navigator;
 use crate::html::structured_serialize::transfer_record::TransferRecord;
 use crate::html::structured_serialize::{
     TransferListEntry, structured_deserialize_with_transfer, structured_serialize_with_transfer,
@@ -59,13 +55,10 @@ use crate::html::timers::{
     GlobalTimers, TimerArguments, run_timer_initialization_steps, timers_of, timers_of_global_if_any,
     timers_of_settings_object_if_any,
 };
-use crate::html::user_activation::UserActivation;
 use crate::html::worker_location::WorkerLocation;
 use crate::html::worker_navigator::WorkerNavigator;
 use crate::indexed_db::idb_factory::IDBFactory;
-use crate::media_capabilities_api::media_capabilities::MediaCapabilities;
 use crate::performance_timeline::performance_timeline::PerformanceTimeline;
-use crate::permissions_api::permissions::Permissions;
 use crate::service_worker::cache_storage::CacheStorage;
 use crate::service_worker::clients::Clients;
 use crate::speech::speech_synthesis::SpeechSynthesis;
@@ -132,24 +125,8 @@ pub(crate) struct GlobalScopeObjects {
     caches: Cell<Option<Ref<CacheStorage>>>,
     indexed_db: Cell<Option<Ref<IDBFactory>>>,
     trusted_types: Cell<Option<Ref<TrustedTypePolicyFactory>>>,
-    /// https://html.spec.whatwg.org/multipage/system-state.html#dom-navigator-plugins
-    pub(crate) plugins: Cell<Option<Ref<PluginArray>>>,
-    /// https://html.spec.whatwg.org/multipage/system-state.html#dom-navigator-mimetypes
-    pub(crate) mime_types: Cell<Option<Ref<MimeTypeArray>>>,
-    /// https://w3c.github.io/clipboard-apis/#dom-navigator-clipboard
-    pub(crate) clipboard: Cell<Option<Ref<Clipboard>>>,
-    /// https://w3c.github.io/geolocation/#navigator_interface
-    pub(crate) geolocation: Cell<Option<Ref<Geolocation>>>,
-    /// https://html.spec.whatwg.org/multipage/interaction.html#dom-navigator-useractivation
-    pub(crate) user_activation: Cell<Option<Ref<UserActivation>>>,
-    /// https://w3c.github.io/webappsec-credential-management/#framework-credential-management
-    pub(crate) credentials: Cell<Option<Ref<CredentialsContainer>>>,
-    /// https://w3c.github.io/permissions/#navigator-and-workernavigator-extension
-    pub(crate) permissions: Cell<Option<Ref<Permissions>>>,
-    /// https://w3c.github.io/media-capabilities/#dom-navigator-mediacapabilities
-    pub(crate) media_capabilities: Cell<Option<Ref<MediaCapabilities>>>,
-    /// The [[BatteryPromise]] internal slot of the Window's Navigator, https://w3c.github.io/battery/#dom-navigator-getbattery
-    pub(crate) battery_promise: Cell<Option<StoredPromise>>,
+    /// https://html.spec.whatwg.org/multipage/system-state.html#dom-navigator
+    pub(crate) navigator: Cell<Option<Ref<Navigator>>>,
     /// https://html.spec.whatwg.org/multipage/workers.html#dom-workerglobalscope-location
     // NOTE: While the WorkerLocation object is created after the WorkerGlobalScope object, this is not problematic as it
     //       cannot be observed from script.
@@ -274,14 +251,13 @@ pub(crate) enum GlobalScopeObject {
     History = 0,
     Navigation = 1,
     FrameElement = 2,
-    Navigator = 3,
-    VisualViewport = 4,
-    Event = 5,
-    LocalStorage = 6,
-    SessionStorage = 7,
-    Document = 8,
-    ServiceWorkerRegistration = 9,
-    ServiceWorker = 10,
+    VisualViewport = 3,
+    Event = 4,
+    LocalStorage = 5,
+    SessionStorage = 6,
+    Document = 7,
+    ServiceWorkerRegistration = 8,
+    ServiceWorker = 9,
 }
 
 /// The strings of a Window or a worker global scope that web_html_global_scope_string() reads.

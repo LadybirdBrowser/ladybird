@@ -21,7 +21,7 @@ class MediaSession final : public Bindings::RustInterfaceCell {
     WEB_RUST_INTERFACE(MediaSession, media_session)
 
 public:
-    [[nodiscard]] static GC::Ref<MediaSession> create(HTML::Window&);
+    static GC::Ref<MediaSession> of_window(HTML::Window&);
 
     GC::Ptr<MediaMetadata> metadata() const;
     Bindings::MediaSessionPlaybackState playback_state() const;

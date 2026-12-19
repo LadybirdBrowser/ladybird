@@ -7,25 +7,13 @@
 
 #pragma once
 
-#include <LibGC/Ptr.h>
 #include <LibWeb/Forward.h>
 #include <LibWebCommon/Gamepad/GamepadSnapshot.h>
 
 namespace Web::Gamepad {
 
-class NavigatorGamepadPartial {
-public:
-    void handle_gamepad_connected(GamepadDescription const&);
-    void handle_gamepad_updated(Badge<EventHandler>, GamepadState const&);
-    void handle_gamepad_disconnected(Badge<EventHandler>, GamepadHandle);
-
-protected:
-    void check_for_connected_gamepads();
-
-private:
-    virtual ~NavigatorGamepadPartial() = default;
-
-    friend class HTML::Navigator;
-};
+void handle_gamepad_connected(HTML::Window&, GamepadDescription const&);
+void handle_gamepad_updated(HTML::Window&, GamepadState const&);
+void handle_gamepad_disconnected(HTML::Window&, GamepadHandle);
 
 }

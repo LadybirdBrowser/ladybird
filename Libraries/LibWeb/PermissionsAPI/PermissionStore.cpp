@@ -6,7 +6,6 @@
 
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/LocalNavigable.h>
-#include <LibWeb/HTML/Navigator.h>
 #include <LibWeb/HTML/Scripting/Agent.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/MediaCapture/MediaDevices.h>
@@ -139,10 +138,8 @@ void PermissionStore::apply_snapshot(Web::Permissions::PermissionSnapshot snapsh
         auto document = navigable.active_document();
         if (!document || !document->window())
             continue;
-        if (auto navigator = document->window()->navigator_if_created(); navigator) {
-            if (auto media_devices = navigator->media_devices_if_created())
-                media_devices->end_tracks_without_permission();
-        }
+        if (auto media_devices = document->window()->media_devices_if_created())
+            media_devices->end_tracks_without_permission();
     }
 }
 

@@ -11,7 +11,6 @@
 #include <LibWeb/DOMURL/DOMURL.h>
 #include <LibWeb/HTML/AutoplaySettings.h>
 #include <LibWeb/HTML/Navigable.h>
-#include <LibWeb/HTML/Navigator.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/MediaCapture/MediaDevices.h>
 
@@ -85,8 +84,8 @@ bool system_allows_media_playback(DOM::Document const& document, IsAudible is_au
 
     // AD-HOC: A document that is capturing from the camera or the microphone may play audio, as in other engines, so
     //        that a call can be heard without the user activating the page first.
-    if (auto window = document.window(); window && window->navigator_if_created()) {
-        if (auto media_devices = window->navigator_if_created()->media_devices_if_created(); media_devices && media_devices->is_capturing())
+    if (auto window = document.window()) {
+        if (auto media_devices = window->media_devices_if_created(); media_devices && media_devices->is_capturing())
             return true;
     }
 

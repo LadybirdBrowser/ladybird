@@ -39,7 +39,7 @@ enum MediaKeySessionType {
 // https://w3c.github.io/encrypted-media/#navigator-extension-requestmediakeysystemaccess
 [Exposed=Window]
 partial interface Navigator {
-    [CreatesPromise, SecureContext, ImplementedIn=Rust] Promise<MediaKeySystemAccess> requestMediaKeySystemAccess(
+    [CreatesPromise, SecureContext] Promise<MediaKeySystemAccess> requestMediaKeySystemAccess(
         DOMString keySystem,
         sequence<MediaKeySystemConfiguration> supportedConfigurations
     );

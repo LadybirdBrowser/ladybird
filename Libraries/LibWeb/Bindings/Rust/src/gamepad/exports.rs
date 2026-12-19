@@ -13,6 +13,7 @@ use crate::gamepad::gamepad::{GamepadDescription, GamepadDescriptionAbi, Gamepad
 use crate::gamepad::navigator_gamepad::{
     handle_gamepad_connected, handle_gamepad_disconnected, handle_gamepad_updated,
 };
+use crate::html::navigator::Navigator;
 
 /// https://w3c.github.io/gamepad/#event-gamepadconnected
 ///
@@ -27,6 +28,8 @@ pub unsafe extern "C" fn web_rust_gamepad_handle_gamepad_connected(
     let vm = window.vm();
     // SAFETY: The caller lends the description.
     let (window, description) = unsafe { (CppWindow::from_lent(window), &*description) };
+    // NB: Creating the Navigator connects the gamepads that were there before it.
+    Navigator::of_window(vm, &window);
     handle_gamepad_connected(vm, &window, GamepadDescription::from_abi(description));
 }
 
@@ -43,6 +46,7 @@ pub unsafe extern "C" fn web_rust_gamepad_handle_gamepad_updated(
     let vm = window.vm();
     // SAFETY: The caller lends the state.
     let (window, state) = unsafe { (CppWindow::from_lent(window), &*state) };
+    Navigator::of_window(vm, &window);
     handle_gamepad_updated(vm, &window, GamepadState::from_abi(state));
 }
 
@@ -51,5 +55,6 @@ pub unsafe extern "C" fn web_rust_gamepad_handle_gamepad_updated(
 pub extern "C" fn web_rust_gamepad_handle_gamepad_disconnected(window: &LentCppCell<cpp_class::Window>, handle: u32) {
     let vm = window.vm();
     let window = CppWindow::from_lent(window);
+    Navigator::of_window(vm, &window);
     handle_gamepad_disconnected(vm, &window, handle);
 }

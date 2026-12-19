@@ -1,6 +1,6 @@
 // https://html.spec.whatwg.org/multipage/system-state.html#navigatorlanguage
 interface mixin NavigatorLanguage {
-    [ImplementedIn=Rust] readonly attribute DOMString language;
+    readonly attribute DOMString language;
     // FIXME: This is supposed always return the same object
-    [ImplementedIn=Rust] readonly attribute FrozenArray<DOMString> languages;
+    readonly attribute FrozenArray<DOMString> languages;
 };

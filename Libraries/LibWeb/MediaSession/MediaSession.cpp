@@ -15,7 +15,7 @@ namespace Web::MediaSession {
 
 extern "C" {
 // Defined in Bindings/Rust/src/media_session/.
-MediaSession* web_rust_media_session_create(HTML::Window*);
+MediaSession* web_rust_media_session_of_window(HTML::Window*);
 MediaMetadata* web_rust_media_session_metadata(MediaSession const*);
 Bindings::MediaSessionPlaybackState web_rust_media_session_playback_state(MediaSession const*);
 bool web_rust_media_session_position_state(MediaSession const*, double* duration, double* playback_rate, double* position, i64* last_position_updated_time);
@@ -43,9 +43,9 @@ i64 web_media_session_monotonic_now()
     return MonotonicTime::now().nanoseconds();
 }
 
-GC::Ref<MediaSession> MediaSession::create(HTML::Window& window)
+GC::Ref<MediaSession> MediaSession::of_window(HTML::Window& window)
 {
-    return *web_rust_media_session_create(&window);
+    return *web_rust_media_session_of_window(&window);
 }
 
 GC::Ptr<MediaMetadata> MediaSession::metadata() const
