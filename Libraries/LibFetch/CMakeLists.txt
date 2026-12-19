@@ -1,6 +1,5 @@
 set(SOURCES
     ContentSecurityPolicy/Directives/DirectiveOperations.cpp
-    ContentSecurityPolicy/Directives/FetchIntegration.cpp
     ContentSecurityPolicy/Directives/HTMLIntegration.cpp
     ContentSecurityPolicy/FetchIntegration.cpp
     ContentSecurityPolicy/HTMLIntegration.cpp

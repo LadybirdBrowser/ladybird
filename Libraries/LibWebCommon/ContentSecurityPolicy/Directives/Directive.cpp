@@ -13,7 +13,7 @@ namespace Web::ContentSecurityPolicy::Directives {
 
 static Atomic<bool> s_a_require_trusted_types_for_directive_was_made { false };
 
-static Directive::Kind kind_for_name(Utf16FlyString const& name)
+Directive::Kind Directive::kind_for_name(Utf16FlyString const& name)
 {
 #define __ENUMERATE_DIRECTIVE_NAME(directive_name, value) \
     if (name == Names::directive_name)                    \
