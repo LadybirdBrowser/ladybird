@@ -11,6 +11,7 @@ use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
+use libgc_api::Trace;
 use liburl_rust::{RustUrl, Url};
 
 use crate::css::css_pixels::CssPixels;
@@ -18,6 +19,7 @@ use crate::dom::hooks;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::{NodeRef, RawNodeRef};
+use crate::dom::trace::WrappableMember;
 use crate::html::bitmap_image::{BitmapImage, rust_bitmap_image_current_frame};
 use crate::html::decoded_image::{
     DecodedImageKind, SHARED_RESOURCE_REQUEST_FACTS_OFFSET, SHARED_RESOURCE_REQUEST_FACTS_STATE_OFFSET,
@@ -32,6 +34,62 @@ crate::stage::main_thread_ffi_entries!(without_host);
 
 unsafe extern "C" {
     fn web_html_shared_resource_request_for_url(document: RawNodeRef, url: *const c_void) -> NonNull<c_void>;
+    /// Registers `element` as a client of `image_data`, if it is not null, and remembers that in `registered`.
+    fn web_html_register_image_client(element: RawNodeRef, registered: *mut usize, image_data: *mut c_void);
+    /// Unregisters `element` from what `registered` remembers.
+    fn web_html_unregister_image_client(element: RawNodeRef, registered: *mut usize);
+}
+
+/// The image that an element which keeps its state in Rust shows: that of a shared resource request.
+#[derive(Default)]
+pub(crate) struct ElementImage {
+    /// The C++ HTML::SharedResourceRequest whose image the element shows, or null.
+    resource_request: WrappableMember,
+    /// The raw GC::WeakImpl of the decoded image data that the element registered with as a client, or 0.
+    registered_image_data: Cell<usize>,
+}
+
+// SAFETY: Visits the resource request in place. The other field holds no cell.
+unsafe impl Trace for ElementImage {
+    #[inline(always)]
+    fn trace<'c>(&'c self, visitor: &mut libgc_api::Visitor<'c>) {
+        self.resource_request.trace(visitor);
+    }
+}
+
+impl ElementImage {
+    /// The C++ HTML::SharedResourceRequest, if there is one.
+    pub(crate) fn resource_request(&self) -> Option<NonNull<c_void>> {
+        self.resource_request.get()
+    }
+
+    /// The C++ HTML::DecodedImageData of the resource request, if it has loaded.
+    pub(crate) fn image_data(&self) -> Option<NonNull<c_void>> {
+        // SAFETY: The member keeps the resource request alive.
+        unsafe { image_data_of_shared_resource_request(self.resource_request.get()?) }
+    }
+
+    /// Replaces the resource request of `element`, whose image this is.
+    pub(crate) fn set_resource_request(&self, element: NodeRef, resource_request: Option<NonNull<c_void>>) {
+        self.unregister_client(element);
+        match resource_request {
+            Some(resource_request) => self.resource_request.set(resource_request),
+            None => self.resource_request.clear(),
+        }
+    }
+
+    /// Registers `element`, whose image this is, as a client of the image data, until it has another resource request or
+    /// its finalizer calls unregister_client().
+    pub(crate) fn register_client(&self, element: NodeRef) {
+        let image_data = self.image_data().map_or(core::ptr::null_mut(), NonNull::as_ptr);
+        // SAFETY: The element is live, and unregisters before it dies.
+        unsafe { web_html_register_image_client(element, self.registered_image_data.as_ptr(), image_data) };
+    }
+
+    pub(crate) fn unregister_client(&self, element: NodeRef) {
+        // SAFETY: The element is the one that registered.
+        unsafe { web_html_unregister_image_client(element, self.registered_image_data.as_ptr()) };
+    }
 }
 
 /// The image of an element that shows the image of a shared resource request, which C++ embeds in HTMLObjectElement

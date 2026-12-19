@@ -417,14 +417,14 @@ void web_svg_image_element_push_paint_facts(Node* image)
     Painting::push_replaced_image_paint_facts(as<Element>(*image));
 }
 
-void web_svg_image_element_register_image_client(Node* image, size_t* registered, void* image_data)
+void web_html_register_image_client(Node* element, size_t* registered, void* image_data)
 {
-    HTML::web_rust_image_client_register(as<Element>(image), registered, static_cast<HTML::DecodedImageData*>(image_data));
+    HTML::web_rust_image_client_register(as<Element>(element), registered, static_cast<HTML::DecodedImageData*>(image_data));
 }
 
-void web_svg_image_element_unregister_image_client(Node* image, size_t* registered)
+void web_html_unregister_image_client(Node* element, size_t* registered)
 {
-    HTML::web_rust_image_client_unregister(as<Element>(image), registered);
+    HTML::web_rust_image_client_unregister(as<Element>(element), registered);
 }
 
 }
