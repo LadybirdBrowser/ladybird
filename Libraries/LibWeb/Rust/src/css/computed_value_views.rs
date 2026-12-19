@@ -1580,14 +1580,6 @@ impl<'a> ComputedValuesView<'a> {
             .expect("layout read a font group that never received a frozen font list")
     }
 
-    /// A counted reference to the frozen cascade, for a render row that outlives this payload.
-    pub(crate) fn frozen_font_list_ref(self) -> std::sync::Arc<libgfx_rust::font::FrozenFontList> {
-        self.font()
-            .frozen_font_list
-            .to_arc()
-            .expect("layout read a font group that never received a frozen font list")
-    }
-
     pub(crate) fn box_sizing_for_aspect_ratio(self) -> u8 {
         let values = self.box_values();
         if values.aspect_ratio.use_natural_aspect_ratio_if_available {

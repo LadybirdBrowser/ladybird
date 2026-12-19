@@ -74,8 +74,8 @@ impl MemoInvalidations {
         notes.intrinsic_sizes_dropped = true;
     }
 
-    /// The text state at `text_state` got other rendered text or was let go of, which the chunks and segmenter made of
-    /// the old text no longer describe.
+    /// The text state was freed or its rendered text changed. Drop the shaping decision and grapheme segmenter
+    /// that refer to the old text.
     pub(crate) fn note_text_state_dropped(&mut self, text_state: u32) {
         self.dropped_text_states.push(text_state);
     }

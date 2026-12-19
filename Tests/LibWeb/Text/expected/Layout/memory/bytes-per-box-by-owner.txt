@@ -18,5 +18,5 @@ text: 2 rows, 0 layout nodes per element
   fragments: within 220
   inlineContent: within 920
   visualContexts: within 4
-  memos: within 1012
+  memos: within 740
   layoutNodeTable: within 0

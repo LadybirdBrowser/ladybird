@@ -361,23 +361,22 @@ impl<'arena> LayoutPass<'arena> {
             .expect("text node content must be synced to the arena before layout")
     }
 
-    /// The chunks of the text row `node` for the current style and paragraph bidi levels.
-    pub(crate) fn text_chunks(
-        &self,
-        node: Node,
-        content: &super::rendered_text::TextContent,
-        key: &super::rendered_text::TextChunkCacheKey,
-        bidi_levels: Option<&[u8]>,
-        compute: impl FnOnce() -> super::text_chunker::ChunkedText,
-    ) -> std::sync::Arc<super::rendered_text::CachedTextChunks> {
-        super::parallel_layout::check_row_reached_by_forked_task(node.slot_index() as usize, true);
-        self.scratch.text_memos().text_chunks(
+    pub(super) fn has_independent_chunks(&self, node: Node, style: &super::text_chunker::TextChunkStyle) -> bool {
+        super::parallel_layout::check_row_reached_by_forked_task(node.slot_index() as usize, false);
+        self.scratch.text_memos().has_independent_chunks(
             self.text_state_index(node),
-            content.rendered(),
-            key,
-            bidi_levels,
-            compute,
+            self.text_content(node).rendered(),
+            style,
         )
+    }
+
+    pub(super) fn note_independent_chunks(&self, node: Node, style: super::text_chunker::TextChunkStyle) {
+        super::parallel_layout::check_row_reached_by_forked_task(node.slot_index() as usize, true);
+        self.scratch.text_memos().note_independent_chunks(
+            self.text_state_index(node),
+            self.text_content(node).rendered(),
+            style,
+        );
     }
 
     /// The inline content prepared for block containers, kept for the runs after the one that prepared it, unless this

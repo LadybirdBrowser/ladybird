@@ -55,7 +55,7 @@ memory_owners! {
     // Each box's visual context record and node handles.
     VisualContexts => "visualContexts",
     // What the layout stage keeps of one pass for the next: the results of runs and of in-flow blocks, the intrinsic
-    // sizes it measured, and the text it chunked and prepared.
+    // sizes it measured, and the inline content it prepared.
     Memos => "memos",
     // The table of the layout nodes the host made for rows.
     LayoutNodeTable => "layoutNodeTable",

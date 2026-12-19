@@ -20,7 +20,7 @@ pub(crate) struct LayoutScratch {
     /// The document's layout trace while a stage lays the document out, which the stage takes from the arena and hands
     /// back once it is done.
     pub(super) layout_trace: super::trace::LayoutTrace,
-    /// The chunks and grapheme segmenters of the text rows the passes laid out.
+    /// The shaping decisions and grapheme segmenters of the text rows the passes laid out.
     text_memos: super::rendered_text::TextMemos,
     prepared_inline_content_memos: super::prepared_inline_content::PreparedInlineContentMemos,
     fragment_builder_scratch: fragment_tree::FragmentBuilderScratch,
@@ -49,7 +49,7 @@ impl LayoutScratch {
             })
             + payloads_past_runs
             + self.in_flow_block_cache_store.heap_size(&mut report.sizer);
-        bytes += self.text_memos.heap_size(&mut report.sizer);
+        bytes += self.text_memos.heap_size();
         bytes += self.prepared_inline_content_memos.heap_size(&mut report.sizer);
         report.add(LayoutMemoryOwner::Memos, bytes);
         // NB: The committed fragments were counted before these, so only what the memos alone hold is counted here.
