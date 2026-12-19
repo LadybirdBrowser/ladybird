@@ -40,6 +40,8 @@ void web_media_source_media_element_duration_changed(HTML::HTMLMediaElement&, do
 bool web_media_source_media_element_has_error(HTML::HTMLMediaElement&);
 void web_media_source_media_element_update_ready_state(HTML::HTMLMediaElement&);
 void web_media_source_media_element_metadata_available(HTML::HTMLMediaElement&);
+bool web_media_source_media_element_ready_state_is_have_nothing(HTML::HTMLMediaElement&);
+void web_media_source_queue_media_element_failure_steps(HTML::HTMLMediaElement&, HTML::HTMLMediaElement::MediaSourceFailureSteps);
 void* web_media_source_media_element_track_list(HTML::HTMLMediaElement&, TrackListKind);
 void web_media_source_media_element_add_track(HTML::HTMLMediaElement&, TrackListKind, void* track);
 void web_media_source_media_element_remove_track(HTML::HTMLMediaElement&, TrackListKind, void* track);
@@ -108,6 +110,16 @@ void web_media_source_media_element_metadata_available(HTML::HTMLMediaElement& m
     //     media source.
     if (media_element.ready_state() == HTML::HTMLMediaElement::ReadyState::HaveNothing)
         media_element.media_source_metadata_available();
+}
+
+bool web_media_source_media_element_ready_state_is_have_nothing(HTML::HTMLMediaElement& media_element)
+{
+    return media_element.ready_state() == HTML::HTMLMediaElement::ReadyState::HaveNothing;
+}
+
+void web_media_source_queue_media_element_failure_steps(HTML::HTMLMediaElement& media_element, HTML::HTMLMediaElement::MediaSourceFailureSteps failure_steps)
+{
+    media_element.queue_media_source_failure_steps(failure_steps);
 }
 
 void* web_media_source_media_element_track_list(HTML::HTMLMediaElement& media_element, TrackListKind kind)

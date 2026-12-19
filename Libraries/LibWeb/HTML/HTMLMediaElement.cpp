@@ -2501,9 +2501,49 @@ void HTMLMediaElement::handle_playback_manager_error(Utf16String error_descripti
         }
 
         // -> If the media data can be fetched but is found by inspection to be in an unsupported format, or can otherwise not be rendered at all
-        VERIFY(self.m_playback_manager_failure_callback);
-        auto failure_callback = exchange(self.m_playback_manager_failure_callback, nullptr);
-        failure_callback->function()(move(error_description));
+        self.run_playback_manager_failure_callback(move(error_description));
+    }),
+        Task::Retention::KeptUntilRunnable);
+}
+
+void HTMLMediaElement::run_playback_manager_failure_callback(Utf16String error_description)
+{
+    // The callback is taken by the first failure. Later failures find the dedicated media source failure steps already
+    // queued, and those set the error.
+    auto failure_callback = exchange(m_playback_manager_failure_callback, nullptr);
+    if (!failure_callback)
+        return;
+    failure_callback->function()(move(error_description));
+}
+
+void HTMLMediaElement::queue_media_source_failure_steps(MediaSourceFailureSteps failure_steps)
+{
+    if (!has_playback_manager())
+        return;
+
+    // The MediaSource runs its end of stream algorithm from within media client callbacks, so the steps run in a task
+    // as the playback manager's errors do.
+    queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(failure_steps, m_media_core.playback_manager.generation()), [](auto& failure_steps, auto& playback_manager_generation, HTMLMediaElement& self) {
+        if (self.m_error)
+            return;
+        if (!self.has_playback_manager() || self.m_media_core.playback_manager.generation() != playback_manager_generation)
+            return;
+
+        switch (failure_steps) {
+        case MediaSourceFailureSteps::MediaDataCannotBeFetched:
+            self.run_playback_manager_failure_callback("MediaSource ended with a network error"_utf16);
+            return;
+        case MediaSourceFailureSteps::ConnectionInterrupted:
+            self.process_media_data(DOM::RustFFI::MediaFetchingStatus::Interrupted);
+            return;
+        case MediaSourceFailureSteps::UnsupportedFormat:
+            self.run_playback_manager_failure_callback("MediaSource ended with a decode error"_utf16);
+            return;
+        case MediaSourceFailureSteps::MediaDataIsCorrupted:
+            self.set_decoder_error("MediaSource ended with a decode error"_utf16);
+            return;
+        }
+        VERIFY_NOT_REACHED();
     }),
         Task::Retention::KeptUntilRunnable);
 }

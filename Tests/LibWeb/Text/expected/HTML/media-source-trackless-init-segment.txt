@@ -4,4 +4,4 @@ SourceBuffer updatestart
 SourceBuffer error
 SourceBuffer updateend
 MediaSource sourceended
-settled: updating false, readyState ended, duration 2, buffered 0
+settled: updating false, readyState closed, duration 2, buffered 0

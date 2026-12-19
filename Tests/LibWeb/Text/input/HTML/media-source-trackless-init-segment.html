@@ -41,6 +41,11 @@
             println(`after appendBuffer(): updating ${sourceBuffer.updating}`);
 
             sourceBuffer.addEventListener("updateend", () => {
+                // The decode error then fails the media element, which detaches the MediaSource, so read the state
+                // that the append left behind first.
+                const durationAfterAppend = mediaSource.duration;
+                const bufferedAfterAppend = sourceBuffer.buffered.length;
+
                 // Drain the task queue before finishing — so that any update/updateend events get recorded if fired by
                 // a buffer append that wrongly kept running after the append error.
                 setTimeout(() => setTimeout(() => {
@@ -48,7 +53,7 @@
                     // change step that precedes it ran. A segment rejected by the parser would fire the same error/
                     // updateend events, but the duration would still be NaN.
                     println(`settled: updating ${sourceBuffer.updating}, readyState ${mediaSource.readyState}, ` +
-                        `duration ${mediaSource.duration}, buffered ${sourceBuffer.buffered.length}`);
+                        `duration ${durationAfterAppend}, buffered ${bufferedAfterAppend}`);
                     done();
                 }));
             }, { once: true });
