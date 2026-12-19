@@ -4207,6 +4207,10 @@ EventHandler::DispatchedPointerEvent EventHandler::dispatch_a_pointer_event_for_
     // The events above may have changed layout, and chrome widgets are very likely to touch committed boxes.
     if (resize_handle.has_value() || m_resize_capture_document)
         document.update_layout(DOM::UpdateLayoutReason::EventHandlerDispatchChromeWidgetEvent);
+    if (m_resize_capture_document && type == PointerEventType::PointerUp && button == UIEvents::MouseButton::Primary) {
+        record_last_known_mouse_position(coordinates.visual_viewport_position, screen_position, buttons, modifiers);
+        note_hover_may_be_stale();
+    }
     // NB: Chrome widgets such as resize handles follow the primary button's own presses and releases, chorded or not.
     dispatch_chrome_widget_pointer_event(resize_handle, type, button, coordinates.visual_viewport_position);
 
