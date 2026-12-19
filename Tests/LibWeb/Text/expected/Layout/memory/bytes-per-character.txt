@@ -1,2 +1,3 @@
 lines: 100
 inlineContent: within 16 bytes per character
+memos: within 8 bytes per character
