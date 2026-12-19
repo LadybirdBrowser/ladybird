@@ -37,7 +37,8 @@ static constexpr auto RELEASES = R"~~~({
       "downloads": [
         { "platform": "source", "name": "ladybird-2026.46.10-source.tar.xz" },
         { "platform": "macOS", "architecture": "arm64", "name": "ladybird-2026.46.10-macOS-arm64.dmg", "minimum_macos_version": "15.0" },
-        { "platform": "Linux", "architecture": "x86_64", "name": "ladybird-2026.46.10-Linux-x86_64.AppImage" }
+        { "platform": "Linux", "architecture": "x86_64", "name": "ladybird-2026.46.10-Linux-x86_64.AppImage" },
+        { "platform": "Windows", "architecture": "x64", "name": "ladybird-2026.46.10-Windows-x64.exe" }
       ],
       "repositories": {
         "apt": {
@@ -175,6 +176,13 @@ TEST_CASE(an_appimage_takes_the_newest_appimage_of_its_architecture)
     EXPECT_EQ(newest_for(linux_system(InstallMethod::AppImage, Architecture::X86_64)), "2026.46.10"sv);
     EXPECT_EQ(newest_for(linux_system(InstallMethod::AppImage, Architecture::AArch64)), "2026.46.9"sv);
     EXPECT(!newest_for(linux_system(InstallMethod::AppImage, Architecture::Other)).has_value());
+}
+
+TEST_CASE(a_windows_installation_takes_the_newest_windows_download_of_its_architecture)
+{
+    EXPECT_EQ(newest_for(linux_system(InstallMethod::Windows, Architecture::X86_64)), "2026.46.10"sv);
+    EXPECT(!newest_for(linux_system(InstallMethod::Windows, Architecture::AArch64)).has_value());
+    EXPECT(!newest_for(linux_system(InstallMethod::Windows, Architecture::Other)).has_value());
 }
 
 TEST_CASE(a_feed_without_releases_is_an_error)

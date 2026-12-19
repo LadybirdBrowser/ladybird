@@ -202,6 +202,10 @@ static bool release_installs_on(JsonObject const& release, SystemDescription con
         });
     case InstallMethod::Source:
         return has_download([](JsonObject const& download) { return download.get_string("platform"sv) == "source"sv; });
+    case InstallMethod::Windows:
+        return architecture.has_value() && has_download([&](JsonObject const& download) {
+            return download.get_string("platform"sv) == "Windows"sv && download.get_string("architecture"sv) == *architecture;
+        });
     }
     VERIFY_NOT_REACHED();
 }

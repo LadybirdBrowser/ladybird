@@ -151,6 +151,8 @@ static InstallMethod current_install_method()
 {
 #if defined(AK_OS_MACOS)
     return InstallMethod::MacOSApp;
+#elif defined(AK_OS_WINDOWS)
+    return InstallMethod::Windows;
 #else
     if (FileSystem::exists("/.flatpak-info"sv))
         return InstallMethod::Flatpak;
