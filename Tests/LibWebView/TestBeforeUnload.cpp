@@ -400,6 +400,14 @@ TEST_CASE(tab_close_waits_only_once_for_unresponsive_nested_frames)
     view->on_close = [&] { closed = true; };
     auto pid = child_page->client().pid();
     VERIFY(pid > 0);
+
+    // The history steps of the loads can still need a reply from the child, and the close waits for them.
+    bool history_steps_finished = false;
+    traversable.append_history_queue_steps([&](auto promise) {
+        history_steps_finished = true;
+        promise->resolve({});
+    });
+    Core::EventLoop::current().spin_until([&] { return history_steps_finished; });
     MUST(Core::System::kill(pid, SIGSTOP));
 
     // Start an approved close and wait until it needs the innermost frame's unload reply.
