@@ -290,7 +290,9 @@ fn resolved_clip_edge_px(edge: &ComputedClipEdge, auto_value: CssPixels) -> CssP
     CssPixels::nearest_value_for(edge.value * ratio)
 }
 
-fn border_radius_pair(handle: &ComputedStyleValueHandle) -> (LengthPercentageRef<'_>, LengthPercentageRef<'_>) {
+pub(crate) fn border_radius_pair(
+    handle: &ComputedStyleValueHandle,
+) -> (LengthPercentageRef<'_>, LengthPercentageRef<'_>) {
     let Some(value) = style_queries::handle_value(handle) else {
         unreachable!("computed border-radius lost its style value");
     };

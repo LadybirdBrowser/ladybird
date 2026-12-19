@@ -564,10 +564,27 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
             self.forced_break_count += 1;
         }
 
+        // NB: A line that nothing fit on beside a float area, rather than one that a forced break ended, moves down only
+        //     as far as the float area changes, rather than past the whole line.
+        let leaves_empty_line_beside_shapes = forced == ForcedBreak::No
+            && self.context().has_shaped_floats()
+            && self.line(self.line_count() - 1).fragments.is_empty();
         let mut break_count = 0usize;
         loop {
-            self.push_line_box();
-            self.begin_new_line(true, break_count == 0, forced);
+            // NB: Beside a float area, a line can move down a pixel at a time, so a try that held nothing is reused
+            //     rather than kept.
+            let reuses_empty_try = break_count > 0
+                && self.context().has_shaped_floats()
+                && self.line(self.line_count() - 1).fragments.is_empty();
+            if reuses_empty_try {
+                let mut line = self.line_mut(self.line_count() - 1);
+                let indent = line.indent;
+                line.inline_length -= indent;
+                line.indent = CssPixels::default();
+            } else {
+                self.push_line_box();
+            }
+            self.begin_new_line(true, break_count == 0 && !leaves_empty_line_beside_shapes, forced);
             break_count += 1;
             let line_height = self.containing_style().line_height();
             let current_line_block_size = self
@@ -1293,7 +1310,11 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
 
     /// The block offset a float whose margin box is `float_inline_size` wide is placed at: beside the content of the
     /// current line where the float fits there, and below that line otherwise.
-    pub(crate) fn ceiling_for_float_to_be_inserted_here(&mut self, float_inline_size: CssPixels) -> CssPixels {
+    pub(crate) fn ceiling_for_float_to_be_inserted_here(
+        &mut self,
+        float_inline_size: CssPixels,
+        float_is_on_left: bool,
+    ) -> CssPixels {
         let mut candidate = self.current_block_offset;
         let line_index = self.ensure_last_line_index();
         let mut line = self.line_mut(line_index);
@@ -1305,10 +1326,31 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
             needed += self.unbreakable_run_inline_size_interrupted_by_float;
         }
         self.unbreakable_run_inline_size_interrupted_by_float = CssPixels::default();
-        if current_line_inline_size > CssPixels::default()
-            && self
-                .available_inline_size_for_current_line
-                .pixels_greater_than(needed + float_inline_size)
+        // NB: A float goes beside the margin boxes of the floats on its side, which the line then starts or ends
+        //     beside, while on the other side the line still wraps around the float areas.
+        let available = match self.context().input.available_space.inline_size {
+            AvailableSize::Definite(width) if self.context().has_shaped_floats() => {
+                let current_line_block_size = self
+                    .max_block_size_on_current_line
+                    .max(self.containing_style().line_height())
+                    .max(self.float_fit_height());
+                let block_end = self.current_block_offset + current_line_block_size;
+                let line = self
+                    .context()
+                    .intrusion_by_floats_into_containing_block(self.current_block_offset, block_end);
+                let margin_boxes = self
+                    .context()
+                    .intrusion_by_float_margin_boxes_into_containing_block(self.current_block_offset, block_end);
+                let (left, right) = if float_is_on_left {
+                    (margin_boxes.left, line.right)
+                } else {
+                    (line.left, margin_boxes.right)
+                };
+                AvailableSize::Definite(width - left - right)
+            }
+            _ => self.available_inline_size_for_current_line,
+        };
+        if current_line_inline_size > CssPixels::default() && available.pixels_greater_than(needed + float_inline_size)
         {
             // NB: Align the content so far within the line box, as finishing the line does, to find how far that
             //     line box reaches. Aligning moves the fragments of the line, so put them back afterwards; the line is

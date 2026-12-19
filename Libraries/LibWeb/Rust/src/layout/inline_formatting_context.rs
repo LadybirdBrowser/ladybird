@@ -2312,7 +2312,8 @@ impl<'context> InlineFormattingContext<'context> {
             width: self.inline_size_of_block_container_holding_lines(),
             height: self.block_container.cells.content_block_size,
         };
-        self.parent.intrusion_by_floats_into_rect(rect, block_start, block_end)
+        self.parent
+            .line_intrusion_by_floats_into_rect(rect, block_start, block_end)
     }
 
     /// How far floats reach into the start side of a line between these block offsets. A line laid out in an
@@ -2351,6 +2352,27 @@ impl<'context> InlineFormattingContext<'context> {
             .space_left_in(width)
     }
 
+    /// How far the margin boxes of the floats, which floats are placed beside, reach into a line between these block
+    /// offsets, rather than the float areas that line boxes wrap around.
+    pub(crate) fn intrusion_by_float_margin_boxes_into_containing_block(
+        &self,
+        block_start: CssPixels,
+        block_end: CssPixels,
+    ) -> SpaceUsedByFloats {
+        let content_box_position_in_bfc_root = self.content_box_position_in_bfc_root();
+        let rect = FfiCssPixelRect {
+            x: content_box_position_in_bfc_root.x,
+            y: content_box_position_in_bfc_root.y,
+            width: self.inline_size_of_block_container_holding_lines(),
+            height: self.block_container.cells.content_block_size,
+        };
+        self.parent.intrusion_by_floats_into_rect(rect, block_start, block_end)
+    }
+
+    pub(crate) fn has_shaped_floats(&self) -> bool {
+        self.parent.has_shaped_floats()
+    }
+
     pub(crate) fn any_floats_intrude_in_block_range(&self, block_start: CssPixels, block_end: CssPixels) -> bool {
         self.intrusion_by_floats_into_containing_block(block_start, block_end)
             .intrudes()
@@ -2360,7 +2382,7 @@ impl<'context> InlineFormattingContext<'context> {
         let containing_block_offset_in_root = self.content_box_position_in_bfc_root().y;
         let next = self
             .parent
-            .next_float_band_block_start_after(containing_block_offset_in_root + block_offset);
+            .next_line_block_start_after(containing_block_offset_in_root + block_offset);
         next.map(|next| next - containing_block_offset_in_root)
     }
 
