@@ -1,0 +1,44 @@
+Viewport <#document> at [0,0] [0+0+0 800 0+0+0] [0+0+0 600 0+0+0] [BFC] children: not-inline overflow: [0,0 800x1557]
+  BlockContainer <html> at [0,0] [0+0+0 800 0+0+0] [0+0+0 1557 0+0+0] [BFC] children: not-inline
+    BlockContainer <body> at [0,0] [0+0+0 800 0+0+0] [0+0+0 1557 0+0+0] children: not-inline
+      BlockContainer <main> at [0,0] [0+0+0 336 0+0+464] [0+0+0 160 0+0+0] [BFC] children: not-inline
+        BlockContainer <div> at [0,8] [0+0+0 160 0+0+0] [0+0+8 152 0+0+0] fragment at [176,0] [160 160] children: not-inline
+          BlockContainer <div> at [0,16] [0+0+0 160 0+0+0] [0+0+8 144 0+0+0] fragment at [176,0] [160 160] children: not-inline
+            BlockContainer <div> at [0,24] [0+0+0 160 0+0+0] [0+0+8 136 0+0+0] fragment at [176,0] [160 160] children: not-inline
+              ImageBox <img> at [176,0] [0+0+0 80 0+0+80] [0+0+0 160 0+0+0] children: not-inline
+      BlockContainer <main> at [0,160] [0+0+0 336 0+0+464] [0+0+0 160 0+0+0] [BFC] children: not-inline
+        BlockContainer <section> at [0,168] [0+0+0 160 0+0+0] [0+8+0 152 0+0+0] fragment at [176,160] [160 160] children: not-inline
+          ImageBox <img> at [176,160] [0+0+0 80 0+0+80] [8+0+0 160 0+0+0] children: not-inline
+      BlockContainer <main> at [0,320] [0+0+0 336 0+0+464] [0+0+0 160 0+0+0] [BFC] children: not-inline
+        BlockContainer <div> at [0,328] [0+0+0 160 0+0+0] [0+0+8 152 0+0+0] fragment at [176,320] [160 160] children: inline
+          frag 0 from TextNode start: 0, length: 1, rect: [176,392 16x16] baseline: 13
+              "X"
+          TextNode <#text> (not painted)
+      BlockContainer <main> at [0,480] [0+0+0 336 0+0+464] [0+0+0 160 0+0+0] [BFC] children: not-inline
+        BlockContainer <div> at [0,488] [0+0+0 160 0+0+0] [0+0+8 180 0+0+0] children: not-inline
+          ImageBox <img> at [0,488] [0+0+0 80 0+0+80] [0+0+0 180 0+0+0] children: not-inline
+      BlockContainer <main> at [0,640] [0+0+0 336 0+0+464] [0+0+0 160 0+0+0] [BFC] children: not-inline
+        BlockContainer <section> at [0,640] [0+0+0 160 0+0+0] [0+0+0 160 0+0+0] fragment at [176,640] [160 160] children: not-inline
+          ImageBox <img> at [176,640] [0+0+0 80 0+0+80] [8+0+0 160 0+0+0] children: not-inline
+      BlockContainer <main> at [0,800] [0+0+0 336 0+0+464] [0+0+0 160 0+0+0] [BFC] children: not-inline
+        BlockContainer <div> at [0,808] [0+0+0 160 0+0+0] [0+0+8 152 0+0+0] fragment at [176,800] [160 160] children: not-inline
+          ImageBox <img> at [176,800] [0+0+0 80 0+0+80] [0+0+0 160 0+0+0] children: not-inline
+      BlockContainer <main> at [0,960] [0+0+0 160 0+0+640] [0+0+0 336 0+0+0] [BFC] children: not-inline
+        BlockContainer <section> at [0,960] [0+0+0 152 8+0+0] [0+0+0 160 0+0+0] fragment at [0,1136] [160 160] children: not-inline
+          ImageBox <img> at [0,1136] [0+0+0 160 0+0+0] [0+0+0 80 0+0+80] children: not-inline
+      BlockContainer <main> at [0,1296] [0+0+0 336 0+0+464] [0+0+0 160 0+0+0] [BFC] children: not-inline
+        BlockContainer <div> at [0,1304] [0+0+0 160 0+0+0] [0+0+8 160 0+0+0] children: not-inline
+          BlockContainer <section> at [0,1304] [0+0+0 160 0+0+0] [0+0+0 160 0+0+0] children: not-inline
+            ImageBox <img> at [0,1304] [0+0+0 80 0+0+80] [0+0+0 160 0+0+0] children: not-inline
+      BlockContainer <main> at [0,1456] [0+0+0 96 0+0+704] [0+0+0 101 0+0+0] [BFC] children: not-inline
+        BlockContainer <div> at [0,1556] [0+0+0 32 0+0+0] [0+0+100 1 0+0+0] fragment at [32,1456] [32 101] fragment at [64,1456] [32 50] children: inline
+          frag 0 from TextNode start: 9, length: 2, rect: [64,1473 32x16] baseline: 13
+              "SS"
+          BlockContainer <section> at [32,1456] floating [0+0+0 32 0+0+0] [0+0+0 75 0+0+0] [BFC] children: inline
+            frag 0 from TextNode start: 0, length: 2, rect: [32,1473 32x16] baseline: 13
+                "PA"
+            TextNode <#text> (not painted)
+          TextNode <#text> (not painted)
+
+SC for Viewport<#document> [0,0 800x600] (z-index: auto)
+ SC for BlockContainer<HTML> [0,0 800x1557] (z-index: auto)

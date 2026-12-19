@@ -5246,25 +5246,31 @@ impl<'context> InlineFormattingContext<'context> {
             if is_empty {
                 continue;
             }
-            let exceeds = fragmentation
-                .block_size
-                .is_some_and(|block_size| block_end > block_size);
-            if exceeds && index > 0 {
-                self.parent
-                    .note_line_for_fragmentation(block_end - block_start, block_end, false);
-                stop = index;
-                break;
-            }
-            if exceeds {
-                if is_first_fragment && fragmentation.fragmentainer_had_content {
-                    self.parent.request_early_break_before(self.containing_block);
+            if let Some(block_size) = fragmentation.block_size
+                && block_end > block_size
+            {
+                let line_size = block_end - block_start;
+                let fits_alone = self.parent.can_break_before_first_child(line_size);
+                let moving_container = index == 0
+                    && is_first_fragment
+                    && fragmentation.fragmentainer_had_content
+                    && self.parent.request_break_before_container(
+                        &self.block_container,
+                        root_block_offset,
+                        fits_alone.then_some(block_end - block_size),
+                    );
+                let can_move_first_line = is_first_fragment && !moving_container && fits_alone;
+                if index > 0 || can_move_first_line {
+                    self.parent.note_line_for_fragmentation(line_size, block_end, false);
+                    stop = index;
+                    break;
                 }
                 self.parent.note_overflowing_content();
             }
             self.parent
                 .note_line_for_fragmentation(block_end - block_start, block_end, true);
         }
-        if stop < line_count {
+        if stop > 0 && stop < line_count {
             let content_lines: Vec<_> = self
                 .line_data()
                 .line_boxes
