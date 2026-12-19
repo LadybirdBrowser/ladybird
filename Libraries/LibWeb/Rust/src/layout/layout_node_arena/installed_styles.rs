@@ -9,10 +9,11 @@
 
 use super::{ArenaStylePin, LayoutNodeArena, LayoutStyleRef, NodeKind, NodeSlotId};
 use crate::css::style::bridge::{
-    FfiStyleDelta, FfiStyleInvalidationField, LayoutTreeRebuildRoot, element_adjustment_fact,
+    FfiStyleDelta, FfiStyleInvalidationField, LayoutTreeRebuildRoot, MainEffects, element_adjustment_fact,
 };
 use crate::css::style::bridge::{REBUILD_LEVEL, RELAYOUT_LEVEL, REPAINT_LEVEL};
 use crate::css::style::hover_lane::hover_row_generated_for;
+use crate::css::style::pipeline::main_effects::InstalledElementEffects;
 use crate::css::style::tree::StyleNodeID;
 use crate::layout::node_data::NodeFlag;
 use crate::layout::tree_mutation::HostCalls;
@@ -36,25 +37,12 @@ pub(crate) struct StyledElement {
 
 /// What the render side installed of a style update's style rows: the elements, by element, and the boxes, by
 /// box, with the records it pinned for the host, those the boxes moved from and those they moved to, which the host
-/// reads until it ends the transaction, and the elements whose layout tree rebuild it marked, by element.
+/// reads until it ends the transaction.
 #[derive(Default)]
 pub(crate) struct StyledRows {
     pub(crate) elements: Vec<StyledElement>,
     pub(crate) boxes: Vec<StyledBox>,
     pub(crate) pinned_records: Vec<u64>,
-    pub(crate) rebuilt: Vec<StyleNodeID>,
-}
-
-/// How the boxes of an element whose style record a transaction installed take it.
-#[derive(Clone, Copy)]
-pub(crate) enum ElementInstall {
-    /// The render side installs the records of the element and its pseudo-elements in their boxes, where it can install
-    /// all of them.
-    Boxes,
-    /// The layout tree is built again from the root the record move names, which the render side marks where it can.
-    Rebuild(LayoutTreeRebuildRoot),
-    /// Only the host installs the element's records: its boxes take the composition of its animations, or appear or go.
-    Host,
 }
 
 /// What installing one row asks of the render side.
@@ -201,15 +189,16 @@ impl LayoutNodeArena {
     /// as the host's install of each row does: the record, the styles the box's anonymous descendants inherit, the
     /// relayout, the visual contexts and the repaint the move asks for, and the styles viewport propagation gives the
     /// viewport. It installs an element's rows where it installs all of them, marks the layout tree rebuild of an element
-    /// whose boxes are built again where it marks it as the host would, and leaves the host the other elements, and
-    /// those `element_install` leaves to it. Answers what it installed.
+    /// whose boxes are built again where it marks it as the host would, and leaves the host the other elements.
+    /// The effects are in the same order as the elements, so each install can update its own effects in place.
     pub(crate) fn install_styles(
         &mut self,
         host_calls: HostCalls<'_>,
         rows: &[FfiStyleDelta],
-        element_install: impl Fn(StyleNodeID) -> ElementInstall,
+        effects: &mut [InstalledElementEffects],
     ) -> StyledRows {
         let mut styled = StyledRows::default();
+        let mut effects = effects.iter_mut().peekable();
         let mut propagates_to_viewport = false;
         // An element's row is followed by the rows of its pseudo-elements.
         let mut rest = rows;
@@ -226,58 +215,53 @@ impl LayoutNodeArena {
             if first.pseudo_kind != u8::MAX {
                 continue;
             }
-            match element_install(node) {
-                ElementInstall::Boxes => {}
-                ElementInstall::Rebuild(root) => {
-                    // NB: As the host's install of a row that rebuilds, the boxes built again take the records, and a
-                    //     box kept in place takes them as the build reaches it.
-                    if self.mark_layout_tree_rebuild(node, root) {
-                        styled.rebuilt.push(node);
-                        styled.elements.push(StyledElement {
-                            node,
-                            style_record: first.new_style_record,
-                        });
-                    }
-                    continue;
-                }
-                ElementInstall::Host => continue,
+            let mut effect = effects.next_if(|row| row.node() == node);
+            // The build reaches new descendants from the first element with
+            // a parent box. Neither this element nor its parent has a box to replace.
+            if let Some(row) = effect.as_deref_mut()
+                && let Some(parent) = StyleNodeID::from_raw(row.first_style_parent)
+                && self.bound_row(node).is_invalid()
+                && self.bound_row(parent).is_invalid()
+            {
+                debug_assert!(row.effects.intersects(MainEffects::REBUILD));
+                row.effects = row.effects.without(MainEffects::REBUILD);
+                continue;
             }
-            let installs: Option<Vec<_>> = group
-                .iter()
-                .map(|row| {
-                    let generated_for = hover_row_generated_for(row)?;
-                    Some((row, generated_for, self.style_row_install(row, node, generated_for)?))
-                })
-                .collect();
-            let Some(installs) = installs else {
+            // Look at the box before installing its new style. The preceding
+            // elements can only have restyled their own anonymous boxes.
+            if let Some(row) = effect.as_deref_mut()
+                && row.moves_from_a_record()
+            {
+                let slot = self.bound_row(node);
+                if !slot.is_invalid() && self.box_is_styled_by_host(slot) {
+                    row.effects |= MainEffects::HOST_BOX_FACTS;
+                }
+            }
+            let installed = self.install_element_styles(
+                host_calls,
+                node,
+                group,
+                effect.as_deref_mut(),
+                &mut styled,
+                &mut propagates_to_viewport,
+            );
+            if installed {
+                styled.elements.push(StyledElement {
+                    node,
+                    style_record: first.new_style_record,
+                });
+            }
+            let Some(row) = effect else {
                 continue;
             };
-            let repaint = group_repaint(group);
-            for (row, generated_for, install) in installs {
-                let RowInstall::Box(slot) = install else {
-                    continue;
-                };
-                self.install_style_row(host_calls, row, node, slot, repaint);
-                self.with_style_engine(|engine| {
-                    engine.pin_layout_style_record(row.old_style_record);
-                    engine.pin_layout_style_record(row.new_style_record);
-                });
-                styled
-                    .pinned_records
-                    .extend([row.old_style_record, row.new_style_record]);
-                propagates_to_viewport |= generated_for == 0
-                    && self.data(slot).flags.get() & (NodeFlag::IsDocumentElement as u32 | NodeFlag::IsBody as u32)
-                        != 0;
-                styled.boxes.push(StyledBox {
-                    slot,
-                    style_record: row.new_style_record,
-                });
+            if !row.moves_from_a_record() || !installed {
+                row.effects |= MainEffects::HOST_BOX_FACTS;
             }
-            styled.elements.push(StyledElement {
-                node,
-                style_record: first.new_style_record,
-            });
         }
+        assert!(
+            effects.next().is_none(),
+            "the rows and the effects of an installation stand in one order"
+        );
         if propagates_to_viewport {
             let viewport = self.bound_viewport_row();
             if !viewport.is_invalid() {
@@ -290,9 +274,67 @@ impl LayoutNodeArena {
             }
         }
         styled.elements.sort_unstable_by_key(|element| element.node);
-        styled.rebuilt.sort_unstable();
         styled.boxes.sort_unstable_by_key(|styled| styled.slot.slot_index());
         styled
+    }
+
+    /// Whether the render side installed every row of this element or
+    /// marked the rebuild that will install them when building its boxes.
+    fn install_element_styles(
+        &mut self,
+        host_calls: HostCalls<'_>,
+        node: StyleNodeID,
+        group: &[FfiStyleDelta],
+        effect: Option<&mut InstalledElementEffects>,
+        styled: &mut StyledRows,
+        propagates_to_viewport: &mut bool,
+    ) -> bool {
+        if let Some(row) = effect {
+            if row
+                .effects
+                .intersects(MainEffects::ANIMATED | MainEffects::DISPLAY_NONE_FLIP)
+            {
+                return false;
+            }
+            if row.effects.intersects(MainEffects::REBUILD) {
+                if !self.mark_layout_tree_rebuild(node, row.rebuild_root) {
+                    return false;
+                }
+                row.effects = row.effects.without(MainEffects::REBUILD);
+                return true;
+            }
+        }
+        let installs: Option<SmallVec<[_; 1]>> = group
+            .iter()
+            .map(|row| {
+                let generated_for = hover_row_generated_for(row)?;
+                Some((row, generated_for, self.style_row_install(row, node, generated_for)?))
+            })
+            .collect();
+        let Some(installs) = installs else {
+            return false;
+        };
+        let repaint = group_repaint(group);
+        for (row, generated_for, install) in installs {
+            let RowInstall::Box(slot) = install else {
+                continue;
+            };
+            self.install_style_row(host_calls, row, node, slot, repaint);
+            self.with_style_engine(|engine| {
+                engine.pin_layout_style_record(row.old_style_record);
+                engine.pin_layout_style_record(row.new_style_record);
+            });
+            styled
+                .pinned_records
+                .extend([row.old_style_record, row.new_style_record]);
+            *propagates_to_viewport |= generated_for == 0
+                && self.data(slot).flags.get() & (NodeFlag::IsDocumentElement as u32 | NodeFlag::IsBody as u32) != 0;
+            styled.boxes.push(StyledBox {
+                slot,
+                style_record: row.new_style_record,
+            });
+        }
+        true
     }
 
     /// Marks the layout tree rebuild from `root` a record move of `node` asks for, as the host marks it for a style

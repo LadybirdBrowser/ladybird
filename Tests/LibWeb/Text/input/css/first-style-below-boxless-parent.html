@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    section, article { display: contents; }
+    article::before { content: ""; display: block; height: 7px; }
+    p { margin: 0; height: 13px; }
+</style>
+<div id="container"></div>
+<script>
+    test(() => {
+        const container = document.querySelector("#container");
+        println("Empty " + container.offsetHeight);
+
+        const host = document.createElement("section");
+        const shadow = host.attachShadow({ mode: "open" });
+        shadow.innerHTML = '<slot><div style="height: 31px"></div></slot>';
+        host.innerHTML = "<article><p></p></article>";
+        container.appendChild(host);
+        println("Slotted " + container.offsetHeight);
+
+        host.firstChild.remove();
+        println("Fallback " + container.offsetHeight);
+
+        host.style.display = "none";
+        host.innerHTML = "<article><p></p><p></p></article>";
+        println("Hidden " + container.offsetHeight);
+        host.style.display = "";
+        println("Shown " + container.offsetHeight);
+    });
+</script>

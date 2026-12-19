@@ -47,7 +47,7 @@ pub(crate) mod main_thread_entries;
 mod planned_rows;
 mod text_box_trim;
 
-pub(crate) use installed_styles::{ElementInstall, StyledRows};
+pub(crate) use installed_styles::StyledRows;
 pub(crate) use planned_rows::{
     PlannedLinks, PlannedPreOrderLabels, planned_element_row_notes_its_style, planned_record_style_facts,
     planned_style_facts_for_kind, planned_style_flags, planned_style_may_have_facts,
@@ -3061,15 +3061,11 @@ impl LayoutNodeArena {
         crate::css::computed_values::style_payloads_layout_inputs_equal(previous, new, is_svg_box)
     }
 
-    /// Applies `rows`, the rows of a style update a frame applies ahead of the host, to the boxes of their elements,
-    /// as the host's install of each row does: the row's record, the styles the box's anonymous descendants inherit, and
-    /// the relayout the move asks for. Answers the rows it applied, by element, or why it applied none: a row's box is
-    /// one the host styles in a way of its own. The host installs the rows on the elements once the frame has landed.
     /// Whether the box `slot` is one only the host styles. Replaced content, form controls, list items, tables and SVG
     /// take facts from their element the host publishes as it styles them, and a box that holds a style of the arena's
     /// or one the host pins is styled in a way of its own. So is a table box, whose wrapper may take properties of it
     /// and so give it a style of the arena's, which its layout node hears of only as the host installs its record.
-    pub(crate) fn box_is_styled_by_host(&self, slot: NodeSlotId) -> bool {
+    fn box_is_styled_by_host(&self, slot: NodeSlotId) -> bool {
         let parent = self.data(slot).parent.get();
         !matches!(
             self.data(slot).kind.get(),
