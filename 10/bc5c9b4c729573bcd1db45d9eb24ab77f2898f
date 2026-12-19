@@ -1,0 +1,26 @@
+Ladybird consumes the press that ends middle-button autoscroll,
+even across processes. The page gets pointerup and mouseup, and
+a right press still fires contextmenu. Neither the starting nor
+the ending press produces a click or auxclick.
+
+In Chrome 159.0.8154.59 with MiddleClickAutoscroll enabled, the
+left, middle and right buttons gave those events over a fixed link.
+The link lost its active state on release, and no tab opened. Even
+capturing the pointer on the link during the starting press gave
+it the release without an auxclick. In Blink, EventHandler calls
+InvalidateClick() when the scroll starts and ends, in the methods
+StartMiddleClickAutoscroll() and HandleMousePressEvent().
+
+In Chrome, a press across a same-origin frame boundary also gave
+only the release events. But across sites, with site isolation on,
+Chrome dispatched a full click in both directions. Ladybird differs
+from Chrome there, deliberately: It consumes the press in every
+process of the tab, as Firefox does, so a press that stops a scroll
+can’t activate a link in a cross-site frame.
+
+Firefox 151.0 didn’t autoscroll headless. From source, Firefox’s
+AutoScrollChild calls preventClickEvent() on the initiating middle
+click. The autoscroll popup sets consumeoutsideclicks to consume
+the press that closes it. In WebKit’s source, with pan scrolling
+enabled, EventHandler::handleMousePressEvent() calls invalidateClick()
+and returns when a press ends the scroll.
