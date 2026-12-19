@@ -3682,12 +3682,22 @@ pub(crate) fn end_insertion<I: Inserter>(
     node: NodeRef,
     nodes: &[NodeRef],
 ) {
-    // OPTIMIZATION: The callback runs the children changed steps, which can have nothing to do, see
-    //               children_changed_steps_do_nothing(). For the DOM's insertions, it then marks the layout tree for
-    //               a parent that is connected, which it checks after those steps. A parent that is not connected
-    //               before them stays so where they do nothing.
-    if !(I::KIND == InsertionKind::Dom && parent.is_connected()) && children_changed_steps_do_nothing(parent) {
-        return;
+    if children_changed_steps_do_nothing(parent) {
+        // Only a DOM insertion into a connected parent also marks the layout tree.
+        if I::KIND == InsertionKind::Parser || !parent.is_connected() {
+            return;
+        }
+        // A new element and its children can still be waiting for style node IDs.
+        // set_needs_layout_tree_update() has nothing to mark until they arrive.
+        // An element with no installed style can't mark its own parent for display:contents.
+        if parent
+            .read(main_thread)
+            .as_element()
+            .is_some_and(|element| element.installed_style().is_none())
+            && nodes.iter().all(|node| node.core().style_node_id().is_none())
+        {
+            return;
+        }
     }
     // SAFETY: The callback is called on the main thread with live nodes, which the caller roots.
     unsafe { (insertion_hooks::<I>(main_thread).end_insertion)(parent, node, ak::Span::new(nodes)) }
