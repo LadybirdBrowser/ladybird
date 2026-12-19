@@ -16,6 +16,10 @@ from pathlib import Path
 
 helpers = runpy.run_path(str(Path(__file__).with_name("test-webdriver-delete-session.py")))
 
+CONTROL = "\ue009"
+SHIFT = "\ue008"
+ESCAPE = "\ue00c"
+
 
 def bookmark(name):
     return {"id": name, "type": "bookmark", "title": name, "url": f"https://{name}.example/"}
@@ -78,6 +82,11 @@ class BookmarksPage:
     def rows(self):
         return self.script("return [...document.querySelectorAll('.row')].map(row => row.dataset.id).join(' ');")
 
+    def selected(self):
+        return self.script("""
+            return [...document.querySelectorAll('.row.selected')].map(row => row.dataset.id).join(' ');
+        """)
+
     def place(self, selector, vertical=0.5):
         return self.script(
             """
@@ -88,16 +97,47 @@ class BookmarksPage:
             vertical,
         )
 
-    def perform(self, pointer_actions):
+    def perform(self, pointer_actions, held_keys=()):
+        pauses = [{"type": "pause"}] * len(held_keys)
+        keys = [{"type": "keyDown", "value": key} for key in held_keys]
+        keys += [{"type": "pause"}] * len(pointer_actions)
+        keys += [{"type": "keyUp", "value": key} for key in held_keys]
+        self.command(
+            "actions",
+            {
+                "actions": [
+                    {"type": "key", "id": "keyboard", "actions": keys},
+                    {
+                        "type": "pointer",
+                        "id": "mouse",
+                        "parameters": {"pointerType": "mouse"},
+                        "actions": pauses + pointer_actions,
+                    },
+                ]
+            },
+        )
+
+    def click(self, selector, *held_keys):
+        x, y = self.place(selector)
+        self.perform(
+            [
+                {"type": "pointerMove", "x": x, "y": y},
+                {"type": "pointerDown", "button": 0},
+                {"type": "pointerUp", "button": 0},
+            ],
+            held_keys,
+        )
+
+    def press(self, *keys):
         self.command(
             "actions",
             {
                 "actions": [
                     {
-                        "type": "pointer",
-                        "id": "mouse",
-                        "parameters": {"pointerType": "mouse"},
-                        "actions": pointer_actions,
+                        "type": "key",
+                        "id": "keyboard",
+                        "actions": [{"type": "keyDown", "value": key} for key in keys]
+                        + [{"type": "keyUp", "value": key} for key in reversed(keys)],
                     }
                 ]
             },
@@ -163,6 +203,71 @@ def test_dragging_folders_in_the_folder_list(page):
     page.expect_bookmarks("e outer(last() b d a) f inner(c)")
 
 
+def test_selecting_with_modifier_keys(page):
+    page.click(row("a"), CONTROL)
+    page.click(row("e"), CONTROL)
+    assert page.selected() == "a e"
+    page.click(row("a"), CONTROL)
+    assert page.selected() == "e"
+
+    page.click(row("outer"), CONTROL)
+    page.click(row("last"), SHIFT)
+    assert page.selected() == "outer e last"
+    # A second range starts from the same item, and replaces the first one.
+    page.click(row("a"), SHIFT)
+    assert page.selected() == "a outer"
+    page.click(row("f"), CONTROL)
+    assert page.selected() == "a outer f"
+
+    page.press(ESCAPE)
+    assert page.selected() == ""
+    page.press(CONTROL, "a")
+    assert page.selected() == "a outer e last f"
+
+    # With no item to start a range from, only the clicked one is selected.
+    page.click(row("e"), SHIFT)
+    assert page.selected() == "e"
+
+    # A plain click still opens what it is on, which leaves the selection behind.
+    page.click(row("outer"))
+    assert page.rows() == "b inner d"
+    assert page.selected() == ""
+    assert page.script("return location.href.startsWith('about:bookmarks');")
+
+    # Typing in the search field is not about the list.
+    page.click("#search-input")
+    page.press(CONTROL, "a")
+    assert page.selected() == ""
+
+    # A range does not start from an item that was selected before its folder was opened again.
+    page.click(row("b"), CONTROL)
+    page.click(link("outer"))
+    assert page.selected() == ""
+    page.click(row("d"), SHIFT)
+    assert page.selected() == "d"
+
+
+def test_dragging_a_selection(page):
+    page.click(row("a"), CONTROL)
+    page.click(row("e"), CONTROL)
+    page.click(row("f"), CONTROL)
+    assert page.drag(row("e"), row("last")) == "inside last"
+    page.expect_bookmarks("outer(b inner(c) d) last(a e f)")
+
+    page.click(link("last"))
+    page.click(row("a"), CONTROL)
+    page.click(row("e"), CONTROL)
+    assert page.drag(row("a"), row("f"), 0.9) == "below f"
+    page.expect_bookmarks("outer(b inner(c) d) last(f a e)")
+    assert page.rows() == "f a e"
+    assert page.selected() == "a e"
+
+    # An item that is not in the selection moves alone.
+    assert page.drag(row("f"), ROOT_LINK) == "inside bar"
+    page.expect_bookmarks("outer(b inner(c) d) last(a e) f")
+    assert page.selected() == ""
+
+
 def test_dragging_search_results(page):
     page.script("""
         const input = document.querySelector('#search-input');
@@ -170,13 +275,16 @@ def test_dragging_search_results(page):
         input.dispatchEvent(new Event('input'));
     """)
     assert page.rows() == "a b c d e f"
+    page.click(row("b"), CONTROL)
+    page.click(row("d"), SHIFT)
+    assert page.selected() == "b c d"
 
     # There is no place between two search results, which can be in different folders.
     assert page.drag(row("b"), row("f"), 0.9) is None
     page.expect_bookmarks(describe(BOOKMARKS))
 
     assert page.drag(row("b"), link("last")) == "inside last"
-    page.expect_bookmarks("a outer(inner(c) d) e last(b) f")
+    page.expect_bookmarks("a outer(inner()) e last(b c d) f")
 
 
 def test_context_menu_of_a_nested_folder(page):
@@ -199,6 +307,8 @@ def run_test(webdriver_binary):
 
     for test in (
         test_dragging_folders_in_the_folder_list,
+        test_selecting_with_modifier_keys,
+        test_dragging_a_selection,
         test_dragging_search_results,
         test_context_menu_of_a_nested_folder,
     ):

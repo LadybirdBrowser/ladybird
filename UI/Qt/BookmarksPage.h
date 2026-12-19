@@ -23,7 +23,7 @@ private:
     virtual void bookmarks_changed() override;
 
     void load_bookmarks();
-    void move_item(JsonValue const&);
+    void move_items(JsonValue const&);
     void new_folder(JsonValue const&);
     void import_bookmarks(JsonValue const&);
     void export_bookmarks(JsonValue const&);

@@ -6,6 +6,16 @@
         <link rel="stylesheet" type="text/css" href="resource://ladybird/ladybird.css" />
         <link rel="stylesheet" type="text/css" href="resource://ladybird/about-pages/webui.css" />
         <style>
+            :root {
+                --selected-row: var(--primary);
+            }
+
+            @media (prefers-color-scheme: dark) {
+                :root {
+                    --selected-row: #2463b8;
+                }
+            }
+
             body {
                 display: flex;
                 max-width: none;
@@ -102,10 +112,31 @@
                 height: 34px;
                 padding: 0 6px 0 10px;
                 border-radius: 6px;
+                user-select: none;
             }
 
             .row:hover {
                 background-color: var(--control);
+            }
+
+            .row.selected {
+                --text: white;
+                --body: white;
+                --muted: rgba(255, 255, 255, 0.8);
+                --information: rgba(255, 255, 255, 0.25);
+
+                background-color: var(--selected-row);
+            }
+
+            /* Rows that are selected next to each other read as one block. */
+            .row.selected:has(+ .row.selected) {
+                border-end-start-radius: 0;
+                border-end-end-radius: 0;
+            }
+
+            .row.selected + .row.selected {
+                border-start-start-radius: 0;
+                border-start-end-radius: 0;
             }
 
             .dragging {
@@ -252,6 +283,15 @@
                 border-radius: 2px;
             }
 
+            .visually-hidden {
+                position: absolute;
+                width: 1px;
+                height: 1px;
+                overflow: hidden;
+                clip-path: inset(50%);
+                white-space: nowrap;
+            }
+
             .empty {
                 padding: 40px 20px;
                 color: var(--muted);
@@ -304,6 +344,7 @@
             </header>
 
             <div class="rows" id="rows" role="list"></div>
+            <div class="visually-hidden" id="selection-status" role="status"></div>
         </main>
 
         <script type="module">
@@ -316,12 +357,19 @@
             let BOOKMARKS = [];
             // The folder shown on the right, or null for the bookmarks bar itself.
             let CURRENT_FOLDER_ID = null;
-            let DRAGGED_ITEM = null;
+            let DRAGGED_ITEMS = [];
             let SEARCH_QUERY = "";
+
+            // The items on the right, each with the ID of the folder it is in. Only these can be selected.
+            let LISTED_ITEMS = [];
+            const SELECTED_IDS = new Set();
+            // The item that a Shift+click selects up to.
+            let SELECTION_ANCHOR_ID = null;
 
             const foldersNav = document.getElementById("folders");
             const rowsContainer = document.getElementById("rows");
             const folderTitle = document.getElementById("folder-title");
+            const selectionStatus = document.getElementById("selection-status");
 
             function createElement(tagName, properties = {}, children = []) {
                 const element = document.createElement(tagName);
@@ -389,6 +437,67 @@
                 return result;
             }
 
+            function openFolder(id) {
+                CURRENT_FOLDER_ID = id;
+                searchInput.value = "";
+                SEARCH_QUERY = "";
+                clearSelection();
+                render();
+            }
+
+            function selectedItems() {
+                return LISTED_ITEMS.map(({ item }) => item).filter(item => SELECTED_IDS.has(item.id));
+            }
+
+            function updateSelection() {
+                for (const row of rowsContainer.querySelectorAll(".row"))
+                    row.classList.toggle("selected", SELECTED_IDS.has(row.dataset.id));
+
+                const count = SELECTED_IDS.size;
+                selectionStatus.textContent = count === 0 ? "" : `${count} selected`;
+            }
+
+            function selectAll() {
+                for (const { item } of LISTED_ITEMS) SELECTED_IDS.add(item.id);
+                updateSelection();
+            }
+
+            function clearSelection() {
+                SELECTED_IDS.clear();
+                SELECTION_ANCHOR_ID = null;
+                updateSelection();
+            }
+
+            function setSelected(id, isSelected) {
+                if (isSelected) SELECTED_IDS.add(id);
+                else SELECTED_IDS.delete(id);
+                SELECTION_ANCHOR_ID = id;
+                updateSelection();
+            }
+
+            // As in a file manager, Ctrl adds or removes one item, and Shift selects all items from the last one clicked.
+            function selectByClick(event, id) {
+                const keepsSelection = event.ctrlKey || event.metaKey;
+                if (!keepsSelection) SELECTED_IDS.clear();
+                if (!event.shiftKey || SELECTION_ANCHOR_ID === null) {
+                    setSelected(id, !SELECTED_IDS.has(id));
+                    return;
+                }
+
+                const ids = LISTED_ITEMS.map(({ item }) => item.id);
+                const ends = [ids.indexOf(SELECTION_ANCHOR_ID), ids.indexOf(id)];
+                for (const idInRange of ids.slice(Math.min(...ends), Math.max(...ends) + 1))
+                    SELECTED_IDS.add(idInRange);
+                updateSelection();
+            }
+
+            // What an action on a row applies to: the whole selection if the row is in it, or else only the row itself.
+            function itemsToActOn(item) {
+                if (SELECTED_IDS.has(item.id)) return selectedItems();
+                clearSelection();
+                return [item];
+            }
+
             function showContextMenu(event, item, parentId, anchor) {
                 event.preventDefault();
                 event.stopPropagation();
@@ -417,10 +526,10 @@
 
             // A folder cannot go into itself or any of the folders in it.
             function canDropInto(folderId) {
-                return DRAGGED_ITEM.id !== folderId && !findFolder(DRAGGED_ITEM.children || [], folderId);
+                return !DRAGGED_ITEMS.some(item => item.id === folderId || findFolder(item.children || [], folderId));
             }
 
-            // An element takes a dragged item above or below itself, inside of itself, or any of these.
+            // An element takes dragged items above or below itself, inside of itself, or any of these.
             function dropPosition(event, element, { takesBeside, takesInside }) {
                 if (!takesBeside) return takesInside ? "inside" : null;
                 const rect = element.getBoundingClientRect();
@@ -429,29 +538,30 @@
                 return ratio < 0.5 ? "above" : "below";
             }
 
-            function setUpDragSource(element, item) {
+            function setUpDragSource(element, getItems) {
                 element.draggable = true;
 
                 element.addEventListener("dragstart", event => {
-                    DRAGGED_ITEM = item;
+                    DRAGGED_ITEMS = getItems();
+                    const ids = DRAGGED_ITEMS.map(item => item.id);
                     for (const candidate of document.querySelectorAll("[data-id]"))
-                        candidate.classList.toggle("dragging", candidate.dataset.id === item.id);
+                        candidate.classList.toggle("dragging", ids.includes(candidate.dataset.id));
                     event.dataTransfer.clearData();
                     event.dataTransfer.effectAllowed = "move";
-                    event.dataTransfer.setData("text/plain", item.id);
+                    event.dataTransfer.setData("text/plain", ids.join("\n"));
                 });
                 element.addEventListener("dragend", () => {
-                    DRAGGED_ITEM = null;
+                    DRAGGED_ITEMS = [];
                     for (const dragged of document.querySelectorAll(".dragging")) dragged.classList.remove("dragging");
                     clearDropMarks();
                 });
             }
 
-            // The callback finds where a drop would put the item: in which folder, and at which index of it. It can also
+            // The callback finds where a drop would put the items: in which folder, and at which index of it. It can also
             // name the side of the element to mark, and how far to indent the mark.
             function setUpDropTarget(element, findDrop) {
                 function acceptedDrop(event) {
-                    const drop = DRAGGED_ITEM ? findDrop(event) : null;
+                    const drop = DRAGGED_ITEMS.length > 0 ? findDrop(event) : null;
                     return drop && canDropInto(drop.folderId) ? drop : null;
                 }
 
@@ -475,17 +585,17 @@
                     const drop = acceptedDrop(event);
                     if (!drop) return;
 
-                    ladybird.sendMessage("moveItem", {
-                        id: DRAGGED_ITEM.id,
+                    ladybird.sendMessage("moveItems", {
+                        ids: DRAGGED_ITEMS.map(item => item.id),
                         index: drop.index,
                         targetFolderId: drop.folderId,
                     });
-                    DRAGGED_ITEM = null;
+                    DRAGGED_ITEMS = [];
                 });
             }
 
             function setUpRowDragAndDrop(row, item, index) {
-                setUpDragSource(row, item);
+                setUpDragSource(row, () => itemsToActOn(item));
                 setUpDropTarget(row, event => {
                     // Search results come from many folders, so there is no place between them.
                     const position = dropPosition(event, row, {
@@ -502,13 +612,13 @@
             function setUpFolderLinkDragAndDrop(link, folder, parentId, index, depth) {
                 const id = folder ? folder.id : null;
                 const children = folder ? folder.children || [] : BOOKMARKS;
-                if (folder) setUpDragSource(link, folder);
+                if (folder) setUpDragSource(link, () => [folder]);
                 else link.draggable = false;
 
                 setUpDropTarget(link, event => {
                     // The list only shows folders, so only folders can go between the ones in it.
                     const position = dropPosition(event, link, {
-                        takesBeside: folder !== null && DRAGGED_ITEM.type === "folder",
+                        takesBeside: folder !== null && DRAGGED_ITEMS.every(item => item.type === "folder"),
                         takesInside: true,
                     });
                     if (position === "inside") return { position, folderId: id, index: children.length };
@@ -543,10 +653,7 @@
 
                 link.addEventListener("click", event => {
                     event.preventDefault();
-                    CURRENT_FOLDER_ID = id;
-                    searchInput.value = "";
-                    SEARCH_QUERY = "";
-                    render();
+                    openFolder(id);
                 });
                 setUpFolderLinkDragAndDrop(link, folder, parentId, index, depth);
                 if (folder) link.addEventListener("contextmenu", event => showContextMenu(event, folder, parentId));
@@ -568,10 +675,7 @@
                     title.append(...highlightText(item.title || "(no title)", SEARCH_QUERY));
                     title.addEventListener("click", event => {
                         event.preventDefault();
-                        CURRENT_FOLDER_ID = item.id;
-                        searchInput.value = "";
-                        SEARCH_QUERY = "";
-                        render();
+                        openFolder(item.id);
                     });
                     row.append(
                         title,
@@ -597,42 +701,49 @@
                 moreButton.addEventListener("click", event => showContextMenu(event, item, parentId, moreButton));
                 row.append(moreButton);
 
+                // The title's link covers the row, so this decides first whether a click selects the row or follows the link.
+                row.querySelector(".title").addEventListener(
+                    "click",
+                    event => {
+                        if (!event.ctrlKey && !event.metaKey && !event.shiftKey) return;
+                        event.preventDefault();
+                        event.stopImmediatePropagation();
+                        selectByClick(event, item.id);
+                    },
+                    { capture: true }
+                );
                 row.addEventListener("contextmenu", event => showContextMenu(event, item, parentId));
                 setUpRowDragAndDrop(row, item, index);
                 rowsContainer.append(row);
             }
 
             function render() {
+                const folder = CURRENT_FOLDER_ID === null ? null : findFolder(BOOKMARKS, CURRENT_FOLDER_ID);
+                if (!folder) CURRENT_FOLDER_ID = null;
+
                 for (const link of foldersNav.querySelectorAll(".folder-link")) link.remove();
                 renderFolderLink(null, null, 0, 0);
 
+                LISTED_ITEMS = SEARCH_QUERY
+                    ? matchingItems(BOOKMARKS, SEARCH_QUERY)
+                    : currentItems().map(item => ({ item, parentId: CURRENT_FOLDER_ID }));
+                if (SEARCH_QUERY) folderTitle.textContent = "Search results";
+                else folderTitle.textContent = folder ? folder.title || "(no title)" : "Bookmarks bar";
+
                 rowsContainer.replaceChildren();
-
-                if (SEARCH_QUERY) {
-                    folderTitle.textContent = "Search results";
-                    const matches = matchingItems(BOOKMARKS, SEARCH_QUERY);
-                    if (matches.length === 0) {
-                        rowsContainer.append(
-                            createElement("div", { className: "empty", textContent: "No bookmarks match your search." })
-                        );
-                        return;
-                    }
-                    matches.forEach(({ item, parentId }, index) => renderRow(item, parentId, index));
-                    return;
+                LISTED_ITEMS.forEach(({ item, parentId }, index) => renderRow(item, parentId, index));
+                if (LISTED_ITEMS.length === 0) {
+                    const textContent = SEARCH_QUERY ? "No bookmarks match your search." : "No bookmarks here yet.";
+                    rowsContainer.append(createElement("div", { className: "empty", textContent }));
                 }
 
-                const folder = CURRENT_FOLDER_ID === null ? null : findFolder(BOOKMARKS, CURRENT_FOLDER_ID);
-                if (CURRENT_FOLDER_ID !== null && !folder) CURRENT_FOLDER_ID = null;
-                folderTitle.textContent = folder ? folder.title || "(no title)" : "Bookmarks bar";
-
-                const items = currentItems();
-                if (items.length === 0) {
-                    rowsContainer.append(
-                        createElement("div", { className: "empty", textContent: "No bookmarks here yet." })
-                    );
-                    return;
+                // Nothing out of view stays selected, so that no action reaches an item that the list does not show.
+                const listedIds = new Set(LISTED_ITEMS.map(({ item }) => item.id));
+                for (const id of SELECTED_IDS) {
+                    if (!listedIds.has(id)) SELECTED_IDS.delete(id);
                 }
-                items.forEach((item, index) => renderRow(item, CURRENT_FOLDER_ID, index));
+                if (!listedIds.has(SELECTION_ANCHOR_ID)) SELECTION_ANCHOR_ID = null;
+                updateSelection();
             }
             const renderTree = render;
 
@@ -648,6 +759,27 @@
                     clientY: event.clientY,
                     targetFolderId: CURRENT_FOLDER_ID,
                 });
+            });
+
+            // A click next to the rows drops the selection, as does Esc.
+            document.querySelector("main").addEventListener("click", event => {
+                if (!event.target.closest(".row, header")) clearSelection();
+            });
+
+            document.addEventListener("keydown", event => {
+                if (event.target === searchInput) return;
+
+                if (
+                    event.key.toLowerCase() === "a" &&
+                    (event.ctrlKey || event.metaKey) &&
+                    !event.shiftKey &&
+                    !event.altKey
+                ) {
+                    event.preventDefault();
+                    selectAll();
+                } else if (event.key === "Escape") {
+                    clearSelection();
+                }
             });
 
             document.getElementById("new-folder-button").addEventListener("click", () => {
