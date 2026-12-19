@@ -253,6 +253,16 @@ fn insert_nodes<I: Inserter>(
     //     script that reads layout geometry.
     hooks::end_insertion::<I>(main_thread, parent, node, nodes);
 
+    // https://html.spec.whatwg.org/multipage/infrastructure.html#html-insertion-steps
+    // If insertedNode is an Element that is not on the stack of open elements of an HTML parser, then process internal
+    // resource links given insertedNode's node document.
+    // NB: Processing them once for all the elements this inserted leaves what processing them for each would leave.
+    //     Doing so for an element that an HTML parser inserts leaves what is left too, as the element has not been
+    //     popped off the parser's stack of open elements.
+    if parent.is_connected() && nodes.iter().any(|node| node.is_element()) {
+        crate::html::link::process_internal_resource_links(main_thread, parent.document());
+    }
+
     // 10. Let staticNodeList be a list of nodes, initially « ».
     // 11. For each node of nodes, in tree order:
     //     1. For each shadow-including inclusive descendant inclusiveDescendant of node, in shadow-including tree

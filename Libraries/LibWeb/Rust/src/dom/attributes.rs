@@ -694,6 +694,21 @@ fn handle_attribute_changes_of(
     {
         named_properties::element_id_or_name_changed(main_thread, element, ChangedAttribute::Name);
     }
+    // https://html.spec.whatwg.org/multipage/infrastructure.html#html-attribute-change-steps
+    // If element is not on a stack of open elements of an HTML parser, and either localName is id, or localName is
+    // name and element is an a element, then process internal resource links given element's node document.
+    if value_changed
+        && !has_namespace
+        && changed_element == ChangedElement::Any
+        && element.is_connected()
+        && (name_facts & LOCAL_NAME_IS_ID != 0
+            || (name_facts & LOCAL_NAME_IS_NAME != 0 && element.class_id().is_a(NodeClassId::HTMLAnchorElement)))
+        && !element
+            .element_core()
+            .is_some_and(|core| core.has_state_flag(crate::dom::element_core::ELEMENT_STATE_OPEN_IN_PARSER))
+    {
+        crate::html::link::process_internal_resource_links(main_thread, element.document());
+    }
     // NB: So do those that keep the element's classes, see set_classes(), after which the style engine hears of each
     //     class that joined or left them.
     if keeps_id_and_classes && value_changed && name_facts & LOCAL_NAME_IS_CLASS != 0 {
