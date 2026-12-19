@@ -4,8 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use std::cmp::Ordering;
-
 use crate::{FloatMatrix4x4, FloatRect, FloatVector3};
 
 const ON_PLANE_THRESHOLD_DEVICE_PIXELS: f32 = 0.05;
@@ -129,9 +127,14 @@ fn polygon_normal(vertices: &[FloatVector3]) -> Option<FloatVector3> {
     for index in 1..vertices.len() - 1 {
         normal = normal + (vertices[index] - vertices[0]).cross(vertices[index + 1] - vertices[0]);
     }
+    // Squaring the components of a large normal overflows well before the components do, so the normal is brought
+    // near unit length before its length is taken.
+    let largest_component = normal.x.abs().max(normal.y.abs()).max(normal.z.abs());
+    let normal = normal * (1.0 / largest_component);
     let length = normal.length();
-    // Returns no value for polygons that enclose no area, as they do not define a plane.
-    if length == 0.0 {
+    // Returns no value for polygons that define no plane: those that enclose no area, and those whose normal is not
+    // finite. Both leave no finite length to normalize by here.
+    if !length.is_normal() {
         return None;
     }
     Some(normal * (1.0 / length))
@@ -396,8 +399,7 @@ fn sort_parallel_polygons_back_to_front(
     }
     order.sort_by(|a, b| {
         a.depth
-            .partial_cmp(&b.depth)
-            .unwrap_or(Ordering::Equal)
+            .total_cmp(&b.depth)
             .then_with(|| a.input_index.cmp(&b.input_index))
     });
 
@@ -617,6 +619,38 @@ mod tests {
         assert_eq!(vertices.len(), 4);
         for vertex in vertices {
             assert!(vertex.x.is_finite() && vertex.y.is_finite() && vertex.z.is_finite());
+        }
+    }
+
+    #[test]
+    fn polygons_whose_squared_area_overflows_keep_their_normal() {
+        // The cross product of these edges is finite, but its squared length is not.
+        let normal = polygon_normal(&[vector(0.0, 0.0, 5.0), vector(1e10, 0.0, 5.0), vector(0.0, 1e10, 5.0)]).unwrap();
+        assert_eq!((normal.x, normal.y), (0.0, 0.0));
+        assert!((normal.z - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn polygons_without_a_finite_normal_are_left_out() {
+        // The cross product of the first polygon's edges overflows, so it has no normal to sort by.
+        let mut polygons = vec![BspPolygon {
+            vertices: vec![
+                vector(0.0, 0.0, 0.0),
+                vector(f32::MAX, 0.0, 0.0),
+                vector(0.0, f32::MAX, 0.0),
+            ],
+            plane_index: 0,
+            clipped: false,
+        }];
+        // Enough planes that an inconsistent order among them would not go unnoticed by the sort.
+        for index in 1..=40 {
+            polygons.push(make_z_plane_polygon(((index * 7) % 40) as f32, index));
+        }
+
+        let sorted = split_and_sort_polygons_back_to_front(polygons, [0.0, 0.0, 1.0, 0.0], FloatMatrix4x4::identity());
+        assert_eq!(sorted.len(), 40);
+        for (index, polygon) in sorted.iter().enumerate() {
+            assert_eq!(polygon.vertices[0].z, index as f32);
         }
     }
 
