@@ -1,0 +1,6 @@
+x-field enabled read-only
+x-field disabled read-only
+x-field enabled read-write
+x-other neither read-only
+x-other neither read-only
+x-other neither read-write

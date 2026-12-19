@@ -24,7 +24,6 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::queries::flat_tree_parent;
 use crate::dom::top_layer::rendered_in_top_layer;
 use crate::html::constraint_validation::{is_candidate_for_constraint_validation, satisfies_its_constraints};
-use crate::html::custom_element_registry::custom_element_definition;
 use crate::html::dialog;
 use crate::html::focus::focused_area;
 use crate::html::form_controls::{is_actually_disabled, is_disabled_form_control, is_submit_button};
@@ -42,6 +41,7 @@ use crate::html::text_control::{
     INPUT_CHECKED, INPUT_INDETERMINATE, INPUT_PICKER_IS_OPEN, TEXT_CONTROL_USER_VALIDITY, relevant_value_length,
     text_control_core, text_node,
 };
+use crate::render_state::DocumentHost;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -52,12 +52,6 @@ unsafe extern "C" {
     /// focus.
     fn web_css_element_matches_state_fact(element: &NodeCell, fact: u8) -> bool;
 }
-
-/// The groups of states past those any element can be in that an element's kind can be in.
-pub(crate) const QUESTIONS_CONTROL: u8 = 1 << 0;
-pub(crate) const QUESTIONS_LINK: u8 = 1 << 1;
-pub(crate) const QUESTIONS_MEDIA: u8 = 1 << 2;
-pub(crate) const QUESTIONS_METER: u8 = 1 << 3;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ValidityState {
@@ -214,15 +208,14 @@ fn can_match_enabled(element: NodeRef) -> bool {
 fn matches_placeholder_shown(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
     // The :placeholder-shown pseudo-class must match any element falling into one of the following categories:
     // - input elements that have a placeholder attribute whose value is currently being presented to the user.
-    if is(element, NodeClassId::HTMLInputElement) && has(main_thread, element, ak::fly_string_raw!("placeholder")) {
-        return relevant_value_length(main_thread, element) == 0
-            && facts(type_state(element)) & INPUT_FACT_PLACEHOLDER_APPLIES != 0
-            && has(main_thread, element, ak::fly_string_raw!("placeholder"));
+    if is(element, NodeClassId::HTMLInputElement) {
+        return facts(type_state(element)) & INPUT_FACT_PLACEHOLDER_APPLIES != 0
+            && has(main_thread, element, ak::fly_string_raw!("placeholder"))
+            && relevant_value_length(main_thread, element) == 0;
     }
     // - textarea elements that have a placeholder attribute whose value is currently being presented to the user.
     if is(element, NodeClassId::HTMLTextAreaElement) && has(main_thread, element, ak::fly_string_raw!("placeholder")) {
-        return text_node(&element).is_some_and(|text| text.read(main_thread).data().units().is_empty())
-            && has(main_thread, element, ak::fly_string_raw!("placeholder"));
+        return text_node(&element).is_some_and(|text| text.read(main_thread).data().units().is_empty());
     }
     false
 }
@@ -251,20 +244,15 @@ fn matches_visited() -> bool {
 }
 
 fn is_default(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
-    if is_form_associated_element(element)
-        && is_submit_button(main_thread, element)
-        && form_owner(element).is_some_and(|form| default_button(form) == Some(element))
-    {
-        return true;
-    }
-    if is(element, NodeClassId::HTMLInputElement) {
-        return facts(type_state(element)) & INPUT_FACT_CHECKED_APPLIES != 0
-            && has(main_thread, element, ak::fly_string_raw!("checked"));
+    if is(element, NodeClassId::HTMLInputElement) && facts(type_state(element)) & INPUT_FACT_CHECKED_APPLIES != 0 {
+        return has(main_thread, element, ak::fly_string_raw!("checked"));
     }
     if is(element, NodeClassId::HTMLOptionElement) {
         return has(main_thread, element, ak::fly_string_raw!("selected"));
     }
-    false
+    is_form_associated_element(element)
+        && form_owner(element)
+            .is_some_and(|form| is_submit_button(main_thread, element) && default_button(form) == Some(element))
 }
 
 fn is_fullscreen(element: NodeRef) -> bool {
@@ -379,39 +367,6 @@ pub(crate) fn set_marks_on_focus_within_chain(document: NodeRef, marked: bool) {
     });
 }
 
-/// Whether `:valid`, `:invalid`, `:user-valid` or `:user-invalid` can hold of `element`.
-pub(crate) fn can_have_validity(element: NodeRef) -> bool {
-    is_form_associated_element(element)
-        || is(element, NodeClassId::HTMLFormElement)
-        || is(element, NodeClassId::HTMLFieldSetElement)
-}
-
-/// Which groups of states the kind of `element` can be in, as QUESTIONS_* bits.
-pub(crate) fn state_questions(element: NodeRef) -> u8 {
-    let mut questions = 0;
-    let class = element.class_id();
-    if is_form_associated_element(element)
-        || class.is_a(NodeClassId::HTMLOptionElement)
-        || class.is_a(NodeClassId::HTMLOptGroupElement)
-        || class.is_a(NodeClassId::HTMLFormElement)
-        || class.is_a(NodeClassId::HTMLProgressElement)
-        || class.is_a(NodeClassId::HTMLDetailsElement)
-        || class.is_a(NodeClassId::HTMLDialogElement)
-    {
-        questions |= QUESTIONS_CONTROL;
-    }
-    if is_link_kind(element) {
-        questions |= QUESTIONS_LINK;
-    }
-    if class.is_a(NodeClassId::HTMLMediaElement) {
-        questions |= QUESTIONS_MEDIA;
-    }
-    if class.is_a(NodeClassId::HTMLMeterElement) {
-        questions |= QUESTIONS_METER;
-    }
-    questions
-}
-
 /// Whether `element` satisfies its constraints, for `:valid` and `:invalid`.
 pub(crate) fn validity_state(main_thread: &mut MainThread<'_>, element: NodeRef) -> ValidityState {
     if is_form_associated_element(element) && is_candidate_for_constraint_validation(main_thread, element) {
@@ -516,12 +471,7 @@ fn bit(fact: FfiStateFact) -> u64 {
 /// `:picture-in-picture` always, and those the returned ARRIVAL_ASKS_* bits ask for. `:hover` is left out, as the
 /// engine's hover chain holds it. The local link and validity states are left out where the selectors are known not to
 /// test them, which the returned bits have C++ note.
-pub(crate) fn arrival_states(
-    main_thread: &mut MainThread<'_>,
-    element: NodeRef,
-    local_link_is_known_untested: bool,
-    validity_is_known_untested: bool,
-) -> (u64, u8) {
+pub(crate) fn arrival_states(main_thread: &mut MainThread<'_>, element: NodeRef, host: &DocumentHost) -> (u64, u8) {
     let mut states = 0;
     let mut asks = 0;
     let mut set = |fact: FfiStateFact, holds: bool| {
@@ -529,7 +479,6 @@ pub(crate) fn arrival_states(
             states |= bit(fact);
         }
     };
-    let mut questions = state_questions(element);
 
     set(FfiStateFact::Active, is_being_activated(element));
     set(FfiStateFact::Defined, custom_element_state(element).is_defined());
@@ -547,15 +496,17 @@ pub(crate) fn arrival_states(
             .is_some_and(|core| core.has_state_flag(ELEMENT_STATE_MARKED_ON_FOCUS_WITHIN_CHAIN)),
     );
 
-    // A custom element's definition says whether it's form-associated, and elements of one name can differ in that.
-    let has_definition = custom_element_definition(element).is_some();
-    if has_definition {
-        questions |= QUESTIONS_CONTROL;
-    }
-    let is_control = questions & QUESTIONS_CONTROL != 0;
-
-    // Checking for a disabled fieldset can walk all the way to the root. For inputs and
-    // textareas :read-write asks the same question as :enabled and :disabled.
+    // The form association test includes form-associated custom elements. Other custom
+    // elements only need the states of their built-in kind and the usual editability check.
+    let class = element.class_id();
+    let form_associated = is_form_associated_element(element);
+    let is_control = form_associated
+        || class.is_a(NodeClassId::HTMLOptionElement)
+        || class.is_a(NodeClassId::HTMLOptGroupElement)
+        || class.is_a(NodeClassId::HTMLFormElement)
+        || class.is_a(NodeClassId::HTMLProgressElement)
+        || class.is_a(NodeClassId::HTMLDetailsElement)
+        || class.is_a(NodeClassId::HTMLDialogElement);
     let disabled = is_control && is_actually_disabled(main_thread, element);
 
     // Read-write is what the editing hosts answer, so it is asked of everything too.
@@ -564,24 +515,27 @@ pub(crate) fn arrival_states(
     set(FfiStateFact::ReadWrite, read_write);
     set(FfiStateFact::ReadOnly, !read_write);
 
-    if questions & QUESTIONS_LINK != 0 {
+    if is_link_kind(element) {
         let is_link = matches_link(main_thread, element);
         let is_visited = matches_visited();
         set(FfiStateFact::Link, is_link);
         set(FfiStateFact::Visited, is_visited);
         set(FfiStateFact::AnyLink, is_link || is_visited);
-        if is_link && local_link_is_known_untested {
+        if is_link && host.known_selectors_test_local_link() == Some(false) {
             asks |= ARRIVAL_ASKS_NOTE_LOCAL_LINK_WITHHELD;
         } else if is_link || is_visited {
             asks |= ARRIVAL_ASKS_LOCAL_LINK;
         }
     }
 
-    let ask_validity = !(is_control && can_have_validity(element) && validity_is_known_untested);
-    if !ask_validity {
-        asks |= ARRIVAL_ASKS_NOTE_VALIDITY_WITHHELD;
-    }
     if is_control {
+        let can_have_validity =
+            form_associated || class.is_a(NodeClassId::HTMLFormElement) || class.is_a(NodeClassId::HTMLFieldSetElement);
+        let ask_validity = !(can_have_validity && host.known_selectors_test_validity() == Some(false));
+        if !ask_validity {
+            asks |= ARRIVAL_ASKS_NOTE_VALIDITY_WITHHELD;
+        }
+
         let checked = matches_checked(element);
         set(FfiStateFact::Checked, checked == Some(true));
         set(FfiStateFact::Unchecked, checked == Some(false));
@@ -594,7 +548,6 @@ pub(crate) fn arrival_states(
             matches_placeholder_shown(main_thread, element),
         );
 
-        let form_associated = is_form_associated_element(element);
         if form_associated || is(element, NodeClassId::HTMLOptionElement) {
             set(FfiStateFact::Default, is_default(main_thread, element));
         }
@@ -611,7 +564,7 @@ pub(crate) fn arrival_states(
             }
         }
 
-        if ask_validity && can_have_validity(element) {
+        if ask_validity && can_have_validity {
             let validity = validity_state(main_thread, element);
             set(FfiStateFact::Valid, validity == ValidityState::Valid);
             set(FfiStateFact::Invalid, validity == ValidityState::Invalid);
@@ -624,11 +577,11 @@ pub(crate) fn arrival_states(
         }
     }
 
-    if questions & QUESTIONS_MEDIA != 0 {
+    if class.is_a(NodeClassId::HTMLMediaElement) {
         asks |= ARRIVAL_ASKS_MEDIA_STATES;
     }
 
-    if questions & QUESTIONS_METER != 0 {
+    if class.is_a(NodeClassId::HTMLMeterElement) {
         let meter = meter_values(main_thread, element);
         set(
             FfiStateFact::EvenLessGoodValue,
