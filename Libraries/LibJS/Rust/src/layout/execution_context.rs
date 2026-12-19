@@ -123,6 +123,11 @@ pub struct ExecutionContext {
     /// gone. Such a frame has `caller_is_construct` set too, which keeps a single test on the return path of other
     /// frames.
     pub caller_is_derived_construct: Cell<bool>,
+    /// Non-standard: Set on an inline frame of an async function until the function returns, throws or awaits for
+    /// the first time, which returns the function's promise to the frame's caller (see
+    /// `Vm::return_promise_from_running_frame()`). Such a frame has `caller_is_construct` set too, which keeps a
+    /// single test on the return path of other frames.
+    pub returns_promise_to_caller: Cell<bool>,
     /// The [[NewTarget]] of the call, or undefined. Frames of functions whose environment has no this binding read
     /// new.target and the new target of super() from here rather than from a function environment.
     pub new_target: Cell<Value>,

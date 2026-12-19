@@ -213,6 +213,7 @@ impl ExecutionContext {
                 returns_to_native_caller: Cell::new(false),
                 runs_jit_code: Cell::new(false),
                 caller_is_derived_construct: Cell::new(false),
+                returns_promise_to_caller: Cell::new(false),
                 new_target: Cell::new(Value::UNDEFINED),
             });
             // NB: Enter initializes the remaining registers, locals, and constants.

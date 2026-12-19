@@ -1085,7 +1085,9 @@ fn try_push_call_frame(
     return_pc: u32,
     dst: u32,
 ) -> bool {
-    if !function.can_inline_call() || !vm.is_in_current_realm(function.as_function_object_gc()) {
+    if !(function.can_inline_call() || function.can_inline_async_call())
+        || !vm.is_in_current_realm(function.as_function_object_gc())
+    {
         return false;
     }
 
