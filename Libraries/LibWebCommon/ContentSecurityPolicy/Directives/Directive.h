@@ -50,6 +50,7 @@ public:
     };
 
     [[nodiscard]] static Directive create(Utf16FlyString name, Vector<Utf16String> value);
+    [[nodiscard]] static Kind kind_for_name(Utf16FlyString const& name);
 
     [[nodiscard]] Kind kind() const { return m_kind; }
     [[nodiscard]] Utf16FlyString const& name() const { return m_name; }

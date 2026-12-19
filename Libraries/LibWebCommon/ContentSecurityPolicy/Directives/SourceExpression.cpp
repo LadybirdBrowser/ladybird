@@ -26,10 +26,6 @@ Optional<SourceExpressionParseResult> parse_source_expression(Production product
         return input.substring_view(part.start, part.end - part.start);
     };
     return SourceExpressionParseResult {
-        .scheme_part = view_of(parts.scheme_part),
-        .host_part = view_of(parts.host_part),
-        .port_part = view_of(parts.port_part),
-        .path_part = view_of(parts.path_part),
         .base64_value = view_of(parts.base64_value),
         .hash_algorithm = view_of(parts.hash_algorithm),
     };

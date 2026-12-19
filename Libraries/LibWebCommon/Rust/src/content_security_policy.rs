@@ -30,13 +30,9 @@ impl From<Option<Part>> for FfiSourceExpressionPart {
     }
 }
 
-/// The parts of a source expression.
+/// The parts of a nonce-source or a hash-source.
 #[repr(C)]
 pub struct FfiSourceExpression {
-    pub scheme_part: FfiSourceExpressionPart,
-    pub host_part: FfiSourceExpressionPart,
-    pub port_part: FfiSourceExpressionPart,
-    pub path_part: FfiSourceExpressionPart,
     pub base64_value: FfiSourceExpressionPart,
     pub hash_algorithm: FfiSourceExpressionPart,
 }
@@ -52,11 +48,9 @@ pub extern "C" fn webcommon_csp_parse_source_expression(
 ) -> bool {
     abort_on_panic(|| {
         let production = match production {
-            0 => Production::SchemeSource,
-            1 => Production::HostSource,
             2 => Production::NonceSource,
             3 => Production::HashSource,
-            _ => panic!("{production} is not a production of a source expression"),
+            _ => panic!("{production} is not the production of a nonce-source or a hash-source"),
         };
         let input = if utf16.as_slice().is_empty() {
             Utf16StringUnits::Latin1(latin1.as_slice())
@@ -67,10 +61,6 @@ pub extern "C" fn webcommon_csp_parse_source_expression(
             return false;
         };
         *result = FfiSourceExpression {
-            scheme_part: parts.scheme_part.into(),
-            host_part: parts.host_part.into(),
-            port_part: parts.port_part.into(),
-            path_part: parts.path_part.into(),
             base64_value: parts.base64_value.into(),
             hash_algorithm: parts.hash_algorithm.into(),
         };
