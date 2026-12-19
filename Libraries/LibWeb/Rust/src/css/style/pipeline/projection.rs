@@ -1762,15 +1762,60 @@ impl Projection {
         })
     }
 
-    /// Visit every dispatch probe the element carries: each dispatch key, an attribute's under every
-    /// name a selector can reach it by, with the value of the attribute that supplied it.
-    pub(in crate::css::style) fn for_each_dispatch_probe(
+    /// Visit the element's dispatch keys, including every name under which a selector
+    /// can match an attribute. Keys outside `reachable` may be skipped.
+    pub(in crate::css::style) fn for_each_dispatch_key(
         &self,
         facts: &ElementFacts,
         is_document_root: bool,
-        visit: impl FnMut(DispatchKey, Option<StyleAtomID>),
+        reachable: u64,
+        mut visit: impl FnMut(DispatchKey),
     ) {
-        for_each_dispatch_probe(facts, &self.catalogs.name_forms, is_document_root, visit);
+        visit(DispatchKey::Universal);
+        for fact in facts.states.facts() {
+            visit(DispatchKey::State(fact));
+        }
+        if is_document_root {
+            visit(DispatchKey::Root);
+        }
+        if facts.heading_level() != 0 {
+            visit(DispatchKey::Heading);
+        }
+        visit(DispatchKey::TagName(facts.tag()));
+        // Every remaining key comes from the lists. Skip opening them if no bucket
+        // can use any of their keys. A collision only makes us check more keys.
+        if reachable & facts.lists.bloom() == 0 {
+            return;
+        }
+        let folded_tag = facts.folded_tag();
+        if !folded_tag.is_none() {
+            visit(DispatchKey::TagName(folded_tag));
+        }
+        if !facts.id().is_none() {
+            visit(DispatchKey::Id(facts.id()));
+        }
+        for &class in facts.classes() {
+            visit(DispatchKey::Class(class));
+        }
+        if !facts.directionality().is_none() {
+            visit(DispatchKey::Directionality(facts.directionality()));
+        }
+        for &state in facts.custom_states() {
+            visit(DispatchKey::CustomState(state));
+        }
+        for &part in facts.parts() {
+            visit(DispatchKey::Part(part));
+        }
+        for attribute in facts.attributes() {
+            // Every name a selector can reach this attribute by, since a compound dispatches under one
+            // of them and which one depends on how the selector wrote it.
+            let keys = attribute_name_keys(&self.catalogs.name_forms, attribute.name);
+            for (index, &name) in keys.iter().enumerate() {
+                if !name.is_none() && !keys[..index].contains(&name) {
+                    visit(DispatchKey::AttributeName(name));
+                }
+            }
+        }
     }
 
     /// Add the atoms the rows hold to `atoms`, with the other forms of each attribute name one
@@ -2476,55 +2521,6 @@ fn subtree_keys_of(lists: &FactLists, name_forms: &Catalog<AttributeNameForms>) 
         }
     }
     keys
-}
-
-/// See [`Projection::for_each_dispatch_probe`].
-fn for_each_dispatch_probe(
-    facts: &ElementFacts,
-    name_forms: &Catalog<AttributeNameForms>,
-    is_document_root: bool,
-    mut visit: impl FnMut(DispatchKey, Option<StyleAtomID>),
-) {
-    visit(DispatchKey::Universal, None);
-    for fact in facts.states.facts() {
-        visit(DispatchKey::State(fact), None);
-    }
-    if is_document_root {
-        visit(DispatchKey::Root, None);
-    }
-    if facts.heading_level() != 0 {
-        visit(DispatchKey::Heading, None);
-    }
-    visit(DispatchKey::TagName(facts.tag()), None);
-    let folded_tag = facts.folded_tag();
-    if !folded_tag.is_none() {
-        visit(DispatchKey::TagName(folded_tag), None);
-    }
-    if !facts.id().is_none() {
-        visit(DispatchKey::Id(facts.id()), None);
-    }
-    for &class in facts.classes() {
-        visit(DispatchKey::Class(class), None);
-    }
-    if !facts.directionality().is_none() {
-        visit(DispatchKey::Directionality(facts.directionality()), None);
-    }
-    for &state in facts.custom_states() {
-        visit(DispatchKey::CustomState(state), None);
-    }
-    for &part in facts.parts() {
-        visit(DispatchKey::Part(part), None);
-    }
-    for attribute in facts.attributes() {
-        // Every name a selector can reach this attribute by, since a compound dispatches under one
-        // of them and which one depends on how the selector wrote it.
-        let keys = attribute_name_keys(name_forms, attribute.name);
-        for (index, &name) in keys.iter().enumerate() {
-            if !name.is_none() && !keys[..index].contains(&name) {
-                visit(DispatchKey::AttributeName(name), Some(attribute.value));
-            }
-        }
-    }
 }
 
 impl<'a> ProjectionRow<'a> {
@@ -3435,12 +3431,16 @@ mod tests {
         projection.commit();
         let facts = projection.facts(element(4)).unwrap();
         let mut probes = Vec::new();
-        projection.for_each_dispatch_probe(facts, true, |key, value| probes.push((key, value)));
-        assert!(probes.contains(&(DispatchKey::Root, None)));
-        assert!(probes.contains(&(DispatchKey::AttributeName(HREF), Some(HREF_VALUE))));
-        assert!(probes.contains(&(DispatchKey::AttributeName(StyleAtomID(22)), Some(HREF_VALUE))));
-        for (key, _) in probes {
-            assert_ne!(facts.dispatch_bloom(true) & dispatch_bloom_bit(key), 0);
+        projection.for_each_dispatch_key(facts, true, u64::MAX, |key| probes.push(key));
+        assert!(probes.contains(&DispatchKey::Root));
+        assert!(probes.contains(&DispatchKey::AttributeName(HREF)));
+        assert!(probes.contains(&DispatchKey::AttributeName(StyleAtomID(22))));
+        for key in probes {
+            let bit = dispatch_bloom_bit(key);
+            assert_ne!(facts.dispatch_bloom(true) & bit, 0);
+            let mut found = false;
+            projection.for_each_dispatch_key(facts, true, bit, |candidate| found |= candidate == key);
+            assert!(found, "skipped {key:?}");
         }
         assert_eq!(facts.dispatch_bloom(false) & dispatch_bloom_bit(DispatchKey::Root), 0);
 
