@@ -321,6 +321,11 @@ runtime functions only see the running frame and its callers, so nothing may run
 collect garbage or exit lazily before that. Eager exits publish the frame in the translator, and
 the prologue's resumption in the interpreter publishes it inline.
 
+**Operators on BigInts.** Slow paths of operators in inlined callees run in published frames, since
+they may run code and throw. Where the operator's feedback saw BigInts, compiled code first calls the
+runtime's operator on two BigInts (`RuntimeInfo::big_int_operations`), which needs no frames. It
+declines other operands and what throws, like dividing by zero, for the slow path to handle.
+
 **Legacy arguments.** Code that a call in an inlined function runs may read the function's
 arguments through its legacy `f.arguments`, which may be objects the code never allocated. They
 stay virtual: the frames of inlined calls that the runtime publishes or materializes while compiled

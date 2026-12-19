@@ -15,8 +15,8 @@ use libjs_abi::value as nan_box;
 use libjs_jit::bytecode::OpCode;
 use libjs_jit::codegen::{SlowPathCall, slow_path_call};
 use libjs_jit::snapshot::{
-    CellId, DynamicCallLayout, Float64FunctionAddresses, HelperCallAddresses, IntrinsicHelpers, RawNativeResult,
-    RuntimeInfo, RuntimeLayout, RuntimeOffsets, SlowPath, TypeofStrings,
+    BigIntOperationAddresses, CellId, DynamicCallLayout, Float64FunctionAddresses, HelperCallAddresses,
+    IntrinsicHelpers, RawNativeResult, RuntimeInfo, RuntimeLayout, RuntimeOffsets, SlowPath, TypeofStrings,
 };
 use libjs_runtime_macros::jit_function_address;
 
@@ -552,6 +552,7 @@ pub fn runtime_info(
         strictly_equals: addresses.strictly_equals,
         primitive_to_string: jit_function_address!(super::calls::libjs_jit_primitive_to_string),
         helper_calls: HelperCallAddresses(super::helper_calls::address),
+        big_int_operations: BigIntOperationAddresses(super::big_int_operations::address),
         float64_functions: Float64FunctionAddresses(super::calls::float64_function_address),
         to_object: jit_function_address!(super::calls::libjs_jit_to_object),
         remember_vm_cache_get: jit_function_address!(super::calls::libjs_jit_remember_vm_cache_get),
