@@ -98,9 +98,9 @@ impl ScopeIndex {
 struct Reach<'a> {
     scope: TreeScopeID,
     family: Family,
-    /// Where the matches of the entries of the scope's own sheets stand among the element's
-    /// encapsulation contexts; the document's stand outermost.
-    scope_depth: u32,
+    /// Encapsulation depth for the cascade. Compute it on the first match unless the
+    /// caller supplied the special depth for the host's own shadow tree.
+    scope_depth: Option<u32>,
     /// The filter of the element's ancestors, for the entries of its own tree, whose ancestors it
     /// holds.
     filter: Option<&'a AncestorFilter>,
@@ -417,17 +417,8 @@ impl<'a> Matcher<'a> {
             specificity: indexed.specificity(),
             scope_proximity: u32::MAX,
             pseudo_kind: indexed.pseudo_kind(),
-            context_depth: self.depth_of(scope),
+            context_depth: self.state.tree_scope_depth(scope),
             scope,
-        }
-    }
-
-    /// How deeply `scope` is nested, which the matches of the rules of the trees an element is in
-    /// stand at.
-    fn depth_of(&self, scope: TreeScopeID) -> u32 {
-        match scope {
-            TreeScopeID::DOCUMENT => 0,
-            _ => self.state.tree_scope_depth(scope),
         }
     }
 
@@ -448,9 +439,9 @@ impl<'a> Matcher<'a> {
     }
 
     /// Append the element's matches among the entries of the trees other than its own that reach
-    /// it to `out`: `:host` rules of its shadow tree, `::slotted()` rules of the trees it is slotted
-    /// into, and `::part()` rules of the trees it is exposed to, or only the `::slotted()` rules
-    /// for `revalidation`.
+    /// it to `out`. Both matching and revalidation check `:host` rules of the element's shadow
+    /// tree and `::slotted()` rules of the trees it is slotted into. Only matching also checks
+    /// `::part()` rules of the trees it is exposed to.
     ///
     /// https://drafts.csswg.org/css-scoping-1/#shadow-cascading
     fn match_other_trees(
@@ -467,25 +458,26 @@ impl<'a> Matcher<'a> {
             .shadow_root_of(node)
             .and_then(|shadow_root| state.scope_by_root.get(shadow_root))
             .filter(|&inner| inner != scope);
+        let slotted_scopes: SmallVec<[TreeScopeID; 2]> = state.scopes_slotted_into(node).collect();
         if let Some(inner_scope) = inner_scope {
             let reach = Reach {
                 scope: inner_scope,
                 family: Family::Host,
-                scope_depth: state.encapsulation_context(node, inner_scope),
+                // The host's own shadow tree comes after every tree it is slotted into.
+                scope_depth: Some(state.tree_scope_depth(scope) + slotted_scopes.len() as u32 + 1),
                 filter: None,
                 part_exposure: None,
             };
             self.match_family(reach, node, facts, out)?;
         }
-        let slotted_scopes: SmallVec<[TreeScopeID; 2]> = state
-            .scopes_slotted_into(node)
-            .filter(|&slotted| slotted != scope && Some(slotted) != inner_scope)
-            .collect();
         for &slotted_scope in &slotted_scopes {
+            if slotted_scope == scope || Some(slotted_scope) == inner_scope {
+                continue;
+            }
             let reach = Reach {
                 scope: slotted_scope,
                 family: Family::Slotted,
-                scope_depth: self.depth_of(slotted_scope),
+                scope_depth: None,
                 filter: None,
                 part_exposure: None,
             };
@@ -494,15 +486,14 @@ impl<'a> Matcher<'a> {
         if revalidation {
             return Ok(());
         }
-        let part_scopes: SmallVec<[TreeScopeID; 2]> = state
+        for part_scope in state
             .part_exposure_scopes(node)
             .filter(|&exposed| exposed != scope && Some(exposed) != inner_scope && !slotted_scopes.contains(&exposed))
-            .collect();
-        for part_scope in part_scopes {
+        {
             let reach = Reach {
                 scope: part_scope,
                 family: Family::Part,
-                scope_depth: self.depth_of(part_scope),
+                scope_depth: None,
                 filter: None,
                 part_exposure: Some(part_scope),
             };
@@ -525,7 +516,7 @@ impl<'a> Matcher<'a> {
         let reach = Reach {
             scope,
             family,
-            scope_depth: self.depth_of(scope),
+            scope_depth: None,
             filter: Some(filter),
             part_exposure: None,
         };
@@ -618,7 +609,7 @@ impl<'a> Matcher<'a> {
     /// those of the scope's own sheets, and of the document's sheets that decide in it.
     fn match_family(
         &mut self,
-        reach: Reach<'_>,
+        mut reach: Reach<'_>,
         node: StyleNodeID,
         facts: &ElementFacts,
         out: &mut Vec<ElementMatch>,
@@ -663,7 +654,7 @@ impl<'a> Matcher<'a> {
         if let Some(i) = recent {
             for j in 0..self.recent[i].buckets.len() {
                 let (bucket, source) = self.recent[i].buckets[j].clone();
-                self.offer_all(bucket, source, node, reach, scope_group, keys, out)?;
+                self.offer_all(bucket, source, node, &mut reach, scope_group, keys, out)?;
             }
             return Ok(());
         }
@@ -687,7 +678,7 @@ impl<'a> Matcher<'a> {
             for (key, hash, bit) in &probes {
                 if bucket_bits & *bit != 0
                     && let Some(bucket) = buckets.get_hashed(key, *hash)
-                    && self.offer_all(bucket.clone(), source, node, reach, scope_group, keys, out)?
+                    && self.offer_all(bucket.clone(), source, node, &mut reach, scope_group, keys, out)?
                 {
                     if reached.len() < reached.inline_size() {
                         reached.push((bucket, source));
@@ -727,18 +718,12 @@ impl<'a> Matcher<'a> {
         bucket: BucketSlots<'_>,
         source: BucketSource<'_>,
         node: StyleNodeID,
-        reach: Reach<'_>,
+        reach: &mut Reach<'_>,
         scope_group: Option<ScopeGroupID>,
         keys: ElementKeys,
         out: &mut Vec<ElementMatch>,
     ) -> Result<bool, Incomplete> {
-        let Reach {
-            scope,
-            family: _,
-            scope_depth,
-            filter,
-            part_exposure: _,
-        } = reach;
+        let (scope, filter) = (reach.scope, reach.filter);
         let dead_in = source.binding_with_dead_entries();
         let missing_bloom = !keys.bloom;
         let mut reached = false;
@@ -840,7 +825,9 @@ impl<'a> Matcher<'a> {
                 pseudo_kind: matched.pseudo_kind,
                 context_depth: match group {
                     ScopeGroupID::DOCUMENT => 0,
-                    _ => scope_depth,
+                    _ => *reach
+                        .scope_depth
+                        .get_or_insert_with(|| self.state.tree_scope_depth(scope)),
                 },
                 scope: match group {
                     ScopeGroupID::DOCUMENT => TreeScopeID::DOCUMENT,
