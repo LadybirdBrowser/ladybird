@@ -624,10 +624,7 @@ mod tests {
         let random_function_index = RandomFunctionIndex::default();
         let context = context(&random_function_index);
         let source = utf16("1.00px");
-        let values = consume_a_list_of_component_values(
-            crate::css::css_tokenizer::tokenize_for_parser_without_source(b"1.00px").into_vec(),
-        )
-        .unwrap();
+        let values = crate::css::parser::value_parser::component_values_from_source(b"1.00px").unwrap();
         let Some(StyleValueData::Unresolved(unresolved_payload)) =
             parse_with_syntax_component_values(&context, &values, &SyntaxNode::Universal, Some(&source))
         else {
