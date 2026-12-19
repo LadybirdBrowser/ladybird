@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body>
+<script>
+    test(() => {
+        const outer = document.body.appendChild(document.createElement("section"));
+        const closed = outer.attachShadow({ mode: "closed" });
+        const wrapper = closed.appendChild(document.createElement("div"));
+        const slot = wrapper.appendChild(document.createElement("slot"));
+        const host = outer.appendChild(document.createElement("div"));
+        const open = host.attachShadow({ mode: "open" });
+        const parent = open.appendChild(document.createElement("div"));
+        const button = parent.appendChild(document.createElement("button"));
+        const sibling = parent.appendChild(document.createElement("button"));
+
+        const nodes = { button, parent, open, host, slot, wrapper, closed, outer };
+        const names = new Map(Object.entries(nodes).map(([name, node]) => [node, name]));
+        for (const [name, node] of Object.entries(nodes)) {
+            node.addEventListener("test", event => {
+                const path = event.composedPath().filter(item => names.has(item)).map(item => names.get(item));
+                println([name, names.get(event.target), event.eventPhase, ...path].join(" "));
+                if (name === "button")
+                    host.remove();
+            });
+        }
+
+        button.dispatchEvent(new Event("test", { bubbles: true, composed: true }));
+        outer.appendChild(host);
+        button.dispatchEvent(new Event("test", { composed: true }));
+        outer.appendChild(host);
+        button.dispatchEvent(new MouseEvent("test", { bubbles: true, composed: true, relatedTarget: sibling }));
+    });
+</script>

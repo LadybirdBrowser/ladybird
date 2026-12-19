@@ -1,0 +1,13 @@
+button button 2 button parent open host outer
+parent button 3 button parent open host outer
+open button 3 button parent open host outer
+host host 2 button parent open host outer
+slot host 3 button parent open host slot wrapper closed outer
+wrapper host 3 button parent open host slot wrapper closed outer
+closed host 3 button parent open host slot wrapper closed outer
+outer host 3 button parent open host outer
+button button 2 button parent open host outer
+host host 2 button parent open host outer
+button button 2 button parent open
+parent button 3 button parent open
+open button 3 button parent open
