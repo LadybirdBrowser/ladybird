@@ -23,6 +23,7 @@ enum class InstallMethod : u8 {
     Pacman,
     RPM,
     Source,
+    Windows,
 };
 
 enum class Architecture : u8 {
@@ -49,6 +50,7 @@ inline constexpr Array install_methods {
     InstallMethodTraits { .install_method = InstallMethod::Pacman, .name = "pacman"sv, .package_format = "pacman"sv, .repository = "pacman"sv, .aarch64_name = "aarch64"sv, .x86_64_name = "x86_64"sv, .is_native_package = true },
     InstallMethodTraits { .install_method = InstallMethod::RPM, .name = "rpm"sv, .package_format = "RPM"sv, .repository = "rpm"sv, .aarch64_name = "aarch64"sv, .x86_64_name = "x86_64"sv, .is_native_package = true },
     InstallMethodTraits { .install_method = InstallMethod::Source, .name = "source"sv },
+    InstallMethodTraits { .install_method = InstallMethod::Windows, .name = "windows"sv, .aarch64_name = "arm64"sv, .x86_64_name = "x64"sv },
 };
 
 struct OSRelease {

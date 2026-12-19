@@ -236,7 +236,7 @@ TEST_CASE(only_a_package_reports_its_target)
     EXPECT(!reported_value("Package target"sv).has_value());
 
     write("package-format"sv, "DEB\n"sv);
-#if defined(AK_OS_MACOS)
+#if defined(AK_OS_MACOS) || defined(AK_OS_WINDOWS)
     EXPECT(!reported_value("Package target"sv).has_value());
 #else
     EXPECT_EQ(reported_value("Install method"sv), "deb"sv);
