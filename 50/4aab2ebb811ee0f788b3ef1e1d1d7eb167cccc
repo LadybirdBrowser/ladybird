@@ -1,0 +1,25 @@
+Ladybird locks a new IOSurface while the CPU fills it, and unlocks
+it before sharing it for GPU sampling. The SDK’s IOSurfaceRef.h
+says the calls “put a bound on CPU access to the raw IOSurface data”
+and a write unlock increments the seed. IOSurfaceTypes.h says the
+read-only flag avoids invalidating cached contents. Apple silicon
+shares memory between CPU and GPU, which can mask a missed unlock.
+A discrete GPU may need a separate copy of the pixels.
+
+In Chromium, MappableBufferIOSurface::Map() and Unmap() use zero
+flags for CPU writes to a mapping, as does IOSurfaceImageBacking::
+UploadFromMemory(). WebKit’s IOSurface::createPlatformContext()
+uses a Core Graphics IOSurface context. For direct pixel access,
+createBitmapPlatformContext() keeps a ReadWrite lock with the bitmap
+context. Gecko’s MacIOSurfaceTextureData::Lock() and Unlock() pass
+false to MacIOSurface for access through BorrowDrawTarget().
+
+Chrome 159.0.8154.108, Firefox 151.0 and WebKit 26.5 painted the 64px
+and 65px squares and the background. All three painted images and
+backgrounds at 1, 48, 49, 64, 65, 112, 113, 128 and 129px. On Apple
+silicon, Ladybird painted every pixel identically with GPU and CPU
+painting. The reference test passed with CPU painting both before
+and after the fix. The Intel GPU result still needs verification.
+
+The seed stayed at zero before the fix and advanced once after it,
+both for a PNG sent over IPC and a bitmap copied into a frame.
