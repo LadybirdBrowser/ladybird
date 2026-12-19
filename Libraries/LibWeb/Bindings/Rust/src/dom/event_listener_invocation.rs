@@ -15,8 +15,7 @@ use libjs_rust::api::{Gc, Realm, ThrowCompletionOr, Value, Vm};
 use libweb_rust::dom::bindings::{self as dom_bindings, EventCell, EventTargetCell};
 
 use crate::bindings::Exception;
-use crate::bindings::callback::{CallbackFunction, CallbackInterface};
-use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
+use crate::bindings::callback::{CallbackFunction, CallbackTypeData};
 use crate::bindings::dom_node::wrap_wrappable;
 use crate::bindings::global_object::window_cell_of_global_object;
 use crate::bindings::interface::report_an_exception_to_global_object;
@@ -36,7 +35,7 @@ unsafe extern "C" {
     /// web_dom_invoke_event_listener() for step 13, and answers whether the callback threw.
     fn web_dom_run_listener_with_window(
         event: &EventCell,
-        callback: NonNull<c_void>,
+        callback: &CallbackTypeData,
         listener_window: Option<NonNull<EventTargetCell>>,
         listener_world: *mut c_void,
         target_global: Option<NonNull<EventTargetCell>>,
@@ -64,7 +63,7 @@ fn non_node_target_global(
     window_cell_of_global_object(wrapper.shape().realm().global_object())
 }
 
-/// Steps 6 to 15 of inner invoke for a listener whose callback is the WebIDL::CallbackType `callback`, for the dispatch
+/// Steps 6 to 15 of inner invoke for a listener with the callback data `callback`, for the dispatch
 /// in libweb_rust, which ran steps 1 to 5, and which DOM/EventDispatcher.cpp registers this with. Answers whether the
 /// callback threw.
 /// https://dom.spec.whatwg.org/#concept-event-listener-inner-invoke
@@ -73,18 +72,15 @@ fn non_node_target_global(
 ///
 /// The event and the callback must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_dom_run_listener(
+pub(crate) unsafe extern "C" fn web_dom_run_listener(
     event: &EventCell,
-    callback: NonNull<c_void>,
+    callback: &CallbackTypeData,
     invocation_target_in_shadow_tree: bool,
     passive: bool,
 ) -> bool {
     let vm = Vm::of_this_thread();
     let cx = on_main_thread(vm);
-    // SAFETY: The caller passes a live WebIDL::CallbackType.
-    let callback_interface =
-        CallbackInterface::from_lent(unsafe { callback.cast::<LentCppCell<cpp_class::CallbackType>>().as_ref() });
-    let callback_realm = callback_interface.associated_realm();
+    let callback_realm = callback.associated_realm();
 
     // 6. Let targetGlobal be event's currentTarget's node document's relevant global object if event's currentTarget
     //    is a node; otherwise event's currentTarget's relevant global object.
@@ -138,7 +134,7 @@ pub unsafe extern "C" fn web_dom_run_listener(
     //        object.
     //     2. Set legacyOutputDidListenersThrowFlag if given.
     // NB: The dispatch in libweb_rust sets the flag, given whether the callback threw.
-    let threw = invoke_event_listener(vm, &callback_interface, event);
+    let threw = invoke_event_listener(vm, callback, event);
 
     // 14. Unset event's in passive listener flag.
     event.core().set_in_passive_listener(false);
@@ -150,10 +146,7 @@ pub unsafe extern "C" fn web_dom_run_listener(
 /// that report an exception or a promise rejection of script of one world are for that world, so that script of another
 /// world never sees what that script threw or rejected with, nor where.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_dom_listener_is_of_world_of_event(
-    event: &EventCell,
-    callback: &LentCppCell<cpp_class::CallbackType>,
-) -> bool {
+pub(crate) extern "C" fn web_dom_listener_is_of_world_of_event(event: &EventCell, callback: &CallbackTypeData) -> bool {
     let event = AnyEvent::of_cell(event);
     let world_realm = if let Some(error_event) = event.downcast::<ErrorEvent>() {
         error_event.world_realm()
@@ -165,28 +158,20 @@ pub extern "C" fn web_dom_listener_is_of_world_of_event(
     let Some(world_realm) = world_realm else {
         return true;
     };
-    let callback = CallbackInterface::from_lent(callback);
     !is_of_another_world(Vm::of_this_thread(), callback.associated_realm(), world_realm)
 }
 
 /// Step 13 of inner invoke, for LibWeb's C++ code, see invoke_event_listener().
 #[unsafe(no_mangle)]
-pub extern "C" fn web_dom_invoke_event_listener(
-    callback: &LentCppCell<cpp_class::CallbackType>,
-    event: &EventCell,
-) -> bool {
-    invoke_event_listener(
-        Vm::of_this_thread(),
-        &CallbackInterface::from_lent(callback),
-        AnyEvent::of_cell(event),
-    )
+pub(crate) extern "C" fn web_dom_invoke_event_listener(callback: &CallbackTypeData, event: &EventCell) -> bool {
+    invoke_event_listener(Vm::of_this_thread(), callback, AnyEvent::of_cell(event))
 }
 
 /// Step 13 of inner invoke: calls a user object's operation with the listener's callback, "handleEvent", « event », and
 /// the event's currentTarget attribute value, and reports what that throws for the global object of the callback's
 /// associated realm. Answers whether it threw.
 /// https://dom.spec.whatwg.org/#concept-event-listener-inner-invoke
-fn invoke_event_listener(vm: &Vm, callback: &CallbackInterface, event: AnyEvent) -> bool {
+fn invoke_event_listener(vm: &Vm, callback: &CallbackTypeData, event: AnyEvent) -> bool {
     let callback_realm = callback.associated_realm();
     let this_value = with_call_context(vm, callback_realm, |cx| event.current_target_wrapper(cx));
     let event_realm: Gc<Realm> = this_value.map_or(callback_realm, |this_value| this_value.shape().realm());

@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const target = document.createElement("div");
+        const controller = new AbortController();
+        const calls = [];
+
+        function install() {
+            const listener = {
+                get handleEvent() {
+                    // The once listener has already been removed from the target.
+                    internals.gc();
+                    return function (event) {
+                        calls.push(this === listener, event.currentTarget === target);
+                        controller.abort();
+                        target.dispatchEvent(new Event("click"));
+                    };
+                },
+            };
+            target.addEventListener("click", listener, { once: true });
+            target.addEventListener("click", listener);
+            target.addEventListener("click", () => calls.push("aborted"), { signal: controller.signal });
+            target.onclick = () => calls.push("onclick");
+            target.addEventListener("click", function callback() {
+                calls.push(this === target);
+                target.removeEventListener("click", callback);
+            });
+        }
+
+        install();
+        await internals.gcAsync();
+        target.dispatchEvent(new Event("click"));
+        await internals.gcAsync();
+        target.dispatchEvent(new Event("click"));
+        println(calls.join(" "));
+        done();
+    });
+</script>

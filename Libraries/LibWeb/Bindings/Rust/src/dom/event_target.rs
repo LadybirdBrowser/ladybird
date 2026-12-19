@@ -12,7 +12,7 @@ use ak::{Utf16FlyString, Utf16String};
 use libweb_rust::dom::bindings::{self as dom_bindings, EventTargetCell};
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::callback::{CallbackInterfaceObject, create_callback_type};
+use crate::bindings::callback::CallbackInterfaceObject;
 use crate::bindings::dom_event_target::DomEventTarget;
 use crate::bindings::dom_node::dom_exception;
 use crate::bindings::interface::{ConstructedCppCell, Ref, cell_into_abi};
@@ -23,13 +23,13 @@ use crate::html::environments::incumbent_settings_object;
 
 unsafe extern "C" {
     fn web_dom_event_target_create_for_constructor() -> *mut c_void;
-    /// Makes an event listener whose type is the interned string whose raw word is `type_`, whose callback is the
-    /// WebIDL::CallbackType `callback`, and whose capture, passive, once and signal are the others, and runs steps 5
-    /// and 6 of adding it to the event target, whose event listener list contains no event listener like it.
+    /// Stores the callback object and context inline in a new listener and runs steps 5 and 6 of adding it.
+    /// The caller has already checked that the target has no such listener.
     fn web_bindings_append_event_listener(
         target: *const EventTargetCell,
         type_: usize,
-        callback: *mut c_void,
+        callback: core::ptr::NonNull<c_void>,
+        callback_context: *mut c_void,
         capture: bool,
         passive: bool,
         once: bool,
@@ -165,11 +165,12 @@ pub(crate) fn add_event_listener(
     // SAFETY: The target, the callback and the signal are live, the type is an interned string that the call borrows,
     //         and LibWeb returns a live callback, which the listener keeps alive.
     unsafe {
-        let callback = create_callback_type(cx.vm(), callback_object, &incumbent_settings_object(cx.vm()));
+        let callback_context = incumbent_settings_object(cx.vm());
         web_bindings_append_event_listener(
             this.cell(),
             event_type.raw_identity(),
             callback,
+            callback_context.as_ptr(),
             capture,
             passive,
             once,

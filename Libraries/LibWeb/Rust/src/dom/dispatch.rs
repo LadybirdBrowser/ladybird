@@ -102,18 +102,18 @@ enum InvocationPhase {
 /// targets it acts on as DOM::Event and DOM::EventTarget pointers.
 #[repr(C)]
 pub struct EventHooks {
-    /// Steps 6 to 15 of inner invoke for a listener whose callback is the WebIDL::CallbackType `callback`, which the
+    /// Steps 6 to 15 of inner invoke for a listener with the bindings' CallbackTypeData `callback`, which the
     /// Rust bindings run, in Libraries/LibWeb/Bindings/Rust/src/dom/event_listener_invocation.rs, as only they know the
     /// global objects of the event's currentTarget and of the callback. Answers whether the callback threw. C++
     /// registers the function of the bindings itself, so that the call goes from Rust to Rust.
     pub run_listener: unsafe extern "C" fn(
         event: RawEventRef,
-        callback: *mut c_void,
+        callback: *const c_void,
         invocation_target_in_shadow_tree: bool,
         passive: bool,
     ) -> bool,
     /// See [`listener_is_of_world_of_event`].
-    pub listener_is_of_world_of_event: unsafe extern "C" fn(event: RawEventRef, listener: RawEventListenerRef) -> bool,
+    pub listener_is_of_world_of_event: unsafe extern "C" fn(event: RawEventRef, callback: *const c_void) -> bool,
     /// See [`event_listener_list_changed`].
     pub event_listener_list_changed: unsafe extern "C" fn(target: RawEventTargetRef, steps: u8),
     /// See [`get_the_parent_of_object`].
@@ -484,7 +484,7 @@ fn run_listener(
     let threw = unsafe {
         (hooks(main_thread).run_listener)(
             event,
-            fields.callback_type().as_ptr(),
+            fields.callback_data(),
             invocation_target_in_shadow_tree,
             fields.passive() == Some(true),
         )
@@ -506,7 +506,7 @@ fn listener_is_of_world_of_event(
     listener: EventListenerRef,
 ) -> bool {
     // SAFETY: The callback is called on the main thread with a live event, and a listener a clone of a list keeps alive.
-    unsafe { (hooks(main_thread).listener_is_of_world_of_event)(event, listener) }
+    unsafe { (hooks(main_thread).listener_is_of_world_of_event)(event, listener.fields().callback_data()) }
 }
 
 /// The steps that follow from adding a listener to `target`'s event listener list, or from removing it, which C++ owns:

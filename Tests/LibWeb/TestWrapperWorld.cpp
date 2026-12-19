@@ -225,5 +225,5 @@ TEST_CASE(extension_world_event_listener_has_principal_settings_object_as_callba
     EXPECT_EQ(event_target->event_listener_count(), 1u);
     auto& listener = event_target->event_listener_at(0);
     EXPECT(listener.type == "world-callback-test"_utf16_fly_string);
-    EXPECT(&listener.callback->callback_context() == &worlds.principal_settings());
+    EXPECT(listener.inline_callback_context.ptr() == &worlds.principal_settings());
 }

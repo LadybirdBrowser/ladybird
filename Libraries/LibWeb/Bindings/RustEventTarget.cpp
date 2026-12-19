@@ -10,6 +10,7 @@
 #include <LibWeb/DOM/AbortSignal.h>
 #include <LibWeb/DOM/EventDispatcher.h>
 #include <LibWeb/HTML/RemoteWindow.h>
+#include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WindowProxy.h>
 #include <LibWeb/WebIDL/CallbackType.h>
@@ -129,7 +130,7 @@ extern "C" {
 
 DOM::EventTarget* web_bindings_window_of_window_proxy(HTML::WindowProxy&);
 DOM::EventTarget* web_bindings_window_or_remote_window_of_window_proxy(HTML::WindowProxy&, HTML::RemoteWindow** remote_window);
-void web_bindings_append_event_listener(DOM::EventTarget*, size_t type, WebIDL::CallbackType* callback, bool capture, bool passive, bool once, DOM::AbortSignal* signal);
+void web_bindings_append_event_listener(DOM::EventTarget*, size_t type, GC::ForeignCell* callback, HTML::EnvironmentSettingsObject* callback_context, bool capture, bool passive, bool once, DOM::AbortSignal* signal);
 }
 
 DOM::EventTarget* web_bindings_window_of_window_proxy(HTML::WindowProxy& window_proxy)
@@ -147,11 +148,12 @@ DOM::EventTarget* web_bindings_window_or_remote_window_of_window_proxy(HTML::Win
     return window_proxy.window().ptr();
 }
 
-void web_bindings_append_event_listener(DOM::EventTarget* target, size_t type, WebIDL::CallbackType* callback, bool capture, bool passive, bool once, DOM::AbortSignal* signal)
+void web_bindings_append_event_listener(DOM::EventTarget* target, size_t type, GC::ForeignCell* callback, HTML::EnvironmentSettingsObject* callback_context, bool capture, bool passive, bool once, DOM::AbortSignal* signal)
 {
     auto listener = GC::Heap::the().allocate<DOM::DOMEventListener>();
     listener->type = Utf16FlyString::from_raw(static_cast<FlatPtr>(type));
-    listener->callback = *callback;
+    listener->inline_callback_context = *callback_context;
+    listener->inline_callback_object = *callback;
     listener->signal = signal;
     listener->set_capture(capture);
     listener->set_passive(passive);
