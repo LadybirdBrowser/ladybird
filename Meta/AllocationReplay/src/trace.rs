@@ -1,0 +1,265 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+use std::collections::HashMap;
+use std::io::{self, Read};
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Operation {
+    Allocate,
+    Calloc,
+    Aligned { log2_alignment: u8 },
+    Reallocate,
+    Free,
+    Collect,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Request {
+    pub time_ns: u64,
+    pub size: usize,
+    pub slot: u32,
+    pub partition: u8,
+    pub operation: Operation,
+}
+
+#[derive(Default, Debug)]
+pub struct Summary {
+    pub operations: u64,
+    pub failures: u64,
+    pub remote_frees: u64,
+    pub slots: usize,
+    pub live_bytes: usize,
+    pub peak_bytes: usize,
+}
+
+struct LiveAllocation {
+    slot: u32,
+    size: usize,
+    thread: u32,
+}
+
+// See Documentation/AllocationTracing.md. Use recorded addresses only as keys.
+// Recycle a slot at each free so replay needs one pointer per simultaneously
+// live allocation, independent of how many addresses the recorder visited.
+pub fn read(mut input: impl Read, mut emit: impl FnMut(Request)) -> io::Result<Summary> {
+    let mut magic = [0; 8];
+    input.read_exact(&mut magic)?;
+    if &magic != b"AKTRACE1" {
+        return Err(io::Error::other("expected an AKTRACE1 header"));
+    }
+
+    let mut live = HashMap::<u64, LiveAllocation>::new();
+    let mut vacant = Vec::new();
+    let mut summary = Summary::default();
+    let mut previous_time = 0;
+    let mut index = 0u64;
+    loop {
+        index += 1;
+        let error = |message: &str| io::Error::other(format!("event {index}: {message}"));
+        let mut bytes = [0; 48];
+        input.read_exact(&mut bytes).map_err(|e| match e.kind() {
+            io::ErrorKind::UnexpectedEof => error("truncated trace or missing end marker"),
+            _ => e,
+        })?;
+        let field = |offset: usize| u64::from_ne_bytes(bytes[offset..offset + 8].try_into().unwrap());
+        let time_ns = field(0);
+        let address = field(8);
+        let size = field(16);
+        let capacity = field(24);
+        let argument = field(32);
+        let thread = u32::from_ne_bytes(bytes[40..44].try_into().unwrap());
+        let tag = bytes[44];
+        let partition = bytes[45];
+        if time_ns < previous_time || thread == 0 || partition > 4 || bytes[46..] != [0, 0] {
+            return Err(error("invalid timestamp, thread, partition or reserved bits"));
+        }
+        previous_time = time_ns;
+        if tag >= 4 && (size != 0 || capacity != 0 || argument != 0 || partition != 0 || (tag != 4 && address != 0)) {
+            return Err(error("unexpected allocation fields"));
+        }
+        let operation = match tag {
+            0 if argument == 0 => Operation::Allocate,
+            1 if partition == 0 => Operation::Calloc,
+            2 if argument.is_power_of_two() && argument <= isize::MAX as u64 && address.is_multiple_of(argument) => {
+                Operation::Aligned {
+                    log2_alignment: argument.trailing_zeros() as u8,
+                }
+            }
+            3 => Operation::Reallocate,
+            4 if address != 0 => Operation::Free,
+            5 => Operation::Collect,
+            6 => {
+                if input.read(&mut [0])? != 0 {
+                    return Err(error("data after end marker"));
+                }
+                return Ok(summary);
+            }
+            _ => return Err(error("invalid operation or argument")),
+        };
+
+        let source = match operation {
+            Operation::Free => address,
+            Operation::Reallocate => argument,
+            _ => 0,
+        };
+        // A failed realloc leaves the source live. Never replay a failure
+        // since a different allocator could succeed and consume that source.
+        if address == 0 && operation != Operation::Collect {
+            if capacity != 0 || (source != 0 && !live.contains_key(&source)) {
+                return Err(error("invalid failed allocation"));
+            }
+            summary.failures += 1;
+            continue;
+        }
+
+        let size = if operation == Operation::Calloc {
+            size.checked_mul(argument).ok_or_else(|| error("calloc overflow"))?
+        } else {
+            size
+        };
+        if capacity < size || capacity > isize::MAX as u64 || address.checked_add(capacity).is_none() {
+            return Err(error("invalid size or capacity"));
+        }
+        let size = size as usize;
+        let slot = if operation == Operation::Collect {
+            0
+        } else if source != 0 {
+            let allocation = live.remove(&source).ok_or_else(|| error("unknown source address"))?;
+            summary.live_bytes -= allocation.size;
+            if operation == Operation::Free {
+                summary.remote_frees += u64::from(thread != allocation.thread);
+                vacant.push(allocation.slot);
+            }
+            allocation.slot
+        } else if let Some(slot) = vacant.pop() {
+            slot
+        } else {
+            let slot = u32::try_from(summary.slots).map_err(|_| error("too many live allocations"))?;
+            summary.slots += 1;
+            slot
+        };
+        if !matches!(operation, Operation::Free | Operation::Collect) {
+            if live.insert(address, LiveAllocation { slot, size, thread }).is_some() {
+                return Err(error("duplicate live address"));
+            }
+            summary.live_bytes = summary
+                .live_bytes
+                .checked_add(size)
+                .ok_or_else(|| error("live byte count overflow"))?;
+            summary.peak_bytes = summary.peak_bytes.max(summary.live_bytes);
+        }
+        summary.operations += 1;
+        emit(Request {
+            time_ns,
+            size,
+            slot,
+            partition,
+            operation,
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn event(tag: u8, address: u64, size: u64, argument: u64) -> [u8; 48] {
+        let capacity = if address == 0 {
+            0
+        } else {
+            size.saturating_mul(if tag == 1 { argument } else { 1 })
+        };
+        let mut bytes = [0; 48];
+        for (field, value) in bytes
+            .as_chunks_mut::<8>()
+            .0
+            .iter_mut()
+            .zip([10, address, size, capacity, argument])
+        {
+            field.copy_from_slice(&value.to_ne_bytes());
+        }
+        bytes[40..44].copy_from_slice(&1u32.to_ne_bytes());
+        bytes[44] = tag;
+        bytes
+    }
+
+    fn trace(events: &[[u8; 48]]) -> Vec<u8> {
+        let mut data = b"AKTRACE1".to_vec();
+        data.extend_from_slice(events.as_flattened());
+        data.extend(event(6, 0, 0, 0));
+        data
+    }
+
+    #[test]
+    fn failed_realloc_preserves_the_source_and_free_recycles_its_slot() {
+        let mut free = event(4, 16, 0, 0);
+        free[40..44].copy_from_slice(&2u32.to_ne_bytes());
+        let data = trace(&[
+            event(0, 8, 7, 0),
+            event(1, 128, 5, 11),
+            event(3, 0, u64::MAX, 8),
+            event(3, 8, 21, 8),
+            event(3, 16, 9, 8),
+            free,
+            event(2, 64, 0, 32),
+            event(5, 0, 0, 0),
+        ]);
+        let mut requests = Vec::new();
+        let summary = read(&data[..], |r| requests.push(r)).unwrap();
+        assert_eq!(
+            requests.iter().map(|r| r.slot).collect::<Vec<_>>(),
+            [0, 1, 0, 0, 0, 0, 0]
+        );
+        assert_eq!(requests[1].size, 55);
+        assert_eq!(requests[5].operation, Operation::Aligned { log2_alignment: 5 });
+        assert_eq!(summary.slots, 2);
+        assert_eq!(summary.failures, 1);
+        assert_eq!(summary.remote_frees, 1);
+        assert_eq!(summary.peak_bytes, 76);
+        assert_eq!(summary.live_bytes, 55);
+    }
+
+    #[test]
+    fn rejects_inconsistent_lifetimes_and_sizes() {
+        let allocate = event(0, 64, 17, 0);
+        let free = event(4, 64, 0, 0);
+        for events in [
+            vec![free],
+            vec![allocate, allocate],
+            vec![allocate, free, free],
+            vec![event(3, 128, 1, 64)],
+            vec![event(3, 0, 1, 64)],
+            vec![allocate, event(0, 96, 1, 0), event(3, 96, 1, 64)],
+            vec![event(1, 64, u64::MAX, 2)],
+            vec![event(2, 64, 4, 3)],
+            vec![event(2, 64, 4, 128)],
+            vec![event(0, u64::MAX, 2, 0)],
+            vec![event(4, 0, 0, 0)],
+            vec![event(5, 7, 0, 0)],
+        ] {
+            assert!(read(&trace(&events)[..], |_| {}).is_err(), "{events:?}");
+        }
+    }
+
+    #[test]
+    fn requires_a_complete_stream() {
+        let mut data = trace(&[event(0, 64, 1, 0)]);
+        for length in 0..data.len() {
+            assert!(read(&data[..length], |_| {}).is_err());
+        }
+        for (byte, value) in [(44, 99), (45, 255), (47, 1)] {
+            let mut bad = event(0, 64, 1, 0);
+            bad[byte] = value;
+            assert!(read(&trace(&[event(5, 0, 0, 0), bad])[..], |_| {}).is_err());
+        }
+        let mut bad = event(0, 64, 1, 0);
+        bad[..8].fill(0);
+        assert!(read(&trace(&[event(5, 0, 0, 0), bad])[..], |_| {}).is_err());
+        data.push(0);
+        assert!(read(&data[..], |_| {}).is_err());
+    }
+}

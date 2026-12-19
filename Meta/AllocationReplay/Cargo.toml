@@ -1,0 +1,11 @@
+[package]
+name = "allocation_replay"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+
+[lints]
+workspace = true
