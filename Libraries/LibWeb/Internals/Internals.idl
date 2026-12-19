@@ -361,6 +361,7 @@ interface Internals {
     boolean canvasHasUnpresentedContent(HTMLCanvasElement canvas);
     [ImplementedIn=Rust] undefined crashRemoteFrameProcesses();
     [ImplementedIn=Rust] long webContentProcessId();
+    [ImplementedIn=Rust] boolean isWindowInThisProcess(WindowProxy window);
     // The URLs of the documents this process has not collected yet, whether or not they are still displayed.
     sequence<USVString> documentsInThisProcess();
     // Whether the object lives in the realm of a window whose document has been destroyed, which the object keeps alive.

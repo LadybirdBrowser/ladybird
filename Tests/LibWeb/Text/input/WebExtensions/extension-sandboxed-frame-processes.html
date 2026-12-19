@@ -48,7 +48,7 @@
             frame.src = `moz-extension://${uuid}/processes.html`;
             document.body.append(frame);
             const sandboxProcess = await ready;
-            println(`The frame has a process of its own: ${sandboxProcess !== internals.webContentProcessId()}`);
+            println(`The frame has a process of its own: ${!internals.isWindowInThisProcess(frame.contentWindow)}`);
             // NB: The documents that the frame's document makes stay with it.
             if (escape) println(internals.dumpSiteIsolationProcessTree().trimEnd());
 
@@ -58,7 +58,7 @@
                 const blank = action === "blank" ? nextMessage() : null;
                 frame.contentWindow.postMessage({ action, url }, "*");
                 if (blank)
-                    println(`blank: starts in the sandboxed frame's process: ${(await blank) === sandboxProcess}`);
+                    println(`blank: starts in the sandboxed frame's process: ${await blank}`);
                 await check(server, action, sandboxProcess);
                 if (next) await check(server, `${action}-next`, sandboxProcess);
             }

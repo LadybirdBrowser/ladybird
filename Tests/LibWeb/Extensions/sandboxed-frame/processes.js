@@ -3,7 +3,7 @@ addEventListener("message", event => {
     const { action, url } = event.data;
     if (action === "blank") {
         const popup = window.open("about:blank");
-        parent.postMessage(popup.internals.webContentProcessId(), "*");
+        parent.postMessage(internals.isWindowInThisProcess(popup), "*");
         popup.location.href = url;
     } else if (action === "link") {
         const link = document.createElement("a");
