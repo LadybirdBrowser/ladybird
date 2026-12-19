@@ -25,7 +25,6 @@ use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeType;
 use crate::dom::node_ref::NodeRef;
-use crate::dom::strings::units_equal_ascii;
 use crate::dom::top_layer;
 use crate::html::input_shadow_tree;
 use crate::html::input_state::{self, INPUT_FACT_HAS_SELECTABLE_TEXT, INPUT_FACT_IS_SINGLE_LINE};
@@ -51,17 +50,12 @@ pub const ELEMENT_FACTS_BACKING_PSEUDO_KIND: u8 = 1 << 3;
 pub const ELEMENT_FACTS_ALL: u8 =
     ELEMENT_FACTS_ADJUSTMENT | ELEMENT_FACTS_CONSTRUCTION | ELEMENT_FACTS_BOX_KIND | ELEMENT_FACTS_BACKING_PSEUDO_KIND;
 
-fn is_named(main_thread: &MainThread<'_>, element: NodeRef, namespace: &str, local_name: &str) -> bool {
-    let element = element.read(main_thread).as_element().expect("the node is an element");
-    element
-        .namespace()
-        .is_some_and(|candidate| units_equal_ascii(candidate.units(), namespace))
-        && units_equal_ascii(element.local_name().units(), local_name)
-}
-
-fn has_local_name(main_thread: &MainThread<'_>, element: NodeRef, local_name: &str) -> bool {
-    let element = element.read(main_thread).as_element().expect("the node is an element");
-    units_equal_ascii(element.local_name().units(), local_name)
+fn is_named(element: NodeRef, namespace: usize, local_name: usize) -> bool {
+    let name = element.element_core().expect("the node is an element").qualified_name();
+    name.local_name().raw_identity() == local_name
+        && name
+            .namespace()
+            .is_some_and(|candidate| candidate.raw_identity() == namespace)
 }
 
 /// Whether `element`, an HTML element, has an attribute whose qualified name is `name`, which is in ASCII lowercase,
@@ -79,7 +73,9 @@ fn is_document_element(element: NodeRef) -> bool {
 
 /// Whether `element` is a noscript element that gets no box, as scripting is enabled for its document.
 fn is_noscript_without_box(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
-    has_local_name(main_thread, element, "noscript") && !hooks::scripting_is_disabled(main_thread, element.document())
+    let name = element.element_core().expect("the node is an element").qualified_name();
+    name.local_name().raw_identity() == ak::fly_string_raw!("noscript")
+        && !hooks::scripting_is_disabled(main_thread, element.document())
 }
 
 /// The box `element` asks layout for.
@@ -133,6 +129,9 @@ fn is_svg_resource_element(element: NodeRef) -> bool {
 
 /// The box-type adjustment facts that hang on the element itself or on where it stands.
 fn open_box_type_adjustment_facts(main_thread: &mut MainThread<'_>, element: NodeRef) -> u32 {
+    const HTML: usize = ak::utf16_constant_fly_string_raw(HTML_NAMESPACE).unwrap();
+    const SVG: usize = ak::utf16_constant_fly_string_raw(SVG_NAMESPACE).unwrap();
+
     let mut facts = 0;
     let mut set = |condition: bool, fact: u32| {
         if condition {
@@ -160,14 +159,14 @@ fn open_box_type_adjustment_facts(main_thread: &mut MainThread<'_>, element: Nod
         );
     }
 
-    if is_named(main_thread, element, SVG_NAMESPACE, "svg") {
+    if is_named(element, SVG, ak::fly_string_raw!("svg")) {
         let mut is_outermost_svg_element = true;
         let mut ancestor = element.parent().filter(|parent| parent.is_element());
         while let Some(candidate) = ancestor {
-            if is_named(main_thread, candidate, SVG_NAMESPACE, "foreignObject") {
+            if is_named(candidate, SVG, ak::fly_string_raw!("foreignObject")) {
                 break;
             }
-            if is_named(main_thread, candidate, SVG_NAMESPACE, "svg") {
+            if is_named(candidate, SVG, ak::fly_string_raw!("svg")) {
                 is_outermost_svg_element = false;
                 break;
             }
@@ -182,20 +181,20 @@ fn open_box_type_adjustment_facts(main_thread: &mut MainThread<'_>, element: Nod
         set(is_outermost_svg_element, adjustment::DISALLOW_DISPLAY_CONTENTS);
     }
 
-    if is_named(main_thread, element, SVG_NAMESPACE, "symbol")
+    if is_named(element, SVG, ak::fly_string_raw!("symbol"))
         && let Some(host) = element
             .parent()
             .filter(|parent| parent.is_shadow_root())
             .and_then(NodeRef::host)
     {
         set(
-            is_named(main_thread, host, SVG_NAMESPACE, "use"),
+            is_named(host, SVG, ak::fly_string_raw!("use")),
             adjustment::FORCE_SYMBOL_DISPLAY_INLINE,
         );
     }
 
     set(
-        is_named(main_thread, element, HTML_NAMESPACE, "audio")
+        is_named(element, HTML, ak::fly_string_raw!("audio"))
             && !has_attribute(main_thread, element, ak::fly_string_raw!("controls")),
         adjustment::HIDE_AUDIO_WITHOUT_CONTROLS,
     );
