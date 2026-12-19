@@ -1,0 +1,33 @@
+Ladybird serves a sandboxed document of an extension’s own page every
+file of that extension, to style sheets, scripts, images, fetch() and
+XMLHttpRequest alike, and gives the document no extension API. Other
+documents with an opaque origin, such as a sandboxed srcdoc frame inside
+an extension page or a data frame in a web page, get only the files that
+web_accessible_resources names.
+
+In Firefox 162.0.1, a sandboxed frame of an extension page loaded the
+extension’s private style sheet, script and image, had no extension
+API, and was refused the private file by fetch() and XMLHttpRequest,
+which are cross-origin requests there. In Chromium 149.0.7827.55, the
+same frame loaded all of them, fetch() and XMLHttpRequest included, and
+had the extension API. Both refused the private files to a sandboxed
+srcdoc frame inside an extension page, to another extension’s sandboxed
+page, and to a web page’s srcdoc and data frames. So, Ladybird matches
+both for the frame’s own subresources, Chromium for fetch() and
+XMLHttpRequest, and Firefox for the API.
+
+From reading its source only: Chromium allows such a request in
+url_request_util::AllowCrossRendererResourceLoad(), when the initiator
+is an opaque origin with the extension’s origin as its precursor and the
+requesting process may host that extension.
+
+The process that hosts those sandboxed documents takes a srcdoc or data
+document only when the extension’s page, or a document that the process
+already hosts, started its navigation. A document that a page embedding
+the extension’s page navigated one of its frames to goes with that
+page’s documents instead. From reading their source only: Chromium’s
+RenderFrameHostManager::DetermineSiteInstanceForURL() places a
+subframe’s data document by the SiteInstance of the document that
+started the navigation, when CanUseSourceSiteInstance() allows it. And
+Firefox’s IsolationOptionsForNavigation() in ProcessIsolation.cpp places
+a document with a null principal by its precursor principal.
