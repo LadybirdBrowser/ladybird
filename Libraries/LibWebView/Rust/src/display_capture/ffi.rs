@@ -12,6 +12,7 @@ use std::ffi::c_void;
 use crate::ffi_bytes::FfiBytes;
 use crate::rust_panic::abort_on_panic;
 
+use super::chosen_sources::ChosenSources;
 use super::{
     AskingDocument, Choice, Command, Denial, DisplayCapture, DocumentId, Request, SelectionFailure, Source,
     SourcePicker, SurfaceKind, SurfaceKinds,
@@ -152,6 +153,8 @@ pub struct FfiDisplayCaptureEvent {
     pub surface_kind: FfiDisplayCaptureSurfaceKind,
     pub label: FfiBytes,
     pub selection_failure: FfiDisplayCaptureSelectionFailure,
+    /// Whether the choice names a source of the platform, which a synthetic source is not.
+    pub has_native_handle: bool,
     pub native_handle: u64,
 }
 
@@ -167,10 +170,11 @@ pub enum FfiDisplayCaptureCommandKind {
     Grant,
     Deny,
     TabSharingChanged,
+    ReleaseChosenSource,
 }
 
 /// A command, see display_capture::Command, with the fields that its kind has, and 0, false or no bytes in the others.
-/// The label is lent for the call that the command is handed to.
+/// The label and the platform payload are lent for the call that the command is handed to.
 #[repr(C)]
 pub struct FfiDisplayCaptureCommand {
     pub kind: FfiDisplayCaptureCommandKind,
@@ -188,8 +192,9 @@ pub struct FfiDisplayCaptureCommand {
     pub show_cursor: bool,
     pub surface_kind: FfiDisplayCaptureSurfaceKind,
     pub denial: FfiDisplayCaptureDenial,
-    pub native_handle: u64,
     pub label: FfiBytes,
+    /// What the platform makes of the source that the user chose, which the renderer's server is handed.
+    pub platform_payload: FfiBytes,
 }
 
 impl FfiDisplayCaptureCommand {
@@ -208,12 +213,12 @@ impl FfiDisplayCaptureCommand {
             show_cursor: false,
             surface_kind: FfiDisplayCaptureSurfaceKind::Monitor,
             denial: FfiDisplayCaptureDenial::Failed,
-            native_handle: 0,
             label: FfiBytes::from_slice(&[]),
+            platform_payload: FfiBytes::from_slice(&[]),
         }
     }
 
-    fn from_command(command: &Command) -> Self {
+    fn from_command(command: &Command, platform_payload: &[u8]) -> Self {
         use FfiDisplayCaptureCommandKind as Kind;
         match *command {
             Command::StartSelection {
@@ -259,14 +264,14 @@ impl FfiDisplayCaptureCommand {
                 renderer,
                 session,
                 kind,
-                native_handle,
                 ref label,
+                ..
             } => Self {
                 renderer,
                 session,
                 surface_kind: kind.into(),
-                native_handle,
                 label: FfiBytes::from_slice(label.as_bytes()),
+                platform_payload: FfiBytes::from_slice(platform_payload),
                 ..Self::new(Kind::UseChosenSource)
             },
             Command::EndSession { renderer, session } => Self {
@@ -306,6 +311,10 @@ impl FfiDisplayCaptureCommand {
                 tab,
                 ..Self::new(Kind::TabSharingChanged)
             },
+            Command::ReleaseChosenSource { session } => Self {
+                session,
+                ..Self::new(Kind::ReleaseChosenSource)
+            },
         }
     }
 }
@@ -315,19 +324,57 @@ type OnSharedSource =
     unsafe extern "C" fn(ctx: *mut c_void, session: u64, kind: FfiDisplayCaptureSurfaceKind, label: FfiBytes);
 type OnSession = unsafe extern "C" fn(ctx: *mut c_void, session: u64);
 
-/// # Safety
-/// `on_command` must be safe to call with `ctx`, and copies the label of a command if it keeps it.
-unsafe fn report_commands(commands: &[Command], ctx: *mut c_void, on_command: OnCommand) {
-    for command in commands {
-        let ffi_command = FfiDisplayCaptureCommand::from_command(command);
-        // SAFETY: The caller says so.
-        unsafe { on_command(ctx, &ffi_command) };
+/// The state machine, and what the platform has Hub keep of the sources that it hands to servers.
+#[derive(Default)]
+pub struct FfiDisplayCapture {
+    machine: DisplayCapture,
+    chosen_sources: ChosenSources,
+}
+
+impl FfiDisplayCapture {
+    /// Hands the commands over in order, each chosen source with the payload that the platform makes of it. A source
+    /// that cannot be handed over fails its selection instead.
+    ///
+    /// # Safety
+    /// `on_command` must be safe to call with `ctx`, and copies the label and the payload of a command if it keeps
+    /// them.
+    unsafe fn report(&mut self, commands: Vec<Command>, ctx: *mut c_void, on_command: OnCommand) {
+        for command in commands {
+            let platform_payload = match command {
+                Command::UseChosenSource {
+                    renderer,
+                    session,
+                    kind,
+                    native_handle: Some(native_handle),
+                    ..
+                } => match self.chosen_sources.prepare(session, kind, native_handle) {
+                    Ok(platform_payload) => platform_payload,
+                    Err(error) => {
+                        eprintln!("Unable to hand over the display that the user chose: {error}");
+                        let commands = self
+                            .machine
+                            .selection_failed(renderer, session, SelectionFailure::Failed);
+                        // SAFETY: The caller says so.
+                        unsafe { self.report(commands, ctx, on_command) };
+                        continue;
+                    }
+                },
+                Command::ReleaseChosenSource { session } => {
+                    self.chosen_sources.release(session);
+                    Vec::new()
+                }
+                _ => Vec::new(),
+            };
+            let ffi_command = FfiDisplayCaptureCommand::from_command(&command, &platform_payload);
+            // SAFETY: The caller says so.
+            unsafe { on_command(ctx, &ffi_command) };
+        }
     }
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn display_capture_create() -> *mut DisplayCapture {
-    abort_on_panic(|| Box::into_raw(Box::new(DisplayCapture::new())))
+pub extern "C" fn display_capture_create() -> *mut FfiDisplayCapture {
+    abort_on_panic(|| Box::into_raw(Box::new(FfiDisplayCapture::default())))
 }
 
 /// Returns false, making no command, if the renderer asked for what no renderer that follows the protocol asks for.
@@ -336,7 +383,7 @@ pub extern "C" fn display_capture_create() -> *mut DisplayCapture {
 /// `on_command` must be safe to call with `ctx`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn display_capture_request(
-    machine: &mut DisplayCapture,
+    display_capture: &mut FfiDisplayCapture,
     request: &FfiDisplayCaptureRequest,
     ctx: *mut c_void,
     on_command: OnCommand,
@@ -365,11 +412,11 @@ pub unsafe extern "C" fn display_capture_request(
             show_cursor: request.show_cursor,
             picker: request.picker.into(),
         };
-        let Ok(commands) = machine.request(request) else {
+        let Ok(commands) = display_capture.machine.request(request) else {
             return false;
         };
         // SAFETY: The caller says so.
-        unsafe { report_commands(&commands, ctx, on_command) };
+        unsafe { display_capture.report(commands, ctx, on_command) };
         true
     })
 }
@@ -378,13 +425,14 @@ pub unsafe extern "C" fn display_capture_request(
 /// The label of the event must lend its bytes for the call, and `on_command` must be safe to call with `ctx`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn display_capture_handle_event(
-    machine: &mut DisplayCapture,
+    display_capture: &mut FfiDisplayCapture,
     event: &FfiDisplayCaptureEvent,
     ctx: *mut c_void,
     on_command: OnCommand,
 ) {
     abort_on_panic(|| {
         use FfiDisplayCaptureEventKind as Kind;
+        let machine = &mut display_capture.machine;
         // SAFETY: The caller lends the bytes.
         let label = || unsafe { event.label.to_string_lossy() };
         let commands = match event.kind {
@@ -414,14 +462,14 @@ pub unsafe extern "C" fn display_capture_handle_event(
                 event.session,
                 Choice {
                     kind: event.surface_kind.into(),
-                    native_handle: event.native_handle,
+                    native_handle: event.has_native_handle.then_some(event.native_handle),
                     label: label(),
                 },
             ),
             Kind::ChoiceCancelled => machine.choice_cancelled(event.tab, event.session),
         };
         // SAFETY: The caller says so.
-        unsafe { report_commands(&commands, ctx, on_command) };
+        unsafe { display_capture.report(commands, ctx, on_command) };
     });
 }
 
@@ -431,13 +479,13 @@ pub unsafe extern "C" fn display_capture_handle_event(
 /// `on_source` must be safe to call with `ctx`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn display_capture_for_each_source_shared_by(
-    machine: &DisplayCapture,
+    display_capture: &FfiDisplayCapture,
     tab: u64,
     ctx: *mut c_void,
     on_source: OnSharedSource,
 ) {
     abort_on_panic(|| {
-        for (session, source) in machine.shared_by(tab) {
+        for (session, source) in display_capture.machine.shared_by(tab) {
             let label = FfiBytes::from_slice(source.label.as_bytes());
             // SAFETY: The caller says so, and the label outlives the call.
             unsafe { on_source(ctx, session, source.kind.into(), label) };
@@ -449,14 +497,14 @@ pub unsafe extern "C" fn display_capture_for_each_source_shared_by(
 /// `on_session` must be safe to call with `ctx`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn display_capture_for_each_live_session_of_page(
-    machine: &DisplayCapture,
+    display_capture: &FfiDisplayCapture,
     renderer: u64,
     page: u64,
     ctx: *mut c_void,
     on_session: OnSession,
 ) {
     abort_on_panic(|| {
-        for session in machine.live_sessions_of_page(renderer, page) {
+        for session in display_capture.machine.live_sessions_of_page(renderer, page) {
             // SAFETY: The caller says so.
             unsafe { on_session(ctx, session) };
         }

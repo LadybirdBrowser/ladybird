@@ -19,7 +19,7 @@ namespace WebView {
 
 namespace FFI {
 
-struct DisplayCapture;
+struct FfiDisplayCapture;
 struct FfiDisplayCaptureEvent;
 
 }
@@ -74,7 +74,7 @@ private:
     void handle(FFI::FfiDisplayCaptureEvent const&);
     void carry_out(Vector<DisplayCaptureCommand> const&);
 
-    FFI::DisplayCapture& m_machine;
+    FFI::FfiDisplayCapture& m_machine;
 };
 
 }

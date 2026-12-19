@@ -63,7 +63,7 @@ fn request_through_browser_picker(
 fn chosen_window() -> Choice {
     Choice {
         kind: SurfaceKind::Window,
-        native_handle: 0x1234,
+        native_handle: Some(0x1234),
         label: "Notes".to_string(),
     }
 }
@@ -73,9 +73,13 @@ fn use_chosen_window(renderer: u64, session: u64) -> Command {
         renderer,
         session,
         kind: SurfaceKind::Window,
-        native_handle: 0x1234,
+        native_handle: Some(0x1234),
         label: "Notes".to_string(),
     }
+}
+
+fn release_chosen_source(session: u64) -> Command {
+    Command::ReleaseChosenSource { session }
 }
 
 fn monitor() -> Source {
@@ -1044,7 +1048,10 @@ fn a_chosen_source_given_up_on_before_the_server_answers_is_cancelled_as_a_selec
     assert!(machine.is_selecting());
     assert_eq!(
         machine.selection_failed(RENDERER, 1, SelectionFailure::CancelledByHub),
-        vec![deny(RENDERER, PAGE, 2, Denial::CancelledByUser)]
+        vec![
+            deny(RENDERER, PAGE, 2, Denial::CancelledByUser),
+            release_chosen_source(1)
+        ]
     );
 
     // A server that took it before it heard of the cancellation has it ended.
@@ -1085,7 +1092,7 @@ fn a_server_that_fails_to_take_a_chosen_source_denies_the_request_for_its_reason
     machine.choice_made(TAB, 1, chosen_window());
     assert_eq!(
         machine.selection_failed(RENDERER, 1, SelectionFailure::NotAvailable),
-        vec![deny(RENDERER, PAGE, 6, Denial::NotAvailable)]
+        vec![deny(RENDERER, PAGE, 6, Denial::NotAvailable), release_chosen_source(1)]
     );
     assert!(!machine.is_selecting());
 
@@ -1101,7 +1108,7 @@ fn a_server_that_fails_to_take_a_chosen_source_denies_the_request_for_its_reason
     machine.choice_made(TAB, 2, chosen_window());
     assert_eq!(
         machine.server_gone(RENDERER),
-        vec![deny(RENDERER, PAGE, 7, Denial::Failed)]
+        vec![deny(RENDERER, PAGE, 7, Denial::Failed), release_chosen_source(2)]
     );
     assert!(!machine.is_selecting());
 }
@@ -1130,7 +1137,7 @@ fn a_server_that_takes_another_kind_of_source_than_was_chosen_is_never_granted()
     );
     assert!(!machine.is_selecting());
     assert_eq!(shared_by(&machine, TAB), vec![]);
-    assert_eq!(machine.session_ended(RENDERER, 1), vec![]);
+    assert_eq!(machine.session_ended(RENDERER, 1), vec![release_chosen_source(1)]);
 }
 
 #[test]
@@ -1162,4 +1169,93 @@ fn a_stop_while_choosing_ends_the_live_sessions_of_the_tab_too() {
         ]
     );
     assert!(!machine.is_selecting());
+}
+
+/// A machine whose renderer's server was handed the window that the user chose for session 1.
+fn machine_handing_over_a_chosen_window(request_id: u64) -> DisplayCapture {
+    let mut machine = DisplayCapture::new();
+    machine
+        .request(request_through_browser_picker(
+            RENDERER,
+            PAGE,
+            request_id,
+            Some(document(DOCUMENT, TAB)),
+        ))
+        .unwrap();
+    assert_eq!(
+        machine.choice_made(TAB, 1, chosen_window()),
+        vec![use_chosen_window(RENDERER, 1)]
+    );
+    machine
+}
+
+#[test]
+fn a_chosen_source_is_released_once_hub_forgets_its_session() {
+    // The server fails to take the source.
+    let mut machine = machine_handing_over_a_chosen_window(1);
+    assert_eq!(
+        machine.selection_failed(RENDERER, 1, SelectionFailure::Failed),
+        vec![deny(RENDERER, PAGE, 1, Denial::Failed), release_chosen_source(1)]
+    );
+
+    // The server takes the source, and ends the session later.
+    let mut machine = machine_handing_over_a_chosen_window(2);
+    machine.source_selected(RENDERER, 1, window());
+    assert_eq!(
+        machine.session_ended(RENDERER, 1),
+        vec![Command::TabSharingChanged { tab: TAB }, release_chosen_source(1)]
+    );
+
+    // The user stops the sharing, which the server confirms.
+    let mut machine = machine_handing_over_a_chosen_window(3);
+    machine.source_selected(RENDERER, 1, window());
+    assert!(!machine.stop(TAB).contains(&release_chosen_source(1)));
+    assert_eq!(machine.session_ended(RENDERER, 1), vec![release_chosen_source(1)]);
+
+    // The server goes away while it takes the source, and while it captures it.
+    let mut machine = machine_handing_over_a_chosen_window(4);
+    assert_eq!(
+        machine.server_gone(RENDERER),
+        vec![deny(RENDERER, PAGE, 4, Denial::Failed), release_chosen_source(1)]
+    );
+    let mut machine = machine_handing_over_a_chosen_window(5);
+    machine.source_selected(RENDERER, 1, window());
+    assert_eq!(
+        machine.server_gone(RENDERER),
+        vec![Command::TabSharingChanged { tab: TAB }, release_chosen_source(1)]
+    );
+
+    // Hub gives up on the source before the server answers, and the server answers either way.
+    let mut machine = machine_handing_over_a_chosen_window(6);
+    assert!(!machine.tab_closed(TAB).contains(&release_chosen_source(1)));
+    assert_eq!(
+        machine.selection_failed(RENDERER, 1, SelectionFailure::CancelledByHub),
+        vec![deny(RENDERER, PAGE, 6, Denial::Failed), release_chosen_source(1)]
+    );
+    let mut machine = machine_handing_over_a_chosen_window(7);
+    machine.tab_closed(TAB);
+    assert!(
+        !machine
+            .source_selected(RENDERER, 1, window())
+            .contains(&release_chosen_source(1))
+    );
+    assert_eq!(machine.session_ended(RENDERER, 1), vec![release_chosen_source(1)]);
+
+    // The renderer did not start capturing the source, and the server confirms that Hub ended the session.
+    let mut machine = machine_handing_over_a_chosen_window(8);
+    machine.source_selected(RENDERER, 1, window());
+    assert!(
+        !machine
+            .start_failed(RENDERER, PAGE, 1)
+            .contains(&release_chosen_source(1))
+    );
+    assert_eq!(machine.session_ended(RENDERER, 1), vec![release_chosen_source(1)]);
+
+    // A source that the server's own picker selected has nothing to release.
+    let mut machine = DisplayCapture::new();
+    let session = granted_session(&mut machine, 10, DOCUMENT, TAB);
+    assert_eq!(
+        machine.session_ended(RENDERER, session),
+        vec![Command::TabSharingChanged { tab: TAB }]
+    );
 }

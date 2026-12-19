@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/Endian.h>
 #include <LibWebCommon/PermissionsPolicy/PermissionsPolicy.h>
 #include <LibWebCommon/SecureContexts/AbstractOperations.h>
 #include <LibWebView/CanonicalDocument.h>
@@ -20,11 +19,12 @@
 
 namespace WebView {
 
-// A command of the state machine, with a copy of the label that the state machine lends only for the call that hands
-// the command over.
+// A command of the state machine, with copies of the label and the platform payload that the state machine lends only
+// for the call that hands the command over.
 struct DisplayCaptureCommand {
     FFI::FfiDisplayCaptureCommand ffi;
     String label;
+    ByteBuffer platform_payload;
 };
 
 using Commands = Vector<DisplayCaptureCommand>;
@@ -32,7 +32,8 @@ using Commands = Vector<DisplayCaptureCommand>;
 static void collect_command(void* commands, FFI::FfiDisplayCaptureCommand const* command)
 {
     auto label = String::from_utf8_with_replacement_character(StringView { command->label.data, command->label.length });
-    static_cast<Commands*>(commands)->append({ *command, move(label) });
+    auto platform_payload = MUST(ByteBuffer::copy(command->platform_payload.data, command->platform_payload.length));
+    static_cast<Commands*>(commands)->append({ *command, move(label), move(platform_payload) });
 }
 
 static FFI::FfiDisplayCaptureEvent event_of_kind(FFI::FfiDisplayCaptureEventKind kind)
@@ -194,16 +195,6 @@ static FFI::FfiDisplayCaptureSourcePicker source_picker_for(WebContentPage& page
 #endif
 }
 
-// The server's backend reads the handle of a chosen source as eight bytes, least significant first. A synthetic source
-// is no source of the platform, and needs none.
-static ByteBuffer platform_payload_of_chosen_source(u64 native_handle)
-{
-    if (screen_capture_server_uses_synthetic_sources())
-        return {};
-    LittleEndian<u64> handle = native_handle;
-    return MUST(ByteBuffer::copy(&handle, sizeof(handle)));
-}
-
 void DisplayCaptureManager::did_request_display_capture(WebContentPage& page, u64 request_id, Web::HTML::CrossProcessId document_id, ScreenCapture::SelectionOptions options, bool show_cursor)
 {
     auto& renderer = page.client();
@@ -240,6 +231,8 @@ void DisplayCaptureManager::display_capture_choice_answered(u64 view_id, u64 cho
     if (choice.has_value()) {
         auto label = choice->label.bytes();
         event.surface_kind = ffi_surface_kind(choice->kind);
+        // NB: A synthetic source is no source of the platform, and has no handle of it.
+        event.has_native_handle = !screen_capture_server_uses_synthetic_sources();
         event.native_handle = choice->native_handle;
         event.label = { label.data(), label.size() };
     }
@@ -397,7 +390,7 @@ void DisplayCaptureManager::carry_out(Commands const& commands)
             ScreenCapture::ChosenSource source {
                 .kind = surface_kind(command.surface_kind),
                 .label = collected_command.label,
-                .platform_payload = platform_payload_of_chosen_source(command.native_handle),
+                .platform_payload = collected_command.platform_payload,
             };
             if (auto result = renderer->use_chosen_display_capture_source(command.session, move(source)); result.is_error()) {
                 warnln("Unable to hand a ScreenCaptureServer the display that the user chose: {}", result.error());
@@ -428,6 +421,9 @@ void DisplayCaptureManager::carry_out(Commands const& commands)
         case FFI::FfiDisplayCaptureCommandKind::TabSharingChanged:
             if (auto tab_view = ViewImplementation::find_view_by_id(command.tab); tab_view.has_value())
                 tab_view->update_display_sharing({});
+            break;
+        // NB: The state machine's side of the C ABI let go of what it keeps for the source as it handed this over.
+        case FFI::FfiDisplayCaptureCommandKind::ReleaseChosenSource:
             break;
         }
     }
