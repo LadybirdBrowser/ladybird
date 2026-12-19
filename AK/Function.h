@@ -79,7 +79,7 @@ class Function<Out(In...)> {
     AK_MAKE_NONCOPYABLE(Function);
 
 public:
-    AK_ALLOC_WITH_KMALLOC;
+    AK_ALLOC_WITH_KMALLOC_PARTITION(HeapPartition::Callable);
 
     using FunctionType = Out(In...);
     using ReturnType = Out;
@@ -183,7 +183,7 @@ public:
 
 private:
     class CallableWrapperBase {
-        AK_ALLOC_WITH_KMALLOC;
+        AK_ALLOC_WITH_KMALLOC_PARTITION(HeapPartition::Callable);
 
     public:
         virtual ~CallableWrapperBase() = default;

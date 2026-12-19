@@ -9,6 +9,11 @@
 #include <AK/ByteBuffer.h>
 #include <AK/FixedArray.h>
 #include <AK/Function.h>
+#include <AK/JsonValue.h>
+#include <AK/String.h>
+#include <AK/Utf16FlyString.h>
+#include <AK/Utf16String.h>
+#include <AK/Utf16StringData.h>
 #include <AK/Vector.h>
 #include <AK/kmalloc.h>
 
@@ -29,6 +34,18 @@ static_assert(AK::ArrayHeapPartition<Array<Record*, 2> const> == HeapPartition::
 static_assert(AK::ArrayHeapPartition<Record> == HeapPartition::Container);
 static_assert(AK::ArrayHeapPartition<Function<void()>> == HeapPartition::Callable);
 static_assert(AK::ArrayHeapPartition<void (*)(Record*)> == HeapPartition::Callable);
+static_assert(Function<void()>::kmalloc_partition() == HeapPartition::Callable);
+static_assert(ByteBuffer::kmalloc_partition() == HeapPartition::Container);
+static_assert(Vector<u8, 64>::kmalloc_partition() == HeapPartition::Container);
+static_assert(Vector<u8>::kmalloc_partition() == HeapPartition::General);
+static_assert(JsonValue::kmalloc_partition() == HeapPartition::Container);
+static_assert(Optional<Record>::kmalloc_partition() == HeapPartition::Container);
+static_assert(Array<u8, 4096>::kmalloc_partition() == HeapPartition::Buffer);
+// These handles can store either a tagged pointer or short inline text.
+static_assert(String::kmalloc_partition() == HeapPartition::Container);
+static_assert(Utf16String::kmalloc_partition() == HeapPartition::Container);
+static_assert(Utf16FlyString::kmalloc_partition() == HeapPartition::Container);
+static_assert(AK::Detail::Utf16StringData::kmalloc_partition() == HeapPartition::String);
 
 }
 

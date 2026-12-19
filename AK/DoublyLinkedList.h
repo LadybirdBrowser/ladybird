@@ -42,7 +42,7 @@ template<typename T, size_t node_cache_size>
 class DoublyLinkedList {
 private:
     struct Node {
-        AK_ALLOC_WITH_KMALLOC;
+        AK_ALLOC_WITH_KMALLOC_PARTITION(HeapPartition::Container);
 
         template<typename... Args>
         requires(IsConstructible<T, Args...>)

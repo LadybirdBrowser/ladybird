@@ -20,7 +20,7 @@ namespace Detail {
 template<size_t inline_capacity>
 class ByteBuffer {
 public:
-    AK_ALLOC_WITH_KMALLOC;
+    AK_ALLOC_WITH_KMALLOC_PARTITION(HeapPartition::Container);
 
     ByteBuffer() = default;
 

@@ -100,7 +100,7 @@ public:
 
 private:
     struct QueueSegment {
-        AK_ALLOC_WITH_KMALLOC;
+        AK_ALLOC_WITH_KMALLOC_PARTITION(HeapPartition::Container);
 
         Vector<T, segment_size> data;
         IntrusiveListNode<QueueSegment> node;

@@ -29,7 +29,7 @@ struct EmptyArrayStorage {
 
 template<typename T, size_t Size>
 struct Array {
-    AK_ALLOC_WITH_KMALLOC;
+    AK_ALLOC_WITH_KMALLOC_PARTITION(ArrayHeapPartition<T>);
 
     using ValueType = T;
 

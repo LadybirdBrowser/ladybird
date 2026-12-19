@@ -19,7 +19,7 @@ class [[nodiscard]] Utf16FlyString {
     AK_MAKE_DEFAULT_COPYABLE(Utf16FlyString);
 
 public:
-    AK_ALLOC_WITH_KMALLOC;
+    AK_ALLOC_WITH_KMALLOC_PARTITION(HeapPartition::Container);
 
     constexpr Utf16FlyString() = default;
     ALWAYS_INLINE ~Utf16FlyString() = default;
