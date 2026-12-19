@@ -41,11 +41,8 @@ public:
     // How far into a block its first cell is.
     static size_t cells_offset();
 
-    // Whether the incremental sweep has yet to sweep the block, or is
-    // sweeping it right now. Cells allocated in such a block during the
-    // sweep must be marked so that the sweep keeps them.
+    // Whether the incremental sweep has yet to sweep the block.
     bool is_pending_sweep() const;
-    bool is_being_swept() const;
 
     // How many cells of the block are allocated. The cells of a run that an allocator took from the block to hand out
     // count as allocated too, see CellAllocator::LocalFreeCells.

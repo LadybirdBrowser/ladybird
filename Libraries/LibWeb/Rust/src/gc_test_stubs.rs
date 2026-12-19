@@ -13,6 +13,12 @@ use core::ffi::c_void;
 use libgc_api::capi::{GCMarker, GCVisitor, GCWeakImpl};
 use libgc_api::layout::WEAK_IMPL_POINTER_OFFSET;
 
+// Stores in the unit tests are into a test arena outside LibGC's heap region, so no card will be touched.
+#[unsafe(no_mangle)]
+static js_heap_region_base: usize = 0xffff_0000_0000_0000;
+#[unsafe(no_mangle)]
+static mut gc_card_table: *mut u8 = core::ptr::null_mut();
+
 std::thread_local! {
     /// The cells the recording visitors of the thread were handed, in order.
     static VISITED: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };

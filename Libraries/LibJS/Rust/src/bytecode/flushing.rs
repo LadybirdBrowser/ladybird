@@ -220,8 +220,8 @@ impl CodeFlushing {
 
     /// Starts a flush pass for the collection that is about to mark the live cells, if the VM flushes code now.
     pub fn begin_pass(&self, vm: &Vm) {
-        // NB: Only a collection uses up a forced flush; other markings (such as graph dumps) leave it for the next one.
-        if !vm.heap().is_marking_for_collection() {
+        // NB: Only a full collection sees every live cell and can use up a forced flush.
+        if !vm.heap().is_marking_for_full_collection() {
             return;
         }
         // NB: The candidates are not traced, so none may outlive the collection that found them, flush pass or not.

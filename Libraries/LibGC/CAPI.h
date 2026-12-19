@@ -58,6 +58,7 @@ enum {
 enum {
     GC_COLLECTION_TYPE_COLLECT_GARBAGE = 0,
     GC_COLLECTION_TYPE_COLLECT_EVERYTHING = 1,
+    GC_COLLECTION_TYPE_COLLECT_YOUNG_GARBAGE = 2,
 };
 
 // Mirrors GC::CellTypeInfo. visit_edges is required; every other function may be null.
@@ -108,6 +109,7 @@ typedef struct GCLayout {
     uint32_t identity_hash_state_offset;
     uint8_t identity_hash_hashed;
     uint8_t identity_hash_moved;
+    uint8_t card_shift;
 } GCLayout;
 
 // The caller passes the size of its GCLayout, which must match LibGC's, so that a mirror that drifted is caught before
@@ -117,6 +119,8 @@ GC_API void gc_get_layout(GCLayout*, size_t layout_size);
 // The base of the region all cells are allocated from, which NaN-boxed cell pointers are relative to. Reserves the
 // region on first use.
 GC_API uintptr_t gc_heap_region_base(void);
+// Stores into cells set the byte at the offset of the store in the heap region shifted right by card_shift.
+extern GC_API uint8_t* const gc_card_table;
 GC_API uintptr_t gc_primitive_storage_cage_base(void);
 // The size of the cage less one. The size is a power of two, and depends on the address space the cage is reserved in.
 GC_API uintptr_t gc_primitive_storage_cage_offset_mask(void);
@@ -134,8 +138,8 @@ GC_API void gc_heap_collect_garbage_without_scanning_the_stack(GCHeap*);
 GC_API bool gc_heap_moves_everything(void);
 // See Heap::set_moves_everything_for_testing().
 GC_API void gc_heap_set_moves_everything_for_testing(GCHeap*, bool);
-// Whether the heap gathers its roots and marks the live cells for a collection now, rather than for a graph dump.
-GC_API bool gc_heap_is_marking_for_collection(GCHeap const*);
+// Whether a full collection is marking all live cells, as code flushing needs.
+GC_API bool gc_heap_is_marking_for_full_collection(GCHeap const*);
 // Whether the collection that runs is there to give memory back to the system, for a process that is short of it.
 GC_API bool gc_heap_is_returning_memory_to_system(GCHeap const*);
 GC_API void gc_heap_defer_gc(GCHeap*);
@@ -179,6 +183,12 @@ GC_API void gc_allocator_set_traced_on_owner_thread_only(GCAllocator*);
 // may only be movable if everything that keeps its address without visiting it as a slot either pins it or forgets it
 // (see gc_cell_will_move()). It must be called before the allocator allocates a cell.
 GC_API void gc_allocator_set_movable(GCAllocator*);
+// Lets minor collections skip old cells of this allocator unless a store dirtied a card they overlap. Every store
+// that can add a cell edge must dirty the card of the store, or of the owner for a store outside the heap. For
+// storage cells whose only edges are a fully initialized array of NaN-boxed values through the end of the cell,
+// pass the byte offset of the first value, so only values on dirty cards are visited. Otherwise pass zero.
+// Call before allocating, and only for cells without an external_memory_size callback.
+GC_API void gc_allocator_set_has_write_barriers(GCAllocator*, uint32_t values_offset);
 // Makes the allocator hand out large cells, each of its own size, through gc_heap_allocate_large_storage_cell() only.
 // The cell size of its type info is then the smallest size of its cells. Each large cell takes blocks of its own, which
 // go back to the pool of the allocator's type once it dies, and never moves. It must be called before the allocator

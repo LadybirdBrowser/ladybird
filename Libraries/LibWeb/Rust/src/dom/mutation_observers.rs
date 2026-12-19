@@ -30,7 +30,7 @@ use core::cell::Cell;
 use core::ffi::c_void;
 
 use libgc_api::Trace;
-use libgc_api::member::write_barrier;
+use libgc_api::member::store_member;
 
 use super::hooks;
 use super::node::NodeCell;
@@ -130,8 +130,7 @@ impl MutationObserverMember {
 
     #[inline(always)]
     fn set(&self, compressed: u32) {
-        write_barrier(self.0.as_ptr(), compressed);
-        self.0.set(compressed);
+        store_member(&self.0, compressed);
     }
 }
 

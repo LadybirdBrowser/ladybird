@@ -61,6 +61,7 @@ pub struct GCWeakImpl {
 
 pub const GC_COLLECTION_TYPE_COLLECT_GARBAGE: i32 = 0;
 pub const GC_COLLECTION_TYPE_COLLECT_EVERYTHING: i32 = 1;
+pub const GC_COLLECTION_TYPE_COLLECT_YOUNG_GARBAGE: i32 = 2;
 
 pub const GC_RECORDED_SLOT_VALUE: c_int = 0;
 pub const GC_RECORDED_SLOT_CELL_POINTER: c_int = 1;
@@ -90,6 +91,7 @@ pub struct GCLayout {
     pub identity_hash_state_offset: u32,
     pub identity_hash_hashed: u8,
     pub identity_hash_moved: u8,
+    pub card_shift: u8,
 }
 
 /// The generation of the storage's table entry in the high 32 bits and the entry's index in the low 32 bits.
@@ -126,7 +128,7 @@ unsafe extern "C" {
     pub fn gc_heap_collect_garbage_without_scanning_the_stack(heap: &GCHeap);
     pub safe fn gc_heap_moves_everything() -> bool;
     pub safe fn gc_heap_set_moves_everything_for_testing(heap: &GCHeap, moves_everything: bool);
-    pub safe fn gc_heap_is_marking_for_collection(heap: &GCHeap) -> bool;
+    pub safe fn gc_heap_is_marking_for_full_collection(heap: &GCHeap) -> bool;
     pub safe fn gc_heap_is_returning_memory_to_system(heap: &GCHeap) -> bool;
     pub safe fn gc_heap_defer_gc(heap: &GCHeap);
     pub safe fn gc_heap_undefer_gc(heap: &GCHeap);
@@ -154,6 +156,7 @@ unsafe extern "C" {
     ) -> *mut GCAllocator;
     pub fn gc_allocator_destroy(allocator: *mut GCAllocator);
     pub fn gc_allocator_set_traced_on_owner_thread_only(allocator: *mut GCAllocator);
+    pub fn gc_allocator_set_has_write_barriers(allocator: *mut GCAllocator, values_offset: u32);
     pub fn gc_allocator_set_movable(allocator: *mut GCAllocator);
     pub fn gc_allocator_set_large(allocator: *mut GCAllocator);
     pub safe fn gc_large_cell_capacity(size: usize) -> usize;
@@ -239,4 +242,5 @@ unsafe extern "C" {
 unsafe extern "C" {
     /// The base NaN-boxed cell values are relative to; zero until gc_heap_region_base() first runs.
     pub static js_heap_region_base: usize;
+    pub static gc_card_table: *mut u8;
 }

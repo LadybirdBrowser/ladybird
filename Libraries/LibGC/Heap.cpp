@@ -159,6 +159,16 @@ bool libgc_move_everything()
     return value;
 }
 
+// LIBGC_VERIFY_MINOR_GC=1 has minor collections check that no live cell reaches an unmarked cell.
+bool libgc_verify_minor_gc()
+{
+    static bool const value = [] {
+        char const* env = getenv("LIBGC_VERIFY_MINOR_GC");
+        return env && *env && atoi(env) != 0;
+    }();
+    return value;
+}
+
 // LIBGC_COMPACT=0 turns compaction off, so that collections never move cells unless LIBGC_MOVE_EVERYTHING asks them to.
 bool libgc_compact()
 {
@@ -330,7 +340,7 @@ void print_compaction_summary(CompactionStats const& stats)
         stats.select_us + stats.copy_us + stats.fix_up_us + stats.release_us, stats.copy_us, stats.fix_up_us, stats.release_us);
 }
 
-void print_gc_report(i64 total_us, size_t live_block_bytes, bool scan_stack, size_t marked_cell_bytes, u64 allocated_bytes, CompactionStats const& stats)
+void print_gc_report(i64 total_us, size_t live_block_bytes, bool scan_stack, bool minor, size_t marked_cell_bytes, u64 allocated_bytes, CompactionStats const& stats)
 {
     auto const& t = g_phase_timings;
     auto const& s = g_sweep_stats;
@@ -347,9 +357,10 @@ void print_gc_report(i64 total_us, size_t live_block_bytes, bool scan_stack, siz
     dbgln("       Time spent: {} us", total_us);
     dbgln("     Stack scanned: {}", scan_stack ? "yes"sv : "no"sv);
     dbgln("          Trigger: {}", collection_trigger_name(g_collection_trigger));
+    dbgln("             Kind: {}", minor ? "minor"sv : "full"sv);
     dbgln("     Marked cells: {}", human_readable_size(marked_cell_bytes));
     dbgln("  Allocated since: {}", human_readable_size(allocated_bytes));
-    dbgln("       Live cells: {} ({})", s.live_cells, human_readable_size(s.live_cell_bytes));
+    dbgln("    Live in sweep: {} ({})", s.live_cells, human_readable_size(s.live_cell_bytes));
     dbgln("    Live external: {}", human_readable_size(s.live_external_bytes));
     dbgln("  Collected cells: {} ({})", s.collected_cells, human_readable_size(s.collected_cell_bytes));
     dbgln("      Live blocks: {} ({})", live_block_bytes / HeapBlock::BLOCK_SIZE, human_readable_size(live_block_bytes));
@@ -586,6 +597,7 @@ void Heap::add_stats(AK::JsonObject& values) const
     values.set("gc.live_cell_bytes"sv, m_stats->live_cell_bytes);
     values.set("gc.live_external_bytes"sv, m_stats->live_external_bytes);
     values.set("gc.collections"sv, m_stats->collections);
+    values.set("gc.minor_collections"sv, m_stats->minor_collections);
     values.set("gc.completed_collections"sv, m_stats->completed_collections);
     values.set("gc.total_duration_ns"sv, m_stats->total_duration_ns);
     values.set("gc.last_duration_ns"sv, m_stats->last_duration_ns);
@@ -601,6 +613,7 @@ void Heap::finish_stats_collection()
     if (auto* log = Core::StatsLog::the()) {
         AK::JsonObject data;
         data.set("collection"sv, stats.collections);
+        data.set("minor"sv, is_minor_collection());
         data.set("duration_ns"sv, stats.last_duration_ns);
         data.set("pause_duration_ns"sv, stats.pause_duration_ns);
         data.set("sweep_duration_ns"sv, stats.sweep_duration_ns);
@@ -617,9 +630,8 @@ void Heap::will_allocate(size_t size, TriggersCollection triggers_collection)
     ASSERT(!heap_access_is_forbidden_on_this_thread());
     ASSERT(is_on_owner_thread());
     // NB: Sweeping a block destroys its dead cells, and a destructor may allocate. A collection started from there
-    //     would mark the block's reachable cells and queue the block for the next sweep, the rest of the current sweep
-    //     would then clear those marks, and the next sweep of the block would free cells that are still in use. So an
-    //     allocation made while a block is swept leaves the collection to the first allocation after the sweep.
+    //     put the block being swept back on the pending list, while the current sweep still owns it. Leave the
+    //     collection to the first allocation after the sweep.
     // NB: An allocation that must not collect still counts towards the next collection, which the next allocation that
     //     may collect starts. Otherwise a program that allocates mostly storage (as one making large arrays does) would
     //     keep gigabytes of dead storage before its few other allocations reached the threshold.
@@ -1109,11 +1121,12 @@ NO_SANITIZE_ADDRESS void Heap::collect_garbage(CollectionType collection_type, b
     run_collection(captured_registers, collection_type, print_report);
 }
 
-void Heap::collect_garbage_without_scanning_the_stack()
+void Heap::collect_garbage_without_scanning_the_stack(CollectionType collection_type)
 {
+    VERIFY(collection_type != CollectionType::CollectEverything);
     VERIFY(!heap_access_is_forbidden_on_this_thread());
     VERIFY(is_on_owner_thread());
-    run_collection({}, CollectionType::CollectGarbage, false, false);
+    run_collection({}, collection_type, false, false);
 }
 
 void Heap::run_collection(ReadonlySpan<FlatPtr> callee_saved_registers, CollectionType collection_type, bool print_report, bool scan_stack)
@@ -1134,7 +1147,6 @@ void Heap::run_collection(ReadonlySpan<FlatPtr> callee_saved_registers, Collecti
 
     {
         TemporaryChange change(m_collecting_garbage, true);
-        TemporaryChange collection_type_change(m_current_collection_type, collection_type);
 
         // The caller can force level 1 by passing print_report=true; LIBGC_LOG_LEVEL=N
         // raises the floor for every collection.
@@ -1150,17 +1162,28 @@ void Heap::run_collection(ReadonlySpan<FlatPtr> callee_saved_registers, Collecti
         }
         ScopeGuard stop_recording = [&] { g_recording_phase_timings = false; };
 
-        if (collection_type == CollectionType::CollectGarbage && m_gc_deferrals) {
+        if (collection_type == CollectionType::CollectYoungGarbage
+            && (!m_uprooted_cells.is_empty() || m_is_returning_memory_to_system || m_moves_everything
+                || m_abandoned_object_graph_state == AbandonedObjectGraphState::WaitingToCollect))
+            collection_type = CollectionType::CollectGarbage;
+
+        if (collection_type != CollectionType::CollectEverything && m_gc_deferrals) {
+            // NB: A request for a full collection wins, whichever request came first.
+            if (!m_should_gc_when_deferral_ends || collection_type == CollectionType::CollectGarbage)
+                m_should_collect_young_when_deferral_ends = collection_type == CollectionType::CollectYoungGarbage;
             m_should_gc_when_deferral_ends = true;
             return;
         }
+        prepare_for_marking(collection_type);
         if (m_stats) {
             ++m_stats->collections;
+            if (is_minor_collection())
+                ++m_stats->minor_collections;
             m_stats->bytes_before = block_bytes();
             m_stats->sweep_duration_ns = 0;
         }
         m_compaction_stats->active = false;
-        if (collection_type == CollectionType::CollectGarbage) {
+        if (collection_type != CollectionType::CollectEverything) {
             HashMap<Cell*, HeapRoot> roots;
             {
                 ScopedPhaseTimer timer { report, g_phase_timings.gather_roots_us };
@@ -1208,7 +1231,7 @@ void Heap::run_collection(ReadonlySpan<FlatPtr> callee_saved_registers, Collecti
         }
 
         if (report) {
-            print_gc_report(collection_measurement_timer.elapsed_time().to_microseconds(), block_bytes(), scan_stack, m_marked_cell_bytes, m_total_allocated_bytes - m_total_allocated_bytes_at_last_collection, *m_compaction_stats);
+            print_gc_report(collection_measurement_timer.elapsed_time().to_microseconds(), block_bytes(), scan_stack, is_minor_collection(), m_marked_cell_bytes, m_total_allocated_bytes - m_total_allocated_bytes_at_last_collection, *m_compaction_stats);
             if (dump_allocators_too)
                 dump_allocators();
         }
@@ -1216,9 +1239,8 @@ void Heap::run_collection(ReadonlySpan<FlatPtr> callee_saved_registers, Collecti
         g_next_incremental_sweep_should_report = report;
     }
 
-    // Arm incremental sweep before running post-GC tasks so any cells those
-    // tasks allocate get tagged as allocated-during-sweep and aren't freed
-    // by sweep_block before the next mark phase reaches them.
+    // Arm the incremental sweep before running post-GC tasks, so any cells those tasks allocate belong to the
+    // next collection, including cells allocated into blocks still pending sweep.
     if (collection_type != CollectionType::CollectEverything && m_incremental_sweep_enabled)
         start_incremental_sweep();
     else
@@ -2120,6 +2142,13 @@ private:
     FFI::Marker* marker() const { return reinterpret_cast<FFI::Marker*>(m_marker); }
 };
 
+void Heap::prepare_for_marking(CollectionType type)
+{
+    m_current_collection_type = type;
+    for (auto& allocator : m_all_cell_allocators)
+        FFI::rust_gc_allocator_prepare_for_marking(allocator.rust_allocator({}), is_minor_collection());
+}
+
 void Heap::mark_live_cells(HashMap<Cell*, HeapRoot>& roots)
 {
     Heap* domain[] = { this };
@@ -2155,6 +2184,12 @@ void Heap::mark_live_cells_across(ReadonlySpan<Heap* const> heaps, HashMap<Cell*
             heap_bytes += heap->block_bytes();
     }
 
+    Vector<FFI::Allocator const*> remembered_allocators;
+    if (heaps.size() == 1 && heaps[0]->is_minor_collection()) {
+        for (auto& allocator : heaps[0]->m_all_cell_allocators)
+            remembered_allocators.append(allocator.rust_allocator({}));
+    }
+
     Vector<size_t, 1> marked_cell_bytes;
     Vector<size_t, 1> marked_external_bytes;
     marked_cell_bytes.resize(heaps.size());
@@ -2177,6 +2212,10 @@ void Heap::mark_live_cells_across(ReadonlySpan<Heap* const> heaps, HashMap<Cell*
         .heap_count = heaps.size(),
         .roots = root_cells.data(),
         .root_count = root_cells.size(),
+        .remembered_allocators = remembered_allocators.data(),
+        .remembered_allocator_count = remembered_allocators.size(),
+        .remembered_cell_bytes = 0,
+        .report_missing_edge = nullptr,
         .parallel = heap_bytes >= GC_PARALLEL_MARKING_MIN_HEAP_BYTES,
         .context = nullptr,
         .create_visitor = [](void*, FFI::Marker* marker) -> void* {
@@ -2191,6 +2230,14 @@ void Heap::mark_live_cells_across(ReadonlySpan<Heap* const> heaps, HashMap<Cell*
     };
 #pragma GCC diagnostic pop
 
+    if (!remembered_allocators.is_empty() && libgc_verify_minor_gc()) {
+        request.report_missing_edge = [](void const* source, void const* target) {
+            dbgln("LibGC: Minor collection missed an edge from {} at {} to {} at {}",
+                class_name_of(*static_cast<Cell const*>(source)), source, class_name_of(*static_cast<Cell const*>(target)), target);
+            VERIFY_NOT_REACHED();
+        };
+    }
+
     {
         ScopedPhaseTimer timer { g_recording_phase_timings, g_phase_timings.mark_bfs_us };
         FFI::rust_gc_marker_mark(&request);
@@ -2198,16 +2245,16 @@ void Heap::mark_live_cells_across(ReadonlySpan<Heap* const> heaps, HashMap<Cell*
     g_phase_timings.mark_threads = request.threads_used;
 
     for (size_t i = 0; i < heaps.size(); ++i) {
-        heaps[i]->m_marked_cell_bytes = marked_cell_bytes[i];
+        // Old cells stayed marked, including the ones the marker visited again. Count only the new survivors
+        // towards growth. Cells that report external memory are visited every collection.
+        if (heaps[i]->is_minor_collection()) {
+            VERIFY(heaps.size() == 1 && marked_cell_bytes[i] >= request.remembered_cell_bytes);
+            heaps[i]->m_marked_cell_bytes += marked_cell_bytes[i] - request.remembered_cell_bytes;
+        } else {
+            heaps[i]->m_marked_cell_bytes = marked_cell_bytes[i];
+        }
         heaps[i]->m_marked_external_bytes = marked_external_bytes[i];
     }
-}
-
-void Heap::mark_cell_allocated_during_incremental_sweep(Cell& cell)
-{
-    auto* block = HeapBlock::from_cell(&cell);
-    if (block->is_pending_sweep() || block->is_being_swept())
-        set_marked(&cell);
 }
 
 void Heap::finalize_unmarked_cells()
@@ -2219,6 +2266,8 @@ void Heap::finalize_unmarked_cells()
             continue;
         allocator.for_each_block([&](auto& block) {
             auto const& descriptor = block_descriptor_for(&block);
+            if (is_minor_collection() && !descriptor.has_young_cells)
+                return IterationDecision::Continue;
             auto const first_cell = bit_cast<FlatPtr>(&block) + cells_offset;
             auto const cell_size = static_cast<size_t>(descriptor.cell_size);
             auto const first_index = static_cast<size_t>(descriptor.first_cell_index);
@@ -2283,7 +2332,7 @@ void Heap::sweep_dead_cells(bool print_report, Core::ElapsedTimer const& measure
         for (auto& allocator : m_all_cell_allocators) {
             auto* rust_allocator = allocator.rust_allocator({});
             FFI::SweepStats stats {};
-            FFI::rust_gc_allocator_start_sweep(rust_allocator);
+            FFI::rust_gc_allocator_start_sweep(rust_allocator, is_minor_collection());
             while (FFI::rust_gc_allocator_sweep_next_block(rust_allocator, false, &stats)) { }
             collected_cells += stats.collected_cells;
             live_cells += stats.live_cells;
@@ -2373,12 +2422,12 @@ void Heap::start_incremental_sweep()
     if (incremental_sweep_stats().should_report)
         incremental_sweep_stats().timer.start();
 
-    // Populate each allocator's pending sweep list with its current blocks.
+    // Populate each allocator's pending sweep list with the blocks that may have dead cells.
     // Blocks allocated during incremental sweep won't be on these lists
     // and don't need sweeping.
     size_t total_blocks = 0;
     for (auto& allocator : m_all_cell_allocators) {
-        auto blocks = FFI::rust_gc_allocator_start_sweep(allocator.rust_allocator({}));
+        auto blocks = FFI::rust_gc_allocator_start_sweep(allocator.rust_allocator({}), is_minor_collection());
         total_blocks += blocks;
         if (blocks)
             m_allocators_to_sweep.append(allocator);
@@ -2658,6 +2707,7 @@ void Heap::collect_garbage_and_return_memory_to_system()
     //     frees goes back to the system some seconds later, as after any other collection.
     if (is_gc_deferred()) {
         m_should_gc_when_deferral_ends = true;
+        m_should_collect_young_when_deferral_ends = false;
         m_should_return_memory_when_deferral_ends = true;
         return;
     }
@@ -2711,10 +2761,12 @@ void Heap::undefer_gc()
     {
         TemporaryChange change { m_is_returning_memory_to_system, m_should_return_memory_when_deferral_ends };
         TemporaryChange trigger { g_collection_trigger, CollectionTrigger::DeferralEnded };
-        collect_garbage();
+        auto type = m_should_collect_young_when_deferral_ends ? CollectionType::CollectYoungGarbage : CollectionType::CollectGarbage;
+        m_should_gc_when_deferral_ends = false;
+        m_should_collect_young_when_deferral_ends = false;
+        m_should_return_memory_when_deferral_ends = false;
+        collect_garbage(type);
     }
-    m_should_gc_when_deferral_ends = false;
-    m_should_return_memory_when_deferral_ends = false;
 }
 
 void Heap::uproot_cell(Cell* cell)

@@ -1,0 +1,174 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+#include <AK/JsonObject.h>
+#include <LibGC/CellAllocator.h>
+#include <LibGC/DeferGC.h>
+#include <LibGC/Heap.h>
+#include <LibGC/Member.h>
+#include <LibGC/Root.h>
+#include <LibGC/WeakInlines.h>
+#include <LibTest/TestCase.h>
+
+namespace {
+
+using enum GC::Heap::CollectionType;
+
+class GenerationCell final : public GC::Cell {
+    GC_CELL(GenerationCell, GC::Cell);
+    GC_DECLARE_ALLOCATOR(GenerationCell);
+
+public:
+    GC::Member<GenerationCell> first;
+    // The two members always lie on different cards.
+    [[maybe_unused]] u8 padding[1024] {};
+    GC::Member<GenerationCell> last;
+
+    static inline size_t s_finalized = 0;
+
+private:
+    virtual void visit_edges(Visitor& visitor) override
+    {
+        Base::visit_edges(visitor);
+        visitor.visit(first);
+        visitor.visit(last);
+    }
+
+    virtual void finalize() override
+    {
+        Base::finalize();
+        ++s_finalized;
+    }
+};
+
+GC_DEFINE_ALLOCATOR(GenerationCell);
+
+TEST_SETUP
+{
+    GenerationCell::cell_allocator.set_has_write_barriers();
+}
+
+TEST_CASE(a_minor_collection_only_frees_young_cells_and_promotes_survivors)
+{
+    GC::Heap heap([](auto&) { }, GC::Heap::BecomeThreadDefault::No);
+    heap.set_moves_everything_for_testing(false);
+    heap.set_incremental_sweep_enabled(false);
+    heap.enable_stats();
+    GenerationCell::s_finalized = 0;
+
+    auto holder = GC::make_root(heap.allocate<GenerationCell>());
+    heap.collect_garbage_without_scanning_the_stack();
+
+    auto child = heap.allocate<GenerationCell>();
+    GC::Weak<GenerationCell> weak_child { child.ptr() };
+    holder->last = child;
+    auto grandchild = heap.allocate<GenerationCell>();
+    GC::Weak<GenerationCell> weak_grandchild { grandchild.ptr() };
+    child->first = grandchild;
+    auto sibling = heap.allocate<GenerationCell>();
+    GC::Weak<GenerationCell> weak_sibling { sibling.ptr() };
+    holder->first = sibling;
+    GC::Weak<GenerationCell> dead { heap.allocate<GenerationCell>().ptr() };
+
+    heap.collect_garbage_without_scanning_the_stack(CollectYoungGarbage);
+    EXPECT(!dead);
+    EXPECT(weak_child);
+    EXPECT(weak_grandchild);
+    EXPECT(weak_sibling);
+    EXPECT_EQ(GenerationCell::s_finalized, 1u);
+
+    holder->first = nullptr;
+    holder->last = nullptr;
+    heap.collect_garbage_without_scanning_the_stack(CollectYoungGarbage);
+    EXPECT(weak_child);
+    EXPECT(weak_grandchild);
+    EXPECT(weak_sibling);
+    EXPECT_EQ(GenerationCell::s_finalized, 1u);
+
+    AK::JsonObject stats;
+    heap.add_stats(stats);
+    EXPECT_EQ(stats.get_u64("gc.minor_collections"sv), 2u);
+    EXPECT_EQ(stats.get_u64("gc.live_cell_bytes"sv), 4 * sizeof(GenerationCell));
+
+    heap.collect_garbage_without_scanning_the_stack();
+    EXPECT(!weak_child);
+    EXPECT(!weak_grandchild);
+    EXPECT(!weak_sibling);
+    EXPECT_EQ(GenerationCell::s_finalized, 4u);
+}
+
+TEST_CASE(a_store_into_an_old_cell_keeps_only_the_last_value_alive)
+{
+    GC::Heap heap([](auto&) { }, GC::Heap::BecomeThreadDefault::No);
+    heap.set_moves_everything_for_testing(false);
+    heap.set_incremental_sweep_enabled(false);
+    auto holder = GC::make_root(heap.allocate<GenerationCell>());
+    heap.collect_garbage_without_scanning_the_stack();
+
+    for (size_t i = 0; i < 4; ++i) {
+        holder->last = heap.allocate<GenerationCell>();
+        GC::Weak<GenerationCell> overwritten { holder->last.ptr() };
+        holder->last = heap.allocate<GenerationCell>();
+        GC::Weak<GenerationCell> kept { holder->last.ptr() };
+        heap.collect_garbage_without_scanning_the_stack(CollectYoungGarbage);
+        EXPECT(!overwritten);
+        EXPECT(kept);
+    }
+}
+
+TEST_CASE(cells_allocated_while_their_block_is_pending_sweep_are_young)
+{
+    GC::Heap heap([](auto&) { }, GC::Heap::BecomeThreadDefault::No);
+    heap.set_moves_everything_for_testing(false);
+    auto holder = GC::make_root(heap.allocate<GenerationCell>());
+    GenerationCell::s_finalized = 0;
+    auto& block = *GC::HeapBlock::from_cell(holder.ptr());
+    heap.collect_garbage_without_scanning_the_stack();
+
+    GC::Weak<GenerationCell> dead;
+    GC::Weak<GenerationCell> live;
+    {
+        GC::DeferGC defer(heap);
+        auto child = heap.allocate<GenerationCell>();
+        EXPECT_EQ(&block, GC::HeapBlock::from_cell(child.ptr()));
+        EXPECT(block.is_pending_sweep());
+        holder->first = child;
+        child->last = heap.allocate<GenerationCell>();
+        live = child->last.ptr();
+        dead = heap.allocate<GenerationCell>().ptr();
+    }
+    heap.collect_garbage_without_scanning_the_stack(CollectYoungGarbage);
+    EXPECT(live);
+    EXPECT(!dead);
+    EXPECT_EQ(GenerationCell::s_finalized, 1u);
+    EXPECT(block.is_pending_sweep());
+
+    heap.collect_garbage_without_scanning_the_stack(CollectYoungGarbage);
+    EXPECT(!block.is_pending_sweep());
+}
+
+TEST_CASE(deferred_full_collections_take_precedence_over_minor_ones)
+{
+    GC::Heap heap([](auto&) { }, GC::Heap::BecomeThreadDefault::No);
+    heap.set_moves_everything_for_testing(false);
+    heap.enable_stats();
+    heap.set_incremental_sweep_enabled(false);
+    for (auto type : { CollectGarbage, CollectYoungGarbage }) {
+        GC::DeferGC defer(heap);
+        heap.collect_garbage(type);
+        heap.collect_garbage(type == CollectGarbage ? CollectYoungGarbage : CollectGarbage);
+    }
+    {
+        GC::DeferGC defer(heap);
+        heap.collect_garbage(CollectYoungGarbage);
+    }
+    AK::JsonObject stats;
+    heap.add_stats(stats);
+    EXPECT_EQ(stats.get_u64("gc.collections"sv), 3u);
+    EXPECT_EQ(stats.get_u64("gc.minor_collections"sv), 1u);
+}
+
+}

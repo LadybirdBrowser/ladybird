@@ -28,7 +28,7 @@ use core::ops::ControlFlow;
 use core::ptr::NonNull;
 
 use ak::fly_string_raw;
-use libgc_api::member::write_barrier;
+use libgc_api::member::store_member;
 use smallvec::SmallVec;
 
 use super::dispatch;
@@ -248,8 +248,7 @@ impl EventListenerMember {
     #[inline(always)]
     pub(super) fn set(&self, listener: Option<EventListenerRef>) {
         let compressed = listener.map_or(0, |listener| listener.compressed().get());
-        write_barrier(self.0.as_ptr(), compressed);
-        self.0.set(compressed);
+        store_member(&self.0, compressed);
     }
 }
 

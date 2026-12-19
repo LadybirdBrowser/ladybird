@@ -52,6 +52,7 @@ void HeapGroup::run_collection(ReadonlySpan<FlatPtr> callee_saved_registers, boo
         VERIFY(!heap->m_collecting_garbage);
         if (heap->m_gc_deferrals) {
             heap->m_should_gc_when_deferral_ends = true;
+            heap->m_should_collect_young_when_deferral_ends = false;
             return;
         }
     }
@@ -62,6 +63,7 @@ void HeapGroup::run_collection(ReadonlySpan<FlatPtr> callee_saved_registers, boo
         VERIFY(!heap->is_incremental_sweep_active());
         heap->give_back_local_free_lists();
         heap->m_collecting_garbage = true;
+        heap->prepare_for_marking(Heap::CollectionType::CollectGarbage);
     }
     ScopeGuard unset_collecting = [&] {
         for (auto* heap : m_heaps)

@@ -8,15 +8,15 @@
 //! the 8-byte cell alignment, which fits in 32 bits because the region is 32 GiB. Locals, parameters and return values
 //! keep using the full-width `Gc`, which `get()` and `set()` convert from and to.
 //!
-//! The slot is an `UnsafeCell`, so that a collector can rewrite it behind a shared reference, and `set()` goes through
+//! The slot is a `Cell`, so that a collector can rewrite it behind a shared reference, and `set()` goes through
 //! libgc_api's write barrier. The encoding is libgc_api's, see its member module.
 
-use core::cell::UnsafeCell;
+use core::cell::Cell;
 use core::marker::PhantomData;
 use core::ptr::NonNull;
 
 use super::cell::Gc;
-use crate::layout_forward::gc_member::{COMPRESSED_POINTER_RANGE, COMPRESSED_POINTER_SHIFT, decompress, write_barrier};
+use crate::layout_forward::gc_member::{COMPRESSED_POINTER_RANGE, COMPRESSED_POINTER_SHIFT, decompress, store_member};
 use crate::layout_forward::heap_region_base;
 
 /// The compressed form of a pointer into the heap region. The region's base is aligned to its size, so the low 32 bits
@@ -45,7 +45,7 @@ type CellMarker<T> = PhantomData<(fn() -> Gc<T>, *const ())>;
 /// `NullableMember` for one that can be.
 #[repr(transparent)]
 pub struct Member<T> {
-    compressed: UnsafeCell<u32>,
+    compressed: Cell<u32>,
     _cell: CellMarker<T>,
 }
 
@@ -53,7 +53,7 @@ impl<T> Member<T> {
     #[inline(always)]
     pub fn new(cell: Gc<T>) -> Self {
         Self {
-            compressed: UnsafeCell::new(compress_address(cell.as_ptr().addr())),
+            compressed: Cell::new(compress_address(cell.as_ptr().addr())),
             _cell: PhantomData,
         }
     }
@@ -69,16 +69,13 @@ impl<T> Member<T> {
     #[inline(always)]
     pub fn set(&self, cell: Gc<T>) {
         let compressed = compress_address(cell.as_ptr().addr());
-        write_barrier(self.compressed.get(), compressed);
-        // SAFETY: Cells are only used from one thread, and no reference into the slot outlives a call.
-        unsafe { *self.compressed.get() = compressed };
+        store_member(&self.compressed, compressed);
     }
 
     /// The compressed pointer, for comparing cells without decoding them.
     #[inline(always)]
     pub fn compressed(&self) -> u32 {
-        // SAFETY: Cells are only used from one thread, and no reference into the slot outlives a call.
-        unsafe { *self.compressed.get() }
+        self.compressed.get()
     }
 }
 
@@ -114,11 +111,11 @@ impl<T> core::fmt::Debug for Member<T> {
 /// A compressed pointer to a cell or null, as a field of a cell or of storage that a cell traces. Null is 0, which
 /// never names a cell because the bottom of the heap region is never mapped.
 ///
-/// This is its own type rather than an `Option<Member<T>>`, which would take 8 bytes: the `UnsafeCell` hides the niche
+/// This is its own type rather than an `Option<Member<T>>`, which would take 8 bytes: the `Cell` hides the niche
 /// that 0 would be.
 #[repr(transparent)]
 pub struct NullableMember<T> {
-    compressed: UnsafeCell<u32>,
+    compressed: Cell<u32>,
     _cell: CellMarker<T>,
 }
 
@@ -126,7 +123,7 @@ impl<T> NullableMember<T> {
     #[inline(always)]
     pub const fn null() -> Self {
         Self {
-            compressed: UnsafeCell::new(0),
+            compressed: Cell::new(0),
             _cell: PhantomData,
         }
     }
@@ -134,7 +131,7 @@ impl<T> NullableMember<T> {
     #[inline(always)]
     pub fn new(cell: Option<Gc<T>>) -> Self {
         Self {
-            compressed: UnsafeCell::new(Self::compress(cell)),
+            compressed: Cell::new(Self::compress(cell)),
             _cell: PhantomData,
         }
     }
@@ -173,9 +170,7 @@ impl<T> NullableMember<T> {
     #[inline(always)]
     pub fn set(&self, cell: Option<Gc<T>>) {
         let compressed = Self::compress(cell);
-        write_barrier(self.compressed.get(), compressed);
-        // SAFETY: Cells are only used from one thread, and no reference into the slot outlives a call.
-        unsafe { *self.compressed.get() = compressed };
+        store_member(&self.compressed, compressed);
     }
 
     #[inline(always)]
@@ -193,8 +188,7 @@ impl<T> NullableMember<T> {
     /// The compressed pointer, 0 for null, for comparing cells without decoding them.
     #[inline(always)]
     pub fn compressed(&self) -> u32 {
-        // SAFETY: Cells are only used from one thread, and no reference into the slot outlives a call.
-        unsafe { *self.compressed.get() }
+        self.compressed.get()
     }
 }
 

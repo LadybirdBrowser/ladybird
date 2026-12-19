@@ -24,6 +24,8 @@ use std::sync::{Barrier, Condvar, Mutex, MutexGuard, PoisonError};
 
 use crossbeam_deque::{Injector, Steal, Stealer, Worker};
 
+use crate::allocator::Allocator;
+use crate::bitmap;
 use crate::block::{BLOCK_SIZE, BlockDescriptor, descriptor_table, heap_of_descriptor};
 use crate::evacuation::{EvacuationSet, PinReason, RecordedSlot, RecordedSlots, SlotKind};
 use crate::pool::{Pool, PoolGuard};
@@ -73,6 +75,13 @@ pub struct MarkRequest {
     pub heap_count: usize,
     pub roots: *const *const c_void,
     pub root_count: usize,
+    /// The allocators to get old-to-young edges from before tracing the roots. Empty in full collections.
+    pub remembered_allocators: *const *const Allocator,
+    pub remembered_allocator_count: usize,
+    /// Set to the bytes of old cells visited again, which the heap already counted.
+    pub remembered_cell_bytes: usize,
+    /// When set, check the write barriers after marking and report the first edge they missed.
+    pub report_missing_edge: Option<unsafe extern "C" fn(source: *const c_void, target: *const c_void)>,
     /// Whether the heaps are large enough for helpers to be worth waking, should the collecting thread not finish
     /// alone soon.
     pub parallel: bool,
@@ -314,6 +323,25 @@ impl Marker {
     #[inline(always)]
     fn visit_values(&self, values: &[u64]) {
         self.visit_values_of::<false>(values);
+    }
+
+    /// Values on a dirty card of an old storage cell. Every slot was initialized, but a slot beyond the length
+    /// its owner uses may still contain the address of a cell that died. Only follow it if it is still allocated.
+    fn visit_remembered_values(&self, values: &[u64]) {
+        let job = self.job();
+        let layout = &job.layout;
+        for &bits in values {
+            if bits & layout.value_is_cell_pattern != layout.value_is_cell_pattern {
+                continue;
+            }
+            let address = layout.heap_region_base + (bits & layout.value_offset_mask) as usize;
+            // NB: Blocks are type-isolated, so a cell start stays a cell start even if the block was reused.
+            if let Some((_, descriptor)) = job.descriptor_in_domain(address)
+                && bitmap::get(&descriptor.allocated, descriptor.cell_index(address).0)
+            {
+                self.mark_in(descriptor, address);
+            }
+        }
     }
 
     /// Marks the cells of the values in `values`, which are slots in memory outside the heap region that the cell
@@ -914,6 +942,22 @@ fn mark(request: &mut MarkRequest, heaps: &[*const c_void], roots: &[*const c_vo
     let job = unsafe { &*job_pointer };
     let owner = &job.markers[0];
     owner.create_visitor();
+    // NB: Queue every remembered old cell before setting a single mark bit. The marks still distinguish old cells
+    //     from young cells in the same block. Neither the roots nor the values on dirty cards may change that yet.
+    // SAFETY: The caller passes the allocators of the stopped heap, which outlive marking.
+    let allocators =
+        unsafe { ak::slice_from_raw_parts(request.remembered_allocators, request.remembered_allocator_count) };
+    request.remembered_cell_bytes = 0;
+    for &allocator in allocators {
+        // SAFETY: As above. Nothing changes the allocators during marking.
+        let allocator = unsafe { &*allocator };
+        request.remembered_cell_bytes +=
+            allocator.remember_cells::<false>(|address| owner.queue.push(job.compress(address)));
+    }
+    for &allocator in allocators {
+        // SAFETY: As above.
+        unsafe { &*allocator }.remember_values(|values| owner.visit_remembered_values(values));
+    }
     for &root in roots {
         owner.mark_pinned(root.addr(), PinReason::Root);
     }
@@ -950,8 +994,6 @@ fn mark(request: &mut MarkRequest, heaps: &[*const c_void], roots: &[*const c_vo
             }
         }
     }
-    owner.destroy_visitor();
-
     for heap_index in 0..heaps.len() {
         let mut cell_bytes = 0usize;
         let mut external_bytes = 0usize;
@@ -966,6 +1008,25 @@ fn mark(request: &mut MarkRequest, heaps: &[*const c_void], roots: &[*const c_vo
         }
     }
     request.threads_used = threads_used;
+
+    if let Some(report) = request.report_missing_edge {
+        // NB: Revisit even the cells whose cards were clean, after counting the live bytes. A broken barrier
+        //     leaves an unmarked target, so visiting its source queues it now. Use the actual marker here so
+        //     ephemerons and weak edges have exactly the same semantics as during marking.
+        owner.shared.set(false);
+        for &allocator in allocators {
+            // SAFETY: As above. All helpers have stopped.
+            let allocator = unsafe { &*allocator };
+            allocator.remember_cells::<true>(|address| {
+                owner.visit_edges_of(job.compress(address));
+                if let Some(target) = owner.queue.pop() {
+                    // SAFETY: Both cells are still allocated, as sweeping has not started yet.
+                    unsafe { report(address as *const c_void, job.decompress(target) as *const c_void) };
+                }
+            });
+        }
+    }
+    owner.destroy_visitor();
 
     // SAFETY: The caller passes null or a live evacuation set, which nothing else uses meanwhile.
     if let Some(evacuation) = unsafe { request.evacuation.as_mut() } {

@@ -897,9 +897,9 @@ impl Heap {
         }
     }
 
-    /// Whether the heap gathers its roots and marks the live cells for a collection now, rather than for a graph dump.
-    pub fn is_marking_for_collection(&self) -> bool {
-        capi::gc_heap_is_marking_for_collection(self.handle())
+    /// Whether a full collection is marking all live cells.
+    pub fn is_marking_for_full_collection(&self) -> bool {
+        capi::gc_heap_is_marking_for_full_collection(self.handle())
     }
 
     /// Whether the collection that runs is there to give memory back to the system, for a process that is short of it.

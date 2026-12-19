@@ -35,7 +35,7 @@ pub fn count(bits: &CellBits) -> usize {
 }
 
 /// The bits of word `word` that are within `begin..end`.
-fn word_mask(word: usize, begin: usize, end: usize) -> u64 {
+pub(crate) fn word_mask(word: usize, begin: usize, end: usize) -> u64 {
     let first = word * 64;
     let below = |limit: usize| match limit.saturating_sub(first) {
         0 => 0,

@@ -128,6 +128,8 @@ CellAllocator::CellAllocator(Heap& heap, CellAllocatorDescriptorBase& descriptor
         .cell_size = static_cast<u32>(cell_size()),
         .traced_on_owner_thread_only = descriptor.trace_thread() == TraceThread::OwnerThreadOnly,
         .movable = descriptor.is_movable(),
+        .has_write_barriers = descriptor.has_write_barriers(),
+        .values_offset = descriptor.values_offset(),
         .large = descriptor.is_large(),
         .context = this,
         .initialize_block = initialize_block,

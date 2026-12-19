@@ -62,18 +62,23 @@ pub unsafe fn cell_identity_hash(cell: *const core::ffi::c_void) -> u32 {
 
 /// The compressed cell pointers of LibGC, which the tests take from libgc_api. The build script only lays out the members
 /// that hold them, and never encodes or decodes one.
-#[cfg(test)]
-pub use libgc_api::member as gc_member;
-#[cfg(not(test))]
 pub mod gc_member {
+    #[cfg(test)]
+    pub use libgc_api::member::{COMPRESSED_POINTER_RANGE, COMPRESSED_POINTER_SHIFT, decompress};
+
+    #[cfg(not(test))]
     pub const COMPRESSED_POINTER_SHIFT: u32 = 3;
+    #[cfg(not(test))]
     pub const COMPRESSED_POINTER_RANGE: u64 = 1 << (32 + COMPRESSED_POINTER_SHIFT);
 
+    #[cfg(not(test))]
     pub fn decompress(_base: usize, _compressed: u32) -> usize {
         unreachable!()
     }
 
-    pub fn write_barrier(_slot: *const u32, _compressed: u32) {}
+    pub fn store_member(slot: &core::cell::Cell<u32>, compressed: u32) {
+        slot.set(compressed);
+    }
 }
 
 /// The build script never decodes compressed pointers. The crate's tests decode them against this base, which is
