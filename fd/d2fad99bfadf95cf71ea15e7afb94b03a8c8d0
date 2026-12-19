@@ -1,0 +1,10 @@
+Ladybird decodes image bodies regardless of the HTTP status. Blink’s
+ImageResource::ShouldIgnoreHTTPStatusCodeErrors() and WebKit’s
+CachedImage::shouldIgnoreHTTPStatusCodeErrors() both return true.
+Gecko’s imgRequest::OnDataAvailable() passes the response data to
+the decoder without checking the HTTP status.
+
+Chrome 159.0.8154.59, Firefox 151.0 and WebKit 26.5 loaded PNGs with
+404 and 500 responses, and fired error for a 404 with a text body.
+All three displayed a 404 image in a second img, picture, srcset,
+an image input, an SVG image, a background and a list marker.
