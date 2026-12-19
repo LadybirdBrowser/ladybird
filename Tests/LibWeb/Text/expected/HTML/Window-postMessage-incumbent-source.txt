@@ -1,3 +1,5 @@
 direct call: parent
 listener called from parent script: iframe
+listener called from parent script: iframe
+after nested dispatch: parent
 timer callback: parent
