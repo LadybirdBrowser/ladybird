@@ -6,7 +6,6 @@
 
 #include <AK/AnyOf.h>
 #include <AK/Base64.h>
-#include <AK/Enumerate.h>
 #include <AK/JsonArray.h>
 #include <AK/JsonObject.h>
 #include <AK/Random.h>
@@ -397,16 +396,50 @@ void BookmarkStore::edit_folder(StringView id, Optional<String> title)
     notify_observers();
 }
 
-void BookmarkStore::remove_item(StringView id)
+// Takes the items with the given IDs out of the tree. An item inside of a folder that is taken stays in that folder.
+static HashMap<String, BookmarkItem> take_items(Vector<BookmarkItem>& items, OrderedHashTable<String> const& ids)
 {
-    auto containing_item_list = find_containing_item_list(id);
-    if (!containing_item_list.has_value())
+    HashMap<String, BookmarkItem> taken_items;
+
+    auto take_items_from = [&](auto& self, Vector<BookmarkItem>& list) -> void {
+        list.remove_all_matching([&](BookmarkItem& item) {
+            if (!ids.contains(item.id))
+                return false;
+            auto id = item.id;
+            taken_items.set(move(id), move(item));
+            return true;
+        });
+
+        for (auto& item : list) {
+            if (item.is_folder())
+                self(self, item.folder().children);
+        }
+    };
+    take_items_from(take_items_from, items);
+
+    return taken_items;
+}
+
+static OrderedHashTable<String> to_id_set(ReadonlySpan<String> ids)
+{
+    OrderedHashTable<String> id_set;
+    for (auto const& id : ids)
+        id_set.set(id);
+    return id_set;
+}
+
+void BookmarkStore::remove_item(String const& id)
+{
+    remove_items({ &id, 1 });
+}
+
+void BookmarkStore::remove_items(ReadonlySpan<String> ids)
+{
+    if (take_items(m_items, to_id_set(ids)).is_empty())
         return;
 
-    if (containing_item_list->remove_all_matching([&](auto const& item) { return item.id == id; })) {
-        persist_bookmarks();
-        notify_observers();
-    }
+    persist_bookmarks();
+    notify_observers();
 }
 
 static bool is_descendant_of(BookmarkItem const& ancestor, StringView descendant_id)
@@ -424,55 +457,54 @@ static bool is_descendant_of(BookmarkItem const& ancestor, StringView descendant
     return false;
 }
 
-void BookmarkStore::move_item(StringView id, Optional<String const&> target_folder_id, size_t index)
+void BookmarkStore::move_item(String const& id, Optional<String const&> target_folder_id, size_t index)
+{
+    move_items({ &id, 1 }, target_folder_id, index);
+}
+
+void BookmarkStore::move_items(ReadonlySpan<String> ids, Optional<String const&> target_folder_id, size_t index)
 {
     if (target_folder_id.has_value()) {
-        if (id == *target_folder_id)
-            return;
+        for (auto const& id : ids) {
+            if (id == *target_folder_id)
+                return;
 
-        auto item = find_item_by_id(id);
-        if (!item.has_value())
-            return;
-
-        // Disallow moving a folder to one of its own descendents.
-        if (is_descendant_of(*item, *target_folder_id))
-            return;
-    }
-
-    auto source_list = find_containing_item_list(id);
-    if (!source_list.has_value())
-        return;
-
-    // Check if source and target are the same list before removal. We cannot hold a reference to the target list across
-    // the removal, as that may shift elements in memory and invalidate the reference.
-    bool same_list = &source_list.value() == &find_target_folder(m_items, target_folder_id);
-
-    Optional<BookmarkItem> moved_item;
-    Optional<size_t> item_index;
-
-    for (auto [i, item] : enumerate(*source_list)) {
-        if (item.id == id) {
-            moved_item = move(item);
-            item_index = i;
-
-            source_list->remove(i);
-            break;
+            // Disallow moving a folder to one of its own descendents.
+            if (auto item = find_item_by_id(id); item.has_value() && is_descendant_of(*item, *target_folder_id))
+                return;
         }
     }
 
-    if (!moved_item.has_value())
+    // The given IDs may be those of items in the tree, which move in memory once items are taken out of it.
+    auto id_set = to_id_set(ids);
+    auto target_id = target_folder_id.copy();
+
+    // The caller provides the index relative to the original list (before removal). Adjust for the moved items that were
+    // before the target position.
+    auto const& original_list = find_target_folder(m_items, target_folder_id);
+    index = min(index, original_list.size());
+    for (auto const& item : original_list.span().trim(index)) {
+        if (id_set.contains(item.id))
+            --index;
+    }
+
+    auto moved_items = take_items(m_items, id_set);
+    if (moved_items.is_empty())
         return;
 
-    // When moving within the same list, the caller provides the index relative to the original list (before removal).
-    // Adjust for the removed item if it was before the target position.
-    if (same_list && *item_index < index && index > 0)
-        --index;
+    // We cannot hold a reference to the target list across the removal, as that may shift elements in memory and
+    // invalidate the reference.
+    auto& target_list = find_target_folder(m_items, target_id);
+    auto now = UnixDateTime::now();
 
-    auto& target_list = find_target_folder(m_items, target_folder_id);
-    index = min(index, target_list.size());
+    for (auto const& id : id_set) {
+        auto item = moved_items.take(id);
+        if (!item.has_value())
+            continue;
 
-    target_list.insert(index, moved_item.release_value());
-    target_list[index].last_modified = UnixDateTime::now();
+        item->last_modified = now;
+        target_list.insert(index++, item.release_value());
+    }
 
     persist_bookmarks();
     notify_observers();
@@ -540,35 +572,6 @@ Optional<ByteBuffer> BookmarkStore::favicon_png(String const& favicon_hash) cons
     if (auto favicon = m_favicons.get(favicon_hash); favicon.has_value())
         return *favicon;
     return {};
-}
-
-static Optional<Vector<BookmarkItem>&> find_containing_item_list_impl(Vector<BookmarkItem>& items, StringView id)
-{
-    for (auto& item : items) {
-        if (!item.is_folder())
-            continue;
-
-        auto& children = item.folder().children;
-        for (auto const& child : children) {
-            if (child.id == id)
-                return children;
-        }
-
-        if (auto found = find_containing_item_list_impl(children, id); found.has_value())
-            return found;
-    }
-
-    return {};
-}
-
-Optional<Vector<BookmarkItem>&> BookmarkStore::find_containing_item_list(StringView id)
-{
-    for (auto const& item : m_items) {
-        if (item.id == id)
-            return m_items;
-    }
-
-    return find_containing_item_list_impl(m_items, id);
 }
 
 JsonValue BookmarkStore::serialize_items(FaviconReader const& read_favicon) const
