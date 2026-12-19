@@ -1329,13 +1329,14 @@ protected:
         Function<void(AuthenticationResult)> on_complete;
     };
     void show_the_next_authentication_request();
-    void cover_the_page_for_the_shown_authentication_request();
+    void cover_the_page_for_the_shown_authentication_request(URL::URL const&);
 
     // The requests in the order they were made. The UI shows the first one.
     Vector<AuthenticationRequest> m_authentication_requests;
     Optional<AuthenticationRequestId> m_shown_authentication_request;
     AuthenticationRequestId m_next_authentication_request_id { 1 };
     WeakPtr<PageCoverHold> m_page_cover_hold;
+    Optional<URL::URL> m_url_of_the_navigation_that_covers_the_page;
     RefPtr<PageCoverHold> m_page_cover_hold_of_the_shown_authentication_request;
 
     // A view that shows the source of a page offers no source of its own to view: Each view of the source of a source
