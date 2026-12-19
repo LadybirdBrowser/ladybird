@@ -1,0 +1,205 @@
+#!/usr/bin/env python3
+#
+# Copyright (c) 2026-present, the Ladybird developers.
+#
+# SPDX-License-Identifier: BSD-2-Clause
+
+import argparse
+import json
+import os
+import runpy
+import subprocess
+import tempfile
+import time
+
+from pathlib import Path
+
+helpers = runpy.run_path(str(Path(__file__).with_name("test-webdriver-delete-session.py")))
+
+
+def bookmark(name):
+    return {"id": name, "type": "bookmark", "title": name, "url": f"https://{name}.example/"}
+
+
+def folder(name, *children):
+    return {"id": name, "type": "folder", "title": name, "children": list(children)}
+
+
+BOOKMARKS = [
+    bookmark("a"),
+    folder("outer", bookmark("b"), folder("inner", bookmark("c")), bookmark("d")),
+    bookmark("e"),
+    folder("last"),
+    bookmark("f"),
+]
+
+
+def describe(items):
+    return " ".join(
+        f"{item['id']}({describe(item['children'])})" if item["type"] == "folder" else item["id"] for item in items
+    )
+
+
+class BookmarksPage:
+    def __init__(self, port, session, bookmarks_path):
+        self.port = port
+        self.session = session
+        self.bookmarks_path = bookmarks_path
+
+    def command(self, path, body):
+        status, payload, raw = helpers["request"](self.port, "POST", f"/session/{self.session}/{path}", body)
+        assert status == 200, raw
+        return payload["value"]
+
+    def script(self, source, *args):
+        return self.command("execute/sync", {"script": source, "args": list(args)})
+
+    def wait_until(self, find, expected):
+        deadline = time.monotonic() + helpers["EVENT_TIMEOUT_SECONDS"]
+        while (found := find()) != expected:
+            assert time.monotonic() < deadline, f"Expected {expected!r}, but found {found!r}"
+            time.sleep(0.02)
+
+    def open(self):
+        self.command("url", {"url": "about:bookmarks"})
+        self.wait_until(self.rows, "a outer e last f")
+        # The page's own listener comes first, so it has shown the bookmarks by the time they are kept here.
+        self.script("""
+            document.addEventListener('WebUIMessage', ({ detail }) => {
+                if (detail.name === 'loadBookmarks') window.shownBookmarks = detail.data;
+            });
+        """)
+
+    def expect_bookmarks(self, expected):
+        self.wait_until(lambda: describe(self.script("return window.shownBookmarks ?? [];") or BOOKMARKS), expected)
+        # The browser saves the bookmarks before it sends them to the page, so the file is complete by now.
+        assert describe(json.loads(self.bookmarks_path.read_text())["items"]) == expected
+
+    def rows(self):
+        return self.script("return [...document.querySelectorAll('.row')].map(row => row.dataset.id).join(' ');")
+
+    def place(self, selector, vertical=0.5):
+        return self.script(
+            """
+            const rect = document.querySelector(arguments[0]).getBoundingClientRect();
+            return [Math.round(rect.x + rect.width / 2), Math.round(rect.y + rect.height * arguments[1])];
+        """,
+            selector,
+            vertical,
+        )
+
+    def perform(self, pointer_actions):
+        self.command(
+            "actions",
+            {
+                "actions": [
+                    {
+                        "type": "pointer",
+                        "id": "mouse",
+                        "parameters": {"pointerType": "mouse"},
+                        "actions": pointer_actions,
+                    }
+                ]
+            },
+        )
+
+    def drag(self, source, target, vertical=0.5):
+        """Drags to the given part of the target's height, and returns the kind of drop that the page marked there."""
+        start_x, start_y = self.place(source)
+        end_x, end_y = self.place(target, vertical)
+        self.perform(
+            [
+                {"type": "pointerMove", "x": start_x, "y": start_y},
+                {"type": "pointerDown", "button": 0},
+                {"type": "pointerMove", "x": start_x + 10, "y": start_y},
+                {"type": "pointerMove", "x": end_x - 1, "y": end_y},
+                {"type": "pointerMove", "x": end_x, "y": end_y},
+            ]
+        )
+        mark = self.script("""
+            const marked = document.querySelector('.drop-above, .drop-below, .drop-inside');
+            return marked && `${marked.className.match(/drop-(\\w+)/)[1]} ${marked.dataset.id ?? 'bar'}`;
+        """)
+        self.perform([{"type": "pointerUp", "button": 0}])
+        return mark
+
+
+def row(name):
+    return f'.row[data-id="{name}"]'
+
+
+def link(name):
+    return f'.folder-link[data-id="{name}"]'
+
+
+ROOT_LINK = ".folder-link:first-child"
+
+
+def test_dragging_folders_in_the_folder_list(page):
+    # A folder can be dragged out of another one, to the place between two others.
+    assert page.drag(link("inner"), link("last"), 0.1) == "above last"
+    page.expect_bookmarks("a outer(b d) e inner(c) last() f")
+
+    # With no folders below it, the place right below a folder is the one after it.
+    assert page.drag(link("outer"), link("last"), 0.9) == "below last"
+    page.expect_bookmarks("a e inner(c) last() outer(b d) f")
+
+    assert page.drag(link("inner"), link("outer")) == "inside outer"
+    page.expect_bookmarks("a e last() outer(b d inner(c)) f")
+
+    # Right below a folder that shows folders of its own is the place of the first of those.
+    assert page.drag(link("last"), link("outer"), 0.9) == "below outer"
+    page.expect_bookmarks("a e outer(last() b d inner(c)) f")
+
+    # A folder cannot go into itself or a folder in it.
+    assert page.drag(link("outer"), link("inner")) is None
+    page.expect_bookmarks("a e outer(last() b d inner(c)) f")
+
+    assert page.drag(link("inner"), ROOT_LINK) == "inside bar"
+    page.expect_bookmarks("a e outer(last() b d) f inner(c)")
+
+    # The list does not show bookmarks, so a bookmark only goes inside of the folders in it.
+    assert page.drag(row("a"), link("outer"), 0.1) == "inside outer"
+    page.expect_bookmarks("e outer(last() b d a) f inner(c)")
+
+
+def run_test(webdriver_binary):
+    # The browser's UI answers about:bookmarks, so there is no such page without it. The offscreen platform lets the UI
+    # run with no display, as on CI, unless the environment names another.
+    environment = os.environ.copy()
+    environment.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+    for test in (
+        test_dragging_folders_in_the_folder_list,
+    ):
+        with tempfile.TemporaryDirectory() as directory:
+            bookmarks_path = Path(directory) / "config" / "Bookmarks.json"
+            bookmarks_path.parent.mkdir()
+            bookmarks_path.write_text(json.dumps({"version": 2, "items": BOOKMARKS}))
+
+            process, port = helpers["launch_webdriver"](webdriver_binary, "--profile-path", directory, env=environment)
+            try:
+                status, payload, raw = helpers["request"](
+                    port, "POST", "/session", {"capabilities": {"alwaysMatch": {"ladybird:headless": False}}}
+                )
+                assert status == 200, raw
+                page = BookmarksPage(port, payload["value"]["sessionId"], bookmarks_path)
+                page.open()
+                test(page)
+                print(f"PASS: {test.__name__}")
+
+                status, _, raw = helpers["request"](port, "DELETE", f"/session/{page.session}")
+                assert status == 200, raw
+            finally:
+                process.terminate()
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("webdriver_binary")
+    run_test(parser.parse_args().webdriver_binary)
