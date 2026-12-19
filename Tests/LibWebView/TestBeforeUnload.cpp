@@ -428,6 +428,55 @@ TEST_CASE(tab_close_waits_only_once_for_unresponsive_nested_frames)
     Core::EventLoop::current().spin_until([&] { return closed; });
 }
 
+TEST_CASE(tab_close_does_not_wait_for_history_steps_of_an_unresponsive_frame)
+{
+    Test::HeadlessTestEnvironment environment { "TestUnresponsiveHistoryStepOnClose"sv };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    auto theme_path = LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
+    auto theme = TRY_OR_FAIL(Gfx::load_system_theme(theme_path.string()));
+
+    String parent_page;
+    Test::PageServer server { [&](StringView path) {
+        return Test::PageResponse { .body = path == "/parent"sv ? parent_page.bytes_as_string_view() : "<!DOCTYPE html>"sv };
+    } };
+    parent_page = MUST(String::formatted(R"(<iframe src="{}"></iframe>)", server.url("localhost"sv, "/child"sv)));
+
+    auto view = WebView::HeadlessWebView::create(move(theme), { 800, 600 });
+    auto& loop = Core::EventLoop::current();
+    size_t loads_finished = 0;
+    view->on_load_finish = [&](auto const&) { ++loads_finished; };
+    loop.spin_until([&] { return loads_finished == 1; });
+    view->load_from_browser_ui(server.url("127.0.0.1"sv, "/parent"sv));
+    loop.spin_until([&] { return loads_finished == 2; });
+
+    auto& traversable = view->traversable();
+    VERIFY(traversable.children().size() == 1);
+    auto child_page = traversable.page_hosting(*traversable.children().first());
+    VERIFY(child_page && &child_page->client() != &view->page().client());
+    auto pid = child_page->client().pid();
+    VERIFY(pid > 0);
+    MUST(Core::System::kill(pid, SIGSTOP));
+
+    // Creating each of these frames queues a history step that needs a reply from the child.
+    bool created = false;
+    view->on_title_change = [&](auto const& title) { created = title == "created"sv; };
+    view->run_javascript("for (let i = 0; i < 2; ++i) document.body.append(document.createElement('iframe')); document.title = 'created'"_string);
+    loop.spin_until([&] { return created && child_page->owes_reply() && !view->page().owes_reply(); });
+
+    // A page can leave the history job of a frame that it removes without a reply.
+    view->page().owe_reply({ WebView::OwedReply::Kind::ChangingJob, app->allocate_ui_process_cross_process_id(), app->allocate_ui_process_cross_process_id() });
+
+    bool closed = false;
+    view->on_close = [&] { closed = true; };
+    traversable.definitely_close_top_level_traversable(false);
+
+    // Missing a single check must be enough for the close to get past both steps.
+    WebView::ResponsivenessWatch::check();
+    WebView::ResponsivenessWatch::check();
+    loop.spin_until([&] { return closed; });
+    MUST(Core::System::kill(pid, SIGCONT));
+}
+
 TEST_CASE(tab_close_does_not_wait_for_an_unresponsive_display_page)
 {
     Test::HeadlessTestEnvironment environment { "TestUnresponsivePageOnClose"sv };

@@ -223,6 +223,7 @@ public:
 
     void owe_reply(OwedReply);
     bool take_owed_reply(OwedReply);
+    bool owes_reply() const { return !m_owed_replies.is_empty(); }
 
     // The user activation the UI process gives a page when it delivers input the user produced. Unlike the activation
     // a renderer reports, a compromised renderer cannot claim it.
