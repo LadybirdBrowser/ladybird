@@ -92,6 +92,9 @@ static FreedBlock free_one_block(HeapPartition partition)
     result.freed = result.live[batch_size / 2];
     kfree(result.freed);
     result.live[batch_size / 2] = nullptr;
+    // Flush any delayed frees. The remaining live blocks keep this slab
+    // assigned while we test same-domain reuse and cross-domain isolation.
+    ak_kmalloc_collect();
     return result;
 }
 
