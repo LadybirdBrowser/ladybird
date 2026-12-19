@@ -163,9 +163,18 @@ void EventHandler::visit_edges(GC::Cell::Visitor& visitor) const
     visitor.visit(m_resize_capture_document);
 }
 
+template<typename Callback>
+EventResult EventHandler::dispatch_to_local_child(HTML::LocalNavigable& child, Callback&& dispatch)
+{
+    auto& handler = child.event_handler();
+    TemporaryChange outdated_input { handler.m_handling_outdated_input, m_handling_outdated_input };
+    TemporaryChange input_event_id { handler.m_handling_input_event_id, hover_input_event_id() };
+    return dispatch(handler);
+}
+
 // An event over content another process hosts is that process's to handle, at the position in the content's viewport.
 // It is recorded for a caller that can forward it, and dropped for one that cannot.
-static Optional<EventResult> dispatch_event_to_nested_navigable(EventHandler& parent, Layout::Node const& layout_node, GC::Ptr<DOM::Node> node, CSSPixelPoint viewport_position, Optional<RemoteInputEventTarget>* remote_target, Function<EventResult(EventHandler&, CSSPixelPoint)> dispatch)
+Optional<EventResult> EventHandler::dispatch_event_to_nested_navigable(Layout::Node const& layout_node, GC::Ptr<DOM::Node> node, CSSPixelPoint viewport_position, Optional<RemoteInputEventTarget>* remote_target, Function<EventResult(EventHandler&, CSSPixelPoint)> dispatch)
 {
     if (!node)
         return {};
@@ -174,15 +183,9 @@ static Optional<EventResult> dispatch_event_to_nested_navigable(EventHandler& pa
         auto position = Painting::point_to_local(layout_node, viewport_position, Layout::RustFFI::ViewportSpace::VisualViewport) - Painting::absolute_rect(layout_node).location();
         if (auto content_navigable = as_if<HTML::NavigableContainer>(*node)->content_navigable()) {
             if (auto* local_navigable = as_if<HTML::LocalNavigable>(*content_navigable)) {
-                // The nested navigable handles the event as the input event it is, outdated or not.
-                auto& event_handler = local_navigable->event_handler();
-                event_handler.set_handling_outdated_input(parent.handling_outdated_input());
-                event_handler.set_handling_input_event_id(parent.handling_input_event_id());
-                ScopeGuard end_input = [&] {
-                    event_handler.set_handling_outdated_input(false);
-                    event_handler.set_handling_input_event_id(0);
-                };
-                return dispatch(event_handler, position);
+                return dispatch_to_local_child(*local_navigable, [&](EventHandler& handler) {
+                    return dispatch(handler, position);
+                });
             }
             if (!remote_target)
                 return EventResult::Dropped;
@@ -215,7 +218,7 @@ Optional<EventResult> EventHandler::dispatch_mouse_event_to_captured_child(Layou
     auto* layout_node = container->layout_node(read);
     if (!layout_node)
         return {};
-    return dispatch_event_to_nested_navigable(*this, *layout_node, container, position, nullptr, forward<Callback>(dispatch));
+    return dispatch_event_to_nested_navigable(*layout_node, container, position, nullptr, forward<Callback>(dispatch));
 }
 
 // The nested navigable whose content `layout_node`, a hit of `node`, shows, if it is one.
@@ -434,7 +437,7 @@ EventResult EventHandler::handle_mousedown(CSSPixelPoint visual_viewport_positio
         m_mousedown_click_count = click_count;
 
     if (!scrollbar_is_in_this_document && (scrollbar_dragged_by_compositor.has_value() || !next_pointer_event_is_captured())) {
-        auto dispatch_result = dispatch_event_to_nested_navigable(*this, *target_layout_node, node, visual_viewport_position, remote_target, [=](EventHandler& event_handler, CSSPixelPoint position) -> EventResult {
+        auto dispatch_result = dispatch_event_to_nested_navigable(*target_layout_node, node, visual_viewport_position, remote_target, [=](EventHandler& event_handler, CSSPixelPoint position) -> EventResult {
             return event_handler.handle_mousedown(position, screen_position, button, buttons, modifiers, click_count, scrollbar_dragged_by_compositor, remote_target);
         });
         if (dispatch_result.has_value())
@@ -717,7 +720,7 @@ EventResult EventHandler::handle_mousemove(CSSPixelPoint visual_viewport_positio
         // A move the lanes handed to a same-process iframe goes to it, whose lanes hovered what is under the pointer there.
         if ((!goes_to_lane_hover_target || Painting::is_navigable_container_viewport_paintable(*target_layout_node)) && !next_pointer_event_is_captured()) {
             auto nested_navigable = nested_navigable_at(*target_layout_node, node);
-            auto dispath_result = dispatch_event_to_nested_navigable(*this, *target_layout_node, node, visual_viewport_position, remote_target, [&](EventHandler& event_handler, CSSPixelPoint position) {
+            auto dispath_result = dispatch_event_to_nested_navigable(*target_layout_node, node, visual_viewport_position, remote_target, [&](EventHandler& event_handler, CSSPixelPoint position) {
                 return event_handler.handle_mousemove(position, screen_position, buttons, modifiers, remote_target);
             });
             if (dispath_result.has_value()) {
@@ -855,7 +858,7 @@ EventResult EventHandler::handle_mouseup(CSSPixelPoint visual_viewport_position,
     //     navigable never heard of: the press of a pointer that was locked in it, whose release comes once the lock
     //     ended. It drops a release without a press itself.
     if (target_layout_node && node && !next_pointer_event_is_captured()) {
-        auto dispath_result = dispatch_event_to_nested_navigable(*this, *target_layout_node, node, visual_viewport_position, remote_target, [&](EventHandler& event_handler, CSSPixelPoint position) {
+        auto dispath_result = dispatch_event_to_nested_navigable(*target_layout_node, node, visual_viewport_position, remote_target, [&](EventHandler& event_handler, CSSPixelPoint position) {
             return event_handler.handle_mouseup(position, screen_position, button, buttons, modifiers, remote_target);
         });
         if (dispath_result.has_value())
@@ -978,7 +981,7 @@ void EventHandler::record_input_routing(InputRoutingDecision decision, Optional<
     if (!input_trace.is_recording())
         return;
     input_trace.record({
-        .input_event_id = handling_input_event_id(),
+        .input_event_id = m_handling_input_event_id,
         .stage = stage,
         .decision = decision,
         .scroller = scroller,
@@ -1167,7 +1170,7 @@ EventResult EventHandler::handle_mousewheel(CSSPixelPoint visual_viewport_positi
     //     under the pointer, hosts a navigable.
     bool offer_to_nested_navigable = !pointer_lock_target && (!continues_latched_gesture || m_wheel_event_target_latch->gesture_handed_to_nested_navigable);
     if (wheel_event_target_node && offer_to_nested_navigable) {
-        if (auto result = dispatch_event_to_nested_navigable(*this, *wheel_event_target_layout_node, wheel_event_target_node, visual_viewport_position, remote_target, [screen_position, button, buttons, modifiers, wheel_delta_x, wheel_delta_y, wheel_tick_120ths_x, wheel_tick_120ths_y, wheel_delta_precision, scroll_gesture_phase, async_scroll_performed_default_action, async_scroll_operation, remote_target, wheel_gesture_mark](EventHandler& event_handler, CSSPixelPoint position) -> EventResult {
+        if (auto result = dispatch_event_to_nested_navigable(*wheel_event_target_layout_node, wheel_event_target_node, visual_viewport_position, remote_target, [screen_position, button, buttons, modifiers, wheel_delta_x, wheel_delta_y, wheel_tick_120ths_x, wheel_tick_120ths_y, wheel_delta_precision, scroll_gesture_phase, async_scroll_performed_default_action, async_scroll_operation, remote_target, wheel_gesture_mark](EventHandler& event_handler, CSSPixelPoint position) -> EventResult {
                 return event_handler.handle_mousewheel(position, screen_position, button, buttons, modifiers, wheel_delta_x, wheel_delta_y, wheel_tick_120ths_x, wheel_tick_120ths_y, wheel_delta_precision, scroll_gesture_phase, async_scroll_performed_default_action, async_scroll_operation, remote_target, wheel_gesture_mark);
             });
             result.has_value()) {
@@ -1331,7 +1334,7 @@ EventResult EventHandler::dispatch_synthetic_pinch_wheel_event(CSSPixelPoint vis
     if (!target_layout_node || !target_dom_node)
         return EventResult::Dropped;
 
-    if (auto result = dispatch_event_to_nested_navigable(*this, *target_layout_node, target_dom_node, visual_viewport_position, remote_target, [screen_position, modifiers, wheel_delta_y, is_cancelable, remote_target](EventHandler& event_handler, CSSPixelPoint position) -> EventResult {
+    if (auto result = dispatch_event_to_nested_navigable(*target_layout_node, target_dom_node, visual_viewport_position, remote_target, [screen_position, modifiers, wheel_delta_y, is_cancelable, remote_target](EventHandler& event_handler, CSSPixelPoint position) -> EventResult {
             return event_handler.dispatch_synthetic_pinch_wheel_event(position, screen_position, modifiers, wheel_delta_y, is_cancelable, remote_target);
         });
         result.has_value()) {
@@ -1429,7 +1432,6 @@ EventResult EventHandler::handle_mousecancel()
 
     // 4. Implicitly release the pointer capture if the pointer is currently captured.
     // NB: Firing the pointercancel event released the capture, and the press is released as this returns.
-    // FIXME: Also end a drag that a chrome widget, such as a resize handle, has captured.
 
     return EventResult::Handled;
 }
@@ -1442,10 +1444,13 @@ void EventHandler::update_nested_navigable_under_pointer(GC::Ptr<HTML::Navigable
     m_nested_navigable_under_pointer = navigable;
     if (!previous || previous == navigable || previous->has_been_destroyed())
         return;
-    if (auto* local = as_if<HTML::LocalNavigable>(*previous))
-        (void)local->event_handler().handle_mouseleave();
-    else
+    if (auto* local = as_if<HTML::LocalNavigable>(*previous)) {
+        (void)dispatch_to_local_child(*local, [](EventHandler& handler) {
+            return handler.handle_mouseleave();
+        });
+    } else {
         m_navigable->page().client().forward_hover_to_remote_navigable(previous->id(), {}, {}, 0, 0);
+    }
 }
 
 void EventHandler::update_hover_from_embedder(Optional<CSSPixelPoint> position, CSSPixelPoint screen_position, unsigned buttons, unsigned modifiers)
@@ -1577,18 +1582,23 @@ bool EventHandler::update_hover_where_the_pointer_rests(HTML::HoverUpdatePoint h
         m_hover_may_be_stale = false;
         return false;
     }
-    // A style or layout the host owes, and a hit-test list that is not current, each come with a frame: the hover
-    // follows once it landed. A rendering update brings the style and layout up to date as it begins, which the hover
-    // may do ahead of it.
-    if (document->layout_is_known_stale()) {
+    switch (document->known_layout_staleness()) {
+    case DOM::KnownLayoutStaleness::NoneKnown:
+        break;
+    case DOM::KnownLayoutStaleness::LayoutOutOfDate:
+    case DOM::KnownLayoutStaleness::LayoutTreeNeedsBuild:
+        if (hover_update_point == HTML::HoverUpdatePoint::BetweenTasks)
+            return true;
+        break;
+    case DOM::KnownLayoutStaleness::FlownStyleUpdate:
+    case DOM::KnownLayoutStaleness::FrameInFlight:
+    case DOM::KnownLayoutStaleness::NoLayoutNodeArena:
         return true;
     }
     Layout::ForcedReadScope read { *document };
     if (hover_update_point == HTML::HoverUpdatePoint::BetweenTasks && (document->style_computer().style_engine().has_pending_transaction(read) || !document->layout_is_up_to_date())) {
         return true;
     }
-    // A layout the host does not know is stale may still be. The update lays the document out, or lets its style
-    // update fly.
     if (hover_update_point == HTML::HoverUpdatePoint::RenderingUpdateBegins) {
         document->update_layout(DOM::UpdateLayoutReason::EventHandlerHandleMouseMove);
         if (document->layout_is_known_stale())
@@ -1607,7 +1617,7 @@ bool EventHandler::update_hover_where_the_pointer_rests(HTML::HoverUpdatePoint h
     auto target = target_for_mouse_position(*m_last_known_mouse_visual_viewport_position, visual_animation_sample_time_nanoseconds);
     auto node = target.has_value() ? target->dom_node() : nullptr;
     auto* target_layout_node = target.has_value() ? target->layout_node(read) : nullptr;
-    if (node && target_layout_node && !Painting::is_navigable_container_viewport_paintable(*target_layout_node)) {
+    if (!m_nested_navigable_under_pointer && node && target_layout_node && !Painting::is_navigable_container_viewport_paintable(*target_layout_node)) {
         bool const hit_node_is_hovered = node.ptr() == document->hovered_node();
         Layout::Node* layout_node = nullptr;
         bool const events_go_to_an_element = parent_element_for_event_dispatch(*target_layout_node, node, layout_node);
@@ -1620,8 +1630,7 @@ bool EventHandler::update_hover_where_the_pointer_rests(HTML::HoverUpdatePoint h
             && m_effective_legacy_mouse_pointer_type == PointerType::Mouse
             && m_effective_legacy_mouse_pointer_position == node
             && m_native_mouse_hover_target == node
-            && !m_mousedown_target
-            && !m_nested_navigable_under_pointer;
+            && !m_mousedown_target;
         if (full_update_would_hit_test_and_find_what_the_mouse_hovers_again) {
             if (!m_navigable->has_scrolling_work(HTML::ScrollingWork::HasUserScrollInFlight) || !HTML::web_navigable_scrolling_leave_hover_update_to_end_of_user_scroll(m_navigable->scrolling())) {
                 update_cursor(read, target_layout_node, *node, layout_node, target->resize_handle, target->is_text_fragment);
@@ -1727,7 +1736,7 @@ void EventHandler::update_hover_after_scroll(HoverUpdateCause cause, CSSPixelPoi
     if (!hover_target) {
         auto nested_navigable = nested_navigable_at(*target_layout_node, node);
         Optional<RemoteInputEventTarget> remote_target;
-        auto dispatch_result = dispatch_event_to_nested_navigable(*this, *target_layout_node, node, visual_viewport_position, &remote_target, [&](EventHandler& event_handler, CSSPixelPoint position) {
+        auto dispatch_result = dispatch_event_to_nested_navigable(*target_layout_node, node, visual_viewport_position, &remote_target, [&](EventHandler& event_handler, CSSPixelPoint position) {
             event_handler.record_last_known_mouse_position(position, screen_position, buttons, modifiers);
             event_handler.update_hover_after_scroll(cause, position, screen_position, button, buttons, modifiers);
             return EventResult::Handled;
@@ -1986,7 +1995,7 @@ EventResult EventHandler::handle_drag_and_drop_event(DragEvent::Type type, CSSPi
     //     A drag that enters from outside the page has no press here, and starts where it enters.
     auto drag_starts_from_press_here = type == DragEvent::Type::DragStart && m_mousedown_target;
     if (!m_drag_and_drop_operation && !drag_starts_from_press_here) {
-        auto dispath_result = dispatch_event_to_nested_navigable(*this, *target_layout_node, node, visual_viewport_position, nullptr, [&](EventHandler& event_handler, CSSPixelPoint position) {
+        auto dispath_result = dispatch_event_to_nested_navigable(*target_layout_node, node, visual_viewport_position, nullptr, [&](EventHandler& event_handler, CSSPixelPoint position) {
             return event_handler.handle_drag_and_drop_event(type, position, screen_position, button, buttons, modifiers, move(files));
         });
         if (dispath_result.has_value())
@@ -3421,7 +3430,7 @@ EventResult EventHandler::handle_pointer_event(Web::MouseEvent const& input, CSS
         auto* child = as_if<HTML::LocalNavigable>(container->content_navigable().ptr());
         if (child && (is_touch || child->event_handler().has_pointer_capture_in_subtree(properties->pointer_id))) {
             if (auto* container_layout = container->layout_node(read)) {
-                auto result = dispatch_event_to_nested_navigable(*this, *container_layout, container, visual_viewport_position, remote_target, [&](EventHandler& handler, CSSPixelPoint position) {
+                auto result = dispatch_event_to_nested_navigable(*container_layout, container, visual_viewport_position, remote_target, [&](EventHandler& handler, CSSPixelPoint position) {
                     return handler.handle_pointer_event(input, position, screen_position, remote_target);
                 });
                 if (result.has_value()) {
@@ -3436,14 +3445,9 @@ EventResult EventHandler::handle_pointer_event(Web::MouseEvent const& input, CSS
                 pointer.nested_target = nullptr;
                 auto cleanup = input.clone_without_browser_data();
                 cleanup.type = Web::MouseEvent::Type::MouseCancel;
-                auto& child_handler = child->event_handler();
-                child_handler.set_handling_outdated_input(handling_outdated_input());
-                child_handler.set_handling_input_event_id(handling_input_event_id());
-                ScopeGuard end_input = [&] {
-                    child_handler.set_handling_outdated_input(false);
-                    child_handler.set_handling_input_event_id(0);
-                };
-                (void)child_handler.handle_pointer_event(cleanup, {}, screen_position, nullptr);
+                (void)dispatch_to_local_child(*child, [&](EventHandler& handler) {
+                    return handler.handle_pointer_event(cleanup, {}, screen_position, nullptr);
+                });
                 pointer.active = false;
                 if (cancelled || (input.type == Web::MouseEvent::Type::MouseUp && pointer.buttons == 0))
                     m_additional_pointers.remove(properties->pointer_id);
@@ -3463,7 +3467,7 @@ EventResult EventHandler::handle_pointer_event(Web::MouseEvent const& input, CSS
     if (auto previous_nested_target = pointer.nested_target.ptr(); previous_nested_target && previous_nested_target != nested_target) {
         pointer.nested_target = nullptr;
         if (auto* previous_layout = previous_nested_target->layout_node(read)) {
-            (void)dispatch_event_to_nested_navigable(*this, *previous_layout, previous_nested_target, visual_viewport_position, nullptr, [&](EventHandler& child, CSSPixelPoint position) {
+            (void)dispatch_event_to_nested_navigable(*previous_layout, previous_nested_target, visual_viewport_position, nullptr, [&](EventHandler& child, CSSPixelPoint position) {
                 auto const* child_pointer = child.pointer_state(properties->pointer_id);
                 if (!child_pointer)
                     return EventResult::Handled;
@@ -3484,7 +3488,7 @@ EventResult EventHandler::handle_pointer_event(Web::MouseEvent const& input, CSS
         }
     }
     if ((!is_touch || (input.type == Web::MouseEvent::Type::MouseDown && previous_buttons == 0)) && !pointer.pending_capture_target && layout_node) {
-        auto result = dispatch_event_to_nested_navigable(*this, *layout_node, hit_target, visual_viewport_position, remote_target, [&](EventHandler& child, CSSPixelPoint position) {
+        auto result = dispatch_event_to_nested_navigable(*layout_node, hit_target, visual_viewport_position, remote_target, [&](EventHandler& child, CSSPixelPoint position) {
             return child.handle_pointer_event(input, position, screen_position, remote_target);
         });
         if (result.has_value()) {
@@ -3927,6 +3931,9 @@ void EventHandler::clear_pending_pointer_capture_target_override(Badge<DOM::Elem
 
 bool EventHandler::next_pointer_event_is_captured() const
 {
+    if (m_resize_capture_document)
+        return true;
+
     // Processing the pending pointer capture before the event makes the pending override the override, or clears the
     // override, and drops a pending override that is no longer connected.
     auto pending_pointer_capture_target_override = m_mouse_pointer.pending_capture_target.ptr();
@@ -4292,7 +4299,7 @@ void EventHandler::track_the_effective_position_of_the_legacy_mouse_pointer(GC::
     // host's ID too, or a hover after dispatch still reports the ID of an earlier move.
     if (m_handling_input_event_id && !m_navigable->is_local_root()) {
         auto* arena = document.layout_node_arena_if_created();
-        if (arena && Layout::RustFFI::document_host_mouse_event_is_outdated(arena->host(), m_handling_input_event_id))
+        if (arena && Layout::RustFFI::document_host_mouse_event_is_outdated(arena->host(), m_handling_input_event_id, false))
             return;
     }
     // https://w3c.github.io/pointerlock/#dfn-pointer-lock-state
@@ -4426,23 +4433,28 @@ void EventHandler::report_hovered_node_to_client(GC::Ptr<DOM::Node> target)
     report_hovered_link_to_client(target);
 }
 
+u64 EventHandler::hover_input_event_id() const
+{
+    if (m_handling_input_event_id)
+        return m_handling_input_event_id;
+    if (auto document = m_navigable->active_document()) {
+        if (auto* arena = document->layout_node_arena_if_created())
+            return Layout::RustFFI::document_host_last_handled_pointer_input_event(arena->host());
+    }
+    return 0;
+}
+
 void EventHandler::report_hovered_link_to_client(GC::Ptr<DOM::Node> target)
 {
     auto& page = m_navigable->page();
-
-    auto document = m_navigable->active_document();
-    auto input_event_id = m_handling_input_event_id;
-    if (!input_event_id && document) {
-        if (auto* arena = document->layout_node_arena_if_created())
-            input_event_id = Layout::RustFFI::document_host_last_handled_pointer_input_event(arena->host());
-    }
+    auto input_event_id = hover_input_event_id();
 
     // With no target, the pointer is over nothing of this handler's document: It left the view, or the iframe this
     // handler is for, or the document is going away. So, end only a link asked for over this document. Another
     // document's link stands — e.g., one of the page around an iframe the pointer just left, which a hover of the render
     // clock may have reported before this handler heard that the pointer left.
     if (!target) {
-        if (document)
+        if (auto document = m_navigable->active_document())
             page.hover_link().withdraw(document->unique_id(), input_event_id);
         if (page.hover_reporting_navigable() == m_navigable)
             page.set_hover_reporting_navigable({}, nullptr);

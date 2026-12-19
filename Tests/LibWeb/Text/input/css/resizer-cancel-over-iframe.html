@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    body { margin: 0; }
+    #box { width: 100px; height: 100px; overflow: auto; resize: both; }
+    iframe { position: absolute; left: 200px; top: 0; border: 0; }
+</style>
+<div id="box"></div>
+<iframe></iframe>
+<script>
+    promiseTest(async () => {
+        await animationFrame();
+        await animationFrame();
+
+        await internals.mouseEventThroughUIProcess("mousedown", 95, 95);
+        await internals.mouseEventThroughUIProcess("mousemove", 145, 95, { buttons: 1 });
+        println(`Width during drag: ${box.offsetWidth}`);
+        internals.mouseCancel();
+        await internals.mouseEventThroughUIProcess("mousemove", 165, 95);
+        println(`Width after moving without a button: ${box.offsetWidth}`);
+
+        const child = document.querySelector("iframe").contentDocument;
+        child.addEventListener("mousemove", () => println("Move reached the iframe"));
+        child.addEventListener("mousedown", () => println("Press reached the iframe"));
+        await internals.mouseEventThroughUIProcess("mousemove", 245, 95);
+        await internals.mouseEventThroughUIProcess("mousedown", 245, 95);
+        await internals.mouseEventThroughUIProcess("mouseup", 245, 95);
+        println(`Width after clicking in the iframe: ${box.offsetWidth}`);
+    });
+</script>

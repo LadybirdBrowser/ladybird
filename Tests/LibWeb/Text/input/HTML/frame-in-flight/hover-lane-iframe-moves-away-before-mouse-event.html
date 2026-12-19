@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<iframe style="position: fixed; inset: 0; border: 0" srcdoc="<a href='https://example.org/link' style='position: fixed; inset: 0'>Link</a>"></iframe>
+<script>
+    asyncTest(async done => {
+        const iframe = document.querySelector("iframe");
+        await srcdocLoaded(iframe);
+        const link = iframe.contentDocument.querySelector("a");
+        let leaves = 0;
+        link.addEventListener("mouseleave", () => ++leaves);
+
+        const id = internals.queueMouseMove(30, 30);
+        await twoFramesLanded();
+        println("Before the move: " + internals.hoveredLink());
+
+        await whileLaneHovers(async time => {
+            internals.injectHoverPointer(40, 30, time + 16, id + 1);
+            iframe.contentWindow.internals.injectClockTick(time + 32);
+
+            // Make the recording land after a write to the rows, so its hit-test items can't be used between tasks.
+            iframe.style.left = "450px";
+            internals.holdNextFrame();
+            internals.injectRenderingOpportunity(time + 48);
+            await nextTask();
+            document.body.style.color = "green";
+            void document.body.offsetWidth;
+            internals.releaseHeldFrame();
+            do await nextTask();
+            while (internals.frameSchedulerState() !== "idle");
+
+            // The next update checks the resting pointer before its animation callbacks, with only one frame landed.
+            internals.requestFullLayoutTreeUpdate();
+            const frame = nextFrame();
+            internals.injectRenderingOpportunity(time + 64);
+            await frame;
+            println("After the iframe moved: " + internals.hoveredLink());
+            println("Leaves: " + leaves);
+        }, [document, iframe.contentDocument]);
+
+        internals.queueMouseMove(40, 30);
+        await twoFramesLanded();
+        println("After the mouse event: " + internals.hoveredLink());
+        println("Leaves: " + leaves);
+        done();
+    });
+</script>

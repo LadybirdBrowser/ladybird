@@ -1471,6 +1471,9 @@ pub unsafe extern "C" fn rust_dom_resizer_pointer_event(
     } else {
         None
     };
+    if event == FfiResizerPointerEvent::Cancel {
+        return false;
+    }
     if event == FfiResizerPointerEvent::Move {
         if action.is_none() {
             return false;
