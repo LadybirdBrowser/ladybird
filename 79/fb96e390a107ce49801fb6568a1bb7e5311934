@@ -1,0 +1,56 @@
+Ladybird preserves fractional centers for radial and conic gradients
+and both radii of an ellipse. At 1280x720, the 1px rings of a radial
+gradient repeating every 16px cross column 200 at rows 447 to 451,
+509 to 511, 553 to 554 and 590 to 591 in Ladybird and in Chrome
+159.0.8154.108, Firefox 151.0 and WebKit 26.5.
+
+In Blink, CSSRadialGradientValue::CreateGradient passes the radius
+and aspect ratio to Gradient::CreateRadial. In Gecko, the radii
+from ComputeRadialGradientLine reach PushRadialGradient as a size
+in device pixels. WebKit computes both radii and the center in
+createPlatformGradient using floating-point coordinates.
+
+A conic gradient centered at 50.375px on both axes with a hard stop
+at 45.1deg matched a diagonal linear gradient in Ladybird, Chrome
+and Firefox. WebKit differed on 99 pixels. Blink resolves the center
+in CSSConicGradientValue::CreateGradient. Gecko resolves it in
+ComputeConicGradientProperties and WebKit in createPlatformGradient.
+
+Ladybird repeats the interval between stops. Blink adjusts the radii
+in AdjustGradientRadiiForOffsetRange. Across all eight backgrounds
+and eight border images, every pixel mismatch count against Chrome
+was within the spread from Firefox and WebKit.
+
+Ladybird resolves directly painted gradients against the snapped
+tile. A 100.5px tile offset by .5px snapped to 100px. With the width
+set explicitly, the default conic center matched 50px in Ladybird,
+Chrome, Firefox and WebKit.
+
+WebKit snaps the tile at the destination origin when painting in
+pixelSnapBackgroundImageGeometryForPainting. Gecko scales the center
+in nsCSSGradientRenderer::BuildWebRenderDisplayItems. With an auto
+width, Blink uses the snapped area in BackgroundImageGeometry::
+CalculateFillTileSize. In that case, Chrome and WebKit differed
+from the 50px reference by 50 pixels. Firefox matched it.
+
+Ladybird measures linear and radial stops in the destination tile,
+then scales the gradient into the cached raster. With a 10.5px tile
+at a .5px offset, a 5.375px linear stop matched one at 51.190476%
+in Ladybird, Chrome, Firefox and WebKit. At an integer origin, the
+two stops differed in WebKit, which snapped the width to 11px.
+
+Ladybird also resolves conic centers in the destination tile. On
+a repeated 10.5px square tile, a center at 10.5px on both axes
+matched the bottom right corner in Ladybird, Chrome, Firefox and
+WebKit. The test paints a 32px square at a .5px offset on both
+axes. With a 105px square, WebKit drew the two cases differently.
+
+On a 100.5px tile, the default center stays at 50.25px. Keeping an
+explicit 50.5px center at 50.5px reduced the pixel count above a
+25% RGB error threshold from 150 to 0 against Chrome, 300 to 250
+against Firefox and 1000 to 850 against WebKit.
+
+Blink divides lengths by the gradient length in CSSGradientValue::
+AddStops. WebKit does the same in resolveColorStopPosition. Gecko
+passes the line length to ComputeColorStops, then scales the line to
+the destination in BuildWebRenderDisplayItems.
