@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // The browser's reply to a pushState() must not undo what script has since set on the active entry.
+    const tick = () => new Promise(resolve => {
+        const channel = new MessageChannel();
+        channel.port1.onmessage = resolve;
+        channel.port2.postMessage(null);
+    });
+
+    asyncTest(async done => {
+        await new Promise(resolve => window.addEventListener("load", () => setTimeout(resolve, 0)));
+
+        const reverted = { name: 0, scrollRestoration: 0, state: 0 };
+        for (let i = 0; i < 24; ++i) {
+            history.pushState(null, "", `#${i}`);
+            for (let j = 0; j < i; ++j)
+                await tick();
+
+            const name = `name-${i}`;
+            const scrollRestoration = history.scrollRestoration === "auto" ? "manual" : "auto";
+            window.name = name;
+            history.scrollRestoration = scrollRestoration;
+            navigation.updateCurrentEntry({ state: i });
+            await timeout(20);
+
+            reverted.name += window.name !== name;
+            reverted.scrollRestoration += history.scrollRestoration !== scrollRestoration;
+            reverted.state += navigation.currentEntry.getState() !== i;
+        }
+
+        for (const [value, count] of Object.entries(reverted))
+            println(`${value} reverted: ${count}`);
+        done();
+    });
+</script>

@@ -131,12 +131,15 @@ WEB_API SessionHistoryEntryIdentity session_history_entry_identity(SessionHistor
 // Document states already reconstructed from the UI process's descriptors, so entries that share a document state
 // there share one here too.
 struct SessionHistoryEntryReconstructionState {
+    RefPtr<SessionHistoryEntry> active_entry;
     HashMap<CrossProcessId, RefPtr<DocumentState>> document_states;
     HashMap<CrossProcessId, NonnullRefPtr<DirectiveState>> directive_states;
 };
 
-WEB_API void apply_session_history_entry_descriptor_from_ui_process(SessionHistoryEntry&, SessionHistoryEntryDescriptor&);
-WEB_API void apply_session_history_document_state_descriptor_from_ui_process(DocumentState&, SessionHistoryDocumentStateDescriptor const&);
+// Script changes the active entry's scroll restoration mode, navigation API state and navigable target name here first,
+// so these leave them as they are for active_entry.
+WEB_API void apply_session_history_entry_descriptor_from_ui_process(SessionHistoryEntry&, SessionHistoryEntryDescriptor&, RefPtr<SessionHistoryEntry> const& active_entry);
+WEB_API void apply_session_history_document_state_descriptor_from_ui_process(DocumentState&, SessionHistoryDocumentStateDescriptor const&, RefPtr<SessionHistoryEntry> const& active_entry);
 WEB_API RefPtr<DocumentState> get_or_create_document_state_from_ui_process(SessionHistoryDocumentStateDescriptor const&, SessionHistoryEntryReconstructionState&);
 WEB_API NonnullRefPtr<SessionHistoryEntry> create_session_history_entry_from_ui_process(SessionHistoryEntryDescriptor, SessionHistoryEntryReconstructionState&);
 
