@@ -1139,6 +1139,16 @@ void Heap::run_collection(ReadonlySpan<FlatPtr> callee_saved_registers, Collecti
 
     VERIFY(!m_collecting_garbage);
 
+    if (collection_type == CollectionType::CollectYoungGarbage
+        && (!m_uprooted_cells.is_empty() || m_is_returning_memory_to_system || m_moves_everything
+            || m_abandoned_object_graph_state == AbandonedObjectGraphState::WaitingToCollect))
+        collection_type = CollectionType::CollectGarbage;
+
+    if (collection_type != CollectionType::CollectEverything && m_gc_deferrals) {
+        request_deferred_work(collection_type == CollectionType::CollectYoungGarbage ? DeferredWork::CollectYoungGarbage : DeferredWork::CollectGarbage);
+        return;
+    }
+
     update_allocation_rate();
     finish_pending_incremental_sweep();
     auto mark_start_ns = MonotonicTime::now().nanoseconds();
@@ -1162,18 +1172,6 @@ void Heap::run_collection(ReadonlySpan<FlatPtr> callee_saved_registers, Collecti
         }
         ScopeGuard stop_recording = [&] { g_recording_phase_timings = false; };
 
-        if (collection_type == CollectionType::CollectYoungGarbage
-            && (!m_uprooted_cells.is_empty() || m_is_returning_memory_to_system || m_moves_everything
-                || m_abandoned_object_graph_state == AbandonedObjectGraphState::WaitingToCollect))
-            collection_type = CollectionType::CollectGarbage;
-
-        if (collection_type != CollectionType::CollectEverything && m_gc_deferrals) {
-            // NB: A request for a full collection wins, whichever request came first.
-            if (!m_should_gc_when_deferral_ends || collection_type == CollectionType::CollectGarbage)
-                m_should_collect_young_when_deferral_ends = collection_type == CollectionType::CollectYoungGarbage;
-            m_should_gc_when_deferral_ends = true;
-            return;
-        }
         prepare_for_marking(collection_type);
         if (m_stats) {
             ++m_stats->collections;
@@ -2492,9 +2490,6 @@ void Heap::finish_pending_incremental_sweep()
 
 void Heap::sweep_in_step_with_allocation()
 {
-    if (is_gc_deferred())
-        return;
-
     // Keep the share of blocks swept ahead of the share of the allocation allowance used since the collection. The
     // allowance comes from the smallest threshold that the cells this collection found alive can give, since the
     // threshold itself is only updated once the sweep is done. A collection that something asked for does not reset
@@ -2507,6 +2502,12 @@ void Heap::sweep_in_step_with_allocation()
     auto is_ahead = [&] { return m_blocks_swept >= blocks_due && blocks_due < m_blocks_to_sweep; };
     if (is_ahead())
         return;
+    // NB: LibJS defers collection while it constructs most cells. Always skipping those allocations
+    //     would strand dead cells on the pending lists until the next collection or a sweep timer.
+    if (is_gc_deferred()) {
+        request_deferred_work(DeferredWork::Sweep);
+        return;
+    }
 
     size_t blocks_swept = 0;
     auto start_time = MonotonicTime::now();
@@ -2706,9 +2707,7 @@ void Heap::collect_garbage_and_return_memory_to_system()
     // NB: A collection that has to wait for a deferral to end still lets go of as much as this one would. What it
     //     frees goes back to the system some seconds later, as after any other collection.
     if (is_gc_deferred()) {
-        m_should_gc_when_deferral_ends = true;
-        m_should_collect_young_when_deferral_ends = false;
-        m_should_return_memory_when_deferral_ends = true;
+        request_deferred_work(DeferredWork::CollectAndReturnMemory);
         return;
     }
     {
@@ -2749,7 +2748,7 @@ void Heap::undefer_gc()
     VERIFY(m_gc_deferrals > 0);
     --m_gc_deferrals;
 
-    if (m_gc_deferrals || !m_should_gc_when_deferral_ends)
+    if (m_gc_deferrals || m_deferred_work == DeferredWork::None)
         return;
 
     // NB: A destructor that a block sweep runs can end a deferral of its own, e.g. the one around constructing a cell
@@ -2758,15 +2757,16 @@ void Heap::undefer_gc()
     if (m_block_sweeps_in_progress > 0)
         return;
 
-    {
-        TemporaryChange change { m_is_returning_memory_to_system, m_should_return_memory_when_deferral_ends };
-        TemporaryChange trigger { g_collection_trigger, CollectionTrigger::DeferralEnded };
-        auto type = m_should_collect_young_when_deferral_ends ? CollectionType::CollectYoungGarbage : CollectionType::CollectGarbage;
-        m_should_gc_when_deferral_ends = false;
-        m_should_collect_young_when_deferral_ends = false;
-        m_should_return_memory_when_deferral_ends = false;
-        collect_garbage(type);
+    auto work = exchange(m_deferred_work, DeferredWork::None);
+    if (work == DeferredWork::Sweep) {
+        if (m_incremental_sweep_active)
+            sweep_in_step_with_allocation();
+        return;
     }
+
+    TemporaryChange change { m_is_returning_memory_to_system, work == DeferredWork::CollectAndReturnMemory };
+    TemporaryChange trigger { g_collection_trigger, CollectionTrigger::DeferralEnded };
+    collect_garbage(work == DeferredWork::CollectYoungGarbage ? CollectionType::CollectYoungGarbage : CollectionType::CollectGarbage);
 }
 
 void Heap::uproot_cell(Cell* cell)
