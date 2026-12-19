@@ -272,25 +272,41 @@ if (LADYBIRD_GENERATE_SYMBOL_FILES AND WIN32)
 elseif (LADYBIRD_GENERATE_SYMBOL_FILES)
     set(symbol_files_dir "${CMAKE_BINARY_DIR}/symbols")
     set(symbol_files)
+    macro(ladybird_add_symbol_file name binary dependency)
+        if (APPLE)
+            set(symbol_file "${symbol_files_dir}/${name}.dSYM")
+            set(output "${symbol_file}/Contents/Info.plist")
+            set(command dsymutil "${binary}" -o "${symbol_file}")
+        else()
+            set(output "${CMAKE_BINARY_DIR}/symbol_file_stamps/${name}")
+            set(command "${CMAKE_COMMAND}" "-DREADELF=${CMAKE_READELF}" "-DOBJCOPY=${CMAKE_OBJCOPY}"
+                "-DBINARY=${binary}" "-DSYMBOL_FILES_DIR=${symbol_files_dir}" "-DSTAMP=${output}"
+                -P "${LADYBIRD_SOURCE_DIR}/Meta/CMake/write_symbol_file.cmake")
+        endif()
+        add_custom_command(OUTPUT "${output}" COMMAND ${command} DEPENDS ${dependency}
+            COMMENT "Writing the symbols of ${name}" VERBATIM)
+        list(APPEND symbol_files "${output}")
+    endmacro()
+
     foreach (target IN LISTS ladybird_applications)
         get_target_property(name ${target} OUTPUT_NAME)
         if (NOT name)
             set(name ${target})
         endif()
-        if (APPLE)
-            set(symbol_file "${symbol_files_dir}/${name}.dSYM")
-            set(output "${symbol_file}/Contents/Info.plist")
-            set(command dsymutil "$<TARGET_FILE:${target}>" -o "${symbol_file}")
-        else()
-            set(output "${CMAKE_BINARY_DIR}/symbol_file_stamps/${name}")
-            set(command "${CMAKE_COMMAND}" "-DREADELF=${CMAKE_READELF}" "-DOBJCOPY=${CMAKE_OBJCOPY}"
-                "-DBINARY=$<TARGET_FILE:${target}>" "-DSYMBOL_FILES_DIR=${symbol_files_dir}" "-DSTAMP=${output}"
-                -P "${LADYBIRD_SOURCE_DIR}/Meta/CMake/write_symbol_file.cmake")
-        endif()
-        add_custom_command(OUTPUT "${output}" COMMAND ${command} DEPENDS ${target}
-            COMMENT "Writing the symbols of ${name}" VERBATIM)
-        list(APPEND symbol_files "${output}")
+        ladybird_add_symbol_file(${name} "$<TARGET_FILE:${target}>" ${target})
     endforeach()
+
+    # Installing strips the shared libraries from vcpkg too, so their symbols are kept like those of our own binaries.
+    if (LINUX AND LADYBIRD_INSTALLS_VCPKG_LIBRARIES)
+        ladybird_vcpkg_library_directory(vcpkg_library_dir)
+        file(GLOB vcpkg_shared_libraries LIST_DIRECTORIES false "${vcpkg_library_dir}/*.so" "${vcpkg_library_dir}/*.so.*")
+        foreach (library IN LISTS vcpkg_shared_libraries)
+            if (NOT IS_SYMLINK "${library}")
+                get_filename_component(name "${library}" NAME)
+                ladybird_add_symbol_file(${name} "${library}" "${library}")
+            endif()
+        endforeach()
+    endif()
     add_custom_target(ladybird_symbol_files ALL DEPENDS ${symbol_files})
 
     install(DIRECTORY "${symbol_files_dir}/"
