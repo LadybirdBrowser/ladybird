@@ -4,11 +4,13 @@ On macOS, Linux and Windows, Ladybird saves local text reports when the browser
 or a helper process crashes: WebContent, RequestServer, ImageDecoder, Compositor,
 MediaServer, AudioServer, CameraServer and VideoDecoderServer. A worker runs on a thread of a
 WebContent process, so its crash is a WebContent crash and is reported as one.
-Reports are stored in
-`~/Library/Application Support/Ladybird/CrashReports/` on macOS and
-`~/.local/share/Ladybird/CrashReports/` on Linux, or under
-`$XDG_DATA_HOME/Ladybird/CrashReports/` if that variable is set. On Windows,
-they are stored in `%LOCALAPPDATA%\Ladybird\Profiles\<profile>\CrashReports\`.
+Reports are stored with the profile, in
+`~/Library/Application Support/Ladybird/Profiles/<profile>/CrashReports/` on
+macOS and `~/.local/share/Ladybird/Profiles/<profile>/CrashReports/` on Linux,
+or under `$XDG_DATA_HOME/Ladybird/Profiles/<profile>/CrashReports/` if that
+variable is set. On Windows, they are stored in
+`%LOCALAPPDATA%\Ladybird\Profiles\<profile>\CrashReports\`. A profile given
+with `--profile-path` keeps them in its `data/CrashReports/` directory.
 The directory is private to the current user, and report files are read-only,
 with mode `0400`. On Windows, the directory must be owned by the current user
 and must not be a junction or other link, it takes its permissions from the
