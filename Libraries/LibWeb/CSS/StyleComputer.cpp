@@ -242,12 +242,11 @@ static u64 first_pass_transition_baseline_key(StyleNodeID style_node, u8 pseudo_
     return static_cast<u64>(style_node.value()) << 8 | pseudo_kind;
 }
 
-void StyleComputer::record_transition_stabilization_baseline(DOM::AbstractElement abstract_element, InstalledStyle const& before_change_style) const
+void StyleComputer::record_transition_stabilization_baseline(StyleNodeID style_node, Optional<PseudoElement> pseudo_element, InstalledStyle const& before_change_style) const
 {
-    auto style_node_id = abstract_element.element().style_node_id();
-    if (style_node_id == 0)
+    if (style_node == 0)
         return;
-    auto const pseudo_kind = pseudo_element_to_ffi(abstract_element.pseudo_element());
+    auto const pseudo_kind = pseudo_element_to_ffi(pseudo_element);
 
     // Few epochs record a baseline, so only one that does asks for or releases them.
     m_transition_baselines_recorded = true;
@@ -259,9 +258,9 @@ void StyleComputer::record_transition_stabilization_baseline(DOM::AbstractElemen
     m_first_pass_targets_without_style.clear();
 
     // The first record named for a target is its baseline, so a record kept from the first pass takes precedence.
-    auto const kept = m_first_pass_transition_baselines.take(first_pass_transition_baseline_key(style_node_id, pseudo_kind));
+    auto const kept = m_first_pass_transition_baselines.take(first_pass_transition_baseline_key(style_node, pseudo_kind));
     auto const& baseline = kept.has_value() ? *kept : before_change_style;
-    StyleEngineFFI::style_engine_record_transition_baseline(m_style_engine.host(), style_node_id, pseudo_kind, baseline.record_pointer());
+    StyleEngineFFI::style_engine_record_transition_baseline(m_style_engine.host(), style_node, pseudo_kind, baseline.record_pointer());
 }
 
 // https://drafts.csswg.org/css-transitions-2/#defining-before-change-style
@@ -269,16 +268,15 @@ void StyleComputer::record_transition_stabilization_baseline(DOM::AbstractElemen
 // against the style the element moved away from in this one. Size container queries and style reactions run such
 // passes.
 // OPTIMIZATION: Most epochs run a single pass, so the host keeps the baselines of the first until a second begins.
-void StyleComputer::record_transition_baseline_for_later_passes(DOM::AbstractElement abstract_element, InstalledStyle const& before_change_style) const
+void StyleComputer::record_transition_baseline_for_later_passes(StyleNodeID style_node, Optional<PseudoElement> pseudo_element, InstalledStyle const& before_change_style) const
 {
     if (document().is_in_style_stabilization_feedback_epoch()) {
-        record_transition_stabilization_baseline(abstract_element, before_change_style);
+        record_transition_stabilization_baseline(style_node, pseudo_element, before_change_style);
         return;
     }
-    auto const style_node = abstract_element.element().style_node_id();
     if (style_node == 0 || !document().is_in_style_stabilization_epoch())
         return;
-    auto const key = first_pass_transition_baseline_key(style_node, pseudo_element_to_ffi(abstract_element.pseudo_element()));
+    auto const key = first_pass_transition_baseline_key(style_node, pseudo_element_to_ffi(pseudo_element));
     // A new target has no before-change style. Keep just its key until another pass or a transition actually
     // needs a baseline. A key on this list must precede any style we keep for the same target in the map.
     if (!before_change_style) {
@@ -664,7 +662,7 @@ void StyleComputer::compose_installed_engine_record(Layout::BegunRead const& rea
 {
     apply_settled_animation_plan(read, abstract_element);
     if (before_change_style && document().is_in_style_stabilization_epoch())
-        record_transition_stabilization_baseline(abstract_element, before_change_style);
+        record_transition_stabilization_baseline(abstract_element.element().style_node_id(), abstract_element.pseudo_element(), before_change_style);
     if (!has_animations_to_compose(abstract_element)) {
         stop_publishing_animated_custom_properties(abstract_element);
         return;
@@ -736,7 +734,7 @@ Optional<StyleComputer::SampledAnimationOverlay> StyleComputer::sample_transitio
     auto pseudo_element = abstract_element.pseudo_element();
 
     if (before_change_style)
-        record_transition_baseline_for_later_passes(abstract_element, before_change_style);
+        record_transition_baseline_for_later_passes(element.style_node_id(), pseudo_element, before_change_style);
 
     // OPTIMIZATION: The transition entries and existing transitions `start_needed_transitions` decides over, plus this
     //               element's own provisional states. With none of them there is nothing to decide, and the
