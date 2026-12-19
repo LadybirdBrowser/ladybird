@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/Find.h>
+#include <Hub/LaunchArguments.h>
 #include <LibCore/BrowserVersion.h>
 #include <LibCore/Environment.h>
 #include <LibCore/GeolocationProvider.h>
@@ -118,11 +118,11 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
 
     // Headless mode has no use for a UI, so the Hub takes over this process.
     auto browser_arguments = arguments.strings.slice(1);
-    auto options_end = find_index(browser_arguments.begin(), browser_arguments.end(), "--"sv);
-    if (any_of(browser_arguments.slice(0, options_end), [](auto argument) { return argument.starts_with("--headless"sv); })) {
+    auto launch = Hub::LaunchArguments::inspect(browser_arguments);
+    if (launch.headless) {
         auto hub_path = TRY(Ladybird::Application::hub_executable_path());
 #if defined(AK_OS_WINDOWS)
-        return run_hub_in_place_of_this_process(hub_path, browser_arguments, options_end);
+        return run_hub_in_place_of_this_process(hub_path, browser_arguments, launch.options_end);
 #else
         execv(hub_path.characters(), arguments.argv);
         return Error::from_syscall("execv"sv, errno);

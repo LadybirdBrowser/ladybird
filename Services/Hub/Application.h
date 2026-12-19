@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <Hub/LaunchArguments.h>
 #include <Hub/View.h>
 #include <LibCore/Promise.h>
 #include <LibMain/Main.h>
@@ -37,13 +38,13 @@ public:
 
     FFI::Browser const& browser() const { return *m_browser; }
 
-    virtual Optional<pid_t> ui_process_id() const override;
+    virtual Optional<pid_t> ui_process_id() const override { return m_ui_arguments.process_id(); }
     virtual void notify_webdriver_window_created(String const& handle) override;
     virtual void notify_webdriver_window_closed(String const& handle) override;
     virtual void extensions_did_change() override;
     void set_ui_info(Hub::UIInfo);
     Hub::UIInfo const* ui_info() const;
-    StringView ui_mach_server_name() const { return m_ui_mach_server_name; }
+    StringView ui_mach_server_name() const { return m_ui_arguments.mach_server_name; }
     bool ui_has_location_source() const;
     bool ui_has_translator() const;
     void launch_external_url(u64 handler_id, URL::URL const&, Function<void(bool)>) const;
@@ -123,9 +124,7 @@ private:
     virtual Optional<Gfx::DrmRenderNode> platform_presentation_render_node() const override;
     virtual Vector<u64> platform_presentation_drm_format_modifiers() const override;
 
-    StringView m_encoded_ui_info;
-    StringView m_ui_mach_server_name;
-    StringView m_ui_pid;
+    UIArguments m_ui_arguments;
     mutable Optional<Hub::UIInfo> m_ui_info;
     FFI::Browser const* m_browser;
     // NB: The Hub lives as long as the process does, and so does what its icons call back.

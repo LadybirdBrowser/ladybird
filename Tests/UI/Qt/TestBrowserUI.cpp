@@ -7,6 +7,7 @@
 #include "../../LibWebView/PageServer.h"
 #include <AK/AnyOf.h>
 #include <AK/TemporaryChange.h>
+#include <Hub/LaunchArguments.h>
 #include <LibCore/Promise.h>
 #include <LibGfx/Bitmap.h>
 #include <LibMain/Main.h>
@@ -67,6 +68,7 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
 
     auto extension_path = ak_string_from_qstring(QFileInfo(__FILE__).dir().absoluteFilePath("Extensions/slow-popup"));
     auto commands_path = ak_string_from_qstring(QFileInfo(__FILE__).dir().absoluteFilePath("Extensions/shortcuts"));
+    // The first "--" is the value of an option. Only the second separates the URLs from the options.
     Array argument_strings {
         arguments.strings[0],
         "--test-mode"sv,
@@ -74,6 +76,8 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
         extension_path.bytes_as_string_view(),
         "--load-extension"sv,
         commands_path.bytes_as_string_view(),
+        "--screenshot-path"sv,
+        "--"sv,
         "--"sv,
         "about:blank"sv,
     };
@@ -95,6 +99,33 @@ TEST_CASE(hub_startup_options_are_not_treated_as_urls_after_double_dash)
     EXPECT_EQ(urls.size(), 1u);
     if (!urls.is_empty())
         EXPECT_EQ(urls.first(), "about:blank"sv);
+}
+
+TEST_CASE(hub_launch_skips_required_option_values)
+{
+    auto launch = Hub::LaunchArguments::inspect(Array { "--profile"sv, "--"sv, "--headless=text"sv, "about:blank"sv });
+    EXPECT(launch.headless);
+    EXPECT_EQ(launch.options_end, 4u);
+
+    launch = Hub::LaunchArguments::inspect(Array { "--headless=text"sv, "--profile"sv, "--"sv, "--ui-pid=123"sv, "--"sv, "--ui-pid=456"sv });
+    EXPECT(launch.headless);
+    EXPECT_EQ(launch.options_end, 4u);
+    EXPECT_EQ(launch.ui_process_id.value_or(0), 123);
+
+    launch = Hub::LaunchArguments::inspect(Array { "--load-extension"sv, "--headless"sv, "-C"sv, "--ui-pid=123"sv, "--"sv, "--headless=text"sv });
+    EXPECT(!launch.headless);
+    EXPECT_EQ(launch.options_end, 4u);
+    EXPECT(!launch.ui_process_id.has_value());
+}
+
+TEST_CASE(only_a_positive_pid_from_the_last_ui_option_starts_a_watcher)
+{
+    auto launch = Hub::LaunchArguments::inspect(Array { "--ui-pid=123"sv, "--ui-info=ff"sv, "--ui-pid"sv, "456"sv });
+    EXPECT_EQ(launch.ui_process_id.value_or(0), 456);
+    for (auto invalid : { "--ui-pid=-1"sv, "--ui-pid=0"sv, "--ui-pid=2147483648"sv, "--ui-pid="sv, "--ui-pid=1foo"sv }) {
+        launch = Hub::LaunchArguments::inspect(Array { "--ui-pid=123"sv, invalid });
+        EXPECT(!launch.ui_process_id.has_value());
+    }
 }
 
 TEST_CASE(second_launch_window_selection)

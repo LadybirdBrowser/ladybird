@@ -12,7 +12,6 @@
 #include <Hub/HubReplies.h>
 #include <Hub/HubRustFFI.h>
 #include <Hub/Proxies.h>
-#include <LibCore/ArgsParser.h>
 #include <LibCore/EventLoop.h>
 #include <LibIPC/Decoder.h>
 #include <LibURL/URL.h>
@@ -34,24 +33,13 @@ Application::Application()
 
 void Application::create_platform_arguments(Core::ArgsParser& args_parser)
 {
-    args_parser.add_option(m_encoded_ui_info, "What the UI tells the Hub to start with", "ui-info", 0, "hex");
-    args_parser.add_option(m_ui_mach_server_name, "Mach server to get the connection to the UI from", "ui-mach-server", 0, "name");
-    // NB: main() reads this itself, before the arguments are parsed.
-    args_parser.add_option(m_ui_pid, "Process of the UI, which the Hub ends with", "ui-pid", 0, "pid");
-}
-
-Optional<pid_t> Application::ui_process_id() const
-{
-    auto pid = m_ui_pid.to_number<pid_t>();
-    if (!pid.has_value() || *pid <= 0)
-        return {};
-    return pid;
+    m_ui_arguments.add_options(args_parser);
 }
 
 Hub::UIInfo const* Application::ui_info() const
 {
-    if (!m_ui_info.has_value() && !m_encoded_ui_info.is_empty()) {
-        auto bytes = decode_hex(m_encoded_ui_info);
+    if (!m_ui_info.has_value() && !m_ui_arguments.encoded_info.is_empty()) {
+        auto bytes = decode_hex(m_ui_arguments.encoded_info);
         if (bytes.is_error())
             return nullptr;
         FixedMemoryStream stream { bytes.value().bytes() };

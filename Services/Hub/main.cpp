@@ -7,6 +7,7 @@
 #include <Hub/Application.h>
 #include <Hub/ConnectionFromUI.h>
 #include <Hub/HubRustFFI.h>
+#include <Hub/LaunchArguments.h>
 #include <Hub/Proxies.h>
 #include <LibCore/GeolocationProvider.h>
 #include <LibCore/System.h>
@@ -110,7 +111,8 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     AK::set_rich_debug_enabled(true);
 
     Hub::FFI::Process process { .arguments = arguments };
-    auto exit_code = Hub::FFI::hub_run(&process, { arguments.argv, static_cast<size_t>(arguments.argc) });
+    auto launch = Hub::LaunchArguments::inspect(arguments.strings.slice(1));
+    auto exit_code = Hub::FFI::hub_run(&process, launch.ui_process_id.value_or(0), launch.headless);
     if (process.error.has_value())
         return process.error.release_value();
     return exit_code;

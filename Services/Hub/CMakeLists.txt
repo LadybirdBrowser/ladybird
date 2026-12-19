@@ -2,11 +2,11 @@ set(CMAKE_AUTOMOC OFF)
 set(CMAKE_AUTORCC OFF)
 set(CMAKE_AUTOUIC OFF)
 
-set(SOURCES)
+set(SOURCES LaunchArguments.cpp)
 compile_ipc(HubClient.ipc HubClientEndpoint.h)
 compile_ipc(HubServer.ipc HubServerEndpoint.h)
 
-# The messages between the Hub and the UI, which both of them need.
+# Launch arguments and messages shared by the Hub and the UI.
 add_library(hubipc STATIC ${SOURCES})
 target_include_directories(hubipc PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/../..)
 target_include_directories(hubipc PRIVATE ${LADYBIRD_SOURCE_DIR}/Services/)
