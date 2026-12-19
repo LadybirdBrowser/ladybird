@@ -54,6 +54,18 @@ bool may_be_kept_from_the_window_system(Policy const& policy)
     return (policy.system_services & ~services_that_need_no_window_system) == SystemService::None;
 }
 
+bool may_be_kept_from_the_desktop_apart_from_windows_of_other_programs(Policy const& policy)
+{
+    auto services_that_need_no_more_of_the_desktop = SystemService::ScreenCapture | SystemService::Fonts | SystemService::SharedSurfaces | SystemService::JIT;
+    return has_flag(policy.system_services, SystemService::ScreenCapture)
+        && (policy.system_services & ~services_that_need_no_more_of_the_desktop) == SystemService::None;
+}
+
+bool is_allowed_what_interactive_users_are(Policy const& policy)
+{
+    return has_flag(policy.system_services, SystemService::ScreenCapture);
+}
+
 IntegrityLevel final_integrity_level_of(Confinement confinement)
 {
     return confinement == Confinement::Lockdown ? IntegrityLevel::Untrusted : IntegrityLevel::Low;
@@ -193,8 +205,9 @@ struct TokenOfThisProcess {
 }
 
 // The token that a helper runs on once it is in its sandbox.
-static ErrorOr<OwnedHandle> create_final_token(TokenOfThisProcess const& base, Confinement confinement, Sid& process_sid, Sid& policy_sid)
+static ErrorOr<OwnedHandle> create_final_token(TokenOfThisProcess const& base, Policy const& policy, Sid& process_sid, Sid& policy_sid)
 {
+    auto confinement = confinement_of(policy);
     auto every_helper = Sid::of_every_helper();
     auto everyone = well_known_sid(WinWorldSid);
     auto users = well_known_sid(WinBuiltinUsersSid);
@@ -236,6 +249,8 @@ static ErrorOr<OwnedHandle> create_final_token(TokenOfThisProcess const& base, C
         also_required.append({ restricted_code.get(), 0 });
         if (confinement == Confinement::Interactive)
             also_required.append({ base.user_sid(), 0 });
+        if (is_allowed_what_interactive_users_are(policy))
+            also_required.append({ interactive_users.get(), 0 });
         if (auto* logon_sid = base.logon_sid())
             also_required.append({ logon_sid, 0 });
         also_required.append({ policy_sid.get(), 0 });
@@ -488,7 +503,7 @@ ErrorOr<HelperTokens> create_tokens_for_helper(Policy const& policy)
     auto policy_sid = Sid::of_policy_named(policy.name);
 
     HelperTokens tokens;
-    tokens.primary = TRY(create_final_token(base, confinement_of(policy), tokens.process_sid, policy_sid));
+    tokens.primary = TRY(create_final_token(base, policy, tokens.process_sid, policy_sid));
     tokens.initial = TRY(create_initial_token(base, tokens.process_sid));
     for (auto* token : { tokens.primary.get(), tokens.initial.get() }) {
         TRY(set_default_access_to_what_the_helper_makes(token, base.user_sid(), tokens.process_sid));

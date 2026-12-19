@@ -40,6 +40,7 @@ private:
     // The tokens that the helper is launched with.
     HelperTokens m_tokens;
     Confinement m_confinement { Confinement::Limited };
+    bool m_may_be_kept_from_the_desktop_apart_from_windows_of_other_programs { false };
 };
 
 }
@@ -171,30 +172,38 @@ static ErrorOr<void> have_libraries_loaded_on_the_first_thread(HANDLE process)
 // A helper is at the desktop of the user like every other process there, whatever its token is refused. It could read
 // what is on the clipboard and put something there, tell the windows of other programs what to do, and change how the
 // system looks and behaves for the user. A job can keep its processes from all of that. The helpers that are kept
-// from it are the ones in lockdown, which have no use for the desktop. The others reach devices through it.
+// from it are the ones in lockdown, which have no use for the desktop, and the ones that capture windows, which are
+// kept from all of it but the windows of other programs. The others reach devices through it.
 //
 // The system does not let a job that does this be inside another job, and a helper is inside every job that the
 // Browser is in, as it is where a debugger, a terminal or a CI runner started the Browser in one. Whether that is so
 // cannot be told before the helper is in its job, so this is done then, and where it cannot be done, the helper goes
 // without.
-static void keep_helper_from_the_desktop(HANDLE job)
+enum class WindowsOfOtherPrograms : u8 {
+    KeptFrom,
+    LeftReachable,
+};
+static void keep_helper_from_the_desktop(HANDLE job, WindowsOfOtherPrograms windows_of_other_programs)
 {
     JOBOBJECT_BASIC_UI_RESTRICTIONS restrictions {};
-    restrictions.UIRestrictionsClass = JOB_OBJECT_UILIMIT_HANDLES
-        | JOB_OBJECT_UILIMIT_READCLIPBOARD
+    restrictions.UIRestrictionsClass = JOB_OBJECT_UILIMIT_READCLIPBOARD
         | JOB_OBJECT_UILIMIT_WRITECLIPBOARD
         | JOB_OBJECT_UILIMIT_SYSTEMPARAMETERS
         | JOB_OBJECT_UILIMIT_DISPLAYSETTINGS
         | JOB_OBJECT_UILIMIT_GLOBALATOMS
         | JOB_OBJECT_UILIMIT_DESKTOP
         | JOB_OBJECT_UILIMIT_EXITWINDOWS;
+    if (windows_of_other_programs == WindowsOfOtherPrograms::KeptFrom)
+        restrictions.UIRestrictionsClass |= JOB_OBJECT_UILIMIT_HANDLES;
     (void)SetInformationJobObject(job, JobObjectBasicUIRestrictions, &restrictions, sizeof(restrictions));
 }
 
 ErrorOr<void> WindowsLaunchSandbox::did_create_suspended_process(void* process, void* first_thread)
 {
     if (m_confinement == Confinement::Lockdown)
-        keep_helper_from_the_desktop(m_attributes.job);
+        keep_helper_from_the_desktop(m_attributes.job, WindowsOfOtherPrograms::KeptFrom);
+    else if (m_may_be_kept_from_the_desktop_apart_from_windows_of_other_programs)
+        keep_helper_from_the_desktop(m_attributes.job, WindowsOfOtherPrograms::LeftReachable);
 
     TRY(have_libraries_loaded_on_the_first_thread(process));
 
@@ -222,6 +231,7 @@ ErrorOr<NonnullRefPtr<WindowsLaunchSandbox>> WindowsLaunchSandbox::create(Policy
     auto sandbox = TRY(adopt_nonnull_ref_or_enomem(new (nothrow) WindowsLaunchSandbox(move(readable_paths))));
     sandbox->m_attributes.job = TRY(create_job(policy));
     sandbox->m_confinement = confinement_of(policy);
+    sandbox->m_may_be_kept_from_the_desktop_apart_from_windows_of_other_programs = may_be_kept_from_the_desktop_apart_from_windows_of_other_programs(policy);
     sandbox->m_tokens = TRY(create_tokens_for_helper(policy));
     sandbox->m_attributes.primary_token = sandbox->m_tokens.primary.get();
 

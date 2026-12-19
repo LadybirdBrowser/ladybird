@@ -45,6 +45,17 @@ bool may_be_kept_from_generating_code(Policy const&);
 
 bool may_be_kept_from_the_window_system(Policy const&);
 
+// Whether the job of a helper with this policy may keep it from all of the desktop of the user but the windows of other
+// programs, which a helper that captures them uses: from the clipboard, the atoms that programs share, the settings of
+// the system and the display, other desktops, and ending the session. A helper in lockdown is kept from the windows of
+// other programs as well, and every other helper from none of it, as it reaches devices through the desktop.
+bool may_be_kept_from_the_desktop_apart_from_windows_of_other_programs(Policy const&);
+
+// Whether what is open to the users who are logged on at this machine, rather than through the network or as a
+// service, is open to a helper with this policy as well. Windows.Graphics.Capture only captures for a process that the
+// system can take for one of them.
+bool is_allowed_what_interactive_users_are(Policy const&);
+
 // The integrity levels that the system knows, by the number that it gives each.
 enum class IntegrityLevel : u32 {
     Untrusted = 0x0000,
