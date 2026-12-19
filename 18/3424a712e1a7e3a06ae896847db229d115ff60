@@ -1,0 +1,53 @@
+Ladybird scrolls the anonymous content box of a fieldset, keeping
+the legend in place. Blink uses LayoutFieldset::ScrollWidth() and
+LayoutFieldset::ScrollHeight() for the content box’s dimensions,
+and ContainerNode::GetLayoutBoxForScrolling() for scrolling. Gecko
+returns its inner frame from nsFieldSetFrame::GetScrollTargetFrame().
+WebKit reads the renderer’s dimensions in Element::scrollWidth() and
+Element::scrollHeight(), and scrolls the legend with the content.
+
+Chrome 159.0.8154.59, Firefox 151.0 and WebKit 26.5 all reported
+400px of scrollable height and scrolled at least 200px. Scrolling
+a padded flex fieldset 50px moved only its contents in Chrome and
+Firefox. Ladybird follows those two and the HTML rendering rules.
+
+Ladybird uses the same scrolling box for scroll-state queries and
+scrollBy(). Switching a fieldset from block to grid adds a wrapper,
+and removing it mustn’t restore a stale scroll direction. In Chrome
+159.0.8154.108, both queries matched on a regular scroller but
+neither matched on a fieldset. Blink’s ScrollStateQuerySnapshot::
+UpdateSnapshot() asks the fieldset itself for its scrollable area.
+Neither Firefox 151.0 nor WebKit 26.5 matched either query on the
+fieldset or the regular scroller. In Gecko, ContainerType checks
+the scroll-state preference before accepting SCROLL_STATE. WebKit’s
+scrollStateFor() reads the renderer’s layer.
+
+After a block-to-grid change, Ladybird and Firefox kept the 50px
+offset and the legend stayed put. Chrome reset the offset to zero.
+WebKit kept the offset and scrolled the legend with the content.
+
+Ladybird keeps the 50px offset when a block fieldset loses its
+rendered legend and gets it back. Firefox 151.0 did too. Chrome
+159.0.8154.108 reset the offset, and WebKit 26.5 adjusted it by
+the height of the legend. All three accepted a subsequent write
+of 70px to scrollTop with the legend hidden or visible.
+
+Ladybird applies the same scroll settings to a fieldset as to a div.
+The anonymous box has the scroll range, so its derived style also
+gets the overscroll behavior, scrollbar width, snap type and scroll
+padding. WebKit reads the layer renderer in RenderLayerScrollableArea::
+verticalOverscrollBehavior() and scrollbarWidthStyle(). Blink’s
+LayoutFieldset::UpdateAnonymousChildStyle() transfers overflow and
+scrollbar-gutter but omits these. Gecko’s ScrollContainerFrame::
+GetOverscrollBehaviorInfo() and NeedsScrollSnap() read the inner
+frame’s style. The rule for the anonymous content box in forms.css
+inherits overflow but omits the scroll settings.
+
+WebKit 26.5 kept the parent still for contain and none, and let it
+scroll 50px for auto. Chrome 159.0.8154.108 chained all three on the
+fieldset, though it honored containment on the div. Firefox 151.0
+chained all three even on the control div. With mandatory snapping
+and 10px or 20px of scroll padding, WebKit snapped a 75px scroll to
+90px or 80px on both elements. Chrome and Firefox snapped only the
+div. Ladybird follows WebKit so adding a legend doesn’t change the
+scroll settings that apply to the fieldset.
