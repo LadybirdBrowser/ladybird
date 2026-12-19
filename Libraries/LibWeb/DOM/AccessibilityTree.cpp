@@ -90,6 +90,7 @@ static void append_node(void* raw_sink, RustFFI::AccessibilityNodeFields const* 
     node.pressed_state = static_cast<WebView::AccessibilityNodeData::PressedState>(fields->pressed_state);
     node.is_focused = fields->is_focused;
     node.is_disabled = fields->is_disabled;
+    node.has_click_listener = fields->has_click_listener;
     node.is_selected = fields->is_selected;
     node.is_editable = fields->is_editable;
     node.is_multi_line = fields->is_multi_line;

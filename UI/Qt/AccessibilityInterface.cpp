@@ -101,14 +101,14 @@ QAccessibleInterface* WebContentViewAccessible::childAt(int x, int y) const
 }
 #endif
 
-static bool is_ignored_role(Utf16View role, String const& name)
+bool AccessibilityInterface::is_unnamed_container(WebView::AccessibilityNodeData const& data)
 {
     // Generic containers without a name (div, span, etc.) add no meaning — and cluttering Orca's tree with them hurts
     // navigation. Paragraphs must *not* be ignored: Orca relies on the PARAGRAPH role being present in the AT-SPI2 tree
     // for is_text_block_element() and for sentence-extension logic during Say All. If we ignore paragraphs, their
     // text-leaf children bubble up and Orca sees them as Role.LABEL — which isn't a text_block_element — and sentence
     // extension then walks across paragraph boundaries undesirably pulling in everything up to the nearest heading.
-    return role == "generic"sv && name.is_empty();
+    return data.role.view() == "generic"sv && data.name.is_empty() && !data.has_click_listener;
 }
 
 // An ARIA grid or treegrid is a table to the AT, as a table element is: Blink's IsTableLike() and WebKit's
@@ -179,13 +179,12 @@ bool AccessibilityInterface::is_ignored(WebView::AccessibilityNodeData const* da
 {
     if (!data)
         return true;
-    return is_ignored_role(data->role.view(), data->name);
+    return is_unnamed_container(*data);
 }
 
-// The ordered unignored children of node_id, with ignored generic containers flattened recursively so their unignored
-// descendants are promoted to this level. This single traversal defines the hypertext offset space: build_hypertext(),
-// characterRect(), and append_offset_ys() all walk it, so their offsets stay aligned.
-static void gather_unignored_children(WebView::AccessibilityTreeManager const* manager, i64 node_id, QList<i64>& out)
+// Hypertext and character geometry must flatten the same containers so their offsets agree. Table queries also
+// look through generic containers that expose a name or an action.
+static void gather_children(WebView::AccessibilityTreeManager const* manager, i64 node_id, QList<i64>& out, auto should_flatten)
 {
     auto const* data = manager->node(node_id);
     if (!data)
@@ -196,8 +195,8 @@ static void gather_unignored_children(WebView::AccessibilityTreeManager const* m
         if (!child_data)
             continue;
 
-        if (is_ignored_role(child_data->role.view(), child_data->name))
-            gather_unignored_children(manager, child_id, out);
+        if (should_flatten(*child_data))
+            gather_children(manager, child_id, out, should_flatten);
         else
             out.append(child_id);
     }
@@ -205,7 +204,7 @@ static void gather_unignored_children(WebView::AccessibilityTreeManager const* m
 
 void AccessibilityInterface::collect_unignored_children(i64 node_id, QList<i64>& out) const
 {
-    gather_unignored_children(m_manager, node_id, out);
+    gather_children(m_manager, node_id, out, is_unnamed_container);
 }
 
 // Hide text-leaf children from AT-SPI2 — matching Firefox's EmbeddedObjCollector pattern.
@@ -274,11 +273,6 @@ i64 AccessibilityInterface::find_unignored_parent(i64 node_id) const
 bool AccessibilityInterface::is_exposed(WebView::AccessibilityNodeData const* data)
 {
     return data && !is_unnamed_container(*data) && data->role.view() != "text leaf"sv;
-}
-
-bool AccessibilityInterface::is_unnamed_container(WebView::AccessibilityNodeData const& data)
-{
-    return is_ignored_role(data.role.view(), data.name);
 }
 
 #if defined(Q_OS_WIN)
@@ -822,7 +816,7 @@ QStringList AccessibilityInterface::actionNames() const
 
     QStringList actions;
     auto role = data->role.view();
-    if (role == "button"sv || role == "link"sv || role == "checkbox"sv
+    if (data->has_click_listener || role == "button"sv || role == "link"sv || role == "checkbox"sv
         || role == "radio"sv || role == "menuitem"sv || role == "tab"sv
         || role == "switch"sv || role == "menuitemcheckbox"sv || role == "menuitemradio"sv)
         actions << QAccessibleActionInterface::pressAction();
@@ -1196,7 +1190,7 @@ static void gather_offset_line_extents(WebView::AccessibilityTreeManager const* 
     }
 
     QList<i64> children;
-    gather_unignored_children(manager, node_id, children);
+    gather_children(manager, node_id, children, AccessibilityInterface::is_unnamed_container);
     for (auto child_id : children) {
         auto const* child = manager->node(child_id);
         if (!child)
@@ -1521,10 +1515,12 @@ struct TableCellPlacement {
     int column_span { 1 };
 };
 
-static QList<i64> unignored_children(WebView::AccessibilityTreeManager const& manager, i64 node_id)
+static QList<i64> table_children(WebView::AccessibilityTreeManager const& manager, i64 node_id)
 {
     QList<i64> children;
-    gather_unignored_children(&manager, node_id, children);
+    gather_children(&manager, node_id, children, [](auto const& child) {
+        return child.role.view() == "generic"sv;
+    });
     return children;
 }
 
@@ -1533,7 +1529,7 @@ static Vector<Vector<WebView::AccessibilityNodeData const*>> table_row_groups(We
     // NB: Consecutive rows that are children of the table form a row group of their own.
     Vector<Vector<WebView::AccessibilityNodeData const*>> row_groups;
     bool previous_child_was_row = false;
-    for (auto child_id : unignored_children(manager, table.id)) {
+    for (auto child_id : table_children(manager, table.id)) {
         auto const* child = manager.node(child_id);
         if (!child)
             continue;
@@ -1545,7 +1541,7 @@ static Vector<Vector<WebView::AccessibilityNodeData const*>> table_row_groups(We
             previous_child_was_row = true;
         } else if (role == "rowgroup"sv) {
             Vector<WebView::AccessibilityNodeData const*> rows;
-            for (auto row_id : unignored_children(manager, child->id)) {
+            for (auto row_id : table_children(manager, child->id)) {
                 if (auto const* row = manager.node(row_id); row && row->role.view() == "row"sv)
                     rows.append(row);
             }
@@ -1566,7 +1562,7 @@ static constexpr int max_column_count = 10'000;
 static constexpr int max_row_index = 1'000'000;
 
 // The cells of a table and the slots they cover, with the rows counted in tree order: the table's rows and the rows of
-// its row groups, looking through ignored generic containers as the rest of the bridge does.
+// its row groups, looking through generic containers.
 //
 // LibWeb gives the cells and rows of an HTML table their slots in the table model of HTML, which counts the cells and
 // rows the accessibility tree leaves out, so those are used as they are, with the row spans measured in the indices of
@@ -1598,7 +1594,7 @@ static Vector<TableCellPlacement> table_cell_placements(WebView::AccessibilityTr
         for (int row_in_group = 0; row_in_group < row_count; ++row_in_group) {
             auto row_position = row_positions[row_in_group];
             int column = 0;
-            for (auto cell_id : unignored_children(manager, rows[row_in_group]->id)) {
+            for (auto cell_id : table_children(manager, rows[row_in_group]->id)) {
                 auto const* cell = manager.node(cell_id);
                 if (!cell)
                     continue;

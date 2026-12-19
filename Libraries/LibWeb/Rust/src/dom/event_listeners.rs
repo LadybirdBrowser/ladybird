@@ -537,6 +537,13 @@ pub(super) fn event_listener_list_changed(
     listener: EventListenerRef,
     added: bool,
 ) {
+    if let Some(node) = target.as_node()
+        && node.is_element()
+        && node.is_connected()
+        && listener.fields().type_raw() == fly_string_raw!("click")
+    {
+        crate::html::document_accessibility::click_listener_changed(main_thread, node);
+    }
     let steps = event_listener_list_change_steps(target, listener, added);
     if steps != 0 {
         dispatch::event_listener_list_changed(main_thread, target, steps);

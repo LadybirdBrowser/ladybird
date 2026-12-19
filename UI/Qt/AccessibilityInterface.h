@@ -150,8 +150,8 @@ public:
     virtual QVariant attributeValue(QAccessible::Attribute key) const override;
 #endif
 
-    // Whether a node has an object of its own. An unnamed generic container doesn't: Its children's objects are its
-    // parent's children. Nor does a text leaf, whose text belongs to its parent's object.
+    // An unnamed generic container without a click listener passes its children up to the nearest exposed parent.
+    // A text leaf's text belongs to its parent's object.
     static bool is_exposed(WebView::AccessibilityNodeData const*);
     static bool is_unnamed_container(WebView::AccessibilityNodeData const&);
 #if defined(Q_OS_WIN)

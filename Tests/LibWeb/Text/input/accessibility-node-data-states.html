@@ -36,7 +36,7 @@
             if (stale)
                 println(`stale cached data:\n${stale}`);
         };
-        step("initial", () => {});
+        step("initial", () => document.getElementById("paragraph").addEventListener("click", () => {}));
         step("value property", () => document.getElementById("text-field").value = "typed value");
         step("checked property", () => document.getElementById("checkbox").checked = true);
         step("indeterminate property", () => document.getElementById("checkbox").indeterminate = true);

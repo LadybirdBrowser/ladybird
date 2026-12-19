@@ -474,6 +474,13 @@ pub(crate) fn invalidate_node(main_thread: &mut MainThread<'_>, node: NodeRef) {
     invalidate(main_thread, node, 0, &[], &[]);
 }
 
+pub(crate) fn click_listener_changed(main_thread: &mut MainThread<'_>, node: NodeRef) {
+    if is_consumed(node) {
+        invalidate_kept_data(main_thread, node, 0, &[], &[]);
+        hooks::accessibility_tree_changed(main_thread, node);
+    }
+}
+
 /// Has the accessibility tree follow a change of the slot that `slottable` is assigned to from `old_slot`.
 pub(crate) fn assigned_slot_changed(main_thread: &mut MainThread<'_>, slottable: NodeRef, old_slot: Option<NodeRef>) {
     // NB: The roles in the slottable's subtree can take their context from the elements around its slot, so they go as

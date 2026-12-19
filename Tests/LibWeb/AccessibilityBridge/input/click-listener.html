@@ -1,0 +1,56 @@
+<!doctype html>
+<title>Click listeners</title>
+<p><span onclick="record('Inline')">Inline</span></p>
+<div id="listener">Listener</div>
+<h3 id="dynamic">Dynamic</h3>
+<button onclick="install()">Install</button>
+<img alt="" onclick="record('Inline image')">
+<img alt="" id="dynamic-image">
+<img alt="">
+<img alt="" role="presentation" onclick="record('Presentation')">
+<img alt="" role="none" onclick="record('None')">
+<button onclick="image.addEventListener('click', imageClicked)">Install image listener</button>
+<div role="group" aria-label="Root" id="root">Root</div>
+<div id="wrapper"><div role="group" aria-label="Descendant" id="descendant">Descendant</div></div>
+<button onclick="reconnect()">Reconnect</button>
+<button onclick="this.style.height = '80px'">Move groups</button>
+<div role="grid">
+    <div onclick="record('Wrapper')">
+        <div role="row"><div role="gridcell">First</div></div>
+    </div>
+    <div role="rowgroup">
+        <div onclick="record('Group')">
+            <div role="row">
+                <div onclick="record('Cell')"><div role="gridcell">Second</div></div>
+            </div>
+        </div>
+    </div>
+</div>
+<h2 id="result">Ready</h2>
+<script>
+    const counts = new Map();
+    for (const img of document.images)
+        img.src = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20'/>";
+    const image = document.querySelector("#dynamic-image");
+    function imageClicked() {
+        image.removeEventListener("click", imageClicked);
+        record("Dynamic image");
+    }
+    function record(name) {
+        counts.set(name, (counts.get(name) || 0) + 1);
+        document.querySelector("#result").textContent = name + " " + counts.get(name);
+    }
+    document.querySelector("#listener").addEventListener("click", () => record("Listener"));
+    function install() {
+        document.querySelector("#dynamic").addEventListener("click", () => record("Dynamic"), { once: true });
+    }
+    function reconnect() {
+        const root = document.querySelector("#root");
+        const wrapper = document.querySelector("#wrapper");
+        root.remove();
+        wrapper.remove();
+        root.addEventListener("click", () => record("Root"));
+        wrapper.querySelector("#descendant").addEventListener("click", () => record("Descendant"));
+        document.body.append(root, wrapper);
+    }
+</script>
