@@ -67,7 +67,16 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
 
     auto extension_path = ak_string_from_qstring(QFileInfo(__FILE__).dir().absoluteFilePath("Extensions/slow-popup"));
     auto commands_path = ak_string_from_qstring(QFileInfo(__FILE__).dir().absoluteFilePath("Extensions/shortcuts"));
-    Array argument_strings { arguments.strings[0], "--test-mode"sv, "--load-extension"sv, extension_path.bytes_as_string_view(), "--load-extension"sv, commands_path.bytes_as_string_view() };
+    Array argument_strings {
+        arguments.strings[0],
+        "--test-mode"sv,
+        "--load-extension"sv,
+        extension_path.bytes_as_string_view(),
+        "--load-extension"sv,
+        commands_path.bytes_as_string_view(),
+        "--"sv,
+        "about:blank"sv,
+    };
     Main::Arguments browser_arguments { 1, arguments.argv, argument_strings };
 #if defined(LADYBIRD_BINARY_PATH)
     auto application = TRY(Application::create(browser_arguments, LADYBIRD_BINARY_PATH));
@@ -78,6 +87,14 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     auto result = Test::TestSuite::the().main(arguments.argv[0], arguments.strings);
     Test::TestSuite::release();
     return result != 0;
+}
+
+TEST_CASE(hub_startup_options_are_not_treated_as_urls_after_double_dash)
+{
+    auto const& urls = Application::browser_options().raw_urls;
+    EXPECT_EQ(urls.size(), 1u);
+    if (!urls.is_empty())
+        EXPECT_EQ(urls.first(), "about:blank"sv);
 }
 
 TEST_CASE(second_launch_window_selection)
