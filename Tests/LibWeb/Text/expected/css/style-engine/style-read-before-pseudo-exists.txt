@@ -1,0 +1,8 @@
+rgb(255, 0, 0) / rgb(255, 0, 0)
+true / true
+rgb(0, 128, 0) / rgb(0, 128, 0)
+false / true
+rgb(0, 128, 0) / rgb(0, 128, 0)
+true / false
+rgb(255, 0, 0) / rgb(255, 0, 0)
+true / false
