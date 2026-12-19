@@ -70,6 +70,7 @@ pub(crate) mod meta;
 pub(crate) mod microsyntaxes;
 pub mod mouse_selection;
 pub(crate) mod named_properties;
+pub mod navigable_container;
 pub(crate) mod offset_parent;
 pub(crate) mod option;
 pub(crate) mod options_collection;

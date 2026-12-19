@@ -115,7 +115,7 @@ void HTMLEmbedElement::stop_loading()
         m_fetch_controller->abort(relevant_settings_object(*this));
     m_fetch_controller = nullptr;
     m_load_event_delayer.clear();
-    if (!image_request() && !m_content_navigable)
+    if (!image_request() && !content_navigable())
         return;
 
     // NB: An image that is still being decoded from the response body delays the load event until it ends, so end it.
@@ -393,14 +393,14 @@ void HTMLEmbedElement::handle_response(Fetch::Infrastructure::ResponseView& resp
     m_natural_size = {};
 
     //        1. If element's content navigable is null, then create a new child navigable for element.
-    if (!m_content_navigable)
+    if (!content_navigable())
         create_new_child_navigable();
 
     //        2. Navigate element's content navigable to response's URL using element's node document, with response set
     //           to response, and historyHandling set to "replace".
     // FIXME: Navigate with response set to response, rather than fetching the document a second time.
-    if (m_content_navigable) {
-        MUST(m_content_navigable->navigate({
+    if (auto content_navigable = this->content_navigable()) {
+        MUST(content_navigable->navigate({
             .url = *response.url(),
             .source_document = document(),
             .history_handling = NavigationHistoryBehavior::Replace,

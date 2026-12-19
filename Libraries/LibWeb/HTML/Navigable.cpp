@@ -140,7 +140,7 @@ GC::Ptr<Navigable> Navigable::find(CrossProcessId id)
     if (this->id() == id)
         return this;
 
-    for (auto* container : NavigableContainer::all_instances()) {
+    for (auto container : NavigableContainer::all_instances()) {
         auto child = container->content_navigable();
         if (!child || !active_document_is(container->document()))
             continue;

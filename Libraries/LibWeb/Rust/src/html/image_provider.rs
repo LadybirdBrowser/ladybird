@@ -45,9 +45,9 @@ pub struct ImageProviderCore {
 }
 
 /// Where HTMLObjectElement holds its ImageProviderCore, which HTML/HTMLObjectElement.cpp asserts.
-pub const HTML_OBJECT_ELEMENT_IMAGE_PROVIDER_CORE_OFFSET: usize = 240;
+pub const HTML_OBJECT_ELEMENT_IMAGE_PROVIDER_CORE_OFFSET: usize = 184;
 /// Where HTMLEmbedElement holds its ImageProviderCore, which HTML/HTMLEmbedElement.cpp asserts.
-pub const HTML_EMBED_ELEMENT_IMAGE_PROVIDER_CORE_OFFSET: usize = 240;
+pub const HTML_EMBED_ELEMENT_IMAGE_PROVIDER_CORE_OFFSET: usize = 184;
 /// Where HTMLInputElement holds the pointer to its type specific state, which starts with an ImageProviderCore, as
 /// HTML/HTMLInputElement.cpp asserts.
 pub const HTML_INPUT_ELEMENT_TYPE_SPECIFIC_STATE_OFFSET: usize = 248;

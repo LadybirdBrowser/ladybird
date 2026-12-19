@@ -21,12 +21,9 @@ static GC::Ref<DOM::Event> create_event_for_element(HTMLElement& element, Utf16F
     return DOM::Event::create(event_name, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(element)));
 }
 
-HTMLFrameElement::HTMLFrameElement(DOM::RustMadePrefix prefix)
-    : NavigableContainer(prefix)
+HTMLFrameElement::HTMLFrameElement(DOM::VtableProbe probe)
+    : NavigableContainer(probe)
 {
-    // https://html.spec.whatwg.org/multipage/obsolete.html#frames:potentially-delays-the-load-event
-    // The frame element potentially delays the load event.
-    set_potentially_delays_the_load_event(true);
 }
 
 HTMLFrameElement::~HTMLFrameElement() = default;

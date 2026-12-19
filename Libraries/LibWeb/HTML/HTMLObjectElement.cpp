@@ -50,8 +50,6 @@ HTMLObjectElement::HTMLObjectElement(DOM::RustMadePrefix prefix)
     : NavigableContainer(prefix)
 {
     static_assert(offsetof(HTMLObjectElement, m_image_provider_core) == DOM::RustFFI::HTML_OBJECT_ELEMENT_IMAGE_PROVIDER_CORE_OFFSET);
-    // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#the-object-element:potentially-delays-the-load-event
-    set_potentially_delays_the_load_event(true);
 
     // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#the-object-element
     // Whenever one of the following conditions occur:
@@ -445,12 +443,12 @@ void HTMLObjectElement::run_object_representation_handler_steps(Fetch::Infrastru
         //         https://dom.spec.whatwg.org/#in-a-document
         //         So an object in a shadow tree gets its navigable once it's connected, the same as one in the document
         //         tree.
-        if (!m_content_navigable && is_connected()) {
+        if (!content_navigable() && is_connected()) {
             create_new_child_navigable();
         }
 
         // NOTE: Creating a new nested browsing context can fail if the document is not attached to a browsing context
-        if (!m_content_navigable)
+        if (!content_navigable())
             return;
 
         // Let response be the response from fetch.
@@ -458,7 +456,7 @@ void HTMLObjectElement::run_object_representation_handler_steps(Fetch::Infrastru
         // If response's URL does not match about:blank, then navigate the element's content navigable to response's URL
         // using the element's node document, with historyHandling set to "replace".
         if (response.url().has_value() && !url_matches_about_blank(*response.url())) {
-            MUST(m_content_navigable->navigate({
+            MUST(content_navigable()->navigate({
                 .url = *response.url(),
                 .source_document = document(),
                 .history_handling = NavigationHistoryBehavior::Replace,

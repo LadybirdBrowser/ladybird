@@ -108,7 +108,7 @@ static Optional<u64> composited_context_id_for_navigable_container(HTML::Navigab
 bool reconcile_navigable_container_paint_facts(Layout::BegunRead const& read, DOM::Document const& document)
 {
     bool has_composited_context = false;
-    for (auto const* navigable_container : HTML::NavigableContainer::all_instances()) {
+    for (auto navigable_container : HTML::NavigableContainer::all_instances()) {
         if (&navigable_container->document() != &document)
             continue;
         auto const* layout_node = navigable_container->layout_node(read);

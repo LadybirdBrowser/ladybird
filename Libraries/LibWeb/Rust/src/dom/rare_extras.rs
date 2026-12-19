@@ -18,8 +18,9 @@
 //! elements, the DOMTokenLists of the reflected IDL attributes of elements (see html/reflected_token_lists.rs) and the
 //! objects that nodes keep once they made them, such as those of [SameObject] attributes (see
 //! svg/reflected_objects.rs), the state of SVG script elements and the scripts that documents are going to execute (see
-//! html/script.rs), and the lists of speculative fetch URLs of documents (see html/speculative_html_parser.rs). Most
-//! nodes have none of these, so a node spends no more than the one pointer of its rare data on them.
+//! html/script.rs), the lists of speculative fetch URLs of documents (see html/speculative_html_parser.rs), and the
+//! state of navigable containers (see html/navigable_container.rs). Most nodes have none of these, so a node spends no
+//! more than the one pointer of its rare data on them.
 //!
 //! Only Rust reads and writes the extras, and frees them as C++ destroys the rare data, which happens as the node is
 //! destroyed, never in a finalizer.
@@ -53,6 +54,7 @@ use crate::html::form_owner::FormAssociation;
 use crate::html::form_owner::FormListsField;
 use crate::html::hyperlink::HyperlinkUrlField;
 use crate::html::input_extras::InputExtrasField;
+use crate::html::navigable_container::NavigableContainerField;
 use crate::html::popover::PopoverField;
 use crate::html::popover::PopoverListsField;
 use crate::html::radio_button_group::RadioButtonGroupsField;
@@ -155,6 +157,8 @@ pub(crate) struct RarerExtras {
     pub(crate) document_scroll_state: DocumentScrollStateField,
     /// The translator of a document.
     pub(crate) document_translator: DocumentTranslatorField,
+    /// The content navigable of a navigable container, and what it keeps about it.
+    pub(crate) navigable_container: NavigableContainerField,
 }
 
 impl RareExtras {
@@ -199,6 +203,7 @@ unsafe impl Trace for RareExtrasField {
                 rarer.document_focus.trace(visitor);
                 rarer.document_scroll_state.trace(visitor);
                 rarer.document_translator.trace(visitor);
+                rarer.navigable_container.trace(visitor);
             }
         }
     }

@@ -152,7 +152,7 @@ unsafe extern "C" {
     fn web_dom_document_encoding_or_default(document: NonNull<NodeCell>) -> usize;
     /// Has `document` see whether its parser or "the end" of its parser can go on, now that a script is ready or a style
     /// sheet no longer blocks scripts.
-    fn web_dom_document_schedule_html_parser_end_check(document: NonNull<NodeCell>);
+    pub(super) fn web_dom_document_schedule_html_parser_end_check(document: NonNull<NodeCell>);
     /// Delays the load event of `document` until web_dom_document_stop_delaying_the_load_event() takes over what this
     /// returns.
     fn web_dom_document_delay_the_load_event(document: NonNull<NodeCell>) -> NonNull<c_void>;
