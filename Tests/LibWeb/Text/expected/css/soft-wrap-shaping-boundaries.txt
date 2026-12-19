@@ -9,3 +9,6 @@ break-all-word: ["a b","2cd","3ef"]
 break-anywhere-word: ["ab3","cd4","ef"]
 fitting-words: ["ab cd ef"]
 partial-word: ["a b2 c3","d4"]
+long-word: ["a1b","2c3","d4e","5f6","g7h","8i9","j"]
+spaced-word: ["ab3","cd4","ef"]
+upright-word: 60,60,40

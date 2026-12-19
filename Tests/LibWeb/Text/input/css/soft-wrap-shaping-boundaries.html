@@ -19,6 +19,9 @@
 <div class="case" id="break-anywhere-word" style="line-break: anywhere">ab3cd4ef</div>
 <div class="case" id="fitting-words" style="word-break: break-all; width: 8ch">ab cd ef</div>
 <div class="case" id="partial-word" style="word-break: break-all; width: 7.5ch">a b2 c3d4</div>
+<div class="case" id="long-word" style="word-break: break-all">a1b2c3d4e5f6g7h8i9j</div>
+<div class="case" id="spaced-word" style="letter-spacing: 1px; line-break: anywhere">ab3cd4ef</div>
+<div class="case" id="upright-word" style="writing-mode: vertical-rl; text-orientation: upright; width: auto; height: 3.5em; word-break: break-all">ab3cd4ef</div>
 <script>
     document.getElementById("balanced-clusters").textContent = "a\u0301-".repeat(7);
     promiseTest(async () => {
@@ -27,6 +30,13 @@
         await document.fonts.ready;
         const segmenter = new Intl.Segmenter("en", { granularity: "grapheme" });
         for (const element of document.querySelectorAll(".case")) {
+            if (element.id === "upright-word") {
+                const range = document.createRange();
+                range.selectNodeContents(element);
+                const heights = [...range.getClientRects()].map(rect => rect.height);
+                println(`${element.id}: ${heights.join(",")}`);
+                continue;
+            }
             const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
             const lines = new Map();
             while (walker.nextNode()) {

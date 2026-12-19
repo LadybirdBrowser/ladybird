@@ -450,6 +450,14 @@ mod unicode_test_stubs {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum SoftWraps {
+    None,
+    After,
+    /// ASCII letters and digits that would otherwise each form their own chunk.
+    AfterEach,
+}
+
 /// A run of the code units of a text that is shaped as one.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct TextChunk {
@@ -460,7 +468,7 @@ pub(crate) struct TextChunk {
     pub has_breaking_newline: bool,
     pub has_breaking_tab: bool,
     pub is_all_whitespace: bool,
-    pub can_break_after: bool,
+    pub(super) wraps: SoftWraps,
     pub grapheme_continuation: GraphemeContinuation,
     pub bidi_level: u8,
 }
@@ -1532,7 +1540,11 @@ impl<'text> TextChunker<'text> {
             has_breaking_newline: break_flags.has_breaking_newline,
             has_breaking_tab: break_flags.has_breaking_tab,
             is_all_whitespace,
-            can_break_after: break_flags.can_break_after,
+            wraps: if break_flags.can_break_after {
+                SoftWraps::After
+            } else {
+                SoftWraps::None
+            },
             grapheme_continuation,
             bidi_level: pending.bidi_level,
         })
@@ -1570,17 +1582,20 @@ impl<'text> TextChunker<'text> {
             // ASCII letters and digits are AL and NU. With break-all or anywhere they break at every
             // interior boundary, otherwise at none. Leave the break after the word to the usual checks.
             if self.should_wrap_lines
+                && self.current_index + 1 < word_end
                 && (self.line_breaker.line_break == line_break::ANYWHERE
                     || self.line_breaker.word_break == word_break::BREAK_ALL)
             {
-                while self.current_index + 1 < word_end {
-                    self.current_index += 1;
-                    chunks.push(
-                        self.try_commit_chunk_at_cursor(&pending, true)
-                            .expect("a letter is not empty"),
-                    );
-                    pending.start = self.current_index;
-                }
+                // Keep the interior breaks together. The iterator only needs individual letters
+                // for upright text or if it decides to measure the chunks separately.
+                debug_assert!(self.grapheme_end <= self.current_index + 1);
+                self.current_index = word_end - 1;
+                let mut letters = self
+                    .try_commit_chunk_at_cursor(&pending, true)
+                    .expect("a letter is not empty");
+                letters.wraps = SoftWraps::AfterEach;
+                chunks.push(letters);
+                pending.start = self.current_index;
             }
             self.current_index = word_end;
             // The skipped word uses the first font with a single orientation and no bidi
