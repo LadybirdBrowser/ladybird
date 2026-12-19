@@ -64,6 +64,11 @@ static void expect_history_autocomplete_ignores_url_boilerplate(WebView::History
     auto exact_host = store.autocomplete_entries("GIT"sv, 1);
     VERIFY(exact_host.size() == 1);
     EXPECT_EQ(exact_host.first().url, "https://git:8443/docs"sv);
+
+    store.record_visit(parse_url("https://example.org/redirect?to=https://x.com/"sv), {}, UnixDateTime::from_seconds_since_epoch(40));
+    auto nested_url_entries = store.autocomplete_entries("example.org/redirect?to=https://x"sv, 8);
+    VERIFY(nested_url_entries.size() == 1);
+    EXPECT_EQ(nested_url_entries[0].url, "https://example.org/redirect?to=https://x.com/"_string);
 }
 
 static void expect_history_autocomplete_requires_three_characters_for_title_matches(WebView::HistoryStore& store)
@@ -159,6 +164,13 @@ static void expect_omnibox_engagements_are_normalized_and_accumulated(WebView::H
                                         .was_explicit = true,
                                     },
         UnixDateTime::from_seconds_since_epoch(30));
+    store.record_omnibox_engagement({
+                                        .input = "example.org/redirect?to=https://x"_string,
+                                        .destination_kind = WebView::OmniboxDestinationKind::URL,
+                                        .destination = "https://example.org/redirect?to=https://x.com/"_string,
+                                        .was_explicit = true,
+                                    },
+        UnixDateTime::from_seconds_since_epoch(40));
 
     auto url_engagements = store.omnibox_engagements("DO"sv);
     VERIFY(url_engagements.size() == 2);
@@ -188,6 +200,12 @@ static void expect_omnibox_engagements_are_normalized_and_accumulated(WebView::H
     EXPECT_EQ(search_engagements[0].destination_kind, WebView::OmniboxDestinationKind::Search);
     EXPECT_EQ(search_engagements[0].destination, "ladybird browser"sv);
     EXPECT(store.omnibox_engagements("unrelated"sv).is_empty());
+
+    auto nested_url_engagements = store.omnibox_engagements("example.org/redirect?to=https://x"sv);
+    VERIFY(nested_url_engagements.size() == 1);
+    EXPECT_EQ(nested_url_engagements[0].normalized_input, "example.org/redirect?to=https://x"sv);
+    EXPECT_EQ(nested_url_engagements[0].destination, "https://example.org/redirect?to=https://x.com/"sv);
+    EXPECT(store.omnibox_engagements("x"sv).is_empty());
 }
 
 static void expect_history_page_entries_are_paginated_and_searchable(WebView::HistoryStore& store)

@@ -475,6 +475,17 @@ TEST_CASE(location_looks_like_url)
     expect_location_looks_like_url("example"sv, WebView::AppendTLD::Yes);
 }
 
+TEST_CASE(address_text_without_scheme)
+{
+    EXPECT_EQ(WebView::address_text_without_scheme("https://example.org/path"sv), "example.org/path"sv);
+    EXPECT_EQ(WebView::address_text_without_scheme("view-source+x.1://example.org"sv), "example.org"sv);
+    EXPECT_EQ(WebView::address_text_without_scheme("example.org/path"sv), "example.org/path"sv);
+    EXPECT_EQ(WebView::address_text_without_scheme("example.org/redirect?to=https://x.com/"sv), "example.org/redirect?to=https://x.com/"sv);
+    EXPECT_EQ(WebView::address_text_without_scheme("localhost:8080/?to=https://x.com/"sv), "localhost:8080/?to=https://x.com/"sv);
+    EXPECT_EQ(WebView::address_text_without_scheme("://example.org"sv), "://example.org"sv);
+    EXPECT_EQ(WebView::address_text_without_scheme("1http://example.org"sv), "1http://example.org"sv);
+}
+
 TEST_CASE(context_menu_url_text)
 {
     expect_context_menu_text_url("ladybird.org"sv, "https://ladybird.org/"sv);

@@ -34,18 +34,9 @@ static constexpr u32 HISTORY_SCHEMA_OMNIBOX_ENGAGEMENTS_VERSION = 3u;
 static constexpr u32 HISTORY_SCHEMA_FAVICON_STORE_VERSION = 4u;
 static constexpr u32 HISTORY_SCHEMA_ROOT_FAVICON_VERSION = 5u;
 
-static Optional<StringView> url_without_scheme(StringView url)
-{
-    auto scheme_separator = url.find("://"sv);
-    if (!scheme_separator.has_value())
-        return {};
-
-    return url.substring_view(*scheme_separator + 3);
-}
-
 static StringView autocomplete_searchable_url(StringView url)
 {
-    auto stripped_url = url_without_scheme(url).value_or(url);
+    auto stripped_url = address_text_without_scheme(url);
     if (stripped_url.starts_with("www."sv, CaseSensitivity::CaseInsensitive))
         stripped_url = stripped_url.substring_view(4);
 
@@ -54,7 +45,7 @@ static StringView autocomplete_searchable_url(StringView url)
 
 static StringView autocomplete_url_query(StringView query)
 {
-    auto stripped_query = url_without_scheme(query).value_or(query);
+    auto stripped_query = address_text_without_scheme(query);
     if (stripped_query.starts_with("www."sv, CaseSensitivity::CaseInsensitive))
         stripped_query = stripped_query.substring_view(4);
 

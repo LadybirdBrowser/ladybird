@@ -672,6 +672,26 @@ TEST_CASE(a_scheme_does_not_disable_origin_diversity)
     EXPECT_EQ(results[2].text, "https://other.example/news"sv);
 }
 
+TEST_CASE(scheme_is_only_ignored_at_the_start_of_a_query)
+{
+    auto results = WebView::mux_autocomplete_suggestions(
+        "news.example/go?to=https://o"sv,
+        {},
+        {
+            history("https://news.example/go?to=https://one.example/"sv, 1000),
+            history("https://news.example/go?to=https://other.example/"sv, 990),
+            history("https://news.example/go?to=https://outside.example/"sv, 980),
+            history("https://other.example/news"sv, 970),
+        },
+        {},
+        3);
+
+    EXPECT_EQ(results.size(), 3u);
+    EXPECT_EQ(results[0].text, "https://news.example/go?to=https://one.example/"sv);
+    EXPECT_EQ(results[1].text, "https://news.example/go?to=https://other.example/"sv);
+    EXPECT_EQ(results[2].text, "https://news.example/go?to=https://outside.example/"sv);
+}
+
 TEST_CASE(presentation_match_ranges_are_case_insensitive_and_merged)
 {
     auto ranges = WebView::autocomplete_match_ranges("git hub"sv, "GitHub github"sv);

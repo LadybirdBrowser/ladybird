@@ -72,6 +72,18 @@ TEST_CASE(url_prefix_is_ranked_and_can_complete)
     EXPECT(suggestions[0].can_be_inline_completed);
 }
 
+TEST_CASE(scheme_is_only_ignored_at_the_start_of_a_query)
+{
+    auto suggestions = rank("example.org/redirect?to=https://x"sv, {
+                                                                       entry("https://example.org/redirect?to=https://x.com/"sv, {}, 4),
+                                                                       entry("https://x.com/"sv, {}, 4),
+                                                                   });
+
+    EXPECT_EQ(suggestions.size(), 1u);
+    EXPECT_EQ(suggestions[0].text, "https://example.org/redirect?to=https://x.com/"sv);
+    EXPECT_EQ(suggestions[0].match_class, WebView::AutocompleteMatchClass::URLPrefix);
+}
+
 TEST_CASE(title_match_never_becomes_default_or_completion)
 {
     auto suggestions = rank("manual"sv, {
