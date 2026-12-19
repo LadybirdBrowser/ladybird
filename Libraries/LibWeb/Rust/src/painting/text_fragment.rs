@@ -358,7 +358,9 @@ pub(crate) fn rect_for_selection_offsets_in_geometry<'geometry>(
             )
         };
         // NB: Trimmed RTL whitespace extends the fragment's logical end to the left.
-        if geometry().is_some_and(|geometry| geometry.is_rtl_before(length)) {
+        // NB: This asks the run rather than its geometry, which a selection over the whole fragment would otherwise
+        //     build and keep for the line's trailing whitespace alone.
+        if fragment.glyph_run.as_ref().is_some_and(|run| run.is_rtl_before(length)) {
             pixel_offset -= trimmed_advance_of(offsets.end);
         } else {
             pixel_offset += trimmed_advance_of(offsets.start);
@@ -452,6 +454,10 @@ pub(crate) fn rects_for_selection_offsets(
 ) -> Vec<CssPixelRect> {
     let rect = rect_for_selection_offsets(layout_arena, fragment, offsets);
     let length = fragment.length_in_code_units();
+    // OPTIMIZATION: The whole text of a fragment is drawn in one piece, which takes no geometry of its glyph run.
+    if offsets.start == 0 && offsets.end >= length {
+        return vec![rect];
+    }
     let extents = fragment.glyph_run.as_ref().map_or_else(Vec::new, |run| {
         run.cluster_geometry()
             .range_extents(offsets.start.min(length), offsets.end.min(length), length)
