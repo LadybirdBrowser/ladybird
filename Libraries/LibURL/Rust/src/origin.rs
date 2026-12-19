@@ -134,6 +134,35 @@ impl Origin {
         }
     }
 
+    // https://html.spec.whatwg.org/multipage/browsers.html#same-origin-domain
+    pub fn is_same_origin_domain(&self, other: &Self) -> bool {
+        match (self, other) {
+            // 1. If A and B are the same opaque origin, then return true.
+            (Self::Opaque { nonce: a, .. }, Self::Opaque { nonce: b, .. }) => a == b,
+            // 2. If A and B are both tuple origins:
+            (
+                Self::Tuple {
+                    scheme: scheme_a,
+                    domain: domain_a,
+                    ..
+                },
+                Self::Tuple {
+                    scheme: scheme_b,
+                    domain: domain_b,
+                    ..
+                },
+            ) => match (domain_a, domain_b) {
+                // 1. If A and B's schemes are identical, and their domains are identical and non-null, then return true.
+                (Some(domain_a), Some(domain_b)) => scheme_a == scheme_b && domain_a == domain_b,
+                // 2. Otherwise, if A and B are same origin and their domains are both null, return true.
+                (None, None) => self.is_same_origin(other),
+                _ => false,
+            },
+            // 3. Return false.
+            _ => false,
+        }
+    }
+
     // https://html.spec.whatwg.org/multipage/browsers.html#obtain-a-site
     fn site(&self) -> Site<'_> {
         match self {

@@ -60,7 +60,7 @@ bool Origin::is_same_origin_domain(Origin const& other) const
             && scheme() == other.scheme())
             return true;
 
-        // 2. Otherwise, if A and B are same origin and their domains are identical and null, then return true.
+        // 2. Otherwise, if A and B are same origin and their domains are both null, return true.
         if (!domain().has_value()
             && !other.domain().has_value()
             && is_same_origin(other))
