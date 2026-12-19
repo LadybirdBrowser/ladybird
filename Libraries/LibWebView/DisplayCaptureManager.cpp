@@ -392,7 +392,7 @@ void DisplayCaptureManager::carry_out(Commands const& commands)
                 .label = collected_command.label,
                 .platform_payload = collected_command.platform_payload,
             };
-            if (auto result = renderer->use_chosen_display_capture_source(command.session, move(source)); result.is_error()) {
+            if (auto result = renderer->use_chosen_display_capture_source(command.session, move(source), {}); result.is_error()) {
                 warnln("Unable to hand a ScreenCaptureServer the display that the user chose: {}", result.error());
                 selection_failed(*renderer, command.session, ScreenCapture::SelectionFailure::Failed);
             }

@@ -2246,10 +2246,10 @@ ErrorOr<void> WebContentClient::start_display_capture_selection(u64 session_id, 
     return {};
 }
 
-ErrorOr<void> WebContentClient::use_chosen_display_capture_source(u64 session_id, ScreenCapture::ChosenSource source)
+ErrorOr<void> WebContentClient::use_chosen_display_capture_source(u64 session_id, ScreenCapture::ChosenSource source, Optional<IPC::File> platform_file)
 {
     TRY(ensure_screen_capture_server());
-    m_screen_capture_server_client->async_use_chosen_source(session_id, move(source));
+    m_screen_capture_server_client->async_use_chosen_source(session_id, move(source), move(platform_file));
     return {};
 }
 

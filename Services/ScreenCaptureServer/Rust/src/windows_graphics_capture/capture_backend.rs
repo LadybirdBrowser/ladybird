@@ -9,6 +9,7 @@ use crate::chosen_source_payload::ChosenSourcePayload;
 use crate::windows_graphics_capture::device::CaptureDevice;
 use crate::windows_graphics_capture::source::{NativeSource, WindowsGraphicsCaptureSource};
 use crate::windows_graphics_capture::source_watch::Sighting;
+use libipc_rust::wire::File;
 use std::sync::Arc;
 use windows::Graphics::Capture::{GraphicsCaptureItem, GraphicsCaptureSession};
 use windows::Win32::Foundation::HGLOBAL;
@@ -64,7 +65,7 @@ impl WindowsGraphicsCaptureBackend {
 
 impl Backend for WindowsGraphicsCaptureBackend {
     // NB: On Windows the user chooses in the browser's own picker, which Hub hands this the choice of.
-    fn use_chosen_source(&mut self, source: &ChosenSource) -> SelectionResult {
+    fn use_chosen_source(&mut self, source: &ChosenSource, _: Option<File>) -> SelectionResult {
         let payload = ChosenSourcePayload::decode(&source.platform_payload).ok_or(SelectionError::Failed)?;
         let native = NativeSource::new(source.kind, payload.native_handle).ok_or(SelectionError::Failed)?;
         // A source that went while the user chose it, or a handle that names no source, is no source to capture.
