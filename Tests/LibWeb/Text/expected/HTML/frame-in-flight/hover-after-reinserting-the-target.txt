@@ -1,0 +1,2 @@
+target hovered: true
+events: pointerover, mouseover

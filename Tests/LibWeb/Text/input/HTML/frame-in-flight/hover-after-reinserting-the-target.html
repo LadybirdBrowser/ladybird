@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<style>
+    body { margin: 0; }
+    #target { width: 100px; height: 100px; }
+    #target:hover { background: green; }
+</style>
+<div id="before"><div id="target"></div></div>
+<div id="after"></div>
+<script>
+    // The target moves to a different parent while the pointer stays over it. Removing it reset the mouse
+    // boundary target, so that the pointer enters it again even if it still matches :hover.
+    asyncTest(async done => {
+        await whileLaneHovers(async frameTime => {
+            internals.mouseMove(50, 50);
+            const events = [];
+            for (const type of ["pointerover", "mouseover"])
+                target.addEventListener(type, event => events.push(event.type));
+            after.appendChild(target);
+            internals.moveHoverPointer(50, 50);
+            internals.injectRenderingOpportunity(frameTime + 16);
+            await untilLaneSettled();
+            await nextTask();
+            println(`target hovered: ${target.matches(":hover")}`);
+            println(`events: ${events.join(", ")}`);
+        });
+        done();
+    });
+</script>

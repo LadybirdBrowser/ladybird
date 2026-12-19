@@ -1511,6 +1511,12 @@ void EventHandler::update_hover_at(CSSPixelPoint visual_viewport_position, GC::P
     //     waits for it to end too.
     if (!m_mousedown_target && mouse_press_began_in_subtree())
         return;
+    // NB: The compositor can report the position we already handled. With no target from a lane to honor,
+    //     let the usual check for a stationary pointer follow the next layout.
+    if (!hover_target && !m_mousedown_target && m_last_known_mouse_visual_viewport_position == visual_viewport_position) {
+        note_hover_may_be_stale();
+        return;
+    }
     // The pointer is where the compositor saw it last, which is as far from where the host last heard of it on screen.
     auto screen_position = visual_viewport_position;
     if (m_last_known_mouse_visual_viewport_position.has_value())
@@ -1611,7 +1617,9 @@ bool EventHandler::update_hover_where_the_pointer_rests(HTML::HoverUpdatePoint h
         bool const hit_node_is_hovered = node.ptr() == document->hovered_node();
         Layout::Node* layout_node = nullptr;
         bool const events_go_to_an_element = parent_element_for_event_dispatch(*target_layout_node, node, layout_node);
-        if (hit_node_is_hovered) {
+        // NB: Removing and reinserting a hovered node clears the pointer's boundary targets. The pointer
+        //     has to enter it again even if the same node is still hovered.
+        if (hit_node_is_hovered && !m_removed_legacy_mouse_target_ancestor && !m_removed_native_mouse_hover_target_ancestor) {
             if (events_go_to_an_element)
                 update_cursor(read, target_layout_node, *node, layout_node, target->resize_handle, target->is_text_fragment);
             return false;
