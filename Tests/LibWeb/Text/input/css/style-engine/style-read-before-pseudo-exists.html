@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<style>
+    main { --accent: red; }
+    section::before { color: var(--accent); }
+    section.shown::before { content: "this generates a box"; }
+    .other { --accent: green; }
+</style>
+<main><section></section><section></section></main>
+<script>
+    test(() => {
+        const container = document.querySelector("main");
+        const [first, second] = container.children;
+        const before = element => getComputedStyle(element, "::before");
+        const firstStyle = before(first);
+        const secondStyle = before(second);
+        const read = () => {
+            println(firstStyle.color + " / " + secondStyle.color);
+            println((firstStyle.content === "none") + " / " + (secondStyle.content === "none"));
+        };
+        read();
+        container.classList.add("other");
+        first.classList.add("shown");
+        read();
+        first.classList.remove("shown");
+        second.classList.add("shown");
+        read();
+        container.classList.remove("other");
+        read();
+    });
+</script>

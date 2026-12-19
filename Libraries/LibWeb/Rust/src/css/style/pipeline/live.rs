@@ -177,8 +177,6 @@ struct LiveScratch {
     invalidate: InvalidateScratch,
     /// The records the last pass replaced.
     replaced: Replaced,
-    /// The elements whose records the last pass kept.
-    kept: Vec<StyleNodeID>,
     /// What the last installation worked in.
     install: super::install_scratch::InstallScratch,
 }
@@ -479,7 +477,6 @@ impl Live {
         self.scratch.invalidate = InvalidateScratch::default();
         self.scratch.install = Default::default();
         self.scratch.replaced = Default::default();
-        self.scratch.kept = Vec::new();
     }
 
     /// The matched declarations cache the passes keep for the next.
@@ -529,8 +526,7 @@ impl Live {
             vec_bytes(&self.uninstalled)
                 + vec_bytes(&self.plans_owed)
                 + vec_bytes(&self.compositions_owed)
-                + vec_bytes(&self.kept_hidden)
-                + vec_bytes(&self.scratch.kept),
+                + vec_bytes(&self.kept_hidden),
         );
         self.scratch.matched_declarations.report_memory(report);
         for cache in self.scratch.groups.made() {
@@ -2519,13 +2515,12 @@ impl Live {
         if let Some(roots) = roots {
             self.hints.topmost = roots;
         }
-        let mut kept = std::mem::take(&mut self.scratch.kept);
-        kept.extend(statistics.styled.iter().chain(&statistics.moved_custom_properties));
+        let kept = statistics.styled.iter().chain(&statistics.moved_custom_properties);
         let changed_start = self.uninstalled.len();
         let scratch = &mut *self.scratch;
         self.records.absorb(
             &mut scratch.cells,
-            &kept,
+            kept.clone(),
             Some(&mut self.uninstalled),
             &mut scratch.replaced,
         );
@@ -2537,21 +2532,42 @@ impl Live {
         );
         // absorb queued changed records in the order it saw them, starting with the styled
         // elements. Only check for a missing installation where it did not queue the element.
-        let mut next_changed = changed_start;
         let changed_end = self.uninstalled.len();
-        for &node in &statistics.styled {
-            if next_changed < changed_end && self.uninstalled[next_changed] == node {
-                next_changed += 1;
-                continue;
-            }
-            // NB: A record holding what the one it replaces does gives way to it where that one is
-            //     installed, which it is not for an element that arrived in the place of another. Nor
-            //     is it for one whose style the host cleared below an undisplayed element, and which a
-            //     move in the flat tree, such as to another slot, displays again with that record.
-            if state.computed_group_sets.assigned_style_record(node).is_none()
-                || !state.held_style_records.contains(node)
-            {
-                self.uninstalled.push(node);
+        if changed_end - changed_start != statistics.styled.len() + statistics.moved_custom_properties.len() {
+            let mut next_changed = changed_start;
+            for (index, &node) in kept.enumerate() {
+                if next_changed < changed_end && self.uninstalled[next_changed] == node {
+                    next_changed += 1;
+                    continue;
+                }
+                // NB: A record holding what the one it replaces does gives way to it where that one is
+                //     installed, which it is not for an element that arrived in the place of another. Nor
+                //     is it for one whose style the host cleared below an undisplayed element, and which a
+                //     move in the flat tree, such as to another slot, displays again with that record.
+                if index < statistics.styled.len()
+                    && (state.computed_group_sets.assigned_style_record(node).is_none()
+                        || !state.held_style_records.contains(node))
+                {
+                    self.uninstalled.push(node);
+                    continue;
+                }
+                // A read may have had the host install the record of a pseudo-element that generates no box,
+                // which no pass keeps: it goes once its element is restyled, for the next read to demand
+                // anew.
+                let holds_demanded = state.held_pseudo_style_records.get(&node).is_some_and(|held| {
+                    held.iter().any(|&(target, record)| {
+                        record != 0
+                            && super::PSEUDO_ELEMENT_KINDS.contains(&target.kind)
+                            && !self
+                                .records
+                                .pseudo_element_records(node)
+                                .iter()
+                                .any(|(generated, _)| *generated == target)
+                    })
+                });
+                if holds_demanded {
+                    self.uninstalled.push(node);
+                }
             }
         }
         // NB: An element moved out from below an undisplayed one may hold what it held before it moved there.
@@ -2562,27 +2578,6 @@ impl Live {
                 }
             }
         }
-        // A read may have had the host install the record of a pseudo-element that generates no box,
-        // which no pass keeps: it goes once its element is restyled, for the next read to demand
-        // anew.
-        for &node in &kept {
-            let holds_demanded = state.held_pseudo_style_records.get(&node).is_some_and(|held| {
-                held.iter().any(|&(target, record)| {
-                    record != 0
-                        && super::PSEUDO_ELEMENT_KINDS.contains(&target.kind)
-                        && !self
-                            .records
-                            .pseudo_element_records(node)
-                            .iter()
-                            .any(|(generated, _)| *generated == target)
-                })
-            });
-            if holds_demanded {
-                self.uninstalled.push(node);
-            }
-        }
-        recycle(&mut kept);
-        self.scratch.kept = kept;
         // The host clears the styles of the descendants of an element that is not displayed, but
         // for those SVG resources read: the descendants of one displayed again install the
         // records they hold anew, which the host takes as first records, whether or not the pass

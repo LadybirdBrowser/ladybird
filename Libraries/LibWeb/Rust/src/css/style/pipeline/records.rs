@@ -1661,10 +1661,10 @@ impl RetainedRecords {
     /// emptying their cells for the next pass, and note in `changed` the elements whose records,
     /// or pseudo-element records, are not the ones they held. The records replaced go to
     /// `replaced`, to drop wherever is convenient.
-    pub(super) fn absorb(
+    pub(super) fn absorb<'a>(
         &mut self,
         cells: &mut RecordCells,
-        styled: &[StyleNodeID],
+        styled: impl IntoIterator<Item = &'a StyleNodeID, IntoIter: Clone>,
         mut changed: Option<&mut Vec<StyleNodeID>>,
         replaced: &mut Replaced,
     ) {
@@ -1673,9 +1673,11 @@ impl RetainedRecords {
         // elements do, one per record and set of pseudo-elements, which elements sharing a style
         // share.
         let mut with_pseudo_element_styles: HashMap<(usize, PseudoElementStyles), Arc<Record>> = HashMap::default();
-        for (index, node) in styled.iter().enumerate() {
-            if let Some(ahead) = styled.get(index + RECORDS_AHEAD) {
-                cells.prefetch_record(*ahead);
+        let styled = styled.into_iter();
+        let mut ahead = styled.clone().skip(RECORDS_AHEAD);
+        for node in styled {
+            if let Some(next) = ahead.next() {
+                cells.prefetch_record(*next);
             }
             let slot = node.element_slot();
             let Some(page) = cells.pages[slot / CELL_PAGE_SIZE].get_mut() else {
