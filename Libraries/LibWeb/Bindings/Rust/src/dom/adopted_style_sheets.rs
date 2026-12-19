@@ -112,7 +112,9 @@ fn attach(array: Gc<HostArray>, style_sheet: Ref<CSSStyleSheet>, index: u32, ski
 }
 
 impl ObservableArrayType for AdoptedStyleSheets {
-    fn convert_to_idl_value(vm: &Vm, array: Gc<HostArray>, value: Value) -> ThrowCompletionOr<()> {
+    type Element = Ref<CSSStyleSheet>;
+
+    fn convert_to_idl_value(vm: &Vm, array: Gc<HostArray>, value: Value) -> ThrowCompletionOr<Self::Element> {
         let Some(style_sheet) = css_style_sheet_from_value(value) else {
             return vm.throw_completion(ErrorKind::TypeError, ErrorType::NotAnObjectOfType, &[&"CSSStyleSheet"]);
         };
@@ -136,12 +138,15 @@ impl ObservableArrayType for AdoptedStyleSheets {
         if !style_sheet.native().was_constructed_for(cx, node) {
             return not_allowed_error("Sharing a StyleSheet between documents is not allowed.");
         }
-        Ok(())
+        Ok(style_sheet)
     }
 
-    fn set_an_indexed_value(_vm: &Vm, array: Gc<HostArray>, value: Value, index: u32) -> ThrowCompletionOr<()> {
-        let style_sheet = css_style_sheet_from_value(value).expect("the value converted to a CSSStyleSheet");
-
+    fn set_an_indexed_value(
+        _vm: &Vm,
+        array: Gc<HostArray>,
+        style_sheet: Self::Element,
+        index: u32,
+    ) -> ThrowCompletionOr<()> {
         // Adopted sheets are not in any StyleSheetList, so nothing else announces them to the engine. Observable array
         // operations can write displaced entries before the insertion point, so preserve their final order by
         // attaching before the entry currently following this index.
@@ -182,9 +187,8 @@ impl ObservableArrayType for AdoptedStyleSheets {
 
     fn backing_list_changed(array: Gc<HostArray>) {
         let vm = Vm::of_this_thread();
-        let node = document_or_shadow_root(array);
-        update_other_arrays(vm, array, node);
-        let main_array = adopted_style_sheets_of(node);
+        let main_array = adopted_style_sheets_of(document_or_shadow_root(array));
+        update_other_arrays(vm, array, main_array);
         // SAFETY: The array keeps its document or shadow root alive, and the change runs on the main thread.
         let (node, cx) = unsafe { (document_or_shadow_root_cell(array), OnMainThreadByContract::new()) };
         scope_sheets::adopted_sheets_changed(cx, node, |callback| {
@@ -270,8 +274,7 @@ fn take_sheets_of(vm: &Vm, target: Gc<HostArray>, source: Gc<HostArray>) {
 }
 
 /// Has the arrays of the document or the shadow root other than the array whose backing list changed take its sheets.
-fn update_other_arrays(vm: &Vm, changed_array: Gc<HostArray>, node: *mut c_void) {
-    let main_array = adopted_style_sheets_of(node);
+fn update_other_arrays(vm: &Vm, changed_array: Gc<HostArray>, main_array: Gc<HostArray>) {
     let Some(views) = world_views_of(vm, main_array) else {
         return;
     };
