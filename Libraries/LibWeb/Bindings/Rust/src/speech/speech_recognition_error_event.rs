@@ -6,17 +6,15 @@
 
 //! SpeechRecognitionErrorEvent, https://webaudio.github.io/web-speech-api/#speechrecognitionerrorevent
 
-use core::ffi::c_void;
-use core::ptr::NonNull;
+use core::mem::offset_of;
 
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::event_target::CppEvent;
-use crate::bindings::interface::{Ref, Wrappable, allocate};
+use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
-use crate::dom::event::EventInit;
+use crate::dom::event::{Event, EventInit};
 
 #[derive(Clone, Copy)]
 pub(crate) enum SpeechRecognitionErrorCode {
@@ -37,19 +35,24 @@ pub(crate) struct SpeechRecognitionErrorEventInit {
 }
 
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct SpeechRecognitionErrorEvent {
-    event: CppEvent,
+    event: Event,
     #[gc(untraced)]
     error: SpeechRecognitionErrorCode,
     #[gc(untraced)]
     message: Utf16String,
 }
 
-impl Wrappable for SpeechRecognitionErrorEvent {
-    fn cpp_parent(&self) -> Option<NonNull<c_void>> {
-        self.event.as_cpp_parent()
+impl Inherits<Event> for SpeechRecognitionErrorEvent {
+    const PARENT_IS_AT_START: bool = offset_of!(Self, event) == 0;
+
+    fn parent(&self) -> &Event {
+        &self.event
     }
 }
+
+impl Wrappable for SpeechRecognitionErrorEvent {}
 
 #[expect(
     clippy::unnecessary_wraps,
@@ -70,24 +73,12 @@ impl SpeechRecognitionErrorEvent {
         r#type: &Utf16String,
         init: SpeechRecognitionErrorEventInit,
     ) -> Ref<Self> {
-        let event = CppEvent::create_for_owner(
-            realm,
-            r#type,
-            init.parent.bubbles,
-            init.parent.cancelable,
-            init.parent.composed,
-        );
-        let object = allocate(vm, |_| Self {
+        let event = Event::new::<Self>(realm, r#type, &init.parent);
+        allocate(vm, |_| Self {
             event,
             error: init.error,
             message: init.message,
-        });
-        object.event.set_owner(object);
-        object
-    }
-
-    pub(crate) fn event(&self) -> &CppEvent {
-        &self.event
+        })
     }
 
     pub(crate) fn error(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<SpeechRecognitionErrorCode> {
