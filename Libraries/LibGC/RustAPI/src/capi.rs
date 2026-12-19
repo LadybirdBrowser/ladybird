@@ -235,7 +235,7 @@ unsafe extern "C" {
 
 // On Windows, a variable that a DLL exports is only reachable through the DLL's import table, which the reference has
 // to go through.
-#[cfg_attr(windows, link(name = "lagom-gc", kind = "dylib"))]
+#[cfg_attr(all(windows, ladybird_shared_libs), link(name = "lagom-gc", kind = "dylib"))]
 unsafe extern "C" {
     /// The base NaN-boxed cell values are relative to; zero until gc_heap_region_base() first runs.
     pub static js_heap_region_base: usize;
