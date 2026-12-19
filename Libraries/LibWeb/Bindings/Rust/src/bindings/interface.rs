@@ -187,9 +187,8 @@ pub(crate) trait Interface: Wrappable + Trace + Sized + 'static {
     const INTERFACE_NAME: u16;
     /// The name that errors call the interface.
     const NAME: &'static str;
-    /// The interface implemented in C++ that the interface inherits from, if it has unforgeable attributes, which are
-    /// properties of each wrapper.
-    const UNFORGEABLE_ATTRIBUTES_INTERFACE: Option<u16> = None;
+    /// The interface, this one or one it inherits from, whose unforgeable members are properties of each wrapper.
+    const UNFORGEABLE_MEMBERS_INTERFACE: Option<u16> = None;
 
     /// The class of the wrappers of the objects of the interface.
     fn wrapper_class() -> &'static JSHostClass;
@@ -643,7 +642,7 @@ fn create_wrapper<T: Interface>(vm: &Vm, realm: Gc<Realm>, object: Ref<T>) -> Gc
             Some(object.as_non_null().cast()),
         )
     };
-    if let Some(interface_name) = T::UNFORGEABLE_ATTRIBUTES_INTERFACE {
+    if let Some(interface_name) = T::UNFORGEABLE_MEMBERS_INTERFACE {
         define_unforgeable_members(vm, realm, wrapper.upcast(), interface_name);
     }
     wrapper
