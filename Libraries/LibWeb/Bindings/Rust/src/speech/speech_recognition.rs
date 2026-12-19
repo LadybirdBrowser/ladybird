@@ -20,11 +20,12 @@ use super::speech_recognition_error_event::{
 };
 use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::dom_exception;
-use crate::bindings::event_target::{CppEvent, CppEventTarget, GetTheParent};
+use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::bindings::world::BrandedCallContext;
+use crate::dom::event::Event;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum State {
@@ -176,11 +177,11 @@ impl SpeechRecognition {
                             message: Utf16String::from_utf8("Speech recognition is unavailable"),
                         },
                     );
-                    this.event_target.dispatch_event(error.event());
+                    this.event_target.dispatch_event(error);
                 }
 
-                let end = CppEvent::create(realm, "end", false, false, false);
-                this.event_target.dispatch_event(&end);
+                let end = Event::create(realm, "end", false, false, false);
+                this.event_target.dispatch_event(end);
             },
         );
         Ok(())
