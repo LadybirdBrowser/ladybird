@@ -502,7 +502,7 @@ fn type_info_of_class(class_id: NodeClassId, layout: NodeClassId) -> CellTypeInf
                 && facts.cell_size as usize == size_of::<HTMLElementObject>(),
             "the C++ class of a class whose payload Rust defines is a shell over HTML::HTMLElement"
         );
-        return payload.type_info;
+        return with_finalizer_of_class(payload.type_info, class_id);
     }
     let type_info = match layout {
         NodeClassId::HTMLElement => type_info_of::<HTMLElementObject>(),
@@ -517,14 +517,20 @@ fn type_info_of_class(class_id: NodeClassId, layout: NodeClassId) -> CellTypeInf
         cell_size >= type_info.cell_size && cell_size.is_multiple_of(type_info.alignment),
         "an element of a class is at least an object of its layout class"
     );
-    let finalize = match element_steps::finalizer(class_id) {
-        Some(_) => Some(finalize_with_finalizer as unsafe extern "C" fn(*mut c_void)),
-        None => type_info.finalize,
-    };
     CellTypeInfo {
         cell_size,
-        finalize,
-        ..type_info
+        ..with_finalizer_of_class(type_info, class_id)
+    }
+}
+
+/// `type_info`, with the finalizer that Rust has for the class `class_id`, if any.
+fn with_finalizer_of_class(type_info: CellTypeInfo, class_id: NodeClassId) -> CellTypeInfo {
+    match element_steps::finalizer(class_id) {
+        Some(_) => CellTypeInfo {
+            finalize: Some(finalize_with_finalizer),
+            ..type_info
+        },
+        None => type_info,
     }
 }
 

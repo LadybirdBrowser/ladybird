@@ -41,6 +41,9 @@ void HTMLIFrameElement::attribute_changed(Utf16FlyString const& name, Optional<U
     if (namespace_.has_value())
         return;
 
+    if (name == AttributeNames::scrolling)
+        DOM::RustFFI::rust_html_iframe_or_frame_scrolling_attribute_changed(this);
+
     // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#the-iframe-element:process-the-iframe-attributes-2
     // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#the-iframe-element:process-the-iframe-attributes-3
     // Whenever an iframe element with a non-null content navigable has its srcdoc attribute set, changed, or removed,

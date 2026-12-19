@@ -409,7 +409,6 @@ impl ElementSteps {
 
     /// These steps, with `finalizer` as the finalizer.
     const fn with_finalizer(self, finalizer: Finalizer) -> Self {
-        assert!(self.payload.is_none(), "a payload has a finalizer of its own");
         Self {
             finalizer: Some(finalizer),
             ..self

@@ -56,6 +56,9 @@ void HTMLFrameElement::attribute_changed(Utf16FlyString const& name, Optional<Ut
 {
     Base::attribute_changed(name, old_value, value, namespace_);
 
+    if (!namespace_.has_value() && name == HTML::AttributeNames::scrolling)
+        DOM::RustFFI::rust_html_iframe_or_frame_scrolling_attribute_changed(this);
+
     // Whenever a frame element with a non-null content navigable has its src attribute set, changed, or removed, the
     // user agent must process the frame attributes.
     if (content_navigable() && name == HTML::AttributeNames::src)
