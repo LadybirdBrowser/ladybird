@@ -7,13 +7,14 @@
 #pragma once
 
 #include <AK/Platform.h>
-#include <AK/StringView.h>
 #include <LibWebView/Settings.h>
 
 #include <QObject>
 
 #if defined(AK_OS_LINUX)
-typedef struct _GVariant GVariant;
+#    include <QHash>
+class QDBusPendingCallWatcher;
+class QDBusVariant;
 #endif
 
 namespace Ladybird {
@@ -39,7 +40,7 @@ public:
 
 #if defined(AK_OS_LINUX)
     // Takes in a setting that the desktop's settings portal reported.
-    void apply_portal_setting(StringView namespace_, StringView key, GVariant* value);
+    void apply_portal_setting(QString const& namespace_, QString const& key, QVariant const& value);
 #endif
 
 signals:
@@ -54,8 +55,18 @@ signals:
     // The application font changed to the desktop's interface font.
     void interface_font_changed();
 
+#if defined(AK_OS_LINUX)
+private slots:
+    void portal_setting_changed(QString const&, QString const&, QDBusVariant const&);
+#endif
+
 private:
     SystemAppearance();
+
+#if defined(AK_OS_LINUX)
+    void read_portal_setting(QString const& namespace_, QString const& key, bool use_deprecated_read = false);
+    QHash<QPair<QString, QString>, QDBusPendingCallWatcher*> m_pending_reads;
+#endif
 
     void update();
     void update_interface_appearance(bool was_dark);

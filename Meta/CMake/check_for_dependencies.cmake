@@ -192,6 +192,10 @@ endif()
 
 if (ENABLE_GUI_TARGETS AND NOT ANDROID)
     set(LADYBIRD_QT_COMPONENTS Core Gui Widgets)
+    if (LINUX)
+        list(APPEND LADYBIRD_QT_COMPONENTS DBus)
+    endif()
+
     if (NOT APPLE)
         list(APPEND LADYBIRD_QT_COMPONENTS Positioning)
     endif()
