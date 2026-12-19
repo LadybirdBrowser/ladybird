@@ -15,6 +15,7 @@
 
 #include <QPointer>
 #include <QString>
+#include <QTextLayout>
 #include <UI/Qt/NativeTextEditingLineEdit.h>
 
 class QAction;
@@ -104,6 +105,8 @@ private:
     virtual void focusOutEvent(QFocusEvent* event) override;
     virtual void keyPressEvent(QKeyEvent* event) override;
     virtual void apply_text_editing_command(Web::TextEditingCommand const&) override;
+    virtual void mouseDoubleClickEvent(QMouseEvent* event) override;
+    virtual void mouseMoveEvent(QMouseEvent* event) override;
     virtual void mouseReleaseEvent(QMouseEvent* event) override;
     virtual void resizeEvent(QResizeEvent* event) override;
     virtual QSize sizeHint() const override;
@@ -172,6 +175,13 @@ private:
     bool m_url_is_hidden { false };
     bool m_shows_host_only { false };
     bool m_is_editing_location { false };
+
+    struct WordDrag {
+        int start;
+        int end;
+        QTextLayout layout;
+    };
+    Optional<WordDrag> m_word_drag;
 
     struct ParkedEditingSession {
         int cursor_position { 0 };
