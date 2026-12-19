@@ -2166,27 +2166,6 @@ impl StyleEngine {
         self.host.deferred_element_style_inputs_are_pending = true;
     }
 
-    pub fn absorb_element_style_input(&mut self, node: StyleNodeID, reaction: u8, inherited_style_groups: u8) -> u32 {
-        let Some(&DeferredElementStyleInput {
-            reaction: pending_reaction,
-            inherited_style_groups: pending_inherited_style_groups,
-        }) = self.host.deferred_element_style_inputs.get(&node)
-        else {
-            return 0;
-        };
-        // A descendant recompute asks nothing of the element its own reaction does not answer, and
-        // the applied reaction carries what it asks of the descendants to the element's children.
-        if pending_reaction & !reaction & !input_types::STYLE_REACTION_RECOMPUTE_DESCENDANT_STYLES != 0
-            || pending_inherited_style_groups & !inherited_style_groups != 0
-        {
-            return 0;
-        }
-        self.host.deferred_element_style_inputs.remove(&node);
-        self.host.deferred_element_style_inputs_moved = true;
-        u32::from(reaction | pending_reaction)
-            | (u32::from(inherited_style_groups | pending_inherited_style_groups) << 8)
-    }
-
     /// The element style inputs the engine defers, by element, where they moved since the last time they were taken.
     pub(crate) fn take_moved_deferred_element_style_inputs(
         &mut self,

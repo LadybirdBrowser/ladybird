@@ -111,13 +111,10 @@ pub struct FfiAnimationInvalidation {
 
 /// One final style assignment.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(C)]
 pub struct FfiStyleDelta {
     pub style_node: u32,
     pub old_style_record: u64,
     pub new_style_record: u64,
-    pub reaction: u8,
-    pub inherited_style_groups: u8,
     pub pseudo_kind: u8,
     /// The non-inherited style groups an engine-computed element read straight from its parent
     /// through an explicit `inherit`, which the host marks the parent with; all of them when
@@ -141,7 +138,23 @@ pub struct FfiStyleDelta {
     pub composed_by_the_host: bool,
 }
 
-impl FfiStyleDelta {}
+impl FfiStyleDelta {
+    /// Each element with its pseudo-elements. Skip rows for a hidden element's pseudo-elements
+    /// where the element has no row of its own.
+    pub(crate) fn element_groups(rows: &[Self]) -> impl Iterator<Item = &[Self]> {
+        rows.chunk_by(|a, b| a.style_node == b.style_node && b.pseudo_kind != u8::MAX)
+            .filter(|group| group[0].pseudo_kind == u8::MAX)
+    }
+
+    /// A published element always receives a recomputed style. Its pseudo-elements follow in the same update.
+    pub(crate) fn reaction(&self) -> u8 {
+        use super::input_types::{STYLE_REACTION_PUBLISHED_STYLE, STYLE_REACTION_RECOMPUTE_STYLE};
+        match self.pseudo_kind {
+            u8::MAX => STYLE_REACTION_PUBLISHED_STYLE | STYLE_REACTION_RECOMPUTE_STYLE,
+            _ => STYLE_REACTION_PUBLISHED_STYLE,
+        }
+    }
+}
 
 /// An engine record a demand settled.
 #[derive(Clone, Copy, Debug)]

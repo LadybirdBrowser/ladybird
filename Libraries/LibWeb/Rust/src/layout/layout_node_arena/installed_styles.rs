@@ -185,12 +185,9 @@ impl LayoutNodeArena {
         }
     }
 
-    /// Installs the style records `rows`, a style update's, in the boxes of their elements and pseudo-elements,
-    /// as the host's install of each row does: the record, the styles the box's anonymous descendants inherit, the
-    /// relayout, the visual contexts and the repaint the move asks for, and the styles viewport propagation gives the
-    /// viewport. It installs an element's rows where it installs all of them, marks the layout tree rebuild of an element
-    /// whose boxes are built again where it marks it as the host would, and leaves the host the other elements.
-    /// The effects are in the same order as the elements, so each install can update its own effects in place.
+    /// Install each element and its pseudo-elements together, or leave the whole group to the host.
+    /// The effects follow element order but omit unchanged elements. Consume them in that order
+    /// so we can clear rebuilds handled here and flag boxes that still need host work.
     pub(crate) fn install_styles(
         &mut self,
         host_calls: HostCalls<'_>,
@@ -200,21 +197,11 @@ impl LayoutNodeArena {
         let mut styled = StyledRows::default();
         let mut effects = effects.iter_mut().peekable();
         let mut propagates_to_viewport = false;
-        // An element's row is followed by the rows of its pseudo-elements.
-        let mut rest = rows;
-        while let Some((first, after)) = rest.split_first() {
-            let group_length = 1 + after
-                .iter()
-                .take_while(|row| row.style_node == first.style_node && row.pseudo_kind != u8::MAX)
-                .count();
-            let (group, next) = rest.split_at(group_length);
-            rest = next;
+        for group in FfiStyleDelta::element_groups(rows) {
+            let first = &group[0];
             let Some(node) = StyleNodeID::from_raw(first.style_node) else {
                 continue;
             };
-            if first.pseudo_kind != u8::MAX {
-                continue;
-            }
             let mut effect = effects.next_if(|row| row.node() == node);
             // The build reaches new descendants from the first element with
             // a parent box. Neither this element nor its parent has a box to replace.
@@ -260,7 +247,7 @@ impl LayoutNodeArena {
         }
         assert!(
             effects.next().is_none(),
-            "the rows and the effects of an installation stand in one order"
+            "expected each effect to match an element in installation order"
         );
         if propagates_to_viewport {
             let viewport = self.bound_viewport_row();
@@ -484,8 +471,6 @@ mod tests {
             style_node: 1,
             old_style_record: 1,
             new_style_record: 2,
-            reaction: 0,
-            inherited_style_groups: 0,
             pseudo_kind,
             explicitly_inherited_groups: 0,
             record_damage: record_damage | FfiStyleInvalidationField::EngineComputed as u32,

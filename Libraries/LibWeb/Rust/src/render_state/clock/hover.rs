@@ -1243,7 +1243,7 @@ impl Lane {
                                  records {}->{}) refused: {refusal}",
                                 log_time(),
                                 row.style_node,
-                                row.reaction,
+                                row.reaction(),
                                 row.owes_an_animation_plan,
                                 row.owes_a_transition_step,
                                 row.composed_by_the_host,

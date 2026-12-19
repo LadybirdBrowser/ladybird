@@ -13,7 +13,7 @@ use super::bridge::{
     FfiDocumentStyleComputationInputs, FfiStyleDelta, FfiStyleInvalidationField, element_adjustment_fact,
 };
 use super::fast_hash::FastMap as HashMap;
-use super::input_types::STYLE_REACTION_RECOMPUTE_STYLE;
+
 use super::layout_style::DerivedStyleRecord;
 use super::tree::StyleNodeID;
 use crate::css::computed_value_views::ComputedValuesView;
@@ -422,24 +422,7 @@ impl HoverWave {
     /// Each element row of the wave with the rows of its pseudo-elements, but those of elements the engine answered as
     /// hidden, which need no style until a read or a reveal asks.
     pub(crate) fn element_rows(&self) -> impl Iterator<Item = (FfiStyleDelta, &[FfiStyleDelta])> + '_ {
-        let rows = &self.rows;
-        let mut index = 0;
-        std::iter::from_fn(move || {
-            while index < rows.len() {
-                let row = rows[index];
-                let pseudo_elements = rows[index + 1..]
-                    .iter()
-                    .take_while(|pseudo| pseudo.style_node == row.style_node && pseudo.pseudo_kind != u8::MAX)
-                    .count();
-                let pseudo_rows = &rows[index + 1..index + 1 + pseudo_elements];
-                index += 1 + pseudo_elements;
-                if row.pseudo_kind != u8::MAX {
-                    continue;
-                }
-                return Some((row, pseudo_rows));
-            }
-            None
-        })
+        FfiStyleDelta::element_groups(&self.rows).map(|group| (group[0], &group[1..]))
     }
 }
 
@@ -863,27 +846,13 @@ impl StyleEngine {
         let mut installs = Vec::new();
         for (row, pseudo_rows) in wave.element_rows() {
             let node = StyleNodeID::from_raw(row.style_node).expect("an installable row names a style node");
+            // The row answers the element's pending input even when the box keeps its composition.
+            self.consume_element_style_input(node);
             if hover_row_keeps_a_composed_record(&row) && pseudo_rows.is_empty() {
-                // As the host installs such a row: the record answers what the element owes. The composition stands as
-                // the host made it.
-                self.absorb_element_style_input(node, row.reaction, row.inherited_style_groups);
-                self.consume_element_style_input(node);
                 continue;
             }
-            let (mut reaction, mut inherited_style_groups) = (row.reaction, row.inherited_style_groups);
-            // A reaction a row before this one derived for the element joins the element's own, as it covers it.
-            let absorbed = self.absorb_element_style_input(node, reaction, inherited_style_groups);
-            if absorbed != 0 {
-                reaction = absorbed as u8;
-                inherited_style_groups = (absorbed >> 8) as u8;
-            }
-            self.consume_element_style_input(node);
             let install = HoverInstall {
-                element: FfiStyleDelta {
-                    reaction,
-                    inherited_style_groups,
-                    ..row
-                },
+                element: row,
                 pseudo_elements: pseudo_rows.iter().copied().collect(),
             };
             for record in install.records() {
@@ -903,11 +872,7 @@ impl StyleEngine {
         let _ = self.discard_style_update_outputs();
         for (row, _) in wave.element_rows() {
             if let Some(node) = StyleNodeID::from_raw(row.style_node) {
-                self.record_derived_element_style_input(
-                    node,
-                    row.reaction | STYLE_REACTION_RECOMPUTE_STYLE,
-                    row.inherited_style_groups,
-                );
+                self.record_derived_element_style_input(node, row.reaction(), 0);
             }
         }
     }
