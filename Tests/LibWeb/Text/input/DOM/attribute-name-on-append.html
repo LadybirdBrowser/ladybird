@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const element = document.createElement("div");
+        element.setAttribute("ID", "first");
+        element.toggleAttribute("DATA-Long-Name");
+        element.setAttribute("DATA-É", "second");
+        element.setAttributeNS("urn:test", "p:MixedCase", "third");
+        println(element.getAttributeNames().join(" "));
+        println(element.id);
+        println(element.toggleAttribute("data-long-name"));
+        println(element.getAttribute("data-É"));
+        println(element.getAttributeNS("urn:test", "MixedCase"));
+
+        const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        svg.setAttribute("viewBox", "0 0 1 1");
+        svg.toggleAttribute("VIEWBOX");
+        println(svg.getAttributeNames().join(" "));
+    });
+</script>

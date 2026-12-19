@@ -147,12 +147,14 @@ impl<'a> LookupName<'a> {
         }
     }
 
-    /// The name as a string, which the attribute appended under it is created with.
-    fn to_utf16_string(self) -> ak::Utf16String {
+    /// The interned local name to use when the lookup missed.
+    fn intern(self) -> ak::Utf16FlyString {
         match self {
-            // SAFETY: The raw word is that of a live string, or a short string in place, which holds no reference.
-            Self::Exact(raw) => unsafe { ak::Utf16String::from_raw_borrowed(raw) },
-            Self::Lowercased(name) => name.to_utf16_string().to_ascii_lowercase(),
+            // SAFETY: The caller lends the name for the lookup, including the append on a miss.
+            Self::Exact(raw) => fly_string_of(unsafe { BorrowedString::from_raw(raw) }),
+            Self::Lowercased(name) => {
+                ak::Utf16FlyString::from_utf16_string(&name.to_utf16_string().to_ascii_lowercase())
+            }
         }
     }
 }
@@ -283,30 +285,6 @@ pub(super) fn change_an_attribute(
         Some(old_value.raw_identity()),
         Some(new_value.raw_identity()),
     );
-    release_qualified_name(main_thread, name);
-}
-
-/// https://dom.spec.whatwg.org/#concept-element-attributes-append
-/// https://dom.spec.whatwg.org/#concept-create-attribute
-/// `local_name`, `prefix` and `namespace_uri` are raw words of live strings, 0 for a null prefix or namespace.
-fn append_an_attribute(
-    main_thread: &mut MainThread<'_>,
-    element: NodeRef,
-    local_name: usize,
-    prefix: usize,
-    namespace_uri: usize,
-    value: ak::Utf16String,
-) {
-    // NB: A qualified name is made of interned strings, which script's strings may not be yet.
-    let intern = |raw: usize| {
-        // SAFETY: The caller lends the strings for the call.
-        (raw != 0).then(|| ak::Utf16FlyString::from_utf16_string(&unsafe { ak::Utf16String::from_raw_borrowed(raw) }))
-    };
-    let (local_name, prefix, namespace_uri) = (intern(local_name), intern(prefix), intern(namespace_uri));
-    let raw = |string: &Option<ak::Utf16FlyString>| string.as_ref().map_or(0, ak::Utf16FlyString::raw_identity);
-    // SAFETY: The interned strings are live for the call.
-    let name = unsafe { qualified_name::ensure(main_thread, raw(&local_name), raw(&prefix), raw(&namespace_uri)) };
-    append_an_attribute_named(main_thread, element, name, value);
     release_qualified_name(main_thread, name);
 }
 
@@ -1077,8 +1055,14 @@ pub(super) fn set_attribute(
     // 6. Set attribute to the result of creating an attribute given this's node document, qualifiedName, null, null,
     //    and verifiedValue.
     // 7. Append attribute to this.
-    let local_name = qualified_name.to_utf16_string();
-    append_an_attribute(main_thread, element, local_name.raw_identity(), 0, 0, verified_value);
+    append_an_attribute_with_interned_name(
+        main_thread,
+        element,
+        &qualified_name.intern(),
+        None,
+        None,
+        verified_value,
+    );
 }
 
 /// `qualified_name` in ASCII lowercase where the element is in the HTML namespace and its node document is an HTML
@@ -1118,7 +1102,16 @@ pub(crate) fn set_an_attribute_value(
     //    name is localName, value is value, and node document is element's node document, then append this attribute
     //    to element, and then return.
     let Some(index) = attribute else {
-        append_an_attribute(main_thread, element, local_name, prefix, namespace_uri, value);
+        // SAFETY: As above, the caller lends the prefix for the call.
+        let prefix = (prefix != 0).then(|| unsafe { BorrowedString::from_raw(prefix) });
+        append_an_attribute_with_interned_name(
+            main_thread,
+            element,
+            &fly_string_of(local_name_string),
+            prefix.map(fly_string_of).as_ref(),
+            namespace_string.map(fly_string_of).as_ref(),
+            value,
+        );
         return;
     };
 
@@ -1250,13 +1243,12 @@ pub(super) fn toggle_attribute(
         // 1. If force is not given or is true, then append the result of creating an attribute given this's node
         //    document and qualifiedName to this, and then return true.
         if force != Some(false) {
-            let local_name = qualified_name.to_utf16_string();
-            append_an_attribute(
+            append_an_attribute_with_interned_name(
                 main_thread,
                 element,
-                local_name.raw_identity(),
-                0,
-                0,
+                &qualified_name.intern(),
+                None,
+                None,
                 ak::Utf16String::default(),
             );
             return true;
