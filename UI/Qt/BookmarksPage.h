@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <AK/Weakable.h>
 #include <UI/Qt/BookmarkStore.h>
 #include <UI/Qt/WebUIPage.h>
 
@@ -13,7 +14,8 @@ namespace Ladybird {
 
 class BookmarksPage final
     : public WebUIPage
-    , public BookmarkStoreObserver {
+    , public BookmarkStoreObserver
+    , public Weakable<BookmarksPage> {
 public:
     explicit BookmarksPage(u64 web_ui_id);
 
@@ -24,6 +26,7 @@ private:
 
     void load_bookmarks();
     void move_items(JsonValue const&);
+    void delete_items(JsonValue const&);
     void new_folder(JsonValue const&);
     void import_bookmarks(JsonValue const&);
     void export_bookmarks(JsonValue const&);

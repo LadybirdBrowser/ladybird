@@ -585,6 +585,15 @@ void BookmarksBar::show_context_menu(QPoint position, Optional<BookmarkItem cons
     execute_context_menu_later(m_context_menu, menu, position);
 }
 
+void BookmarksBar::show_context_menu_for_items(QPoint position, ReadonlySpan<String> item_ids, Function<void()> on_move, Function<void()> on_delete)
+{
+    if (!current_view())
+        return;
+
+    auto& menu = Application::bookmarks().create_context_menu_for_items(*this, item_ids, AK::move(on_move), AK::move(on_delete));
+    execute_context_menu_later(m_context_menu, menu, position);
+}
+
 bool BookmarksBar::eventFilter(QObject* object, QEvent* event)
 {
     if (event == m_move_sent_to_menu)
