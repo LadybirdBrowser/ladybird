@@ -1,0 +1,10 @@
+Ladybird uses 100ms for image frame delays of 10ms or less. Blink
+does that in DeferredImageDecoder::FrameDurationAtIndex(), Gecko
+in FrameTimeout::FromRawMilliseconds() and WebKit in ImageDecoderCG::
+frameDurationAtIndex(), which compares the delay with 11ms.
+
+Over four seconds, Chrome 159.0.8154.59, Firefox 151.0 and WebKit
+26.5 advanced 40 frames for delays through 10ms in GIF, WebP and
+APNG. GIF stores only whole centiseconds. For 11ms WebP and APNG
+frames, WebKit still advanced 40 frames. Ladybird follows Chrome
+and Firefox in using the full rate at that boundary.
