@@ -75,14 +75,11 @@ void* hub_take_ui_pipe(Process* process)
 
 static void install_ui_proxies(Application& application)
 {
-    // NB: Translating and finding the location need a run loop on macOS, and the UI is the process that has one.
+    // NB: Translation on macOS needs the UI's run loop.
     if (application.ui_has_translator())
         application.set_translator(make<TranslatorInUI>());
     if (auto const* info = application.ui_info(); info && info->has_spell_checker)
         application.set_spell_checker(make<SpellCheckerInUI>(info->spell_checker_learns_for_every_tag, info->spell_checker_can_suggest));
-    Core::GeolocationProvider::set_provider_functions(
-        []() -> ErrorOr<NonnullOwnPtr<Core::GeolocationProvider>> { return make<GeolocationProviderInUI>(); },
-        [] { return Application::the().ui_has_location_source(); });
 }
 
 int hub_execute_application(Process* process, Service const* service)
@@ -112,6 +109,14 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
 
     Hub::FFI::Process process { .arguments = arguments };
     auto launch = Hub::LaunchArguments::inspect(arguments.strings.slice(1));
+    // NB: Application::initialize() checks for a location source when setting the initial permission defaults,
+    //     before the Hub connects to the UI. The UI tells us about its source in the launch arguments.
+    if (!launch.headless) {
+        Core::GeolocationProvider::set_provider_functions(
+            []() -> ErrorOr<NonnullOwnPtr<Core::GeolocationProvider>> { return make<Hub::GeolocationProviderInUI>(); },
+            [] { return Hub::Application::the().ui_has_location_source(); });
+    }
+
     auto exit_code = Hub::FFI::hub_run(&process, launch.ui_process_id.value_or(0), launch.headless);
     if (process.error.has_value())
         return process.error.release_value();

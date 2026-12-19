@@ -5,13 +5,12 @@
  */
 
 #include "../../LibWebView/PageServer.h"
+#include "BrowserTest.h"
 #include <AK/AnyOf.h>
 #include <AK/TemporaryChange.h>
 #include <Hub/LaunchArguments.h>
 #include <LibCore/Promise.h>
 #include <LibGfx/Bitmap.h>
-#include <LibMain/Main.h>
-#include <LibTest/TestSuite.h>
 #include <LibURL/Parser.h>
 #include <LibURL/URL.h>
 #include <LibWebView/BrowserProcess.h>
@@ -50,7 +49,6 @@
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QShortcut>
-#include <QTemporaryDir>
 #include <QTimer>
 #include <QToolButton>
 #include <QtCore/qtestsupport_core.h>
@@ -59,13 +57,6 @@ using namespace Ladybird;
 
 ErrorOr<int> ladybird_main(Main::Arguments arguments)
 {
-    QTemporaryDir directory;
-    VERIFY(directory.isValid());
-    qputenv("XDG_DATA_HOME", directory.path().toUtf8());
-    qputenv("XDG_CACHE_HOME", directory.path().toUtf8());
-    qputenv("QT_QPA_PLATFORM", "offscreen");
-    QCoreApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings);
-
     auto extension_path = ak_string_from_qstring(QFileInfo(__FILE__).dir().absoluteFilePath("Extensions/slow-popup"));
     auto commands_path = ak_string_from_qstring(QFileInfo(__FILE__).dir().absoluteFilePath("Extensions/shortcuts"));
     // The first "--" is the value of an option. Only the second separates the URLs from the options.
@@ -81,16 +72,7 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
         "--"sv,
         "about:blank"sv,
     };
-    Main::Arguments browser_arguments { 1, arguments.argv, argument_strings };
-#if defined(LADYBIRD_BINARY_PATH)
-    auto application = TRY(Application::create(browser_arguments, LADYBIRD_BINARY_PATH));
-#else
-    auto application = TRY(Application::create(browser_arguments));
-#endif
-
-    auto result = Test::TestSuite::the().main(arguments.argv[0], arguments.strings);
-    Test::TestSuite::release();
-    return result != 0;
+    return Test::run_browser_tests(arguments, argument_strings);
 }
 
 TEST_CASE(hub_startup_options_are_not_treated_as_urls_after_double_dash)
