@@ -1,0 +1,6 @@
+id data-long-name data-É p:MixedCase
+first
+false
+second
+third
+viewBox VIEWBOX
