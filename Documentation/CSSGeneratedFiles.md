@@ -312,7 +312,7 @@ NOTE: "element-reference" is an implementation detail and is distinct from the s
 ## MediaFeatures.json
 
 This is a single JSON object, with media-feature names as keys and the values being objects with fields for the media-feature.
-This generates `MediaFeatureID.h`.
+The Rust build script reads it to generate `media_features_generated.rs`.
 
 A `<media-feature>` is a value that a media query can inspect.
 They are listed in the [`@media` descriptor table](https://www.w3.org/TR/mediaqueries-5/#media-descriptor-table) in the latest Media Queries spec.
@@ -325,8 +325,7 @@ The definitions here are like a simplified version of the `Properties.json` defi
 | `values`         | Array of strings. These are directly taken from the spec, with keywords as they are, and `<>` around type names. Types may be `<boolean>`, `<integer>`, `<length>`, `<ratio>`, or `<resolution>`. |
 | `false-keywords` | Array of strings. These are any keywords that should be considered false when the media feature is evaluated as `@media (foo)`. Generally this will be a single value, such as `"none"`.          |
 
-The generated code provides:
-- A `MediaFeatureID` enum, listing each media-feature
+The generated code assigns each feature an ID and describes its accepted value types, keywords and range syntax.
 
 ## MathFunctions.json
 
