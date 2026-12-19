@@ -228,7 +228,7 @@ impl CachedChunks {
     fn heap_bytes(&self) -> usize {
         let chunks = self.chunks();
         size_of_val(&*chunks.chunks)
-            + size_of_val(&*chunks.fonts)
+            + chunks.fonts.heap_bytes()
             + match self {
                 Self::Plain(_) => 0,
                 Self::Bidi(bidi) => size_of::<BidiChunks>() + size_of_val(&*bidi.levels),
@@ -843,7 +843,7 @@ mod tests {
         let font = unsafe { libgfx_rust::font::FontHandle::intern(std::ptr::dangling()) };
         let chunked_hello = || ChunkedText {
             chunks: Box::new([chunk]),
-            fonts: Box::new([font.clone()]),
+            fonts: crate::layout::text_chunker::ChunkFonts::One(font.clone()),
             frozen_font_list_held_for_memo_key: None,
         };
         let levels = [1; 5];

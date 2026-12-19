@@ -523,10 +523,52 @@ impl TextChunk {
 #[derive(Default)]
 pub(crate) struct ChunkedText {
     pub(crate) chunks: Box<[TextChunk]>,
-    pub(crate) fonts: Box<[FontHandle]>,
+    pub(crate) fonts: ChunkFonts,
     /// The frozen cascade the chunks were made against, which a memo of the chunks looks up by its address.
     #[expect(dead_code, reason = "held so that no other cascade takes the address")]
     pub(crate) frozen_font_list_held_for_memo_key: Option<std::sync::Arc<FrozenFontList>>,
+}
+
+/// The fonts of the chunks of a text. Most texts are set in one font, which this holds without an allocation of its own.
+pub(crate) enum ChunkFonts {
+    One(FontHandle),
+    Several(Box<[FontHandle]>),
+}
+
+const _: () = assert!(size_of::<ChunkFonts>() == size_of::<Box<[FontHandle]>>());
+
+impl Default for ChunkFonts {
+    fn default() -> Self {
+        Self::Several(Box::default())
+    }
+}
+
+impl ChunkFonts {
+    fn of(mut fonts: Vec<FontHandle>) -> Self {
+        match fonts.len() {
+            1 => Self::One(fonts.pop().expect("there is one font")),
+            _ => Self::Several(fonts.into_boxed_slice()),
+        }
+    }
+
+    /// The bytes the fonts take on the heap.
+    pub(crate) fn heap_bytes(&self) -> usize {
+        match self {
+            Self::One(_) => 0,
+            Self::Several(fonts) => size_of_val(&**fonts),
+        }
+    }
+}
+
+impl std::ops::Deref for ChunkFonts {
+    type Target = [FontHandle];
+
+    fn deref(&self) -> &Self::Target {
+        match self {
+            Self::One(font) => std::slice::from_ref(font),
+            Self::Several(fonts) => fonts,
+        }
+    }
 }
 
 impl ChunkedText {
@@ -549,7 +591,7 @@ pub(crate) fn chunk_text(inputs: TextChunkInputs<'_>) -> ChunkedText {
     ChunkedText {
         // OPTIMIZATION: A memo keeps the chunks of every text node, so they keep no room to grow.
         chunks: chunks.into_boxed_slice(),
-        fonts: chunker.fonts.into_boxed_slice(),
+        fonts: ChunkFonts::of(chunker.fonts),
         frozen_font_list_held_for_memo_key: None,
     }
 }
