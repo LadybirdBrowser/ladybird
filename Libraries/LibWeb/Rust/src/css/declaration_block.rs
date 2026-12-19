@@ -1495,22 +1495,21 @@ pub unsafe extern "C" fn rust_shorthand_value_of_longhands(
         .map_or(std::ptr::null(), |value| StyleValueArc::into_raw(value).cast())
 }
 
-/// The declarations that the declaration stands for: itself for a longhand, and otherwise its longhands.
-fn declarations_expanding_shorthands(declaration: DeclaredProperty) -> Vec<DeclaredProperty> {
+/// Visit the declaration itself for a longhand, or the longhands a shorthand expands to in order.
+fn for_each_declaration(declaration: DeclaredProperty, mut visit: impl FnMut(DeclaredProperty)) {
     if !property_is_shorthand(declaration.property_id) {
-        return vec![declaration];
+        visit(declaration);
+        return;
     }
     let important = declaration.important;
     let value = RetainedStyleValueData::from_arc(declaration.value);
-    let mut declarations = Vec::new();
     expand_shorthands_with(declaration.property_id, &value, false, &mut |property_id, value, _| {
-        declarations.push(DeclaredProperty {
+        visit(DeclaredProperty {
             property_id,
             important,
             value: value.clone().into_arc(),
         });
     });
-    declarations
 }
 
 /// https://drafts.csswg.org/cssom/#dom-cssstyledeclaration-setproperty
@@ -1544,7 +1543,6 @@ pub unsafe extern "C" fn rust_declaration_block_set_custom(
 /// What the CSSOM reads and changes of a block, for libweb_bindings_rust.
 impl DeclarationBlock {
     fn set_expanding_shorthands(&self, declaration: DeclaredProperty) -> bool {
-        let declarations = declarations_expanding_shorthands(declaration);
         self.mutate_indexed(|data| {
             // 7. Let updated be false.
             let mut updated = false;
@@ -1554,7 +1552,7 @@ impl DeclarationBlock {
             // 9. Otherwise, let updated be the result of set the CSS declaration property with value component value
             //    list, with the important flag set if priority is not the empty string, and unset otherwise, and with
             //    the list of declarations being the declarations.
-            for declaration in declarations {
+            for_each_declaration(declaration, |declaration| {
                 let property_id = declaration.property_id;
                 // 1. Let longhand result be the result of set the CSS declaration longhand with the appropriate
                 //    value(s) from component value list, with the important flag set if priority is not the empty
@@ -1564,17 +1562,14 @@ impl DeclarationBlock {
                     data.drop_shorthands_no_longer_pending_in(property_id);
                     updated = true;
                 }
-            }
+            });
             updated
         })
     }
 
     fn append_expanding_shorthands(&self, declaration: DeclaredProperty) {
-        let declarations = declarations_expanding_shorthands(declaration);
         self.mutate_indexed(|data| {
-            for declaration in declarations {
-                data.append_declaration(declaration);
-            }
+            for_each_declaration(declaration, |declaration| data.append_declaration(declaration));
             true
         });
     }
