@@ -208,6 +208,24 @@ impl TokenizerInput<'_> {
         }
     }
 
+    /// A short, unescaped ASCII identifier that takes up the whole input, as in a keyword value.
+    /// Leave leading hyphens, escapes and any input that needs filtering to the full tokenizer.
+    pub(crate) fn short_identifier(self) -> Option<ParserString> {
+        let mut name = TokenString::new();
+        if self.is_empty() || self.len() > name.inline_size() || !is_ident_start_code_point(self.code_unit_at(0).into())
+        {
+            return None;
+        }
+        for index in 0..self.len() {
+            let unit = self.code_unit_at(index);
+            if !is_ascii(unit.into()) || !is_ident_code_point(unit.into()) {
+                return None;
+            }
+            name.push(unit);
+        }
+        Some(ParserString::Inline(name))
+    }
+
     pub(crate) fn append_to(self, output: &mut Vec<u16>) {
         match self {
             Self::Latin1(units) => output.extend(units.iter().copied().map(u16::from)),
@@ -1908,13 +1926,14 @@ impl<'a> Tokenizer<'a> {
     }
 }
 
-fn append_code_point(builder: &mut impl Extend<u16>, code_point: u32) {
+fn append_code_point(builder: &mut TokenString, code_point: u32) {
     if code_point < 0x10000 {
-        builder.extend(std::iter::once(code_point as u16));
+        builder.push(code_point as u16);
         return;
     }
     let value = code_point - 0x10000;
-    builder.extend([0xD800 + (value >> 10) as u16, 0xDC00 + (value & 0x3FF) as u16]);
+    builder.push(0xD800 + (value >> 10) as u16);
+    builder.push(0xDC00 + (value & 0x3FF) as u16);
 }
 
 fn append_ascii_code_point(builder: &mut impl Extend<u8>, code_point: u32) {
