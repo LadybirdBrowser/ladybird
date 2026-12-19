@@ -1,0 +1,19 @@
+<!DOCTYPE quirks>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const root = document.createElement("div");
+        root.innerHTML = '<div class="ancestor"><span class="inner TARGET" data-name id="a"></span></div><i class="target" id="b"></i>';
+        for (const selector of [
+            ".TaRgEt",
+            "span.TaRgEt",
+            ".ANCESTOR .TARGET[data-name]",
+            ".absent, .TaRgEt[data-name]",
+            ".target[data-name], i.TARGET",
+            "span:is(.TARGET[data-name])",
+            ".target[missing], i:where(.target[missing])",
+        ]) {
+            println(Array.from(root.querySelectorAll(selector), node => node.id).join(" ") || "none");
+        }
+    });
+</script>
