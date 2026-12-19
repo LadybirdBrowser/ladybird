@@ -790,10 +790,11 @@ impl ClockTicks {
         self.pointer_state().waits()
     }
 
-    /// Where the compositor said the pointer went last, and whether that move waits for a tick to hover it, as one.
-    pub(super) fn newest_pointer_and_waits(&self) -> (Option<PendingPointer>, bool) {
-        let pointer = self.pointer_state();
-        (pointer.last(), pointer.waits())
+    /// Takes the pending move, so neither a later tick nor an update replays it. The last position stays, for content
+    /// that moves under the pointer.
+    pub(super) fn take_pointer_for_host(&self) -> (Option<PendingPointer>, bool) {
+        let mut pointer = self.pointer_state();
+        (pointer.last(), pointer.take().is_some())
     }
 
     /// Notes that the host handled the mouse event with the input event id `input_event_id`: no tick hovers an older
@@ -2217,4 +2218,24 @@ pub(crate) fn presented_scroll_offset_for_testing(host: &DocumentHost, element: 
 pub(crate) fn presented_border_box_for_testing(host: &DocumentHost, element: StyleNodeID) -> Option<CssPixelRect> {
     super::wait_for_render_side();
     host.clock_ticks().presented_border_box(element)
+}
+
+#[test]
+fn a_leave_the_host_took_before_a_tick_is_not_owed_again() {
+    let host = super::TestHost::new();
+    let host = host.host();
+    host.clock_ticks().pointer_state().moved(
+        PendingPointer {
+            position: None,
+            buttons: 0,
+            scrolled_since_frame: false,
+            input_event_id: 1,
+        },
+        true,
+    );
+
+    host.take_clock_lanes_in(1, 1);
+    assert!(host.take_hover_events_owed().unwrap().pointer.is_none());
+    host.take_clock_lanes_in(2, 1);
+    assert!(host.take_hover_events_owed().is_none());
 }

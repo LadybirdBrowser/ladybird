@@ -1054,13 +1054,13 @@ impl DocumentHost {
         // hover of this document stays where it is.
         let lane_move = self.lane_move.get();
         let handled = self.newest_pointer_input_event.get();
-        let (newest, waits) = self.ticks.newest_pointer_and_waits();
+        let (newest, took_pending_move) = self.ticks.take_pointer_for_host();
         if let Some(newest) = newest
             && (newest.input_event_id == 0 || newest.input_event_id >= handled)
-            && (newest.input_event_id > handled || waits || lane_move.is_some())
+            && (newest.input_event_id > handled || took_pending_move || lane_move.is_some())
         {
             self.newest_pointer_input_event.set(handled.max(newest.input_event_id));
-            let lane_move = lane_move.filter(|last| last.input_event_id == newest.input_event_id && !waits);
+            let lane_move = lane_move.filter(|last| last.input_event_id == newest.input_event_id && !took_pending_move);
             if lane_move.is_some_and(|last| last.handed) {
                 return presented;
             }
