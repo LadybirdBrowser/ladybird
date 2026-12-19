@@ -165,7 +165,12 @@ impl Depacketizer for AnyDepacketizer {
     fn depacketize(&mut self, packet: &Bytes) -> Result<Bytes, webrtc::rtp::Error> {
         match self {
             Self::Vp8(depacketizer) => depacketizer.depacketize(packet),
-            Self::Vp9(depacketizer) => depacketizer.depacketize(packet),
+            Self::Vp9(depacketizer) => {
+                // Reusing the VP9 depacketizer lets webrtc-rs accumulate reference indices across packets
+                // until it rejects subsequent inter frames in flexible mode.
+                *depacketizer = Vp9Packet::default();
+                depacketizer.depacketize(packet)
+            }
             Self::H264(depacketizer) => depacketizer.depacketize(packet),
         }
     }
@@ -442,6 +447,39 @@ mod tests {
         let descriptor = 0x08 | 0x04 | if is_key_frame { 0x00 } else { 0x40 };
         packet.payload = Bytes::from(vec![descriptor, first_byte, 0xaa, 0xbb]);
         packet
+    }
+
+    /// A packet in flexible mode, as Chrome sends VP9: with a picture ID, layer indices, and for an inter frame a
+    /// reference index (RFC 9628, section 4.2).
+    fn vp9_flexible_mode_packet(sequence_number: u16, timestamp: u32, picture_id: u8, is_key_frame: bool) -> Packet {
+        let inter = if is_key_frame { 0x00 } else { 0x40 };
+        let mut payload = vec![0x80 | inter | 0x20 | 0x10 | 0x08 | 0x04, picture_id & 0x7f, 0x10];
+        if !is_key_frame {
+            payload.push(0x02);
+        }
+        payload.push(if is_key_frame { 0x82 } else { 0x86 });
+        Packet {
+            header: webrtc::rtp::header::Header {
+                sequence_number,
+                timestamp,
+                marker: true,
+                ..Default::default()
+            },
+            payload: Bytes::from(payload),
+        }
+    }
+
+    #[test]
+    fn vp9_inter_frames_in_flexible_mode_keep_coming_out() {
+        let mut assembler = FrameAssembler::new(VideoCodec::Vp9);
+        let packets = (0..11u16)
+            .map(|frame| vp9_flexible_mode_packet(frame, u32::from(frame) * 3000, frame as u8, frame == 0))
+            .collect();
+        let frames = push_all(&mut assembler, packets);
+        // The last frame stays in the builder until a later packet shows it is complete.
+        assert!(frames.len() >= 10, "only {} frames came out", frames.len());
+        assert!(frames[0].is_key_frame);
+        assert!(frames[1..].iter().all(|frame| !frame.is_key_frame));
     }
 
     #[test]
