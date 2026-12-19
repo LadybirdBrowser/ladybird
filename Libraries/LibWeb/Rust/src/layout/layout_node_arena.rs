@@ -21,6 +21,7 @@ use crate::css::style::{
     engine_sample::NeedsHost,
     layout_style::{AnonymousStyleKind, AnonymousStyleOverrides, DerivedStyleRecord, LayoutStyle},
 };
+use crate::dom::node_class::NodeClassId;
 use crate::fork_vec::ForkVec;
 use crate::layout::ComputedValuesView;
 use crate::layout::CssPixels;
@@ -690,9 +691,8 @@ pub(super) enum AncestorIntrinsicSizes {
 
 pub(crate) type ShellFactory = (*mut c_void, unsafe extern "C" fn(*mut c_void, NodeSlotId, NodeKind));
 
-/// How the host learns what boxes a DOM node has. The identity is 0 for the document, which has
-/// none of its own. The callback must not reenter the arena: it runs while the arena is changing
-/// the bindings it would read.
+/// The callback records box presence for the document (identity 0), embed elements and
+/// hosts without a DOM node table. It must not reenter the arena.
 #[derive(Clone, Copy)]
 pub(crate) struct BoxPresenceHost(*mut c_void, unsafe extern "C" fn(*mut c_void, u32, u8));
 
@@ -718,11 +718,29 @@ impl DueBoxPresence {
     }
 
     /// Tells the host, if it listens.
-    pub(crate) fn tell(self, _: &MainThread) {
+    pub(crate) fn tell(self, main_thread: &MainThread) {
         let Some(BoxPresenceHost(context, callback)) = self.host else {
             return;
         };
         for (style_node, bits) in self.nodes {
+            // The document has no style identity. An embed element needs its rendering
+            // change steps in C++. For the rest the callback would just look up the
+            // node in this same table and set these two flags.
+            if let Some(host) = main_thread.host()
+                && let Some(id) = StyleNodeID::from_raw(style_node)
+            {
+                let Some(node) = host.engine_memo().style_nodes.node(id) else {
+                    continue;
+                };
+                if node.class_id() != NodeClassId::HTMLEmbedElement {
+                    node.cpp_flags().set_box_presence(
+                        bits & BOX_PRESENCE_HAS_LAYOUT_BOX != 0,
+                        bits & BOX_PRESENCE_HAS_COMMITTED_BOX != 0,
+                    );
+                    continue;
+                }
+            }
+
             // SAFETY: Registration and unregistration keep the host context live, and the host does not reenter the
             // arena.
             unsafe { callback(context, style_node, bits) };

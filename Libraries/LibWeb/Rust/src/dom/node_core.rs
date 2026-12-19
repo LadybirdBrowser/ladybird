@@ -1338,7 +1338,7 @@ impl StyleNodeField {
     }
 }
 
-/// A byte of flags that only C++ reads and writes, laid out as C++'s DOM::CppNodeFlags, which is what C++ sees it as.
+/// A byte of flags shared with C++, laid out as C++'s DOM::CppNodeFlags.
 /// The node keeps it in its core, beside the core's own flags, so that DOM::Node does not grow.
 #[repr(transparent)]
 pub struct CppNodeFlags(Cell<u8>);
@@ -1348,6 +1348,13 @@ impl CppNodeFlags {
     #[inline(always)]
     pub(crate) fn has_layout_box(&self) -> bool {
         self.0.get() & 1 != 0
+    }
+
+    /// Record the two box flags, as DOM::Node::set_box_presence() does.
+    #[inline]
+    pub(crate) fn set_box_presence(&self, has_layout_box: bool, has_committed_box: bool) {
+        self.0
+            .set((self.0.get() & !0b11) | u8::from(has_layout_box) | (u8::from(has_committed_box) << 1));
     }
 
     /// Whether the element is in its document's set of elements with rendered text, the last bit of the flags.
@@ -1932,6 +1939,17 @@ mod tests {
 
     fn member(compressed: u32) -> NodeMember {
         NodeMember(Cell::new(compressed))
+    }
+
+    #[test]
+    fn box_presence_only_sets_the_two_box_flags() {
+        let flags = CppNodeFlags(Cell::new(0xfc));
+        for (layout, committed) in [(true, false), (true, true), (true, false), (false, false)] {
+            flags.set_box_presence(layout, committed);
+            assert_eq!(flags.has_layout_box(), layout);
+            assert_eq!(flags.is_rendered(), committed);
+            assert_eq!(flags.0.get() & !0b11, 0xfc);
+        }
     }
 
     #[test]
