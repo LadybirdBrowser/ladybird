@@ -85,17 +85,15 @@ impl InstallScratch {
         self.any_effects_clear_hidden_descendants = false;
     }
 
-    /// Gives `node` `mark`, answering whether it had it not.
-    fn mark(&mut self, node: StyleNodeID, mark: u32) -> bool {
-        let Some(marks) = self.marks.get_mut(node.element_slot()) else {
-            return false;
-        };
+    /// Gives the node a mark and returns the marks it already had in this installation.
+    fn mark(&mut self, node: StyleNodeID, mark: u32) -> Option<u32> {
+        let marks = self.marks.get_mut(node.element_slot())?;
         if *marks >> MARK_BITS != self.generation {
             *marks = self.generation << MARK_BITS;
         }
-        let had = *marks & mark != 0;
+        let previous = *marks;
         *marks |= mark;
-        !had
+        Some(previous)
     }
 
     fn marks_of(&self, node: StyleNodeID) -> u32 {
@@ -113,15 +111,28 @@ impl InstallScratch {
         let mut last_listed = (root, None);
         let mut last_reaches_root = false;
         for node in nodes {
-            if !tree.is_live(node) || !self.mark(node, LISTED) {
+            if !tree.is_live(node) {
+                continue;
+            }
+            let Some(previous) = self.mark(node, LISTED) else {
+                continue;
+            };
+            if previous & LISTED != 0 {
                 continue;
             }
             listed += 1;
+            // Each listed element and each ancestor holding one already marked
+            // the path above it. Only the new part of the path needs a walk.
+            if previous & HOLDING != 0 {
+                continue;
+            }
             let mut top = node;
             let mut ancestor = tree.inheritance_parent(node);
             last_listed = (node, ancestor);
             while let Some(current) = ancestor
-                && self.mark(current, HOLDING)
+                && self
+                    .mark(current, HOLDING)
+                    .is_some_and(|previous| previous & (LISTED | HOLDING) == 0)
             {
                 top = current;
                 ancestor = tree.inheritance_parent(current);

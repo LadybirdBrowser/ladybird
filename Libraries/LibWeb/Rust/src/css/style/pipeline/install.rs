@@ -299,6 +299,12 @@ impl RetainedState {
         scratch.order(&self.projection, root, changed);
         let ordered = std::mem::take(&mut scratch.ordered);
         let mut moves = self.element_moves(live, &ordered).into_iter().peekable();
+        // Elements without a previous style usually need both a swap and
+        // effects. Leave room for them without counting on a swap for
+        // every restyle or walking the pseudo-elements ahead of time.
+        let first_styles = ordered.len() - moves.len();
+        installation.swaps.reserve(first_styles);
+        installation.effects.reserve(first_styles);
         let mut rows = Vec::with_capacity(ordered.len());
         let mut recent_effects = [(0, bridge::MainEffects::NONE); 32];
         for (index, &(node, parent)) in ordered.iter().enumerate() {
