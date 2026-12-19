@@ -510,6 +510,15 @@ impl Promise {
         Value::UNDEFINED
     }
 
+    /// FulfillPromise for a promise that has no reactions, and that nothing else resolves.
+    pub fn fulfill_without_reactions(&self, value: Value) {
+        assert!(self.state.get() == PromiseState::Pending);
+        assert!(self.reactions.get().is_none() && !self.has_resolver.get());
+        self.has_resolver.set(true);
+        self.result.set(value);
+        self.state.set(PromiseState::Fulfilled);
+    }
+
     // 27.2.1.4 FulfillPromise ( promise, value ), https://tc39.es/ecma262/#sec-fulfillpromise
     pub fn fulfill(&self, vm: &Vm, value: Value) {
         // 1. Assert: The value of promise.[[PromiseState]] is pending.

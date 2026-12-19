@@ -88,6 +88,10 @@ struct JS_API ExecutionContext {
     // caller_is_construct.
     bool caller_is_derived_construct { false };
 
+    // Non-standard: Set on an inline frame of an async function until its call returns the function's promise,
+    // together with caller_is_construct.
+    bool returns_promise_to_caller { false };
+
     // The [[NewTarget]] of the call, or undefined.
     Value new_target;
 
@@ -149,6 +153,7 @@ JS_ASSERT_EXECUTION_CONTEXT_FIELD_LAYOUT(argument_count, ARGUMENT_COUNT)
 JS_ASSERT_EXECUTION_CONTEXT_FIELD_LAYOUT(returns_to_native_caller, RETURNS_TO_NATIVE_CALLER)
 JS_ASSERT_EXECUTION_CONTEXT_FIELD_LAYOUT(runs_jit_code, RUNS_JIT_CODE)
 JS_ASSERT_EXECUTION_CONTEXT_FIELD_LAYOUT(caller_is_derived_construct, CALLER_IS_DERIVED_CONSTRUCT)
+JS_ASSERT_EXECUTION_CONTEXT_FIELD_LAYOUT(returns_promise_to_caller, RETURNS_PROMISE_TO_CALLER)
 JS_ASSERT_EXECUTION_CONTEXT_FIELD_LAYOUT(new_target, NEW_TARGET)
 #undef JS_ASSERT_EXECUTION_CONTEXT_FIELD_LAYOUT
 static_assert(sizeof(ExecutionContext) == JS_LAYOUT_EXECUTION_CONTEXT_SIZE);

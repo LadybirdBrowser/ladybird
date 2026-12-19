@@ -778,7 +778,22 @@ fn suspend(vm: &Vm, continuation: u32, kind: SuspendKind, value: Value) -> SlowP
     let value = if value.is_empty() { Value::UNDEFINED } else { value };
     context.register(register::RETURN_VALUE).set(value);
     context.register(register::EXCEPTION).set(Value::EMPTY);
+    if context.returns_promise_to_caller.get() {
+        return return_promise_to_caller(vm, value);
+    }
     SlowPathControl::EXIT
+}
+
+/// Ends the call of the async function in the running frame, an inline frame, whose code returned `value` or awaits
+/// it for the first time: the interpreter continues in the frame's caller, unless that waits in native code.
+#[inline(never)]
+pub(crate) fn return_promise_to_caller(vm: &Vm, value: Value) -> SlowPathControl {
+    let returns_to_native_caller = vm.running_execution_context_ref().returns_to_native_caller.get();
+    vm.return_promise_from_running_frame(Ok(value));
+    if returns_to_native_caller {
+        return SlowPathControl::EXIT;
+    }
+    SlowPathControl::dispatch_at(vm.running_execution_context_ref().program_counter.get())
 }
 
 pub fn r#await(vm: &Vm, pc: u32, values: &op::AwaitValues) -> SlowPathControl {

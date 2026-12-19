@@ -186,6 +186,10 @@ impl Vm {
             return;
         }
 
+        if frame.returns_promise_to_caller.get() {
+            return self.return_promise_from_running_frame(Ok(return_value));
+        }
+
         // NB: The frame of a derived constructor returns its this value only for undefined.
         if frame.caller_is_construct.get()
             && !return_value.is_object()
@@ -193,6 +197,16 @@ impl Vm {
         {
             return_value = frame.this_value.get();
         }
+        self.return_to_caller_frame(return_value);
+    }
+
+    /// Leaves the running frame, an inline frame, for its caller, which continues at its return pc with
+    /// `return_value` as the value of the call.
+    fn return_to_caller_frame(&self, return_value: Value) {
+        let frame_pointer = self.running_execution_context().expect("a frame is running");
+        // SAFETY: The running context is live until it is deallocated below.
+        let frame = unsafe { frame_pointer.as_ref() };
+        let caller_frame = frame.caller_frame.get();
         // SAFETY: A frame's caller outlives it.
         let caller = unsafe { &*caller_frame };
         caller.program_counter.set(frame.caller_return_pc.get());
@@ -200,6 +214,37 @@ impl Vm {
         self.set_running_frame_in_current_realm(caller_frame);
         self.interpreter_stack().deallocate(frame_pointer.as_ptr().cast());
         self.head.finish_execution_generation();
+    }
+
+    /// Ends the call of the async function in the running frame, an inline frame, whose code returned, threw or
+    /// awaits for the first time (`result`): the frame's caller continues at its return pc with the function's
+    /// promise as the value of the call.
+    pub(crate) fn return_promise_from_running_frame(&self, result: Result<Value, Value>) {
+        let frame_pointer = self.running_execution_context().expect("a frame is running");
+        // SAFETY: The running context is live until return_to_caller_frame() deallocates it.
+        let frame = unsafe { frame_pointer.as_ref() };
+        debug_assert!(frame.returns_promise_to_caller.get());
+        let realm = self.current_realm().expect("a function runs in a realm");
+        if !frame.is_suspended() {
+            let promise = AsyncFunctionDriverWrapper::start(self, realm, result);
+            return self.return_to_caller_frame(Value::from_object(promise));
+        }
+
+        // NB: The driver copies the context of a function that awaits, and may resume it first. Both need a context
+        //     of the execution context stack, as [[Call]] pushes one.
+        let caller_frame = frame.caller_frame.get();
+        let caller_return_pc = frame.caller_return_pc.get();
+        let caller_dst_raw = frame.caller_dst_raw.get();
+        frame.returns_promise_to_caller.set(false);
+        self.head.running_execution_context.set(caller_frame);
+        self.push_execution_context_in_realm(frame_pointer, Some(realm));
+        let promise = AsyncFunctionDriverWrapper::start(self, realm, result);
+        self.pop_execution_context();
+        frame.caller_frame.set(caller_frame);
+        frame.caller_return_pc.set(caller_return_pc);
+        frame.caller_dst_raw.set(caller_dst_raw);
+        self.head.running_execution_context.set(frame_pointer.as_ptr());
+        self.return_to_caller_frame(Value::from_object(promise));
     }
 
     #[cold]
@@ -458,8 +503,10 @@ impl Vm {
             return_pc,
             dst_raw,
         )?;
-        callee_context.caller_is_construct.set(is_construct);
+        let returns_promise = callee_function.kind() == FunctionKind::Async;
+        callee_context.caller_is_construct.set(is_construct || returns_promise);
         callee_context.caller_is_derived_construct.set(false);
+        callee_context.returns_promise_to_caller.set(returns_promise);
 
         // Inlined PrepareForOrdinaryCall (avoids function call overhead on hot path).
         callee_context
@@ -676,6 +723,17 @@ impl Vm {
                     if let Some(debugger) = self.debugger() {
                         debugger.did_finish_exception_propagation(exception);
                     }
+                }
+                return HandleExceptionResponse::ContinueInThisExecutable;
+            }
+
+            // An async function that throws returns its promise to the caller of its inline frame.
+            if context.returns_promise_to_caller.get() {
+                let returns_to_native_caller = context.returns_to_native_caller.get();
+                crate::embedding::completion::log_exception_if_enabled(self, exception);
+                self.return_promise_from_running_frame(Err(exception));
+                if returns_to_native_caller {
+                    return HandleExceptionResponse::ExitFromExecutable;
                 }
                 return HandleExceptionResponse::ContinueInThisExecutable;
             }

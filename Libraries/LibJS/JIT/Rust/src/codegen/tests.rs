@@ -71,6 +71,7 @@ fn offsets() -> RuntimeOffsets {
         execution_context_returns_to_native_caller: 156,
         execution_context_runs_jit_code: 157,
         execution_context_caller_is_derived_construct: 158,
+        execution_context_returns_promise_to_caller: 159,
         execution_context_new_target: 160,
         ecmascript_function_environment: 0,
         ecmascript_function_private_environment: 8,

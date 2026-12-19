@@ -404,7 +404,9 @@ fn call_from_jit(
         return None;
     }
     if let Some(function) = value_as_ecmascript_function_object(callee) {
-        if function.can_inline_call() && vm.is_in_current_realm(function.as_function_object_gc()) {
+        if (function.can_inline_call() || function.can_inline_async_call())
+            && vm.is_in_current_realm(function.as_function_object_gc())
+        {
             return Some(call_ecmascript_function_from_jit(
                 vm, site, function, this_value, arguments,
             ));
@@ -979,6 +981,33 @@ pub unsafe extern "C" fn libjs_jit_finish_direct_call(
         dst: dst.0.into(),
     };
     finish_direct_call_frames(vm, frame, &site, status).0
+}
+
+/// `i64 libjs_jit_finish_async_call(VM*, ExecutionContext* frame, ExecutionContext* callee_frame, u64 value)`: finishes
+/// a call of an async function from `frame`, whose JIT code returned `value` from `callee_frame`, the frame the call
+/// stub pushed for it: the function returned the value or awaits it. Pops the callee's frame, and returns a slow path
+/// control word for the call, whose result, the function's promise, is in its destination slot.
+///
+/// # Safety
+///
+/// JIT code calls this with its VM and frame, and the frame it pushed for the call.
+#[jit_abi]
+pub unsafe extern "C" fn libjs_jit_finish_async_call(
+    vm: *const Vm,
+    frame: *mut ExecutionContext,
+    callee_frame: *mut ExecutionContext,
+    value: u64,
+) -> i64 {
+    // SAFETY: JIT code passes live pointers.
+    let vm = unsafe { &*vm };
+    let frame = NonNull::new(frame).expect("JIT code passes its frame");
+    // NB: JIT code makes its frame the running one only where something may see it.
+    vm.set_running_frame_in_current_realm(callee_frame);
+    // NB: The frame may go on in the interpreter before its call returns.
+    vm.running_execution_context_ref().runs_jit_code.set(false);
+    vm.return_promise_from_running_frame(Ok(Value::from_bits(value)));
+    assert_eq!(vm.running_execution_context(), Some(frame));
+    SlowPathControl::continue_at(frame_of(frame).program_counter.get()).0
 }
 
 /// Runs the callee frame of a direct call or construct from JIT code that did not return to it to completion (see
