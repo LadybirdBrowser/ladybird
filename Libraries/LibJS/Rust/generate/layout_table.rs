@@ -359,6 +359,7 @@ pub fn generate(configuration: &LayoutConfiguration) -> LayoutWriter {
     field!(w, "EXECUTION_CONTEXT_RETURNS_TO_NATIVE_CALLER", "ExecutionContext.returns_to_native_caller", "bool", ExecutionContext, returns_to_native_caller, 1, "nullable", "scalar");
     field!(w, "EXECUTION_CONTEXT_RUNS_JIT_CODE", "ExecutionContext.runs_jit_code", "bool", ExecutionContext, runs_jit_code, 1, "nullable", "scalar");
     field!(w, "EXECUTION_CONTEXT_CALLER_IS_DERIVED_CONSTRUCT", "ExecutionContext.caller_is_derived_construct", "bool", ExecutionContext, caller_is_derived_construct, 1, "nullable", "scalar");
+    field!(w, "EXECUTION_CONTEXT_RETURNS_PROMISE_TO_CALLER", "ExecutionContext.returns_promise_to_caller", "bool", ExecutionContext, returns_promise_to_caller, 1, "nullable", "scalar");
     field!(w, "EXECUTION_CONTEXT_NEW_TARGET", "ExecutionContext.new_target", "Value", ExecutionContext, new_target, 8, "nullable", "scalar");
     let sizeof_execution_context = size!(w, "SIZEOF_EXECUTION_CONTEXT", ExecutionContext);
     w.line("field ExecutionContext.slots Sequence<Value> SIZEOF_EXECUTION_CONTEXT embedded scalar");
@@ -536,6 +537,7 @@ pub fn generate(configuration: &LayoutConfiguration) -> LayoutWriter {
     field!(w, "SHARED_FUNCTION_INSTANCE_DATA_EXECUTABLE", "SharedFunctionInstanceData.executable", "Executable", SharedFunctionInstanceData, executable, 4, "nullable", "compressed");
     field!(w, "SHARED_FUNCTION_INSTANCE_DATA_ASM_CALL_METADATA", "SharedFunctionInstanceData.asm_call_metadata", "u64", SharedFunctionInstanceData, asm_call_metadata, 8, "nullable", "scalar");
     w.constant("SHARED_FUNCTION_INSTANCE_DATA_ASM_CALL_METADATA_CAN_INLINE_CALL", asm_call_metadata::CAN_INLINE_CALL);
+    w.constant("SHARED_FUNCTION_INSTANCE_DATA_ASM_CALL_METADATA_CAN_INLINE_ASYNC_CALL", asm_call_metadata::CAN_INLINE_ASYNC_CALL);
     w.constant("SHARED_FUNCTION_INSTANCE_DATA_ASM_CALL_METADATA_NEEDS_ENVIRONMENT_OR_THIS_VALUE_RESOLUTION", asm_call_metadata::NEEDS_ENVIRONMENT_OR_THIS_VALUE_RESOLUTION);
     w.constant("SHARED_FUNCTION_INSTANCE_DATA_ASM_CALL_METADATA_USES_THIS", asm_call_metadata::USES_THIS);
     w.constant("SHARED_FUNCTION_INSTANCE_DATA_ASM_CALL_METADATA_STRICT", asm_call_metadata::STRICT);

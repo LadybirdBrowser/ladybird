@@ -183,11 +183,20 @@ fn main() {
             .unwrap_or_else(|error| panic!("flapc could not list the interpreter's runtime functions:\n{error}"));
         for function in variant_functions {
             match functions.iter().find(|existing| existing.symbol == function.symbol) {
-                Some(existing) => assert!(
-                    *existing == function,
-                    "the interpreter variants call {} in different ways",
-                    function.symbol
-                ),
+                Some(existing) => {
+                    // NB: The profiling variant enters JIT code, whose return calls what a Return calls, from more
+                    //     handlers.
+                    let is_helper = matches!(
+                        function.kind,
+                        flapc::runtime_interface::RuntimeFunctionKind::Helper
+                            | flapc::runtime_interface::RuntimeFunctionKind::HelperWithTwoArguments
+                    );
+                    assert!(
+                        existing.kind == function.kind && (is_helper || existing.handlers == function.handlers),
+                        "the interpreter variants call {} in different ways",
+                        function.symbol
+                    );
+                }
                 None => functions.push(function),
             }
         }

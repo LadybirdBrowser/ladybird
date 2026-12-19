@@ -177,6 +177,7 @@ fn runtime_offsets() -> RuntimeOffsets {
             ExecutionContext,
             caller_is_derived_construct
         )),
+        execution_context_returns_promise_to_caller: offset(offset_of!(ExecutionContext, returns_promise_to_caller)),
         execution_context_new_target: offset(offset_of!(ExecutionContext, new_target)),
         ecmascript_function_environment: offset(ECMASCRIPT_FUNCTION_OBJECT_ENVIRONMENT_OFFSET),
         ecmascript_function_private_environment: offset(offset_of!(

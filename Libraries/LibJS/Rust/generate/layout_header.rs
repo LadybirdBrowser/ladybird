@@ -361,6 +361,7 @@ pub fn generate() -> LayoutHeader {
         returns_to_native_caller,
         runs_jit_code,
         caller_is_derived_construct,
+        returns_promise_to_caller,
         new_target,
     });
     size!(w, "EXECUTION_CONTEXT", ExecutionContext);

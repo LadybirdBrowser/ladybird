@@ -1102,8 +1102,12 @@ impl EcmascriptFunctionObject {
         self.shared_data().can_inline_call()
     }
 
+    pub fn can_inline_async_call(&self) -> bool {
+        self.shared_data().can_inline_async_call()
+    }
+
     pub fn inline_call_executable(&self) -> Gc<Executable> {
-        assert!(self.can_inline_call());
+        assert!(self.can_inline_call() || self.can_inline_async_call());
         self.shared_data()
             .executable()
             .expect("a function that can be called inline has an executable")

@@ -433,8 +433,29 @@ inline fn return_to_caller(
     let caller_frame = exec_ctx.caller_frame;
     guard caller_frame != 0 else top_level;
     let mut result = return_value;
-    # NB: The frame of a derived constructor returns its this value only for undefined.
     if exec_ctx.caller_is_construct {
+        if exec_ctx.returns_promise_to_caller {
+            let helper_argument = result;
+            let control: i32 = call_helper_with_two_arguments(
+                asm_helper_return_promise_to_caller,
+                current_vm(),
+                helper_argument
+            );
+            guard control >= 0 else @cold {
+                exit;
+            };
+            let promise_vm = current_vm();
+            exec_ctx = promise_vm.running_execution_context;
+            assert(exec_ctx != 0);
+            values = exec_ctx.slots;
+            let promise_executable = exec_ctx.executable;
+            assert(promise_executable != 0);
+            pb = promise_executable.bytecode_data;
+            switch_dispatch_table(promise_executable);
+            pc = exec_ctx.program_counter;
+            goto_handler(pc);
+        }
+        # NB: The frame of a derived constructor returns its this value only for undefined.
         if result is not Value<Object> {
             if exec_ctx.caller_is_derived_construct {
                 if result is Value<Undefined> {
@@ -3052,6 +3073,7 @@ handler GetById(
         native_frame.returns_to_native_caller = false;
         native_frame.runs_jit_code = false;
         native_frame.caller_is_derived_construct = false;
+        native_frame.returns_promise_to_caller = false;
         let undefined_new_target_1: Value = Value<Undefined>;
         native_frame.new_target = undefined_new_target_1;
         let native_pc: u32 = pc;
@@ -3795,12 +3817,18 @@ inline fn enter_ecmascript_function_call(
     frame.program_counter = 0;
     # NB: Frames get their id when something first asks (see Vm::frame_id_of()).
     frame.frame_id = 0;
-    # NB: Only frames of code that can yield or await have yield fields, and the runtime makes those.
     frame.caller_is_construct = false;
     frame.frame_initialized = false;
     frame.returns_to_native_caller = false;
     frame.runs_jit_code = false;
     frame.caller_is_derived_construct = false;
+    frame.returns_promise_to_caller = false;
+    # NB: Only frames of code that can yield or await have yield fields, and the runtime makes the others of those.
+    if metadata has SHARED_FUNCTION_INSTANCE_DATA_ASM_CALL_METADATA_CAN_INLINE_ASYNC_CALL {
+        frame.caller_is_construct = true;
+        frame.returns_promise_to_caller = true;
+        frame.yield_continuation = EXECUTION_CONTEXT_NO_YIELD_CONTINUATION;
+    }
     let undefined_new_target_3: Value = Value<Undefined>;
     frame.new_target = undefined_new_target_3;
     frame.caller_frame = exec_ctx;
@@ -3875,6 +3903,7 @@ inline fn call_raw_native_function(
     native_frame.returns_to_native_caller = false;
     native_frame.runs_jit_code = false;
     native_frame.caller_is_derived_construct = false;
+    native_frame.returns_promise_to_caller = false;
     let undefined_new_target_2: Value = Value<Undefined>;
     native_frame.new_target = undefined_new_target_2;
     let [native_pc, after_pc, destination_offset] = call_site_info(actual_argument_count, dst);
@@ -4016,7 +4045,9 @@ handler Call(
         let shared_data = ecmascript_function.shared_data;
         let executable_pointer = shared_data.executable;
         let metadata = shared_data.asm_call_metadata;
-        guard metadata has SHARED_FUNCTION_INSTANCE_DATA_ASM_CALL_METADATA_CAN_INLINE_CALL else slow;
+        if metadata lacks SHARED_FUNCTION_INSTANCE_DATA_ASM_CALL_METADATA_CAN_INLINE_CALL {
+            guard metadata has SHARED_FUNCTION_INSTANCE_DATA_ASM_CALL_METADATA_CAN_INLINE_ASYNC_CALL else slow;
+        }
         guard metadata lacks SHARED_FUNCTION_INSTANCE_DATA_ASM_CALL_METADATA_NEEDS_ENVIRONMENT_OR_THIS_VALUE_RESOLUTION else invoke_interp_inline;
         # NB: A call of an ECMAScript function of another realm is the runtime's,
         #     which changes the current realm. A site's call cache is never linked
