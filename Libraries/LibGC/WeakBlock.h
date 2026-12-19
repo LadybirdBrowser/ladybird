@@ -25,7 +25,8 @@ public:
     bool can_allocate() const { return m_freelist != nullptr; }
     bool has_referenced_impls() const;
 
-    void sweep();
+    // Returns whether any of the block's impls are still in use.
+    [[nodiscard]] bool sweep();
 
     // Points every weak pointer at the cell that its cell moved to, which forwarding_address returns, or null if the
     // cell did not move.

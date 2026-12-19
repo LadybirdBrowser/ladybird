@@ -2237,17 +2237,33 @@ void Heap::finalize_unmarked_cells()
 
 void Heap::sweep_weak_blocks()
 {
+    Vector<WeakBlock&> empty_weak_blocks;
     for (auto& weak_block : m_usable_weak_blocks) {
-        weak_block.sweep();
+        if (!weak_block.sweep())
+            empty_weak_blocks.append(weak_block);
     }
     Vector<WeakBlock&> now_usable_weak_blocks;
     for (auto& weak_block : m_full_weak_blocks) {
-        weak_block.sweep();
-        if (weak_block.can_allocate())
+        if (!weak_block.sweep())
+            empty_weak_blocks.append(weak_block);
+        else if (weak_block.can_allocate())
             now_usable_weak_blocks.append(weak_block);
     }
     for (auto& weak_block : now_usable_weak_blocks) {
         m_usable_weak_blocks.append(weak_block);
+    }
+
+    // NB: A block whose weak pointers all went away goes back to the system, or the blocks would stay as many as there
+    //     ever were weak pointers at once. One of them stays, so that weak pointers that come and go between
+    //     collections do not need a new block each time.
+    for (size_t i = 0; i < empty_weak_blocks.size(); ++i) {
+        auto& weak_block = empty_weak_blocks[i];
+        if (i == 0) {
+            m_usable_weak_blocks.append(weak_block);
+            continue;
+        }
+        m_usable_weak_blocks.remove(weak_block);
+        WeakBlock::destroy(&weak_block);
     }
 }
 
