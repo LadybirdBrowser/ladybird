@@ -19,6 +19,7 @@ LADYBIRD_SOURCE_DIR = Path(__file__).resolve().parent.parent.parent
 
 VCPKG = LADYBIRD_SOURCE_DIR / "vcpkg.json"
 VCPKG_OVERLAYS_PORTS = LADYBIRD_SOURCE_DIR / "Meta" / "CMake" / "vcpkg" / "overlay-ports"
+DISTRIBUTION_TRIPLET = LADYBIRD_SOURCE_DIR / "Meta" / "CMake" / "vcpkg" / "distribution-triplets" / "distribution.cmake"
 VCPKG_REPO = LADYBIRD_SOURCE_DIR / "Build" / "vcpkg-release"
 VCPKG_BASELINE_URL = "https://raw.githubusercontent.com/microsoft/vcpkg/{}/versions/baseline.json"
 FLATPAK_MANIFEST = LADYBIRD_SOURCE_DIR / "Meta" / "CMake" / "flatpak" / "org.ladybird.Ladybird.json"
@@ -82,6 +83,40 @@ vcpkg_not_flatpak = [
     # The serial port backend of qtpositioning
     "qtserialport",
 ]
+
+
+# The Flatpak build options that match the features of the Qt ports in the qt feature of vcpkg.json, including the
+# features that a port feature implies. Qt enables the features without options by default.
+qt_flatpak_options_by_vcpkg_feature = {
+    "qtbase": {
+        "dbus": ["-DFEATURE_dbus=ON", "-DINPUT_dbus=linked"],
+        "doubleconversion": [],
+        "egl": ["-DFEATURE_egl=ON", "-DFEATURE_opengl=ON"],
+        "fontconfig": ["-DFEATURE_fontconfig=ON", "-DFEATURE_system_freetype=ON"],
+        "freetype": ["-DFEATURE_system_freetype=ON"],
+        "harfbuzz": ["-DFEATURE_system_harfbuzz=ON"],
+        "icu": ["-DFEATURE_icu=ON"],
+        "jpeg": ["-DFEATURE_system_jpeg=ON"],
+        "network": [],
+        "opengl": ["-DFEATURE_opengl=ON"],
+        "openssl": ["-DFEATURE_openssl=ON", "-DINPUT_openssl=linked"],
+        "pcre2": ["-DFEATURE_system_pcre2=ON"],
+        "png": ["-DFEATURE_system_png=ON"],
+        "thread": [],
+        "vulkan": ["-DFEATURE_vulkan=ON"],
+        "wayland": ["-DFEATURE_wayland=ON"],
+        "widgets": [],
+        "xcb": ["-DFEATURE_xcb=ON", "-DFEATURE_xkbcommon_x11=ON", "-DFEATURE_xlib=ON"],
+        "xcb-xlib": ["-DFEATURE_xcb_xlib=ON", "-DFEATURE_xlib=ON"],
+        "zstd": ["-DFEATURE_zstd=ON"],
+    },
+}
+
+# The features of the Qt ports that Qt enables by default or when it finds their libraries, which the Flatpak has to
+# disable unless the qt feature of vcpkg.json selects them
+qt_vcpkg_features_enabled_by_default = {
+    "qtbase": ["concurrent", "cups", "dnslookup", "glib", "gtk3", "sessionmanager", "sql", "testlib"],
+}
 
 
 class DepMatch(Enum):
@@ -275,6 +310,82 @@ def check_lgpl_modules_build_shared_libraries():
     return failed
 
 
+CMAKE_FALSE_VALUES = ("", "0", "OFF", "NO", "FALSE", "N", "IGNORE", "NOTFOUND")
+
+
+def qt_build_option(option: str) -> str:
+    """Spells a build option like the tables of Qt options, so that -DFEATURE_zstd:BOOL=TRUE reads -DFEATURE_zstd=ON."""
+    option = re.sub(r"^(-D[^:=]+):[A-Za-z]+=", r"\1=", option)
+    name, _, value = option.partition("=")
+    if not name.startswith("-DFEATURE_"):
+        return option
+    is_false = value.upper() in CMAKE_FALSE_VALUES or value.upper().endswith("-NOTFOUND")
+    return f"{name}={'OFF' if is_false else 'ON'}"
+
+
+def linux_feature_options_by_port_in_distribution_triplet() -> dict[str, set[str]]:
+    """Reads the -DFEATURE_ options of the top-level `if (... PORT STREQUAL "<port>")` blocks that apply to Linux."""
+    with open(DISTRIBUTION_TRIPLET) as input:
+        # A # starts a comment at the start of a line or after whitespace, but not within a regex such as "^[^#]".
+        triplet = re.sub(r"(^|\s)#[^\n]*", r"\1", input.read(), flags=re.MULTILINE)
+
+    options_by_port = {}
+    for condition, body in re.findall(r"^if \(([^\n]*)\)\n(.*?)^endif\(\)", triplet, re.MULTILINE | re.DOTALL):
+        port = re.search(r'\bPORT STREQUAL "([^"]+)"', condition)
+        system = re.search(r'\bVCPKG_CMAKE_SYSTEM_NAME STREQUAL "([^"]+)"', condition)
+        if port and (not system or system.group(1) == "Linux"):
+            options = {qt_build_option(option) for option in re.findall(r"-DFEATURE_\w+(?::\w+)?=[^\s)]+", body)}
+            options_by_port.setdefault(port.group(1), set()).update(options)
+    return options_by_port
+
+
+def check_qt_features_match_vcpkg():
+    """The Qt modules of the Flatpak have to enable the features of the qt feature of vcpkg.json, and no others."""
+    vcpkg_ports = {}
+    with open(VCPKG) as input:
+        for dependency in json.load(input)["features"]["qt"]["dependencies"]:
+            if isinstance(dependency, str):
+                vcpkg_ports[dependency] = []
+            else:
+                vcpkg_ports[dependency["name"]] = dependency.get("features", [])
+    with open(FLATPAK_MANIFEST) as input:
+        modules = {module["name"]: module for module in json.load(input)["modules"]}
+    triplet_options_by_port = linux_feature_options_by_port_in_distribution_triplet()
+
+    failed = False
+    for port, features in vcpkg_ports.items():
+        if port not in modules:
+            continue
+        options = {qt_build_option(option) for option in modules[port].get("config-opts", [])}
+        options_by_feature = qt_flatpak_options_by_vcpkg_feature.get(port, {})
+
+        expected_options = set(triplet_options_by_port.get(port, set()))
+        for feature in features:
+            if feature not in options_by_feature:
+                failed = True
+                print(f"The vcpkg feature {port}[{feature}] has no Flatpak build options in check_flatpak.py")
+                continue
+            expected_options.update(options_by_feature[feature])
+            if f"-DFEATURE_{feature.replace('-', '_')}=OFF" in options:
+                failed = True
+                print(f"The Flatpak module {port} disables the feature {feature}, which vcpkg enables")
+        for feature in qt_vcpkg_features_enabled_by_default.get(port, []):
+            if feature not in features:
+                expected_options.add(f"-DFEATURE_{feature.replace('-', '_')}=OFF")
+
+        for option in sorted(expected_options - options):
+            failed = True
+            print(f"The Flatpak module {port} misses the build option {option}, which matches vcpkg")
+
+        for option in sorted(options - expected_options):
+            match = re.fullmatch(r"-DFEATURE_(\w+)=ON", option)
+            if match:
+                failed = True
+                print(f"The Flatpak module {port} enables the feature {match.group(1)}, which vcpkg does not")
+
+    return failed
+
+
 def check_cargo_sources_match_cargo_lock():
     return subprocess.run([sys.executable, GENERATE_CARGO_SOURCES, "--check"]).returncode != 0
 
@@ -290,7 +401,7 @@ def main():
         "file_list",
         type=Path,
         nargs="*",
-        default=[VCPKG, FLATPAK_MANIFEST, LGPL_LIBRARIES, CARGO_LOCK, RUST_TOOLCHAIN],
+        default=[VCPKG, FLATPAK_MANIFEST, DISTRIBUTION_TRIPLET, LGPL_LIBRARIES, CARGO_LOCK, RUST_TOOLCHAIN],
     )
     args = parser.parse_args()
 
@@ -301,6 +412,9 @@ def main():
 
     if VCPKG in file_list or FLATPAK_MANIFEST in file_list:
         did_fail = check_vcpkg_vs_flatpak_versioning(vcpkg_repo)
+
+    if any(path in file_list for path in (VCPKG, FLATPAK_MANIFEST, DISTRIBUTION_TRIPLET)):
+        did_fail |= check_qt_features_match_vcpkg()
 
     if FLATPAK_MANIFEST in file_list or LGPL_LIBRARIES in file_list:
         did_fail |= check_lgpl_modules_build_shared_libraries()
