@@ -3166,8 +3166,16 @@ void Page::set_find_in_page_active_match(GC::Ptr<DOM::Range> active_match)
 void Page::enqueue_fullscreen_enter(GC::Ref<DOM::Element> element, GC::Ref<DOM::Document> pending_doc, DOM::RequestFullscreenError error, GC::Ptr<WebIDL::Promise> promise, Fullscreen::RequestType request_type)
 {
     m_pending_fullscreen_operations.enqueue(PendingFullscreenEnter { element, pending_doc, error, promise, request_type });
-    // NOTE: Processing is deferred because the spec says "run the remaining steps in parallel",
-    //       meaning the caller's synchronous JS should complete before we process the operation.
+    // NB: If this request is first in line and must wait for the UI process, we can send it while the caller's
+    //     script is still running. Processing stops at step 8 until the UI process answers.
+    if (m_pending_fullscreen_operations.size() == 1
+        && error == DOM::RequestFullscreenError::False
+        && m_viewport_is_fullscreen == ViewportIsFullscreen::No) {
+        process_pending_fullscreen_operations();
+        return;
+    }
+
+    // NB: Otherwise defer processing so we don't settle the promise synchronously.
     Platform::EventLoopPlugin::the().deferred_invoke(GC::create_function(GC::Heap::the(), GC::captures(*this), [](Page& self) {
         self.process_pending_fullscreen_operations();
     }));
