@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<style>
+    .first::selection { color: red; }
+    .second::selection { color: green; }
+    span::selection { background-color: yellow; }
+</style>
+<div class="first"><span>one</span></div>
+<div class="second"><span>two</span></div>
+<script>
+    test(() => {
+        const [one, two] = document.querySelectorAll("span");
+        const selection = getSelection();
+
+        function printColors() {
+            println(getComputedStyle(one, "::selection").color);
+            println(getComputedStyle(two, "::selection").color);
+        }
+
+        printColors();
+        selection.setBaseAndExtent(one.firstChild, 0, two.firstChild, 3);
+        printColors();
+        one.parentNode.className = "second";
+        two.parentNode.className = "first";
+        printColors();
+        selection.removeAllRanges();
+        printColors();
+        one.parentNode.appendChild(two);
+        printColors();
+    });
+</script>
