@@ -76,6 +76,7 @@ Web::UIEvents::KeyModifier get_modifiers_from_qt_key_event(QKeyEvent const&);
 class CrashOverlayUrlLabel;
 class CrashReportReviewWidget;
 class DataListPopup;
+class FindInPageWidget;
 class PageOverlay;
 class ScreenshotViewer;
 class SelectDropdown;
@@ -253,6 +254,7 @@ private:
 
     void enqueue_native_event(Web::KeyEvent::Type, QKeyEvent const& event);
     void finish_handling_key_event(Web::KeyEvent const&);
+    FindInPageWidget* visible_find_bar() const;
 
     // https://w3c.github.io/pointerlock/#dfn-pointer-lock-state
     void lock_pointer(QString host);

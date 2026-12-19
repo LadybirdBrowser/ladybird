@@ -41,6 +41,7 @@
 #include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/ContextMenus.h>
 #include <UI/Qt/CrashReportReviewWidget.h>
+#include <UI/Qt/FindInPageWidget.h>
 #include <UI/Qt/Icon.h>
 #include <UI/Qt/ReportReview.h>
 #include <UI/Qt/ScreenshotViewer.h>
@@ -893,6 +894,15 @@ static bool is_browser_reserved_shortcut(QKeyEvent const& event, QWidget const& 
     return false;
 }
 
+FindInPageWidget* WebContentView::visible_find_bar() const
+{
+    for (auto const& floating : m_floating_surfaces) {
+        if (auto* bar = qobject_cast<FindInPageWidget*>(floating.surface.data()); bar && bar->isVisible())
+            return bar;
+    }
+    return nullptr;
+}
+
 void WebContentView::keyPressEvent(QKeyEvent* event)
 {
     // NB: Escape is the default unlock gesture of a locked pointer, which the view takes ahead of the shortcuts below.
@@ -919,7 +929,7 @@ void WebContentView::keyPressEvent(QKeyEvent* event)
         return;
     }
 
-    if (event->key() == Qt::Key_Escape && event->modifiers() == Qt::NoModifier && is_loading()) {
+    if (event->key() == Qt::Key_Escape && event->modifiers() == Qt::NoModifier && is_loading() && !visible_find_bar()) {
         stop_loading();
         event->accept();
         return;
@@ -3446,6 +3456,7 @@ struct KeyData : Web::BrowserInputData {
     }
 
     NonnullOwnPtr<QKeyEvent> event;
+    Optional<u64> find_bar_session_id;
 };
 
 static Web::UIEvents::KeyCode get_physical_key_from_qt_key_event(QKeyEvent const& event)
@@ -3502,7 +3513,12 @@ void WebContentView::enqueue_native_event(Web::KeyEvent::Type type, QKeyEvent co
             return { type, Web::UIEvents::KeyCode::Key_Return, modifiers, '\n', event.isAutoRepeat(), should_insert_text, make<KeyData>(event) };
         }
 
-        return { type, keycode, modifiers, code_point, event.isAutoRepeat(), should_insert_text, make<KeyData>(event) };
+        auto key_data = make<KeyData>(event);
+        if (type == Web::KeyEvent::Type::KeyDown && event.key() == Qt::Key_Escape && event.modifiers() == Qt::NoModifier) {
+            if (auto* bar = visible_find_bar())
+                key_data->find_bar_session_id = bar->session_id();
+        }
+        return { type, keycode, modifiers, code_point, event.isAutoRepeat(), should_insert_text, AK::move(key_data) };
     };
 
     auto web_event = to_web_event();
@@ -3525,6 +3541,12 @@ void WebContentView::finish_handling_key_event(Web::KeyEvent const& key_event)
 
     switch (key_event.type) {
     case Web::KeyEvent::Type::KeyDown:
+        if (browser_data.find_bar_session_id.has_value() && hasFocus()) {
+            if (auto* bar = visible_find_bar(); bar && bar->session_id() == browser_data.find_bar_session_id.value()) {
+                bar->close_bar();
+                return;
+            }
+        }
         WebContentViewBase::keyPressEvent(&event);
         break;
     case Web::KeyEvent::Type::KeyUp:

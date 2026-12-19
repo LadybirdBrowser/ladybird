@@ -11,6 +11,7 @@
 #include <LibURL/Parser.h>
 #include <LibURL/URL.h>
 #include <LibWebView/BrowserProcess.h>
+#include <Tests/LibWebView/PageServer.h>
 #include <UI/Qt/Application.h>
 #include <UI/Qt/BookmarkStore.h>
 #include <UI/Qt/BrowserWindow.h>
@@ -548,6 +549,117 @@ static void send_key_event(QWidget& widget, QEvent::Type type, Qt::Key key, Qt::
 {
     QKeyEvent event(type, key, modifiers, text);
     send_input_from_user(widget, event);
+}
+
+TEST_CASE(escape_closes_find_in_page_after_clicking_the_page)
+{
+    Test::PageServer server([](StringView path) {
+        if (path == "/slow"sv)
+            return Test::PageResponse { .hold = true };
+        return Test::PageResponse { .body = R"~~~(
+            <title>Ready</title>
+            one one
+            <img src="/slow">
+            <script>
+                addEventListener("keydown", event => {
+                    if (event.key === "Escape" && document.title === "Ready") {
+                        event.preventDefault();
+                        document.title = "Canceled";
+                    }
+                });
+            </script>
+        )~~~"sv };
+    });
+    auto& window = Application::the().new_window({ server.url("127.0.0.1"sv, "/"sv) });
+    auto& view = window.view();
+    VERIFY(QTest::qWaitFor([&] { return view.title() == "Ready"_utf16 && !server.held_requests_were_cancelled(); }));
+    view.setFocus();
+    VERIFY(view.hasFocus());
+
+    send_key_event(view, QEvent::KeyPress, Qt::Key_F, Qt::ControlModifier, "f");
+    VERIFY(QTest::qWaitFor([&] { return window.findChild<FindInPageWidget*>(); }));
+    auto* bar = window.findChild<FindInPageWidget*>();
+    auto* field = bar->findChild<QLineEdit*>();
+    VERIFY(field && field->hasFocus());
+    press_key_in_focused_widget(Qt::Key_Escape);
+    EXPECT(!bar->isVisible());
+    EXPECT(view.hasFocus());
+
+    send_key_event(view, QEvent::KeyPress, Qt::Key_F, Qt::ControlModifier, "f");
+    VERIFY(QTest::qWaitFor([&] { return field->hasFocus(); }));
+    auto* result = bar->findChild<QLabel*>("LadybirdFindInPageResult");
+    VERIFY(result);
+    send_key_event(*field, QEvent::KeyPress, Qt::Key_O, Qt::NoModifier, "o");
+    VERIFY(QTest::qWaitFor([&] { return result->text() == "1 of 2"; }));
+    press_key_in_focused_widget(Qt::Key_Return);
+    VERIFY(QTest::qWaitFor([&] { return result->text() == "2 of 2"; }));
+    EXPECT(field->hasFocus());
+
+    send_mouse_event(view, QEvent::MouseButtonPress, Qt::LeftButton);
+    send_mouse_event(view, QEvent::MouseButtonRelease, Qt::NoButton);
+    VERIFY(view.hasFocus());
+    VERIFY(view.is_loading());
+    press_key_in_focused_widget(Qt::Key_Escape);
+    EXPECT(QTest::qWaitFor([&] { return view.title() == "Canceled"_utf16; }));
+    EXPECT(bar->isVisible());
+
+    press_key_in_focused_widget(Qt::Key_Escape);
+    EXPECT(QTest::qWaitFor([&] { return !bar->isVisible(); }));
+    EXPECT(view.hasFocus());
+    EXPECT(view.is_loading());
+    press_key_in_focused_widget(Qt::Key_Escape);
+    EXPECT(QTest::qWaitFor([&] { return !view.is_loading(); }));
+}
+
+TEST_CASE(escape_does_not_close_a_find_bar_opened_after_keydown)
+{
+    auto& window = Application::the().new_window({ URL::about_blank() });
+    auto& view = window.view();
+    view.load_html(R"~~~(
+        <title>Ready</title>
+        <script>
+            let escapes = 0;
+            addEventListener("keydown", event => {
+                if (event.key === "Escape") {
+                    const end = performance.now() + 100;
+                    while (performance.now() < end);
+                    ++escapes;
+                }
+            });
+            addEventListener("keyup", event => {
+                if (event.key === "Escape")
+                    document.title = String(escapes);
+            });
+        </script>
+    )~~~"sv);
+    VERIFY(QTest::qWaitFor([&] { return view.title() == "Ready"_utf16 && !view.is_loading(); }));
+    view.setFocus();
+    VERIFY(view.hasFocus());
+
+    auto open_find_bar_and_click_page = [&] {
+        window.show_find_in_page();
+        auto* bar = window.findChild<FindInPageWidget*>();
+        VERIFY(bar && bar->isVisible());
+        send_mouse_event(view, QEvent::MouseButtonPress, Qt::LeftButton);
+        send_mouse_event(view, QEvent::MouseButtonRelease, Qt::NoButton);
+        VERIFY(view.hasFocus());
+        return bar;
+    };
+
+    auto* bar = open_find_bar_and_click_page();
+    press_key_in_focused_widget(Qt::Key_Escape);
+    bar->close_bar();
+    open_find_bar_and_click_page();
+    send_key_event(view, QEvent::KeyRelease, Qt::Key_Escape);
+    VERIFY(QTest::qWaitFor([&] { return view.title() == "1"_utf16; }));
+    EXPECT(bar->isVisible());
+
+    bar->close_bar();
+    press_key_in_focused_widget(Qt::Key_Escape);
+    open_find_bar_and_click_page();
+    send_key_event(view, QEvent::KeyRelease, Qt::Key_Escape);
+    VERIFY(QTest::qWaitFor([&] { return view.title() == "2"_utf16; }));
+    EXPECT(bar->isVisible());
 }
 
 TEST_CASE(extension_popup_that_is_not_shown_yet_closes_once_the_user_goes_on)
