@@ -304,6 +304,28 @@ mod tests {
     }
 
     #[test]
+    fn cursor_facts_keep_the_installed_styles_of_their_frame() {
+        let (mut engine, nodes) = linear_document();
+        let sheet = add_sheet(&mut engine, TreeScopeID::DOCUMENT);
+        start_live(&mut engine, nodes[0]);
+
+        let before = engine.hover_cursor_facts();
+        assert_eq!(before.text_may_be_selected(nodes[1]), Some(true));
+
+        // Change just the style, leaving all the elements and their attributes in place.
+        add_rules(&mut engine, sheet, ":root { user-select: none; }");
+        run_style_update(&mut engine, nodes[0]);
+        let unselectable = engine.hover_cursor_facts();
+        assert_eq!(unselectable.text_may_be_selected(nodes[1]), Some(false));
+
+        add_rules(&mut engine, sheet, ":root { user-select: text; }");
+        run_style_update(&mut engine, nodes[0]);
+        assert_eq!(engine.hover_cursor_facts().text_may_be_selected(nodes[1]), Some(true));
+        assert_eq!(unselectable.text_may_be_selected(nodes[1]), Some(false));
+        assert_eq!(before.text_may_be_selected(nodes[1]), Some(true));
+    }
+
+    #[test]
     fn hover_restyles_only_where_an_element_may_match_a_hover_compound() {
         let (mut engine, nodes) = document_with_rules(".menu:hover .item { color: red; }");
         assert!(!engine.hover_needs_style_state(nodes[0]));

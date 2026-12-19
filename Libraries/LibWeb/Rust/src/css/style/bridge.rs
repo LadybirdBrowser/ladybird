@@ -166,9 +166,9 @@ impl Default for FfiEngineComputedRecord {
 pub const PSEUDO_RECORD_SLOTS: usize = 11;
 
 #[derive(Default)]
-pub(crate) struct FfiStyleUpdateOutput {
-    answers: Vec<FfiStyleDelta>,
-    reclaimed_style_atoms: Vec<super::atoms::ReclaimedStyleAtom>,
+pub(super) struct StyleUpdateOutput {
+    pub(super) rows: Vec<FfiStyleDelta>,
+    pub(super) reclaimed_style_atoms: Vec<super::atoms::ReclaimedStyleAtom>,
 }
 
 /// A host-owned object the engine names but never follows.
@@ -1661,11 +1661,11 @@ pub(crate) fn intern_native_text(engine: &mut StyleEngine, units: &[u16]) -> Sty
 ///
 /// # Safety
 /// The host lends the buffers `computation_inputs` names for this call.
-pub(crate) unsafe fn run_style_update(
+pub(super) unsafe fn run_style_update(
     engine: &mut StyleEngine,
     root: StyleNodeID,
     mut computation_inputs: FfiDocumentStyleComputationInputs,
-) -> FfiStyleUpdateOutput {
+) -> StyleUpdateOutput {
     // SAFETY: Guaranteed by the caller.
     unsafe { engine.document_resource_contexts.take_in(&mut computation_inputs) };
     // SAFETY: The host lends the media environment the inputs name for this call.
@@ -1703,21 +1703,9 @@ pub(crate) unsafe fn run_style_update(
         )
     };
     engine.document_style_computation_inputs = computation_inputs;
-    FfiStyleUpdateOutput {
-        answers: engine.run_style_update(root),
+    StyleUpdateOutput {
+        rows: engine.run_style_update(root),
         reclaimed_style_atoms: std::mem::take(&mut engine.host.reclaimed_style_atoms),
-    }
-}
-
-impl FfiStyleUpdateOutput {
-    /// The rows the transaction answered.
-    pub(crate) fn answers(&self) -> &[FfiStyleDelta] {
-        &self.answers
-    }
-
-    /// The atoms the engine reclaimed as it took the transaction.
-    pub(crate) fn reclaimed_style_atoms(&self) -> &[super::atoms::ReclaimedStyleAtom] {
-        &self.reclaimed_style_atoms
     }
 }
 
