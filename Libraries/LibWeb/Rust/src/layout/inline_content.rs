@@ -598,8 +598,9 @@ pub struct FragmentRecord {
     pub is_text_overflow_ellipsis: bool,
     pub is_atomic_inline: bool,
     pub white_space_collapse: u8,
-    /// Only atomic inlines have these, so they live out of line rather than widen every text fragment.
-    pub(crate) content_baselines: Option<Box<formatting_context::DerivedBaselines>>,
+    /// Only atomic inlines have these, so they live out of line rather than widen every text fragment. Read and write
+    /// them through [`Self::content_baselines`] and [`Self::set_content_baselines`].
+    pub(super) content_baselines: Option<Box<formatting_context::DerivedBaselines>>,
     pub line_index: u32,
     // NB: UTF-16 offsets into a text node, whose length is a u32. Read them through the methods of the same name.
     pub(crate) dom_start_offset_in_node: u32,
@@ -1209,6 +1210,20 @@ impl CombinedParts {
 }
 
 impl FragmentRecord {
+    /// The baselines the contents of an atomic inline give it.
+    pub(crate) fn content_baselines(&self) -> formatting_context::DerivedBaselines {
+        self.content_baselines.as_deref().copied().unwrap_or_default()
+    }
+
+    /// Sets the baselines the contents of an atomic inline give it.
+    ///
+    /// OPTIMIZATION: Most atomic inlines, such as images and boxes whose contents give them no baselines, have the
+    ///               default baselines, which take no allocation.
+    pub(crate) fn set_content_baselines(&mut self, baselines: formatting_context::DerivedBaselines) {
+        self.content_baselines =
+            (baselines != formatting_context::DerivedBaselines::default()).then(|| Box::new(baselines));
+    }
+
     pub fn start(&self) -> usize {
         self.start as usize
     }
