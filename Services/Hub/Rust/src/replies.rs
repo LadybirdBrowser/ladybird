@@ -9,7 +9,7 @@
 
 use crate::browser::IdAllocator;
 use crate::connection::Service;
-use crate::ipc_types::{hub_client::messages as events, hub_server};
+use crate::ipc_types::{hub_client::messages as events, hub_server, hub_server::messages::ViewAnswerPermissionRequest};
 use crate::rust_panic::abort_on_panic;
 use libipc_rust::EndpointMessage;
 use std::cell::{Cell, RefCell};
@@ -81,12 +81,21 @@ impl Replies {
         }
     }
 
+    fn cancel_permission_prompts(&self) {
+        // The next document can ask the same question. A late answer must not settle its prompt.
+        self.cancel_matching(|reply| reply.message_id == ViewAnswerPermissionRequest::MESSAGE_ID);
+    }
+
     fn close_translation_session(&self, session: u64) {
+        self.cancel_matching(|reply| reply.translation_session == Some(session));
+    }
+
+    fn cancel_matching(&self, matches: impl Fn(&Pending) -> bool) {
         // Releasing a callback may itself call back into the browser.
         let removed: Vec<_> = self
             .pending
             .borrow_mut()
-            .extract_if(|_, reply| reply.translation_session == Some(session))
+            .extract_if(|_, reply| matches(reply))
             .collect();
         drop(removed);
     }
@@ -125,6 +134,15 @@ pub unsafe extern "C" fn hub_expect_answer(service: &Service, id: u64, message_i
             .expect("A view asking the UI must be registered");
         view.replies().register(message_id, callback, None)
     })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn hub_discard_permission_answers(service: &Service, view_id: u64) {
+    abort_on_panic(|| {
+        if let Some(view) = service.browser.owned_view(view_id) {
+            view.replies().cancel_permission_prompts();
+        }
+    });
 }
 
 #[unsafe(no_mangle)]
@@ -186,6 +204,30 @@ mod tests {
         assert_eq!(destroyed.get(), 0);
         drop(reply);
         assert_eq!(destroyed.get(), 1);
+    }
+
+    #[test]
+    fn cancelling_permission_prompts_discards_only_the_old_documents_answers() {
+        let replies = Replies::default();
+        let destroyed = Rc::new(Cell::new(0));
+        let ask = || {
+            replies.register(
+                ViewAnswerPermissionRequest::MESSAGE_ID,
+                counting_callback(&destroyed),
+                None,
+            )
+        };
+        let first = ask();
+        let other = replies.register(ViewAnswer::MESSAGE_ID, counting_callback(&destroyed), None);
+        let second = ask();
+        replies.cancel_permission_prompts();
+        assert_eq!(destroyed.get(), 2);
+
+        let next = ask();
+        assert!(replies.take::<ViewAnswerPermissionRequest>(first).is_none());
+        assert!(replies.take::<ViewAnswerPermissionRequest>(second).is_none());
+        assert!(replies.take::<ViewAnswerPermissionRequest>(next).is_some());
+        assert!(replies.take::<ViewAnswer>(other).is_some());
     }
 
     #[test]

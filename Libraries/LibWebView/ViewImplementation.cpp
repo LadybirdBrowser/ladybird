@@ -355,9 +355,15 @@ void ViewImplementation::ignore_pending_permission_prompts()
     auto pending_prompts = move(m_pending_permission_prompts);
     m_held_permission_prompt_for_testing.clear();
     m_held_permission_prompt_release_waiters_for_testing.clear();
+    if (!pending_prompts.is_empty() && on_cancel_permission_prompts) {
+        // Withdraw queued prompts before the visible one so the UI never shows the next prompt.
+        Vector<PermissionPromptRequest, 1> requests;
+        requests.ensure_capacity(pending_prompts.size());
+        for (auto& pending : pending_prompts.in_reverse())
+            requests.unchecked_append(move(pending.request));
+        on_cancel_permission_prompts(requests);
+    }
     for (auto& pending : pending_prompts) {
-        if (on_cancel_permission_prompt)
-            on_cancel_permission_prompt(pending.request);
         for (auto& waiter : pending.waiters)
             waiter(Web::Permissions::PromptOutcome::Ignored);
     }

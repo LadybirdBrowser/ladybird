@@ -14,6 +14,7 @@
 #include <QElapsedTimer>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QPointer>
 #include <QPushButton>
 
 using Ladybird::PermissionPromptPopover;
@@ -381,10 +382,10 @@ TEST_CASE(a_suspended_queue_shows_its_notice_once_resumed)
     queue.ignore_all();
 }
 
-TEST_CASE(cancelling_a_queued_request_drops_it_silently)
+TEST_CASE(cancelling_prompts_drops_the_current_and_queued_requests_silently)
 {
     PermissionPromptQueue queue;
-    Vector<PermissionPromptPopover*> shown;
+    Vector<QPointer<PermissionPromptPopover>> shown;
     queue.create_popover = [&](WebView::PermissionPromptRequest const& request) {
         auto* popover = new PermissionPromptPopover(nullptr, request);
         shown.append(popover);
@@ -392,10 +393,20 @@ TEST_CASE(cancelling_a_queued_request_drops_it_silently)
     };
 
     Vector<PromptOutcome> outcomes;
-    auto first = request_for("https://maps.example.com/"sv);
+    auto first = request_for("https://maps.example.com/"sv, PermissionName::Geolocation);
+    auto second = request_for("https://maps.example.com/"sv, PermissionName::Microphone);
     queue.enqueue(first, [&](PromptOutcome outcome) { outcomes.append(outcome); });
+    queue.enqueue(second, [&](PromptOutcome outcome) { outcomes.append(outcome); });
+    VERIFY(shown.size() == 1);
+    queue.cancel(second);
+    EXPECT(queue.current() == shown[0]);
     queue.cancel(first);
-    wait_until([&] { return !shown[0]->isVisible(); });
+    wait_until([&] { return !shown[0] || !shown[0]->isVisible(); });
+    EXPECT(!shown[0] || !shown[0]->isVisible());
+    EXPECT(!queue.current());
+    EXPECT_EQ(shown.size(), 1u);
+
+    // Ignoring any requests left in the queue would answer them.
+    queue.ignore_all();
     EXPECT(outcomes.is_empty());
-    EXPECT(!shown[0]->isVisible());
 }
