@@ -1864,8 +1864,14 @@ void ViewImplementation::handle_external_url(URL::URL url, URL::Origin initiator
 
     m_external_url_confirmation_pending = true;
     auto view_id = m_view_id;
+    WeakPtr<CanonicalDocument> document;
+    if (*request_source == ExternalURLRequestSource::Page) {
+        auto& active_document = traversable().active_document();
+        if (initiator_origin.is_same_origin(active_document.origin()))
+            document = active_document.make_weak_ptr();
+    }
     auto url_for_callback = url;
-    Application::the().resolve_external_url_handler(url, [view_id, url = move(url_for_callback), initiator_origin = move(initiator_origin), action, request_source = *request_source](RefPtr<ExternalURLHandler> handler) mutable {
+    Application::the().resolve_external_url_handler(url, [view_id, document, url = move(url_for_callback), initiator_origin = move(initiator_origin), action, request_source = *request_source](RefPtr<ExternalURLHandler> handler) mutable {
         auto view = ViewImplementation::find_view_by_id(view_id);
         if (!view.has_value())
             return;
@@ -1880,9 +1886,13 @@ void ViewImplementation::handle_external_url(URL::URL url, URL::Origin initiator
             //    registered handler for the given scheme. Return the result of displaying the inline content given
             //    navigable, navigationParams's id, navigationParams's navigation timing type, and navigationParams's
             //    user involvement.
-            // AD-HOC: We can't implement this directly, so show a warning dialog instead.
-            auto error_message = MUST(String::formatted("No application is registered to open {}", url));
-            Application::the().display_error_dialog(error_message);
+            // AD-HOC: It's too late for inline content. Warn same-origin pages. Only the browser UI gets a dialog.
+            if (request_source == ExternalURLRequestSource::BrowserUI) {
+                Application::the().display_error_dialog(MUST(String::formatted("No application is registered to open {}", url)));
+            } else if (document && document->host() && document->host()->is_open()) {
+                auto warning = MUST(String::formatted("No application is registered to open {}: URLs", url.scheme()));
+                document->host()->async_log_console_warning(document->id(), warning);
+            }
             if (auto current_view = ViewImplementation::find_view_by_id(view_id); current_view.has_value())
                 current_view->complete_external_url_request();
             return;
