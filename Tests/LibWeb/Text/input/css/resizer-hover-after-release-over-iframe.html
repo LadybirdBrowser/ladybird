@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    body { margin: 0; }
+    #box { width: 100px; max-width: 150px; height: 100px; overflow: auto; resize: both; }
+    iframe { position: absolute; left: 200px; top: 0; border: 0; }
+</style>
+<div id="box"></div>
+<iframe srcdoc="<a href='https://example.org/link' style='position: fixed; inset: 0; cursor: default'>Link</a>"></iframe>
+<script>
+    promiseTest(async () => {
+        if (document.readyState !== "complete")
+            await new Promise(resolve => window.addEventListener("load", resolve, { once: true }));
+        await animationFrame();
+        await animationFrame();
+
+        const link = document.querySelector("iframe").contentDocument.querySelector("a");
+        link.addEventListener("mouseenter", event => println(`Entered link with buttons: ${event.buttons}`));
+
+        internals.mouseDown(95, 95);
+        internals.mouseMove(145, 95, 0, 1);
+        println(`Width during drag: ${box.offsetWidth}`);
+        await animationFrame();
+        await animationFrame();
+
+        internals.mouseMove(245, 95, 0, 1);
+        internals.mouseUp(245, 95);
+        await animationFrame();
+        await animationFrame();
+        println(`Link matches :hover: ${link.matches(":hover")}`);
+        println(`Hovered link: ${internals.hoveredLink()}`);
+    });
+</script>

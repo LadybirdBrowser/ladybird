@@ -1,0 +1,4 @@
+Width during drag: 150
+Entered link with buttons: 0
+Link matches :hover: true
+Hovered link: https://example.org/link
