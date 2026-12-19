@@ -1012,6 +1012,7 @@ pub(super) struct TableCellBasis {
 struct ChildrenStamp {
     container: Node,
     stamp: u32,
+    lays_out_content_against_its_own_block_size: bool,
 }
 
 /// A layout of a child that no box committed yet: the memo, the cells and the baselines of the contents it left.
@@ -1507,9 +1508,8 @@ pub(crate) struct BlockFormattingContext<'pass> {
     block_offset_of_current_block_container: Cell<Option<CssPixels>>,
     /// The stamp of the walk over the children of the current block container, where their layouts may be kept.
     children_stamp: Cell<Option<ChildrenStamp>>,
-    /// The parent that the flow last placed a box of, and whether the containing block of its in-flow boxes lays
-    /// its contents out against its own block size.
-    parent_last_placed_in: Cell<Option<(Node, bool)>>,
+    /// The last containing block whose block size dependency we computed without a children stamp.
+    last_unstamped_container: Cell<Option<(Node, bool)>>,
     /// The margin states of the block containers whose contents this flow is laying out, the innermost last.
     margin_states: RefCell<Vec<BlockMarginState>>,
     /// The adjustment for the last box we measured, until any margin state changes.
@@ -1761,6 +1761,7 @@ impl<'pass> BlockFormattingContext<'pass> {
             previous_line_data: previous_line_data.filter(|_| !aligns_content_in_block_axis(&facts)),
             block_offset_of_current_block_container: Cell::new(None),
             children_stamp: Cell::new(None),
+            last_unstamped_container: Cell::new(None),
             last_margin_adjustment: Cell::new(None),
             margin_states: RefCell::new(vec![
                 BlockMarginState::of_flow_root(run.box_)
@@ -1769,7 +1770,6 @@ impl<'pass> BlockFormattingContext<'pass> {
             outside_marker_line: Cell::new(None),
             outside_marker_line_box_block_size_of_root: Cell::new(None),
             floats: RefCell::new(Vec::new()),
-            parent_last_placed_in: Cell::new(None),
             deferred_float_sides: Cell::new(0),
             bands: RefCell::new(smallvec![FloatBand::above_every_float()]),
             lowest_left_margin_edge: Cell::new(None),
@@ -2556,16 +2556,19 @@ impl<'pass> BlockFormattingContext<'pass> {
 
     /// Whether the containing block of the in-flow box `node` lays its contents out against its own block size.
     fn containing_block_lays_out_content_against_its_own_block_size(&self, node: Node) -> bool {
-        // OPTIMIZATION: The in-flow boxes of one parent have one containing block, and a flow places them one after
-        //               the other. So the answer for the last parent is kept.
-        let parent = self.run.pass.parent(node);
-        if let Some((last_parent, answer)) = self.parent_last_placed_in.get()
-            && last_parent == parent
+        let container = self.containing_block(node);
+        // OPTIMIZATION: The child layout key already includes this dependency.
+        if let Some(walk) = self.children_stamp_of_walk(container) {
+            return walk.lays_out_content_against_its_own_block_size;
+        }
+        // NB: Without a stamp, looking for a list marker can scan every child of the container.
+        if let Some((previous, answer)) = self.last_unstamped_container.get()
+            && previous == container
         {
             return answer;
         }
-        let answer = root_lays_out_content_against_its_own_block_size(&self.sizing(), self.containing_block(node));
-        self.parent_last_placed_in.set(Some((parent, answer)));
+        let answer = root_lays_out_content_against_its_own_block_size(&self.sizing(), container);
+        self.last_unstamped_container.set(Some((container, answer)));
         answer
     }
 
@@ -6225,6 +6228,7 @@ impl<'pass> BlockFormattingContext<'pass> {
         );
         Some(ChildrenStamp {
             container: block_container.node,
+            lays_out_content_against_its_own_block_size: key.lays_out_content_against_its_own_block_size,
             stamp: store.stamp_for(block_container.node, key)?,
         })
     }
@@ -7484,6 +7488,7 @@ impl<'pass> BlockFormattingContext<'pass> {
             .block_offset_of_current_block_container
             .replace(Some(CssPixels::default()));
         let could_start_in_flow_jobs = self.can_start_in_flow_jobs.get();
+        let saved_unstamped_container = self.last_unstamped_container.take();
         let saved_children_stamp = self
             .children_stamp
             .replace(self.children_stamp_of(block_container, &child_input));
@@ -7663,6 +7668,7 @@ impl<'pass> BlockFormattingContext<'pass> {
         }
         self.block_offset_of_current_block_container.set(saved);
         self.children_stamp.set(saved_children_stamp);
+        self.last_unstamped_container.set(saved_unstamped_container);
         self.can_start_in_flow_jobs.set(could_start_in_flow_jobs);
         summary.fragmentainer_stop_token = fragmentation_state.and_then(|state| state.container_stop_token);
         summary
