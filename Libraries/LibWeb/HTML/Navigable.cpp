@@ -46,7 +46,7 @@ Optional<Utf16FlyString> Navigable::container_name() const
 {
     if (auto container = this->container())
         return container->name();
-    return container_state().name;
+    return container_state().element.name;
 }
 
 // https://html.spec.whatwg.org/multipage/document-sequences.html#nav-container-document
@@ -71,7 +71,7 @@ PermissionsPolicy::PermissionsPolicy Navigable::create_a_permissions_policy_from
     //     with nothing, which withholds features whose default allowlist is 'self'.
     auto container_document_origin = parent()->active_document_origin().value_or_lazy_evaluated([] { return URL::Origin::create_opaque(); });
     auto container_state = this->container_state();
-    PermissionsPolicy::NavigableContainerPolicyInputs container { container_state.document_permissions_policy, container_document_origin, container_state.container_policy };
+    PermissionsPolicy::NavigableContainerPolicyInputs container { container_state.document.permissions_policy, container_document_origin, container_state.element.container_policy };
     return PermissionsPolicy::create_a_permissions_policy_for_a_navigable_from_response(container, origin, response_header_list);
 }
 

@@ -285,9 +285,13 @@ TEST_CASE(a_policy_blocked_response_saves_the_request_referrer_and_keeps_the_his
     auto initial_entry = WebView::CanonicalSessionHistoryEntry::create(WebView::CanonicalDocumentState::create({ 1, 2 }, container.document));
     WebView::CanonicalTraversable traversable { { 1, 3 }, initial_entry };
     traversable.set_active_session_history_entry(initial_entry);
-    ReplicatedContainerState embedder { .is_in_document_tree = true, .local_name = "iframe"_utf16_fly_string };
+    WebView::CanonicalNavigableContainer embedder {
+        .node_document = container.document,
+        .element = { .is_in_document_tree = true, .local_name = "iframe"_utf16_fly_string },
+        .reported_node_document_policy_container = {},
+    };
     auto frame_document = WebView::CanonicalBrowsingContext::create_a_new_browsing_context_and_document(container.document.ptr(), embedder, *container.browsing_context->group(), {}, {}).document;
-    auto& frame = traversable.append_child(make<WebView::CanonicalNavigable>(CrossProcessId { 1, 5 }, container.document));
+    auto& frame = traversable.append_child(make<WebView::CanonicalNavigable>(CrossProcessId { 1, 5 }, move(embedder)));
     frame.set_active_session_history_entry(WebView::CanonicalSessionHistoryEntry::create(WebView::CanonicalDocumentState::create({ 1, 6 }, frame_document)));
 
     auto url = URL::Parser::basic_parse("https://example.com/"sv).release_value();

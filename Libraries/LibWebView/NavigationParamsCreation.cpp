@@ -293,8 +293,8 @@ void NavigationParamsCreation::create_navigation_params_from_a_srcdoc_resource()
     if (auto const* serialized = entry.document_state.history_policy_container.get_pointer<Web::HTML::SerializedPolicyContainer>())
         history_policy_container = Web::HTML::create_a_policy_container_from_serialized_policy_container(*serialized);
     RefPtr<Web::HTML::PolicyContainer const> container_document_policy_container;
-    if (auto const& hosted_state = m_navigable.hosted_state(); m_navigable.parent() && hosted_state.has_value())
-        container_document_policy_container = Web::HTML::create_a_policy_container_from_serialized_policy_container(hosted_state->container.document_policy_container);
+    if (auto container = m_navigable.container(); container.has_value())
+        container_document_policy_container = Web::HTML::create_a_policy_container_from_serialized_policy_container(container->node_document_policy_container());
     auto policy_container = history_policy_container || container_document_policy_container
         ? Web::HTML::determine_navigation_params_policy_container(response_url, history_policy_container, {}, container_document_policy_container, {})
         : Web::HTML::PolicyContainer::create();
@@ -1019,8 +1019,8 @@ void NavigationParamsCreation::finish()
     // 26. If navigable's container is an iframe, and response's timing allow passed flag is set, then set navigable's
     //     container's pending resource-timing start time to null.
     // NB: The container is in the process of the container document.
-    auto const& hosted_state = m_navigable.hosted_state();
-    if (m_navigable.parent() && hosted_state.has_value() && hosted_state->container.local_name.has_value() && *hosted_state->container.local_name == "iframe"sv && m_response->timing_allow_passed()) {
+    auto container = m_navigable.container();
+    if (container.has_value() && container->element.local_name.has_value() && *container->element.local_name == "iframe"sv && m_response->timing_allow_passed()) {
         if (m_other_process_steps.clear_container_pending_resource_timing_start_time && m_population_request.navigation_id.has_value())
             m_other_process_steps.clear_container_pending_resource_timing_start_time(*m_population_request.navigation_id);
     }

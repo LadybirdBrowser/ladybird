@@ -1061,14 +1061,14 @@ bool LocalNavigable::container_suppresses_viewport_scrolling() const
 {
     if (auto container = this->container())
         return container->suppresses_viewport_scrolling();
-    return m_root_container_state.suppresses_viewport_scrolling;
+    return m_root_container_state.element.suppresses_viewport_scrolling;
 }
 
 void LocalNavigable::set_root_container_state(ReplicatedContainerState state)
 {
     VERIFY(is_local_root() && parent());
-    auto used_color_scheme_changed = m_root_container_state.used_color_scheme != state.used_color_scheme;
-    bool scroll_mode_changed = m_root_container_state.suppresses_viewport_scrolling != state.suppresses_viewport_scrolling;
+    auto used_color_scheme_changed = m_root_container_state.element.used_color_scheme != state.element.used_color_scheme;
+    bool scroll_mode_changed = m_root_container_state.element.suppresses_viewport_scrolling != state.element.suppresses_viewport_scrolling;
     m_root_container_state = move(state);
     if (scroll_mode_changed && m_active_document)
         m_active_document->set_needs_layout_update(DOM::SetNeedsLayoutReason::FrameScrollingAttributeChange);
@@ -1094,7 +1094,6 @@ HostedNavigableState LocalNavigable::hosted_state() const
     return {
         .active_document_is_fully_active = m_active_document->is_fully_active(),
         .is_closing = m_closing,
-        .container = container_state(),
         .delays_the_load_event_of_its_container = delays_the_load_event_of_its_container(),
         .compositor_context_id = has_compositor_context() ? Optional<Web::CompositorContextId> { compositor_context().id() } : Optional<Web::CompositorContextId> {},
         .natural_size_of_active_document = m_natural_size_of_active_document,
@@ -2887,7 +2886,7 @@ GC::Ref<LocalNavigable> LocalNavigable::create_stand_in(Badge<Page> badge, Remot
         // NB: Like a document created in a child navigable, the stand-in's document inherits the insecure requests
         //     policy that the container's process reports for its node document.
         auto const& container_state = remote_navigable.replicated_state().container;
-        document->policy_container()->inherit_insecure_requests_policy(container_state.document_policy_container.insecure_requests_policy, container_state.document_policy_container.upgrade_insecure_navigations_set);
+        document->policy_container()->inherit_insecure_requests_policy(container_state.document.policy_container.insecure_requests_policy, container_state.document.policy_container.upgrade_insecure_navigations_set);
 
         page.ensure_compositor_host();
     }

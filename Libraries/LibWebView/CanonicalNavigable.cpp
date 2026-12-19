@@ -49,9 +49,39 @@ NavigationFrame CanonicalNavigable::navigation_frame() const
     return { extension_frame_id(), m_parent ? static_cast<i64>(m_parent->extension_frame_id()) : -1 };
 }
 
-CanonicalNavigable::CanonicalNavigable(Web::HTML::CrossProcessId id, RefPtr<CanonicalDocument> container_document)
+CanonicalNavigableContainer CanonicalNavigableContainer::create(NonnullRefPtr<CanonicalDocument> node_document, Web::HTML::ReplicatedContainerState reported_state)
+{
+    return {
+        .node_document = move(node_document),
+        .element = move(reported_state.element),
+        .reported_node_document_policy_container = move(reported_state.document.policy_container),
+        .node_document_cache_mode_while_loading = reported_state.document.cache_mode_while_loading,
+    };
+}
+
+Web::HTML::SerializedPolicyContainer CanonicalNavigableContainer::node_document_policy_container() const
+{
+    auto policy_container = reported_node_document_policy_container;
+    policy_container.embedder_policy = node_document->embedder_policy();
+    return policy_container;
+}
+
+Web::HTML::ReplicatedContainerState CanonicalNavigableContainer::replicated_state() const
+{
+    return {
+        .element = element,
+        .document = {
+            .active_sandboxing_flag_set = node_document->active_sandboxing_flag_set(),
+            .policy_container = node_document_policy_container(),
+            .permissions_policy = node_document->permissions_policy(),
+            .cache_mode_while_loading = node_document_cache_mode_while_loading,
+        },
+    };
+}
+
+CanonicalNavigable::CanonicalNavigable(Web::HTML::CrossProcessId id, Optional<CanonicalNavigableContainer> container)
     : m_id(id)
-    , m_container_document(move(container_document))
+    , m_container(move(container))
 {
     static u64 s_next_extension_frame_id = 1;
     m_extension_frame_id = s_next_extension_frame_id++;
@@ -59,9 +89,9 @@ CanonicalNavigable::CanonicalNavigable(Web::HTML::CrossProcessId id, RefPtr<Cano
 
 RefPtr<WebContentPage> CanonicalNavigable::reporting_page() const
 {
-    if (!m_container_document)
+    if (!m_container.has_value())
         return {};
-    return m_container_document->host();
+    return m_container->node_document->host();
 }
 
 CanonicalDocument& CanonicalNavigable::active_document() const
@@ -1034,21 +1064,16 @@ bool CanonicalNavigable::allowed_by_sandboxing_to_navigate(CanonicalNavigable co
 
 Web::PermissionsPolicy::PermissionsPolicy CanonicalNavigable::create_a_permissions_policy_from_a_response(URL::Origin const& origin, HTTP::HeaderList const& response_header_list) const
 {
-    if (!m_container_document)
+    if (!m_container.has_value())
         return Web::PermissionsPolicy::create_a_permissions_policy_for_a_navigable_from_response({}, origin, response_header_list);
 
-    Web::PermissionsPolicy::PolicyDirective container_policy;
-    if (m_hosted_state.has_value())
-        container_policy = m_hosted_state->container.container_policy;
-    Web::PermissionsPolicy::NavigableContainerPolicyInputs container { m_container_document->permissions_policy(), m_container_document->origin(), container_policy };
+    Web::PermissionsPolicy::NavigableContainerPolicyInputs container { m_container->node_document->permissions_policy(), m_container->node_document->origin(), m_container->element.container_policy };
     return Web::PermissionsPolicy::create_a_permissions_policy_for_a_navigable_from_response(container, origin, response_header_list);
 }
 
 Web::HTML::TargetSnapshotParams CanonicalNavigable::snapshot_target_snapshot_params() const
 {
-    Optional<Web::HTML::ReplicatedContainerState const&> container;
-    if (m_hosted_state.has_value() && m_hosted_state->container.local_name.has_value())
-        container = m_hosted_state->container;
+    auto container = this->container();
 
     // To snapshot target snapshot params given a navigable targetNavigable, return a new target snapshot params with:
     return {
@@ -1059,7 +1084,7 @@ Web::HTML::TargetSnapshotParams CanonicalNavigable::snapshot_target_snapshot_par
 
         // iframe element referrer policy
         //     the result of determining the iframe element referrer policy given targetNavigable's container
-        .iframe_element_referrer_policy = container.has_value() ? container->iframe_referrer_policy : Web::ReferrerPolicy::ReferrerPolicy::EmptyString,
+        .iframe_element_referrer_policy = container.has_value() ? container->element.iframe_referrer_policy : Web::ReferrerPolicy::ReferrerPolicy::EmptyString,
     };
 }
 
@@ -1546,8 +1571,8 @@ void CanonicalNavigable::place_populated_document(CanonicalDocument& document, W
 {
     document.set_host(page);
     // A provisional host snapshots its container before population. Refresh it before giving that host a viewport.
-    if (parent() && m_hosted_state.has_value())
-        page.async_update_local_root_container_state(id(), m_hosted_state->container);
+    if (m_container.has_value())
+        page.async_update_local_root_container_state(id(), m_container->replicated_state());
     if (auto* bidi = WebDriverBiDi::the())
         bidi->push_session_state_for_client(page.client());
     send_viewport_to_host();
@@ -1659,16 +1684,10 @@ void CanonicalNavigable::did_lose_active_document()
     m_hosted_state->natural_size_of_active_document = {};
 }
 
-void CanonicalNavigable::update_container_state(Web::HTML::ReplicatedContainerState state)
+void CanonicalNavigable::update_container_state(Web::HTML::ReplicatedContainerState reported_state)
 {
-    if (!m_hosted_state.has_value())
-        return;
-    if (m_container_document) {
-        state.document_active_sandboxing_flag_set = m_container_document->active_sandboxing_flag_set();
-        state.document_policy_container.embedder_policy = m_container_document->embedder_policy();
-        state.document_permissions_policy = m_container_document->permissions_policy();
-    }
-    m_hosted_state->container = state;
+    m_container = CanonicalNavigableContainer::create(m_container->node_document, move(reported_state));
+    auto state = m_container->replicated_state();
     RefPtr<WebContentPage> active_host = has_remote_host() ? &remote_host() : nullptr;
     if (active_host)
         active_host->async_update_local_root_container_state(id(), state);
@@ -1682,9 +1701,6 @@ void CanonicalNavigable::update_container_state(Web::HTML::ReplicatedContainerSt
 
 void CanonicalNavigable::update_hosted_state(Web::HTML::HostedNavigableState state)
 {
-    // A child's container is reported by the page holding it, not by the page hosting the child's document.
-    if (m_container_document && m_hosted_state.has_value())
-        state.container = m_hosted_state->container;
     set_hosted_state(move(state));
     send_replicated_state();
     if (is_top_level_traversable()) {
@@ -1740,7 +1756,7 @@ Optional<Web::HTML::ReplicatedNavigableState> CanonicalNavigable::replicated_sta
         .one_permitted_sandboxed_navigator_navigable_id = one_permitted_sandboxed_navigator_navigable_id,
         .active_document_is_completely_loaded = active_document().is_completely_loaded(),
         .is_closing = hosted_state.is_closing,
-        .container = hosted_state.container,
+        .container = m_container.has_value() ? m_container->replicated_state() : Web::HTML::ReplicatedContainerState {},
         .delays_the_load_event_of_its_container = hosted_state.delays_the_load_event_of_its_container,
         .compositor_context_id = hosted_state.compositor_context_id,
         .natural_size_of_active_document = hosted_state.natural_size_of_active_document,

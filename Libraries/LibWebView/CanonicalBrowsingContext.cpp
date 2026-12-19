@@ -18,7 +18,7 @@
 namespace WebView {
 
 // https://html.spec.whatwg.org/multipage/browsers.html#determining-the-creation-sandboxing-flags
-Web::HTML::SandboxingFlagSet determine_the_creation_sandboxing_flags(CanonicalBrowsingContext const& browsing_context, Optional<Web::HTML::ReplicatedContainerState const&> embedder)
+Web::HTML::SandboxingFlagSet determine_the_creation_sandboxing_flags(CanonicalBrowsingContext const& browsing_context, Optional<CanonicalNavigableContainer const&> embedder)
 {
     // To determine the creation sandboxing flags for a browsing context browsing context, given null or an element
     // embedder, return the union of the flags that are present in the following sandboxing flag sets:
@@ -29,11 +29,11 @@ Web::HTML::SandboxingFlagSet determine_the_creation_sandboxing_flags(CanonicalBr
 
     // - If embedder is an element, then: the flags set on embedder's iframe sandboxing flag set.
     // - If embedder is an element, then: the flags set on embedder's node document's active sandboxing flag set.
-    return embedder->iframe_sandboxing_flag_set | embedder->document_active_sandboxing_flag_set;
+    return embedder->element.iframe_sandboxing_flag_set | embedder->node_document->active_sandboxing_flag_set();
 }
 
 // https://html.spec.whatwg.org/multipage/document-sequences.html#creating-a-new-browsing-context
-CanonicalBrowsingContext::BrowsingContextAndDocument CanonicalBrowsingContext::create_a_new_browsing_context_and_document(CanonicalDocument const* creator, Optional<Web::HTML::ReplicatedContainerState const&> embedder, CanonicalBrowsingContextGroup& group, Web::HTML::CrossProcessId document_id, Optional<Web::HTML::EnvironmentId> environment_id, Optional<URL::Origin> given_origin, Web::HTML::SandboxingFlagSet popup_sandboxing_flags)
+CanonicalBrowsingContext::BrowsingContextAndDocument CanonicalBrowsingContext::create_a_new_browsing_context_and_document(CanonicalDocument const* creator, Optional<CanonicalNavigableContainer const&> embedder, CanonicalBrowsingContextGroup& group, Web::HTML::CrossProcessId document_id, Optional<Web::HTML::EnvironmentId> environment_id, Optional<URL::Origin> given_origin, Web::HTML::SandboxingFlagSet popup_sandboxing_flags)
 {
     // 1. Let browsingContext be a new browsing context.
     auto browsing_context = adopt_ref(*new CanonicalBrowsingContext);
@@ -77,7 +77,7 @@ CanonicalBrowsingContext::BrowsingContextAndDocument CanonicalBrowsingContext::c
     // NB: embedder's node document is creator, and the process holding embedder reports its container policy.
     Optional<Web::PermissionsPolicy::NavigableContainerPolicyInputs> container;
     if (embedder.has_value())
-        container.emplace(creator->permissions_policy(), creator->origin(), embedder->container_policy);
+        container.emplace(creator->permissions_policy(), creator->origin(), embedder->element.container_policy);
     auto permissions_policy = Web::PermissionsPolicy::create_a_permissions_policy_for_a_navigable(container, origin);
 
     // 9. Let agent be the result of obtaining a similar-origin window agent given origin, group, and false.
@@ -120,7 +120,7 @@ CanonicalBrowsingContext::BrowsingContextAndDocument CanonicalBrowsingContext::c
     // 16. Let iframeReferrerPolicy be the result of determining the iframe element referrer policy given embedder.
     // NB: The process holding embedder reports that policy with its container state.
     if (embedder.has_value())
-        document->set_iframe_referrer_policy(embedder->iframe_referrer_policy);
+        document->set_iframe_referrer_policy(embedder->element.iframe_referrer_policy);
 
     // 19. If creator is non-null:
     //     2. Set document's policy container to a clone of creator's policy container.
