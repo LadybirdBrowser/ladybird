@@ -489,7 +489,10 @@ def flatpak_module_version(module: dict[str, Any]) -> str:
         if isinstance(source, dict) and source.get("type") == "archive":
             name = urllib.parse.urlparse(source["url"]).path.rpartition("/")[2]
             version = re.sub(r"\.tar(\.[a-z0-9]+)?$|\.zip$", "", name).removeprefix(f"{module['name']}-")
-            return version[:12] if re.fullmatch(r"[0-9a-f]{40}", version) else version
+            if re.fullmatch(r"[0-9a-f]{40}", version):
+                return version[:12]
+            # Qt names its archives qtbase-everywhere-src-6.11.3.
+            return re.sub(r"^[A-Za-z][A-Za-z-]*-(?=[0-9])", "", version)
     return ""
 
 
