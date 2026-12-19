@@ -186,10 +186,8 @@ def wrapper_is_only_created_with_kept_shape(context: GenerationContext, interfac
     """Whether the function that creates a new wrapper of the interface does nothing beyond creating it with the shape
     that its realm keeps for the wrappers of the interface, once the realm keeps one: so that the Rust bindings may
     create the wrapper themselves then."""
-    return (
-        wrapper_keeps_shape(context, interface)
-        and not interfaces_defining_unforgeable_members_on_wrapper(context, interface)
-        and interface.name != "Location"
+    return wrapper_keeps_shape(context, interface) and not interfaces_defining_unforgeable_members_on_wrapper(
+        context, interface
     )
 
 

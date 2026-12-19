@@ -79,7 +79,7 @@ GC::Ref<Location> RemoteWindow::location()
 {
     // The Window object's location getter steps are to return this's Location object.
     if (!m_location)
-        m_location = GC::Heap::the().allocate<Location>(*this);
+        m_location = Location::create(*this);
     return *m_location;
 }
 

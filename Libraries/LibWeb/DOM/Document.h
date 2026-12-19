@@ -915,8 +915,6 @@ public:
     GC::Ref<HTML::History> history();
     GC::Ref<HTML::History> history() const;
 
-    [[nodiscard]] GC::Ptr<HTML::Location> location();
-
     bool anything_is_delaying_the_load_event() const;
     void increment_number_of_things_delaying_the_load_event(Badge<DocumentLoadEventDelayer>);
     void decrement_number_of_things_delaying_the_load_event(Badge<DocumentLoadEventDelayer>);

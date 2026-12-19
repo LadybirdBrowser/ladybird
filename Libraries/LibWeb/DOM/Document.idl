@@ -63,7 +63,7 @@ partial interface Document {
     [ImplementedIn=Rust] static Document parseHTML(DOMString html, optional SetHTMLOptions options = {});
 
     // resource metadata management
-    [PutForwards=href, LegacyUnforgeable] readonly attribute Location? location;
+    [PutForwards=href, LegacyUnforgeable, ImplementedIn=Rust] readonly attribute Location? location;
     [ImplementedIn=Rust] attribute USVString domain;
     [ImplementedIn=Rust] readonly attribute USVString referrer;
     [ImplementedIn=Rust] attribute USVString cookie;

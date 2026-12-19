@@ -351,15 +351,15 @@ In each case, keep the value as a `StoredValue` or a `StoredPromise`, and
 
 ## Window and Location cross-origin descriptors
 
-Cross-origin property descriptor maps live on the per-world wrapper, not on the
-implementation object. The Window and Location wrappers both keep theirs in a
-companion cell in the wrapper's host data slot, created on the first
-cross-origin property access and reached through
-`HTML::cross_origin_property_descriptor_map()`. Descriptor cache reachability is
-ordinary wrapper reachability: cached descriptor values and accessors are traced
-through the wrapper, but they are not roots, so a wrapper/realm cycle can still
-be collected when nothing outside the cycle reaches it. This removes the need
-for world serials or detach-time pruning of implementation-owned maps.
+A Location keeps one cross-origin property descriptor map for all of its
+wrappers, as the host data slot of each wrapper holds the Location itself. A
+Window wrapper keeps a map of its own in a companion cell in its host data slot.
+Both are created on the first cross-origin property access and reached through
+`cross_origin_property_descriptor_map()` in the Rust bindings. Cached descriptor
+values and accessors are traced through the holder of the map, but they are not
+roots, so a wrapper/realm cycle can still be collected when nothing outside the
+cycle reaches it. This removes the need for world serials or detach-time pruning
+of the maps.
 
 The key of a cached descriptor holds the current realm where the specification
 has the current settings object, which the realms of all worlds share. A

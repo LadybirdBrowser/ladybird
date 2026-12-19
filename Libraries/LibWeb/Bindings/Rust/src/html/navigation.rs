@@ -109,10 +109,11 @@ unsafe extern "C" {
 
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#navigationhistorybehavior
 #[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
 pub(crate) enum NavigationHistoryBehavior {
-    Auto,
-    Push,
-    Replace,
+    Auto = 0,
+    Push = 1,
+    Replace = 2,
 }
 
 /// The dictionary NavigationUpdateCurrentEntryOptions of HTML/Navigation.idl.

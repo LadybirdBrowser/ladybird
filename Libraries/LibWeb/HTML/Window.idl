@@ -6,7 +6,7 @@ interface Window : EventTarget {
     [Replaceable, ImplementedIn=Rust, ReturnsJSValue] readonly attribute WindowProxy self;
     [LegacyUnforgeable, CachedAttribute, ImplementedIn=Rust, ReturnsJSValue] readonly attribute Document document;
     [ImplementedIn=Rust] attribute DOMString name;
-    [PutForwards=href, LegacyUnforgeable, ImplementedIn=Rust, ReturnsJSValue] readonly attribute Location location;
+    [PutForwards=href, LegacyUnforgeable, ImplementedIn=Rust] readonly attribute Location location;
     [ImplementedIn=Rust, ReturnsJSValue] readonly attribute History history;
     [Replaceable, ImplementedIn=Rust, ReturnsJSValue] readonly attribute Navigation navigation;
     // AD-HOC: Nullable, as script of a wrapper world other than the main one gets null, see custom_elements().

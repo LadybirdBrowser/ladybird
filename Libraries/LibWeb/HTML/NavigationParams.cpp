@@ -25,6 +25,8 @@ Fetch::Infrastructure::ResponseView* web_html_navigation_params_response(Navigat
 // Called by Bindings/Rust/src/html/navigable.rs.
 DOM::Document* web_html_navigable_container_document(LocalNavigable const&);
 bool web_html_navigable_is_top_level_traversable(LocalNavigable const&);
+bool web_html_navigable_is_in_a_destroyed_subtree(LocalNavigable const&);
+void web_html_navigable_reload(LocalNavigable&);
 }
 
 GC_DEFINE_ALLOCATOR(NavigationParams);
@@ -65,6 +67,16 @@ DOM::Document* web_html_navigable_container_document(LocalNavigable const& navig
 bool web_html_navigable_is_top_level_traversable(LocalNavigable const& navigable)
 {
     return navigable.is_top_level_traversable();
+}
+
+bool web_html_navigable_is_in_a_destroyed_subtree(LocalNavigable const& navigable)
+{
+    return navigable.is_in_a_destroyed_subtree();
+}
+
+void web_html_navigable_reload(LocalNavigable& navigable)
+{
+    navigable.reload();
 }
 
 bool stop_body_delivery(RefPtr<Fetch::Engine::NetworkTransportHandle> const& network_transport)

@@ -43,7 +43,6 @@
 #include <LibWeb/HTML/HTMLObjectElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/LocalTraversableNavigable.h>
-#include <LibWeb/HTML/Location.h>
 #include <LibWeb/HTML/MessagePort.h>
 #include <LibWeb/HTML/Navigation.h>
 #include <LibWeb/HTML/Navigator.h>
@@ -224,7 +223,6 @@ void Window::visit_edges(GC::Cell::Visitor& visitor)
         visitor.visit(world);
         visitor.visit(event);
     }
-    visitor.visit(m_location);
     visitor.visit(m_navigator);
     visitor.visit(m_navigation);
     DOM::RustFFI::rust_html_trace_close_watcher_manager(&m_close_watcher_manager, reinterpret_cast<GCVisitor*>(&visitor));
@@ -900,15 +898,6 @@ bool Window::closed() const
         return true;
 
     return false;
-}
-
-// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-location
-GC::Ref<Location> Window::location()
-{
-    // The Window object's location getter steps are to return this's Location object.
-    if (!m_location)
-        m_location = GC::Heap::the().allocate<Location>(*this);
-    return GC::Ref { *m_location };
 }
 
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-history

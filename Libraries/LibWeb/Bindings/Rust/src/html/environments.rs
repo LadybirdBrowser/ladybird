@@ -27,7 +27,7 @@ use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::{
     CppEnvironmentSettingsObject, current_settings_object, settings_object_of_realm,
 };
-use crate::bindings::global_object::global_object_is_window;
+use crate::bindings::global_object::{CppWindow, global_object_is_window, window_from_global_object};
 use crate::bindings::intrinsics::css_style_sheet_is_exposed;
 use crate::bindings::realm_data::realm_data;
 use crate::bindings::world_realms::register_realm_of_world;
@@ -344,6 +344,13 @@ pub(crate) fn incumbent_settings_object(vm: &Vm) -> CppEnvironmentSettingsObject
     settings_object_of_realm(vm, realm)
 }
 
+// https://html.spec.whatwg.org/multipage/webappapis.html#concept-incumbent-global
+pub(crate) fn incumbent_window(vm: &Vm) -> CppWindow {
+    // Similarly, the incumbent global object is the global object of the incumbent settings object.
+    window_from_global_object(incumbent_settings_object(vm).global_object())
+        .expect("the incumbent global object is a Window")
+}
+
 // https://html.spec.whatwg.org/multipage/webappapis.html#concept-entry-realm
 fn entry_realm(vm: &Vm) -> Gc<Realm> {
     // With this in hand, we define the entry execution context to be the most recently pushed item in the JavaScript
@@ -368,6 +375,12 @@ fn entry_realm(vm: &Vm) -> Gc<Realm> {
     unsafe { entry_execution_context.as_ref() }
         .realm()
         .expect("a realm execution context has a realm")
+}
+
+// https://html.spec.whatwg.org/multipage/webappapis.html#entry-settings-object
+pub(crate) fn entry_settings_object(vm: &Vm) -> CppEnvironmentSettingsObject {
+    // Then, the entry settings object is the environment settings object of the entry realm.
+    settings_object_of_realm(vm, entry_realm(vm))
 }
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#specifier-resolution-record
@@ -469,12 +482,11 @@ pub extern "C" fn web_html_incumbent_settings_object() -> *mut c_void {
     incumbent_settings_object(vm).as_ptr()
 }
 
-/// entry_settings_object(), for C++: https://html.spec.whatwg.org/multipage/webappapis.html#entry-settings-object
+/// entry_settings_object(), for C++.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_html_entry_settings_object() -> *mut c_void {
     let vm = Vm::of_this_thread();
-    // Then, the entry settings object is the environment settings object of the entry realm.
-    settings_object_of_realm(vm, entry_realm(vm)).as_ptr()
+    entry_settings_object(vm).as_ptr()
 }
 
 /// current_settings_object(), for C++.

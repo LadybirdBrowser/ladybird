@@ -27,6 +27,7 @@ from Generators.libweb_bindings.named_and_indexed_properties import interface_su
 from Generators.libweb_bindings.named_and_indexed_properties import legacy_platform_object_info_functions
 from Generators.libweb_bindings.overload_resolution import parameter_list_length
 from Generators.libweb_bindings.rust_bindings import direct_getter_fields
+from Generators.libweb_bindings.rust_bindings import rust_host_class_flag
 from Generators.libweb_bindings.rust_bindings import wrapper_class_path
 from Generators.libweb_bindings.rust_bindings import write_rust_host_class
 from Generators.libweb_bindings.rust_bindings import write_rust_wrapper_host_class
@@ -762,17 +763,9 @@ def cpp_wrapper_creation(context: GenerationContext, interface: Interface) -> st
     """How the bindings create a new wrapper of an interface implemented in C++, as a WrapperCreation."""
     if "Global" in interface.extended_attributes:
         return "WrapperCreation::Global"
-    if interface.name == "Location":
-        return "WrapperCreation::Location"
     if wrapper_keeps_shape(context, interface):
         return "WrapperCreation::WithKeptShape"
     return "WrapperCreation::WithOwnShape"
-
-
-def rust_host_class_flag(flag: str) -> str:
-    if flag == "platform_object_host_class_flags":
-        return "PLATFORM_OBJECT_HOST_CLASS_FLAGS"
-    return flag
 
 
 def write_cpp_wrapper_host_class(out: TextIO, context: GenerationContext, interface: Interface) -> None:

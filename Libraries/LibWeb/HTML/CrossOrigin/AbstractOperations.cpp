@@ -4,12 +4,10 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/Variant.h>
 #include <LibGC/CellAllocator.h>
 #include <LibGC/Heap.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/HTML/CrossOrigin/AbstractOperations.h>
-#include <LibWeb/HTML/Location.h>
 #include <LibWeb/HTML/RemoteWindow.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
@@ -17,49 +15,27 @@
 
 namespace Web::HTML {
 
-static Optional<Variant<GC::Ref<Location const>, GC::Ref<Window const>, GC::Ref<RemoteWindow const>>> cross_origin_exposed_platform_object(WindowProxy const* window_proxy, Bindings::Wrappable const* wrappable)
+// Called by the Rust bindings, in Libraries/LibWeb/Bindings/Rust/src/html/cross_origin.rs, which perform the security
+// check of https://html.spec.whatwg.org/multipage/nav-history-apis.html#integration-with-idl.
+extern "C" {
+bool web_html_is_cross_origin_window(WindowProxy const* window_proxy, Bindings::Wrappable const* wrappable);
+}
+
+bool web_html_is_cross_origin_window(WindowProxy const* window_proxy, Bindings::Wrappable const* wrappable)
 {
     // NOTE: A WindowProxy is checked against its [[Window]], which is the Window object the bindings operate on, or the
     //       RemoteWindow standing for one hosted by another process.
     if (window_proxy) {
         if (auto remote_window = window_proxy->remote_window())
-            return GC::Ref<RemoteWindow const> { *remote_window };
+            return !is_platform_object_same_origin(*remote_window);
         if (auto window = window_proxy->window())
-            return GC::Ref<Window const> { *window };
-    } else if (wrappable) {
-        if (auto const* window = as_if<Window>(*wrappable))
-            return GC::Ref<Window const> { *window };
-        if (auto const* location = as_if<Location>(*wrappable))
-            return GC::Ref<Location const> { *location };
+            return !is_platform_object_same_origin(*window);
+        return false;
     }
-    return {};
-}
-
-// Called by the Rust bindings, in Libraries/LibWeb/Bindings/Rust/src/html/cross_origin.rs, which perform the security
-// check of https://html.spec.whatwg.org/multipage/nav-history-apis.html#integration-with-idl.
-extern "C" {
-u8 web_html_cross_origin_platform_object_kind(WindowProxy const* window_proxy, Bindings::Wrappable const* wrappable);
-}
-
-// What kind of platform object the WindowProxy, or else the wrappable of the platform object, is, as the security check
-// sees it: 1 for a Location object and 2 for a Window object (or the WindowProxy of one) that is not same origin-domain
-// with the current settings object, and 0 for any other object.
-u8 web_html_cross_origin_platform_object_kind(WindowProxy const* window_proxy, Bindings::Wrappable const* wrappable)
-{
-    auto platform_object = cross_origin_exposed_platform_object(window_proxy, wrappable);
-    if (!platform_object.has_value())
-        return 0;
-    if (platform_object->visit([](auto object) { return is_platform_object_same_origin(*object); }))
-        return 0;
-    return platform_object->has<GC::Ref<Location const>>() ? 1 : 2;
-}
-
-bool is_platform_object_same_origin(Location const& location)
-{
-    // 1. Return true if the current settings object's origin is same origin-domain with O's relevant settings object's origin, and false otherwise.
-    if (auto remote_window = location.remote_window())
-        return is_platform_object_same_origin(*remote_window);
-    return HTML::current_settings_object().origin().is_same_origin_domain(HTML::relevant_settings_object(*location.window()).origin());
+    if (!wrappable)
+        return false;
+    auto const* window = as_if<Window>(*wrappable);
+    return window && !is_platform_object_same_origin(*window);
 }
 
 bool is_platform_object_same_origin(Window const& window)
@@ -113,8 +89,7 @@ void CrossOriginPropertyDescriptorMap::remove_dead_cells(Badge<GC::Heap>)
 }
 
 // Called by the Rust bindings, in Libraries/LibWeb/Bindings/Rust/src/html/cross_origin.rs, which run
-// CrossOriginGetOwnPropertyHelper(O, P) and keep the [[CrossOriginPropertyDescriptorMap]] of a Location or Window
-// object in its host data.
+// CrossOriginGetOwnPropertyHelper(O, P) and keep the [[CrossOriginPropertyDescriptorMap]] of a Location or Window.
 extern "C" {
 CrossOriginPropertyDescriptorMap* web_html_create_cross_origin_property_descriptor_map();
 CrossOriginPropertyDescriptorMap* web_html_window_proxy_remote_cross_origin_property_descriptor_map(WindowProxy* window_proxy);

@@ -10,7 +10,6 @@
 //! The members of Window that are implemented in Rust, https://html.spec.whatwg.org/multipage/nav-history-apis.html#the-window-object
 
 use core::ffi::c_void;
-use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{
@@ -26,7 +25,7 @@ use crate::bindings::conversions::{CppInterface, UsvString};
 use crate::bindings::conversions::{window_proxy_in_realm, window_proxy_object};
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::dom_event_target::{DomEventTarget, WindowOrRemoteWindow};
-use crate::bindings::dom_node::{DomNode, hook_exception, wrap_wrappable};
+use crate::bindings::dom_node::{DomNode, hook_exception};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::global_object::CppWindow;
@@ -45,6 +44,7 @@ use crate::css::screen::Screen;
 use crate::html::bar_prop::BarProp;
 use crate::html::custom_element_registry::CustomElementRegistry;
 use crate::html::external::External;
+use crate::html::location::Location;
 use crate::html::message_event::{MessageEvent, MessageEventInit, MessageEventSource};
 use crate::html::message_port::{MessagePort, StructuredSerializeOptions};
 use crate::html::mime_type::MimeType;
@@ -970,13 +970,12 @@ pub(crate) struct WindowPostMessageOptions<'vm> {
 enum WindowCrossOriginValue {
     Window = 0,
     Self_ = 1,
-    Location = 2,
-    Closed = 3,
-    Frames = 4,
-    Length = 5,
-    Top = 6,
-    Opener = 7,
-    Parent = 8,
+    Closed = 2,
+    Frames = 3,
+    Length = 4,
+    Top = 5,
+    Opener = 6,
+    Parent = 7,
 }
 
 /// The steps of a Window, or of the RemoteWindow that stands for one, that web_html_window_cross_origin_steps() runs,
@@ -995,7 +994,7 @@ unsafe extern "C" {
         remote_window: *mut c_void,
         which: WindowCrossOriginValue,
     ) -> *mut c_void;
-    fn web_html_window_cross_origin_location(window: *mut c_void, remote_window: *mut c_void) -> *mut c_void;
+    fn web_html_remote_window_location(remote_window: *mut c_void) -> *mut c_void;
     fn web_html_window_cross_origin_number(
         window: *mut c_void,
         remote_window: *mut c_void,
@@ -1024,14 +1023,6 @@ fn cross_origin_value(
 ) -> WebIdlResult<Value> {
     let (window, remote_window) = this.to_abi();
     match which {
-        WindowCrossOriginValue::Location => {
-            // SAFETY: The Window or the RemoteWindow is live, and LibWeb returns the cell of its live Location, a
-            //         Bindings::GCAllocatedWrappable.
-            let location = unsafe { web_html_window_cross_origin_location(window, remote_window) };
-            let location = NonNull::new(location).expect("a Window has a Location");
-            // SAFETY: As above.
-            Ok(Value::from_object(unsafe { wrap_wrappable(cx, location) }))
-        }
         WindowCrossOriginValue::Closed | WindowCrossOriginValue::Length => {
             // SAFETY: The Window or the RemoteWindow is live.
             let number = unsafe { web_html_window_cross_origin_number(window, remote_window, which) };
@@ -1081,8 +1072,18 @@ pub(crate) fn document(this: &DomEventTarget, cx: &BrandedCallContext<'_>) -> We
 }
 
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-location
-pub(crate) fn location(this: &WindowOrRemoteWindow, cx: &BrandedCallContext<'_>) -> WebIdlResult<Value> {
-    cross_origin_value(this, cx, WindowCrossOriginValue::Location)
+pub(crate) fn location(this: &WindowOrRemoteWindow, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<Location>> {
+    // The Window object's location getter steps are to return this's Location object.
+    Ok(match this {
+        // SAFETY: The Window is live.
+        WindowOrRemoteWindow::Window(window) => {
+            Location::of_window(cx.vm(), unsafe { CppWindow::from_raw(window_cell(window)) })
+        }
+        // SAFETY: The RemoteWindow is live, and LibWeb returns the live cell of its Location.
+        WindowOrRemoteWindow::RemoteWindow(remote_window) => unsafe {
+            cell_from_abi(web_html_remote_window_location(remote_window.as_ptr()))
+        },
+    })
 }
 
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-close
