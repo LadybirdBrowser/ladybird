@@ -170,6 +170,37 @@ TEST_CASE(finds_catalog_families_without_opening_faces)
     EXPECT_EQ(open_count, 0u);
 }
 
+TEST_CASE(describes_catalog_faces_without_opening_them)
+{
+    auto catalog = make_catalog();
+    size_t open_count = 0;
+    Gfx::SharedFontProviderCallbacks callbacks;
+    callbacks.open_font = [&](u64, u64 face_id) {
+        ++open_count;
+        return open_test_font(face_id);
+    };
+
+    auto provider = MUST(Gfx::SharedFontProvider::create(map_bytes(catalog), 9, move(callbacks)));
+    Vector<Gfx::SystemFontFace> faces;
+    provider->for_each_face_with_family_name("Brokered Test"_utf16_fly_string, [&](Gfx::SystemFontFace const& face) {
+        faces.append(face);
+    });
+    EXPECT_EQ(faces.size(), 1u);
+    EXPECT_EQ(open_count, 0u);
+    EXPECT_EQ(faces[0].weight, 400u);
+    EXPECT_EQ(faces[0].width, Gfx::FontWidth::Normal);
+    EXPECT_EQ(faces[0].slope, 0u);
+
+    auto const* identifier = faces[0].typeface.get_pointer<Gfx::SystemFontIdentifier>();
+    EXPECT(identifier);
+    if (identifier) {
+        EXPECT_EQ(identifier->generation, 9u);
+        EXPECT_EQ(identifier->face_id, 17u);
+        EXPECT(provider->get_typeface_by_id(identifier->generation, identifier->face_id));
+        EXPECT_EQ(open_count, 1u);
+    }
+}
+
 TEST_CASE(empty_catalog_preserves_platform_broker_fallback)
 {
     size_t match_count = 0;

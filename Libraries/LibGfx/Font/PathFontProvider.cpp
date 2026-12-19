@@ -186,6 +186,15 @@ void PathFontProvider::for_each_typeface_with_family_name(Utf16FlyString const& 
     }
 }
 
+void PathFontProvider::for_each_face_with_family_name(Utf16FlyString const& family_name, Function<void(SystemFontFace const&)> callback)
+{
+    auto it = m_typeface_by_family.find(family_name);
+    if (it == m_typeface_by_family.end())
+        return;
+    for (auto const& typeface : it->value)
+        callback({ .weight = typeface->weight(), .width = typeface->width(), .slope = typeface->slope(), .typeface = typeface });
+}
+
 bool PathFontProvider::has_typeface_with_family_name(Utf16FlyString const& family_name)
 {
     return m_typeface_by_family.contains(family_name);

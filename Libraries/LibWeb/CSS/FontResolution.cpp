@@ -295,11 +295,14 @@ static Gfx::FontVariationSettings const& variations_for_face(FontFaceSnapshot::F
 struct MatchingFontCandidate {
     FontFaceKey key;
     unsigned width { Gfx::FontWidth::Normal };
-    Gfx::Typeface const* system_typeface { nullptr };
+    Optional<Gfx::SystemFontFace> system_face {};
 
     [[nodiscard]] RefPtr<Gfx::FontCascadeListBuilder> font_with_point_size(FontFaceSnapshot const& snapshot, FontFaceSize size, Gfx::FontVariationSettings const& variations, WeightAxisFollowsFontWeight weight_axis_follows_font_weight, RequestedShapeFeatures const& shape_features, Gfx::FontSynthesisRequest const& synthesis_request) const
     {
-        if (system_typeface) {
+        if (system_face.has_value()) {
+            auto system_typeface = Gfx::FontDatabase::the().load_face(*system_face);
+            if (!system_typeface)
+                return {};
             auto font_list = Gfx::FontCascadeListBuilder::create();
             font_list->add(system_typeface->font(size.points, variations, shape_features.features, system_typeface->synthesis_for(synthesis_request, variations), {}, palette_for_typeface(*system_typeface, shape_features.palette)));
             return font_list;
@@ -349,16 +352,16 @@ static RefPtr<Gfx::FontCascadeListBuilder> font_matching_algorithm(FontFaceSnaps
         }
     }
     auto add_installed_family = [&](Utf16FlyString const& name) {
-        Gfx::FontDatabase::the().for_each_typeface_with_family_name(name, [&](Gfx::Typeface const& typeface) {
+        Gfx::FontDatabase::the().for_each_face_with_family_name(name, [&](Gfx::SystemFontFace const& face) {
             matching_family_fonts.append({
                 .key = {
-                    .family_name = typeface.family(),
+                    .family_name = name,
                     // FIXME: Support system fonts that have a range of weights, etc.
-                    .weight = { static_cast<int>(typeface.weight()), static_cast<int>(typeface.weight()) },
-                    .slope = typeface.slope(),
+                    .weight = { static_cast<int>(face.weight), static_cast<int>(face.weight) },
+                    .slope = face.slope,
                 },
-                .width = typeface.width(),
-                .system_typeface = &typeface,
+                .width = face.width,
+                .system_face = face,
             });
         });
     };

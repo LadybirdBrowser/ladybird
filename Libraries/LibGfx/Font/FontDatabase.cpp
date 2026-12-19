@@ -103,9 +103,21 @@ void FontDatabase::for_each_typeface_with_family_name(Utf16FlyString const& fami
     m_system_font_provider->for_each_typeface_with_family_name(family_name, move(callback));
 }
 
+void FontDatabase::for_each_face_with_family_name(Utf16FlyString const& family_name, Function<void(SystemFontFace const&)> callback)
+{
+    m_system_font_provider->for_each_face_with_family_name(family_name, move(callback));
+}
+
 bool FontDatabase::has_typeface_with_family_name(Utf16FlyString const& family_name)
 {
     return m_system_font_provider->has_typeface_with_family_name(family_name);
+}
+
+RefPtr<Typeface> FontDatabase::load_face(SystemFontFace const& face)
+{
+    return face.typeface.visit(
+        [](NonnullRefPtr<Typeface> const& typeface) -> RefPtr<Typeface> { return typeface; },
+        [&](SystemFontIdentifier const& identifier) { return get_typeface_by_id(identifier.generation, identifier.face_id); });
 }
 
 ErrorOr<Vector<String>> FontDatabase::font_paths()
