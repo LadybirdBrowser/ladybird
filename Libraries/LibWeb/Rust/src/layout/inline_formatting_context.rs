@@ -5054,12 +5054,6 @@ impl<'context> InlineFormattingContext<'context> {
             self.finish_inline_boxes();
         }
         self.leave_atomic_inlines_without_a_line_unplaced();
-        let last_line = self
-            .line_data
-            .get_mut()
-            .line_boxes
-            .last()
-            .map(line_box::LineBoxData::retained_metrics);
         let containing_style = self.style(self.containing_block);
         let lines_are_flipped = containing_style.writing_mode() == writing_mode::VERTICAL_LR;
         let baselines = formatting_context::derive_baselines_from_lines(
@@ -5084,7 +5078,6 @@ impl<'context> InlineFormattingContext<'context> {
             lines: Some(std::mem::take(self.line_data.get_mut())),
             fragmentainer_stop_token: self.fragmentainer_stop_token.take(),
             lines_are_unbreakable: self.lines_are_unbreakable.get(),
-            last_line,
             has_child_whose_margins_do_not_collapse_through: has_line_with_text
                 || !self.children_let_margins_collapse_through(self.containing_block),
             ..Default::default()
