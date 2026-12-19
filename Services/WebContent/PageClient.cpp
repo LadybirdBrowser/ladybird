@@ -1659,6 +1659,8 @@ String PageClient::page_did_make_request_for_testing(StringView action, Readonly
         test_connection->async_did_request_reload_for_testing(m_id, arguments[0] == "true"sv);
     } else if (action == "traverse-history-by-delta"sv) {
         test_connection->async_did_request_traverse_history_by_delta_for_testing(m_id, arguments[0].to_number<i32>().value());
+    } else if (action == "echo-server-hostname"sv) {
+        return test_connection->did_request_echo_server_hostname(m_id);
     } else if (action == "site-isolation-process-tree"sv) {
         return test_connection->did_request_site_isolation_process_tree_for_testing(m_id);
     } else if (action == "ui-process-session-history"sv) {

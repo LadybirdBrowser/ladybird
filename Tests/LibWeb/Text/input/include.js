@@ -332,8 +332,13 @@ class HTTPTestServer {
     }
 }
 
-const __httpTestServer = (function () {
-    if (globalThis.internals && globalThis.internals.getEchoServerPort) {
+let __httpTestServer = null;
+
+function httpTestServer() {
+    if (!globalThis.internals?.getEchoServerPort) {
+        throw new Error("window.internals must be exposed to use HTTPTestServer");
+    }
+    if (!__httpTestServer) {
         const echoServerPort = internals.getEchoServerPort();
         const httpsEchoServerPort = internals.getHttpsEchoServerPort();
         const isLoadedFromEchoServer =
@@ -342,16 +347,10 @@ const __httpTestServer = (function () {
 
         // Tests loaded through the echo server should create echo URLs on their current origin,
         // so same-origin iframe/fetch checks keep working with unique localhost hostnames.
-        const baseURL = isLoadedFromEchoServer ? location.origin : `http://localhost:${echoServerPort}`;
-        return new HTTPTestServer(baseURL);
-    }
-
-    return null;
-})();
-
-function httpTestServer() {
-    if (!__httpTestServer) {
-        throw new Error("window.internals must be exposed to use HTTPTestServer");
+        const baseURL = isLoadedFromEchoServer
+            ? location.origin
+            : `http://${internals.getEchoServerHostname()}:${echoServerPort}`;
+        __httpTestServer = new HTTPTestServer(baseURL);
     }
     return __httpTestServer;
 }

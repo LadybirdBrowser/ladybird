@@ -57,6 +57,7 @@
                 document.querySelector("iframe").srcdoc = "<script>" + document.querySelector("script").textContent + "<\\/script>";
             <\/script>`
         );
+        for (const url of [pageUrl, srcdocPageUrl]) url.hostname = "localhost";
         println(`page on localhost: ${await loadInFrame(pageUrl.href)}`);
         println(`srcdoc document of a page on localhost: ${await loadInFrame(srcdocPageUrl.href)}`);
         for (const url of [pageUrl, srcdocPageUrl]) url.hostname = uniqueLocalhostHostname("manifest-v3");

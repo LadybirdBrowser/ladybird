@@ -124,9 +124,9 @@ static ErrorOr<void> add_config_paths(StringView test_root_path, Vector<ByteStri
     return {};
 }
 
-static ByteString unique_hostname_within(StringView domain, StringView prefix)
+static String unique_hostname_within(StringView domain, StringView prefix)
 {
-    return ByteString::formatted("{}-{}.{}", prefix, generate_random_uuid().to_byte_string(), domain);
+    return MUST(String::formatted("{}-{}.{}", prefix, generate_random_uuid(), domain));
 }
 
 static ErrorOr<void> load_test_config(StringView test_root_path)
@@ -1091,8 +1091,10 @@ static void run_test(TestWebView& view, TestRunContext& context, size_t test_ind
                 if (s_loaded_under_shared_domain.contains_slow(test.input_path))
                     domain = is_loaded_from_insecure_origin ? "shared.test"sv : "shared.localhost"sv;
                 auto hostname = unique_hostname_within(domain, "test-web"sv);
+                view.set_echo_server_hostname(hostname);
                 url = URL::Parser::basic_parse(ByteString::formatted("{}://{}:{}/static/{}", is_loaded_over_https ? "https"sv : "http"sv, hostname, echo_server_port.value(), relative_path.value())).release_value();
             } else {
+                view.set_echo_server_hostname(unique_hostname_within("localhost"sv, "test-web"sv));
                 url = URL::create_with_file_scheme(real_path).release_value();
             }
 

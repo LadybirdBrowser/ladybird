@@ -299,6 +299,9 @@ public:
     void set_presents_from_cpu_memory(bool);
     bool presents_from_cpu_memory() const { return m_presents_from_cpu_memory; }
 
+    String const& echo_server_hostname() const { return m_echo_server_hostname; }
+    void set_echo_server_hostname(String hostname) { m_echo_server_hostname = move(hostname); }
+
     // Whether a test turned on the disk cache for the navigations the UI process fetches for this view.
     bool disk_cache_enabled_for_navigations_for_testing() const { return m_disk_cache_enabled_for_navigations_for_testing; }
     void set_disk_cache_enabled_for_navigations_for_testing(bool enabled) { m_disk_cache_enabled_for_navigations_for_testing = enabled; }
@@ -1129,6 +1132,7 @@ protected:
     Optional<BrowserUILoad> m_browser_ui_load;
     URL::URL m_displayed_url { URL::about_blank() };
     bool m_text_fragment_indication_is_visible { false };
+    String m_echo_server_hostname;
     bool m_disk_cache_enabled_for_navigations_for_testing { false };
     // RequestServer request ids count up from 0 for each client, and DevTools sends ids as i64, so the requests the UI
     // process reports to DevTools take ids from 2^62 up.

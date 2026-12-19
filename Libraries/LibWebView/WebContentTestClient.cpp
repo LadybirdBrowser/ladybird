@@ -7,6 +7,7 @@
 #include <LibWebView/CookieJar.h>
 #include <LibWebView/GamepadManager.h>
 #include <LibWebView/HSTSStore.h>
+#include <LibWebView/ViewImplementation.h>
 #include <LibWebView/WebContentClient.h>
 #include <LibWebView/WebContentPage.h>
 #include <LibWebView/WebContentTestClient.h>
@@ -128,6 +129,15 @@ void WebContentTestClient::did_request_clear_storage_for_testing(Web::PageId pag
 void WebContentTestClient::did_store_hsts_policy_for_testing(String domain, HTTP::HSTS::ParsedHSTSPolicy policy)
 {
     m_client.session().hsts_store->store_policy(domain, policy);
+}
+
+Messages::WebContentTestClient::DidRequestEchoServerHostnameResponse WebContentTestClient::did_request_echo_server_hostname(Web::PageId page_id)
+{
+    if (auto* page = m_client.page(page_id)) {
+        if (auto* view = page->view_if_exists())
+            return view->echo_server_hostname();
+    }
+    return String {};
 }
 
 Messages::WebContentTestClient::DidRequestUiProcessSessionHistoryForTestingResponse WebContentTestClient::did_request_ui_process_session_history_for_testing(Web::PageId page_id)

@@ -71,6 +71,7 @@ NonnullOwnPtr<HeadlessWebView> HeadlessWebView::create(Core::AnonymousBuffer the
 NonnullOwnPtr<HeadlessWebView> HeadlessWebView::create_child(HeadlessWebView& parent, CanonicalTraversable& traversable, IsOwnedByParent is_owned_by_parent)
 {
     auto view = adopt_own(*new HeadlessWebView(parent.m_theme, parent.m_viewport_size, parent.is_private()));
+    view->set_echo_server_hostname(parent.echo_server_hostname());
     if (is_owned_by_parent == IsOwnedByParent::Yes)
         view->set_owner_view(parent);
 
@@ -258,6 +259,7 @@ ViewImplementation* HeadlessWebView::create_view_for_new_tab_or_window(IsPrivate
         dbgln("Failed to create a view for a new tab or window: {}", view.error());
         return nullptr;
     }
+    view.value()->set_echo_server_hostname(echo_server_hostname());
     return &adopt_child_web_view(view.release_value());
 }
 

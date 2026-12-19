@@ -1447,6 +1447,10 @@ pub(crate) fn dump_reported_session_history(
     Ok(request(cx, "reported-session-history", []))
 }
 
+pub(crate) fn get_echo_server_hostname(_this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+    Ok(request(cx, "echo-server-hostname", []))
+}
+
 pub(crate) fn dump_site_isolation_process_tree(
     _this: &CppInterface,
     cx: &BrandedCallContext<'_>,
