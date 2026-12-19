@@ -443,26 +443,16 @@ impl Item {
             return None;
         }
         let prepared_item = self.prepared_item(prepared);
-        let font = prepared.font_of(prepared_item);
-        let language = prepared.language_of(prepared_item);
-        let text_type = prepared_item.text_type();
         Some(match &self.owned_glyph_run {
             Some(owned) => line_box_fragment::ItemGlyphRun {
                 glyphs: std::borrow::Cow::Borrowed(&owned.glyphs),
-                font,
-                language,
-                text_type,
+                font: prepared.font_of(prepared_item),
+                language: prepared.language_of(prepared_item),
+                text_type: prepared_item.text_type(),
                 width: owned.width,
                 is_upright: owned.is_upright,
             },
-            None => line_box_fragment::ItemGlyphRun {
-                glyphs: std::borrow::Cow::Borrowed(prepared_item.shape().glyphs()),
-                font,
-                language,
-                text_type,
-                width: prepared_item.shape().width(),
-                is_upright: prepared_item.has(PreparedItem::UPRIGHT),
-            },
+            None => prepared.glyph_run(prepared_item),
         })
     }
 
@@ -473,26 +463,16 @@ impl Item {
         prepared: &'prepared PreparedInlineContent,
     ) -> line_box_fragment::ItemGlyphRun<'prepared> {
         let prepared_item = self.prepared_item(prepared);
-        let font = prepared.font_of(prepared_item);
-        let language = prepared.language_of(prepared_item);
-        let text_type = prepared_item.text_type();
         match self.owned_glyph_run.take() {
             Some(owned) => line_box_fragment::ItemGlyphRun {
                 glyphs: std::borrow::Cow::Owned(owned.glyphs),
-                font,
-                language,
-                text_type,
+                font: prepared.font_of(prepared_item),
+                language: prepared.language_of(prepared_item),
+                text_type: prepared_item.text_type(),
                 width: owned.width,
                 is_upright: owned.is_upright,
             },
-            None => line_box_fragment::ItemGlyphRun {
-                glyphs: std::borrow::Cow::Borrowed(prepared_item.shape().glyphs()),
-                font,
-                language,
-                text_type,
-                width: prepared_item.shape().width(),
-                is_upright: prepared_item.has(PreparedItem::UPRIGHT),
-            },
+            None => prepared.glyph_run(prepared_item),
         }
     }
 
@@ -606,25 +586,7 @@ impl Item {
         item.offset_in_node = prepared_item.offset_in_node();
         item.length_in_node = prepared_item.length_in_node();
         item.inline_size = inline_size;
-        item.trailing_whitespace = if prepared_item.has(PreparedItem::TRAILING_WHITESPACE_IS_WHOLE_ITEM) {
-            line_box_fragment::TrailingWhitespace {
-                length_in_code_units: line_box_fragment::code_units_u32(item.length_in_node),
-                inline_size,
-                ascii_inline_size: inline_size,
-            }
-        } else {
-            let shape = prepared_item.shape();
-            let length_in_code_units = shape.trailing_whitespace_length_in_code_units();
-            if length_in_code_units == 0 {
-                line_box_fragment::TrailingWhitespace::default()
-            } else {
-                line_box_fragment::TrailingWhitespace {
-                    length_in_code_units: line_box_fragment::code_units_u32(length_in_code_units),
-                    inline_size: CssPixels::nearest_value_for_f32(shape.trailing_whitespace_advance()),
-                    ascii_inline_size: CssPixels::nearest_value_for_f32(shape.trailing_ascii_whitespace_advance()),
-                }
-            }
-        };
+        item.trailing_whitespace = prepared_item.trailing_whitespace(inline_size);
         item.is_collapsible_whitespace = prepared_item.has(PreparedItem::COLLAPSIBLE_WHITESPACE);
         item.can_break_before = prepared_item.has(PreparedItem::CAN_BREAK_BEFORE);
         item

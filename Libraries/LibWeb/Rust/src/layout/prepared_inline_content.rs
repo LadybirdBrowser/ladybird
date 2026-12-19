@@ -152,6 +152,28 @@ impl PreparedItem {
         self.shape.as_ref().expect("a text item carries its shaped text")
     }
 
+    pub(super) fn trailing_whitespace(&self, inline_size: CssPixels) -> line_box_fragment::TrailingWhitespace {
+        if self.has(PreparedItem::TRAILING_WHITESPACE_IS_WHOLE_ITEM) {
+            line_box_fragment::TrailingWhitespace {
+                length_in_code_units: line_box_fragment::code_units_u32(self.length_in_node()),
+                inline_size,
+                ascii_inline_size: inline_size,
+            }
+        } else {
+            let shape = self.shape();
+            let length_in_code_units = shape.trailing_whitespace_length_in_code_units();
+            if length_in_code_units == 0 {
+                line_box_fragment::TrailingWhitespace::default()
+            } else {
+                line_box_fragment::TrailingWhitespace {
+                    length_in_code_units: line_box_fragment::code_units_u32(length_in_code_units),
+                    inline_size: CssPixels::nearest_value_for_f32(shape.trailing_whitespace_advance()),
+                    ascii_inline_size: CssPixels::nearest_value_for_f32(shape.trailing_ascii_whitespace_advance()),
+                }
+            }
+        }
+    }
+
     pub(super) fn text_type(&self) -> u8 {
         debug_assert!(self.shape.is_some());
         (self.bits & Self::TYPE_MASK) as u8
@@ -299,6 +321,19 @@ impl PreparedInlineContent {
             .binary_search_by_key(&item, |stop| stop.item_index)
             .ok()?;
         self.tab_stops.get(index)
+    }
+
+    /// The glyphs of one of this content's text items before any line breaks split it.
+    pub(super) fn glyph_run<'a>(&'a self, item: &'a PreparedItem) -> line_box_fragment::ItemGlyphRun<'a> {
+        let shape = item.shape();
+        line_box_fragment::ItemGlyphRun {
+            glyphs: std::borrow::Cow::Borrowed(shape.glyphs()),
+            font: self.font_of(item),
+            language: self.language_of(item),
+            text_type: item.text_type(),
+            width: shape.width(),
+            is_upright: item.has(PreparedItem::UPRIGHT),
+        }
     }
 
     /// The font the text of `item`, one of this content's text items, is set in.
