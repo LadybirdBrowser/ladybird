@@ -935,7 +935,7 @@ impl<'a> Scratch<'a> {
                 &scratch.ancestors.filter,
                 &mut scratch.revalidation_matches,
             );
-            let (record, identity) = scratch.sharing.find(state, context.records, node, key, facts, || {
+            let identity = scratch.sharing.find(state, context.records, node, key, facts, || {
                 if have_matches {
                     return Some(super::sharing::revalidation_of(context.index, &scratch.matches));
                 }
@@ -945,7 +945,7 @@ impl<'a> Scratch<'a> {
                     .ok()
                     .map(|()| super::sharing::revalidation_of(context.index, revalidation_matches))
             })?;
-            let matches = context.records.insert_shared(node, record, identity);
+            let (record, matches) = context.records.insert_shared(node, identity);
             if let Some(before) = &matched_before {
                 scratch.backing_elements_moved = Self::moves_backing_elements(
                     context,
@@ -967,7 +967,7 @@ impl<'a> Scratch<'a> {
                 matches: None,
                 outcome: Outcome::Shared,
             });
-            Some(Self::children_are_styled(context, node))
+            Some(record.is_displayed())
         };
         if let Some(style_children) = share(self, rematched) {
             return style_children;
@@ -1044,7 +1044,7 @@ impl<'a> Scratch<'a> {
                         );
                     }
                     let matches = context.keeps_matches.then(|| self.interned_matches());
-                    context.records.insert(node, record.clone(), matches);
+                    context.records.insert(node, record, matches);
                     // The document element's font is what the root-relative lengths of every
                     // element after it resolve against.
                     if is_document_element(state, node) {
@@ -1060,7 +1060,7 @@ impl<'a> Scratch<'a> {
                         computed.element_dependent || pseudo_elements_element_dependent || self.gated,
                     ) {
                         let revalidation = super::sharing::revalidation_of(context.index, &self.matches);
-                        self.sharing.insert(key, record, node, revalidation);
+                        self.sharing.insert(key, node, revalidation);
                     }
                     drop(computing);
                     self.audit_caches(
@@ -1863,10 +1863,9 @@ impl<'a> Scratch<'a> {
 
     fn children_are_styled(context: &PassContext<'_>, node: StyleNodeID) -> bool {
         // The descendants of an element that is not displayed have no style to compute.
-        !context
-            .records
-            .assigned_record_view(node)
-            .is_none_or(|view| view.longhands().effective_display(None).is_none())
+        // A successful computation or reuse has put the base record in this pass.
+        // As when deciding which pseudo-elements to style, read display before animations.
+        context.records.get(node).is_some_and(Record::is_displayed)
     }
 
     /// Compute the style of `node` from its cascade into a record.

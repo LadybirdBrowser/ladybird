@@ -2575,13 +2575,12 @@ impl<'a> Records<'a> {
     pub(super) fn insert_shared(
         &self,
         node: StyleNodeID,
-        record: Arc<Record>,
         identity: StyleNodeID,
-    ) -> Option<&'a MatchList> {
+    ) -> (&'a Record, Option<&'a MatchList>) {
         let shared = self.held(identity).expect("a shared style has a record");
         self.insert_with_reads(
             node,
-            record,
+            shared.record.clone(),
             identity,
             shared.matches.clone(),
             shared.boxless_pseudo_reads.clone(),
@@ -2597,7 +2596,7 @@ impl<'a> Records<'a> {
         {
             self.insert_pseudo_element_records(node, pseudos.into());
         }
-        shared.matches.as_ref()
+        (&shared.record, shared.matches.as_ref())
     }
 
     fn insert_with_reads(

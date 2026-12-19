@@ -213,7 +213,7 @@ pub(super) fn key_of(
         heading_level: facts.heading_level(),
         part_exposure: facts.part_exposure(),
         adjustment_facts: state.projection.adjustment_facts(node),
-        assigned_slot: state.projection.assigned_slot_of(node),
+        assigned_slot: facts.assigned_slot(),
         highlight_parents: {
             let parent_records = records.pseudo_element_records(inheritance_parent);
             super::HIGHLIGHT_KINDS.map(|kind| {
@@ -229,8 +229,7 @@ pub(super) fn key_of(
 
 struct Candidate {
     key: SharingKey,
-    record: Arc<Record>,
-    /// The element whose record the candidate holds. Check its class prefix, custom states and
+    /// The element whose record we can share. Check its class prefix, custom states and
     /// parts when the key agrees.
     identity: StyleNodeID,
     revalidation: Revalidation,
@@ -300,7 +299,7 @@ impl SharingCache {
         key: &SharingKey,
         facts: &ElementFacts,
         mut revalidate: impl FnMut() -> Option<Revalidation>,
-    ) -> Option<(Arc<Record>, StyleNodeID)> {
+    ) -> Option<StyleNodeID> {
         let projection = &state.projection;
         let mut revalidation = None;
         let bucket = key.bucket();
@@ -321,12 +320,20 @@ impl SharingCache {
             if candidate.key != *key || !state.element_declarations.same_declarations(node, candidate.identity) {
                 continue;
             }
+            let Some(held) = projection.facts(candidate.identity) else {
+                continue;
+            };
             // An animation name or a position fallback can refer to the tree the declaration
             // came from. A shared record, including one of a pseudo-element, would keep it.
             // Two hosts have different shadow trees even in the same scope.
             // A declaration naming one of them must stay with that tree.
-            if (key.host_group.is_some() || projection.tree_scope(node) != projection.tree_scope(candidate.identity))
-                && (candidate.record.rare().declaration_scopes.name_shadow_tree()
+            if (key.host_group.is_some() || facts.tree_scope() != held.tree_scope())
+                && (records
+                    .get(candidate.identity)
+                    .expect("a candidate has a record")
+                    .rare()
+                    .declaration_scopes
+                    .name_shadow_tree()
                     || records
                         .pseudo_element_records(candidate.identity)
                         .iter()
@@ -334,9 +341,6 @@ impl SharingCache {
             {
                 continue;
             }
-            let Some(held) = projection.facts(candidate.identity) else {
-                continue;
-            };
             if held.lists_identity() != facts.lists_identity()
                 && (held.classes()[..key.class_prefix_len] != facts.classes()[..key.class_prefix_len]
                     || !same_attributes(state, held, facts)
@@ -350,22 +354,15 @@ impl SharingCache {
                 .as_ref()
                 .is_some_and(|revalidation| *revalidation == candidate.revalidation)
             {
-                return Some((candidate.record.clone(), candidate.identity));
+                return Some(candidate.identity);
             }
         }
         None
     }
 
-    pub(super) fn insert(
-        &mut self,
-        key: SharingKey,
-        record: Arc<Record>,
-        identity: StyleNodeID,
-        revalidation: Revalidation,
-    ) {
+    pub(super) fn insert(&mut self, key: SharingKey, identity: StyleNodeID, revalidation: Revalidation) {
         let mut candidate = Candidate {
             key,
-            record,
             identity,
             revalidation,
         };

@@ -510,6 +510,11 @@ impl ElementFacts {
     }
 
     #[must_use]
+    pub(super) fn assigned_slot(&self) -> Option<StyleNodeID> {
+        self.lists.assigned_slot()
+    }
+
+    #[must_use]
     pub(super) fn tree_scope(&self) -> TreeScopeID {
         self.tree_scope
     }
@@ -780,7 +785,7 @@ impl ProjectionGeneration {
     /// element.
     pub(in crate::css::style) fn element_inheritance_parent(&self, node: StyleNodeID) -> Option<StyleNodeID> {
         let row = self.committed.get(node.element_slot())?;
-        if let Some(slot) = row.facts.lists.assigned_slot() {
+        if let Some(slot) = row.facts.assigned_slot() {
             return Some(slot);
         }
         let parent = row.links.parent?;
@@ -1889,7 +1894,7 @@ impl Projection {
     #[must_use]
     pub(in crate::css::style) fn is_reached_from_other_trees(&self, node: StyleNodeID, facts: &ElementFacts) -> bool {
         debug_assert!(node.text_index().is_none());
-        facts.lists.assigned_slot().is_some()
+        facts.assigned_slot().is_some()
             || self
                 .shadow(node)
                 .is_some_and(|links| links.shadow_root.is_some() || !links.part_hosts.as_slice().is_empty())
@@ -2044,7 +2049,7 @@ impl Projection {
     pub(in crate::css::style) fn assigned_slot_of(&self, node: StyleNodeID) -> Option<StyleNodeID> {
         match node.text_index() {
             Some(_) => self.text_assigned_slots.get(&node).copied(),
-            None => self.committed.get(node.element_slot())?.facts.lists.assigned_slot(),
+            None => self.committed.get(node.element_slot())?.facts.assigned_slot(),
         }
     }
 
@@ -2099,7 +2104,7 @@ impl Projection {
             return self.text_assigned_slots.get(&node).copied();
         }
         let row = self.committed.get(node.element_slot())?;
-        if let Some(slot) = row.facts.lists.assigned_slot() {
+        if let Some(slot) = row.facts.assigned_slot() {
             return Some(slot);
         }
         let parent = row.links.parent?;
@@ -2184,7 +2189,7 @@ impl Projection {
                 let row = self.committed.get(child.element_slot())?;
                 debug_assert_eq!(row.links.parent, Some(node));
                 next = row.links.next_element_sibling;
-                if row.facts.lists.assigned_slot().unwrap_or(parent) == node {
+                if row.facts.assigned_slot().unwrap_or(parent) == node {
                     return Some(child);
                 }
             }
@@ -2294,7 +2299,7 @@ fn relations_of(row: &Row) -> Option<TreeRelations> {
         previous_element_sibling: row.links.previous_element_sibling,
         next_element_sibling: row.links.next_element_sibling,
         tree_scope: row.facts.tree_scope(),
-        assigned_slot: row.facts.lists.assigned_slot(),
+        assigned_slot: row.facts.assigned_slot(),
     })
 }
 
