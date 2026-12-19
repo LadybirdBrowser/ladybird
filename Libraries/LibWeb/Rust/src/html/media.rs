@@ -1736,6 +1736,10 @@ fn continue_after_failure(main_thread: &mut MainThread<'_>, element: NodeRef) {
     //        This seems to match the intent in https://github.com/whatwg/html/issues/2882#issuecomment-1108531815.
     //        Update this if the spec is clarified in regard to this step.
 
+    // NB: Detach the attached MediaSource before the next step, for the same reason as the dedicated media source
+    //     failure steps do.
+    step(main_thread, element, MediaStep::DetachAttachedMediaSource);
+
     // 11. ⌛ Forget the media element's media-resource-specific tracks.
     step(main_thread, element, MediaStep::ForgetMediaResourceSpecificTracks);
 
