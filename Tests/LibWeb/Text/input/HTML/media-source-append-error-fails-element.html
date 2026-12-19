@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>internals.setAutoplayPolicy("allow-audio-and-video");</script>
+<script>
+    // Bytes that no byte stream parser accepts run the append error algorithm, which ends the stream with a decode
+    // error. Before any initialization segment, that makes the media element run the dedicated media source failure
+    // steps, which reject a pending play() promise.
+    async function appendGarbage(type) {
+        const video = document.createElement("video");
+        const mediaSource = new MediaSource();
+        video.src = URL.createObjectURL(mediaSource);
+        await new Promise(resolve => mediaSource.addEventListener("sourceopen", resolve, { once: true }));
+
+        const sourceBuffer = mediaSource.addSourceBuffer(type);
+        const sourceBufferError = new Promise(resolve => sourceBuffer.addEventListener("error", resolve, { once: true }));
+        const sourceEnded = new Promise(resolve => mediaSource.addEventListener("sourceended", resolve, { once: true }));
+        const sourceClosed = new Promise(resolve => mediaSource.addEventListener("sourceclose", resolve, { once: true }));
+        const elementError = new Promise(resolve => video.addEventListener("error", resolve, { once: true }));
+
+        const playResult = video.play().then(() => "resolved", error => `rejected with ${error.name}`);
+        sourceBuffer.appendBuffer(new Uint8Array(100));
+
+        await sourceBufferError;
+        println(`${type}: SourceBuffer error`);
+        await sourceEnded;
+        println(`${type}: MediaSource sourceended`);
+        await elementError;
+        println(`${type}: media element error code ${video.error.code}, readyState ${video.readyState}, networkState ${video.networkState}`);
+        println(`${type}: play() ${await playResult}`);
+        await sourceClosed;
+        println(`${type}: MediaSource readyState ${mediaSource.readyState}`);
+    }
+
+    asyncTest(async done => {
+        await appendGarbage('video/webm; codecs="vp9"');
+        await appendGarbage('video/mp4; codecs="av01.0.00M.08"');
+        done();
+    });
+</script>

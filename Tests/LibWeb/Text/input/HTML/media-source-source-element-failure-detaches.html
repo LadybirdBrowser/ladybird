@@ -36,6 +36,8 @@
 
     asyncTest(async done => {
         await failSourceCandidate("media server lost", () => internals.disconnectMediaServer());
+        await failSourceCandidate("network error", mediaSource => mediaSource.endOfStream("network"));
+        await failSourceCandidate("decode error", mediaSource => mediaSource.endOfStream("decode"));
         done();
     });
 </script>

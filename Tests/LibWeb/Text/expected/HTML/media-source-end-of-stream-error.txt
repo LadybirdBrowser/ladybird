@@ -1,0 +1,14 @@
+decode at HAVE_NOTHING: MediaSource readyState ended, element error null
+decode at HAVE_NOTHING: element error code 4, networkState 3
+decode at HAVE_NOTHING: play() rejected with NotSupportedError
+decode at HAVE_NOTHING: MediaSource readyState closed
+network at HAVE_NOTHING: MediaSource readyState ended, element error null
+network at HAVE_NOTHING: element error code 4, networkState 3
+network at HAVE_NOTHING: play() rejected with NotSupportedError
+network at HAVE_NOTHING: MediaSource readyState closed
+decode after HAVE_METADATA: MediaSource readyState ended, element error null
+decode after HAVE_METADATA: element error code 3, networkState 1
+decode after HAVE_METADATA: MediaSource readyState ended
+network after HAVE_METADATA: MediaSource readyState ended, element error null
+network after HAVE_METADATA: element error code 2, networkState 1
+network after HAVE_METADATA: MediaSource readyState ended

@@ -1,3 +1,9 @@
 media server lost: MediaSource readyState closed, networkState 3
 media server lost: appendBuffer() threw InvalidStateError
 media server lost: setLiveSeekableRange() threw InvalidStateError
+network error: MediaSource readyState closed, networkState 3
+network error: appendBuffer() threw InvalidStateError
+network error: setLiveSeekableRange() threw InvalidStateError
+decode error: MediaSource readyState closed, networkState 3
+decode error: appendBuffer() threw InvalidStateError
+decode error: setLiveSeekableRange() threw InvalidStateError

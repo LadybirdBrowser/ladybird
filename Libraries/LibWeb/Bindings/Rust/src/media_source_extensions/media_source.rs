@@ -62,6 +62,17 @@ pub(crate) enum TrackListKind {
     Text,
 }
 
+/// The media data processing steps of the resource fetch algorithm that the end of stream algorithm runs, as
+/// HTMLMediaElement::MediaSourceFailureSteps numbers them.
+#[repr(u8)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MediaSourceFailureSteps {
+    MediaDataCannotBeFetched,
+    ConnectionInterrupted,
+    UnsupportedFormat,
+    MediaDataIsCorrupted,
+}
+
 unsafe extern "C" {
     fn web_html_media_element_current_playback_position(element: *mut c_void) -> f64;
     fn web_media_source_media_element_duration_changed(
@@ -77,6 +88,11 @@ unsafe extern "C" {
     pub(crate) fn web_media_source_media_element_has_error(media_element: *mut c_void) -> bool;
     pub(crate) fn web_media_source_media_element_update_ready_state(media_element: *mut c_void);
     pub(crate) fn web_media_source_media_element_metadata_available(media_element: *mut c_void);
+    fn web_media_source_media_element_ready_state_is_have_nothing(media_element: *mut c_void) -> bool;
+    fn web_media_source_queue_media_element_failure_steps(
+        media_element: *mut c_void,
+        failure_steps: MediaSourceFailureSteps,
+    );
     fn web_media_source_media_element_track_list(media_element: *mut c_void, kind: TrackListKind) -> *mut c_void;
     pub(crate) fn web_media_source_media_element_add_track(
         media_element: *mut c_void,
@@ -1000,6 +1016,8 @@ impl MediaSource {
             source_buffer.set_reached_end_of_stream(true);
         }
 
+        // AD-HOC: The media element runs the steps for an error in a media element task, since the append error
+        //         algorithm runs this algorithm from within a callback of the media client.
         match error {
             // 3. If error is not set:
             None => {
@@ -1017,23 +1035,53 @@ impl MediaSource {
                 // FIXME: Signal to the HTMLMediaElement that all data has been provided.
             }
             // 4. If error is set to "network":
+            //    Use the mirror if necessary algorithm to run the following steps in Window:
+            // NB: Only a MediaSource constructed in a Window can be attached, so the steps run here.
             Some(EndOfStreamError::Network) => {
-                // FIXME: If the HTMLMediaElement's readyState attribute equals HAVE_NOTHING:
-                //            Run the "If the media data cannot be fetched at all" steps of the resource fetch algorithm.
-                //        Otherwise:
-                //            Run the "If the connection is interrupted after some media data has been received" steps
-                //            of the resource fetch algorithm.
+                // If the HTMLMediaElement's readyState attribute equals HAVE_NOTHING
+                if self.media_element_ready_state_is_have_nothing() {
+                    // Run the "If the media data cannot be fetched at all, due to network errors, causing the user
+                    // agent to give up trying to fetch the resource" steps of the resource fetch algorithm's media
+                    // data processing steps list.
+                    self.queue_media_element_failure_steps(MediaSourceFailureSteps::MediaDataCannotBeFetched);
+                }
+                // If the HTMLMediaElement's readyState attribute is greater than HAVE_NOTHING
+                else {
+                    // Run the "If the connection is interrupted after some media data has been received, causing the
+                    // user agent to give up trying to fetch the resource" steps of the resource fetch algorithm's
+                    // media data processing steps list.
+                    self.queue_media_element_failure_steps(MediaSourceFailureSteps::ConnectionInterrupted);
+                }
             }
             // 5. If error is set to "decode":
+            //    Use the mirror if necessary algorithm to run the following steps in Window:
+            // NB: Only a MediaSource constructed in a Window can be attached, so the steps run here.
             Some(EndOfStreamError::Decode) => {
-                // FIXME: If the HTMLMediaElement's readyState attribute equals HAVE_NOTHING:
-                //            Run the "If the media data can be fetched but is found by inspection to be in an
-                //            unsupported format" steps of the resource fetch algorithm.
-                //        Otherwise:
-                //            Run the "If the media data can be fetched but has fatal network errors" steps of the
-                //            resource fetch algorithm.
+                // If the HTMLMediaElement's readyState attribute equals HAVE_NOTHING
+                if self.media_element_ready_state_is_have_nothing() {
+                    // Run the "If the media data can be fetched but is found by inspection to be in an unsupported
+                    // format, or can otherwise not be rendered at all" steps of the resource fetch algorithm's media
+                    // data processing steps list.
+                    self.queue_media_element_failure_steps(MediaSourceFailureSteps::UnsupportedFormat);
+                }
+                // If the HTMLMediaElement's readyState attribute is greater than HAVE_NOTHING
+                else {
+                    // Run the "If the media data is corrupted" steps of the resource fetch algorithm's media data
+                    // processing steps list.
+                    self.queue_media_element_failure_steps(MediaSourceFailureSteps::MediaDataIsCorrupted);
+                }
             }
         }
+    }
+
+    fn media_element_ready_state_is_have_nothing(&self) -> bool {
+        // SAFETY: The media element is live.
+        unsafe { web_media_source_media_element_ready_state_is_have_nothing(self.media_element()) }
+    }
+
+    fn queue_media_element_failure_steps(&self, failure_steps: MediaSourceFailureSteps) {
+        // SAFETY: The media element is live.
+        unsafe { web_media_source_queue_media_element_failure_steps(self.media_element(), failure_steps) }
     }
 
     pub(crate) fn duration_value(&self) -> f64 {

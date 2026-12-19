@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>internals.setAutoplayPolicy("allow-audio-and-video");</script>
+<script>
+    // endOfStream() with an error runs the media element's failure steps for the readyState it has: the dedicated
+    // media source failure steps at HAVE_NOTHING, and the fatal error steps with a network or decode error after that.
+    const INITIALIZATION_SEGMENT_END = 530;
+
+    async function endWithError(error, initializationSegment) {
+        const video = document.createElement("video");
+        const mediaSource = new MediaSource();
+        video.src = URL.createObjectURL(mediaSource);
+        await new Promise(resolve => mediaSource.addEventListener("sourceopen", resolve, { once: true }));
+
+        const sourceBuffer = mediaSource.addSourceBuffer('video/webm; codecs="vp9,opus"');
+        sourceBuffer.addEventListener("error", () => println("FAIL: SourceBuffer error"));
+
+        const stage = initializationSegment ? "after HAVE_METADATA" : "at HAVE_NOTHING";
+        if (initializationSegment) {
+            const loadedMetadata = new Promise(resolve => video.addEventListener("loadedmetadata", resolve, { once: true }));
+            const updateEnd = new Promise(resolve => sourceBuffer.addEventListener("updateend", resolve, { once: true }));
+            sourceBuffer.appendBuffer(initializationSegment);
+            // loadedmetadata can fire before the append ends, and endOfStream() throws until it does.
+            await Promise.all([loadedMetadata, updateEnd]);
+        }
+
+        const elementError = new Promise(resolve => video.addEventListener("error", resolve, { once: true }));
+        const playResult = initializationSegment ? null : video.play().then(() => "resolved", error => `rejected with ${error.name}`);
+
+        mediaSource.endOfStream(error);
+        println(`${error} ${stage}: MediaSource readyState ${mediaSource.readyState}, element error ${video.error}`);
+
+        await elementError;
+        println(`${error} ${stage}: element error code ${video.error.code}, networkState ${video.networkState}`);
+        if (playResult)
+            println(`${error} ${stage}: play() ${await playResult}`);
+
+        // Let the tasks that the error event shares its turn with run before reading the MediaSource's state.
+        await new Promise(resolve => setTimeout(resolve, 0));
+        println(`${error} ${stage}: MediaSource readyState ${mediaSource.readyState}`);
+    }
+
+    asyncTest(async done => {
+        const response = await fetch("../../../Assets/test-webm.webm");
+        const initializationSegment = (await response.arrayBuffer()).slice(0, INITIALIZATION_SEGMENT_END);
+
+        await endWithError("decode", null);
+        await endWithError("network", null);
+        await endWithError("decode", initializationSegment);
+        await endWithError("network", initializationSegment);
+        done();
+    });
+</script>

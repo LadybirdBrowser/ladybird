@@ -1,0 +1,10 @@
+video/webm; codecs="vp9": SourceBuffer error
+video/webm; codecs="vp9": MediaSource sourceended
+video/webm; codecs="vp9": media element error code 4, readyState 0, networkState 3
+video/webm; codecs="vp9": play() rejected with NotSupportedError
+video/webm; codecs="vp9": MediaSource readyState closed
+video/mp4; codecs="av01.0.00M.08": SourceBuffer error
+video/mp4; codecs="av01.0.00M.08": MediaSource sourceended
+video/mp4; codecs="av01.0.00M.08": media element error code 4, readyState 0, networkState 3
+video/mp4; codecs="av01.0.00M.08": play() rejected with NotSupportedError
+video/mp4; codecs="av01.0.00M.08": MediaSource readyState closed
