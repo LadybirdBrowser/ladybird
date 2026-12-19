@@ -353,8 +353,6 @@ pub(crate) struct ChildrenSummary {
     pub(crate) fragmentainer_stop_token: Option<std::rc::Rc<fragmentation::BlockBreakToken>>,
     /// Whether the lines of the container are kept together in one fragmentainer.
     pub(crate) lines_are_unbreakable: bool,
-    /// The last line laid out in the container.
-    pub(crate) last_line: Option<inline_content::LineRecord>,
     /// The last in-flow child whose margins do not collapse through it.
     pub(crate) last_in_flow_child: Option<LastInFlowChild>,
     /// The lowest block end of the border box of a child placed in the container, in the container's content box.
@@ -409,17 +407,22 @@ impl RootFlowChild {
 }
 
 impl ChildrenSummary {
+    // Sizing reads the last line before placement takes the lines from the summary.
+    fn last_line(&self) -> Option<&line_box::LineBoxData> {
+        self.lines.as_ref()?.line_boxes.last()
+    }
+
     fn has_in_flow_content_edge(&self) -> bool {
-        self.last_line.is_some() || self.last_in_flow_child.is_some()
+        self.last_line().is_some() || self.last_in_flow_child.is_some()
     }
 
     fn has_unbreakable_lines(&self) -> bool {
-        self.lines_are_unbreakable && self.last_line.is_some()
+        self.lines_are_unbreakable && self.last_line().is_some()
     }
 
     /// The block end of the content of the container: of its last line, or of the lowest child placed in it.
     fn block_end_of_content(&self) -> CssPixels {
-        match self.last_line {
+        match self.last_line() {
             Some(last_line) => last_line.physical_vertical_end(),
             None => self.block_end_of_placed_children.unwrap_or_default(),
         }
@@ -9975,7 +9978,7 @@ impl<'pass> BlockFormattingContext<'pass> {
         // The element's block size is the distance from its block-start content edge to the first applicable edge below.
         // 1. the bottom edge of the last line box, if the box establishes a inline formatting context with one or more lines
         if facts.children_are_inline()
-            && let Some(last_line) = children.and_then(|children| children.last_line)
+            && let Some(last_line) = children.and_then(ChildrenSummary::last_line)
         {
             let mut block_size = last_line.physical_vertical_end();
             if last_line.has_block_level_box {
