@@ -125,12 +125,11 @@ struct LineAlignment {
 
 /// What the line-height calculation quirk needs to know about the text on a line, found once for the line.
 struct LineTextFacts {
-    in_line_height_quirks_mode: bool,
     /// The fragments from this one on are those of the struts of inline boxes.
     strut_fragment_start: usize,
     /// The fragments from the first to the last that isn't collapsible whitespace, all of which the line keeps.
     kept_fragments: std::ops::Range<usize>,
-    /// The inline boxes that hold text the line keeps directly, found only in quirks mode.
+    /// The inline boxes that hold text the line keeps directly.
     boxes_holding_text: std::collections::HashSet<Node>,
     /// Whether a block ellipsis displaced all of the line's content.
     holds_only_block_ellipsis: bool,
@@ -1686,7 +1685,7 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
     fn line_box_baseline(
         &self,
         line_index: usize,
-        text: &LineTextFacts,
+        text: Option<&LineTextFacts>,
         has_line_relative_aligned_subtree: bool,
     ) -> CssPixels {
         let containing_style = self.containing_style();
@@ -1786,10 +1785,13 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
         line_box_baseline
     }
 
-    fn line_text_facts(&self, line_index: usize, strut_fragment_start: usize) -> LineTextFacts {
-        let in_line_height_quirks_mode = self
+    fn line_text_facts(&self, line_index: usize, strut_fragment_start: usize) -> Option<LineTextFacts> {
+        if !self
             .facts(self.context().containing_block)
-            .document_in_line_height_quirks_mode();
+            .document_in_line_height_quirks_mode()
+        {
+            return None;
+        }
         let line = self.line(line_index);
         let fragments = &line.fragments[..strut_fragment_start];
         let is_content = |fragment: &line_box_fragment::LineBoxFragmentData| {
@@ -1803,40 +1805,37 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
             _ => 0..0,
         };
         let mut boxes_holding_text = std::collections::HashSet::new();
-        if in_line_height_quirks_mode {
-            for (fragment_index, fragment) in fragments.iter().enumerate() {
-                // NB: A block ellipsis borrows the text node of the content it displaces, but isn't text in the
-                //     block container.
-                if fragment.takes_part_in_line_alignment()
-                    && !fragment.is_block_ellipsis
-                    && (kept_fragments.contains(&fragment_index) || !Self::is_collapsible_whitespace(fragment))
-                    && self.facts(fragment.layout_node).is_text_node()
-                {
-                    boxes_holding_text.insert(fragment.style_source);
-                }
+        for (fragment_index, fragment) in fragments.iter().enumerate() {
+            // NB: A block ellipsis borrows the text node of the content it displaces, but isn't text in the
+            //     block container.
+            if fragment.takes_part_in_line_alignment()
+                && !fragment.is_block_ellipsis
+                && (kept_fragments.contains(&fragment_index) || !Self::is_collapsible_whitespace(fragment))
+                && self.facts(fragment.layout_node).is_text_node()
+            {
+                boxes_holding_text.insert(fragment.style_source);
             }
         }
         let holds_only_block_ellipsis = fragments.iter().any(|fragment| fragment.is_block_ellipsis)
             && fragments
                 .iter()
                 .all(|fragment| fragment.is_block_ellipsis || !is_content(fragment));
-        LineTextFacts {
-            in_line_height_quirks_mode,
+        Some(LineTextFacts {
             strut_fragment_start,
             kept_fragments,
             boxes_holding_text,
             holds_only_block_ellipsis,
-        }
+        })
     }
 
     /// Whether the line at `line_index` starts with the strut of the block container.
-    fn line_has_strut_of_block_container(&self, line_index: usize, text: &LineTextFacts) -> bool {
+    fn line_has_strut_of_block_container(&self, line_index: usize, text: Option<&LineTextFacts>) -> bool {
         // https://drafts.csswg.org/css2/#line-height
         // The minimum height consists of a minimum height above the baseline and a minimum depth below it, exactly as
         // if each line box starts with a zero-width inline box with the element's font and line height properties.
-        if !text.in_line_height_quirks_mode {
+        let Some(text) = text else {
             return true;
-        }
+        };
         // https://quirks.spec.whatwg.org/#the-line-height-calculation-quirk
         // In quirks mode and limited-quirks mode, an inline box that matches the following conditions, must, for the
         // purpose of line height calculation, act as if the box had a line-height of zero.
@@ -1857,7 +1856,7 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
                 && if fragment_index < text.strut_fragment_start {
                     !Self::is_collapsible_whitespace(fragment)
                 } else {
-                    self.strut_brings_line_height(line_index, text, fragment.style_source)
+                    self.strut_brings_line_height(line_index, Some(text), fragment.style_source)
                 }
         });
         !has_content
@@ -1868,7 +1867,7 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
 
     /// Whether `box_`, an inline box around content on the line that `text` describes, brings its own line height to
     /// it.
-    fn inline_box_has_strut_on_line(&self, text: &LineTextFacts, box_: Node) -> bool {
+    fn inline_box_has_strut_on_line(&self, text: Option<&LineTextFacts>, box_: Node) -> bool {
         if !self.ruby_columns.is_empty()
             && ruby::inside_annotation(&self.context().pass, self.context().containing_block, box_)
         {
@@ -1883,9 +1882,9 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
         //   mode.
         // - It either contains no text or it contains only collapsed whitespace.
         // NB: An inline box contains text on a line when it holds text there directly.
-        if !text.in_line_height_quirks_mode {
+        let Some(text) = text else {
             return true;
-        }
+        };
         let sides = self.context().sides_of_entered_inline_box(box_);
         let none = CssPixels::default();
         sides.border_left != none
@@ -1897,19 +1896,24 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
 
     /// Whether the fragment at `fragment_index` on the line at `line_index`, which `text` describes, extends its line
     /// box.
-    fn fragment_extends_line_box(&self, line_index: usize, text: &LineTextFacts, fragment_index: usize) -> bool {
+    fn fragment_extends_line_box(
+        &self,
+        line_index: usize,
+        text: Option<&LineTextFacts>,
+        fragment_index: usize,
+    ) -> bool {
         if !self.ruby_columns.is_empty() && self.line(line_index).fragments[fragment_index].is_ruby_annotation {
             return false;
         }
         // https://quirks.spec.whatwg.org/#the-line-height-calculation-quirk
         // NB: The collapsible whitespace that a line starts or ends with isn't text the line keeps, so in quirks mode,
         //     it has no line height to bring to it either.
-        if !text.in_line_height_quirks_mode {
+        let Some(text) = text else {
             return true;
-        }
+        };
         let fragment = &self.line(line_index).fragments[fragment_index];
         if fragment_index >= text.strut_fragment_start {
-            return self.strut_brings_line_height(line_index, text, fragment.style_source);
+            return self.strut_brings_line_height(line_index, Some(text), fragment.style_source);
         }
         // NB: A block ellipsis has the line height of the block container, which only the line's strut brings.
         if fragment.is_block_ellipsis {
@@ -1920,11 +1924,11 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
 
     /// Whether the strut of `box_`, an inline box on the line at `line_index` with none of its content there, brings
     /// its line height to the line.
-    fn strut_brings_line_height(&self, line_index: usize, text: &LineTextFacts, box_: Node) -> bool {
+    fn strut_brings_line_height(&self, line_index: usize, text: Option<&LineTextFacts>, box_: Node) -> bool {
         // https://quirks.spec.whatwg.org/#the-line-height-calculation-quirk
         // NB: In quirks mode, such a box has a line height only if it has a border or padding at its start or end, or
         //     if the line's forced break is inside it.
-        if !text.in_line_height_quirks_mode || self.inline_box_has_strut_on_line(text, box_) {
+        if text.is_none() || self.inline_box_has_strut_on_line(text, box_) {
             return true;
         }
         let Some(forced_break) = self.line(line_index).forced_break else {
@@ -2072,11 +2076,12 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
             self.prepare_to_append_inline_content();
         }
         let text = self.line_text_facts(line_index, self.line(line_index).fragments.len());
+        let text = text.as_ref();
         if self.line(line_index).takes_inline_box_struts() {
             let strut_count = self.line(line_index).inline_box_struts.len();
             for strut_index in 0..strut_count {
                 let box_ = self.line(line_index).inline_box_struts[strut_index].box_;
-                if !self.strut_brings_line_height(line_index, &text, box_) {
+                if !self.strut_brings_line_height(line_index, text, box_) {
                     continue;
                 }
                 let block_size = TextLayoutBounds::new(self.style(box_), None).block_size();
@@ -2085,7 +2090,7 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
         }
         let containing_style = self.containing_style;
         // NB: Under the line-height quirk, a line without the strut of the block container is as tall as its content.
-        let strut_block_size = if self.line_has_strut_of_block_container(line_index, &text) {
+        let strut_block_size = if self.line_has_strut_of_block_container(line_index, text) {
             containing_style.line_height()
         } else {
             CssPixels::default()
@@ -2472,12 +2477,13 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
                 && self.line_relative_aligned_subtree_root(fragment.style_source).is_some()
         });
         let text = self.line_text_facts(line_index, strut_fragment_start);
-        let line_box_baseline = self.line_box_baseline(line_index, &text, has_line_relative_aligned_subtree);
+        let text = text.as_ref();
+        let line_box_baseline = self.line_box_baseline(line_index, text, has_line_relative_aligned_subtree);
 
         // https://drafts.csswg.org/css2/#line-height
         // The minimum height consists of a minimum height above the baseline and a minimum depth below it, exactly as
         // if each line box starts with a zero-width inline box with the element's font and line height properties.
-        let has_strut = self.line_has_strut_of_block_container(line_index, &text);
+        let has_strut = self.line_has_strut_of_block_container(line_index, text);
         let strut_start = self.current_block_offset + line_box_baseline - strut_baseline;
         // NB: Without the strut, the line box starts out holding nothing, and each box it holds extends it.
         let (mut earliest, mut latest) = if has_strut {
@@ -2605,7 +2611,7 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
                     let inserted =
                         self.line_mut(line_index)
                             .set_inline_box_baseline(ancestor, ancestor_baseline, ancestor_shift);
-                    if inserted && self.inline_box_has_strut_on_line(&text, ancestor) {
+                    if inserted && self.inline_box_has_strut_on_line(text, ancestor) {
                         let bounds = TextLayoutBounds::new(self.style(ancestor), None);
                         let (box_start, box_end) =
                             (ancestor_baseline - bounds.ascent, ancestor_baseline + bounds.descent);
@@ -2656,7 +2662,7 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
                 }
                 continue;
             }
-            if self.fragment_extends_line_box(line_index, &text, fragment_index) {
+            if self.fragment_extends_line_box(line_index, text, fragment_index) {
                 extend_aligned_subtree_or_line_box(
                     &mut aligned_subtrees,
                     (&mut earliest, &mut latest),
@@ -2728,7 +2734,7 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
                     // inline boxes, this is their 'line-height'.
                     // NB: An inline box without direct text contributes its layout bounds around its own baseline,
                     //     independently of the size and vertical alignment of its descendants.
-                    if self.inline_box_has_strut_on_line(&text, alignment.box_) {
+                    if self.inline_box_has_strut_on_line(text, alignment.box_) {
                         let bounds = TextLayoutBounds::new(self.style(alignment.box_), None);
                         let (box_start, box_end) = (
                             inline_box_baseline - bounds.ascent,

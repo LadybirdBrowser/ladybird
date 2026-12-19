@@ -1,0 +1,28 @@
+<!DOCTYPE quirks>
+<div id="line" style="font: 16px/40px sans-serif"><span style="display:inline-block;width:10px;height:10px"></span> </div>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const frame = document.createElement("iframe");
+        frame.srcdoc = "<!DOCTYPE html><body>";
+        const loaded = new Promise(resolve => { frame.onload = resolve; });
+        document.body.appendChild(frame);
+        await loaded;
+
+        const block = document.getElementById("line");
+        function report() {
+            println(`${block.ownerDocument.compatMode} ${block.offsetHeight}`);
+        }
+        frame.contentDocument.body.appendChild(block);
+        report();
+        document.body.appendChild(block);
+        report();
+        block.lastChild.data = " x";
+        report();
+        block.lastChild.data = " ";
+        report();
+        frame.contentDocument.body.appendChild(block);
+        report();
+        done();
+    });
+</script>

@@ -1,0 +1,5 @@
+CSS1Compat 40
+BackCompat 10
+BackCompat 40
+BackCompat 10
+CSS1Compat 40
