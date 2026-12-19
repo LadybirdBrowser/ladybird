@@ -363,14 +363,8 @@ public:
         URL::URL url;
     };
     static Web::UIEvents::KeyModifier history_traversal_key_modifier();
-    void traverse_the_history_by_delta(
-        int delta,
-        CheckForCancelation = CheckForCancelation::Yes,
-        Function<void()> on_ready = nullptr);
-    void traverse_the_history_to_step(
-        i32 step,
-        CheckForCancelation = CheckForCancelation::Yes,
-        Function<void()> on_ready = nullptr);
+    void traverse_the_history_by_delta(int delta, Function<void()> on_ready = nullptr);
+    void traverse_the_history_to_step(i32 step, Function<void()> on_ready = nullptr);
     [[nodiscard]] Vector<SessionHistoryTraversalItem> session_history_traversal_items(int direction) const;
 
     [[nodiscard]] SessionHistorySnapshot session_history_snapshot() const;
