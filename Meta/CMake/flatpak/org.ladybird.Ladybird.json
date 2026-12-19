@@ -1,8 +1,8 @@
 {
   "app-id": "org.ladybird.Ladybird",
-  "runtime": "org.kde.Platform",
-  "runtime-version": "6.11",
-  "sdk": "org.kde.Sdk",
+  "runtime": "org.freedesktop.Platform",
+  "runtime-version": "26.08",
+  "sdk": "org.freedesktop.Sdk",
   "sdk-extensions": [
     "org.freedesktop.Sdk.Extension.llvm22"
   ],
@@ -491,6 +491,189 @@
           "tag": "openssl-3.6.5",
           "disable-submodules": true
         }
+      ]
+    },
+    {
+      "name": "qtbase",
+      "buildsystem": "cmake-ninja",
+      "sources": [
+        {
+          "type": "archive",
+          "url": "https://download.qt.io/official_releases/qt/6.11/6.11.3/submodules/qtbase-everywhere-src-6.11.3.tar.xz",
+          "sha256": "46de0710b594945a5d446ae44354daa386141c6903c53781b2ca547bc62f8f8f"
+        }
+      ],
+      "license-files": [
+        "LICENSES/AFL-2.1.txt",
+        "LICENSES/Apache-2.0.txt",
+        "LICENSES/BSD-2-Clause.txt",
+        "LICENSES/BSD-3-Clause.txt",
+        "LICENSES/BSD-4-Clause.txt",
+        "LICENSES/BSL-1.0.txt",
+        "LICENSES/Bitstream-Vera.txt",
+        "LICENSES/CC0-1.0.txt",
+        "LICENSES/FTL.txt",
+        "LICENSES/GFDL-1.3-no-invariants-only.txt",
+        "LICENSES/GPL-2.0-only.txt",
+        "LICENSES/GPL-2.0-or-later.txt",
+        "LICENSES/GPL-3.0-only.txt",
+        "LICENSES/HPND.txt",
+        "LICENSES/IJG.txt",
+        "LICENSES/IPL-1.0.txt",
+        "LICENSES/Imlib2.txt",
+        "LICENSES/LGPL-2.1-or-later.txt",
+        "LICENSES/LGPL-3.0-only.txt",
+        "LICENSES/Libpng.txt",
+        "LICENSES/LicenseRef-BSD-3-Clause-with-PCRE2-Binary-Like-Packages-Exception.txt",
+        "LICENSES/LicenseRef-ICC-License.txt",
+        "LICENSES/LicenseRef-Lcs-Telegraphics.txt",
+        "LICENSES/LicenseRef-Qt-Commercial.txt",
+        "LICENSES/LicenseRef-SHA1-Public-Domain.txt",
+        "LICENSES/Linux-syscall-note.txt",
+        "LICENSES/MIT-Khronos-old.txt",
+        "LICENSES/MIT-open-group.txt",
+        "LICENSES/MIT.txt",
+        "LICENSES/MPL-2.0.txt",
+        "LICENSES/Qt-GPL-exception-1.0.txt",
+        "LICENSES/SPL-1.0.txt",
+        "LICENSES/Unicode-3.0.txt",
+        "LICENSES/X11.txt",
+        "LICENSES/Xerox.txt",
+        "LICENSES/Zlib.txt",
+        "LICENSES/blessing.txt",
+        "LICENSES/libpng-2.0.txt"
+      ],
+      "config-opts": [
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DCMAKE_PREFIX_PATH=/app",
+        "-DBUILD_SHARED_LIBS=ON",
+        "-DQT_BUILD_EXAMPLES=OFF",
+        "-DQT_BUILD_TESTS=OFF",
+        "-DFEATURE_accessibility_atspi_bridge=ON",
+        "-DFEATURE_concurrent=OFF",
+        "-DFEATURE_cups=OFF",
+        "-DFEATURE_dbus=ON",
+        "-DINPUT_dbus=linked",
+        "-DFEATURE_dnslookup=OFF",
+        "-DFEATURE_egl=ON",
+        "-DFEATURE_eglfs=OFF",
+        "-DFEATURE_evdev=OFF",
+        "-DFEATURE_fontconfig=ON",
+        "-DFEATURE_glib=OFF",
+        "-DFEATURE_gtk3=OFF",
+        "-DFEATURE_icu=ON",
+        "-DFEATURE_linuxfb=OFF",
+        "-DFEATURE_opengl=ON",
+        "-DFEATURE_openssl=ON",
+        "-DINPUT_openssl=linked",
+        "-DFEATURE_sessionmanager=OFF",
+        "-DFEATURE_sql=OFF",
+        "-DFEATURE_system_freetype=ON",
+        "-DFEATURE_system_harfbuzz=ON",
+        "-DFEATURE_system_jpeg=ON",
+        "-DFEATURE_system_pcre2=ON",
+        "-DFEATURE_system_png=ON",
+        "-DFEATURE_testlib=OFF",
+        "-DFEATURE_tuiotouch=OFF",
+        "-DFEATURE_vkkhrdisplay=OFF",
+        "-DFEATURE_vnc=OFF",
+        "-DFEATURE_vulkan=ON",
+        "-DFEATURE_wayland=ON",
+        "-DFEATURE_xcb=ON",
+        "-DFEATURE_xcb_xlib=ON",
+        "-DFEATURE_xkbcommon_x11=ON",
+        "-DFEATURE_xlib=ON",
+        "-DFEATURE_zstd=ON",
+        "-DCMAKE_DISABLE_FIND_PACKAGE_WrapBrotli=ON",
+        "-DCMAKE_DISABLE_FIND_PACKAGE_GSSAPI=ON",
+        "-DCMAKE_DISABLE_FIND_PACKAGE_Libinput=ON",
+        "-DCMAKE_DISABLE_FIND_PACKAGE_Libproxy=ON",
+        "-DCMAKE_DISABLE_FIND_PACKAGE_Libsystemd=ON",
+        "-DCMAKE_DISABLE_FIND_PACKAGE_Libudev=ON",
+        "-DCMAKE_DISABLE_FIND_PACKAGE_Mtdev=ON",
+        "-DCMAKE_DISABLE_FIND_PACKAGE_Tslib=ON",
+        "-DCMAKE_DISABLE_FIND_PACKAGE_gbm=ON"
+      ],
+      "cleanup": [
+        "/bin",
+        "/doc",
+        "/libexec",
+        "/metatypes",
+        "/mkspecs",
+        "/modules",
+        "/share/qt6"
+      ]
+    },
+    {
+      "name": "qtsvg",
+      "buildsystem": "cmake-ninja",
+      "sources": [
+        {
+          "type": "archive",
+          "url": "https://download.qt.io/official_releases/qt/6.11/6.11.3/submodules/qtsvg-everywhere-src-6.11.3.tar.xz",
+          "sha256": "9bdf6fa4b5a2d91c3eaa2edd12263fdff0ae19d0ac25d3c99946cd4189a07123"
+        }
+      ],
+      "license-files": [
+        "LICENSES/BSD-3-Clause.txt",
+        "LICENSES/GFDL-1.3-no-invariants-only.txt",
+        "LICENSES/GPL-2.0-only.txt",
+        "LICENSES/GPL-3.0-only.txt",
+        "LICENSES/HPND-sell-variant.txt",
+        "LICENSES/LGPL-3.0-only.txt",
+        "LICENSES/LicenseRef-Qt-Commercial.txt"
+      ],
+      "config-opts": [
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DCMAKE_PREFIX_PATH=/app",
+        "-DBUILD_SHARED_LIBS=ON",
+        "-DQT_BUILD_EXAMPLES=OFF",
+        "-DQT_BUILD_TESTS=OFF"
+      ],
+      "cleanup": [
+        "/metatypes",
+        "/mkspecs",
+        "/modules"
+      ]
+    },
+    {
+      "name": "qtpositioning",
+      "buildsystem": "cmake-ninja",
+      "sources": [
+        {
+          "type": "archive",
+          "url": "https://download.qt.io/official_releases/qt/6.11/6.11.3/submodules/qtpositioning-everywhere-src-6.11.3.tar.xz",
+          "sha256": "a38695bc412b7261476e8e96178460ec9319e61c34ecc6a14eb2e76e5c73eca1"
+        }
+      ],
+      "license-files": [
+        "LICENSES/Apache-2.0.txt",
+        "LICENSES/BSD-3-Clause.txt",
+        "LICENSES/BSL-1.0.txt",
+        "LICENSES/CC0-1.0.txt",
+        "LICENSES/GFDL-1.3-no-invariants-only.txt",
+        "LICENSES/GPL-2.0-only.txt",
+        "LICENSES/GPL-3.0-only.txt",
+        "LICENSES/LGPL-3.0-only.txt",
+        "LICENSES/LicenseRef-Qt-Commercial.txt",
+        "LICENSES/MIT.txt",
+        "LICENSES/OFL-1.1.txt"
+      ],
+      "config-opts": [
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DCMAKE_PREFIX_PATH=/app",
+        "-DBUILD_SHARED_LIBS=ON",
+        "-DQT_BUILD_EXAMPLES=OFF",
+        "-DQT_BUILD_TESTS=OFF",
+        "-DCMAKE_DISABLE_FIND_PACKAGE_Gconf=ON",
+        "-DCMAKE_DISABLE_FIND_PACKAGE_Gypsy=ON",
+        "-DCMAKE_DISABLE_FIND_PACKAGE_Qt6Quick=ON",
+        "-DCMAKE_DISABLE_FIND_PACKAGE_Qt6SerialPort=ON"
+      ],
+      "cleanup": [
+        "/metatypes",
+        "/mkspecs",
+        "/modules"
       ]
     },
     {

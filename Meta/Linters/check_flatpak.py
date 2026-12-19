@@ -56,10 +56,6 @@ flatpak_runtime_libs = [
     "libva",
     "libvpx",
     "nghttp2",
-    "qtbase",
-    "qtpositioning",
-    "qtserialport",
-    "qtsvg",
     "sqlite3",
     "tiff",
     "vulkan",
@@ -79,6 +75,12 @@ vcpkg_not_linux = [
     "dirent",
     "md4c",
     "sparkle",
+]
+
+# List of libraries that vcpkg builds for Linux, which the Flatpak sandbox has no use for
+vcpkg_not_flatpak = [
+    # The serial port backend of qtpositioning
+    "qtserialport",
 ]
 
 
@@ -219,7 +221,7 @@ def check_vcpkg_vs_flatpak_versioning(vcpkg_repo: Path):
                     flatpak.append(name)
 
         # Remove excluded dependencies from the vcpkg list
-        for name in flatpak_runtime_libs + vcpkg_host_tools + vcpkg_not_linux:
+        for name in flatpak_runtime_libs + vcpkg_host_tools + vcpkg_not_linux + vcpkg_not_flatpak:
             if name in vcpkg:
                 del vcpkg[name]
 
