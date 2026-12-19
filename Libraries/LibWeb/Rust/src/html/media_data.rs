@@ -343,6 +343,15 @@ fn process_media_data(main_thread: &mut MainThread<'_>, element: NodeRef, fetchi
     //           supports
 }
 
+/// https://html.spec.whatwg.org/multipage/media.html#dom-media-have_enough_data
+fn waiting_longer_will_not_result_in_further_data_being_obtained(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+) -> bool {
+    media_core(&element).network_state.get() == NETWORK_IDLE
+        && step(main_thread, element, MediaStep::DownloadIsSuspended)
+}
+
 /// https://w3c.github.io/media-source/#buffer-monitoring
 pub(crate) fn update_ready_state(main_thread: &mut MainThread<'_>, element: NodeRef) {
     // AD-HOC: This method is invoked by our versions of the following Media Source Extensions algorithms to fulfill
@@ -401,10 +410,16 @@ pub(crate) fn update_ready_state(main_thread: &mut MainThread<'_>, element: Node
     let playable_duration = Duration::zero().max(current_range_end - current_time).to_nanoseconds();
     let is_buffered_to_end_of_media = current_range_end.to_seconds_f64() >= media_core(&element).duration.get();
 
+    // AD-HOC: HAVE_ENOUGH_DATA also applies once "waiting longer will not result in further data being obtained".
+    let has_enough_data_while_suspended =
+        waiting_longer_will_not_result_in_further_data_being_obtained(main_thread, element);
+
     // -> If HTMLMediaElement's buffered contains a TimeRanges that includes the current playback position and
     //    enough data to ensure uninterrupted playback:
     if available_data == AvailableData::Future
-        && (playable_duration >= HAVE_ENOUGH_DATA_DURATION_IN_NANOSECONDS || is_buffered_to_end_of_media)
+        && (playable_duration >= HAVE_ENOUGH_DATA_DURATION_IN_NANOSECONDS
+            || is_buffered_to_end_of_media
+            || has_enough_data_while_suspended)
     {
         // 1. Set the HTMLMediaElement's readyState attribute to HAVE_ENOUGH_DATA.
         set_ready_state(main_thread, element, HAVE_ENOUGH_DATA);

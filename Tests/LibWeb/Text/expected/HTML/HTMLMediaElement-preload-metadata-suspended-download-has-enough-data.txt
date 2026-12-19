@@ -1,0 +1,11 @@
+metadata: loadedmetadata, readyState HAVE_METADATA, networkState NETWORK_LOADING
+metadata: loadeddata, readyState HAVE_FUTURE_DATA, networkState NETWORK_LOADING
+metadata: canplay, readyState HAVE_FUTURE_DATA, networkState NETWORK_LOADING
+metadata: suspend, readyState HAVE_ENOUGH_DATA, networkState NETWORK_IDLE
+metadata: canplaythrough, readyState HAVE_ENOUGH_DATA, networkState NETWORK_IDLE
+metadata: fetch stopped, readyState HAVE_ENOUGH_DATA
+metadata: preload set to auto, readyState HAVE_FUTURE_DATA
+auto: loadedmetadata, readyState HAVE_METADATA, networkState NETWORK_LOADING
+auto: loadeddata, readyState HAVE_FUTURE_DATA, networkState NETWORK_LOADING
+auto: canplay, readyState HAVE_FUTURE_DATA, networkState NETWORK_LOADING
+auto: fetching true, readyState HAVE_FUTURE_DATA
