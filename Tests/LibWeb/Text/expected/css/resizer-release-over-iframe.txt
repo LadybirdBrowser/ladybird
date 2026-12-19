@@ -1,0 +1,5 @@
+Width during drag: 150
+Width over iframe: 250
+Width at release: 250
+Width after moving without a button: 250
+Next release reached the iframe
