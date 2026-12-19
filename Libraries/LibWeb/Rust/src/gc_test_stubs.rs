@@ -94,8 +94,8 @@ extern "C" fn gc_marker_visit_owned_values(_marker: *mut GCMarker, _values: *con
 /// A GC::WeakImpl as the stand-ins make them, which lives for the rest of the process.
 #[repr(C)]
 struct WeakImplForTest {
-    reference_count: usize,
-    state: u32,
+    reference_count: u32,
+    state: u8,
     value: *mut c_void,
 }
 
