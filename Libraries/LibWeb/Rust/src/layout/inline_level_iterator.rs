@@ -251,12 +251,12 @@ pub(crate) fn hyphen_inline_size_after(
     CssPixels::nearest_value_for_f32(run.width)
 }
 
-/// Whether text in the given writing mode and text orientation that starts with `code_point` is set with its glyphs
-/// upright, stacked along the vertical inline axis, rather than turned sideways like a horizontal line of text.
+/// Whether the text starts with a character set upright, stacked along the vertical inline axis,
+/// rather than turned sideways like a horizontal line of text.
 /// https://drafts.csswg.org/css-writing-modes-4/#text-orientation
-pub(crate) fn text_is_set_upright(writing_mode: u8, text_orientation: u8, code_point: u32) -> bool {
+fn text_is_set_upright(writing_mode: u8, text_orientation: u8, text: &[u16]) -> bool {
     // NB: The sideways writing modes set all text sideways, whatever its text orientation.
-    if !matches!(writing_mode, writing_mode::VERTICAL_RL | writing_mode::VERTICAL_LR) {
+    if text.is_empty() || !matches!(writing_mode, writing_mode::VERTICAL_RL | writing_mode::VERTICAL_LR) {
         return false;
     }
     match text_orientation {
@@ -267,7 +267,9 @@ pub(crate) fn text_is_set_upright(writing_mode: u8, text_orientation: u8, code_p
         // mixed: Typographic character units from horizontal-only scripts are typeset sideways, i.e. 90° clockwise
         // from their standard orientation in horizontal text. Typographic character units from vertical scripts are
         // typeset with their intrinsic orientation.
-        text_orientation::MIXED => text_chunker::code_point_is_upright_in_mixed_orientation(code_point),
+        text_orientation::MIXED => {
+            text_chunker::code_point_is_upright_in_mixed_orientation(ak::unicode_utils::code_point_at(text, 0))
+        }
         _ => false,
     }
 }
@@ -1833,6 +1835,7 @@ impl<'pass> InlineContentPreparer<'pass> {
         // Where no text node in the paragraph holds a soft hyphen, line breaking
         // needn't look up the text again to check for one at the end of each word.
         self.buffers.has_soft_hyphen |= content.features.has_soft_hyphen;
+        self.buffers.note_language(text_node, chunk_style.shaping_language);
         TextNodeContext {
             chunks,
             chunk_style,
@@ -1920,6 +1923,9 @@ impl<'pass> InlineContentPreparer<'pass> {
             return None;
         };
 
+        let is_set_upright =
+            |text: &[u16]| text_is_set_upright(text_context.writing_mode, text_context.text_orientation, text);
+
         // A possible line break doesn't end the shaping context. Keep compatible non-whitespace chunks together,
         // and retain their break offsets so that line fitting can reshape the text at a break it actually takes.
         let first_chunk = chunk;
@@ -1940,16 +1946,8 @@ impl<'pass> InlineContentPreparer<'pass> {
                 || next.font_index != chunk.font_index
                 || next.bidi_level != chunk.bidi_level
                 || next.start != chunk.start + chunk.length
-                || text_is_set_upright(
-                    text_context.writing_mode,
-                    text_context.text_orientation,
-                    ak::unicode_utils::code_point_at(text_context.text, chunk.start()),
-                )
-                || text_is_set_upright(
-                    text_context.writing_mode,
-                    text_context.text_orientation,
-                    ak::unicode_utils::code_point_at(text_context.text, next.start()),
-                )
+                || is_set_upright(&text_context.text[chunk.start()..])
+                || is_set_upright(&text_context.text[next.start()..])
             {
                 break;
             }
@@ -2021,14 +2019,6 @@ impl<'pass> InlineContentPreparer<'pass> {
         }
         let shaped_range = shaped_start..shaped_start + shaped_length;
         let mut shaped_text = &full_text[shaped_range.clone()];
-        let is_set_upright = |text: &[u16]| {
-            !text.is_empty()
-                && text_is_set_upright(
-                    text_context.writing_mode,
-                    text_context.text_orientation,
-                    ak::unicode_utils::code_point_at(text, 0),
-                )
-        };
         let shape_chunk = |text, range| {
             libgfx_rust::text_layout::shape_text_shared(
                 font,
@@ -2207,8 +2197,7 @@ impl<'pass> InlineContentPreparer<'pass> {
             flags |= PreparedItem::TAB_STOP;
             self.buffers.tab_stops.push(tab_stop);
         }
-        let font_index = self.buffers.index_of_font(font);
-        self.buffers.note_language(text_node, chunk_style.shaping_language);
+        let font_index = text_chunker::index_of_font(&mut self.buffers.fonts, std::borrow::Cow::Borrowed(font));
         Some(PreparedItem::text(
             text_node,
             chunk.start()..chunk.start() + chunk.length(),

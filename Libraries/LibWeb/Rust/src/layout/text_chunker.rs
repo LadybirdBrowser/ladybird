@@ -522,6 +522,18 @@ impl TextChunk {
     }
 }
 
+/// Where `font` is among the fonts of the text, adding it on first use.
+pub(super) fn index_of_font(fonts: &mut smallvec::SmallVec<[FontHandle; 1]>, font: Cow<'_, FontHandle>) -> u16 {
+    let index = match fonts.iter().rposition(|kept| *kept == *font) {
+        Some(index) => index,
+        None => {
+            fonts.push(font.into_owned());
+            fonts.len() - 1
+        }
+    };
+    u16::try_from(index).expect("a text is set in fewer than 65536 fonts")
+}
+
 /// Scratch space for one text node at a time. Only the prepared items survive paragraph preparation.
 #[derive(Default)]
 pub(super) struct ChunkedText {
@@ -1491,17 +1503,6 @@ impl<'text> TextChunker<'text> {
         *font == self.fonts[usize::from(font_index)]
     }
 
-    fn index_of_font(&mut self, font: Cow<'text, FontHandle>) -> u16 {
-        let index = match self.fonts.iter().rposition(|kept| *kept == *font) {
-            Some(index) => index,
-            None => {
-                self.fonts.push(font.into_owned());
-                self.fonts.len() - 1
-            }
-        };
-        u16::try_from(index).expect("a text is set in fewer than 65536 fonts")
-    }
-
     fn try_commit_chunk(
         &self,
         pending: &PendingChunk,
@@ -1543,7 +1544,7 @@ impl<'text> TextChunker<'text> {
             let expected_font = self.expected_font_for(first_code_point);
             let mut pending = PendingChunk {
                 start: self.current_index,
-                font_index: self.index_of_font(expected_font),
+                font_index: index_of_font(self.fonts, expected_font),
                 bidi_level: self.current_bidi_level(),
                 is_upright: self.current_code_point_is_upright(),
                 broken_on_tab: false,
@@ -1707,7 +1708,7 @@ impl<'text> TextChunker<'text> {
                         // Otherwise, commit the whitespace!
                         self.advance_to_next_chunk_boundary(pending.font_index);
                         let space_font = self.font_for_space(code_point);
-                        let space_font_index = self.index_of_font(space_font);
+                        let space_font_index = index_of_font(self.fonts, space_font);
                         if let Some(chunk) = self.try_commit_chunk(
                             &pending,
                             self.current_index,
