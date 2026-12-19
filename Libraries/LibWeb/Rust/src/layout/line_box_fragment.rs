@@ -275,18 +275,27 @@ impl LineBoxFragmentData {
         let inline_length = self.inline_length.to_double() as f32;
         let Some(glyph_data) = &mut self.glyphs else { return };
         let end = u32::try_from(end).expect("text offset fits a shaping cluster index");
-        let old: Vec<_> = glyph_data.glyphs.placed().collect();
-        if old.iter().all(|placed| placed.cluster_start < end) {
+        let mut glyphs = glyph_data.glyphs.placed().enumerate();
+        let Some((first_removed, first)) = glyphs.find(|(_, placed)| placed.cluster_start >= end) else {
+            return;
+        };
+        glyph_data.width = inline_length;
+        glyph_data.derived_placements_end = None;
+        // OPTIMIZATION: Trimming a left-to-right suffix moves no glyphs. Truncate in place so a run whose
+        //               placements follow from its advances still needs no placement per glyph.
+        if !first.is_rtl && glyphs.all(|(_, placed)| !placed.is_rtl && placed.cluster_start >= end) {
+            glyph_data.glyphs.truncate(first_removed);
             return;
         }
-        let removed_rtl: Vec<_> = old
-            .iter()
+        let removed_rtl: Vec<_> = glyph_data
+            .glyphs
+            .placed()
             .filter(|placed| placed.cluster_start >= end && placed.is_rtl)
             .map(|placed| (placed.x, placed.glyph.advance))
             .collect();
         let mut retained = libgfx_rust::text_layout::GlyphBuffer::default();
-        retained.reserve(old.len());
-        for placed in old.into_iter().filter(|placed| placed.cluster_start < end) {
+        retained.reserve(glyph_data.glyphs.len());
+        for placed in glyph_data.glyphs.placed().filter(|placed| placed.cluster_start < end) {
             let closed_up: f32 = removed_rtl
                 .iter()
                 .filter(|&&(x, _)| x < placed.x)
@@ -297,9 +306,7 @@ impl LineBoxFragmentData {
                 ..placed
             });
         }
-        glyph_data.width = inline_length;
         glyph_data.glyphs = retained;
-        glyph_data.derived_placements_end = None;
     }
 
     pub(crate) fn reshape_prefix_for_block_ellipsis(
