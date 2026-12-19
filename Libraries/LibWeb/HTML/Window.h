@@ -126,7 +126,6 @@ public:
     void set_name(Utf16View);
     void close();
     bool closed() const;
-    [[nodiscard]] GC::Ref<Location> location();
     GC::Ref<History> history() const;
     GC::Ref<Navigation> navigation();
     bool origin_agent_cluster() const;
@@ -232,7 +231,6 @@ private:
     HashMap<GC::Ref<Bindings::WrapperWorld>, GC::Ref<DOM::Event>> m_current_event_of_other_worlds;
 
     GC::Ptr<Navigator> m_navigator;
-    GC::Ptr<Location> m_location;
     DOM::RustFFI::CloseWatcherManagerField m_close_watcher_manager {};
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#window-navigation-api

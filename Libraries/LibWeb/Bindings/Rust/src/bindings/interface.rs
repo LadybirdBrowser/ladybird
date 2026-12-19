@@ -121,6 +121,9 @@ pub(crate) trait Wrappable {
     fn cpp_parent(&self) -> Option<NonNull<c_void>> {
         None
     }
+
+    /// The steps that set up a new wrapper after it has its unforgeable members.
+    fn initialize_wrapper(_vm: &Vm, _wrapper: Gc<Object>) {}
 }
 
 /// The value of the cell of an object of an interface: its implementation, and its wrapper in the main world.
@@ -323,7 +326,7 @@ pub(crate) fn this_object(
             return Ok((object, object.shape().realm()));
         }
     }
-    // NB: This runs after the check above, which no Window or Location object passes.
+    // NB: This runs after the check above, which no Window passes.
     perform_a_security_check(vm, this_value, identifier, check_type)?;
     vm.throw_completion(ErrorKind::TypeError, ErrorType::NotAnObjectOfType, &[&interface_name])
 }
@@ -645,6 +648,7 @@ fn create_wrapper<T: Interface>(vm: &Vm, realm: Gc<Realm>, object: Ref<T>) -> Gc
     if let Some(interface_name) = T::UNFORGEABLE_MEMBERS_INTERFACE {
         define_unforgeable_members(vm, realm, wrapper.upcast(), interface_name);
     }
+    T::initialize_wrapper(vm, wrapper.upcast());
     wrapper
 }
 

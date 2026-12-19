@@ -77,7 +77,6 @@ enum class GlobalScopeObject : u8 {
 enum class WindowCrossOriginValue : u8 {
     Window,
     Self,
-    Location,
     Closed,
     Frames,
     Length,
@@ -151,7 +150,7 @@ bool web_html_window_page_did_request_prompt(DOM::EventTarget*, FlatPtr message,
 bool web_html_window_find(DOM::EventTarget*, FlatPtr string);
 bool web_html_window_open(DOM::RustFFI::HookException*, DOM::EventTarget*, FlatPtr url, FlatPtr target, FlatPtr features, WindowProxy** result);
 WindowProxy* web_html_window_cross_origin_window_proxy(DOM::EventTarget*, RemoteWindow*, WindowCrossOriginValue);
-GC::Cell* web_html_window_cross_origin_location(DOM::EventTarget*, RemoteWindow*);
+Location* web_html_remote_window_location(RemoteWindow*);
 u32 web_html_window_cross_origin_number(DOM::EventTarget*, RemoteWindow*, WindowCrossOriginValue);
 void web_html_window_cross_origin_steps(DOM::EventTarget*, RemoteWindow*, WindowCrossOriginSteps);
 RemoteNavigable* web_html_remote_window_navigable(RemoteWindow*);
@@ -346,11 +345,9 @@ WindowProxy* web_html_window_cross_origin_window_proxy(DOM::EventTarget* target,
     return const_cast<WindowProxy*>(remote_window ? window_proxy(*remote_window).ptr() : window_proxy(as_window(target)).ptr());
 }
 
-GC::Cell* web_html_window_cross_origin_location(DOM::EventTarget* target, RemoteWindow* remote_window)
+Location* web_html_remote_window_location(RemoteWindow* remote_window)
 {
-    if (remote_window)
-        return remote_window->location().ptr();
-    return as_window(target).location().ptr();
+    return remote_window->location().ptr();
 }
 
 u32 web_html_window_cross_origin_number(DOM::EventTarget* target, RemoteWindow* remote_window, WindowCrossOriginValue which)

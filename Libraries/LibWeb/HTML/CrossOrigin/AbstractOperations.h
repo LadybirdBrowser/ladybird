@@ -21,7 +21,6 @@ decltype(auto) invoke_on_window(Window* window, RemoteWindow* remote_window, Cal
     return callback(*window);
 }
 
-bool is_platform_object_same_origin(Location const&);
 bool is_platform_object_same_origin(Window const&);
 bool is_platform_object_same_origin(RemoteWindow const&);
 

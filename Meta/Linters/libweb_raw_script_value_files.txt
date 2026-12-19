@@ -13,7 +13,6 @@ Libraries/LibWeb/Bindings/Rust/src/bindings/conversions.rs # the conversions of 
 Libraries/LibWeb/Bindings/Rust/src/bindings/custom_element_prototype.rs # weak prototypes of each realm, given only to it
 Libraries/LibWeb/Bindings/Rust/src/bindings/interface.rs # the wrapper mechanism
 Libraries/LibWeb/Bindings/Rust/src/bindings/intrinsics.rs # the intrinsics of each realm
-Libraries/LibWeb/Bindings/Rust/src/bindings/location.rs # the wrapper mechanism of Location
 Libraries/LibWeb/Bindings/Rust/src/bindings/mod.rs # the exception type of the bindings
 Libraries/LibWeb/Bindings/Rust/src/bindings/platform_object.rs # the property hooks of legacy platform objects
 Libraries/LibWeb/Bindings/Rust/src/bindings/promise.rs # the promise infrastructure

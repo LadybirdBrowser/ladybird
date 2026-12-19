@@ -218,7 +218,7 @@ unsafe fn realm_from_abi(realm: *mut c_void) -> Option<Gc<Realm>> {
     NonNull::new(realm).map(|realm| unsafe { Gc::from_non_null(realm.cast()) })
 }
 
-fn about_blank() -> Url {
+pub(crate) fn about_blank() -> Url {
     basic_parse("about:blank", BasicParseOptions::new()).expect("about:blank is a valid URL")
 }
 

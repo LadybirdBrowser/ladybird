@@ -46,6 +46,7 @@ use crate::html::animation_frame_callbacks;
 use crate::html::bar_prop::BarProp;
 use crate::html::exception_reporting::{OmitError, report_an_exception};
 use crate::html::external::External;
+use crate::html::location::Location;
 use crate::html::message_port::StructuredSerializeOptions;
 use crate::html::microtask_queue;
 use crate::html::mime_type_array::MimeTypeArray;
@@ -107,6 +108,8 @@ pub(crate) fn trusted_types(global_object: Gc<Object>) -> Ref<TrustedTypePolicyF
 /// once it created one.
 #[derive(Default, Trace)]
 pub(crate) struct GlobalScopeObjects {
+    /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-location
+    pub(crate) location: Cell<Option<Ref<Location>>>,
     /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-locationbar
     pub(crate) locationbar: Cell<Option<Ref<BarProp>>>,
     /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-menubar

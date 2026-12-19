@@ -61,7 +61,6 @@ pub(crate) mod key_input;
 pub(crate) mod label;
 pub(crate) mod legend;
 pub mod link;
-pub(crate) mod location;
 pub(crate) mod map;
 pub(crate) mod marquee;
 pub(crate) mod media;

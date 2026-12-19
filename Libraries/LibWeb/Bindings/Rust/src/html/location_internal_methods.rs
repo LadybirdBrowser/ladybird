@@ -7,27 +7,22 @@
 //! The internal methods of Location objects, https://html.spec.whatwg.org/multipage/nav-history-apis.html#location-internal-methods,
 //! as the hooks of the host class of their wrappers, and the steps that set a new Location object up.
 
-use core::ffi::c_void;
-
 use libjs_rust::api::{
     Gc, JSCompletion, JSGetCacheMetadata, JSHostObjectHooks, JSObject, JSPropertyDescriptor, JSPropertyKey,
     JSSetCacheMetadata, JSValue, JSValueSink, Must, Object, PropertyDescriptor, PropertyKey, PropertyLookupPhase,
     ThrowCompletionOr, Value, Vm, append_to_sink_of_hook, completion_into_abi, get_cache_metadata_lent_to_hook,
     lookup_phase_lent_to_hook, object_from_abi, property_descriptor_for_hook, property_descriptor_lent_to_hook,
-    property_key_lent_to_hook, set_cache_metadata_lent_to_hook, wrappable_of,
+    property_key_lent_to_hook, set_cache_metadata_lent_to_hook,
 };
 
+use crate::bindings::interface::implementation_of;
 use crate::bindings::platform_object::{ordinary_define_own_property_and_preserve_wrapper_if_needed, wrapper_and_vm};
 use crate::bindings::wrapper::web_bindings_preserve_identity_of_platform_object;
 use crate::html::cross_origin::{
     CrossOriginObject, cross_origin_get, cross_origin_get_own_property_helper, cross_origin_own_property_keys,
     cross_origin_property_fallback, cross_origin_security_error, cross_origin_set,
 };
-
-unsafe extern "C" {
-    /// IsPlatformObjectSameOrigin(O) for the Location object, given as its Bindings::Wrappable.
-    fn web_html_location_is_same_origin(location: *mut c_void) -> bool;
-}
+use crate::html::location::Location;
 
 /// The hooks of the host class of the wrappers of Location objects, which the generated bindings name.
 #[allow(non_upper_case_globals, reason = "the hooks keep the name that C++ gave them")]
@@ -53,9 +48,7 @@ pub(crate) static web_html_location_wrapper_hooks: JSHostObjectHooks = JSHostObj
 /// IsPlatformObjectSameOrigin(this).
 #[inline(always)]
 fn is_platform_object_same_origin(wrapper: Gc<Object>) -> bool {
-    let location = wrappable_of(&wrapper).expect("a wrapper of a Location holds the Location");
-    // SAFETY: The wrapper keeps the Location alive.
-    unsafe { web_html_location_is_same_origin(location.as_ptr()) }
+    implementation_of::<Location>(wrapper).is_platform_object_same_origin()
 }
 
 // 7.10.5.1 [[GetPrototypeOf]] ( ), https://html.spec.whatwg.org/multipage/history.html#location-getprototypeof
@@ -299,16 +292,10 @@ unsafe extern "C" fn own_property_keys(wrapper: *mut JSObject, keys: *mut JSValu
     completion_into_abi(Ok(()))
 }
 
-/// The steps that set up a new Location object, after its wrapper has its unforgeable attributes, which the bindings
+/// The steps that set up a new Location object, after its wrapper has its unforgeable members, which the bindings
 /// run as they create the wrapper.
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#the-location-interface
-///
-/// # Safety
-///
-/// `wrapper` must be the live wrapper of a Location object that was just created.
-pub(crate) unsafe fn initialize_location_object(wrapper: *mut JSObject) {
-    // SAFETY: Guaranteed by the caller.
-    let (wrapper, vm) = unsafe { wrapper_and_vm(wrapper) };
+pub(crate) fn initialize_location_object(vm: &Vm, wrapper: Gc<Object>) {
     let realm = wrapper.shape().realm();
 
     // 2. Let valueOf be location's relevant realm.[[Intrinsics]].[[%Object.prototype.valueOf%]].

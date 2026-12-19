@@ -119,6 +119,7 @@ struct FfiFileSystemRequest {
 void web_bindings_file_system_request(HTML::EnvironmentSettingsObject*, FfiFileSystemRequest const*, FfiFileSystemResponse*, void* ctx, void (*on_child_name)(void*, u8 const*, size_t));
 bool web_bindings_wrappable_is_service_worker_global_scope(Wrappable*);
 HTML::LocalNavigable* web_bindings_document_navigable(DOM::Document*);
+HTML::DOMStringList* web_bindings_document_ancestor_origins_list(DOM::Document*);
 HTML::Window* web_bindings_document_window(DOM::Document*);
 bool web_bindings_document_is_fully_active(DOM::Document*);
 bool web_bindings_document_is_allowed_to_use_feature(DOM::Document*, u8 feature);
@@ -320,6 +321,11 @@ bool web_bindings_wrappable_is_service_worker_global_scope(Wrappable* wrappable)
 HTML::LocalNavigable* web_bindings_document_navigable(DOM::Document* document)
 {
     return document->navigable().ptr();
+}
+
+HTML::DOMStringList* web_bindings_document_ancestor_origins_list(DOM::Document* document)
+{
+    return document->ancestor_origins_list().ptr();
 }
 
 HTML::Window* web_bindings_document_window(DOM::Document* document)
