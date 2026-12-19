@@ -426,7 +426,7 @@ impl<'a> Cv<'a> {
 #[cfg(test)]
 mod tests {
     use super::{Rows, Values};
-    use crate::css::css_tokenizer::{ParserTokenKind, TokenizerInput, tokenize_for_parser};
+    use crate::css::css_tokenizer::{ParserTokenKind, TokenizerInput, filter_code_points, tokenize_for_parser};
     use crate::css::parser::component_value::{ComponentKind, ComponentValue, consume_a_list_of_component_values};
     use std::fmt::Write;
 
@@ -535,6 +535,14 @@ mod tests {
             "",
             " ",
             "a",
+            "inline-FLEX",
+            "x2_y",
+            "a234567890123456",
+            "a2345678901234567",
+            "12px",
+            "--name",
+            "a\\62 c",
+            "a\0b",
             " a ",
             "a b",
             "a/**/b",
@@ -566,10 +574,17 @@ mod tests {
                     TokenizerInput::Latin1(source.as_bytes())
                 };
                 let values = crate::css::parser::value_parser::component_values_from_source(input).unwrap();
+                assert_eq!(values.len(), old.len());
+                for (value, original) in values.iter().zip(&old) {
+                    assert_eq!(value.start_position, original.start_position);
+                    assert_eq!(value.end_position, original.end_position);
+                }
                 let mut without_source = String::new();
                 old_shape(&values, &mut without_source);
                 assert_eq!(without_source, expected, "{source:?} without source, wide: {wide}");
 
+                let filtered = filter_code_points(input);
+                let input = filtered.as_input();
                 let mut rows = Rows::default();
                 rows.fill_from(input).unwrap();
                 let mut actual = String::new();

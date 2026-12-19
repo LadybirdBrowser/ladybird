@@ -809,20 +809,19 @@ impl DeclarationBlockBuilder {
         }
     }
 
-    // https://drafts.csswg.org/cssom/#set-a-css-declaration
-    fn set_declaration(&mut self, declaration: DeclaredProperty) -> bool {
+    /// Sets a CSS declaration, returning the declaration written, if any.
+    /// https://drafts.csswg.org/cssom/#set-a-css-declaration
+    fn set_declaration(&mut self, declaration: DeclaredProperty, target: Option<usize>) -> Option<&DeclaredProperty> {
         // NB: This follows the suggested algorithm at https://drafts.csswg.org/cssom/#example-a40690cb.
         // 1. If property is a case-sensitive match for a property name of a CSS declaration in declarations, follow these substeps:
-        if let Some(index) = self
-            .properties
-            .iter()
-            .position(|property| property.property_id == declaration.property_id)
-        {
+        if let Some(index) = target {
             // 1. Let target declaration be such CSS declaration.
             let target_declaration = &self.properties[index];
             // 2. Let needs append be false.
             let mut needs_append = false;
-            if let Some(group) = property_logical_group(declaration.property_id) {
+            if index + 1 < self.properties.len()
+                && let Some(group) = property_logical_group(declaration.property_id)
+            {
                 let is_logical = property_is_logical_alias_including_shorthands(declaration.property_id);
                 // 3. For each declaration in declarations after target declaration:
                 for property in &self.properties[index + 1..] {
@@ -849,13 +848,13 @@ impl DeclarationBlockBuilder {
                     || target_declaration.important != declaration.important;
                 // 4. If needs update is false, then return false.
                 if !needs_update {
-                    return false;
+                    return None;
                 }
                 // 5. Set target declaration’s value to component value list.
                 // 6. If important flag is set, then set target declaration’s important flag, otherwise unset it.
                 self.properties[index] = declaration;
                 // 7. Return true.
-                return true;
+                return Some(&self.properties[index]);
             }
             // 5. Otherwise, remove target declaration from declarations.
             self.properties.remove(index);
@@ -871,11 +870,11 @@ impl DeclarationBlockBuilder {
                 .position(|property| shorthand_has_leaf_longhand(declaration.property_id, property.property_id))
                 .unwrap_or(self.properties.len());
             self.properties.insert(position, declaration);
+            Some(&self.properties[position])
         } else {
             self.properties.push(declaration);
+            self.properties.last()
         }
-        // 3. Return true
-        true
     }
 }
 
@@ -979,45 +978,40 @@ impl MutableDeclarationBlock {
         }
     }
 
+    fn property_index(&self, property_id: u16) -> Option<usize> {
+        if !Self::has_bit(&self.present_properties, property_id) {
+            return None;
+        }
+        self.builder
+            .properties
+            .iter()
+            .position(|property| property.property_id == property_id)
+    }
+
     fn set_declaration(&mut self, declaration: DeclaredProperty) -> bool {
         let property_id = declaration.property_id;
-        if !Self::has_bit(&self.present_properties, property_id) {
-            Self::set_bit(&mut self.present_properties, property_id);
-            self.note_added_declaration(property_id, &declaration.value);
-            if property_is_shorthand(property_id) {
-                self.has_shorthand = true;
-                let position = self
-                    .builder
-                    .properties
-                    .iter()
-                    .position(|property| shorthand_has_leaf_longhand(property_id, property.property_id))
-                    .unwrap_or(self.builder.properties.len());
-                self.builder.properties.insert(position, declaration);
-            } else {
-                self.builder.properties.push(declaration);
-            }
-            return true;
+        let target = self.property_index(property_id);
+        let Some(changed) = self.builder.set_declaration(declaration, target) else {
+            return false;
+        };
+
+        Self::set_bit(&mut self.present_properties, property_id);
+        if property_is_shorthand(property_id) {
+            self.has_shorthand = true;
         }
-        let declares_transition =
-            !self.declares_transitions && crate::css::property_metadata::property_defines_a_css_transition(property_id);
-        let new_reads_attributes = crate::css::style::value_reads_attributes(&declaration.value);
-        let updated = self.builder.set_declaration(declaration);
-        if updated {
-            if property_is_shorthand(property_id) {
-                self.has_shorthand = true;
-            }
-            self.declares_transitions |= declares_transition;
-            if new_reads_attributes {
-                self.reads_attributes = true;
-            } else if self.reads_attributes {
-                self.reads_attributes = self
-                    .builder
-                    .properties
-                    .iter()
-                    .any(|property| crate::css::style::value_reads_attributes(&property.value));
-            }
+        if !self.declares_transitions && crate::css::property_metadata::property_defines_a_css_transition(property_id) {
+            self.declares_transitions = true;
         }
-        updated
+        if !self.reads_attributes {
+            self.reads_attributes = crate::css::style::value_reads_attributes(&changed.value);
+        } else if target.is_some() {
+            self.reads_attributes = self
+                .builder
+                .properties
+                .iter()
+                .any(|property| crate::css::style::value_reads_attributes(&property.value));
+        }
+        true
     }
 
     fn append_declaration(&mut self, declaration: DeclaredProperty) {
@@ -1049,15 +1043,7 @@ impl MutableDeclarationBlock {
     }
 
     fn remove_property(&mut self, property_id: u16) -> bool {
-        if !Self::has_bit(&self.present_properties, property_id) {
-            return false;
-        }
-        let Some(index) = self
-            .builder
-            .properties
-            .iter()
-            .position(|property| property.property_id == property_id)
-        else {
+        let Some(index) = self.property_index(property_id) else {
             return false;
         };
         let removed = self.builder.properties.remove(index);

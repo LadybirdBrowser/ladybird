@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div></div>
+<script>
+    test(() => {
+        const element = document.querySelector("div");
+        const style = element.style;
+        const observer = new MutationObserver(() => {});
+        observer.observe(element, { attributeFilter: ["style"] });
+
+        function check() {
+            const count = observer.takeRecords().length;
+            const margin = getComputedStyle(element).marginLeft;
+            println(Array.from(style).join(", ") + " -> " + margin + " (" + count + ")");
+        }
+
+        style.marginInlineStart = "12px";
+        style.marginLeft = "30px";
+        check();
+        style.marginInlineStart = "12px";
+        check();
+        style.marginInlineStart = "12px";
+        check();
+        style.marginLeft = "30px";
+        check();
+        style.setProperty("margin-left", "30px", "important");
+        check();
+        style.setProperty("margin-left", "30px", "important");
+        check();
+        style.removeProperty("margin-left");
+        check();
+    });
+</script>

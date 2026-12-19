@@ -6763,7 +6763,11 @@ pub(crate) fn parse_css_value(context: &ParseContext, property_id: u16, values: 
 pub(crate) fn component_values_from_source<'a>(
     source: impl Into<TokenizerInput<'a>>,
 ) -> Result<smallvec::SmallVec<[ComponentValue; 8]>, ()> {
-    consume_a_small_list_of_component_values(filter_code_points(source.into()).tokens_without_source())
+    let source = source.into();
+    if let Some(name) = source.short_identifier() {
+        return Ok(smallvec::smallvec![ComponentValue::identifier(name)]);
+    }
+    consume_a_small_list_of_component_values(filter_code_points(source).tokens_without_source())
 }
 
 /// The result category returned through the value-parser FFI.

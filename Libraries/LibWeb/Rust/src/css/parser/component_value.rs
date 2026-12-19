@@ -116,6 +116,20 @@ pub(crate) struct ComponentValue {
 }
 
 impl ComponentValue {
+    /// An identifier spanning a whole ASCII input. As in tokens_without_source(), retain
+    /// the positions but no copy of the source.
+    pub(crate) fn identifier(name: ParserString) -> Self {
+        let column = name.as_ref().len() as u32;
+        Self {
+            kind: ComponentKind::Token(ParserTokenKind::Ident(name)),
+            original_source_text: ParserSource::Empty,
+            opening_source_length: 0,
+            closing_source_length: 0,
+            start_position: SourcePosition::default(),
+            end_position: SourcePosition { line: 0, column },
+        }
+    }
+
     /// Copies the value's text out of the sheet's source and token storage, for a value that outlives its parse.
     /// Otherwise the value keeps the text of the whole sheet alive.
     pub(crate) fn detach(&mut self, detacher: &mut TextDetacher) {
