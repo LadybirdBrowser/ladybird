@@ -196,6 +196,10 @@ TEST_CASE(a_check_result_follows_from_the_newest_release_for_the_system)
 
     EXPECT_EQ(WebView::update_check_result_for(newest, "2026.46.10"sv).kind, Kind::UpToDate);
 
+    result = WebView::update_check_result_for(newest, "2026.47.0"sv);
+    EXPECT_EQ(result.kind, Kind::NewerThanReleases);
+    EXPECT_EQ(result.update->version, "2026.46.10"sv);
+
     EXPECT_EQ(WebView::update_check_result_for({}, "2026.46.10"sv).kind, Kind::NoReleaseForSystem);
     EXPECT_EQ(WebView::update_check_result_for(newest, "1.0-dev"sv).kind, Kind::UpToDate);
 }

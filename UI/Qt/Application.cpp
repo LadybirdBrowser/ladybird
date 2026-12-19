@@ -2754,6 +2754,10 @@ void Application::display_update_check_result(WebView::UpdateCheckResult::Kind k
         withdraw_update_offer();
         window_for_result().toolbar().show_update_check_result_popover(BROWSER_NAME " is up to date", qformatted("You're on {}, the newest version.", current_version), {});
         return;
+    case WebView::UpdateCheckResult::Kind::NewerThanReleases:
+        withdraw_update_offer();
+        show_result_with_downloads("Your " BROWSER_NAME " is newer than the latest release", qformatted("You're on {}, and the latest release is {}. You may want to install the latest release instead.", current_version, version.value_or({})));
+        return;
     case WebView::UpdateCheckResult::Kind::NoReleaseForSystem:
         withdraw_update_offer();
         show_result_with_downloads("No release of " BROWSER_NAME " for your system", qformatted("You're on {}. The downloads page may have another version that works on your system.", current_version));
