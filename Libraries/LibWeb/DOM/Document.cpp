@@ -5335,7 +5335,7 @@ bool Document::anything_is_delaying_the_load_event() const
         return true;
 
     // NB: The containers of a remote navigable's descendants live in its process.
-    for (auto* container : HTML::NavigableContainer::all_instances()) {
+    for (auto container : HTML::NavigableContainer::all_instances()) {
         if (&container->document() != this || !container->is_connected() || !container->content_navigable())
             continue;
         if (container->currently_delays_the_load_event())
@@ -5631,7 +5631,7 @@ Vector<GC::Root<HTML::Navigable>> Document::document_tree_child_navigables()
     //     1. If navigableContainer's content navigable is null, then continue.
     //     2. Append navigableContainer's content navigable to navigables.
     // OPTIMIZATION: Iterate all navigable containers to avoid a full tree traversal.
-    for (auto* container : HTML::NavigableContainer::all_instances()) {
+    for (auto container : HTML::NavigableContainer::all_instances()) {
         auto content_navigable = container->content_navigable();
         if (!content_navigable || !is_ancestor_of(*container))
             continue;
@@ -5787,7 +5787,7 @@ void Document::destroy()
     m_document_core.editing_flags &= ~RustFFI::DOCUMENT_EDITING_HAS_BROWSING_CONTEXT;
 
     // Not in the spec:
-    for (auto& navigable_container : HTML::NavigableContainer::all_instances()) {
+    for (auto navigable_container : HTML::NavigableContainer::all_instances()) {
         if (&navigable_container->document() == this && navigable_container->content_navigable()) {
             auto& child_navigable = *navigable_container->content_navigable();
             // The document's nested histories are kept for a later traversal back to it.

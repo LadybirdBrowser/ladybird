@@ -8,6 +8,7 @@
 
 #include <AK/Utf16String.h>
 #include <LibCompositing/Types.h>
+#include <LibGC/RootVector.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/HTML/HTMLElement.h>
 #include <LibWebCommon/HTML/InitialInsertion.h>
@@ -15,23 +16,19 @@
 
 namespace Web::HTML {
 
+// NB: libweb_rust keeps the state of a navigable container, see Rust/src/html/navigable_container.rs.
 class WEB_API NavigableContainer : public HTMLElement {
     WEB_NON_IDL_WRAPPABLE(NavigableContainer, HTMLElement);
+    friend struct DOM::RustElementObjectHooks;
 
 public:
-    virtual ~NavigableContainer() override;
+    static GC::RootVector<GC::Ref<NavigableContainer>> all_instances();
 
-    static HashTable<NavigableContainer*>& all_instances();
+    // https://html.spec.whatwg.org/multipage/document-sequences.html#content-navigable
+    GC::Ptr<Navigable> content_navigable();
+    GC::Ptr<Navigable const> content_navigable() const;
 
-    GC::Ptr<Navigable> content_navigable() { return m_content_navigable; }
-    GC::Ptr<Navigable const> content_navigable() const { return m_content_navigable; }
-
-    DOM::Document const* content_document() const;
     DOM::Document const* content_document_without_origin_check() const;
-
-    HTML::WindowProxy* content_window();
-
-    DOM::Document const* get_svg_document() const;
 
     void destroy_the_child_navigable();
     static void continue_destroying_the_child_navigable(Navigable&);
@@ -48,7 +45,7 @@ public:
     bool currently_delays_the_load_event() const;
 
     ReplicatedContainerState replicated_container_state();
-    bool suppresses_viewport_scrolling() const { return m_suppresses_viewport_scrolling; }
+    bool suppresses_viewport_scrolling() const;
 
     // https://w3c.github.io/webappsec-permissions-policy/#algo-process-policy-attributes
     PermissionsPolicy::PolicyDirective process_permissions_policy_attributes() const;
@@ -60,12 +57,13 @@ public:
     // in the viewport of the local root, and tells that navigable the part of it the top-level viewport shows. Both
     // are reported whenever they change.
     void report_content_navigable_viewport_rect(Layout::BegunRead const& read);
-    bool stats_displayed() const { return m_reported_stats_displayed.value_or(false); }
+    bool stats_displayed() const;
 
 protected:
+    explicit NavigableContainer(DOM::VtableProbe);
     explicit NavigableContainer(DOM::RustMadePrefix);
+    virtual ~NavigableContainer() override;
 
-    virtual void visit_edges(Cell::Visitor&) override;
     virtual void attribute_changed(Utf16FlyString const&, Optional<Utf16String> const&, Optional<Utf16String> const&, Optional<Utf16FlyString> const&) override;
 
     // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#shared-attribute-processing-steps-for-iframe-and-frame-elements
@@ -76,32 +74,15 @@ protected:
 
     void create_new_child_navigable();
 
-    // https://html.spec.whatwg.org/multipage/document-sequences.html#content-navigable
-    GC::Ptr<Navigable> m_content_navigable { nullptr };
-
     void set_potentially_delays_the_load_event(bool value);
-
-    virtual void finalize() override;
 
 private:
     static void finish_destroying_the_child_navigable(Navigable&);
 
+    void set_content_navigable(GC::Ptr<Navigable>);
+
     void report_stats_displayed(bool);
-    Optional<bool> m_reported_stats_displayed;
-
-    bool m_suppresses_viewport_scrolling { false };
-    bool m_potentially_delays_the_load_event { true };
-    bool m_content_navigable_may_be_restored { false };
-
-    struct ReportedContentNavigableViewport {
-        DevicePixelRect rect;
-        DevicePixelRect intersection;
-        bool operator==(ReportedContentNavigableViewport const&) const = default;
-    };
-    Optional<ReportedContentNavigableViewport> m_reported_content_navigable_viewport;
-
     void report_used_color_scheme(CSS::PreferredColorScheme);
-    CSS::PreferredColorScheme m_used_color_scheme { CSS::PreferredColorScheme::Light };
 };
 
 }

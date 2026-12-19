@@ -15,13 +15,13 @@ use libjs_rust::api::{Gc, Realm, Value, Vm};
 use libweb_rust::dom::bindings::{self as dom_bindings, CollectionNames, FormNamedItem, NamedElement};
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::NodeClassId;
+use libweb_rust::html::navigable_container::active_window_proxy_of_content_navigable;
 
 use crate::bindings::conversions::{ToJs, window_proxy_in_realm};
 use crate::bindings::dom_node::{DomNode, wrap_node};
 use crate::bindings::world::{BrandedCallContext, with_call_context};
 use crate::dom::html_collection::HTMLCollection;
 use crate::dom::node::node_of;
-use crate::html::navigable_container::{NavigableContainerSteps, navigable_container_steps};
 use crate::html::radio_node_list::RadioNodeList;
 
 unsafe extern "C" {
@@ -109,10 +109,8 @@ pub(crate) fn document_named_item_value(realm: Gc<Realm>, document: &NodeCell, n
             // SAFETY: The element is live.
             let class_id = unsafe { dom_bindings::node_class_id_of_wrappable(NonNull::from(element).cast()) };
             if class_id.is_a(NodeClassId::HTMLIFrameElement)
-                && !navigable_container_steps(&iframe, NavigableContainerSteps::ContentNavigable).is_null()
+                && let Some(window_proxy) = active_window_proxy_of_content_navigable(cx, iframe.cell())
             {
-                let window_proxy =
-                    navigable_container_steps(&iframe, NavigableContainerSteps::ContentNavigableActiveWindowProxy);
                 return window_proxy_value(cx, window_proxy, Value::NULL);
             }
         }

@@ -72,6 +72,7 @@ use crate::html::link;
 use crate::html::map;
 use crate::html::marquee;
 use crate::html::meta;
+use crate::html::navigable_container;
 use crate::html::option;
 use crate::html::output;
 use crate::html::presentational_hints as html;
@@ -455,6 +456,12 @@ impl ElementSteps {
         }
     }
 
+    /// These steps, with those that every class of navigable containers has.
+    const fn as_navigable_container(self) -> Self {
+        self.with_creation_steps(navigable_container::creation_steps)
+            .with_finalizer(navigable_container::finalize)
+    }
+
     /// These steps, for the elements of a class whose state is `payload`.
     const fn with_payload(self, payload: &'static PayloadClass) -> Self {
         Self {
@@ -795,17 +802,24 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
             .with_children_changed_steps(title::children_changed_steps),
     ),
     (NodeClassId::HTMLUListElement, html::ULIST),
-    (NodeClassId::NavigableContainer, ElementSteps::NONE),
-    (NodeClassId::HTMLEmbedElement, html::EMBED),
+    (
+        NodeClassId::NavigableContainer,
+        ElementSteps::NONE.as_navigable_container(),
+    ),
+    (NodeClassId::HTMLEmbedElement, html::EMBED.as_navigable_container()),
     (
         NodeClassId::HTMLFrameElement,
-        ElementSteps::NONE.with_box_kind(BoxKindStep::Of(box_kinds::frame)),
+        ElementSteps::NONE
+            .as_navigable_container()
+            .with_box_kind(BoxKindStep::Of(box_kinds::frame)),
     ),
     (
         NodeClassId::HTMLIFrameElement,
-        html::IFRAME.with_box_kind(BoxKindStep::Is(ElementBoxKind::NavigableContainerViewport)),
+        html::IFRAME
+            .as_navigable_container()
+            .with_box_kind(BoxKindStep::Is(ElementBoxKind::NavigableContainerViewport)),
     ),
-    (NodeClassId::HTMLObjectElement, html::OBJECT),
+    (NodeClassId::HTMLObjectElement, html::OBJECT.as_navigable_container()),
     (NodeClassId::MathMLElement, mathml::MATHML_ELEMENT),
     (
         NodeClassId::MathMLAnchorElement,

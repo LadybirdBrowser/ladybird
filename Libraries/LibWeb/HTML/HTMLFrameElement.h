@@ -14,10 +14,9 @@ namespace Web::HTML {
 // NOTE: This element is marked as obsolete, but is still listed as required by the specification.
 class WEB_API HTMLFrameElement final : public NavigableContainer {
     WEB_WRAPPABLE(HTMLFrameElement, NavigableContainer);
+    friend struct DOM::RustElementObjectHooks;
 
 public:
-    virtual ~HTMLFrameElement() override;
-
     // ^EventTarget
     // https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
     // NB: A navigable container is a focusable area, as for iframe elements.
@@ -27,7 +26,8 @@ public:
     }
 
 private:
-    explicit HTMLFrameElement(DOM::RustMadePrefix);
+    explicit HTMLFrameElement(DOM::VtableProbe);
+    virtual ~HTMLFrameElement() override;
 
     // ^DOM::Element
     virtual void post_connection() override;
