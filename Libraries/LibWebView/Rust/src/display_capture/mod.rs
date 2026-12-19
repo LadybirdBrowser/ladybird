@@ -8,21 +8,23 @@
 //!
 //! A renderer asks for a display on behalf of one of its documents. Hub refuses a document whose permissions policy,
 //! context or tab keeps it from capturing, and any request while a selection is under way anywhere in the browser, as
-//! the picker of the system is one piece of system UI. Otherwise the user selects a source in one of two ways, which the
-//! request names: the renderer's ScreenCaptureServer asks the user in the system's picker, or the UI asks the user to
-//! choose in the browser's own picker over the tab, and Hub hands the server what was chosen, which the server takes as
-//! a selection. The server knows nothing of a request while the user chooses. The user's choice in either picker is the
-//! consent: Hub keeps no permission and shows no prompt of its own. A selected source becomes a session, which the
-//! renderer is granted by number, while Hub alone learns what the source is called.
+//! the picker of the system is one piece of system UI. Otherwise the user selects a source in one of two ways, which
+//! the request names: the renderer's ScreenCaptureServer asks the user in the system's picker, or the browser has the
+//! user choose, in its own picker over the tab or, on Linux, in the dialog of the desktop's ScreenCast portal, and Hub
+//! hands the server what was chosen, which the server takes as a selection. The server knows nothing of a request while
+//! the user chooses. The user's choice in any picker is the consent: Hub keeps no permission and shows no prompt of its
+//! own. A selected source becomes a session, which the renderer is granted by number, while Hub alone learns what the
+//! source is called.
 //!
-//! Hub ends a session when its document goes away, its page or its tab closes, the user stops it, or the renderer says
-//! that a capture it was granted did not start, and forgets it once the server says that it ended, or once the server
-//! is gone. A selection that Hub gives up on is cancelled, and its request is answered only when the server answers the
-//! selection, so that no other selection starts while the picker may still be up. A choice that Hub gives up on is
-//! withdrawn from the UI and its request answered at once: an answer of the UI that crosses the withdrawal names a
-//! session that Hub no longer knows. What Hub keeps for the server's sake along with a chosen source, such as the
-//! capture item that only Hub can make on Windows, is not kept here: the machine says when it may be released, which
-//! is once it forgets the session.
+//! Hub ends a session when its document goes away, its page or its tab closes, the user stops it, the system takes its
+//! source back, or the renderer says that a capture it was granted did not start, and forgets it once the server says
+//! that it ended, or once the server is gone. A selection that Hub gives up on is cancelled, and its request is
+//! answered only when the server answers the selection, so that no other selection starts while the picker may still be
+//! up. A choice that Hub gives up on is withdrawn and its request answered at once: an answer that crosses the
+//! withdrawal names a session that Hub no longer knows. What Hub keeps for the server's sake along with a chosen
+//! source, such as the capture item that only Hub can make on Windows, or the session of the portal that keeps the
+//! source shared on Linux, is not kept here: the machine says when it may be released, which is once it forgets the
+//! session.
 //!
 //! This is a state machine without I/O: what happens goes in, and the commands for the servers and the answers for the
 //! renderers come out, in the order they are to be carried out.
@@ -80,24 +82,34 @@ pub enum SelectionFailure {
     Failed,
 }
 
+/// Why the browser had the user choose no source, other than that the user cancelled the choice.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChoiceFailure {
+    /// The desktop has no way to share a source of a kind that the request offers.
+    NotAvailable,
+    Failed,
+}
+
 /// Who has the user select a source.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SourcePicker {
     /// The renderer's ScreenCaptureServer, in the system's picker.
     Server,
-    /// The browser, in its own picker, whose choice Hub hands the server.
+    /// The browser, in its own picker or through the desktop's portal, whose choice Hub hands the server.
     Browser,
 }
 
-/// What the user chose in the browser's picker, as the UI says.
+/// What the user chose in the browser's picker, as the UI says, or through the desktop's portal.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Choice {
     pub kind: SurfaceKind,
-    /// The platform's handle of the source, such as that of a window, which the server is handed. A synthetic source
-    /// is no source of the platform, and has none.
+    /// The platform's handle of the source, such as that of a window, or the node of PipeWire that the portal named,
+    /// which the server is handed. A synthetic source is no source of the platform, and has none.
     pub native_handle: Option<u64>,
     /// What the source is called, such as the title of a window, which Hub cuts to MAX_LABEL_BYTES.
     pub label: String,
+    /// Whether the frames of the source show the cursor, where the choice settled that, as the desktop's portal does.
+    pub shows_cursor: Option<bool>,
 }
 
 /// The longest label that a server is handed, in bytes, as ScreenCapture::ChosenSource allows.
@@ -158,8 +170,9 @@ pub enum Command {
         renderer: u64,
         session: u64,
     },
-    /// Has the UI ask the user to choose a source for the session in the browser's picker, over the tab. The picker
-    /// tells the user which document asks, which may be one that the tab's own document embeds.
+    /// Has the user choose a source for the session, in the browser's picker over the tab, or through the desktop's
+    /// portal, which settles with the choice whether the frames show the cursor. The picker tells the user which
+    /// document asks, which may be one that the tab's own document embeds.
     RequestChoice {
         tab: u64,
         session: u64,
@@ -167,8 +180,9 @@ pub enum Command {
         page: u64,
         document: DocumentId,
         surface_kinds: SurfaceKinds,
+        show_cursor: bool,
     },
-    /// Closes the browser's picker for the session, which the UI may have answered already.
+    /// Closes the browser's picker or the portal's dialog for the session, which may have been answered already.
     WithdrawChoice {
         tab: u64,
         session: u64,
@@ -211,7 +225,7 @@ pub enum Command {
 
 #[derive(Debug)]
 enum SessionState {
-    /// The UI shows the browser's picker, and the server knows nothing of the session yet.
+    /// The user chooses in the browser's picker or the portal's dialog, and the server knows nothing of the session yet.
     Choosing {
         surface_kinds: SurfaceKinds,
     },
@@ -235,7 +249,7 @@ struct Session {
     state: SessionState,
     /// The kind of source that the user chose and the server was handed, which Hub may keep something for.
     chosen_kind: Option<SurfaceKind>,
-    /// Whether the frames show the cursor, which is as the page wants.
+    /// Whether the frames show the cursor: as the page wants, unless the user's choice settled it otherwise.
     shows_cursor: bool,
 }
 
@@ -312,6 +326,7 @@ impl DisplayCapture {
                     page: request.page,
                     document: document.id,
                     surface_kinds: request.surface_kinds,
+                    show_cursor: request.show_cursor,
                 },
             ),
         };
@@ -331,8 +346,8 @@ impl DisplayCapture {
         Ok(vec![command])
     }
 
-    /// The UI says what the user chose in the browser's picker of the tab. What it says of a session whose picker Hub
-    /// withdrew, or that it never asked the tab about, changes nothing.
+    /// The UI says what the user chose in the browser's picker of the tab, or the desktop's portal does. What is said of
+    /// a session whose choice Hub withdrew, or that it never asked the tab about, changes nothing.
     pub fn choice_made(&mut self, tab: u64, session_id: u64, choice: Choice) -> Vec<Command> {
         let Some((session, surface_kinds)) = self.choosing_session_of(tab, session_id) else {
             return Vec::new();
@@ -348,6 +363,7 @@ impl DisplayCapture {
         }
         session.state = SessionState::Selecting { given_up_with: None };
         session.chosen_kind = Some(choice.kind);
+        session.shows_cursor = choice.shows_cursor.unwrap_or(session.shows_cursor);
         let mut label = choice.label;
         if label.len() > MAX_LABEL_BYTES {
             label.truncate(label.floor_char_boundary(MAX_LABEL_BYTES));
@@ -363,10 +379,24 @@ impl DisplayCapture {
 
     /// The user cancelled the browser's picker of the tab.
     pub fn choice_cancelled(&mut self, tab: u64, session_id: u64) -> Vec<Command> {
+        self.deny_choice(tab, session_id, Denial::CancelledByUser)
+    }
+
+    /// The browser could not have the user choose a source for the session of the tab, as when the desktop's portal has
+    /// no way to share one.
+    pub fn choice_failed(&mut self, tab: u64, session_id: u64, failure: ChoiceFailure) -> Vec<Command> {
+        let denial = match failure {
+            ChoiceFailure::NotAvailable => Denial::NotAvailable,
+            ChoiceFailure::Failed => Denial::Failed,
+        };
+        self.deny_choice(tab, session_id, denial)
+    }
+
+    fn deny_choice(&mut self, tab: u64, session_id: u64, denial: Denial) -> Vec<Command> {
         let Some((session, _)) = self.choosing_session_of(tab, session_id) else {
             return Vec::new();
         };
-        let command = session.denied_with(Denial::CancelledByUser);
+        let command = session.denied_with(denial);
         self.sessions.remove(&session_id);
         vec![command]
     }
@@ -462,23 +492,30 @@ impl DisplayCapture {
 
     /// The document went away, as when its navigable navigated to another one or was removed.
     pub fn document_gone(&mut self, document: DocumentId) -> Vec<Command> {
-        self.end_sessions_where(|session| session.document == document, Denial::Failed)
+        self.end_sessions_where(|_, session| session.document == document, Denial::Failed)
     }
 
     pub fn page_closed(&mut self, renderer: u64, page: u64) -> Vec<Command> {
         self.end_sessions_where(
-            |session| session.renderer == renderer && session.page == page,
+            |_, session| session.renderer == renderer && session.page == page,
             Denial::Failed,
         )
     }
 
     pub fn tab_closed(&mut self, tab: u64) -> Vec<Command> {
-        self.end_sessions_where(|session| session.tab == tab, Denial::Failed)
+        self.end_sessions_where(|_, session| session.tab == tab, Denial::Failed)
     }
 
     /// The user stops what the tab shares, and the selection or choice it waits for.
     pub fn stop(&mut self, tab: u64) -> Vec<Command> {
-        self.end_sessions_where(|session| session.tab == tab, Denial::CancelledByUser)
+        self.end_sessions_where(|_, session| session.tab == tab, Denial::CancelledByUser)
+    }
+
+    /// The system took back the source that the user chose for the session, as when the user stopped sharing it in the
+    /// desktop's own controls, or the source went away. Hub ends that session as it ends one that the user stops, and a
+    /// request that the server has yet to answer is denied as failed.
+    pub fn source_taken_back(&mut self, session_id: u64) -> Vec<Command> {
+        self.end_sessions_where(|id, _| id == session_id, Denial::Failed)
     }
 
     /// The renderer's server is gone, with every session it had, and Hub has no word of them to wait for. A choice, which
@@ -567,11 +604,11 @@ impl DisplayCapture {
         }
     }
 
-    fn end_sessions_where(&mut self, ends: impl Fn(&Session) -> bool, denial: Denial) -> Vec<Command> {
+    fn end_sessions_where(&mut self, ends: impl Fn(u64, &Session) -> bool, denial: Denial) -> Vec<Command> {
         let mut commands = Vec::new();
         let mut tabs_that_changed = Vec::new();
         let mut choices_given_up = Vec::new();
-        for (id, session) in self.sessions.iter_mut().filter(|(_, session)| ends(session)) {
+        for (id, session) in self.sessions.iter_mut().filter(|(id, session)| ends(**id, session)) {
             let is_live = matches!(session.state, SessionState::Live(_));
             if matches!(session.state, SessionState::Choosing { .. }) {
                 choices_given_up.push(*id);

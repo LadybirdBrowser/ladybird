@@ -14,8 +14,8 @@ use crate::rust_panic::abort_on_panic;
 
 use super::chosen_sources::ChosenSources;
 use super::{
-    AskingDocument, Choice, Command, Denial, DisplayCapture, DocumentId, Request, SelectionFailure, Source,
-    SourcePicker, SurfaceKind, SurfaceKinds,
+    AskingDocument, Choice, ChoiceFailure, Command, Denial, DisplayCapture, DocumentId, Request, SelectionFailure,
+    Source, SourcePicker, SurfaceKind, SurfaceKinds,
 };
 
 #[repr(u8)]
@@ -87,6 +87,22 @@ impl From<FfiDisplayCaptureSelectionFailure> for SelectionFailure {
 
 #[repr(u8)]
 #[derive(Clone, Copy)]
+pub enum FfiDisplayCaptureChoiceFailure {
+    NotAvailable,
+    Failed,
+}
+
+impl From<FfiDisplayCaptureChoiceFailure> for ChoiceFailure {
+    fn from(failure: FfiDisplayCaptureChoiceFailure) -> Self {
+        match failure {
+            FfiDisplayCaptureChoiceFailure::NotAvailable => Self::NotAvailable,
+            FfiDisplayCaptureChoiceFailure::Failed => Self::Failed,
+        }
+    }
+}
+
+#[repr(u8)]
+#[derive(Clone, Copy)]
 pub enum FfiDisplayCaptureSourcePicker {
     Server,
     Browser,
@@ -137,6 +153,8 @@ pub enum FfiDisplayCaptureEventKind {
     ServerGone,
     ChoiceMade,
     ChoiceCancelled,
+    ChoiceFailed,
+    SourceTakenBack,
 }
 
 /// What happened, see the function of display_capture::DisplayCapture that its kind is named after, with the fields
@@ -156,6 +174,10 @@ pub struct FfiDisplayCaptureEvent {
     /// Whether the choice names a source of the platform, which a synthetic source is not.
     pub has_native_handle: bool,
     pub native_handle: u64,
+    /// Whether the choice settled whether the frames of its source show the cursor, as the desktop's portal does.
+    pub settles_cursor: bool,
+    pub shows_cursor: bool,
+    pub choice_failure: FfiDisplayCaptureChoiceFailure,
 }
 
 #[repr(u8)]
@@ -188,7 +210,7 @@ pub struct FfiDisplayCaptureCommand {
     pub document_local_id: u64,
     pub offer_monitors: bool,
     pub offer_windows: bool,
-    /// Whether the frames that a grant gives show the cursor.
+    /// Whether the page wants the cursor in the frames, or for a grant, whether the frames show it.
     pub show_cursor: bool,
     pub surface_kind: FfiDisplayCaptureSurfaceKind,
     pub denial: FfiDisplayCaptureDenial,
@@ -244,6 +266,7 @@ impl FfiDisplayCaptureCommand {
                 page,
                 document,
                 surface_kinds,
+                show_cursor,
             } => Self {
                 tab,
                 session,
@@ -253,6 +276,7 @@ impl FfiDisplayCaptureCommand {
                 document_local_id: document.local_id,
                 offer_monitors: surface_kinds.monitors,
                 offer_windows: surface_kinds.windows,
+                show_cursor,
                 ..Self::new(Kind::RequestChoice)
             },
             Command::WithdrawChoice { tab, session } => Self {
@@ -464,9 +488,12 @@ pub unsafe extern "C" fn display_capture_handle_event(
                     kind: event.surface_kind.into(),
                     native_handle: event.has_native_handle.then_some(event.native_handle),
                     label: label(),
+                    shows_cursor: event.settles_cursor.then_some(event.shows_cursor),
                 },
             ),
             Kind::ChoiceCancelled => machine.choice_cancelled(event.tab, event.session),
+            Kind::ChoiceFailed => machine.choice_failed(event.tab, event.session, event.choice_failure.into()),
+            Kind::SourceTakenBack => machine.source_taken_back(event.session),
         };
         // SAFETY: The caller says so.
         unsafe { display_capture.report(commands, ctx, on_command) };
