@@ -2330,19 +2330,12 @@ public:
         as<Element>(*element).schedule_list_item_renumber_for_list_owner();
     }
 
-    // NB: The parser's insertions leave the list numbering alone, see RustFFI::InsertionKind::Parser.
-    static void schedule_list_item_renumbering(ReadonlySpan<GC::Ref<Node>> nodes)
+    static void schedule_list_item_renumbering(Node* inserted_list_item)
     {
-        // AD-HOC: An inserted list item can renumber the list-item counter for its list owner's whole list.
-        //         Appending to a forward counter does not change any existing counter value.
-        for (auto& inserted_node : nodes) {
-            if (inserted_node->is_html_li_element()) {
-                auto& list_item = static_cast<Element&>(*inserted_node);
-                if (!final_direct_list_item_does_not_renumber_existing_content(list_item))
-                    list_item.schedule_list_item_renumber_for_list_owner();
-                break;
-            }
-        }
+        // Appending to a forward counter does not change any existing counter value.
+        auto& list_item = as<Element>(*inserted_list_item);
+        if (!final_direct_list_item_does_not_renumber_existing_content(list_item))
+            list_item.schedule_list_item_renumber_for_list_owner();
     }
 
     // https://dom.spec.whatwg.org/#concept-node-remove

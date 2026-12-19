@@ -296,8 +296,10 @@ fn insert_nodes<I: Inserter>(
 
     // NB: Only an inserted li element can make the insertion renumber a list. The parser's insertions leave the list
     //     numbering alone, see InsertionKind::Parser.
-    if I::KIND == InsertionKind::Dom && nodes.iter().any(|&node| is_li(node)) {
-        hooks::schedule_list_item_renumbering(main_thread, nodes);
+    if I::KIND == InsertionKind::Dom
+        && let Some(item) = nodes.iter().copied().find(|&node| is_li(node))
+    {
+        hooks::schedule_list_item_renumbering(main_thread, item);
     }
 
     bump_dom_tree_version(main_thread, parent);
