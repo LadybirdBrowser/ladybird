@@ -262,6 +262,8 @@ public:
         // container without it needing to reallocate. Our definition of "capacity" is the number of
         // buckets we can store, but we reallocate earlier because of `grow_at_load_factor_percent`.
         // This calculates the required internal capacity to store `capacity` number of values.
+        if (Checked<size_t>::multiplication_would_overflow(capacity, 100))
+            return Error::from_errno(ENOMEM);
         size_t required_capacity = (capacity * 100 / grow_at_load_factor_percent) + 1;
         if (required_capacity <= this->capacity())
             return {};
@@ -622,19 +624,35 @@ private:
         return const_cast<HashTable*>(this)->end_bucket();
     }
 
+    static BucketType* allocate_buckets(size_t count)
+    {
+        if constexpr (alignof(BucketType) <= alignof(max_align_t))
+            return static_cast<BucketType*>(kcalloc(HeapPartition::HashTable, count, sizeof(BucketType)));
+
+        // Buckets contain aligned storage for T, which may need extended alignment.
+        auto* buckets = kmalloc_aligned(HeapPartition::HashTable, size_in_bytes(count), alignof(BucketType));
+        if (buckets)
+            __builtin_memset(buckets, 0, size_in_bytes(count));
+        return static_cast<BucketType*>(buckets);
+    }
+
     ErrorOr<void> try_rehash(size_t new_capacity)
     {
-        new_capacity = AK::exp2<size_t>(AK::ceil_log2(max(new_capacity, capacity() + 1)));
+        // Check the rounded bucket count before shifting or calculating its size in bytes.
+        auto exponent = AK::ceil_log2(max(new_capacity, capacity() + 1));
+        if (exponent > AK::log2(SIZE_MAX / sizeof(BucketType)))
+            return Error::from_errno(ENOMEM);
+        new_capacity = AK::exp2(exponent);
         VERIFY(new_capacity >= size());
 
         auto* old_buckets = m_buckets;
         Iterator old_iter = begin();
 
-        auto* new_buckets = kcalloc(1, size_in_bytes(new_capacity));
+        auto* new_buckets = allocate_buckets(new_capacity);
         if (!new_buckets)
             return Error::from_errno(ENOMEM);
 
-        m_buckets = static_cast<BucketType*>(new_buckets);
+        m_buckets = new_buckets;
         m_mask = new_capacity - 1;
 
         if constexpr (IsOrdered)
