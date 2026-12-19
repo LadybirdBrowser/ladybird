@@ -8,10 +8,9 @@
 //! document's computation inputs, and the job answers with the reactions the host applies, which the host keeps until
 //! it ends the transaction.
 
-use super::StyleEngine;
 use super::bridge::{
     FfiCustomFunctionEntry, FfiDocumentStyleComputationInputs, FfiHostHandle, FfiStyleSheetResourceContextEntry,
-    FfiStyleUpdateOutput, run_style_update,
+    StyleUpdateOutput, run_style_update,
 };
 use super::tree::StyleNodeID;
 use crate::css::custom_properties::{CustomPropertyRegistry, retain_custom_property_registry};
@@ -20,7 +19,7 @@ use crate::css::rule::CompiledFunction;
 use crate::css::style_compute::FfiLengthResolutionContext;
 use crate::painting::ffi::FfiFlightBlocker;
 use crate::painting::recording_slot::FlightLicense;
-use crate::render_state::{BegunRead, DocumentHost, FrameJob, TaskBoundary, fly};
+use crate::render_state::{BegunRead, DocumentHost, FrameJob, RenderState, TaskBoundary, fly};
 use std::sync::Arc;
 
 /// Takes the pending style update under `root`, with the document computation inputs the host sealed for it.
@@ -191,65 +190,27 @@ unsafe fn lent_bytes<'a>(bytes: FfiHostHandle, length: usize) -> &'a [u8] {
     unsafe { lent_values(bytes.as_pointer().cast::<u8>(), length) }
 }
 
-/// What a style job answers: the reactions of the transaction, owned, which the host keeps until it ends the
-/// transaction.
+/// The host keeps this answer until it finishes applying the style update.
 pub(crate) struct StyleJobAnswer {
-    output: FfiStyleUpdateOutput,
-    /// The transition steps the transaction decided beside the rows that owe them, by element, which the host's steps
-    /// read rather than ask.
+    reclaimed_style_atoms: Vec<super::atoms::ReclaimedStyleAtom>,
+    /// Transition steps already computed by the engine, sorted by element.
     decided_transition_steps: Box<[crate::css::transition::DecidedTransitionStep]>,
-    /// What the main thread does to take the transaction's style installation, until it takes it.
+    /// Record swaps and effects that still need to run on the main thread.
     installation_for_host: super::pipeline::install::StyleInstallation,
-    /// What the render side installed of the style rows in the boxes of their elements itself, which the host adopts
-    /// as it installs the rows, without publishing them again.
+    /// The host adopts these updates without publishing the same records again.
     styled_rows: crate::layout::StyledRows,
-    /// The styles installed for every element and pseudo-element once the transaction installed its rows.
-    installed_styles: super::computed::InstalledStyles,
 }
 
 impl StyleJobAnswer {
-    /// The styles installed for every element and pseudo-element once the transaction installed its rows: the records
-    /// the rows install, and those of every element the transaction left as it was.
-    pub(crate) fn installed_styles(&self) -> &super::computed::InstalledStyles {
-        &self.installed_styles
-    }
-
-    /// The rows the transaction answered.
-    pub(crate) fn rows(&self) -> &[super::bridge::FfiStyleDelta] {
-        self.output.answers()
-    }
-
     /// The atoms the engine reclaimed as it took the transaction.
     pub(crate) fn reclaimed_style_atoms(&self) -> &[super::atoms::ReclaimedStyleAtom] {
-        self.output.reclaimed_style_atoms()
+        &self.reclaimed_style_atoms
     }
 
-    /// Takes what the main thread does to take the transaction's style installation.
     pub(crate) fn take_installation(&mut self) -> super::pipeline::install::StyleInstallation {
         self.installation_for_host.take_for_the_host()
     }
 
-    /// Install the style rows in their boxes and leave the host the effects
-    /// that still need work after the installation.
-    pub(crate) fn install_in_boxes(
-        &mut self,
-        arena: &mut crate::layout::LayoutNodeArena,
-        host_calls: crate::layout::tree_mutation::HostCalls<'_>,
-    ) {
-        debug_assert!(
-            self.styled_rows.pinned_records.is_empty() && self.styled_rows.elements.is_empty(),
-            "the render side installs a transaction once"
-        );
-        self.styled_rows = arena.install_styles(
-            host_calls,
-            self.output.answers(),
-            &mut self.installation_for_host.effects,
-        );
-        self.installation_for_host.keep_effects_with_host_work();
-    }
-
-    /// Whether the render side installed `style_record`, the style record of the element `node`, in its boxes, and
-    /// those of its pseudo-elements, with the relayout and repaint the move asks for.
     pub(crate) fn render_state_installed(&self, node: StyleNodeID, style_record: u64) -> bool {
         let elements = &self.styled_rows.elements;
         elements
@@ -283,21 +244,22 @@ impl StyleJobAnswer {
 }
 
 impl StyleJob {
-    /// Runs the job on `engine`, the engine of the document it was sent for.
-    pub(crate) fn run(self, engine: &mut StyleEngine) -> StyleJobAnswer {
-        // What an installation the host never took, as one a flush threw away made, has the main thread do is not this
-        // transaction's.
+    /// Run the job and install its styles in the layout arena.
+    pub(crate) fn run(self, state: &mut RenderState) -> StyleJobAnswer {
+        let engine = state.engine_mut();
+        // A discarded flush can leave records pinned for an installation the host never took.
         for record in engine.take_installation().pinned_records {
             engine.unpin_layout_style_record(record);
         }
         engine.defer_atom_sweep(self.flies);
         // SAFETY: The sealed inputs name only what they own, and live until the transaction has taken them in.
-        let output = unsafe { run_style_update(engine, self.root, self.computation_inputs.inputs) };
+        let StyleUpdateOutput {
+            rows,
+            reclaimed_style_atoms,
+        } = unsafe { run_style_update(engine, self.root, self.computation_inputs.inputs) };
         engine.defer_atom_sweep(false);
-        // The host's transition step for a row that owes one asks how the row's move starts the element's transitions,
-        // which the transaction answers beside the row where nothing but the engine's records decides it.
-        let mut decided_transition_steps: Vec<_> = output
-            .answers()
+        // Decide transitions here when the old and new records provide all the inputs.
+        let mut decided_transition_steps: Vec<_> = rows
             .iter()
             .filter(|row| row.owes_a_transition_step)
             .filter_map(|row| crate::css::transition::DecidedTransitionStep::of_row(&mut *engine, row))
@@ -315,18 +277,20 @@ impl StyleJob {
         decided_transition_steps.sort_unstable_by_key(crate::css::transition::DecidedTransitionStep::node);
         // The render side knows what it publishes: the host swaps the installation's records in without echoing them.
         installation_for_host.note_held_by_the_host(engine);
-        let installed_styles = engine.computed_group_sets.publish_installed_styles();
-        let answer = StyleJobAnswer {
-            output,
+        if engine.process_style.verifies_reads {
+            let installed_styles = engine.computed_group_sets.publish_installed_styles();
+            verify_installed_styles(&installed_styles, &engine.computed_group_sets, &rows);
+        }
+        // The layout boxes are the last readers of the rows. Only the effects and
+        // the records the host will apply need to travel with the answer.
+        let styled_rows = state.install_styles(&rows, &mut installation_for_host.effects);
+        installation_for_host.keep_effects_with_host_work();
+        StyleJobAnswer {
+            reclaimed_style_atoms,
             decided_transition_steps: decided_transition_steps.into_boxed_slice(),
             installation_for_host,
-            styled_rows: Default::default(),
-            installed_styles,
-        };
-        if engine.process_style.verifies_reads {
-            verify_installed_styles(answer.installed_styles(), &engine.computed_group_sets, answer.rows());
+            styled_rows,
         }
-        answer
     }
 }
 
@@ -390,9 +354,7 @@ pub unsafe extern "C" fn style_engine_run_style_update(
         for record in pinned {
             engine.unpin_layout_style_record(record);
         }
-        let mut answer = job.run(engine);
-        state.install_styles(&mut answer);
-        answer
+        job.run(state)
     });
     host.keep_style_update(answer);
 }

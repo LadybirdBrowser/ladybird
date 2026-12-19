@@ -522,7 +522,7 @@ impl StyleEngine {
         // SAFETY: Guaranteed by the caller.
         let output = unsafe { super::bridge::run_style_update(self, root, inputs) };
         self.defer_atom_sweep(false);
-        let mut rows = output.answers().to_vec();
+        let mut rows = output.rows;
         self.answer_hover_row_damage(&mut rows);
         // The host runs the transition step of an element that runs transitions as it installs a record that moves it,
         // whatever the row owes: a step toward a style that declares none still ends them. So does the render owner,
@@ -543,7 +543,7 @@ impl StyleEngine {
             }
         }
         let mut installable =
-            output.reclaimed_style_atoms().is_empty() && rows.iter().all(|row| self.hover_row_refusal(row).is_none());
+            output.reclaimed_style_atoms.is_empty() && rows.iter().all(|row| self.hover_row_refusal(row).is_none());
         let mut refusal = None;
         // A scroll container that snaps snaps again as the content the host lays out moves, which the render owner
         // leaves to the host.
