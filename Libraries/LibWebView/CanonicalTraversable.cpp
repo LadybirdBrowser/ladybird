@@ -1037,17 +1037,15 @@ bool CanonicalTraversable::update_session_history_entry_persisted_state(Canonica
     return true;
 }
 
-bool CanonicalTraversable::update_session_history_entry_document_state_navigable_target_name(CanonicalNavigable& navigable, Web::HTML::SessionHistoryEntryIdentity const& entry_identity, Utf16String navigable_target_name)
+void CanonicalTraversable::set_navigable_target_name(CanonicalNavigable& navigable, Web::HTML::CrossProcessId document_id, Utf16String name)
 {
-    auto entry = session_history_entry_named(navigable, entry_identity);
-    if (!entry)
-        return false;
-    entry->document_state->navigable_target_name = move(navigable_target_name);
-    // The navigable's target name is its active entry's document state's.
-    if (entry->document_state == navigable.active_session_history_entry()->document_state)
-        navigable.send_replicated_state();
+    if (navigable.active_document().id() != document_id)
+        return;
+
+    // A currententrychange handler can set window.name before the new entry has reached the Hub.
+    navigable.active_session_history_entry()->document_state->navigable_target_name = move(name);
+    navigable.send_replicated_state();
     session_history_changed();
-    return true;
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#reload

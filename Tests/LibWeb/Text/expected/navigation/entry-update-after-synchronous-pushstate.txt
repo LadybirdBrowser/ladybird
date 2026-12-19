@@ -1,4 +1,8 @@
 scroll restoration after update: manual
-target name after update: updated-name
+target name after update: set-after-push
 scroll restoration after traversal round trip: manual
-target name after traversal round trip: updated-name
+target name after traversal round trip: set-after-push
+scroll restoration after update: manual
+target name after update: set-in-currententrychange
+scroll restoration after traversal round trip: manual
+target name after traversal round trip: set-in-currententrychange
