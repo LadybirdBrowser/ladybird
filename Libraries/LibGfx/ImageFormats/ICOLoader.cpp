@@ -62,7 +62,7 @@ ErrorOr<NonnullRefPtr<Bitmap>> ICOImageDecoderPlugin::decode_image()
         auto png_decoder = TRY(PNGImageDecoderPlugin::create(image));
         return TRY(png_decoder->frame(0)).image;
     }
-    auto bmp_decoder = TRY(BMPImageDecoderPlugin::create_as_included_in_ico({}, image));
+    auto bmp_decoder = TRY(BMPImageDecoderPlugin::create_as_included_in_ico({}, image, m_context->info.height));
     return TRY(bmp_decoder->frame(0)).image;
 }
 
