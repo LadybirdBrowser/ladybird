@@ -45,7 +45,6 @@ public:
     // All elements that extend NavigableContainer "potentially delay the load event".
     // (embed, frame, iframe, and object)
     // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#potentially-delays-the-load-event
-    bool currently_delays_the_load_event() const;
 
     ReplicatedContainerState replicated_container_state();
     bool suppresses_viewport_scrolling() const;

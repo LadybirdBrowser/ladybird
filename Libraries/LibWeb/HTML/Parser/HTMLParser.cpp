@@ -177,7 +177,6 @@ void HTMLParser::abort(UpdateReadiness update_readiness)
 // The Document operations of "the end", which Rust/src/html/the_end.rs runs in the order the spec gives.
 enum class TheEndQuery : u8 {
     IsFullyActive,
-    AnythingIsDelayingTheLoadEvent,
     ForceLoadAtTop,
     HasPendingTextDirectives,
     PendingTextDirectiveScrollAllowed,
@@ -261,8 +260,6 @@ bool web_html_the_end_query(DOM::Document& document, TheEndQuery query)
     switch (query) {
     case TheEndQuery::IsFullyActive:
         return document.is_fully_active();
-    case TheEndQuery::AnythingIsDelayingTheLoadEvent:
-        return document.anything_is_delaying_the_load_event();
     case TheEndQuery::ForceLoadAtTop:
         return document.policy_container()->force_load_at_top;
     case TheEndQuery::HasPendingTextDirectives:

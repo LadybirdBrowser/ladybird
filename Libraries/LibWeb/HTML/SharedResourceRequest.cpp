@@ -11,7 +11,6 @@
 #include <LibGfx/DecodedImageFrame.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/DOM/DocumentLoadEventDelayer.h>
 #include <LibWeb/Fetch/Fetching/Fetching.h>
 #include <LibWeb/Fetch/Infrastructure/FetchAlgorithms.h>
 #include <LibWeb/Fetch/Infrastructure/FetchController.h>
@@ -46,8 +45,6 @@ void web_rust_shared_resource_request_did_load(SharedResourceRequest*, DecodedIm
 void web_rust_shared_resource_request_did_fail(SharedResourceRequest*);
 void web_rust_shared_resource_request_did_stop(SharedResourceRequest*);
 
-DOM::DocumentLoadEventDelayer* web_html_shared_resource_request_create_load_event_delayer(DOM::Document&);
-void web_html_shared_resource_request_destroy_load_event_delayer(DOM::DocumentLoadEventDelayer*);
 void web_html_shared_resource_request_destroy_resource(SharedResourceRequest::Resource*);
 void web_html_shared_resource_request_end_rendering_pending_operation(GC::Cell const*);
 void web_html_shared_resource_request_remove_from_document(DOM::Document&, SharedResourceRequest const*);
@@ -314,16 +311,6 @@ void SharedResourceRequest::response_body_fetch_was_stopped()
 void SharedResourceRequest::handle_stopped_fetch()
 {
     web_rust_shared_resource_request_did_stop(this);
-}
-
-DOM::DocumentLoadEventDelayer* web_html_shared_resource_request_create_load_event_delayer(DOM::Document& document)
-{
-    return new DOM::DocumentLoadEventDelayer(document);
-}
-
-void web_html_shared_resource_request_destroy_load_event_delayer(DOM::DocumentLoadEventDelayer* delayer)
-{
-    delete delayer;
 }
 
 void web_html_shared_resource_request_destroy_resource(SharedResourceRequest::Resource* resource)

@@ -27,10 +27,10 @@ use super::navigable_container::{
 };
 use super::object;
 use super::presentational_hints::{attribute, has_attribute};
-use super::script::DocumentLoadEventDelayer;
 use crate::css::style::bridge::ElementBoxKind;
 use crate::css::style::element_facts::{ELEMENT_FACTS_BOX_KIND, record_element_facts};
 use crate::dom::dispatch::{LOAD, fire_an_event};
+use crate::dom::document_load_event_delayer::DocumentLoadEventDelayer;
 use crate::dom::element::{Element, as_element};
 use crate::dom::element_objects::{PayloadClass, RustPayload, payload_class};
 use crate::dom::hooks::{self, IsSubtreeRoot};

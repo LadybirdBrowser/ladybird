@@ -17,6 +17,7 @@ use liburl_rust::url::ExcludeFragment;
 
 use crate::dom::dispatch::{ERROR, LOAD, fire_an_event};
 use crate::dom::document::is_temporary_document_for_fragment_parsing;
+use crate::dom::document_load_event_delayer::DocumentLoadEventDelayer;
 use crate::dom::element::as_element;
 use crate::dom::hooks::{self, ImageRequestStep};
 use crate::dom::node::NodeCell;
@@ -25,7 +26,6 @@ use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
 use crate::html::hyperlink::{href_or_xlink_href_value, svg_href_after_change};
 use crate::html::image_provider::{ElementImage, shared_resource_request_for_url};
-use crate::html::script::DocumentLoadEventDelayer;
 use crate::stage::MainThread;
 use crate::svg::use_element::{ensure_svg_image_state, svg_image_state};
 

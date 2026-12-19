@@ -33,6 +33,7 @@ use crate::dom::element::as_element;
 use crate::dom::hooks;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
+use crate::dom::node_core::DocumentLifecycleFlag;
 use crate::dom::node_ref::{NodeRef, RawNodeRef, RawNullableNodeRef};
 use crate::dom::rare_extras::{ensure_rare_extras, rare_extras};
 use crate::dom::trace::WrappableMember;
@@ -59,8 +60,6 @@ unsafe extern "C" {
     /// Performs the URL and history update steps given the active document of the content navigable of `container` and
     /// `url`, a URL::FFI::RustUrl, for the creation of the navigable.
     fn web_html_navigable_container_perform_url_and_history_update_steps(container: RawNodeRef, url: *const c_void);
-    /// Whether the active document of the content navigable of `container` is there and not completely loaded.
-    fn web_html_navigable_container_active_document_is_still_loading(container: RawNodeRef) -> bool;
     fn web_html_navigable_container_navigate(container: RawNodeRef, navigation: &IFrameOrFrameNavigation);
     fn web_html_navigable_container_create_new_child_navigable(container: RawNodeRef);
     fn web_html_navigable_container_destroy_the_child_navigable(container: RawNodeRef);
@@ -184,6 +183,11 @@ pub(crate) fn finalize(container: NodeRef) {
     NAVIGABLE_CONTAINERS.with_borrow_mut(|containers| containers.remove(&container));
 }
 
+/// Whether `predicate`, which must neither make nor collect a navigable container, holds for any navigable container.
+pub(crate) fn any_navigable_container(predicate: impl Fn(NodeRef) -> bool) -> bool {
+    NAVIGABLE_CONTAINERS.with_borrow(|containers| containers.iter().any(|&container| predicate(container)))
+}
+
 /// Calls `on_container` with `context` and each navigable container, which must neither make nor collect one.
 ///
 /// # Safety
@@ -294,8 +298,12 @@ pub(super) fn navigate_an_iframe_or_frame(
     //         document may have parsed and run scripts but not yet fired its load event; forcing "replace" in that case
     //         would incorrectly discard the history entry.
     if initial_insertion == InitialInsertion::Yes
-        // SAFETY: The container is live.
-        && unsafe { web_html_navigable_container_active_document_is_still_loading(container) }
+        // NB: A newly inserted element's content navigable was created in this process.
+        && active_document_of_content_navigable(container).is_some_and(|document| {
+            !document
+                .document_core()
+                .has_lifecycle_flag(DocumentLifecycleFlag::IsCompletelyLoaded)
+        })
     {
         replaces_history = true;
     }
@@ -655,14 +663,7 @@ pub unsafe extern "C" fn rust_html_navigable_container_take_content_navigable_ma
 }
 
 /// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#potentially-delays-the-load-event
-///
-/// # Safety
-///
-/// As for [`rust_html_navigable_container_content_navigable`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_navigable_container_currently_delays_the_load_event(container: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (_, container) = unsafe { main_thread_and_node(container) };
+pub(crate) fn currently_delays_the_load_event(container: NodeRef) -> bool {
     let Some(state) = state(container) else {
         return false;
     };

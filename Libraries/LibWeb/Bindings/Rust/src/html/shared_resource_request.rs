@@ -16,6 +16,7 @@ use core::ptr::NonNull;
 
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, ForeignCellSlot, Gc, GcRefCell, Trace, Visitor, Vm};
 
+use libweb_rust::dom::document_load_event_delayer::DocumentLoadEventDelayer;
 use libweb_rust::html::decoded_image::{SHARED_RESOURCE_REQUEST_FACTS_OFFSET, SHARED_RESOURCE_REQUEST_FACTS_SIZE};
 
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
@@ -23,10 +24,6 @@ use crate::bindings::promise::OnceSteps;
 use crate::streams::cpp::CppSteps;
 
 unsafe extern "C" {
-    /// A new DOM::DocumentLoadEventDelayer, which delays the load event of the document until it is destroyed.
-    fn web_html_shared_resource_request_create_load_event_delayer(document: *mut c_void) -> NonNull<c_void>;
-    /// Destroys a DOM::DocumentLoadEventDelayer that web_html_shared_resource_request_create_load_event_delayer() made.
-    fn web_html_shared_resource_request_destroy_load_event_delayer(delayer: NonNull<c_void>);
     /// Destroys the HTML::SharedResourceRequest::Resource that a request was created with.
     fn web_html_shared_resource_request_destroy_resource(resource: NonNull<c_void>);
     /// Ends the rendering pending operation of the request, if it has one.
@@ -99,23 +96,6 @@ struct Callbacks {
     on_stop: Option<FetchSteps>,
 }
 
-/// A DOM::DocumentLoadEventDelayer that delays the load event of the document of a request while the request has it.
-struct LoadEventDelayer(NonNull<c_void>);
-
-impl LoadEventDelayer {
-    fn new(document: &CppCell) -> Self {
-        // SAFETY: The document is live.
-        Self(unsafe { web_html_shared_resource_request_create_load_event_delayer(document.as_ptr()) })
-    }
-}
-
-impl Drop for LoadEventDelayer {
-    fn drop(&mut self) {
-        // SAFETY: The delayer is one that LibWeb made, which nothing else destroys.
-        unsafe { web_html_shared_resource_request_destroy_load_event_delayer(self.0) };
-    }
-}
-
 #[repr(C)]
 pub(crate) struct SharedResourceRequest {
     // NB: The first field, at SHARED_RESOURCE_REQUEST_FACTS_OFFSET, so that C++ reads it.
@@ -128,7 +108,7 @@ pub(crate) struct SharedResourceRequest {
     /// Released as the request is destroyed, after the collector cleared the weak pointer of the delayer to its
     /// document if the document died with the request. While the request is in the shared resource requests of
     /// its document, the document keeps it alive, so the document may be finalized already as the request is.
-    load_event_delayer: core::cell::RefCell<Option<LoadEventDelayer>>,
+    load_event_delayer: core::cell::RefCell<Option<DocumentLoadEventDelayer>>,
 }
 
 // SAFETY: Visits every cell that the request keeps alive: its image data, its document, its fetch controller and the
@@ -192,7 +172,10 @@ impl SharedResourceRequest {
     fn delay_load_event(&self) {
         let mut delayer = self.load_event_delayer.borrow_mut();
         if delayer.is_none() {
-            *delayer = Some(LoadEventDelayer::new(&self.facts.document));
+            // SAFETY: The request keeps its document alive.
+            let load_event_delayer =
+                unsafe { DocumentLoadEventDelayer::for_document_cell(self.facts.document.non_null().cast()) };
+            *delayer = Some(load_event_delayer);
         }
     }
 

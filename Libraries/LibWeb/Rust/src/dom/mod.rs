@@ -20,6 +20,7 @@ pub mod cssom_view;
 pub mod direct_getters;
 pub mod dispatch;
 pub mod document;
+pub mod document_load_event_delayer;
 #[cfg(not(test))]
 pub mod document_loading;
 pub mod editability;

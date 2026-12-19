@@ -31,6 +31,7 @@ use crate::dom::clone::Cloning;
 use crate::dom::dispatch::ERROR;
 use crate::dom::dispatch::LOAD;
 use crate::dom::dispatch::fire_an_event;
+use crate::dom::document_load_event_delayer::DocumentLoadEventDelayer;
 use crate::dom::element::as_element;
 use crate::dom::element_objects::PayloadClass;
 use crate::dom::element_objects::RustPayload;
@@ -154,11 +155,7 @@ unsafe extern "C" {
     fn web_dom_document_encoding_or_default(document: NonNull<NodeCell>) -> usize;
     /// Has `document` see whether its parser or "the end" of its parser can go on, now that a script is ready or a style
     /// sheet no longer blocks scripts.
-    pub(super) fn web_dom_document_schedule_html_parser_end_check(document: NonNull<NodeCell>);
-    /// Delays the load event of `document` until web_dom_document_stop_delaying_the_load_event() takes over what this
-    /// returns.
-    fn web_dom_document_delay_the_load_event(document: NonNull<NodeCell>) -> NonNull<c_void>;
-    fn web_dom_document_stop_delaying_the_load_event(delayer: NonNull<c_void>);
+    pub(crate) fn web_dom_document_schedule_html_parser_end_check(document: NonNull<NodeCell>);
 }
 
 /// The type of a script element, or null.
@@ -203,24 +200,6 @@ enum StepsToRunWhenTheResultIsReady {
     ExecuteInOrderAsSoonAsPossible,
     /// Set the ready to be parser-executed flag of the element.
     SetReadyToBeParserExecuted,
-}
-
-/// What delays the load event of a document for as long as it lives.
-/// https://html.spec.whatwg.org/multipage/parsing.html#delay-the-load-event
-pub(crate) struct DocumentLoadEventDelayer(NonNull<c_void>);
-
-impl DocumentLoadEventDelayer {
-    pub(crate) fn new(document: NodeRef) -> Self {
-        // SAFETY: The document is live.
-        Self(unsafe { web_dom_document_delay_the_load_event(document.cell().into()) })
-    }
-}
-
-impl Drop for DocumentLoadEventDelayer {
-    fn drop(&mut self) {
-        // SAFETY: The delayer is live, and nothing uses it after this.
-        unsafe { web_dom_document_stop_delaying_the_load_event(self.0) };
-    }
 }
 
 /// The state of a script element.
@@ -2003,5 +1982,5 @@ pub(crate) fn cloning_steps(
 #[cfg(test)]
 mod ffi_test_stubs {
     #[unsafe(no_mangle)]
-    extern "C" fn web_dom_document_stop_delaying_the_load_event(_delayer: std::ptr::NonNull<std::ffi::c_void>) {}
+    extern "C" fn web_dom_document_schedule_html_parser_end_check(_document: std::ptr::NonNull<super::NodeCell>) {}
 }
