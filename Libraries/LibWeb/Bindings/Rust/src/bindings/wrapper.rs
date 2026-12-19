@@ -111,16 +111,13 @@ unsafe extern "C" {
 /// `wrappable` must be the start of the cell of a live Bindings::Wrappable, and `realm` a live realm of LibWeb.
 #[inline(always)]
 pub(crate) unsafe fn wrap_wrappable_in_realm(vm: &Vm, realm: Gc<Realm>, wrappable: NonNull<c_void>) -> Gc<Object> {
-    // SAFETY: Guaranteed by the caller, and the weak reference holds a live wrapper.
-    let main_world_wrapper = unsafe {
-        dom_bindings::wrappable_main_world_wrapper(wrappable).map(|wrapper| Gc::<Object>::from_non_null(wrapper.cast()))
-    };
-    if let Some(wrapper) = main_world_wrapper {
-        // NB: A wrapper in the main world is in a realm of the main world, so a call in the wrapper's own realm needs
-        //     no look at the world of the call's realm.
-        if wrapper.shape().realm() == realm || wrapper_world_of(vm, realm).is_main_world() {
-            return wrapper;
-        }
+    // SAFETY: Guaranteed by the caller.
+    let main_world_wrapper = unsafe { main_world_wrapper(wrappable) };
+    // A wrapper in this realm belongs to its world. Otherwise find_or_create_wrapper checks which world it is.
+    if let Some(wrapper) = main_world_wrapper
+        && wrapper.shape().realm() == realm
+    {
+        return wrapper;
     }
     // SAFETY: Guaranteed by the caller.
     unsafe { find_or_create_wrapper(vm, realm, wrappable, main_world_wrapper) }
@@ -367,6 +364,11 @@ pub(crate) fn wrapper_is_preserved(vm: &Vm, wrapper: Gc<Object>) -> bool {
 ///
 /// `wrappable` must be the start of the cell of a live Bindings::Wrappable.
 unsafe fn is_owned_by_rust_interface_object(wrappable: NonNull<c_void>) -> bool {
+    // No node is owned by an object of a Rust interface, see create_wrapper().
+    // SAFETY: Guaranteed by the caller.
+    if unsafe { dom_bindings::node_class_id_of_wrappable(wrappable) }.is_a(NodeClassId::Node) {
+        return false;
+    }
     let mut interface_name = 0;
     // SAFETY: Guaranteed by the caller.
     !unsafe { web_bindings_wrappable_rust_interface_owner(wrappable.as_ptr(), &raw mut interface_name) }.is_null()
@@ -822,10 +824,9 @@ unsafe fn wrapper_realm_for_wrappable(
     let relevant_global_impl = unsafe { web_bindings_wrappable_relevant_global_impl(wrappable.as_ptr()) };
     if let Some(relevant_global_impl) = NonNull::new(relevant_global_impl)
         // SAFETY: LibWeb returns a live Bindings::Wrappable.
-        && let Some(wrapper) = unsafe { dom_bindings::wrappable_main_world_wrapper(relevant_global_impl) }
+        && let Some(wrapper) = unsafe { main_world_wrapper(relevant_global_impl) }
     {
-        // SAFETY: The weak reference holds a live wrapper.
-        let relevant_global_realm = unsafe { Gc::<Object>::from_non_null(wrapper.cast()) }.shape().realm();
+        let relevant_global_realm = wrapper.shape().realm();
         if wrapper_world_if_set_up(vm, relevant_global_realm) == Some(wrapper_world) {
             return relevant_global_realm;
         }
