@@ -24,7 +24,7 @@ public:
     {
         VERIFY(size != 0);
 
-        auto* data = kmalloc(ceil_div(size, static_cast<size_t>(8)));
+        auto* data = kmalloc(HeapPartition::Buffer, ceil_div(size, static_cast<size_t>(8)));
         if (!data)
             return Error::from_errno(ENOMEM);
 
