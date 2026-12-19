@@ -69,7 +69,7 @@ impl FfiDisplay {
         }
     }
 
-    pub fn outside_and_inside(outside: u8, inside: u8, list_item: bool) -> Self {
+    pub const fn outside_and_inside(outside: u8, inside: u8, list_item: bool) -> Self {
         Self {
             tag: DISPLAY_TAG_OUTSIDE_AND_INSIDE,
             outside,
@@ -91,19 +91,19 @@ impl FfiDisplay {
         }
     }
 
-    pub fn block() -> Self {
+    pub const fn block() -> Self {
         Self::outside_and_inside(DISPLAY_OUTSIDE_BLOCK, DISPLAY_INSIDE_FLOW, false)
     }
 
-    pub fn inline() -> Self {
+    pub const fn inline() -> Self {
         Self::outside_and_inside(DISPLAY_OUTSIDE_INLINE, DISPLAY_INSIDE_FLOW, false)
     }
 
-    pub fn inline_block() -> Self {
+    pub const fn inline_block() -> Self {
         Self::outside_and_inside(DISPLAY_OUTSIDE_INLINE, DISPLAY_INSIDE_FLOW_ROOT, false)
     }
 
-    pub fn flow_root() -> Self {
+    pub const fn flow_root() -> Self {
         Self::outside_and_inside(DISPLAY_OUTSIDE_BLOCK, DISPLAY_INSIDE_FLOW_ROOT, false)
     }
 
@@ -115,17 +115,17 @@ impl FfiDisplay {
         Self::outside_and_inside(DISPLAY_OUTSIDE_INLINE, DISPLAY_INSIDE_TABLE, false)
     }
 
-    pub fn encoded(&self) -> u32 {
+    pub const fn encoded(&self) -> u32 {
         let (first, second, third) = match self.tag {
             DISPLAY_TAG_OUTSIDE_AND_INSIDE => (self.outside, self.inside, self.list_item as u8),
             DISPLAY_TAG_INTERNAL => (self.internal, 0, 0),
             DISPLAY_TAG_BOX => (self.box_value, 0, 0),
-            _ => unreachable!("invalid display tag"),
+            _ => panic!("invalid display tag"),
         };
         self.tag as u32 | (first as u32) << 8 | (second as u32) << 16 | (third as u32) << 24
     }
 
-    pub fn none() -> Self {
+    pub const fn none() -> Self {
         Self {
             tag: DISPLAY_TAG_BOX,
             outside: 0,
@@ -136,7 +136,7 @@ impl FfiDisplay {
         }
     }
 
-    pub fn contents() -> Self {
+    pub const fn contents() -> Self {
         Self {
             tag: DISPLAY_TAG_BOX,
             outside: 0,

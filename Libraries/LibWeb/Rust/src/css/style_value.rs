@@ -413,8 +413,21 @@ const SHARED_INTEGERS: usize = 384;
 const SHARED_NUMBERS: usize = 256;
 const SHARED_LENGTHS: usize = 1024;
 const SHARED_PERCENTAGES: usize = 101;
-const SHARED_VALUE_COUNT: usize =
+// Unlike ordinary keywords, display values are stored as an encoded box type.
+const SHARED_DISPLAYS: &[u32] = {
+    use crate::css::display::FfiDisplay;
+    &[
+        FfiDisplay::none().encoded(),
+        FfiDisplay::block().encoded(),
+        FfiDisplay::inline().encoded(),
+        FfiDisplay::inline_block().encoded(),
+        FfiDisplay::flow_root().encoded(),
+        FfiDisplay::contents().encoded(),
+    ]
+};
+const FIRST_SHARED_DISPLAY: usize =
     SHARED_KEYWORDS + SHARED_INTEGERS + SHARED_NUMBERS + SHARED_LENGTHS + SHARED_PERCENTAGES;
+const SHARED_VALUE_COUNT: usize = FIRST_SHARED_DISPLAY + SHARED_DISPLAYS.len();
 static VALUES: [std::sync::OnceLock<StyleValueArc>; SHARED_VALUE_COUNT] =
     [const { std::sync::OnceLock::new() }; SHARED_VALUE_COUNT];
 
@@ -437,6 +450,10 @@ pub(crate) fn shared_style_value(value: StyleValueData) -> StyleValueArc {
         }
         StyleValueData::Percentage { value } => integer_index(*value, SHARED_PERCENTAGES)
             .map(|index| SHARED_KEYWORDS + SHARED_INTEGERS + SHARED_NUMBERS + SHARED_LENGTHS + index),
+        StyleValueData::Display { raw } => SHARED_DISPLAYS
+            .iter()
+            .position(|display| display == raw)
+            .map(|index| FIRST_SHARED_DISPLAY + index),
         _ => None,
     };
     if let Some(index) = index {
@@ -4521,6 +4538,16 @@ mod equality_tests {
         let values = consume_a_list_of_component_values(tokenize_for_parser(source.as_bytes())).unwrap();
         let serialized = serialize_component_values_to_utf16(&values, ComponentSerializationMode::Retokenize);
         unresolved_value(&serialized, &values, Default::default())
+    }
+
+    #[test]
+    fn common_display_values_share_their_storage() {
+        for &raw in SHARED_DISPLAYS {
+            let first = shared_style_value(StyleValueData::Display { raw });
+            let second = shared_style_value(StyleValueData::Display { raw });
+            assert!(StyleValueArc::ptr_eq(&first, &second));
+            assert!(matches!(&*first, StyleValueData::Display { raw: stored } if *stored == raw));
+        }
     }
 
     #[test]
