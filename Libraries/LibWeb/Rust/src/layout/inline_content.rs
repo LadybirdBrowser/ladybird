@@ -327,6 +327,21 @@ impl GlyphRunRecord {
             .get_or_init(|| Box::new(ClusterGeometry::of(self)))
     }
 
+    /// Whether the cluster that ends at the code unit `offset` runs right to left, as the run's geometry tells, without
+    /// building the geometry where no query built it yet.
+    pub fn is_rtl_before(&self, offset: usize) -> bool {
+        if let Some(geometry) = self.cluster_geometry.get() {
+            return geometry.is_rtl_before(offset);
+        }
+        self.glyphs
+            .placed()
+            .find(|placed| {
+                let length = placed.glyph.length_in_code_units();
+                length > 0 && placed.cluster_start as usize + length == offset
+            })
+            .is_some_and(|placed| placed.is_rtl)
+    }
+
     /// Calls `callback` with the run's geometry, without keeping it for later queries when no query has built it yet.
     /// For a query that visits every run of a document once, the way the accessibility tree reads where each character
     /// is: the geometry of each run would otherwise stay alive with the run, at nearly one extent per character.
