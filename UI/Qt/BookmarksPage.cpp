@@ -19,6 +19,18 @@
 
 namespace Ladybird {
 
+static Vector<String> item_ids(JsonObject const& object)
+{
+    Vector<String> ids;
+    if (auto array = object.get_array("ids"sv); array.has_value()) {
+        array->for_each([&](JsonValue const& id) {
+            if (id.is_string())
+                ids.append(id.as_string());
+        });
+    }
+    return ids;
+}
+
 BookmarksPage::BookmarksPage(u64 web_ui_id)
     : WebUIPage(web_ui_id)
     , BookmarkStoreObserver(Application::bookmark_store())
@@ -29,8 +41,8 @@ void BookmarksPage::received_message(String const& name, JsonValue const& data)
 {
     if (name == "loadBookmarks"sv)
         load_bookmarks();
-    else if (name == "moveItem"sv)
-        move_item(data);
+    else if (name == "moveItems"sv)
+        move_items(data);
     else if (name == "newFolder"sv)
         new_folder(data);
     else if (name == "showContextMenu"sv)
@@ -56,19 +68,18 @@ void BookmarksPage::load_bookmarks()
     send_message("loadBookmarks"_string, move(items));
 }
 
-void BookmarksPage::move_item(JsonValue const& data)
+void BookmarksPage::move_items(JsonValue const& data)
 {
     if (!data.is_object())
         return;
     auto const& object = data.as_object();
 
-    auto id = object.get_string("id"sv);
     auto index = object.get_integer<size_t>("index"sv);
-    if (!id.has_value() || !index.has_value())
+    if (!index.has_value())
         return;
 
     auto target_folder_id = object.get_string("targetFolderId"sv);
-    Application::bookmark_store().move_item(*id, target_folder_id, *index);
+    Application::bookmark_store().move_items(item_ids(object), target_folder_id, *index);
 }
 
 void BookmarksPage::new_folder(JsonValue const& data)
