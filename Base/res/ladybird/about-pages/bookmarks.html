@@ -120,6 +120,11 @@
             }
 
             .row.selected {
+                background-color: var(--choice-fill);
+            }
+
+            /* With no check box next to it, the fill alone shows that a row is selected. */
+            .rows:not(.with-check-boxes) .row.selected {
                 --text: white;
                 --body: white;
                 --muted: rgba(255, 255, 255, 0.8);
@@ -283,6 +288,35 @@
                 border-radius: 2px;
             }
 
+            /* The bar stays in view over a long list, and its check box lines up with those of the rows. */
+            .selection-bar {
+                position: sticky;
+                top: 0;
+                z-index: 2;
+                display: flex;
+                align-items: center;
+                gap: 8px;
+                height: 44px;
+                padding: 0 6px 0 10px;
+                background-color: var(--page);
+            }
+
+            .selection-bar label {
+                display: flex;
+                align-items: center;
+                gap: 12px;
+                flex: 1;
+                height: 32px;
+                cursor: pointer;
+                font-variant-numeric: tabular-nums;
+            }
+
+            .selection-bar button:disabled {
+                color: var(--muted);
+                cursor: default;
+                opacity: 0.6;
+            }
+
             #move-dialog {
                 max-width: 400px;
             }
@@ -344,12 +378,24 @@
                         </svg>
                     </button>
                     <div class="menu-dropdown hidden" id="menu-dropdown">
+                        <button class="menu-item" id="edit-multiple-button">Edit multiple items</button>
+                        <hr />
                         <button class="menu-item" id="import-button">Import from HTML…</button>
                         <button class="menu-item" id="export-button">Export to HTML…</button>
                     </div>
                 </div>
                 <input type="file" id="import-file" accept=".html,text/html" hidden />
             </header>
+
+            <div class="selection-bar hidden" id="selection-bar" role="group" aria-label="Selected items">
+                <label>
+                    <input type="checkbox" id="select-all" aria-label="Select all" />
+                    <span id="selection-count"></span>
+                </label>
+                <button class="secondary-button" id="move-button">Move to…</button>
+                <button class="secondary-button" id="delete-button">Delete</button>
+                <button class="secondary-button" id="done-button">Done</button>
+            </div>
 
             <div class="rows" id="rows" role="list"></div>
             <div class="visually-hidden" id="selection-status" role="status"></div>
@@ -389,11 +435,19 @@
             const SELECTED_IDS = new Set();
             // The item that a Shift+click selects up to.
             let SELECTION_ANCHOR_ID = null;
+            // While editing multiple items, each row has a check box, and a click on a row selects it instead of opening it.
+            let IS_EDITING_MULTIPLE = false;
 
             const foldersNav = document.getElementById("folders");
             const rowsContainer = document.getElementById("rows");
             const folderTitle = document.getElementById("folder-title");
+            const selectionBar = document.getElementById("selection-bar");
+            const selectAllCheckbox = document.getElementById("select-all");
+            const selectionCount = document.getElementById("selection-count");
             const selectionStatus = document.getElementById("selection-status");
+            const moveButton = document.getElementById("move-button");
+            const deleteButton = document.getElementById("delete-button");
+            const editMultipleButton = document.getElementById("edit-multiple-button");
             const moveDialog = document.getElementById("move-dialog");
             const moveDialogTitle = document.getElementById("move-dialog-title");
             const moveFolderSelect = document.getElementById("move-folder");
@@ -477,11 +531,20 @@
             }
 
             function updateSelection() {
-                for (const row of rowsContainer.querySelectorAll(".row"))
-                    row.classList.toggle("selected", SELECTED_IDS.has(row.dataset.id));
+                for (const row of rowsContainer.querySelectorAll(".row")) {
+                    const isSelected = SELECTED_IDS.has(row.dataset.id);
+                    row.classList.toggle("selected", isSelected);
+                    const checkbox = row.querySelector("input");
+                    if (checkbox) checkbox.checked = isSelected;
+                }
 
                 const count = SELECTED_IDS.size;
+                selectionCount.textContent = `${count} selected`;
                 selectionStatus.textContent = count === 0 ? "" : `${count} selected`;
+                selectAllCheckbox.checked = count > 0 && count === LISTED_ITEMS.length;
+                selectAllCheckbox.indeterminate = count > 0 && count < LISTED_ITEMS.length;
+                selectAllCheckbox.disabled = LISTED_ITEMS.length === 0;
+                moveButton.disabled = deleteButton.disabled = count === 0;
             }
 
             function selectAll() {
@@ -502,9 +565,18 @@
                 updateSelection();
             }
 
+            function setEditingMultiple(isEditing) {
+                IS_EDITING_MULTIPLE = isEditing;
+                clearSelection();
+                editMultipleButton.textContent = isEditing ? "Stop editing" : "Edit multiple items";
+                selectionBar.classList.toggle("hidden", !isEditing);
+                rowsContainer.classList.toggle("with-check-boxes", isEditing);
+                render();
+            }
+
             // As in a file manager, Ctrl adds or removes one item, and Shift selects all items from the last one clicked.
             function selectByClick(event, id) {
-                const keepsSelection = event.ctrlKey || event.metaKey;
+                const keepsSelection = IS_EDITING_MULTIPLE || event.ctrlKey || event.metaKey;
                 if (!keepsSelection) SELECTED_IDS.clear();
                 if (!event.shiftKey || SELECTION_ANCHOR_ID === null) {
                     setSelected(id, !SELECTED_IDS.has(id));
@@ -521,7 +593,7 @@
             // What an action on a row applies to: the whole selection if the row is in it, or else only the row itself.
             function itemsToActOn(item) {
                 if (SELECTED_IDS.has(item.id)) return selectedItems();
-                clearSelection();
+                if (!IS_EDITING_MULTIPLE) clearSelection();
                 return [item];
             }
 
@@ -554,7 +626,7 @@
                 const count = SELECTED_IDS.size;
                 if (count === 0 || moveDialog.open) return;
 
-                moveDialogTitle.textContent = `Move ${count} items`;
+                moveDialogTitle.textContent = count === 1 ? "Move 1 item" : `Move ${count} items`;
                 moveFolderSelect.replaceChildren(new Option("Bookmarks bar", ""));
                 addFolderOptions(BOOKMARKS);
                 moveDialog.showModal();
@@ -758,6 +830,14 @@
                 row.dataset.id = item.id;
                 row.setAttribute("role", "listitem");
 
+                if (IS_EDITING_MULTIPLE) {
+                    const checkbox = createElement("input", { type: "checkbox" });
+                    checkbox.setAttribute("aria-label", item.title || item.url || "(no title)");
+                    // This is for the keyboard, as the title's link covers the check box and takes its clicks.
+                    checkbox.addEventListener("change", () => setSelected(item.id, checkbox.checked));
+                    row.append(checkbox);
+                }
+
                 if (item.type === "folder") {
                     row.append(createElement("span", { className: "favicon", innerHTML: FOLDER_SVG }));
                     const title = createElement("a", { href: "#", className: "title", draggable: false });
@@ -796,7 +876,7 @@
                 row.querySelector(".title").addEventListener(
                     "click",
                     event => {
-                        if (!event.ctrlKey && !event.metaKey && !event.shiftKey) return;
+                        if (!IS_EDITING_MULTIPLE && !event.ctrlKey && !event.metaKey && !event.shiftKey) return;
                         event.preventDefault();
                         event.stopImmediatePropagation();
                         selectByClick(event, item.id);
@@ -852,9 +932,9 @@
                 });
             });
 
-            // A click next to the rows drops the selection, as does Esc.
+            // A click next to the rows drops the selection, as does Esc. Check boxes only change by a click on their row.
             document.querySelector("main").addEventListener("click", event => {
-                if (!event.target.closest(".row, header")) clearSelection();
+                if (!IS_EDITING_MULTIPLE && !event.target.closest(".row, header")) clearSelection();
             });
 
             document.addEventListener("keydown", event => {
@@ -871,14 +951,26 @@
                 } else if (event.key === "Delete" || (event.key === "Backspace" && event.metaKey)) {
                     deleteSelectedItems();
                 } else if (event.key === "Escape") {
-                    clearSelection();
+                    if (SELECTED_IDS.size > 0) clearSelection();
+                    else if (IS_EDITING_MULTIPLE) setEditingMultiple(false);
                 }
             });
 
+            selectAllCheckbox.addEventListener("change", () => {
+                if (selectAllCheckbox.checked) selectAll();
+                else clearSelection();
+            });
+            moveButton.addEventListener("click", askWhereToMoveSelectedItems);
+            deleteButton.addEventListener("click", deleteSelectedItems);
             document.getElementById("move-form").addEventListener("submit", () => {
                 moveSelectedItems(moveFolderSelect.value || null);
             });
             document.getElementById("move-cancel-button").addEventListener("click", () => moveDialog.close());
+            document.getElementById("done-button").addEventListener("click", () => setEditingMultiple(false));
+            editMultipleButton.addEventListener("click", () => {
+                closeMenu();
+                setEditingMultiple(!IS_EDITING_MULTIPLE);
+            });
 
             document.getElementById("new-folder-button").addEventListener("click", () => {
                 ladybird.sendMessage("newFolder", { targetFolderId: CURRENT_FOLDER_ID });
