@@ -53,10 +53,12 @@ pub struct NativeStyleSheetMediaEvaluation {
     pub font_rule_inputs_changed: bool,
 }
 
+/// The results of evaluating one sheet and its imports in one document.
 #[derive(Default)]
 pub struct NativeMediaEvaluationState {
-    sheets: HashMap<u64, bool>,
-    rules: HashMap<u64, bool>,
+    sheet: Option<bool>,
+    imports: FastMap<u64, bool>,
+    rules: FastMap<u64, bool>,
 }
 
 pub(crate) enum RuleSheet<'a> {
@@ -231,14 +233,10 @@ impl NativeStyleSheet {
         }
         self.with_document_media_state(document, |state| {
             // Let the ordinary evaluation handle changes, including rules removed by CSSOM.
-            if !state.rules.is_empty() || state.sheets.len() > 1 {
+            if !state.rules.is_empty() || !state.imports.is_empty() || state.sheet == Some(false) {
                 return false;
             }
-            if state.sheets.is_empty() {
-                state.sheets.insert(self.identity(), true);
-            } else if state.sheets.get(&self.identity()) != Some(&true) {
-                return false;
-            }
+            state.sheet = Some(true);
             self.media_state.set(NativeStyleSheetMediaState::Matched);
             true
         })
@@ -295,12 +293,18 @@ impl NativeStyleSheet {
                 } else {
                     NativeStyleSheetMediaState::NotMatched
                 });
-                self.state.sheets.insert(sheet.identity(), matches);
-                let changed = self
-                    .previous
-                    .sheets
-                    .get(&sheet.identity())
-                    .map_or(!self.previous.sheets.is_empty(), |previous| *previous != matches);
+                // The first sheet is the one the state belongs to. Only imported sheets need
+                // a lookup by identity. A new import counts as a change after the first evaluation.
+                let changed = if self.state.sheet.is_none() {
+                    self.state.sheet = Some(matches);
+                    self.previous.sheet.is_some_and(|previous| previous != matches)
+                } else {
+                    self.state.imports.insert(sheet.identity(), matches);
+                    self.previous
+                        .imports
+                        .get(&sheet.identity())
+                        .map_or(self.previous.sheet.is_some(), |previous| *previous != matches)
+                };
                 self.result.any_changed |= changed;
                 let mut visit = |rule: RuleRef<'_>| {
                     if matches {
@@ -382,17 +386,14 @@ impl NativeStyleSheet {
         }
         // Invalidation baselines belong to the evaluating document. Condition publication can
         // temporarily evaluate a shared sheet in another document without changing its baseline.
-        let previous = std::mem::take(state);
-        let previous_sheet = previous.sheets.get(&self.identity()).copied();
         let mut evaluation = Evaluation {
             environment,
-            previous,
+            previous: std::mem::take(state),
             state,
             result: NativeStyleSheetMediaEvaluation::default(),
             publish,
         };
-        evaluation.sheet(self, true, false);
-        evaluation.result.sheet_changed = previous_sheet.is_some_and(|previous| previous != self.media.matches());
+        evaluation.result.sheet_changed = evaluation.sheet(self, true, false);
         evaluation.result
     }
 
