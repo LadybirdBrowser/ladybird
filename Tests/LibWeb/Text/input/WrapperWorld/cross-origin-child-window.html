@@ -32,6 +32,8 @@
                 check("closed", () => child.closed);
                 check("postMessage is a function of this realm", () => child.postMessage instanceof Function);
                 check("the same postMessage each time", () => child.postMessage === child.postMessage);
+                check("location.replace is a function of this realm", () => child.location.replace instanceof Function);
+                check("the same location.replace each time", () => child.location.replace === child.location.replace);
                 return lines.join("\\n");
             })()
         `;

@@ -9,6 +9,8 @@ the top: true
 closed: false
 postMessage is a function of this realm: true
 the same postMessage each time: true
+location.replace is a function of this realm: true
+the same location.replace each time: true
 Extension world:
 frames[0] === iframe.contentWindow: true
 the document: threw SecurityError
@@ -20,3 +22,5 @@ the top: true
 closed: false
 postMessage is a function of this realm: true
 the same postMessage each time: true
+location.replace is a function of this realm: true
+the same location.replace each time: true
