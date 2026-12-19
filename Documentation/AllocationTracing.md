@@ -64,7 +64,7 @@ records. Each record occupies 48 bytes, with the layout
 | Argument | 8 | Count for calloc, alignment for aligned allocation, old address for realloc |
 | Thread | 4 | Sequential thread ID within this process image, starting at 1 |
 | Operation | 1 | 0 malloc, 1 calloc, 2 aligned, 3 realloc, 4 free, 5 collect, 6 end |
-| Partition | 1 | 0 General, 1 ArrayBuffer, 2 Buffer, 3 Layout, 4 String |
+| Partition | 1 | Index in [HeapPartition](../AK/kmalloc.h), starting at 0 for General |
 | Reserved | 2 | Zero |
 
 Use file order, including for equal timestamps. A successful realloc

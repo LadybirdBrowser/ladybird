@@ -68,6 +68,7 @@ class TestAllocationTrace(unittest.TestCase):
             live[address] = (size, thread)
         self.assertIn((ALLOCATE, 2, 57, 0), sizes)
         self.assertIn((CALLOC, 0, 37, 13), sizes)
+        self.assertIn((CALLOC, 7, 87, 3), sizes)
         self.assertIn((ALIGNED, 4, 71, 64), sizes)
         self.assertIn((REALLOCATE, 2, 4097), [entry[:3] for entry in sizes])
         self.assertIn(4097, remote_frees)

@@ -40,6 +40,11 @@ void* ak_kcalloc(size_t count, size_t size)
     return calloc(count, size);
 }
 
+void* ak_kcalloc(HeapPartition, size_t count, size_t size)
+{
+    return ak_kcalloc(count, size);
+}
+
 void* ak_kmalloc(size_t size)
 {
     return malloc(size);
@@ -151,7 +156,7 @@ void* ak_kmalloc(size_t size)
 
 // A mimalloc heap belongs to the thread that made it: only that thread may allocate from it, but any thread may free
 // its memory. When the thread exits, mimalloc deletes its heaps, and what is still allocated stays valid until freed.
-static constexpr size_t PARTITION_COUNT = to_underlying(HeapPartition::String) + 1;
+static constexpr size_t PARTITION_COUNT = to_underlying(HeapPartition::Count);
 AK_TLS_INITIAL_EXEC static thread_local constinit mi_heap_t* s_partition_heaps[PARTITION_COUNT] {};
 
 static mi_heap_t* heap_for_partition(HeapPartition partition)
@@ -163,6 +168,18 @@ static mi_heap_t* heap_for_partition(HeapPartition partition)
     if (!heap) [[unlikely]]
         heap = mi_heap_new();
     return heap;
+}
+
+void* ak_kcalloc(HeapPartition partition, size_t count, size_t size)
+{
+    AK::Checked<size_t> bytes = count;
+    bytes *= size;
+    auto* heap = bytes.has_overflow() ? nullptr : heap_for_partition(partition);
+    auto* ptr = heap ? mi_heap_zalloc(heap, bytes.value()) : nullptr;
+#    ifdef ENABLE_ALLOCATION_TRACING
+    Trace::record(Trace::Operation::Calloc, partition, ptr, size, count);
+#    endif
+    return ptr;
 }
 
 void* ak_kmalloc(HeapPartition partition, size_t size)

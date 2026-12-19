@@ -46,6 +46,12 @@ int main(int argc, char** argv)
     VERIFY(pthread_join(thread, nullptr) == 0);
 
     kfree(kcalloc(13, 37));
+    auto* table = static_cast<u8*>(kcalloc(HeapPartition::HashTable, 3, 87));
+    VERIFY(table);
+    for (size_t i = 0; i < 3 * 87; ++i)
+        VERIFY(table[i] == 0);
+    kfree(table);
+    VERIFY(!kcalloc(HeapPartition::HashTable, SIZE_MAX, 2));
     kfree(kmalloc_aligned(HeapPartition::String, 71, 64));
     kfree(nullptr);
     ak_kmalloc_collect();

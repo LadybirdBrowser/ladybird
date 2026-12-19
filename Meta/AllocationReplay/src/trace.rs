@@ -75,7 +75,8 @@ pub fn read(mut input: impl Read, mut emit: impl FnMut(Request)) -> io::Result<S
         let thread = u32::from_ne_bytes(bytes[40..44].try_into().unwrap());
         let tag = bytes[44];
         let partition = bytes[45];
-        if time_ns < previous_time || thread == 0 || partition > 4 || bytes[46..] != [0, 0] {
+        if time_ns < previous_time || thread == 0 || partition >= crate::REPLAY_PARTITION_COUNT || bytes[46..] != [0, 0]
+        {
             return Err(error("invalid timestamp, thread, partition or reserved bits"));
         }
         previous_time = time_ns;
@@ -84,7 +85,7 @@ pub fn read(mut input: impl Read, mut emit: impl FnMut(Request)) -> io::Result<S
         }
         let operation = match tag {
             0 if argument == 0 => Operation::Allocate,
-            1 if partition == 0 => Operation::Calloc,
+            1 => Operation::Calloc,
             2 if argument.is_power_of_two()
                 && address.is_multiple_of(argument)
                 && (address == 0 || argument <= isize::MAX as u64) =>
@@ -232,8 +233,8 @@ mod tests {
     fn only_successful_requests_occupy_slots() {
         let data = trace(&[
             event(0, 0, u64::MAX, 0),
-            event(1, 0, u64::MAX, 2),
             event(2, 0, u64::MAX, 1 << 63),
+            event(1, 0, u64::MAX, 2),
             event(3, 0, 1, 0),
             event(3, 64, 13, 0),
             event(3, 96, 0, 64),
@@ -261,11 +262,11 @@ mod tests {
             vec![event(3, 128, 1, 64)],
             vec![event(3, 0, 1, 64)],
             vec![allocate, event(0, 96, 1, 0), event(3, 96, 1, 64)],
-            vec![event(1, 64, u64::MAX, 2)],
             vec![event(2, 0, 4, 3)],
+            vec![event(1, 64, u64::MAX, 2)],
             vec![event(2, 64, 4, 3)],
-            vec![event(2, 64, 4, 128)],
             vec![event(2, 1 << 63, 4, 1 << 63)],
+            vec![event(2, 64, 4, 128)],
             vec![event(0, u64::MAX, 2, 0)],
             vec![event(4, 0, 0, 0)],
             vec![event(5, 7, 0, 0)],

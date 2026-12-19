@@ -12,15 +12,26 @@
 #include <new>
 #include <stdlib.h>
 
+// These numbers are part of the allocation trace format. Append new partitions before Count.
 enum class HeapPartition {
-    General,
-    ArrayBuffer,
-    Buffer,
-    Layout,
-    String,
+    General = 0,
+    ArrayBuffer = 1,
+    Buffer = 2,
+    Layout = 3,
+    String = 4,
+    PointerArray = 5,
+    Container = 6,
+    HashTable = 7,
+    Rust = 8,
+    Object = 9,
+    RustUnaligned = 10,
+    Callable = 11,
+    Bytecode = 12,
+    Count,
 };
 
 [[nodiscard]] void* ak_kcalloc(size_t count, size_t size);
+[[nodiscard]] void* ak_kcalloc(HeapPartition, size_t count, size_t size);
 void ak_kfree(void* ptr);
 [[nodiscard]] void* ak_kmalloc(size_t size);
 [[nodiscard]] void* ak_kmalloc(HeapPartition, size_t size);
@@ -39,6 +50,11 @@ void ak_release_idle_thread_memory();
 [[nodiscard]] inline void* kcalloc(size_t count, size_t size)
 {
     return ak_kcalloc(count, size);
+}
+
+[[nodiscard]] inline void* kcalloc(HeapPartition partition, size_t count, size_t size)
+{
+    return ak_kcalloc(partition, count, size);
 }
 
 inline void kfree(void* ptr)

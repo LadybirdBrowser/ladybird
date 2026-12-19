@@ -9,6 +9,8 @@
 #include <RustFFI.h>
 #include <stdio.h>
 
+static_assert(REPLAY_PARTITION_COUNT == static_cast<u8>(HeapPartition::Count));
+
 // Call the same allocator, heap selection and collection code as the browser.
 extern "C" {
 
@@ -20,9 +22,9 @@ void* replay_allocate(u8 partition, size_t size, size_t alignment)
     return ak_kmalloc(heap, size);
 }
 
-void* replay_calloc(size_t size)
+void* replay_calloc(u8 partition, size_t size)
 {
-    return ak_kcalloc(1, size);
+    return ak_kcalloc(static_cast<HeapPartition>(partition), 1, size);
 }
 
 void* replay_reallocate(u8 partition, void* pointer, size_t size)
