@@ -11,12 +11,14 @@
 #include <Hub/LaunchArguments.h>
 #include <LibCore/Promise.h>
 #include <LibGfx/Bitmap.h>
+#include <LibURL/InternalURLs.h>
 #include <LibURL/Parser.h>
 #include <LibURL/URL.h>
 #include <LibWebView/BrowserProcess.h>
 #include <Tests/LibWebView/PageServer.h>
 #include <UI/Qt/Application.h>
 #include <UI/Qt/BookmarkStore.h>
+#include <UI/Qt/Bookmarks.h>
 #include <UI/Qt/BrowserWindow.h>
 #include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/ExtensionInstall.h>
@@ -311,6 +313,104 @@ TEST_CASE(extension_shortcuts_yield_to_browser_actions_and_shortcuts)
     EXPECT_EQ(count(first), 0);
     EXPECT_EQ(count(second), 1);
     EXPECT_EQ(count(third), 1);
+}
+
+TEST_CASE(deleting_several_bookmarks_asks_in_the_page)
+{
+    auto& store = Application::bookmark_store();
+    Vector<String> default_bookmarks;
+    for (auto const& item : store.root_items())
+        default_bookmarks.append(item.id);
+    store.remove_items(default_bookmarks);
+    store.add_bookmark(URL::about_blank(), "Blank"_string, {});
+    store.add_folder("Folder"_string);
+
+    auto& window = Application::the().new_window({ URL::about_bookmarks() });
+    VERIFY(QTest::qWaitFor([&] { return QApplication::activeWindow() == &window; }));
+    auto& view = window.view();
+    VERIFY(QTest::qWaitFor([&] { return view.title() == "Bookmarks"_utf16 && !view.is_loading(); }));
+    view.setFocus();
+
+    // Showing the menu runs an event loop of its own, so a timer has to choose from it.
+    bool chose_delete = false;
+    QTimer menu_timer;
+    QObject::connect(&menu_timer, &QTimer::timeout, [&] {
+        auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+        if (!menu)
+            return;
+        auto actions = menu->actions();
+        menu->close();
+        if (actions.first()->text() != "Open All in Tabs (1)")
+            return;
+        EXPECT(actions.last()->text() == "Delete");
+        chose_delete = true;
+        actions.last()->trigger();
+    });
+    menu_timer.start(10);
+
+    // The page has nothing to select until it is sent the bookmarks, which can be after it has loaded.
+    for (int attempt = 0; attempt < 10 && !chose_delete; ++attempt) {
+        QKeyEvent select_all(QEvent::KeyPress, Qt::Key_A, Qt::ControlModifier, "a");
+        QApplication::sendEvent(&view, &select_all);
+
+        QPointF first_row { 400, 90 };
+        QMouseEvent press(QEvent::MouseButtonPress, first_row, view.mapToGlobal(first_row), Qt::RightButton, Qt::RightButton, Qt::NoModifier);
+        QApplication::sendEvent(&view, &press);
+        QMouseEvent release(QEvent::MouseButtonRelease, first_row, view.mapToGlobal(first_row), Qt::RightButton, Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(&view, &release);
+        (void)QTest::qWaitFor([&] { return chose_delete; }, 1000);
+    }
+    VERIFY(chose_delete);
+
+    auto* buttons = view.findChild<QDialogButtonBox*>("LadybirdJavaScriptDialogButtons");
+    auto* message = view.findChild<QLabel*>("LadybirdJavaScriptDialogMessage");
+    VERIFY(buttons && message);
+    VERIFY(QTest::qWaitFor([&] { return buttons->isVisible(); }));
+    EXPECT(message->text() == "Delete 2 items? Deleting a folder also deletes everything in it.");
+
+    // With no window manager, the window does not become active again by itself once the menu has closed.
+    window.activateWindow();
+    VERIFY(QTest::qWaitFor([&] { return QApplication::focusWidget() == buttons->button(QDialogButtonBox::Ok); }));
+    press_key_in_focused_widget(Qt::Key_Escape);
+    VERIFY(QTest::qWaitFor([&] { return !buttons->isVisible() && view.hasFocus(); }));
+
+    // The page only learns that the user cancelled after the dialog has closed, but has done so once it asks again.
+    press_key_in_focused_widget(Qt::Key_Delete);
+    VERIFY(QTest::qWaitFor([&] { return buttons->isVisible(); }));
+    EXPECT_EQ(store.root_items().size(), 2u);
+    buttons->button(QDialogButtonBox::Ok)->click();
+    EXPECT(QTest::qWaitFor([&] { return store.root_items().is_empty(); }));
+}
+
+TEST_CASE(menu_for_several_bookmarks_also_opens_the_ones_in_folders)
+{
+    auto& store = Application::bookmark_store();
+    auto folder = store.add_folder("Folder"_string);
+    auto nested_folder = store.add_folder("Nested folder"_string, folder);
+    auto empty_folder = store.add_folder("Empty folder"_string);
+    store.add_bookmark(URL::about_blank(), "In the folder"_string, {}, folder);
+    store.add_bookmark(URL::about_blank(), "In the nested folder"_string, {}, nested_folder);
+    auto bookmark_in_folder = store.find_item_by_id(folder)->folder().children.last().id;
+
+    QWidget parent;
+    auto first_action = [&](std::initializer_list<String> ids) {
+        auto& menu = Application::bookmarks().create_context_menu_for_items(parent, Vector<String> { ids }, [] { }, [] { });
+        return menu.actions().first();
+    };
+    EXPECT(first_action({ folder, empty_folder })->text() == "Open All in Tabs (1)");
+    EXPECT(first_action({ folder, bookmark_in_folder })->text() == "Open All in Tabs (1)");
+    EXPECT(first_action({ empty_folder, nested_folder })->text() == "Open All in Tabs (1)");
+    EXPECT(!first_action({ empty_folder })->text().startsWith("Open"));
+
+    // A bookmark that is deleted while the menu is open does not open anymore.
+    auto& window = Application::the().new_window({ URL::about_blank() });
+    auto* open_all = first_action({ folder, nested_folder });
+    EXPECT(open_all->text() == "Open All in Tabs (2)");
+    store.remove_item(nested_folder);
+    open_all->trigger();
+    EXPECT_EQ(window.tab_count(), 2);
+
+    store.remove_items(Array { folder, empty_folder });
 }
 
 TEST_CASE(middle_click_opens_a_bookmark_in_the_clicked_window)

@@ -58,6 +58,24 @@ class BookmarksPage:
     def script(self, source, *args):
         return self.command("execute/sync", {"script": source, "args": list(args)})
 
+    def answer_question(self, expected_text, answer):
+        def text():
+            status, payload, _ = helpers["request"](self.port, "GET", f"/session/{self.session}/alert/text")
+            return payload["value"] if status == 200 else None
+
+        self.wait_until(text, expected_text)
+        self.command(f"alert/{answer}", {})
+
+    def receive(self, message):
+        """Acts as the native context menu, whose items are for the page to carry out."""
+        self.script(
+            """
+            const event = new CustomEvent('WebUIMessage', { detail: { name: arguments[0] } });
+            setTimeout(() => document.dispatchEvent(event));
+        """,
+            message,
+        )
+
     def wait_until(self, find, expected):
         deadline = time.monotonic() + helpers["EVENT_TIMEOUT_SECONDS"]
         while (found := find()) != expected:
@@ -96,6 +114,21 @@ class BookmarksPage:
             selector,
             vertical,
         )
+
+    def move_dialog_is_open(self):
+        return self.script("return document.querySelector('#move-dialog').open;")
+
+    def choose_folder(self, path):
+        """Chooses a folder in the dialog that asks where to move the selected items, and confirms it."""
+        self.script(
+            """
+            const select = document.querySelector('#move-folder');
+            select.value = [...select.options].find(option => option.text === arguments[0]).value;
+        """,
+            path,
+        )
+        self.click("#move-confirm-button")
+        self.wait_until(self.move_dialog_is_open, False)
 
     def perform(self, pointer_actions, held_keys=()):
         pauses = [{"type": "pause"}] * len(held_keys)
@@ -299,6 +332,79 @@ def test_context_menu_of_a_nested_folder(page):
     assert page.script("return window.sentMessage;") == ["showContextMenu", "inner", "outer"]
 
 
+def test_deleting_several_items_asks_first(page):
+    page.click(row("a"), CONTROL)
+    page.click(row("e"), CONTROL)
+    page.receive("deleteSelectedItems")
+    page.answer_question("Delete 2 items?", "dismiss")
+    assert page.rows() == "a outer e last f"
+    assert page.selected() == "a e"
+
+    page.receive("deleteSelectedItems")
+    page.answer_question("Delete 2 items?", "accept")
+    page.expect_bookmarks("outer(b inner(c) d) last() f")
+
+    page.click(row("outer"), CONTROL)
+    page.click(row("f"), CONTROL)
+    page.receive("deleteSelectedItems")
+    page.answer_question("Delete 2 items? Deleting a folder also deletes everything in it.", "accept")
+    page.expect_bookmarks("last()")
+
+
+def test_moving_a_selection_to_a_folder(page):
+    page.click(row("a"), CONTROL)
+    page.click(row("last"), CONTROL)
+    page.receive("moveSelectedItems")
+    page.wait_until(page.move_dialog_is_open, True)
+    assert page.script("return document.querySelector('#move-dialog-title').textContent;") == "Move 2 items"
+    # A folder that moves is not a place to move to.
+    folders = page.script("return [...document.querySelector('#move-folder').options].map(({ text }) => text);")
+    assert folders == ["Bookmarks bar", "outer", "outer / inner"]
+
+    # Keys in the dialog are not about the list behind it, so Esc only closes the dialog.
+    page.press(CONTROL, "a")
+    page.press(ESCAPE)
+    page.wait_until(page.move_dialog_is_open, False)
+    assert page.selected() == "a last"
+
+    page.receive("moveSelectedItems")
+    page.wait_until(page.move_dialog_is_open, True)
+    page.click("#move-cancel-button")
+    page.wait_until(page.move_dialog_is_open, False)
+    page.expect_bookmarks(describe(BOOKMARKS))
+
+    page.receive("moveSelectedItems")
+    page.wait_until(page.move_dialog_is_open, True)
+    page.choose_folder("outer / inner")
+    page.expect_bookmarks("outer(b inner(c a last()) d) e f")
+
+    # Items that are in the folder already keep their place in it, and so does what is in them.
+    page.script("""
+        const input = document.querySelector('#search-input');
+        input.value = 'e';
+        input.dispatchEvent(new Event('input'));
+    """)
+    assert page.rows() == "outer b inner c a d e f"
+    page.click(row("inner"), CONTROL)
+    page.click(row("c"), CONTROL)
+    page.click(row("f"), CONTROL)
+    page.receive("moveSelectedItems")
+    page.wait_until(page.move_dialog_is_open, True)
+    page.choose_folder("outer")
+    page.expect_bookmarks("outer(b inner(c a last()) d f) e")
+
+    # The folder can be deleted in another window while the dialog is open.
+    page.press(ESCAPE)
+    page.click(row("d"), CONTROL)
+    page.receive("moveSelectedItems")
+    page.wait_until(page.move_dialog_is_open, True)
+    page.script("ladybird.sendMessage('deleteItems', { ids: ['inner'] });")
+    page.expect_bookmarks("outer(b d f) e")
+    page.choose_folder("outer / inner")
+    page.script("ladybird.sendMessage('deleteItems', { ids: ['f'] });")
+    page.expect_bookmarks("outer(b d) e")
+
+
 def run_test(webdriver_binary):
     # The browser's UI answers about:bookmarks, so there is no such page without it. The offscreen platform lets the UI
     # run with no display, as on CI, unless the environment names another.
@@ -311,6 +417,8 @@ def run_test(webdriver_binary):
         test_dragging_a_selection,
         test_dragging_search_results,
         test_context_menu_of_a_nested_folder,
+        test_deleting_several_items_asks_first,
+        test_moving_a_selection_to_a_folder,
     ):
         with tempfile.TemporaryDirectory() as directory:
             bookmarks_path = Path(directory) / "config" / "Bookmarks.json"
