@@ -296,7 +296,7 @@ GC::Ptr<Element> SelectorQuery::query_first(ParentNode& root) const
     return result;
 }
 
-static GC::Ref<NodeList> create_node_list(GC::WeakVector<Element> const& elements)
+static GC::Ref<NodeList> create_node_list(QuerySelectorResultCache::Elements const& elements)
 {
     GC::RootVector<GC::Ref<Node>> nodes;
     nodes.ensure_capacity(elements.size());
@@ -334,6 +334,16 @@ GC::Ref<NodeList> SelectorQuery::query_all(ParentNode& root) const
     return NodeList::create_static(nodes);
 }
 
+u64 SelectorQuery::result_version(ParentNode const& root) const
+{
+    // Both counters take stamps from the same sequence. For selectors involving :empty,
+    // a change to either counter gives the result a new version.
+    auto version = root.dom_tree_version();
+    if (m_depends_on_character_data)
+        version = max(version, root.character_data_version());
+    return version;
+}
+
 GC_DEFINE_ALLOCATOR(QuerySelectorResultCache);
 
 QuerySelectorResultCache::QuerySelectorResultCache()
@@ -341,16 +351,14 @@ QuerySelectorResultCache::QuerySelectorResultCache()
 {
 }
 
-GC::WeakVector<Element> const* QuerySelectorResultCache::get(ParentNode const& root, SelectorQuery const& query, ResultType result_type)
+QuerySelectorResultCache::Elements const* QuerySelectorResultCache::get(ParentNode const& root, SelectorQuery const& query, ResultType result_type)
 {
     auto it = m_entries.find(Key { reinterpret_cast<FlatPtr>(&root), &query });
     if (it == m_entries.end())
         return nullptr;
 
     auto const& entry = it->value;
-    if (entry.root.ptr().ptr() != &root
-        || entry.dom_tree_version != root.dom_tree_version()
-        || (query.depends_on_character_data() && entry.character_data_version != root.character_data_version())) {
+    if (entry.root.ptr().ptr() != &root || entry.version != query.result_version(root)) {
         m_entries.remove(it);
         return nullptr;
     }
@@ -365,13 +373,13 @@ void QuerySelectorResultCache::set(ParentNode const& root, SelectorQuery const& 
     static constexpr size_t MAX_QUERY_SELECTOR_RESULT_CACHE_SIZE = 64;
 
     auto key = Key { reinterpret_cast<FlatPtr>(&root), &query };
-    if (!m_entries.contains(key) && m_entries.size() >= MAX_QUERY_SELECTOR_RESULT_CACHE_SIZE)
+    if (m_entries.size() >= MAX_QUERY_SELECTOR_RESULT_CACHE_SIZE && !m_entries.contains(key))
         m_entries.remove(m_entries.begin());
 
-    Entry entry { root, query, root.dom_tree_version(), root.character_data_version(), result_type, {} };
+    Entry entry { root, query, query.result_version(root), result_type, {} };
     entry.elements.ensure_capacity(nodes.size());
     for (auto node : nodes)
-        entry.elements.append(static_cast<Element&>(*node));
+        entry.elements.unchecked_append(static_cast<Element&>(*node));
     m_entries.set(key, move(entry));
 }
 

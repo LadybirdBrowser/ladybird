@@ -39,7 +39,7 @@ public:
 
     CSS::SelectorList const& selectors() const { return m_selectors; }
 
-    bool depends_on_character_data() const { return m_depends_on_character_data; }
+    u64 result_version(ParentNode const&) const;
 
     // Marked by the document's selector query cache each time it hands out the query again, so that a full cache can
     // give a query in use another turn as it looks for one to evict.
@@ -91,7 +91,9 @@ public:
         All,
     };
 
-    GC::WeakVector<Element> const* get(ParentNode const& root, SelectorQuery const&, ResultType);
+    // A cached querySelector() result has at most one element.
+    using Elements = GC::WeakVector<Element, 1>;
+    Elements const* get(ParentNode const& root, SelectorQuery const&, ResultType);
     void set(ParentNode const& root, SelectorQuery const&, ResultType, ReadonlySpan<GC::Ref<Node>>);
     void clear() { m_entries.clear(); }
 
@@ -119,12 +121,11 @@ private:
         // Keeps the query alive (and its address unique) even if the document's selector query cache evicts it.
         NonnullRefPtr<SelectorQuery const> query;
 
-        u64 dom_tree_version { 0 };
-        u64 character_data_version { 0 };
+        u64 version { 0 };
         ResultType result_type { ResultType::FirstOnly };
 
         // Descendants of root while its dom_tree_version is unchanged.
-        GC::WeakVector<Element> elements;
+        Elements elements;
     };
 
     HashMap<Key, Entry, KeyTraits> m_entries;

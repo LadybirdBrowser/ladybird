@@ -15,7 +15,7 @@ namespace GC {
 
 // A vector of cells that does not keep them alive. It must be owned by a WeakContainer, which calls
 // remove_dead_cells() from its own remove_dead_cells().
-template<typename T>
+template<typename T, size_t inline_capacity = 0>
 class WeakVector {
 public:
     WeakVector() = default;
@@ -65,6 +65,7 @@ public:
     }
 
     void append(T& cell) { m_cells.append(&cell); }
+    void unchecked_append(T& cell) { m_cells.unchecked_append(&cell); }
     void ensure_capacity(size_t capacity) { m_cells.ensure_capacity(capacity); }
     void clear() { m_cells.clear(); }
     void clear_with_capacity() { m_cells.clear_with_capacity(); }
@@ -79,7 +80,7 @@ public:
     }
 
 private:
-    Vector<T*> m_cells;
+    Vector<T*, inline_capacity> m_cells;
 };
 
 }

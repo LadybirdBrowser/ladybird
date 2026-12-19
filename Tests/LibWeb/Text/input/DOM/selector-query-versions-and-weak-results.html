@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const root = document.createDocumentFragment();
+        const first = document.createElement("span");
+        const second = document.createElement("span");
+        first.id = "first";
+        second.id = "second";
+        first.className = second.className = "match";
+        const text = first.appendChild(document.createTextNode(""));
+        root.append(first, second);
+
+        function query() {
+            const selector = "span.match:empty";
+            const result = root.querySelector(selector);
+            const list = root.querySelectorAll(selector);
+            internals.gc();
+            println([result?.id, root.querySelector(selector)?.id, ...Array.from(list, node => node.id)].join(" "));
+            println(Array.from(root.querySelectorAll(selector), node => node.id).join(" "));
+        }
+
+        query();
+        text.data = "nonempty";
+        query();
+        first.className = "another";
+        text.data = "";
+        query();
+        first.className = "match";
+        query();
+        second.remove();
+        query();
+    });
+</script>
