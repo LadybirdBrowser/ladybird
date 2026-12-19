@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<style>
+    body { margin: 0; }
+    #start, #controls { width: 100px; height: 100px; }
+    #player:not(:fullscreen) { position: absolute; left: 200px; top: 0; }
+    #player:hover { background: green; }
+</style>
+<div id="start"></div>
+<div id="player"><div id="controls"></div></div>
+<script>
+    // The pointer rests where the player's controls would be in fullscreen, but the fullscreenchange handler
+    // removes them before the first frame. The pointer should enter the player without ever entering the controls.
+    asyncTest(async done => {
+        function enterFullscreen(element) {
+            let promise;
+            document.addEventListener("click", () => {
+                promise = element.requestFullscreen();
+            }, { once: true });
+            internals.click(50, 50);
+            return promise;
+        }
+
+        // Put the window in fullscreen first, so that taking the player fullscreen doesn't resize the viewport.
+        await enterFullscreen(document.documentElement);
+        await twoFramesLanded();
+        const events = [];
+        await whileLaneHovers(async frameTime => {
+            internals.mouseMove(50, 50);
+            document.addEventListener("mouseover", event => events.push(`mouseover ${event.target.id}`));
+            document.addEventListener("fullscreenchange", () => {
+                events.push("fullscreenchange");
+                controls.remove();
+            }, { once: true });
+            await enterFullscreen(player);
+            // Both the pending move and the animation tick leave the pointer where it was.
+            internals.moveHoverPointer(50, 50);
+            internals.noteAnimatedContentMovedUnderPointer(frameTime + 16);
+            internals.injectRenderingOpportunity(frameTime + 16);
+            await untilLaneSettled();
+            await nextTask();
+            events.push(`player hovered: ${player.matches(":hover")}`);
+        });
+        println(events.join("\n"));
+        done();
+    });
+</script>
