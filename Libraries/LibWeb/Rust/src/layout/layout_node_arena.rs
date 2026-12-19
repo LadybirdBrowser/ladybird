@@ -2708,7 +2708,9 @@ impl LayoutNodeArena {
 
     fn refresh_fieldset_scroll_flags(&mut self, parent: NodeSlotId, child: NodeSlotId) {
         if self.node_kind_if_live(parent) == Some(NodeKind::FieldSetBox)
-            && self.live_row(child).is_some_and(|row| row.is_anonymous_scroll_box())
+            && self
+                .node_data_if_live(child)
+                .is_some_and(|row| row.is_anonymous_scroll_box())
         {
             self.refresh_has_scroll_offset_flag(child);
             self.refresh_has_scroll_offset_flag(parent);
