@@ -48,6 +48,20 @@ impl UiStartup {
         true
     }
 
+    // A window can close before the UI finishes opening its startup tabs. WebDriver should see
+    // neither notification for it, or it could choose a closed window as the current one.
+    fn cancel_deferred_window(&self, handle: &[u8]) -> bool {
+        let mut pending = self.pending.borrow_mut();
+        let Some(pending) = pending.as_mut() else {
+            return false;
+        };
+        let Some(index) = pending.windows.iter().position(|window| window == handle) else {
+            return false;
+        };
+        pending.windows.remove(index);
+        true
+    }
+
     fn defer_mismatch(&self, mismatch: AppDisplayOpensslMismatch) -> Option<AppDisplayOpensslMismatch> {
         if let Some(pending) = self.pending.borrow_mut().as_mut() {
             pending.openssl_mismatch = Some(mismatch);
@@ -83,6 +97,11 @@ pub extern "C" fn hub_defer_webdriver_window(service: &Service, handle: Span<'_,
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn hub_cancel_deferred_webdriver_window(service: &Service, handle: Span<'_, u8>) -> bool {
+    abort_on_panic(|| service.ui_startup.cancel_deferred_window(handle.as_slice()))
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn hub_ui_ready(service: &Service) -> bool {
     abort_on_panic(|| service.ui_startup.pending.borrow().is_none())
 }
@@ -105,6 +124,18 @@ pub extern "C" fn hub_display_openssl_mismatch(service: &Service, curl: Span<'_,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_window_closed_during_startup_is_never_announced_to_webdriver() {
+        let startup = UiStartup::default();
+        assert!(startup.defer_window(b"first"));
+        assert!(startup.defer_window(b"second"));
+        assert!(startup.defer_window(b"third"));
+        assert!(startup.cancel_deferred_window(b"first"));
+        assert!(!startup.cancel_deferred_window(b"unknown"));
+        assert_eq!(startup.did_start().windows, [b"second".as_slice(), b"third"]);
+        assert!(!startup.cancel_deferred_window(b"second"));
+    }
 
     #[test]
     fn startup_preserves_window_order_and_only_the_latest_openssl_notice() {

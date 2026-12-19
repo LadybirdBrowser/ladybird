@@ -158,6 +158,13 @@ void Application::notify_webdriver_window_created(String const& handle)
     WebView::Application::notify_webdriver_window_created(handle);
 }
 
+void Application::notify_webdriver_window_closed(String const& handle)
+{
+    if (auto* ui = ConnectionFromUI::the(); ui && FFI::hub_cancel_deferred_webdriver_window(&ui->service(), handle.bytes()))
+        return;
+    WebView::Application::notify_webdriver_window_closed(handle);
+}
+
 void FFI::hub_notify_webdriver_window_created(ReadonlyBytes handle)
 {
     Application::the().WebView::Application::notify_webdriver_window_created(String::from_utf8_without_validation(handle));
