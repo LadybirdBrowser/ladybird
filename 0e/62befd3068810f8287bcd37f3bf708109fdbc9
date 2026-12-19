@@ -1,0 +1,21 @@
+Ladybird includes CDATA sections in range geometry. In XHTML, Chrome
+159.0.8154.59, Firefox 151.0 and WebKit 26.5 all returned the same
+rects and bounds for CDATA as for ordinary text in full, partial and
+collapsed ranges. All three hit the same caret offset and returned a
+caret rect with height. All scrolled the containing span into view.
+
+Blink uses DynamicTo<Text> in Range::GetBorderAndTextQuads(). WebKit
+checks for Text in borderAndTextRects(). Gecko checks IsText() in
+CollectClientRectsForSubtree() and handles collapsed ranges in
+AbstractRange::CollectClientRectsAndText().
+
+Ladybird keeps text after a CDATA section in a separate node. All
+three engines gave the range across the section three rects. Blink
+ends the text run in XMLDocumentParserRs::CData(), WebKit does so
+in XMLDocumentParser::cdataBlock() and Gecko flushes the text in
+nsXMLContentSink::HandleCDataSection().
+
+All three painted the selection across the section. Ladybird includes
+the section in Selection.toString() and paints custom highlights on
+it, like Firefox and WebKit. Chrome omitted it from the string and
+painted the custom highlight only on ordinary text.
