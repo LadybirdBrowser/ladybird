@@ -6277,10 +6277,10 @@ impl<'pass> GridFormattingContext<'pass> {
         // https://drafts.csswg.org/css-grid-2/#auto-margins
         // Auto margins in either axis absorb positive free space prior to alignment via the box alignment properties,
         // thereby disabling the effects of any self-alignment properties in that axis.
-        let style = self.item_style(item);
-        if style.margin_top().is_auto() || style.margin_bottom().is_auto() {
+        if self.item_has_auto_margin_in_rows(item) {
             return false;
         }
+        let style = self.item_style(item);
         // https://drafts.csswg.org/css-grid-2/#row-align
         // If baseline alignment is specified on a grid item whose size in that axis depends on the size of an
         // intrinsically-sized track (whose size is therefore dependent on both the item’s size and baseline alignment,
@@ -6303,6 +6303,11 @@ impl<'pass> GridFormattingContext<'pass> {
                 || track.max_sizing.is_intrinsic(available)
                 || (!container_size_is_definite && track.max_sizing.flex_factor().is_some())
         })
+    }
+
+    fn item_has_auto_margin_in_rows(&self, item: GridItem) -> bool {
+        let style = self.item_style(item);
+        style.margin_top().is_auto() || style.margin_bottom().is_auto()
     }
 
     // NB: In a frame whose horizontal axis is vertical in the physical plane, the horizontal Column axis aligns items
@@ -6846,7 +6851,10 @@ impl<'pass> GridFormattingContext<'pass> {
                 self.items
                     .iter()
                     .filter(|item| {
-                        item.row == 0 && self.item_alignment(**item, Axis::Row).position == SelfPosition::Baseline
+                        // NB: Auto margins disable the effects of self-alignment, baseline alignment included.
+                        item.row == 0
+                            && self.item_alignment(**item, Axis::Row).position == SelfPosition::Baseline
+                            && !self.item_has_auto_margin_in_rows(**item)
                     })
                     .min_by_key(row_major_order)
             })
