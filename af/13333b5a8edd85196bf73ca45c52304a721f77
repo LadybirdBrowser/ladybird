@@ -1,0 +1,15 @@
+Ladybird restores the compositor parent link for each local iframe
+as soon as the Compositor connects. The iframe can already paint
+while its initial session history entry is waiting for a step.
+
+Blink’s EmbeddedContentPainter::PaintReplaced() paints the embedded
+view, and WebKit’s RenderWidget::paintContents() paints the widget.
+Gecko’s nsSubDocumentFrame::BuildDisplayList() gets the document’s
+presentation shell and builds the child frame’s display list. None
+of those paint paths checks for a session history step.
+
+Chrome 159.0.8154.59, Firefox 151.0, and WebKit 26.5 all painted
+the document background over the iframe background in a direct
+child, a nested iframe, and a shadow tree. The comparison covers
+painting only. Pausing history across a Compositor restart takes
+Ladybird’s native test harness.
