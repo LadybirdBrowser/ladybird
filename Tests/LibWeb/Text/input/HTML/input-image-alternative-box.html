@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<style>
+    input { appearance: none; font: 16px monospace; padding: 0; border: 0; }
+</style>
+<body>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const input = document.createElement("input");
+        input.type = "image";
+        input.title = "abcdef";
+        document.body.append(input);
+        const titleWidth = input.offsetWidth;
+        input.alt = "x";
+        println(`shorter alt text: ${input.offsetWidth < titleWidth}`);
+        input.alt = "";
+        println(`explicitly empty alt: ${input.offsetWidth === 0}`);
+        input.removeAttribute("alt");
+        println(`title restored: ${input.offsetWidth === titleWidth}`);
+        input.removeAttribute("title");
+        input.value = "abcdefghijk";
+        println(`value fallback: ${input.offsetWidth > titleWidth}`);
+    });
+</script>

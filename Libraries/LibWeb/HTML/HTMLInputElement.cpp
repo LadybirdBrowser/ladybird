@@ -24,7 +24,6 @@
 #include <LibUnicode/Locale.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Bindings/Wrappable.h>
-#include <LibWeb/CSS/ElementBoxKind.h>
 #include <LibWeb/CSS/Invalidation/ElementStateInvalidator.h>
 #include <LibWeb/CSS/Invalidation/FormControlInvalidator.h>
 #include <LibWeb/CSS/Invalidation/PseudoClassInvalidator.h>
@@ -192,35 +191,6 @@ void HTMLInputElement::set_being_activated(bool activated)
     if (first_is_one_of(type_state(), TypeAttributeState::Checkbox, TypeAttributeState::RadioButton)) {
         Painting::push_form_control_paint_facts(*this);
         set_needs_repaint(InvalidateDisplayList::PaintCommands);
-    }
-}
-
-CSS::ElementBoxKind HTMLInputElement::box_kind() const
-{
-    switch (type_state()) {
-    case TypeAttributeState::Hidden:
-        return CSS::ElementBoxKind::NoBox;
-    // NOTE: Image inputs are `appearance: none` per the default UA style, but they still need an image box, or no
-    //       image will get loaded.
-    case TypeAttributeState::ImageButton:
-        if (DOM::RustFFI::rust_html_input_image_button_shows_alternative_text(this))
-            return CSS::ElementBoxKind::FromDisplay;
-        return CSS::ElementBoxKind::Image;
-    case TypeAttributeState::SubmitButton:
-    case TypeAttributeState::Button:
-    case TypeAttributeState::ResetButton:
-        return CSS::ElementBoxKind::InputButton;
-    case TypeAttributeState::Checkbox:
-        return CSS::ElementBoxKind::InputCheckBox;
-    case TypeAttributeState::RadioButton:
-        return CSS::ElementBoxKind::InputRadioButton;
-    case TypeAttributeState::Range:
-        return CSS::ElementBoxKind::InputRange;
-    case TypeAttributeState::Color:
-    case TypeAttributeState::FileUpload:
-        return CSS::ElementBoxKind::FromDisplay;
-    default:
-        return CSS::ElementBoxKind::InputText;
     }
 }
 

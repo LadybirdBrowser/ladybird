@@ -2059,6 +2059,14 @@ mod node_facts_tests {
         };
         let checkbox = super::replaced_content_facts(NodeKind::BlockContainer, primitive_style, checkbox_input);
         assert!(checkbox.default_preferred_width.is_none());
+        for kind in [NodeKind::CheckBox, NodeKind::RadioButton, NodeKind::BlockContainer] {
+            for style in [horizontal_style(), primitive_style] {
+                assert_eq!(
+                    super::replaced_content_facts(kind, style, checkbox_input),
+                    super::replaced_content_facts(kind, style, ReplacedContentInput::None),
+                );
+            }
+        }
     }
 
     #[test]

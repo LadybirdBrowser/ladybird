@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<style>
+    input { font: 16px monospace; }
+</style>
+<body>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const type of ["checkbox", "radio", "button"]) {
+            const small = document.createElement("input");
+            small.type = type;
+            const large = small.cloneNode();
+            small.size = 3;
+            large.size = 12;
+            document.body.append(small, large);
+
+            println(`${type} ignores size: ${small.offsetWidth === large.offsetWidth}`);
+            small.style.appearance = large.style.appearance = "none";
+            println(`with appearance none: ${small.offsetWidth === large.offsetWidth}`);
+            small.type = large.type = "text";
+            println(`as text fields: ${small.offsetWidth < large.offsetWidth}`);
+            small.style.appearance = large.style.appearance = "";
+            small.type = large.type = type;
+            println(`as ${type} again: ${small.offsetWidth === large.offsetWidth}`);
+            small.remove();
+            large.remove();
+        }
+    });
+</script>

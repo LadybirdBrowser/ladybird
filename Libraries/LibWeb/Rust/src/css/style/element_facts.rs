@@ -95,8 +95,16 @@ pub(crate) fn is_heading(element: NodeRef) -> bool {
     element.class_id().is_a(NodeClassId::HTMLHeadingElement)
 }
 
-/// Whether `element` has replaced content, whose input the arrival publishes beside its row.
-pub(crate) fn has_replaced_content(element: NodeRef) -> bool {
+/// Whether the layout of `element` needs a replaced content input beside its row.
+pub(crate) fn needs_replaced_content_input(element: NodeRef, box_kind: ElementBoxKind) -> bool {
+    // Buttons, checkboxes and radio buttons take no size from the input's attributes,
+    // with or without their native appearance. A change of type publishes new sizing inputs.
+    if matches!(
+        box_kind,
+        ElementBoxKind::InputButton | ElementBoxKind::InputCheckBox | ElementBoxKind::InputRadioButton
+    ) {
+        return false;
+    }
     let class = element.class_id();
     [
         NodeClassId::HTMLInputElement,
