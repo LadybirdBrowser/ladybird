@@ -51,7 +51,7 @@ each batch of 1,024 events, at collection, and at the end of the run.
 
 ## Binary layout
 
-The eight ASCII bytes `AKTRACE1` precede fixed-size, native-endian
+The eight ASCII bytes `AKTRACE2` precede fixed-size, native-endian
 records. Each record occupies 48 bytes, with the layout
 `=QQQQQIBBH` in Python's struct notation.
 
@@ -65,7 +65,13 @@ records. Each record occupies 48 bytes, with the layout
 | Thread | 4 | Sequential thread ID within this process image, starting at 1 |
 | Operation | 1 | 0 malloc, 1 calloc, 2 aligned, 3 realloc, 4 free, 5 collect, 6 end |
 | Partition | 1 | Index in [HeapPartition](../AK/kmalloc.h), starting at 0 for General |
-| Reserved | 2 | Zero |
+| Flags | 2 | Bit 0 marks a Rust request. All other bits are zero. |
+
+Only aligned allocations and reallocations can carry the Rust flag.
+The partition describes what is stored, independently of the caller.
+For example, both Rust and C++ can request byte storage. The replay
+tool also accepts `AKTRACE1` files, where the flag field must be zero
+and the language of a request is unknown.
 
 Use file order, including for equal timestamps. A successful realloc
 replaces its source even if the address stays the same. A failed

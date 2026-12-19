@@ -6,6 +6,7 @@
 
 #include <AK/AllocationTrace.h>
 #include <AK/Assertions.h>
+#include <AK/FFIHelpers.h>
 #include <AK/kmalloc.h>
 #include <pthread.h>
 #include <signal.h>
@@ -54,6 +55,14 @@ int main(int argc, char** argv)
     VERIFY(!kcalloc(HeapPartition::HashTable, SIZE_MAX, 2));
     kfree(kmalloc_aligned(HeapPartition::String, 71, 64));
     kfree(nullptr);
+
+    constexpr auto opaque_bytes = to_underlying(HeapPartition::RustUnaligned);
+    auto* rust = ladybird_heap_alloc(opaque_bytes, 31, 1);
+    VERIFY(rust);
+    rust = ladybird_heap_realloc(opaque_bytes, rust, 43);
+    VERIFY(rust);
+    ladybird_heap_free(rust);
+    ladybird_heap_free(ladybird_heap_alloc(to_underlying(HeapPartition::Rust), 15, 64));
     ak_kmalloc_collect();
     AK::AllocationTrace::poll_stop_request();
     AK::AllocationTrace::poll_stop_request();

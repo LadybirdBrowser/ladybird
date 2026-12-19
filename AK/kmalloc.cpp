@@ -57,6 +57,9 @@ void* ak_kmalloc(HeapPartition, size_t size)
 
 void* ak_kmalloc_aligned(size_t size, size_t alignment)
 {
+    // Rust layouts can request an alignment smaller than posix_memalign accepts.
+    if (alignment <= alignof(void*) && is_power_of_two(alignment))
+        return ak_kmalloc(max(size, alignment));
     void* ptr = nullptr;
     if (posix_memalign(&ptr, alignment, size) != 0)
         return nullptr;
@@ -110,9 +113,7 @@ extern "C" void ladybird_did_end_short_lived_thread()
 
 #else
 
-#    ifdef ENABLE_ALLOCATION_TRACING
 namespace Trace = AK::AllocationTrace;
-#    endif
 
 #    if defined(AK_OS_LINUX) || defined(AK_OS_MACOS) || defined(AK_OS_WINDOWS)
 static struct MimallocConfiguration {
@@ -201,14 +202,25 @@ void* ak_kmalloc_aligned(size_t size, size_t alignment)
     return ptr;
 }
 
-void* ak_kmalloc_aligned(HeapPartition partition, size_t size, size_t alignment)
+static void* allocate_aligned(HeapPartition partition, size_t size, size_t alignment, [[maybe_unused]] Trace::Origin origin)
 {
     auto* heap = heap_for_partition(partition);
-    auto* ptr = heap ? mi_heap_malloc_aligned(heap, size, alignment) : nullptr;
+    void* ptr = nullptr;
+    if (heap) {
+        if (alignment <= alignof(void*) && is_power_of_two(alignment))
+            ptr = mi_heap_malloc(heap, max(size, alignment));
+        else
+            ptr = mi_heap_malloc_aligned(heap, size, alignment);
+    }
 #    ifdef ENABLE_ALLOCATION_TRACING
-    Trace::record(Trace::Operation::Aligned, partition, ptr, size, alignment);
+    Trace::record(Trace::Operation::Aligned, partition, ptr, size, alignment, origin);
 #    endif
     return ptr;
+}
+
+void* ak_kmalloc_aligned(HeapPartition partition, size_t size, size_t alignment)
+{
+    return allocate_aligned(partition, size, alignment, Trace::Origin::AK);
 }
 
 void* ak_krealloc(void* ptr, size_t size)
@@ -297,16 +309,23 @@ extern "C" void* ladybird_heap_alloc(u8 domain, size_t size, size_t alignment)
     if (domain >= to_underlying(HeapPartition::Count) || !is_power_of_two(alignment))
         return nullptr;
     auto partition = static_cast<HeapPartition>(domain);
-    if (alignment <= alignof(void*))
-        return ak_kmalloc(partition, max(size, alignment));
+#ifdef AK_USE_SYSTEM_ALLOCATOR_INSTRUMENTED
     return ak_kmalloc_aligned(partition, size, alignment);
+#else
+    return allocate_aligned(partition, size, alignment, Trace::Origin::Rust);
+#endif
 }
 
 extern "C" void* ladybird_heap_realloc(u8 domain, void* pointer, size_t size)
 {
     if (domain >= to_underlying(HeapPartition::Count))
         return nullptr;
-    return ak_krealloc(static_cast<HeapPartition>(domain), pointer, size);
+    auto partition = static_cast<HeapPartition>(domain);
+#ifdef ENABLE_ALLOCATION_TRACING
+    return Trace::reallocate(partition, pointer, size, heap_for_partition(partition), Trace::Origin::Rust);
+#else
+    return ak_krealloc(partition, pointer, size);
+#endif
 }
 
 extern "C" void ladybird_heap_free(void* pointer)
