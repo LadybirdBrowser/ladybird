@@ -4817,11 +4817,18 @@ impl<'pass> BlockFormattingContext<'pass> {
             return None;
         }
         let mut cell = containing_block.node;
-        while !cell.is_invalid() && self.facts(cell).is_anonymous() && !self.facts(cell).is_table_cell() {
+        loop {
+            if cell.is_invalid() {
+                return None;
+            }
+            let facts = self.facts(cell);
+            if facts.is_table_cell() {
+                break;
+            }
+            if !facts.is_anonymous() {
+                return None;
+            }
             cell = self.containing_block(cell);
-        }
-        if cell.is_invalid() || !self.facts(cell).is_table_cell() {
-            return None;
         }
         let metrics = if cell == containing_block.node {
             &containing_block.cells
