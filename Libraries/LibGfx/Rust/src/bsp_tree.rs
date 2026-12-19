@@ -75,11 +75,13 @@ fn clip_and_project(corners: &[[f32; 4]]) -> Vec<FloatVector3> {
         }
         if current_in_front_of_eye != next_in_front_of_eye {
             let t = (MINIMUM_PROJECTION_W - current[3]) / (next[3] - current[3]);
+            // The intersection is at the minimum w by definition. Interpolating its w like the other components can
+            // round it to zero.
             let intersection = [
                 current[0] + (next[0] - current[0]) * t,
                 current[1] + (next[1] - current[1]) * t,
                 current[2] + (next[2] - current[2]) * t,
-                current[3] + (next[3] - current[3]) * t,
+                MINIMUM_PROJECTION_W,
             ];
             append_projected(&mut result, intersection);
         }
@@ -599,6 +601,22 @@ mod tests {
         for (index, polygon) in sorted.iter().enumerate() {
             assert!(!polygon.clipped);
             assert_eq!(polygon.vertices[0].z, index as f32);
+        }
+    }
+
+    #[test]
+    fn edges_clipped_at_the_eye_plane_project_to_finite_vertices() {
+        // Interpolating w along these edges rounds it to zero at the minimum w.
+        let corners = [
+            [0.0, 0.0, 0.0, 90.0],
+            [100.0, 0.0, 0.0, 90.0],
+            [100.0, 100.0, 0.0, -200.0],
+            [0.0, 100.0, 0.0, -200.0],
+        ];
+        let vertices = clip_and_project(&corners);
+        assert_eq!(vertices.len(), 4);
+        for vertex in vertices {
+            assert!(vertex.x.is_finite() && vertex.y.is_finite() && vertex.z.is_finite());
         }
     }
 
