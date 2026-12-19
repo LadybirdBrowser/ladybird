@@ -11,6 +11,7 @@ import unittest
 
 from pathlib import Path
 
+REPLAY = sys.argv.pop()
 CHILD = sys.argv.pop()
 EVENT = struct.Struct("=QQQQQIBBH")
 ALLOCATE, CALLOC, ALIGNED, REALLOCATE, FREE, COLLECT, END = range(7)
@@ -71,6 +72,22 @@ class TestAllocationTrace(unittest.TestCase):
         self.assertIn((REALLOCATE, 2, 4097), [entry[:3] for entry in sizes])
         self.assertIn(4097, remote_frees)
         self.assertGreaterEqual(sizes.count((ALLOCATE, 0, 83, 0)), 600)
+
+    def test_replay(self):
+        with tempfile.TemporaryDirectory() as directory:
+            env = dict(os.environ, LADYBIRD_ALLOC_TRACE_DIR=directory)
+            subprocess.run([CHILD], env=env, check=True, timeout=30)
+            (trace,) = Path(directory).glob("*.aktrace")
+            for mode in ("inspect", "time"):
+                output = subprocess.check_output([REPLAY, mode, trace], text=True, timeout=30)
+                self.assertIn("cross-thread frees", output)
+                self.assertIn("peak requested bytes", output)
+
+            # A truncated recording must fail validation before replay.
+            trace.write_bytes(trace.read_bytes()[:-1])
+            result = subprocess.run([REPLAY, "time", trace], capture_output=True, timeout=30)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(b"truncated trace", result.stderr)
 
     def test_explicit_stop(self):
         events = self.record(stop=True)
