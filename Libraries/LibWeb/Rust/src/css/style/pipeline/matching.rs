@@ -269,7 +269,8 @@ impl<'a> Matcher<'a> {
         filter: &AncestorFilter,
         out: &mut Vec<ElementMatch>,
     ) -> Result<(), Incomplete> {
-        self.match_in(Family::Own, node, facts, filter, out)
+        let other_trees = self.is_reached_from_other_trees(node, facts);
+        self.match_in(Family::Own, node, facts, filter, other_trees, out)
     }
 
     /// Append the element's matches among the entries that revalidate to `out`, in index order.
@@ -278,9 +279,11 @@ impl<'a> Matcher<'a> {
         node: StyleNodeID,
         facts: &ElementFacts,
         filter: &AncestorFilter,
+        other_trees: bool,
         out: &mut Vec<ElementMatch>,
     ) -> Result<(), Incomplete> {
-        self.match_in(Family::OwnRevalidation, node, facts, filter, out)
+        debug_assert_eq!(other_trees, self.is_reached_from_other_trees(node, facts));
+        self.match_in(Family::OwnRevalidation, node, facts, filter, other_trees, out)
     }
 
     /// The filter of the keys of the earlier siblings of `node`. The traversal styles siblings one
@@ -501,6 +504,7 @@ impl<'a> Matcher<'a> {
         node: StyleNodeID,
         facts: &ElementFacts,
         filter: &AncestorFilter,
+        other_trees: bool,
         out: &mut Vec<ElementMatch>,
     ) -> Result<(), Incomplete> {
         let start = out.len();
@@ -513,7 +517,6 @@ impl<'a> Matcher<'a> {
             filter: Some(filter),
             part_exposure: None,
         };
-        let other_trees = self.is_reached_from_other_trees(node, facts);
         let mut result = self.match_family(reach, node, facts, out);
         if result.is_ok() && other_trees {
             result = self.match_other_trees(node, scope, facts, family == Family::OwnRevalidation, out);
@@ -610,7 +613,9 @@ impl<'a> Matcher<'a> {
         let (scope, family) = (reach.scope, reach.family);
         let sheets = self.gather_sources(scope, family);
         let projection = self.projection;
-        let is_document_root = projection.parent(node).is_none();
+        // Only elements with a parent have a sharing key and revalidate.
+        let is_document_root = family != Family::OwnRevalidation && projection.parent(node).is_none();
+        debug_assert_eq!(is_document_root, projection.parent(node).is_none());
         // OPTIMIZATION: The element already summarizes every key for_each_dispatch_key will visit.
         let reachable = self.family_sources.key_bits & facts.dispatch_bloom(is_document_root);
         if reachable == 0 {

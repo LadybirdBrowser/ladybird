@@ -242,7 +242,11 @@ fn recompute(context: &PassContext<'_>, node: StyleNodeID) -> Option<Recomputed>
         .match_element(node, facts, &scratch.ancestors.filter, &mut scratch.matches)
         .ok()?;
     scratch.apply_container_gates(&reference, node, false);
-    if !scratch.cascade_element(&reference, node, state.backed_host_pseudo_element(node)) {
+    if !scratch.cascade_element(
+        &reference,
+        node,
+        state.backed_host_pseudo_element(node, state.projection.host_facts(node)),
+    ) {
         return None;
     }
     let (record, _) = scratch.compute(&reference, node, None).ok()?;
@@ -372,12 +376,13 @@ pub(super) mod tests {
             let state = context.state;
             let facts = state.projection.facts(nodes[2]).unwrap();
             let key = super::super::super::sharing::key_of(
-                state,
-                context.index,
+                context,
                 &mut scratch.tested_names,
-                context.records,
                 nodes[2],
                 facts,
+                state.projection.parent(nodes[2]).unwrap(),
+                state.projection.shadow_root_of(nodes[2]),
+                state.projection.adjustment_facts(nodes[2]),
             )
             .expect("the item can share");
             scratch.sharing = Default::default();
