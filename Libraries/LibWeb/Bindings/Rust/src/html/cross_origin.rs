@@ -38,11 +38,12 @@ unsafe extern "C" {
     /// Window hosted by another process.
     fn web_html_window_proxy_remote_cross_origin_property_descriptor_map(window_proxy: *mut c_void) -> *mut c_void;
 
-    /// The entry of the map whose key is crossOriginKey, made of the current settings object, the relevant settings
-    /// object (null for a Window hosted by another process) and the index of the property of the entry of
-    /// CrossOriginProperties(O), as its two values, if it contains one.
+    /// The entry of the map whose key is crossOriginKey, made of the current realm, the relevant settings object (null
+    /// for a Window hosted by another process) and the index of the property of the entry of CrossOriginProperties(O),
+    /// as its two values, if it contains one.
     fn web_html_cross_origin_property_descriptor_map_get(
         map: *mut c_void,
+        current_realm: *mut c_void,
         relevant_settings_object: *mut c_void,
         property: u8,
         first: &mut u64,
@@ -52,6 +53,7 @@ unsafe extern "C" {
     /// Creates an entry in the map with key crossOriginKey, made as for the above, and the two values.
     fn web_html_cross_origin_property_descriptor_map_set(
         map: *mut c_void,
+        current_realm: *mut c_void,
         relevant_settings_object: *mut c_void,
         property: u8,
         first: u64,
@@ -63,11 +65,9 @@ unsafe extern "C" {
 /// with O's relevant settings object, which is part of the key of each entry.
 ///
 /// For a Location or Window object, the map lives in the host data of the object, where it is created on first use.
-/// For a Window hosted by another process, O is the WindowProxy object, whose HTML::WindowProxy holds the map. Each
-/// wrapper world has a WindowProxy of its own, so a map never hands one world the functions of another, which the
-/// current settings object in the key would not tell apart: the realm of a world other than the main one has the
-/// settings object of the principal realm. The relevant settings object of that Window lives in the process hosting
-/// it, and is the same for every entry, so it is null.
+/// For a Window hosted by another process, O is the WindowProxy object, whose HTML::WindowProxy holds the map. The
+/// relevant settings object of that Window lives in the process hosting it, and is the same for every entry, so it is
+/// null.
 fn cross_origin_property_descriptor_map(platform_object: Gc<Object>) -> (*mut c_void, *mut c_void) {
     if let Some(window_proxy) = window_proxy_from_object(platform_object) {
         // SAFETY: The WindowProxy is live, and its [[Window]] is a RemoteWindow, as only the WindowProxy of a Window
@@ -356,14 +356,17 @@ pub(crate) fn cross_origin_get_own_property_helper(
         }
         let index = index as u8;
         let (map, relevant_settings_object) = cross_origin_property_descriptor_map(platform_object);
+        let current_realm = vm.current_realm().expect("there is a current realm").as_ptr().cast();
 
         // 1. If the value of the [[CrossOriginPropertyDescriptorMap]] internal slot of O contains an entry whose key
         //    equals crossOriginKey, then return that entry's value.
         let (mut first, mut second) = (0, 0);
-        // SAFETY: The map and the settings object are null or live, and the two values are what the map holds.
+        // SAFETY: The map, the realm and the settings object are null or live, and the two values are what the map
+        //         holds.
         if unsafe {
             web_html_cross_origin_property_descriptor_map_get(
                 map,
+                current_realm,
                 relevant_settings_object,
                 index,
                 &mut first,
@@ -416,11 +419,12 @@ pub(crate) fn cross_origin_get_own_property_helper(
 
         // 6. Create an entry in the value of the [[CrossOriginPropertyDescriptorMap]] internal slot of O with key
         //    crossOriginKey and value crossOriginDesc.
-        // SAFETY: The map and the settings object are null or live. Creating the functions ran no script, so the map is
-        //         still that of O.
+        // SAFETY: The map, the realm and the settings object are null or live. Creating the functions ran no script, so
+        //         the map is still that of O.
         unsafe {
             web_html_cross_origin_property_descriptor_map_set(
                 map,
+                current_realm,
                 relevant_settings_object,
                 index,
                 first.to_raw(),
