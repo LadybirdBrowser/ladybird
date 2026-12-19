@@ -10,3 +10,11 @@
 
 mod domain;
 pub use domain::{Domain, PARTITIONS};
+
+#[cfg(feature = "std")]
+extern crate std;
+
+#[cfg(feature = "std")]
+mod runtime;
+#[cfg(feature = "std")]
+pub use runtime::Global;

@@ -292,6 +292,28 @@ extern "C" void ladybird_did_end_short_lived_thread()
 
 #endif
 
+extern "C" void* ladybird_heap_alloc(u8 domain, size_t size, size_t alignment)
+{
+    if (domain >= to_underlying(HeapPartition::Count) || !is_power_of_two(alignment))
+        return nullptr;
+    auto partition = static_cast<HeapPartition>(domain);
+    if (alignment <= alignof(void*))
+        return ak_kmalloc(partition, max(size, alignment));
+    return ak_kmalloc_aligned(partition, size, alignment);
+}
+
+extern "C" void* ladybird_heap_realloc(u8 domain, void* pointer, size_t size)
+{
+    if (domain >= to_underlying(HeapPartition::Count))
+        return nullptr;
+    return ak_krealloc(static_cast<HeapPartition>(domain), pointer, size);
+}
+
+extern "C" void ladybird_heap_free(void* pointer)
+{
+    ak_kfree(pointer);
+}
+
 // NB: Each library that links a Rust crate with a per-thread pool has a copy of that pool, and each copy adds its own
 //     release function.
 static AddOnlyAtomicSet<void (*)(), 8> s_idle_thread_memory_releases;

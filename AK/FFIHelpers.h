@@ -18,6 +18,12 @@ StringView ffi_string_view(u8 const* ptr, size_t len);
 
 extern "C" {
 
+// The Rust caller selects the domain and handles changes of alignment.
+// Realloc keeps the allocation in its original domain. Any thread can free it.
+void* ladybird_heap_alloc(u8 domain, size_t size, size_t alignment);
+void* ladybird_heap_realloc(u8 domain, void*, size_t new_size);
+void ladybird_heap_free(void*);
+
 // Ordinary allocations can be handed to ak_kfree. Over-aligned allocations must retain their alignment
 // and use ladybird_dealloc, which recovers the original AK allocation.
 void* ladybird_alloc(size_t size, size_t alignment);
