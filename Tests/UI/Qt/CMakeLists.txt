@@ -75,9 +75,6 @@ if (LINUX AND NOT ANDROID)
         TestSystemAppearance.cpp
     )
     find_package(PkgConfig REQUIRED)
-    pkg_check_modules(GIO REQUIRED IMPORTED_TARGET gio-2.0)
-    target_link_libraries(TestUIQt PRIVATE PkgConfig::GIO)
-
     pkg_check_modules(WAYLAND_TEST IMPORTED_TARGET wayland-client wayland-scanner wayland-server)
     if (WAYLAND_TEST_FOUND)
         ladybird_test("TestWaylandOutputScale.cpp" UI/Qt LIBS LibThreading ladybird_impl PkgConfig::WAYLAND_TEST)
@@ -93,6 +90,14 @@ set_property(SOURCE TestProcessManagerWindow.cpp APPEND PROPERTY COMPILE_DEFINIT
 ladybird_import_qt_plugin(TestUIQt QOffscreenIntegrationPlugin)
 if (TARGET Qt6::QOffscreenIntegrationPlugin)
     add_test(NAME TestUIQt COMMAND TestUIQt WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+
+    if (LINUX AND NOT ANDROID)
+        find_program(DBUS_DAEMON dbus-daemon)
+        if (DBUS_DAEMON)
+            ladybird_test("TestSettingsPortal.cpp" UI/Qt LIBS ladybird_impl Qt::DBus)
+            ladybird_import_qt_plugin(TestSettingsPortal QOffscreenIntegrationPlugin)
+        endif()
+    endif()
 
     if (WIN32)
         add_custom_command(TARGET TestUIQt POST_BUILD
