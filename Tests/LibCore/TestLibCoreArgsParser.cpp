@@ -47,6 +47,26 @@ static ParserResult run_parser(Vector<StringView> arguments, Function<void(Core:
     return parse_result;
 }
 
+TEST_CASE(options_consuming_the_next_argument)
+{
+    Core::ArgsParser parser;
+    bool flag = false;
+    StringView value;
+    parser.add_option(flag, "", "flag", 'f');
+    parser.add_option(value, "", "value", 'v', "text");
+    parser.add_option({
+        .argument_mode = Core::ArgsParser::OptionArgumentMode::Optional,
+        .long_name = "optional",
+        .short_name = 'o',
+        .accept_value = [](StringView) { return true; },
+    });
+
+    for (auto argument : { "--value"sv, "-v"sv, "-fv"sv })
+        EXPECT(parser.option_consumes_next_argument(argument));
+    for (auto argument : { "--"sv, "-"sv, "--flag"sv, "--value="sv, "--value=--"sv, "--optional"sv, "-o"sv, "-ov"sv, "-vv"sv, "-f"sv, "value"sv })
+        EXPECT(!parser.option_consumes_next_argument(argument));
+}
+
 TEST_CASE(no_arguments)
 {
     auto parser_result = run_parser({ "app"sv });

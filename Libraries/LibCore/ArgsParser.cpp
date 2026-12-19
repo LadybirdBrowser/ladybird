@@ -36,6 +36,31 @@ ArgsParser::ArgsParser()
     add_option(m_perform_autocomplete, "Perform autocompletion", "complete", 0, OptionHideMode::CommandLineAndMarkdown);
 }
 
+bool ArgsParser::option_consumes_next_argument(StringView argument) const
+{
+    if (argument.starts_with("--"sv)) {
+        auto name = argument.substring_view(2);
+        for (auto const& option : m_options) {
+            if (option.long_name && name == option.long_name)
+                return option.argument_mode == OptionArgumentMode::Required;
+        }
+        return false;
+    }
+
+    if (!argument.starts_with('-'))
+        return false;
+
+    // The first short option that takes a value consumes the rest of the same argument, if any.
+    for (size_t i = 1; i < argument.length(); ++i) {
+        auto option = m_options.find_if([&](auto const& option) { return option.short_name == argument[i]; });
+        if (option.is_end())
+            return false;
+        if (option->argument_mode != OptionArgumentMode::None)
+            return option->argument_mode == OptionArgumentMode::Required && i + 1 == argument.length();
+    }
+    return false;
+}
+
 bool ArgsParser::parse(Span<StringView> arguments, FailureBehavior failure_behavior)
 {
     auto fail_impl = [this, failure_behavior](StringView name) {

@@ -77,6 +77,8 @@ public:
         return parse(arguments.strings, failure_behavior);
     }
 
+    bool option_consumes_next_argument(StringView) const;
+
     // *Without* trailing newline!
     void set_general_help(char const* help_string) { m_general_help = help_string; }
     void set_stop_on_first_non_option(bool stop_on_first_non_option) { m_stop_on_first_non_option = stop_on_first_non_option; }
