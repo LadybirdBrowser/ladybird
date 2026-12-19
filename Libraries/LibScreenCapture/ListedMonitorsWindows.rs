@@ -5,7 +5,8 @@
  */
 
 //! Whether a handle names a monitor of the desktop, which Hub asks of a monitor that the user chose before it makes a
-//! capture item of it.
+//! capture item of it, and the ScreenCaptureServer as it watches the monitor. Hub and the server both include this
+//! file.
 
 use windows::Win32::Foundation::{LPARAM, RECT};
 use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, HDC, HMONITOR};
