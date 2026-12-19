@@ -663,11 +663,22 @@ impl DocumentHost {
     }
 
     /// Lets go of what the document keeps to present and read its frames: the lanes of its last frame, with the fork of
-    /// the render state they tick on, and the rows the host read. For a destroyed document, which presents no frame
-    /// again: until its document is collected, they would keep the whole layout and paint state its last frame had.
+    /// the render state they tick on, the rows the host read, and the changes to its visual contexts that its next
+    /// frame would have shown. For a destroyed document, which presents no frame again: until its document is
+    /// collected, they would keep the whole layout and paint state its last frame had, and a note for every box its
+    /// tear-down removed.
     pub(crate) fn release_frames_of_destroyed_document(&self) {
         super::clock::retire_lanes(self.document);
         self.let_go_of_rows();
+        self.ask(ForcedRead::of_teardown(), |state| {
+            let dirty_boxes = &mut state
+                .arena_handle_mut()
+                .arena_mut()
+                .paint_state_mut()
+                .visual_context
+                .dirty_boxes;
+            *dirty_boxes = Default::default();
+        });
     }
 
     /// Whether the lanes may hover or run transitions beside the tasks: the last plan the host sealed was one.
