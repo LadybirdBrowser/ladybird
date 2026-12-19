@@ -1,0 +1,11 @@
+Ladybird records one PaintCaret command for the selected line of
+a multiline text control or editing host. The caret rectangle in
+paint_cursor() belongs to one block and fragment owner. The change
+in e38bb362c7d concerns accessibility geometry.
+
+Chrome 159.0.8154.59 and WebKit 26.5 showed one caret on the second
+line in both cases. FrameCaret::PaintCaret() in Blink delegates to
+its display item client. WebKit uses FrameSelection::paintCaret()
+and the selection start. Gecko uses nsCaret::GetGeometry() and
+nsCaret::PaintCaret(). The Firefox 151.0 screenshots caught no
+visible caret in either field.
