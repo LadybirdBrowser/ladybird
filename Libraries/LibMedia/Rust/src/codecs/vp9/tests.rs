@@ -7,6 +7,12 @@
 use super::*;
 use crate::codec_parameters::parse_codec_parameters_string;
 use crate::codecs::av1;
+use crate::containers::matroska::matroska_demuxer::MatroskaDemuxer;
+use crate::incrementally_populated_stream::IncrementallyPopulatedStream;
+use crate::media_stream::MediaStream;
+use crate::test_support::read_test_file;
+use crate::track_type::TrackType;
+use std::sync::Arc;
 
 #[test]
 fn vp9_configuration_record_matches_its_codec_string() {
@@ -443,4 +449,55 @@ fn vp9_reference_frame_sizes_take_frames_that_are_not_shown() {
         &mut sizes,
         &inter_frame([0, 1, 1], 0b001, InterFrameSize::OfFirstReference)
     ));
+}
+
+#[test]
+fn vp9_shown_frame_count_counts_shown_frames_and_frames_that_show_an_existing_one() {
+    // frame_marker, profile 0, show_existing_frame and frame_to_show_map_idx 0.
+    let show_existing: Vec<u8> = vec![0x88, 0x00];
+    assert_eq!(shown_frame_count(&keyframe_of_size(320, 180)), 1);
+    assert_eq!(shown_frame_count(&show_existing), 1);
+    assert_eq!(
+        shown_frame_count(&superframe(&[
+            keyframe_of_size(320, 180),
+            inter_frame([0, 0, 0], 0b010, InterFrameSize::Explicit(640, 360)),
+            inter_frame([1, 1, 1], 0b100, InterFrameSize::Explicit(1280, 720)),
+        ])),
+        3
+    );
+    assert_eq!(
+        shown_frame_count(&superframe(&[
+            inter_frame_with_visibility(Visibility::Hidden, [0, 0, 0], 0b010, InterFrameSize::OfFirstReference),
+            inter_frame([0, 1, 1], 0b001, InterFrameSize::OfFirstReference),
+            show_existing,
+        ])),
+        2
+    );
+    assert_eq!(shown_frame_count(&[0x42, 0x49, 0x83, 0x42]), 0);
+}
+
+fn shown_frame_counts_in(path: &str) -> Vec<u8> {
+    let stream: Arc<dyn MediaStream> = IncrementallyPopulatedStream::create_from_data(&read_test_file(path));
+    let demuxer = MatroskaDemuxer::from_stream(&stream).unwrap();
+    let video_track = demuxer.get_tracks_for_type(TrackType::Video).unwrap().remove(0);
+    let mut context = demuxer.create_context_for_track(&video_track).unwrap();
+
+    let mut shown_frame_counts = Vec::new();
+    while let Ok(sample) = context.get_next_sample_for_track() {
+        shown_frame_counts.push(shown_frame_count(sample.data()));
+    }
+    shown_frame_counts
+}
+
+#[test]
+fn vp9_pictures_of_spatial_svc_show_a_frame_for_each_layer() {
+    assert_eq!(shown_frame_counts_in("./vp9_spatial_svc.webm"), vec![3; 12]);
+}
+
+#[test]
+fn vp9_frames_of_a_single_layer_show_one_frame() {
+    assert_eq!(shown_frame_counts_in("./vp9_oob_blocks.webm"), vec![1; 240]);
+
+    // Two of the coded frames are superframes that carry a hidden alternate reference frame ahead of the shown one.
+    assert_eq!(shown_frame_counts_in("./vp9_in_webm.webm"), vec![1; 25]);
 }

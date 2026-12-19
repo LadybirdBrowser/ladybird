@@ -19,6 +19,7 @@ use ak::time::Duration;
 use libmedia_rust::codec_id::{CodecID, track_type_from_codec_id};
 use libmedia_rust::codec_parameters::ParsedCodec;
 use libmedia_rust::codecs::h265::BaseLayerRestriction;
+use libmedia_rust::codecs::vp9;
 use libmedia_rust::coded_frame::CodedFrame;
 use libmedia_rust::color::color_metadata::ColorMetadata;
 use libmedia_rust::decoder_capabilities::DecoderCapabilities;
@@ -324,9 +325,13 @@ impl VideoDecoder for FFmpegVideoDecoder {
                 openh264.needs_reopen = false;
             }
         }
-        let key = self
-            .frames_awaiting_output
-            .add(coded_frame, bitstream_metadata, intent)?;
+        let mut pictures_output_for_frame = 1;
+        if coded_frame.codec_id() == CodecID::VP9 {
+            pictures_output_for_frame = vp9::shown_frame_count(coded_frame.data());
+        }
+        let key =
+            self.frames_awaiting_output
+                .add(coded_frame, bitstream_metadata, intent, pictures_output_for_frame)?;
         send_coded_frame(&mut self.session, coded_frame, key)
     }
 
@@ -352,7 +357,6 @@ impl VideoDecoder for FFmpegVideoDecoder {
                         .frames_awaiting_output
                         .take(self.session.video_frame().presentation_timestamp)
                     else {
-                        ak::dbgln!("FFmpegVideoDecoder: Dropping a frame whose timing was forgotten");
                         continue;
                     };
                     if frame.intent == DecodeIntent::Reference {

@@ -116,7 +116,10 @@ fn recorded_failures_are_not_counted_as_decodes() {
         .unwrap();
 
     queue.enqueue(1);
-    queue.record_failure(DecoderError::with_description(DecoderErrorCategory::Corrupted, "Failure"));
+    queue.record_failure(DecoderError::with_description(
+        DecoderErrorCategory::Corrupted,
+        "Failure",
+    ));
     assert_eq!(queue.uncollected_count(), 1);
     queue.wait_until_decodes_in_progress_are_fewer_than(2);
     finish.send(()).unwrap();

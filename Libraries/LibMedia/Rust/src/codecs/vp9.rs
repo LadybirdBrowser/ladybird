@@ -440,9 +440,9 @@ const REFERENCES_PER_INTER_FRAME: usize = 3;
 
 enum FrameType {
     ShowsExistingFrame,
-    Keyframe,
+    Keyframe { show_frame: bool },
     IntraOnly,
-    Inter,
+    Inter { show_frame: bool },
 }
 
 struct FrameStart {
@@ -484,7 +484,7 @@ fn read_frame_start(reader: &mut BitReader<'_>) -> Option<FrameStart> {
     if is_keyframe {
         return Some(FrameStart {
             profile,
-            frame_type: FrameType::Keyframe,
+            frame_type: FrameType::Keyframe { show_frame },
         });
     }
 
@@ -495,7 +495,7 @@ fn read_frame_start(reader: &mut BitReader<'_>) -> Option<FrameStart> {
     let frame_type = if is_intra_only {
         FrameType::IntraOnly
     } else {
-        FrameType::Inter
+        FrameType::Inter { show_frame }
     };
     Some(FrameStart { profile, frame_type })
 }
@@ -581,19 +581,33 @@ fn read_inter_frame_references(reader: &mut BitReader<'_>) -> InterFrameReferenc
 
 pub enum SingleFrameHeader {
     ShowsExistingFrame,
-    Keyframe(FrameHeader),
+    Keyframe {
+        header: FrameHeader,
+        show_frame: bool,
+    },
     IntraOnly {
         header: FrameHeader,
         refresh_frame_flags: u8,
     },
-    Inter(Option<InterFrameReferences>),
+    Inter {
+        references: Option<InterFrameReferences>,
+        show_frame: bool,
+    },
 }
 
 impl SingleFrameHeader {
     pub fn format(&self) -> Option<FrameHeader> {
         match self {
-            Self::Keyframe(header) | Self::IntraOnly { header, .. } => Some(*header),
-            Self::ShowsExistingFrame | Self::Inter(_) => None,
+            Self::Keyframe { header, .. } | Self::IntraOnly { header, .. } => Some(*header),
+            Self::ShowsExistingFrame | Self::Inter { .. } => None,
+        }
+    }
+
+    fn is_output(&self) -> bool {
+        match self {
+            Self::ShowsExistingFrame => true,
+            Self::Keyframe { show_frame, .. } | Self::Inter { show_frame, .. } => *show_frame,
+            Self::IntraOnly { .. } => false,
         }
     }
 }
@@ -603,7 +617,10 @@ fn parse_single_frame_header(frame: &[u8], reads_inter_frame_references: bool) -
     let start = read_frame_start(&mut reader)?;
     let header = match start.frame_type {
         FrameType::ShowsExistingFrame => SingleFrameHeader::ShowsExistingFrame,
-        FrameType::Keyframe => SingleFrameHeader::Keyframe(read_format(&mut reader, start.profile, false)?.0),
+        FrameType::Keyframe { show_frame } => SingleFrameHeader::Keyframe {
+            header: read_format(&mut reader, start.profile, false)?.0,
+            show_frame,
+        },
         FrameType::IntraOnly => {
             let (header, refresh_frame_flags) = read_format(&mut reader, start.profile, true)?;
             SingleFrameHeader::IntraOnly {
@@ -611,9 +628,10 @@ fn parse_single_frame_header(frame: &[u8], reads_inter_frame_references: bool) -
                 refresh_frame_flags,
             }
         }
-        FrameType::Inter => {
-            SingleFrameHeader::Inter(reads_inter_frame_references.then(|| read_inter_frame_references(&mut reader)))
-        }
+        FrameType::Inter { show_frame } => SingleFrameHeader::Inter {
+            references: reads_inter_frame_references.then(|| read_inter_frame_references(&mut reader)),
+            show_frame,
+        },
     };
     if reader.has_overrun() {
         return None;
@@ -638,6 +656,12 @@ pub fn parse_frame_header(coded_frame: &[u8]) -> Option<FrameHeader> {
         .last()
 }
 
+pub fn shown_frame_count(coded_frame: &[u8]) -> u8 {
+    frame_headers(coded_frame, false)
+        .filter(SingleFrameHeader::is_output)
+        .count() as u8
+}
+
 pub fn starts_with_keyframe(coded_frame: &[u8]) -> bool {
     let frames = split_superframe(coded_frame);
     let Some(first_frame) = frames.first() else {
@@ -645,7 +669,7 @@ pub fn starts_with_keyframe(coded_frame: &[u8]) -> bool {
     };
     matches!(
         parse_single_frame_header(first_frame, false),
-        Some(SingleFrameHeader::Keyframe(_))
+        Some(SingleFrameHeader::Keyframe { .. })
     )
 }
 
@@ -661,12 +685,12 @@ impl ReferenceFrameSizes {
         let (size, refresh_frame_flags) = match frame {
             // Showing an existing frame decodes nothing and refreshes no reference slots.
             SingleFrameHeader::ShowsExistingFrame => return false,
-            SingleFrameHeader::Keyframe(header) => (Some(header.size), 0xff),
+            SingleFrameHeader::Keyframe { header, .. } => (Some(header.size), 0xff),
             SingleFrameHeader::IntraOnly {
                 header,
                 refresh_frame_flags,
             } => (Some(header.size), *refresh_frame_flags),
-            SingleFrameHeader::Inter(references) => {
+            SingleFrameHeader::Inter { references, .. } => {
                 let references = references
                     .as_ref()
                     .expect("Inter frames are read with their references");

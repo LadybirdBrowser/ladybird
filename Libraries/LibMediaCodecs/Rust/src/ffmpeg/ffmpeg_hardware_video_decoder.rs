@@ -18,6 +18,7 @@ use crate::video_surface_cache::VideoSurfaceCache;
 use ak::time::Duration;
 use libmedia_rust::codec_id::CodecID;
 use libmedia_rust::codecs::h265::BaseLayerRestriction;
+use libmedia_rust::codecs::vp9;
 use libmedia_rust::coded_frame::CodedFrame;
 use libmedia_rust::color::coding_independent_code_points::CodingIndependentCodePoints;
 use libmedia_rust::color::color_metadata::ColorMetadata;
@@ -407,9 +408,13 @@ impl VideoDecoder for FFmpegHardwareVideoDecoder {
             self.codec_configuration = codec_configuration;
         }
 
-        let key = self
-            .frames_awaiting_output
-            .add(coded_frame, bitstream_metadata, intent)?;
+        let mut pictures_output_for_frame = 1;
+        if coded_frame.codec_id() == CodecID::VP9 {
+            pictures_output_for_frame = vp9::shown_frame_count(coded_frame.data());
+        }
+        let key =
+            self.frames_awaiting_output
+                .add(coded_frame, bitstream_metadata, intent, pictures_output_for_frame)?;
         let result = self.decode_coded_frame(coded_frame, key);
         if !self.session.codec_context_must_be_replaced() {
             return result;
