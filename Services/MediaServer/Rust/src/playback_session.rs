@@ -363,6 +363,11 @@ impl PlaybackSession {
         live_source.push_video_frame(codec_id, flags, captured_at, frame_data);
     }
 
+    pub fn live_video_source(&self, source_id: u64) -> Option<Arc<LiveDemuxer>> {
+        let live_source = self.live_sources.borrow().get(&source_id).cloned();
+        live_source.filter(|live_source| live_source.track_type() == TrackType::Video)
+    }
+
     pub fn end_live_source(&self, source_id: u64) {
         let live_source = self.live_sources.borrow().get(&source_id).cloned();
         if let Some(live_source) = live_source {

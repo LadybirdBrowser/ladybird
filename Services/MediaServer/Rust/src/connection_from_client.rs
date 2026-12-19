@@ -5,6 +5,7 @@
  */
 
 use crate::decode_audio_stream::decode_entire_audio_stream;
+use crate::decoders::raw_yuv::RawYUVFormat;
 use crate::decoders::registry::decoder_capabilities;
 use crate::ipc_types::media_client::messages as client_messages;
 use crate::ipc_types::media_server::{self, messages};
@@ -39,6 +40,7 @@ use libmedia_rust::limits::{
 use libmedia_rust::media_stream::MediaStream;
 use libmedia_rust::media_support::{MediaSupportInfo, MimeTypeView};
 use libmedia_rust::track_type::TrackType;
+use libmedia_rust::video_frame_metadata::frame_plane_layout;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::{Rc, Weak};
@@ -888,7 +890,7 @@ impl media_server::Handler for Rc<ConnectionFromClient> {
     }
 
     fn add_to_live_video_source(&mut self, message: messages::AddToLiveVideoSource) -> Result<(), Misbehavior> {
-        // Raw video is only made in the media server, for a disabled track.
+        // Raw video comes as pictures in shared memory instead.
         if !ALL_CODEC_IDS.contains(&message.codec_id)
             || track_type_from_codec_id(message.codec_id) != TrackType::Video
             || message.codec_id == CodecID::RawYUV
@@ -907,6 +909,62 @@ impl media_server::Handler for Rc<ConnectionFromClient> {
                 message.data,
             );
         }
+        Ok(())
+    }
+
+    fn add_picture_to_live_video_source(
+        &mut self,
+        message: messages::AddPictureToLiveVideoSource,
+    ) -> Result<(), Misbehavior> {
+        let messages::AddPictureToLiveVideoSource {
+            session_id,
+            source_id,
+            picture_id,
+            captured_at,
+            metadata,
+            pixels,
+        } = message;
+        // Metadata that no frame could have fails to decode. A live picture has no alpha.
+        if metadata.alpha_type.is_some() {
+            return Err(Misbehavior("Live video picture with alpha"));
+        }
+        let Ok(layout) = frame_plane_layout(metadata.size, metadata.bit_depth, metadata.subsampling, false) else {
+            return Err(Misbehavior("Live video picture without a plane layout"));
+        };
+        let Some((buffer_size, shared_memory)) = pixels.shared_memory else {
+            return Err(Misbehavior("Live video picture without a buffer"));
+        };
+        if buffer_size < layout.total_byte_count as u64 {
+            return Err(Misbehavior("Live video picture larger than its buffer"));
+        }
+
+        // A picture for a source that isn't there isn't copied.
+        let live_source = self
+            .find_playback_session(session_id)
+            .and_then(|session| session.live_video_source(source_id));
+        if let Some(live_source) = live_source {
+            // Only the planes are mapped. Mapping the memory also checks its size and seals it against shrinking, so
+            // that the renderer can't make the copy fault.
+            let buffer = AnonymousBuffer {
+                shared_memory: Some((layout.total_byte_count as u64, shared_memory)),
+            };
+            let Ok(mapping) = buffer.map_read_only() else {
+                return Err(Misbehavior("Invalid live video picture buffer"));
+            };
+            let format = RawYUVFormat {
+                size: metadata.size,
+                bit_depth: metadata.bit_depth,
+                subsampling: metadata.subsampling,
+                cicp: metadata.color_metadata.cicp,
+            };
+            live_source.push_raw_video_picture(format, captured_at, &mapping);
+            // The renderer's memory is not read once it is told that the picture was taken.
+            drop(mapping);
+            drop(buffer);
+        }
+        let _ = self
+            .connection
+            .post(client_messages::LiveVideoPictureTaken { picture_id });
         Ok(())
     }
 

@@ -5,16 +5,18 @@
  */
 
 use crate::callback_slot::CallbackSlot;
-use crate::client::{Client, media_server_gone_error};
+use crate::client::{Client, HeldPicture, media_server_gone_error};
 use crate::ipc_types::media_server;
 use crate::promise::Promise;
 use crate::remote_playback_manager::RemotePlaybackManager;
 use ak::time::MonotonicTime;
+use libcore_rust::anonymous_buffer::AnonymousBuffer;
 use libipc_rust::wire::Utf16String;
 use libmedia_rust::codec_id::CodecID;
 use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory};
 use libmedia_rust::gfx::IntSize;
 use libmedia_rust::track::Track;
+use libmedia_rust::video_frame_metadata::VideoFrameMetadata;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -137,6 +139,31 @@ impl RemoteLiveSource {
                 data: data.to_vec(),
             });
         }
+    }
+
+    // The server copies the picture out of its shared memory, which stays unchanged until the held picture is dropped:
+    // once the server has taken the picture, or once it can't anymore.
+    pub fn push_video_picture(
+        &self,
+        captured_at: MonotonicTime,
+        metadata: VideoFrameMetadata,
+        pixels: AnonymousBuffer,
+        held_picture: HeldPicture,
+    ) {
+        let client = self.client.borrow().clone();
+        let Some(client) = client.filter(|client| client.is_open()) else {
+            return;
+        };
+        client.post_held_picture(held_picture, |picture_id| {
+            media_server::messages::AddPictureToLiveVideoSource {
+                session_id: self.session_id,
+                source_id: self.id,
+                picture_id,
+                captured_at,
+                metadata,
+                pixels,
+            }
+        });
     }
 
     // The track plays out what it has been given, and then has reached its end.

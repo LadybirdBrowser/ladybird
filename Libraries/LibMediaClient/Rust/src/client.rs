@@ -27,6 +27,7 @@ use libmedia_rust::media_support::MediaSupportInfo;
 use libmedia_rust::playback_states::available_data::AvailableData;
 use libmedia_rust::playback_states::playback_state::PlaybackState;
 use libmedia_rust::track_type::TrackType;
+use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::mem::ManuallyDrop;
@@ -84,6 +85,9 @@ impl DecodedAudioData {
 }
 
 pub type DecodeAudioDataCallback = Box<dyn FnOnce(DecoderErrorOr<DecodedAudioData>)>;
+
+// Keeps the memory of a picture that was sent to the server from changing, until it is dropped.
+pub type HeldPicture = Box<dyn Any>;
 
 pub struct DemuxedVideoFrame {
     pub is_keyframe: bool,
@@ -152,6 +156,8 @@ pub struct Client {
     pending_decoder_capabilities_requests: RefCell<HashMap<u64, Rc<DecoderCapabilitiesPromise>>>,
     media_streams: RefCell<HashMap<u64, Weak<RemoteMediaStream>>>,
     playback_managers: RefCell<HashMap<u64, Weak<RemotePlaybackManager>>>,
+    // Pictures that the server reads from shared memory, until it says that it has taken them.
+    held_pictures: RefCell<HashMap<u64, HeldPicture>>,
     idle_timer: RefCell<Option<Timer>>,
 }
 
@@ -217,6 +223,7 @@ impl Client {
                 pending_decoder_capabilities_requests: RefCell::new(HashMap::new()),
                 media_streams: RefCell::new(HashMap::new()),
                 playback_managers: RefCell::new(HashMap::new()),
+                held_pictures: RefCell::new(HashMap::new()),
                 idle_timer: RefCell::new(None),
             }
         })
@@ -321,6 +328,8 @@ impl Client {
         for promise in pending_decoder_capabilities_requests.values() {
             promise.reject(Error::from_string_literal("The media server is gone"));
         }
+        let held_pictures = std::mem::take(&mut *self.held_pictures.borrow_mut());
+        drop(held_pictures);
     }
 
     pub fn allocate_id(&self) -> u64 {
@@ -575,6 +584,25 @@ impl Client {
         };
         self.update_idle_timer();
         callback(Err(error));
+    }
+
+    // Holds the picture until the server says that it has taken it. A picture that the server can't be told of is let go
+    // of at once.
+    pub(crate) fn post_held_picture(
+        &self,
+        picture: HeldPicture,
+        message_for: impl FnOnce(u64) -> media_server::messages::AddPictureToLiveVideoSource,
+    ) {
+        let picture_id = self.allocate_id();
+        self.held_pictures.borrow_mut().insert(picture_id, picture);
+        if self.connection.post(message_for(picture_id)).is_err() {
+            self.live_video_picture_taken(picture_id);
+        }
+    }
+
+    fn live_video_picture_taken(&self, picture_id: u64) {
+        let picture = self.held_pictures.borrow_mut().remove(&picture_id);
+        drop(picture);
     }
 
     pub(crate) fn register_media_stream(&self, stream: &Rc<RemoteMediaStream>) {
@@ -891,6 +919,14 @@ impl media_client::Handler for MessagesFromServer {
         if let Some(playback_manager) = self.client.find_playback_manager(message.session_id) {
             playback_manager.live_source_keyframe_needed(message.source_id);
         }
+        Ok(())
+    }
+
+    fn live_video_picture_taken(
+        &mut self,
+        message: media_client::messages::LiveVideoPictureTaken,
+    ) -> Result<(), Misbehavior> {
+        self.client.live_video_picture_taken(message.picture_id);
         Ok(())
     }
 

@@ -8,7 +8,7 @@ use crate::rust_panic::abort_on_panic;
 use ak::error::{Error, ErrorOr};
 use ak::shared_memory_value::DurationRepresentation;
 use core::ffi::c_void;
-use libcore_rust::anonymous_buffer::{AnonymousBuffer, SharedMemoryHandle};
+use libcore_rust::anonymous_buffer::{AnonymousBuffer, SharedMemoryHandle, SharedMemoryMapping};
 use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
 use libmedia_rust::video_decoder::StorageFreedCallback;
 use libmedia_rust::video_frame::VideoFramePixels;
@@ -240,6 +240,14 @@ impl AcquiredSlot {
         assert!(offset.checked_add(source.len()).is_some_and(|end| end <= self.size));
         // SAFETY: The range is within the slot's mapping, which the storage keeps alive, and the source is not in it.
         unsafe { std::ptr::copy_nonoverlapping(source.as_ptr(), self.bytes.add(offset), source.len()) };
+    }
+
+    // Copies all of the mapping to the start of the slot.
+    pub fn copy_from_mapping(&mut self, source: &SharedMemoryMapping) {
+        assert!(source.len() <= self.size);
+        // SAFETY: The source is mapped for reading for its whole length, and the slot's mapping, which the storage keeps
+        // alive, holds as many bytes. These are two mappings, so the ranges do not overlap.
+        unsafe { std::ptr::copy_nonoverlapping(source.as_ptr(), self.bytes, source.len()) };
     }
 }
 
