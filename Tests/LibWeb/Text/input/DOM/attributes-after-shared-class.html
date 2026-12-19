@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        function input() {
+            const element = document.createElement("input");
+            element.className = "toggle";
+            return element;
+        }
+
+        const toggles = Array.from({ length: 10 }, () => {
+            const element = input();
+            element.type = "checkbox";
+            return element;
+        });
+        const first = toggles[0];
+        const last = toggles.at(-1);
+        first.classList.add("other");
+        last.removeAttribute("type");
+        println(toggles.map(element => element.matches("input.toggle:not(.other)[type=checkbox]") ? "Y" : "N").join(""));
+        println([first.type, last.type, last.className].join("/"));
+
+        const dirty = input();
+        dirty.value = "edited";
+        dirty.checked = true;
+        const observer = new MutationObserver(() => {});
+        observer.observe(dirty, { attributes: true });
+        dirty.type = "checkbox";
+        println([dirty.type, dirty.checked, dirty.value, dirty.getAttribute("value")].join("/"));
+        println(observer.takeRecords().map(record => record.attributeName).join("/"));
+        println([toggles[1].checked, toggles[1].value, toggles[1].hasAttribute("value")].join("/"));
+
+        const group = document.createElement("section");
+        group.innerHTML = '<input class="toggle" type="checkbox">'.repeat(3);
+        group.append(...toggles, dirty);
+        println(group.querySelectorAll(".toggle[type=checkbox]").length);
+        const item = group.querySelector("input");
+        item.setAttribute("class", "new");
+        item.setAttribute("type", "radio");
+        println([item.className, item.type, toggles[1].className, toggles[1].type].join("/"));
+    });
+</script>

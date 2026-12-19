@@ -873,11 +873,9 @@ Document::~Document()
     Animations::RustFFI::animations_document_animations_destroy(m_animations);
 }
 
-// OPTIMIZATION: Markup gives many elements the same attributes, so the elements a parser makes share their attribute
-//               lists. The lists that new elements can join are kept while a parser uses them, and for a while after
-//               that, as a page that renders from markup does so again and again. A document no parser works for
-//               keeps none.
-void* Document::shared_element_data_cache_for_parser()
+// Keep the initial attribute lists that repeat in markup or on elements created by script.
+// Drop the cache after a period of disuse. The elements themselves keep their lists.
+void* Document::shared_element_data_cache()
 {
     static constexpr auto time_to_keep_unused_shared_element_data = AK::Duration::from_seconds(10);
 
@@ -3718,6 +3716,11 @@ HTML::EnvironmentSettingsObject& Document::relevant_settings_object() const
 bool RustFFI::web_dom_document_content_type_is_xhtml(Node* document)
 {
     return as<Document>(*document).content_type() == u"application/xhtml+xml"sv;
+}
+
+void* RustFFI::web_dom_document_shared_element_data_cache(Node* document)
+{
+    return as<Document>(*document).shared_element_data_cache();
 }
 
 bool RustFFI::web_dom_document_is_temporary_for_fragment_parsing(Node* document)

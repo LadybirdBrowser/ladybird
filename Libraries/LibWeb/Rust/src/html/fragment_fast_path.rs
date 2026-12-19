@@ -18,7 +18,7 @@ use libweb_html_tokenizer::fragment::ScannedFragment;
 
 use crate::dom::attributes::ParserAttribute;
 use crate::dom::attributes::RepeatedAttributes;
-use crate::dom::attributes::append_attributes_to_new_element;
+use crate::dom::attributes::append_initial_attributes;
 use crate::dom::attributes::release_qualified_name;
 use crate::dom::element_factory::ElementRegistry;
 use crate::dom::element_factory::create_an_uncustomized_html_element;
@@ -48,7 +48,6 @@ use crate::html::form_controls::is_resettable_html_element_class;
 use crate::html::form_controls::run_reset_algorithm_of_new_element;
 use crate::html::parser::insert_node_for_parser;
 use crate::html::parser::utf16_view_from_ffi;
-use crate::html::parser::web_html_parser_shared_element_data_cache;
 use crate::html::text_control::INPUT_PARSER_IS_APPENDING_ATTRIBUTES;
 use crate::html::text_control::text_control_core;
 use crate::html::the_end::run_the_end_without_an_html_parser;
@@ -229,8 +228,7 @@ fn build(
     top_level_nodes: &mut RootedNodes<'_>,
 ) {
     // OPTIMIZATION: Elements with the same attributes share one attribute list, which the document keeps for them.
-    // SAFETY: The document is live, and this runs on the main thread.
-    let shared_lists = unsafe { web_html_parser_shared_element_data_cache(document.cell()) };
+    let shared_lists = crate::dom::document::shared_element_data_cache(document);
 
     // OPTIMIZATION: The nodes and their parents are new and detached. Link them without the checks or
     //               insertion steps that can do nothing for a tree no one has seen. Inserting the roots
@@ -351,7 +349,7 @@ fn build(
                         // SAFETY: The element is new and the names are held for the call.
                         //         The document keeps the lists, which nothing else borrows.
                         unsafe {
-                            append_attributes_to_new_element(
+                            append_initial_attributes(
                                 main_thread,
                                 element,
                                 &element_attributes,

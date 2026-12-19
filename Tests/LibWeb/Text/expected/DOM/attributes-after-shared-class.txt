@@ -1,0 +1,7 @@
+NYYYYYYYYN
+checkbox/text/toggle
+checkbox/true/edited/edited
+type/value
+false/on/false
+13
+new/radio/toggle/checkbox

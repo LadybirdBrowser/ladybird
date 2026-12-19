@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const container = document.createElement("section");
+        const entries = Array.from({ length: 10 }, (_, i) => {
+            const element = document.createElement("div");
+            const label = document.createElement("span");
+            label.className = "label-" + i;
+            element.append(label);
+            container.append(element);
+            return element;
+        });
+        const items = container.getElementsByClassName("item");
+        println(items.length);
+        for (const entry of entries)
+            entry.className = "item ready";
+        println(items.length);
+        println(container.querySelectorAll(".item.ready").length);
+        println(container.querySelector(".item > .label-9") === entries[9].firstChild);
+
+        const other = document.createElement("div");
+        container.append(other);
+        const observer = new MutationObserver(() => {});
+        observer.observe(container, { attributes: true, subtree: true, attributeOldValue: true });
+        other.className = "item ready";
+        entries[9].classList.remove("item");
+        const records = observer.takeRecords();
+        println(records.length);
+        println(records[0].target === other);
+        println(records[0].oldValue);
+        println(records[1].oldValue);
+        println(items.length);
+        println(container.querySelector(".item > .label-9"));
+        println(container.querySelector(".ready > .label-9") === entries[9].firstChild);
+        println(other.className);
+        println(entries[8].className);
+    });
+</script>
