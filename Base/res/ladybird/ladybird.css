@@ -299,7 +299,7 @@ input::placeholder {
 }
 
 /* A checkbox is a small rounded square, ringed when unchecked and filled with the accent and a white check mark when
-   checked. */
+   checked, or a white dash when only some of what it stands for is. */
 input[type="checkbox"]:not([switch]) {
     appearance: none;
     flex-shrink: 0;
@@ -323,17 +323,21 @@ input[type="checkbox"]:not([switch]) {
     cursor: pointer;
 }
 
-input[type="checkbox"]:not([switch]):checked {
+input[type="checkbox"]:not([switch]):indeterminate {
+    --checkbox-check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 6h6' fill='none' stroke='white' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+
+input[type="checkbox"]:not([switch]):is(:checked, :indeterminate) {
     background-color: var(--accent);
     background-image: var(--checkbox-check);
     box-shadow: none;
 }
 
-input[type="checkbox"]:not([switch]):not(:checked, :disabled):hover {
+input[type="checkbox"]:not([switch]):not(:checked, :indeterminate, :disabled):hover {
     background-color: var(--control);
 }
 
-input[type="checkbox"]:not([switch]):checked:not(:disabled):hover {
+input[type="checkbox"]:not([switch]):is(:checked, :indeterminate):not(:disabled):hover {
     background-image: var(--checkbox-check), var(--hover-overlay);
 }
 
@@ -342,13 +346,13 @@ input[type="checkbox"]:not([switch]):disabled {
     cursor: default;
 }
 
-input[type="checkbox"]:not([switch]):checked:focus-visible {
+input[type="checkbox"]:not([switch]):is(:checked, :indeterminate):focus-visible {
     box-shadow:
         0 0 0 1px var(--focus-edge),
         0 0 0 3px var(--focus-ring);
 }
 
-input[type="checkbox"]:not([switch]):not(:checked):focus-visible {
+input[type="checkbox"]:not([switch]):not(:checked, :indeterminate):focus-visible {
     box-shadow:
         inset 0 0 0 1.5px var(--checkbox-edge),
         0 0 0 1px var(--focus-edge),
