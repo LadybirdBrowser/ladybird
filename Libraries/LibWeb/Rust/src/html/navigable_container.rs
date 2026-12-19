@@ -24,7 +24,6 @@ use super::script::web_dom_document_schedule_html_parser_end_check;
 use crate::dom::bindings::{cell_of, main_thread_and_node as main_thread_and_node_of_call};
 use crate::dom::element::as_element;
 use crate::dom::node::NodeCell;
-use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::{NodeRef, RawNodeRef, RawNullableNodeRef};
 use crate::dom::rare_extras::{ensure_rare_extras, rare_extras};
 use crate::dom::trace::WrappableMember;
@@ -370,22 +369,15 @@ pub unsafe extern "C" fn rust_html_navigable_container_suppresses_viewport_scrol
     state(container).is_some_and(|state| state.suppresses_viewport_scrolling.get())
 }
 
-/// Runs the steps of `container` for a change to its scrolling attribute.
+/// Runs the steps of `container`, an iframe or frame element, for a change to its scrolling attribute.
 ///
 /// # Safety
 ///
 /// As for [`rust_html_navigable_container_content_navigable`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_navigable_container_scrolling_attribute_changed(container: &NodeCell) {
+pub unsafe extern "C" fn rust_html_iframe_or_frame_scrolling_attribute_changed(container: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
     let (mut main_thread, container) = unsafe { main_thread_and_node(container) };
-    if !matches!(
-        container.class_id(),
-        NodeClassId::HTMLIFrameElement | NodeClassId::HTMLFrameElement
-    ) {
-        return;
-    }
-
     // https://html.spec.whatwg.org/multipage/rendering.html#the-page
     let scrolling = attribute_in_no_namespace(as_element(&main_thread, container), ak::fly_string_raw!("scrolling"));
     let suppresses_scrolling = scrolling.is_some_and(|value| {

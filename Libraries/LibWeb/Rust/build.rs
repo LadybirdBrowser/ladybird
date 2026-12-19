@@ -2601,6 +2601,9 @@ enum ShellInterface {
 /// The classes whose prefixes lay out the elements whose objects libweb_rust defines.
 const ELEMENT_LAYOUT_CLASSES: [&str; 3] = ["Element", "HTMLElement", "MathMLElement"];
 
+/// The classes other than the layout classes that add no member to theirs, and from which shells derive.
+const MEMBERLESS_BASE_CLASSES: [&str; 1] = ["NavigableContainer"];
+
 fn collect_node_classes(
     classes: &serde_json::Map<String, serde_json::Value>,
     parent: Option<usize>,
@@ -2852,10 +2855,10 @@ fn generate_node_classes(manifest_dir: &Path, out_dir: &Path) -> Result<(), Box<
 // that Rust has for the class, to forward to them (see ForwardedStep). CMakeLists.txt copies the headers to where
 // <LibWeb/Namespace/Class.h> finds them.
 //
-// A shell that derives from a layout class is one libweb_rust makes the elements of whole, with the vtable pointers
-// DOM/ElementObjects.cpp takes from a probe of the class. One that derives from another class of elements has the
-// payload of that class, which C++ constructs over the prefix libweb_rust made, see DOM::RustMadePrefix.
-// DOM/ElementObjects.cpp checks that each is one or the other.
+// A shell that derives from a layout class, or from a class that adds no member to one, is one libweb_rust makes the
+// elements of whole, with the vtable pointers DOM/ElementObjects.cpp takes from a probe of the class. One that derives
+// from another class of elements has the payload of that class, which C++ constructs over the prefix libweb_rust made,
+// see DOM::RustMadePrefix. DOM/ElementObjects.cpp checks that each is one or the other.
 fn generate_element_shells(classes: &[NodeClass], out_dir: &Path) -> Result<(), Box<dyn Error>> {
     for class in classes {
         let Some(interface) = class.shell else {
@@ -2873,7 +2876,11 @@ fn generate_element_shells(classes: &[NodeClass], out_dir: &Path) -> Result<(), 
             ShellInterface::Idl => "WEB_WRAPPABLE",
             ShellInterface::NonIdl => "WEB_NON_IDL_WRAPPABLE",
         };
-        let constructor_argument = if ELEMENT_LAYOUT_CLASSES.contains(&base.name.as_str()) {
+        let base_has_no_payload = ELEMENT_LAYOUT_CLASSES
+            .iter()
+            .chain(&MEMBERLESS_BASE_CLASSES)
+            .any(|name| *name == base.name);
+        let constructor_argument = if base_has_no_payload {
             "DOM::VtableProbe probe"
         } else {
             "DOM::RustMadePrefix prefix"

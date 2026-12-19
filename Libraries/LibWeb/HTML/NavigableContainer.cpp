@@ -581,13 +581,6 @@ void NavigableContainer::report_used_color_scheme(CSS::PreferredColorScheme colo
     document().page().client().page_did_change_navigable_container_state(content_navigable()->id(), replicated_container_state());
 }
 
-void NavigableContainer::attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_)
-{
-    Base::attribute_changed(name, old_value, value, namespace_);
-    if (!namespace_.has_value() && name == AttributeNames::scrolling)
-        DOM::RustFFI::rust_html_navigable_container_scrolling_attribute_changed(this);
-}
-
 ReplicatedContainerState NavigableContainer::replicated_container_state()
 {
     ReplicatedContainerState state;
