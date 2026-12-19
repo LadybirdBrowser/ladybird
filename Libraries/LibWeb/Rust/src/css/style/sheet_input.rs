@@ -80,8 +80,8 @@ pub(crate) struct SheetInputs {
     /// sheet compiles once in each document that adopts it, so the number is the document's. The document keeps each
     /// such sheet, and its state, alive.
     constructed: RefCell<FastMap<u64, (ScopeSheet, u32)>>,
-    /// The atom of the HTML namespace if the document is an HTML document, or 0, as the engine last heard it.
-    html_element_namespace: Cell<u32>,
+    /// Whether the engine last heard that the document was an HTML document.
+    is_html_document: Cell<bool>,
     /// Lives as long as the document, which the sheets that keep what their media queries held in it tell by.
     media_states_token: Rc<()>,
     /// The identity the last counter style registry of a style scope of the document took.
@@ -230,21 +230,17 @@ fn register_sheet_source(host: &DocumentHost, sheet: &NativeStyleSheet) {
 // document. The element half is the namespace each element already publishes; this is the document half, and a selector
 // is compiled against it, so it has to be said before any rule is.
 fn publish_document_kind(host: &DocumentHost, document: NodeRef) {
-    let namespace_atom = if document.document_core().flags() & DOCUMENT_IS_HTML_DOCUMENT != 0 {
-        // SAFETY: The namespace is a live fly string.
-        unsafe { super::host_atoms::intern(host, crate::namespace::HTML.raw_identity()) }.0
-    } else {
-        0
-    };
-    // NB: The engine keeps the atom it was told alive, so an equal one names the same namespace.
-    if host.sheet_inputs().html_element_namespace.replace(namespace_atom) != namespace_atom {
-        queue_style_change(
-            host,
-            StyleChange::SetHtmlElementNamespace {
-                namespace_atom: StyleAtomID(namespace_atom),
-            },
-        );
+    let is_html = document.document_core().flags() & DOCUMENT_IS_HTML_DOCUMENT != 0;
+    if host.sheet_inputs().is_html_document.replace(is_html) == is_html {
+        return;
     }
+    let namespace_atom = if is_html {
+        // SAFETY: The namespace is a live fly string.
+        unsafe { super::host_atoms::intern(host, crate::namespace::HTML.raw_identity()) }
+    } else {
+        StyleAtomID::NONE
+    };
+    queue_style_change(host, StyleChange::SetHtmlElementNamespace { namespace_atom });
 }
 
 // https://drafts.csswg.org/css-cascade-6/#scope-atrule
