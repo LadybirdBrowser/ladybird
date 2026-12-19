@@ -70,5 +70,20 @@
         const hostStyle = getComputedStyle(host);
         println(`normal outer context: ${hostStyle.color}`);
         println(`important inner context: ${hostStyle.backgroundColor}`);
+
+        const sheet = document.createElement("style");
+        sheet.textContent = Array.from({ length: 32 }, (_, i) => `
+            #target, #layer-target, shadow-cascade-order {
+                --item-${i}: ${i};
+                --Item-0: ${i};
+            }
+        `).join("");
+        document.head.appendChild(sheet);
+        println([style.marginLeft, style.paddingLeft, style.marginRight, style.color].join(" "));
+        println(getComputedStyle(document.getElementById("layer-target")).color);
+        println([hostStyle.color, hostStyle.backgroundColor].join(" "));
+        println(["--item-0", "--Item-0", "--item-31"].map(name => style.getPropertyValue(name)).join(" "));
+        target.style.setProperty("--item-0", "updated");
+        println([style.getPropertyValue("--item-0"), hostStyle.getPropertyValue("--item-0")].join(" "));
     });
 </script>
