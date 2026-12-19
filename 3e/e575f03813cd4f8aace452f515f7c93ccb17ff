@@ -1,0 +1,15 @@
+Ladybird resolves an inherited image cursor on the anonymous block
+that wraps bare text in a flex, grid, or table box, or beside a block
+child, just as it does on the element itself. Blink checks the cursor
+images of the hit layout object in EventHandler::SelectCursor(),
+WebKit calls selectImageCursor() from EventHandler::selectCursor(),
+and Gecko checks the frame’s cursor images in ComputeCustomCursor()
+in EventStateManager.cpp.
+
+Chrome 159.0.8154.59, Firefox 151.0, and WebKit 26.5 ran 13 variants
+(flex, grid, inline-flex, column flex, display: table, an orphan table
+cell, text beside a block child, ::before, ::after in a flex box, an
+inside list marker, multicol, a button, and a cursor class added to an
+ancestor after layout). Each one hit the same element as Ladybird, and
+computed the same cursor value. A page can’t read the cursor a browser
+displays, so that’s as far as the comparison could go.
