@@ -77,6 +77,11 @@ code when available, and a bounded native stack. Stack frames identify their bin
 macOS or ELF build ID on Linux and contain object addresses with the load
 relocation removed. When a binary is also loaded in the surviving browser, its
 nearest available native symbol and the offset from that symbol are included.
+On Linux, a report also lists the file name of each binary that its frames are
+in, without the directories it is in. A frame in a binary that the browser has
+not loaded, such as a codec or a GPU driver that only the helper loads, is named
+after the function that contains it, if the binary's symbol table has one; a
+stripped binary only has the functions it exports.
 Binary IDs identify builds, not users or devices.
 
 Saved crash diagnostics do not collect page URLs, titles, content, JavaScript
@@ -128,6 +133,21 @@ the report. It never copies arbitrary child-process text into the report. Clean
 exits, SIGTERM and SIGKILL do not produce reports. Other abnormal exits still
 produce a minimal report when capture was unavailable. Helpers launched by a
 test-mode browser do not produce automatic reports.
+
+On Linux, the child also records the build ID and path of each binary it has
+loaded whenever it lists them, and the report names a binary by the last part of
+its path. A path comes from a process that may have been compromised, and could
+lead to a crafted binary, a FIFO or a device, so the browser never opens one. It
+passes the unnamed frames in binaries that it has not loaded itself, with the
+paths of those binaries, to the `ladybird-symbolizer` helper. The symbolizer
+opens the regular files that those paths lead to before it enters its sandbox,
+which leaves it no access to the file system or the network, and reads nothing
+from them until then. It bounds every read, and only reads the symbols of a file
+whose build ID is the frame's. It parses the ELF symbol tables and demangles the
+names, and writes one line of text for each frame. The browser waits five
+seconds at most for it, and treats what it writes like a symbol name from a
+helper. A report whose symbolizer failed is saved with the frames that it did
+not name.
 
 The browser process has no parent process to finish its report, so Ladybird
 recovers its signal-safe crash data on the next launch. Clean exits and exits
