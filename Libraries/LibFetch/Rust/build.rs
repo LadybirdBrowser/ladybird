@@ -21,7 +21,14 @@ fn main() -> Result<(), Box<dyn Error>> {
     for (config, sources, header) in [
         (
             "cpp_cbindgen.toml",
-            ["src/cpp.rs", "src/ffi.rs", "src/memory_cache.rs"].as_slice(),
+            [
+                "src/cpp.rs",
+                "src/ffi.rs",
+                "src/memory_cache.rs",
+                "src/infrastructure/http/request.rs",
+                "src/content_security_policy/directives.rs",
+            ]
+            .as_slice(),
             "RustFFI.h",
         ),
         (

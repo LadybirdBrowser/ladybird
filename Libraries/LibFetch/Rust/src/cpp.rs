@@ -12,11 +12,14 @@ use core::ptr::NonNull;
 use std::rc::Rc;
 
 use ak::time::{Duration, UnixDateTime};
-use ak::{Span, Utf16String};
+use ak::{Span, SpanMut, Utf16String, Utf16StringUnits};
 use libhttp_rust::cache::CacheMode;
 use libhttp_rust::header_list::HeaderListView;
+use liburl_rust::{FfiOrigin, RustUrl};
 
+use crate::content_security_policy::directives::{self, DirectiveKind};
 use crate::ffi::FfiHeader;
+use crate::infrastructure::http::request::{Destination, Initiator, ParserMetadata};
 use crate::memory_cache::{CachedBody, HttpCache, MemoryCache, StoredResponse};
 use crate::preflight_cache::{PreflightCache, PreflightRequest};
 use crate::rust_panic::abort_on_panic;
@@ -33,27 +36,6 @@ fn lent_code_units<R>(string: usize, f: impl FnOnce(&[u16]) -> R) -> R {
 #[unsafe(no_mangle)]
 pub extern "C" fn fetch_sri_has_metadata(metadata: usize) -> bool {
     abort_on_panic(|| lent_code_units(metadata, |metadata| !sri::parse_metadata(metadata).is_empty()))
-}
-
-/// Parses the integrity metadata, a lent AK::Utf16String, and calls `append` with the algorithm and the base64 value of
-/// each item, which are lent for the call.
-#[unsafe(no_mangle)]
-pub extern "C" fn fetch_sri_parse_metadata(
-    metadata: usize,
-    context: *mut c_void,
-    append: extern "C" fn(context: *mut c_void, algorithm: Span<'_, u8>, base64_value: Span<'_, u8>),
-) {
-    abort_on_panic(|| {
-        lent_code_units(metadata, |metadata| {
-            for item in sri::parse_metadata(metadata) {
-                append(
-                    context,
-                    Span::new(item.algorithm.name().as_bytes()),
-                    Span::new(&item.base64_value),
-                );
-            }
-        })
-    })
 }
 
 /// Whether the bytes match the metadata list, a lent AK::Utf16String.
@@ -525,5 +507,224 @@ pub unsafe extern "C" fn fetch_preflight_cache_clear_cache_entries(
         // SAFETY: The caller passes a live cache and a valid request.
         let (cache, request) = unsafe { (&*cache, preflight_request(request)) };
         cache.0.clear_cache_entries(&request);
+    })
+}
+
+/// A directive of a policy of LibWebCommon, whose value is lent.
+#[repr(C)]
+pub struct FfiCspDirective<'a> {
+    pub kind: DirectiveKind,
+    /// The lent AK::Utf16String of each source expression.
+    pub value: Span<'a, usize>,
+}
+
+/// A policy of LibWebCommon, whose self-origin and directives are lent.
+#[repr(C)]
+pub struct FfiCspPolicy<'a> {
+    pub self_origin: *const FfiOrigin,
+    pub directives: Span<'a, FfiCspDirective<'a>>,
+}
+
+/// What the checks of Content Security Policy read of a request, lent. A field that is null has a flag that says
+/// whether it is non-null.
+#[repr(C)]
+pub struct FfiCspRequest {
+    pub current_url: *const RustUrl,
+    pub redirect_count: u8,
+    pub has_initiator: bool,
+    pub initiator: Initiator,
+    pub has_destination: bool,
+    pub destination: Destination,
+    pub has_parser_metadata: bool,
+    pub parser_metadata: ParserMetadata,
+    /// A lent AK::Utf16String.
+    pub cryptographic_nonce_metadata: usize,
+    /// A lent AK::Utf16String.
+    pub integrity_metadata: usize,
+}
+
+/// The code units of each lent AK::Utf16String.
+fn lent_source_list(source_list: &[usize]) -> impl Iterator<Item = Utf16StringUnits<'_>> {
+    // SAFETY: The caller lends live strings, which the slice keeps at a stable address, for the duration of the call.
+    source_list
+        .iter()
+        .map(|string| unsafe { ak::utf16_string_units(string) })
+}
+
+/// Calls `f` with the lent request.
+///
+/// # Safety
+///
+/// The URL of the request must be valid for the duration of the call.
+unsafe fn with_csp_request<R>(request: &FfiCspRequest, f: impl FnOnce(&directives::Request<'_>) -> R) -> R {
+    // SAFETY: The caller lends a valid URL.
+    let current_url = unsafe { (*request.current_url).to_url() };
+    f(&directives::Request {
+        current_url: &current_url,
+        redirect_count: request.redirect_count,
+        initiator: request.has_initiator.then_some(request.initiator),
+        destination: request.has_destination.then_some(request.destination),
+        parser_metadata: request.has_parser_metadata.then_some(request.parser_metadata),
+        // SAFETY: The strings are lent at a stable address for the duration of the call.
+        cryptographic_nonce_metadata: unsafe { ak::utf16_string_units(&request.cryptographic_nonce_metadata) },
+        // SAFETY: As above.
+        integrity_metadata: unsafe { ak::utf16_string_units(&request.integrity_metadata) },
+    })
+}
+
+/// Calls `f` with the lent policy.
+///
+/// # Safety
+///
+/// The self-origin of the policy must be valid for the duration of the call.
+unsafe fn with_csp_policy<R>(policy: &FfiCspPolicy<'_>, f: impl FnOnce(&directives::Policy<'_>) -> R) -> R {
+    let directives = policy.directives.as_slice();
+    let expressions: Vec<_> = directives
+        .iter()
+        .flat_map(|directive| lent_source_list(directive.value.as_slice()))
+        .collect();
+    let mut remaining_expressions = expressions.as_slice();
+    let directives: Vec<_> = directives
+        .iter()
+        .map(|directive| {
+            let (value, rest) = remaining_expressions.split_at(directive.value.as_slice().len());
+            remaining_expressions = rest;
+            directives::Directive {
+                kind: directive.kind,
+                value,
+            }
+        })
+        .collect();
+    // SAFETY: The caller lends a valid origin.
+    let self_origin = unsafe { (*policy.self_origin).to_origin() };
+    f(&directives::Policy {
+        directives: &directives,
+        self_origin: &self_origin,
+    })
+}
+
+/// Whether the request violates the policy, https://w3c.github.io/webappsec-csp/#does-request-violate-policy
+///
+/// # Safety
+///
+/// The URL of the request and the self-origin of the policy must be valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fetch_csp_does_request_violate_policy(
+    request: &FfiCspRequest,
+    policy: &FfiCspPolicy<'_>,
+) -> bool {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends a valid request and policy.
+        unsafe {
+            with_csp_request(request, |request| {
+                with_csp_policy(policy, |policy| {
+                    directives::does_request_violate_policy(request, policy)
+                })
+            })
+        }
+    })
+}
+
+/// The number of directives of the policy whose post-request check blocks the response to the request. The URL of the
+/// response is lent, or null if it has none.
+///
+/// # Safety
+///
+/// The URLs and the self-origin of the policy must be valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fetch_csp_count_directives_blocking_response(
+    request: &FfiCspRequest,
+    response_url: *const RustUrl,
+    policy: &FfiCspPolicy<'_>,
+) -> usize {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends a valid URL or null.
+        let response_url = unsafe { response_url.as_ref() }.map(|url| unsafe { url.to_url() });
+        // SAFETY: The caller lends a valid request and policy.
+        unsafe {
+            with_csp_request(request, |request| {
+                with_csp_policy(policy, |policy| {
+                    directives::count_directives_blocking_response(request, response_url.as_ref(), policy)
+                })
+            })
+        }
+    })
+}
+
+/// https://w3c.github.io/webappsec-csp/#match-url-to-source-list, with the source list as lent AK::Utf16Strings.
+///
+/// # Safety
+///
+/// The URL and the origin must be valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fetch_csp_does_url_match_source_list_in_origin_with_redirect_count(
+    url: &RustUrl,
+    source_list: Span<'_, usize>,
+    origin: &FfiOrigin,
+    redirect_count: u8,
+) -> bool {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends a valid URL and origin.
+        let (url, origin) = unsafe { (url.to_url(), origin.to_origin()) };
+        let source_list: Vec<_> = lent_source_list(source_list.as_slice()).collect();
+        directives::does_url_match_source_list_in_origin_with_redirect_count(
+            &url,
+            &source_list,
+            &origin,
+            redirect_count,
+        ) == directives::MatchResult::Matches
+    })
+}
+
+/// https://w3c.github.io/webappsec-csp/#should-directive-execute, for a policy with the given directive names.
+#[unsafe(no_mangle)]
+pub extern "C" fn fetch_csp_should_fetch_directive_execute(
+    has_effective_directive_name: bool,
+    effective_directive_name: DirectiveKind,
+    directive_name: DirectiveKind,
+    policy_directive_names: Span<'_, DirectiveKind>,
+) -> bool {
+    abort_on_panic(|| {
+        directives::should_fetch_directive_execute(
+            has_effective_directive_name.then_some(effective_directive_name),
+            directive_name,
+            policy_directive_names.as_slice().iter().copied(),
+        ) == directives::ShouldExecute::Yes
+    })
+}
+
+/// Writes the fetch directive fallback list of the directive to the start of `fallback_list`, which has room for
+/// any, and gives its size, https://w3c.github.io/webappsec-csp/#directive-fallback-list
+#[unsafe(no_mangle)]
+pub extern "C" fn fetch_csp_get_fetch_directive_fallback_list(
+    directive_name: DirectiveKind,
+    fallback_list: SpanMut<'_, DirectiveKind>,
+) -> usize {
+    abort_on_panic(|| {
+        let list = directives::get_fetch_directive_fallback_list(Some(directive_name));
+        fallback_list.into_slice()[..list.len()].copy_from_slice(list);
+        list.len()
+    })
+}
+
+/// Writes the effective directive of a request with the initiator and destination to `effective_directive_name`
+/// and gives true, or gives false for null, https://w3c.github.io/webappsec-csp/#effective-directive-for-a-request
+#[unsafe(no_mangle)]
+pub extern "C" fn fetch_csp_get_the_effective_directive_for_request(
+    has_initiator: bool,
+    initiator: Initiator,
+    has_destination: bool,
+    destination: Destination,
+    effective_directive_name: &mut DirectiveKind,
+) -> bool {
+    abort_on_panic(|| {
+        let Some(name) = directives::get_the_effective_directive_for_request(
+            has_initiator.then_some(initiator),
+            has_destination.then_some(destination),
+        ) else {
+            return false;
+        };
+        *effective_directive_name = name;
+        true
     })
 }

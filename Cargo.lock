@@ -2443,6 +2443,7 @@ dependencies = [
  "ak",
  "ladybird_allocator",
  "ladybird_build_support",
+ "libfetch_rust",
  "libhttp_rust",
  "libipc_rust",
  "liburl_rust",
