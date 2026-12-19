@@ -2736,12 +2736,27 @@ void Application::display_update_check_result(WebView::UpdateCheckResult::Kind k
         return open_new_window(WebView::IsPrivate::No);
     };
 
-    switch (kind) {
-    case WebView::UpdateCheckResult::Kind::UpToDate:
-        // An update that was offered earlier may have been withdrawn since.
+    // An update that was offered earlier may have been withdrawn since.
+    auto withdraw_update_offer = [this] {
         if (m_update_offer.has_value() && m_update_offer->kind == UpdateOffer::Kind::UpdateAvailable)
             set_update_offer({});
+    };
+    auto show_result_with_downloads = [&](QString const& title, QString const& text) {
+        MessagePopover::Action downloads { "Go to downloads", [] {
+                                              if (auto url = URL::Parser::basic_parse("https://ladybird.org/download"sv); url.has_value())
+                                                  Application::the().open_url_in_new_tab(*url, Web::HTML::ActivateTab::Yes, {}, WebView::IsPrivate::No);
+                                          } };
+        window_for_result().toolbar().show_update_check_result_popover(title, text, MessagePopover::Action { "Close", {} }, move(downloads));
+    };
+
+    switch (kind) {
+    case WebView::UpdateCheckResult::Kind::UpToDate:
+        withdraw_update_offer();
         window_for_result().toolbar().show_update_check_result_popover(BROWSER_NAME " is up to date", qformatted("You're on {}, the newest version.", current_version), {});
+        return;
+    case WebView::UpdateCheckResult::Kind::NoReleaseForSystem:
+        withdraw_update_offer();
+        show_result_with_downloads("No release of " BROWSER_NAME " for your system", qformatted("You're on {}. The downloads page may have another version that works on your system.", current_version));
         return;
     case WebView::UpdateCheckResult::Kind::DevelopmentBuild:
         window_for_result().toolbar().show_update_check_result_popover("This is a development build", "Development builds of " BROWSER_NAME " do not check for updates.", {});

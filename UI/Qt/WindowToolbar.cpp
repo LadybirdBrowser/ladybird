@@ -2737,9 +2737,9 @@ void WindowToolbar::show_update_popover(QString const& title, QString const& tex
 
 // A check that finds nothing to install has no update button to point at. Its result hangs from the Ladybird button
 // instead, whose menu has Check for Updates, and reaches over the chrome below it, where a page cannot draw.
-void WindowToolbar::show_update_check_result_popover(QString const& title, QString const& text, Optional<MessagePopover::Action> dismiss)
+void WindowToolbar::show_update_check_result_popover(QString const& title, QString const& text, Optional<MessagePopover::Action> dismiss, MessagePopover::Action accept)
 {
-    open_update_popover(browser_window().ladybird_button(), title, text, {}, AK::move(dismiss), { "OK", {} });
+    open_update_popover(browser_window().ladybird_button(), title, text, {}, AK::move(dismiss), AK::move(accept));
 }
 
 void WindowToolbar::open_update_popover(QWidget& anchor, QString const& title, QString const& text, Optional<MessagePopover::Action> link, Optional<MessagePopover::Action> dismiss, MessagePopover::Action accept)

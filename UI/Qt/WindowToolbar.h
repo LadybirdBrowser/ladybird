@@ -118,7 +118,7 @@ public:
 
     void set_update_button_label(Optional<QString> const&);
     void show_update_popover(QString const& title, QString const& text, Optional<MessagePopover::Action> link, Optional<MessagePopover::Action> dismiss, MessagePopover::Action accept);
-    void show_update_check_result_popover(QString const& title, QString const& text, Optional<MessagePopover::Action> dismiss);
+    void show_update_check_result_popover(QString const& title, QString const& text, Optional<MessagePopover::Action> dismiss, MessagePopover::Action accept = { "OK", {} });
 
 private:
     void click_extension_action(String const& extension_id, bool sidebar = false);

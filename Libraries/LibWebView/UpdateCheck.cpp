@@ -247,6 +247,15 @@ ErrorOr<Optional<AvailableUpdate>> newest_release_for_system(StringView releases
     return newest;
 }
 
+UpdateCheckResult update_check_result_for(Optional<AvailableUpdate> const& newest, StringView current_version)
+{
+    if (!newest.has_value())
+        return { .kind = UpdateCheckResult::Kind::NoReleaseForSystem, .update = {} };
+    if (is_newer_version(newest->version, current_version))
+        return { .kind = UpdateCheckResult::Kind::UpdateAvailable, .update = newest };
+    return { .kind = UpdateCheckResult::Kind::UpToDate, .update = {} };
+}
+
 AK::Duration time_until_next_update_check(UnixDateTime last_check, UnixDateTime now, AK::Duration interval)
 {
     auto elapsed = now - last_check;
@@ -613,10 +622,10 @@ void UpdateChecker::finish(ErrorOr<StringView> payload)
         UpdateCheckResult result;
         if (!succeeded)
             result.kind = UpdateCheckResult::Kind::Failed;
-        else if (newest.has_value() && (trigger == UpdateCheckTrigger::Debug || is_newer_version(newest->version, BROWSER_VERSION ""sv)))
+        else if (newest.has_value() && trigger == UpdateCheckTrigger::Debug)
             result = { .kind = UpdateCheckResult::Kind::UpdateAvailable, .update = *newest };
         else
-            result.kind = UpdateCheckResult::Kind::UpToDate;
+            result = update_check_result_for(newest, BROWSER_VERSION ""sv);
         report(result, trigger);
     }
     schedule();
