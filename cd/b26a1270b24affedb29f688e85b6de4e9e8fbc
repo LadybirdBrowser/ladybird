@@ -1,0 +1,12 @@
+Ladybird starts the Compositor’s crash count over when the crashed
+process ran for 60 seconds, and keeps its limit of three, its
+fallback to CPU painting, and its final crash. Gecko’s
+GPUProcessManager::OnProcessUnexpectedShutdown() does much the
+same: A GPU process that lived 30 seconds and rendered 10 frames
+(layers.gpu-process.stable.*) resets mUnstableProcessAttempts, and
+more than six unstable restarts disable the GPU process. Chromium’s
+GpuProcessHost::IncrementCrashCount() instead forgives one crash for
+every five minutes since the last one (kForgiveGpuCrashMinutes),
+falls back to the next GPU mode at its crash limit, and ends the
+browser with “GPU process isn’t usable” once no mode is left. These
+comparisons are from source.
