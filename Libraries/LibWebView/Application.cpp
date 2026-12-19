@@ -56,6 +56,7 @@
 #include <LibWebCommon/WebDriver/TimeoutsConfiguration.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/BlobURLStore.h>
+#include <LibWebView/BrowserArguments.h>
 #include <LibWebView/CompositorClient.h>
 #include <LibWebView/CompositorPresentationClient.h>
 #include <LibWebView/CookieJar.h>
@@ -420,79 +421,21 @@ Requests::RequestControlClient& Application::request_server_control_client()
     return instance.value()->control_client();
 }
 
-ErrorOr<void> Application::initialize(Main::Arguments const& arguments)
+static bool parse_feature_list(StringView list, HashTable<PlatformFeatures::Feature>& features)
 {
-    TRY(handle_attached_debugger());
-    if (auto result = reload_site_compatibility_data(); result.is_error())
-        warnln("\033[31;1mUnable to load site compatibility data:\033[0m {}", result.error());
-    m_arguments = arguments;
-
-    Vector<ByteString> raw_urls;
-    Vector<ByteString> certificates;
-    Optional<HeadlessMode> headless_mode;
-    Optional<int> window_width;
-    Optional<int> window_height;
-    Optional<double> device_pixel_ratio;
-    Optional<u32> screenshot_delay;
-    Optional<StringView> screenshot_path;
-    bool new_window = false;
-    bool private_window = false;
-    Optional<i64> replace_browser_from_before;
-    StringView stats_log_directory;
-    Optional<StringView> profile_name;
-    Optional<StringView> profile_path;
-    bool temporary_profile = false;
-    bool allow_popups = false;
-    bool disable_scripting = false;
-    bool disable_sql_database = false;
-    Optional<u16> devtools_port;
-    Vector<StringView> debug_processes;
-    Optional<StringView> profile_process;
-    Optional<StringView> profile_tool;
-    Optional<StringView> profile_output;
-    Optional<StringView> webdriver_browser_endpoint;
-    Optional<StringView> user_agent_preset;
-    Optional<StringView> dns_server_address;
-    Optional<StringView> default_time_zone;
-    Optional<StringView> proxy_autoconfig_url;
-    Optional<u16> dns_server_port;
-    bool use_dns_over_tls = false;
-    bool enable_test_mode = false;
-    bool validate_dnssec_locally = false;
-    bool log_all_js_exceptions = false;
-    Optional<size_t> maximum_site_request_servers;
-    Optional<u64> web_content_memory_limit_in_mebibytes;
-    bool disable_http_memory_cache = false;
-    bool disable_http_disk_cache = false;
-    bool disable_content_blocker = false;
-    bool disable_sandbox = false;
-    bool disable_zygote = false;
-    bool force_video_decoder_server = false;
-    Vector<ByteString> content_blocker_list_paths;
-    Optional<StringView> resource_substitution_map_path;
-    bool enable_autoplay = false;
-    bool expose_experimental_interfaces = false;
-    bool expose_internals_object = false;
-    bool force_cpu_painting = false;
-    HashTable<PlatformFeatures::Feature> disabled_features;
-    HashTable<PlatformFeatures::Feature> force_enabled_features;
-    auto parse_feature_list = [](StringView list, HashTable<PlatformFeatures::Feature>& features) {
-        for (auto id : list.split_view(',')) {
-            auto feature = PlatformFeatures::feature_from_id(id);
-            if (!feature.has_value()) {
-                warnln("Unknown platform feature: {}", id);
-                return false;
-            }
-            features.set(*feature);
+    for (auto id : list.split_view(',')) {
+        auto feature = PlatformFeatures::feature_from_id(id);
+        if (!feature.has_value()) {
+            warnln("Unknown platform feature: {}", id);
+            return false;
         }
-        return true;
-    };
-    bool force_fontconfig = false;
-    bool collect_garbage_on_every_allocation = false;
-    bool disable_scrollbar_painting = false;
-    bool file_scheme_urls_have_tuple_origins = false;
+        features.set(*feature);
+    }
+    return true;
+}
 
-    Core::ArgsParser args_parser;
+void BrowserArguments::add_options(Core::ArgsParser& args_parser)
+{
     args_parser.set_general_help("The Ladybird web browser :^)");
     args_parser.add_positional_argument(raw_urls, "URLs to open", "url", Core::ArgsParser::Required::No);
 
@@ -609,7 +552,7 @@ ErrorOr<void> Application::initialize(Main::Arguments const& arguments)
             if (value.is_empty())
                 return false;
 
-            m_extension_directories.append(move(value));
+            extension_directories.append(move(value));
             return true;
         },
     });
@@ -622,7 +565,7 @@ ErrorOr<void> Application::initialize(Main::Arguments const& arguments)
             if (value.is_empty())
                 return false;
 
-            m_extension_ids_to_forget.append(move(value));
+            extension_ids_to_forget.append(move(value));
             return true;
         },
     });
@@ -682,14 +625,10 @@ ErrorOr<void> Application::initialize(Main::Arguments const& arguments)
             return user_agent_preset.has_value();
         },
     });
+}
 
-    create_platform_arguments(args_parser);
-    args_parser.parse(m_arguments);
-    if (private_window && !new_window)
-        return Error::from_string_literal("--private requires --new-window");
-
-    m_stats_log = TRY(Core::StatsLog::create(stats_log_directory, "ladybird"sv));
-
+ErrorOr<void> BrowserArguments::build_options(BrowserOptions& browser_options, RequestServerOptions& request_server_options, WebContentOptions& web_content_options)
+{
     if (!dns_server_port.has_value())
         dns_server_port = use_dns_over_tls ? 853 : 53;
 
@@ -725,9 +664,7 @@ ErrorOr<void> Application::initialize(Main::Arguments const& arguments)
     if (profile_output.has_value() && selected_profile_tool != ProfileTool::CPU)
         return Error::from_string_literal("--profile-output requires --profile-tool cpu");
 
-    m_explicit_content_blocker_list_paths = move(content_blocker_list_paths);
-
-    m_browser_options = {
+    browser_options = {
         .urls = {},
         .raw_urls = move(raw_urls),
         .headless_mode = headless_mode,
@@ -754,18 +691,18 @@ ErrorOr<void> Application::initialize(Main::Arguments const& arguments)
     if (web_content_memory_limit_in_mebibytes.has_value()) {
         if (*web_content_memory_limit_in_mebibytes > NumericLimits<u64>::max() / MiB)
             return Error::from_string_literal("The WebContent memory limit is too large");
-        m_browser_options.web_content_memory_limit_in_bytes = *web_content_memory_limit_in_mebibytes * MiB;
+        browser_options.web_content_memory_limit_in_bytes = *web_content_memory_limit_in_mebibytes * MiB;
     }
     if (screenshot_delay.has_value())
-        m_browser_options.screenshot_delay = *screenshot_delay;
+        browser_options.screenshot_delay = *screenshot_delay;
     if (screenshot_path.has_value())
-        m_browser_options.screenshot_path = *screenshot_path;
+        browser_options.screenshot_path = *screenshot_path;
     if (window_width.has_value())
-        m_browser_options.window_width = *window_width;
+        browser_options.window_width = *window_width;
     if (window_height.has_value())
-        m_browser_options.window_height = *window_height;
+        browser_options.window_height = *window_height;
     if (device_pixel_ratio.has_value())
-        m_browser_options.device_pixel_ratio = *device_pixel_ratio;
+        browser_options.device_pixel_ratio = *device_pixel_ratio;
 
 #if !defined(AK_OS_WINDOWS)
     if (headless_mode == HeadlessMode::Terminal)
@@ -773,13 +710,13 @@ ErrorOr<void> Application::initialize(Main::Arguments const& arguments)
 #endif
 
     if (webdriver_browser_endpoint.has_value())
-        m_browser_options.webdriver_browser_endpoint = *webdriver_browser_endpoint;
+        browser_options.webdriver_browser_endpoint = *webdriver_browser_endpoint;
 
     auto http_disk_cache_mode = HTTPDiskCacheMode::Enabled;
     if (disable_http_disk_cache)
         http_disk_cache_mode = HTTPDiskCacheMode::Disabled;
 
-    m_request_server_options = {
+    request_server_options = {
         .certificates = move(certificates),
         .cache_path = {},
         .http_disk_cache_mode = http_disk_cache_mode,
@@ -788,7 +725,7 @@ ErrorOr<void> Application::initialize(Main::Arguments const& arguments)
         .maximum_site_request_servers = maximum_site_request_servers.value_or(RequestServerOptions {}.maximum_site_request_servers),
     };
 
-    m_web_content_options = {
+    web_content_options = {
         .user_agent_preset = move(user_agent_preset),
         .is_test_mode = enable_test_mode ? IsTestMode::Yes : IsTestMode::No,
         .log_all_js_exceptions = log_all_js_exceptions ? LogAllJSExceptions::Yes : LogAllJSExceptions::No,
@@ -804,13 +741,37 @@ ErrorOr<void> Application::initialize(Main::Arguments const& arguments)
         .default_time_zone = default_time_zone,
         .proxy_autoconfig_url = proxy_autoconfig_url.map([](auto value) { return value.to_byte_string(); }),
     };
+    return {};
+}
+
+ErrorOr<void> Application::initialize(Main::Arguments const& arguments)
+{
+    TRY(handle_attached_debugger());
+    if (auto result = reload_site_compatibility_data(); result.is_error())
+        warnln("\033[31;1mUnable to load site compatibility data:\033[0m {}", result.error());
+    m_arguments = arguments;
+
+    BrowserArguments parsed_arguments;
+    Core::ArgsParser args_parser;
+    parsed_arguments.add_options(args_parser);
+    create_platform_arguments(args_parser);
+    args_parser.parse(m_arguments);
+    if (parsed_arguments.private_window && !parsed_arguments.new_window)
+        return Error::from_string_literal("--private requires --new-window");
+
+    m_stats_log = TRY(Core::StatsLog::create(parsed_arguments.stats_log_directory, "ladybird"sv));
+
+    TRY(parsed_arguments.build_options(m_browser_options, m_request_server_options, m_web_content_options));
+    m_extension_directories = move(parsed_arguments.extension_directories);
+    m_extension_ids_to_forget = move(parsed_arguments.extension_ids_to_forget);
+    m_explicit_content_blocker_list_paths = move(parsed_arguments.content_blocker_list_paths);
 
     create_platform_options(m_browser_options, m_request_server_options, m_web_content_options);
-    TRY(create_profile(profile_name, profile_path, temporary_profile));
+    TRY(create_profile(parsed_arguments.profile_name, parsed_arguments.profile_path, parsed_arguments.temporary_profile));
 
     // Browsers launched by WebDriver are driven directly and must never join an existing browser process. A browser
     // that logs process statistics must not join one either, since that browser would not sample them.
-    bool coordinate_browser_process = !headless_mode.has_value() && !webdriver_browser_endpoint.has_value() && !m_stats_log && should_coordinate_browser_process();
+    bool coordinate_browser_process = !parsed_arguments.headless_mode.has_value() && !parsed_arguments.webdriver_browser_endpoint.has_value() && !m_stats_log && should_coordinate_browser_process();
 
     // Synchronous IPC used to forward URLs to an existing browser process requires an event loop.
     if (coordinate_browser_process)
@@ -821,7 +782,7 @@ ErrorOr<void> Application::initialize(Main::Arguments const& arguments)
 
     m_browser_process = make<BrowserProcess>();
     if (coordinate_browser_process) {
-        auto replace_from_before = replace_browser_from_before.map([](auto milliseconds) { return UnixDateTime::from_milliseconds_since_epoch(milliseconds); });
+        auto replace_from_before = parsed_arguments.replace_browser_from_before.map([](auto milliseconds) { return UnixDateTime::from_milliseconds_since_epoch(milliseconds); });
         auto disposition = TRY(m_browser_process->connect(m_browser_options.raw_urls, m_browser_options.new_window, profile().paths().runtime, profile_identity, ui_process_id(), replace_from_before));
         if (disposition != BrowserProcess::ProcessDisposition::ContinueMainProcess) {
             // NB: Only a browser that starts loads or forgets extensions, and the one that runs already has.
@@ -877,8 +838,8 @@ ErrorOr<void> Application::initialize(Main::Arguments const& arguments)
         m_web_content_options.force_cpu_painting = ForceCPUPainting::Yes;
     }
 
-    m_feature_overrides.disabled = move(disabled_features);
-    m_feature_overrides.force_enabled = move(force_enabled_features);
+    m_feature_overrides.disabled = move(parsed_arguments.disabled_features);
+    m_feature_overrides.force_enabled = move(parsed_arguments.force_enabled_features);
     if (m_web_content_options.force_cpu_painting == ForceCPUPainting::Yes)
         m_feature_overrides.disabled.set(PlatformFeatures::Feature::GpuPainting);
     // Test results must not depend on the machine's GPU.
