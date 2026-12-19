@@ -3588,8 +3588,12 @@ mod tests {
         // A new root for the host unpairs the old one.
         projection.mint(element(2));
         projection.mint(element(6));
-        projection.set_shadow_root(element(1), element(2));
-        projection.set_shadow_root(element(1), element(6));
+        projection.write_for_test(|writer| {
+            let mut writes = writer.writes();
+            assert_eq!(writes.set_shadow_root(element(1), element(2)), Some(true));
+            assert_eq!(writes.set_shadow_root(element(1), element(2)), None);
+            assert_eq!(writes.set_shadow_root(element(1), element(6)), Some(true));
+        });
         assert_eq!(projection.host_of(element(2)), None);
         assert_eq!(projection.host_of(element(6)), Some(element(1)));
     }

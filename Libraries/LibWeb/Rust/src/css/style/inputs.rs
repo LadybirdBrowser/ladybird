@@ -2015,10 +2015,12 @@ impl StyleEngine {
     /// transaction, and the engine settles it where it can.
     #[cfg(test)]
     pub fn set_shadow_root(&mut self, host: StyleNodeID, shadow_root: StyleNodeID) {
-        let attached = self
+        if let Some(attached) = self
             .retained
-            .write_projection_for_test(|writes| writes.set_shadow_root(host, shadow_root));
-        self.note_shadow_root(host, attached);
+            .write_projection_for_test(|writes| writes.set_shadow_root(host, shadow_root))
+        {
+            self.note_shadow_root(host, attached);
+        }
     }
 
     /// Write the element facts the style computation's adjustments read, as the host does, and publish them.

@@ -174,16 +174,20 @@ impl ProjectionWrites<'_> {
         self.projection.set_first_element_child(parent, child);
     }
 
-    /// Record that `host` hosts `shadow_root`, answering whether the host takes a root it did not have.
-    pub(in crate::css::style) fn set_shadow_root(&mut self, host: StyleNodeID, shadow_root: StyleNodeID) -> bool {
+    /// On a change to either end of the link, report whether the host took a new root.
+    pub(in crate::css::style) fn set_shadow_root(
+        &mut self,
+        host: StyleNodeID,
+        shadow_root: StyleNodeID,
+    ) -> Option<bool> {
         let attached = self.projection.shadow_root_of(host) != Some(shadow_root);
         // Each child of the shadow root can report the same pairing on arrival.
         // Leave both rows shared when neither end of the link needs updating.
         if !attached && self.projection.host_of(shadow_root) == Some(host) {
-            return false;
+            return None;
         }
         self.projection.set_shadow_root(host, shadow_root);
-        attached
+        Some(attached)
     }
 
     /// Replace the ordered list of nodes a slot has assigned to it, text nodes included.
