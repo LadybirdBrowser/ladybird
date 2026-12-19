@@ -334,16 +334,14 @@ void StyleEngineFFI::web_css_install_styles(StyleReactionApplication* applicatio
                 }
                 // A pseudo-element's transitions may start in a later pass too, from its starting style where it held no
                 // style.
-                if (may_have_later_passes && pseudo_element.has_value()) {
-                    DOM::AbstractElement abstract_element { *element, pseudo_element };
-                    style_computer.record_transition_baseline_for_later_passes(abstract_element, abstract_element.installed_style());
-                }
+                if (may_have_later_passes && pseudo_element.has_value())
+                    style_computer.record_transition_baseline_for_later_passes(element->style_node_id(), pseudo_element, element->installed_style(pseudo_element));
                 element->swap_in_style_record(read, pseudo_element, swap.record);
             }
             // A later pass of this style update may start the element's transitions, against the style the element held
             // before the update rather than this record, or from its starting style where it held none.
             if (may_have_later_passes && element && held_before != element->installed_style())
-                style_computer.record_transition_baseline_for_later_passes({ *element }, held_before);
+                style_computer.record_transition_baseline_for_later_passes(element->style_node_id(), {}, held_before);
         }
     };
 
@@ -429,7 +427,7 @@ void StyleEngineFFI::web_css_install_styles(StyleReactionApplication* applicatio
             // NB: The record the element moves from can be one the engine kept for it while the host held none, or only
             //     one below display: none, as for an element displayed again below its ancestor.
             if (document.is_in_style_stabilization_epoch())
-                style_computer.record_transition_stabilization_baseline(abstract_element, held_before_swaps);
+                style_computer.record_transition_stabilization_baseline(element->style_node_id(), {}, held_before_swaps);
 
             // OPTIMIZATION: A transition step with no animations to sample can publish only one
             //               composition, so there is nothing to settle. Where the engine decided

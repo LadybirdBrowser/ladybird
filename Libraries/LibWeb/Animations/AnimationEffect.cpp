@@ -231,7 +231,7 @@ void AnimationUpdateContext::publish()
             // An earlier entry already republished this style with the current animation values.
             bool const republished = element.installed_style() != data.style_before_update;
             if (!republished && may_record_baseline && (document.style_stabilization_has_style_reactions() || animated_property_invalidation.requires_base_style_recomputation))
-                style_computer.record_transition_stabilization_baseline(element, data.style_before_update);
+                style_computer.record_transition_stabilization_baseline(target->style_node_id(), element.pseudo_element(), data.style_before_update);
             if (republished)
                 continue;
             auto invalidation = CSS::decode_style_invalidation(animated_property_invalidation.invalidation);
