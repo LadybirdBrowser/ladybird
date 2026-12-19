@@ -1,0 +1,22 @@
+true
+fragment
+true
+true
+true
+undefined
+document
+true
+true
+true
+main
+shadow
+true
+true
+true
+undefined
+true
+light tree
+true
+true
+true
+main

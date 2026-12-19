@@ -241,13 +241,18 @@ impl<'a> Node<'a> {
         self.fragment_core().style_engine_tree_scope()
     }
 
-    /// The core of the node's node document.
+    /// The node's node document.
     /// https://dom.spec.whatwg.org/#concept-node-document
     #[inline(always)]
+    pub fn document(self) -> Node<'a> {
+        // SAFETY: A node the DOM keeps alive keeps its node document alive.
+        unsafe { Self::decode(self.core().document()) }
+    }
+
+    #[inline(always)]
     pub fn document_core(self) -> &'a DocumentCore {
-        // SAFETY: A node the DOM keeps alive keeps its node document alive, and every document starts with a
-        //         DocumentPrefix, which Document.cpp asserts.
-        unsafe { &prefix_of::<DocumentPrefix, _>(Self::decode(self.core().document()).cell).core }
+        // SAFETY: Every document starts with a DocumentPrefix, which Document.cpp asserts.
+        unsafe { &prefix_of::<DocumentPrefix, _>(self.document().cell).core }
     }
 
     #[inline(always)]

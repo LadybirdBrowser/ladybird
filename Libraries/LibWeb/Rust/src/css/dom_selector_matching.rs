@@ -68,8 +68,7 @@ pub struct FfiDomSelectorCallbacks {
     pub heading_level: unsafe extern "C" fn(element: &NodeCell) -> u32,
 }
 
-/// A node or null that a query names, which C++ sees as an opaque pointer: the GC plugin rejects a raw cell pointer
-/// field.
+/// A live node the query names. C++ sees an opaque pointer since the GC plugin rejects a raw cell pointer field.
 #[repr(transparent)]
 pub struct FfiQueryNode(*const NodeCell);
 
@@ -78,11 +77,8 @@ pub struct FfiQueryNode(*const NodeCell);
 pub struct FfiDomSelectorQuery {
     pub program: *const DomSelectorProgram,
     pub callbacks: *const FfiDomSelectorCallbacks,
-    /// The element `:scope` names: the element the query is scoped to, or the document element for a query scoped to
-    /// a document, a shadow root or a fragment. Null for none.
+    /// The scoping root of the query.
     pub scope: FfiQueryNode,
-    /// The shadow root of the tree the query is made in, or null outside one.
-    pub shadow_root: FfiQueryNode,
     /// Whether ids and classes compare ASCII case-insensitively, as they do in a quirks-mode document.
     pub ids_and_classes_ignore_case: bool,
 }
@@ -180,16 +176,6 @@ fn subtree_name_filter_bits(raw: usize) -> [usize; 2] {
     let hash = (raw as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
     let bits = (SUBTREE_NAME_FILTER_WORDS * 64) as u64;
     [((hash >> 32) % bits) as usize, ((hash >> 16) % bits) as usize]
-}
-
-/// The node a callback returns or a query names, or none for null.
-///
-/// # Safety
-///
-/// `node` must be null or a live node, and the DOM must not change during the query.
-unsafe fn optional_node<'q>(node: *const NodeCell, main_thread: &'q MainThread<'_>) -> Option<DomNode<'q>> {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { node.as_ref().map(|cell| Node::from_cell(cell, main_thread)) }
 }
 
 /// A `:has()` argument list, with the names each of its selectors' subjects requires, if each requires any.
@@ -1233,12 +1219,21 @@ impl<'q> DomQuery<'q> {
     /// `query` must describe a live program and callbacks, and name live nodes, and the DOM must not change for `'q`.
     unsafe fn new(
         query: &'q FfiDomSelectorQuery,
+        node: DomNode<'q>,
         main_thread: &'q MainThread<'static>,
         matches_one_element: bool,
     ) -> Self {
         let program = unsafe { &*query.program };
         // SAFETY: Guaranteed by the caller.
-        let shadow_root = unsafe { optional_node(query.shadow_root.0, main_thread) };
+        let scope = unsafe { Node::from_cell(&*query.scope.0, main_thread) };
+        // https://drafts.csswg.org/selectors-4/#scope-pseudo
+        // FIXME: Use the virtual scoping root for queries scoped to fragments and shadow roots.
+        let scope_element = if scope.is_element() {
+            Some(scope)
+        } else {
+            node.document().children().find(|child| child.is_element())
+        };
+        let root = node.root();
         // NB: A query declares no namespaces.
         let context = crate::css::style::component_matching::MatchContext {
             html_namespace: program
@@ -1267,9 +1262,8 @@ impl<'q> DomQuery<'q> {
                     attributes: SmallVec::new(),
                 },
                 bindings: SelectorBindings {
-                    scope_shadow_root: shadow_root,
-                    // SAFETY: Guaranteed by the caller.
-                    scope_root_instance: unsafe { optional_node(query.scope.0, main_thread) },
+                    scope_shadow_root: root.is_shadow_root().then_some(root),
+                    scope_root_instance: scope_element,
                     ..SelectorBindings::default()
                 },
             },
@@ -1316,9 +1310,10 @@ unsafe fn query_matches(
     main_thread: &MainThread<'static>,
 ) -> Result<bool, StyleAttributeIsDirty> {
     // SAFETY: Guaranteed by the caller.
-    let mut query_run = unsafe { DomQuery::new(query, main_thread, true) };
+    let element = unsafe { Node::from_cell(element, main_thread) };
     // SAFETY: Guaranteed by the caller.
-    query_run.matches(unsafe { Node::from_cell(element, main_thread) })
+    let mut query_run = unsafe { DomQuery::new(query, element, main_thread, true) };
+    query_run.matches(element)
 }
 
 /// The nearest inclusive ancestor of an element that matches any selector of a query, or null.
@@ -1357,11 +1352,12 @@ unsafe fn query_closest(
     main_thread: &MainThread<'static>,
 ) -> Result<*const NodeCell, (StyleAttributeIsDirty, NonNull<NodeCell>)> {
     // SAFETY: Guaranteed by the caller.
-    let mut query_run = unsafe { DomQuery::new(query, main_thread, false) };
+    let from = unsafe { Node::from_cell(from.as_ref(), main_thread) };
+    // SAFETY: Guaranteed by the caller.
+    let mut query_run = unsafe { DomQuery::new(query, from, main_thread, false) };
     let tree = query_run.evaluator.subject.tree();
     let shadow_root = query_run.evaluator.bindings.scope_shadow_root;
-    // SAFETY: Guaranteed by the caller.
-    let mut candidate = Some(unsafe { Node::from_cell(from.as_ref(), main_thread) });
+    let mut candidate = Some(from);
     // The walk up ends at the root of the element's tree, which is not an element when it is a shadow root.
     while let Some(current) = candidate
         && Some(current) != shadow_root
@@ -1419,15 +1415,13 @@ unsafe fn query_subtree(
     main_thread: &MainThread<'static>,
 ) -> Result<(), (StyleAttributeIsDirty, NonNull<NodeCell>)> {
     // SAFETY: Guaranteed by the caller.
-    let mut query_run = unsafe { DomQuery::new(query, main_thread, false) };
-    // A query whose every selector matches nothing needs no walk.
-    if query_run.query.sources.is_empty() {
+    let program = unsafe { &*query.program };
+    if program.sources.is_empty() {
         return Ok(());
     }
     // SAFETY: The caller keeps the root alive and its tree unchanged.
     let root = unsafe { Node::from_cell(root, main_thread) };
     let ignore_case = query.ids_and_classes_ignore_case;
-    let program = query_run.query;
     let tree_names = tree_name_filter(root);
     if program
         .names_in_the_tree
@@ -1447,11 +1441,13 @@ unsafe fn query_subtree(
         Some(from) => unsafe { Node::from_cell(from.as_ref(), main_thread) }.as_element(),
         None => next(root),
     };
+    // A walk that checks the entire selector needs no evaluator.
+    // SAFETY: The caller keeps the query and its nodes alive during the walk.
+    let mut matcher = (!walk_proves_match).then(|| unsafe { DomQuery::new(query, root, main_thread, false) });
     while let Some(element) = candidate {
-        let matches = if walk_proves_match {
-            Ok(true)
-        } else {
-            query_run.matches(element.node())
+        let matches = match &mut matcher {
+            Some(matcher) => matcher.matches(element.node()),
+            None => Ok(true),
         };
         match matches {
             Ok(true) => {
