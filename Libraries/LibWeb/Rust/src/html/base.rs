@@ -72,6 +72,8 @@ fn first_base_elements_may_have_changed(main_thread: &mut MainThread<'_>, elemen
         with_target,
         href_changed && with_href == Some(element),
     );
+    // NB: The href of an expect link is resolved against the document base URL, which this may have changed.
+    crate::html::link::process_internal_resource_links(main_thread, document);
 }
 
 /// The insertion steps of a base element.

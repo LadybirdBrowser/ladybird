@@ -255,12 +255,37 @@ struct StackNode {
     namespace_uri: Option<Vec<u16>>,
     attributes: OwnedAttributes,
     template_content: Option<usize>,
+    /// Whether the element may be what a URL's fragment indicates, see may_be_an_indicated_element().
+    may_be_indicated: bool,
 }
 
 fn requires_element_popped_callback(node: &StackNode) -> bool {
     tag_name_is_one_of!(node.local_name, "style")
         || (node.namespace_ == RustFfiHtmlNamespace::Html
             && tag_name_is_one_of!(node.local_name, "option", "video", "audio"))
+        || node.may_be_indicated
+}
+
+/// Whether an element made again of a formatting element whose attributes are `attributes` may be what a URL's fragment
+/// indicates, see may_be_an_indicated_element().
+fn owned_attributes_may_be_indicated(local_name: &HtmlName, attributes: &OwnedAttributes) -> bool {
+    let is_a = tag_name_is_one_of!(local_name, "a");
+    attributes
+        .iter()
+        .any(|attribute| attribute.local_name.equals("id") || (is_a && attribute.local_name.equals("name")))
+}
+
+/// Whether an element made of `token` may be what a URL's fragment indicates, by its ID or, for an a element, by its
+/// name, so that popping it may let the internal resource links of its document stop blocking rendering.
+/// https://html.spec.whatwg.org/multipage/browsing-the-web.html#find-a-potential-indicated-element
+fn may_be_an_indicated_element(token: &Token, namespace_: RustFfiHtmlNamespace, local_name: &HtmlName) -> bool {
+    let TokenPayload::Tag { attributes, .. } = &token.payload else {
+        return false;
+    };
+    let is_a = namespace_ == RustFfiHtmlNamespace::Html && tag_name_is_one_of!(local_name, "a");
+    attributes
+        .iter()
+        .any(|attribute| attribute.local_name.equals("id") || (is_a && attribute.local_name.equals("name")))
 }
 
 trait HtmlNameMatcher {
@@ -474,6 +499,7 @@ impl ParserState {
             namespace_uri: None,
             attributes: OwnedAttributes::default(),
             template_content: None,
+            may_be_indicated: false,
         });
         if fragment_context.form_element != 0 {
             self.form_element = Some(fragment_context.form_element);
@@ -944,6 +970,7 @@ impl TreeBuilder {
                     namespace_uri: None,
                     attributes: OwnedAttributes::default(),
                     template_content: None,
+                    may_be_indicated: false,
                 });
             } else {
                 self.insert_html_element_for_document(&Token::synthetic_start_tag("html"), document);
@@ -1272,6 +1299,7 @@ impl TreeBuilder {
                     namespace_uri: None,
                     attributes: OwnedAttributes::default(),
                     template_content: None,
+                    may_be_indicated: false,
                 });
                 self.process_using_the_rules_for(InsertionMode::InHead, token);
                 self.stack_of_open_elements.retain(|node| node.handle != head);
@@ -1549,7 +1577,7 @@ impl TreeBuilder {
                         if self.current_node_handle() != node {
                             self.parse_error("current node is not form element pointer");
                         }
-                        self.stack_of_open_elements.retain(|entry| entry.handle != node);
+                        self.remove_from_stack_of_open_elements(node);
                     } else {
                         // Parse error. Ignore the token.
                         self.parse_error("form end tag without form element pointer in scope");
@@ -1940,7 +1968,7 @@ impl TreeBuilder {
                 let active_element = self.list_of_active_formatting_elements[active_index].handle;
                 self.run_the_adoption_agency_algorithm(tag_name!("a"));
                 self.remove_active_formatting_element(active_element);
-                self.stack_of_open_elements.retain(|node| node.handle != active_element);
+                self.remove_from_stack_of_open_elements(active_element);
             }
             self.reconstruct_the_active_formatting_elements();
             let element = self.insert_html_element_for(token);
@@ -3344,6 +3372,7 @@ impl TreeBuilder {
             namespace_uri: None,
             attributes: OwnedAttributes::default(),
             template_content: None,
+            may_be_indicated: may_be_an_indicated_element(token, RustFfiHtmlNamespace::Html, local_name),
         });
         element
     }
@@ -3418,6 +3447,7 @@ impl TreeBuilder {
             namespace_uri,
             attributes: owned_attributes,
             template_content,
+            may_be_indicated: may_be_an_indicated_element(token, namespace_, &local_name),
         });
         // 4. Return element.
         element
@@ -3436,6 +3466,7 @@ impl TreeBuilder {
             local_name: entry.local_name.clone(),
             namespace_: RustFfiHtmlNamespace::Html,
             namespace_uri: None,
+            may_be_indicated: owned_attributes_may_be_indicated(&entry.local_name, &entry.attributes),
             attributes: entry.attributes.clone(),
             template_content: None,
         });
@@ -4056,6 +4087,19 @@ impl TreeBuilder {
                     attribute.value.as_slice().into(),
                 );
             }
+        }
+    }
+
+    /// Removes `element` from the stack of open elements, wherever it is in it.
+    // https://html.spec.whatwg.org/multipage/parsing.html#remove-an-element-from-the-stack-of-open-elements
+    fn remove_from_stack_of_open_elements(&mut self, element: usize) {
+        while let Some(index) = self
+            .stack_of_open_elements
+            .iter()
+            .position(|node| node.handle == element)
+        {
+            let node = self.stack_of_open_elements.remove(index);
+            self.handle_element_popped(&node);
         }
     }
 
@@ -4823,14 +4867,19 @@ impl TreeBuilder {
                 //    replace the entry for node in the list of active formatting elements with an entry for the new element,
                 self.list_of_active_formatting_elements[active_index].handle = new_element;
                 //    replace the entry for node in the stack of open elements with an entry for the new element,
-                self.stack_of_open_elements[node_index] = StackNode {
-                    handle: new_element,
-                    local_name: entry.local_name,
-                    namespace_: RustFfiHtmlNamespace::Html,
-                    namespace_uri: None,
-                    attributes: entry.attributes,
-                    template_content: None,
-                };
+                let replaced_node = std::mem::replace(
+                    &mut self.stack_of_open_elements[node_index],
+                    StackNode {
+                        handle: new_element,
+                        may_be_indicated: owned_attributes_may_be_indicated(&entry.local_name, &entry.attributes),
+                        local_name: entry.local_name,
+                        namespace_: RustFfiHtmlNamespace::Html,
+                        namespace_uri: None,
+                        attributes: entry.attributes,
+                        template_content: None,
+                    },
+                );
+                self.handle_element_popped(&replaced_node);
 
                 // 7. If bookmarkMoved is false, then move the aforementioned bookmark to be immediately after the new
                 //    node in the list of active formatting elements, and set bookmarkMoved to true.
@@ -4983,7 +5032,8 @@ impl TreeBuilder {
                 .iter()
                 .position(|node| node.handle == formatting_element.handle)
             {
-                self.stack_of_open_elements.remove(formatting_element_stack_index);
+                let node = self.stack_of_open_elements.remove(formatting_element_stack_index);
+                self.handle_element_popped(&node);
             }
             let Some(furthest_block_stack_index) = self
                 .stack_of_open_elements
@@ -4996,6 +5046,7 @@ impl TreeBuilder {
                 furthest_block_stack_index + 1,
                 StackNode {
                     handle: new_element,
+                    may_be_indicated: owned_attributes_may_be_indicated(&entry.local_name, &entry.attributes),
                     local_name: entry.local_name,
                     namespace_: RustFfiHtmlNamespace::Html,
                     namespace_uri: None,
@@ -5964,6 +6015,7 @@ impl TreeConstruction {
                 namespace_uri: context_namespace_uri,
                 attributes: context_attributes.into(),
                 template_content: None,
+                may_be_indicated: false,
             },
             document_quirks_mode,
             allow_declarative_shadow_roots,

@@ -1372,6 +1372,9 @@ pub const ELEMENT_STATE_BEING_ACTIVATED: u8 = 1 << 0;
 /// Whether `:focus-within` holds on the element, as one walk up from the focused area marks it for the arrivals of a
 /// subtree, see css/element_states.rs.
 pub const ELEMENT_STATE_MARKED_ON_FOCUS_WITHIN_CHAIN: u8 = 1 << 1;
+/// Whether the element, which a URL's fragment may indicate, is on the stack of open elements of the HTML parser of its
+/// document, which the parser sets as it makes the element and clears as it pops it, see html/parser.rs.
+pub const ELEMENT_STATE_OPEN_IN_PARSER: u8 = 1 << 3;
 
 /// The type attribute states of an input element that Rust tells apart, as the class state of the element, numbered
 /// as C++'s HTML::HTMLInputElement::TypeAttributeState numbers them.
