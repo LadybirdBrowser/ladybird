@@ -10,9 +10,8 @@ use crate::rust_panic::abort_on_panic;
 use ak::Span;
 #[cfg(not(target_vendor = "apple"))]
 use libipc_rust::transport::Transport;
-use std::ffi::c_char;
 
-// LibMain lends the arguments and keeps the WebView::Application and any error it returns alive for this call.
+// LibMain keeps the WebView::Application and any error it returns alive for this call.
 /// cbindgen:ignore
 #[repr(C)]
 pub struct Process {
@@ -43,10 +42,10 @@ unsafe extern "C" {
 
 /// # Safety
 ///
-/// LibMain must lend its process and null-terminated command line arguments for the call, before starting
-/// other threads. The launcher hands the Hub any inherited UI socket.
+/// LibMain must lend its process for the call, before starting other threads. The launcher hands
+/// the Hub any inherited UI socket.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn hub_run(process: &mut Process, arguments: Span<'_, *mut c_char>) -> i32 {
+pub unsafe extern "C" fn hub_run(process: &mut Process, ui_pid: i32, headless: bool) -> i32 {
     abort_on_panic(|| {
         // Take the socket before starting threads or launching helpers. Only a graphical browser that
         // keeps the profile needs the connection, so wait until then to report any error or start IPC.
@@ -54,11 +53,8 @@ pub unsafe extern "C" fn hub_run(process: &mut Process, arguments: Span<'_, *mut
         // SAFETY: The UI hands us its peer socket and this is still the only thread.
         let socket = unsafe { libipc_rust::startup_transport::take_over_startup_socket() };
 
-        // NB: Start watching before parsing the arguments, as that is where the Hub may begin to wait.
-        crate::ui_exit::end_with_ui_process(arguments.as_slice().iter().map(|&argument| {
-            // SAFETY: LibMain lends the null-terminated command line arguments for the call.
-            unsafe { std::ffi::CStr::from_ptr(argument) }.to_bytes()
-        }));
+        // NB: Start watching before the browser can block during initialization.
+        crate::ui_exit::end_with_ui_process(ui_pid, headless);
 
         let mut startup = Startup::default();
         // SAFETY: LibMain lends the process until run returns. The calls run on the main thread in startup order.

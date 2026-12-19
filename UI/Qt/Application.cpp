@@ -7,6 +7,7 @@
 #include <AK/AllOf.h>
 #include <AK/Hex.h>
 #include <AK/Utf8View.h>
+#include <Hub/LaunchArguments.h>
 #include <LibCore/ArgsParser.h>
 #include <LibCore/BrowserVersion.h>
 #include <LibCore/Environment.h>
@@ -655,8 +656,10 @@ ErrorOr<void> Application::connect_to_hub(Main::Arguments const& arguments)
     IPC::Encoder encoder { ui_info_buffer };
     TRY(encoder.encode(current_ui_info()));
 
+    auto browser_arguments = arguments.strings.slice(1);
+    auto options_end = Hub::LaunchArguments::inspect(browser_arguments).options_end;
     Vector<ByteString> hub_arguments;
-    for (auto argument : arguments.strings.slice(1))
+    for (auto argument : browser_arguments)
         hub_arguments.append(argument);
 #if defined(AK_OS_MACOS)
     // NB: When macOS launches the browser to open a URL or a file, such as a link clicked in another app, the URL is in a
@@ -665,7 +668,6 @@ ErrorOr<void> Application::connect_to_hub(Main::Arguments const& arguments)
     hub_arguments.extend(take_urls_from_launch_apple_events());
 #endif
     // The Hub treats everything after "--" as a URL, including any options added when retrying a launch.
-    auto options_end = hub_arguments.find_first_index("--").value_or(hub_arguments.size());
     hub_arguments.insert(options_end++, ByteString::formatted("--ui-info={}", encode_hex(ui_info_buffer.data().span())));
     hub_arguments.insert(options_end++, ByteString::formatted("--ui-pid={}", Core::System::getpid()));
 
