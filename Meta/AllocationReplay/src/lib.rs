@@ -22,9 +22,11 @@ use std::ptr::null_mut;
 use std::time::Instant;
 use trace::{Operation, Request};
 
+pub const REPLAY_PARTITION_COUNT: u8 = 13;
+
 unsafe extern "C" {
     fn replay_allocate(partition: u8, size: usize, alignment: usize) -> *mut c_void;
-    fn replay_calloc(size: usize) -> *mut c_void;
+    fn replay_calloc(partition: u8, size: usize) -> *mut c_void;
     fn replay_reallocate(partition: u8, pointer: *mut c_void, size: usize) -> *mut c_void;
     fn replay_free(pointer: *mut c_void);
     fn replay_collect();
@@ -64,7 +66,7 @@ impl Slots {
             match request.operation {
                 Operation::Allocate => replay_allocate(partition, size, 0),
                 Operation::Aligned { log2_alignment } => replay_allocate(partition, size, 1 << log2_alignment),
-                Operation::Calloc => replay_calloc(size),
+                Operation::Calloc => replay_calloc(partition, size),
                 Operation::Reallocate => replay_reallocate(partition, *slot, size.max(1)),
                 Operation::Free => {
                     replay_free(*slot);
