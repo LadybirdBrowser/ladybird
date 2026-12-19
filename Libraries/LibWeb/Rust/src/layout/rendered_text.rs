@@ -840,7 +840,7 @@ mod tests {
         arena.set_text_content(node, content("SSS", 0, 2, vec![edit(1, 1, 1, 2)]));
         assert_ne!(arena.data(parent).fragment_cache_epoch, epoch);
         assert_eq!(arena.rendered_text_offset_for_dom_offset(node, 1, Start), 1);
-        assert_eq!(arena.dom_offset_for_rendered_text_offset(node, 2, End), 2);
+        assert_eq!(arena.dom_offset_mapper(node)(2, End), 2);
     }
 
     fn rendering_key_for_three_digits() -> TextRenderingKey {

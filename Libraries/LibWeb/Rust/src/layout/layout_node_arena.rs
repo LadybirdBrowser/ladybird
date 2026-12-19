@@ -7218,18 +7218,20 @@ impl LayoutNodeArena {
         taken
     }
 
-    pub(crate) fn dom_offset_for_rendered_text_offset(
-        &self,
-        id: NodeSlotId,
-        offset: usize,
-        boundary: RenderedTextBoundary,
-    ) -> usize {
-        if !self.node_kind_if_live(id).is_some_and(super::node_facts::kind_is_text) {
-            return offset;
+    /// The rendered range of a fragment has several boundaries in the same text.
+    pub(super) fn dom_offset_mapper(&self, id: NodeSlotId) -> impl Fn(usize, RenderedTextBoundary) -> usize + '_ {
+        let text = self
+            .node_kind_if_live(id)
+            .is_some_and(super::node_facts::kind_is_text)
+            .then(|| {
+                self.text_content(id)
+                    .expect("text must be published before mapping rendered offsets")
+            });
+        move |offset, boundary| {
+            text.map_or(offset, |content| {
+                content.dom_offset_for_rendered_text_offset(offset, boundary)
+            })
         }
-        self.text_content(id)
-            .expect("text must be published before mapping rendered offsets")
-            .dom_offset_for_rendered_text_offset(offset, boundary)
     }
 
     fn data_mut(&mut self, index: u32) -> &mut NodeData {

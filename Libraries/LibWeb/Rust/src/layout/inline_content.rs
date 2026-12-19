@@ -11,6 +11,7 @@ use super::node_data::NodeSlotId;
 use super::{formatting_context, inline_formatting_context, used_values};
 use crate::css::css_pixels::CssPixelRect;
 use crate::css::style::fast_hash::FastSet as HashSet;
+use smallvec::SmallVec;
 
 // Finalized inline output shared by committed fragments, formatting-context caches and painting.
 // Glyph buffers move here from the line builder and own their fonts. No borrowed text or mutable
@@ -37,7 +38,7 @@ pub struct InlineContent {
 }
 
 // NB: Every block container with inline content keeps one of these, and most have no clamped or elided lines.
-const _: () = assert!(size_of::<InlineContent>() == 144);
+const _: () = assert!(size_of::<InlineContent>() == 152);
 
 #[derive(Clone, Default, PartialEq)]
 struct RareInlineContent {
@@ -61,12 +62,12 @@ impl RareInlineContent {
 }
 
 #[derive(Default)]
-pub struct GlyphInkOfLines(std::sync::OnceLock<Box<[CssPixelRect]>>);
+pub struct GlyphInkOfLines(std::sync::OnceLock<SmallVec<[CssPixelRect; 1]>>);
 
 impl GlyphInkOfLines {
     /// The bytes the ink holds on the heap, if it was found.
     pub(crate) fn heap_bytes(&self) -> usize {
-        self.0.get().map_or(0, |ink| size_of_val(&**ink))
+        self.0.get().map_or(0, crate::heap_size::small_vec_bytes)
     }
 }
 
@@ -906,7 +907,7 @@ impl InlineContent {
 
     pub(crate) fn glyph_ink_of_lines(&self) -> &[CssPixelRect] {
         self.glyph_ink_of_lines.0.get_or_init(|| {
-            let mut ink = vec![CssPixelRect::default(); self.lines.len()];
+            let mut ink: SmallVec<[_; 1]> = smallvec::smallvec![CssPixelRect::default(); self.lines.len()];
             for fragment in &self.fragments {
                 if let Some(line_ink) = ink.get_mut(fragment.line_index as usize) {
                     line_ink.unite(crate::painting::text_fragment::glyph_ink_rect_in_containing_block(
@@ -914,7 +915,7 @@ impl InlineContent {
                     ));
                 }
             }
-            ink.into_boxed_slice()
+            ink
         })
     }
 
@@ -1291,13 +1292,8 @@ impl FragmentRecord {
 
     fn finish_text_offsets(&mut self, arena: &LayoutNodeArena) {
         let end = self.start() + self.length_in_code_units();
-        let dom_offset = |offset, boundary| {
-            super::line_box_fragment::code_units_u32(arena.dom_offset_for_rendered_text_offset(
-                self.layout_node,
-                offset,
-                boundary,
-            ))
-        };
+        let map = arena.dom_offset_mapper(self.layout_node);
+        let dom_offset = |offset, boundary| super::line_box_fragment::code_units_u32(map(offset, boundary));
         self.dom_start_offset_in_node = dom_offset(self.start(), super::RenderedTextBoundary::Start);
         self.dom_end_offset_in_node = if self.length_in_code_units() == 0 {
             self.dom_start_offset_in_node
