@@ -16,7 +16,6 @@
 //! altogether.
 
 use core::ptr::NonNull;
-use core::sync::atomic::{AtomicU64, Ordering};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
@@ -31,14 +30,9 @@ pub const BLOCKS_PER_CHUNK: usize = CHUNK_SIZE / BLOCK_SIZE;
 const _: () = assert!(CHUNK_SIZE.is_multiple_of(BLOCK_SIZE));
 const _: () = assert!(BLOCKS_PER_CHUNK == 128);
 
-/// How long a block whose pages were discarded can sit unused before its pages go back for real. This is longer than
-/// most heaps take between collections, so that blocks they reuse keep skipping the page faults. And as the collections
-/// of every heap drive the decommit worker, it keeps a busy heap from making the blocks of a slower one look cold.
-static COLD_BLOCK_AGE_IN_MILLISECONDS: AtomicU64 = AtomicU64::new(5000);
-
-fn cold_block_age() -> Duration {
-    Duration::from_millis(COLD_BLOCK_AGE_IN_MILLISECONDS.load(Ordering::Relaxed))
-}
+/// Keep recently freed blocks immediately reusable for a burst of allocations. All the pools that free
+/// blocks in this interval share one trip through the worker, even if no more collections follow.
+const REUSE_WINDOW: Duration = Duration::from_millis(150);
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     // NB: Nothing panics while holding these locks without aborting the process, so a poisoned lock never happens.
@@ -183,6 +177,8 @@ impl Region {
 /// The blocks of one type of cell in all heaps.
 pub struct BlockPool {
     state: Mutex<PoolState>,
+    // An explicit return must also see the runs the worker has taken out of the pool to discard.
+    reclamation: Mutex<()>,
 }
 
 /// Blocks in a row of the region, which a large cell takes all of. Most runs are single blocks.
@@ -300,8 +296,8 @@ impl FreeRuns {
 struct PoolState {
     /// Blocks whose pages were discarded, which the system may have taken back.
     blocks: FreeRuns,
-    /// Blocks whose pages went back for real, as their heap went away or they stayed unused for long. They are the last
-    /// ones to reuse, as their pages have to be faulted in again.
+    /// Blocks returned explicitly, e.g. when a heap went away. Reuse these last, as their pages have to be
+    /// faulted in again.
     returned_blocks: FreeRuns,
     /// Blocks that were freed but not discarded yet. They are the first ones to reuse, with no system call at all.
     freshly_freed: FreeRuns,
@@ -310,6 +306,12 @@ struct PoolState {
     joins_runs: bool,
     /// Whether the pool is on the decommit worker's list.
     in_decommit_registry: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Reclamation {
+    Background,
+    Immediate,
 }
 
 impl BlockPool {
@@ -373,25 +375,74 @@ impl BlockPool {
     }
 
     pub(crate) fn return_freed_blocks_to_system(&self) {
-        let runs = {
+        self.reclaim(Reclamation::Immediate);
+    }
+
+    /// The worker and an explicit return take turns, but other threads can still allocate and free blocks
+    /// while the system calls are in progress.
+    fn reclaim(&self, mode: Reclamation) {
+        let _reclamation = lock(&self.reclamation);
+        let mut runs = {
             let mut state = lock(&self.state);
             let mut runs = state.freshly_freed.take_all();
-            // NB: Discarded pages stay in the process until the system runs short of memory.
-            if cfg!(any(target_os = "linux", target_os = "android")) {
+            if mode == Reclamation::Background {
+                state.in_decommit_registry = false;
+            } else if cfg!(any(target_os = "linux", target_os = "android")) {
+                // NB: MADV_FREE can leave previously discarded pages resident until the kernel needs them.
                 runs.extend(state.blocks.take_all());
             }
             runs
         };
-        for &run in &runs {
-            // SAFETY: The blocks are free, so nothing needs their contents.
-            unsafe { os::return_to_system(block_pointer(run.start), run.size()) };
+        if runs.is_empty() {
+            return;
         }
+
+        // NB: Single blocks can be adjacent even though the pool does not join them. A single call for
+        //     the whole range also makes pages reclaimable on systems where a page holds several blocks.
+        let mut calls = 0;
+        for_each_contiguous_range(&mut runs, |run| {
+            // SAFETY: All the blocks of the range are free, so nothing needs their contents.
+            unsafe {
+                match mode {
+                    Reclamation::Background => os::discard(block_pointer(run.start), run.size()),
+                    Reclamation::Immediate => os::return_to_system(block_pointer(run.start), run.size()),
+                }
+            }
+            calls += 1;
+            if calls == 64 {
+                std::thread::yield_now();
+                calls = 0;
+            }
+        });
+
         let mut state = lock(&self.state);
         let join = state.joins_runs;
+        let blocks = match mode {
+            Reclamation::Background => &mut state.blocks,
+            Reclamation::Immediate => &mut state.returned_blocks,
+        };
         for run in runs {
-            state.returned_blocks.add(run, join);
+            blocks.add(run, join);
         }
     }
+}
+
+/// Visits adjacent runs together while keeping the original runs for the pool to reuse.
+fn for_each_contiguous_range(runs: &mut [Run], mut visit: impl FnMut(Run)) {
+    runs.sort_unstable_by_key(|run| run.start);
+    let Some((&first, rest)) = runs.split_first() else {
+        return;
+    };
+    let mut range = first;
+    for &run in rest {
+        if range.end() == run.start {
+            range.blocks += run.blocks;
+        } else {
+            visit(range);
+            range = run;
+        }
+    }
+    visit(range);
 }
 
 /// The thread that gives the pages of freed blocks back to the system, and prepares the next chunk.
@@ -402,9 +453,8 @@ struct DecommitWorker {
 
 struct WorkerState {
     pending: Vec<Arc<BlockPool>>,
-    kicked: bool,
+    decommit_at: Option<Instant>,
     chunk_requested: bool,
-    last_return_of_cold_blocks: Instant,
 }
 
 static DECOMMIT_WORKER: OnceLock<&'static DecommitWorker> = OnceLock::new();
@@ -415,9 +465,8 @@ impl DecommitWorker {
             let worker: &'static DecommitWorker = Box::leak(Box::new(DecommitWorker {
                 state: Mutex::new(WorkerState {
                     pending: Vec::new(),
-                    kicked: false,
+                    decommit_at: None,
                     chunk_requested: false,
-                    last_return_of_cold_blocks: Instant::now(),
                 }),
                 condition: Condvar::new(),
             }));
@@ -434,16 +483,16 @@ impl DecommitWorker {
     }
 
     fn register_pending(&self, pool: Arc<BlockPool>) {
-        lock(&self.state).pending.push(pool);
+        let mut state = lock(&self.state);
+        state.pending.push(pool);
+        if state.decommit_at.is_none() {
+            state.decommit_at = Some(Instant::now() + REUSE_WINDOW);
+            self.condition.notify_one();
+        }
     }
 
     fn deregister(&self, pool: &Arc<BlockPool>) {
         lock(&self.state).pending.retain(|pending| !Arc::ptr_eq(pending, pool));
-    }
-
-    fn kick(&self) {
-        lock(&self.state).kicked = true;
-        self.condition.notify_one();
     }
 
     fn request_prepared_chunk(&self) {
@@ -453,113 +502,40 @@ impl DecommitWorker {
 
     fn run(&self) {
         loop {
-            let mut snapshot = Vec::new();
-            let chunk_requested;
-            {
-                let mut state = lock(&self.state);
-                while !state.kicked && !state.chunk_requested {
-                    // NB: Collections may never come again, and what is on the list must not wait for one. Each block
-                    //     only takes a few rounds of this, after which the list is empty and this thread sleeps for
-                    //     good.
-                    if state.pending.is_empty() {
-                        state = self
-                            .condition
-                            .wait(state)
-                            .unwrap_or_else(|poisoned| poisoned.into_inner());
-                    } else {
-                        let (next_state, timeout) = self
-                            .condition
-                            .wait_timeout(state, cold_block_age())
-                            .unwrap_or_else(|poisoned| poisoned.into_inner());
-                        state = next_state;
-                        if timeout.timed_out() {
-                            state.kicked = true;
-                        }
-                    }
-                }
-                chunk_requested = core::mem::replace(&mut state.chunk_requested, false);
-                if core::mem::replace(&mut state.kicked, false) {
-                    snapshot = core::mem::take(&mut state.pending);
-                }
-            }
-
+            let (snapshot, chunk_requested) = self.wait_for_work();
             if chunk_requested {
                 region().prepare_chunk();
             }
-            if snapshot.is_empty() {
-                continue;
-            }
-
-            // NB: Give the thread that kicked this, typically at the end of a sweep, some room before this takes CPU
-            //     time and system calls, and avoid decommitting blocks that active workloads are about to reuse.
-            std::thread::sleep(Duration::from_millis(500));
-
-            let return_cold_blocks = {
-                let mut state = lock(&self.state);
-                let now = Instant::now();
-                if now.duration_since(state.last_return_of_cold_blocks) >= cold_block_age() {
-                    state.last_return_of_cold_blocks = now;
-                    true
-                } else {
-                    false
-                }
-            };
             for pool in snapshot {
-                self.process_one(pool, return_cold_blocks);
+                pool.reclaim(Reclamation::Background);
             }
         }
     }
 
-    fn process_one(&self, pool: Arc<BlockPool>, return_cold_blocks: bool) {
-        let (to_process, cold_blocks) = {
-            let mut state = lock(&pool.state);
-            state.in_decommit_registry = false;
-            let to_process = state.freshly_freed.take_all();
-            // NB: Blocks whose pages were discarded stay in the process until the system runs short of memory, and
-            //     only their own type can reuse them. What that type did not reuse since the last time will likely
-            //     stay unused.
-            let cold_blocks = if cfg!(any(target_os = "linux", target_os = "android")) && return_cold_blocks {
-                state.blocks.take_all()
+    /// Waits for the next batch without delaying requests to prepare a chunk for allocation.
+    fn wait_for_work(&self) -> (Vec<Arc<BlockPool>>, bool) {
+        let mut state = lock(&self.state);
+        loop {
+            if state.decommit_at.is_some_and(|deadline| deadline <= Instant::now()) {
+                state.decommit_at = None;
+                return (
+                    core::mem::take(&mut state.pending),
+                    core::mem::take(&mut state.chunk_requested),
+                );
+            }
+            if core::mem::take(&mut state.chunk_requested) {
+                return (Vec::new(), true);
+            }
+            state = if let Some(deadline) = state.decommit_at {
+                self.condition
+                    .wait_timeout(state, deadline.saturating_duration_since(Instant::now()))
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .0
             } else {
-                Vec::new()
+                self.condition
+                    .wait(state)
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
             };
-            (to_process, cold_blocks)
-        };
-
-        // NB: The system calls happen outside the pool's lock, so that its heaps can go on allocating and freeing, and
-        //     this yields now and then to leave the kernel's memory management to others as well.
-        const BATCH: usize = 64;
-        for (index, &run) in to_process.iter().enumerate() {
-            // SAFETY: The blocks are free, so nothing needs their contents.
-            unsafe { os::discard(block_pointer(run.start), run.size()) };
-            if (index + 1) % BATCH == 0 {
-                std::thread::yield_now();
-            }
-        }
-        for (index, &run) in cold_blocks.iter().enumerate() {
-            // SAFETY: As above.
-            unsafe { os::return_to_system(block_pointer(run.start), run.size()) };
-            if (index + 1) % BATCH == 0 {
-                std::thread::yield_now();
-            }
-        }
-
-        let needs_registering = {
-            let mut state = lock(&pool.state);
-            let join = state.joins_runs;
-            for run in to_process {
-                state.blocks.add(run, join);
-            }
-            for run in cold_blocks {
-                state.returned_blocks.add(run, join);
-            }
-            // NB: So a pool is only on the list while it has blocks to look at, however many pools there are.
-            cfg!(any(target_os = "linux", target_os = "android"))
-                && !state.blocks.is_empty()
-                && !core::mem::replace(&mut state.in_decommit_registry, true)
-        };
-        if needs_registering {
-            self.register_pending(pool);
         }
     }
 }
@@ -599,6 +575,7 @@ pub extern "C" fn rust_gc_heap_region_committed_end() -> usize {
 pub extern "C" fn rust_gc_block_pool_create() -> *const BlockPool {
     Arc::into_raw(Arc::new(BlockPool {
         state: Mutex::new(PoolState::default()),
+        reclamation: Mutex::new(()),
     }))
 }
 
@@ -657,7 +634,7 @@ pub unsafe extern "C" fn rust_gc_block_pool_allocate_block(pool: *const BlockPoo
 }
 
 /// Puts a block that `pool` handed out back into it. Unless `defer_decommit` is false, the decommit worker discards its
-/// pages after its next kick, if the block is not used again before.
+/// pages after a short window for reuse.
 ///
 /// # Safety
 ///
@@ -689,19 +666,7 @@ pub unsafe extern "C" fn rust_gc_block_pool_block_count(pool: *const BlockPool) 
     })
 }
 
-/// How many blocks of the pool had their pages go back to the system for real.
-///
-/// # Safety
-///
-/// `pool` must be a live pool from rust_gc_block_pool_create().
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_gc_block_pool_returned_block_count(pool: *const BlockPool) -> usize {
-    // SAFETY: Forwarded from the caller.
-    abort_on_panic(|| lock(&unsafe { pool_from(pool) }.state).returned_blocks.block_count())
-}
-
-/// Gives the pages of the pool's free blocks back to the system right away, rather than leaving them for the system to
-/// take when it runs short of memory. For a heap that went away, whose blocks may never be used again.
+/// Gives the pages of the pool's free blocks back to the system right away.
 ///
 /// # Safety
 ///
@@ -712,14 +677,20 @@ pub unsafe extern "C" fn rust_gc_block_pool_return_freed_blocks_to_system(pool: 
     abort_on_panic(|| unsafe { pool_from(pool) }.return_freed_blocks_to_system());
 }
 
-/// Wakes the decommit worker, starting it if it is not running yet, so that it discards the blocks freed since.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_gc_wake_decommit_worker() {
-    abort_on_panic(|| DecommitWorker::the().kick());
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-/// Sets how long a block can sit unused before its pages go back to the system, and returns the age it replaces.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_gc_set_cold_block_age_in_milliseconds(milliseconds: u64) -> u64 {
-    COLD_BLOCK_AGE_IN_MILLISECONDS.swap(milliseconds, Ordering::Relaxed)
+    #[test]
+    fn discards_adjacent_blocks_together_but_leaves_the_runs_separate() {
+        let run = |start: usize, blocks| Run {
+            start: start * BLOCK_SIZE,
+            blocks,
+        };
+        let mut runs = [run(7, 1), run(2, 1), run(4, 2), run(1, 1), run(6, 1)];
+        let mut ranges = Vec::new();
+        for_each_contiguous_range(&mut runs, |range| ranges.push(range));
+        assert_eq!(ranges, [run(1, 2), run(4, 4)]);
+        assert_eq!(runs, [run(1, 1), run(2, 1), run(4, 2), run(6, 1), run(7, 1)]);
+    }
 }

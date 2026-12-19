@@ -2550,9 +2550,6 @@ void Heap::finish_incremental_sweep()
 
     stop_incremental_sweep_timer();
 
-    // Sweep is done; kick the global decommit worker so the slots we just freed get madvise()'d off the GC pause path.
-    BlockAllocator::wake_decommit_worker_async();
-
     if (m_abandoned_object_graph_state == AbandonedObjectGraphState::WaitingToReleaseMemory)
         schedule_release_of_abandoned_object_graph_memory();
     schedule_release_of_allocator_memory();
@@ -2802,7 +2799,7 @@ void Heap::collect_garbage_from_timer(CollectionTrigger trigger)
 void Heap::collect_garbage_and_return_memory_to_system()
 {
     // NB: A collection that has to wait for a deferral to end still lets go of as much as this one would. What it
-    //     frees goes back to the system some seconds later, as after any other collection.
+    //     frees goes to the decommit worker, as after any other collection.
     if (is_gc_deferred()) {
         request_deferred_work(DeferredWork::CollectAndReturnMemory);
         return;

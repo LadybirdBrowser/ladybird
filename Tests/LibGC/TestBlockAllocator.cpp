@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/ScopeGuard.h>
+#include <AK/Platform.h>
 #include <AK/Time.h>
 #include <AK/Vector.h>
 #include <LibCore/System.h>
@@ -75,16 +75,17 @@ TEST_CASE(decommitted_block_can_be_reused)
     auto* block = static_cast<u8*>(allocator.allocate_block("decommit"));
     for (size_t i = 0; i < GC::HeapBlock::BLOCK_SIZE; ++i)
         block[i] = 0xab;
-    auto block_count_before_free = allocator.block_count();
+    auto* second_block = static_cast<u8*>(allocator.allocate_block("decommit"));
+    second_block[0] = 0xab;
 
     allocator.deallocate_block(block, GC::DeferDecommit::Yes);
-    GC::BlockAllocator::wake_decommit_worker_async();
+    allocator.deallocate_block(second_block, GC::DeferDecommit::Yes);
 
-    // The decommit worker returns the block to the reusable pool once it has released the block's pages.
+    // Wait until the worker has discarded both blocks and put them back in the pool.
     auto deadline = MonotonicTime::now() + AK::Duration::from_seconds(10);
-    while (allocator.block_count() == block_count_before_free && MonotonicTime::now() < deadline)
+    while (allocator.block_count() < 2 && MonotonicTime::now() < deadline)
         (void)Core::System::sleep_ms(10);
-    EXPECT_EQ(allocator.block_count(), block_count_before_free + 1);
+    EXPECT_EQ(allocator.block_count(), 2u);
 
 #if defined(AK_OS_WINDOWS)
     MEMORY_BASIC_INFORMATION info {};
@@ -93,7 +94,7 @@ TEST_CASE(decommitted_block_can_be_reused)
 #endif
 
     auto* reused_block = static_cast<u8*>(allocator.allocate_block("decommit"));
-    EXPECT_EQ(reused_block, block);
+    EXPECT(reused_block == block || reused_block == second_block);
 
     for (size_t i = 0; i < GC::HeapBlock::BLOCK_SIZE; ++i)
         reused_block[i] = static_cast<u8>(i);
@@ -104,35 +105,21 @@ TEST_CASE(decommitted_block_can_be_reused)
     }
     EXPECT(contents_match);
 
+    // One block is still in the pool after the worker discarded it. Return it together with a freshly freed block.
+    reused_block[0] = 0xab;
     allocator.deallocate_block(reused_block, GC::DeferDecommit::No);
-}
+    allocator.return_freed_blocks_to_system();
+    EXPECT_EQ(allocator.block_count(), 2u);
 
-#if defined(AK_OS_LINUX) && !defined(HAS_ADDRESS_SANITIZER)
-TEST_CASE(pages_of_a_block_that_stays_unused_go_back_to_the_system)
-{
-    auto cold_block_age = GC::BlockAllocator::set_cold_block_age_for_testing(AK::Duration::from_milliseconds(10));
-    ScopeGuard restore_cold_block_age = [&] { GC::BlockAllocator::set_cold_block_age_for_testing(cold_block_age); };
-
-    GC::BlockAllocator allocator;
-
-    auto* block = static_cast<u8 volatile*>(allocator.allocate_block("cold"));
-    block[0] = 0xab;
-    allocator.deallocate_block(const_cast<u8*>(block), GC::DeferDecommit::Yes);
-    GC::BlockAllocator::wake_decommit_worker_async();
-
-    // NB: MADV_FREE leaves the contents until the system runs short of memory, so only a real return zeroes the page.
-    //     Nothing has to collect garbage for this to happen.
-    // The worker zeroes the pages before it puts the block back in the pool, so wait until the block is back: An
-    // allocation before then would get a fresh slot.
-    auto deadline = MonotonicTime::now() + AK::Duration::from_seconds(30);
-    while (allocator.returned_block_count_for_testing() == 0 && MonotonicTime::now() < deadline)
-        (void)Core::System::sleep_ms(1);
-    EXPECT_EQ(allocator.returned_block_count_for_testing(), 1u);
-    u8 first_byte = block[0];
-    EXPECT_EQ(first_byte, 0);
-
-    auto* reused_block = allocator.allocate_block("cold");
-    EXPECT_EQ(reused_block, const_cast<u8*>(block));
-    allocator.deallocate_block(reused_block, GC::DeferDecommit::No);
-}
+    auto* first = static_cast<u8*>(allocator.allocate_block("decommit"));
+    auto* second = static_cast<u8*>(allocator.allocate_block("decommit"));
+    EXPECT((first == block && second == second_block) || (first == second_block && second == block));
+#if defined(AK_OS_LINUX)
+    if (static_cast<size_t>(PAGE_SIZE) <= GC::HeapBlock::BLOCK_SIZE) {
+        EXPECT_EQ(first[0], 0);
+        EXPECT_EQ(second[0], 0);
+    }
 #endif
+    allocator.deallocate_block(first, GC::DeferDecommit::No);
+    allocator.deallocate_block(second, GC::DeferDecommit::No);
+}
