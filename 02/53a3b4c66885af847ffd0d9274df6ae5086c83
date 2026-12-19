@@ -1,0 +1,27 @@
+Ladybird uses the scrollport less its scroll-padding for page keys
+and scrollbar track clicks. It keeps the larger of 7/8 of that size
+and the size less 40px, with a minimum step of 1px on either axis.
+
+With a 600px viewport and 100px of top padding, Chrome 159.0.8154.59
+and WebKit 26.5 paged by 460px and Firefox 151.0 by 468px. Each
+stepped by 100px less than without padding for Page Up, Page Down,
+Space and Shift+Space. With 60px of padding in a 300px scroller,
+Chrome paged by 210px, Firefox by 216px and WebKit by 200px.
+
+Blink’s ScrollableArea::PageStep() passes the visible snapport
+size from PageSize() to ScrollUtils::CalculatePageStep(). Gecko’s
+ScrollContainerFrame::GetPageScrollAmount() starts with the size
+of GetVisualOptimalViewingRect() and limits the overlap by line
+height. Firefox didn’t move when padding filled the viewport.
+
+WebKit’s LocalFrameView and RenderLayerScrollableArea both use
+the padded width and height in updateScrollbarSteps(). Scrollbar::
+pageStep() uses an 80% minimum. With a matching 100px fixed header,
+WebKit paged by 480px instead, consistent with LocalFrameView::
+adjustVerticalPageScrollStepForFixedContent(). Ladybird uses only
+the authored padding, as Chrome did in that case.
+
+WebKit reduced both scrollbar track steps for padding. Chrome’s
+track clicks moved the same distance in both cases on each axis.
+Ladybird follows CSS Scroll Snap section 4.2 for both kinds of
+paging. The headless Firefox run didn’t respond to track clicks.
