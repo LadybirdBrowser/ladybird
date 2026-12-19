@@ -393,10 +393,11 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
         &self,
         fragment: &line_box_fragment::LineBoxFragmentData,
     ) -> formatting_context::DerivedBaselines {
-        let baselines = *fragment
-            .content_baselines
-            .as_deref()
-            .expect("the fragment of an element item carries the content baselines of its box");
+        debug_assert!(
+            fragment.is_atomic_inline,
+            "only an atomic inline carries the content baselines of its box"
+        );
+        let baselines = fragment.content_baselines();
         if !self.lines_are_flipped() {
             return baselines;
         }
@@ -839,7 +840,7 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
             bidi,
         );
         let fragment = &mut line.fragments[fragment_index];
-        fragment.content_baselines = Some(Box::new(item.content_baselines()));
+        fragment.set_content_baselines(item.content_baselines());
         fragment.box_cells = Some(box_cells);
         drop(line);
         self.max_block_size_on_current_line = self.max_block_size_on_current_line.max(margin_block_size);
