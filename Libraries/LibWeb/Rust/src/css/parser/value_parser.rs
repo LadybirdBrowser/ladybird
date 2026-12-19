@@ -201,36 +201,12 @@ fn combines_css_wide_keyword(values: &[ComponentValue]) -> bool {
             value
                 .ident()
                 .and_then(keyword_from_ascii_case_insensitive)
-                .is_some_and(|keyword| is_css_wide_keyword_value(&StyleValueData::Keyword { keyword }))
+                .is_some_and(is_css_wide_keyword)
         })
 }
 
 fn is_css_wide_keyword_value(value: &StyleValueData) -> bool {
-    matches!(
-        value,
-        StyleValueData::Keyword {
-            keyword: keyword::INHERIT
-                | keyword::INITIAL
-                | keyword::UNSET
-                | keyword::REVERT
-                | keyword::REVERT_LAYER
-                | keyword::REVERT_RULE
-        }
-    )
-}
-
-fn parse_builtin_value(values: &[ComponentValue]) -> Option<StyleValueData> {
-    let keyword = keyword_from_ascii_case_insensitive(single_non_whitespace_value(values)?.ident()?)?;
-    matches!(
-        keyword,
-        keyword::INHERIT
-            | keyword::INITIAL
-            | keyword::UNSET
-            | keyword::REVERT
-            | keyword::REVERT_LAYER
-            | keyword::REVERT_RULE
-    )
-    .then_some(StyleValueData::Keyword { keyword })
+    matches!(value, StyleValueData::Keyword { keyword } if is_css_wide_keyword(*keyword))
 }
 
 fn property_uses_special_keyword_parser(property: u16) -> bool {
@@ -4004,7 +3980,11 @@ fn parse_generic_numeric_property(context: &ParseContext, property: u16, values:
     ParseOutcome::NotHandled
 }
 
-fn parse_generic_property_keyword(property: u16, values: &[ComponentValue]) -> ParseOutcome {
+fn parse_generic_property_keyword(
+    property: u16,
+    values: &[ComponentValue],
+    parsed_keyword: Option<u16>,
+) -> ParseOutcome {
     if !(FIRST_SHORTHAND_PROPERTY_ID..=LAST_LONGHAND_PROPERTY_ID).contains(&property)
         || property_is_shorthand(property)
         || property_has_coordinating_list_multiplicity(property)
@@ -4013,10 +3993,6 @@ fn parse_generic_property_keyword(property: u16, values: &[ComponentValue]) -> P
         return ParseOutcome::NotHandled;
     }
 
-    let Some(identifier) = single_non_whitespace_value(values).and_then(ComponentValue::ident) else {
-        return ParseOutcome::NotHandled;
-    };
-    let parsed_keyword = keyword_from_ascii_case_insensitive(identifier);
     if let Some(parsed_keyword) = parsed_keyword
         && property_accepted_keywords(property)
             .binary_search(&parsed_keyword)
@@ -4025,18 +4001,19 @@ fn parse_generic_property_keyword(property: u16, values: &[ComponentValue]) -> P
         let keyword = property_resolve_legacy_value_alias(property, parsed_keyword);
         return ParseOutcome::Parsed(shared_style_value(StyleValueData::Keyword { keyword }));
     }
-    if property_accepts_only_keywords(property) {
+    if property_accepts_only_keywords(property)
+        && single_non_whitespace_value(values)
+            .and_then(ComponentValue::ident)
+            .is_some()
+    {
         return ParseOutcome::Invalid;
     }
     ParseOutcome::NotHandled
 }
 
-fn parse_display_keyword(values: &[ComponentValue]) -> ParseOutcome {
-    let Some(keywords) = keywords_of(values).collect::<Option<smallvec::SmallVec<[u16; 4]>>>() else {
-        return ParseOutcome::Invalid;
-    };
-    let display = if let [keyword] = keywords.as_slice() {
-        let Some(display) = FfiDisplay::from_single_keyword(*keyword) else {
+fn parse_display_keyword(values: &[ComponentValue], single_keyword: Option<u16>) -> ParseOutcome {
+    let display = if let Some(keyword) = single_keyword {
+        let Some(display) = FfiDisplay::from_single_keyword(keyword) else {
             return ParseOutcome::Invalid;
         };
         display
@@ -4044,7 +4021,10 @@ fn parse_display_keyword(values: &[ComponentValue]) -> ParseOutcome {
         let mut outside = None;
         let mut inside = None;
         let mut list_item = false;
-        for keyword in keywords {
+        for keyword in keywords_of(values) {
+            let Some(keyword) = keyword else {
+                return ParseOutcome::Invalid;
+            };
             if keyword == keyword::LIST_ITEM {
                 if list_item {
                     return ParseOutcome::Invalid;
@@ -6330,8 +6310,14 @@ fn parse_css_value_after_substitution_scan(
     unresolved_source: &[u16],
     substitution_presence: SubstitutionFunctionsPresence,
 ) -> ParseOutcome {
-    if let Some(value) = parse_builtin_value(values) {
-        return ParseOutcome::Parsed(shared_style_value(value));
+    // Every property accepts CSS-wide keywords. Keep the lookup for the property's own grammar.
+    let mut single_keyword = single_non_whitespace_value(values)
+        .and_then(ComponentValue::ident)
+        .and_then(keyword_from_ascii_case_insensitive);
+    if let Some(keyword) = single_keyword
+        && is_css_wide_keyword(keyword)
+    {
+        return ParseOutcome::Parsed(shared_style_value(StyleValueData::Keyword { keyword }));
     }
     if property_id == property_id::CUSTOM || substitution_presence.has_any() {
         let declaration_values = values
@@ -6374,6 +6360,7 @@ fn parse_css_value_after_substitution_scan(
     }
     let wrapped_values;
     let values = if let Some(function_names) = substitution_function_context_names(context) {
+        single_keyword = None;
         let mut nested_values = values.to_vec();
         for function_name in function_names.into_iter().rev() {
             nested_values = vec![ComponentValue {
@@ -6609,10 +6596,7 @@ fn parse_css_value_after_substitution_scan(
         return parse_paint_property(context, property_id, values);
     }
     if property_id == property_id::POSITION {
-        let Some(keyword) = single_non_whitespace_value(values)
-            .and_then(ComponentValue::ident)
-            .and_then(keyword_from_ascii_case_insensitive)
-        else {
+        let Some(keyword) = single_keyword else {
             return ParseOutcome::Invalid;
         };
         return if property_accepted_keywords(property_id).binary_search(&keyword).is_ok() {
@@ -6675,7 +6659,7 @@ fn parse_css_value_after_substitution_scan(
         return anchor_fit_outcome;
     }
     if property_id == property_id::DISPLAY {
-        return parse_display_keyword(values);
+        return parse_display_keyword(values, single_keyword);
     }
     let color_outcome = parse_color_property(context, property_id, values);
     if !matches!(color_outcome, ParseOutcome::NotHandled) {
@@ -6693,7 +6677,7 @@ fn parse_css_value_after_substitution_scan(
     if !matches!(space_separated_list_outcome, ParseOutcome::NotHandled) {
         return space_separated_list_outcome;
     }
-    let keyword_outcome = parse_generic_property_keyword(property_id, values);
+    let keyword_outcome = parse_generic_property_keyword(property_id, values, single_keyword);
     if !matches!(keyword_outcome, ParseOutcome::NotHandled) {
         return keyword_outcome;
     }
@@ -8047,6 +8031,38 @@ mod tests {
             parse(property_id::DISPLAY, "inline flow"),
             ParseOutcome::Parsed(_)
         ));
+    }
+
+    #[test]
+    fn keeps_only_keywords_that_are_the_whole_property_value() {
+        for text in [r" I\6E line ", " /*a*/INLINE", "inline /*b*/ flow"] {
+            let ParseOutcome::Parsed(value) = parse(property_id::DISPLAY, text) else {
+                panic!("expected inline for {text}");
+            };
+            assert!(matches!(&*value, StyleValueData::Display { raw } if *raw == FfiDisplay::inline().encoded()));
+        }
+        for text in [
+            "block block",
+            "none flow",
+            "flow-root none",
+            "inline bogus",
+            "inline var",
+            "inline 1",
+        ] {
+            assert!(matches!(parse(property_id::DISPLAY, text), ParseOutcome::Invalid));
+        }
+        assert_eq!(
+            parsed_keyword(parse(property_id::POSITION, " /*a*/ fIxEd ")),
+            keyword::FIXED
+        );
+        assert!(matches!(
+            parse(property_id::POSITION, "sticky fixed"),
+            ParseOutcome::Invalid
+        ));
+        assert_eq!(
+            parsed_keyword(parse(property_id::DISPLAY, " reVert-Layer ")),
+            keyword::REVERT_LAYER
+        );
     }
 
     #[test]
