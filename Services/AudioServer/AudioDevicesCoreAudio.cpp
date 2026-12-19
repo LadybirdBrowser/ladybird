@@ -47,7 +47,7 @@ static u32 device_channel_count(AudioDeviceID device, AudioObjectPropertyScope s
     UInt32 size = 0;
     if (AudioObjectGetPropertyDataSize(device, &address, 0, nullptr, &size) != noErr || size < sizeof(AudioBufferList))
         return 0;
-    auto* buffer_list = static_cast<AudioBufferList*>(kmalloc(size));
+    auto* buffer_list = static_cast<AudioBufferList*>(kmalloc(HeapPartition::Container, size));
     if (buffer_list == nullptr)
         return 0;
     ScopeGuard free_buffer_list { [&] { kfree(buffer_list); } };
