@@ -32,7 +32,7 @@ use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::{
     CPP_NODE_CHILD_STYLE_ARRIVALS_WAIT, CPP_NODE_DESCENDANT_STYLE_ARRIVAL_PENDING, CPP_NODE_STYLE_ARRIVAL_PENDING,
-    NodeType,
+    NodePointer, NodeType,
 };
 use crate::dom::node_directory;
 use crate::dom::node_ref::NodeRef;
@@ -364,6 +364,7 @@ struct ElementPublication<'r, 'a, 'b, 'c> {
     document: NodeRef,
     /// NB: The document holds the hovered node for as long as the publication lives, as nothing moves the hover.
     hovered_element: Option<NodeRef>,
+    focused_elements: smallvec::SmallVec<[NodePointer; 2]>,
     ltr_atom: StyleAtomID,
     rtl_atom: StyleAtomID,
     engine_reads_style_attribute: bool,
@@ -427,6 +428,7 @@ impl<'r, 'a, 'b, 'c> ElementPublication<'r, 'a, 'b, 'c> {
             host,
             document,
             hovered_element: None,
+            focused_elements: smallvec::SmallVec::new(),
             ltr_atom: intern_constant(host, ak::fly_string_raw!("ltr")),
             rtl_atom: intern_constant(host, ak::fly_string_raw!("rtl")),
             engine_reads_style_attribute: !host_atoms::attribute_is_known_unread(host, style_name),
@@ -441,11 +443,17 @@ impl<'r, 'a, 'b, 'c> ElementPublication<'r, 'a, 'b, 'c> {
         }
     }
 
-    /// Marks the focus-within chain and finds the hover.
+    /// Finds the focused elements, marks the focus-within chain and finds the hover.
     fn begin(&mut self) {
         // The elements `:focus-within` holds on are marked one walk up from the focused area, which nothing moves while
         // the publication lives, and an element asks its mark rather than walking the chain.
         element_states::set_marks_on_focus_within_chain(self.document, true);
+        // :focus reaches the shadow hosts of the focused area, even where
+        // :focus-within stops at an element in the top layer.
+        self.focused_elements =
+            element_states::elements_that_have_the_focus(crate::html::focus::focused_area(self.document))
+                .map(NodeRef::pointer)
+                .collect();
         // SAFETY: The document is live.
         let hovered = unsafe { web_css_begin_subtree_arrivals(self.document.cell()) };
         // SAFETY: The document holds the hovered node.
@@ -533,7 +541,8 @@ impl<'r, 'a, 'b, 'c> ElementPublication<'r, 'a, 'b, 'c> {
         if self.engine_reads_style_attribute {
             asks |= ARRIVAL_ASKS_SYNCHRONIZE_ATTRIBUTES;
         }
-        let (states, state_asks) = element_states::arrival_states(main_thread, element, self.host);
+        let focused = self.focused_elements.contains(&element.pointer());
+        let (states, state_asks) = element_states::arrival_states(main_thread, element, self.host, focused);
         asks |= state_asks;
         self.custom_states.clear();
         with_custom_states(element, |states| {

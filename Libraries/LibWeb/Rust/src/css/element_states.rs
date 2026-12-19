@@ -280,36 +280,9 @@ fn is_being_activated(element: NodeRef) -> bool {
         .is_some_and(|core| core.has_state_flag(ELEMENT_STATE_BEING_ACTIVATED))
 }
 
-fn is_focused(element: NodeRef) -> bool {
-    focused_area(element.document()) == Some(element)
-}
-
 /// https://html.spec.whatwg.org/multipage/semantics-other.html#selector-focus
-fn has_the_focus(element: NodeRef) -> bool {
-    // For the purposes of the CSS :focus pseudo-class, an element has the focus when:
-    // - it is not itself a navigable container; and
-    // - any of the following are true:
-    //   - it is one of the elements listed in the current focus chain of the top-level traversable; or
-    //   - its shadow root shadowRoot is not null and shadowRoot is the root of at least one element that has the focus.
-    // NB: The focused area is the one element of the focus chain that matches :focus, as an element further up the
-    //     chain is a navigable container. A focused area that is a navigable container itself gives its shadow hosts
-    //     no focus.
-    let focused_area = focused_area(element.document());
-    if focused_area.is_some_and(|area| is(area, NodeClassId::NavigableContainer)) {
-        return focused_area == Some(element);
-    }
-    let mut node = focused_area;
-    while let Some(current) = node {
-        if current == element {
-            return true;
-        }
-        let root = current.root();
-        if !root.is_shadow_root() {
-            return false;
-        }
-        node = root.host();
-    }
-    false
+fn has_the_focus(element: NodeRef, focused_area: Option<NodeRef>) -> bool {
+    elements_that_have_the_focus(focused_area).any(|focused| focused == element)
 }
 
 /// The elements that have the focus, as :focus matches them, while `focused_area` is the focused area of their
@@ -471,7 +444,12 @@ fn bit(fact: FfiStateFact) -> u64 {
 /// `:picture-in-picture` always, and those the returned ARRIVAL_ASKS_* bits ask for. `:hover` is left out, as the
 /// engine's hover chain holds it. The local link and validity states are left out where the selectors are known not to
 /// test them, which the returned bits have C++ note.
-pub(crate) fn arrival_states(main_thread: &mut MainThread<'_>, element: NodeRef, host: &DocumentHost) -> (u64, u8) {
+pub(crate) fn arrival_states(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    host: &DocumentHost,
+    focused: bool,
+) -> (u64, u8) {
     let mut states = 0;
     let mut asks = 0;
     let mut set = |fact: FfiStateFact, holds: bool| {
@@ -482,8 +460,8 @@ pub(crate) fn arrival_states(main_thread: &mut MainThread<'_>, element: NodeRef,
 
     set(FfiStateFact::Active, is_being_activated(element));
     set(FfiStateFact::Defined, custom_element_state(element).is_defined());
-    set(FfiStateFact::Focus, has_the_focus(element));
-    if is_focused(element) {
+    set(FfiStateFact::Focus, focused);
+    if focused && focused_area(element.document()) == Some(element) {
         asks |= ARRIVAL_ASKS_FOCUS_VISIBLE;
     }
     set(FfiStateFact::Fullscreen, is_fullscreen(element));
@@ -612,8 +590,8 @@ pub(crate) fn element_matches_state(main_thread: &MainThread<'_>, element: NodeR
     match fact {
         StateFact::Active => is_being_activated(element),
         StateFact::Defined => custom_element_state(element).is_defined(),
-        StateFact::Focus => has_the_focus(element),
-        StateFact::FocusVisible => is_focused(element) && cpp_state(element, fact),
+        StateFact::Focus => has_the_focus(element, focused_area(element.document())),
+        StateFact::FocusVisible => focused_area(element.document()) == Some(element) && cpp_state(element, fact),
         StateFact::Fullscreen => is_fullscreen(element),
         StateFact::Modal => is_modal(element),
         StateFact::PopoverOpen => popover_is_open(main_thread, element),
