@@ -1,0 +1,24 @@
+Ladybird exposes the three webkit-prefixed speech names as aliases
+of the corresponding interface objects. Blink declares the same
+LegacyWindowAlias for SpeechRecognition, SpeechGrammarList and
+SpeechRecognitionEvent. Chrome 159.0.8154.108 returned the same
+object for each pair, and the voice-search setup ran to completion.
+
+The Web Speech API lists only the unprefixed names. The aliases
+deliberately fail three assertions in speech-api/historical.html
+so scripts that use the prefixed names can initialize.
+
+WebKit names SpeechRecognition itself webkitSpeechRecognition via
+InterfaceName. WebKit 26.5 exposed only that prefixed name and the
+unprefixed SpeechRecognitionEvent. Gecko declares a legacy factory
+function for recognition and the grammar list behind a preference.
+Firefox 151.0 exposed none of the three prefixed names.
+
+The spec deprecates grammars but still recommends a data URL for
+addFromString(). Ladybird encodes the text with the URL component
+percent-encode set, and keeps the weight. Blink also creates a data
+URL in SpeechGrammarList::addFromString(), but leaves slashes bare
+and escapes apostrophes. The spec requires neither substitution.
+
+Gecko stores the text directly in SpeechGrammarList::AddFromString()
+and ignores the weight. WebKit has no SpeechGrammarList.
