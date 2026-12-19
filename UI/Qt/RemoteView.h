@@ -462,7 +462,7 @@ public:
     decltype(Hub::View::on_request_color_picker) on_request_color_picker;
     decltype(Hub::View::on_request_date_picker) on_request_date_picker;
     decltype(Hub::View::on_request_permission) on_request_permission;
-    decltype(Hub::View::on_cancel_permission_prompt) on_cancel_permission_prompt;
+    Function<void(WebView::PermissionPromptRequest const&)> on_cancel_permission_prompt;
     decltype(Hub::View::on_request_paste_confirmation) on_request_paste_confirmation;
     decltype(Hub::View::on_cancel_paste_confirmation) on_cancel_paste_confirmation;
     decltype(Hub::View::on_request_passkey_choice) on_request_passkey_choice;

@@ -848,7 +848,7 @@ public:
     Function<void(WebContentPage& requesting_page, u64 request_id, Web::HTML::CrossProcessId document_id)> on_start_geolocation_position_watch;
     Function<void(WebContentPage& requesting_page, u64 request_id)> on_stop_geolocation_position_watch;
     Function<void(PermissionPromptRequest const&, PermissionPromptCallback)> on_request_permission;
-    Function<void(PermissionPromptRequest const&)> on_cancel_permission_prompt;
+    Function<void(ReadonlySpan<PermissionPromptRequest>)> on_cancel_permission_prompts;
     Function<void(Function<void(bool)>)> on_request_paste_confirmation;
     Function<void()> on_cancel_paste_confirmation;
     // Asks the user to choose among the options of a WebAuthn ceremony for the Relying Party: the accounts of the

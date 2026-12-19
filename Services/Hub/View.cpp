@@ -271,6 +271,16 @@ void View::forward_callbacks_to_ui(bool is_tab)
             ui->send<Messages::HubClient::ViewRequestPermission>(view_id(), answer_id, request);
         };
 
+        on_cancel_permission_prompts = [this](ReadonlySpan<WebView::PermissionPromptRequest> requests) {
+            auto* ui = ConnectionFromUI::the();
+            if (!ui)
+                return;
+            FFI::hub_discard_permission_answers(&ui->service(), view_id());
+            push_state_to_ui();
+            for (auto const& request : requests)
+                ui->send<Messages::HubClient::ViewCancelPermissionPrompt>(view_id(), request);
+        };
+
         on_request_security_key_prompt = [this](WebView::SecurityKeyPromptKind kind, String const& rp_id, ReadonlyBytes qr_code, Function<void()> on_cancel) {
             auto* ui = ConnectionFromUI::the();
             if (!ui) {
@@ -443,7 +453,6 @@ void View::forward_callbacks_to_ui(bool is_tab)
     };
 
     on_request_color_picker = forward_event<Messages::HubClient::ViewRequestColorPicker>(*this);
-    on_cancel_permission_prompt = forward_event<Messages::HubClient::ViewCancelPermissionPrompt>(*this);
 
     on_request_paste_confirmation = [this](Function<void(bool)> on_answer) {
         auto* ui = ConnectionFromUI::the();
