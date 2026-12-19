@@ -1034,10 +1034,27 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
         self.prepare_to_append_inline_content();
         let line_index = self.ensure_last_line_index();
         let mut line = self.line_mut(line_index);
-        for (index, text) in prepared.items.iter().enumerate() {
-            let item = inline_level_iterator::Item::from_prepared_text(index, text);
-            let glyphs = item.glyph_run(prepared).expect("a text item has a glyph run");
-            self.add_text_fragment(&mut line, &item, prepared, style, glyphs, None);
+        debug_assert!(prepared.bidi.is_none());
+        debug_assert!(!self.may_justify_lines);
+        for text in &prepared.items {
+            let glyphs = prepared.glyph_run(text);
+            let font = glyphs.font;
+            let inline_size = CssPixels::nearest_value_for_f32(glyphs.width);
+            line.add_fragment(
+                text.node(),
+                text.offset_in_node(),
+                text.length_in_node(),
+                FragmentEdges::default(),
+                inline_size,
+                || TextLayoutBounds::new(style, Some(font)).block_size(),
+                CssPixels::default(),
+                CssPixels::default(),
+                Some(glyphs),
+                || self.fragment_facts(text.node()),
+                false,
+                text.trailing_whitespace(inline_size),
+                None,
+            );
         }
         let line_block_length = line.block_length;
         drop(line);
