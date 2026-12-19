@@ -508,7 +508,6 @@ set(GENERATED_SOURCES
     CSS/Enums.cpp
     CSS/GeneratedCSSNumericFactoryMethods.idl
     CSS/Keyword.cpp
-    CSS/MediaFeatureID.h
     CSS/PropertyID.cpp
     CSS/PseudoClass.h
     CSS/PseudoElement.cpp
