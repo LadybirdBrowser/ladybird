@@ -199,6 +199,32 @@ TEST_CASE(cells_allocated_into_blocks_pending_sweep_do_not_count_as_live)
     EXPECT_EQ(stats.get_u64("gc.live_cell_bytes"sv), block.cell_size());
 }
 
+TEST_CASE(allocations_under_a_deferral_advance_the_sweep_when_the_deferral_ends)
+{
+    GC::Heap heap([](auto&) { }, GC::Heap::BecomeThreadDefault::No);
+    heap.enable_stats();
+    auto reachable_cell = GC::make_root(heap.allocate<CellOfAnotherType>());
+    heap.collect_garbage();
+    EXPECT(heap.is_incremental_sweep_active());
+
+    {
+        GC::DeferGC outer { heap };
+        {
+            GC::DeferGC inner { heap };
+            // The sweep is due by the time a quarter of the allocation budget has been used.
+            heap.did_allocate_external_memory(8 * MiB);
+        }
+        EXPECT(heap.is_incremental_sweep_active());
+    }
+    EXPECT(!heap.is_incremental_sweep_active());
+
+    AK::JsonObject stats;
+    heap.add_stats(stats);
+    EXPECT_EQ(stats.get_u64("gc.collections"sv), 1u);
+    EXPECT_EQ(stats.get_u64("gc.live_cell_bytes"sv), GC::HeapBlock::from_cell(reachable_cell.ptr())->cell_size());
+    heap.did_free_external_memory(8 * MiB);
+}
+
 TEST_CASE(collect_everything_leaves_no_live_cell_bytes)
 {
     GC::Heap heap([](auto&) { }, GC::Heap::BecomeThreadDefault::No);

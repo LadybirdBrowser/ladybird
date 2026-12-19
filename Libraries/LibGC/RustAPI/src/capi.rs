@@ -132,11 +132,7 @@ unsafe extern "C" {
     pub safe fn gc_heap_is_returning_memory_to_system(heap: &GCHeap) -> bool;
     pub safe fn gc_heap_defer_gc(heap: &GCHeap);
     pub safe fn gc_heap_undefer_gc(heap: &GCHeap);
-    pub safe fn gc_heap_deferral_state(
-        heap: &GCHeap,
-        deferrals: &mut *mut usize,
-        collect_when_deferrals_end: &mut *mut bool,
-    );
+    pub safe fn gc_heap_deferral_state(heap: &GCHeap, deferrals: &mut *mut usize, deferred_work: &mut *mut u8);
     pub safe fn gc_heap_should_collect_on_every_allocation(heap: &GCHeap) -> bool;
     pub safe fn gc_heap_set_should_collect_on_every_allocation(heap: &GCHeap, should_collect: bool);
     pub safe fn gc_heap_set_incremental_sweep_enabled(heap: &GCHeap, enabled: bool);

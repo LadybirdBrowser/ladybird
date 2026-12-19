@@ -144,7 +144,7 @@ GC_API bool gc_heap_is_marking_for_full_collection(GCHeap const*);
 GC_API bool gc_heap_is_returning_memory_to_system(GCHeap const*);
 GC_API void gc_heap_defer_gc(GCHeap*);
 GC_API void gc_heap_undefer_gc(GCHeap*);
-GC_API void gc_heap_deferral_state(GCHeap*, size_t** deferrals, bool** collect_when_deferrals_end);
+GC_API void gc_heap_deferral_state(GCHeap*, size_t** deferrals, uint8_t** deferred_work);
 GC_API bool gc_heap_should_collect_on_every_allocation(GCHeap const*);
 GC_API void gc_heap_set_should_collect_on_every_allocation(GCHeap*, bool);
 GC_API void gc_heap_set_incremental_sweep_enabled(GCHeap*, bool);

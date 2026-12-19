@@ -437,9 +437,16 @@ private:
     Vector<Ptr<Cell>> m_uprooted_cells;
 
     size_t m_gc_deferrals { 0 };
-    bool m_should_gc_when_deferral_ends { false };
-    bool m_should_collect_young_when_deferral_ends { false };
-    bool m_should_return_memory_when_deferral_ends { false };
+    // A collection also finishes the preceding sweep. Keep the strongest request until the last deferral ends.
+    enum class DeferredWork : u8 {
+        None,
+        Sweep,
+        CollectYoungGarbage,
+        CollectGarbage,
+        CollectAndReturnMemory,
+    };
+    void request_deferred_work(DeferredWork work) { m_deferred_work = max(m_deferred_work, work); }
+    DeferredWork m_deferred_work { DeferredWork::None };
 
     bool m_collecting_garbage { false };
     bool m_weak_pointers_to_dead_cells_are_cleared { false };

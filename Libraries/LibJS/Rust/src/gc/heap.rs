@@ -35,9 +35,9 @@ pub struct Heap {
     /// The allocator of large cells of each class, by class id, out of line, as few classes have any.
     large_allocators: Box<[OnceCell<LargeAllocator>; CLASS_COUNT]>,
     inline_allocation_info: InlineAllocationInfo,
-    /// LibGC's count of deferrals, and whether a collection waits for it to reach zero.
+    /// LibGC's count of deferrals, and the work waiting for it to reach zero.
     deferrals: NonNull<usize>,
-    collect_when_deferrals_end: NonNull<bool>,
+    deferred_work: NonNull<u8>,
 }
 
 /// An allocator that classes extending a class share, whose cells each keep their class in the word after them (see
@@ -182,9 +182,9 @@ impl Heap {
             NonNull::new(raw.as_ptr().wrapping_byte_add(offset as usize).cast::<usize>())
                 .expect("the fields of LibGC's heap are not at null")
         };
-        let (mut deferrals, mut collect_when_deferrals_end) = (core::ptr::null_mut(), core::ptr::null_mut());
+        let (mut deferrals, mut deferred_work) = (core::ptr::null_mut(), core::ptr::null_mut());
         // SAFETY: LibGC just created the heap.
-        capi::gc_heap_deferral_state(unsafe { raw.as_ref() }, &mut deferrals, &mut collect_when_deferrals_end);
+        capi::gc_heap_deferral_state(unsafe { raw.as_ref() }, &mut deferrals, &mut deferred_work);
         Self {
             raw,
             allocators: [const { Cell::new(None) }; CLASS_COUNT],
@@ -203,8 +203,7 @@ impl Heap {
                 local_cell_size_offset: layout.local_cell_size_offset as usize,
             },
             deferrals: NonNull::new(deferrals).expect("LibGC counts deferrals"),
-            collect_when_deferrals_end: NonNull::new(collect_when_deferrals_end)
-                .expect("LibGC tracks waiting collections"),
+            deferred_work: NonNull::new(deferred_work).expect("LibGC tracks deferred work"),
         }
     }
 
@@ -240,14 +239,14 @@ impl Heap {
         unsafe { *self.deferrals.as_ptr() += 1 };
     }
 
-    /// GC::Heap::undefer_gc(), without a call into LibGC unless a collection waits for the last deferral to end.
+    /// GC::Heap::undefer_gc(), without a call into LibGC unless the last deferral has work to do.
     #[inline]
     pub(super) fn undefer_gc(&self) {
-        // SAFETY: The count and the flag are fields of the live heap, which only this thread uses.
+        // SAFETY: The count and the deferred work are fields of the live heap, which only this thread uses.
         unsafe {
             let deferrals = self.deferrals.as_ptr();
             debug_assert!(*deferrals > 0);
-            if *deferrals == 1 && *self.collect_when_deferrals_end.as_ptr() {
+            if *deferrals == 1 && *self.deferred_work.as_ptr() != 0 {
                 capi::gc_heap_undefer_gc(self.handle());
             } else {
                 *deferrals -= 1;

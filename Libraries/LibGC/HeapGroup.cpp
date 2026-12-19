@@ -51,8 +51,7 @@ void HeapGroup::run_collection(ReadonlySpan<FlatPtr> callee_saved_registers, boo
     for (auto* heap : m_heaps) {
         VERIFY(!heap->m_collecting_garbage);
         if (heap->m_gc_deferrals) {
-            heap->m_should_gc_when_deferral_ends = true;
-            heap->m_should_collect_young_when_deferral_ends = false;
+            heap->request_deferred_work(Heap::DeferredWork::CollectGarbage);
             return;
         }
     }
