@@ -96,6 +96,10 @@ if (TARGET Qt6::QOffscreenIntegrationPlugin)
         if (DBUS_DAEMON)
             ladybird_test("TestSettingsPortal.cpp" UI/Qt LIBS ladybird_impl Qt::DBus)
             ladybird_import_qt_plugin(TestSettingsPortal QOffscreenIntegrationPlugin)
+            ladybird_test("TestExternalURLHandler.cpp" UI/Qt
+                CUSTOM_MAIN "$<TARGET_OBJECTS:QtEventLoopTestMain>"
+                LIBS LibThreading LibURL LibWebView ladybird_impl Qt::DBus
+            )
         endif()
     endif()
 
