@@ -35,6 +35,11 @@ void replay_free(void* pointer)
     ak_kfree(pointer);
 }
 
+size_t replay_usable_size(void const* pointer)
+{
+    return ak_kmalloc_usable_size(pointer);
+}
+
 void replay_collect()
 {
     ak_kmalloc_collect();
@@ -44,7 +49,7 @@ void replay_collect()
 int main(int argc, char** argv)
 {
     if (argc != 3) {
-        fprintf(stderr, "Usage: %s <inspect|time> FILE\n", argv[0]);
+        fprintf(stderr, "Usage: %s <inspect|time|footprint|fragmentation> FILE\n", argv[0]);
         return 1;
     }
     if (AK::AllocationTrace::is_requested()) {

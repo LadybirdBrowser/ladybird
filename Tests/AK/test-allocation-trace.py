@@ -82,10 +82,13 @@ class TestAllocationTrace(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn(b"Unset LADYBIRD_ALLOC_TRACE_DIR", result.stderr)
             env["LADYBIRD_ALLOC_TRACE_DIR"] = ""
-            for mode in ("inspect", "time"):
+            for mode in ("inspect", "time", "fragmentation"):
                 output = subprocess.check_output([REPLAY, mode, trace], env=env, text=True, timeout=30)
                 self.assertIn("cross-thread frees", output)
                 self.assertIn("peak requested bytes", output)
+                if mode == "fragmentation":
+                    self.assertIn("Live pages minus requested", output)
+                    self.assertIn("Usable minus requested", output)
 
             # A truncated recording must fail validation before replay.
             trace.write_bytes(trace.read_bytes()[:-1])

@@ -6,6 +6,7 @@
 
 #![cfg(unix)]
 
+mod measurements;
 mod trace;
 
 #[path = "../../../Libraries/RustDemangle.rs"]
@@ -106,7 +107,7 @@ fn microseconds(time: libc::timeval) -> i128 {
 }
 
 fn run(mode: &[u8], path: &OsStr) -> io::Result<()> {
-    if !matches!(mode, b"inspect" | b"time") {
+    if !matches!(mode, b"inspect" | b"time" | b"footprint" | b"fragmentation") {
         return Err(io::Error::other("unknown replay mode"));
     }
     let input = BufReader::new(File::open(path)?);
@@ -139,10 +140,21 @@ fn run(mode: &[u8], path: &OsStr) -> io::Result<()> {
     }
     // Populate the pointer table before counting page faults and RSS.
     let mut slots = Slots((0..summary.slots).map(|_| std::hint::black_box(null_mut())).collect());
+    let page_size = page_size as usize;
+    println!("{page_size} bytes per page");
+    if mode == b"fragmentation" {
+        return measurements::fragmentation(&requests, summary.end_ns, &mut slots, page_size);
+    }
+    if mode == b"footprint" {
+        #[cfg(target_os = "linux")]
+        return measurements::footprint(&requests, summary.end_ns, &mut slots, page_size);
+        #[cfg(not(target_os = "linux"))]
+        return Err(io::Error::other("footprint requires Linux smaps_rollup"));
+    }
     let before = usage()?;
     let start = Instant::now();
     for &request in &requests {
-        slots.perform(request, page_size as usize)?;
+        slots.perform(request, page_size)?;
     }
     let elapsed = start.elapsed();
     let after = usage()?;
