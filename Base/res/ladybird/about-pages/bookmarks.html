@@ -27,6 +27,7 @@
             }
 
             .folder-link {
+                position: relative;
                 display: flex;
                 align-items: center;
                 gap: 9px;
@@ -45,10 +46,6 @@
 
             .folder-link[aria-current="page"] {
                 background-color: var(--control-pressed);
-            }
-
-            .folder-link.drop-inside {
-                background-color: var(--information, rgba(10, 122, 255, 0.18));
             }
 
             .folder-link .name {
@@ -111,30 +108,32 @@
                 background-color: var(--control);
             }
 
-            .row.dragging {
+            .dragging {
                 opacity: 0.35;
             }
 
-            .row.drop-inside {
+            .row.drop-inside,
+            .folder-link.drop-inside {
                 background-color: var(--information, rgba(10, 122, 255, 0.18));
             }
 
-            .row.drop-above::before,
-            .row.drop-below::before {
+            /* In the folder list, the line starts where the dropped folder will. */
+            .drop-above::before,
+            .drop-below::before {
                 content: "";
                 position: absolute;
-                left: 4px;
+                left: calc(4px + var(--drop-indent, 0px));
                 right: 4px;
                 height: 2px;
                 border-radius: 1px;
                 background-color: var(--accent);
             }
 
-            .row.drop-above::after,
-            .row.drop-below::after {
+            .drop-above::after,
+            .drop-below::after {
                 content: "";
                 position: absolute;
-                left: 0;
+                left: var(--drop-indent, 0px);
                 width: 8px;
                 height: 8px;
                 box-sizing: border-box;
@@ -143,19 +142,19 @@
                 background-color: var(--page);
             }
 
-            .row.drop-above::before {
+            .drop-above::before {
                 top: -1px;
             }
 
-            .row.drop-above::after {
+            .drop-above::after {
                 top: -4px;
             }
 
-            .row.drop-below::before {
+            .drop-below::before {
                 bottom: -1px;
             }
 
-            .row.drop-below::after {
+            .drop-below::after {
                 bottom: -4px;
             }
 
@@ -312,10 +311,12 @@
             const GLOBE_SVG = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M2.5 8h11M8 2.5c1.6 1.6 2.3 3.5 2.3 5.5S9.6 11.9 8 13.5M8 2.5C6.4 4.1 5.7 6 5.7 8s.7 3.9 2.3 5.5"/></svg>`;
             const MORE_SVG = `<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="12.5" cy="8" r="1.3"/></svg>`;
 
+            const FOLDER_INDENT = 20;
+
             let BOOKMARKS = [];
             // The folder shown on the right, or null for the bookmarks bar itself.
             let CURRENT_FOLDER_ID = null;
-            let DRAGGED_ITEM_ID = null;
+            let DRAGGED_ITEM = null;
             let SEARCH_QUERY = "";
 
             const foldersNav = document.getElementById("folders");
@@ -409,62 +410,127 @@
                 });
             }
 
-            function moveDraggedItem(targetFolderId, targetIndex) {
-                if (!DRAGGED_ITEM_ID || DRAGGED_ITEM_ID === targetFolderId) return;
-                ladybird.sendMessage("moveItem", { id: DRAGGED_ITEM_ID, index: targetIndex, targetFolderId });
-                DRAGGED_ITEM_ID = null;
-            }
-
             function clearDropMarks() {
                 for (const element of document.querySelectorAll(".drop-above, .drop-below, .drop-inside"))
                     element.classList.remove("drop-above", "drop-below", "drop-inside");
             }
 
-            // A row takes a dragged item above or below itself, and a folder's row also takes it inside.
-            function dropPosition(event, row, item) {
-                const rect = row.getBoundingClientRect();
+            // A folder cannot go into itself or any of the folders in it.
+            function canDropInto(folderId) {
+                return DRAGGED_ITEM.id !== folderId && !findFolder(DRAGGED_ITEM.children || [], folderId);
+            }
+
+            // An element takes a dragged item above or below itself, inside of itself, or any of these.
+            function dropPosition(event, element, { takesBeside, takesInside }) {
+                if (!takesBeside) return takesInside ? "inside" : null;
+                const rect = element.getBoundingClientRect();
                 const ratio = (event.clientY - rect.top) / rect.height;
-                if (item.type === "folder" && ratio > 0.25 && ratio < 0.75) return "inside";
+                if (takesInside && ratio > 0.25 && ratio < 0.75) return "inside";
                 return ratio < 0.5 ? "above" : "below";
             }
 
-            function setUpDragAndDrop(row, item, index) {
-                if (SEARCH_QUERY) return;
-                row.draggable = true;
+            function setUpDragSource(element, item) {
+                element.draggable = true;
 
-                row.addEventListener("dragstart", event => {
-                    DRAGGED_ITEM_ID = item.id;
-                    row.classList.add("dragging");
+                element.addEventListener("dragstart", event => {
+                    DRAGGED_ITEM = item;
+                    for (const candidate of document.querySelectorAll("[data-id]"))
+                        candidate.classList.toggle("dragging", candidate.dataset.id === item.id);
+                    event.dataTransfer.clearData();
                     event.dataTransfer.effectAllowed = "move";
                     event.dataTransfer.setData("text/plain", item.id);
                 });
-                row.addEventListener("dragend", () => {
-                    DRAGGED_ITEM_ID = null;
-                    row.classList.remove("dragging");
+                element.addEventListener("dragend", () => {
+                    DRAGGED_ITEM = null;
+                    for (const dragged of document.querySelectorAll(".dragging")) dragged.classList.remove("dragging");
                     clearDropMarks();
-                });
-                row.addEventListener("dragover", event => {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    event.dataTransfer.dropEffect = "move";
-                    clearDropMarks();
-                    row.classList.add(`drop-${dropPosition(event, row, item)}`);
-                });
-                row.addEventListener("drop", event => {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    clearDropMarks();
-                    const position = dropPosition(event, row, item);
-                    if (position === "inside") moveDraggedItem(item.id, item.children?.length || 0);
-                    else moveDraggedItem(CURRENT_FOLDER_ID, position === "above" ? index : index + 1);
                 });
             }
 
-            function renderFolderLink(folder, depth) {
+            // The callback finds where a drop would put the item: in which folder, and at which index of it. It can also
+            // name the side of the element to mark, and how far to indent the mark.
+            function setUpDropTarget(element, findDrop) {
+                function acceptedDrop(event) {
+                    const drop = DRAGGED_ITEM ? findDrop(event) : null;
+                    return drop && canDropInto(drop.folderId) ? drop : null;
+                }
+
+                element.addEventListener("dragover", event => {
+                    event.stopPropagation();
+                    clearDropMarks();
+                    const drop = acceptedDrop(event);
+                    if (!drop) return;
+
+                    event.preventDefault();
+                    event.dataTransfer.dropEffect = "move";
+                    if (!drop.position) return;
+                    element.classList.add(`drop-${drop.position}`);
+                    element.style.setProperty("--drop-indent", `${drop.indent || 0}px`);
+                });
+                element.addEventListener("dragleave", clearDropMarks);
+                element.addEventListener("drop", event => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    clearDropMarks();
+                    const drop = acceptedDrop(event);
+                    if (!drop) return;
+
+                    ladybird.sendMessage("moveItem", {
+                        id: DRAGGED_ITEM.id,
+                        index: drop.index,
+                        targetFolderId: drop.folderId,
+                    });
+                    DRAGGED_ITEM = null;
+                });
+            }
+
+            function setUpRowDragAndDrop(row, item, index) {
+                if (SEARCH_QUERY) return;
+
+                setUpDragSource(row, item);
+                setUpDropTarget(row, event => {
+                    const position = dropPosition(event, row, {
+                        takesBeside: true,
+                        takesInside: item.type === "folder",
+                    });
+                    if (position === "inside")
+                        return { position, folderId: item.id, index: item.children?.length || 0 };
+                    return { position, folderId: CURRENT_FOLDER_ID, index: position === "above" ? index : index + 1 };
+                });
+            }
+
+            function setUpFolderLinkDragAndDrop(link, folder, parentId, index, depth) {
+                const id = folder ? folder.id : null;
+                const children = folder ? folder.children || [] : BOOKMARKS;
+                if (folder) setUpDragSource(link, folder);
+                else link.draggable = false;
+
+                setUpDropTarget(link, event => {
+                    // The list only shows folders, so only folders can go between the ones in it.
+                    const position = dropPosition(event, link, {
+                        takesBeside: folder !== null && DRAGGED_ITEM.type === "folder",
+                        takesInside: true,
+                    });
+                    if (position === "inside") return { position, folderId: id, index: children.length };
+
+                    // Right below a folder with folders of its own is the place of the first one of those.
+                    if (position === "below" && children.some(child => child.type === "folder"))
+                        return { position, folderId: id, index: 0, indent: (depth + 1) * FOLDER_INDENT };
+                    return {
+                        position,
+                        folderId: parentId,
+                        index: position === "above" ? index : index + 1,
+                        indent: depth * FOLDER_INDENT,
+                    };
+                });
+            }
+
+            function renderFolderLink(folder, parentId, index, depth) {
                 const id = folder ? folder.id : null;
                 const children = folder ? folder.children || [] : BOOKMARKS;
                 const link = createElement("a", { href: "#", className: "folder-link" });
-                link.style.paddingLeft = `${10 + depth * 20}px`;
+                if (folder) link.dataset.id = id;
+                link.style.paddingLeft = `${10 + depth * FOLDER_INDENT}px`;
                 link.innerHTML = FOLDER_SVG;
                 link.append(
                     createElement("span", {
@@ -482,28 +548,18 @@
                     SEARCH_QUERY = "";
                     render();
                 });
-                link.addEventListener("dragover", event => {
-                    if (!DRAGGED_ITEM_ID) return;
-                    event.preventDefault();
-                    clearDropMarks();
-                    link.classList.add("drop-inside");
-                });
-                link.addEventListener("dragleave", () => link.classList.remove("drop-inside"));
-                link.addEventListener("drop", event => {
-                    event.preventDefault();
-                    clearDropMarks();
-                    moveDraggedItem(id, children.length);
-                });
+                setUpFolderLinkDragAndDrop(link, folder, parentId, index, depth);
                 if (folder) link.addEventListener("contextmenu", event => showContextMenu(event, folder, null));
                 foldersNav.append(link);
 
-                for (const child of children) {
-                    if (child.type === "folder") renderFolderLink(child, depth + 1);
-                }
+                children.forEach((child, childIndex) => {
+                    if (child.type === "folder") renderFolderLink(child, id, childIndex, depth + 1);
+                });
             }
 
             function renderRow(item, parentId, index) {
                 const row = createElement("div", { className: "row" });
+                row.dataset.id = item.id;
                 row.setAttribute("role", "listitem");
 
                 if (item.type === "folder") {
@@ -542,13 +598,13 @@
                 row.append(moreButton);
 
                 row.addEventListener("contextmenu", event => showContextMenu(event, item, parentId));
-                setUpDragAndDrop(row, item, index);
+                setUpRowDragAndDrop(row, item, index);
                 rowsContainer.append(row);
             }
 
             function render() {
                 for (const link of foldersNav.querySelectorAll(".folder-link")) link.remove();
-                renderFolderLink(null, 0);
+                renderFolderLink(null, null, 0, 0);
 
                 rowsContainer.replaceChildren();
 
@@ -580,16 +636,9 @@
             }
             const renderTree = render;
 
-            rowsContainer.addEventListener("dragover", event => {
-                if (!DRAGGED_ITEM_ID) return;
-                event.preventDefault();
-                event.dataTransfer.dropEffect = "move";
-            });
-            rowsContainer.addEventListener("drop", event => {
-                event.preventDefault();
-                clearDropMarks();
-                moveDraggedItem(CURRENT_FOLDER_ID, currentItems().length);
-            });
+            setUpDropTarget(rowsContainer, () =>
+                SEARCH_QUERY ? null : { folderId: CURRENT_FOLDER_ID, index: currentItems().length }
+            );
 
             document.querySelector("main").addEventListener("contextmenu", event => {
                 if (event.defaultPrevented) return;
