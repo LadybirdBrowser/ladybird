@@ -30,6 +30,7 @@ extern "C" {
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/SharedImageBuffer.h>
 #ifdef USE_VULKAN_DMABUF_IMAGES
+#    include <LibCore/Handle.h>
 #    include <LibGfx/GBMAllocation.h>
 #    include <LibGfx/VulkanImage.h>
 #endif
@@ -741,6 +742,10 @@ bool OpenGLContext::allocate_vkimage_color_buffer(ColorBuffer& color_buffer, Gfx
         return false;
     }
     auto vulkan_image = vulkan_image_or_error.release_value();
+    auto dma_buf = Core::Handle::adopt(vulkan_image->get_dma_buf_fd());
+    if (!dma_buf.is_valid())
+        return false;
+
     color_buffer.painting_surface = Gfx::PaintingSurface::create_from_vkimage(*m_skia_backend_context, vulkan_image, origin);
 
     EGLAttrib attribs[] = {
@@ -751,7 +756,7 @@ bool OpenGLContext::allocate_vkimage_color_buffer(ColorBuffer& color_buffer, Gfx
         EGL_LINUX_DRM_FOURCC_EXT,
         drm_format,
         EGL_DMA_BUF_PLANE0_FD_EXT,
-        vulkan_image->get_dma_buf_fd(), // EGL takes ownership of the fd
+        dma_buf.fd(),
         EGL_DMA_BUF_PLANE0_OFFSET_EXT,
         0,
         EGL_DMA_BUF_PLANE0_PITCH_EXT,
@@ -763,6 +768,7 @@ bool OpenGLContext::allocate_vkimage_color_buffer(ColorBuffer& color_buffer, Gfx
         EGL_NONE,
     };
     color_buffer.egl_image = eglCreateImage(m_impl->display, EGL_NO_CONTEXT, EGL_LINUX_DMA_BUF_EXT, nullptr, attribs);
+    dma_buf.close();
     if (color_buffer.egl_image == EGL_NO_IMAGE) {
         dbgln("Compositor: eglCreateImage for the DMABUF failed; falling back to a CPU painting surface");
         free_color_buffer(color_buffer);
