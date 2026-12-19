@@ -247,12 +247,15 @@ ErrorOr<Optional<AvailableUpdate>> newest_release_for_system(StringView releases
     return newest;
 }
 
+// A version newer than every release is one that was withdrawn, or that is yet to be published.
 UpdateCheckResult update_check_result_for(Optional<AvailableUpdate> const& newest, StringView current_version)
 {
     if (!newest.has_value())
         return { .kind = UpdateCheckResult::Kind::NoReleaseForSystem, .update = {} };
     if (is_newer_version(newest->version, current_version))
         return { .kind = UpdateCheckResult::Kind::UpdateAvailable, .update = newest };
+    if (is_newer_version(current_version, newest->version))
+        return { .kind = UpdateCheckResult::Kind::NewerThanReleases, .update = newest };
     return { .kind = UpdateCheckResult::Kind::UpToDate, .update = {} };
 }
 

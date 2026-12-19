@@ -39,6 +39,7 @@ struct UpdateCheckResult {
     enum class Kind : u8 {
         UpdateAvailable,
         UpToDate,
+        NewerThanReleases,
         NoReleaseForSystem,
         DevelopmentBuild,
         Failed,
