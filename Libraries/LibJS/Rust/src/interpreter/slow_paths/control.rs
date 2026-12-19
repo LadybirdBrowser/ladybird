@@ -561,14 +561,23 @@ pub fn iterator_to_array(vm: &Vm, pc: u32, values: &mut op::IteratorToArrayValue
 
     if let Some(mut iterated_index) = fast_array_mode_index(values.iterator_object) {
         let iterated_array = values.iterator_next_method.as_object();
-        while let Some((element, next_index)) =
-            asm_try!(vm, pc, fast_array_mode_step(vm, &iterated_array, iterated_index))
+        // OPTIMIZATION: Reading packed elements cannot be observed, so copy them all at once.
+        if let Some(packed_array) = iterated_array.downcast::<Array>()
+            && packed_array.is_simple_packed_array()
         {
-            array
-                .create_data_property_or_throw(vm, &PropertyKey::from_number(index), element)
-                .must();
-            index += 1;
-            iterated_index = next_index.as_f64();
+            let length = packed_array.indexed_array_like_size();
+            let start = (iterated_index as u32).min(length);
+            array.set_packed_slice(&packed_array, start, length - start);
+        } else {
+            while let Some((element, next_index)) =
+                asm_try!(vm, pc, fast_array_mode_step(vm, &iterated_array, iterated_index))
+            {
+                array
+                    .create_data_property_or_throw(vm, &PropertyKey::from_number(index), element)
+                    .must();
+                index += 1;
+                iterated_index = next_index.as_f64();
+            }
         }
         values.dst = Value::from_object(array);
         return SlowPathControl::continue_at(pc + op::IteratorToArray::LENGTH);
