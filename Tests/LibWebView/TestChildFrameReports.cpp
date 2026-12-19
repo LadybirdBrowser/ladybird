@@ -42,7 +42,7 @@ TEST_CASE(a_frame_reported_in_a_document_outside_any_group_is_dropped)
     Web::HTML::CrossProcessId frame_document_id { .namespace_id = 0xfeed0000, .local_id = 3 };
     Web::HTML::CrossProcessId operation_id { .namespace_id = 0xfeed0000, .local_id = 4 };
 
-    static_cast<WebContentClientStub&>(client).did_create_child_frame(view->page().id(), traversable.id(), document.id(), frame_id, {}, move(initial_history_entry), URL::Origin::create_opaque(), Web::HTML::EnvironmentId::generate(), frame_document_id, operation_id);
+    static_cast<WebContentClientStub&>(client).did_create_child_frame(view->page().id(), traversable.id(), document.id(), frame_id, {}, {}, move(initial_history_entry), URL::Origin::create_opaque(), Web::HTML::EnvironmentId::generate(), frame_document_id, operation_id);
     VERIFY(!traversable.find(frame_id).has_value());
     VERIFY(client.is_open());
 

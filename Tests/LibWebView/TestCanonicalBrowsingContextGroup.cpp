@@ -183,12 +183,11 @@ TEST_CASE(target_snapshot_params_take_the_popup_or_container_sandboxing_flags)
         .iframe_referrer_policy = Web::ReferrerPolicy::ReferrerPolicy::NoReferrer,
     };
     auto frame_document = WebView::CanonicalBrowsingContext::create_a_new_browsing_context_and_document(top_level.document.ptr(), embedder, *top_level.browsing_context->group(), {}, {}).document;
-    auto& frame = traversable.append_child(make<WebView::CanonicalNavigable>(Web::HTML::CrossProcessId { 2, 1 }, top_level.document));
+    auto& frame = traversable.append_child(make<WebView::CanonicalNavigable>(Web::HTML::CrossProcessId { 2, 1 }, top_level.document, embedder));
     frame.set_active_session_history_entry(WebView::CanonicalSessionHistoryEntry::create(WebView::CanonicalDocumentState::create({}, frame_document)));
     frame.set_hosted_state({
         .active_document_is_fully_active = true,
         .is_closing = false,
-        .container = embedder,
         .delays_the_load_event_of_its_container = false,
         .compositor_context_id = {},
     });
@@ -196,6 +195,16 @@ TEST_CASE(target_snapshot_params_take_the_popup_or_container_sandboxing_flags)
     auto frame_params = frame.snapshot_target_snapshot_params();
     EXPECT(frame_params.sandboxing_flags == (Web::HTML::SandboxingFlagSet::SandboxedForms | Web::HTML::SandboxingFlagSet::SandboxedPlugins));
     EXPECT(frame_params.iframe_element_referrer_policy == Web::ReferrerPolicy::ReferrerPolicy::NoReferrer);
+
+    embedder.iframe_sandboxing_flag_set = {};
+    embedder.iframe_referrer_policy = Web::ReferrerPolicy::ReferrerPolicy::Origin;
+    frame.update_container_state(move(embedder));
+    frame.update_hosted_state({ .active_document_is_fully_active = true, .compositor_context_id = {} });
+
+    frame_params = frame.snapshot_target_snapshot_params();
+    EXPECT(frame_params.sandboxing_flags == Web::HTML::SandboxingFlagSet::SandboxedPlugins);
+    EXPECT(frame_params.iframe_element_referrer_policy == Web::ReferrerPolicy::ReferrerPolicy::Origin);
+    EXPECT(frame.replicated_state()->container.iframe_referrer_policy == Web::ReferrerPolicy::ReferrerPolicy::Origin);
 }
 
 TEST_CASE(initial_documents_take_the_container_policy_that_the_container_holder_reports)
@@ -305,7 +314,6 @@ TEST_CASE(response_browsing_context_is_activated_only_at_commit)
     Web::HTML::HostedNavigableState committed_state {
         .active_document_is_fully_active = true,
         .is_closing = false,
-        .container = {},
         .delays_the_load_event_of_its_container = false,
         .compositor_context_id = {},
     };
@@ -353,7 +361,6 @@ TEST_CASE(child_navigation_under_a_document_that_switched_groups_uses_its_group)
     Web::HTML::HostedNavigableState committed_state {
         .active_document_is_fully_active = true,
         .is_closing = false,
-        .container = {},
         .delays_the_load_event_of_its_container = false,
         .compositor_context_id = {},
     };
@@ -361,7 +368,7 @@ TEST_CASE(child_navigation_under_a_document_that_switched_groups_uses_its_group)
 
     Web::HTML::ReplicatedContainerState embedder {};
     auto frame_document = WebView::CanonicalBrowsingContext::create_a_new_browsing_context_and_document(destination_document.ptr(), embedder, *destination_group, {}, {}).document;
-    auto& frame = traversable.append_child(make<WebView::CanonicalNavigable>(Web::HTML::CrossProcessId { 2, 1 }, destination_document));
+    auto& frame = traversable.append_child(make<WebView::CanonicalNavigable>(Web::HTML::CrossProcessId { 2, 1 }, destination_document, embedder));
     frame.set_active_session_history_entry(WebView::CanonicalSessionHistoryEntry::create(WebView::CanonicalDocumentState::create({}, frame_document)));
 
     auto frame_url = URL::Parser::basic_parse("https://example.org/"sv).release_value();
@@ -437,7 +444,6 @@ TEST_CASE(document_claimed_by_a_history_job_outlives_a_newer_navigation)
     Web::HTML::HostedNavigableState committed_state {
         .active_document_is_fully_active = true,
         .is_closing = false,
-        .container = {},
         .delays_the_load_event_of_its_container = false,
         .compositor_context_id = {},
     };
@@ -462,7 +468,6 @@ TEST_CASE(populated_document_replaces_tracked_load_when_document_state_is_reused
     Web::HTML::HostedNavigableState committed_state {
         .active_document_is_fully_active = true,
         .is_closing = false,
-        .container = {},
         .delays_the_load_event_of_its_container = false,
         .compositor_context_id = {},
     };
@@ -480,7 +485,6 @@ TEST_CASE(same_document_traversal_commits_only_navigations_admitted_before_it)
         return Web::HTML::HostedNavigableState {
             .active_document_is_fully_active = true,
             .is_closing = false,
-            .container = {},
             .delays_the_load_event_of_its_container = false,
             .compositor_context_id = {},
         };

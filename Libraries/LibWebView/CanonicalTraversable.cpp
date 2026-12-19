@@ -235,7 +235,7 @@ Web::DevicePixelPoint CanonicalTraversable::local_root_offset(CanonicalNavigable
 }
 
 // https://html.spec.whatwg.org/multipage/document-sequences.html#create-a-new-child-navigable
-void CanonicalTraversable::insert(NonnullRefPtr<WebContentPage> reporting_page, CanonicalNavigable& parent, CanonicalDocument& container_document, Web::HTML::CrossProcessId frame_id, Web::HTML::HostedNavigableState hosted_state, NonnullRefPtr<CanonicalSessionHistoryEntry> active_session_history_entry, NonnullRefPtr<CanonicalDocument> document, Web::HTML::CrossProcessId operation_id)
+void CanonicalTraversable::insert(NonnullRefPtr<WebContentPage> reporting_page, CanonicalNavigable& parent, CanonicalDocument& container_document, Web::HTML::CrossProcessId frame_id, Web::HTML::ReplicatedContainerState container, Web::HTML::HostedNavigableState hosted_state, NonnullRefPtr<CanonicalSessionHistoryEntry> active_session_history_entry, NonnullRefPtr<CanonicalDocument> document, Web::HTML::CrossProcessId operation_id)
 {
     VERIFY(!find(frame_id).has_value());
 
@@ -243,7 +243,7 @@ void CanonicalTraversable::insert(NonnullRefPtr<WebContentPage> reporting_page, 
     active_session_history_entry->document_state->document = move(document);
 
     // 7. Let navigable be a new navigable.
-    auto navigable = make<CanonicalNavigable>(frame_id, &container_document);
+    auto navigable = make<CanonicalNavigable>(frame_id, &container_document, move(container));
 
     // 8. Initialize the navigable navigable given documentState and parentNavigable.
     navigable->set_current_session_history_entry(active_session_history_entry);
@@ -941,7 +941,6 @@ CanonicalTraversable& CanonicalTraversable::create_a_new_top_level_traversable(W
     traversable->set_hosted_state({
         .active_document_is_fully_active = true,
         .is_closing = false,
-        .container = {},
         .delays_the_load_event_of_its_container = false,
         // The process hosting the traversable reports the compositor context it paints through.
         .compositor_context_id = {},

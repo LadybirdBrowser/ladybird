@@ -287,7 +287,7 @@ TEST_CASE(a_policy_blocked_response_saves_the_request_referrer_and_keeps_the_his
     traversable.set_active_session_history_entry(initial_entry);
     ReplicatedContainerState embedder { .is_in_document_tree = true, .local_name = "iframe"_utf16_fly_string };
     auto frame_document = WebView::CanonicalBrowsingContext::create_a_new_browsing_context_and_document(container.document.ptr(), embedder, *container.browsing_context->group(), {}, {}).document;
-    auto& frame = traversable.append_child(make<WebView::CanonicalNavigable>(CrossProcessId { 1, 5 }, container.document));
+    auto& frame = traversable.append_child(make<WebView::CanonicalNavigable>(CrossProcessId { 1, 5 }, container.document, embedder));
     frame.set_active_session_history_entry(WebView::CanonicalSessionHistoryEntry::create(WebView::CanonicalDocumentState::create({ 1, 6 }, frame_document)));
 
     auto url = URL::Parser::basic_parse("https://example.com/"sv).release_value();
