@@ -141,6 +141,7 @@ ErrorOr<void> encode(Encoder& encoder, Web::HTML::NavigationStartRequest const& 
     TRY(encoder.encode(request.csp_navigation_type));
     TRY(encoder.encode(request.history_handling));
     TRY(encoder.encode(request.user_involvement));
+    TRY(encoder.encode(request.checked_if_unloading_is_canceled));
     return {};
 }
 
@@ -160,6 +161,7 @@ ErrorOr<Web::HTML::NavigationStartRequest> decode(Decoder& decoder)
         .csp_navigation_type = TRY(decoder.decode<Web::ContentSecurityPolicy::Directives::NavigationType>()),
         .history_handling = TRY(decoder.decode<Web::HTML::HistoryHandlingBehavior>()),
         .user_involvement = TRY(decoder.decode<Web::HTML::UserNavigationInvolvement>()),
+        .checked_if_unloading_is_canceled = TRY(decoder.decode<bool>()),
     };
 }
 
