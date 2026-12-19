@@ -1,0 +1,13 @@
+Ladybird checks the overflow on the anonymous fieldset content box
+when deciding if a grid or flex item gets a content-based minimum.
+Blink checks overflow in CalculateIntrinsicMinimumContribution()
+and FlexLayoutAlgorithm::ShouldApplyAutoMinSize(). Gecko checks
+IsScrollableOverflow() in MinContributionDependsOnAutoMinSize() and
+FlexItem::IsMinSizeAutoResolutionNeeded(). WebKit checks overflow
+in GridTrackSizingAlgorithmStrategy::minContributionForGridItem()
+and FlexFormattingUtils::useContentBasedMinimumSize().
+
+Chrome 159.0.8154.59, Firefox 151.0 and WebKit 26.5 all sized flex
+and grid fieldsets in either parent to 100px with 160px of scrolling
+content. Visible overflow and an explicit min-content minimum kept
+the full 160px. Ladybird matches those results.
