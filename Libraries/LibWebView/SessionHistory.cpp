@@ -422,9 +422,41 @@ size_t TraversableSessionHistory::current_top_level_entry_index() const
     return top_level_entry_index_for_step(m_entries, m_current_session_history_step).value();
 }
 
+// Removing a nested history can leave the current step unused until its queued update runs.
+// AD-HOC: Use the least step if clearing the back session history removed every step up to step.
+//         See: https://github.com/whatwg/html/issues/8620
+static size_t index_of_used_step(Vector<i32> const& steps, i32 step)
+{
+    size_t index = 0;
+    while (index + 1 < steps.size() && steps[index + 1] <= step)
+        ++index;
+    return index;
+}
+
 size_t TraversableSessionHistory::current_used_step_index() const
 {
-    return used_steps().find_first_index(get_the_used_step(m_current_session_history_step)).value();
+    return index_of_used_step(used_steps(), current_step());
+}
+
+// https://html.spec.whatwg.org/multipage/browsing-the-web.html#traverse-the-history-by-a-delta
+Optional<i32> TraversableSessionHistory::step_at_delta(int delta, Optional<i32> pending_step) const
+{
+    // 1. Let allSteps be the result of getting all used history steps for traversable.
+    auto all_steps = used_steps();
+
+    // 2. Let currentStepIndex be the index of traversable's current session history step within allSteps.
+    // INTEROP: Repeated Back or Forward presses count from the pending target if it still exists.
+    auto current_step_index = index_of_used_step(all_steps, pending_step.value_or(current_step()));
+    if (pending_step.has_value() && all_steps[current_step_index] != *pending_step)
+        return {};
+
+    // 3. Let targetStepIndex be currentStepIndex plus delta.
+    auto target_step_index = static_cast<i64>(current_step_index) + delta;
+
+    // 4. If allSteps[targetStepIndex] does not exist, then abort these steps.
+    if (target_step_index < 0 || static_cast<size_t>(target_step_index) >= all_steps.size())
+        return {};
+    return all_steps[static_cast<size_t>(target_step_index)];
 }
 
 Vector<Web::HTML::CrossProcessId> TraversableSessionHistory::document_states_holding_local_file_content() const
@@ -561,14 +593,7 @@ i32 TraversableSessionHistory::get_the_used_step(i32 step) const
     auto steps = used_steps();
 
     // 2. Return the greatest item in steps that is less than or equal to step.
-    // AD-HOC: Or the least item in steps, as clearing the back session history can remove every step up to step.
-    //         See: https://github.com/whatwg/html/issues/8620
-    auto used_step = steps.first();
-    for (auto candidate : steps) {
-        if (candidate <= step)
-            used_step = candidate;
-    }
-    return used_step;
+    return steps[index_of_used_step(steps, step)];
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#getting-the-target-history-entry

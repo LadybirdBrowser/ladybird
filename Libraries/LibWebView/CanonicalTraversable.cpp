@@ -1173,27 +1173,13 @@ HistoryOperation* CanonicalTraversable::ongoing_browser_history_traversal()
     return m_browser_history_traversal;
 }
 
-// The used step at delta from base_step, or none when there is no such step: steps 1-4 of traverse the history by a
-// delta, from the step given.
-static Optional<i32> used_step_at_delta(TraversableSessionHistory const& session_history, i32 base_step, int delta)
-{
-    auto all_steps = session_history.used_steps();
-    auto base_step_index = all_steps.find_first_index(base_step);
-    if (!base_step_index.has_value())
-        return {};
-    auto target_step_index = static_cast<i64>(*base_step_index) + static_cast<i64>(delta);
-    if (target_step_index < 0 || static_cast<u64>(target_step_index) >= all_steps.size())
-        return {};
-    return all_steps[static_cast<size_t>(target_step_index)];
-}
-
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#traverse-the-history-by-a-delta
-void CanonicalTraversable::traverse_the_history_by_delta(int delta, CheckForCancelation check_for_cancelation, Function<void()> on_ready)
+void CanonicalTraversable::traverse_the_history_by_delta(int delta, Function<void()> on_ready)
 {
     // INTEROP: A press while a traversal from the browser's UI is applying supersedes it, and counts from the step
     //          that traversal was to reach, as in Chromium.
     if (auto* operation = ongoing_browser_history_traversal()) {
-        auto target_step = used_step_at_delta(m_session_history, operation->browser_traversal().target_step, delta);
+        auto target_step = m_session_history.step_at_delta(delta, operation->browser_traversal().target_step);
         if (!target_step.has_value()) {
             if (on_ready)
                 on_ready();
@@ -1206,21 +1192,13 @@ void CanonicalTraversable::traverse_the_history_by_delta(int delta, CheckForCanc
     // 1. Let sourceSnapshotParams and initiatorToCheck be null.
     // 2. Let userInvolvement be "browser UI".
     // 4. Append the following session history traversal steps to traversable:
-    m_history_traversal_queue.append_session_history_traversal_steps([this, delta, check_for_cancelation, on_ready = move(on_ready)](NonnullRefPtr<Core::Promise<Empty>> promise) mutable {
-        run_browser_ui_traversal_at_queue_position([this, delta]() -> Optional<i32> {
-            // 1. Let allSteps be the result of getting all used history steps for traversable.
-            // 2. Let currentStepIndex be the index of traversable's current session history step within allSteps.
-            // 3. Let targetStepIndex be currentStepIndex plus delta.
-            // 4. If allSteps[targetStepIndex] does not exist, then abort these steps.
-            // 5. Apply the traverse history step allSteps[targetStepIndex] to traversable, given sourceSnapshotParams,
-            //    initiatorToCheck, and userInvolvement.
-            return used_step_at_delta(m_session_history, m_session_history.current_step(), delta);
-        },
-            check_for_cancelation, move(on_ready), move(promise));
+    m_history_traversal_queue.append_session_history_traversal_steps([this, delta, on_ready = move(on_ready)](NonnullRefPtr<Core::Promise<Empty>> promise) mutable {
+        run_browser_ui_traversal_at_queue_position([this, delta] { return m_session_history.step_at_delta(delta); },
+            move(on_ready), move(promise));
     });
 }
 
-void CanonicalTraversable::traverse_the_history_to_step(i32 step, CheckForCancelation check_for_cancelation, Function<void()> on_ready)
+void CanonicalTraversable::traverse_the_history_to_step(i32 step, Function<void()> on_ready)
 {
     if (auto* operation = ongoing_browser_history_traversal()) {
         if (!m_session_history.used_steps().contains_slow(step)) {
@@ -1232,23 +1210,23 @@ void CanonicalTraversable::traverse_the_history_to_step(i32 step, CheckForCancel
         return;
     }
 
-    m_history_traversal_queue.append_session_history_traversal_steps([this, step, check_for_cancelation, on_ready = move(on_ready)](NonnullRefPtr<Core::Promise<Empty>> promise) mutable {
+    m_history_traversal_queue.append_session_history_traversal_steps([this, step, on_ready = move(on_ready)](NonnullRefPtr<Core::Promise<Empty>> promise) mutable {
         run_browser_ui_traversal_at_queue_position([this, step]() -> Optional<i32> {
             if (!m_session_history.used_steps().contains_slow(step))
                 return {};
             return step;
         },
-            check_for_cancelation, move(on_ready), move(promise));
+            move(on_ready), move(promise));
     });
 }
 
 // The steps a traversal from the browser's UI appends. Its step is selected at the queue position, once a navigation
 // the traversal cancels is gone.
-void CanonicalTraversable::run_browser_ui_traversal_at_queue_position(Function<Optional<i32>()> select_target_step, CheckForCancelation check_for_cancelation, Function<void()> on_ready, NonnullRefPtr<Core::Promise<Empty>> promise)
+void CanonicalTraversable::run_browser_ui_traversal_at_queue_position(Function<Optional<i32>()> select_target_step, Function<void()> on_ready, NonnullRefPtr<Core::Promise<Empty>> promise)
 {
     auto view = this->view();
     VERIFY(view.has_value());
-    auto canceled_uncommitted_navigation = check_for_cancelation == CheckForCancelation::Yes && has_uncommitted_navigation();
+    auto canceled_uncommitted_navigation = has_uncommitted_navigation();
     if (canceled_uncommitted_navigation)
         stop_loading();
 
@@ -1268,7 +1246,7 @@ void CanonicalTraversable::run_browser_ui_traversal_at_queue_position(Function<O
         return;
     }
 
-    run_browser_history_traversal_at_queue_position(*target_step, check_for_cancelation == CheckForCancelation::Yes, next_sequence_number(), move(on_ready), move(promise));
+    run_browser_history_traversal_at_queue_position(*target_step, true, next_sequence_number(), move(on_ready), move(promise));
 }
 
 void CanonicalTraversable::supersede_browser_history_traversal(HistoryOperation& operation, i32 target_step, Function<void()> on_ready)
@@ -2393,35 +2371,6 @@ void CanonicalTraversable::update_for_navigable_creation_or_destruction(HistoryO
     apply_history_step(operation, step, false, {}, Web::HTML::UserNavigationInvolvement::None, {});
 }
 
-// https://html.spec.whatwg.org/multipage/browsing-the-web.html#traverse-the-history-by-a-delta
-void CanonicalTraversable::traverse_the_history_by_a_delta_at_queue_position(HistoryOperation& operation, Web::TraverseByDeltaHistoryOperationParameters const& request)
-{
-    // Steps 1-3 of traverse the history by a delta were performed by the source process before it appended these
-    // session history traversal steps.
-
-    // 1. Let allSteps be the result of getting all used history steps for traversable.
-    auto all_steps = m_session_history.used_steps();
-
-    // 2. Let currentStepIndex be the index of traversable's current session history step within allSteps.
-    // AD-HOC: The nested history of a destroyed navigable is removed when its destruction is admitted, but the current
-    //         step is only moved off the steps that removal left unused once the update for the destruction reaches its
-    //         position on the queue. A traversal that was queued ahead of the update goes from the used step instead.
-    auto current_step_index = m_session_history.current_used_step_index();
-
-    // 3. Let targetStepIndex be currentStepIndex plus delta.
-    auto target_step_index = static_cast<i64>(current_step_index) + static_cast<i64>(request.delta);
-
-    // 4. If allSteps[targetStepIndex] does not exist, then abort these steps.
-    if (target_step_index < 0 || static_cast<size_t>(target_step_index) >= all_steps.size()) {
-        finish_history_operation(operation.operation_id);
-        return;
-    }
-
-    // 5. Apply the traverse history step allSteps[targetStepIndex] to traversable, given sourceSnapshotParams,
-    //    initiatorToCheck, and userInvolvement.
-    apply_the_traverse_history_step(operation, all_steps[static_cast<size_t>(target_step_index)], request.source_snapshot_params, request.initiator_to_check, Web::HTML::UserNavigationInvolvement::None);
-}
-
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#performing-a-navigation-api-traversal
 void CanonicalTraversable::perform_a_navigation_api_traversal_at_queue_position(HistoryOperation& operation, Web::NavigationAPITraverseHistoryOperationParameters const& request)
 {
@@ -2654,14 +2603,29 @@ void CanonicalTraversable::run_history_operation(HistoryOperation& operation)
             apply_the_reload_history_step(operation, parameters);
         },
         [&](Web::TraverseByDeltaHistoryOperationParameters const& request) {
-            traverse_the_history_by_a_delta_at_queue_position(operation, request);
+            auto target_step = m_session_history.step_at_delta(request.delta);
+            if (!target_step.has_value()) {
+                finish_history_operation(operation.operation_id);
+                return;
+            }
+
+            // 5. Apply the traverse history step allSteps[targetStepIndex] to traversable, given sourceSnapshotParams,
+            //    initiatorToCheck, and userInvolvement.
+            apply_the_traverse_history_step(operation, *target_step, request.source_snapshot_params, request.initiator_to_check, Web::HTML::UserNavigationInvolvement::None);
         },
         [&](HistoryOperation::BrowserTraversal const& traversal) {
             if (!page_hosting(*this)) {
                 finish_history_operation(operation.operation_id);
                 return;
             }
-            apply_history_step(operation, traversal.target_step, traversal.check_for_cancelation, {}, Web::HTML::UserNavigationInvolvement::BrowserUI, Web::Bindings::NavigationType::Traverse);
+
+            // Session restoration and crash recovery skip the unload check.
+            if (!traversal.check_for_cancelation) {
+                apply_history_step(operation, traversal.target_step, false, {}, Web::HTML::UserNavigationInvolvement::BrowserUI, Web::Bindings::NavigationType::Traverse);
+                return;
+            }
+
+            apply_the_traverse_history_step(operation, traversal.target_step, {}, {}, Web::HTML::UserNavigationInvolvement::BrowserUI);
         },
         [&](Web::NavigationAPITraverseHistoryOperationParameters const& request) {
             perform_a_navigation_api_traversal_at_queue_position(operation, request);

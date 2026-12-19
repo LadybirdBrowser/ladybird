@@ -43,6 +43,7 @@ public:
     i32 current_step() const { return m_current_session_history_step; }
     // The index in the used steps of the used step the current step resolves to.
     size_t current_used_step_index() const;
+    [[nodiscard]] Optional<i32> step_at_delta(int delta, Optional<i32> pending_step = {}) const;
     size_t current_top_level_entry_index() const;
 
     bool initialize_for_testing(Vector<Web::HTML::SessionHistoryEntryDescriptor>, Vector<i32> used_steps, size_t current_used_step_index);

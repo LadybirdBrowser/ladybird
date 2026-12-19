@@ -277,7 +277,7 @@ void WebDriverBrowserConnection::traverse_history(u64 command_id, String window_
                 return;
             }
 
-            view->traverse_the_history_by_delta(delta, CheckForCancelation::Yes, [strong_this, command_id]() {
+            view->traverse_the_history_by_delta(delta, [strong_this, command_id]() {
                 strong_this->async_command_complete(command_id, JsonValue {});
             });
         });

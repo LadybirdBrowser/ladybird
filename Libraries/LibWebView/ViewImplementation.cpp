@@ -1308,28 +1308,22 @@ void ViewImplementation::did_end_uncommitted_navigation(StringView reason)
     dump_session_history(reason);
 }
 
-void ViewImplementation::traverse_the_history_by_delta(
-    int delta,
-    CheckForCancelation check_for_cancelation,
-    Function<void()> on_ready)
+void ViewImplementation::traverse_the_history_by_delta(int delta, Function<void()> on_ready)
 {
     if (on_before_browser_initiated_navigation)
         on_before_browser_initiated_navigation();
 
     prepare_for_navigation_after_crash();
-    traversable().traverse_the_history_by_delta(delta, check_for_cancelation, move(on_ready));
+    traversable().traverse_the_history_by_delta(delta, move(on_ready));
 }
 
-void ViewImplementation::traverse_the_history_to_step(
-    i32 step,
-    CheckForCancelation check_for_cancelation,
-    Function<void()> on_ready)
+void ViewImplementation::traverse_the_history_to_step(i32 step, Function<void()> on_ready)
 {
     if (on_before_browser_initiated_navigation)
         on_before_browser_initiated_navigation();
 
     prepare_for_navigation_after_crash();
-    traversable().traverse_the_history_to_step(step, check_for_cancelation, move(on_ready));
+    traversable().traverse_the_history_to_step(step, move(on_ready));
 }
 
 void ViewImplementation::will_apply_history_traversal_step(Web::HTML::CrossProcessId operation_id)
