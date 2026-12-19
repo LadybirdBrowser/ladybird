@@ -98,5 +98,44 @@ class HypertextFallbackTests(LadybirdOrcaTestCase):
         self.assertEqual(AXHypertext.get_character_offset_in_parent(link1), fffc_positions[1])
 
 
+class HeadingNavigationTests(LadybirdOrcaTestCase):
+    FIXTURE = "activation.html"
+
+    def test_sentence_from_trailing_link(self):
+        links = find_all_by_role(self.doc, "link")
+        for name, sentence in (("guide", "Open guide"), ("more", "Read more"), ("Continue", "Continue")):
+            with self.subTest(link=name):
+                link = next(obj for obj in links if obj.get_name() == name)
+                contents = self.orca.script.utilities.get_sentence_contents_at_offset(link, 0)
+                self.assertEqual("".join(text for _, _, _, text in contents), sentence)
+
+    def test_heading_links(self):
+        from orca.ax_hypertext import AXHypertext
+
+        heading = find_all_by_role(self.doc, "heading")[0]
+        for offset, name in ((7, "first"), (12, "second")):
+            child = AXHypertext.find_child_at_offset(heading, offset)
+            self.assertIsNotNone(child)
+            self.assertEqual(child.get_name(), name)
+            self.assertEqual(AXHypertext.get_link_start_offset(child), offset)
+            self.assertEqual(AXHypertext.get_link_end_offset(child), offset + 1)
+        contents = self.orca.script.utilities.get_sentence_contents_at_offset(heading, 0)
+        self.assertEqual("".join(text for _, _, _, text in contents).strip(), "Choose first or second now")
+        self.orca.script.present_object(heading, offset=0, interrupt=True)
+        spoken = [word.strip() for word in self.orca.captured_strings() if not word.startswith("heading")]
+        self.assertEqual(spoken, ["Choose", "first", "link", "or", "second", "link", "now"])
+
+    def test_flat_review_keeps_a_link_that_repeats_heading_text(self):
+        import threading
+
+        from orca.ax_utilities import AXUtilities
+
+        heading = next(h for h in find_all_by_role(self.doc, "heading") if h.get_name() == "Read Read again")
+        link = heading.get_child_at_index(0)
+        objects = AXUtilities._get_on_screen_objects(self.doc, threading.Event())
+        self.assertIn(heading, objects)
+        self.assertEqual(objects.count(link), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

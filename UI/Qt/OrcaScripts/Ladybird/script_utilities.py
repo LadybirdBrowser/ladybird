@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+from itertools import groupby
+
 from orca import focus_manager
+from orca.ax_hypertext import AXHypertext
 from orca.ax_object import AXObject
+from orca.ax_text import AXText
 from orca.ax_utilities import AXUtilities
 from orca.scripts import web
 
@@ -93,7 +97,6 @@ def _install_scroll_patch():
 
     try:
         from orca.ax_event_synthesizer import AXEventSynthesizer
-        from orca.ax_text import AXText
 
         _orig_scroll_to_center = AXEventSynthesizer.scroll_to_center
 
@@ -215,12 +218,6 @@ def _install_flat_review_dedup_patch():
     """Monkey-patch AXUtilities._get_on_screen_objects to hide descendant objects whose text is already fully included
     in an ancestor's flattened text.
 
-    Context: a list item like <li>See <a>here</a> for details</li> exposes to AT-SPI2 a listitem with text "See here for
-    details" (flattened via build_hypertext) *and* a link child with text "here". Orca's flat review creates a Zone per
-    on-screen object – so, without this patch, the user hears "See here for details" from the listitem zone, and then
-    *also* "here" *again*, from the link zone — duplicated. So, this patch filters the descendant zone when its full
-    text is a substring of an ancestor's text that is also in the object list.
-
     This fix is only needed for flat review – and only affects flat review. Collection-based structural nav and the DOM
     focus chain don't go through _get_on_screen_objects — so they're unaffected by this."""
 
@@ -235,7 +232,6 @@ def _install_flat_review_dedup_patch():
         gi.require_version("Atspi", "2.0")
         from gi.repository import Atspi
         from orca.ax_object import AXObject
-        from orca.ax_text import AXText
         from orca.ax_utilities import AXUtilities
 
         _orig = AXUtilities._get_on_screen_objects
@@ -257,17 +253,10 @@ def _install_flat_review_dedup_patch():
                 except Exception:
                     return ""
 
-            # Only dedup against ancestors that flatten descendant text into their own Atspi.Text: the leaf-like
-            # container roles in AccessibilityInterface.cpp (listitem, button, heading, link, etc.). For non-leaf-like
-            # containers (paragraph, section, etc.), build_hypertext emits U+FFFC for embedded objects rather than their
-            # text. Thus, a descendant's text can never be a substring of the ancestor's text, and dedup must not fire —
-            # otherwise links inside paragraphs end up filtered out of flat review on pages whose link text happens to
-            # coincide with surrounding text.
+            # Text beside an embedded object can repeat its label. Only deduplicate roles that inline their children.
             _flattening_roles = {
-                Atspi.Role.LIST_ITEM,
                 Atspi.Role.PUSH_BUTTON,
                 Atspi.Role.TOGGLE_BUTTON,
-                Atspi.Role.HEADING,
                 Atspi.Role.LINK,
                 Atspi.Role.IMAGE,
                 Atspi.Role.MENU_ITEM,
@@ -464,9 +453,7 @@ def _install_hypertext_fallback_patch():
     _hypertext_fallback_patched = True
 
     try:
-        from orca.ax_hypertext import AXHypertext
         from orca.ax_object import AXObject
-        from orca.ax_text import AXText
 
         def _child_fffc_offset(obj):
             """Return the U+FFFC position of obj inside its parent's text, or -1."""
@@ -573,6 +560,7 @@ class Utilities(web.Utilities):
     def __init__(self, script):
         super().__init__(script)
         self._cached_active_document = None
+        self._collecting_sentence = False
         _install_collection_fallback_patch()
         _install_scroll_patch()
         _install_sayall_patch()
@@ -580,6 +568,61 @@ class Utilities(web.Utilities):
         _install_flat_review_document_scope_patch()
         _install_flat_review_scroll_patch()
         _install_hypertext_fallback_patch()
+
+    def is_text_block_element(self, obj):
+        if AXUtilities.is_section(obj):
+            parent = AXObject.get_parent(obj)
+            if AXUtilities.is_heading(parent) or AXUtilities.is_list_item(parent):
+                return False
+        return super().is_text_block_element(obj)
+
+    def get_sentence_contents_at_offset(self, obj, offset, use_cache=True):
+        collecting_sentence = self._collecting_sentence
+        self._collecting_sentence = True
+        try:
+            return super().get_sentence_contents_at_offset(obj, offset, use_cache)
+        finally:
+            self._collecting_sentence = collecting_sentence
+
+    def _get_line_contents_at_offset(self, obj, offset, layout_mode=None, use_cache=True):
+        line = super()._get_line_contents_at_offset(obj, offset, layout_mode, use_cache)
+        if len(line) > 1 and self.is_link(obj):
+            for _, run in groupby(line[:], key=lambda entry: self._is_block_list_descendant(entry[0])):
+                run = list(run)
+                if any(AXUtilities.find_ancestor_inclusive(entry[0], lambda x: x == obj) for entry in run):
+                    line[:] = run
+                    break
+        return line
+
+    def ends_heading_or_list_item(self, obj, offset):
+        if not obj:
+            return False
+        length = AXText.get_character_count(obj) if self.treat_as_text_object(obj) else 1
+        if offset + 1 != length:
+            return False
+        while parent := AXObject.get_parent(obj):
+            if AXUtilities.is_document_web(parent):
+                return False
+            if AXObject.supports_text(parent):
+                if AXHypertext.get_link_end_offset(obj) != AXText.get_character_count(parent):
+                    return False
+            elif AXObject.get_next_sibling(obj):
+                return False
+            if AXUtilities.is_heading(parent) or AXUtilities.is_list_item(parent):
+                return True
+            obj = parent
+        return False
+
+    def find_next_caret_in_order(self, obj=None, offset=-1):
+        if self._collecting_sentence and self.ends_heading_or_list_item(obj, offset):
+            return None, -1
+        return super().find_next_caret_in_order(obj, offset)
+
+    def find_previous_caret_in_order(self, obj=None, offset=-1):
+        previous = super().find_previous_caret_in_order(obj, offset)
+        if self._collecting_sentence and self.ends_heading_or_list_item(*previous):
+            return None, -1
+        return previous
 
     def active_document(self):
         """Returns the active document for the currently-visible tab.

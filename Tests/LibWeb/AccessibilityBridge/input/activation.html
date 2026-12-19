@@ -1,0 +1,21 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Browse-mode activation</title>
+<h3>Choose <a href="#first">first</a> or <span><a href="activated.html">second</a></span> now</h3>
+<h3><a href="activated.html">Only link</a></h3>
+<h3>Read <a href="#read">Read</a> again</h3>
+<h3>Before <a style="display: block" href="activated.html">After</a></h3>
+<ul><li>See <a href="activated.html">details</a> here</li></ul>
+<h2>Open <a href="/">guide</a></h2>
+<ul><li>Read <a href="/">more</a></li></ul>
+<h2>All done. <a href="/">Continue</a></h2>
+<input aria-label="Other field">
+<h3>Count <button onclick="count()">Add</button> clicks</h3>
+<button disabled onclick="clicks += 10; count()">Disabled</button>
+<h2 id="result">Clicks 0</h2>
+<script>
+    let clicks = 0;
+    function count() {
+        document.querySelector("#result").textContent = "Clicks " + ++clicks;
+    }
+</script>

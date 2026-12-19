@@ -128,12 +128,6 @@ static bool is_text_control(WebView::AccessibilityNodeData const& data)
         || (role == "combobox"sv && data.is_editable);
 }
 
-// This gets roles that Orca (and other AT-SPI2 clients) read as whole units via Atspi.Text. When the container has
-// embedded children (e.g. a link inside a list item), Atspi.Text by itself only carries U+FFFC object-replacement
-// markers; expanding those requires the Atspi.Hypertext interface, which Qt's built-in AT-SPI2 bridge doesn't
-// implement. So, to keep screen-reader speech complete for those container-as-unit reads, we flatten descendant text
-// directly into the returned string. Finer-grained hypertext navigation (arrow-key caret movement across a paragraph
-// with a link, etc.) still runs on the general code path that preserves the U+FFFCs.
 static bool is_leaf_like_container_role(Utf16View role)
 {
     return role == "link"sv
@@ -146,6 +140,17 @@ static bool is_leaf_like_container_role(Utf16View role)
         || role == "checkbox"sv
         || role == "radio"sv
         || role == "listitem"sv;
+}
+
+// Qt lacks AT-SPI Hypertext. Orca can still find a link in a heading or list item by matching its U+FFFC marker
+// to the child at the same index. Flattening the link into its parent would lose that mapping.
+static bool flattens_descendant_text(Utf16View role)
+{
+#if !defined(Q_OS_MACOS) && !defined(Q_OS_WIN)
+    if (role == "heading"sv || role == "listitem"sv)
+        return false;
+#endif
+    return is_leaf_like_container_role(role);
 }
 
 AccessibilityInterface::AccessibilityInterface(i64 node_id, WebView::AccessibilityTreeManager const* manager, WebContentView* view)
@@ -207,7 +212,7 @@ void AccessibilityInterface::collect_unignored_children(i64 node_id, QList<i64>&
 //
 // We expose two kinds of containers:
 //
-//   - Leaf-like containers (listitem, link, heading, button, etc.) flatten descendant text into their own Atspi.Text
+//   - Leaf-like containers (link, button, etc.) flatten descendant text into their own Atspi.Text
 //     via flatten_descendant_text() - so text-leaf children are already reachable through the parent's text content.
 //
 //   - Hypertext-exposing containers (paragraph, section, etc.) expose the descendant text interleaved with U+FFFC
@@ -914,6 +919,7 @@ static QRect leaf_character_rect_local(WebView::AccessibilityTreeManager const& 
 
 static void append_offset_ys(WebView::AccessibilityTreeManager const* manager, i64 node_id, Vector<i32>& out);
 static int representative_line_height(WebView::AccessibilityTreeManager const* manager, i64 node_id);
+static bool should_use_visual_line_boundary(AccessibilityInterface const&);
 
 // Return the rect of the character at offset in this interface's Atspi.Text. Text leaves: use per-character layout
 // data. General containers exposing hypertext (paragraphs, sections, etc.): walk the unignored children concatenated
@@ -934,7 +940,7 @@ QRect AccessibilityInterface::characterRect(int offset) const
     if (role == "text leaf"sv)
         return to_global(leaf_character_rect_local(*m_manager, data, offset));
 
-    if (is_leaf_like_container_role(role))
+    if (flattens_descendant_text(role))
         return rect();
 
     // Qt's AT-SPI2 bridge GetRangeExtents iterates characterRect over [startOffset..endOffset] *inclusive* — while
@@ -943,7 +949,7 @@ QRect AccessibilityInterface::characterRect(int offset) const
     // breaks Orca's flat-review line clustering (5px middle-y tolerance). Compensate by returning an empty rect when
     // that offset begins a new visual line. Qt's operator| treats isNull() rects as no-ops — so the union stays
     // confined to the intended line.
-    if (offset > 0) {
+    if (offset > 0 && should_use_visual_line_boundary(*this)) {
         // Compare the y of offset-1 and offset; if y jumps, treat offset as a line start and return empty.
         Vector<i32> ys;
         append_offset_ys(m_manager, m_node_id, ys);
@@ -957,6 +963,10 @@ QRect AccessibilityInterface::characterRect(int offset) const
 
     QList<i64> children;
     collect_unignored_children(m_node_id, children);
+    if (children.isEmpty() && (role == "heading"sv || role == "listitem"sv)
+        && offset >= 0 && static_cast<size_t>(offset) < data->name.code_points().length())
+        return rect();
+
     int cumulative = 0;
     for (auto child_id : children) {
         auto const* child_data = m_manager->node(child_id);
@@ -992,10 +1002,7 @@ void AccessibilityInterface::selection(int, int* startOffset, int* endOffset) co
     *endOffset = 0;
 }
 
-// This builds hypertext-aware text for this node. Text-leaf children contribute their text content; non-text children
-// contribute U+FFFC (object replacement character) as embedded objects — except for leaf-like container roles
-// (listitem, heading, link, button, etc.), where we flatten the full descendant text directly. That's because Qt's
-// bridge doesn't expose AtkHypertext — and AT clients therefore can't expand the U+FFFC markers into child content.
+// Inline text leaves and count each embedded object as one character, except in controls read as a single label.
 QString AccessibilityInterface::build_hypertext() const
 {
     auto const* data = node_data();
@@ -1016,7 +1023,7 @@ QString AccessibilityInterface::build_hypertext() const
         return QString::fromUtf8(reinterpret_cast<char const*>(data->details->value.bytes().data()), data->details->value.bytes().size());
 
     // Leaf-like containers: flatten all descendant text so the whole unit speaks as one string.
-    if (is_leaf_like_container_role(role))
+    if (flattens_descendant_text(role))
         return flatten_descendant_text(m_node_id);
 
     // General containers: text-leaf children inline, other children become U+FFFC.
@@ -1299,14 +1306,7 @@ static QList<int> compute_visual_line_starts(AccessibilityInterface const& iface
     return starts;
 }
 
-// We want visual-line boundary iteration for *text-block* containers (paragraphs, sections), whose inline content can
-// wrap across multiple visual lines — so Orca's flat review clusters zones by line, and line-by-line navigation walks
-// the wrapped lines. But we do *not* want it for *leaf-like* containers (listitem, link, heading, button, image,
-// menuitem, tab, checkbox, radio) — because those are *atomic units* whose full flattened text is one presentation
-// unit. Orca's _generate_text_line (reached via structural navigation's I key for list items, H for headings, etc.)
-// calls get_string_at_offset(obj, 0, LINE). And for an atomic unit, that's supposed to be the *whole* text — not the
-// first visual sub-line. Falling through to Qt's default textAtOffset here matches what the base does (split on \n) —
-// which gives the full flattened text for leaf-like containers whose content has no embedded \n.
+// Orca reads the first line on structural navigation. A heading or list item must read as a unit even when it wraps.
 static bool should_use_visual_line_boundary(AccessibilityInterface const& iface)
 {
     auto const* data = iface.node_data();
