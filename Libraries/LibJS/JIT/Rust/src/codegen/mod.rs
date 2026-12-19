@@ -692,6 +692,7 @@ impl CodeDump<'_> {
                 (runtime.jit_call, "libjs_jit_call"),
                 (runtime.jit_exit, "libjs_jit_exit"),
                 (runtime.finish_direct_call, "libjs_jit_finish_direct_call"),
+                (runtime.finish_async_call, "libjs_jit_finish_async_call"),
                 (runtime.to_boolean, "asm_helper_to_boolean"),
                 (runtime.strictly_equals, "asm_helper_strictly_equals"),
                 (runtime.heap_region_base, "js_heap_region_base"),

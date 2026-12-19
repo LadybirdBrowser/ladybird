@@ -1284,6 +1284,12 @@ pub struct RuntimeInfo {
     /// interpreter as needed, and returns a slow path control word for the
     /// call, whose result is in its destination slot.
     pub finish_direct_call: u64,
+    /// `i64 libjs_jit_finish_async_call(VM*, ExecutionContext* frame, ExecutionContext* callee_frame, u64 value)`:
+    /// finishes a call of an async function from `frame`, whose JIT code returned `value` from `callee_frame`, the
+    /// frame the call stub pushed for it: the function returned the value or awaits it. Pops the callee's frame, and
+    /// returns a slow path control word for the call, whose result, the function's promise, is in its destination
+    /// slot.
+    pub finish_async_call: u64,
     /// `PreparedConstruct libjs_jit_prepare_construct(VM*, ExecutionContext*
     /// frame, u32 pc)`: starts the `CallConstruct`, `SuperCall` or
     /// `SuperCallWithForwardedArguments` instruction at `pc` of `frame`. In
@@ -1458,6 +1464,12 @@ pub struct DynamicCallLayout {
     /// byte offset from its entries.
     pub jit_entry_table_owners: u32,
     pub metadata_can_inline_call: u64,
+    /// The flag of async functions whose calls run in an inline frame that returns the function's promise (see
+    /// `RuntimeOffsets::execution_context_returns_promise_to_caller`). The call stub leaves the calls of async
+    /// functions to the runtime if it is 0 (the default).
+    pub metadata_can_inline_async_call: u64,
+    /// `ExecutionContext::NO_YIELD_CONTINUATION`: the `yield_continuation` of a frame that is not suspended.
+    pub no_yield_continuation: u32,
     pub metadata_needs_environment_or_this_value_resolution: u64,
     pub metadata_uses_this: u64,
     pub metadata_strict: u64,
