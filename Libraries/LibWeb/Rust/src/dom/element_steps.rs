@@ -55,6 +55,7 @@ use crate::html::button;
 use crate::html::data_list;
 use crate::html::details;
 use crate::html::dialog;
+use crate::html::embed;
 use crate::html::field_set;
 use crate::html::form;
 use crate::html::form_controls;
@@ -73,6 +74,7 @@ use crate::html::map;
 use crate::html::marquee;
 use crate::html::meta;
 use crate::html::navigable_container;
+use crate::html::object;
 use crate::html::option;
 use crate::html::output;
 use crate::html::presentational_hints as html;
@@ -805,7 +807,19 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
         NodeClassId::NavigableContainer,
         ElementSteps::NONE.as_navigable_container(),
     ),
-    (NodeClassId::HTMLEmbedElement, html::EMBED.as_navigable_container()),
+    (
+        NodeClassId::HTMLEmbedElement,
+        html::EMBED
+            .with_payload(&embed::PAYLOAD)
+            .with_creation_steps(embed::creation_steps)
+            .with_finalizer(embed::finalize)
+            .with_box_kind(BoxKindStep::Of(embed::box_kind))
+            .with_attribute_change_steps(embed::attribute_change_steps)
+            .ignoring_id_and_class()
+            .with_post_connection_steps(embed::post_connection_steps)
+            .with_removing_steps(embed::removing_steps)
+            .with_adopting_steps(embed::adopting_steps),
+    ),
     (
         NodeClassId::HTMLFrameElement,
         ElementSteps::NONE
@@ -818,7 +832,18 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
             .as_navigable_container()
             .with_box_kind(BoxKindStep::Is(ElementBoxKind::NavigableContainerViewport)),
     ),
-    (NodeClassId::HTMLObjectElement, html::OBJECT.as_navigable_container()),
+    (
+        NodeClassId::HTMLObjectElement,
+        html::OBJECT
+            .with_payload(&object::PAYLOAD)
+            .with_creation_steps(object::creation_steps)
+            .with_finalizer(object::finalize)
+            .with_box_kind(BoxKindStep::Of(object::box_kind))
+            .with_attribute_change_steps(object::attribute_change_steps)
+            .ignoring_id_and_class()
+            .with_removing_steps(object::removing_steps)
+            .with_adopting_steps(object::adopting_steps),
+    ),
     (NodeClassId::MathMLElement, mathml::MATHML_ELEMENT),
     (
         NodeClassId::MathMLAnchorElement,

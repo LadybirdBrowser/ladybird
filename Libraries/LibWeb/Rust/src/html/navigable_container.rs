@@ -18,15 +18,20 @@ use core::ptr::NonNull;
 use std::collections::HashSet;
 
 use libgc_api::Trace;
+use liburl_rust::{RustUrl, Url};
+use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
 use super::presentational_hints::{attribute_in_no_namespace, equals_ignoring_case};
 use super::script::web_dom_document_schedule_html_parser_end_check;
+use super::{embed, object};
 use crate::dom::bindings::{cell_of, main_thread_and_node as main_thread_and_node_of_call};
 use crate::dom::element::as_element;
 use crate::dom::node::NodeCell;
+use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::{NodeRef, RawNodeRef, RawNullableNodeRef};
 use crate::dom::rare_extras::{ensure_rare_extras, rare_extras};
 use crate::dom::trace::WrappableMember;
+use crate::painting::host::FfiNaturalSize;
 use crate::stage::{MainThread, OnMainThread};
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -43,6 +48,23 @@ unsafe extern "C" {
     /// Whether the origins of the documents are same origin-domain.
     fn web_html_navigable_container_documents_are_same_origin_domain(a: RawNodeRef, b: RawNodeRef) -> bool;
     fn web_html_navigable_container_document_is_svg(document: RawNodeRef) -> bool;
+    fn web_html_navigable_container_create_new_child_navigable(container: RawNodeRef);
+    fn web_html_navigable_container_destroy_the_child_navigable(container: RawNodeRef);
+    /// Navigates the content navigable of `container` to `url`, a URL::FFI::RustUrl, using its node document, with
+    /// historyHandling set to "replace".
+    fn web_html_navigable_container_navigate_with_replace(container: RawNodeRef, url: *const c_void);
+    fn web_html_navigable_container_content_navigable_completely_finished_loading(container: RawNodeRef);
+    /// The number of inclusive ancestor navigables of the node document of `container` whose active document's URL
+    /// equals `url`, a URL::FFI::RustUrl, with exclude fragments set to true.
+    fn web_html_navigable_container_inclusive_ancestor_navigables_with_url(
+        container: RawNodeRef,
+        url: *const c_void,
+    ) -> usize;
+    /// Returns a new DOM::DocumentObserver that calls rust_html_embed_or_object_document_activity_changed().
+    fn web_html_embed_or_object_observe_document_activity(element: RawNodeRef) -> NonNull<c_void>;
+    /// Tells style and layout that what the box of `element` is sized from changed.
+    fn web_html_embed_or_object_natural_size_changed(element: RawNodeRef);
+    fn web_html_can_load_document_with_essence(essence: ak::Span<'_, u8>) -> bool;
 }
 
 thread_local! {
@@ -145,8 +167,120 @@ pub unsafe extern "C" fn rust_html_for_each_navigable_container(
 }
 
 /// https://html.spec.whatwg.org/multipage/document-sequences.html#content-navigable
-fn content_navigable(container: NodeRef) -> Option<NonNull<c_void>> {
+pub(super) fn content_navigable(container: NodeRef) -> Option<NonNull<c_void>> {
     state(container)?.content_navigable.get()
+}
+
+/// https://html.spec.whatwg.org/multipage/document-sequences.html#create-a-new-child-navigable
+pub(super) fn create_new_child_navigable(_: &mut MainThread<'_>, container: NodeRef) {
+    // SAFETY: The container is live.
+    unsafe { web_html_navigable_container_create_new_child_navigable(container) };
+}
+
+/// Can run script.
+/// https://html.spec.whatwg.org/multipage/document-sequences.html#destroy-a-child-navigable
+pub(super) fn destroy_the_child_navigable(_: &mut MainThread<'_>, container: NodeRef) {
+    // SAFETY: The container is live.
+    unsafe { web_html_navigable_container_destroy_the_child_navigable(container) };
+}
+
+pub(super) fn navigate_content_navigable_with_replace(_: &mut MainThread<'_>, container: NodeRef, url: &Url) {
+    let url = RustUrl::from_url(url);
+    // SAFETY: The container is live, and the URL lives for the call.
+    unsafe { web_html_navigable_container_navigate_with_replace(container, (&raw const url).cast()) };
+}
+
+/// https://html.spec.whatwg.org/multipage/browsing-the-web.html#completely-finish-loading
+pub(super) fn content_navigable_completely_finished_loading(_: &mut MainThread<'_>, container: NodeRef) {
+    // SAFETY: The container is live.
+    unsafe { web_html_navigable_container_content_navigable_completely_finished_loading(container) };
+}
+
+/// The number of inclusive ancestor navigables of the node document of `container` that show `url`, whatever its
+/// fragment.
+pub(super) fn inclusive_ancestor_navigables_with_url(_: &MainThread<'_>, container: NodeRef, url: &Url) -> usize {
+    let url = RustUrl::from_url(url);
+    // SAFETY: The container is live, and the URL lives for the call.
+    unsafe { web_html_navigable_container_inclusive_ancestor_navigables_with_url(container, (&raw const url).cast()) }
+}
+
+/// Returns the C++ DOM::DocumentObserver that tells `element`, an embed or object element, when its node document starts
+/// or stops being fully active, for as long as the element keeps it.
+pub(super) fn observe_document_activity(_: &mut MainThread<'_>, element: NodeRef) -> NonNull<c_void> {
+    // SAFETY: The element is live.
+    unsafe { web_html_embed_or_object_observe_document_activity(element) }
+}
+
+/// # Safety
+///
+/// `element` must be a live embed or object element, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_embed_or_object_document_activity_changed(element: &NodeCell, became_active: bool) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+    if element.class_id() == NodeClassId::HTMLEmbedElement {
+        embed::document_activity_changed(&mut main_thread, element, became_active);
+    } else {
+        object::document_activity_changed(&mut main_thread, element);
+    }
+}
+
+/// Writes the natural size of the document that `container` shows in its content navigable to `natural_size`, and
+/// returns whether it is an embed or object element that shows one.
+///
+/// # Safety
+///
+/// As for [`rust_html_navigable_container_content_navigable`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_navigable_container_natural_size_of_shown_content_document(
+    container: &NodeCell,
+    natural_size: &mut FfiNaturalSize,
+) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let (_, container) = unsafe { main_thread_and_node(container) };
+    let shown = match container.class_id() {
+        NodeClassId::HTMLEmbedElement => embed::natural_size_of_shown_content_document(container),
+        NodeClassId::HTMLObjectElement => object::natural_size_of_shown_content_document(container),
+        _ => None,
+    };
+    if let Some(shown) = shown {
+        *natural_size = shown;
+    }
+    shown.is_some()
+}
+
+/// Hands `container` the natural size of the <svg> document element of the document its content navigable shows, which
+/// only sizes an embed or object element.
+///
+/// # Safety
+///
+/// As for [`rust_html_navigable_container_content_navigable`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_navigable_container_set_natural_size_of_content_document(
+    container: &NodeCell,
+    natural_size: &FfiNaturalSize,
+) {
+    // SAFETY: Guaranteed by the caller.
+    let (_, container) = unsafe { main_thread_and_node(container) };
+    match container.class_id() {
+        NodeClassId::HTMLEmbedElement => embed::set_natural_size_of_content_document(container, *natural_size),
+        NodeClassId::HTMLObjectElement => object::set_natural_size_of_content_document(container, *natural_size),
+        _ => return,
+    }
+    // SAFETY: The container is live.
+    unsafe { web_html_embed_or_object_natural_size_changed(container) };
+}
+
+pub(super) fn can_load_document_with_type(type_: &MimeType) -> bool {
+    let essence = format!("{}/{}", type_.type_(), type_.subtype());
+    // SAFETY: The essence lives for the call.
+    unsafe { web_html_can_load_document_with_essence(ak::Span::new(essence.as_bytes())) }
+}
+
+/// The MIME type whose serialization C++ lends, or none for an empty one.
+pub(super) fn parse_lent_mime_type(serialization: ak::Span<'_, u8>) -> Option<MimeType> {
+    let serialization = core::str::from_utf8(serialization.as_slice()).expect("C++ lends UTF-8 strings");
+    MimeType::parse(&serialization.chars().collect::<Vec<_>>())
 }
 
 /// https://html.spec.whatwg.org/multipage/browsers.html#concept-bcc-content-document

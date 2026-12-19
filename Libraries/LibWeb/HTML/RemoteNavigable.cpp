@@ -7,8 +7,6 @@
 #include <AK/NeverDestroyed.h>
 #include <LibGC/Heap.h>
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/HTML/HTMLEmbedElement.h>
-#include <LibWeb/HTML/HTMLObjectElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/NavigableContainer.h>
 #include <LibWeb/HTML/PreparedNavigationDescriptor.h>
@@ -190,11 +188,8 @@ void RemoteNavigable::set_replicated_state(ReplicatedNavigableState state)
 
 void RemoteNavigable::give_natural_size_to_container()
 {
-    auto container = this->container();
-    if (auto* embed = as_if<HTMLEmbedElement>(container.ptr()))
-        embed->set_natural_size_of_content_document(m_replicated_state.natural_size_of_active_document);
-    else if (auto* object = as_if<HTMLObjectElement>(container.ptr()))
-        object->set_natural_size_of_content_document(m_replicated_state.natural_size_of_active_document);
+    if (auto container = this->container())
+        container->set_natural_size_of_content_document(m_replicated_state.natural_size_of_active_document);
 }
 
 ReplicatedContainerState RemoteNavigable::container_state() const
