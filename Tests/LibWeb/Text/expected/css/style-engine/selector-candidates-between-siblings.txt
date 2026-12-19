@@ -1,0 +1,5 @@
+adjacent odd plain odd last
+odd plain adjacent odd last
+plain plain plain plain plain
+active active / plain plain / adjacent active / adjacent plain
+active active / plain plain / active active / plain plain

@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<style>
+    .box .item { --item: plain; }
+    .box .flag + .item { --item: adjacent; }
+    .box .flag ~ .item:last-child { --item: last; }
+    .box:has(.flag) .item:nth-child(odd) { --item: odd; }
+</style>
+<script>
+    test(() => {
+        function values(root) {
+            return [...root.querySelectorAll(".item")].map(node => getComputedStyle(node).getPropertyValue("--item")).join(" ");
+        }
+
+        const box = document.createElement("section");
+        box.className = "box";
+        box.innerHTML = '<i class="flag"></i>' + '<b class="item"></b>'.repeat(5);
+        document.body.append(box);
+        println(values(box));
+        const flag = box.firstElementChild;
+        box.children[2].after(flag);
+        println(values(box));
+        flag.className = "";
+        println(values(box));
+
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync(`
+            .item { --item: plain; }
+            :host([active]) > .item { --item: active; }
+            .flag + .item { --item: adjacent !important; }
+        `);
+        const roots = Array.from({ length: 4 }, (_, index) => {
+            const host = document.createElement("div");
+            host.toggleAttribute("active", index % 2 === 0);
+            document.body.append(host);
+            const root = host.attachShadow({ mode: "open" });
+            root.adoptedStyleSheets = [sheet];
+            root.innerHTML = '<i></i><b class="item"></b><b class="item"></b>';
+            if (index >= 2)
+                root.firstElementChild.className = "flag";
+            return root;
+        });
+        println(roots.map(values).join(" / "));
+        sheet.deleteRule(2);
+        println(roots.map(values).join(" / "));
+    });
+</script>
