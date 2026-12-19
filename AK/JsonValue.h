@@ -15,7 +15,7 @@
 namespace AK {
 
 class JsonValue {
-    AK_ALLOC_WITH_KMALLOC;
+    AK_ALLOC_WITH_KMALLOC_PARTITION(HeapPartition::Container);
 
 public:
     enum class Type {

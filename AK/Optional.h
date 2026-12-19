@@ -164,7 +164,7 @@ requires(!IsLvalueReference<T>) class [[nodiscard]] Optional<T> : public Optiona
     static_assert(!IsLvalueReference<T> && !IsRvalueReference<T>);
 
 public:
-    AK_ALLOC_WITH_KMALLOC;
+    AK_ALLOC_WITH_KMALLOC_PARTITION(HeapPartition::Container);
 
     using ValueType = T;
 

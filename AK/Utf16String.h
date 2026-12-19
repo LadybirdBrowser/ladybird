@@ -33,7 +33,7 @@ class [[nodiscard]] Utf16String : public Detail::Utf16StringBase {
     AK_MAKE_DEFAULT_MOVABLE(Utf16String);
 
 public:
-    AK_ALLOC_WITH_KMALLOC;
+    AK_ALLOC_WITH_KMALLOC_PARTITION(HeapPartition::Container);
 
     using Utf16StringBase::Utf16StringBase;
     ALWAYS_INLINE ~Utf16String() = default;
