@@ -18,6 +18,8 @@
 //! list that C++ roots, see rooted_nodes.rs, and runs step 6 for a node once it has cloned all of its children, as the
 //! recursion does when the call for it returns.
 
+use smallvec::SmallVec;
+
 use super::attributes::copy_attributes;
 use super::element_core::ELEMENT_USES_DOCUMENT_GLOBAL_CUSTOM_ELEMENT_REGISTRY;
 use super::element_factory::ElementRegistry;
@@ -359,14 +361,19 @@ fn clone_children_and_shadow_roots(
     //     with a frame for each, so the last one is the copy of the parent of the next child to clone. The walk goes
     //     back up to the nodes it holds there, not to their parents, so it goes on as the recursion does where a step
     //     changes the tree: with the next sibling that each node it cloned has after its steps 5 and 6.
+    let mut child = if subtree { node.first_child() } else { None };
+    if child.is_none() && node.shadow_root().is_none() {
+        return Ok(());
+    }
+
     let base = copies.len();
-    let mut frames = vec![CloneFrame {
+    let mut frames = SmallVec::<[CloneFrame; 8]>::new();
+    frames.push(CloneFrame {
         step: CloneStep::Children,
         uses_fallback_registry: children_use_fallback_registry(node, uses_fallback_registry),
-    }];
+    });
     copies.push(node);
     copies.push(copy);
-    let mut child = if subtree { node.first_child() } else { None };
     loop {
         let Some(&frame) = frames.last() else {
             return Ok(());
