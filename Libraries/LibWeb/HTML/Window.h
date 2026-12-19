@@ -102,7 +102,7 @@ public:
     DOM::Event* current_event(Bindings::WrapperWorld const&) const;
     void set_current_event(Bindings::WrapperWorld&, DOM::Event* event);
 
-    void query_media_features(Span<CSS::Parser::ValueParserFFI::FfiMediaFeatureValue>) const;
+    CSS::Parser::ValueParserFFI::MediaFeatureEnvironment media_feature_environment() const;
 
     void fire_a_page_transition_event(Utf16FlyString const& event_name, bool persisted);
 

@@ -266,12 +266,9 @@ pub struct FfiDocumentStyleComputationInputs {
     pub style_sheet_resource_context_count: usize,
     /// Which collection of the contexts the host lends, which the engine need not read where it holds that one.
     pub style_sheet_resource_contexts_version: u64,
-    /// What `media()` conditions in `if()` read, lent for the boundary call only as the style
-    /// update's media environment holds them: an `FfiMediaFeatureValue` for each media feature,
-    /// and the `FfiLengthResolutionContext` lengths in a media query resolve against. The engine
-    /// copies them and clears these fields before it keeps the inputs.
-    pub media_feature_values: FfiHostHandle,
-    pub media_feature_value_count: usize,
+    /// The inputs for media() conditions in if(), lent for the boundary call only. The engine
+    /// copies the window and page features and the length context before it keeps the inputs.
+    pub media_features: FfiHostHandle,
     pub media_length_resolution_context: FfiHostHandle,
     /// What a custom function call reads, lent for the boundary call only: an
     /// `FfiCustomFunctionEntry` for each `@function` rule of each scope. None where no scope holds
@@ -359,8 +356,7 @@ impl Default for FfiDocumentStyleComputationInputs {
             style_sheet_resource_contexts: FfiHostHandle { address: 0 },
             style_sheet_resource_context_count: 0,
             style_sheet_resource_contexts_version: 0,
-            media_feature_values: FfiHostHandle { address: 0 },
-            media_feature_value_count: 0,
+            media_features: FfiHostHandle { address: 0 },
             media_length_resolution_context: FfiHostHandle { address: 0 },
             custom_functions: FfiHostHandle { address: 0 },
             custom_function_count: 0,
