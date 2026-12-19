@@ -36,7 +36,6 @@
 #include <QResizeEvent>
 #include <QStyle>
 #include <QStyleHints>
-#include <QTextLayout>
 #include <QTimer>
 #include <QToolButton>
 #include <QVariantAnimation>
@@ -533,6 +532,7 @@ LocationEdit::LocationEdit(QWidget* parent, WebView::Settings& settings, Nonnull
     });
 
     connect(this, &QLineEdit::textChanged, this, [this] {
+        m_word_drag.clear();
         highlight_location();
         update_location_icon();
     });
@@ -1133,8 +1133,37 @@ void LocationEdit::keyPressEvent(QKeyEvent* event)
     QLineEdit::keyPressEvent(event);
 }
 
+void LocationEdit::mouseDoubleClickEvent(QMouseEvent* event)
+{
+    QLineEdit::mouseDoubleClickEvent(event);
+    if (event->button() == Qt::LeftButton && hasSelectedText())
+        m_word_drag.emplace(selectionStart(), selectionEnd(), text());
+}
+
+void LocationEdit::mouseMoveEvent(QMouseEvent* event)
+{
+    if (!m_word_drag.has_value() || !(event->buttons() & Qt::LeftButton))
+        return QLineEdit::mouseMoveEvent(event);
+
+    auto const& drag = *m_word_drag;
+    auto position = cursorPositionAt(event->position().toPoint());
+    auto contents = drag.layout.text();
+    auto start = drag.layout.previousCursorPosition(min(position + 1, contents.length()), QTextLayout::SkipWords);
+    if (position < drag.start) {
+        setSelection(drag.end, start - drag.end);
+        return;
+    }
+
+    auto end = drag.layout.nextCursorPosition(start, QTextLayout::SkipWords);
+    while (end > position && contents.at(end - 1).isSpace())
+        --end;
+    setSelection(drag.start, max(end, drag.end) - drag.start);
+}
+
 void LocationEdit::mouseReleaseEvent(QMouseEvent* event)
 {
+    if (event->button() == Qt::LeftButton)
+        m_word_drag.clear();
     QLineEdit::mouseReleaseEvent(event);
 
     if (event->button() == Qt::LeftButton && m_should_show_full_url_on_mouse_release)
