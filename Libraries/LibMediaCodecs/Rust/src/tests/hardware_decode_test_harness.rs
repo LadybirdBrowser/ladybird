@@ -496,7 +496,12 @@ pub(crate) fn expect_a_corrupted_frame_to_come_out_in_decode_order(
         skip_unless_decoders_are_required(format_args!("The driver cannot export the frames"));
         return;
     }
-    let mut expected_events: Vec<DecoderEvent> = samples[..failing_index]
+    // A superframe only puts out its last shown picture, which is the one that fails.
+    let mut expected_frame_count = failing_index;
+    if matches!(failing_step, FailingDecodeStep::Receiving) {
+        expected_frame_count -= 1;
+    }
+    let mut expected_events: Vec<DecoderEvent> = samples[..expected_frame_count]
         .iter()
         .map(|sample| DecoderEvent::Frame(sample.presentation_timestamp()))
         .collect();

@@ -30,13 +30,19 @@ pub struct Frame {
     pub alpha_type: AlphaType,
 }
 
+struct FrameAwaitingOutput {
+    frame: Frame,
+    outputs_remaining: u8,
+}
+
 // FFmpeg returns each packet's timestamp with the frame decoded from it, so a video decoder hands it a key instead and
 // keeps the frame's timing, intent and HDR metadata under that key until the frame comes out.
 #[derive(Default)]
 pub struct VideoFramesAwaitingOutput {
     next_key: u64,
-    frames: HashMap<u64, Frame>,
+    frames: HashMap<u64, FrameAwaitingOutput>,
     alpha_type_in_output_order: Option<AlphaType>,
+    partially_output_key: Option<u64>,
 }
 
 impl VideoFramesAwaitingOutput {
@@ -45,6 +51,7 @@ impl VideoFramesAwaitingOutput {
         coded_frame: &CodedFrame,
         bitstream_metadata: &VideoBitstreamMetadata,
         intent: DecodeIntent,
+        pictures_output_for_frame: u8,
     ) -> DecoderErrorOr<u64> {
         let key = self.next_key;
         self.next_key = self.next_key.wrapping_add(1);
@@ -60,20 +67,42 @@ impl VideoFramesAwaitingOutput {
         libmedia_rust::decoder_try_alloc!(self.frames.try_reserve(1));
         self.frames.insert(
             key,
-            Frame {
-                timestamp: coded_frame.presentation_timestamp(),
-                duration: coded_frame.duration(),
-                intent,
-                high_dynamic_range_metadata: bitstream_metadata.high_dynamic_range_metadata,
-                declared_alpha_type: bitstream_metadata.declared_alpha_type,
-                alpha_type: bitstream_metadata.alpha_type_of_configuration,
+            FrameAwaitingOutput {
+                frame: Frame {
+                    timestamp: coded_frame.presentation_timestamp(),
+                    duration: coded_frame.duration(),
+                    intent,
+                    high_dynamic_range_metadata: bitstream_metadata.high_dynamic_range_metadata,
+                    declared_alpha_type: bitstream_metadata.declared_alpha_type,
+                    alpha_type: bitstream_metadata.alpha_type_of_configuration,
+                },
+                outputs_remaining: pictures_output_for_frame.max(1),
             },
         );
         Ok(key)
     }
 
+    // Only the last picture output for a frame takes it, since that is the one to display.
     pub fn take(&mut self, key: i64) -> Option<Frame> {
-        let mut frame = self.frames.remove(&(key as u64))?;
+        let key = key as u64;
+        if let Some(stale_key) = self.partially_output_key.take_if(|partial_key| *partial_key != key)
+            && self.frames.remove(&stale_key).is_some()
+        {
+            ak::dbgln!("FFmpeg: A frame was dropped for outputting fewer pictures than it shows");
+        }
+
+        let Some(awaiting_frame) = self.frames.get_mut(&key) else {
+            ak::dbgln!("FFmpeg: Dropping a frame whose timing was forgotten");
+            return None;
+        };
+        if awaiting_frame.outputs_remaining > 1 {
+            awaiting_frame.outputs_remaining = awaiting_frame.outputs_remaining.wrapping_sub(1);
+            self.partially_output_key = Some(key);
+            return None;
+        }
+        self.partially_output_key = None;
+
+        let mut frame = self.frames.remove(&key).unwrap().frame;
         if frame.declared_alpha_type.is_some() {
             self.alpha_type_in_output_order = frame.declared_alpha_type;
         }
@@ -88,6 +117,7 @@ impl VideoFramesAwaitingOutput {
     pub fn flush(&mut self) {
         self.frames.clear();
         self.alpha_type_in_output_order = None;
+        self.partially_output_key = None;
     }
 }
 

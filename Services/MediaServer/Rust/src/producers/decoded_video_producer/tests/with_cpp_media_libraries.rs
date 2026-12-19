@@ -760,21 +760,7 @@ fn a_decoder_that_cannot_decode_a_later_format_is_replaced() {
     }
 }
 
-// Plays a file with the hardware decoders ahead of FFmpeg, and returns the sizes of its frames. Gives nothing if this
-// process has no hardware decoder for VP9, as on Linux, where only a test of LibMediaCodecs can open the GPU.
-fn sizes_of_frames_decoded_with_hardware_first(path: &str, frame_count: usize) -> Option<Vec<Size<u32>>> {
-    let _installed_decoders = install_test_video_decoders();
-    let _restore_decoders = ScopeGuard::new(restore_test_video_decoders);
-    install_video_decoders(vec![VideoDecoderSet::Registrations(hardware_video_decoders())]);
-    if video_decoder_capabilities(&ParsedCodec::new(CodecID::VP9)).is_none() {
-        eprintln!("No hardware decoder for VP9, skipping");
-        return None;
-    }
-    install_video_decoders(vec![
-        VideoDecoderSet::Registrations(hardware_video_decoders()),
-        VideoDecoderSet::Registrations(ffmpeg_video_decoders()),
-    ]);
-
+fn sizes_of_frames_decoded(path: &str, frame_count: usize) -> Vec<Size<u32>> {
     let event_loop = ManuallyPumpedEventLoop::create();
     let producer = create_started_producer(&event_loop, path);
     let mut last_timestamp = None;
@@ -787,7 +773,24 @@ fn sizes_of_frames_decoded_with_hardware_first(path: &str, frame_count: usize) -
         last_timestamp = Some(frame.timestamp());
         sizes.push(frame.size());
     }
-    Some(sizes)
+    sizes
+}
+
+// Gives nothing if this process has no hardware decoder for VP9, as on Linux, where only a test of LibMediaCodecs
+// can open the GPU.
+fn sizes_of_frames_decoded_with_hardware_first(path: &str, frame_count: usize) -> Option<Vec<Size<u32>>> {
+    let _installed_decoders = install_test_video_decoders();
+    let _restore_decoders = ScopeGuard::new(restore_test_video_decoders);
+    install_video_decoders(vec![VideoDecoderSet::Registrations(hardware_video_decoders())]);
+    if video_decoder_capabilities(&ParsedCodec::new(CodecID::VP9)).is_none() {
+        eprintln!("No hardware decoder for VP9, skipping");
+        return None;
+    }
+    install_video_decoders(vec![
+        VideoDecoderSet::Registrations(hardware_video_decoders()),
+        VideoDecoderSet::Registrations(ffmpeg_video_decoders()),
+    ]);
+    Some(sizes_of_frames_decoded(path, frame_count))
 }
 
 // The hardware decoders refuse the inter frame that changes size, since it predicts from references of the old one.
@@ -805,7 +808,16 @@ fn a_hardware_decoder_that_cannot_decode_spatial_svc_is_replaced() {
     let Some(sizes) = sizes_of_frames_decoded_with_hardware_first("./vp9_spatial_svc.webm", 12) else {
         return;
     };
-    assert_eq!(sizes.len(), 12);
+    assert_eq!(sizes, vec![Size::new(640, 360); 12]);
+}
+
+#[test]
+fn ffmpeg_decodes_each_picture_of_spatial_svc_at_the_size_of_its_top_layer() {
+    let _installed_decoders = install_test_video_decoders();
+    install_video_decoders(vec![VideoDecoderSet::Registrations(ffmpeg_video_decoders())]);
+    let _restore_decoders = ScopeGuard::new(restore_test_video_decoders);
+    let sizes = sizes_of_frames_decoded("./vp9_spatial_svc.webm", 12);
+    assert_eq!(sizes, vec![Size::new(640, 360); 12]);
 }
 
 #[test]
