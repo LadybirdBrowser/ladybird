@@ -206,7 +206,7 @@ fn codecs_are_supported_as_the_byte_stream_format_allows() {
     assert!(!isobmff_byte_stream_supports_codec("vp9", CodecID::VP9));
     assert!(!isobmff_byte_stream_supports_codec("vp8", CodecID::VP8));
     assert!(isobmff_byte_stream_supports_codec("mp4a.6B", CodecID::MP3));
-    assert!(!isobmff_byte_stream_supports_codec("mp3", CodecID::MP3));
+    assert!(isobmff_byte_stream_supports_codec("mp3", CodecID::MP3));
     assert!(!isobmff_byte_stream_supports_codec("vorbis", CodecID::Vorbis));
 }
 

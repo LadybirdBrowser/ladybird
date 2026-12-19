@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<script>internals.setAutoplayPolicy("allow-audio-and-video");</script>
+<audio id="audio"></audio>
+<script src="../include.js"></script>
+<script>
+    // hls.js remuxes MP3 into fragmented MP4 with a .mp3 sample entry when audio/mpeg is not supported.
+    async function appendFile(audio, mimeType, data) {
+        const mediaSource = new MediaSource();
+        audio.src = URL.createObjectURL(mediaSource);
+        await new Promise(resolve => mediaSource.addEventListener("sourceopen", resolve, { once: true }));
+        const sourceBuffer = mediaSource.addSourceBuffer(mimeType);
+        await new Promise((resolve, reject) => {
+            sourceBuffer.addEventListener("updateend", resolve, { once: true });
+            sourceBuffer.addEventListener("error", () => reject(new Error("append error")), { once: true });
+            sourceBuffer.appendBuffer(data);
+        });
+        mediaSource.endOfStream();
+        return sourceBuffer;
+    }
+
+    asyncTest(async done => {
+        for (const type of ['audio/mp4; codecs="mp3"', 'audio/mp4; codecs="mp4a.6B"', 'audio/mpeg; codecs="mp3"'])
+            println(`isTypeSupported(${type}): ${MediaSource.isTypeSupported(type)}`);
+
+        const audio = document.getElementById("audio");
+        println(`canPlayType(audio/mp4; codecs="mp3"): "${audio.canPlayType('audio/mp4; codecs="mp3"')}"`);
+
+        const response = await fetch("../../../Assets/mp3-fragmented.mp4");
+        const data = await response.arrayBuffer();
+
+        for (const mimeType of ['audio/mp4; codecs="mp4a.6B"', 'audio/mp4; codecs="mp3"']) {
+            try {
+                const sourceBuffer = await appendFile(audio, mimeType, data);
+                const buffered = sourceBuffer.buffered;
+                println(`${mimeType}: ${buffered.length} range, ends past 0.9s: ${buffered.end(0) > 0.9}`);
+            } catch (error) {
+                println(`${mimeType}: ${error}`);
+            }
+        }
+
+        if (audio.readyState < HTMLMediaElement.HAVE_ENOUGH_DATA)
+            await new Promise(resolve => audio.addEventListener("canplaythrough", resolve, { once: true }));
+        println(`readyState is HAVE_ENOUGH_DATA: ${audio.readyState === HTMLMediaElement.HAVE_ENOUGH_DATA}`);
+
+        await audio.play();
+        await new Promise(resolve => {
+            const listener = () => {
+                if (audio.currentTime < 0.2)
+                    return;
+                audio.removeEventListener("timeupdate", listener);
+                resolve();
+            };
+            audio.addEventListener("timeupdate", listener);
+        });
+        println("playback advanced");
+        audio.pause();
+        done();
+    });
+</script>

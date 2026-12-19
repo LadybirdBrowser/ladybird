@@ -20,9 +20,6 @@ pub fn isobmff_byte_stream_supports_codec(codec_string: &str, codec_id: CodecID)
     if codec_id == CodecID::VP9 {
         return codec_string.starts_with("vp09");
     }
-    if codec_id == CodecID::MP3 {
-        return codec_string.starts_with("mp4a.");
-    }
     true
 }
 

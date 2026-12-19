@@ -75,6 +75,9 @@ fn codec_id_from_sample_entry_format(format: FourCC) -> CodecID {
     if format == VP9_SAMPLE_ENTRY {
         return CodecID::VP9;
     }
+    if format == MP3_SAMPLE_ENTRY {
+        return CodecID::MP3;
+    }
     if format == OPUS_SAMPLE_ENTRY {
         return CodecID::Opus;
     }
