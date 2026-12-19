@@ -1,0 +1,57 @@
+Ladybird selects across inline elements and soft wraps, and includes
+the break ending the paragraph. Chrome 159.0.8154.59 and WebKit 26.5
+selected the same ranges across paragraphs, nested blocks, explicit
+breaks, wrapped spans, preformatted lines, editing hosts and text
+controls. Chrome returned two newlines between p elements and WebKit
+one. Ladybird follows Chrome. Firefox 151.0 omitted the final break
+in each of the seven cases.
+
+Blink’s SelectionController::HandleTripleClick() expands the range
+by paragraph. StartOfParagraph() and EndOfParagraph() check for
+blocks, breaks and preserved newlines. WebKit’s EventHandler uses
+handleMousePressEventTripleClick() and the paragraph boundaries from
+findStartOfParagraph(). Gecko’s nsIFrame::HandleMultiplePress()
+chooses between a line and a paragraph for SelectByTypeAtPoint().
+
+Ladybird treats only a preserved LF as a paragraph break within a
+text node. Chrome 159.0.8154.59, Firefox 151.0 and WebKit 26.5 all
+selected the entire node on a triple-click between two occurrences
+of U+2028, U+2029, U+000B, U+000C or U+0085, with white-space set
+to either normal or pre. With LF, only pre split the paragraph.
+
+Ladybird includes images and inputs at both ends of a paragraph on
+a triple-click. Chrome 159.0.8154.59, Firefox 151.0 and WebKit 26.5
+all selected offsets 0 through 3 in the parent of the three nodes,
+both in an editing host and in plain content. Blink checks for such
+elements in StartOfParagraphAlgorithm() and EndOfParagraphAlgorithm().
+WebKit does so in findStartOfParagraph() and findEndOfParagraph().
+Gecko selects between the limits found by SelectByTypeAtPoint().
+
+With text in the inline-block spans, Ladybird, Chrome and WebKit
+selected from the start of the first span’s text to the end of the
+last span’s text. With empty spans, Ladybird selected just the text
+between them. Chrome and WebKit started at the same offset but ended
+inside the last span. Firefox used parent offsets 0 and 3 for both
+cases. The inline-block behavior is unchanged.
+
+Ladybird includes inline replaced boxes at either paragraph edge.
+In plain and editable text, Chrome 159.0.8154.108, Firefox 151.0 and
+WebKit 26.5 included iframes and image-backed objects. Firefox and
+WebKit included a canvas too. Chrome left it out. Only Firefox
+included video. Ladybird treats both like other replaced boxes.
+
+All three selected the text of inline blocks and object fallback
+content in plain text. In editable text, Chrome selected only part
+of the fallback text. Ladybird follows WebKit and Firefox there.
+
+Blink checks EditingIgnoresContent() in StartOfParagraphAlgorithm()
+and EndOfParagraphAlgorithm(). WebKit checks editingIgnoresContent()
+in findStartOfParagraph() and findEndOfParagraph(). Both allow range
+endpoints in objects rendering their fallback. WebKit rules them out
+in HTMLCanvasElement::canContainRangeEndPoint(). Gecko extends the
+range in nsIFrame::PeekBackwardAndForwardForSelection().
+
+All three included an empty object with no data attribute. With a
+specified width of 20px, Chrome and WebKit gave it 20px and Firefox
+gave it 0px. Ladybird lays out empty fallback content at 0px and
+leaves it out. The paragraph walk follows the box layout supplies.
