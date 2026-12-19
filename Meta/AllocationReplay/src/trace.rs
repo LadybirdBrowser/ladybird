@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use liballocator::Domain;
 use std::collections::HashMap;
 use std::io::{self, Read};
 
@@ -22,7 +23,7 @@ pub struct Request {
     pub time_ns: u64,
     pub size: usize,
     pub slot: u32,
-    pub partition: u8,
+    pub partition: Domain,
     pub operation: Operation,
 }
 
@@ -74,13 +75,18 @@ pub fn read(mut input: impl Read, mut emit: impl FnMut(Request)) -> io::Result<S
         let argument = field(32);
         let thread = u32::from_ne_bytes(bytes[40..44].try_into().unwrap());
         let tag = bytes[44];
-        let partition = bytes[45];
-        if time_ns < previous_time || thread == 0 || partition >= crate::REPLAY_PARTITION_COUNT || bytes[46..] != [0, 0]
-        {
-            return Err(error("invalid timestamp, thread, partition or reserved bits"));
+        let partition = Domain::try_from(bytes[45]).map_err(|_| error("unknown partition"))?;
+        if time_ns < previous_time || thread == 0 || bytes[46..] != [0, 0] {
+            return Err(error("invalid timestamp, thread or reserved bits"));
         }
         previous_time = time_ns;
-        if tag >= 4 && (size != 0 || capacity != 0 || argument != 0 || partition != 0 || (tag != 4 && address != 0)) {
+        if tag >= 4
+            && (size != 0
+                || capacity != 0
+                || argument != 0
+                || partition != Domain::General
+                || (tag != 4 && address != 0))
+        {
             return Err(error("unexpected allocation fields"));
         }
         let operation = match tag {

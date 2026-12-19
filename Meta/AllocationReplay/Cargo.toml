@@ -12,6 +12,7 @@ crate-type = ["staticlib"]
 [dependencies]
 ak = { path = "../../AK/Rust" }
 libc = "0.2"
+liballocator = { path = "../../Libraries/LibAllocator" }
 rustc-demangle = "0.1"
 
 [build-dependencies]
