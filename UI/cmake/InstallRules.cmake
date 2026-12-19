@@ -141,7 +141,9 @@ if (vcpkg_runtime_dependencies)
         endif()
     elseif (WIN32)
         set(vcpkg_library_install_dir ${ladybird_executable_install_dir})
-        set(qt_plugins_dir ${ladybird_executable_install_dir})
+        set(qt_plugins_dir ${ladybird_executable_install_dir}/plugins)
+        set(qt_conf_dir ${ladybird_executable_install_dir})
+        set(qt_conf_plugins plugins)
         set(qt_plugins
             imageformats/QGifPlugin
             imageformats/QICOPlugin
@@ -220,7 +222,7 @@ if (vcpkg_runtime_dependencies)
             endif()
         endforeach()
 
-        if (APPLE)
+        if (APPLE OR WIN32)
             file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/qt.conf" "[Paths]\nPlugins = ${qt_conf_plugins}\n")
             install(FILES "${CMAKE_CURRENT_BINARY_DIR}/qt.conf" DESTINATION ${qt_conf_dir} COMPONENT ladybird_Runtime)
         endif()
