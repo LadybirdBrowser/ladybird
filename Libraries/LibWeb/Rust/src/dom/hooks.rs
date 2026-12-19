@@ -310,7 +310,7 @@ pub struct DomHooks {
     /// See [`run_post_connection_steps`].
     pub run_post_connection_steps: unsafe extern "C" fn(nodes: ak::Span<'_, NodeRef>),
     /// See [`schedule_list_item_renumbering`].
-    pub schedule_list_item_renumbering: unsafe extern "C" fn(nodes: ak::Span<'_, NodeRef>),
+    pub schedule_list_item_renumbering: unsafe extern "C" fn(list_item: RawNodeRef),
     /// See [`schedule_list_item_renumbering_for_list_owner`].
     pub schedule_list_item_renumbering_for_list_owner: unsafe extern "C" fn(element: RawNodeRef),
     /// See [`begin_removing_all_children`].
@@ -1192,14 +1192,13 @@ pub(crate) fn run_post_connection_steps(main_thread: &mut MainThread<'_>, nodes:
     unsafe { (hooks(main_thread).run_post_connection_steps)(ak::Span::new(nodes)) }
 }
 
-/// Schedules the list item renumbering that inserting `nodes`, one of which is an li element, causes, for the DOM's
-/// algorithms. The parser's insertions leave the list numbering alone, see InsertionKind::Parser.
+/// Schedules renumbering for the first li element in a DOM insertion.
 ///
 /// Allocates. Runs no script, and leaves the tree as it is.
 #[inline]
-pub(crate) fn schedule_list_item_renumbering(main_thread: &mut MainThread<'_>, nodes: &[NodeRef]) {
-    // SAFETY: The callback is called on the main thread with live nodes, which the caller roots.
-    unsafe { (hooks(main_thread).schedule_list_item_renumbering)(ak::Span::new(nodes)) }
+pub(crate) fn schedule_list_item_renumbering(main_thread: &mut MainThread<'_>, list_item: NodeRef) {
+    // SAFETY: The caller holds the li element live for the callback.
+    unsafe { (hooks(main_thread).schedule_list_item_renumbering)(list_item) }
 }
 
 /// Schedules the renumbering of the list of the list owner of `element`, the nearest ol, ul or menu element among its
