@@ -1,0 +1,17 @@
+Ladybird serializes both background position coordinates before a
+non-initial size, separates the size with a slash, and writes the
+color last. All six backgrounds round-tripped with the same text
+in Chrome 159.0.8154.108, Firefox 151.0 and WebKit 26.5, including
+a zero position with cover and a size on the second layer only.
+
+Blink pairs the axes in MaybeSerializePositionPair, called from
+StylePropertySerializer::GetLayeredShorthandValue. Gecko writes
+the position and size together for the background shorthand in
+LonghandsToSerialize::to_css. In WebKit the size forces both axes
+to appear in ShorthandSerializer::serializeLayered.
+
+Ladybird preserves both boxes in a mask with a content-box origin
+and border-box clip, like Chrome and WebKit. Firefox emitted just
+content-box. For mask positions, Ladybird and Firefox rejected
+the three-value form that Chrome and WebKit accepted. All four
+accepted a four-value position followed by a slash and contain.
