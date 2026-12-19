@@ -173,7 +173,7 @@ TEST_CASE(before_unload)
             answer = move(respond);
         };
         bool back_finished = false;
-        view->traverse_the_history_by_delta(-1, WebView::CheckForCancelation::Yes, [&] { back_finished = true; });
+        view->traverse_the_history_by_delta(-1, [&] { back_finished = true; });
         Core::EventLoop::current().spin_until([&] { return !!answer; });
 
         Optional<bool> approved;
