@@ -119,7 +119,6 @@ static_assert(sizeof(Utf16FlyString) == sizeof(uintptr_t));
 
 constexpr CSS::SelectorFFI::FfiDomSelectorCallbacks dom_selector_callbacks {
     .synchronize_style_attribute = [](Node const* element) { element_from_ffi(element).synchronize_all_attributes(); },
-    .name_filter_bit = [](uintptr_t local_name) { return Element::name_filter_bit(Utf16FlyString::from_raw(local_name)); },
     .directionality = [](Node const* element) -> size_t {
         auto const& directionality = element_from_ffi(element).directionality() == Element::Directionality::Rtl ? "rtl"_utf16_fly_string : "ltr"_utf16_fly_string;
         return directionality.raw_identity(); },

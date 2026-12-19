@@ -62,8 +62,6 @@ pub struct FfiDomSelectorCallbacks {
     /// is read, which changes the element's attribute list. Only called through synchronize_style_attribute(), between
     /// two runs of a query.
     pub synchronize_style_attribute: unsafe extern "C" fn(element: &NodeCell),
-    /// The bit of the DOM's filter of the attribute names and classes in a subtree for a name.
-    pub name_filter_bit: unsafe extern "C" fn(local_name: usize) -> u64,
     /// The interned identity of the element's directionality: `ltr` or `rtl`.
     pub directionality: unsafe extern "C" fn(element: &NodeCell) -> usize,
     /// The element's heading level, or zero when it is not a heading.
@@ -205,16 +203,13 @@ pub struct DomSelectorProgram {
     /// The raw identity of each name the selectors compare, by its atom, in an open-addressed table at most half full,
     /// whose size is a power of two: a name lies in the slot its atom's low bits name, or in the first free one after.
     raws: Box<[(StyleAtomID, usize)]>,
-    /// The roots of the entries that can name an element. A query names elements, and a pseudo-element is not one.
-    /// The local name every subject requires its element to have, or zero.
+    /// The local name and first class every subject requires, or zero.
     subject_local_name: usize,
-    /// Every class each subject requires its element to have, as written.
-    subject_classes: Box<[usize]>,
-    /// The classes and attribute names the compounds of each selector name directly, each with whether it is a class.
-    /// A selector matches only in a tree holding all of its names.
-    names_in_the_tree: Box<[SubjectNames]>,
-    /// The local names of the attributes every subject requires its element to carry.
-    required_attribute_names: Box<[usize]>,
+    subject_class: usize,
+    /// The names every subject requires. A subtree missing any of them has no matches.
+    subject_names: RequiredNames,
+    /// The names each selector requires across all its compounds.
+    names_in_the_tree: Box<[RequiredNames]>,
     /// The raw identity of every attribute local name the selectors compare, sorted.
     attribute_names: Box<[usize]>,
     /// Whether any attribute selector can read the element's inline style.
@@ -235,15 +230,17 @@ pub struct DomSelectorProgram {
     html_namespace: Option<crate::css::style::AtomLease>,
 }
 
-impl DomSelectorProgram {
-    /// The attribute names and the classes every match carries, as bits of the DOM's filter of names in a subtree. A
-    /// class compared ignoring case can be written in another case than the element's.
-    fn required_name_bits(&self, dom: &FfiDomSelectorCallbacks, ignore_case: bool) -> u64 {
-        let classes: &[usize] = if ignore_case { &[] } else { &self.subject_classes };
-        self.required_attribute_names
-            .iter()
-            .chain(classes)
-            .fold(0, |bits, &name| bits | unsafe { (dom.name_filter_bit)(name) })
+/// The bits required in an element's subtree name filter. In quirks mode
+/// classes can match in a different case, so only attribute names count.
+#[derive(Default)]
+struct RequiredNames {
+    attributes: u64,
+    classes: u64,
+}
+
+impl RequiredNames {
+    fn bits(&self, ignore_case: bool) -> u64 {
+        self.attributes | if ignore_case { 0 } else { self.classes }
     }
 }
 
@@ -323,8 +320,8 @@ fn collect_query_names(selectors: &[crate::css::selector::SelectorRef]) -> Query
 #[derive(Default)]
 struct SubjectRequirements {
     local_name: usize,
-    classes: Vec<usize>,
-    attribute_names: Vec<usize>,
+    classes: SmallVec<[usize; 4]>,
+    attribute_names: SmallVec<[usize; 4]>,
 }
 
 impl SubjectRequirements {
@@ -362,8 +359,8 @@ fn names_a_filtered_attribute(attribute: &crate::css::selector::AttributeSelecto
 fn subject_requirements(selectors: &[crate::css::selector::SelectorRef]) -> SubjectRequirements {
     use crate::css::selector::PseudoClassType;
     let mut local_name = None;
-    let mut classes: Option<Vec<usize>> = None;
-    let mut attribute_names: Option<Vec<usize>> = None;
+    let mut classes: Option<SmallVec<[usize; 4]>> = None;
+    let mut attribute_names: Option<SmallVec<[usize; 4]>> = None;
     for selector in selectors {
         let selector = selector.view();
         let mut required_local_name = None;
@@ -401,16 +398,16 @@ fn subject_requirements(selectors: &[crate::css::selector::SelectorRef]) -> Subj
             Some(agreed) => Some(agreed.filter(|&agreed| Some(agreed) == required_local_name)),
         };
         match &mut attribute_names {
-            None => attribute_names = Some(required_by_entry.into_vec()),
+            None => attribute_names = Some(required_by_entry),
             Some(required) => required.retain(|name| required_by_entry.contains(name)),
         }
         match &mut classes {
-            None => classes = Some(classes_of_entry.into_vec()),
+            None => classes = Some(classes_of_entry),
             Some(classes) => classes.retain(|class| classes_of_entry.contains(class)),
         }
     }
     let mut classes = classes.unwrap_or_default();
-    classes.retain(|&class| class != 0);
+    classes.retain(|&mut class| class != 0);
     SubjectRequirements {
         local_name: local_name.flatten().unwrap_or(0),
         classes,
@@ -419,19 +416,29 @@ fn subject_requirements(selectors: &[crate::css::selector::SelectorRef]) -> Subj
 }
 
 /// The classes and attribute names the compounds of `selector` name directly.
-fn names_in_the_tree_of(selector: crate::css::selector::Selector<'_>) -> SubjectNames {
-    selector
+fn names_in_the_tree_of(selector: crate::css::selector::Selector<'_>) -> RequiredNames {
+    let bit = |atom| {
+        let name = raw_of(atom);
+        if name == 0 {
+            return 0;
+        }
+        // SAFETY: The selector holds its names alive.
+        unsafe { crate::dom::attributes::name_filter_bit(name) }
+    };
+    let mut names = RequiredNames::default();
+    for simple in selector
         .compounds()
         .flat_map(|compound| compound.simple_selectors.iter())
-        .filter_map(|simple| match simple {
-            SimpleSelector::Class(name) => Some((true, raw_of(name.name))),
+    {
+        match simple {
+            SimpleSelector::Class(name) => names.classes |= bit(name.name),
             SimpleSelector::Attribute(attribute) if names_a_filtered_attribute(&attribute) => {
-                Some((false, raw_of(attribute.qualified_name.name)))
+                names.attributes |= bit(attribute.qualified_name.name);
             }
-            _ => None,
-        })
-        .filter(|&(_, raw)| raw != 0)
-        .collect()
+            _ => {}
+        }
+    }
+    names
 }
 
 /// The open-addressed table of `raws`, at most half full, whose size is a power of two.
@@ -515,12 +522,21 @@ pub unsafe extern "C" fn rust_dom_selector_program_create(
             raws.push((atom, raw_of(atom)));
         }
     }
+    let bits = |names: &[usize]| {
+        names.iter().filter(|&&name| name != 0).fold(0, |bits, &name| {
+            // SAFETY: The selectors keep their attribute names and classes alive.
+            bits | unsafe { crate::dom::attributes::name_filter_bit(name) }
+        })
+    };
     Box::into_raw(Box::new(DomSelectorProgram {
         raws: raw_table(raws),
         subject_local_name: subject.local_name,
-        subject_classes: subject.classes.into_boxed_slice(),
+        subject_class: subject.classes.first().copied().unwrap_or(0),
+        subject_names: RequiredNames {
+            classes: bits(&subject.classes),
+            attributes: bits(&subject.attribute_names),
+        },
         names_in_the_tree,
-        required_attribute_names: subject.attribute_names.into_boxed_slice(),
         attribute_names: attribute_names.into_boxed_slice(),
         reads_style_attribute,
         lone_match_repeats_questions,
@@ -1408,31 +1424,23 @@ unsafe fn query_subtree(
     if query_run.query.sources.is_empty() {
         return Ok(());
     }
-    let dom = query_run.evaluator.subject.dom;
-    // SAFETY: Guaranteed by the caller.
+    // SAFETY: The caller keeps the root alive and its tree unchanged.
     let root = unsafe { Node::from_cell(root, main_thread) };
-    // A tree lacking a name of every selector holds no match. A class compared ignoring case can be written in another
-    // case than the element's.
-    let ignore_case = query_run.evaluator.subject.ids_and_classes_ignore_case;
+    let ignore_case = query.ids_and_classes_ignore_case;
+    let program = query_run.query;
     let tree_names = tree_name_filter(root);
-    if query_run.query.names_in_the_tree.iter().all(|names| {
-        names.iter().any(|&(is_class, name)| {
-            !(is_class && ignore_case) && tree_names & unsafe { (dom.name_filter_bit)(name) } == 0
-        })
-    }) {
+    if program
+        .names_in_the_tree
+        .iter()
+        .all(|names| names.bits(ignore_case) & !tree_names != 0)
+    {
         return Ok(());
     }
-    // Only an element with the local name and the class every match has can match, and a subtree whose name filter
-    // lacks an attribute name or a class each match carries holds no match.
-    let local_name = query_run.query.subject_local_name;
-    // NB: A class compared ignoring case can be written in another case than the element's.
-    let class_name = match query_run.evaluator.subject.ids_and_classes_ignore_case {
-        true => 0,
-        false => query_run.query.subject_classes.first().copied().unwrap_or(0),
-    };
-    let walk_proves_match =
-        query_run.query.covered_by_walk && (!ignore_case || query_run.query.subject_classes.is_empty());
-    let names = query_run.query.required_name_bits(dom, ignore_case);
+
+    let local_name = program.subject_local_name;
+    let class_name = if ignore_case { 0 } else { program.subject_class };
+    let walk_proves_match = program.covered_by_walk && (!ignore_case || program.subject_class == 0);
+    let names = program.subject_names.bits(ignore_case);
     let next = |node| next_element_in_subtree(node, root, local_name, class_name, names);
     let mut candidate = match from {
         // SAFETY: Guaranteed by the caller.
