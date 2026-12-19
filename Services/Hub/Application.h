@@ -39,6 +39,7 @@ public:
 
     virtual Optional<pid_t> ui_process_id() const override;
     virtual void notify_webdriver_window_created(String const& handle) override;
+    virtual void notify_webdriver_window_closed(String const& handle) override;
     virtual void extensions_did_change() override;
     void set_ui_info(Hub::UIInfo);
     Hub::UIInfo const* ui_info() const;
