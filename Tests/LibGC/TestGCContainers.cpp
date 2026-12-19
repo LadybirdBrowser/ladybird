@@ -31,6 +31,13 @@ class TestCell : public GC::Cell {
 
 GC_DEFINE_ALLOCATOR(TestCell);
 
+static_assert(AK::ArrayHeapPartition<GC::Ptr<TestCell>> == HeapPartition::PointerArray);
+static_assert(AK::ArrayHeapPartition<GC::Ref<TestCell>> == HeapPartition::PointerArray);
+static_assert(AK::ArrayHeapPartition<GC::Root<TestCell>> == HeapPartition::PointerArray);
+static_assert(AK::ArrayHeapPartition<GC::Member<TestCell>> == HeapPartition::PointerArray);
+static_assert(AK::ArrayHeapPartition<GC::NonnullMember<TestCell>> == HeapPartition::PointerArray);
+static_assert(AK::ArrayHeapPartition<GC::Function<void()>> == HeapPartition::Callable);
+
 class FinalizerObservingCell : public GC::Cell {
     GC_CELL(FinalizerObservingCell, GC::Cell);
     GC_DECLARE_ALLOCATOR(FinalizerObservingCell);

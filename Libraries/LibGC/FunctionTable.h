@@ -66,7 +66,7 @@ public:
         else if (box_size <= inline_box_capacity)
             slot.box = slot.inline_box;
         else
-            slot.box = kmalloc(box_size);
+            slot.box = kmalloc(HeapPartition::Callable, box_size);
         VERIFY(!box_size || slot.box);
         return { handle, slot.box };
     }
@@ -94,7 +94,7 @@ private:
     static constexpr size_t slots_per_chunk = 256;
 
     struct Chunk {
-        AK_ALLOC_WITH_KMALLOC;
+        AK_ALLOC_WITH_KMALLOC_PARTITION(HeapPartition::Callable);
         Slot slots[slots_per_chunk];
     };
 
