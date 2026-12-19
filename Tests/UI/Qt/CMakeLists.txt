@@ -77,6 +77,12 @@ if (LINUX AND NOT ANDROID)
     find_package(PkgConfig REQUIRED)
     pkg_check_modules(GIO REQUIRED IMPORTED_TARGET gio-2.0)
     target_link_libraries(TestUIQt PRIVATE PkgConfig::GIO)
+
+    pkg_check_modules(WAYLAND_TEST IMPORTED_TARGET wayland-client wayland-scanner wayland-server)
+    if (WAYLAND_TEST_FOUND)
+        ladybird_test("TestWaylandOutputScale.cpp" UI/Qt LIBS LibThreading ladybird_impl PkgConfig::WAYLAND_TEST)
+        set_tests_properties(TestWaylandOutputScale PROPERTIES TIMEOUT 30)
+    endif()
 endif()
 
 target_sources(TestUIQt PRIVATE ${TEST_SOURCES})
