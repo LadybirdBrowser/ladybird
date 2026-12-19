@@ -458,8 +458,9 @@ pub(super) struct BucketEntry {
     entry: u32,
     /// The entry's selector, in the space of the buckets' part.
     selector: SelectorRef,
-    /// The packed sibling requirement, where [`Self::HAS_SIBLING_KEY`] says the entry has one.
-    sibling_key: u32,
+    /// The packed sibling requirement where [`Self::HAS_SIBLING_KEY`] says the entry has one.
+    /// A type selector alone never needs a sibling key, so can keep its namespace here.
+    sibling_key_or_namespace: u32,
     /// The Bloom bits an element has to carry to match the subject compound.
     subject_bloom: u64,
 }
@@ -473,7 +474,7 @@ impl BucketEntry {
     const SCOPED: u32 = 1 << 30;
     /// The bucket's key alone proves the selector: an element reaching the entry by its key matches.
     const COVERED: u32 = 1 << 29;
-    /// The entry has a [`Self::sibling_key`].
+    /// The entry has a sibling key.
     const HAS_SIBLING_KEY: u32 = 1 << 28;
     /// The bucket's key alone proves the subject compound of the selector, which an element reaching
     /// the entry by its key is matched left of, as it is the only thing the compound tests.
@@ -481,7 +482,7 @@ impl BucketEntry {
     /// [`Self::SUBJECT_COVERED`], where the element's tag is its own ASCII-lowercase form.
     const SUBJECT_COVERED_FOR_A_LOWERCASE_TAG: u32 = 1 << 25;
     /// The bucket's key proves the selector for an element whose tag is its own ASCII-lowercase
-    /// form: the selector is a type selector alone, written in ASCII lowercase.
+    /// form in the required namespace. The selector is a type selector alone, written in ASCII lowercase.
     const COVERED_FOR_A_LOWERCASE_TAG: u32 = 1 << 27;
     const FLAGS: u32 = Self::IN_OTHER_BUCKETS
         | Self::SCOPED
@@ -498,30 +499,37 @@ impl BucketEntry {
         if scoped {
             flags |= Self::SCOPED;
         }
+        let mut namespace = StyleAtomID::NONE;
         match is_covered_by_its_key(selector) {
             _ if scoped => {}
             Covered::No => {}
             Covered::Always => flags |= Self::COVERED,
-            Covered::ForALowercaseTag => flags |= Self::COVERED_FOR_A_LOWERCASE_TAG,
+            Covered::ForALowercaseTag(required) => {
+                flags |= Self::COVERED_FOR_A_LOWERCASE_TAG;
+                namespace = required;
+            }
         }
         match subject_is_covered_by_its_key(selector) {
             _ if scoped => {}
-            Covered::No => {}
             Covered::Always => flags |= Self::SUBJECT_COVERED,
-            Covered::ForALowercaseTag => flags |= Self::SUBJECT_COVERED_FOR_A_LOWERCASE_TAG,
+            Covered::ForALowercaseTag(required) if required.is_none() => {
+                flags |= Self::SUBJECT_COVERED_FOR_A_LOWERCASE_TAG;
+            }
+            _ => {}
         }
         // A transparent pseudo-element's originating element carries the keys we dispatch on.
         // Use the same compound for its own required keys and those of its ancestors and siblings.
         let subject = super::super::selector_analysis::subject_compound(selector);
         let sibling_key = SiblingKey::required_left_of(subject);
         if sibling_key.is_some() {
+            debug_assert!(namespace.is_none());
             flags |= Self::HAS_SIBLING_KEY;
         }
         Self {
             ancestor_hashes: AncestorHashes::required_left_of(subject),
             entry: entry | flags,
             selector: selector_ref,
-            sibling_key: sibling_key.map_or(0, SiblingKey::packed),
+            sibling_key_or_namespace: sibling_key.map_or(namespace.0, SiblingKey::packed),
             subject_bloom: subject.required_dispatch_bloom()
                 | super::super::component_matching::subject_namespace(selector).map_or(0, super::bloom::namespace_bit),
         }
@@ -647,7 +655,7 @@ impl Buckets {
             first_hash,
             second_hash,
             third_hash,
-            slot.sibling_key,
+            slot.sibling_key_or_namespace,
         ] {
             words.push(key, word);
         }
@@ -682,7 +690,7 @@ const BUCKET_SLOT_SELECTOR: usize = 1;
 const BUCKET_SLOT_BLOOM_LOW: usize = 2;
 const BUCKET_SLOT_BLOOM_HIGH: usize = 3;
 const BUCKET_SLOT_HASHES: usize = 4;
-const BUCKET_SLOT_SIBLING_KEY: usize = 7;
+const BUCKET_SLOT_SIBLING_KEY_OR_NAMESPACE: usize = 7;
 
 /// The slots of one bucket, as [`Buckets`] holds them.
 #[derive(Clone)]
@@ -761,12 +769,16 @@ impl BucketSlot<'_> {
         self.entry & BucketEntry::SCOPED != 0
     }
 
-    /// Whether the bucket's key proves the selector for an element reaching the entry by it, whose
-    /// tag is its own ASCII-lowercase form where `tag_is_lowercase`.
+    /// Whether reaching this bucket proves a match. Pass None when the element also
+    /// dispatches on a folded tag or when only the bucket is known.
     #[inline(always)]
-    pub(super) fn covered(&self, tag_is_lowercase: bool) -> bool {
+    pub(super) fn covered(&self, lowercase_tag_namespace: Option<StyleAtomID>) -> bool {
         self.entry & BucketEntry::COVERED != 0
-            || (tag_is_lowercase && self.entry & BucketEntry::COVERED_FOR_A_LOWERCASE_TAG != 0)
+            || (self.entry & BucketEntry::COVERED_FOR_A_LOWERCASE_TAG != 0
+                && lowercase_tag_namespace.is_some_and(|namespace| {
+                    let required = StyleAtomID(self.words[BUCKET_SLOT_SIBLING_KEY_OR_NAMESPACE]);
+                    required.is_none() || required == namespace
+                }))
     }
 
     /// Whether the bucket's key proves the subject compound for an element reaching the entry by it,
@@ -781,7 +793,7 @@ impl BucketSlot<'_> {
     #[inline(always)]
     pub(super) fn sibling_key(&self) -> Option<SiblingKey> {
         (self.entry & BucketEntry::HAS_SIBLING_KEY != 0)
-            .then(|| SiblingKey::from_packed(self.words[BUCKET_SLOT_SIBLING_KEY]))
+            .then(|| SiblingKey::from_packed(self.words[BUCKET_SLOT_SIBLING_KEY_OR_NAMESPACE]))
     }
 
     /// The entry as [`Buckets`] takes it.
@@ -790,7 +802,7 @@ impl BucketSlot<'_> {
             ancestor_hashes: self.ancestor_hashes(),
             entry: self.entry,
             selector: self.selector(),
-            sibling_key: self.words[BUCKET_SLOT_SIBLING_KEY],
+            sibling_key_or_namespace: self.words[BUCKET_SLOT_SIBLING_KEY_OR_NAMESPACE],
             subject_bloom: self.subject_bloom(),
         }
     }
@@ -802,14 +814,16 @@ enum Covered {
     Always,
     /// Where the element's tag is its own ASCII-lowercase form: the bucket of a type selector is
     /// reached by an element's tag and by its folding.
-    ForALowercaseTag,
+    /// A nonzero atom requires that namespace. Keep testing selectors for nodes in no
+    /// namespace in the matcher, as zero stands for any namespace here.
+    ForALowercaseTag(StyleAtomID),
 }
 
 /// Whether an element reaching `selector`'s entry by the key of its bucket matches it: the selector
 /// is one simple selector alone, which the bucket is the key of, or styles a pseudo-element of the
 /// element it describes and nothing more, and is of a sheet declaring no default namespace, which
 /// would constrain the type it implies. That simple selector is an id or a class written in ASCII
-/// lowercase, `*` or a type selector in any namespace, `:root`, or a state.
+/// lowercase, `*`, a type selector, `:root`, or a state.
 fn is_covered_by_its_key(selector: crate::css::selector::Selector<'_>) -> Covered {
     use crate::css::selector::Combinator;
     if selector.names_the_scope() || selector.namespaces().default.is_some() {
@@ -873,8 +887,12 @@ fn compound_is_covered_by_its_key(subject: crate::css::selector::Selector<'_>) -
     match simple {
         SimpleSelector::Id(name) | SimpleSelector::Class(name) if name.is_ascii_lowercase => Covered::Always,
         SimpleSelector::Universal(name) if any_namespace(name.namespace_type) => Covered::Always,
-        SimpleSelector::TagName(name) if name.name_is_ascii_lowercase && any_namespace(name.namespace_type) => {
-            Covered::ForALowercaseTag
+        SimpleSelector::TagName(name) if name.name_is_ascii_lowercase => {
+            match subject.namespaces().test_for(name.namespace_type, Some(name.namespace)) {
+                Ok(None) => Covered::ForALowercaseTag(StyleAtomID::NONE),
+                Ok(Some(namespace)) if !namespace.is_none() => Covered::ForALowercaseTag(namespace),
+                _ => Covered::No,
+            }
         }
         SimpleSelector::PseudoClass(pseudo_class)
             if pseudo_class.pseudo_class == PseudoClassType::Root
@@ -1498,7 +1516,7 @@ impl SheetSegment {
             .get(&key)
             .into_iter()
             .flatten()
-            .filter(|slot| slot.covered(false))
+            .filter(|slot| slot.covered(None))
             .map(|slot| slot.entry())
     }
 

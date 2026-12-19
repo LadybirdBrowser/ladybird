@@ -113,8 +113,8 @@ struct Reach<'a> {
 struct ElementKeys {
     /// The dispatch bloom bits of the keys the element carries.
     bloom: u64,
-    /// Whether the element's tag is its own ASCII-lowercase form.
-    tag_is_lowercase: bool,
+    /// The element's namespace if its tag is its own ASCII-lowercase form.
+    lowercase_tag_namespace: Option<StyleAtomID>,
 }
 
 /// The dispatch bloom bits of the element being matched, or every bit where its ids and classes
@@ -657,7 +657,7 @@ impl<'a> Matcher<'a> {
                 self.state.document_matching().fold_ids_and_classes,
             ),
             // NB: A tag that is its own ASCII-lowercase form has no folding of its own.
-            tag_is_lowercase: facts.folded_tag().is_none(),
+            lowercase_tag_namespace: facts.folded_tag().is_none().then(|| facts.namespace()),
         };
         let scope_group = self.index.group_of(scope);
         if let Some(i) = recent {
@@ -782,7 +782,7 @@ impl<'a> Matcher<'a> {
             }
             // NB: An entry its bucket's key proves matches without its selector being read, and
             //     matches unscoped.
-            let scope_proximity = match bucket_entry.covered(keys.tag_is_lowercase) {
+            let scope_proximity = match bucket_entry.covered(keys.lowercase_tag_namespace) {
                 true => u32::MAX,
                 false => {
                     let selector = match bucket_entry.scoped() {
@@ -790,7 +790,7 @@ impl<'a> Matcher<'a> {
                         false => EntrySelector::unscoped(source.space.resolve(bucket_entry.selector())),
                     };
                     self.statistics.evaluations += 1;
-                    let matches = match bucket_entry.subject_covered(keys.tag_is_lowercase) {
+                    let matches = match bucket_entry.subject_covered(keys.lowercase_tag_namespace.is_some()) {
                         true => {
                             let result =
                                 self.evaluator
