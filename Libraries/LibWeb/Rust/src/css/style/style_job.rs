@@ -195,7 +195,6 @@ unsafe fn lent_bytes<'a>(bytes: FfiHostHandle, length: usize) -> &'a [u8] {
 /// transaction.
 pub(crate) struct StyleJobAnswer {
     output: FfiStyleUpdateOutput,
-    records: NamedRecords,
     /// The transition steps the transaction decided beside the rows that owe them, by element, which the host's steps
     /// read rather than ask.
     decided_transition_steps: Box<[crate::css::transition::DecidedTransitionStep]>,
@@ -206,18 +205,6 @@ pub(crate) struct StyleJobAnswer {
     styled_rows: crate::layout::StyledRows,
     /// The styles installed for every element and pseudo-element once the transaction installed its rows.
     installed_styles: super::computed::InstalledStyles,
-}
-
-/// A record a transaction's rows name, with the record the host holds for it.
-type NamedRecord = (u64, std::sync::Arc<super::pipeline::Record>);
-
-/// The record the host holds for each record a transaction's rows name, by record, which the host's drain reads without
-/// asking. Holding the records keeps them live for the host until the next transaction.
-struct NamedRecords {
-    records: Box<[NamedRecord]>,
-    /// Where the last lookup found its record. The host installs a transaction's rows in tree order, the order in
-    /// which their new records were minted, so the next lookup mostly finds the record at or just past it.
-    cursor: std::cell::Cell<usize>,
 }
 
 impl StyleJobAnswer {
@@ -235,17 +222,6 @@ impl StyleJobAnswer {
     /// The atoms the engine reclaimed as it took the transaction.
     pub(crate) fn reclaimed_style_atoms(&self) -> &[super::atoms::ReclaimedStyleAtom] {
         self.output.reclaimed_style_atoms()
-    }
-
-    /// The record the host holds for `record`, one the rows name.
-    pub(crate) fn record(&self, record: u64) -> Option<*const crate::css::style::pipeline::Record> {
-        let NamedRecords { records, cursor } = &self.records;
-        let near = cursor.get();
-        let index = (near..records.len().min(near + 4))
-            .find(|&index| records[index].0 == record)
-            .or_else(|| records.binary_search_by_key(&record, |&(record, _)| record).ok())?;
-        cursor.set(index);
-        Some(std::sync::Arc::as_ptr(&records[index].1))
     }
 
     /// Takes what the main thread does to take the transaction's style installation.
@@ -389,36 +365,6 @@ impl StyleJob {
         // SAFETY: The sealed inputs name only what they own, and live until the transaction has taken them in.
         let output = unsafe { run_style_update(engine, self.root, self.computation_inputs.inputs) };
         engine.defer_atom_sweep(false);
-        // The host reads the record each row replaces as well, as it compares a box's old style with its new one. Only a
-        // live base record comes along: the host asks about a replaced overlay record itself.
-        // A list often installs the same few records many times. Drop repeats
-        // before sorting. The low bits name the slot, but compare the whole
-        // identity and leave any collisions to the final deduplication.
-        let mut recent = [0; 64];
-        let mut records = Vec::new();
-        let mut note = |record: u64| {
-            let last = &mut recent[record as usize % 64];
-            if record != 0 && *last != record {
-                *last = record;
-                records.push(record);
-            }
-        };
-        for row in output.answers() {
-            if row.old_style_record != 0
-                && engine
-                    .computed_group_sets
-                    .final_style_record_is_live(row.old_style_record)
-            {
-                note(row.old_style_record);
-            }
-            note(row.new_style_record);
-        }
-        records.sort_unstable();
-        records.dedup();
-        let records = records
-            .into_iter()
-            .filter_map(|record| Some((record, engine.computed_group_sets.host_record(record)?.clone())))
-            .collect();
         // The host's transition step for a row that owes one asks how the row's move starts the element's transitions,
         // which the transaction answers beside the row where nothing but the engine's records decides it.
         let mut decided_transition_steps: Vec<_> = output
@@ -443,10 +389,6 @@ impl StyleJob {
         let installed_styles = engine.computed_group_sets.publish_installed_styles();
         let answer = StyleJobAnswer {
             output,
-            records: NamedRecords {
-                records,
-                cursor: std::cell::Cell::new(0),
-            },
             decided_transition_steps: decided_transition_steps.into_boxed_slice(),
             installation_for_host,
             styled_rows: Default::default(),

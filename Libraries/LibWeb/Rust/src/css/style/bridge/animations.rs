@@ -178,11 +178,6 @@ pub unsafe extern "C" fn style_engine_publish_sampled_animation_overlays(
                 FfiAnimationOverlayPublication::missing()
             });
         }
-        if !out.record.is_null() {
-            host.engine_memo()
-                .views
-                .set(out.publication.new_style_record, out.record);
-        }
     }
 }
 

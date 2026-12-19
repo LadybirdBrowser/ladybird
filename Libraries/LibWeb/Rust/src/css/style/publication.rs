@@ -689,10 +689,6 @@ impl RetainedState {
         self.computed_group_sets.host_record(style_record)
     }
 
-    pub(crate) fn take_released_animation_overlay_records(&mut self) -> computed::ReleasedAnimationOverlayRecords {
-        self.computed_group_sets.take_released_animation_overlay_records()
-    }
-
     pub(crate) fn pin_style_record(&mut self, style_record: u64) {
         self.computed_group_sets.pin_style_record(style_record);
     }

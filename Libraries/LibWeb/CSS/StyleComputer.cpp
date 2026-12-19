@@ -151,13 +151,6 @@ ComputedStyleRecordView StyleComputer::computed_style_record_view(InstalledStyle
     return ComputedStyleRecordView { style };
 }
 
-InstalledStyle StyleComputer::install_style(Layout::BegunRead const& read, StyleRecordID style_record) const
-{
-    if (!style_record)
-        return {};
-    return InstalledStyle { m_style_engine.host_record(read, style_record) };
-}
-
 void StyleComputer::begin_style_installation()
 {
     if (m_style_installation_depth++ == 0)
