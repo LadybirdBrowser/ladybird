@@ -9,8 +9,11 @@
 #include <LibCore/GeolocationProvider.h>
 #include <UI/Qt/BrowserWindow.h>
 #include <UI/Qt/HubConnection.h>
+#include <UI/Qt/PermissionPromptPopover.h>
 #include <UI/Qt/WebContentView.h>
 
+#include <QKeyEvent>
+#include <QPointer>
 #include <QtCore/qtestsupport_core.h>
 
 using namespace Ladybird;
@@ -49,5 +52,50 @@ TEST_CASE(initial_geolocation_permission)
     auto& view = window.view();
     VERIFY(QTest::qWaitFor([&] { return view.title().utf16_view().starts_with("Geolocation "_utf16); }));
     EXPECT_EQ(view.title(), Core::GeolocationProvider::is_available() ? "Geolocation prompt"_utf16 : "Geolocation denied"_utf16);
+    window.close();
+}
+
+TEST_CASE(late_permission_answer_after_same_origin_navigation)
+{
+    Test::PageServer server { [](StringView path) {
+        if (path == "/first"sv)
+            return Test::PageResponse { .body = R"HTML(<!doctype html><link rel="icon" href="data:,"><script>
+                navigator.geolocation.getCurrentPosition(() => {});
+            </script>)HTML"sv };
+        return Test::PageResponse { .body = R"HTML(<!doctype html><link rel="icon" href="data:,"><script>
+            navigator.geolocation.getCurrentPosition(
+                () => document.title = "Result: unexpected position",
+                async () => {
+                    const permission = await navigator.permissions.query({ name: "geolocation" });
+                    document.title = "Result: " + permission.state;
+                });
+        </script>)HTML"sv };
+    } };
+    auto& window = Application::the().new_window({ URL::about_blank() });
+    HubConnection::the().async_ui_did_start();
+    auto& view = window.view();
+    auto current_prompt = [] { return as_if<PermissionPromptPopover>(QApplication::activePopupWidget()); };
+
+    // Keep the first answer as if it were already on its way to the Hub when the page navigated.
+    WebView::PermissionPromptCallback answer_first_prompt;
+    auto show_prompt = AK::move(view.on_request_permission);
+    view.on_request_permission = [&](WebView::PermissionPromptRequest const& request, WebView::PermissionPromptCallback answer) {
+        answer_first_prompt = AK::move(answer);
+        show_prompt(request, [](auto) { FAIL("Withdrawing the prompt should not answer it"); });
+    };
+    view.load(server.url("127.0.0.1"sv, "/first"sv));
+    VERIFY(QTest::qWaitFor([&] { return answer_first_prompt && current_prompt(); }));
+    view.on_request_permission = AK::move(show_prompt);
+    QPointer first_prompt = current_prompt();
+
+    view.load(server.url("127.0.0.1"sv, "/second"sv));
+    VERIFY(QTest::qWaitFor([&] { return !first_prompt && current_prompt(); }));
+
+    // Blocking the first request must not turn a dismissal of the second into a persistent denial.
+    answer_first_prompt(Web::Permissions::PromptOutcome::Block);
+    QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+    QApplication::sendEvent(current_prompt(), &escape);
+    VERIFY(QTest::qWaitFor([&] { return view.title().utf16_view().starts_with("Result: "_utf16); }));
+    EXPECT_EQ(view.title(), "Result: prompt"_utf16);
     window.close();
 }
