@@ -234,6 +234,7 @@ public:
     // The user activation the UI process gives a page when it delivers input the user produced. Unlike the activation
     // a renderer reports, a compromised renderer cannot claim it.
     void give_user_activation();
+    bool propagate_user_activation(Web::HTML::CrossProcessId document_id);
     struct ExtensionClick final : public RefCounted<ExtensionClick> {
         explicit ExtensionClick(u64 token, MonotonicTime now = MonotonicTime::now())
             : token(token)

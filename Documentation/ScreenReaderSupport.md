@@ -121,7 +121,8 @@ The IPC payload is a flat `Vector<AccessibilityNodeData>` with parent/child ID r
 | Endpoint | Direction | Purpose |
 | -------- | --------- | ------- |
 | `request_accessibility_tree(page_id)` | UI —> WebContent | Request full tree snapshot |
-| `perform_accessibility_action(page_id, node_id, action)` | UI —> WebContent | AT-triggered action: `press`, `click`, `focus`, `scroll_into_view` |
+| `perform_accessibility_press(page_id, node_id)` | UI —> WebContent | Press or click an element. WebContent replies with the active document ID before dispatching the click. |
+| `perform_accessibility_action(page_id, node_id, action, value)` | UI —> WebContent | Focus, scroll into view, change a value, or edit text or its selection |
 | `inspect_accessibility_tree(page_id)` | UI —> WebContent | Debug JSON dump for DevTools |
 | `did_get_accessibility_tree(page_id, nodes)` | WebContent —> UI | Full tree response (also used for live updates) |
 | `did_accessibility_focus_change(page_id, node_id)` | WebContent —> UI | Focus changed |
@@ -228,7 +229,7 @@ The search-predicate implementation does a pre-order depth-first traversal. Two 
 
 ### Actions
 
-`accessibilityPerformAction:` handles `NSAccessibilityPressAction` by sending a `perform_accessibility_action` IPC with action `press`. On the WebContent side, `HTMLElement::click()` is called on the target node, looked up by `Node::from_unique_id(UniqueNodeID)`. `accessibilitySetValue:forAttribute:` handles the focused attribute by sending action `focus`, which calls `HTML::run_focusing_steps()` on the target element. Before it sends that, the view takes the keyboard focus, unless the view or a child of it already has it, so keys go where VoiceOver says the focus is. VoiceOver sets the focus on what its cursor moves to when the keyboard focus follows that cursor, so the keyboard focus enters the page with the VoiceOver cursor, as with Chromium’s `BrowserAccessibilityManager::SetFocus()`.
+`accessibilityPerformAction:` passes `NSAccessibilityPressAction` to the view as `press`. The view sends `perform_accessibility_press` to WebContent, which checks the target, notifies the document of user activation, and replies before firing a trusted click. `accessibilitySetValue:forAttribute:` handles the focused attribute by sending action `focus`, which calls `HTML::run_focusing_steps()` on the target element. Before it sends that, the view takes the keyboard focus, unless the view or a child of it already has it, so keys go where VoiceOver says the focus is. VoiceOver sets the focus on what its cursor moves to when the keyboard focus follows that cursor, so the keyboard focus enters the page with the VoiceOver cursor, as with Chromium’s `BrowserAccessibilityManager::SetFocus()`.
 
 ### Table navigation
 
@@ -849,7 +850,7 @@ Running the tests requires the Accessibility (TCC) permission to be granted to t
 - Sends focus-change IPC and pushes tree updates when the page changes — once the UI has requested the tree.
 
 `WebContentServer.ipc`
-- Has `request_accessibility_tree(page_id)` and `perform_accessibility_action(page_id, node_id, action)` endpoints.
+- Has `request_accessibility_tree(page_id)`, `perform_accessibility_press(page_id, node_id)`, and `perform_accessibility_action(page_id, node_id, action, value)` endpoints.
 
 `WebContentClient.ipc`
 - Has `did_get_accessibility_tree(page_id, nodes)` and `did_accessibility_focus_change(page_id, node_id)` endpoints.

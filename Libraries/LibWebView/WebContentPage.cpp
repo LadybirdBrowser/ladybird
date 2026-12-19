@@ -1526,6 +1526,11 @@ void WebContentPage::did_notify_about_user_activation(Web::HTML::CrossProcessId 
             return;
     }
 
+    propagate_user_activation(document_id);
+}
+
+bool WebContentPage::propagate_user_activation(Web::HTML::CrossProcessId document_id)
+{
     HashTable<Web::HTML::CrossProcessId> notified_document_ids;
     CanonicalNavigable const* navigable = nullptr;
     for_each_navigable_with_a_hosted_active_document([&](CanonicalNavigable const& hosted_navigable) {
@@ -1535,8 +1540,10 @@ void WebContentPage::did_notify_about_user_activation(Web::HTML::CrossProcessId 
             navigable = &hosted_navigable;
         return IterationDecision::Continue;
     });
-    if (navigable)
-        navigable->run_activation_notification_steps_for_active_document(notified_document_ids);
+    if (!navigable)
+        return false;
+    navigable->run_activation_notification_steps_for_active_document(notified_document_ids);
+    return true;
 }
 
 void WebContentPage::webdriver_did_set_current_browsing_context(u64 command_id, Web::HTML::CrossProcessId navigable_id)

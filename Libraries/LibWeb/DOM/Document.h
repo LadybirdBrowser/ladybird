@@ -1142,6 +1142,7 @@ public:
     void did_stop_being_active_document_in_navigable();
 
     Utf16String dump_accessibility_tree_as_json();
+    bool accessibility_tree_includes_element(Element&);
     Vector<WebView::AccessibilityNodeData> build_accessibility_node_data();
 
     // A change to the accessibility tree of a document since it was last asked for one.

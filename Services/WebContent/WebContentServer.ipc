@@ -208,6 +208,7 @@ endpoint WebContentServer routed by Web::PageId page_id
     clear_grid_highlight(Web::PageId page_id, Web::UniqueNodeID node_id) =|
     inspect_accessibility_tree(Web::PageId page_id) => async (String accessibility_tree)
     request_accessibility_tree(Web::PageId page_id) =|
+    perform_accessibility_press(Web::PageId page_id, Web::UniqueNodeID node_id) => async (Web::HTML::CrossProcessId document_id)
     perform_accessibility_action(Web::PageId page_id, i64 node_id, String action, WebView::AccessibilityActionValue value) =|
     get_node_id_at_position(Web::PageId page_id, Web::DevicePixelPoint position) => async (Web::UniqueNodeID node_id)
 

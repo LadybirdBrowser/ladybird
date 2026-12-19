@@ -5,6 +5,7 @@
  */
 
 #include <LibWeb/DOM/Document.h>
+#include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/Layout/RenderDocument.h>
 #include <LibWebCommon/WebView/AccessibilityNodeData.h>
@@ -134,6 +135,13 @@ Utf16String Document::dump_accessibility_tree_as_json()
     update_layout(UpdateLayoutReason::InspectAccessibilityTree);
     Layout::ForcedReadScope read { *this };
     return Utf16String::adopt_raw(RustFFI::rust_accessibility_tree_as_json(this));
+}
+
+bool Document::accessibility_tree_includes_element(Element& element)
+{
+    update_layout(UpdateLayoutReason::InspectAccessibilityTree);
+    Layout::ForcedReadScope read { *this };
+    return RustFFI::rust_accessibility_tree_includes_element(&element);
 }
 
 Vector<WebView::AccessibilityNodeData> Document::build_accessibility_node_data()

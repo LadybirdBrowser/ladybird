@@ -6,6 +6,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/UIEvents/MouseEvent.h>
 
@@ -56,6 +57,11 @@ Optional<Utf16FlyString> pointer_event_pointer_type(DOM::Event const& event)
     if (!web_ui_events_pointer_event_pointer_type(&event, &pointer_type))
         return {};
     return Utf16FlyString::adopt_raw(pointer_type);
+}
+
+bool fire_a_synthetic_pointer_event(DOM::Element& target, Utf16FlyString const& type, bool not_trusted)
+{
+    return web_ui_events_fire_a_synthetic_pointer_event(&target, type.raw_identity(), not_trusted, 0);
 }
 
 }

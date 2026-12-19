@@ -837,6 +837,8 @@ void AccessibilityInterface::doAction(QString const& actionName)
     if (actionName == QAccessibleActionInterface::pressAction()
         || actionName == QAccessibleActionInterface::toggleAction()
         || actionName == QAccessibleActionInterface::showMenuAction()) {
+        if (!m_view->isVisible() || !m_view->window()->isActiveWindow())
+            return;
         m_view->perform_accessibility_action(m_node_id, "press"_string);
     } else if (actionName == QAccessibleActionInterface::setFocusAction()) {
 #if !defined(Q_OS_MACOS)

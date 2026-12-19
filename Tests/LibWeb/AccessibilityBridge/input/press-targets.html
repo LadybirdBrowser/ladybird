@@ -1,0 +1,52 @@
+<!doctype html>
+<title>Accessibility press targets</title>
+<input aria-label="Hide contents" onfocus="hideContents()">
+<input aria-label="Hide options" onfocus="hideOptions()">
+<input aria-label="Hide select" onfocus="wrapper.style.contentVisibility = 'hidden'">
+<input aria-label="Probe" onfocus="probe()">
+<span class="container"><button aria-label="Inline">Inline</button></span>
+<div class="container" style="display: contents"><button aria-label="Contents">Contents</button></div>
+<div class="container" style="display: inline-block"><button aria-label="Inline-block">Inline-block</button></div>
+<div class="container"><button aria-label="Block">Block</button></div>
+<table>
+    <tr class="container"><td><button aria-label="Row">Row</button></td></tr>
+    <tr><td class="container"><button aria-label="Cell">Cell</button></td></tr>
+</table>
+<div id="wrapper">
+    <select aria-label="Choices">
+        <option>Initial</option>
+        <option id="direct" onclick="record(event)">Direct</option>
+        <optgroup id="group" label="Group" onclick="record(event)">
+            <option onclick="record(event)">Grouped</option>
+        </optgroup>
+        <option id="excluded" onclick="record(event)">Excluded</option>
+    </select>
+</div>
+<h2 id="result">Ready</h2>
+<script>
+    const clicks = [];
+    const buttons = Array.from(document.querySelectorAll("button"));
+    for (const button of buttons)
+        button.onclick = record;
+
+    function record(event) {
+        if (event.target === event.currentTarget)
+            clicks.push(event.isTrusted ? event.target.label || event.target.textContent : "untrusted");
+    }
+
+    function hideContents() {
+        for (const container of document.querySelectorAll(".container"))
+            container.style.contentVisibility = "hidden";
+    }
+
+    function hideOptions() {
+        direct.hidden = true;
+        group.hidden = true;
+        excluded.setAttribute("aria-hidden", "true");
+    }
+
+    function probe() {
+        const rendered = buttons.filter(button => button.getClientRects().length).map(button => button.textContent);
+        result.textContent = `Rendered=${rendered} clicks=${clicks} active=${navigator.userActivation.hasBeenActive}`;
+    }
+</script>

@@ -98,6 +98,9 @@ void set_mouse_event_offset(DOM::Event&, double offset_x, double offset_y);
 // The pointerType of the event, if it is a pointer event.
 Optional<Utf16FlyString> pointer_event_pointer_type(DOM::Event const&);
 
+// https://html.spec.whatwg.org/multipage/webappapis.html#fire-a-synthetic-pointer-event
+WEB_API bool fire_a_synthetic_pointer_event(DOM::Element& target, Utf16FlyString const& type, bool not_trusted);
+
 extern "C" {
 
 // Defined in Bindings/Rust/src/ui_events/platform_event.rs. Each makes an event with the raw identity of its

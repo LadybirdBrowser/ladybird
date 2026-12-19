@@ -95,7 +95,9 @@
 #include <LibWeb/PointerLock/PointerLock.h>
 #include <LibWeb/Selection/Selection.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerContainer.h>
+#include <LibWeb/UIEvents/EventNames.h>
 #include <LibWeb/UIEvents/InputTypes.h>
+#include <LibWeb/UIEvents/MouseEvent.h>
 #include <LibWeb/WebDriver/BiDi/Network.h>
 #include <LibWeb/WebExtensions/ContentScripts.h>
 #include <LibWeb/WebExtensions/ExtensionAPI.h>
@@ -2305,6 +2307,35 @@ void ConnectionFromClient::request_accessibility_tree(Web::PageId page_id)
     }
 }
 
+void ConnectionFromClient::perform_accessibility_press(Web::PageId page_id, Web::UniqueNodeID node_id, IPC::Reply<Web::HTML::CrossProcessId> reply)
+{
+    auto page = this->page(page_id);
+    if (!page.has_value())
+        return;
+
+    auto* node = Web::DOM::Node::from_unique_id(node_id);
+    if (!node)
+        return;
+    auto* element = as_if<Web::DOM::Element>(node);
+    if (!element)
+        element = node->parent_element().ptr();
+    if (!element)
+        return;
+
+    auto& document = element->document();
+    if (&document.page() != &page->page() || !document.is_fully_active() || !element->is_connected())
+        return;
+    if (!document.accessibility_tree_includes_element(*element))
+        return;
+    if (element->is_inert() || element->is_actually_disabled())
+        return;
+
+    Web::HTML::Window::run_activation_notification_steps(document, Web::HTML::Window::NotifyPageClient::No);
+    reply(document.id());
+    Web::UIEvents::fire_a_synthetic_pointer_event(*element, Web::UIEvents::EventNames::click, false);
+    page->schedule_accessibility_tree_update(PageClient::AccessibilityUpdateDelay::Minimum);
+}
+
 void ConnectionFromClient::perform_accessibility_action(Web::PageId page_id, i64 node_id, String action, WebView::AccessibilityActionValue value)
 {
     if (auto page = this->page(page_id); page.has_value()) {
@@ -2376,9 +2407,6 @@ void ConnectionFromClient::perform_accessibility_action(Web::PageId page_id, i64
                 }
             }
             update_input_method_state(page_id);
-        } else if (action == "press"sv || action == "click"sv) {
-            if (auto* html_element = as_if<Web::HTML::HTMLElement>(element))
-                Web::HTML::click_element(*html_element);
         } else if (action == "focus"sv) {
             // This early return on walked_up_from_text prevents VoiceOver from incorrectly identifying elements with
             // focused text nodes as "selectable groups", and then unexpectedly interrupting its reading to announce
