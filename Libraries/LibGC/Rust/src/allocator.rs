@@ -119,6 +119,28 @@ struct Lists {
     kept_by_pins: HashMap<usize, CellBits>,
 }
 
+/// A word of survivor bits, saved before marking so the markers can trace old cells on dirty cards
+/// even after they have started marking young cells in the same block.
+pub(crate) struct RememberedCells {
+    first: usize,
+    stride: usize,
+    mask: u64,
+}
+
+impl RememberedCells {
+    pub(crate) fn cell_count(&self) -> usize {
+        self.mask.count_ones() as usize
+    }
+
+    pub(crate) fn visit(&self, mut visit: impl FnMut(usize)) {
+        let mut bits = self.mask;
+        while bits != 0 {
+            visit(self.first + bits.trailing_zeros() as usize * self.stride);
+            bits &= bits - 1;
+        }
+    }
+}
+
 /// Where C++ `CellTypeInfo` keeps its destroy function, which CellAllocator.cpp asserts.
 const TYPE_INFO_DESTROY_OFFSET: usize = 32;
 
@@ -580,9 +602,9 @@ impl Allocator {
         (start, end)
     }
 
-    /// Queues old cells that might reach young cells. Nothing is marked yet, so the marks still identify exactly
+    /// Saves the old cells that might reach young cells. Nothing is marked yet, so the marks still identify exactly
     /// the old generation. Returns the bytes already counted by an earlier collection.
-    pub(crate) fn remember_cells<const VERIFY: bool>(&self, mut enqueue: impl FnMut(usize)) -> usize {
+    pub(crate) fn remember_cells<const VERIFY: bool>(&self, mut enqueue: impl FnMut(RememberedCells)) -> usize {
         if self.config.values_offset != 0 || (VERIFY && !self.config.has_write_barriers) {
             return 0;
         }
@@ -592,13 +614,15 @@ impl Allocator {
             let descriptor = unsafe { &*self.descriptor(block) };
             let mut visit = |begin: usize, end: usize| {
                 for word in begin / 64..end.div_ceil(64) {
-                    let mut old =
-                        descriptor.mark_word(word).load(Ordering::Relaxed) & bitmap::word_mask(word, begin, end);
-                    while old != 0 {
-                        let index = word * 64 + old.trailing_zeros() as usize;
-                        old &= old - 1;
-                        enqueue(self.cell_address(block, index));
-                        bytes += descriptor.cell_size as usize;
+                    let old = descriptor.mark_word(word).load(Ordering::Relaxed) & bitmap::word_mask(word, begin, end);
+                    if old != 0 {
+                        let first = old.trailing_zeros() as usize;
+                        enqueue(RememberedCells {
+                            first: self.cell_address(block, word * 64 + first),
+                            stride: self.config.cell_size as usize,
+                            mask: old >> first,
+                        });
+                        bytes += old.count_ones() as usize * descriptor.cell_size as usize;
                     }
                 }
             };
@@ -1282,14 +1306,14 @@ mod tests {
                     .filter(|&cell| cell < start + CARD_SIZE && cell + size as usize > start)
                     .collect();
                 let mut remembered = Vec::new();
-                let bytes = allocator.remember_cells::<false>(|cell| remembered.push(cell));
+                let bytes = allocator.remember_cells::<false>(|cells| cells.visit(|cell| remembered.push(cell)));
                 assert_eq!(remembered, expected);
                 assert_eq!(bytes, expected.len() * size as usize);
                 assert_eq!(allocator.remember_cells::<false>(|_| panic!("clean card")), 0);
             }
             allocator.cards(block).fill(1);
             let mut remembered = Vec::new();
-            allocator.remember_cells::<false>(|cell| remembered.push(cell));
+            allocator.remember_cells::<false>(|cells| cells.visit(|cell| remembered.push(cell)));
             assert_eq!(remembered, old);
         }
     }
