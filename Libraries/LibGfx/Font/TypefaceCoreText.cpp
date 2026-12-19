@@ -262,20 +262,53 @@ static CFDataRef create_core_text_data(NonnullRefPtr<Typeface::FontDataBacking> 
     return CFDataCreateWithBytesNoCopy(kCFAllocatorDefault, bytes.data(), static_cast<CFIndex>(bytes.size()), allocator);
 }
 
-CTFontRef create_core_text_font_from_data(NonnullRefPtr<Typeface::FontDataBacking> backing, ReadonlyBytes bytes, u32 ttc_index)
+// The PostScript name of a face, which finds the descriptor of the face among those that CoreText makes of its data.
+static CFStringRef copy_postscript_name(hb_face_t* face)
 {
-    if (bytes.size() > static_cast<size_t>(NumericLimits<CFIndex>::max()) || bytes.size() > NumericLimits<unsigned>::max())
-        return nullptr;
-    auto* blob = hb_blob_create(reinterpret_cast<char const*>(bytes.data()), bytes.size(), HB_MEMORY_MODE_READONLY, nullptr, nullptr);
-    ScopeGuard destroy_blob = [&] { hb_blob_destroy(blob); };
-    auto* face = hb_face_create(blob, ttc_index);
-    ScopeGuard destroy_face = [&] { hb_face_destroy(face); };
-
     auto name = face_name(face, HB_OT_NAME_ID_POSTSCRIPT_NAME);
     if (!name.has_value())
         return nullptr;
     auto name_bytes = name->bytes();
-    auto postscript_name = CFStringCreateWithBytes(kCFAllocatorDefault, name_bytes.data(), static_cast<CFIndex>(name_bytes.size()), kCFStringEncodingUTF8, false);
+    return CFStringCreateWithBytes(kCFAllocatorDefault, name_bytes.data(), static_cast<CFIndex>(name_bytes.size()), kCFStringEncodingUTF8, false);
+}
+
+// CoreText also lists the named instances of the faces, so the PostScript name of the face finds its descriptor, and
+// the position of a descriptor in the list is not a face index.
+static CTFontDescriptorRef find_descriptor_of_face(CFArrayRef descriptors, CFStringRef postscript_name)
+{
+    for (CFIndex index = 0; index < CFArrayGetCount(descriptors); ++index) {
+        auto candidate = static_cast<CTFontDescriptorRef>(CFArrayGetValueAtIndex(descriptors, index));
+        auto candidate_name = CTFontDescriptorCopyAttribute(candidate, kCTFontNameAttribute);
+        if (!candidate_name)
+            continue;
+        ScopeGuard release_candidate_name = [&] { CFRelease(candidate_name); };
+        if (CFEqual(candidate_name, postscript_name))
+            return candidate;
+    }
+    return nullptr;
+}
+
+static bool can_create_core_text_data(ReadonlyBytes bytes)
+{
+    return bytes.size() <= static_cast<size_t>(NumericLimits<CFIndex>::max()) && bytes.size() <= NumericLimits<unsigned>::max();
+}
+
+static hb_face_t* create_harfbuzz_face_of_data(ReadonlyBytes bytes, u32 ttc_index)
+{
+    auto* blob = hb_blob_create(reinterpret_cast<char const*>(bytes.data()), bytes.size(), HB_MEMORY_MODE_READONLY, nullptr, nullptr);
+    auto* face = hb_face_create(blob, ttc_index);
+    hb_blob_destroy(blob);
+    return face;
+}
+
+CTFontRef create_core_text_font_from_data(NonnullRefPtr<Typeface::FontDataBacking> backing, ReadonlyBytes bytes, u32 ttc_index)
+{
+    if (!can_create_core_text_data(bytes))
+        return nullptr;
+    auto* face = create_harfbuzz_face_of_data(bytes, ttc_index);
+    ScopeGuard destroy_face = [&] { hb_face_destroy(face); };
+
+    auto postscript_name = copy_postscript_name(face);
     if (!postscript_name)
         return nullptr;
     ScopeGuard release_name = [&] { CFRelease(postscript_name); };
@@ -289,20 +322,7 @@ CTFontRef create_core_text_font_from_data(NonnullRefPtr<Typeface::FontDataBackin
         return nullptr;
     ScopeGuard release_descriptors = [&] { CFRelease(descriptors); };
 
-    // CoreText also lists the named instances of the faces, so the PostScript name of the face finds its descriptor,
-    // and the position of a descriptor in the list is not a face index.
-    CTFontDescriptorRef descriptor = nullptr;
-    for (CFIndex index = 0; index < CFArrayGetCount(descriptors); ++index) {
-        auto candidate = static_cast<CTFontDescriptorRef>(CFArrayGetValueAtIndex(descriptors, index));
-        auto candidate_name = CTFontDescriptorCopyAttribute(candidate, kCTFontNameAttribute);
-        if (!candidate_name)
-            continue;
-        ScopeGuard release_candidate_name = [&] { CFRelease(candidate_name); };
-        if (CFEqual(candidate_name, postscript_name)) {
-            descriptor = candidate;
-            break;
-        }
-    }
+    auto descriptor = find_descriptor_of_face(descriptors, postscript_name);
     if (!descriptor)
         return nullptr;
     auto font = CTFontCreateWithFontDescriptor(descriptor, 0, nullptr);
@@ -324,33 +344,74 @@ bool typeface_has_bitmap_glyphs(Typeface const& typeface)
     return hb_ot_color_has_png(typeface.harfbuzz_typeface());
 }
 
-bool core_text_accepts_font_data(NonnullRefPtr<Typeface::FontDataBacking> backing, u32 ttc_index)
+CoreTextFaceChecker::~CoreTextFaceChecker()
+{
+    if (m_descriptors)
+        CFRelease(m_descriptors);
+}
+
+bool CoreTextFaceChecker::accepts(NonnullRefPtr<Typeface::FontDataBacking> backing, u32 ttc_index)
 {
     auto bytes = backing->bytes();
-    if (ttc_index != 0) {
-        auto font = create_core_text_font_from_data(move(backing), bytes, ttc_index);
+    if (ttc_index == 0) {
+        // The compositor makes the CoreText font of the first face from a font descriptor of all of the data.
+        if (bytes.size() > static_cast<size_t>(NumericLimits<CFIndex>::max()))
+            return false;
+        auto data = create_core_text_data(move(backing), bytes);
+        if (!data)
+            return false;
+        ScopeGuard release_data = [&] { CFRelease(data); };
+        auto descriptor = CTFontManagerCreateFontDescriptorFromData(data);
+        if (!descriptor)
+            return false;
+        ScopeGuard release_descriptor = [&] { CFRelease(descriptor); };
+        auto font = CTFontCreateWithFontDescriptor(descriptor, 0, nullptr);
         if (!font)
             return false;
         CFRelease(font);
         return true;
     }
 
-    // The compositor makes the CoreText font of the first face from a font descriptor of all of the data.
-    if (bytes.size() > static_cast<size_t>(NumericLimits<CFIndex>::max()))
+    if (!can_create_core_text_data(bytes))
         return false;
-    auto data = create_core_text_data(move(backing), bytes);
-    if (!data)
+    auto* face = create_harfbuzz_face_of_data(bytes, ttc_index);
+    ScopeGuard destroy_face = [&] { hb_face_destroy(face); };
+    auto postscript_name = copy_postscript_name(face);
+    if (!postscript_name)
         return false;
-    ScopeGuard release_data = [&] { CFRelease(data); };
-    auto descriptor = CTFontManagerCreateFontDescriptorFromData(data);
+    ScopeGuard release_name = [&] { CFRelease(postscript_name); };
+
+    // CoreText makes descriptors of every face in the data to find one, so the faces of a font collection share them.
+    if (m_backing.ptr() != backing.ptr()) {
+        if (m_descriptors)
+            CFRelease(m_descriptors);
+        m_descriptors = nullptr;
+        m_backing = nullptr;
+        auto data = create_core_text_data(backing, bytes);
+        if (!data)
+            return false;
+        m_descriptors = CTFontManagerCreateFontDescriptorsFromData(data);
+        CFRelease(data);
+        if (!m_descriptors)
+            return false;
+        // NB: The backing is kept only once its descriptors exist, so a face after a failed one tries again.
+        m_backing = move(backing);
+    }
+
+    auto descriptor = find_descriptor_of_face(m_descriptors, postscript_name);
     if (!descriptor)
         return false;
-    ScopeGuard release_descriptor = [&] { CFRelease(descriptor); };
     auto font = CTFontCreateWithFontDescriptor(descriptor, 0, nullptr);
     if (!font)
         return false;
     CFRelease(font);
     return true;
+}
+
+bool core_text_accepts_font_data(NonnullRefPtr<Typeface::FontDataBacking> backing, u32 ttc_index)
+{
+    CoreTextFaceChecker checker;
+    return checker.accepts(move(backing), ttc_index);
 }
 
 TypefaceCoreText::TypefaceCoreText(CTFontRef core_text_font, CGFontRef graphics_font, Identity identity)

@@ -95,6 +95,9 @@ ErrorOr<void> FontService::build_catalog()
         bool is_symbol_font { false };
     };
     Vector<CollectedFace> collected_faces;
+#ifdef AK_OS_MACOS
+    Gfx::CoreTextFaceChecker core_text_face_checker;
+#endif
 
     auto paths = TRY(Gfx::FontDatabase::font_paths());
     paths.extend(m_additional_font_directories);
@@ -109,7 +112,7 @@ ErrorOr<void> FontService::build_catalog()
 #ifdef AK_OS_MACOS
             // The compositor draws the faces of installed fonts with CoreText, which does not load every face that
             // HarfBuzz reads, such as one with hvgl outlines.
-            if (!Gfx::core_text_accepts_font_data(*typeface->font_data_backing(), ttc_index))
+            if (!core_text_face_checker.accepts(*typeface->font_data_backing(), ttc_index))
                 return;
 #endif
             auto face_id = next_face_id++;
