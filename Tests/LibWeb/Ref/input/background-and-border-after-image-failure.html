@@ -1,0 +1,39 @@
+<!doctype html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/background-and-border-after-image-failure-ref.html">
+<style>
+    div {
+        width: 100px;
+        height: 50px;
+        border: 8px solid green;
+        background: orange url("../data/smiley.png") left no-repeat;
+    }
+    #border {
+        border-image: url("../data/smiley.png") 12 round;
+    }
+    .changed #background, .changed #border {
+        background-image: url("data:image/png;base64,AA==");
+    }
+    .changed #border {
+        border-image-source: url("data:image/png;base64,AA==");
+    }
+    .changed #layers {
+        background-image: url("data:image/png;base64,AA=="), url("../data/smiley.png");
+        background-position: left, right;
+    }
+</style>
+<div id="background"></div>
+<div id="border"></div>
+<div id="layers"></div>
+<script>
+    window.addEventListener("load", () => {
+        requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+                document.body.classList.add("changed");
+                requestAnimationFrame(() => {
+                    document.documentElement.classList.remove("reftest-wait");
+                });
+            });
+        });
+    });
+</script>
