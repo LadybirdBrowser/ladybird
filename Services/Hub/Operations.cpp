@@ -928,6 +928,14 @@ void hub_view_enqueue_pinch_event(View* view, Arguments::ViewEnqueuePinchEvent& 
 void hub_view_load(View* view, Arguments::ViewLoad& arguments)
 {
     auto& [url, history_behavior] = arguments;
+
+    // WebDriver starts the UI with about:blank. The new tab already has its initial blank document,
+    // and a second navigation can still be committing when WebDriver navigates the tab.
+    if (Application::browser_options().webdriver_browser_endpoint.has_value() && url == URL::about_blank()) {
+        if (auto* ui = ConnectionFromUI::the(); ui && !hub_ui_ready(&ui->service()))
+            return;
+    }
+
     if (!url.has_value())
         url = Application::extension_registry().new_tab_page_url(view->is_private(), Application::settings().new_tab_page_url());
     view->load_from_browser_ui(*url, history_behavior);
