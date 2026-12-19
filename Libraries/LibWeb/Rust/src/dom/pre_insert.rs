@@ -80,7 +80,9 @@ pub fn ensure_pre_insert_validity<'a>(
     }
 
     // 2. If node is a host-including inclusive ancestor of parent, then throw a "HierarchyRequestError" DOMException.
-    if node.is_host_including_inclusive_ancestor_of(parent) {
+    // OPTIMIZATION: CharacterData cannot have children or host a shadow root. Step 1 excludes it as parent.
+    let character_data = is_character_data(node);
+    if !character_data && node.is_host_including_inclusive_ancestor_of(parent) {
         return NodeIsAnAncestorOfParent;
     }
 
@@ -96,7 +98,7 @@ pub fn ensure_pre_insert_validity<'a>(
     if !matches!(
         node.node_type(),
         NodeType::DOCUMENT_FRAGMENT_NODE | NodeType::DOCUMENT_TYPE_NODE | NodeType::ELEMENT_NODE
-    ) && !is_character_data(node)
+    ) && !character_data
     {
         return InvalidNodeType;
     }
@@ -118,7 +120,7 @@ pub fn ensure_pre_insert_validity<'a>(
     }
 
     // 7. If node is a CharacterData node, then return.
-    if is_character_data(node) {
+    if character_data {
         return Valid;
     }
 

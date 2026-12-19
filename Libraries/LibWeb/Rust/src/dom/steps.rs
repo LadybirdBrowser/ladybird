@@ -415,9 +415,7 @@ pub(super) fn connecting_element_insertion_steps_do_nothing(
     if steps & NODE_CLASS_HAS_INSERTION_STEPS != 0 && !can_skip_form_control_insertion_steps(node, subtree_root) {
         return false;
     }
-    let Some(core) = node.element_core() else {
-        return false;
-    };
+    let core = &prefix.element.core;
     let element_flags = core.flags();
     if (element_flags & ELEMENT_USES_DOCUMENT_GLOBAL_CUSTOM_ELEMENT_REGISTRY == 0
         && look_up_a_custom_element_registry(node).is_some())
