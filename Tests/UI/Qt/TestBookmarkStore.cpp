@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/Array.h>
 #include <AK/JsonArray.h>
 #include <AK/JsonValue.h>
 #include <LibCore/File.h>
@@ -173,4 +174,117 @@ TEST_CASE(bookmark_root_favicons_are_refreshed_and_preserve_page_favicons)
     EXPECT_EQ(bookmark_favicon(bookmarks, page_with_own_icon), page_hash);
     EXPECT(!bookmark_favicon(bookmarks, different_port).has_value());
     EXPECT(!bookmark_favicon(bookmarks, different_host).has_value());
+}
+
+static Ladybird::BookmarkStore create_store_with_nested_folders(QTemporaryDir const& directory, WebView::FaviconStore& favicons)
+{
+    VERIFY(directory.isValid());
+    ByteString path = qPrintable(directory.filePath("Bookmarks.json"));
+
+    auto bookmark = [](StringView id) {
+        return MUST(String::formatted(R"~~~({{"id":"{}","type":"bookmark","url":"https://{}.example/"}})~~~", id, id));
+    };
+    auto folder = [](StringView id, String const& children) {
+        return MUST(String::formatted(R"~~~({{"id":"{}","type":"folder","title":"{}","children":[{}]}})~~~", id, id, children));
+    };
+    auto inner = folder("inner"sv, bookmark("d"sv));
+    auto outer = folder("outer"sv, MUST(String::formatted("{},{},{}", bookmark("b"sv), inner, bookmark("c"sv))));
+    auto json = MUST(String::formatted(R"~~~({{"version":2,"items":[{},{},{},{}]}})~~~", bookmark("a"sv), outer, bookmark("e"sv), bookmark("f"sv)));
+
+    auto file = MUST(Core::File::open(path, Core::File::OpenMode::Write));
+    MUST(file->write_until_depleted(json.bytes()));
+    return Ladybird::BookmarkStore::create(path, favicons);
+}
+
+static String describe(ReadonlySpan<Ladybird::BookmarkItem> items)
+{
+    Vector<String> descriptions;
+    for (auto const& item : items)
+        descriptions.append(item.is_folder() ? MUST(String::formatted("{}({})", item.id, describe(item.folder().children))) : item.id);
+    return MUST(String::join(' ', descriptions));
+}
+
+class ChangeCounter final : public Ladybird::BookmarkStoreObserver {
+public:
+    using BookmarkStoreObserver::BookmarkStoreObserver;
+
+    size_t count { 0 };
+
+private:
+    virtual void bookmarks_changed() override { ++count; }
+};
+
+TEST_CASE(moving_several_items_keeps_the_given_order_and_notifies_once)
+{
+    QTemporaryDir directory;
+    auto favicons = WebView::FaviconStore::create();
+    auto bookmarks = create_store_with_nested_folders(directory, *favicons);
+    ChangeCounter changes { bookmarks };
+    EXPECT_EQ(describe(bookmarks.root_items()), "a outer(b inner(d) c) e f"sv);
+
+    // The items come from different folders, and the index counts the ones that are moved from before it.
+    bookmarks.move_items(Array { "a"_string, "d"_string, "f"_string }, {}, 3);
+    EXPECT_EQ(describe(bookmarks.root_items()), "outer(b inner() c) e a d f"sv);
+    EXPECT_EQ(changes.count, 1u);
+
+    bookmarks.move_items(Array { "e"_string, "inner"_string }, "outer"_string, NumericLimits<size_t>::max());
+    EXPECT_EQ(describe(bookmarks.root_items()), "outer(b c e inner()) a d f"sv);
+    EXPECT_EQ(changes.count, 2u);
+
+    auto reloaded = Ladybird::BookmarkStore::create(qPrintable(directory.filePath("Bookmarks.json")), *favicons);
+    EXPECT_EQ(describe(reloaded.root_items()), "outer(b c e inner()) a d f"sv);
+}
+
+TEST_CASE(moving_a_folder_along_with_items_in_it_keeps_them_in_it)
+{
+    QTemporaryDir directory;
+    auto favicons = WebView::FaviconStore::create();
+    auto bookmarks = create_store_with_nested_folders(directory, *favicons);
+
+    bookmarks.move_items(Array { "b"_string, "inner"_string, "d"_string }, {}, 0);
+    EXPECT_EQ(describe(bookmarks.root_items()), "b inner(d) a outer(c) e f"sv);
+}
+
+TEST_CASE(items_can_move_by_the_ids_that_the_store_returns)
+{
+    QTemporaryDir directory;
+    auto favicons = WebView::FaviconStore::create();
+    auto bookmarks = create_store_with_nested_folders(directory, *favicons);
+
+    bookmarks.move_item(bookmarks.root_items()[0].id, {}, NumericLimits<size_t>::max());
+    EXPECT_EQ(describe(bookmarks.root_items()), "outer(b inner(d) c) e f a"sv);
+
+    bookmarks.move_item(bookmarks.root_items()[1].id, {}, 0);
+    EXPECT_EQ(describe(bookmarks.root_items()), "e outer(b inner(d) c) f a"sv);
+    bookmarks.move_item(bookmarks.root_items()[0].id, bookmarks.root_items()[1].id, 0);
+    EXPECT_EQ(describe(bookmarks.root_items()), "outer(e b inner(d) c) f a"sv);
+}
+
+TEST_CASE(folders_cannot_move_into_themselves)
+{
+    QTemporaryDir directory;
+    auto favicons = WebView::FaviconStore::create();
+    auto bookmarks = create_store_with_nested_folders(directory, *favicons);
+    ChangeCounter changes { bookmarks };
+
+    // None of the items move, rather than only the ones that could.
+    bookmarks.move_items(Array { "a"_string, "outer"_string }, "inner"_string, 0);
+    bookmarks.move_items(Array { "a"_string, "outer"_string }, "outer"_string, 0);
+    EXPECT_EQ(describe(bookmarks.root_items()), "a outer(b inner(d) c) e f"sv);
+    EXPECT_EQ(changes.count, 0u);
+}
+
+TEST_CASE(removing_several_items_notifies_once)
+{
+    QTemporaryDir directory;
+    auto favicons = WebView::FaviconStore::create();
+    auto bookmarks = create_store_with_nested_folders(directory, *favicons);
+    ChangeCounter changes { bookmarks };
+
+    bookmarks.remove_items(Array { "a"_string, "inner"_string, "d"_string, "f"_string });
+    EXPECT_EQ(describe(bookmarks.root_items()), "outer(b c) e"sv);
+    EXPECT_EQ(changes.count, 1u);
+
+    bookmarks.remove_items(Array { "unknown"_string });
+    EXPECT_EQ(changes.count, 1u);
 }
