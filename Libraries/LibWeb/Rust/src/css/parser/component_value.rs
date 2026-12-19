@@ -7,7 +7,7 @@
 use std::fmt::Write;
 
 use crate::css::css_tokenizer::{
-    ParserSource, ParserString, ParserToken, ParserTokenKind, SmallParserTokenList, SourcePosition, TextDetacher,
+    ParserSource, ParserString, ParserToken, ParserTokenKind, SourcePosition, TextDetacher,
 };
 use crate::css::serialize::{StringUnits, TextSink, serialize_a_string, serialize_an_identifier};
 use smallvec::SmallVec;
@@ -540,11 +540,9 @@ fn is_same_token_kind(left: &ParserTokenKind, right: &ParserTokenKind) -> bool {
 }
 
 fn consume_component_values(
-    tokens: &mut [ParserToken],
-    position: &mut usize,
-    ending: Option<&ParserTokenKind>,
+    tokens: &mut std::iter::Peekable<impl Iterator<Item = ParserToken>>,
+    ending: Option<ParserTokenKind>,
     depth: usize,
-    take_tokens: bool,
 ) -> Result<ComponentValueList, ()> {
     if depth > MAXIMUM_COMPONENT_VALUE_NESTING_DEPTH {
         return Err(());
@@ -552,151 +550,69 @@ fn consume_component_values(
 
     let mut values = Vec::with_capacity(4);
     let mut token_count = 0;
-    while let Some(token) = tokens.get(*position) {
-        if ending.is_some_and(|ending| is_same_token_kind(&token.kind, ending)) {
-            break;
-        }
-
-        let value = consume_a_component_value(tokens, position, depth, take_tokens)?;
+    while let Some(token) =
+        tokens.next_if(|token| ending.as_ref().is_none_or(|end| !is_same_token_kind(&token.kind, end)))
+    {
+        let value = consume_a_component_value(token, tokens, depth)?;
         token_count += value.token_count();
         values.push(value);
     }
     Ok(ComponentValueList::with_token_count(values, token_count))
 }
 
-pub(crate) fn consume_a_component_value(
-    tokens: &mut [ParserToken],
-    position: &mut usize,
+// https://drafts.csswg.org/css-syntax-3/#consume-component-value
+fn consume_a_component_value(
+    token: ParserToken,
+    tokens: &mut std::iter::Peekable<impl Iterator<Item = ParserToken>>,
     depth: usize,
-    take_tokens: bool,
 ) -> Result<ComponentValue, ()> {
-    if depth > MAXIMUM_COMPONENT_VALUE_NESTING_DEPTH {
-        return Err(());
-    }
-    let token = if take_tokens {
-        let token = tokens.get_mut(*position).ok_or(())?;
-        std::mem::replace(
-            token,
-            ParserToken {
-                kind: ParserTokenKind::EndOfFile,
-                source: ParserSource::empty(),
-                start_position: SourcePosition::default(),
-                end_position: SourcePosition::default(),
-            },
-        )
-    } else {
-        tokens.get(*position).ok_or(())?.clone()
-    };
-    *position += 1;
     let opening_source_length = token.source.len();
-    let mut closing_source_length = 0;
-    let start_position = token.start_position;
-    let mut end_position = token.end_position;
-    let original_source_text;
-    let kind = match token.kind {
-        ParserTokenKind::Function(name) => {
-            let function_values = consume_component_values(
-                tokens,
-                position,
-                Some(&ParserTokenKind::CloseParen),
-                depth + 1,
-                take_tokens,
-            )?;
-            let last_child_source = function_values.last().map(|value| &value.original_source_text);
-            let mut closing_source = None;
-            if let Some(closing) = tokens.get(*position)
-                && matches!(closing.kind, ParserTokenKind::CloseParen)
-            {
-                *position += 1;
-                closing_source = Some(&closing.source);
-                closing_source_length = closing.source.len();
-                end_position = closing.end_position;
-            }
-            original_source_text = ParserSource::covering(
-                &token.source,
-                closing_source.or(last_child_source).unwrap_or(&token.source),
-            )
-            .unwrap_or_else(|| {
-                let mut source = token.source.to_vec();
-                append_original_source_text(&mut source, &function_values);
-                if let Some(closing_source) = closing_source {
-                    closing_source.append_to(&mut source);
-                }
-                ParserSource::Owned(source.into_boxed_slice())
-            });
-            ComponentKind::Function {
-                name,
-                values: function_values.into_boxed(),
-            }
-        }
-        opening @ (ParserTokenKind::OpenSquare | ParserTokenKind::OpenParen | ParserTokenKind::OpenCurly) => {
-            let ending = match opening {
-                ParserTokenKind::OpenSquare => ParserTokenKind::CloseSquare,
-                ParserTokenKind::OpenParen => ParserTokenKind::CloseParen,
-                ParserTokenKind::OpenCurly => ParserTokenKind::CloseCurly,
-                _ => unreachable!(),
-            };
-            let block_values = consume_component_values(tokens, position, Some(&ending), depth + 1, take_tokens)?;
-            let last_child_source = block_values.last().map(|value| &value.original_source_text);
-            let mut closing_source = None;
-            if let Some(closing) = tokens.get(*position)
-                && is_same_token_kind(&closing.kind, &ending)
-            {
-                *position += 1;
-                closing_source = Some(&closing.source);
-                closing_source_length = closing.source.len();
-                end_position = closing.end_position;
-            }
-            original_source_text = ParserSource::covering(
-                &token.source,
-                closing_source.or(last_child_source).unwrap_or(&token.source),
-            )
-            .unwrap_or_else(|| {
-                let mut source = token.source.to_vec();
-                append_original_source_text(&mut source, &block_values);
-                if let Some(closing_source) = closing_source {
-                    closing_source.append_to(&mut source);
-                }
-                ParserSource::Owned(source.into_boxed_slice())
-            });
-            ComponentKind::SimpleBlock {
-                opening,
-                values: block_values.into_boxed(),
-            }
-        }
+    let ending = match token.kind {
+        ParserTokenKind::Function(_) | ParserTokenKind::OpenParen => ParserTokenKind::CloseParen,
+        ParserTokenKind::OpenSquare => ParserTokenKind::CloseSquare,
+        ParserTokenKind::OpenCurly => ParserTokenKind::CloseCurly,
         kind => {
-            original_source_text = token.source;
-            ComponentKind::Token(kind)
+            return Ok(ComponentValue {
+                kind: ComponentKind::Token(kind),
+                original_source_text: token.source,
+                opening_source_length,
+                closing_source_length: 0,
+                start_position: token.start_position,
+                end_position: token.end_position,
+            });
         }
     };
+
+    // Functions and simple blocks both consume up to their matching delimiter or the end of the input.
+    let values = consume_component_values(tokens, Some(ending), depth + 1)?;
+    let closing = tokens.next();
+    let closing_source = closing.as_ref().map(|token| &token.source);
+    let last_source = closing_source.or_else(|| values.last().map(|value| &value.original_source_text));
+    let original_source_text = ParserSource::covering(&token.source, last_source.unwrap_or(&token.source))
+        .unwrap_or_else(|| {
+            let mut source = token.source.to_vec();
+            append_original_source_text(&mut source, &values);
+            if let Some(closing_source) = closing_source {
+                closing_source.append_to(&mut source);
+            }
+            ParserSource::Owned(source.into_boxed_slice())
+        });
+    let values = values.into_boxed();
     Ok(ComponentValue {
-        kind,
+        kind: match token.kind {
+            ParserTokenKind::Function(name) => ComponentKind::Function { name, values },
+            opening => ComponentKind::SimpleBlock { opening, values },
+        },
         original_source_text,
         opening_source_length,
-        closing_source_length,
-        start_position,
-        end_position,
+        closing_source_length: closing_source.map_or(0, ParserSource::len),
+        start_position: token.start_position,
+        end_position: closing.as_ref().map_or(token.end_position, |token| token.end_position),
     })
 }
 
 // https://drafts.csswg.org/css-syntax-3/#consume-list-of-component-values
-pub(crate) trait ComponentValueTokens {
-    fn into_owned_tokens(self) -> Vec<ParserToken>;
-}
-
-impl ComponentValueTokens for Vec<ParserToken> {
-    fn into_owned_tokens(self) -> Vec<ParserToken> {
-        self
-    }
-}
-
-impl ComponentValueTokens for &[ParserToken] {
-    fn into_owned_tokens(self) -> Vec<ParserToken> {
-        self.to_vec()
-    }
-}
-
-pub(crate) fn consume_a_list_of_component_values(tokens: impl ComponentValueTokens) -> Result<Vec<ComponentValue>, ()> {
+pub(crate) fn consume_a_list_of_component_values(tokens: Vec<ParserToken>) -> Result<Vec<ComponentValue>, ()> {
     consume_a_counted_list_of_component_values(tokens).map(ComponentValueList::into_vec)
 }
 
@@ -713,26 +629,17 @@ pub(crate) fn exceeds_component_value_nesting_limit(values: &[ComponentValue]) -
     exceeds(values, 0)
 }
 
-pub(crate) fn consume_a_counted_list_of_component_values(
-    tokens: impl ComponentValueTokens,
-) -> Result<ComponentValueList, ()> {
-    let mut tokens = tokens.into_owned_tokens();
-    let mut position = 0;
-    consume_component_values(tokens.as_mut_slice(), &mut position, None, 0, true)
+pub(crate) fn consume_a_counted_list_of_component_values(tokens: Vec<ParserToken>) -> Result<ComponentValueList, ()> {
+    consume_component_values(&mut tokens.into_iter().peekable(), None, 0)
 }
 
 pub(crate) fn consume_a_small_list_of_component_values(
-    mut tokens: SmallParserTokenList,
+    tokens: impl Iterator<Item = ParserToken>,
 ) -> Result<SmallVec<[ComponentValue; 8]>, ()> {
     let mut values = SmallVec::new();
-    let mut position = 0;
-    while position < tokens.len() {
-        values.push(consume_a_component_value(
-            tokens.as_mut_slice(),
-            &mut position,
-            0,
-            true,
-        )?);
+    let mut tokens = tokens.peekable();
+    while let Some(token) = tokens.next() {
+        values.push(consume_a_component_value(token, &mut tokens, 0)?);
     }
     Ok(values)
 }

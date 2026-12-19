@@ -555,7 +555,7 @@ mod tests {
             "{a(b}c",
         ] {
             let tokens = tokenize_for_parser(source.as_bytes());
-            let old = consume_a_list_of_component_values(tokens.as_slice()).unwrap();
+            let old = consume_a_list_of_component_values(tokens).unwrap();
             let mut expected = String::new();
             old_shape(&old, &mut expected);
             for wide in [false, true] {
@@ -565,6 +565,11 @@ mod tests {
                 } else {
                     TokenizerInput::Latin1(source.as_bytes())
                 };
+                let values = crate::css::parser::value_parser::component_values_from_source(input).unwrap();
+                let mut without_source = String::new();
+                old_shape(&values, &mut without_source);
+                assert_eq!(without_source, expected, "{source:?} without source, wide: {wide}");
+
                 let mut rows = Rows::default();
                 rows.fill_from(input).unwrap();
                 let mut actual = String::new();
@@ -603,12 +608,14 @@ mod tests {
     fn fails_where_component_values_are_too_deep() {
         let source = "(".repeat(crate::css::parser::component_value::MAXIMUM_COMPONENT_VALUE_NESTING_DEPTH + 1);
         let tokens = tokenize_for_parser(source.as_bytes());
-        assert!(consume_a_list_of_component_values(tokens.as_slice()).is_err());
+        assert!(consume_a_list_of_component_values(tokens).is_err());
+        assert!(crate::css::parser::value_parser::component_values_from_source(source.as_bytes()).is_err());
         let mut rows = Rows::default();
         assert!(rows.fill_from(TokenizerInput::Latin1(source.as_bytes())).is_err());
         let source = &source[1..];
         let tokens = tokenize_for_parser(source.as_bytes());
-        assert!(consume_a_list_of_component_values(tokens.as_slice()).is_ok());
+        assert!(consume_a_list_of_component_values(tokens).is_ok());
+        assert!(crate::css::parser::value_parser::component_values_from_source(source.as_bytes()).is_ok());
         assert!(rows.fill_from(TokenizerInput::Latin1(source.as_bytes())).is_ok());
     }
 }
