@@ -61,3 +61,28 @@ if (addTwice(new Totals(), [4, 5]) !== 18) throw new Error("wrong total");
 // CHECK-PASS: frame initialization
 // CHECK-NOT: CallDirect
 // CHECK-COUNT-2: BranchArrayWithRealmArrayPrototypeAndNoNamedProperties
+
+// Holes are checked against the prototypes inline.
+
+function countHoles(array) {
+    let holes = 0;
+    for (const value of array) {
+        if (value === undefined) {
+            ++holes;
+        }
+    }
+    return holes;
+}
+jit.prepare(countHoles);
+for (let i = 0; i < 10; ++i) {
+    countHoles([1, , 3]);
+}
+jit.compile(countHoles);
+if (countHoles([1, , , 4]) !== 2) {
+    throw new Error("wrong count");
+}
+
+// CHECK-FUNCTION: countHoles
+// CHECK-PASS: graph building
+// CHECK: LoadElementAt Holey
+// CHECK: BranchPlainArrayPrototypeChain

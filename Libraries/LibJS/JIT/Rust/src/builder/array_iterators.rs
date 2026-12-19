@@ -101,9 +101,9 @@ impl<'a> GraphBuilder<'a, '_> {
     /// packed or holey elements, stepped like `%ArrayIteratorPrototype%.next`
     /// steps array iterators over their values: the element at the index,
     /// which moves on to the next one, or done once the index reaches the
-    /// length of the array. Holes take the slow path, which looks them up in
-    /// the prototype chain even for an elision, since the array iterator
-    /// reads the element inside its next method.
+    /// length of the array. Holes take the slow path if a prototype may have
+    /// elements, even for an elision, since the array iterator reads the
+    /// element inside its next method.
     ///
     /// In fast array mode (see `get_iterator()` in the runtime), the iterator
     /// operand holds the index, an int32 until the slow path makes it a
@@ -150,12 +150,10 @@ impl<'a> GraphBuilder<'a, '_> {
 
         self.block = inside;
         let index = self.refine(BranchCondition::IndexInBounds, true, &[index, length]);
-        let element = self.load_array_iteration_element(&mut slow_paths, kind, array, index);
-        // NB: The index is below the capacity, so the next one is an int32 too.
-        let one = self.int32_constant(1);
-        let next_index = self.emit_checked(Op::Int32Binary { op: BinaryOp::Add }, &[index, one], Some(Repr::Int32));
-        let next_index = self.emit(Op::BoxInt32, &[next_index], Some(Repr::Tagged));
-        self.end_hot_path(&mut slow_paths, &outputs([element, next_index, iterator_is_done]));
+        self.build_array_iteration_element(&mut slow_paths, kind, array, index, |builder, element, next_index| {
+            let next_index = builder.emit(Op::BoxInt32, &[next_index], Some(Repr::Tagged));
+            outputs([element, next_index, iterator_is_done])
+        });
 
         // Array iterators. NB: Without them, the other values take the slow
         //     path.
@@ -199,29 +197,56 @@ impl<'a> GraphBuilder<'a, '_> {
 
         self.block = inside;
         let index = self.refine(BranchCondition::IndexInBounds, true, &[index, length]);
-        let element = self.load_array_iteration_element(&mut slow_paths, kind, array, index);
-        let one = self.int32_constant(1);
-        let next_index = self.emit_checked(Op::Int32Binary { op: BinaryOp::Add }, &[index, one], Some(Repr::Int32));
-        self.emit(Op::StoreArrayIteratorIndex, &[object, next_index], None);
-        let outputs = self.join_paths(slow_paths, &outputs([element, iterator, iterator_is_done]), |_, _| {});
+        self.build_array_iteration_element(&mut slow_paths, kind, array, index, |builder, element, next_index| {
+            builder.emit(Op::StoreArrayIteratorIndex, &[object, next_index], None);
+            outputs([element, iterator, iterator_is_done])
+        });
+        let outputs = self.join_hot_paths_with(slow_paths, |_, _| {});
         self.write_joined_outputs(outputs)
     }
 
-    /// The element of `array` at `index`, which is below its length: holes
-    /// take the slow path.
-    fn load_array_iteration_element(
+    /// Builds the step to the element of `array` at `index`, which is below
+    /// its length. `outputs` takes the element and the next index.
+    fn build_array_iteration_element<const N: usize>(
         &mut self,
         slow_paths: &mut SlowPaths<'a>,
         kind: ElementsKind,
         array: NodeId,
         index: NodeId,
-    ) -> NodeId {
+        outputs: impl Fn(&mut Self, NodeId, NodeId) -> [NodeId; N],
+    ) {
+        let finish_step = |builder: &mut Self, slow_paths: &mut SlowPaths<'a>, element, index| {
+            let one = builder.int32_constant(1);
+            let next_index =
+                builder.emit_checked(Op::Int32Binary { op: BinaryOp::Add }, &[index, one], Some(Repr::Int32));
+            let outputs = outputs(builder, element, next_index);
+            builder.end_hot_path(slow_paths, &outputs);
+        };
+
         // NB: Holey elements below the length may be past the capacity.
         //     Elements are accessed through the array (see
         //     `element_storage_and_bound()`).
+        let in_bounds = BranchCondition::IndexInBounds;
         let capacity = self.emit(Op::LoadElementsCapacity, &[array], Some(Repr::Int32));
-        let index = self.branch_to_slow_path(slow_paths, BranchCondition::IndexInBounds, &[index, capacity], true);
-        let element = self.load_element(kind, array, index);
-        self.branch_if_empty(slow_paths, element)
+        let (room, no_room) = self.branch_with_cold_side(in_bounds, &[index, capacity], true);
+        self.block = room;
+        let stored_index = self.refine(in_bounds, true, &[index, capacity]);
+        let element = self.load_element(kind, array, stored_index);
+        let empty = self.constant(value::EMPTY);
+        let is_empty = BranchCondition::TaggedEquals { equal: true };
+        let (found, hole) = self.branch_with_cold_side(is_empty, &[element, empty], false);
+
+        self.block = found;
+        let element = self.refine(is_empty, false, &[element, empty]);
+        finish_step(self, slow_paths, element, stored_index);
+
+        self.join_blocks(&[no_room, hole]);
+        self.graph.blocks[self.block.index()].is_cold = true;
+        self.embed(self.runtime.array_prototype);
+        self.embed(self.runtime.object_prototype);
+        self.branch_to_slow_path(slow_paths, BranchCondition::PlainArrayPrototypeChain, &[array], true);
+        self.graph.blocks[self.block.index()].is_cold = true;
+        let undefined = self.constant(value::UNDEFINED);
+        finish_step(self, slow_paths, undefined, index);
     }
 }
