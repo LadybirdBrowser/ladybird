@@ -10,6 +10,7 @@
 
 use ak::Utf16String;
 use libjs_rust::api::Trace;
+use libwebcommon_rust::high_resolution_time::clocks::coarsen_time;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::global_object::CppWindow;
@@ -20,7 +21,6 @@ use crate::navigation_timing::performance_navigation_timing::PerformanceNavigati
 
 unsafe extern "C" {
     fn web_high_resolution_time_estimated_monotonic_time_of_the_unix_epoch() -> f64;
-    fn web_high_resolution_time_coarsen_time(timestamp: f64) -> f64;
 }
 
 type Attribute = fn(&PerformanceTiming, &BrandedCallContext<'_>) -> WebIdlResult<u64>;
@@ -87,8 +87,7 @@ fn monotonic_timestamp_to_wall_time_milliseconds(timestamp: f64) -> u64 {
     }
 
     let wall_time = timestamp - estimated_monotonic_time_of_the_unix_epoch();
-    // SAFETY: This reads the clock.
-    let coarsened_time = unsafe { web_high_resolution_time_coarsen_time(wall_time) };
+    let coarsened_time = coarsen_time(wall_time, false);
     #[expect(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,

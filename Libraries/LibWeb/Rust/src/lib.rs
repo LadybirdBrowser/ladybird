@@ -36,6 +36,7 @@ mod url_test_stubs;
 pub(crate) use libcompositing_rust::fast_hash;
 
 pub(crate) mod animations;
+pub mod crypto;
 pub(crate) mod css;
 pub mod dom;
 pub mod editing;

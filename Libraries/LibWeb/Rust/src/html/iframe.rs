@@ -15,6 +15,7 @@ use core::ffi::c_void;
 
 use libgc_api::Trace;
 use liburl_rust::{BasicParseOptions, RustUrl, Url, basic_parse};
+use libwebcommon_rust::html::sandboxing_flag_set::{SandboxingFlagSet, parse_a_sandboxing_directive};
 
 use super::event_loop::task::{TaskSource, queue_an_element_task};
 use super::image::{is_lazy, referrer_policy_attribute_state};
@@ -39,15 +40,10 @@ use crate::stage::MainThread;
 crate::stage::main_thread_ffi_entries!(without_host);
 
 unsafe extern "C" {
-    /// The HTML::SandboxingFlagSet that parsing the sandboxing directive `sandbox`, the raw word of a string, gives.
-    fn web_html_iframe_element_parse_sandboxing_directive(sandbox: usize) -> u32;
     fn web_html_iframe_element_start_intersection_observing(iframe: RawNodeRef);
     fn web_html_iframe_element_stop_intersection_observing(iframe: RawNodeRef);
     fn web_html_iframe_element_document_delays_the_load_event(document: RawNodeRef) -> bool;
-    /// The coarsened shared current time, given the relevant settings object of `iframe`.
-    fn web_html_iframe_element_coarsened_shared_current_time(iframe: RawNodeRef) -> f64;
-    /// Generates the id of a navigation, and returns the raw word of the string, whose reference passes to the caller.
-    fn web_html_iframe_element_generate_a_navigation_id() -> usize;
+    fn web_html_iframe_element_cross_origin_isolated_capability(iframe: RawNodeRef) -> bool;
     /// Marks resource timing for `iframe`, from `start_time` until now, given `url`, a URL::FFI::RustUrl.
     fn web_html_iframe_element_mark_resource_timing(iframe: RawNodeRef, start_time: f64, url: *const c_void);
     fn web_html_iframe_element_dimensions_changed(iframe: RawNodeRef);
@@ -64,9 +60,8 @@ type LazyLoadResumptionSteps = Box<dyn FnOnce(&mut MainThread<'_>, NodeRef)>;
 pub(crate) struct IFrameCore {
     /// https://fullscreen.spec.whatwg.org/#iframe-fullscreen-flag
     iframe_fullscreen_flag: Cell<bool>,
-    /// The HTML::SandboxingFlagSet.
     /// https://html.spec.whatwg.org/multipage/browsers.html#iframe-sandboxing-flag-set
-    iframe_sandboxing_flag_set: Cell<u32>,
+    iframe_sandboxing_flag_set: Cell<SandboxingFlagSet>,
     /// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#iframe-pending-resource-timing-start-time
     pending_resource_timing_start_time: Cell<Option<f64>>,
     /// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#iframe-pending-resource-timing-url
@@ -133,10 +128,10 @@ pub(crate) fn post_connection_steps(main_thread: &mut MainThread<'_>, iframe: No
 
     // 2. If insertedNode has a sandbox attribute, then parse the sandboxing directive given the attribute's value and
     //    insertedNode's iframe sandboxing flag set.
-    let sandbox = attribute(as_element(main_thread, iframe), ak::fly_string_raw!("sandbox"))
-        .map(|sandbox| sandbox.to_utf16_string());
-    if let Some(sandbox) = sandbox {
-        parse_the_sandboxing_directive(main_thread, iframe, &sandbox);
+    if let Some(sandbox) = attribute(as_element(main_thread, iframe), ak::fly_string_raw!("sandbox")) {
+        iframe_core(&iframe)
+            .iframe_sandboxing_flag_set
+            .set(parse_a_sandboxing_directive(sandbox.units()));
     }
 
     // 3. Create a new child navigable for insertedNode.
@@ -207,13 +202,12 @@ pub(crate) fn attribute_change_steps(
 
     // 3. If localName is sandbox:
     if local_name == ak::fly_string_raw!("sandbox") {
-        let value =
-            attribute_in_no_namespace(as_element(main_thread, iframe), local_name).map(|value| value.to_utf16_string());
-        match value {
+        let iframe_sandboxing_flag_set = &iframe_core(&iframe).iframe_sandboxing_flag_set;
+        match attribute_in_no_namespace(as_element(main_thread, iframe), local_name) {
             // 1. If value is null, then empty element's iframe sandboxing flag set.
-            None => iframe_core(&iframe).iframe_sandboxing_flag_set.set(0),
+            None => iframe_sandboxing_flag_set.set(SandboxingFlagSet::default()),
             // 2. Otherwise, parse the sandboxing directive given value and element's iframe sandboxing flag set.
-            Some(value) => parse_the_sandboxing_directive(main_thread, iframe, &value),
+            Some(value) => iframe_sandboxing_flag_set.set(parse_a_sandboxing_directive(value.units())),
         }
     }
 
@@ -243,12 +237,6 @@ pub(crate) fn attribute_change_steps(
         report_container_state(main_thread, iframe);
         process_the_iframe_attributes(main_thread, iframe, InitialInsertion::No);
     }
-}
-
-fn parse_the_sandboxing_directive(_: &mut MainThread<'_>, iframe: NodeRef, sandbox: &ak::Utf16String) {
-    // SAFETY: The string is live.
-    let flags = unsafe { web_html_iframe_element_parse_sandboxing_directive(sandbox.raw_identity()) };
-    iframe_core(&iframe).iframe_sandboxing_flag_set.set(flags);
 }
 
 /// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#process-the-iframe-attributes
@@ -424,15 +412,10 @@ pub(super) fn set_pending_resource_timing_navigation_id(iframe: NodeRef, navigat
         .replace(Some(navigation_id));
 }
 
-/// The coarsened shared current time, given the relevant settings object of `iframe`.
-pub(super) fn coarsened_shared_current_time(_: &mut MainThread<'_>, iframe: NodeRef) -> f64 {
+/// https://html.spec.whatwg.org/multipage/webappapis.html#concept-settings-object-cross-origin-isolated-capability
+pub(super) fn cross_origin_isolated_capability(_: &mut MainThread<'_>, iframe: NodeRef) -> bool {
     // SAFETY: The element is live.
-    unsafe { web_html_iframe_element_coarsened_shared_current_time(iframe) }
-}
-
-pub(super) fn generate_a_navigation_id(_: &mut MainThread<'_>) -> ak::Utf16String {
-    // SAFETY: C++ passes a reference to the string to this.
-    unsafe { ak::Utf16String::from_raw_owned(web_html_iframe_element_generate_a_navigation_id()) }
+    unsafe { web_html_iframe_element_cross_origin_isolated_capability(iframe) }
 }
 
 /// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#iframe-load-event-steps
@@ -574,7 +557,7 @@ pub unsafe extern "C" fn rust_html_iframe_element_resume_lazy_loading(iframe: &N
 pub unsafe extern "C" fn rust_html_iframe_element_sandboxing_flag_set(iframe: &NodeCell) -> u32 {
     // SAFETY: Guaranteed by the caller.
     let (_, iframe) = unsafe { main_thread_and_node(iframe) };
-    iframe_core(&iframe).iframe_sandboxing_flag_set.get()
+    iframe_core(&iframe).iframe_sandboxing_flag_set.get().bits()
 }
 
 /// https://fullscreen.spec.whatwg.org/#iframe-fullscreen-flag

@@ -19,12 +19,14 @@ use std::collections::HashSet;
 
 use libgc_api::Trace;
 use liburl_rust::{BasicParseOptions, RustUrl, Url, basic_parse};
+use libwebcommon_rust::high_resolution_time::clocks::coarsened_shared_current_time;
 use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
 use super::event_loop::task::{TaskSource, queue_an_element_task};
 use super::presentational_hints::{attribute, attribute_in_no_namespace};
 use super::script::web_dom_document_schedule_html_parser_end_check;
 use super::{embed, iframe, object};
+use crate::crypto::crypto::generate_random_uuid;
 use crate::dom::bindings::{cell_of, main_thread_and_node as main_thread_and_node_of_call};
 use crate::dom::dispatch::{LOAD, fire_an_event};
 use crate::dom::element::as_element;
@@ -307,14 +309,15 @@ pub(super) fn navigate_an_iframe_or_frame(
         //         origin. A relative time here would be made relative twice and come out as a large negative value, so
         //         store the coarsened shared current time, as Fetch does for its own start time. See also:
         //         https://github.com/whatwg/fetch/issues/1812
-        let start_time = iframe::coarsened_shared_current_time(main_thread, container);
+        let start_time =
+            coarsened_shared_current_time(iframe::cross_origin_isolated_capability(main_thread, container));
         iframe::set_pending_resource_timing_start_time(container, start_time);
 
         // 2. Set element's pending resource-timing URL to url.
         iframe::set_pending_resource_timing_url(container, url.clone());
 
         // NB: The navigation's id tells the pending resource timing apart from a later navigation's.
-        let id = iframe::generate_a_navigation_id(main_thread);
+        let id = generate_random_uuid();
         iframe::set_pending_resource_timing_navigation_id(container, id.clone());
         navigation_id = Some(id);
     }
