@@ -225,11 +225,8 @@ pub(crate) fn open_style_adjustment_facts(
 }
 
 /// The construction facts that hang on the element itself or on where it stands.
-pub(crate) fn open_construction_facts(
-    main_thread: &mut MainThread<'_>,
-    element: NodeRef,
-    is_in_user_agent_shadow_tree: bool,
-) -> u32 {
+pub(crate) fn open_construction_facts(main_thread: &mut MainThread<'_>, element: NodeRef) -> u32 {
+    let is_in_user_agent_shadow_tree = element.root().is_user_agent_internal_shadow_root();
     let mut facts = 0;
     let mut set = |condition: bool, fact: u32| {
         if condition {
@@ -277,11 +274,6 @@ pub(crate) fn open_construction_facts(
         construction::IS_TEXT_INPUT_INNER_EDITOR,
     );
     facts
-}
-
-fn is_in_user_agent_shadow_tree(element: NodeRef) -> bool {
-    let root = element.root();
-    root.is_shadow_root() && root.is_user_agent_internal_shadow_root()
 }
 
 fn associated_pseudo_kind_plus_one(element: NodeRef) -> u8 {
@@ -341,8 +333,7 @@ pub(crate) fn record_element_facts(main_thread: &mut MainThread<'_>, element: No
         set_adjustment_facts(host, element, facts);
     }
     if which & ELEMENT_FACTS_CONSTRUCTION != 0 {
-        let facts =
-            kind.construction | open_construction_facts(main_thread, element, is_in_user_agent_shadow_tree(element));
+        let facts = kind.construction | open_construction_facts(main_thread, element);
         let node = element.style_node_id().expect("the element has an identity");
         host.engine_memo()
             .projection
