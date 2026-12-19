@@ -55,13 +55,13 @@ MediaEnvironmentSnapshot::MediaEnvironmentSnapshot(DOM::Document const& document
     m_length_resolution_context = to_ffi_length_resolution_context_with_container_bases(
         Length::ResolutionContext::for_document(document), all_container_relative_length_units_mask);
 
-    window->query_media_features(m_values.span());
+    m_features = window->media_feature_environment();
 }
 
 MediaEnvironmentSnapshot MediaEnvironmentSnapshot::of_a_page_with_scripting()
 {
     MediaEnvironmentSnapshot snapshot;
-    Parser::ValueParserFFI::MediaFeatureEnvironment environment {
+    snapshot.m_features = Parser::ValueParserFFI::MediaFeatureEnvironment {
         .inner_width = 800,
         .inner_height = 600,
         .screen_width = 800,
@@ -75,7 +75,6 @@ MediaEnvironmentSnapshot MediaEnvironmentSnapshot::of_a_page_with_scripting()
         .device_pixel_ratio = 1,
         .scripting_is_enabled = true,
     };
-    Parser::ValueParserFFI::rust_css_query_media_features(&environment, snapshot.m_values.data(), snapshot.m_values.size());
     return snapshot;
 }
 

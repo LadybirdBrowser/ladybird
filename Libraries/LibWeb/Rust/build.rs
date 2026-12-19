@@ -3562,8 +3562,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "FfiUtf16View".to_string(),
         "FfiQueryHandle".to_string(),
         "FfiMediaEnvironment".to_string(),
-        "FfiMediaFeatureValue".to_string(),
-        "FfiMediaFeatureValueKind".to_string(),
+        "MediaFeatureEnvironment".to_string(),
         "FfiSteadyViewport".to_string(),
         "ParseContext".to_string(),
     ];

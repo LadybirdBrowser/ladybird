@@ -1042,7 +1042,7 @@ mod tests {
 
         let evaluate = || {
             plain.with_document_media_state(&first, |state| {
-                plain.evaluate_media_queries(FfiMediaEnvironment::new(&[], None).borrow(), state, &mut |_, _| {})
+                plain.evaluate_media_queries(FfiMediaEnvironment::new(None, None).borrow(), state, &mut |_, _| {})
             })
         };
         set_media(&plain, "not all");
@@ -1064,7 +1064,7 @@ mod tests {
 
     #[test]
     fn media_cache_invalidation_reads_shared_rules_without_owners() {
-        let environment = FfiMediaEnvironment::new(&[], None);
+        let environment = FfiMediaEnvironment::new(None, None);
         for (text, reaches_cache) in [
             ("@media all { .target { color: red; } }", false),
             ("@media all { @keyframes motion { from { opacity: 0; } } }", true),
