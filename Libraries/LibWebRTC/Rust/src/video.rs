@@ -12,7 +12,6 @@ use bytes::Bytes;
 use webrtc::media::io::sample_builder::SampleBuilder;
 use webrtc::rtp::codecs::h264::H264Packet;
 use webrtc::rtp::codecs::vp8::Vp8Packet;
-use webrtc::rtp::codecs::vp9::Vp9Packet;
 use webrtc::rtp::packet::Packet;
 use webrtc::rtp::packetizer::Depacketizer;
 
@@ -155,9 +154,87 @@ impl H264Depacketizer {
     }
 }
 
+// https://datatracker.ietf.org/doc/html/rfc9628#section-4.2
+/// How long the payload descriptor at the start of a VP9 packet is, if the packet holds all of it.
+fn vp9_payload_descriptor_length(packet: &[u8]) -> Option<usize> {
+    let descriptor = *packet.first()?;
+    let has_picture_id = descriptor & 0x80 != 0;
+    let is_inter_picture_predicted = descriptor & 0x40 != 0;
+    let has_layer_indices = descriptor & 0x20 != 0;
+    // F "MUST also be set to zero and ignored by receivers" if I is.
+    let is_flexible_mode = has_picture_id && descriptor & 0x10 != 0;
+    let has_scalability_structure = descriptor & 0x02 != 0;
+    let mut length = 1;
+    if has_picture_id {
+        // M: whether the picture ID is 15 bits rather than 7.
+        length += if *packet.get(length)? & 0x80 != 0 { 2 } else { 1 };
+    }
+    if has_layer_indices {
+        // TL0PICIDX follows the layer indices in non-flexible mode.
+        length += if is_flexible_mode { 1 } else { 2 };
+    }
+    if is_flexible_mode && is_inter_picture_predicted {
+        // "P,F: | P_DIFF |N| up to 3 times", where N says whether another follows.
+        const MAXIMUM_REFERENCES: usize = 3;
+        for reference in 1..=MAXIMUM_REFERENCES {
+            let has_another = *packet.get(length)? & 0x01 != 0;
+            length += 1;
+            if !has_another {
+                break;
+            }
+            if reference == MAXIMUM_REFERENCES {
+                return None;
+            }
+        }
+    }
+    if has_scalability_structure {
+        // https://datatracker.ietf.org/doc/html/rfc9628#section-4.2.1
+        let structure = *packet.get(length)?;
+        length += 1;
+        let spatial_layers = usize::from(structure >> 5) + 1;
+        if structure & 0x10 != 0 {
+            // Each spatial layer's width and height, two octets each.
+            length += 4 * spatial_layers;
+        }
+        if structure & 0x08 != 0 {
+            let pictures = *packet.get(length)?;
+            length += 1;
+            for _ in 0..pictures {
+                // T, U, and R, the number of P_DIFF octets that follow.
+                let references = usize::from((*packet.get(length)? >> 2) & 0x03);
+                length += 1 + references;
+            }
+        }
+    }
+    (length <= packet.len()).then_some(length)
+}
+
+/// The VP9 depacketizer, which takes off each packet's payload descriptor.
+///
+/// NB: webrtc-rs's refuses a packet with three reference indices, which RFC 9628 allows, and keeps the reference
+///     indices of each packet it reads, so that it goes on to refuse every inter frame of flexible mode.
+#[derive(Default)]
+struct Vp9Depacketizer;
+
+impl Depacketizer for Vp9Depacketizer {
+    fn depacketize(&mut self, packet: &Bytes) -> Result<Bytes, webrtc::rtp::Error> {
+        let length = vp9_payload_descriptor_length(packet).ok_or(webrtc::rtp::Error::ErrShortPacket)?;
+        Ok(packet.slice(length..))
+    }
+
+    // B: the start of a frame.
+    fn is_partition_head(&self, payload: &Bytes) -> bool {
+        payload.first().is_some_and(|descriptor| descriptor & 0x08 != 0)
+    }
+
+    fn is_partition_tail(&self, marker: bool, _: &Bytes) -> bool {
+        marker
+    }
+}
+
 enum AnyDepacketizer {
     Vp8(Vp8Packet),
-    Vp9(Vp9Packet),
+    Vp9(Vp9Depacketizer),
     H264(H264Depacketizer),
 }
 
@@ -286,7 +363,7 @@ impl FrameAssembler {
     pub fn new(codec: VideoCodec) -> Self {
         let depacketizer = match codec {
             VideoCodec::Vp8 => AnyDepacketizer::Vp8(Vp8Packet::default()),
-            VideoCodec::Vp9 => AnyDepacketizer::Vp9(Vp9Packet::default()),
+            VideoCodec::Vp9 => AnyDepacketizer::Vp9(Vp9Depacketizer),
             VideoCodec::H264 => AnyDepacketizer::H264(H264Depacketizer::default()),
         };
         Self {
@@ -442,6 +519,79 @@ mod tests {
         let descriptor = 0x08 | 0x04 | if is_key_frame { 0x00 } else { 0x40 };
         packet.payload = Bytes::from(vec![descriptor, first_byte, 0xaa, 0xbb]);
         packet
+    }
+
+    /// A packet in flexible mode, as Chrome sends VP9: with a picture ID, layer indices, and for an inter frame its
+    /// reference indices (RFC 9628, section 4.2).
+    fn vp9_flexible_mode_packet(sequence_number: u16, timestamp: u32, picture_id: u8, references: u8) -> Packet {
+        let is_key_frame = references == 0;
+        let inter = if is_key_frame { 0x00 } else { 0x40 };
+        let mut payload = vec![0x80 | inter | 0x20 | 0x10 | 0x08 | 0x04, picture_id & 0x7f, 0x10];
+        for reference in 1..=references {
+            let has_another = u8::from(reference < references);
+            payload.push((reference << 1) | has_another);
+        }
+        payload.push(if is_key_frame { 0x82 } else { 0x86 });
+        Packet {
+            header: webrtc::rtp::header::Header {
+                sequence_number,
+                timestamp,
+                marker: true,
+                ..Default::default()
+            },
+            payload: Bytes::from(payload),
+        }
+    }
+
+    #[test]
+    fn vp9_inter_frames_in_flexible_mode_keep_coming_out() {
+        let mut assembler = FrameAssembler::new(VideoCodec::Vp9);
+        let packets = (0..11u16)
+            .map(|frame| vp9_flexible_mode_packet(frame, u32::from(frame) * 3000, frame as u8, u8::from(frame != 0)))
+            .collect();
+        let frames = push_all(&mut assembler, packets);
+        // The last frame stays in the builder until a later packet shows it is complete.
+        assert!(frames.len() >= 10, "only {} frames came out", frames.len());
+        assert!(frames[0].is_key_frame);
+        assert!(frames[1..].iter().all(|frame| !frame.is_key_frame));
+    }
+
+    #[test]
+    fn vp9_frames_with_up_to_three_references_come_out_whole() {
+        let mut assembler = FrameAssembler::new(VideoCodec::Vp9);
+        let packets = (0..8u16)
+            .map(|frame| {
+                let references = if frame == 0 { 0 } else { (frame % 3) as u8 + 1 };
+                vp9_flexible_mode_packet(frame, u32::from(frame) * 3000, frame as u8, references)
+            })
+            .collect();
+        let frames = push_all(&mut assembler, packets);
+        assert_eq!(frames.len(), 7);
+        // The descriptor is gone, and the frame's own bytes are left.
+        assert!(frames.iter().all(|frame| frame.data.len() == 1));
+    }
+
+    #[test]
+    fn vp9_payload_descriptors_are_measured() {
+        // Non-flexible mode, with a 15-bit picture ID, layer indices and TL0PICIDX.
+        assert_eq!(
+            vp9_payload_descriptor_length(&[0xa8, 0x81, 0x02, 0x00, 0x07, 0xff]),
+            Some(5)
+        );
+        // A scalability structure for two spatial layers with their resolutions, and a picture group of two whose
+        // second picture has a reference.
+        let structure = [0x0a, 0x38, 1, 0x40, 0, 0xb4, 2, 0x80, 1, 0x68, 2, 0x00, 0x24, 1, 0xaa];
+        assert_eq!(vp9_payload_descriptor_length(&structure), Some(structure.len() - 1));
+        // F means nothing without I, so this has layer indices and a TL0PICIDX, and no reference indices.
+        assert_eq!(vp9_payload_descriptor_length(&[0x78, 0x00, 0x07, 0xff]), Some(3));
+        // Four reference indices is one more than there may be.
+        assert_eq!(
+            vp9_payload_descriptor_length(&[0xd0, 0x01, 0x03, 0x05, 0x07, 0x08, 0xaa]),
+            None
+        );
+        // A descriptor that is cut short.
+        assert_eq!(vp9_payload_descriptor_length(&[0xd0, 0x01, 0x03]), None);
+        assert_eq!(vp9_payload_descriptor_length(&[0x8a, 0x80]), None);
     }
 
     #[test]
