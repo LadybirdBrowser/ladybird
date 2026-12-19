@@ -11,6 +11,7 @@ if (LINUX)
     )
 elseif (WIN32)
     list(APPEND SOURCES
+        ComCallersWindows.cpp
         LaunchWindows.cpp
         PathMarksWindows.cpp
         ReadablePathsWindows.cpp
@@ -26,5 +27,6 @@ target_link_libraries(LibSandbox PRIVATE LibCore)
 if (WIN32)
     # What a new process is passed is only reachable through what ntdll exports.
     target_link_libraries(LibSandbox PRIVATE ntdll.dll)
-    ladybird_delay_load(LibSandbox user32.dll)
+    # Only Hub says who may call its COM objects, and ole32.dll would attach every helper to the window system.
+    ladybird_delay_load(LibSandbox ole32.dll user32.dll)
 endif()
