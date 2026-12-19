@@ -1,0 +1,31 @@
+<!doctype html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/shared-background-image-layer-changes-ref.html">
+<style>
+    div {
+        width: 100px;
+        height: 50px;
+        background: url("../data/smiley.png") no-repeat;
+    }
+    .layers {
+        background-image: none, url("../data/smiley.png"), url("../data/smiley.png");
+        background-position: center, left, right;
+        cursor: url("../data/smiley.png"), auto;
+        list-style-image: url("../data/smiley.png");
+    }
+</style>
+<div id="first"></div>
+<div id="second" class="layers"></div>
+<script>
+    window.addEventListener("load", () => {
+        requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+                document.getElementById("first").className = "layers";
+                document.getElementById("second").className = "";
+                requestAnimationFrame(() => {
+                    document.documentElement.classList.remove("reftest-wait");
+                });
+            });
+        });
+    });
+</script>
