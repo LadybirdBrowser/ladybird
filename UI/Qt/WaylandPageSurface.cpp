@@ -6,6 +6,7 @@
 
 #include <AK/Debug.h>
 #include <AK/Format.h>
+#include <AK/NeverDestroyed.h>
 #include <LibGfx/SharedImageBuffer.h>
 #include <UI/Qt/WaylandPageSurface.h>
 #include <UI/Qt/WaylandRegistry.h>
@@ -429,9 +430,11 @@ Optional<QRect> WaylandPageSurface::surface_rect(QWindow const& parent, QPoint l
         return {};
     auto screen_ratio = screen->devicePixelRatio();
     if (screen != m_screen || screen_ratio != m_screen_device_pixel_ratio) {
-        auto registry = WaylandRegistry::create();
-        if (!registry)
+        auto* application = wayland_application();
+        auto* display = application ? application->display() : nullptr;
+        if (!display)
             return {};
+        static NeverDestroyed<WaylandRegistry> registry(display, WaylandRegistry::BindOutputs::Yes);
         auto output_scale = registry->output_scale(screen->name());
         if (!output_scale.has_value())
             return {};
