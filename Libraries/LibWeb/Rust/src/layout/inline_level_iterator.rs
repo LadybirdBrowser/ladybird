@@ -711,20 +711,10 @@ impl Item {
         start: usize,
     ) -> impl Iterator<Item = usize> + 'a {
         let end = self.offset_in_node + self.length_in_node;
-        let item_index = self.prepared_item_index;
-        let wraps = if self.type_ == ItemType::Text && self.prepared_item(prepared).has(PreparedItem::SOFT_WRAPS) {
-            let first = prepared
-                .soft_wraps
-                .partition_point(|(index, offset)| (*index, *offset as usize) <= (item_index, start));
-            &prepared.soft_wraps[first..]
-        } else {
-            &[]
-        };
-        wraps
-            .iter()
-            .take_while(move |(index, _)| *index == item_index)
-            .map(|(_, offset)| *offset as usize)
-            .filter(move |offset| *offset > start && *offset < end)
+        (self.type_ == ItemType::Text)
+            .then(|| prepared.soft_wrap_offsets(self.prepared_item_index as usize, start..end))
+            .into_iter()
+            .flatten()
     }
 
     #[inline]
@@ -777,7 +767,7 @@ impl Item {
         self.soft_wrap_offsets(prepared)
             .chain(std::iter::once(start + self.length_in_node))
             .map(|end| {
-                let mut width = self.soft_wrap_segment_width(prepared, text, start..end, letter_spacing, word_spacing);
+                let mut width = prepared.soft_wrap_segment_width(item, text, start..end, letter_spacing, word_spacing);
                 // NB: A segment that ends in a soft hyphen ends its line in a hyphen, unless it ends the item and no break
                 //     follows the item.
                 if hyphenates
@@ -808,54 +798,14 @@ impl Item {
         prepared: &PreparedInlineContent,
         style: StyleValues<'_>,
     ) -> Option<(usize, CssPixels)> {
-        let end = self.soft_wrap_offsets(prepared).next()?;
-        let text_content = context.pass.text_content(self.node);
-        // We keep short Latin words together even when their letters shape independently.
-        // If a single letter makes up both the prefix and the first glyph, its advance
-        // is the width we'd get shaping the prefix alone.
-        let item = self.prepared_item(prepared);
-        if end == self.offset_in_node + 1
-            && self.offset_in_node == item.offset_in_node()
-            && item.text_type() == line_box_fragment::GLYPH_TEXT_TYPE_LTR
-            && !item.has(PreparedItem::TAB_STOP | PreparedItem::UPRIGHT)
-            && !item.shape().requires_context_for_breaks()
-            && style.letter_spacing() == CssPixels::default()
-            && let Ok(letter) = u8::try_from(text_content.text[self.offset_in_node])
-            && letter.is_ascii_alphabetic()
-            && let [first, next, ..] = &item.shape().glyphs()[..]
-            && first.length_in_code_units() == 1
-            && next.length_in_code_units() != 0
-        {
-            return Some((end, CssPixels::nearest_value_for_f32(first.advance)));
+        if self.type_ != ItemType::Text {
+            return None;
         }
-        let width = self.soft_wrap_segment_width(
-            prepared,
-            &text_content.text,
-            self.offset_in_node..end,
-            style.letter_spacing().to_double() as f32,
-            style.word_spacing().to_double() as f32,
-        );
-        Some((end, CssPixels::nearest_value_for_f32(width)))
-    }
-
-    fn soft_wrap_segment_width(
-        &self,
-        prepared: &PreparedInlineContent,
-        text: &[u16],
-        range: std::ops::Range<usize>,
-        letter_spacing: f32,
-        word_spacing: f32,
-    ) -> f32 {
-        let item = self.prepared_item(prepared);
-        libgfx_rust::text_layout::shaped_text_width(
-            prepared.font_of(item),
-            &text[range.clone()],
-            libgfx_rust::text_layout::TextType::try_from(item.text_type()).expect("invalid Gfx::GlyphRun::TextType"),
-            letter_spacing,
-            word_spacing,
-            text_chunker::joining_context(text, range),
-            item.has(PreparedItem::UPRIGHT),
-            prepared.language_of(item),
+        prepared.first_soft_wrap_with_width(
+            context,
+            style,
+            self.prepared_item_index as usize,
+            self.offset_in_node..self.offset_in_node + self.length_in_node,
         )
     }
 

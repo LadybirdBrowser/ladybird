@@ -323,6 +323,88 @@ impl PreparedInlineContent {
         self.tab_stops.get(index)
     }
 
+    pub(super) fn soft_wrap_offsets(
+        &self,
+        item_index: usize,
+        range: std::ops::Range<usize>,
+    ) -> impl Iterator<Item = usize> + '_ {
+        let start = range.start;
+        let end = range.end;
+        let wraps = if self.items[item_index].has(PreparedItem::SOFT_WRAPS) {
+            let first = self
+                .soft_wraps
+                .partition_point(|(index, offset)| (*index as usize, *offset as usize) <= (item_index, start));
+            &self.soft_wraps[first..]
+        } else {
+            &[]
+        };
+        wraps
+            .iter()
+            .take_while(move |(index, _)| *index as usize == item_index)
+            .map(|(_, offset)| *offset as usize)
+            .filter(move |offset| *offset > start && *offset < end)
+    }
+
+    /// The first break in this item and the width of the prefix if we break there. Shaping
+    /// the prefix alone can make it wider than the whole word.
+    pub(super) fn first_soft_wrap_with_width(
+        &self,
+        context: &inline_formatting_context::InlineFormattingContext<'_>,
+        style: StyleValues<'_>,
+        item_index: usize,
+        range: std::ops::Range<usize>,
+    ) -> Option<(usize, CssPixels)> {
+        let start = range.start;
+        let end = self.soft_wrap_offsets(item_index, range).next()?;
+        let item = &self.items[item_index];
+        let text_content = context.pass.text_content(item.node());
+        // We keep short Latin words together even when their letters shape independently.
+        // If a single letter makes up both the prefix and the first glyph, its advance
+        // is the width we'd get shaping the prefix alone.
+        if end == start + 1
+            && start == item.offset_in_node()
+            && item.text_type() == line_box_fragment::GLYPH_TEXT_TYPE_LTR
+            && !item.has(PreparedItem::TAB_STOP | PreparedItem::UPRIGHT)
+            && !item.shape().requires_context_for_breaks()
+            && style.letter_spacing() == CssPixels::default()
+            && let Ok(letter) = u8::try_from(text_content.text[start])
+            && letter.is_ascii_alphabetic()
+            && let [first, next, ..] = &item.shape().glyphs()[..]
+            && first.length_in_code_units() == 1
+            && next.length_in_code_units() != 0
+        {
+            return Some((end, CssPixels::nearest_value_for_f32(first.advance)));
+        }
+        let width = self.soft_wrap_segment_width(
+            item,
+            &text_content.text,
+            start..end,
+            style.letter_spacing().to_double() as f32,
+            style.word_spacing().to_double() as f32,
+        );
+        Some((end, CssPixels::nearest_value_for_f32(width)))
+    }
+
+    pub(super) fn soft_wrap_segment_width(
+        &self,
+        item: &PreparedItem,
+        text: &[u16],
+        range: std::ops::Range<usize>,
+        letter_spacing: f32,
+        word_spacing: f32,
+    ) -> f32 {
+        libgfx_rust::text_layout::shaped_text_width(
+            self.font_of(item),
+            &text[range.clone()],
+            libgfx_rust::text_layout::TextType::try_from(item.text_type()).expect("invalid Gfx::GlyphRun::TextType"),
+            letter_spacing,
+            word_spacing,
+            text_chunker::joining_context(text, range),
+            item.has(PreparedItem::UPRIGHT),
+            self.language_of(item),
+        )
+    }
+
     /// The glyphs of one of this content's text items before any line breaks split it.
     pub(super) fn glyph_run<'a>(&'a self, item: &'a PreparedItem) -> line_box_fragment::ItemGlyphRun<'a> {
         let shape = item.shape();
