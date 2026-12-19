@@ -1,0 +1,24 @@
+Ladybird denies speech input without requesting microphone access.
+Headless Chrome 159.0.8154.108 also fired a trusted error event with
+the code “not-allowed”, then end, for both constructor names. Calling
+stop() or abort() immediately produced only end. Blink dispatches
+the two events in SpeechRecognition::ErrorOccurred() and Ended().
+
+Ladybird and Chrome both throw InvalidStateError on a second start()
+before the task runs, and on start() in a detached frame. Blink
+checks started_ in SpeechRecognition::CheckAvailabilityAndStart(),
+and clears it in Ended(). Chrome rejected a restart in onerror.
+Ladybird follows step 2 of the start session algorithm, which allows
+a restart once either error or end has fired.
+
+WebKit 26.5 exposed only webkitSpeechRecognition. It fired start,
+audiostart, result and end. An immediate stop or abort omitted the
+result. SpeechRecognition::startRecognition() rejects a second
+start, and didError() and didEnd() queue events separately. In a
+separate probe, a detached frame threw UnknownError and the active
+session timed out without an error to restart from.
+
+Firefox 151.0 exposed neither constructor name. In Gecko’s source,
+SpeechRecognition::StartImpl() checks the document and mStarted.
+DispatchErrorAndEnd() dispatches the error, then posts the end of
+the session if recognition had started.
