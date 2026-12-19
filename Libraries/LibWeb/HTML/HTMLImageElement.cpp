@@ -21,7 +21,6 @@
 #include <LibWeb/DOM/DocumentObserver.h>
 #include <LibWeb/DOM/ElementFactory.h>
 #include <LibWeb/DOM/Event.h>
-#include <LibWeb/DOM/IDLEventListener.h>
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/DOMURL/DOMURL.h>
@@ -213,7 +212,7 @@ void HTMLImageElement::set_resource_from_navigation_response(GC::Ref<SharedResou
         if (auto mouse = UIEvents::mouse_event_attributes(*event); mouse.has_value())
             image.toggle_image_document_zoom(mouse->offset_x, mouse->offset_y);
     }));
-    add_event_listener(UIEvents::EventNames::click, DOM::IDLEventListener::create(callback), {});
+    add_event_listener(UIEvents::EventNames::click, callback, {});
 }
 
 double HTMLImageElement::image_document_zoom_factor() const
