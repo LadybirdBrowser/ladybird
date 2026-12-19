@@ -110,6 +110,15 @@ impl VideoFrameStorage {
     }
 }
 
+impl std::fmt::Debug for VideoFrameStorage {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("VideoFrameStorage")
+            .field("sender_id", &self.sender_id)
+            .finish_non_exhaustive()
+    }
+}
+
 impl Drop for VideoFrameStorage {
     fn drop(&mut self) {
         if let Some(on_release) = self.on_release.take() {

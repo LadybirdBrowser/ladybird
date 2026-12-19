@@ -6,6 +6,7 @@
 
 use crate::decoders::raw_yuv::RawYUVFormat;
 use ak::time::Duration;
+use libcore_rust::anonymous_buffer::AnonymousBuffer;
 use libmedia_rust::codec_id::CodecID;
 use libmedia_rust::codec_parameters::ParsedCodec;
 use libmedia_rust::coded_frame::CodedFrame;
@@ -15,6 +16,7 @@ use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderEr
 use libmedia_rust::video_decoder::{DecodeCompletedCallback, DecodeIntent, StorageFreedCallback, VideoDecoder};
 use libmedia_rust::video_frame::VideoFrame;
 use libmedia_rust::video_frame_metadata::frame_plane_layout;
+use libmedia_rust::video_frame_pool::VideoFrameStorage;
 use std::collections::VecDeque;
 use std::sync::Arc;
 
@@ -29,9 +31,18 @@ struct PendingFrame {
     duration: Duration,
     format: RawYUVFormat,
     data: Box<[u8]>,
+    picture_storage: Option<Arc<VideoFrameStorage>>,
 }
 
-// Hands out raw YUV frames as they are, copied into frame buffers.
+// The bytes that a storage's buffer holds, which are none for a surface.
+fn buffer_size_of(storage: &VideoFrameStorage) -> u64 {
+    match storage.pixel_mapping() {
+        Some(mapping) => mapping.len() as u64,
+        None => storage.pixel_buffer().map_or(0, AnonymousBuffer::size),
+    }
+}
+
+// Hands out raw YUV frames as they are, copied into frame buffers unless they are in one already.
 pub struct RawYUVVideoDecoder {
     format: RawYUVFormat,
     frame_pool: VideoFramePool,
@@ -115,15 +126,25 @@ impl VideoDecoder for RawYUVVideoDecoder {
             self.format.subsampling,
             false
         ));
-        if !coded_frame.data().is_empty() && coded_frame.data().len() != layout.total_byte_count {
-            return Err(DecoderError::corrupted("Raw YUV frame is not the size of its planes"));
+        // A picture that is in a frame's storage already is handed out as it is.
+        let picture_storage = coded_frame.picture_storage().cloned();
+        let mut data = Box::default();
+        if let Some(picture_storage) = &picture_storage {
+            if buffer_size_of(picture_storage) < layout.total_byte_count as u64 {
+                return Err(DecoderError::corrupted("Raw YUV picture does not fit its storage"));
+            }
+        } else {
+            if !coded_frame.data().is_empty() && coded_frame.data().len() != layout.total_byte_count {
+                return Err(DecoderError::corrupted("Raw YUV frame is not the size of its planes"));
+            }
+            data = try_copy_bytes(coded_frame.data())?;
         }
-        let data = try_copy_bytes(coded_frame.data())?;
         self.pending_frames.push_back(PendingFrame {
             timestamp: coded_frame.presentation_timestamp(),
             duration: coded_frame.duration(),
             format: self.format,
             data,
+            picture_storage,
         });
         Ok(())
     }
@@ -150,37 +171,43 @@ impl VideoDecoder for RawYUVVideoDecoder {
             ));
         };
 
-        let layout = libmedia_rust::decoder_try_alloc!(frame_plane_layout(
-            pending.format.size,
-            pending.format.bit_depth,
-            pending.format.subsampling,
-            false
-        ));
-        // Only a slot that is held now can be freed to let a later acquire succeed.
-        let any_slot_was_held = self.frame_pool.held_slot_count() > 0;
-        let Some(mut acquired_slot) = self.frame_pool.try_acquire(layout.total_byte_count) else {
-            if !any_slot_was_held {
-                return Err(DecoderError::with_description(
-                    DecoderErrorCategory::Memory,
-                    "Could not allocate a video frame slot",
+        let storage = match &pending.picture_storage {
+            Some(picture_storage) => picture_storage.clone(),
+            None => {
+                let layout = libmedia_rust::decoder_try_alloc!(frame_plane_layout(
+                    pending.format.size,
+                    pending.format.bit_depth,
+                    pending.format.subsampling,
+                    false
                 ));
-            }
-            return Err(DecoderError::with_description(
-                DecoderErrorCategory::TryAgain,
-                "Every video frame slot is held elsewhere",
-            ));
-        };
+                // Only a slot that is held now can be freed to let a later acquire succeed.
+                let any_slot_was_held = self.frame_pool.held_slot_count() > 0;
+                let Some(mut acquired_slot) = self.frame_pool.try_acquire(layout.total_byte_count) else {
+                    if !any_slot_was_held {
+                        return Err(DecoderError::with_description(
+                            DecoderErrorCategory::Memory,
+                            "Could not allocate a video frame slot",
+                        ));
+                    }
+                    return Err(DecoderError::with_description(
+                        DecoderErrorCategory::TryAgain,
+                        "Every video frame slot is held elsewhere",
+                    ));
+                };
 
-        if pending.data.is_empty() {
-            // SAFETY: The slot's bytes are mapped for writing for as long as the slot is held.
-            unsafe {
-                pending
-                    .format
-                    .fill_with_black(acquired_slot.as_mut_ptr(), acquired_slot.size());
+                if pending.data.is_empty() {
+                    // SAFETY: The slot's bytes are mapped for writing for as long as the slot is held.
+                    unsafe {
+                        pending
+                            .format
+                            .fill_with_black(acquired_slot.as_mut_ptr(), acquired_slot.size());
+                    }
+                } else {
+                    acquired_slot.copy_from(0, &pending.data);
+                }
+                acquired_slot.into_storage()
             }
-        } else {
-            acquired_slot.copy_from(0, &pending.data);
-        }
+        };
 
         let mut color_metadata = ColorMetadata {
             cicp: pending.format.cicp,
@@ -194,7 +221,7 @@ impl VideoDecoder for RawYUVVideoDecoder {
             pending.format.bit_depth,
             pending.format.subsampling,
             color_metadata,
-            acquired_slot.into_storage(),
+            storage,
             None,
         ));
         self.pending_frames.pop_front();

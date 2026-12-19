@@ -7,7 +7,16 @@
 
 use crate::codec_id::CodecID;
 use crate::frame_flags::{FrameFlags, has_flag};
+use crate::video_frame_pool::VideoFrameStorage;
 use ak::time::Duration;
+use std::sync::Arc;
+
+// A frame holds either its bytes or, for a picture that is in a frame's storage already, that storage.
+#[derive(Clone, Debug)]
+enum FrameData {
+    Bytes(Box<[u8]>),
+    Picture(Arc<VideoFrameStorage>),
+}
 
 #[derive(Clone, Debug)]
 pub struct CodedFrame {
@@ -20,7 +29,7 @@ pub struct CodedFrame {
     duration: Duration,
     leading_discard: Duration,
     trailing_discard: Duration,
-    data: Box<[u8]>,
+    data: FrameData,
     new_codec_configuration: Option<Box<[u8]>>,
     alpha_data: Option<Box<[u8]>>,
 }
@@ -44,7 +53,7 @@ impl CodedFrame {
             duration,
             leading_discard: Duration::zero(),
             trailing_discard: Duration::zero(),
-            data,
+            data: FrameData::Bytes(data),
             new_codec_configuration,
             alpha_data: None,
         }
@@ -145,8 +154,12 @@ impl CodedFrame {
         has_flag(self.flags, FrameFlags::Keyframe)
     }
 
+    // A frame whose picture is in a frame's storage has no bytes.
     pub fn data(&self) -> &[u8] {
-        &self.data
+        match &self.data {
+            FrameData::Bytes(bytes) => bytes,
+            FrameData::Picture(_) => &[],
+        }
     }
 
     pub fn new_codec_configuration(&self) -> Option<&[u8]> {
@@ -155,6 +168,19 @@ impl CodedFrame {
 
     pub fn set_new_codec_configuration(&mut self, new_codec_configuration: Box<[u8]>) {
         self.new_codec_configuration = Some(new_codec_configuration);
+    }
+
+    // A picture that is already in a frame's storage, for a decoder to hand out as it is.
+    pub fn picture_storage(&self) -> Option<&Arc<VideoFrameStorage>> {
+        match &self.data {
+            FrameData::Bytes(_) => None,
+            FrameData::Picture(picture_storage) => Some(picture_storage),
+        }
+    }
+
+    // The picture takes the place of the frame's bytes.
+    pub fn set_picture_storage(&mut self, picture_storage: Arc<VideoFrameStorage>) {
+        self.data = FrameData::Picture(picture_storage);
     }
 }
 
