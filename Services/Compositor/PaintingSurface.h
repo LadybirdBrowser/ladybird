@@ -71,6 +71,7 @@ public:
     static NonnullRefPtr<PaintingSurface> wrap_bitmap(Bitmap&, TextAntialiasing = TextAntialiasing::Grayscale);
 
 #ifdef AK_OS_MACOS
+    static NonnullRefPtr<PaintingSurface> wrap_iosurface_bitmap(SharedImageBuffer const&, TextAntialiasing = TextAntialiasing::Grayscale);
     static ErrorOr<NonnullRefPtr<PaintingSurface>> create_from_shared_image_buffer(SharedImageBuffer&, NonnullRefPtr<SkiaBackendContext>, Origin = Origin::TopLeft);
 #endif
 

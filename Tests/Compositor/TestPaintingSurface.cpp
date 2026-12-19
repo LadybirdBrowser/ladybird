@@ -10,6 +10,11 @@
 #include <LibGfx/Bitmap.h>
 #include <LibTest/TestCase.h>
 
+#ifdef AK_OS_MACOS
+#    include <Compositor/BackingStoreFactory.h>
+#    include <IOSurface/IOSurface.h>
+#endif
+
 #if !defined(AK_OS_WINDOWS)
 #    include <LibCore/Environment.h>
 #    include <LibCore/System.h>
@@ -38,6 +43,33 @@ static int count_red_pixels(Gfx::Bitmap const& bitmap, Gfx::IntRect const& rect)
     }
     return count;
 }
+
+#ifdef AK_OS_MACOS
+TEST_CASE(cpu_backing_store_publishes_each_repaint_before_frame_completion)
+{
+    auto store = TRY_OR_FAIL(Compositor::create_backing_store(Compositor::RustFFI::StoreKind::SharedBitmap, { 64, 64 }, nullptr));
+    auto viewer = TRY_OR_FAIL(Gfx::SharedImageBuffer::import_from_shared_image(store.shared_image.release_value()));
+    auto const& handle = viewer.iosurface_handle();
+    auto surface = static_cast<IOSurfaceRef>(handle.core_foundation_pointer());
+    auto seed = IOSurfaceGetSeed(surface);
+
+    auto check_frame = [&](u32 expected_seed, Gfx::Color color) {
+        EXPECT_EQ(IOSurfaceGetSeed(surface), expected_seed);
+        VERIFY(handle.lock_read_only());
+        EXPECT_EQ(viewer.bitmap()->get_pixel(32, 32), color);
+        handle.unlock_read_only();
+    };
+
+    store.surface->canvas().clear(SK_ColorWHITE);
+    store.surface->canvas().clear(SK_ColorRED);
+    store.surface->flush_and_submit_async([&] {
+        check_frame(seed + 1, Gfx::Color::Red);
+        store.surface->canvas().clear(SK_ColorBLUE);
+        store.surface->flush_and_submit();
+    });
+    check_frame(seed + 2, Gfx::Color::Blue);
+}
+#endif
 
 TEST_CASE(stroke_then_blend_layer_on_gpu_surface)
 {
