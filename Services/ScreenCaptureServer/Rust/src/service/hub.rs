@@ -18,7 +18,7 @@ use crate::ipc_types::{
 };
 use libipc_rust::TransportHandle;
 use libipc_rust::transport::Transport;
-use libipc_rust::wire::Misbehavior;
+use libipc_rust::wire::{File, Misbehavior};
 use libmedia_rust::limits::video_frame_exceeds_limits;
 use std::rc::Rc;
 
@@ -55,12 +55,17 @@ impl Service {
         )
     }
 
-    fn use_chosen_source(&self, session_id: u64, source: &ChosenSource) -> Result<(), Misbehavior> {
+    fn use_chosen_source(
+        &self,
+        session_id: u64,
+        source: &ChosenSource,
+        platform_file: Option<File>,
+    ) -> Result<(), Misbehavior> {
         self.start_session(
             session_id,
             "use_chosen_source: the session id was used before",
             |backend, completion| {
-                completion(backend.use_chosen_source(source));
+                completion(backend.use_chosen_source(source, platform_file));
                 Box::new(CompletedSelection)
             },
         )
@@ -177,7 +182,8 @@ impl screen_capture_server_control::Handler for HubMessages {
     }
 
     fn use_chosen_source(&mut self, message: messages::UseChosenSource) -> Result<(), Misbehavior> {
-        self.0.use_chosen_source(message.session_id, &message.source)
+        self.0
+            .use_chosen_source(message.session_id, &message.source, message.platform_file)
     }
 
     fn cancel_selection(&mut self, message: messages::CancelSelection) -> Result<(), Misbehavior> {

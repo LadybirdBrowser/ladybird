@@ -26,6 +26,7 @@
 #include <LibGfx/SharedImage.h>
 #include <LibHTTP/Header.h>
 #include <LibIPC/ConnectionToServer.h>
+#include <LibIPC/File.h>
 #include <LibIPC/Transport.h>
 #include <LibMediaClient/MediaServerControllerClient.h>
 #include <LibRequests/CacheState.h>
@@ -248,8 +249,9 @@ public:
     ScreenCaptureServerControlClient* screen_capture_server() const { return m_screen_capture_server_client.ptr(); }
     // Launches the server if the process has none, and has it ask the user to select a source for the session.
     ErrorOr<void> start_display_capture_selection(u64 session_id, ScreenCapture::SelectionOptions);
-    // Launches the server if the process has none, and hands it the source that the user chose for the session.
-    ErrorOr<void> use_chosen_display_capture_source(u64 session_id, ScreenCapture::ChosenSource);
+    // Launches the server if the process has none, and hands it the source that the user chose for the session, along
+    // with the file that the server needs to capture it, if it needs one.
+    ErrorOr<void> use_chosen_display_capture_source(u64 session_id, ScreenCapture::ChosenSource, Optional<IPC::File> platform_file);
     // Forgets a server whose connection closed before its end was heard of, so that the next selection launches another.
     void forget_screen_capture_server_if_it_is_gone();
     // Launches the server if the process has none, for a test to script its synthetic sources.

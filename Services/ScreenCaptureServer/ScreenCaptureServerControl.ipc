@@ -1,3 +1,4 @@
+#include <LibIPC/File.h>
 #include <LibIPC/TransportHandle.h>
 #include <LibScreenCapture/ScreenCaptureTypes.h>
 
@@ -10,8 +11,10 @@ endpoint ScreenCaptureServerControl
     // selection_failed.
     start_selection(u64 session_id, ScreenCapture::SelectionOptions options) =|
     // Starts a session as start_selection does, of a source that the user chose elsewhere rather than one that the server
-    // has the user select, and is answered the same way.
-    use_chosen_source(u64 session_id, ScreenCapture::ChosenSource source) =|
+    // has the user select, and is answered the same way. The file is what else the platform's backend needs to capture
+    // the source and cannot be handed in the payload, if anything, such as the connection to PipeWire that the desktop
+    // opened for the source on Linux.
+    use_chosen_source(u64 session_id, ScreenCapture::ChosenSource source, Optional<IPC::File> platform_file) =|
     // A pending selection is answered with selection_failed, as cancelled by Hub, once the user is no longer asked:
     // nothing takes a picker of the system down, so that is when the user answers it. A selection that was answered
     // already is left as it is.

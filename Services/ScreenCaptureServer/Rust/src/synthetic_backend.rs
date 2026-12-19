@@ -16,6 +16,7 @@ use crate::backend::{
 use crate::frame_rate::frame_interval;
 use crate::scaling::scaled_frame_size;
 use ak::time::MonotonicTime;
+use libipc_rust::wire::File;
 use libmedia_rust::gfx::Size;
 use libmedia_rust::picture_feed::frame_storage::{FrameStorage, WeakFrameStorage};
 use std::any::Any;
@@ -183,7 +184,7 @@ impl Backend for SyntheticBackend {
     }
 
     // NB: The payload names a source of the platform, of which there is none here.
-    fn use_chosen_source(&mut self, source: &ChosenSource) -> SelectionResult {
+    fn use_chosen_source(&mut self, source: &ChosenSource, _: Option<File>) -> SelectionResult {
         let label = String::from_utf8_lossy(source.label.as_bytes()).into_owned();
         Ok(self.selected(source.kind, label))
     }
