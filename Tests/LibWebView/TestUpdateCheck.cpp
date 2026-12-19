@@ -185,6 +185,21 @@ TEST_CASE(a_windows_installation_takes_the_newest_windows_download_of_its_archit
     EXPECT(!newest_for(linux_system(InstallMethod::Windows, Architecture::Other)).has_value());
 }
 
+TEST_CASE(a_check_result_follows_from_the_newest_release_for_the_system)
+{
+    using Kind = WebView::UpdateCheckResult::Kind;
+    WebView::AvailableUpdate newest { .version = "2026.46.10"_string, .release_notes = {}, .install_method = InstallMethod::Windows };
+
+    auto result = WebView::update_check_result_for(newest, "2026.46.9"sv);
+    EXPECT_EQ(result.kind, Kind::UpdateAvailable);
+    EXPECT_EQ(result.update->version, "2026.46.10"sv);
+
+    EXPECT_EQ(WebView::update_check_result_for(newest, "2026.46.10"sv).kind, Kind::UpToDate);
+
+    EXPECT_EQ(WebView::update_check_result_for({}, "2026.46.10"sv).kind, Kind::NoReleaseForSystem);
+    EXPECT_EQ(WebView::update_check_result_for(newest, "1.0-dev"sv).kind, Kind::UpToDate);
+}
+
 TEST_CASE(a_feed_without_releases_is_an_error)
 {
     SystemDescription system;
