@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    asyncTest(done => {
+        const video = document.createElement("video");
+        video.addEventListener("error", () => {
+            println(`error: code ${video.error.code}`);
+            video.removeAttribute("src");
+            video.load();
+        });
+        video.src = "nonexistent-video.webm";
+        video.play().then(() => {
+            println("FAIL: play() resolved");
+            done();
+        }, error => {
+            println(`play() rejected: ${error.name}`);
+            done();
+        });
+    });
+</script>
