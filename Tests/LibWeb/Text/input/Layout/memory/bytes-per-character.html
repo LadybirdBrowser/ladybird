@@ -1,0 +1,33 @@
+<!doctype html>
+<style>
+    @font-face {
+        font-family: Ahem;
+        src: url("../../../../Ref/data/fonts/Ahem.ttf");
+    }
+    #paragraph {
+        font: 10px/10px Ahem;
+        white-space: pre-line;
+        width: 800px;
+    }
+</style>
+<div id="paragraph"></div>
+<script src="../../include.js"></script>
+<script>
+    // Each line ends in a space that layout trims before the preserved newline. The remaining glyphs
+    // need only their advances.
+    asyncTest(async done => {
+        await document.fonts.load("10px Ahem");
+        const paragraph = document.getElementById("paragraph");
+        paragraph.getBoundingClientRect();
+        const before = internals.layoutMemoryReport().owners;
+        const text = ("xxxxxxx ".repeat(8) + "\n").repeat(100);
+        paragraph.textContent = text;
+        const lines = paragraph.getBoundingClientRect().height / 10;
+        println(`lines: ${lines}`);
+        const after = internals.layoutMemoryReport().owners;
+        const bytes = after.inlineContent - before.inlineContent;
+        const result = bytes <= 16 * text.length ? "within 16 bytes per character" : `${bytes} bytes`;
+        println(`inlineContent: ${result}`);
+        done();
+    });
+</script>

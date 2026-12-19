@@ -1,0 +1,2 @@
+lines: 100
+inlineContent: within 16 bytes per character
