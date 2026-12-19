@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const container = document.createElement("section");
+        const items = container.getElementsByClassName("item");
+
+        function makeItem(element = document.createElement("div")) {
+            element.setAttribute("CLASS", "item other item");
+            return element;
+        }
+
+        container.innerHTML = '<div class="item other item"></div>'.repeat(3);
+        const first = makeItem();
+        const second = makeItem();
+        container.append(first, second);
+        println([items.length, container.querySelectorAll(".item.other").length].join("/"));
+
+        const attribute = first.getAttributeNode("class");
+        first.id = "first";
+        first.classList.remove("item");
+        second.setAttribute("data-other", "value");
+        internals.gc();
+        println(attribute === first.getAttributeNode("class"));
+        println([attribute.value, second.className, items.length].join("/"));
+        items[0].className = "";
+        println([second.matches(".item.other"), items.length].join("/"));
+
+        const fragment = document.createDocumentFragment();
+        const rows = Array.from({ length: 5 }, () => {
+            const row = document.createElement("li");
+            row.dataset.priority = "high";
+            return row;
+        });
+        rows[0].dataset.priority = "low";
+        rows[1].removeAttribute("data-priority");
+        fragment.append(...rows);
+        println(fragment.querySelectorAll('[data-priority="high"]').length);
+
+        const names = document.createElement("form");
+        const controls = names.elements;
+        for (let i = 0; i < 4; ++i) {
+            const input = document.createElement("input");
+            input.id = "same";
+            names.append(input);
+        }
+        const same = controls.namedItem("same");
+        controls[1].id = "other";
+        println([same.length, controls.namedItem("other") === controls[1], controls[3].id].join("/"));
+
+        const qualified = document.createElement("div");
+        qualified.setAttributeNS("urn:test", "x:class", "other");
+        qualified.className = "item";
+        println([qualified.getAttributeNS("urn:test", "class"), qualified.classList.value].join("/"));
+
+        const observed = document.createElement("div");
+        const observer = new MutationObserver(() => {});
+        observer.observe(observed, { attributes: true, attributeOldValue: true });
+        makeItem(observed);
+        observed.removeAttribute("class");
+        for (const record of observer.takeRecords())
+            println([record.attributeName, String(record.oldValue)].join("/"));
+
+        const removed = document.createElement("div");
+        container.appendChild(removed);
+        observer.observe(container, { attributes: true, subtree: true });
+        removed.remove();
+        makeItem(removed);
+        const records = observer.takeRecords();
+        println([records.length, records[0].target === removed, records[0].attributeName].join("/"));
+
+        const empty = document.createElement("div");
+        const map = empty.attributes;
+        const list = empty.classList;
+        makeItem(empty);
+        println([map === empty.attributes, map[0].ownerElement === empty, list.value, list.length].join("/"));
+
+        customElements.define("test-class-reaction", class extends HTMLElement {
+            static observedAttributes = ["class"];
+            attributeChangedCallback(name, oldValue, value) {
+                println([name, String(oldValue), value].join("/"));
+                this.id = "reacted";
+            }
+        });
+        println(makeItem(document.createElement("test-class-reaction")).id);
+    });
+</script>

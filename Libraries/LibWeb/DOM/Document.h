@@ -696,9 +696,8 @@ public:
 
     CSS::RustInlineStyleBlocks& inline_style_blocks() { return m_inline_style_blocks; }
 
-    // The attribute lists that the elements a parser makes for the document share, which the document keeps while a
-    // parser uses them, see Rust/src/dom/attributes.rs.
-    void* shared_element_data_cache_for_parser();
+    void* shared_element_data_cache();
+
     bool in_limited_quirks_mode() const { return m_quirks_mode == QuirksMode::Limited; }
     void set_quirks_mode(QuirksMode);
 

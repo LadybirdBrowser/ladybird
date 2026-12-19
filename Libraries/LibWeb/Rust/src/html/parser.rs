@@ -51,7 +51,7 @@ use smallvec::SmallVec;
 use crate::dom::adopt::adopt;
 use crate::dom::attributes::ParserAttribute;
 use crate::dom::attributes::append_an_attribute_with_interned_name;
-use crate::dom::attributes::append_attributes_to_new_element;
+use crate::dom::attributes::append_initial_attributes;
 use crate::dom::attributes::can_batch_parser_attributes;
 use crate::dom::attributes::release_qualified_name;
 use crate::dom::attributes::reserve_attributes;
@@ -154,8 +154,6 @@ pub enum EncodingConfidence {
 }
 
 unsafe extern "C" {
-    /// The lists of attributes that the elements of `document` with the same attributes share.
-    pub(super) fn web_html_parser_shared_element_data_cache(document: &NodeCell) -> *mut c_void;
     /// Lets `document` know that its parser made progress.
     fn web_html_parser_did_run(document: &NodeCell);
     fn web_html_parser_perform_a_microtask_checkpoint_if_the_javascript_execution_context_stack_is_empty();
@@ -543,8 +541,8 @@ unsafe extern "C" fn create_an_element_for_the_token(
         // SAFETY: The element is new, detached and unobserved. Its steps cannot run
         // script here. We hold the names across them. Only this call borrows the cache.
         unsafe {
-            let shared_lists = web_html_parser_shared_element_data_cache(document.cell());
-            append_attributes_to_new_element(&mut main_thread, element, &attributes, shared_lists, None);
+            let shared_lists = crate::dom::document::shared_element_data_cache(document);
+            append_initial_attributes(&mut main_thread, element, &attributes, shared_lists, None);
         }
         for attribute in attributes {
             release_qualified_name(&mut main_thread, attribute.name);

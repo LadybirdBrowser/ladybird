@@ -657,6 +657,12 @@ impl ElementDataField {
         }
     }
 
+    /// Even an empty list can have storage, for instance for the element's NamedNodeMap.
+    #[inline(always)]
+    pub(super) fn has_allocation(&self) -> bool {
+        !self.header().is_null()
+    }
+
     #[inline(always)]
     fn header(&self) -> *mut ElementDataHeader {
         // SAFETY: Nothing writes the field while Rust reads it.
@@ -685,7 +691,7 @@ impl ElementDataField {
 
     /// Whether more than this element holds the list.
     #[inline(always)]
-    fn is_shared(&self) -> bool {
+    pub(super) fn is_shared(&self) -> bool {
         let list = self.header();
         // SAFETY: The list is live.
         !list.is_null() && unsafe { (*list).reference_count.get() } > 1
@@ -775,6 +781,18 @@ impl ElementDataField {
             }
             *self.0.get() = list;
         }
+    }
+
+    /// Adopts a shared list on an element with no list or a shared one.
+    ///
+    /// # Safety
+    ///
+    /// Nothing may borrow the old attributes or declarations through this element.
+    pub(super) unsafe fn replace_shared(&self, main_thread: &mut MainThread<'_>, shared: &SharedElementData) {
+        debug_assert!(!self.has_allocation() || self.is_shared());
+        // SAFETY: Guaranteed by the caller. Other holders keep any old list alive.
+        unsafe { self.destroy(main_thread) };
+        self.adopt(shared);
     }
 
     /// The element's ID, which the list keeps, see ElementDataHeader.

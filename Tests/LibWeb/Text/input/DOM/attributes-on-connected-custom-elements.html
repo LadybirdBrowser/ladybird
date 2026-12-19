@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const container = document.body.appendChild(document.createElement("section"));
+        const changes = [];
+        customElements.define("x-item", class extends HTMLElement {
+            static observedAttributes = ["data-value", "title"];
+
+            attributeChangedCallback(name, before, after) {
+                changes.push([name, before, after, this.getAttribute(name)].join("/"));
+                if (this === current && name === "data-value")
+                    this.title = "nested";
+            }
+        });
+
+        let current;
+        const items = Array.from({ length: 10 }, () => {
+            const item = container.appendChild(document.createElement("x-item"));
+            item.dataset.value = "one";
+            item.title = "two";
+            return item;
+        });
+        println(changes.length);
+        changes.length = 0;
+        const observer = new MutationObserver(() => {});
+        observer.observe(container, { attributes: true, attributeOldValue: true, subtree: true });
+        current = container.appendChild(document.createElement("x-item"));
+        current.dataset.value = "one";
+        const attr = items[7].getAttributeNode("data-value");
+        attr.value = "edited";
+        items[8].removeAttribute("title");
+        println(changes.join(","));
+        println(observer.takeRecords().map(record => [record.attributeName, record.oldValue].join("/")).join(","));
+        println([attr.ownerElement === items[7], current.title, items[9].title, items[9].dataset.value].join("/"));
+        println(container.querySelectorAll('x-item[data-value="one"][title="two"]').length);
+    });
+</script>
