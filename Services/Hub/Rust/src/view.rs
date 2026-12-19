@@ -161,7 +161,12 @@ impl View {
         if last_state.as_slice() == bytes {
             return false;
         }
+        // A long title or data URL can temporarily add megabytes to a tab's state. Reuse the
+        // buffer for similarly sized updates and release the excess when the state shrinks.
         last_state.clear();
+        if last_state.capacity() / 2 > bytes.len() {
+            last_state.shrink_to(bytes.len());
+        }
         last_state.extend_from_slice(bytes);
         true
     }
@@ -253,6 +258,16 @@ mod tests {
         assert!(!view.state_changed(b"about:blank"));
         assert!(view.state_changed(b"elsewhere"));
         assert!(view.state_changed(b"about:blank"));
+    }
+
+    #[test]
+    fn a_short_view_state_does_not_keep_a_large_allocation_alive() {
+        let view = View::for_testing(|| {});
+        let large_state = vec![b'x'; 1024 * 1024];
+        assert!(view.state_changed(&large_state));
+        assert!(view.state_changed(b"about:blank"));
+        assert!(view.0.last_state.borrow().capacity() < large_state.len());
+        assert!(!view.state_changed(b"about:blank"));
     }
 
     #[test]
