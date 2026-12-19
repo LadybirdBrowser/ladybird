@@ -28,10 +28,9 @@
         });
 
         window.onmessage = e => {
-            const referrer = new URL(e.data["Referer"][0]);
-            referrer.port = "";
-
-            println("Got referrer: " + referrer);
+            const referrer = e.data["Referer"][0];
+            const expected = new URL("/updated-via-history", iframeUrl).href;
+            println("Got referrer: " + (referrer === expected ? "the iframe's updated URL" : referrer));
             done();
         };
 

@@ -35,6 +35,7 @@ endpoint WebContentTestClient routed by Web::PageId page_id
     [NotRouted] advance_permission_clock_for_testing(Web::PageId page_id, u64 milliseconds) => (Web::Permissions::PermissionSnapshot snapshot)
     [NotRouted] did_spoof_document_origin_for_testing(Web::PageId page_id, Web::HTML::EnvironmentId environment_id, URL::Origin origin) => ()
 
+    [NotRouted] did_request_echo_server_hostname(Web::PageId page_id) => (String hostname)
     [NotRouted] did_request_ui_process_session_history_for_testing(Web::PageId page_id) => (String session_history)
     [NotRouted] did_request_site_isolation_process_tree_for_testing(Web::PageId page_id) => (String process_tree)
     [NotRouted] did_request_now_playing_state_for_testing(Web::PageId page_id) => (Optional<Web::MediaSession::MediaSessionState> state)

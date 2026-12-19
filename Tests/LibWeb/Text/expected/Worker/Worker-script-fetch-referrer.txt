@@ -1,1 +1,1 @@
-Got referrer: http://localhost/updated-via-history
+Got referrer: the iframe's updated URL

@@ -4,7 +4,7 @@
 <script>
     (async () => {
         const port = internals.getEchoServerPort();
-        const base = `http://localhost:${port}`;
+        const base = `http://${internals.getEchoServerHostname()}:${port}`;
         const path = "/echo/stranded-request";
 
         await fetch(`${base}/echo`, {

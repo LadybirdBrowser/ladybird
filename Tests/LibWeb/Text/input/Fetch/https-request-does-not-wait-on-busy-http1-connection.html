@@ -5,12 +5,13 @@
     // requests can't wait for the first one's connection to turn out to be multiplexed. Requests waiting for a connection
     // to another origin, which never finishes its TLS handshake, must not get in the way either.
     asyncTest(async done => {
+        const hostname = new URL(httpTestServer().baseURL).hostname;
         const stalledConfig = async () => (await fetch(`${httpTestServer().baseURL}/stalled-tls/config`)).json();
         const { port: stalledPort, connections: connectionsBefore } = await stalledConfig();
 
         const stalledRequests = new AbortController();
         for (let i = 0; i < 64; ++i)
-            fetch(`https://localhost:${stalledPort}/${uniqueID()}`, { signal: stalledRequests.signal }).catch(() => {});
+            fetch(`https://${hostname}:${stalledPort}/${uniqueID()}`, { signal: stalledRequests.signal }).catch(() => {});
         while ((await stalledConfig()).connections <= connectionsBefore) await timeout(10);
 
         const token = `https-request-does-not-wait-${uniqueID()}`;
@@ -27,7 +28,7 @@
             body: "other",
         });
 
-        const httpsOrigin = `https://localhost:${internals.getHttpsEchoServerPort()}`;
+        const httpsOrigin = `https://${hostname}:${internals.getHttpsEchoServerPort()}`;
         const heldResponse = fetch(`${httpsOrigin}${new URL(heldURL).pathname}`);
         const otherResponses = [];
         for (let i = 0; i < 8; ++i) otherResponses.push(fetch(`${httpsOrigin}${new URL(otherURL).pathname}`));

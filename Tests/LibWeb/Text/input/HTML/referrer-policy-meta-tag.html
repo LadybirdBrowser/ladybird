@@ -36,8 +36,7 @@
                                 if (url.href === location.href) {
                                     referrer = "the iframe's URL";
                                 } else {
-                                    url.port = "";
-                                    referrer = url.href;
+                                    referrer = url.href === location.origin + "/" ? "the iframe's origin" : url.href;
                                 }
                             }
 

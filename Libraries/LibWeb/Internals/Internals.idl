@@ -306,6 +306,7 @@ interface Internals {
     undefined setAccessibilityFocusTarget(Element element);
     undefined setAccessibilityInterested();
     undefined setListenForDOMMutations();
+    [ImplementedIn=Rust] DOMString getEchoServerHostname();
     unsigned short getEchoServerPort();
     unsigned short getHttpsEchoServerPort();
 

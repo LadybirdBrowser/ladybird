@@ -4,7 +4,7 @@
 <script>
     (async () => {
         const port = internals.getEchoServerPort();
-        const echoBaseURL = `http://localhost:${port}`;
+        const echoBaseURL = `http://${internals.getEchoServerHostname()}:${port}`;
 
         // Valid EBML header with doc_type "webm" (passes Matroska sniff), followed by 0x00, which fails
         // at read_element_id in parse_initial_data. The content is padded to exceed the buffer used by
