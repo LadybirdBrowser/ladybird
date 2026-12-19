@@ -524,6 +524,7 @@ pub fn runtime_info(
         jit_call: jit_function_address!(super::calls::libjs_jit_call),
         call_forwarding_arguments: jit_function_address!(super::calls::libjs_jit_call_forwarding_arguments),
         finish_direct_call: jit_function_address!(super::calls::libjs_jit_finish_direct_call),
+        finish_async_call: jit_function_address!(super::calls::libjs_jit_finish_async_call),
         prepare_construct: jit_function_address!(super::calls::libjs_jit_prepare_construct),
         construct_result_error: jit_function_address!(super::calls::libjs_jit_construct_result_error),
         finish_direct_construct: jit_function_address!(super::calls::libjs_jit_finish_direct_construct),
@@ -610,6 +611,8 @@ fn dynamic_call_layout(vm: &Vm) -> DynamicCallLayout {
         jit_entry_slot_mask: JIT_ENTRY_SLOT_MASK,
         jit_entry_table_owners: offset(JIT_ENTRY_TABLE_OWNERS_OFFSET),
         metadata_can_inline_call: asm_call_metadata::CAN_INLINE_CALL,
+        metadata_can_inline_async_call: asm_call_metadata::CAN_INLINE_ASYNC_CALL,
+        no_yield_continuation: ExecutionContext::NO_YIELD_CONTINUATION,
         metadata_needs_environment_or_this_value_resolution:
             asm_call_metadata::NEEDS_ENVIRONMENT_OR_THIS_VALUE_RESOLUTION,
         metadata_uses_this: asm_call_metadata::USES_THIS,

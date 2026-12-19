@@ -519,6 +519,35 @@ describe("calls of async functions", () => {
         check();
     });
 
+    test("a callee that resumes in its call after its code is discarded runs in the interpreter", () => {
+        const [caller, callee] = new Function(
+            "jit",
+            `const callee = async function (promise) {
+                try {
+                    await promise;
+                } catch {
+                    return jit.inCompiledCode();
+                }
+            };
+            const caller = function (promise) {
+                return callee(promise);
+            };
+            jit.prepare(callee);
+            jit.prepare(caller);
+            return [caller, callee];`
+        )(jit);
+        compile(callee, () => callee(Promise.resolve()));
+        compile(caller, () => caller(Promise.resolve()));
+        const promise = Promise.resolve();
+        Object.defineProperty(promise, "constructor", {
+            get() {
+                jit.discard(callee);
+                throw "constructor";
+            },
+        });
+        expect(settle(caller(promise))).toEqual({ value: false });
+    });
+
     test("the frames of a call survive a collection in the callee", () => {
         const [caller, callee] = new Function(
             "jit",
