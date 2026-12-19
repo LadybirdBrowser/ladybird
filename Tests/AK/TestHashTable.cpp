@@ -22,6 +22,32 @@ TEST_CASE(construct)
     EXPECT_EQ(IntTable().size(), 0u);
 }
 
+TEST_CASE(over_aligned_bucket_storage)
+{
+    struct alignas(128) Entry {
+        u32 value;
+        bool operator==(Entry const&) const = default;
+    };
+    struct EntryTraits : public DefaultTraits<Entry> {
+        static unsigned hash(Entry const& entry) { return entry.value; }
+    };
+
+    auto check_alignment = []<typename Table>(Table& table) {
+        for (u32 i = 0; i < 128; ++i)
+            table.set(Entry { i });
+        EXPECT(table.try_ensure_capacity(SIZE_MAX).is_error());
+        // The unrounded bucket count would fit, but the next power of two does not.
+        EXPECT(table.try_ensure_capacity(SIZE_MAX / (3 * sizeof(Entry))).is_error());
+        EXPECT_EQ(table.size(), 128u);
+        for (auto const& entry : table)
+            EXPECT_EQ(reinterpret_cast<FlatPtr>(&entry) % alignof(Entry), 0u);
+    };
+    HashTable<Entry, EntryTraits> table;
+    check_alignment(table);
+    OrderedHashTable<Entry, EntryTraits> ordered;
+    check_alignment(ordered);
+}
+
 TEST_CASE(basic_move)
 {
     HashTable<int> foo;
