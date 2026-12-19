@@ -2243,7 +2243,7 @@ fn share_group_payload<T: StyleGroupPayload + PartialEq>(
 
 /// The payload a built group value shares, or else a fresh payload holding it. Either carries one reference for the
 /// caller.
-fn share_or_publish_group_payload<T: StyleGroupPayload + PartialEq>(
+pub(super) fn share_or_publish_group_payload<T: StyleGroupPayload + PartialEq>(
     group_index: usize,
     built: T,
     parent: GroupShares<'_>,
