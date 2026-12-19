@@ -72,6 +72,7 @@
 #include <LibWeb/HTML/LocalTraversableNavigable.h>
 #include <LibWeb/HTML/NavigableContainer.h>
 #include <LibWeb/HTML/RemoteNavigable.h>
+#include <LibWeb/HTML/Scripting/DevToolsConsole.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/SessionHistoryEntry.h>
@@ -2662,6 +2663,16 @@ void ConnectionFromClient::start_sending_console_output(Web::PageId page_id, boo
 {
     if (auto page = this->page(page_id); page.has_value())
         page->start_sending_console_output(messages, errors);
+}
+
+void ConnectionFromClient::log_console_warning(Web::PageId page_id, Web::HTML::CrossProcessId document_id, String message)
+{
+    auto page = this->page(page_id);
+    if (!page.has_value() || !page->page().has_local_traversable())
+        return;
+    auto document = page->page().local_traversable()->active_document();
+    if (document && document->id() == document_id)
+        Web::HTML::log_console_warning(*document, move(message));
 }
 
 void ConnectionFromClient::get_dom_node_inner_html(Web::PageId page_id, Web::UniqueNodeID node_id)

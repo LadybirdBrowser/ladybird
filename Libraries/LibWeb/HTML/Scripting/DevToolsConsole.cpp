@@ -156,6 +156,19 @@ static void send_console_output(DOM::Document& document, WebView::ConsoleOutput 
     client.did_output_js_console_message(console_output);
 }
 
+void log_console_warning(DOM::Document& document, String message)
+{
+    send_console_output(document, {
+                                      .timestamp = UnixDateTime::now(),
+                                      .output = WebView::ConsoleLog {
+                                          .level = WebView::ConsoleLogLevel::Warn,
+                                          .arguments = { move(message) },
+                                          .location = {},
+                                          .stacktrace = {},
+                                      },
+                                  });
+}
+
 // NB: Called by the Rust bindings, in Bindings/Rust/src/html/devtools_console.rs.
 // NB: The consoles that the Rust bindings implement write their debug output through this, see
 //     Libraries/LibWeb/Bindings/Rust/src/html/debug_output.rs, so that it carries the prefix of dbgln().

@@ -27,6 +27,7 @@ WEB_API bool attach_devtools_console(DOM::Document&);
 
 // NB: Runs the console input as a classic script of the document, and hands its result to the client of the page.
 WEB_API void run_devtools_console_input(DOM::Document&, StringView source);
+WEB_API void log_console_warning(DOM::Document&, String message);
 
 WEB_API bool devtools_console_has_object(DOM::Document&, u64 object_id);
 WEB_API ErrorOr<WebView::DebuggerObjectProperties> devtools_console_object_properties(DOM::Document&, u64 object_id);
