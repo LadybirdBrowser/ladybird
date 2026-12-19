@@ -1887,6 +1887,9 @@ dependencies = [
 [[package]]
 name = "ladybird_allocator"
 version = "0.1.0"
+dependencies = [
+ "liballocator",
+]
 
 [[package]]
 name = "ladybird_build_support"
