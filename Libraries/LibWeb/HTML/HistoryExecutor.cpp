@@ -408,8 +408,8 @@ void HistoryExecutor::run_population_steps(GC::Ref<LocalNavigable> navigable, Na
 NonnullRefPtr<SessionHistoryEntry> HistoryExecutor::claim_ui_target_entry(LocalNavigable& navigable, RefPtr<SessionHistoryEntry> local_target_entry, SessionHistoryEntryDescriptor target_entry_descriptor, Optional<Bindings::NavigationType> navigation_type, Optional<Utf16String> const& finalized_navigation_id, bool ongoing_navigation_is_traversal)
 {
     if (local_target_entry) {
-        apply_session_history_entry_descriptor_from_ui_process(*local_target_entry, target_entry_descriptor);
-        apply_session_history_document_state_descriptor_from_ui_process(*local_target_entry->document_state(), target_entry_descriptor.document_state);
+        apply_session_history_entry_descriptor_from_ui_process(*local_target_entry, target_entry_descriptor, navigable.active_session_history_entry());
+        apply_session_history_document_state_descriptor_from_ui_process(*local_target_entry->document_state(), target_entry_descriptor.document_state, navigable.active_session_history_entry());
     } else {
         local_target_entry = navigable.resolve_local_session_history_entry(move(target_entry_descriptor));
     }

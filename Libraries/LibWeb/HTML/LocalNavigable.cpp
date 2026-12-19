@@ -143,7 +143,7 @@ void apply_history_entry_updates(SessionHistoryEntry& entry, HistoryEntryUpdates
         entry.set_classic_history_api_state(storage_serialization_record_for_null());
     if (updates.replacement_document_state.has_value() && entry.document_state()->cross_process_id() != updates.replacement_document_state->id) {
         auto state = DocumentState::create(updates.replacement_document_state->id);
-        apply_session_history_document_state_descriptor_from_ui_process(*state, *updates.replacement_document_state);
+        apply_session_history_document_state_descriptor_from_ui_process(*state, *updates.replacement_document_state, {});
         entry.set_document_state(move(state));
     }
     auto& state = *entry.document_state();
@@ -495,13 +495,13 @@ NonnullRefPtr<SessionHistoryEntry> LocalNavigable::resolve_local_session_history
     auto target_identity = session_history_entry_identity(entry_descriptor);
     for (auto& retained_entry : retained_entries) {
         if (session_history_entry_identity(*retained_entry) == target_identity) {
-            apply_session_history_entry_descriptor_from_ui_process(*retained_entry, entry_descriptor);
-            apply_session_history_document_state_descriptor_from_ui_process(*retained_entry->document_state(), entry_descriptor.document_state);
+            apply_session_history_entry_descriptor_from_ui_process(*retained_entry, entry_descriptor, active_session_history_entry());
+            apply_session_history_document_state_descriptor_from_ui_process(*retained_entry->document_state(), entry_descriptor.document_state, active_session_history_entry());
             return retained_entry;
         }
     }
 
-    SessionHistoryEntryReconstructionState reconstruction_state;
+    SessionHistoryEntryReconstructionState reconstruction_state { .active_entry = active_session_history_entry(), .document_states = {}, .directive_states = {} };
     for (auto const& retained_entry : retained_entries) {
         auto document_state = retained_entry->document_state();
         if (document_state)
@@ -521,7 +521,7 @@ Vector<NonnullRefPtr<SessionHistoryEntry>> LocalNavigable::session_history_entri
     if (retained_entries.find_if([&](auto const& entry) { return entry.ptr() == target_entry.ptr(); }) == retained_entries.end())
         retained_entries.append(move(target_entry));
 
-    SessionHistoryEntryReconstructionState reconstruction_state;
+    SessionHistoryEntryReconstructionState reconstruction_state { .active_entry = active_session_history_entry(), .document_states = {}, .directive_states = {} };
     for (auto const& retained_entry : retained_entries) {
         auto document_state = retained_entry->document_state();
         if (document_state)
@@ -542,14 +542,14 @@ Vector<NonnullRefPtr<SessionHistoryEntry>> LocalNavigable::session_history_entri
         }
 
         if (local_entry) {
-            apply_session_history_entry_descriptor_from_ui_process(*local_entry, entry_descriptor);
-            apply_session_history_document_state_descriptor_from_ui_process(*local_entry->document_state(), entry_descriptor.document_state);
+            apply_session_history_entry_descriptor_from_ui_process(*local_entry, entry_descriptor, active_session_history_entry());
+            apply_session_history_document_state_descriptor_from_ui_process(*local_entry->document_state(), entry_descriptor.document_state, active_session_history_entry());
             entries.append(local_entry.release_nonnull());
             continue;
         }
 
         auto entry = SessionHistoryEntry::create();
-        apply_session_history_entry_descriptor_from_ui_process(*entry, entry_descriptor);
+        apply_session_history_entry_descriptor_from_ui_process(*entry, entry_descriptor, active_session_history_entry());
         entry->set_document_state(get_or_create_document_state_from_ui_process(entry_descriptor.document_state, reconstruction_state));
         entries.append(move(entry));
     }
