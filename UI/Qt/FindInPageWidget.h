@@ -37,6 +37,8 @@ public:
     void find_next();
     void reposition();
     void focus_search_field();
+    u64 session_id() const { return m_session_id; }
+    void close_bar();
 
     virtual ~FindInPageWidget() override;
 
@@ -50,7 +52,6 @@ private:
     virtual void hideEvent(QHideEvent*) override;
     virtual void paintEvent(QPaintEvent*) override;
 
-    void close_bar();
     void show_keeping_query();
     void find_text_changed();
     void update_chrome_style();
@@ -71,6 +72,7 @@ private:
     bool m_is_updating_chrome_style { false };
     bool m_has_no_matches { false };
     bool m_keeps_query_on_focus { false };
+    u64 m_session_id { 0 };
     u64 m_selected_text_request_id { 0 };
     // The bar slides down this far into place as it opens.
     qreal m_opening_offset { 0 };

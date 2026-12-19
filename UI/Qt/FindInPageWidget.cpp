@@ -277,6 +277,8 @@ void FindInPageWidget::focusInEvent(QFocusEvent* event)
 
 void FindInPageWidget::showEvent(QShowEvent*)
 {
+    ++m_session_id;
+
     // The bar fades in from 4 px above its place, or fades in only if the system asks for less motion.
     auto set_opacity = [this](qreal opacity) {
         set_floating_window_opacity(*this, opacity);
