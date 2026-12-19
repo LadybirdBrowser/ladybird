@@ -734,7 +734,7 @@ static StyleEngineFFI::FfiNonAuthorSheetsKey non_author_style_sheets_key(DOM::Do
     style_scope.build_user_style_sheet_if_needed();
     return {
         .in_quirks_mode = document.in_quirks_mode(),
-        .needs_mathml_and_svg_user_agent_style_sheets = document.needs_mathml_and_svg_user_agent_style_sheets(),
+        .namespace_style_sheets = to_underlying(document.namespace_style_sheets()),
         .is_html_document = document.document_type() == DOM::Document::Type::HTML,
         .user_style_sheet = style_scope.user_style_sheet() ? style_scope.user_style_sheet()->native_sheet().identity() : 0,
         .injected_user_style_sheets_version = style_scope.injected_user_style_sheets_version(),

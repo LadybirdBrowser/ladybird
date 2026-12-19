@@ -713,8 +713,8 @@ public:
     bool decoded_svg_holds_foreign_content() const { return m_decoded_svg_holds_foreign_content; }
     void set_decoded_svg_holds_foreign_content(bool holds_foreign_content) { m_decoded_svg_holds_foreign_content = holds_foreign_content; }
 
-    bool needs_mathml_and_svg_user_agent_style_sheets() const { return m_needs_mathml_and_svg_user_agent_style_sheets; }
-    void set_needs_mathml_and_svg_user_agent_style_sheets();
+    CSS::NamespaceStyleSheets namespace_style_sheets() const { return m_namespace_style_sheets; }
+    void require_namespace_style_sheet(CSS::NamespaceStyleSheets);
 
     // Whether an element of the kind has ever connected. Neither is cleared, so a document that never
     // held one can skip the removal-time bookkeeping that only such an element makes necessary.
@@ -1923,13 +1923,12 @@ private:
     bool m_shared_element_data_cache_was_used { false };
     RefPtr<Core::Timer> m_shared_element_data_cache_timer;
 
-    // The MathML and SVG user-agent sheets decide nothing until the document holds an element in one
-    // of those namespaces, so they are attached the first time one arrives. Once attached they stay:
-    // a document that held one is likely to again, and every element pays for the flip.
     Optional<CSS::PreferredColorScheme> m_svg_image_color_scheme;
     bool m_decoded_svg_holds_foreign_content { false };
 
-    bool m_needs_mathml_and_svg_user_agent_style_sheets { false };
+    // Attach each namespace's user-agent sheet when its first element connects. Keep it
+    // even if the element leaves, as changing the set invalidates every scope's rule cache.
+    CSS::NamespaceStyleSheets m_namespace_style_sheets { CSS::NamespaceStyleSheets::None };
     SubtreeInsertionScope* m_subtree_insertion_scope { nullptr };
 
     bool m_parser_cannot_change_the_mode { false };

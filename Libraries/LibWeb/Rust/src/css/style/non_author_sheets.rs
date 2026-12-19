@@ -18,7 +18,7 @@ use std::ffi::c_void;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct FfiNonAuthorSheetsKey {
     pub in_quirks_mode: bool,
-    pub needs_mathml_and_svg_user_agent_style_sheets: bool,
+    pub namespace_style_sheets: u8,
     pub is_html_document: bool,
     /// The native identity of the user sheet, which is rebuilt rather than edited, or 0.
     pub user_style_sheet: u64,
@@ -116,10 +116,8 @@ unsafe fn record(
         return;
     }
 
-    // OPTIMIZATION: A document takes in the MathML and SVG user-agent sheets once it first holds such an element, and a
-    //               new user sheet replaces the old one. The sheets recorded before that stay keep their places among
-    //               them, so only the sheets that left are detached and the new ones attached, each before the sheet that
-    //               follows it, rather than detaching every sheet and routing all of their rules again.
+    // OPTIMIZATION: Adding a namespace sheet or replacing the user sheet preserves the relative order of
+    //               the remaining sheets. Only detach removed sheets and insert new ones before their successors.
     let recorded = records.recorded.borrow().clone();
     let recorded_index_of = |identity: u64| recorded.iter().position(|recorded| recorded.identity == identity);
     let mut previous = None;

@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<body>
+<script>
+    test(() => {
+        function checkOrder(first, second) {
+            const frame = document.body.appendChild(document.createElement("iframe"));
+            const doc = frame.contentDocument;
+            const host = doc.body.appendChild(doc.createElement("div"));
+            const shadow = host.attachShadow({ mode: "open" });
+            const child = shadow.appendChild(doc.createElement("span"));
+            const svg = doc.createElementNS("http://www.w3.org/2000/svg", "svg");
+            const math = doc.createElementNS("http://www.w3.org/1998/Math/MathML", "math");
+            const elements = { svg, math };
+
+            function check() {
+                const style = element => doc.defaultView.getComputedStyle(element);
+                println([style(child).display, svg.isConnected ? style(svg).overflow : "-", math.isConnected ? style(math).direction : "-"].join(" "));
+            }
+
+            host.dir = "rtl";
+            check();
+            shadow.append(elements[first]);
+            check();
+            doc.body.dir = "rtl";
+            doc.body.append(elements[second]);
+            check();
+            shadow.append(elements[second]);
+            check();
+            frame.remove();
+        }
+
+        checkOrder("svg", "math");
+        checkOrder("math", "svg");
+    });
+</script>
