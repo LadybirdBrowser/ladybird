@@ -2490,6 +2490,11 @@ impl LayoutNodeArena {
             }
             BoundNode::Document => bound_rows.set_viewport_row(replacement),
         };
+        if replacement.is_invalid()
+            && let BoundNode::Identity(style_node) = node
+        {
+            self.gather_layout_style_snapshot_box_loss(style_node);
+        }
         if replacement != id {
             self.notify_box_presence(node);
         }
@@ -5142,9 +5147,6 @@ impl LayoutNodeArena {
     /// Queues what the host is to hear of the boxes `node` has now, once the change under way is over. No row list may
     /// be borrowed here. A pseudo-element's boxes stay unmirrored, since nothing on the DOM side reads them as a bit.
     fn notify_box_presence(&mut self, node: BoundNode) {
-        if let BoundNode::Identity(style_node) = node {
-            self.gather_layout_style_snapshot_box_loss(style_node);
-        }
         if self.box_presence_host.is_none() {
             return;
         }

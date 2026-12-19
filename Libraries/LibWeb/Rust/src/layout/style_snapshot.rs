@@ -131,8 +131,8 @@ impl LayoutNodeArena {
     /// Gathers a row without a box for a node that holds a row and lost its bound box: no commit
     /// reaches a node without one, and a size query on it is unknown.
     pub(crate) fn gather_layout_style_snapshot_box_loss(&mut self, style_node: StyleNodeID) {
+        debug_assert!(self.bound_row(style_node).is_invalid());
         if !self.has_style_engine()
-            || !self.bound_row(style_node).is_invalid()
             || !self.with_style_store(|engine| engine.layout_style_snapshot(style_node).is_some())
         {
             return;
