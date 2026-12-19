@@ -163,6 +163,22 @@ def test_dragging_folders_in_the_folder_list(page):
     page.expect_bookmarks("e outer(last() b d a) f inner(c)")
 
 
+def test_dragging_search_results(page):
+    page.script("""
+        const input = document.querySelector('#search-input');
+        input.value = 'example';
+        input.dispatchEvent(new Event('input'));
+    """)
+    assert page.rows() == "a b c d e f"
+
+    # There is no place between two search results, which can be in different folders.
+    assert page.drag(row("b"), row("f"), 0.9) is None
+    page.expect_bookmarks(describe(BOOKMARKS))
+
+    assert page.drag(row("b"), link("last")) == "inside last"
+    page.expect_bookmarks("a outer(inner(c) d) e last(b) f")
+
+
 def test_context_menu_of_a_nested_folder(page):
     page.script(
         """
@@ -183,6 +199,7 @@ def run_test(webdriver_binary):
 
     for test in (
         test_dragging_folders_in_the_folder_list,
+        test_dragging_search_results,
         test_context_menu_of_a_nested_folder,
     ):
         with tempfile.TemporaryDirectory() as directory:
