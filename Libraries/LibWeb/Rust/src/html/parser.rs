@@ -57,6 +57,7 @@ use crate::dom::attributes::release_qualified_name;
 use crate::dom::attributes::reserve_attributes;
 use crate::dom::attributes::synchronize_attribute;
 use crate::dom::character_data::replace_data;
+use crate::dom::element_core::ELEMENT_STATE_OPEN_IN_PARSER;
 use crate::dom::element_factory::ElementRegistry;
 use crate::dom::element_factory::create_an_element;
 use crate::dom::element_factory::with_qualified_name;
@@ -461,6 +462,18 @@ unsafe extern "C" fn create_an_element_for_the_token(
                 token_attribute_value(token_attributes, "disabled").is_some(),
             );
         }
+    }
+
+    // NB: An element that a URL's fragment may indicate notes that it is on the stack of open elements of its
+    //     document's parser, until tree construction pops it, see handle_element_popped(). Tree construction tells of
+    //     exactly these elements as it pops them.
+    if !parser.parsing_fragment
+        && (token_attribute_value(token_attributes, "id").is_some()
+            || (class_id == NodeClassId::HTMLAnchorElement
+                && token_attribute_value(token_attributes, "name").is_some()))
+        && let Some(core) = element.element_core()
+    {
+        core.set_state_flag(ELEMENT_STATE_OPEN_IN_PARSER, true);
     }
 
     // 17. If sanitizerAction is "Replace with children", then set element's custom element registry to registry.
@@ -1145,6 +1158,17 @@ unsafe extern "C" fn handle_element_popped(element: usize) {
     // the user agent must run the update a style block algorithm.
     if style_element::is_style_element_class(node.class_id()) {
         style_element::did_pop_off_parser_stack_of_open_elements(&mut main_thread, node);
+    }
+
+    // https://html.spec.whatwg.org/multipage/parsing.html#finish-parsing-the-children
+    // To finish parsing the children of an element element:
+    // 1. Process internal resource links given element's node document.
+    // NB: Only popping an element that a URL's fragment may indicate can change what the links do.
+    if let Some(core) = node.element_core()
+        && core.has_state_flag(ELEMENT_STATE_OPEN_IN_PARSER)
+    {
+        core.set_state_flag(ELEMENT_STATE_OPEN_IN_PARSER, false);
+        crate::html::link::process_internal_resource_links_for_element(&mut main_thread, node.document(), node);
     }
 
     // SAFETY: As above.

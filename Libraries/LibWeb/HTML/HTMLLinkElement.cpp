@@ -270,7 +270,10 @@ void HTMLLinkElement::finish_fetching_and_processing_linked_resource(DOM::RustFF
         VERIFY_NOT_REACHED();
     }
 
-    if (document().is_render_blocking_element(*this)
+    // NB: Processing the internal resource link of an expect link that is no style sheet link blocks and unblocks
+    //     rendering on it, see Rust/src/html/link.rs.
+    auto blocks_as_expect_link = (m_link_core.flags & DOM::RustFFI::LINK_EXPECT) && !has_link_type(DOM::RustFFI::LINK_TYPE_STYLESHEET);
+    if (document().is_render_blocking_element(*this) && !blocks_as_expect_link
         && (has_link_type(DOM::RustFFI::LINK_TYPE_ICON) || !has_link_type(DOM::RustFFI::LINK_TYPE_STYLESHEET) || !m_fetch_controller || !(is_potentially_render_blocking() || holds_first_rendering())
             || !CSS::RustMediaList::parse(media()).evaluate(document())))
         unblock_rendering();

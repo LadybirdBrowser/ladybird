@@ -253,6 +253,29 @@ fn insert_nodes<I: Inserter>(
     //     script that reads layout geometry.
     hooks::end_insertion::<I>(main_thread, parent, node, nodes);
 
+    // https://html.spec.whatwg.org/multipage/infrastructure.html#html-insertion-steps
+    // If insertedNode is an Element that is not on the stack of open elements of an HTML parser, then process internal
+    // resource links given insertedNode's node document.
+    // NB: Only an element that a URL's fragment may indicate can change what an internal resource link does, so the
+    //     links are processed for those that this inserted. Processing them for an element that an HTML parser inserts
+    //     leaves them as they are, as the element is still to be popped off the parser's stack of open elements.
+    if parent.is_connected()
+        && parent
+            .document_core()
+            .has_open_flag(crate::dom::node_core::DOCUMENT_OPEN_HAS_EXPECT_LINK)
+    {
+        let document = parent.document();
+        for &node in nodes {
+            for element in node
+                .inclusive_descendants()
+                .filter(|node| crate::html::link::may_be_indicated(main_thread, *node))
+                .collect::<Vec<_>>()
+            {
+                crate::html::link::process_internal_resource_links_for_element(main_thread, document, element);
+            }
+        }
+    }
+
     // 10. Let staticNodeList be a list of nodes, initially « ».
     // 11. For each node of nodes, in tree order:
     //     1. For each shadow-including inclusive descendant inclusiveDescendant of node, in shadow-including tree
