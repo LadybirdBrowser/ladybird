@@ -404,7 +404,9 @@ fn call_from_jit(
         return None;
     }
     if let Some(function) = value_as_ecmascript_function_object(callee) {
-        if function.can_inline_call() && vm.is_in_current_realm(function.as_function_object_gc()) {
+        if (function.can_inline_call() || function.can_inline_async_call())
+            && vm.is_in_current_realm(function.as_function_object_gc())
+        {
             return Some(call_ecmascript_function_from_jit(
                 vm, site, function, this_value, arguments,
             ));
