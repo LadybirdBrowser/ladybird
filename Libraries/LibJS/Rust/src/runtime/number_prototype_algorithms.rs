@@ -7,6 +7,7 @@
 //! The digit generation of Number.prototype: the parts of toExponential, toFixed, toPrecision and toString(radix)
 //! that run once the arguments are validated and x is known to be finite, as functions returning ASCII strings.
 
+use ak::Utf16String;
 use num_bigint::BigUint;
 use num_integer::Integer;
 use num_traits::{FromPrimitive, One, ToPrimitive};
@@ -363,7 +364,7 @@ pub fn to_fixed(number: f64, fraction_digits: u32) -> Option<FixedPointString> {
     let mut u64_digit_buffer = [0; 20];
     let big_integer_digits;
     let digits: &[u8] = match try_compute_to_fixed_scaled_integer_in_u64(number, fraction_digits) {
-        Some(n) => write_decimal_digits(n, &mut u64_digit_buffer),
+        Some(n) => write_digits(n, 10, &mut u64_digit_buffer),
         None => {
             big_integer_digits = compute_to_fixed_scaled_integer(number, fraction_digits).to_str_radix(10);
             big_integer_digits.as_bytes()
@@ -428,13 +429,14 @@ impl core::ops::Deref for FixedPointString {
     }
 }
 
-/// Writes the decimal digits of `number` to the end of `buffer`, and returns them.
-fn write_decimal_digits(mut number: u64, buffer: &mut [u8; 20]) -> &[u8] {
+/// Writes the digits of `number` to the end of `buffer` and returns the occupied slice.
+fn write_digits(mut number: u64, radix: u32, buffer: &mut [u8]) -> &[u8] {
+    let radix = u64::from(radix);
     let mut start = buffer.len();
     loop {
         start -= 1;
-        buffer[start] = DIGITS[(number % 10) as usize];
-        number /= 10;
+        buffer[start] = DIGITS[(number % radix) as usize];
+        number /= radix;
         if number == 0 {
             break;
         }
@@ -537,21 +539,21 @@ pub fn to_precision(number: f64, precision: u32) -> String {
 
 /// 21.1.3.6 Number.prototype.toString ( [ radix ] ), https://tc39.es/ecma262/#sec-number.prototype.tostring
 /// Step 6, for a radixMV from 2 to 36 other than 10, which step 5 handles with ToString.
-pub fn to_string_with_radix(number: f64, radix: u32) -> String {
+pub fn to_string_with_radix(number: f64, radix: u32) -> Utf16String {
     debug_assert!((2..=36).contains(&radix) && radix != 10);
 
     // 6. Return the String representation of this Number value using the radix specified by radixMV. Letters a-z are used for digits with values 10 through 35. The precise algorithm is implementation-defined, however the algorithm should be a generalization of that specified in 6.1.6.1.20.
     if number == f64::INFINITY {
-        return "Infinity".to_string();
+        return Utf16String::from_ascii(b"Infinity");
     }
     if number == f64::NEG_INFINITY {
-        return "-Infinity".to_string();
+        return Utf16String::from_ascii(b"-Infinity");
     }
     if number.is_nan() {
-        return "NaN".to_string();
+        return Utf16String::from_ascii(b"NaN");
     }
     if number == 0.0 {
-        return "0".to_string();
+        return Utf16String::from_ascii(b"0");
     }
 
     let mut number = number;
@@ -622,37 +624,31 @@ pub fn to_string_with_radix(number: f64, radix: u32) -> String {
 
     // NB: The integer part is converted exactly, as dividing a double by the radix rounds once it has more bits than
     //     the quotient can hold.
-    let integer_digits: String = if int_part < U64_LIMIT {
-        let mut integer = int_part as u64;
-        let mut backwards_characters = Vec::new();
-        loop {
-            backwards_characters.push(char::from(DIGITS[(integer % u64::from(radix)) as usize]));
-            integer /= u64::from(radix);
-            if integer == 0 {
-                break;
-            }
-        }
-        backwards_characters.iter().rev().collect()
+    let mut buffer = [0; u64::BITS as usize];
+    let big_integer_digits;
+    let integer_digits = if int_part < U64_LIMIT {
+        write_digits(int_part as u64, radix, &mut buffer)
     } else {
-        BigUint::from_f64(int_part)
+        big_integer_digits = BigUint::from_f64(int_part)
             .expect("the integer part is finite")
-            .to_str_radix(radix)
+            .to_str_radix(radix);
+        big_integer_digits.as_bytes()
     };
 
-    let mut builder = String::with_capacity(integer_digits.len() + fractional_digits.len() + 2);
-    if negative {
-        builder.push('-');
-    }
-    builder.push_str(&integer_digits);
-
-    if !fractional_digits.is_empty() {
-        builder.push('.');
-        builder.extend(
-            fractional_digits
-                .iter()
-                .map(|digit| char::from(DIGITS[*digit as usize])),
-        );
-    }
-
-    builder
+    let sign_length = usize::from(negative);
+    let length =
+        sign_length + integer_digits.len() + usize::from(!fractional_digits.is_empty()) + fractional_digits.len();
+    Utf16String::from_ascii_with(length, |bytes| {
+        if negative {
+            bytes[0] = b'-';
+        }
+        let (integer, fraction) = bytes[sign_length..].split_at_mut(integer_digits.len());
+        integer.copy_from_slice(integer_digits);
+        if let Some((point, digits)) = fraction.split_first_mut() {
+            *point = b'.';
+            for (byte, digit) in digits.iter_mut().zip(fractional_digits) {
+                *byte = DIGITS[digit as usize];
+            }
+        }
+    })
 }
