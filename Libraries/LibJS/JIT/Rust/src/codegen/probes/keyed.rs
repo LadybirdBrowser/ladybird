@@ -127,7 +127,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let CacheRegisters { object, entry, .. } = registers;
         self.masm.load64(entry, &property);
         self.branch_on_tag(Condition::Equal, entry, value::ACCESSOR_TAG, entry, miss);
-        self.masm.store64(&property, source);
+        self.store_value_in_cell(&property, source);
         self.masm.jump(done);
         let Some(addition) = addition else {
             return;
@@ -478,7 +478,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let property = self.keyed_cache_property_address(object, entry, shape);
         self.masm.load64(entry, &property);
         self.branch_on_tag(Condition::Equal, entry, value::ACCESSOR_TAG, entry, fail);
-        self.masm.store64(&property, source);
+        self.store_value_in_cell(&property, source);
         self.masm.jump(stored);
 
         self.masm.bind(add);

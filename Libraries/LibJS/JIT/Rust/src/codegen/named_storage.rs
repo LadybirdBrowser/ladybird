@@ -243,7 +243,9 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.bind(no_overlap);
         self.masm
             .load_effective_address(storage, &at(cell, info.storage_values_offset));
-        self.masm.store64(&at(object, offsets.object_named_properties), storage);
+        let field = at(object, offsets.object_named_properties);
+        self.masm.store64(&field, storage);
+        self.dirty_card(&field);
         self.masm.move64(scratch, storage);
         self.masm.jump(done);
 

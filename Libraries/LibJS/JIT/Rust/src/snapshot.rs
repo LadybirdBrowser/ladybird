@@ -1410,6 +1410,10 @@ pub struct RuntimeInfo {
     pub heap_region_base: u64,
     /// `GC::HEAP_REGION_OFFSET_MASK`.
     pub heap_region_offset_mask: u64,
+    /// LibGC's card table, one byte for each 1 << card_shift bytes of the heap region. Both are fixed
+    /// for the lifetime of the code. Zero in tests that use fake cells outside LibGC.
+    pub card_table: u64,
+    pub card_shift: u8,
     /// `js_primitive_storage_cage_base`: the base of the primitive storage cage, which LibGC reserves once per
     /// process, and which the cached data offsets of typed arrays are relative to.
     pub primitive_storage_cage_base: u64,

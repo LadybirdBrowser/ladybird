@@ -650,7 +650,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let property = self.cached_property_address(&registers, object);
         self.masm.load64(entry, &property);
         self.branch_on_tag(Condition::Equal, entry, value::ACCESSOR_TAG, entry, probe);
-        self.masm.store64(&property, source);
+        self.store_value_in_cell(&property, source);
         self.masm.jump(stored);
         self.masm.bind(no_data_write);
         self.masm.branch32_memory_imm(
@@ -781,10 +781,11 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         );
 
         self.masm.bind(has_room);
-        self.emit_store_compressed_cell(&Address::new(object, offsets.object_shape as i32), shape, shape);
+        let shape_field = Address::new(object, offsets.object_shape as i32);
+        self.emit_store_compressed_cell(&shape_field, shape, shape);
+        self.dirty_card(&shape_field);
         self.masm.load32(scratch, &Address::new(entry, fields.property_offset));
-        self.masm
-            .store64(&Address::indexed(storage, scratch, Scale::Eight, 0), source);
+        self.store_value_in_cell(&Address::indexed(storage, scratch, Scale::Eight, 0), source);
     }
 
     /// Where an entry of a property lookup cache keeps the parts of an

@@ -547,6 +547,22 @@ impl Heap {
         }
     }
 
+    /// # Safety
+    ///
+    /// The allocator must be live, not yet used and exclusive to this class.
+    unsafe fn configure_write_barriers(allocator: NonNull<GCAllocator>, class: &'static Class) {
+        if class.has_write_barriers() {
+            let values_offset = if class.id == ClassId::ValueStorage {
+                crate::runtime::value_storage::VALUES_OFFSET as u32
+            } else {
+                0
+            };
+            // SAFETY: The allocator is new, the class barriers its stores, and ValueStorage initializes its
+            //         entire tail with values, even beyond the number its owner uses.
+            unsafe { capi::gc_allocator_set_has_write_barriers(allocator.as_ptr(), values_offset) };
+        }
+    }
+
     /// Creates an allocator of cells of `class` with `type_info`, whose blocks hold the class (see `class_of`), tagged
     /// if each cell keeps a class of its own in the word after it.
     ///
@@ -571,6 +587,10 @@ impl Heap {
         if class.is_traced_on_owner_thread_only() {
             // SAFETY: The allocator is live and has not allocated yet.
             unsafe { capi::gc_allocator_set_traced_on_owner_thread_only(raw.as_ptr()) };
+        }
+        if !class_in_tail {
+            // SAFETY: This new allocator only hands out cells of this class.
+            unsafe { Self::configure_write_barriers(raw, class) };
         }
         // NB: The classes that share an allocator are never movable, even if the class they extend is.
         if class.is_movable() && !class_in_tail {
@@ -791,6 +811,7 @@ impl Heap {
                 capi::gc_allocator_set_traced_on_owner_thread_only(raw.as_ptr());
             }
             capi::gc_allocator_set_large(raw.as_ptr());
+            Self::configure_write_barriers(raw, class);
         }
         LargeAllocator {
             allocator: HeapAllocator {
@@ -824,6 +845,10 @@ impl Heap {
 
     pub fn collect_garbage(&self) {
         capi::gc_heap_collect_garbage(self.handle(), capi::GC_COLLECTION_TYPE_COLLECT_GARBAGE, false);
+    }
+
+    pub fn collect_young_garbage(&self) {
+        capi::gc_heap_collect_garbage(self.handle(), capi::GC_COLLECTION_TYPE_COLLECT_YOUNG_GARBAGE, false);
     }
 
     /// Collects garbage without scanning the stack, so that only roots keep cells alive, and cells may move.

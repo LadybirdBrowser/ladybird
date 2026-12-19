@@ -54,6 +54,8 @@ pub struct VmHead {
     pub execution_generation: Cell<u32>,
     pub primitive_storage_cage_base: Cell<usize>,
     pub heap_region_base: Cell<usize>,
+    /// LibGC's card table, for stores into cells by the interpreter and JIT.
+    pub card_table: Cell<*mut u8>,
     pub native_function_table_data: Cell<*const NativeFunctionTableEntry>,
     /// Non-null while a debugger is attached; the interpreter then dispatches through its breakpoint-checking table.
     pub debugger: Cell<*mut c_void>,

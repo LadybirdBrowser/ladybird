@@ -186,7 +186,8 @@ impl FunctionEnvironment {
         }
 
         // 3. Set envRec.[[ThisValue]] to V.
-        self.this_value.set(this_value);
+        // SAFETY: This is a writable value slot in this environment.
+        unsafe { crate::runtime::value_storage::store(self.this_value.as_ptr(), this_value) };
 
         // 4. Set envRec.[[ThisBindingStatus]] to initialized.
         self.set_this_binding_status(ThisBindingStatus::Initialized);

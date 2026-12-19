@@ -397,11 +397,13 @@ pub fn generate(configuration: &LayoutConfiguration) -> LayoutWriter {
     offset!(w, "VM_EXECUTION_GENERATION", VmHead, execution_generation);
     offset!(w, "VM_PRIMITIVE_STORAGE_CAGE_BASE", VmHead, primitive_storage_cage_base);
     offset!(w, "VM_HEAP_REGION_BASE", VmHead, heap_region_base);
+    offset!(w, "VM_CARD_TABLE", VmHead, card_table);
     offset!(w, "VM_NATIVE_FUNCTION_TABLE_DATA", VmHead, native_function_table_data);
     offset!(w, "VM_BREAKPOINT_CONTROLLER", VmHead, debugger);
     field!(w, "VM_KEYED_PROPERTY_LOOKUP_CACHE_ENTRIES", "VM.keyed_property_lookup_cache_entries", "u64", VmHead, keyed_property_lookup_cache_entries, 8, "nonnull", "scalar");
     w.line("field VM.primitive_storage_cage_base u64 VM_PRIMITIVE_STORAGE_CAGE_BASE nonnull scalar");
     w.line("field VM.heap_region_base u64 VM_HEAP_REGION_BASE nonnull scalar");
+    w.line("field VM.card_table u64 VM_CARD_TABLE nonnull scalar");
     w.line("field VM.native_function_table Sequence<NativeFunctionTableEntry> VM_NATIVE_FUNCTION_TABLE_DATA nonnull scalar");
     offset!(w, "VM_DISPATCH_TABLES", VmHead, dispatch_tables);
     w.line("field VM.dispatch_tables Sequence<u64> VM_DISPATCH_TABLES embedded scalar");
@@ -616,6 +618,9 @@ pub fn generate(configuration: &LayoutConfiguration) -> LayoutWriter {
     field!(w, "TYPED_ARRAY_CACHED_DATA_OFFSET", "Object.typed_array_cached_data_offset", "u64", TypedArrayBase, cached_data_offset, 8, "nullable", "scalar");
     w.hex_constant("TYPED_ARRAY_CACHED_DATA_OFFSET_INVALID", TYPED_ARRAY_CACHED_DATA_OFFSET_INVALID as u64);
     w.hex_constant("HEAP_REGION_OFFSET_MASK", configuration.heap_region_offset_mask);
+    let card_shift = 9;
+    w.constant("CARD_SHIFT", card_shift);
+    let _ = writeln!(w.static_assertions, "const _: () = assert!(libgc_api::layout::CARD_SHIFT == {card_shift});");
 
     w.section("ByteLength layout");
     w.constant("BYTE_LENGTH_LENGTH_INDEX", BYTE_LENGTH_LENGTH_INDEX);

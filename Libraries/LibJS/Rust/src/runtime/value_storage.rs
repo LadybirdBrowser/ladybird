@@ -15,6 +15,11 @@
 //! collects garbage, so an object may grow its storage in the middle of a change (a new shape set
 //! before its storage grows), and callers may hold on to anything across the growth.
 
+use core::cell::Cell;
+
+use libgc_api::layout::CARD_SHIFT;
+
+use crate::build_configuration::HEAP_REGION_OFFSET_MASK;
 use crate::gc::class::{GcCell, define_cell};
 use crate::gc::heap::{Heap, SizeClassAllocator};
 use crate::gc::visitor::{Trace, Visitor};
@@ -179,6 +184,53 @@ fn allocate_large(heap: &Heap, capacity: u32, fill: Value) -> *mut Value {
         .cast::<u8>()
         .wrapping_add(VALUES_OFFSET)
         .cast::<Value>()
+}
+
+/// Installs a new storage cell in a field of an object or environment. Even an object still being initialized
+/// may have survived a collection at the end of its allocation.
+#[inline(always)]
+pub fn install(field: &Cell<*mut Value>, values: *mut Value) {
+    // SAFETY: The field belongs to a cell of this thread.
+    unsafe { libgc_api::member::remember(field) };
+    field.set(values);
+}
+
+/// Writes one value into a cell, including inline properties and bindings. The card of the slot is enough
+/// whether it belongs to the owner or to a separate ValueStorage cell.
+///
+/// # Safety
+///
+/// `slot` must be a writable value slot in a live cell of this thread.
+#[inline(always)]
+pub unsafe fn store(slot: *mut Value, value: Value) {
+    // SAFETY: The caller has a writable slot in a cell.
+    unsafe {
+        slot.write(value);
+        if value.is_cell() {
+            libgc_api::member::remember(slot);
+        }
+    }
+}
+
+/// Dirties the cards of a range of slots after a bulk copy or a move between cards.
+///
+/// # Safety
+///
+/// The `count` values starting at `slots` must be in a live cell of this thread.
+#[inline]
+pub unsafe fn remember_range(slots: *const Value, count: usize) {
+    if count == 0 {
+        return;
+    }
+    let offset = slots.addr() & HEAP_REGION_OFFSET_MASK as usize;
+    let first = offset >> CARD_SHIFT;
+    let last = (offset + count * size_of::<Value>() - 1) >> CARD_SHIFT;
+    // SAFETY: Only this thread touches the cards of the cell, and all the slots are within it.
+    unsafe {
+        libgc_api::capi::gc_card_table
+            .add(first)
+            .write_bytes(1, last - first + 1);
+    };
 }
 
 /// The number of values the storage has room for.

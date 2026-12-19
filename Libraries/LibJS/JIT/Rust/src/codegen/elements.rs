@@ -316,6 +316,9 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         if let InputValue::Constant(bits) = self.input_value(node, 2) {
             let ElementsKind::TypedArray(element) = kind else {
                 self.store_value(&address, bits);
+                if self.cell_encoding.is_cell_value(bits) {
+                    self.dirty_card(&address);
+                }
                 return;
             };
             let integer = (bits as u32).cast_signed();
@@ -331,7 +334,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         }
         let source = self.input(node, 2);
         let ElementsKind::TypedArray(element) = kind else {
-            self.masm.store64(&address, source);
+            self.store_value_in_cell(&address, source);
             return;
         };
         match element {

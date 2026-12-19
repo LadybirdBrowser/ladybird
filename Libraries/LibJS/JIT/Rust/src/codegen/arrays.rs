@@ -223,8 +223,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm
             .load64(elements, &Address::new(object, layout.object_indexed_elements as i32));
         self.masm.move32(scratch, index);
-        self.masm
-            .store64(&Address::indexed(elements, scratch, Scale::Eight, 0), value);
+        self.store_value_in_cell(&Address::indexed(elements, scratch, Scale::Eight, 0), value);
     }
 
     /// Puts the prototype of `object` in `dst`, or branches to `fail`
