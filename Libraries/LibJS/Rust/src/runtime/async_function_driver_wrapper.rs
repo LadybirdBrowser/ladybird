@@ -68,6 +68,16 @@ impl AsyncFunctionDriverWrapper {
     pub fn start(vm: &Vm, realm: Gc<Realm>, result: Result<Value, Value>) -> Gc<Promise> {
         // 1. Let promiseCapability be ! NewPromiseCapability(%Promise%).
         let promise = Promise::create(vm, realm);
+
+        // OPTIMIZATION: A returned value that is not an object fulfills the promise, which has no reactions yet.
+        if let Ok(value) = result
+            && !value.is_object()
+            && !vm.running_execution_context_ref().is_suspended()
+        {
+            promise.fulfill_without_reactions(if value.is_empty() { Value::UNDEFINED } else { value });
+            return promise;
+        }
+
         Self::run(vm, promise, None, result);
         promise
     }
