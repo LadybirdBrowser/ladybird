@@ -224,9 +224,7 @@ pub(crate) fn committed_svg_text_characters(arena: &impl PaintRead, text_element
         .iter()
         .map(|&node| {
             let rendered = arena.rendered_text(node);
-            let text = rendered
-                .and_then(|rendered| rendered.svg_source_text.as_deref())
-                .unwrap_or_default();
+            let text = rendered.and_then(RenderedText::svg_source_text).unwrap_or_default();
             let style = arena
                 .node_parent_if_live(node)
                 .and_then(|parent| arena.node_style_if_live(parent));

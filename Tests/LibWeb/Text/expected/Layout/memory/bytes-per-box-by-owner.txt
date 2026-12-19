@@ -12,7 +12,7 @@ empty: 1 rows, 0 layout nodes per element
 text: 2 rows, 0 layout nodes per element
   nodeRows: within 228
   arenaColumns: within 152
-  textRows: within 312
+  textRows: within 244
   paintableRows: within 292
   committedLinks: within 84
   fragments: within 220

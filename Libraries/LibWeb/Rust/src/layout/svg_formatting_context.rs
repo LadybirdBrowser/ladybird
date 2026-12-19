@@ -2443,7 +2443,7 @@ impl<'pass> SvgFormattingContext<'pass> {
             node = self.next_sibling(node);
             if is_masked {
                 let content = self.run.pass.text_content(current);
-                let Some(masked_text) = &content.svg_source_text else {
+                let Some(masked_text) = content.svg_source_text() else {
                     continue;
                 };
                 let (node_cells, rest) = cells.split_at(masked_text.len());
@@ -2463,7 +2463,7 @@ impl<'pass> SvgFormattingContext<'pass> {
     fn append_svg_source_text(&self, text_node: Node, out: &mut Vec<u16>) {
         let content = self.run.pass.arena().text_content(text_node);
         debug_assert!(content.is_some(), "SVG text child was not synced before layout");
-        if let Some(source) = content.and_then(|content| content.svg_source_text.as_deref()) {
+        if let Some(source) = content.and_then(|content| content.svg_source_text()) {
             out.extend_from_slice(source);
         }
     }

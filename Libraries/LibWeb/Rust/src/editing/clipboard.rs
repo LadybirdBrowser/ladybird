@@ -488,7 +488,7 @@ impl RangeTextSerializer<'_, '_> {
                 && !self.rows.text_awaiting_render().contains(&layout_text)
                 && let Some(text) = &slot.rendered
             {
-                text.text.as_slice()
+                text.text.as_ref()
             } else {
                 owned = rendered_text_of_text_row(self.host, layout_text);
                 &owned
