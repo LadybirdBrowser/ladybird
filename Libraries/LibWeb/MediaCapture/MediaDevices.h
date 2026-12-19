@@ -8,6 +8,7 @@
 
 #include <AK/HashMap.h>
 #include <AK/HashTable.h>
+#include <AK/Math.h>
 #include <AK/Optional.h>
 #include <AK/Utf16FlyString.h>
 #include <AK/Utf16String.h>
@@ -27,9 +28,6 @@ namespace Web::MediaCapture {
 class MediaDeviceInfo;
 class MediaStream;
 
-using ConstrainDOMStringParameters = Bindings::ConstrainDOMStringParameters;
-using MediaStreamConstraints = Bindings::MediaStreamConstraints;
-using MediaTrackConstraints = Bindings::MediaTrackConstraints;
 using MediaTrackSupportedConstraints = Bindings::MediaTrackSupportedConstraints;
 
 // https://w3c.github.io/mediacapture-main/#dfn-required-constraints
@@ -39,14 +37,21 @@ struct DeviceIdConstraint final {
     bool is_required { false };
 };
 
+struct RequiredRange final {
+    bool contains(double value) const { return value >= min && value <= max; }
+
+    double min { -AK::Infinity<double> };
+    double max { AK::Infinity<double> };
+};
+
 // What a getUserMedia() call wants of its "video": which camera, and what to ask it for.
 struct VideoRequest final {
     Optional<DeviceIdConstraint> device_id_constraint;
     Camera::StreamRequest stream_request;
     // What the constraints require of the track's settings, which the camera is only asked to come close to.
-    decltype(MediaTrackConstraints::width) width;
-    decltype(MediaTrackConstraints::height) height;
-    decltype(MediaTrackConstraints::frame_rate) frame_rate;
+    RequiredRange width;
+    RequiredRange height;
+    RequiredRange frame_rate;
 };
 
 // https://w3c.github.io/mediacapture-main/#mediadevices
@@ -70,7 +75,7 @@ public:
 
     MediaTrackSupportedConstraints get_supported_constraints();
     void enumerate_devices(GC::Ref<WebIDL::Promise>);
-    void get_user_media(Optional<MediaStreamConstraints> const& constraints, GC::Ref<WebIDL::Promise>);
+    void get_user_media(GC::Ref<WebIDL::Promise>, bool audio_requested, Optional<DeviceIdConstraint>, Optional<VideoRequest>);
 
 private:
     struct StoredDevice final {

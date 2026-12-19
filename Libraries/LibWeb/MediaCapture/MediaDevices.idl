@@ -6,5 +6,5 @@ interface MediaDevices : EventTarget {
     // https://w3c.github.io/mediacapture-main/#dom-mediadevices-getsupportedconstraints
     // Returns a dictionary whose members are the constrainable properties known to the User Agent.
     MediaTrackSupportedConstraints getSupportedConstraints();
-    [CreatesPromise] Promise<MediaStream> getUserMedia(optional MediaStreamConstraints constraints = {});
+    [CreatesPromise, ImplementedIn=Rust] Promise<MediaStream> getUserMedia(optional MediaStreamConstraints constraints = {});
 };
