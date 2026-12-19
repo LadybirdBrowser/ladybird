@@ -1,0 +1,8 @@
+isTypeSupported(audio/mp4; codecs="mp3"): true
+isTypeSupported(audio/mp4; codecs="mp4a.6B"): true
+isTypeSupported(audio/mpeg; codecs="mp3"): false
+canPlayType(audio/mp4; codecs="mp3"): "probably"
+audio/mp4; codecs="mp4a.6B": 1 range, ends past 0.9s: true
+audio/mp4; codecs="mp3": 1 range, ends past 0.9s: true
+readyState is HAVE_ENOUGH_DATA: true
+playback advanced

@@ -658,6 +658,22 @@ fn preserves_mp3_in_mp4a_without_decoder_specific_configuration() {
     }
 }
 
+#[test]
+fn reads_mp3_sample_entry_without_a_configuration() {
+    let mut bytes = Vec::new();
+    append_audio_movie(&mut bytes, 44_100, 44_100, 1, None);
+    let format = bytes.windows(4).position(|window| window == b"mp4a").unwrap();
+    bytes[format..format + 4].copy_from_slice(b".mp3");
+
+    let movie = parse_movie(&bytes).unwrap();
+    let track_entry = movie.tracks.get(1).unwrap();
+    let entry = track_entry.sample_entries.first().unwrap();
+    assert_eq!(entry.codec_id, CodecID::MP3);
+    assert!(entry.codec_initialization_data.is_empty());
+    let track = track_from_track_entry(track_entry, true);
+    assert_eq!(track.parsed_codec().codec_id(), CodecID::MP3);
+}
+
 fn append_seek_test_tables(
     bytes: &mut Vec<u8>,
     size_width: u8,

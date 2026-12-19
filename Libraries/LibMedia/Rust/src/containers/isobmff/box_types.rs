@@ -117,6 +117,7 @@ pub const VP9_SAMPLE_ENTRY: FourCC = FourCC::from_characters(b"vp09");
 pub const VP_CONFIGURATION_BOX: FourCC = FourCC::from_characters(b"vpcC");
 pub const MPEG4_AUDIO_SAMPLE_ENTRY: FourCC = FourCC::from_characters(b"mp4a");
 pub const ELEMENTARY_STREAM_DESCRIPTOR_BOX: FourCC = FourCC::from_characters(b"esds");
+pub const MP3_SAMPLE_ENTRY: FourCC = FourCC::from_characters(b".mp3");
 pub const OPUS_SAMPLE_ENTRY: FourCC = FourCC::from_characters(b"Opus");
 pub const OPUS_CONFIGURATION_BOX: FourCC = FourCC::from_characters(b"dOps");
 pub const FLAC_SAMPLE_ENTRY: FourCC = FourCC::from_characters(b"fLaC");
