@@ -369,7 +369,9 @@ fn is_valid_bitmask_combination(dib_type: DIBType, dib: &DIBHeader) -> bool {
     }
 }
 
-fn decode_dib(data: &[u8], included_in_ico: bool) -> Option<(BMPDecoder, BMPImageInfo)> {
+fn decode_dib(data: &[u8], ico_height: u32) -> Option<(BMPDecoder, BMPImageInfo)> {
+    // The ICO directory decoder expands a zero height to 256, so zero here means a standalone BMP.
+    let included_in_ico = ico_height != 0;
     let header_size = if included_in_ico { 0 } else { BMP_FILE_HEADER_SIZE };
     let mut data_offset = if included_in_ico { 0 } else { decode_file_header(data)? };
 
@@ -383,16 +385,8 @@ fn decode_dib(data: &[u8], included_in_ico: bool) -> Option<(BMPDecoder, BMPImag
 
     // NB: A BMP included in an ICO has no file header, so its data offset is only known after the color table size.
     //     This also means that it cannot contain extra bit masks.
-    let dib_offset = if included_in_ico {
-        dib_size
-    } else {
-        data_offset.checked_sub(header_size + 4)?
-    };
-    let dib_start = header_size + 4;
-    if dib_offset.checked_add(dib_start)? >= data.len() {
-        return None;
-    }
-    let mut reader = Reader::new(&data[dib_start..dib_start + dib_offset]);
+    let dib_end = if included_in_ico { dib_size } else { data_offset };
+    let mut reader = Reader::new(data.get(header_size + 4..dib_end)?);
 
     let dib_type = DIBType::from_size(dib_size)?;
     let mut dib = DIBHeader {
@@ -502,11 +496,12 @@ fn decode_dib(data: &[u8], included_in_ico: bool) -> Option<(BMPDecoder, BMPImag
 
     let width = dib.width as u32;
     let absolute_height = dib.height.unsigned_abs();
-    // The height of a BMP included in an ICO covers both the image and its AND mask.
-    let height = if included_in_ico {
-        absolute_height / 2
-    } else {
-        absolute_height
+    // The DIB height normally includes the AND mask. Some 32-bpp icons count only the color rows.
+    let height = match ico_height {
+        0 => absolute_height,
+        h if absolute_height == h.checked_mul(2)? => h,
+        h if dib.bpp == 32 && absolute_height == h => h,
+        _ => return None,
     };
 
     let decoder = BMPDecoder {
@@ -955,7 +950,7 @@ pub unsafe extern "C" fn bmp_rust_sniff(data: *const u8, data_len: usize) -> boo
 pub unsafe extern "C" fn bmp_rust_decoder_new(
     data: *const u8,
     data_len: usize,
-    included_in_ico: bool,
+    ico_height: u32,
     out_info: *mut BMPImageInfo,
 ) -> *mut BMPDecoder {
     catch_panic_or(std::ptr::null_mut(), || {
@@ -965,7 +960,7 @@ pub unsafe extern "C" fn bmp_rust_decoder_new(
         let Some(out_info) = (unsafe { out_info.as_mut() }) else {
             return std::ptr::null_mut();
         };
-        let Some((decoder, info)) = decode_dib(data, included_in_ico) else {
+        let Some((decoder, info)) = decode_dib(data, ico_height) else {
             return std::ptr::null_mut();
         };
         *out_info = info;

@@ -642,6 +642,30 @@ TEST_CASE(test_24bit_bmp_embedded_in_ico)
     EXPECT_EQ(frame.image->get_pixel(13, 15), Gfx::Color(255, 10, 15));
 }
 
+TEST_CASE(test_32bit_bmp_with_undoubled_height_in_ico)
+{
+    auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("ico/undoubled-height.ico"sv)));
+    auto plugin_decoder = TRY_OR_FAIL(Gfx::ICOImageDecoderPlugin::create(file->bytes()));
+
+    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 2, 2 }));
+    EXPECT_EQ(frame.image->get_pixel(0, 0), Gfx::Color::NamedColor::Red);
+    EXPECT_EQ(frame.image->get_pixel(0, frame.image->height() - 1), Gfx::Color::NamedColor::Blue);
+}
+
+TEST_CASE(test_undoubled_ico_height_limits)
+{
+    for (int height : { 1, 256 }) {
+        Vector<u8> dib;
+        append_bitmap_info_header(dib, 40, 1, height, 32, 0, 0);
+        for (int row = 0; row < height; ++row)
+            append_u32(dib, 0xff0000ff);
+        auto ico_data = make_ico_file(1, height == 256 ? 0 : height, 32, dib);
+
+        auto plugin_decoder = TRY_OR_FAIL(Gfx::ICOImageDecoderPlugin::create(ico_data));
+        TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 1, height }));
+    }
+}
+
 TEST_CASE(test_32bit_bmp_without_alpha_values_in_ico)
 {
     // 2x1 image whose fourth bytes are all zero, so only its AND mask makes pixels transparent.

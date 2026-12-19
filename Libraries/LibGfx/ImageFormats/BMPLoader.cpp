@@ -75,10 +75,10 @@ bool BMPImageDecoderPlugin::sniff(ReadonlyBytes data)
     return ImageDecoders::FFI::bmp_rust_sniff(data.data(), data.size());
 }
 
-ErrorOr<NonnullOwnPtr<BMPImageDecoderPlugin>> BMPImageDecoderPlugin::create_impl(ReadonlyBytes data, IncludedInICO included_in_ico)
+ErrorOr<NonnullOwnPtr<BMPImageDecoderPlugin>> BMPImageDecoderPlugin::create_impl(ReadonlyBytes data, u32 ico_height)
 {
     ImageDecoders::FFI::BMPImageInfo info {};
-    auto* decoder = ImageDecoders::FFI::bmp_rust_decoder_new(data.data(), data.size(), included_in_ico == IncludedInICO::Yes, &info);
+    auto* decoder = ImageDecoders::FFI::bmp_rust_decoder_new(data.data(), data.size(), ico_height, &info);
     if (!decoder)
         return Error::from_string_literal("BMPImageDecoderPlugin: BMP has an invalid header");
     ArmedScopeGuard free_decoder = [decoder] { ImageDecoders::FFI::bmp_rust_decoder_free(decoder); };
@@ -94,12 +94,12 @@ ErrorOr<NonnullOwnPtr<BMPImageDecoderPlugin>> BMPImageDecoderPlugin::create_impl
 
 ErrorOr<NonnullOwnPtr<ImageDecoderPlugin>> BMPImageDecoderPlugin::create(ReadonlyBytes data)
 {
-    return create_impl(data, IncludedInICO::No);
+    return create_impl(data, 0);
 }
 
-ErrorOr<NonnullOwnPtr<BMPImageDecoderPlugin>> BMPImageDecoderPlugin::create_as_included_in_ico(Badge<ICOImageDecoderPlugin>, ReadonlyBytes data)
+ErrorOr<NonnullOwnPtr<BMPImageDecoderPlugin>> BMPImageDecoderPlugin::create_as_included_in_ico(Badge<ICOImageDecoderPlugin>, ReadonlyBytes data, u32 ico_height)
 {
-    return create_impl(data, IncludedInICO::Yes);
+    return create_impl(data, ico_height);
 }
 
 ErrorOr<ImageFrameDescriptor> BMPImageDecoderPlugin::frame(size_t index, Optional<IntSize>)
