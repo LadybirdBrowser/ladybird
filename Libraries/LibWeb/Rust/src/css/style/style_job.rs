@@ -229,93 +229,22 @@ impl StyleJobAnswer {
         self.installation_for_host.take_for_the_host()
     }
 
-    /// Notes, for each element whose style record the transaction installed, whether its box is one only the host
-    /// styles in `arena`, the layout arena the host installs the records into.
-    pub(crate) fn note_host_styled_boxes(&mut self, arena: &crate::layout::LayoutNodeArena) {
-        for row in &mut self.installation_for_host.effects {
-            // On the first style note_styled asks the host to install it in any box
-            // there is, so we need not check what kind of box that is here.
-            if !row.moves_from_a_record() {
-                continue;
-            }
-            let slot = arena.bound_row(row.node());
-            if !slot.is_invalid() && arena.box_is_styled_by_host(slot) {
-                row.effects |= super::bridge::MainEffects::HOST_BOX_FACTS;
-            }
-        }
-    }
-
-    /// How the boxes of `node`, an element whose style record the transaction installed, take it: they are built
-    /// again from the root the move names, or the host installs it where they take the composition of its animations, or
-    /// appear or go. Asked of the elements of the rows in their order, which is that of the effects, as `next_effects`
-    /// says it has come to.
-    pub(crate) fn element_install(
-        &self,
-        node: StyleNodeID,
-        next_effects: &std::cell::Cell<usize>,
-    ) -> crate::layout::ElementInstall {
-        use super::bridge::MainEffects;
-        use crate::layout::ElementInstall;
-        let Some(row) = self
-            .installation_for_host
-            .effects
-            .get(next_effects.get())
-            .filter(|row| row.node() == node)
-        else {
-            return ElementInstall::Boxes;
-        };
-        next_effects.set(next_effects.get() + 1);
-        if row
-            .effects
-            .intersects(MainEffects::ANIMATED | MainEffects::DISPLAY_NONE_FLIP)
-        {
-            ElementInstall::Host
-        } else if row.effects.intersects(MainEffects::REBUILD) {
-            ElementInstall::Rebuild(row.rebuild_root)
-        } else {
-            ElementInstall::Boxes
-        }
-    }
-
-    /// How many elements have effects.
-    pub(crate) fn effects_count(&self) -> usize {
-        self.installation_for_host.effects.len()
-    }
-
-    /// Notes `styled`, what the render side installed of the transaction's style rows in `arena`.
-    pub(crate) fn note_styled(&mut self, styled: crate::layout::StyledRows, arena: &crate::layout::LayoutNodeArena) {
+    /// Install the style rows in their boxes and leave the host the effects
+    /// that still need work after the installation.
+    pub(crate) fn install_in_boxes(
+        &mut self,
+        arena: &mut crate::layout::LayoutNodeArena,
+        host_calls: crate::layout::tree_mutation::HostCalls<'_>,
+    ) {
         debug_assert!(
-            self.styled_rows.pinned_records.is_empty() && self.styled_rows.rebuilt.is_empty(),
+            self.styled_rows.pinned_records.is_empty() && self.styled_rows.elements.is_empty(),
             "the render side installs a transaction once"
         );
-        use super::bridge::MainEffects;
-        for row in &mut self.installation_for_host.effects {
-            let node = row.node();
-            // The boxes of an element with no box are built with its children's, which have none to replace: the build
-            // reaches them from the first of them to have a parent with a box, whatever they are marked with.
-            if let Some(parent) = StyleNodeID::from_raw(row.first_style_parent)
-                && arena.bound_row(node).is_invalid()
-                && arena.bound_row(parent).is_invalid()
-            {
-                row.effects = row.effects.without(MainEffects::REBUILD);
-                continue;
-            }
-            // The render side marked the rebuilds of these elements, which leaves the host none to mark.
-            if styled.rebuilt.binary_search(&node).is_ok() {
-                row.effects = row.effects.without(MainEffects::REBUILD);
-            }
-            // The host installs the records in the boxes of the elements the render side left to it, and of those the
-            // main thread held no style for.
-            if !row.moves_from_a_record()
-                || styled
-                    .elements
-                    .binary_search_by_key(&node, |element| element.node)
-                    .is_err()
-            {
-                row.effects |= MainEffects::HOST_BOX_FACTS;
-            }
-        }
-        self.styled_rows = styled;
+        self.styled_rows = arena.install_styles(
+            host_calls,
+            self.output.answers(),
+            &mut self.installation_for_host.effects,
+        );
         self.installation_for_host.keep_effects_with_host_work();
     }
 

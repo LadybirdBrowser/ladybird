@@ -116,7 +116,7 @@ pub(crate) use geometry::{
 };
 pub(crate) use host_tables::{ArenaHandle, HostTables};
 pub(crate) use layout_node_arena::HeldNode as ArenaHeldNode;
-pub(crate) use layout_node_arena::{ElementInstall, StyledRows};
+pub(crate) use layout_node_arena::StyledRows;
 pub(crate) use layout_pass::LayoutPass;
 pub(crate) use node_facts::NodeFacts;
 pub(crate) use rendered_text::{PublishedTextSlot, RenderedText, RenderedTextBoundary, TextFragments};
