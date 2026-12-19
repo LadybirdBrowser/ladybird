@@ -667,10 +667,9 @@ impl ElementDataField {
     /// attribute.
     #[inline(always)]
     fn ensure_header(&self) -> *mut ElementDataHeader {
-        if self.header().is_null() {
-            self.reallocate(0, false);
+        if self.header().is_null() || self.is_shared() {
+            self.reallocate(self.as_slice().len(), false);
         }
-        self.make_unique();
         self.header()
     }
 
@@ -696,34 +695,22 @@ impl ElementDataField {
     #[inline(always)]
     fn make_unique(&self) {
         if self.is_shared() {
-            self.copy_shared_data(self.as_slice().len());
+            self.reallocate(self.as_slice().len(), false);
         }
     }
 
-    /// Moves the element from a list that others hold too to a copy of its own, with room for `capacity` attributes, at
-    /// least as many as it holds.
-    #[inline(never)]
-    fn copy_shared_data(&self, capacity: usize) {
+    /// Initializes a private copy for this element and gives up its reference to the shared list.
+    ///
+    /// # Safety
+    ///
+    /// The old list must be shared, and `new_list` must point to a fresh header with room after it for the old
+    /// list's attributes. `capacity_word` describes its capacity and whether a prefix comes before it.
+    unsafe fn copy_shared_data(&self, new_list: *mut ElementDataHeader, capacity_word: u32) {
         let old_list = self.header();
         let attributes = self.as_slice();
-        let size = attributes.len();
-        assert!(capacity >= size);
-        let capacity_u32 = u32::try_from(capacity)
-            .ok()
-            .filter(|&capacity| capacity & ELEMENT_DATA_HAS_ATTRIBUTE_MAP == 0)
-            .expect("an element has fewer than 2^31 attributes");
-        // NB: A list that is shared has no prefix, see share().
-        let (layout, _) = Self::layout(capacity, false);
-        // SAFETY: The layout is not zero-sized.
-        let allocation = unsafe { std::alloc::alloc(layout) };
-        if allocation.is_null() {
-            std::alloc::handle_alloc_error(layout);
-        }
-        // SAFETY: The old list is live, and the new one has room for the header and `capacity` attributes, at least
-        //         `size`. The copy takes references of its own to the ID, the classes, and the name and the value of
-        //         each attribute. Only the main thread counts the references to a name's parts and to a list.
+        // SAFETY: Guaranteed by the caller. The copy takes references of its own to the ID, the classes, and the
+        //         name and value of each attribute. Only the main thread counts references to a name or list.
         unsafe {
-            let new_list = allocation.cast::<ElementDataHeader>();
             let classes = (*old_list).classes.clone_sharing_list_of_value();
             // NB: The copy gets a block of its own, which starts from the same declarations and changes apart from the
             //     block the others keep. The copy is about to change, so it is no list for another element to adopt.
@@ -732,8 +719,8 @@ impl ElementDataField {
                 None => core::ptr::null_mut(),
             };
             new_list.write(ElementDataHeader {
-                size: UnsafeCell::new(size as u32),
-                capacity: UnsafeCell::new(capacity_u32),
+                size: UnsafeCell::new(attributes.len() as u32),
+                capacity: UnsafeCell::new(capacity_word),
                 reference_count: Cell::new(1),
                 inline_declarations_are_shareable: Cell::new(false),
                 inline_declarations_were_adopted: Cell::new(false),
@@ -756,7 +743,6 @@ impl ElementDataField {
             }
             let count = &(*old_list).reference_count;
             count.set(count.get() - 1);
-            *self.0.get() = new_list;
         }
     }
 
@@ -973,10 +959,10 @@ impl ElementDataField {
         )
     }
 
-    /// Moves the list into an allocation with room for `capacity` attributes, at least as many as it holds, with a
+    /// Moves or copies the list into an allocation with room for `capacity` attributes, at least as many as it holds, with a
     /// prefix where `has_prefix` says so, which keeps the element's map where the list had one.
+    #[inline(never)]
     fn reallocate(&self, capacity: usize, has_prefix: bool) {
-        self.make_unique();
         let old_list = self.header();
         let size = self.as_slice().len();
         assert!(capacity >= size);
@@ -991,63 +977,51 @@ impl ElementDataField {
         if allocation.is_null() {
             std::alloc::handle_alloc_error(new_layout);
         }
-        // SAFETY: The new allocation has room for the header and `capacity` attributes after `new_header_offset`
-        //         bytes, and the old one, if any, holds `size` attributes after its header, which move with their bytes,
-        //         as an attribute is a qualified name and a string that each are a word holding a reference.
+        let capacity_word = if has_prefix {
+            capacity_u32 | ELEMENT_DATA_HAS_ATTRIBUTE_MAP
+        } else {
+            capacity_u32
+        };
+        // SAFETY: The allocation holds the prefix where requested, the header and at least `size` attributes.
+        //         For a shared list copy_shared_data takes new references. Otherwise the entire list moves
+        //         with its bytes, so we free the old allocation without dropping its contents.
         unsafe {
             let new_list = allocation.add(new_header_offset).cast::<ElementDataHeader>();
-            let attribute_map = match old_has_prefix {
-                true => (*old_list.byte_sub(ELEMENT_DATA_PREFIX_SIZE).cast::<ElementDataPrefix>())
-                    .attribute_map
-                    .get(),
-                false => 0,
-            };
-            if has_prefix {
+            if has_prefix && !old_has_prefix {
                 allocation.cast::<ElementDataPrefix>().write(ElementDataPrefix {
-                    attribute_map: Cell::new(attribute_map),
+                    attribute_map: Cell::new(0),
                     _padding: 0,
                 });
-            } else {
-                assert!(attribute_map == 0, "a list keeps the element's map");
             }
-            // NB: The ID, the classes and the declarations each are a word that holds what it owns, which moves with
-            //     the word.
-            let (id, classes, inline_declarations, are_shareable, were_adopted) = match old_list.is_null() {
-                true => (
-                    OptionalFlyStringField::from_owned(None),
-                    ClassNamesField::new(),
-                    core::ptr::null_mut(),
-                    false,
-                    false,
-                ),
-                false => (
-                    (&raw const (*old_list).id).read(),
-                    (&raw const (*old_list).classes).read(),
-                    (*old_list).inline_declarations.get(),
-                    (*old_list).inline_declarations_are_shareable.get(),
-                    (*old_list).inline_declarations_were_adopted.get(),
-                ),
-            };
-            new_list.write(ElementDataHeader {
-                size: UnsafeCell::new(size as u32),
-                capacity: UnsafeCell::new(match has_prefix {
-                    true => capacity_u32 | ELEMENT_DATA_HAS_ATTRIBUTE_MAP,
-                    false => capacity_u32,
-                }),
-                reference_count: Cell::new(1),
-                inline_declarations_are_shareable: Cell::new(are_shareable),
-                inline_declarations_were_adopted: Cell::new(were_adopted),
-                attribute_name_facts: Cell::new(self.attribute_name_facts()),
-                id,
-                classes,
-                inline_declarations: Cell::new(inline_declarations),
-            });
-            if !old_list.is_null() {
+            if old_list.is_null() {
+                new_list.write(ElementDataHeader {
+                    size: UnsafeCell::new(0),
+                    capacity: UnsafeCell::new(capacity_word),
+                    reference_count: Cell::new(1),
+                    inline_declarations_are_shareable: Cell::new(false),
+                    inline_declarations_were_adopted: Cell::new(false),
+                    attribute_name_facts: Cell::new(0),
+                    id: OptionalFlyStringField::from_owned(None),
+                    classes: ClassNamesField::new(),
+                    inline_declarations: Cell::new(core::ptr::null_mut()),
+                });
+            } else if self.is_shared() {
+                // A shared list has no prefix. Take a private copy directly into the requested allocation.
+                self.copy_shared_data(new_list, capacity_word);
+            } else {
+                // Move the entire list, including its map if it already had one.
+                let prefix_size = if old_has_prefix {
+                    assert!(has_prefix, "a list keeps the element's map");
+                    ELEMENT_DATA_PREFIX_SIZE
+                } else {
+                    0
+                };
                 core::ptr::copy_nonoverlapping(
-                    old_list.add(1).cast::<Attribute>(),
-                    new_list.add(1).cast::<Attribute>(),
-                    size,
+                    old_list.cast::<u8>().sub(prefix_size),
+                    new_list.cast::<u8>().sub(prefix_size),
+                    prefix_size + size_of::<ElementDataHeader>() + size_of_val(self.as_slice()),
                 );
+                *(*new_list).capacity.get() = capacity_word;
                 Self::deallocate(old_list, self.capacity(), old_has_prefix);
             }
             *self.0.get() = new_list;
@@ -1084,9 +1058,8 @@ impl ElementDataField {
         if count == 0 {
             return;
         }
-        self.make_unique();
         let needed = self.as_slice().len() + count;
-        if needed <= self.capacity() {
+        if needed <= self.capacity() && !self.is_shared() {
             return;
         }
         self.reallocate(needed, self.has_prefix());
@@ -1100,12 +1073,8 @@ impl ElementDataField {
     #[inline(always)]
     pub(super) unsafe fn append(&self, name: NonNull<QualifiedNameImpl>, value: ak::Utf16String) {
         let size = self.as_slice().len();
-        // OPTIMIZATION: The copy of a list that others hold too gets the room that grow() would make, so that the
-        //               attributes move once.
-        if self.is_shared() {
-            self.copy_shared_data(Self::grown_capacity(size));
-        } else if size == self.capacity() {
-            self.grow();
+        if size == self.capacity() || self.is_shared() {
+            self.grow(size);
         }
         let list = self.header();
         // SAFETY: Guaranteed by the caller. The list has room for one more attribute, a qualified name and a string,
@@ -1120,14 +1089,14 @@ impl ElementDataField {
         }
     }
 
-    /// Moves the list into one with room for more attributes: one for a list that never had any, and twice as many
-    /// as it holds after that.
+    /// Grow a full list or take a private copy of a shared one. Make room for one attribute on an element that
+    /// has never had any, and twice the number we hold after that.
     #[inline(never)]
-    fn grow(&self) {
-        let capacity = self.capacity();
-        let new_capacity = match self.header().is_null() {
-            true => 1,
-            false => Self::grown_capacity(capacity),
+    fn grow(&self, size: usize) {
+        let new_capacity = if self.header().is_null() {
+            1
+        } else {
+            Self::grown_capacity(size)
         };
         self.reallocate(new_capacity, self.has_prefix());
     }
@@ -1210,9 +1179,13 @@ impl ElementDataField {
 
     /// Gives the list a field for the element's NamedNodeMap, see ElementDataPrefix, and gives it back.
     pub(super) fn ensure_attribute_map(&self) -> &Cell<u32> {
-        self.make_unique();
         if !self.has_prefix() {
-            self.reallocate(self.capacity(), true);
+            let capacity = if self.is_shared() {
+                self.as_slice().len()
+            } else {
+                self.capacity()
+            };
+            self.reallocate(capacity, true);
         }
         self.attribute_map().expect("the list has a prefix")
     }
