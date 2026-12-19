@@ -92,6 +92,17 @@ constexpr u64 build_description_offset = process_description_offset;
 constexpr size_t maximum_build_description_length = 16 * KiB;
 constexpr u64 signal_context_offset = build_description_offset + sizeof(u32) + maximum_build_description_length;
 
+// On Linux, the files of the binaries a process has loaded, which a report names its binaries by. A process records
+// them when it lists its binaries, not when it crashes.
+struct ModuleFile {
+    BinaryID binary;
+    Array<char, 256> path {};
+};
+constexpr size_t maximum_module_files = 512;
+constexpr u64 module_file_count_offset = signal_context_offset + sizeof(SignalContext);
+constexpr u64 module_files_offset = module_file_count_offset + sizeof(u64);
+constexpr u64 record_size = module_files_offset + maximum_module_files * sizeof(ModuleFile);
+
 // Bounded and allocation-free, suitable for a fatal assertion callback.
 CORE_API Assertion sanitize_assertion(AK::AssertionFailureKind, char const* message);
 // The sandbox's description of a system call it refused, e.g. "disallowed syscall fcntl (72), [...], args [...]".

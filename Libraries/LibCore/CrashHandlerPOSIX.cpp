@@ -4,8 +4,11 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/ByteString.h>
+#include <AK/Optional.h>
 #include <AK/StackUnwinder.h>
 #include <AK/StringView.h>
+#include <AK/Vector.h>
 #include <LibCore/CrashHandler.h>
 #include <LibCore/CrashHandlerPlatform.h>
 #include <LibCore/System.h>
@@ -39,6 +42,7 @@ static bool s_refreshing_images;
 static int s_report_fd = -1;
 #if defined(AK_OS_LINUX)
 static int s_memory_fd = -1;
+static Optional<ByteString>& s_executable_path = *new Optional<ByteString>;
 #endif
 alignas(16) static Array<u8, 64 * 1024> s_signal_stack;
 
@@ -73,6 +77,45 @@ static void collect_images(ImageList& list)
 {
     list.count = 0;
     dl_iterate_phdr(collect_image, &list);
+}
+
+static int collect_module_file(dl_phdr_info* info, size_t, void* data)
+{
+    auto& files = *static_cast<Vector<ModuleFile>*>(data);
+    if (files.size() == maximum_module_files)
+        return 1;
+    ModuleFile file { .binary = image_from_phdr_info(*info).binary };
+    if (!file.binary.size)
+        return 0;
+
+    // The main program is the binary without a name.
+    StringView path { info->dlpi_name, strlen(info->dlpi_name) };
+    if (path.is_empty()) {
+        if (!s_executable_path.has_value())
+            return 0;
+        path = s_executable_path.value();
+    }
+    if (!path.copy_characters_to_buffer(file.path.data(), file.path.size())) {
+        auto file_name = path.substring_view(path.find_last('/').map([](size_t slash) { return slash + 1; }).value_or(0));
+        (void)file_name.copy_characters_to_buffer(file.path.data(), file.path.size());
+    }
+    files.append(file);
+    return 0;
+}
+
+static void record_module_files()
+{
+    // The first listing comes before the sandbox, which can refuse to look the executable up later.
+    if (!s_executable_path.has_value()) {
+        if (auto result = System::current_executable_path(); !result.is_error())
+            s_executable_path = result.release_value();
+    }
+    Vector<ModuleFile> files;
+    files.ensure_capacity(maximum_module_files);
+    dl_iterate_phdr(collect_module_file, &files);
+    u64 count = files.size();
+    if (CrashHandler::write_record(files.data(), files.size() * sizeof(ModuleFile), module_files_offset))
+        CrashHandler::write_record(&count, sizeof(count), module_file_count_offset);
 }
 #endif
 
@@ -393,6 +436,9 @@ ErrorOr<void> CrashHandler::initialize(int fd)
 #endif
     collect_images(s_image_lists[0]);
     __atomic_store_n(&s_published_image_list, &s_image_lists[0], __ATOMIC_RELEASE);
+#if defined(AK_OS_LINUX)
+    record_module_files();
+#endif
     // Resolve the memory-read, frame-walk and file-write entry points before a crash can
     // encounter lazy binding while the dynamic loader's locks are held.
     FlatPtr frame[2] {};
@@ -437,6 +483,9 @@ void CrashHandler::refresh_loaded_images()
         auto& list = published == &s_image_lists[0] ? s_image_lists[1] : s_image_lists[0];
         collect_images(list);
         __atomic_store_n(&s_published_image_list, &list, __ATOMIC_RELEASE);
+#if defined(AK_OS_LINUX)
+        record_module_files();
+#endif
     }
     __atomic_store_n(&s_refreshing_images, false, __ATOMIC_RELEASE);
 }
