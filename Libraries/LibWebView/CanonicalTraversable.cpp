@@ -2254,7 +2254,7 @@ void CanonicalTraversable::enqueue_history_operation(Web::HTML::CrossProcessId o
     // entries the traversal populates.
     Optional<WebContentPage::SourceOfNavigation> source;
     auto const* source_snapshot_params = request.visit(
-        [](Web::TraverseByDeltaHistoryOperationParameters const& parameters) { return parameters.source_snapshot_params.ptr(); },
+        [](Web::TraverseByDeltaHistoryOperationParameters const& parameters) { return &parameters.source_snapshot_params; },
         [](Web::NavigationAPITraverseHistoryOperationParameters const& parameters) { return &parameters.source_snapshot_params; },
         [](auto const&) -> Web::HTML::NavigationSourceSnapshot const* { return nullptr; });
     if (source_snapshot_params && source_snapshot_params->fetch_client.has_value() && requesting_page) {
@@ -2419,7 +2419,7 @@ void CanonicalTraversable::traverse_the_history_by_a_delta_at_queue_position(His
 
     // 5. Apply the traverse history step allSteps[targetStepIndex] to traversable, given sourceSnapshotParams,
     //    initiatorToCheck, and userInvolvement.
-    apply_the_traverse_history_step(operation, all_steps[static_cast<size_t>(target_step_index)], request.source_snapshot_params, request.initiator_to_check, request.user_involvement);
+    apply_the_traverse_history_step(operation, all_steps[static_cast<size_t>(target_step_index)], request.source_snapshot_params, request.initiator_to_check, Web::HTML::UserNavigationInvolvement::None);
 }
 
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#performing-a-navigation-api-traversal
@@ -2473,8 +2473,8 @@ void CanonicalTraversable::perform_a_navigation_api_traversal_at_queue_position(
         }
     }
 
-    // 12.4. Let result be the result of applying the traverse history step targetSHE's step to traversable, given
-    //       sourceSnapshotParams, navigable, and "none".
+    // 12.4. Let result be the result of applying the traverse history step given by targetSHE's step to traversable,
+    //       given sourceSnapshotParams, navigable, and "none".
     apply_the_traverse_history_step(operation, target_step, request.source_snapshot_params, request.navigable_id, Web::HTML::UserNavigationInvolvement::None);
 
     // Steps 12.5-12.6 are handled in Navigation's relevant realm when the requesting process learns the result.

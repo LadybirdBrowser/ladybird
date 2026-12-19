@@ -123,11 +123,6 @@ HistoryExecutor::HistoryOperationState& HistoryExecutor::ensure_history_operatio
     return m_history_operations.ensure(operation_id);
 }
 
-CrossProcessId HistoryExecutor::request_history_operation(HistoryOperationParameters parameters)
-{
-    return request_history_operation(move(parameters), {});
-}
-
 CrossProcessId HistoryExecutor::request_history_operation(HistoryOperationParameters parameters, HistoryOperationState&& state)
 {
     auto operation_id = record_history_operation(move(state));
@@ -199,7 +194,7 @@ void HistoryExecutor::traverse_the_history_by_delta(int delta, DOM::Document& so
 {
     // 1. Let sourceSnapshotParams and initiatorToCheck be null.
     // 2. Let userInvolvement be "browser UI".
-    // 3. If sourceDocument is given, then:
+    // 3. If sourceDocument is given:
     // NB: sourceDocument is always given here. The UI process traverses the history for the browser UI.
 
     // 1. Set sourceSnapshotParams to the result of snapshotting source snapshot params given sourceDocument.
@@ -209,15 +204,14 @@ void HistoryExecutor::traverse_the_history_by_delta(int delta, DOM::Document& so
     auto initiator_to_check = source_document.navigable();
 
     // 3. Set userInvolvement to "none".
-    auto user_involvement = UserNavigationInvolvement::None;
-
     // 4. Append the following session history traversal steps to traversable:
-    request_history_operation(
+    // NB: The Hub applies the step with userInvolvement "none". This page only needs a record if it gets a job.
+    auto& client = m_page->client();
+    client.page_did_request_history_operation(client.allocate_cross_process_id(),
         TraverseByDeltaHistoryOperationParameters {
             .delta = delta,
-            .initiator_to_check = initiator_to_check ? Optional<CrossProcessId> { initiator_to_check->id() } : OptionalNone {},
+            .initiator_to_check = initiator_to_check->id(),
             .source_snapshot_params = create_navigation_source_snapshot(*source_snapshot_params),
-            .user_involvement = user_involvement,
         });
 }
 
