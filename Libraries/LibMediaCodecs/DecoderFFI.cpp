@@ -112,9 +112,9 @@ void ladybird_media_video_frame_storage_release(VideoFrameStorage const* storage
     storage->unref();
 }
 
-VideoFramePool* ladybird_media_video_frame_pool_create(size_t byte_budget)
+VideoFramePool* ladybird_media_video_frame_pool_create(size_t byte_budget, u32 max_slot_count)
 {
-    auto pool = VideoFramePool::create(byte_budget);
+    auto pool = VideoFramePool::create(byte_budget, max_slot_count);
     if (pool.is_error())
         return nullptr;
     return &pool.release_value().leak_ref();

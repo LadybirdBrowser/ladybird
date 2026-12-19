@@ -51,7 +51,7 @@ public:
     static constexpr u32 MAX_SLOT_COUNT = 8;
     static constexpr size_t DEFAULT_BYTE_BUDGET = 256 * MiB;
 
-    static ErrorOr<NonnullRefPtr<VideoFramePool>> create(size_t byte_budget = DEFAULT_BYTE_BUDGET);
+    static ErrorOr<NonnullRefPtr<VideoFramePool>> create(size_t byte_budget = DEFAULT_BYTE_BUDGET, u32 max_slot_count = MAX_SLOT_COUNT);
     ~VideoFramePool();
 
     // The callback runs on whichever thread frees a slot, without the pool's lock held, and may run concurrently
@@ -78,7 +78,7 @@ private:
         bool is_held { false };
     };
 
-    explicit VideoFramePool(size_t byte_budget);
+    VideoFramePool(size_t byte_budget, u32 max_slot_count);
 
     void release_slot(u32 slot_index);
     u32 held_slot_count_while_locked() const;
@@ -92,6 +92,7 @@ private:
     bool m_shed_storage_on_release { false };
 
     size_t const m_byte_budget { 0 };
+    u32 const m_max_slot_count { MAX_SLOT_COUNT };
     size_t m_allocated_bytes { 0 };
 };
 

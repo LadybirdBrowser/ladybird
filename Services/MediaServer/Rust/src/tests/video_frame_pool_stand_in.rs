@@ -21,6 +21,7 @@ struct VideoFramePoolStandInState {
 struct VideoFramePoolStandInShared {
     mutex: Mutex<VideoFramePoolStandInState>,
     byte_budget: usize,
+    max_slot_count: u32,
 }
 
 // Stands in for libmediadecoders_rust::ffi::VideoFramePool in unit tests that are built without the C++ libraries,
@@ -67,6 +68,11 @@ impl VideoFramePoolStandIn {
 
     #[allow(clippy::unnecessary_wraps)]
     pub fn create_with_byte_budget(byte_budget: usize) -> ErrorOr<Self> {
+        Self::create_with_limits(byte_budget, Self::MAX_SLOT_COUNT)
+    }
+
+    #[allow(clippy::unnecessary_wraps)]
+    pub fn create_with_limits(byte_budget: usize, max_slot_count: u32) -> ErrorOr<Self> {
         Ok(Self {
             shared: Arc::new(VideoFramePoolStandInShared {
                 mutex: Mutex::new(VideoFramePoolStandInState {
@@ -76,6 +82,7 @@ impl VideoFramePoolStandIn {
                     slot_freed_callback: None,
                 }),
                 byte_budget,
+                max_slot_count,
             }),
         })
     }
@@ -99,7 +106,7 @@ impl VideoFramePoolStandIn {
         assert!(byte_count > 0);
         {
             let mut state = self.shared.mutex.lock().unwrap();
-            if state.held_slot_count >= Self::MAX_SLOT_COUNT {
+            if state.held_slot_count >= self.shared.max_slot_count {
                 return None;
             }
             let held_byte_count_after = state.held_byte_count.checked_add(byte_count)?;

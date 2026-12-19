@@ -80,7 +80,7 @@ MEDIACODECS_API Media::DecoderErrorCategory ladybird_media_decoder_error_consume
 MEDIACODECS_API void ladybird_media_video_frame_storage_release(Media::VideoFrameStorage const*);
 
 // Returns one reference to a new pool, or null.
-MEDIACODECS_API Media::VideoFramePool* ladybird_media_video_frame_pool_create(size_t byte_budget);
+MEDIACODECS_API Media::VideoFramePool* ladybird_media_video_frame_pool_create(size_t byte_budget, u32 max_slot_count);
 // May be called on any thread.
 MEDIACODECS_API void ladybird_media_video_frame_pool_release(Media::VideoFramePool const*);
 MEDIACODECS_API void ladybird_media_video_frame_pool_set_slot_freed_callback(Media::VideoFramePool*, LadybirdMediaStorageFreedCallback);

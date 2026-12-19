@@ -39,13 +39,14 @@ RefPtr<VideoSurface> VideoFrameStorage::surface() const
     return nullptr;
 }
 
-ErrorOr<NonnullRefPtr<VideoFramePool>> VideoFramePool::create(size_t byte_budget)
+ErrorOr<NonnullRefPtr<VideoFramePool>> VideoFramePool::create(size_t byte_budget, u32 max_slot_count)
 {
-    return adopt_nonnull_ref_or_enomem(new (nothrow) VideoFramePool(byte_budget));
+    return adopt_nonnull_ref_or_enomem(new (nothrow) VideoFramePool(byte_budget, max_slot_count));
 }
 
-VideoFramePool::VideoFramePool(size_t byte_budget)
+VideoFramePool::VideoFramePool(size_t byte_budget, u32 max_slot_count)
     : m_byte_budget(byte_budget)
+    , m_max_slot_count(max_slot_count)
 {
 }
 
@@ -84,7 +85,7 @@ Optional<VideoFramePool::AcquiredSlot> VideoFramePool::try_acquire(size_t byte_c
     } else {
         // Reallocate the largest free slot to the requested capacity, growing the pool if every slot is held.
         if (!free_slot_index.has_value()) {
-            if (m_slots.size() >= MAX_SLOT_COUNT)
+            if (m_slots.size() >= m_max_slot_count)
                 return {};
             if (m_slots.try_append({}).is_error())
                 return {};
