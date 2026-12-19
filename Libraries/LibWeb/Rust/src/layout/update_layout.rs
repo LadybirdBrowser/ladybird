@@ -254,6 +254,14 @@ pub struct FfiLayoutUpdateDocumentFacts {
     pub has_stale_list_item_counters: bool,
 }
 
+impl FfiLayoutUpdateDocumentFacts {
+    fn has_pending_layout_tree_changes(&self) -> bool {
+        // A top layer change can arrive while a partial layout is in flight. Its boxes only get
+        // marked for a tree build at the start of the next pass.
+        self.document_needs_layout_tree_build || self.top_layer_work_pending
+    }
+}
+
 /// What the document still has pending when a layout update runs out of its exact bound, as far as the host knows
 /// without the render state: the work that can keep the update's passes going, named for the panic that reports the
 /// failure.
@@ -516,7 +524,7 @@ fn layout_is_up_to_date(arena: &LayoutNodeArena, facts: &FfiLayoutUpdateDocument
     if !facts.document_is_active {
         return true;
     }
-    arena.layout_is_up_to_date(facts.document_needs_layout_tree_build)
+    arena.layout_is_up_to_date(facts.has_pending_layout_tree_changes())
 }
 
 /// Whether the layout of `host`'s document is up to date, as [`layout_is_up_to_date`] answers.
@@ -525,7 +533,7 @@ fn host_layout_is_up_to_date(host: &DocumentHost, read: &BegunRead, facts: &FfiL
         return true;
     }
     if let Some(state) = host.known_arena_facts() {
-        return state.layout_is_up_to_date_unless_built && !facts.document_needs_layout_tree_build;
+        return state.layout_is_up_to_date_unless_built && !facts.has_pending_layout_tree_changes();
     }
     read_arena(host, read, *facts, |arena, facts| layout_is_up_to_date(arena, &facts))
 }
@@ -1544,6 +1552,10 @@ mod tests {
         let mut tree_build_pending = facts;
         tree_build_pending.document_needs_layout_tree_build = true;
         assert!(!layout_is_up_to_date(&arena, &tree_build_pending));
+
+        let mut top_layer_pending = facts;
+        top_layer_pending.top_layer_work_pending = true;
+        assert!(!layout_is_up_to_date(&arena, &top_layer_pending));
 
         arena.set_needs_full_layout_tree_update(true);
         assert!(!layout_is_up_to_date(&arena, &facts));

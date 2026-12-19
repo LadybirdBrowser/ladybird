@@ -2734,6 +2734,8 @@ bool Document::layout_is_up_to_date() const
     // Without an arena there is no layout root either, so there is a tree to build.
     if (!m_layout_node_arena)
         return false;
+    if (!m_elements_with_pending_top_layer_membership_change.is_empty())
+        return false;
     return Layout::RustFFI::render_state_layout_is_up_to_date(m_layout_node_arena->host());
 }
 
@@ -2756,6 +2758,10 @@ KnownLayoutStaleness Document::known_layout_staleness() const
         return KnownLayoutStaleness::NoLayoutNodeArena;
     if (m_layout_node_arena->render_document().waits_for_frame())
         return KnownLayoutStaleness::FrameInFlight;
+    // NB: Joining or leaving the top layer rebuilds the element's box. The layout tree gets its marks after
+    //     style update, but we already know that the layout will change.
+    if (!m_elements_with_pending_top_layer_membership_change.is_empty())
+        return KnownLayoutStaleness::LayoutTreeNeedsBuild;
     switch (Layout::RustFFI::render_state_known_layout_staleness(m_layout_node_arena->host())) {
     case Layout::RustFFI::FfiKnownLayoutStaleness::NoneKnown:
         return KnownLayoutStaleness::NoneKnown;

@@ -1,0 +1,3 @@
+fullscreenchange
+mouseover player
+player hovered: true
