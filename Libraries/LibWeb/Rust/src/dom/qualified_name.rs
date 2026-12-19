@@ -499,16 +499,16 @@ pub unsafe extern "C" fn rust_dom_qualified_name_free(parts: NonNull<QualifiedNa
 pub fn is_valid_namespace_prefix(prefix: Utf16StringUnits<'_>) -> bool {
     // A string is a valid namespace prefix if its length is at least 1 and it does not contain ASCII whitespace, U+0000
     // NULL, U+002F (/), or U+003E (>).
-    let mut units = code_units(prefix).1.peekable();
-    units.peek().is_some() && units.all(|unit| !is_ascii_whitespace(unit) && !matches!(unit, 0x00 | 0x2F | 0x3E))
+    let (length, mut units) = code_units(prefix);
+    length != 0 && units.all(|unit| !is_ascii_whitespace(unit) && !matches!(unit, 0x00 | 0x2F | 0x3E))
 }
 
 /// https://dom.spec.whatwg.org/#valid-attribute-local-name
 pub fn is_valid_attribute_local_name(local_name: Utf16StringUnits<'_>) -> bool {
     // A string is a valid attribute local name if its length is at least 1 and it does not contain ASCII whitespace,
     // U+0000 NULL, U+002F (/), U+003D (=), or U+003E (>).
-    let mut units = code_units(local_name).1.peekable();
-    units.peek().is_some() && units.all(|unit| !is_ascii_whitespace(unit) && !matches!(unit, 0x00 | 0x2F | 0x3D | 0x3E))
+    let (length, mut units) = code_units(local_name);
+    length != 0 && units.all(|unit| !is_ascii_whitespace(unit) && !matches!(unit, 0x00 | 0x2F | 0x3D | 0x3E))
 }
 
 /// https://dom.spec.whatwg.org/#valid-element-local-name
