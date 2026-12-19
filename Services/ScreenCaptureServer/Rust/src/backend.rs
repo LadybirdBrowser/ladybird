@@ -140,14 +140,15 @@ pub trait TestHooks {
     fn resize_source(&mut self, source: &mut dyn SelectedSource, width: u32, height: u32);
 }
 
-/// The backend of a platform that has no way to capture the screen, which every platform but macOS and Windows is for
-/// now, and those too where their way to capture cannot be loaded.
+/// The backend of a platform that has no way to capture the screen, which every platform but macOS, Windows and Linux
+/// is for now, and those too where their way to capture cannot be loaded.
 pub struct UnavailableBackend;
 
 impl Backend for UnavailableBackend {}
 
-/// The backend that captures the platform's sources: what the user selects in the system's picker on macOS, and what
-/// the user chose in the browser's picker on Windows. Called on the main thread, before the sandbox applies.
+/// The backend that captures the platform's sources: what the user selects in the system's picker on macOS, what the
+/// user chose in the browser's picker on Windows, and what the user chose through the desktop's portal on Linux. Called
+/// on the main thread, before the sandbox applies.
 pub fn create_platform_backend() -> Box<dyn Backend> {
     #[cfg(target_os = "macos")]
     match crate::screen_capture_kit::ScreenCaptureKitBackend::create() {
@@ -158,6 +159,11 @@ pub fn create_platform_backend() -> Box<dyn Backend> {
     match crate::windows_graphics_capture::WindowsGraphicsCaptureBackend::create() {
         Ok(backend) => return Box::new(backend),
         Err(error) => ak::warnln!("ScreenCaptureServer: Cannot capture with Windows.Graphics.Capture: {error}"),
+    }
+    #[cfg(target_os = "linux")]
+    match crate::pipewire::PipeWireBackend::create() {
+        Ok(backend) => return Box::new(backend),
+        Err(error) => ak::warnln!("ScreenCaptureServer: Cannot capture with PipeWire: {error}"),
     }
     Box::new(UnavailableBackend)
 }

@@ -53,7 +53,7 @@ enum class SystemService : u16 {
     AudioDecoding = 1 << 7,
     Camera = 1 << 8,
     // Capturing the displays and windows that the user selects, in the system's own picker, which the helper presents,
-    // or in the browser's own picker, whose choice the helper is handed.
+    // or in the browser's own picker or through the desktop's portal, whose choice the helper is handed.
     ScreenCapture = 1 << 9,
 #if defined(AK_OS_MACOS)
     IOSurface = SharedSurfaces,
