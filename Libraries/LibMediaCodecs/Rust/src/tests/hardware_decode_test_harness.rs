@@ -294,6 +294,19 @@ pub(crate) fn expect_an_inter_frame_size_change_to_need_another_decoder(
     for frame in &frames {
         assert_eq!(frame.size, Size::<u32>::new(1280, 720));
     }
+
+    // The base layer is large enough for desktop GPUs to accept, so the upper layers are what is refused.
+    let mut svc = open_video_track("./vp9_spatial_svc_720p.webm");
+    let key_picture = svc.next_sample();
+    let mut decoder = create_decoder(CodecID::VP9, key_picture.new_codec_configuration().unwrap_or_default()).unwrap();
+    let result = decoder.receive_coded_data(&key_picture, DecodeIntent::Output);
+    assert_eq!(
+        result.map_err(|error| (error.category(), error.description().to_owned())),
+        Err((
+            DecoderErrorCategory::NotImplemented,
+            "The stream changes its format within a coded frame".to_owned()
+        ))
+    );
 }
 
 #[derive(Debug, PartialEq)]

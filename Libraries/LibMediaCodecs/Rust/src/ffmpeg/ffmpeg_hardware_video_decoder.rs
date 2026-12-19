@@ -309,6 +309,12 @@ impl FFmpegHardwareVideoDecoder {
                     if let Some(pixel_format_error) = self.session.pixel_format_error() {
                         return Err(pixel_format_error);
                     }
+                    if self.session.codec_context_must_be_replaced() {
+                        return Err(DecoderError::with_description(
+                            DecoderErrorCategory::NotImplemented,
+                            "The stream changes its format within a coded frame",
+                        ));
+                    }
                     if result.status() == FFmpegStatus::OtherError {
                         let error = DecoderError::format(
                             DecoderErrorCategory::Corrupted,
@@ -408,7 +414,6 @@ impl VideoDecoder for FFmpegHardwareVideoDecoder {
         if !self.session.codec_context_must_be_replaced() {
             return result;
         }
-
         // A new context lacks the earlier frames, so only a keyframe can start it.
         if !coded_frame.is_keyframe() {
             return Err(DecoderError::with_description(
