@@ -15,12 +15,14 @@
 #include <LibWebView/DBusEventLoopConnection.h>
 #include <LibWebView/DesktopPortal.h>
 #include <LibWebView/GeolocationProviderPortal.h>
+#include <LibWebView/ScreenCastPortal.h>
 
 #include <dbus/dbus.h>
 #include <signal.h>
 #include <spawn.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <sys/socket.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -97,6 +99,8 @@ static bool start_a_session_bus()
     return s_started;
 }
 
+static void wait_until_the_bus_has_passed_on(DBusConnection*);
+
 struct StandInPortal {
     DBusConnection* connection { nullptr };
     RefPtr<WebView::DBusEventLoopConnection> event_loop_connection;
@@ -122,6 +126,35 @@ struct StandInPortal {
     Vector<ByteString> opened_uris;
     Vector<ByteString> activation_tokens;
 
+    bool has_screen_cast_interface { true };
+    u32 screen_cast_version { 5 };
+    // A monitor, a window and a virtual monitor, which a cursor can be hidden from or drawn into.
+    u32 available_source_types { 7 };
+    u32 available_cursor_modes { 3 };
+    bool answers_create_session { true };
+    bool answers_screen_cast_start { true };
+    u32 select_sources_response { 0 };
+    u32 screen_cast_start_response { 0 };
+    u32 chosen_node_id { 42 };
+    Optional<u32> chosen_source_type { 2 };
+    bool closes_screen_cast_session_as_it_opens_the_remote { false };
+    size_t requests_named_without_handle_token { 0 };
+    size_t screen_cast_sessions_created { 0 };
+    size_t screen_cast_sessions_closed { 0 };
+    size_t screen_cast_requests_closed { 0 };
+    bool screen_cast_was_started { false };
+    ByteString screen_cast_session_handle;
+    ByteString create_session_request_handle;
+    // The request of SelectSources or Start, which is what shows the desktop's dialog.
+    ByteString screen_cast_request_handle;
+    Optional<u32> selected_types;
+    Optional<bool> selected_multiple;
+    Optional<u32> selected_cursor_mode;
+    Optional<u32> selected_persist_mode;
+    ByteString start_parent_window;
+    // The end of the connection to PipeWire that the portal keeps, of the one that it handed out last.
+    int remote_peer_fd { -1 };
+
     StandInPortal()
     {
         connection = dbus_bus_get_private(DBUS_BUS_SESSION, nullptr);
@@ -137,6 +170,8 @@ struct StandInPortal {
 
     ~StandInPortal()
     {
+        if (remote_peer_fd >= 0)
+            close(remote_peer_fd);
         dbus_bus_release_name(connection, "org.freedesktop.portal.Desktop", nullptr);
         event_loop_connection->close();
     }
@@ -168,6 +203,51 @@ struct StandInPortal {
         return {};
     }
 
+    static Optional<DBusMessageIter> option_value(DBusMessage& message, StringView key)
+    {
+        DBusMessageIter arguments;
+        if (!dbus_message_iter_init(&message, &arguments))
+            return {};
+        while (dbus_message_iter_get_arg_type(&arguments) != DBUS_TYPE_ARRAY) {
+            if (!dbus_message_iter_next(&arguments))
+                return {};
+        }
+        DBusMessageIter entries;
+        dbus_message_iter_recurse(&arguments, &entries);
+        for (; dbus_message_iter_get_arg_type(&entries) == DBUS_TYPE_DICT_ENTRY; dbus_message_iter_next(&entries)) {
+            DBusMessageIter entry;
+            DBusMessageIter variant;
+            char const* name = nullptr;
+            dbus_message_iter_recurse(&entries, &entry);
+            dbus_message_iter_get_basic(&entry, &name);
+            dbus_message_iter_next(&entry);
+            dbus_message_iter_recurse(&entry, &variant);
+            if (StringView { name, strlen(name) } == key)
+                return variant;
+        }
+        return {};
+    }
+
+    static Optional<u32> u32_option(DBusMessage& message, StringView key)
+    {
+        auto value = option_value(message, key);
+        if (!value.has_value() || dbus_message_iter_get_arg_type(&*value) != DBUS_TYPE_UINT32)
+            return {};
+        u32 number = 0;
+        dbus_message_iter_get_basic(&*value, &number);
+        return number;
+    }
+
+    static Optional<bool> bool_option(DBusMessage& message, StringView key)
+    {
+        auto value = option_value(message, key);
+        if (!value.has_value() || dbus_message_iter_get_arg_type(&*value) != DBUS_TYPE_BOOLEAN)
+            return {};
+        dbus_bool_t boolean = FALSE;
+        dbus_message_iter_get_basic(&*value, &boolean);
+        return boolean;
+    }
+
     static ByteString sender_element(DBusMessage& message)
     {
         return ByteString { dbus_message_get_sender(&message) }.substring(1).replace("."sv, "_"sv);
@@ -195,6 +275,183 @@ struct StandInPortal {
         dbus_message_iter_close_container(&arguments, &results);
         dbus_connection_send(sending_connection ? sending_connection : connection, signal, nullptr);
         dbus_message_unref(signal);
+    }
+
+    void send_response_with_results(ByteString const& request_handle, u32 response, Function<void(DBusMessageIter& results)> const& append_results)
+    {
+        auto* signal = dbus_message_new_signal(request_handle.characters(), "org.freedesktop.portal.Request", "Response");
+        DBusMessageIter arguments;
+        DBusMessageIter results;
+        dbus_message_iter_init_append(signal, &arguments);
+        dbus_message_iter_append_basic(&arguments, DBUS_TYPE_UINT32, &response);
+        dbus_message_iter_open_container(&arguments, DBUS_TYPE_ARRAY, "{sv}", &results);
+        append_results(results);
+        dbus_message_iter_close_container(&arguments, &results);
+        dbus_connection_send(connection, signal, nullptr);
+        dbus_message_unref(signal);
+    }
+
+    template<typename Append>
+    static void append_entry(DBusMessageIter& dictionary, char const* key, char const* signature, Append append_value)
+    {
+        DBusMessageIter entry;
+        DBusMessageIter variant;
+        dbus_message_iter_open_container(&dictionary, DBUS_TYPE_DICT_ENTRY, nullptr, &entry);
+        dbus_message_iter_append_basic(&entry, DBUS_TYPE_STRING, &key);
+        dbus_message_iter_open_container(&entry, DBUS_TYPE_VARIANT, signature, &variant);
+        append_value(variant);
+        dbus_message_iter_close_container(&entry, &variant);
+        dbus_message_iter_close_container(&dictionary, &entry);
+    }
+
+    static void append_u32_entry(DBusMessageIter& dictionary, char const* key, u32 value)
+    {
+        append_entry(dictionary, key, DBUS_TYPE_UINT32_AS_STRING, [&](DBusMessageIter& variant) {
+            dbus_message_iter_append_basic(&variant, DBUS_TYPE_UINT32, &value);
+        });
+    }
+
+    // Older portals say the handle of a new session as a string.
+    void send_create_session_response()
+    {
+        send_response_with_results(create_session_request_handle, 0, [&](DBusMessageIter& results) {
+            append_entry(results, "session_handle", DBUS_TYPE_STRING_AS_STRING, [&](DBusMessageIter& variant) {
+                auto const* handle = screen_cast_session_handle.characters();
+                dbus_message_iter_append_basic(&variant, DBUS_TYPE_STRING, &handle);
+            });
+        });
+    }
+
+    void send_screen_cast_start_response()
+    {
+        send_response_with_results(screen_cast_request_handle, screen_cast_start_response, [&](DBusMessageIter& results) {
+            if (screen_cast_start_response != 0)
+                return;
+            append_entry(results, "streams", "a(ua{sv})", [&](DBusMessageIter& variant) {
+                DBusMessageIter streams;
+                DBusMessageIter stream;
+                DBusMessageIter properties;
+                dbus_message_iter_open_container(&variant, DBUS_TYPE_ARRAY, "(ua{sv})", &streams);
+                dbus_message_iter_open_container(&streams, DBUS_TYPE_STRUCT, nullptr, &stream);
+                dbus_message_iter_append_basic(&stream, DBUS_TYPE_UINT32, &chosen_node_id);
+                dbus_message_iter_open_container(&stream, DBUS_TYPE_ARRAY, "{sv}", &properties);
+                if (chosen_source_type.has_value())
+                    append_u32_entry(properties, "source_type", *chosen_source_type);
+                dbus_message_iter_close_container(&stream, &properties);
+                dbus_message_iter_close_container(&streams, &stream);
+                dbus_message_iter_close_container(&variant, &streams);
+            });
+        });
+    }
+
+    void close_screen_cast_session_from_the_portal()
+    {
+        auto* signal = dbus_message_new_signal(screen_cast_session_handle.characters(), "org.freedesktop.portal.Session", "Closed");
+        DBusMessageIter arguments;
+        DBusMessageIter details;
+        dbus_message_iter_init_append(signal, &arguments);
+        dbus_message_iter_open_container(&arguments, DBUS_TYPE_ARRAY, "{sv}", &details);
+        dbus_message_iter_close_container(&arguments, &details);
+        dbus_connection_send(connection, signal, nullptr);
+        dbus_message_unref(signal);
+    }
+
+    void reply_with_error(DBusMessage& message, char const* name, char const* text)
+    {
+        auto* error = dbus_message_new_error(&message, name, text);
+        dbus_connection_send(connection, error, nullptr);
+        dbus_message_unref(error);
+    }
+
+    ByteString request_handle_of(DBusMessage& message)
+    {
+        if (!knows_handle_tokens)
+            return ByteString::formatted("/org/freedesktop/portal/desktop/request/{}", ++requests_named_without_handle_token);
+        return ByteString::formatted("/org/freedesktop/portal/desktop/request/{}/{}", sender_element(message), token_from_options(message, "handle_token"));
+    }
+
+    DBusHandlerResult handle_screen_cast(DBusMessage& message)
+    {
+        if (dbus_message_is_method_call(&message, DBUS_INTERFACE_PROPERTIES, "GetAll")) {
+            char const* interface = nullptr;
+            dbus_message_get_args(&message, nullptr, DBUS_TYPE_STRING, &interface, DBUS_TYPE_INVALID);
+            if (!interface || StringView { interface, strlen(interface) } != "org.freedesktop.portal.ScreenCast"sv)
+                return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
+            if (!has_screen_cast_interface) {
+                reply_with_error(message, DBUS_ERROR_INVALID_ARGS, "No such interface");
+                return DBUS_HANDLER_RESULT_HANDLED;
+            }
+            auto* reply = dbus_message_new_method_return(&message);
+            DBusMessageIter arguments;
+            DBusMessageIter properties;
+            dbus_message_iter_init_append(reply, &arguments);
+            dbus_message_iter_open_container(&arguments, DBUS_TYPE_ARRAY, "{sv}", &properties);
+            append_u32_entry(properties, "AvailableSourceTypes", available_source_types);
+            append_u32_entry(properties, "AvailableCursorModes", available_cursor_modes);
+            append_u32_entry(properties, "version", screen_cast_version);
+            dbus_message_iter_close_container(&arguments, &properties);
+            dbus_connection_send(connection, reply, nullptr);
+            dbus_message_unref(reply);
+            return DBUS_HANDLER_RESULT_HANDLED;
+        }
+        if (!dbus_message_has_interface(&message, "org.freedesktop.portal.ScreenCast") || dbus_message_get_type(&message) != DBUS_MESSAGE_TYPE_METHOD_CALL)
+            return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
+        if (!has_screen_cast_interface) {
+            reply_with_error(message, DBUS_ERROR_UNKNOWN_METHOD, "No such interface");
+            return DBUS_HANDLER_RESULT_HANDLED;
+        }
+        if (dbus_message_is_method_call(&message, "org.freedesktop.portal.ScreenCast", "CreateSession")) {
+            ++screen_cast_sessions_created;
+            client_name = dbus_message_get_sender(&message);
+            screen_cast_session_handle = ByteString::formatted("/org/freedesktop/portal/desktop/session/{}/{}", sender_element(message), token_from_options(message, "session_handle_token"));
+            create_session_request_handle = request_handle_of(message);
+            // A portal can respond before it replies.
+            if (answers_create_session)
+                send_create_session_response();
+            reply_with_path(message, create_session_request_handle);
+            return DBUS_HANDLER_RESULT_HANDLED;
+        }
+        if (dbus_message_is_method_call(&message, "org.freedesktop.portal.ScreenCast", "SelectSources")) {
+            selected_types = u32_option(message, "types"sv);
+            selected_multiple = bool_option(message, "multiple"sv);
+            selected_cursor_mode = u32_option(message, "cursor_mode"sv);
+            selected_persist_mode = u32_option(message, "persist_mode"sv);
+            screen_cast_request_handle = request_handle_of(message);
+            reply_with_path(message, screen_cast_request_handle);
+            send_response(screen_cast_request_handle, select_sources_response);
+            return DBUS_HANDLER_RESULT_HANDLED;
+        }
+        if (dbus_message_is_method_call(&message, "org.freedesktop.portal.ScreenCast", "Start")) {
+            char const* session = nullptr;
+            char const* parent_window = nullptr;
+            dbus_message_get_args(&message, nullptr, DBUS_TYPE_OBJECT_PATH, &session, DBUS_TYPE_STRING, &parent_window, DBUS_TYPE_INVALID);
+            start_parent_window = parent_window ? parent_window : "(none)";
+            screen_cast_was_started = true;
+            screen_cast_request_handle = request_handle_of(message);
+            reply_with_path(message, screen_cast_request_handle);
+            if (answers_screen_cast_start)
+                send_screen_cast_start_response();
+            return DBUS_HANDLER_RESULT_HANDLED;
+        }
+        if (dbus_message_is_method_call(&message, "org.freedesktop.portal.ScreenCast", "OpenPipeWireRemote")) {
+            int fds[2];
+            VERIFY(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, fds) == 0);
+            if (remote_peer_fd >= 0)
+                close(remote_peer_fd);
+            remote_peer_fd = fds[0];
+            auto* reply = dbus_message_new_method_return(&message);
+            dbus_message_append_args(reply, DBUS_TYPE_UNIX_FD, &fds[1], DBUS_TYPE_INVALID);
+            dbus_connection_send(connection, reply, nullptr);
+            dbus_message_unref(reply);
+            close(fds[1]);
+            if (closes_screen_cast_session_as_it_opens_the_remote) {
+                close_screen_cast_session_from_the_portal();
+                // The client reads the reply and the signal at once, and so learns of the close before it answers.
+                wait_until_the_bus_has_passed_on(connection);
+            }
+            return DBUS_HANDLER_RESULT_HANDLED;
+        }
+        return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
     }
 
     static void append_double(DBusMessageIter& location, char const* key, double value)
@@ -246,6 +503,8 @@ struct StandInPortal {
 
     DBusHandlerResult handle(DBusMessage& message)
     {
+        if (auto result = handle_screen_cast(message); result == DBUS_HANDLER_RESULT_HANDLED)
+            return result;
         if (dbus_message_is_method_call(&message, "org.freedesktop.portal.Location", "CreateSession")) {
             if (!has_location_interface) {
                 auto* error = dbus_message_new_error(&message, DBUS_ERROR_UNKNOWN_METHOD, "No such interface");
@@ -309,6 +568,8 @@ struct StandInPortal {
         if (dbus_message_is_method_call(&message, "org.freedesktop.portal.Request", "Close")) {
             if (start_request_handle == dbus_message_get_path(&message))
                 ++requests_closed;
+            if (screen_cast_request_handle == dbus_message_get_path(&message))
+                ++screen_cast_requests_closed;
             auto* reply = dbus_message_new_method_return(&message);
             dbus_connection_send(connection, reply, nullptr);
             dbus_message_unref(reply);
@@ -317,6 +578,8 @@ struct StandInPortal {
         if (dbus_message_is_method_call(&message, "org.freedesktop.portal.Session", "Close")) {
             if (session_handle == dbus_message_get_path(&message))
                 ++sessions_closed;
+            if (screen_cast_session_handle == dbus_message_get_path(&message))
+                ++screen_cast_sessions_closed;
             auto* reply = dbus_message_new_method_return(&message);
             dbus_connection_send(connection, reply, nullptr);
             dbus_message_unref(reply);
@@ -735,4 +998,301 @@ TEST_CASE(a_portal_that_goes_away_before_it_answers_takes_no_url)
     EXPECT(spin_until([&] { return taken.has_value(); }));
     EXPECT_EQ(taken.value_or(true), false);
     Core::EventLoop::current().pump(Core::EventLoop::WaitMode::PollForEvents);
+}
+
+static Optional<WebView::ScreenCastPortal::Answer> choose_through_the_portal(WebView::ScreenCastPortal& screen_cast, ScreenCapture::SelectionOptions options = { .offer_monitors = true, .offer_windows = true }, bool show_cursor = true)
+{
+    Optional<WebView::ScreenCastPortal::Answer> answer;
+    screen_cast.choose(1, options, show_cursor, [&](auto result) { answer = move(result); });
+    if (!spin_until([&] { return answer.has_value(); }))
+        return {};
+    return answer;
+}
+
+static Optional<WebView::ScreenCastFailure> failure_of(Optional<WebView::ScreenCastPortal::Answer> const& answer)
+{
+    if (!answer.has_value() || !answer->is_error())
+        return {};
+    return answer->error();
+}
+
+TEST_CASE(a_window_chosen_through_the_portal_comes_with_its_node_and_a_connection_to_pipewire)
+{
+    if (!start_a_session_bus())
+        return;
+    Core::EventLoop loop;
+    StandInPortal portal;
+    WebView::ScreenCastPortal screen_cast;
+
+    auto answer = choose_through_the_portal(screen_cast);
+    EXPECT(answer.has_value() && !answer->is_error());
+    Optional<WebView::ScreenCastChoice> choice = answer->release_value();
+    EXPECT(choice->kind == ScreenCapture::SurfaceKind::Window);
+    EXPECT_EQ(choice->node_id, 42u);
+    EXPECT(choice->shows_cursor);
+    EXPECT(!screen_cast.is_choosing(1));
+
+    // The descriptor reaches what the portal opened.
+    EXPECT_EQ(write(portal.remote_peer_fd, "x", 1), 1);
+    char byte = 0;
+    EXPECT_EQ(read(choice->pipewire_remote.fd(), &byte, 1), 1);
+    EXPECT_EQ(byte, 'x');
+
+    // One monitor or window, never the virtual monitor, with the cursor drawn into the frames, and nothing kept.
+    EXPECT_EQ(portal.selected_types, 3u);
+    EXPECT_EQ(portal.selected_multiple, false);
+    EXPECT_EQ(portal.selected_cursor_mode, 2u);
+    EXPECT_EQ(portal.selected_persist_mode, 0u);
+    EXPECT(portal.start_parent_window.is_empty());
+
+    // The session stays open until it is let go of.
+    for (int i = 0; i < 5; ++i)
+        Core::EventLoop::current().pump(Core::EventLoop::WaitMode::PollForEvents);
+    EXPECT_EQ(portal.screen_cast_sessions_closed, 0u);
+    choice.clear();
+    EXPECT(spin_until([&] { return portal.screen_cast_sessions_closed == 1; }));
+}
+
+TEST_CASE(a_source_of_no_kind_is_a_monitor)
+{
+    if (!start_a_session_bus())
+        return;
+    Core::EventLoop loop;
+    StandInPortal portal;
+    portal.chosen_source_type = {};
+    WebView::ScreenCastPortal screen_cast;
+
+    auto answer = choose_through_the_portal(screen_cast);
+    EXPECT(answer.has_value() && !answer->is_error());
+    EXPECT(answer->value().kind == ScreenCapture::SurfaceKind::Monitor);
+}
+
+TEST_CASE(a_source_of_no_kind_is_a_window_where_only_windows_were_asked_for)
+{
+    if (!start_a_session_bus())
+        return;
+    Core::EventLoop loop;
+    StandInPortal portal;
+    portal.screen_cast_version = 2;
+    portal.chosen_source_type = {};
+    WebView::ScreenCastPortal screen_cast;
+
+    auto answer = choose_through_the_portal(screen_cast, { .offer_monitors = false, .offer_windows = true });
+    EXPECT(answer.has_value() && !answer->is_error());
+    EXPECT_EQ(portal.selected_types, 2u);
+    EXPECT(answer->value().kind == ScreenCapture::SurfaceKind::Window);
+}
+
+TEST_CASE(a_portal_that_names_its_requests_itself_is_heard_when_it_responds_before_it_replies)
+{
+    if (!start_a_session_bus())
+        return;
+    Core::EventLoop loop;
+    StandInPortal portal;
+    portal.knows_handle_tokens = false;
+    WebView::ScreenCastPortal screen_cast;
+
+    auto answer = choose_through_the_portal(screen_cast);
+    EXPECT(answer.has_value() && !answer->is_error());
+    EXPECT_EQ(portal.requests_named_without_handle_token, 3u);
+    EXPECT_EQ(answer->value().node_id, 42u);
+}
+
+TEST_CASE(a_session_that_the_desktop_closes_as_its_choice_is_answered_is_no_choice)
+{
+    if (!start_a_session_bus())
+        return;
+    Core::EventLoop loop;
+    StandInPortal portal;
+    portal.closes_screen_cast_session_as_it_opens_the_remote = true;
+    WebView::ScreenCastPortal screen_cast;
+
+    EXPECT(failure_of(choose_through_the_portal(screen_cast)) == WebView::ScreenCastFailure::Failed);
+    for (int i = 0; i < 5; ++i)
+        Core::EventLoop::current().pump(Core::EventLoop::WaitMode::PollForEvents);
+    EXPECT_EQ(portal.screen_cast_sessions_closed, 0u);
+}
+
+TEST_CASE(the_portal_is_asked_for_the_offered_kinds_that_it_shares)
+{
+    if (!start_a_session_bus())
+        return;
+    Core::EventLoop loop;
+    StandInPortal portal;
+    portal.available_source_types = 1;
+    WebView::ScreenCastPortal screen_cast;
+
+    auto answer = choose_through_the_portal(screen_cast);
+    EXPECT(answer.has_value() && !answer->is_error());
+    EXPECT_EQ(portal.selected_types, 1u);
+
+    EXPECT(failure_of(choose_through_the_portal(screen_cast, { .offer_monitors = false, .offer_windows = true })) == WebView::ScreenCastFailure::NotAvailable);
+    EXPECT_EQ(portal.screen_cast_sessions_created, 1u);
+}
+
+TEST_CASE(the_cursor_is_in_the_frames_where_it_is_wanted_and_the_desktop_can_draw_it_there)
+{
+    if (!start_a_session_bus())
+        return;
+    Core::EventLoop loop;
+    StandInPortal portal;
+    WebView::ScreenCastPortal screen_cast;
+
+    auto shows_cursor_once_chosen = [&](bool show_cursor) -> Optional<bool> {
+        auto answer = choose_through_the_portal(screen_cast, { .offer_monitors = true, .offer_windows = true }, show_cursor);
+        if (!answer.has_value() || answer->is_error())
+            return {};
+        return answer->value().shows_cursor;
+    };
+
+    EXPECT_EQ(shows_cursor_once_chosen(true), true);
+    EXPECT_EQ(portal.selected_cursor_mode, 2u);
+    EXPECT_EQ(shows_cursor_once_chosen(false), false);
+    EXPECT_EQ(portal.selected_cursor_mode, 1u);
+
+    portal.available_cursor_modes = 1;
+    EXPECT_EQ(shows_cursor_once_chosen(true), false);
+    EXPECT_EQ(portal.selected_cursor_mode, 1u);
+
+    // The first version of the portal knows neither the mode of the cursor, which it leaves out, nor keeping a choice.
+    portal.available_cursor_modes = 3;
+    portal.screen_cast_version = 1;
+    EXPECT_EQ(shows_cursor_once_chosen(true), false);
+    EXPECT(!portal.selected_cursor_mode.has_value());
+    EXPECT(!portal.selected_persist_mode.has_value());
+}
+
+TEST_CASE(a_user_who_cancels_the_desktops_dialog_cancels_the_choice)
+{
+    if (!start_a_session_bus())
+        return;
+    Core::EventLoop loop;
+    StandInPortal portal;
+    portal.screen_cast_start_response = 1;
+    WebView::ScreenCastPortal screen_cast;
+
+    EXPECT(failure_of(choose_through_the_portal(screen_cast)) == WebView::ScreenCastFailure::CancelledByUser);
+    EXPECT(spin_until([&] { return portal.screen_cast_sessions_closed == 1; }));
+
+    portal.screen_cast_start_response = 2;
+    EXPECT(failure_of(choose_through_the_portal(screen_cast)) == WebView::ScreenCastFailure::Failed);
+}
+
+TEST_CASE(a_portal_without_the_screen_cast_interface_has_nothing_to_share)
+{
+    if (!start_a_session_bus())
+        return;
+    Core::EventLoop loop;
+    StandInPortal portal;
+    portal.has_screen_cast_interface = false;
+    WebView::ScreenCastPortal screen_cast;
+
+    EXPECT(failure_of(choose_through_the_portal(screen_cast)) == WebView::ScreenCastFailure::NotAvailable);
+}
+
+TEST_CASE(without_a_portal_there_is_nothing_to_share)
+{
+    if (!start_a_session_bus())
+        return;
+    Core::EventLoop loop;
+    WebView::ScreenCastPortal screen_cast;
+
+    EXPECT(failure_of(choose_through_the_portal(screen_cast)) == WebView::ScreenCastFailure::NotAvailable);
+}
+
+TEST_CASE(withdrawing_while_the_desktop_asks_the_user_closes_its_dialog_and_the_session)
+{
+    if (!start_a_session_bus())
+        return;
+    Core::EventLoop loop;
+    StandInPortal portal;
+    portal.answers_screen_cast_start = false;
+    WebView::ScreenCastPortal screen_cast;
+
+    bool was_answered = false;
+    screen_cast.choose(1, { .offer_monitors = true, .offer_windows = true }, true, [&](auto) { was_answered = true; });
+    EXPECT(screen_cast.is_choosing(1));
+    EXPECT(spin_until([&] { return portal.screen_cast_was_started; }));
+
+    screen_cast.withdraw(1);
+    EXPECT(!screen_cast.is_choosing(1));
+    EXPECT(spin_until([&] { return portal.screen_cast_requests_closed == 1 && portal.screen_cast_sessions_closed == 1; }));
+
+    // An answer that the portal gives anyway is not heard.
+    portal.send_screen_cast_start_response();
+    EXPECT(!spin_until([&] { return was_answered; }, AK::Duration::from_milliseconds(200)));
+}
+
+TEST_CASE(a_session_that_the_portal_makes_after_the_choice_is_withdrawn_is_closed)
+{
+    if (!start_a_session_bus())
+        return;
+    Core::EventLoop loop;
+    StandInPortal portal;
+    portal.answers_create_session = false;
+    WebView::ScreenCastPortal screen_cast;
+
+    bool was_answered = false;
+    screen_cast.choose(1, { .offer_monitors = true, .offer_windows = true }, true, [&](auto) { was_answered = true; });
+    EXPECT(spin_until([&] { return portal.screen_cast_sessions_created == 1; }));
+
+    screen_cast.withdraw(1);
+    EXPECT(!screen_cast.is_choosing(1));
+    portal.send_create_session_response();
+    EXPECT(spin_until([&] { return portal.screen_cast_sessions_closed == 1; }));
+    EXPECT(!portal.screen_cast_was_started);
+    EXPECT(!was_answered);
+}
+
+TEST_CASE(a_session_that_the_desktop_closes_says_so_once)
+{
+    if (!start_a_session_bus())
+        return;
+    Core::EventLoop loop;
+    StandInPortal portal;
+    WebView::ScreenCastPortal screen_cast;
+
+    auto answer = choose_through_the_portal(screen_cast);
+    EXPECT(answer.has_value() && !answer->is_error());
+    auto session = answer->value().session;
+    size_t closings = 0;
+    session->on_closed_by_desktop = [&] { ++closings; };
+
+    portal.close_screen_cast_session_from_the_portal();
+    EXPECT(spin_until([&] { return closings == 1; }));
+    EXPECT(session->is_closed());
+
+    // A session that is closed is not closed again.
+    portal.close_screen_cast_session_from_the_portal();
+    answer.clear();
+    session->close();
+    for (int i = 0; i < 5; ++i)
+        Core::EventLoop::current().pump(Core::EventLoop::WaitMode::PollForEvents);
+    EXPECT_EQ(closings, 1u);
+    EXPECT_EQ(portal.screen_cast_sessions_closed, 0u);
+}
+
+TEST_CASE(sessions_and_choices_end_with_the_portal)
+{
+    if (!start_a_session_bus())
+        return;
+    Core::EventLoop loop;
+    Optional<StandInPortal> portal;
+    portal.emplace();
+    WebView::ScreenCastPortal screen_cast;
+
+    auto answer = choose_through_the_portal(screen_cast);
+    EXPECT(answer.has_value() && !answer->is_error());
+    auto session = answer->value().session;
+    bool was_closed = false;
+    session->on_closed_by_desktop = [&] { was_closed = true; };
+
+    portal->answers_screen_cast_start = false;
+    Optional<WebView::ScreenCastPortal::Answer> second_answer;
+    screen_cast.choose(2, { .offer_monitors = true, .offer_windows = true }, true, [&](auto result) { second_answer = move(result); });
+    EXPECT(spin_until([&] { return portal->screen_cast_was_started; }));
+
+    portal.clear();
+    EXPECT(spin_until([&] { return was_closed && second_answer.has_value(); }));
+    EXPECT(failure_of(second_answer) == WebView::ScreenCastFailure::Failed);
 }
