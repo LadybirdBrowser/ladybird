@@ -53,6 +53,7 @@ pub const EXPOSED_GLOBAL_FUNCTIONS: &[(&str, RawNativeFunctionPointer)] = &[
     ("getExternalMemorySize", raw_native!(get_external_memory_size)),
     ("setDictionaryGeneration", raw_native!(set_dictionary_generation)),
     ("gc", raw_native!(collect_garbage)),
+    ("gcYoung", raw_native!(collect_young_garbage)),
     ("flushCode", raw_native!(flush_code)),
     ("isCodeFlushed", raw_native!(is_code_flushed)),
     ("parkSourceTexts", raw_native!(park_source_texts)),
@@ -167,6 +168,12 @@ fn can_parse_source(vm: &Vm) -> ThrowCompletionOr<Value> {
     let source = vm.argument(0).to_utf16_string(vm)?;
     let script = Script::parse(vm, &source, realm);
     Ok(Value::from_bool(script.is_ok()))
+}
+
+#[allow(clippy::unnecessary_wraps, reason = "native functions return a completion")]
+fn collect_young_garbage(vm: &Vm) -> ThrowCompletionOr<Value> {
+    vm.heap().collect_young_garbage();
+    Ok(Value::UNDEFINED)
 }
 
 #[allow(clippy::unnecessary_wraps, reason = "native functions return a completion")]

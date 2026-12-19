@@ -570,6 +570,8 @@ pub fn runtime_info(
         array_constructor: CellId::from_address(realm.intrinsics().array_constructor(vm).as_ptr() as u64),
         heap_region_base: vm.head.heap_region_base.get() as u64,
         heap_region_offset_mask: HEAP_REGION_OFFSET_MASK,
+        card_table: vm.head.card_table.get() as u64,
+        card_shift: libgc_api::layout::CARD_SHIFT as u8,
         primitive_storage_cage_base: vm.head.primitive_storage_cage_base.get() as u64,
         shifted_is_cell_pattern: nan_box::SHIFTED_IS_CELL_PATTERN,
         object_flag_is_function: object_flag::IS_FUNCTION,

@@ -160,6 +160,27 @@ impl Class {
         self.owner_thread_only
     }
 
+    /// Minor collections can skip old cells of these classes when their cards are clean. This requires every
+    /// new edge to go through a Member or a barrier in the runtime, interpreter and JIT, including writes into
+    /// storage owned by the cell. Other classes, including host classes, are traced every collection.
+    pub fn has_write_barriers(&self) -> bool {
+        !self.is_derived_at_run_time()
+            && matches!(
+                self.id,
+                ClassId::ValueStorage
+                    | ClassId::Object
+                    | ClassId::Array
+                    | ClassId::EcmascriptFunctionObject
+                    | ClassId::DeclarativeEnvironment
+                    | ClassId::FunctionEnvironment
+                    | ClassId::EnvironmentShape
+                    | ClassId::BigInt
+                    | ClassId::Accessor
+                    | ClassId::NativeAccessor
+                    | ClassId::WatchpointSet
+            )
+    }
+
     /// Whether collections that do not scan the stack may move the cells of this class, see gc_allocator_set_movable().
     /// A class may only be movable if everything that keeps the address of its cells visits it through a slot, pins
     /// the cell, or forgets the address when the cell moves. Classes derived at run time, such as an embedder's host

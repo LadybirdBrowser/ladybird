@@ -128,7 +128,7 @@ impl BindingValues<'_> {
     fn set(&self, index: usize, value: Value) {
         assert!(index < self.size(), "the binding exists");
         // SAFETY: The value is in bounds, and nothing borrows the values.
-        unsafe { self.environment.binding_values.get().add(index).write(value) };
+        unsafe { value_storage::store(self.environment.binding_values.get().add(index), value) };
     }
 
     fn append(&self, value: Value) {
@@ -137,7 +137,7 @@ impl BindingValues<'_> {
             self.reallocate(padded_binding_capacity(size + 1));
         }
         // SAFETY: There is room for one more value.
-        unsafe { self.environment.binding_values.get().add(size).write(value) };
+        unsafe { value_storage::store(self.environment.binding_values.get().add(size), value) };
         self.environment
             .binding_count
             .set(u32::try_from(size + 1).expect("the binding count fits in u32"));
@@ -166,7 +166,7 @@ impl BindingValues<'_> {
             }
             new_data
         };
-        self.environment.binding_values.set(new_data);
+        value_storage::install(&self.environment.binding_values, new_data);
         self.environment.inline_binding_capacity.set(0);
     }
 }
@@ -259,7 +259,7 @@ pub fn allocate_environment<T: GcCell>(
         let environment = heap.allocate(|_| environment);
         // Value storage allocation does not collect.
         let values = value_storage::allocate(heap, count, Value::EMPTY);
-        declarative(&environment).binding_values.set(values);
+        value_storage::install(&declarative(&environment).binding_values, values);
         for (index, flags) in shape.storage.flags.iter().enumerate() {
             if flags & BINDING_FLAG_INITIALIZED_TO_UNDEFINED != 0 {
                 // SAFETY: The storage has one slot per flag.

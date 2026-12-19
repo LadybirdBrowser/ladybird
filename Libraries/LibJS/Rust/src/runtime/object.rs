@@ -3473,6 +3473,7 @@ impl Object {
                     named_properties.add(metadata.offset as usize),
                     remaining as usize,
                 );
+                value_storage::remember_range(named_properties.add(metadata.offset as usize), remaining as usize);
             }
         }
         self.write_direct(self.shape().property_count(), Value::UNDEFINED);
@@ -4235,7 +4236,7 @@ impl Object {
     //     that changes it.
     fn write_direct(&self, index: u32, value: Value) {
         // SAFETY: The index is within the named storage.
-        unsafe { self.named_property_slot(index).write(value) };
+        unsafe { value_storage::store(self.named_property_slot(index), value) };
     }
 
     /// The caller must initialize the slot before anything can observe the object or move its storage.
@@ -4249,7 +4250,7 @@ impl Object {
     /// time it is read.
     pub fn initialize_direct(&self, index: u32, value: Value) {
         // SAFETY: The index is within the named storage.
-        unsafe { self.named_slot_to_initialize(index).write(value) };
+        unsafe { value_storage::store(self.named_slot_to_initialize(index), value) };
     }
 
     /// Initializes a newly created object's named properties in slot order.
@@ -4262,7 +4263,10 @@ impl Object {
         assert!(values.len() <= self.named_storage_capacity() as usize);
         debug_assert!((0..values.len() as u32).all(|offset| !self.shape().is_slot_watched(offset)));
         // SAFETY: The named storage has room for the values, and the caller has the values in a separate slice.
-        unsafe { core::ptr::copy_nonoverlapping(values.as_ptr(), self.named_properties.get(), values.len()) };
+        unsafe {
+            core::ptr::copy_nonoverlapping(values.as_ptr(), self.named_properties.get(), values.len());
+            value_storage::remember_range(self.named_properties.get(), values.len());
+        }
     }
 
     /// Gives the first `count` slots of this object, which just got its shape, the values `from` has in them. Nothing
@@ -4274,6 +4278,7 @@ impl Object {
         // since the objects differ.
         unsafe {
             core::ptr::copy_nonoverlapping(from.named_properties.get(), self.named_properties.get(), count as usize);
+            value_storage::remember_range(self.named_properties.get(), count as usize);
         }
     }
 
@@ -4324,6 +4329,7 @@ impl Object {
                 (existing_count - index) as usize,
             );
             core::ptr::copy_nonoverlapping(values.as_ptr(), insertion_point, values.len());
+            value_storage::remember_range(insertion_point, values.len() + (existing_count - index) as usize);
         }
         self.shape.set(shape);
     }
@@ -4391,7 +4397,7 @@ impl Object {
         unsafe {
             core::ptr::copy_nonoverlapping(self.named_properties.get(), new_storage, old_capacity as usize);
         }
-        self.named_properties.set(new_storage);
+        value_storage::install(&self.named_properties, new_storage);
         if overlapped_indexed_elements {
             self.indexed_elements.set(core::ptr::null_mut());
         }
@@ -4458,6 +4464,8 @@ impl Object {
     }
 
     fn set_indexed_dictionary(&self, dictionary: Gc<IndexedDictionary>) {
+        // SAFETY: This object owns its dictionary, including when the pointer is in the VM's side table.
+        unsafe { libgc_api::member::remember(self) };
         if self.is_ecmascript_function_object() {
             self.vm()
                 .function_indexed_dictionaries
@@ -4511,7 +4519,7 @@ impl Object {
     fn set_indexed_element(&self, index: u32, value: Value) {
         assert!(index < self.indexed_elements_capacity());
         // SAFETY: The index is within the elements buffer.
-        unsafe { self.indexed_elements.get().add(index as usize).write(value) };
+        unsafe { value_storage::store(self.indexed_elements.get().add(index as usize), value) };
     }
 
     fn visit_indexed_elements(&self, count: u32, visitor: &mut Visitor) {
@@ -4532,7 +4540,7 @@ impl Object {
         assert!(!self.is_ecmascript_function_object());
         self.make_room_for_indexed_storage();
         debug_assert!(self.indexed_elements.get().is_null());
-        self.indexed_elements.set(elements);
+        value_storage::install(&self.indexed_elements, elements);
     }
 
     fn free_indexed_elements(&self) {
@@ -4584,7 +4592,7 @@ impl Object {
             unsafe { core::ptr::copy_nonoverlapping(old_elements, new_elements, copy_count as usize) };
         }
 
-        self.indexed_elements.set(new_elements);
+        value_storage::install(&self.indexed_elements, new_elements);
     }
 
     fn transition_to_dictionary(&self) {
@@ -4976,6 +4984,7 @@ impl Object {
                 self.indexed_elements.get().add(old_size as usize),
                 values_size as usize,
             );
+            value_storage::remember_range(self.indexed_elements.get().add(old_size as usize), values_size as usize);
         }
         self.indexed_storage_kind.set(IndexedStorageKind::Packed);
         self.set_indexed_array_like_size_field(new_size);
@@ -5005,7 +5014,10 @@ impl Object {
         if available_elements > 1 {
             let elements = self.indexed_elements.get();
             // SAFETY: Both ranges lie within the first available_elements elements of the buffer.
-            unsafe { core::ptr::copy(elements.add(1), elements, available_elements as usize - 1) };
+            unsafe {
+                core::ptr::copy(elements.add(1), elements, available_elements as usize - 1);
+                value_storage::remember_range(elements, available_elements as usize - 1);
+            }
         }
 
         self.set_indexed_array_like_size_field(self.indexed_array_like_size() - 1);
@@ -5216,6 +5228,7 @@ impl Object {
                 (old_size - start - delete_count) as usize,
             );
             core::ptr::copy_nonoverlapping(items.as_ptr(), elements.add(start as usize), items.len());
+            value_storage::remember_range(elements.add(start as usize), (new_size - start) as usize);
             for index in new_size..old_size {
                 elements.add(index as usize).write(Value::EMPTY);
             }
