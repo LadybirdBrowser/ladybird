@@ -1,0 +1,6 @@
+Harness status: OK
+
+Found 1 tests
+
+1 Pass
+Pass	navigate() with an invalid URL inside onbeforeunload throws "SyntaxError", not "InvalidStateError"

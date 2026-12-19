@@ -1300,7 +1300,7 @@ void LocalNavigable::clear_parked_navigations()
     set_delaying_load_events(false);
 }
 
-void LocalNavigable::park_navigation_for_population(Utf16String navigation_id)
+void LocalNavigable::park_navigation_for_population(Utf16String navigation_id, Optional<CrossProcessId> document_checked_for_unloading)
 {
     // An overlapping navigation supersedes the previous one, but the previous navigation's
     // population dispatch can still be in flight. Keep it parked until its response or
@@ -1308,6 +1308,7 @@ void LocalNavigable::park_navigation_for_population(Utf16String navigation_id)
     m_navigations_parked_for_population.remove_all_matching([&](auto const& parked) { return parked.navigation_id == navigation_id; });
     m_navigations_parked_for_population.append({
         .navigation_id = move(navigation_id),
+        .document_checked_for_unloading = document_checked_for_unloading,
     });
 }
 
@@ -1853,6 +1854,43 @@ WebIDL::ExceptionOr<void> LocalNavigable::continue_navigation_in_active_document
     return {};
 }
 
+// https://html.spec.whatwg.org/multipage/browsing-the-web.html#checking-if-unloading-is-canceled
+// AD-HOC: The spec checks this in parallel, firing beforeunload in tasks it queues. Other engines fire it while the
+//         navigation starts, before the method that started it returns, at the documents they host. We do too where
+//         every document of navigable's active document's inclusive descendant navigables is hosted here and none of
+//         them could show an unload prompt, so that the check cannot be canceled. Answers whether it was checked.
+static bool check_if_unloading_is_canceled_without_a_prompt(LocalNavigable& navigable)
+{
+    Vector<GC::Root<DOM::Document>> documents_to_fire_beforeunload;
+    for (auto const& descendant : navigable.active_document_inclusive_descendant_navigables()) {
+        auto* local_descendant = as_if<LocalNavigable>(*descendant);
+        if (!local_descendant || local_descendant->is_provisional())
+            return false;
+        auto document = local_descendant->active_document();
+        if (!document || !document->window())
+            return false;
+        // NB: A navigation that a beforeunload handler starts leaves the check to the UI process, so that handlers
+        //     do not fire again inside one another.
+        if (document->unload_counter() > 0)
+            return false;
+        // NB: Firing beforeunload only shows an unload prompt where the document's relevant global object has sticky
+        //     activation and its active sandboxing flag set does not have its sandboxed modals flag set.
+        if (document->window()->has_sticky_activation()
+            && !has_flag(document->active_sandboxing_flag_set(), SandboxingFlagSet::SandboxedModals))
+            return false;
+        documents_to_fire_beforeunload.append(*document);
+    }
+
+    for (auto const& document : documents_to_fire_beforeunload) {
+        // NB: An earlier document's beforeunload handler may have removed this one.
+        if (document->has_been_destroyed() || !document->is_fully_active())
+            continue;
+        // NB: Passing unloadPromptShown as true keeps the document from showing a prompt, which none of them could.
+        (void)document->steps_to_fire_beforeunload(true, {});
+    }
+    return true;
+}
+
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate
 // NB: The UI process runs navigate for a navigation from the browser's UI, from a sourceDocument in another process, or
 //     of a document that was lost, but for the steps that need navigable's container or active document. This process
@@ -2178,6 +2216,26 @@ void LocalNavigable::begin_navigation(PreparedNavigation navigation)
     //            container given url's origin.
 
     // 25. In parallel, run these steps:
+    // 25.1. Let unloadPromptCanceled be the result of checking if unloading is canceled for navigable's active
+    //       document's inclusive descendant navigables.
+    auto checked_if_unloading_is_canceled = check_if_unloading_is_canceled_without_a_prompt(*this);
+    if (checked_if_unloading_is_canceled) {
+        // 25.2. If unloadPromptCanceled is not "continue", or navigable's ongoing navigation is no longer navigationId:
+        // NB: A beforeunload handler may also have removed navigable's container.
+        if (has_been_destroyed() || this->active_document().ptr() != &active_document || !active_window() || ongoing_navigation() != navigation_id) {
+            // 1. Invoke WebDriver BiDi navigation failed with navigable and a new WebDriver BiDi navigation status whose
+            //    id is navigationId, status is "canceled", and url is url.
+            if (WebDriver::BiDi::is_active())
+                WebDriver::BiDi::navigation_event(*this, "browsingContext.navigationFailed"sv, navigation_id, url);
+
+            // 2. Abort these steps.
+            stop_delaying_load_events_for_navigation(navigation_id);
+            return;
+        }
+
+        // NB: Step 25.3 runs once the UI process takes the navigation on, as it may still refuse it.
+    }
+
     auto source_snapshot = create_navigation_source_snapshot(source_snapshot_params);
     source_snapshot.browsing_context_group_has_multiple_contexts = active_document.browsing_context_group_has_multiple_contexts();
     source_snapshot.browsing_context_group_has_remote_contexts = active_document.browsing_context_group_has_remote_contexts();
@@ -2192,8 +2250,9 @@ void LocalNavigable::begin_navigation(PreparedNavigation navigation)
         .csp_navigation_type = csp_navigation_type,
         .history_handling = to_history_handling_behavior(history_handling),
         .user_involvement = user_involvement,
+        .checked_if_unloading_is_canceled = checked_if_unloading_is_canceled,
     };
-    park_navigation_for_population(navigation_id);
+    park_navigation_for_population(navigation_id, checked_if_unloading_is_canceled ? Optional<CrossProcessId> { active_document.id() } : OptionalNone {});
 
     active_browsing_context()->page().client().request_navigation_start(*this, url, navigation_id, move(start_request));
     return;
@@ -2223,14 +2282,28 @@ void LocalNavigable::navigation_ended(Utf16String const& navigation_id)
 
 void LocalNavigable::navigation_params_creation_started(Utf16String const& navigation_id)
 {
-    if (!take_navigation_parked_for_population(navigation_id).has_value())
+    auto parked = take_navigation_parked_for_population(navigation_id);
+    if (!parked.has_value())
         return;
     if (has_been_destroyed() || !active_window()) {
         set_delaying_load_events(false);
         return;
     }
-    if (ongoing_navigation() != navigation_id)
+    if (ongoing_navigation() != navigation_id) {
         stop_delaying_load_events_for_navigation(navigation_id);
+        return;
+    }
+
+    // https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate
+    // 25.3. Queue a global task on the navigation and traversal task source given navigable's active window to abort a
+    //       document and its descendants given navigable's active document.
+    // NB: The UI process took the navigation on, and runs this step itself where it checked if unloading is canceled.
+    //     Another navigation may have made a new document active since this process checked, which stays.
+    if (parked->document_checked_for_unloading.has_value() && active_document()->id() == *parked->document_checked_for_unloading) {
+        queue_global_task(Task::Source::NavigationAndTraversal, relevant_settings_object(*active_window()), GC::create_function(heap(), GC::captures(*active_document()), [](auto& document) {
+            document.abort_a_document_and_its_descendants();
+        }));
+    }
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate-fragid

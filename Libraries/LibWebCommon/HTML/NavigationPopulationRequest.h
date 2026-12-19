@@ -37,6 +37,9 @@ struct NavigationStartRequest {
     ContentSecurityPolicy::Directives::NavigationType csp_navigation_type;
     HistoryHandlingBehavior history_handling;
     UserNavigationInvolvement user_involvement;
+    // Whether the navigating process already checked if unloading is canceled, which it does where no document could
+    // show an unload prompt.
+    bool checked_if_unloading_is_canceled { false };
 };
 
 // The inputs to attempting to populate the history entry's document in the UI process.

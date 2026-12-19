@@ -4287,6 +4287,13 @@ void WebContentPage::begin_navigation_unload_check(CanonicalNavigable& target_na
     auto on_complete = [page = NonnullRefPtr<WebContentPage>(*this), navigable_id = target_navigable.id(), navigation_id](Web::HTML::CheckIfUnloadingIsCanceledResult result) {
         page->did_complete_navigation_unload_check(navigable_id, navigation_id, result);
     };
+    // NB: The navigating process checks this itself where no document could show an unload prompt.
+    if (auto navigation = target_navigable.navigation_with_id(navigation_id)) {
+        if (auto const* checking = navigation->state.get_pointer<CanonicalNavigation::CheckingIfUnloadingIsCanceled>(); checking && checking->start_request.checked_if_unloading_is_canceled) {
+            on_complete(Web::HTML::CheckIfUnloadingIsCanceledResult::Continue);
+            return;
+        }
+    }
     target_navigable.top_level_traversable().check_if_unloading_is_canceled(target_navigable, move(on_complete), navigation_id);
 }
 

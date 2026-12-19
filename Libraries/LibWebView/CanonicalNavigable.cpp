@@ -485,6 +485,8 @@ void CanonicalNavigable::continue_navigation_waiting_for_worker()
         if (waiting.holding_page->is_open())
             waiting.holding_page->async_navigation_ended(id(), navigation->navigation_id);
         worker->async_adopt_held_navigation(id(), navigation->navigation_id);
+        // NB: Another document became active in the meantime, so the unload check runs here for that one.
+        waiting.start_request.checked_if_unloading_is_canceled = false;
     }
 
     navigation->state = CanonicalNavigation::CheckingIfUnloadingIsCanceled { move(waiting.start_request), move(waiting.source) };
