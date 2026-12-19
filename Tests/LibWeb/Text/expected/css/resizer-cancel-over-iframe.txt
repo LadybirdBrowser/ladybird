@@ -1,0 +1,5 @@
+Width during drag: 150
+Width after moving without a button: 150
+Move reached the iframe
+Press reached the iframe
+Width after clicking in the iframe: 150

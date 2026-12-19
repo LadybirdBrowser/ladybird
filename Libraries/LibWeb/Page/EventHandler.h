@@ -352,7 +352,7 @@ private:
     Optional<EventResult> dispatch_event_to_nested_navigable(Layout::Node const&, GC::Ptr<DOM::Node>, CSSPixelPoint, Optional<RemoteInputEventTarget>*, Function<EventResult(EventHandler&, CSSPixelPoint)>);
     template<typename Callback>
     Optional<EventResult> dispatch_mouse_event_to_captured_child(Layout::BegunRead const&, CSSPixelPoint, Callback&&);
-    // Whether the next pointer event goes to a capturing element rather than to the hit test target.
+    // Whether the next pointer event goes to a capturing element or a resize drag rather than to the hit test target.
     bool next_pointer_event_is_captured() const;
     enum class PointerCaptureEventsFired : u8 {
         No,

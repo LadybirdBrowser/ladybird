@@ -1432,7 +1432,6 @@ EventResult EventHandler::handle_mousecancel()
 
     // 4. Implicitly release the pointer capture if the pointer is currently captured.
     // NB: Firing the pointercancel event released the capture, and the press is released as this returns.
-    // FIXME: Also end a drag that a chrome widget, such as a resize handle, has captured.
 
     return EventResult::Handled;
 }
@@ -3927,6 +3926,9 @@ void EventHandler::clear_pending_pointer_capture_target_override(Badge<DOM::Elem
 
 bool EventHandler::next_pointer_event_is_captured() const
 {
+    if (m_resize_capture_document)
+        return true;
+
     // Processing the pending pointer capture before the event makes the pending override the override, or clears the
     // override, and drops a pending override that is no longer connected.
     auto pending_pointer_capture_target_override = m_mouse_pointer.pending_capture_target.ptr();
