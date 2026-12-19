@@ -177,7 +177,11 @@ public:
     void set_last_activation_timestamp(HighResolutionTime::DOMHighResTimeStamp timestamp) { m_last_activation_timestamp = timestamp; }
 
     void notify_about_user_activation();
-    static void run_activation_notification_steps(DOM::Document&);
+    enum class NotifyPageClient {
+        No,
+        Yes,
+    };
+    static void run_activation_notification_steps(DOM::Document&, NotifyPageClient = NotifyPageClient::Yes);
     void consume_user_activation();
 
     void set_has_history_action_activation(bool value) { m_has_history_action_activation = value; }

@@ -1,6 +1,9 @@
 <!DOCTYPE html>
 <script src="include.js"></script>
 <div style="display:none">Hidden by CSS <button>Hidden button</button></div>
+<div role="presentation" style="content-visibility:hidden">
+    <div role="button" style="display:contents" aria-label="Hidden control"></div>
+</div>
 <p hidden>Hidden by attribute</p>
 <p>Visible text</p>
 <script>

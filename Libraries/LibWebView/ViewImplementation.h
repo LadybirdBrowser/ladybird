@@ -1566,6 +1566,7 @@ protected:
     u64 m_next_storage_change_listener_id { 1 };
 
     IPC::ReplyScope m_page_requests;
+    IPC::ReplyScope m_accessibility_press_requests;
     IPC::ReplyScope m_debugger_requests;
 
     // FIXME: Reconcile this ID with `page_id`. The latter is only unique per WebContent connection, whereas the view ID

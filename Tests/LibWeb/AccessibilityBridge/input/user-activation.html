@@ -1,0 +1,58 @@
+<!doctype html>
+<title>User activation</title>
+<input aria-label="Probe" onfocus="probe()">
+<button disabled onclick="report(event)">Disabled</button>
+<input aria-label="display:none" onfocus="button.style.display = 'none'">
+<input aria-label="visibility:hidden" onfocus="button.style.visibility = 'hidden'">
+<input aria-label="visibility:collapse" onfocus="button.style.visibility = 'collapse'">
+<input aria-label="hidden" onfocus="button.hidden = true">
+<input aria-label="inert" onfocus="button.parentElement.inert = true">
+<input aria-label="aria-hidden" onfocus="button.parentElement.setAttribute('aria-hidden', 'true')">
+<input aria-label="content-visibility:hidden" onfocus="button.parentElement.style.contentVisibility = 'hidden'">
+<button onclick="window.open('activated.html')">Open popup</button>
+<a href="activated.html" target="_blank">Continue</a>
+<a href="mailto:x@example.com">HTML mail</a>
+<svg width="200" height="50">
+    <a href="mailto:svg@example.com" aria-label="SVG mail"><text x="10" y="25">SVG mail</text></a>
+</svg>
+<iframe title="Child"></iframe>
+<input aria-label="Move button" onfocus="frames[0].document.body.appendChild(frameButton)">
+<button id="frameButton">Frame popup</button>
+<div>
+    <button id="activate" onclick="report(event)">Activate</button>
+    <div role="button" style="display: contents" onclick="report(event)"><span>Contents</span></div>
+</div>
+<div style="visibility: hidden">
+    <button style="visibility: visible" onclick="report(event)">Visible child</button>
+</div>
+<svg width="200" height="50">
+    <a href="activated.html" aria-label="SVG destination"><text x="10" y="25">Continue</text></a>
+</svg>
+<h2 id="result">Ready</h2>
+<script>
+    const button = document.querySelector("#activate");
+    let click = "none";
+
+    const frameButton = document.querySelector("#frameButton");
+    frameButton.onclick = () => {
+        const child = frameButton.ownerDocument.defaultView;
+        if (child === frames[0])
+            child.open(new URL("activated.html", location.href));
+    };
+
+    document.addEventListener("visibilitychange", () => {
+        if (!document.hidden)
+            probe();
+    });
+
+    function probe() {
+        document.querySelector("#result").textContent =
+            "Prior activation " + navigator.userActivation.hasBeenActive + " boxes=" + button.getClientRects().length + " click=" + click;
+    }
+
+    function report(event) {
+        click = event.isTrusted ? "trusted" : "untrusted";
+        document.querySelector("#result").textContent =
+            event.target.textContent + " trusted=" + event.isTrusted + " active=" + navigator.userActivation.isActive;
+    }
+</script>

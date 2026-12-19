@@ -12,6 +12,7 @@
 use crate::css::css_enums::{font_style_keyword, text_decoration_line, visibility};
 use crate::css::css_pixels::CssPixelRect;
 use crate::css::serialize::display_to_string;
+use crate::css::style::PublishedBoxFacts;
 use crate::css::style_value::StyleValueData;
 use crate::dom::cssom_view::{document_and_host, document_element, forced_read, layout_node, principal_box};
 use crate::dom::editability::is_editable_or_editing_host;
@@ -27,6 +28,7 @@ use crate::dom::hooks::{self, FocusStep, GeometryRead, GeometryReadFacts};
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_directory::unique_id;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::queries::flat_tree_parent;
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
 use crate::dom::slots::{assign_slottables_if_needed, assigned_node, assigned_node_count};
 use crate::dom::strings::units_equal_ascii;
@@ -442,6 +444,39 @@ impl<'a, 'b> Build<'a, 'b> {
             .is_some_and(|style| style.computed_values().visibility() != visibility::VISIBLE)
     }
 
+    fn is_displayed(&self, element: NodeRef) -> bool {
+        element.read(self.main_thread).core().has_layout_box() || self.has_display_contents(element)
+    }
+
+    fn can_expose_children(&self, element: NodeRef) -> bool {
+        // https://www.w3.org/TR/wai-aria-1.2/#tree_exclusion
+        // The following elements are not exposed via the accessibility API and user agents MUST NOT include them in the accessibility tree: Elements, including their descendent elements, that have host language semantics specifying that the element is not displayed, such as CSS display:none, visibility:hidden, or the HTML hidden attribute.
+        if !self.is_displayed(element) {
+            return false;
+        }
+        if attribute_is(self.main_thread, element, ak::fly_string_raw!("aria-hidden"), "true") {
+            return false;
+        }
+        as_element(self.main_thread, element)
+            .installed_style()
+            .is_none_or(|style| {
+                let values = style.computed_values();
+                !crate::layout::skips_contents(PublishedBoxFacts {
+                    display: values.display(),
+                    content_visibility: values.content_visibility(),
+                })
+            })
+    }
+
+    fn includes_select_child(&self, parent: NodeRef, child: NodeRef) -> bool {
+        let is_option = child.class_id() == NodeClassId::HTMLOptionElement;
+        let is_group =
+            parent.class_id() == NodeClassId::HTMLSelectElement && child.class_id() == NodeClassId::HTMLOptGroupElement;
+        (is_option || is_group)
+            && !self.is_aria_hidden(child)
+            && !has_attribute(self.main_thread, child, ak::fly_string_raw!("hidden"))
+    }
+
     fn is_focused(&self, element: NodeRef) -> bool {
         element.document().document_core().focused_area() == Some(element)
     }
@@ -482,7 +517,7 @@ impl<'a, 'b> Build<'a, 'b> {
         //     (AXObject::ShouldIgnoreForHiddenOrInert, HasDisplayContentsStyle), Gecko
         //     (nsCoreUtils::CanCreateAccessibleWithoutFrame, IsDisplayContents) and WebKit (AXObjectCache::getOrCreate,
         //     hasDisplayContents) all keep such an element.
-        if !element.read(self.main_thread).core().has_layout_box() && !self.has_display_contents(element) {
+        if !self.is_displayed(element) {
             return true;
         }
 
@@ -592,6 +627,9 @@ impl<'a, 'b> Build<'a, 'b> {
         parent: u32,
         elements_only: bool,
     ) {
+        if !self.can_expose_children(node) {
+            return;
+        }
         let start = stack.len();
         let mut children_from = node;
         let mut assigned_nodes = 0;
@@ -688,25 +726,15 @@ impl<'a, 'b> Build<'a, 'b> {
                 //     walked rather than the list of options, which would flatten the options and lose the grouping an
                 //     optgroup carries.
                 if node.class_id() == NodeClassId::HTMLSelectElement {
-                    let is_excluded = |build: &Self, child: NodeRef| {
-                        build.is_aria_hidden(child)
-                            || has_attribute(build.main_thread, child, ak::fly_string_raw!("hidden"))
-                    };
                     for child in node.children() {
-                        if child.class_id() == NodeClassId::HTMLOptionElement {
-                            if !is_excluded(self, child) {
-                                shape.append(nodes, child, index);
-                            }
-                        } else if child.class_id() == NodeClassId::HTMLOptGroupElement {
-                            if is_excluded(self, child) {
-                                continue;
-                            }
-                            let group_index = shape.append(nodes, child, index);
-                            for group_child in child.children() {
-                                if group_child.class_id() == NodeClassId::HTMLOptionElement
-                                    && !is_excluded(self, group_child)
-                                {
-                                    shape.append(nodes, group_child, group_index);
+                        if !self.includes_select_child(node, child) {
+                            continue;
+                        }
+                        let child_index = shape.append(nodes, child, index);
+                        if child.class_id() == NodeClassId::HTMLOptGroupElement {
+                            for option in child.children() {
+                                if self.includes_select_child(child, option) {
+                                    shape.append(nodes, option, child_index);
                                 }
                             }
                         }
@@ -718,13 +746,6 @@ impl<'a, 'b> Build<'a, 'b> {
             }
 
             self.update_layout_if_known_stale();
-
-            // NB: A display:contents element has no box of its own, but its children can still render.
-            // https://www.w3.org/TR/wai-aria-1.2/#tree_exclusion
-            // The following elements are not exposed via the accessibility API and user agents MUST NOT include them in the accessibility tree: Elements, including their descendent elements, that have host language semantics specifying that the element is not displayed, such as CSS display:none, visibility:hidden, or the HTML hidden attribute.
-            if (!self.has_layout_node(node) && !self.has_display_contents(node)) || self.is_aria_hidden(node) {
-                return;
-            }
 
             // NB: An excluded element's children are flattened into its parent, each under its own checks.
             // AD-HOC: The tree-exclusion text above lists visibility:hidden with display:none, descendants included.
@@ -2163,6 +2184,46 @@ pub(crate) fn accessible_text(main_thread: &mut MainThread<'_>, element: NodeRef
     };
     let description = accessible_description(main_thread, element, name_used_title);
     AccessibleText { name, description }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_accessibility_tree_includes_element(element: EntryNode<'_>) -> bool {
+    let (mut main_thread, element) = element.enter();
+    let document = element.document();
+    let mut build = Build::new(&mut main_thread, document);
+    let mut current = element;
+    if let Some(group) = current.parent()
+        && group.class_id() == NodeClassId::HTMLOptGroupElement
+        && group
+            .parent()
+            .is_some_and(|parent| parent.class_id() == NodeClassId::HTMLSelectElement)
+    {
+        if !build.includes_select_child(group, current) {
+            return false;
+        }
+        current = group;
+    }
+    if let Some(select) = current.parent()
+        && select.class_id() == NodeClassId::HTMLSelectElement
+    {
+        if !build.includes_select_child(select, current) {
+            return false;
+        }
+        current = select;
+    }
+    if !build.include_in_accessibility_tree(current) {
+        return false;
+    }
+    while let Some(parent) = flat_tree_parent(current) {
+        if parent == document {
+            return true;
+        }
+        if !build.can_expose_children(parent) {
+            return false;
+        }
+        current = parent;
+    }
+    false
 }
 
 /// The accessibility tree of `document` as JSON.

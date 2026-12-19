@@ -1,0 +1,30 @@
+<!doctype html>
+<script src="include.js"></script>
+<style>
+    .hidden { content-visibility: hidden; }
+</style>
+<span class="hidden"><button aria-label="inline"></button></span>
+<div class="hidden" style="display: contents"><button aria-label="contents"></button></div>
+<div class="hidden" style="display: inline-block"><button aria-label="inline-block"></button></div>
+<div class="hidden"><button aria-label="block"></button></div>
+<table>
+    <tr class="hidden"><td><button aria-label="row"></button></td></tr>
+    <tr><td class="hidden"><button aria-label="cell"></button></td></tr>
+</table>
+<script>
+    test(() => {
+        const buttons = new Set();
+        function visit(node) {
+            if (node.role === "button")
+                buttons.add(node.name);
+            for (const child of node.children ?? [])
+                visit(child);
+        }
+        visit(JSON.parse(internals.dumpAccessibilityTree()));
+        for (const button of document.querySelectorAll("button")) {
+            const name = button.ariaLabel;
+            const rendered = button.getClientRects().length > 0;
+            println(`${name}: ${buttons.has(name) === rendered ? "PASS" : "FAIL"}`);
+        }
+    });
+</script>

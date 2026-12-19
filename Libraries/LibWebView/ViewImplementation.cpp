@@ -742,6 +742,7 @@ void ViewImplementation::set_system_visibility_state(Web::HTML::VisibilityState 
         m_discard_requested = false;
         ExtensionIdentity::view_did_become_visible(*this);
     } else {
+        m_accessibility_press_requests.cancel_all();
         cancel_paste_confirmation();
         start_being_hidden();
     }
@@ -2774,7 +2775,29 @@ void ViewImplementation::request_accessibility_tree()
 
 void ViewImplementation::perform_accessibility_action(i64 node_id, String action, WebView::AccessibilityActionValue value)
 {
-    page().async_perform_accessibility_action(node_id, move(action), move(value));
+    if (action != "press"sv && action != "click"sv) {
+        page().async_perform_accessibility_action(node_id, move(action), move(value));
+        return;
+    }
+
+    if (!accepts_input() || traversable().system_visibility_state() != Web::HTML::VisibilityState::Visible)
+        return;
+
+    auto host = NonnullRefPtr { page() };
+    auto top_level_document_id = traversable().active_document().id();
+    auto on_reply = m_accessibility_press_requests.track([this, host, top_level_document_id, sent_at = MonotonicTime::now()](IPC::ReplyOr<Web::HTML::CrossProcessId> reply) {
+        if (reply.is_error() || !host->is_open() || traversable().display_page() != host.ptr())
+            return;
+        if (traversable().active_document().id() != top_level_document_id || !accepts_input()
+            || traversable().system_visibility_state() != Web::HTML::VisibilityState::Visible
+            || MonotonicTime::now() - sent_at >= longest_user_activation_delivery)
+            return;
+        if (!host->propagate_user_activation(reply.value()))
+            return;
+        host->give_user_activation();
+        m_external_url_request_policy.allow_next_request();
+    });
+    host->async_perform_accessibility_press(Web::UniqueNodeID(node_id), move(on_reply));
 }
 
 void ViewImplementation::start_node_picker(DevTools::DevToolsDelegate::OnNodePickerEvent on_node_picker_event)
@@ -3008,6 +3031,7 @@ void ViewImplementation::cancel_page_requests()
 {
     ++m_context_menu_request_id;
     auto awaiting_crash = move(m_webdriver_commands_awaiting_crash);
+    m_accessibility_press_requests.cancel_all();
     m_page_requests.cancel_all();
     m_debugger_requests.cancel_all();
     for (auto command_id : awaiting_crash) {

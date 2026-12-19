@@ -632,7 +632,7 @@ void Window::notify_about_user_activation()
 }
 
 // https://html.spec.whatwg.org/multipage/interaction.html#activation-notification
-void Window::run_activation_notification_steps(DOM::Document& document)
+void Window::run_activation_notification_steps(DOM::Document& document, NotifyPageClient notify_page_client)
 {
     // 1. Assert: document is fully active.
     // AD-HOC: The spec asserts this, but we return instead — so input reaching a document as it's being torn down
@@ -682,7 +682,7 @@ void Window::run_activation_notification_steps(DOM::Document& document)
         window->notify_about_user_activation();
     }
 
-    if (reaches_navigables_other_pages_host || gives_a_window_sticky_activation)
+    if (notify_page_client == NotifyPageClient::Yes && (reaches_navigables_other_pages_host || gives_a_window_sticky_activation))
         document.page().client().page_did_notify_about_user_activation(document.id());
 }
 
