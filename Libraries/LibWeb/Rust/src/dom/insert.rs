@@ -116,8 +116,7 @@ pub(crate) fn with_nodes_to_insert<R>(
     if node.node_type() != NodeType::DOCUMENT_FRAGMENT_NODE {
         return steps(main_thread, &[node]);
     }
-    // Keep an empty fragment's children or a single child on the stack too.
-    // The local NodeRef roots the child even after it leaves the fragment.
+    // NB: A single child stays rooted on the stack after removal from the fragment.
     let first = node.first_child();
     if first == node.last_child() {
         return steps(main_thread, first.as_slice());
@@ -316,13 +315,15 @@ fn insert_each_node<I: Inserter>(
             // 3. Otherwise, insert node into parent’s children before child’s index.
             // Linking cannot run script or change the parent's root. The inserted node takes that same root.
             let needs_slot_assignment = parent.shadow_root().is_some() || parent.root().is_shadow_root();
-            links::insert_child_with_subtree_roots(
-                main_thread,
-                parent,
-                node,
-                child,
-                subtree_roots_for_insertion(parent, needs_slot_assignment),
-            );
+            // Slots can read the whole tree. Otherwise, give the descendants their roots as we check
+            // their insertion steps. For a connected parent, inserted_into_connected_children() settles
+            // them before any other consumer needs them.
+            let roots = if needs_slot_assignment {
+                SubtreeRoots::All
+            } else {
+                SubtreeRoots::RootOnly
+            };
+            links::insert_child_with_subtree_roots(main_thread, parent, node, child, roots);
 
             // 4. If parent is a shadow host whose shadow root’s slot assignment is "named" and node is a slottable,
             //    then assign a slot for node.
@@ -331,6 +332,8 @@ fn insert_each_node<I: Inserter>(
             // 6. Run assign slottables for a tree with node’s root.
             if needs_slot_assignment {
                 assign_slots_after_linking(main_thread, parent, node);
+            } else if node.first_child().is_some() && !parent.is_connected() && settle_disconnected_subtree(node) {
+                continue;
             }
         }
 
@@ -374,21 +377,15 @@ fn insert_each_node<I: Inserter>(
     }
 }
 
-/// Which nodes of the subtree of a node that is about to join `parent`'s children take `parent`'s root as their root as
-/// it is linked.
-///
-/// OPTIMIZATION: The walk that connects a subtree that joins a connected parent visits every node of it, and gives each
-///               its new root on the way, see run_insertion_steps_for_subtree(), where nothing reads the root of a node
-///               below the subtree's root before the walk. Of the steps between the two, those of slots do nothing
-///               where parent is no shadow host and its root is no shadow root. The callback for the DOM's insertions
-///               into a connected parent gives the nodes their root itself before it does anything that could read
-///               it, see RustDOMHooks::inserted_into_connected_children() in DOM/Node.cpp.
-#[inline(always)]
-fn subtree_roots_for_insertion(parent: NodeRef, needs_slot_assignment: bool) -> SubtreeRoots {
-    if parent.is_connected() && !needs_slot_assignment {
-        return SubtreeRoots::RootOnly;
-    }
-    SubtreeRoots::All
+/// Set every descendant's root before running any insertion hooks. Return true if we can skip
+/// the insertion walk entirely. Shadow hosts always require that walk to reach their shadow trees.
+#[inline]
+fn settle_disconnected_subtree(node: NodeRef) -> bool {
+    let mut done = insertion_steps_do_nothing(node);
+    links::set_descendant_roots(node, |descendant| {
+        done = done && insertion_steps_do_nothing(descendant);
+    });
+    done
 }
 
 /// Whether `parent` allows `node` as its last child, which every node but a document does for every node it can be
@@ -487,8 +484,7 @@ fn run_insertion_steps_for_subtree<I: Inserter>(
         }
         let (old_root, root) = (node.pointer(), node.core().root());
         for descendant in shadow_including_inclusive_descendants(node) {
-            // NB: The nodes below node take its root here where linking left them their old one, see
-            //     subtree_roots_for_insertion().
+            // NB: The nodes below node take its root here where linking left them their old one.
             links::settle_root(descendant, old_root, root);
             // OPTIMIZATION: Until we encounter a node with steps to run, we can finish
             //               connecting plain elements and text here. They have no IDs to

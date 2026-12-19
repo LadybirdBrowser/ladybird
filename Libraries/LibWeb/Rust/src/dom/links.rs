@@ -81,7 +81,7 @@ pub(crate) enum SubtreeRoots {
     /// Every node of the subtree.
     All,
     /// The subtree's root alone. Every other node keeps the root it had, until the caller gives it its new one with
-    /// settle_root(), which it must do before anything reads the root of any of them.
+    /// settle_root() or set_descendant_roots(), before anything reads the root of any of them.
     RootOnly,
 }
 
@@ -160,9 +160,9 @@ fn link_child(parent: NodeRef, node: NodeRef, child: Option<NodeRef>, roots: Sub
         }
     }
     node_core.set_parent(Some(parent.pointer()));
-    match roots {
-        SubtreeRoots::All => set_root_for_subtree(node, parent.core().root()),
-        SubtreeRoots::RootOnly => node_core.set_root(parent.core().root()),
+    node_core.set_root(parent.core().root());
+    if roots == SubtreeRoots::All {
+        set_descendant_roots(node, |_| {});
     }
     child_index::child_linked(parent, node, child);
 }
@@ -185,21 +185,21 @@ fn unlink_child(parent: NodeRef, node: NodeRef, roots: SubtreeRoots) {
     node_core.set_next_sibling(None);
     node_core.set_previous_sibling(None);
     node_core.set_parent(None);
-    match roots {
-        SubtreeRoots::All => set_root_for_subtree(node, node.pointer()),
-        SubtreeRoots::RootOnly => node_core.set_root(node.pointer()),
+    node_core.set_root(node.pointer());
+    if roots == SubtreeRoots::All {
+        set_descendant_roots(node, |_| {});
     }
 }
 
-/// Makes `root` the root of every node of `node`'s inclusive subtree, in tree order.
+/// Give each descendant its new root in tree order. The visitor can read that root and the roots of
+/// ancestors. It must leave the tree in place and cannot run script or read a later descendant's root.
 /// https://dom.spec.whatwg.org/#concept-tree-root
 #[inline]
-fn set_root_for_subtree(node: NodeRef, root: NodePointer) {
-    node.core().set_root(root);
-    let mut current = node.first_child();
-    while let Some(descendant) = current {
+pub(super) fn set_descendant_roots(node: NodeRef, mut visit: impl FnMut(NodeRef)) {
+    let root = node.core().root();
+    for descendant in node.descendants() {
         descendant.core().set_root(root);
-        current = descendant.next_in_subtree(node);
+        visit(descendant);
     }
 }
 
@@ -214,7 +214,7 @@ fn set_root_for_subtree(node: NodeRef, root: NodePointer) {
 pub unsafe extern "C" fn rust_dom_settle_subtree_roots(node: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
     let (_, node) = unsafe { main_thread_and_node(node) };
-    set_root_for_subtree(node, node.core().root());
+    set_descendant_roots(node, |_| {});
 }
 
 /// Appends `node`, a node that the fragment parser just made, which has no parent and no children, to the children of
