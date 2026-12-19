@@ -2035,14 +2035,6 @@ fn build_border_group(
         return generic;
     }
     let retained = |property| ComputedStyleValueHandle::from_retained(values.handle(property));
-    let has_noninitial_border_radii = [
-        property_id::BORDER_BOTTOM_LEFT_RADIUS,
-        property_id::BORDER_BOTTOM_RIGHT_RADIUS,
-        property_id::BORDER_TOP_LEFT_RADIUS,
-        property_id::BORDER_TOP_RIGHT_RADIUS,
-    ]
-    .into_iter()
-    .any(|property| !border_radius_is_initial(values.value(property).expect("a border radius has a computed value")));
     let side = |style_property: u16, width_property: u16, color_property: u16| {
         let style_keyword = values
             .value(style_property)
@@ -2055,14 +2047,9 @@ fn build_border_group(
                 .value(width_property)
                 .expect("a computed border width has a value"),
         );
-        crate::css::computed_value_types::ComputedBorderSide {
-            color: style_color(
-                values
-                    .value(color_property)
-                    .expect("a computed border color has a value"),
-                input,
-            )
-            .expect("a computed border color resolves in Rust"),
+        let color = values.handle(color_property);
+        let side = crate::css::computed_value_types::ComputedBorderSide {
+            color: style_color(color.data(), input).expect("a computed border color resolves in Rust"),
             line_style,
             // LineStyle::None and LineStyle::Hidden.
             width: if line_style == 0 || line_style == 1 {
@@ -2070,62 +2057,62 @@ fn build_border_group(
             } else {
                 computed_width
             },
-        }
+        };
+        (side, computed_width, ComputedStyleValueHandle::from_retained(color))
     };
 
     crate::css::computed_values::build_group_payload_with_rust_fill(
         group_index::BORDER,
         &entries,
         |payload: &mut BorderValues| {
-            payload.border_left = side(
+            (
+                payload.border_left,
+                payload.border_left_computed_width,
+                payload.border_left_color_style_value,
+            ) = side(
                 property_id::BORDER_LEFT_STYLE,
                 property_id::BORDER_LEFT_WIDTH,
                 property_id::BORDER_LEFT_COLOR,
             );
-            payload.border_top = side(
+            (
+                payload.border_top,
+                payload.border_top_computed_width,
+                payload.border_top_color_style_value,
+            ) = side(
                 property_id::BORDER_TOP_STYLE,
                 property_id::BORDER_TOP_WIDTH,
                 property_id::BORDER_TOP_COLOR,
             );
-            payload.border_right = side(
+            (
+                payload.border_right,
+                payload.border_right_computed_width,
+                payload.border_right_color_style_value,
+            ) = side(
                 property_id::BORDER_RIGHT_STYLE,
                 property_id::BORDER_RIGHT_WIDTH,
                 property_id::BORDER_RIGHT_COLOR,
             );
-            payload.border_bottom = side(
+            (
+                payload.border_bottom,
+                payload.border_bottom_computed_width,
+                payload.border_bottom_color_style_value,
+            ) = side(
                 property_id::BORDER_BOTTOM_STYLE,
                 property_id::BORDER_BOTTOM_WIDTH,
                 property_id::BORDER_BOTTOM_COLOR,
-            );
-            payload.border_left_color_style_value = retained(property_id::BORDER_LEFT_COLOR);
-            payload.border_top_color_style_value = retained(property_id::BORDER_TOP_COLOR);
-            payload.border_right_color_style_value = retained(property_id::BORDER_RIGHT_COLOR);
-            payload.border_bottom_color_style_value = retained(property_id::BORDER_BOTTOM_COLOR);
-            payload.border_left_computed_width = length_to_css_pixels(
-                values
-                    .value(property_id::BORDER_LEFT_WIDTH)
-                    .expect("border-left-width has a computed value"),
-            );
-            payload.border_top_computed_width = length_to_css_pixels(
-                values
-                    .value(property_id::BORDER_TOP_WIDTH)
-                    .expect("border-top-width has a computed value"),
-            );
-            payload.border_right_computed_width = length_to_css_pixels(
-                values
-                    .value(property_id::BORDER_RIGHT_WIDTH)
-                    .expect("border-right-width has a computed value"),
-            );
-            payload.border_bottom_computed_width = length_to_css_pixels(
-                values
-                    .value(property_id::BORDER_BOTTOM_WIDTH)
-                    .expect("border-bottom-width has a computed value"),
             );
             payload.border_bottom_left_radius = retained(property_id::BORDER_BOTTOM_LEFT_RADIUS);
             payload.border_bottom_right_radius = retained(property_id::BORDER_BOTTOM_RIGHT_RADIUS);
             payload.border_top_left_radius = retained(property_id::BORDER_TOP_LEFT_RADIUS);
             payload.border_top_right_radius = retained(property_id::BORDER_TOP_RIGHT_RADIUS);
-            payload.has_noninitial_border_radii = has_noninitial_border_radii;
+            payload.has_noninitial_border_radii = [
+                &payload.border_bottom_left_radius,
+                &payload.border_bottom_right_radius,
+                &payload.border_top_left_radius,
+                &payload.border_top_right_radius,
+            ]
+            .into_iter()
+            .any(|radius| !border_radius_is_initial(radius.data().expect("a border radius has a computed value")));
             payload.border_image_source = retained(property_id::BORDER_IMAGE_SOURCE);
             payload.border_shape = retained(property_id::BORDER_SHAPE);
             payload.border_image_slice = retained(property_id::BORDER_IMAGE_SLICE);

@@ -1,0 +1,15 @@
+0px
+rgb(255, 0, 0)
+0px
+1px 0px 0px 4px
+rgb(255, 0, 0) rgb(0, 0, 255) rgb(255, 0, 0) rgb(0, 128, 0)
+2px
+1px 2px 3px 4px
+rgb(128, 0, 128) rgb(0, 0, 255) rgb(128, 0, 128) rgb(0, 128, 0)
+2px
+1px 2px 3px 4px
+rgb(128, 0, 128)
+0px
+0px
+rgb(255, 0, 0)
+0px
