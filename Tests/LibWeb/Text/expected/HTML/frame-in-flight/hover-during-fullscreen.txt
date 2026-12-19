@@ -1,4 +1,3 @@
-mouseover controls
 fullscreenchange
 mouseover player
 player hovered: true
