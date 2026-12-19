@@ -279,6 +279,8 @@ struct UnplacedBlockLevelBox {
 pub(crate) struct StateBeforeFindingLineBreaks {
     float_count: usize,
     bands: FloatBands,
+    line_bands: FloatBands,
+    shaped_floats: SmallVec<[usize; 2]>,
     lowest_left_margin_edge: Option<CssPixels>,
     lowest_right_margin_edge: Option<CssPixels>,
     margin_state: BlockMarginState,
@@ -1354,6 +1356,15 @@ pub(crate) struct FloatInReach {
     side: FloatSide,
     margin_box_rect_from_box: CssPixelRect,
     inline_intrusion_from_box: CssPixels,
+    /// Whether the float has a shape-outside, which the lines beside it wrap around.
+    has_shape: bool,
+}
+
+/// A float that the contents of a box placed, as a memo of the box keeps it, with the float area of its shape-outside.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct PlacedFloat {
+    floating_box: FloatingBox,
+    shape: Option<std::sync::Arc<float_shapes::FloatShape>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1377,6 +1388,8 @@ pub(crate) struct FloatingBox {
     /// The inline start and end of the containing block in the root, which are all of it a float reads.
     containing_block_inline_extent_in_root: (CssPixels, CssPixels),
     percentage_basis_inline_size: Option<CssPixels>,
+    /// Whether the float has a shape-outside, which the line boxes beside it wrap around instead of its margin box.
+    has_shape: bool,
 }
 
 impl FloatingBox {
@@ -1520,8 +1533,15 @@ pub(crate) struct BlockFormattingContext<'pass> {
     /// box for it.
     outside_marker_line_box_block_size_of_root: Cell<Option<CssPixels>>,
     floats: RefCell<Vec<FloatingBox>>,
+    /// The float areas of the floats with a shape-outside.
+    float_shapes: RefCell<HashMap<Node, std::sync::Arc<float_shapes::FloatShape>>>,
     deferred_float_sides: Cell<u8>,
     bands: RefCell<FloatBands>,
+    /// The bands of the floats without a shape-outside, beside which line boxes go as beside the floats in `bands`.
+    line_bands: RefCell<FloatBands>,
+    /// The indices in `floats` of the floats with a shape-outside that take up space, whose float areas line boxes wrap
+    /// around.
+    shaped_floats: RefCell<SmallVec<[usize; 2]>>,
     lowest_left_margin_edge: Cell<Option<CssPixels>>,
     lowest_right_margin_edge: Cell<Option<CssPixels>>,
     lowest_floating_descendant_bottom_margin_edge: Cell<Option<CssPixels>>,
@@ -1770,8 +1790,11 @@ impl<'pass> BlockFormattingContext<'pass> {
             outside_marker_line: Cell::new(None),
             outside_marker_line_box_block_size_of_root: Cell::new(None),
             floats: RefCell::new(Vec::new()),
+            float_shapes: RefCell::new(HashMap::default()),
             deferred_float_sides: Cell::new(0),
             bands: RefCell::new(smallvec![FloatBand::above_every_float()]),
+            line_bands: RefCell::new(smallvec![FloatBand::above_every_float()]),
+            shaped_floats: RefCell::new(SmallVec::new()),
             lowest_left_margin_edge: Cell::new(None),
             lowest_right_margin_edge: Cell::new(None),
             lowest_floating_descendant_bottom_margin_edge: Cell::new(None),
@@ -3179,8 +3202,17 @@ impl<'pass> BlockFormattingContext<'pass> {
     }
 
     fn merged_band(&self, block_start_in_root: CssPixels, block_end_in_root: CssPixels) -> FloatBand {
+        self.merged_band_of(&self.bands, block_start_in_root, block_end_in_root)
+    }
+
+    fn merged_band_of(
+        &self,
+        bands: &RefCell<FloatBands>,
+        block_start_in_root: CssPixels,
+        block_end_in_root: CssPixels,
+    ) -> FloatBand {
         self.note_float_read_from(block_start_in_root);
-        let bands = self.bands.borrow();
+        let bands = bands.borrow();
         let first = FloatBand::index_at(&bands, block_start_in_root);
         let mut merged = bands[first];
         if block_end_in_root <= block_start_in_root {
@@ -3229,6 +3261,97 @@ impl<'pass> BlockFormattingContext<'pass> {
         self.intrusions_for_band_into_rect(band, rect)
     }
 
+    /// The space that floats take up beside a line box between the two block offsets of a box. A line box wraps around
+    /// the float area of a float with a shape-outside, where other boxes avoid its margin box.
+    // https://drafts.csswg.org/css-shapes-1/#relation-to-box-model-and-float-behavior
+    pub(crate) fn line_intrusion_by_floats_into_rect(
+        &self,
+        box_in_root_rect: FfiCssPixelRect,
+        block_start_in_box: CssPixels,
+        block_end_in_box: CssPixels,
+    ) -> inline_formatting_context::SpaceUsedByFloats {
+        if self.shaped_floats.borrow().is_empty() {
+            return self.intrusion_by_floats_into_rect(box_in_root_rect, block_start_in_box, block_end_in_box);
+        }
+        let rect = CssPixelRect {
+            x: box_in_root_rect.x,
+            y: box_in_root_rect.y,
+            width: box_in_root_rect.width,
+            height: box_in_root_rect.height,
+        };
+        let (block_start, block_end) = (rect.y + block_start_in_box, rect.y + block_end_in_box);
+        let mut band = self.merged_band_of(&self.line_bands, block_start, block_end);
+        let root_content_inline_size = self.root_cells.content_inline_size;
+        let shapes = self.float_shapes.borrow();
+        let floats = self.floats.borrow();
+        for &index in self.shaped_floats.borrow().iter() {
+            let floating_box = &floats[index];
+            let Some(shape) = shapes.get(&floating_box.box_) else {
+                continue;
+            };
+            let margin_box = floating_box.margin_box_rect_in_root_coordinate_space.translated(
+                CssPixels::default(),
+                self.block_offset_adjustment_from_pending_ancestor_block_start_margins(floating_box.box_),
+            );
+            // NB: These are the floats whose margin boxes merged_band() would merge.
+            let reaches_line = if block_end <= block_start {
+                block_start >= margin_box.y && block_start < margin_box.bottom()
+            } else {
+                block_start < margin_box.bottom() && block_end > margin_box.y
+            };
+            if !reaches_line {
+                continue;
+            }
+            let Some((low, high)) = shape.excluded_interval(
+                (block_start - margin_box.y).to_float(),
+                (block_end - margin_box.y).to_float(),
+            ) else {
+                continue;
+            };
+            if floating_box.side == FloatSide::Left {
+                let intrusion = margin_box.x + CssPixels::nearest_value_for_f32(high);
+                band.left_intrusion = band.left_intrusion.max(Some(intrusion));
+            } else {
+                let intrusion = root_content_inline_size - (margin_box.x + CssPixels::nearest_value_for_f32(low));
+                band.right_intrusion = band.right_intrusion.max(Some(intrusion));
+            }
+        }
+        self.intrusions_for_band_into_rect(band, rect)
+    }
+
+    /// Whether line boxes in this flow wrap around the float area of a float with a shape-outside.
+    pub(crate) fn has_shaped_floats(&self) -> bool {
+        !self.shaped_floats.borrow().is_empty()
+    }
+
+    /// Where a line box that does not fit at the given block offset tries next. Beside the float area of a float with
+    /// a shape-outside, the space for lines can grow at offsets within a band, where the edges of the area end or slope.
+    pub(crate) fn next_line_block_start_after(&self, block_offset_in_root: CssPixels) -> Option<CssPixels> {
+        let mut next = self.next_float_band_block_start_after(block_offset_in_root);
+        let shapes = self.float_shapes.borrow();
+        let floats = self.floats.borrow();
+        for &index in self.shaped_floats.borrow().iter() {
+            let floating_box = &floats[index];
+            let Some(shape) = shapes.get(&floating_box.box_) else {
+                continue;
+            };
+            let margin_box = floating_box.margin_box_rect_in_root_coordinate_space.translated(
+                CssPixels::default(),
+                self.block_offset_adjustment_from_pending_ancestor_block_start_margins(floating_box.box_),
+            );
+            let offset_in_shape = (block_offset_in_root - margin_box.y).to_float();
+            // NB: Beyond its float area, a shape takes up no space that could change.
+            if block_offset_in_root < margin_box.y || !shape.reaches_block_offset(offset_in_shape) {
+                continue;
+            }
+            let narrowing =
+                margin_box.y + CssPixels::nearest_value_for_f32(shape.next_narrowing_offset_after(offset_in_shape));
+            let narrowing = narrowing.max(block_offset_in_root + CssPixels::from_raw(1));
+            next = Some(next.map_or(narrowing, |next| next.min(narrowing)));
+        }
+        next
+    }
+
     fn place_float(
         &self,
         side: FloatSide,
@@ -3267,7 +3390,8 @@ impl<'pass> BlockFormattingContext<'pass> {
         }
     }
 
-    fn add_float_to_bands(&self, floating_box: FloatingBox) {
+    /// Adds `floating_box`, the float at `index` in the floats of this context, to the bands.
+    fn add_float_to_bands(&self, index: usize, floating_box: FloatingBox) {
         let pending_adjustment =
             self.block_offset_adjustment_from_pending_ancestor_block_start_margins(floating_box.box_);
         let margin_box_rect = floating_box
@@ -3290,30 +3414,40 @@ impl<'pass> BlockFormattingContext<'pass> {
         if margin_box_rect.width <= CssPixels::default() {
             return;
         }
-        let mut bands = self.bands.borrow_mut();
-        let start = FloatBand::ensure_boundary(&mut bands, block_start);
-        let end = FloatBand::ensure_boundary(&mut bands, block_end);
         let intrusion = floating_box.inline_intrusion_into_root(self.root_cells.content_inline_size);
-        for band in &mut bands[start..end] {
-            if floating_box.side == FloatSide::Left {
-                band.left_intrusion = band.left_intrusion.max(Some(intrusion));
-            } else {
-                band.right_intrusion = band.right_intrusion.max(Some(intrusion));
+        let add_to = |bands: &RefCell<FloatBands>| {
+            let mut bands = bands.borrow_mut();
+            let start = FloatBand::ensure_boundary(&mut bands, block_start);
+            let end = FloatBand::ensure_boundary(&mut bands, block_end);
+            for band in &mut bands[start..end] {
+                if floating_box.side == FloatSide::Left {
+                    band.left_intrusion = band.left_intrusion.max(Some(intrusion));
+                } else {
+                    band.right_intrusion = band.right_intrusion.max(Some(intrusion));
+                }
             }
+        };
+        add_to(&self.bands);
+        // NB: Line boxes wrap around the float area of a float with a shape-outside, which no band holds.
+        if floating_box.has_shape {
+            self.shaped_floats.borrow_mut().push(index);
+        } else {
+            add_to(&self.line_bands);
         }
     }
 
     fn rebuild_float_bands(&self) {
-        {
-            let mut bands = self.bands.borrow_mut();
+        for bands in [&self.bands, &self.line_bands] {
+            let mut bands = bands.borrow_mut();
             bands.clear();
             bands.push(FloatBand::above_every_float());
         }
+        self.shaped_floats.borrow_mut().clear();
         self.lowest_left_margin_edge.set(None);
         self.lowest_right_margin_edge.set(None);
         let floats = self.floats.borrow();
-        for &floating_box in floats.iter() {
-            self.add_float_to_bands(floating_box);
+        for (index, &floating_box) in floats.iter().enumerate() {
+            self.add_float_to_bands(index, floating_box);
         }
     }
 
@@ -6472,11 +6606,19 @@ impl<'pass> BlockFormattingContext<'pass> {
         // NB: A band holds the place of a float with the block-start margins that were pending above it when the band
         //     was made. The margins the contents of this child left only count from here on, so the bands of the
         //     floats it brought back are made again.
+        // NB: A float area does not move with its float, so the floats bring theirs back as they are.
+        for placed_float in memo.floats_placed_by_contents() {
+            if let Some(shape) = &placed_float.shape {
+                self.float_shapes
+                    .borrow_mut()
+                    .insert(placed_float.floating_box.box_, shape.clone());
+            }
+        }
         self.append_floating_boxes(
             memo.floats_placed_by_contents()
                 .iter()
-                .map(|floating_box| {
-                    floating_box.translated(
+                .map(|placed_float| {
+                    placed_float.floating_box.translated(
                         containing_block_position_in_root.x + content_offset.x,
                         containing_block_position_in_root.y + content_offset.y,
                     )
@@ -6879,6 +7021,11 @@ impl<'pass> BlockFormattingContext<'pass> {
         if self.floats.borrow().is_empty() {
             return memo.floats_in_reach().is_empty();
         }
+        // NB: Lines that wrapped around the float area of a float with a shape-outside are laid out again, since its
+        //     margin box does not tell whether the float area is the same.
+        if memo.floats_in_reach().iter().any(|float| float.has_shape) {
+            return false;
+        }
         if memo.holds(FlowMemoFlags::READ_BEFORE_TOP_MARGINS_SETTLED)
             && (memo.holds(FlowMemoFlags::STORED_IN_OPEN_TOP_MARGIN_GROUP)
                 || memo.margins_before_box() != self.margin_state().margins_since_reset)
@@ -6962,6 +7109,7 @@ impl<'pass> BlockFormattingContext<'pass> {
                         .translated(-content_inline_start, -border_box_block_start),
                     inline_intrusion_from_box: floating_box.inline_intrusion_into_root(root_content_inline_size)
                         - edge_of_box_from_root_edge,
+                    has_shape: floating_box.has_shape,
                 })
             })
             .collect()
@@ -7043,14 +7191,19 @@ impl<'pass> BlockFormattingContext<'pass> {
         float_count_before_box: usize,
         content_offset: FfiCssPixelPoint,
         containing_block_position_in_root: FfiCssPixelPoint,
-    ) -> Vec<FloatingBox> {
+    ) -> Vec<PlacedFloat> {
+        let shapes = self.float_shapes.borrow();
         self.floats.borrow()[float_count_before_box..]
             .iter()
-            .map(|floating_box| {
-                floating_box.translated(
+            .map(|floating_box| PlacedFloat {
+                floating_box: floating_box.translated(
                     -(containing_block_position_in_root.x + content_offset.x),
                     -(containing_block_position_in_root.y + content_offset.y),
-                )
+                ),
+                shape: shapes
+                    .get(&floating_box.box_)
+                    .filter(|_| floating_box.has_shape)
+                    .cloned(),
             })
             .collect()
     }
@@ -9580,6 +9733,8 @@ impl<'pass> BlockFormattingContext<'pass> {
             float_count: self.floating_box_count(),
             deferred_float_sides: self.deferred_float_sides.get(),
             bands: self.bands.borrow().clone(),
+            line_bands: self.line_bands.borrow().clone(),
+            shaped_floats: self.shaped_floats.borrow().clone(),
             lowest_left_margin_edge: self.lowest_left_margin_edge.get(),
             lowest_right_margin_edge: self.lowest_right_margin_edge.get(),
             margin_state: self.margin_state().clone(),
@@ -9596,6 +9751,8 @@ impl<'pass> BlockFormattingContext<'pass> {
         }
         self.floats.borrow_mut().truncate(state.float_count);
         *self.bands.borrow_mut() = state.bands;
+        *self.line_bands.borrow_mut() = state.line_bands;
+        *self.shaped_floats.borrow_mut() = state.shaped_floats;
         self.lowest_left_margin_edge.set(state.lowest_left_margin_edge);
         self.lowest_right_margin_edge.set(state.lowest_right_margin_edge);
     }
@@ -9632,7 +9789,8 @@ impl<'pass> BlockFormattingContext<'pass> {
             self.block_offset_adjustment_from_pending_ancestor_block_start_margins(block_container.node),
         );
         let mut margin_box_ceiling = if let Some(line_builder) = line_builder {
-            line_builder.ceiling_for_float_to_be_inserted_here(float_box.margin_box_inline_size(false))
+            line_builder
+                .ceiling_for_float_to_be_inserted_here(float_box.margin_box_inline_size(false), side == FloatSide::Left)
         } else {
             block_offset
         };
@@ -9685,11 +9843,25 @@ impl<'pass> BlockFormattingContext<'pass> {
             margin_box_rect_in_root_coordinate_space: margin_box_rect,
             containing_block_inline_extent_in_root: (containing_block_rect.x, containing_block_rect.right()),
             percentage_basis_inline_size: input.containing_block_constraints.percentage_basis_inline_size,
+            has_shape: false,
         };
+        let shape = float_shapes::float_shape(
+            &style,
+            float_box,
+            self.run.pass.frame,
+            input
+                .containing_block_constraints
+                .percentage_basis_inline_size
+                .unwrap_or(containing_block_rect.width),
+        );
+        floating_box.has_shape = shape.is_some();
+        if let Some(shape) = shape {
+            self.float_shapes.borrow_mut().insert(node, std::sync::Arc::new(shape));
+        }
         margin_box_rect.x = floating_box.margin_box_left_in_root_coordinate_space();
         floating_box.margin_box_rect_in_root_coordinate_space = margin_box_rect;
         self.floats.borrow_mut().push(floating_box);
-        self.add_float_to_bands(floating_box);
+        self.add_float_to_bands(self.floating_box_count() - 1, floating_box);
         (floating_box, content_block_offset)
     }
 
