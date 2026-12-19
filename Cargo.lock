@@ -112,6 +112,12 @@ dependencies = [
 [[package]]
 name = "allocation_replay"
 version = "0.1.0"
+dependencies = [
+ "ak",
+ "ladybird_build_support",
+ "libc",
+ "rustc-demangle",
+]
 
 [[package]]
 name = "allocator-api2"
