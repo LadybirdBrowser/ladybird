@@ -1486,17 +1486,20 @@ fn counter_style_lookup_chain(
 
 // Settles every scope a counter style name used in `scope` may be looked up in, and publishes what each registers to
 // the layout node arena, so that the arena answers every lookup the way counter_style_lookup_chain() does.
-fn publish_counter_style_lookup_chain(scope: NodeRef, read: &BegunRead) {
-    let mut scope = Some(scope);
-    while let Some(current) = scope {
-        build_counter_style_cache_if_needed(current, read);
-        publish_counter_styles_if_changed(current);
-        scope = parent_style_scope(current);
+// The caller has already built the starting scope's counter styles.
+fn publish_counter_style_lookup_chain(mut scope: NodeRef, read: &BegunRead) {
+    loop {
+        let parent = parent_style_scope(scope);
+        publish_counter_styles_if_changed(scope, parent.map(style_engine_tree_scope));
+        let Some(parent) = parent else {
+            break;
+        };
+        scope = parent;
+        build_counter_style_cache_if_needed(scope, read);
     }
 }
 
-fn publish_counter_styles_if_changed(scope: NodeRef) {
-    let parent_tree_scope = parent_style_scope(scope).map(style_engine_tree_scope);
+fn publish_counter_styles_if_changed(scope: NodeRef, parent_tree_scope: Option<u32>) {
     let data = field_of(scope).get();
     let identity = data.map_or(0, |data| data.counter_style_environment_identity.get());
     let published_identity = has_flag(scope, STYLE_SCOPE_HAS_PUBLISHED_COUNTER_STYLE_ENVIRONMENT)

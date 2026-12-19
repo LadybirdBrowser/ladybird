@@ -99,7 +99,7 @@ impl RegisteredCounterStyles {
 #[derive(Clone, Default)]
 pub(crate) struct CounterStyleScope {
     pub(crate) parent: Option<u32>,
-    pub(crate) styles: Arc<RegisteredCounterStyles>,
+    pub(crate) styles: Option<Arc<RegisteredCounterStyles>>,
 }
 
 /// Every tree scope's registered counter styles, keyed by the tree scope's identity.
@@ -121,7 +121,9 @@ impl CounterStyleRegistry {
         let mut remaining_hops = self.scopes.len() + 1;
         while let Some(current) = scope_id {
             let scope = self.scopes.get(&current)?;
-            if let Some(style) = scope.styles.0.get(name) {
+            if let Some(styles) = &scope.styles
+                && let Some(style) = styles.0.get(name)
+            {
                 return Some(style);
             }
             remaining_hops = remaining_hops.checked_sub(1)?;
@@ -869,7 +871,8 @@ pub(crate) fn generate_a_counter_representation<'a>(
     for _ in 0..=registry
         .scopes
         .values()
-        .map(|scope| scope.styles.0.len())
+        .filter_map(|scope| scope.styles.as_ref())
+        .map(|styles| styles.0.len())
         .sum::<usize>()
         + 2
     {
@@ -998,10 +1001,7 @@ pub(crate) fn publish_counter_styles(
     parent: Option<u32>,
     styles: Option<Arc<RegisteredCounterStyles>>,
 ) {
-    let scope = CounterStyleScope {
-        parent,
-        styles: styles.unwrap_or_default(),
-    };
+    let scope = CounterStyleScope { parent, styles };
     host.queue_change(crate::render_state::ArenaChange::Layout(
         crate::layout::layout_changes::LayoutChange::CounterStyles { tree_scope, scope },
     ));

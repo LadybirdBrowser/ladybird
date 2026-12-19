@@ -25,7 +25,7 @@ fn registry_with(styles: Vec<CounterStyle>) -> CounterStyleRegistry {
         0,
         CounterStyleScope {
             parent: None,
-            styles: registered(styles),
+            styles: Some(registered(styles)),
         },
     );
     registry
@@ -239,26 +239,26 @@ fn a_name_resolves_through_the_host_scope() {
         0,
         CounterStyleScope {
             parent: None,
-            styles: registered(vec![style(
+            styles: Some(registered(vec![style(
                 "shared",
                 Algorithm::Generic {
                     system: GenericSystem::Cyclic,
                     symbols: symbols(&["outer"]),
                 },
-            )]),
+            )])),
         },
     );
     registry.publish_scope(
         7,
         CounterStyleScope {
             parent: Some(0),
-            styles: registered(vec![style(
+            styles: Some(registered(vec![style(
                 "local",
                 Algorithm::Generic {
                     system: GenericSystem::Cyclic,
                     symbols: symbols(&["inner"]),
                 },
-            )]),
+            )])),
         },
     );
 
@@ -266,6 +266,16 @@ fn a_name_resolves_through_the_host_scope() {
     assert!(registry.lookup(7, &symbol("shared")).is_some());
     assert!(registry.lookup(0, &symbol("local")).is_none());
     assert!(registry.lookup(9, &symbol("shared")).is_none());
+
+    registry.publish_scope(
+        7,
+        CounterStyleScope {
+            parent: Some(0),
+            styles: None,
+        },
+    );
+    assert!(registry.lookup(7, &symbol("local")).is_none());
+    assert!(registry.lookup(7, &symbol("shared")).is_some());
 }
 
 #[test]
