@@ -1,0 +1,7 @@
+margin-inline-start, margin-left -> 30px (2)
+margin-left, margin-inline-start -> 12px (1)
+margin-left, margin-inline-start -> 12px (0)
+margin-inline-start, margin-left -> 30px (1)
+margin-inline-start, margin-left -> 30px (1)
+margin-inline-start, margin-left -> 30px (0)
+margin-inline-start -> 12px (1)
