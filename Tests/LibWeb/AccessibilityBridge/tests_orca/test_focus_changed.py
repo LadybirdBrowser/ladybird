@@ -12,8 +12,76 @@ import gi  # noqa: E402
 
 gi.require_version("Atspi", "2.0")
 from gi.repository import Atspi  # noqa: E402
+from gi.repository import GLib  # noqa: E402
 from harness import LadybirdOrcaTestCase  # noqa: E402
 from harness import find_first_by_role  # noqa: E402
+from harness import wait_for  # noqa: E402
+from harness import wait_for_descendant_by_role  # noqa: E402
+
+
+class PageLoadFocusTests(LadybirdOrcaTestCase):
+    FIXTURE = "activation.html"
+
+    def test_heading_navigation_with_address_bar_focused(self):
+        from orca import command_manager
+        from orca import structural_navigator
+
+        structural_navigator.get_navigator().set_up_commands()
+        next_heading = command_manager.get_manager().get_command_for_keybinding("h", 0, 1)
+        self.assertEqual(next_heading.get_name(), "next_heading")
+        events = []
+
+        def on_focus(event):
+            if event.detail1:
+                events.append(event.copy())
+
+        listener = Atspi.EventListener.new(on_focus)
+        event_type = "object:state-changed:focused"
+        self.assertTrue(listener.register(event_type))
+        self.addCleanup(listener.deregister, event_type)
+
+        def dispatch_focus(target):
+            def received():
+                while GLib.MainContext.default().iteration(False):
+                    pass
+                return next((event for event in events if event.source == target), None)
+
+            event = wait_for(received, timeout=5)
+            self.assertIsNotNone(event, f"No focus event for {target.get_role_name()}")
+            events.clear()
+            self.orca.script._on_focused_changed(event)
+
+        bar = find_first_by_role(
+            self.app, Atspi.Role.TEXT, pred=lambda obj: not self.orca.script.utilities.in_document_content(obj)
+        )
+
+        def restore_page_focus():
+            self.assertTrue(Atspi.EditableText.set_text_contents(bar, ""))
+            self.assertTrue(Atspi.Component.grab_focus(self.doc))
+
+        self.addCleanup(restore_page_focus)
+        link = wait_for_descendant_by_role(self.doc, "link", name="Only link")
+        self.assertTrue(Atspi.Component.grab_focus(bar))
+        dispatch_focus(bar)
+        self.assertTrue(next_heading.is_suspended())
+
+        self.assertTrue(Atspi.Action.do_action(link, 0))
+        heading = wait_for_descendant_by_role(self.app, "heading", name="Link followed")
+        self.assertIsNotNone(heading)
+        dispatch_focus(self.doc)
+        bar.clear_cache()
+        self.assertTrue(bar.get_state_set().contains(Atspi.StateType.FOCUSED))
+        self.assertTrue(next_heading.is_active())
+        self.orca.clear_captured()
+        next_heading.get_function()(self.orca.script)
+        self.assertIn("Link followed", self.orca.captured_text())
+
+        self.assertTrue(Atspi.Component.grab_focus(heading))
+        self.assertTrue(Atspi.Component.grab_focus(bar))
+        dispatch_focus(bar)
+        self.assertTrue(next_heading.is_suspended())
+        self.assertTrue(Atspi.generate_keyboard_event(ord("h"), "", Atspi.KeySynthType.SYM))
+        self.assertTrue(wait_for(lambda: Atspi.Text.get_text(bar, 0, -1) == "h"))
 
 
 class OnFocusedChangedTests(LadybirdOrcaTestCase):

@@ -677,8 +677,12 @@ QAccessible::State AccessibilityInterface::state() const
 #if defined(Q_OS_WIN)
     if (data->is_focused && m_view && m_view->hasFocus())
         accessible_state.focused = true;
-#else
+#elif defined(Q_OS_MACOS)
     if (data->is_focused)
+        accessible_state.focused = true;
+#else
+    // Orca needs the document's focus announcement on load even when the address bar has keyboard focus.
+    if (data->is_focused && (data == m_manager->root() || (m_view && m_view->hasFocus())))
         accessible_state.focused = true;
 #endif
     if (data->is_disabled)
@@ -835,7 +839,9 @@ void AccessibilityInterface::doAction(QString const& actionName)
         || actionName == QAccessibleActionInterface::showMenuAction()) {
         m_view->perform_accessibility_action(m_node_id, "press"_string);
     } else if (actionName == QAccessibleActionInterface::setFocusAction()) {
-#if defined(Q_OS_WIN)
+#if !defined(Q_OS_MACOS)
+        if (!m_view->isVisible())
+            return;
         m_view->setFocus(Qt::OtherFocusReason);
 #endif
         m_view->perform_accessibility_action(m_node_id, "focus"_string);
