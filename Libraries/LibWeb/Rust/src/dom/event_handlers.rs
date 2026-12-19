@@ -71,8 +71,7 @@ impl CellMember {
         let compressed = cell.map_or(0, |cell| {
             libgc_api::member::compress(heap_region_base(), cell.as_ptr().expose_provenance())
         });
-        libgc_api::member::write_barrier(self.0.as_ptr(), compressed);
-        self.0.set(compressed);
+        libgc_api::member::store_member(&self.0, compressed);
     }
 }
 

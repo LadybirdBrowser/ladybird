@@ -20,6 +20,7 @@ namespace GC {
 static constexpr size_t HEAP_REGION_SIZE = 32ull * GiB;
 static_assert(is_power_of_two(HEAP_REGION_SIZE));
 static constexpr size_t HEAP_REGION_OFFSET_MASK = HEAP_REGION_SIZE - 1;
+static constexpr size_t CARD_SHIFT = 9;
 
 // The bottom of the region is reserved but never committed, so no cell has an offset below 4 GiB. A compressed cell
 // pointer below 512 Mi then never decodes to a cell. That keeps small integers from looking like one, and also the low
@@ -34,6 +35,7 @@ static constexpr size_t HEAP_REGION_HIGH_GUARD_SIZE = 2ull * MiB;
 }
 
 extern "C" GC_API FlatPtr js_heap_region_base;
+extern "C" GC_API u8* const gc_card_table;
 
 namespace GC {
 

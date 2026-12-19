@@ -17,7 +17,7 @@ use core::num::NonZeroU32;
 use core::ptr::NonNull;
 
 use libgc_api::Trace;
-use libgc_api::member::write_barrier;
+use libgc_api::member::store_member;
 
 use super::event_handlers::EventHandlerMaps;
 use super::event_listeners::EventListenerList;
@@ -354,8 +354,7 @@ impl EventTargetMember {
     #[inline(always)]
     pub(super) fn set(&self, target: Option<EventTargetRef>) {
         let compressed = target.map_or(0, EventTargetRef::compressed);
-        write_barrier(self.0.as_ptr(), compressed);
-        self.0.set(compressed);
+        store_member(&self.0, compressed);
     }
 
     #[inline(always)]

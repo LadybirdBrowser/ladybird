@@ -8,6 +8,9 @@
 
 use crate::capi::{self, GCLayout};
 
+/// The offset of a slot in the heap region shifted right by this many bits indexes the card table.
+pub const CARD_SHIFT: usize = 9;
+
 /// Where a visitor keeps the marker it marks for, right after the vtable pointer of the C++ Cell::Visitor.
 pub const VISITOR_MARKER_OFFSET: usize = size_of::<usize>();
 
@@ -67,6 +70,7 @@ pub fn check_layout() -> GCLayout {
         u64::from(layout.identity_hash_hashed) | (u64::from(layout.identity_hash_moved) << 8),
         u64::from(IDENTITY_HASH_HASHED) | (u64::from(IDENTITY_HASH_MOVED) << 8),
     );
+    expect("card shift", layout.card_shift.into(), CARD_SHIFT as u64);
     expect("minimum cell size", layout.min_cell_size.into(), MIN_CELL_SIZE as u64);
     expect(
         "cell type info size",

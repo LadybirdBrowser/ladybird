@@ -46,8 +46,32 @@ pub fn decompress(base: usize, compressed: u32) -> usize {
     address
 }
 
-/// Where a collector that has to know about stores into cells, like a generational or incremental one, will hook in,
-/// as GC::Detail::member_write_barrier() does for the stores C++ makes. Every store of a compressed pointer into the
-/// field at `_slot` goes through it. It does nothing, as no collector of LibGC needs one.
+/// Stores a compressed pointer, dirtying the card of the slot if it is in a cell. A null store cannot create
+/// an edge. For a slot outside the heap the owner must report changes itself.
 #[inline(always)]
-pub fn write_barrier(_slot: *const u32, _compressed: u32) {}
+pub fn store_member(slot: &core::cell::Cell<u32>, compressed: u32) {
+    if compressed != 0 {
+        // SAFETY: The slot is live and accessible on this thread only.
+        unsafe { remember(slot) };
+    }
+    slot.set(compressed);
+}
+
+/// Records that a field of a cell may now reach a young cell. For an out-of-line field pass the owner instead.
+///
+/// # Safety
+///
+/// If `slot` is in the heap region it must be in a live cell of a heap owned by this thread.
+#[inline(always)]
+pub unsafe fn remember<T: ?Sized>(slot: *const T) {
+    // SAFETY: The base and table are fixed before any cell exists. A card never spans blocks, so the thread
+    //         owning the cell is the only one that accesses this byte.
+    unsafe {
+        let offset = slot.addr().wrapping_sub(crate::capi::js_heap_region_base);
+        if (offset as u64) < COMPRESSED_POINTER_RANGE {
+            crate::capi::gc_card_table
+                .add(offset >> crate::layout::CARD_SHIFT)
+                .write(1);
+        }
+    }
+}

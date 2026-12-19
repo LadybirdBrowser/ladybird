@@ -14,7 +14,7 @@ use core::ptr::NonNull;
 
 use libgc_api::Trace;
 use libgc_api::capi::GCHeap;
-use libgc_api::member::write_barrier;
+use libgc_api::member::store_member;
 
 use super::direct_getters::Field;
 use super::element_tree_positions::ElementTreePositionsField;
@@ -90,8 +90,7 @@ impl NodeMember {
     #[inline(always)]
     pub(crate) fn set(&self, node: Option<NodePointer>) {
         let compressed = node.map_or(0, NodePointer::compressed);
-        write_barrier(self.0.as_ptr(), compressed);
-        self.0.set(compressed);
+        store_member(&self.0, compressed);
     }
 }
 
@@ -110,8 +109,7 @@ impl DocumentMember {
     #[inline(always)]
     fn set(&self, document: NodePointer) {
         let compressed = document.compressed();
-        write_barrier(self.0.as_ptr(), compressed);
-        self.0.set(compressed);
+        store_member(&self.0, compressed);
     }
 }
 
@@ -264,8 +262,7 @@ impl ElementMember {
     #[inline(always)]
     pub(super) fn set(&self, element: Option<NodePointer>) {
         let compressed = element.map_or(0, NodePointer::compressed);
-        write_barrier(self.0.as_ptr(), compressed);
-        self.0.set(compressed);
+        store_member(&self.0, compressed);
     }
 }
 
@@ -363,8 +360,7 @@ impl ShadowRootMember {
     #[inline(always)]
     pub(super) fn set(&self, shadow_root: Option<NodePointer>) {
         let compressed = shadow_root.map_or(0, NodePointer::compressed);
-        write_barrier(self.0.as_ptr(), compressed);
-        self.0.set(compressed);
+        store_member(&self.0, compressed);
     }
 }
 

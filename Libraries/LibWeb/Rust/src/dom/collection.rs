@@ -40,7 +40,7 @@ use indexmap::IndexMap;
 use libgc_api::Trace;
 use libgc_api::Visitor;
 use libgc_api::WeakImpl;
-use libgc_api::member::write_barrier;
+use libgc_api::member::store_member;
 use libwebcommon_rust::infra::strings::split_on_ascii_whitespace;
 
 use super::child_index::element_children_stamp;
@@ -1425,8 +1425,7 @@ impl CachedCollections {
         }
         // SAFETY: The buffer holds `count + 2` entries.
         let slot = unsafe { &(*entries.add(count)).collection };
-        write_barrier(slot.0.as_ptr(), compressed);
-        slot.0.set(compressed);
+        store_member(&slot.0, compressed);
     }
 }
 
@@ -1538,8 +1537,7 @@ pub(crate) fn child_collection(
         .collection_slot(offset)
         .expect("a node has rare data once it was ensured");
     let compressed = libgc_api::member::compress(heap_region_base(), collection.as_ptr().addr());
-    write_barrier(slot.as_ptr(), compressed);
-    slot.set(compressed);
+    store_member(slot, compressed);
     collection
 }
 

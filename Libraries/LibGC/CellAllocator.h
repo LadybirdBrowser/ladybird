@@ -66,6 +66,17 @@ public:
     bool is_large() const { return m_large; }
     void set_large() { m_large = true; }
 
+    // By default every old cell is visited in each minor collection. Only opt in if every store that can add an
+    // edge dirties the card of the cell or its value storage. See gc_allocator_set_has_write_barriers().
+    bool has_write_barriers() const { return m_has_write_barriers; }
+    u32 values_offset() const { return m_values_offset; }
+    void set_has_write_barriers(u32 values_offset = 0)
+    {
+        VERIFY(!m_type_info.external_memory_size);
+        m_has_write_barriers = true;
+        m_values_offset = values_offset;
+    }
+
     // Where each heap keeps its allocator for this descriptor, see Heap::cell_allocator_for().
     size_t index() const { return m_index; }
 
@@ -87,6 +98,8 @@ private:
     TraceThread m_trace_thread { TraceThread::OwnerThreadOnly };
     bool m_movable { false };
     bool m_large { false };
+    bool m_has_write_barriers { false };
+    u32 m_values_offset { 0 };
 };
 
 // The cells of one type in one heap. LibGC's Rust core keeps the allocator's blocks, hands out their free cells in runs

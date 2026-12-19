@@ -30,10 +30,13 @@ class NonnullMember;
 
 namespace Detail {
 
-// Every store of a member goes through this hook, where a generational or moving collector will record the slot. It is
-// empty for now, so it compiles to nothing.
-ALWAYS_INLINE void member_write_barrier([[maybe_unused]] void const* slot, [[maybe_unused]] u32 compressed)
+// A minor collection visits old cells on dirty cards. Members also live on the stack and in out-of-line storage,
+// where it is up to the owner to report changes. A null store cannot create an edge.
+ALWAYS_INLINE void member_write_barrier(void const* slot, u32 compressed)
 {
+    auto offset = reinterpret_cast<FlatPtr>(slot) - heap_region_base();
+    if (compressed && offset < HEAP_REGION_SIZE)
+        gc_card_table[offset >> CARD_SHIFT] = 1;
 }
 
 template<typename T>

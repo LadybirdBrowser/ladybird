@@ -20,6 +20,9 @@ static_assert(HeapBlock::min_possible_cell_size >= FFI::MIN_CELL_SIZE);
 
 FFI::BlockDescriptor* const g_block_descriptors = FFI::rust_gc_block_descriptor_table(HEAP_REGION_SIZE);
 
+static_assert(CARD_SHIFT == FFI::CARD_SHIFT);
+extern "C" GC_API u8* const gc_card_table = FFI::rust_gc_card_table();
+
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Winvalid-offsetof"
 size_t HeapBlock::cells_offset()
@@ -52,11 +55,6 @@ HeapBlock::HeapBlock(Heap& heap, CellAllocator& cell_allocator)
 bool HeapBlock::is_pending_sweep() const
 {
     return block_descriptor_for(this).pending_sweep;
-}
-
-bool HeapBlock::is_being_swept() const
-{
-    return block_descriptor_for(this).being_swept;
 }
 
 u32 HeapBlock::allocated_cell_count() const

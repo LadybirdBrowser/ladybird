@@ -228,3 +228,21 @@ TEST_CASE(non_cell_value_is_ignored)
     GC::scrub_stack_for_testing();
     non_cell_value_is_ignored();
 }
+
+TEST_CASE(a_minor_collection_traces_ephemerons_in_an_old_table)
+{
+    GC::Heap heap([](auto&) { }, GC::Heap::BecomeThreadDefault::No);
+    heap.set_incremental_sweep_enabled(false);
+    auto table = GC::make_root(heap.allocate<EphemeronTable>());
+    auto first_key = GC::make_root(heap.allocate<TestCell>());
+    heap.collect_garbage_without_scanning_the_stack();
+
+    auto live = add_chain_from(heap, *table, *first_key);
+    auto dead = add_value_referring_to_its_key(heap, *table);
+    heap.collect_garbage_without_scanning_the_stack(GC::Heap::CollectionType::CollectYoungGarbage);
+    EXPECT(live.key);
+    EXPECT(live.value);
+    EXPECT(!dead.key);
+    EXPECT(!dead.value);
+    EXPECT_EQ(table->entries.size(), 2u);
+}

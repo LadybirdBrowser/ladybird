@@ -26,7 +26,7 @@ use core::ptr::NonNull;
 use libgc_api::capi::{self, CellTypeInfo, GCVisitor};
 use libgc_api::cell::{self, Allocator, RustCell};
 use libgc_api::layout::{CELL_IDENTITY_HASH_STATE_OFFSET, CELL_KIND_OFFSET, CELL_STATE_OFFSET, check_layout};
-use libgc_api::member::{compress, decompress, write_barrier};
+use libgc_api::member::{compress, decompress, store_member};
 use libgc_api::{MemberSlot, Trace, Visitor, WeakImpl};
 
 /// A field that holds a test cell or null.
@@ -61,8 +61,7 @@ unsafe impl Trace for TestMember {
 impl TestMember {
     fn set(&self, cell: NonNull<TestCell>) {
         let compressed = compress(capi::gc_heap_region_base(), cell.as_ptr().expose_provenance());
-        write_barrier(self.0.as_ptr(), compressed);
-        self.0.set(compressed);
+        store_member(&self.0, compressed);
     }
 }
 

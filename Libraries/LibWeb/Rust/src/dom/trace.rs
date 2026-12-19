@@ -98,16 +98,14 @@ impl WrappableMember {
     /// Stores null, as GC::Member's assignment of null does, through the write barrier hook.
     #[inline(always)]
     pub(crate) fn clear(&self) {
-        libgc_api::member::write_barrier(self.0.as_ptr(), 0);
-        self.0.set(0);
+        libgc_api::member::store_member(&self.0, 0);
     }
 
     /// Stores the cell that starts at `cell`, as GC::Member's assignment does, through the write barrier hook.
     #[inline(always)]
     pub(crate) fn set(&self, cell: NonNull<c_void>) {
         let compressed = libgc_api::member::compress(heap_region_base(), cell.as_ptr().expose_provenance());
-        libgc_api::member::write_barrier(self.0.as_ptr(), compressed);
-        self.0.set(compressed);
+        libgc_api::member::store_member(&self.0, compressed);
     }
 }
 
