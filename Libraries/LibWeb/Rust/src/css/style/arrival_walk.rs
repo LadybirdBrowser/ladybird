@@ -202,12 +202,15 @@ pub(crate) fn identity_of_shadow_root(host: &DocumentHost, shadow_root: NodeRef)
 }
 
 fn set_shadow_root(host: &DocumentHost, shadow_host: StyleNodeID, shadow_root: StyleNodeID) {
-    let attached = host
+    let Some(attached) = host
         .engine_memo()
         .projection
         .borrow_mut()
         .writes()
-        .set_shadow_root(shadow_host, shadow_root);
+        .set_shadow_root(shadow_host, shadow_root)
+    else {
+        return;
+    };
     host.queue_change(ArenaChange::Engine(EngineWrite::ShadowRoot {
         host: shadow_host,
         attached,
