@@ -3513,12 +3513,7 @@ unsafe fn build_font_group(
         math_depth_value: retained(property_id::MATH_DEPTH),
         font_size_value: retained(property_id::FONT_SIZE),
     };
-    crate::css::computed_values::build_group_payload_with_rust_fill(
-        group_index::FONT,
-        &[],
-        |payload: &mut FontValues| *payload = built,
-        parent,
-    )
+    crate::css::computed_values::share_or_publish_group_payload(group_index::FONT, built, parent)
 }
 
 /// Builds the animation group from the canonical Rust longhand values.
