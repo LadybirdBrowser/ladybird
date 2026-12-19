@@ -28,7 +28,6 @@ use crate::performance_timeline::performance_observer::PerformanceObserverInit;
 pub(crate) struct PerformanceEventTiming {
     // NB: An entry is "event", unless it is the copy of an entry that is queued as the first input.
     entry: PerformanceEntry,
-    has_duration: Cell<bool>,
     processing_start: f64,
     processing_end: Cell<f64>,
     cancelable: bool,
@@ -36,10 +35,40 @@ pub(crate) struct PerformanceEventTiming {
     event_target: GcRefCell<Option<CppCell>>,
     #[gc(untraced)]
     target_selector: RefCell<Utf16String>,
-    pub(crate) interaction_id: Cell<u64>,
+    interaction_id: u64,
     /// The order in which the entries were created, which is the order in which their events were dispatched.
+    dispatch_order: u64,
+}
+
+/// What a PerformanceEventTiming holds while it waits for the next rendering update to set its duration, in window's
+/// entries to be queued, pending key downs or pending pointer downs.
+/// OPTIMIZATION: Most entries are never exposed: an entry is only queued if its duration is at least 16, and then only
+///               observers of "event" entries and the performance entry buffer take it, which takes none shorter than
+///               the default duration threshold, and none once it is full. So these lists hold what the entries hold,
+///               and dispatching pending Event Timing entries makes a PerformanceEventTiming only for an entry that can
+///               be exposed. A task that dispatches many events then keeps a small record for each until the next
+///               rendering update, instead of an object.
+#[derive(Trace)]
+pub(crate) struct PendingEventTiming {
+    #[gc(untraced)]
+    pub(crate) name: Utf16String,
+    pub(crate) start_time: f64,
+    processing_start: f64,
+    processing_end: f64,
+    /// The duration that setting the event timing entry duration gave the entry, if it has.
+    #[gc(untraced)]
+    pub(crate) duration: Option<f64>,
+    cancelable: bool,
+    event_target: Option<CppCell>,
+    #[gc(untraced)]
+    target_selector: Utf16String,
+    pub(crate) interaction_id: u64,
     pub(crate) dispatch_order: u64,
 }
+
+/// https://w3c.github.io/event-timing/#should-add-performanceeventtiming
+/// If options is not present or if options's durationThreshold is not present, let minDuration be 104.
+pub(crate) const DEFAULT_DURATION_THRESHOLD: f64 = 104.0;
 
 static NEXT_DISPATCH_ORDER: AtomicU64 = AtomicU64::new(0);
 
@@ -70,13 +99,12 @@ impl PerformanceEventTiming {
         // 8. Set timingEntry's interactionId to interactionId.
         let timing_entry = allocate(vm, |_| Self {
             entry: PerformanceEntry::new(name, Utf16String::from_utf8("event"), start_time, 0.0),
-            has_duration: Cell::new(false),
             processing_start,
             processing_end: Cell::new(0.0),
             cancelable,
             event_target: GcRefCell::new(None),
             target_selector: RefCell::new(Utf16String::default()),
-            interaction_id: Cell::new(interaction_id),
+            interaction_id,
             dispatch_order: NEXT_DISPATCH_ORDER.fetch_add(1, Ordering::Relaxed),
         });
         let any_entry = AnyPerformanceEntry::PerformanceEventTiming(timing_entry);
@@ -84,22 +112,41 @@ impl PerformanceEventTiming {
         timing_entry
     }
 
-    pub(crate) fn copy_with_entry_type(&self, vm: &Vm, entry_type: Utf16String) -> Ref<Self> {
-        let entry = self.entry.object();
-        let copy = allocate(vm, |_| Self {
-            entry: PerformanceEntry::new(entry.name(), entry_type, entry.start_time(), entry.duration()),
-            has_duration: Cell::new(self.has_duration.get()),
-            processing_start: self.processing_start,
-            processing_end: Cell::new(self.processing_end.get()),
-            cancelable: self.cancelable,
-            event_target: GcRefCell::new(self.event_target.borrow().clone()),
-            target_selector: RefCell::new(self.target_selector.borrow().clone()),
-            interaction_id: Cell::new(self.interaction_id.get()),
-            dispatch_order: self.dispatch_order,
+    /// The entry whose entryType is `entry_type` for the pending entry `pending`, which has its duration.
+    pub(crate) fn create_from_pending(vm: &Vm, pending: &PendingEventTiming, entry_type: Utf16String) -> Ref<Self> {
+        let duration = pending
+            .duration
+            .expect("an entry is only exposed once it has its duration");
+        let timing_entry = allocate(vm, |_| Self {
+            entry: PerformanceEntry::new(pending.name.clone(), entry_type, pending.start_time, duration),
+            processing_start: pending.processing_start,
+            processing_end: Cell::new(pending.processing_end),
+            cancelable: pending.cancelable,
+            event_target: GcRefCell::new(pending.event_target.clone()),
+            target_selector: RefCell::new(pending.target_selector.clone()),
+            interaction_id: pending.interaction_id,
+            dispatch_order: pending.dispatch_order,
         });
-        let any_entry = AnyPerformanceEntry::PerformanceEventTiming(copy);
+        let any_entry = AnyPerformanceEntry::PerformanceEventTiming(timing_entry);
         any_entry.entry().set_object(any_entry);
-        copy
+        timing_entry
+    }
+
+    /// What the entry holds, to wait for its duration.
+    pub(crate) fn to_pending(&self) -> PendingEventTiming {
+        let entry = self.entry.object();
+        PendingEventTiming {
+            name: entry.name(),
+            start_time: entry.start_time(),
+            processing_start: self.processing_start,
+            processing_end: self.processing_end.get(),
+            duration: None,
+            cancelable: self.cancelable,
+            event_target: self.event_target.borrow().clone(),
+            target_selector: self.target_selector.borrow().clone(),
+            interaction_id: self.interaction_id,
+            dispatch_order: self.dispatch_order,
+        }
     }
 
     pub(crate) fn processing_start(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
@@ -135,7 +182,7 @@ impl PerformanceEventTiming {
     }
 
     pub(crate) fn interaction_id(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u64> {
-        Ok(self.interaction_id.get())
+        Ok(self.interaction_id)
     }
 
     // https://w3c.github.io/event-timing/#should-add-performanceeventtiming
@@ -152,7 +199,7 @@ impl PerformanceEventTiming {
         // 3. Let minDuration be computed as follows:
         let min_duration = match options.and_then(|options| options.duration_threshold) {
             // 1. If options is not present or if options's durationThreshold is not present, let minDuration be 104.
-            None => 104.0,
+            None => DEFAULT_DURATION_THRESHOLD,
             // 2. Otherwise, let minDuration be the maximum between 16 and options's durationThreshold value.
             Some(duration_threshold) => f64::max(16.0, duration_threshold),
         };
@@ -160,15 +207,6 @@ impl PerformanceEventTiming {
         // 4. If entry's duration attribute value is greater than or equal to minDuration, return true.
         // 5. Otherwise, return false.
         entry.duration() >= min_duration
-    }
-
-    pub(crate) fn has_duration(&self) -> bool {
-        self.has_duration.get()
-    }
-
-    pub(crate) fn set_duration(&self, duration: f64) {
-        self.entry.set_duration(duration);
-        self.has_duration.set(true);
     }
 
     pub(crate) fn set_processing_end(&self, processing_end: f64) {
@@ -181,9 +219,5 @@ impl PerformanceEventTiming {
 
     pub(crate) fn set_target_selector(&self, target_selector: Utf16String) {
         *self.target_selector.borrow_mut() = target_selector;
-    }
-
-    pub(crate) fn set_interaction_id(&self, interaction_id: u64) {
-        self.interaction_id.set(interaction_id);
     }
 }

@@ -307,6 +307,29 @@ impl PerformanceTimeline {
             .retain(|registered_observer| *registered_observer != observer);
     }
 
+    /// Whether a registered performance observer observes entries of `entry_type`, as queuing an entry checks.
+    pub(crate) fn has_registered_performance_observer_for(&self, entry_type: &Utf16String) -> bool {
+        self.registered_performance_observer_objects
+            .borrow()
+            .iter()
+            .any(|registered_observer| {
+                registered_observer
+                    .options_list()
+                    .iter()
+                    .any(|options| match &options.entry_types {
+                        Some(entry_types) => entry_types.contains(entry_type),
+                        None => options.r#type.as_ref() == Some(entry_type),
+                    })
+            })
+    }
+
+    /// Whether the performance entry buffer of the relevant performance entry tuple of `entry_type` is full, as adding
+    /// an entry of that type determines first.
+    /// https://w3c.github.io/performance-timeline/#dfn-determine-if-a-performance-entry-buffer-is-full
+    pub(crate) fn determine_if_performance_entry_buffer_is_full(&self, vm: &Vm, entry_type: &Utf16String) -> bool {
+        self.with_relevant_performance_entry_tuple_mut(vm, entry_type, |tuple| tuple.is_full())
+    }
+
     pub(crate) fn has_registered_performance_observer(&self, observer: Ref<PerformanceObserver>) -> bool {
         self.registered_performance_observer_objects
             .borrow()
