@@ -124,6 +124,9 @@ fn run(mode: &[u8], path: &OsStr) -> io::Result<()> {
         "{} operations, {} failed requests, {} cross-thread frees",
         summary.operations, summary.failures, summary.remote_frees
     );
+    if let Some(count) = summary.rust_requests {
+        println!("{count} Rust requests succeeded");
+    }
     println!(
         "{} peak live allocations, {} peak requested bytes, {} bytes still live",
         summary.slots, summary.peak_bytes, summary.live_bytes

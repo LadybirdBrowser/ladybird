@@ -32,6 +32,7 @@ pub struct Summary {
     pub end_ns: u64,
     pub operations: u64,
     pub failures: u64,
+    pub rust_requests: Option<u64>,
     pub remote_frees: u64,
     pub slots: usize,
     pub live_bytes: usize,
@@ -50,13 +51,18 @@ struct LiveAllocation {
 pub fn read(mut input: impl Read, mut emit: impl FnMut(Request)) -> io::Result<Summary> {
     let mut magic = [0; 8];
     input.read_exact(&mut magic)?;
-    if &magic != b"AKTRACE1" {
-        return Err(io::Error::other("expected an AKTRACE1 header"));
-    }
+    let rust_requests = match &magic {
+        b"AKTRACE1" => None,
+        b"AKTRACE2" => Some(0),
+        _ => return Err(io::Error::other("unknown allocation trace header")),
+    };
 
     let mut live = HashMap::<u64, LiveAllocation>::new();
     let mut vacant = Vec::new();
-    let mut summary = Summary::default();
+    let mut summary = Summary {
+        rust_requests,
+        ..Summary::default()
+    };
     let mut previous_time = 0;
     let mut index = 0u64;
     loop {
@@ -76,8 +82,12 @@ pub fn read(mut input: impl Read, mut emit: impl FnMut(Request)) -> io::Result<S
         let thread = u32::from_ne_bytes(bytes[40..44].try_into().unwrap());
         let tag = bytes[44];
         let partition = Domain::try_from(bytes[45]).map_err(|_| error("unknown partition"))?;
-        if time_ns < previous_time || thread == 0 || bytes[46..] != [0, 0] {
-            return Err(error("invalid timestamp, thread or reserved bits"));
+        let flags = u16::from_ne_bytes([bytes[46], bytes[47]]);
+        if flags != 0 && !(flags == 1 && summary.rust_requests.is_some() && matches!(tag, 2 | 3)) {
+            return Err(error("invalid request flags"));
+        }
+        if time_ns < previous_time || thread == 0 {
+            return Err(error("invalid timestamp or thread"));
         }
         previous_time = time_ns;
         if tag >= 4
@@ -163,6 +173,9 @@ pub fn read(mut input: impl Read, mut emit: impl FnMut(Request)) -> io::Result<S
                 .checked_add(size)
                 .ok_or_else(|| error("live byte count overflow"))?;
             summary.peak_bytes = summary.peak_bytes.max(summary.live_bytes);
+        }
+        if let Some(count) = &mut summary.rust_requests {
+            *count += u64::from(flags);
         }
         summary.operations += 1;
         emit(Request {
@@ -278,6 +291,34 @@ mod tests {
             vec![event(5, 7, 0, 0)],
         ] {
             assert!(read(&trace(&events)[..], |_| {}).is_err(), "{events:?}");
+        }
+    }
+
+    #[test]
+    fn only_version_two_can_identify_rust_requests() {
+        let mut aligned = event(2, 64, 32, 1);
+        let mut data = trace(&[aligned]);
+        assert_eq!(read(&data[..], |_| {}).unwrap().rust_requests, None);
+        data[7] = b'2';
+        assert_eq!(read(&data[..], |_| {}).unwrap().rust_requests, Some(0));
+
+        aligned[46..].copy_from_slice(&1u16.to_ne_bytes());
+        assert!(read(&trace(&[aligned])[..], |_| {}).is_err());
+        let mut failed = event(3, 0, u64::MAX, 64);
+        failed[46..].copy_from_slice(&1u16.to_ne_bytes());
+        let mut data = trace(&[aligned, failed]);
+        data[7] = b'2';
+        assert_eq!(read(&data[..], |_| {}).unwrap().rust_requests, Some(1));
+
+        for (mut bad, flags) in [
+            (event(4, 64, 0, 0), 1u16),
+            (event(0, 32, 8, 0), 1),
+            (event(2, 32, 8, 8), 3),
+        ] {
+            bad[46..].copy_from_slice(&flags.to_ne_bytes());
+            let mut data = trace(&[aligned, bad]);
+            data[7] = b'2';
+            assert!(read(&data[..], |_| {}).is_err());
         }
     }
 

@@ -29,7 +29,7 @@ struct Event {
     u32 thread;
     Operation operation;
     u8 partition;
-    u16 reserved;
+    u16 flags;
 };
 static_assert(sizeof(Event) == 48);
 
@@ -58,7 +58,7 @@ static void write_all(void const* data, size_t size)
     }
 }
 
-static void append(Operation operation, HeapPartition partition, void* ptr, size_t size, size_t argument)
+static void append(Operation operation, HeapPartition partition, void* ptr, size_t size, size_t argument, Origin origin)
 {
     if (s_fd < 0)
         return;
@@ -75,7 +75,7 @@ static void append(Operation operation, HeapPartition partition, void* ptr, size
         thread,
         operation,
         static_cast<u8>(partition),
-        0
+        static_cast<u16>(origin)
     };
     if (s_count == buffer_capacity || operation == Operation::Collect || operation == Operation::End) {
         write_all(s_buffer, s_count * sizeof(Event));
@@ -118,7 +118,7 @@ static pid_t initialize()
         perror(path);
         return 0;
     }
-    write_all("AKTRACE1", 8);
+    write_all("AKTRACE2", 8);
     if (s_fd < 0)
         return 0;
     if (atexit(finish) != 0) {
@@ -164,27 +164,27 @@ void finish()
     TraceLock lock;
     if (!lock.active || s_fd < 0)
         return;
-    append(Operation::End, HeapPartition::General, nullptr, 0, 0);
+    append(Operation::End, HeapPartition::General, nullptr, 0, 0, Origin::AK);
     if (s_fd >= 0)
         close(s_fd);
     s_fd = -1;
 }
 
-void record(Operation operation, HeapPartition partition, void* ptr, size_t size, size_t argument)
+void record(Operation operation, HeapPartition partition, void* ptr, size_t size, size_t argument, Origin origin)
 {
     TraceLock lock;
     if (lock.active)
-        append(operation, partition, ptr, size, argument);
+        append(operation, partition, ptr, size, argument, origin);
 }
 
-void* reallocate(HeapPartition partition, void* ptr, size_t size, mi_heap_t* heap)
+void* reallocate(HeapPartition partition, void* ptr, size_t size, mi_heap_t* heap, Origin origin)
 {
     TraceLock lock;
     auto old_address = reinterpret_cast<FlatPtr>(ptr);
     auto* result = heap ? mi_heap_realloc(heap, ptr, size) : nullptr;
     lock.saved_errno = errno;
     if (lock.active)
-        append(Operation::Reallocate, partition, result, size, old_address);
+        append(Operation::Reallocate, partition, result, size, old_address, origin);
     return result;
 }
 

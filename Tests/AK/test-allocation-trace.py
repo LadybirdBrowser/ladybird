@@ -30,7 +30,7 @@ class TestAllocationTrace(unittest.TestCase):
             (trace,) = root.glob("*.aktrace")
             self.assertEqual(trace.stat().st_mode & 0o077, 0)
             data = trace.read_bytes()
-        self.assertEqual(data[:8], b"AKTRACE1")
+        self.assertEqual(data[:8], b"AKTRACE2")
         events = list(EVENT.iter_unpack(data[8:]))
         self.assertEqual([i for i, event in enumerate(events) if event[6] == END], [len(events) - 1])
         self.assertEqual(events, sorted(events, key=lambda event: event[0]))
@@ -41,9 +41,12 @@ class TestAllocationTrace(unittest.TestCase):
         live = {}
         sizes = []
         remote_frees = []
-        for _, address, size, capacity, argument, thread, operation, partition, reserved in events:
+        rust = []
+        for _, address, size, capacity, argument, thread, operation, partition, flags in events:
             self.assertNotEqual(thread, 0)
-            self.assertEqual(reserved, 0)
+            if flags:
+                self.assertEqual(flags, 1)
+                rust.append((operation, partition, size))
             if operation in (END, COLLECT):
                 continue
             if operation == FREE:
@@ -66,6 +69,7 @@ class TestAllocationTrace(unittest.TestCase):
                 self.assertEqual(address % argument, 0)
             self.assertGreaterEqual(capacity, size)
             live[address] = (size, thread)
+        self.assertEqual(rust, [(ALIGNED, 10, 31), (REALLOCATE, 10, 43), (ALIGNED, 8, 15)])
         self.assertIn((ALLOCATE, 2, 57, 0), sizes)
         self.assertIn((CALLOC, 0, 37, 13), sizes)
         self.assertIn((CALLOC, 7, 87, 3), sizes)
@@ -86,6 +90,7 @@ class TestAllocationTrace(unittest.TestCase):
             for mode in ("inspect", "time", "fragmentation"):
                 output = subprocess.check_output([REPLAY, mode, trace], env=env, text=True, timeout=30)
                 self.assertIn("cross-thread frees", output)
+                self.assertIn("3 Rust requests", output)
                 self.assertIn("peak requested bytes", output)
                 if mode == "fragmentation":
                     self.assertIn("Live pages minus requested", output)

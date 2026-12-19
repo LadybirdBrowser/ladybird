@@ -13,6 +13,11 @@
 
 namespace AK::AllocationTrace {
 
+enum class Origin {
+    AK = 0,
+    Rust = 1,
+};
+
 bool is_requested();
 void poll_stop_request();
 void finish();
@@ -28,8 +33,8 @@ enum class Operation : u8 {
     End,
 };
 
-void record(Operation, HeapPartition, void*, size_t, size_t argument = 0);
-void* reallocate(HeapPartition, void*, size_t, mi_heap_t*);
+void record(Operation, HeapPartition, void*, size_t, size_t argument = 0, Origin = Origin::AK);
+void* reallocate(HeapPartition, void*, size_t, mi_heap_t*, Origin = Origin::AK);
 #endif
 
 }
