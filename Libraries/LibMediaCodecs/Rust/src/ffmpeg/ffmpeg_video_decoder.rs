@@ -22,7 +22,7 @@ use libmedia_rust::codecs::h265::BaseLayerRestriction;
 use libmedia_rust::coded_frame::CodedFrame;
 use libmedia_rust::color::color_metadata::ColorMetadata;
 use libmedia_rust::decoder_capabilities::DecoderCapabilities;
-use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
+use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr, try_copy_bytes};
 use libmedia_rust::gfx::{AlphaType, IntSize, Size};
 use libmedia_rust::limits::MAX_VIDEO_FRAME_AREA;
 use libmedia_rust::subsampling::Subsampling;
@@ -33,10 +33,19 @@ use libmedia_rust::video_frame::VideoFrame;
 use libmedia_rust::video_frame_metadata::{FramePlaneLayout, frame_plane_layout};
 use std::sync::Arc;
 
+// FFmpeg's libopenh264 wrapper has no flush callback. Its reference pictures and end-of-stream state survive
+// avcodec_flush_buffers(), so the next keyframe after a seek needs a fresh decoder.
+struct OpenH264State {
+    library: FFmpegLibrary,
+    configuration: Box<[u8]>,
+    needs_reopen: bool,
+}
+
 pub struct FFmpegVideoDecoder {
     name: String,
     decodes_alpha_layers: bool,
     session: FFmpegDecoderSession,
+    openh264: Option<OpenH264State>,
     frame_pool: VideoFramePool,
     pending_frame: Option<Frame>,
     frames_awaiting_output: VideoFramesAwaitingOutput,
@@ -90,35 +99,15 @@ impl FFmpegVideoDecoder {
         if let Some(restricted_configuration) = &restricted_configuration {
             configuration_for_ffmpeg = restricted_configuration;
         }
-        let options = FFmpegDecoderOptions {
-            thread_count: hardware_concurrency().min(4),
-            // Frame threading and dav1d's frame delay hold decoded frames back until more coded data arrives.
-            decodes_with_low_delay: true,
-            limits_pixel_count: true,
-            max_pixel_count: MAX_VIDEO_FRAME_AREA as i64,
-            ..FFmpegDecoderOptions::default()
-        };
-
-        let session = match FFmpegDecoderSession::create(library, codec_id, configuration_for_ffmpeg, &options) {
-            Ok(session) => session,
-            Err(result) => {
-                return Err(match result.status() {
-                    FFmpegStatus::DecoderNotFound => DecoderError::format(
-                        DecoderErrorCategory::NotImplemented,
-                        format_args!("Could not find FFmpeg decoder for codec {codec_id}"),
-                    ),
-                    FFmpegStatus::CodecContextAllocationFailed => DecoderError::format(
-                        DecoderErrorCategory::Memory,
-                        format_args!("Failed to allocate FFmpeg codec context for codec {codec_id}"),
-                    ),
-                    FFmpegStatus::CodecOpenFailed => DecoderError::format(
-                        DecoderErrorCategory::Unknown,
-                        format_args!("Unknown error occurred when opening FFmpeg codec {codec_id}"),
-                    ),
-                    _ => result.to_decoder_error(),
-                });
-            }
-        };
+        let session = Self::create_session(library, codec_id, configuration_for_ffmpeg)?;
+        let mut openh264 = None;
+        if codec_id == CodecID::H264 && library.uses_openh264() {
+            openh264 = Some(OpenH264State {
+                library,
+                configuration: try_copy_bytes(configuration_for_ffmpeg)?,
+                needs_reopen: false,
+            });
+        }
 
         let frame_pool = match VideoFramePool::create() {
             Ok(frame_pool) => frame_pool,
@@ -136,10 +125,44 @@ impl FFmpegVideoDecoder {
             name: ffmpeg_decoder_name(library, "Software", codec_id),
             decodes_alpha_layers: codec_id == CodecID::H265 && base_layer_restriction.is_none(),
             session,
+            openh264,
             frame_pool,
             pending_frame: None,
             frames_awaiting_output: VideoFramesAwaitingOutput::default(),
             bitstream_analysis,
+        })
+    }
+
+    fn create_session(
+        library: FFmpegLibrary,
+        codec_id: CodecID,
+        configuration: &[u8],
+    ) -> DecoderErrorOr<FFmpegDecoderSession> {
+        let options = FFmpegDecoderOptions {
+            thread_count: hardware_concurrency().min(4),
+            // Frame threading and dav1d's frame delay hold decoded frames back until more coded data arrives.
+            decodes_with_low_delay: true,
+            limits_pixel_count: true,
+            max_pixel_count: MAX_VIDEO_FRAME_AREA as i64,
+            ..FFmpegDecoderOptions::default()
+        };
+
+        FFmpegDecoderSession::create(library, codec_id, configuration, &options).map_err(|result| {
+            match result.status() {
+                FFmpegStatus::DecoderNotFound => DecoderError::format(
+                    DecoderErrorCategory::NotImplemented,
+                    format_args!("Could not find FFmpeg decoder for codec {codec_id}"),
+                ),
+                FFmpegStatus::CodecContextAllocationFailed => DecoderError::format(
+                    DecoderErrorCategory::Memory,
+                    format_args!("Failed to allocate FFmpeg codec context for codec {codec_id}"),
+                ),
+                FFmpegStatus::CodecOpenFailed => DecoderError::format(
+                    DecoderErrorCategory::Unknown,
+                    format_args!("Unknown error occurred when opening FFmpeg codec {codec_id}"),
+                ),
+                _ => result.to_decoder_error(),
+            }
         })
     }
 
@@ -290,6 +313,17 @@ impl VideoDecoder for FFmpegVideoDecoder {
         bitstream_metadata: &VideoBitstreamMetadata,
         intent: DecodeIntent,
     ) -> DecoderErrorOr<()> {
+        if let Some(openh264) = &mut self.openh264 {
+            if let Some(configuration) = coded_frame.new_codec_configuration()
+                && configuration != openh264.configuration.as_ref()
+            {
+                openh264.configuration = try_copy_bytes(configuration)?;
+            }
+            if openh264.needs_reopen {
+                self.session = Self::create_session(openh264.library, CodecID::H264, &openh264.configuration)?;
+                openh264.needs_reopen = false;
+            }
+        }
         let key = self
             .frames_awaiting_output
             .add(coded_frame, bitstream_metadata, intent)?;
@@ -492,6 +526,9 @@ impl VideoDecoder for FFmpegVideoDecoder {
     fn flush(&mut self) {
         self.bitstream_analysis.forget_stream();
         self.session.flush();
+        if let Some(openh264) = &mut self.openh264 {
+            openh264.needs_reopen = true;
+        }
         self.pending_frame = None;
         self.frames_awaiting_output.flush();
     }
