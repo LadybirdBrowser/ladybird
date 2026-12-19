@@ -485,14 +485,14 @@
             }
 
             function setUpRowDragAndDrop(row, item, index) {
-                if (SEARCH_QUERY) return;
-
                 setUpDragSource(row, item);
                 setUpDropTarget(row, event => {
+                    // Search results come from many folders, so there is no place between them.
                     const position = dropPosition(event, row, {
-                        takesBeside: true,
+                        takesBeside: !SEARCH_QUERY,
                         takesInside: item.type === "folder",
                     });
+                    if (!position) return null;
                     if (position === "inside")
                         return { position, folderId: item.id, index: item.children?.length || 0 };
                     return { position, folderId: CURRENT_FOLDER_ID, index: position === "above" ? index : index + 1 };
