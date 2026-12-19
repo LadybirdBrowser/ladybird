@@ -27,6 +27,12 @@ enum class HistoryStepResult {
     Applied,
 };
 
+enum class HistoryStepPopulation : u8 {
+    None,
+    UseProvidedSource,
+    SnapshotActiveDocument,
+};
+
 enum class ChangingNavigableHistoryStepJobDisposition : u8 {
     // The job ran and enqueued its changing navigable continuation.
     Ready,

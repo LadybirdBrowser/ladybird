@@ -1443,8 +1443,8 @@ void CanonicalTraversable::add_history_operation_completion_endpoint(HistoryOper
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#apply-the-history-step
 // 12.8. If targetEntry's document is null, or targetEntry's document state's reload pending is true:
-// NB: The process running the job reaches this after step 7, with a snapshot of navigable's active document.
-void CanonicalTraversable::did_receive_changing_navigable_history_job_reached_population(WebContentPage& source_page, Web::HTML::CrossProcessId operation_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::NavigationSourceSnapshot active_document_source_snapshot_params)
+// NB: The job replies after step 7, including a snapshot of the active document only if step 4 needs one.
+void CanonicalTraversable::did_receive_changing_navigable_history_job_reached_population(WebContentPage& source_page, Web::HTML::CrossProcessId operation_id, Web::HTML::CrossProcessId navigable_id, Optional<Web::HTML::NavigationSourceSnapshot> active_document_source_snapshot_params)
 {
     if (!source_page.take_owed_reply({ OwedReply::Kind::ChangingJob, operation_id, navigable_id }))
         return;
@@ -1472,7 +1472,11 @@ void CanonicalTraversable::did_receive_changing_navigable_history_job_reached_po
     // NB: A page standing in for another page's document, or for one a crashed process lost, has no source document.
     if (!potentially_target_specific_source_snapshot_params.has_value()) {
         if (source_page.hosts_active_document_of(navigable)) {
-            if (auto const& fetch_client = active_document_source_snapshot_params.fetch_client; fetch_client.has_value())
+            if (!active_document_source_snapshot_params.has_value()) {
+                did_fail_history_navigation_population(*operation, *changing_navigable);
+                return;
+            }
+            if (auto const& fetch_client = active_document_source_snapshot_params->fetch_client; fetch_client.has_value())
                 source = WebContentPage::source_of_navigation(navigable, source_page, *fetch_client);
             potentially_target_specific_source_snapshot_params = move(active_document_source_snapshot_params);
         } else {
@@ -1628,15 +1632,19 @@ bool CanonicalTraversable::run_changing_navigable_history_step_job(ApplyHistoryS
     }
 
     // 8. If targetEntry's document is null, or targetEntry's document state's reload pending is true:
-    auto populates_target_entry_document = !changing_navigable.target_document(*endpoint) || changing_navigable.target_entry_reload_pending;
-    if (populates_target_entry_document)
+    auto population = Web::HTML::HistoryStepPopulation::None;
+    if (!changing_navigable.target_document(*endpoint) || changing_navigable.target_entry_reload_pending) {
         changing_navigable.population = ChangingNavigable::AwaitingPopulation {};
+        population = run.source_snapshot_params().has_value()
+            ? Web::HTML::HistoryStepPopulation::UseProvidedSource
+            : Web::HTML::HistoryStepPopulation::SnapshotActiveDocument;
+    }
 
     // NB: A reload, or a traversal whose top-level job populates the view's document, loads it. Begin the recorded load
     //     where the job is dispatched instead of having the job echo it back. A navigation being finalized began its
     //     load when it started.
     auto is_reload = operation.parameters.has<Web::ReloadHistoryOperationParameters>();
-    auto is_traversal_load = !is_reload && populates_target_entry_document && !operation.parameters.has<Web::FinalizeCrossDocumentNavigationHistoryOperationParameters>();
+    auto is_traversal_load = !is_reload && population != Web::HTML::HistoryStepPopulation::None && !operation.parameters.has<Web::FinalizeCrossDocumentNavigationHistoryOperationParameters>();
     if (auto view = this->view(); view.has_value() && navigable.is_top_level_traversable() && (is_reload || is_traversal_load)) {
         // NB: A traversal's load returns to a page already visited. A reload's visit transition is the reload's own.
         if (is_traversal_load)
@@ -1655,7 +1663,7 @@ bool CanonicalTraversable::run_changing_navigable_history_step_job(ApplyHistoryS
         run.navigation_type(),
         finalized_navigation_id(operation, navigable_id),
         navigable.ongoing_navigation().has<OngoingTraversal>(),
-        changing_navigable.population.has<ChangingNavigable::AwaitingPopulation>());
+        population);
     return true;
 }
 

@@ -449,7 +449,7 @@ NonnullRefPtr<SessionHistoryEntry> HistoryExecutor::claim_ui_target_entry(LocalN
     return claimed_target_entry;
 }
 
-void HistoryExecutor::run_ui_changing_navigable_history_job(CrossProcessId operation_id, CrossProcessId navigable_id, SessionHistoryEntryDescriptor target_entry_descriptor, UserNavigationInvolvement user_involvement, Optional<Bindings::NavigationType> navigation_type, Optional<Utf16String> finalized_navigation_id, bool ongoing_navigation_is_traversal, bool needs_population, GC::Ref<OnChangingNavigableHistoryStepJobComplete> on_complete)
+void HistoryExecutor::run_ui_changing_navigable_history_job(CrossProcessId operation_id, CrossProcessId navigable_id, SessionHistoryEntryDescriptor target_entry_descriptor, UserNavigationInvolvement user_involvement, Optional<Bindings::NavigationType> navigation_type, Optional<Utf16String> finalized_navigation_id, bool ongoing_navigation_is_traversal, HistoryStepPopulation population, GC::Ref<OnChangingNavigableHistoryStepJobComplete> on_complete)
 {
     auto& operation = ensure_history_operation(operation_id);
     // The job for the navigation this process finalizes takes the document it populated, and the entry a javascript: URL
@@ -474,7 +474,7 @@ void HistoryExecutor::run_ui_changing_navigable_history_job(CrossProcessId opera
 
     operation.changing_navigable_jobs.ensure(navigable_id);
 
-    queue_apply_history_step_task(*navigable, GC::create_function(heap(), GC::captures(*this, operation_id, navigation_type, user_involvement, needs_population, pending_document, move(claimed_target_entry), navigable, on_complete), [](auto& self, auto& operation_id, auto& navigation_type, auto& user_involvement, auto& needs_population, auto& pending_document, auto& claimed_target_entry, auto& navigable, auto& on_complete) {
+    queue_apply_history_step_task(*navigable, GC::create_function(heap(), GC::captures(*this, operation_id, navigation_type, user_involvement, population, pending_document, move(claimed_target_entry), navigable, on_complete), [](auto& self, auto& operation_id, auto& navigation_type, auto& user_involvement, auto& population, auto& pending_document, auto& claimed_target_entry, auto& navigable, auto& on_complete) {
         // 1. Let displayedEntry be navigable's active session history entry.
         auto displayed_entry = navigable->active_session_history_entry();
 
@@ -573,9 +573,9 @@ void HistoryExecutor::run_ui_changing_navigable_history_job(CrossProcessId opera
 
         auto after_document_populated = self.after_document_populated_steps(operation_id, *changing_navigable_continuation, on_complete);
 
-        // 8. If targetEntry's document is null, or targetEntry's document state's reload pending is true, then:
+        // 8. If targetEntry's document is null, or targetEntry's document state's reload pending is true:
         // NB: The UI process decides this, and runs the substeps but for step 4's snapshot of navigable's active document.
-        if (needs_population) {
+        if (population != HistoryStepPopulation::None) {
             auto* operation = self.find_history_operation(operation_id);
             if (!operation)
                 return;
@@ -584,15 +584,16 @@ void HistoryExecutor::run_ui_changing_navigable_history_job(CrossProcessId opera
             job.after_document_populated = after_document_populated;
 
             // 4. If potentiallyTargetSpecificSourceSnapshotParams is null, then set it to the result of snapshotting source snapshot params given navigable's active document.
-            // NB: The UI process holds sourceSnapshotParams, and takes this snapshot if that is null.
-            auto active_document_source_snapshot_params = snapshot_source_snapshot_params(navigable->active_document());
+            Optional<NavigationSourceSnapshot> active_document_source_snapshot_params;
+            if (population == HistoryStepPopulation::SnapshotActiveDocument)
+                active_document_source_snapshot_params = create_navigation_source_snapshot(*snapshot_source_snapshot_params(navigable->active_document()));
 
             // 5. Set targetEntry's document state's reload pending to false.
             // NB: This process's copy of targetEntry, which the UI process clears in its session history.
             target_entry->document_state()->set_reload_pending(false);
             target_entry->document_state()->set_reload_bypasses_cache(false);
 
-            self.m_page->client().changing_navigable_history_job_reached_population(operation_id, navigable->id(), create_navigation_source_snapshot(*active_document_source_snapshot_params));
+            self.m_page->client().changing_navigable_history_job_reached_population(operation_id, navigable->id(), move(active_document_source_snapshot_params));
         }
         // Otherwise, run afterDocumentPopulated immediately.
         else {
