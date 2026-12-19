@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="container"></div>
+<script>
+    test(() => {
+        container.innerHTML = '<div id="long-identifier" class="one two three" style="color: green"></div>'.repeat(5);
+        const first = container.firstElementChild;
+        const last = container.lastElementChild;
+        const map = last.attributes;
+        const classes = map.getNamedItem("class");
+        for (let i = 0; i < 12; ++i)
+            last.setAttribute("data-" + i, "value-" + i);
+        last.setAttributeNS("urn:test", "prefix:name", "value");
+        internals.gc();
+        println(last.attributes === map);
+        println(map.getNamedItem("class") === classes);
+        println(classes.ownerElement === last);
+        println(map.getNamedItemNS("urn:test", "name").name);
+        println([map.length, first.attributes.length].join("/"));
+        println([last.id, last.classList.length, last.style.color].join("/"));
+        classes.value = "four";
+        last.style.color = "purple";
+        println([last.className, last.style.color].join("/"));
+        println([first.className, first.style.color].join("/"));
+    });
+</script>
