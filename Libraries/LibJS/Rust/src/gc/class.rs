@@ -162,12 +162,17 @@ impl Class {
 
     /// Minor collections can skip old cells of these classes when their cards are clean. This requires every
     /// new edge to go through a Member or a barrier in the runtime, interpreter and JIT, including writes into
-    /// storage owned by the cell. Other classes, including host classes, are traced every collection.
+    /// storage owned by the cell. Changes to external memory must dirty the cell as well. Other classes,
+    /// including host classes, are traced every collection.
     pub fn has_write_barriers(&self) -> bool {
         !self.is_derived_at_run_time()
             && matches!(
                 self.id,
-                ClassId::ValueStorage
+                ClassId::PrimitiveString
+                    | ClassId::RopeString
+                    | ClassId::Substring
+                    | ClassId::InlineString
+                    | ClassId::ValueStorage
                     | ClassId::IndexedDictionary
                     | ClassId::Object
                     | ClassId::Array

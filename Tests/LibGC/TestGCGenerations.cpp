@@ -46,9 +46,80 @@ private:
 
 GC_DEFINE_ALLOCATOR(GenerationCell);
 
+class CellWithExternalMemory final : public GC::Cell {
+    GC_CELL(CellWithExternalMemory, GC::Cell);
+    GC_DECLARE_ALLOCATOR(CellWithExternalMemory);
+
+public:
+    explicit CellWithExternalMemory(size_t bytes)
+        : m_bytes(bytes)
+    {
+    }
+
+    void replace_storage(size_t bytes, GenerationCell& owner)
+    {
+        m_bytes = bytes;
+        m_owner = owner;
+    }
+
+    static inline size_t s_measurements = 0;
+
+private:
+    virtual size_t external_memory_size() const override
+    {
+        ++s_measurements;
+        return m_bytes;
+    }
+
+    virtual void visit_edges(Visitor& visitor) override
+    {
+        Base::visit_edges(visitor);
+        visitor.visit(m_owner);
+    }
+
+    size_t m_bytes;
+    GC::Member<GenerationCell> m_owner;
+};
+
+GC_DEFINE_ALLOCATOR(CellWithExternalMemory);
+
 TEST_SETUP
 {
+    CellWithExternalMemory::cell_allocator.set_has_write_barriers();
     GenerationCell::cell_allocator.set_has_write_barriers();
+}
+
+TEST_CASE(minor_collections_reuse_external_memory_totals_until_a_store_invalidates_them)
+{
+    GC::Heap heap([](auto&) { }, GC::Heap::BecomeThreadDefault::No);
+    heap.set_moves_everything_for_testing(false);
+    heap.set_incremental_sweep_enabled(false);
+    heap.enable_stats();
+    auto collect = [&](auto type, size_t expected_bytes, size_t expected_measurements) {
+        CellWithExternalMemory::s_measurements = 0;
+        heap.collect_garbage_without_scanning_the_stack(type);
+        AK::JsonObject stats;
+        heap.add_stats(stats);
+        EXPECT_EQ(stats.get_u64("gc.live_external_bytes"sv), expected_bytes);
+        EXPECT_EQ(CellWithExternalMemory::s_measurements, expected_measurements);
+    };
+
+    auto first = GC::make_root(heap.allocate<CellWithExternalMemory>(120));
+    collect(CollectGarbage, 120, 1);
+    collect(CollectYoungGarbage, 120, 0);
+    {
+        auto second = GC::make_root(heap.allocate<CellWithExternalMemory>(200));
+        collect(CollectYoungGarbage, 320, 1);
+        collect(CollectYoungGarbage, 320, 0);
+
+        // A store to the first cell must invalidate the total for their whole block.
+        first->replace_storage(30, *heap.allocate<GenerationCell>());
+        collect(CollectYoungGarbage, 230, 2);
+        collect(CollectYoungGarbage, 230, 0);
+        EXPECT(second);
+    }
+    collect(CollectGarbage, 30, 1);
+    collect(CollectYoungGarbage, 30, 0);
 }
 
 TEST_CASE(a_minor_collection_only_frees_young_cells_and_promotes_survivors)

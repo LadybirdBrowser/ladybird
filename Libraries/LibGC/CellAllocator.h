@@ -67,12 +67,13 @@ public:
     void set_large() { m_large = true; }
 
     // By default every old cell is visited in each minor collection. Only opt in if every store that can add an
-    // edge dirties the card of the cell or its value storage. See gc_allocator_set_has_write_barriers().
+    // edge dirties the card of the cell or its value storage, and every change to the result of external_memory_size()
+    // dirties the card of the cell. See gc_allocator_set_has_write_barriers().
     bool has_write_barriers() const { return m_has_write_barriers; }
     u32 values_offset() const { return m_values_offset; }
     void set_has_write_barriers(u32 values_offset = 0)
     {
-        VERIFY(!m_type_info.external_memory_size);
+        VERIFY(!values_offset || !m_type_info.external_memory_size);
         m_has_write_barriers = true;
         m_values_offset = values_offset;
     }

@@ -575,9 +575,20 @@ impl Marker {
                     .read(),
             )
         };
-        if let Some(external_memory_size) = external_memory_size {
+        if !self.verifying.get()
+            && let Some(external_memory_size) = external_memory_size
+        {
             // SAFETY: The cell is a live cell of the type whose function this is.
             let size = unsafe { external_memory_size(cell) };
+            if descriptor.cache_external_memory_size && size != 0 {
+                // NB: Clean old cells skip the callback altogether. Keep one total per block, even where
+                //     several markers are tracing its cells in parallel.
+                let _ = descriptor
+                    .external_bytes()
+                    .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |old| {
+                        Some(old.saturating_add(size))
+                    });
+            }
             let marked_external_bytes = &self.marked_external_bytes[heap_index];
             marked_external_bytes.set(marked_external_bytes.get().saturating_add(size));
         }
@@ -980,14 +991,17 @@ fn mark(request: &mut MarkRequest, heaps: &[*const c_void], roots: &[*const c_vo
         unsafe { ak::slice_from_raw_parts(request.remembered_allocators, request.remembered_allocator_count) };
     let mut remembered = Vec::new();
     let mut remembered_count = 0;
+    let mut cached_external_bytes = 0usize;
     request.remembered_cell_bytes = 0;
     for &allocator in allocators {
         // SAFETY: As above. Nothing changes the allocators during marking.
         let allocator = unsafe { &*allocator };
-        request.remembered_cell_bytes += allocator.remember_cells::<false>(|cells| {
+        let bytes = allocator.remember_cells::<false>(|cells| {
             remembered_count += cells.cell_count();
             remembered.push(cells);
         });
+        request.remembered_cell_bytes += bytes.cells;
+        cached_external_bytes = cached_external_bytes.saturating_add(bytes.external);
     }
 
     let mut job = Job {
@@ -1087,7 +1101,9 @@ fn mark(request: &mut MarkRequest, heaps: &[*const c_void], roots: &[*const c_vo
     }
     for heap_index in 0..heaps.len() {
         let mut cell_bytes = 0usize;
-        let mut external_bytes = 0usize;
+        // Only a minor collection, which always collects one heap, can skip old cells.
+        debug_assert!(heaps.len() == 1 || cached_external_bytes == 0);
+        let mut external_bytes = cached_external_bytes;
         for marker in &job.markers {
             cell_bytes += marker.marked_cell_bytes[heap_index].get();
             external_bytes = external_bytes.saturating_add(marker.marked_external_bytes[heap_index].get());

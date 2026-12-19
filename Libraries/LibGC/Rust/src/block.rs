@@ -15,7 +15,7 @@
 use core::cell::UnsafeCell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
-use core::sync::atomic::{AtomicPtr, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicPtr, AtomicU64, AtomicUsize, Ordering};
 use std::sync::OnceLock;
 
 use crate::evacuation::Evacuation;
@@ -87,8 +87,12 @@ pub struct BlockDescriptor {
     pub run_blocks: u32,
     /// For a later block of a large cell, how many blocks after the first one it is. Read atomically, as is the kind.
     pub head_distance: u32,
+    /// The external memory of the marked cells of this block, for types with barriers for changes to it.
+    pub cached_external_bytes: UnsafeCell<usize>,
+    /// Whether a change to the external memory of one of this block's cells dirties its card.
+    pub cache_external_memory_size: bool,
     /// Rounds the descriptor up to 256 bytes, four whole cache lines in the table.
-    pub reserved2: [u8; 24],
+    pub reserved2: [u8; 15],
 }
 
 /// The kinds of block, see BlockDescriptor::kind. A block of cells of one size, or no block at all.
@@ -116,7 +120,15 @@ impl BlockDescriptor {
         unsafe { AtomicU64::from_ptr(self.marked[word].get()) }
     }
 
+    /// The markers update the total as they visit the cells of the block.
+    #[inline]
+    pub(crate) fn external_bytes(&self) -> &AtomicUsize {
+        // SAFETY: As for mark_word(), the field is only accessed atomically while shared.
+        unsafe { AtomicUsize::from_ptr(self.cached_external_bytes.get()) }
+    }
+
     pub(crate) fn clear_marks(&self) {
+        self.external_bytes().store(0, Ordering::Relaxed);
         for word in 0..CELL_BITMAP_WORDS {
             self.mark_word(word).store(0, Ordering::Relaxed);
         }

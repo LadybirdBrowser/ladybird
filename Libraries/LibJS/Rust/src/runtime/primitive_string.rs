@@ -689,8 +689,12 @@ impl PrimitiveString {
 
     fn set_resolved_utf16_string(&self, string: Utf16String) {
         assert!(!self.has_utf16_string());
-        // SAFETY: The slot is empty, so nothing borrows the string it holds.
-        unsafe { *self.utf16_string.0.get() = Some(string) };
+        // SAFETY: The slot is empty, so nothing borrows the string it holds. This is the only change
+        //         to the external memory of a live string, which the next collection must count.
+        unsafe {
+            *self.utf16_string.0.get() = Some(string);
+            libgc_api::member::remember(self);
+        }
     }
 
     #[inline]
