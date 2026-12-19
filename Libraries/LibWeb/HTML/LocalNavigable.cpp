@@ -4815,10 +4815,8 @@ void LocalNavigable::finish_recording_in_flight(RecordingInFlight& in_flight, La
     // unless it sent other scroll offsets. The hover waits for a scroll of the user's to stop instead (see
     // schedule_hover_update_after_async_scroll).
     auto const frame_placement = [&] {
-        if (hit_test_items_adoption == Painting::HitTestItemsAdoption::TookNew)
-            return Web::EventHandler::FramePlacement::Changed;
         if (hit_test_items_adoption != Painting::HitTestItemsAdoption::Kept)
-            return Web::EventHandler::FramePlacement::Unchanged;
+            return Web::EventHandler::FramePlacement::Changed;
         if (in_flight.sends_visual_context_tree)
             return Web::EventHandler::FramePlacement::Changed;
         if (presented_other_scroll_offsets && !has_scrolling_work(ScrollingWork::HasUserScrollGesture))

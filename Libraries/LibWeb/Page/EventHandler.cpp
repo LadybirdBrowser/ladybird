@@ -1582,18 +1582,23 @@ bool EventHandler::update_hover_where_the_pointer_rests(HTML::HoverUpdatePoint h
         m_hover_may_be_stale = false;
         return false;
     }
-    // A style or layout the host owes, and a hit-test list that is not current, each come with a frame: the hover
-    // follows once it landed. A rendering update brings the style and layout up to date as it begins, which the hover
-    // may do ahead of it.
-    if (document->layout_is_known_stale()) {
+    switch (document->known_layout_staleness()) {
+    case DOM::KnownLayoutStaleness::NoneKnown:
+        break;
+    case DOM::KnownLayoutStaleness::LayoutOutOfDate:
+    case DOM::KnownLayoutStaleness::LayoutTreeNeedsBuild:
+        if (hover_update_point == HTML::HoverUpdatePoint::BetweenTasks)
+            return true;
+        break;
+    case DOM::KnownLayoutStaleness::FlownStyleUpdate:
+    case DOM::KnownLayoutStaleness::FrameInFlight:
+    case DOM::KnownLayoutStaleness::NoLayoutNodeArena:
         return true;
     }
     Layout::ForcedReadScope read { *document };
     if (hover_update_point == HTML::HoverUpdatePoint::BetweenTasks && (document->style_computer().style_engine().has_pending_transaction(read) || !document->layout_is_up_to_date())) {
         return true;
     }
-    // A layout the host does not know is stale may still be. The update lays the document out, or lets its style
-    // update fly.
     if (hover_update_point == HTML::HoverUpdatePoint::RenderingUpdateBegins) {
         document->update_layout(DOM::UpdateLayoutReason::EventHandlerHandleMouseMove);
         if (document->layout_is_known_stale())
