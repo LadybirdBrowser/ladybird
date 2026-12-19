@@ -152,7 +152,7 @@ struct RareFlowMemo {
     margins_before_box: block_formatting_context::CollapsedMargins,
     floats_in_reach: smallvec::SmallVec<[block_formatting_context::FloatInReach; 2]>,
     /// The floats the child's contents placed, relative to the child's content box.
-    floats_placed: Vec<block_formatting_context::FloatingBox>,
+    floats_placed: Vec<block_formatting_context::PlacedFloat>,
     /// The mirror shifts of the first and last baselines, where the lines that give them are mirrored.
     baseline_mirror_shifts: Option<(CssPixels, CssPixels, CssPixels)>,
 }
@@ -246,7 +246,7 @@ pub(super) struct FlowMemoParts {
     pub(super) baselines_from_content_top: formatting_context::DerivedBaselines,
     pub(super) margins_left_by_contents: block_formatting_context::BlockMarginState,
     pub(super) floats_read_by_contents: FloatsReadByContents,
-    pub(super) floats_placed_by_contents: Vec<block_formatting_context::FloatingBox>,
+    pub(super) floats_placed_by_contents: Vec<block_formatting_context::PlacedFloat>,
     pub(super) outgoing_outside_marker_line: Option<block_formatting_context::OutsideMarkerLine>,
 }
 
@@ -449,7 +449,7 @@ impl FlowMemo {
     }
 
     /// The floats the child's contents placed, relative to the child's content box.
-    pub(super) fn floats_placed_by_contents(&self) -> &[block_formatting_context::FloatingBox] {
+    pub(super) fn floats_placed_by_contents(&self) -> &[block_formatting_context::PlacedFloat] {
         self.rare.as_ref().map_or(&[], |rare| &rare.floats_placed)
     }
 

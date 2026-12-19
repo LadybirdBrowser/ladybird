@@ -17,7 +17,7 @@ use crate::painting::{paintable_geometry, style_queries};
 use libgfx_rust::path::Path;
 use libgfx_rust::{FloatPoint, FloatSize, WindingRule};
 
-pub(super) mod basic_shape_kind {
+pub(crate) mod basic_shape_kind {
     pub const INSET: u8 = 0;
     pub const CIRCLE: u8 = 3;
     pub const ELLIPSE: u8 = 4;
@@ -187,6 +187,9 @@ fn ellipse_corner_shape(center: CssPixelPoint, reference_box: CssPixelRect, take
     if height == CssPixels::from_raw(0) {
         return CssPixelSize::new(CssPixels::from_raw(i32::MAX), CssPixels::from_raw(1));
     }
+    if width == CssPixels::from_raw(0) {
+        return CssPixelSize::new(CssPixels::from_raw(1), CssPixels::from_raw(i32::MAX));
+    }
 
     let aspect_ratio = crate::css::css_pixels::CssPixelFraction::ratio_of(width, height);
     let p_x = corner.x - center.x;
@@ -290,9 +293,13 @@ fn inset_to_path(
     if resolved_top + resolved_bottom > reference_box.height.to_float()
         || resolved_left + resolved_right > reference_box.width.to_float()
     {
-        let s_vertical = resolved_top + resolved_bottom;
-        let s_horizontal = resolved_left + resolved_right;
-        let f = (reference_box.height.to_float() / s_vertical).min(reference_box.width.to_float() / s_horizontal);
+        // NB: Only a pair that adds up to more than its dimension lowers the factor, which a pair with a negative inset
+        //     might otherwise turn negative.
+        let factor_of = |sum: f32, size: f32| if sum > size { size / sum } else { 1.0 };
+        let f = factor_of(resolved_top + resolved_bottom, reference_box.height.to_float()).min(factor_of(
+            resolved_left + resolved_right,
+            reference_box.width.to_float(),
+        ));
         resolved_top *= f;
         resolved_right *= f;
         resolved_bottom *= f;
@@ -334,7 +341,20 @@ fn inset_to_path(
     rounded_rect_path(top_edge, right_edge, bottom_edge, left_edge, radii)
 }
 
-fn rounded_rect_path(top_edge: f32, right_edge: f32, bottom_edge: f32, left_edge: f32, radii: BorderRadii) -> Path {
+pub(crate) fn rounded_rect_path(
+    top_edge: f32,
+    right_edge: f32,
+    bottom_edge: f32,
+    left_edge: f32,
+    mut radii: BorderRadii,
+) -> Path {
+    // https://drafts.csswg.org/css-backgrounds-3/#corner-shaping
+    // If either length is zero, the corner is square, not rounded.
+    for corner in radii.values.as_chunks_mut::<2>().0 {
+        if corner[0] <= CssPixels::default() || corner[1] <= CssPixels::default() {
+            corner.fill(CssPixels::default());
+        }
+    }
     if !radii.has_any_radius() {
         return path_from_resolved_rect(top_edge, right_edge, bottom_edge, left_edge);
     }
@@ -925,7 +945,7 @@ fn used_geometry_box(geometry_box: u16) -> u16 {
 // border-radius/margin is 1 or more, or margin is negative or zero, then the margin box corner radius is
 // max(border-radius + margin, 0). The margin box's corners are outset-adjusted given the element's border box,
 // border-radius, and the margin.
-fn margin_box_border_radii(
+pub(crate) fn margin_box_border_radii(
     border_box: CssPixelRect,
     radii: BorderRadii,
     [top, right, bottom, left]: [CssPixels; 4],
