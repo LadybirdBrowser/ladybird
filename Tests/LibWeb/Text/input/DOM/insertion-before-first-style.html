@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const section = document.body.appendChild(document.createElement("section"));
+        const wrapper = section.appendChild(document.createElement("div"));
+        wrapper.style.display = "contents";
+        const item = wrapper.appendChild(document.createElement("div"));
+        item.style.height = "11px";
+        println(section.offsetHeight);
+        const next = section.appendChild(document.createElement("div"));
+        const sibling = document.createElement("div");
+        sibling.style.height = "7px";
+        next.append(sibling, item);
+        println([section.offsetHeight, next.offsetHeight, item.previousSibling === sibling].join("/"));
+        wrapper.appendChild(item);
+        println([section.offsetHeight, next.offsetHeight].join("/"));
+
+        const select = document.body.appendChild(document.createElement("select"));
+        const option = select.appendChild(document.createElement("option"));
+        const label = option.appendChild(document.createElement("span"));
+        label.append("First");
+        println(option.label);
+        const extra = label.appendChild(document.createElement("span"));
+        extra.append(" second");
+        println(option.label);
+    });
+</script>
