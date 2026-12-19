@@ -704,6 +704,19 @@ fn property_invalidation(property: u16, old: ComputedValuesView<'_>, new: Comput
         result.ensure_level(INVALIDATION_REPAINT);
     } else if property_metadata::property_affects_layout(property) {
         result.ensure_level(INVALIDATION_RELAYOUT);
+    } else if matches!(
+        property,
+        property_id::BORDER_TOP_LEFT_RADIUS
+            | property_id::BORDER_TOP_RIGHT_RADIUS
+            | property_id::BORDER_BOTTOM_RIGHT_RADIUS
+            | property_id::BORDER_BOTTOM_LEFT_RADIUS
+            | property_id::BORDER_SHAPE
+    ) && (has_float_shape(old) || has_float_shape(new))
+    {
+        // https://drafts.csswg.org/css-shapes-1/#shapes-from-box-values
+        // NB: The corners of the float area of a float whose shape-outside is a box take the box's border-radius, so
+        //     the line boxes beside the float are laid out again.
+        result.ensure_level(INVALIDATION_RELAYOUT);
     }
     if property_metadata::property_affects_scrollable_overflow(property)
         || property_metadata::property_may_resnap_scroll_container(property)
@@ -1733,4 +1746,12 @@ mod tests {
         let unchanged = property_invalidation(property_id::COLOR, view(blue), view(blue));
         assert!(!unchanged.repaint_text_decorations);
     }
+}
+
+/// Whether `style` gives a float a shape-outside, whose float area line boxes wrap around.
+fn has_float_shape(style: ComputedValuesView<'_>) -> bool {
+    style.float_() != crate::css::css_enums::float::NONE
+        && crate::painting::style_queries::handle_value(&style.misc_layout().shape_outside).is_some_and(|value| {
+            !matches!(value, crate::css::style_value::StyleValueData::Keyword { keyword } if *keyword == crate::css::css_enums::keyword::NONE)
+        })
 }
