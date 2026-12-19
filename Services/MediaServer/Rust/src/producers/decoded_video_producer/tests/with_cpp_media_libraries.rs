@@ -11,11 +11,13 @@ use crate::decoders::registry::video_decoder_capabilities;
 use libmedia_rust::color::color_metadata::ColorMetadata;
 use libmedia_rust::decoder_capabilities::CodecQuery;
 use libmedia_rust::decoder_capabilities::DecoderCapabilities;
+use libmedia_rust::gfx::Size;
 use libmedia_rust::media_clock::MediaClock;
 use libmedia_rust::monotonic_media_clock::MonotonicMediaClock;
 use libmedia_rust::sinks::displaying_video_sink::{DisplayingVideoSink, DisplayingVideoSinkEffect};
 use libmedia_rust::video_decoder::{DecodeCompletedCallback, StorageFreedCallback};
 use libmedia_rust::video_decoder_registry::VideoDecoderRegistration;
+use libmediadecoders_rust::decoder_registrations::hardware_video_decoders;
 #[cfg(target_os = "linux")]
 use libmediadecoders_rust::ffmpeg::ffmpeg_decoder_shim::load_system_library;
 
@@ -756,6 +758,54 @@ fn a_decoder_that_cannot_decode_a_later_format_is_replaced() {
         );
         frame_count += 1;
     }
+}
+
+// Plays a file with the hardware decoders ahead of FFmpeg, and returns the sizes of its frames. Gives nothing if this
+// process has no hardware decoder for VP9, as on Linux, where only a test of LibMediaCodecs can open the GPU.
+fn sizes_of_frames_decoded_with_hardware_first(path: &str, frame_count: usize) -> Option<Vec<Size<u32>>> {
+    let _installed_decoders = install_test_video_decoders();
+    let _restore_decoders = ScopeGuard::new(restore_test_video_decoders);
+    install_video_decoders(vec![VideoDecoderSet::Registrations(hardware_video_decoders())]);
+    if video_decoder_capabilities(&ParsedCodec::new(CodecID::VP9)).is_none() {
+        eprintln!("No hardware decoder for VP9, skipping");
+        return None;
+    }
+    install_video_decoders(vec![
+        VideoDecoderSet::Registrations(hardware_video_decoders()),
+        VideoDecoderSet::Registrations(ffmpeg_video_decoders()),
+    ]);
+
+    let event_loop = ManuallyPumpedEventLoop::create();
+    let producer = create_started_producer(&event_loop, path);
+    let mut last_timestamp = None;
+    let mut sizes = Vec::new();
+    for frame_index in 0..frame_count {
+        let frame = take_frame_within_time_limit(&*producer, &event_loop, Duration::from_seconds(5));
+        assert!(frame.is_some(), "Timed out waiting for frame {frame_index}");
+        let frame = frame.unwrap();
+        assert!(last_timestamp.is_none_or(|last_timestamp| last_timestamp < frame.timestamp()));
+        last_timestamp = Some(frame.timestamp());
+        sizes.push(frame.size());
+    }
+    Some(sizes)
+}
+
+// The hardware decoders refuse the inter frame that changes size, since it predicts from references of the old one.
+#[test]
+fn a_hardware_decoder_that_cannot_scale_references_is_replaced() {
+    let Some(sizes) = sizes_of_frames_decoded_with_hardware_first("./vp9_inter_frame_resize.webm", 4) else {
+        return;
+    };
+    assert_eq!(sizes[0], Size::new(1280, 720));
+    assert_ne!(sizes[1], sizes[0]);
+}
+
+#[test]
+fn a_hardware_decoder_that_cannot_decode_spatial_svc_is_replaced() {
+    let Some(sizes) = sizes_of_frames_decoded_with_hardware_first("./vp9_spatial_svc.webm", 12) else {
+        return;
+    };
+    assert_eq!(sizes.len(), 12);
 }
 
 #[test]

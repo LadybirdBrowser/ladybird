@@ -497,7 +497,8 @@ struct FormatState {
 }
 
 impl FormatState {
-    fn new(tracker: Box<StreamFormatTracker>) -> Self {
+    fn new(mut tracker: Box<StreamFormatTracker>) -> Self {
+        tracker.track_reference_frame_sizes();
         Self {
             tracker,
             dirty: true,
@@ -512,11 +513,20 @@ impl FormatState {
         if self.tracker.apply_coded_frame(coded_frame)? {
             self.dirty = true;
         }
-        if let StreamFormatTrackerImplementation::H265(tracker) = self.tracker.implementation() {
-            let access_unit = tracker.access_unit();
-            self.access_unit_is_random_access_point = access_unit.is_random_access_point;
-            self.access_unit_begins_open_gop = access_unit.begins_open_gop;
-            self.access_unit_is_open_gop_leading_picture = access_unit.is_open_gop_leading_picture;
+        match self.tracker.implementation() {
+            StreamFormatTrackerImplementation::H265(tracker) => {
+                let access_unit = tracker.access_unit();
+                self.access_unit_is_random_access_point = access_unit.is_random_access_point;
+                self.access_unit_begins_open_gop = access_unit.begins_open_gop;
+                self.access_unit_is_open_gop_leading_picture = access_unit.is_open_gop_leading_picture;
+            }
+            StreamFormatTrackerImplementation::VP9(tracker) if tracker.frame_scales_references() => {
+                return Err(DecoderError::with_description(
+                    DecoderErrorCategory::NotImplemented,
+                    "The frame predicts from a reference frame of another size",
+                ));
+            }
+            _ => {}
         }
         Ok(())
     }
@@ -1669,6 +1679,7 @@ impl VideoDecoder for VideoToolboxVideoDecoder {
 
     fn flush(&mut self) {
         self.bitstream_analysis.forget_stream();
+        self.format_state.tracker.forget_reference_frame_sizes();
         self.awaiting_first_submitted_frame = true;
 
         let mut state = self.lock_outputs();

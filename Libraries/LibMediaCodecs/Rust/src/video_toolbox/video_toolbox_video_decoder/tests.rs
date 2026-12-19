@@ -146,6 +146,45 @@ fn a_format_change_mid_stream_rebuilds_the_session() {
 }
 
 #[test]
+fn an_inter_frame_size_change_needs_another_decoder() {
+    let mut decoding = open_decoding("./vp9_inter_frame_resize.webm", CodecID::VP9);
+
+    let keyframe = decoding.next_sample();
+    if let Err(error) = decoding.decoder.receive_coded_data(&keyframe, DecodeIntent::Output) {
+        assert!(decoding_is_unavailable(&error));
+        skip_unless_decoders_are_required("No VP9 decoder available");
+        return;
+    }
+    let resized_inter_frame = decoding.next_sample();
+    let result = decoding
+        .decoder
+        .receive_coded_data(&resized_inter_frame, DecodeIntent::Output);
+    assert_eq!(
+        result.map_err(|error| error.category()),
+        Err(DecoderErrorCategory::NotImplemented)
+    );
+
+    decoding.decoder.signal_end_of_stream();
+    let frame = decoding
+        .decoder
+        .take_next_output(&decoding.color_metadata(), None)
+        .unwrap();
+    assert_eq!(frame.size(), Size::new(1280, 720));
+}
+
+#[test]
+fn a_spatial_svc_key_picture_needs_another_decoder() {
+    // The key picture's upper layers predict from the smaller layers below them.
+    let mut decoding = open_decoding("./vp9_spatial_svc.webm", CodecID::VP9);
+    let key_picture = decoding.next_sample();
+    let result = decoding.decoder.receive_coded_data(&key_picture, DecodeIntent::Output);
+    assert_eq!(
+        result.map_err(|error| error.category()),
+        Err(DecoderErrorCategory::NotImplemented)
+    );
+}
+
+#[test]
 fn surfaces_are_not_reused_while_their_frames_are_held() {
     let mut decoding = open_decoding("./vp9_in_webm.webm", CodecID::VP9);
 
