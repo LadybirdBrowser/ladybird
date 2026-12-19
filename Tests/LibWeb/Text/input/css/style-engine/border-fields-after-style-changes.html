@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<style>
+    div {
+        color: red;
+        border-width: 1px 2px 3px 4px;
+    }
+
+    .frame {
+        border-style: solid none hidden dashed;
+        border-color: currentColor blue currentColor green;
+        border-top-left-radius: 2px;
+    }
+</style>
+<div id="target"></div>
+<script>
+    test(() => {
+        const target = document.getElementById("target");
+        const style = getComputedStyle(target);
+        function printBorder() {
+            println(style.borderWidth);
+            println(style.borderColor);
+            println(style.borderTopLeftRadius);
+        }
+
+        printBorder();
+        target.className = "frame";
+        printBorder();
+        target.style.color = "purple";
+        target.style.borderStyle = "solid";
+        printBorder();
+        target.className = "";
+        printBorder();
+        target.removeAttribute("style");
+        printBorder();
+    });
+</script>
