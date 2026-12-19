@@ -3351,6 +3351,11 @@ void Page::set_viewport_is_fullscreen(ViewportIsFullscreen is_fullscreen)
 {
     if (m_viewport_is_fullscreen == is_fullscreen)
         return;
+
+    // NB: Resolving a fullscreen promise can run script that reads the new viewport dimensions immediately.
+    if (has_local_traversable())
+        local_traversable()->take_viewport_size_held_for_rendering_update_in_flight();
+
     m_viewport_is_fullscreen = is_fullscreen;
     m_fullscreen_ipc_sent_to_ui = false;
     process_pending_fullscreen_operations();
