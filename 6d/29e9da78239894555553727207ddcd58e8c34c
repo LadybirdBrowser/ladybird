@@ -1,0 +1,12 @@
+Ladybird centers the clicked point when enlarging a standalone image
+and keeps the chosen size mode across resizes. Blink and WebKit do
+that in ImageDocument::ImageClicked() and ImageDocument::imageClicked()
+respectively. Gecko’s ImageDocument::HandleEvent() restores the
+image and calls ScrollImageTo().
+
+In a 400x300 viewport, clicking at (250, 120) on a fitted 1200x600
+JPEG scrolled Chrome 159.0.8154.59 and Firefox 151.0 to (550, 60).
+WebKit 26.5 aligned the image to the top and scrolled to (550, 210).
+All three kept the image at natural size after enlarging the window
+and shrinking it again. Ladybird keeps the vertical centering it
+shares with Chrome and Firefox.
