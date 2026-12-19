@@ -23,12 +23,13 @@ use crate::bindings::cpp_cell::vm_of_cell;
 
 /// The type of the elements of an observable array, and the algorithms that the array runs as script changes it.
 pub(crate) trait ObservableArrayType {
-    /// Converts the value to the type of the elements, which throws if it does not convert. The algorithms take the
-    /// value that this accepted.
-    fn convert_to_idl_value(vm: &Vm, array: Gc<HostArray>, value: Value) -> ThrowCompletionOr<()>;
+    type Element;
+
+    /// Convert once for the set algorithm. The array itself stores the original JavaScript value.
+    fn convert_to_idl_value(vm: &Vm, array: Gc<HostArray>, value: Value) -> ThrowCompletionOr<Self::Element>;
 
     /// The set an indexed value algorithm, given the value and the index.
-    fn set_an_indexed_value(vm: &Vm, array: Gc<HostArray>, value: Value, index: u32) -> ThrowCompletionOr<()>;
+    fn set_an_indexed_value(vm: &Vm, array: Gc<HostArray>, value: Self::Element, index: u32) -> ThrowCompletionOr<()>;
 
     /// The delete an indexed value algorithm, given the value and the index.
     fn delete_an_indexed_value(vm: &Vm, array: Gc<HostArray>, value: Value, index: u32) -> ThrowCompletionOr<()>;
@@ -56,8 +57,8 @@ pub(crate) fn element_value(array: Gc<HostArray>, index: u32) -> Option<Value> {
 /// Appends the value, which must convert to the type of the elements, as setting the indexed value at the end does.
 /// Unlike CreateDataProperty, this also appends to an array that script has made non-extensible or frozen.
 pub(crate) fn append<T: ObservableArrayType>(vm: &Vm, array: Gc<HostArray>, value: Value) -> ThrowCompletionOr<()> {
-    T::convert_to_idl_value(vm, array, value)?;
-    T::set_an_indexed_value(vm, array, value, array.indexed_array_like_size())?;
+    let idl_value = T::convert_to_idl_value(vm, array, value)?;
+    T::set_an_indexed_value(vm, array, idl_value, array.indexed_array_like_size())?;
     array.indexed_append(
         value,
         PropertyAttributes::new(Attribute::WRITABLE | Attribute::ENUMERABLE | Attribute::CONFIGURABLE),
@@ -412,7 +413,7 @@ fn set_the_indexed_value<T: ObservableArrayType>(
     }
 
     // 4. Let idlValue be the result of converting V to the type given by handler.[[Type]].
-    T::convert_to_idl_value(vm, array, value)?;
+    let idl_value = T::convert_to_idl_value(vm, array, value)?;
 
     // 5. If index < oldLen, then:
     if index < old_length {
@@ -422,7 +423,7 @@ fn set_the_indexed_value<T: ObservableArrayType>(
     }
 
     // 6. Perform the algorithm steps given by handler.[[SetAlgorithm]], given idlValue and index.
-    T::set_an_indexed_value(vm, array, value, index)?;
+    T::set_an_indexed_value(vm, array, idl_value, index)?;
 
     // 7. If index = oldLen, then append idlValue to handler.[[BackingList]].
     // 8. Otherwise, set handler.[[BackingList]][index] to idlValue.

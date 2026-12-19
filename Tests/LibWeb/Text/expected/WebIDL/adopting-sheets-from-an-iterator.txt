@@ -1,0 +1,8 @@
+true
+true
+rgb(255, 0, 0)
+rgb(0, 128, 0)
+TypeError
+1
+true
+rgb(0, 128, 0)
