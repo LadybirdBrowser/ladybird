@@ -66,6 +66,10 @@ class BookmarksPage:
         self.wait_until(text, expected_text)
         self.command(f"alert/{answer}", {})
 
+    def click_later(self, selector):
+        """Clicks with no command waiting for it, as pointer actions only complete once the dialog they open is closed."""
+        self.script("setTimeout(() => document.querySelector(arguments[0]).click());", selector)
+
     def receive(self, message):
         """Acts as the native context menu, whose items are for the page to carry out."""
         self.script(
@@ -405,6 +409,91 @@ def test_moving_a_selection_to_a_folder(page):
     page.expect_bookmarks("outer(b d) e")
 
 
+def test_editing_multiple_items(page):
+    def select_all_state():
+        return page.script("""
+            const checkbox = document.querySelector('#select-all');
+            return checkbox.indeterminate ? 'some' : checkbox.checked ? 'all' : 'none';
+        """)
+
+    def buttons_enabled():
+        return page.script("return !document.querySelector('#move-button, #delete-button').disabled;")
+
+    assert page.script("return document.querySelectorAll('.row input').length;") == 0
+    page.click("#menu-toggle")
+    page.click("#edit-multiple-button")
+    assert page.script("return document.querySelectorAll('.row input[type=checkbox]').length;") == 5
+    assert select_all_state() == "none"
+    assert not buttons_enabled()
+
+    # A click anywhere on a row checks it, and does not open it.
+    page.click(row("outer"))
+    page.click(f"{row('e')} input")
+    assert page.selected() == "outer e"
+    assert page.rows() == "a outer e last f"
+    assert page.script("return document.querySelector('#selection-count').textContent;") == "2 selected"
+    assert select_all_state() == "some"
+    assert buttons_enabled()
+
+    page.click(row("f"), SHIFT)
+    assert page.selected() == "outer e last f"
+    page.script("document.querySelector('.row[data-id=outer] input').focus();")
+    page.press(" ")
+    assert page.selected() == "e last f"
+
+    page.click("#select-all")
+    assert page.selected() == "a outer e last f"
+    assert select_all_state() == "all"
+    page.click("#select-all")
+    assert page.selected() == ""
+
+    # A click on a check box is one on its row, so it can select a range as well.
+    page.click(f"{row('a')} input")
+    page.click(f"{row('e')} input", SHIFT)
+    assert page.selected() == "a outer e"
+    page.press(ESCAPE)
+    assert page.selected() == ""
+
+    # A single item is deleted without a question, as it is from its menu.
+    page.click(row("a"))
+    page.click("#delete-button")
+    page.expect_bookmarks("outer(b inner(c) d) e last() f")
+    assert page.rows() == "outer e last f"
+    assert select_all_state() == "none"
+
+    # The folder list still opens folders, where the check boxes stay.
+    page.click(link("outer"))
+    assert page.rows() == "b inner d"
+    assert page.script("return document.querySelectorAll('.row input[type=checkbox]').length;") == 3
+
+    page.click(row("b"))
+    page.click(row("d"))
+    page.click("#move-button")
+    page.wait_until(page.move_dialog_is_open, True)
+    page.choose_folder("Bookmarks bar")
+    page.expect_bookmarks("outer(inner(c)) e last() f b d")
+
+    page.click(ROOT_LINK)
+    page.click(row("e"))
+    page.click(row("b"))
+    page.click_later("#delete-button")
+    page.answer_question("Delete 2 items?", "accept")
+    page.expect_bookmarks("outer(inner(c)) last() f d")
+
+    page.click("#done-button")
+    assert page.script("return document.querySelectorAll('.row input').length;") == 0
+
+    # The menu leaves the mode as well, and a range does not start from an item that was checked before.
+    page.click("#menu-toggle")
+    page.click("#edit-multiple-button")
+    page.click(row("f"))
+    page.click("#menu-toggle")
+    page.click("#edit-multiple-button")
+    assert page.script("return document.querySelectorAll('.row input').length;") == 0
+    page.click(row("d"), SHIFT)
+    assert page.selected() == "d"
+
+
 def run_test(webdriver_binary):
     # The browser's UI answers about:bookmarks, so there is no such page without it. The offscreen platform lets the UI
     # run with no display, as on CI, unless the environment names another.
@@ -419,6 +508,7 @@ def run_test(webdriver_binary):
         test_context_menu_of_a_nested_folder,
         test_deleting_several_items_asks_first,
         test_moving_a_selection_to_a_folder,
+        test_editing_multiple_items,
     ):
         with tempfile.TemporaryDirectory() as directory:
             bookmarks_path = Path(directory) / "config" / "Bookmarks.json"
