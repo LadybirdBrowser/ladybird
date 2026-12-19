@@ -6,7 +6,7 @@
 
 use std::ffi::c_void;
 
-use crate::url::{BasicParseOptions, HostKind, Url, basic_parse, is_extension_scheme};
+use crate::url::{BasicParseOptions, BlobUrlEntrySlot, HostKind, Url, basic_parse, is_extension_scheme};
 
 unsafe extern "C" {
     // NB: LibWeb's library links its own copy of this crate, so process-wide state lives in LibURL's C++.
@@ -237,7 +237,7 @@ impl Origin {
     }
 }
 
-impl<Serialization: AsRef<str>, BlobUrlEntrySlot> Url<Serialization, BlobUrlEntrySlot> {
+impl<Serialization: AsRef<str>, Slot: BlobUrlEntrySlot> Url<Serialization, Slot> {
     fn host(&self) -> Host {
         Host {
             kind: self.host_kind(),
@@ -246,12 +246,16 @@ impl<Serialization: AsRef<str>, BlobUrlEntrySlot> Url<Serialization, BlobUrlEntr
     }
 
     // https://url.spec.whatwg.org/#concept-url-origin
-    // NB: A URL of this crate has no blob URL entry, so the caller runs step 1 of "blob".
     pub fn origin(&self) -> Origin {
         // The origin of a URL url is the origin returned by running these steps, switching on url’s scheme:
         match self.scheme() {
             // -> "blob"
             "blob" => {
+                // 1. If url’s blob URL entry is non-null, then return url’s blob URL entry’s environment’s origin.
+                if let Some(blob_url_entry) = self.blob_url_entry.entry() {
+                    return blob_url_entry.environment_origin();
+                }
+
                 // 2. Let pathURL be the result of parsing the result of URL path serializing url.
                 let Some(path_url) = basic_parse(self.serialize_path(), BasicParseOptions::new()) else {
                     // 3. If pathURL is failure, then return a new opaque origin.
@@ -324,7 +328,7 @@ fn empty_host() -> Host {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::url::ExtensionFlavor;
+    use crate::url::{BlobUrlEntry, ExtensionFlavor};
 
     const EXTENSION_ID: &str = "0b4e6b7a-6c1e-4f43-a8cf-7a5e2f2c8a51";
 
@@ -402,5 +406,20 @@ mod tests {
         ));
         assert_eq!(origin.serialize(), format!("moz-extension://{EXTENSION_ID}"));
         assert!(origin_of("blob:moz-extension:///5d6f4a3e-0000-4000-8000-000000000000").is_opaque());
+    }
+
+    #[test]
+    fn blob_urls_have_the_origin_of_the_environment_of_their_entry() {
+        let environment_origin = origin_of("resource://ladybird/page.html");
+        let mut url = basic_parse(
+            "blob:resource:///5d6f4a3e-0000-4000-8000-000000000000",
+            BasicParseOptions::new(),
+        )
+        .expect("the URL parses");
+        assert!(url.origin().is_opaque());
+
+        // SAFETY: The entry of a unit test is a live origin.
+        url.blob_url_entry = unsafe { BlobUrlEntry::from_borrowed((&raw const environment_origin).cast()) };
+        assert!(url.origin().is_same_origin(&environment_origin));
     }
 }

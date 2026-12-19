@@ -54,6 +54,20 @@ extern "C" fn url_rust_blob_url_entry_ref(_entry: *const std::ffi::c_void) {}
 #[unsafe(no_mangle)]
 extern "C" fn url_rust_blob_url_entry_unref(_entry: *const std::ffi::c_void) {}
 
+// NB: A unit test passes the origin of the environment as the entry.
+#[cfg(test)]
+#[unsafe(no_mangle)]
+extern "C" fn url_rust_blob_url_entry_environment_origin(
+    entry: *const std::ffi::c_void,
+    ctx: *mut std::ffi::c_void,
+    on_origin: unsafe extern "C" fn(*mut std::ffi::c_void, *const FfiOrigin),
+) {
+    // SAFETY: The unit test passes a live origin, and on_origin takes the ctx it came with.
+    FfiOrigin::with_origin(unsafe { &*entry.cast::<origin::Origin>() }, |origin| unsafe {
+        on_origin(ctx, origin)
+    });
+}
+
 // LibUnicode's C++ IDNA implementation is not linked into Rust unit tests.
 #[cfg(test)]
 #[unsafe(no_mangle)]

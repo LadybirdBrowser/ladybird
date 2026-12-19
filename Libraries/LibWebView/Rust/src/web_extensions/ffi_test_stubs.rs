@@ -10,6 +10,8 @@
 
 use std::ffi::c_void;
 
+use liburl_rust::FfiOrigin;
+
 #[unsafe(no_mangle)]
 extern "C" fn url_rust_file_scheme_urls_have_tuple_origins() -> bool {
     false
@@ -20,6 +22,15 @@ extern "C" fn url_rust_blob_url_entry_ref(_entry: *const c_void) {}
 
 #[unsafe(no_mangle)]
 extern "C" fn url_rust_blob_url_entry_unref(_entry: *const c_void) {}
+
+#[unsafe(no_mangle)]
+extern "C" fn url_rust_blob_url_entry_environment_origin(
+    _entry: *const c_void,
+    _origin: *mut c_void,
+    _on_origin: unsafe extern "C" fn(*mut c_void, *const FfiOrigin),
+) {
+    unreachable!("no unit test has a blob URL entry");
+}
 
 #[unsafe(no_mangle)]
 extern "C" fn unicode_rust_idna_to_ascii(

@@ -52,6 +52,23 @@ impl BlobUrlEntry {
     }
 }
 
+/// The slot of a URL's blob URL entry, which a UrlRef leaves out.
+pub trait BlobUrlEntrySlot {
+    fn entry(&self) -> Option<&BlobUrlEntry>;
+}
+
+impl BlobUrlEntrySlot for Option<BlobUrlEntry> {
+    fn entry(&self) -> Option<&BlobUrlEntry> {
+        self.as_ref()
+    }
+}
+
+impl BlobUrlEntrySlot for () {
+    fn entry(&self) -> Option<&BlobUrlEntry> {
+        None
+    }
+}
+
 impl Clone for BlobUrlEntry {
     fn clone(&self) -> Self {
         // SAFETY: This keeps a reference to the entry.
