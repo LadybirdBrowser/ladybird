@@ -266,9 +266,6 @@ public:
         return is_html_olist_element() || is_html_ulist_element() || is_html_menu_element();
     }
     bool is_navigable_container() const { return fast_is<HTML::NavigableContainer>(); }
-    // NB: HTML::LazyLoadingElement asserts that the image element is its only class. libweb_rust keeps the lazy loading
-    //     state of an iframe element.
-    bool is_lazy_loading() const { return fast_is<HTML::HTMLImageElement>() || fast_is<HTML::HTMLIFrameElement>(); }
 
     WebIDL::ExceptionOr<GC::Ref<Node>> pre_insert(GC::Ref<Node>, GC::Ptr<Node>);
     WebIDL::ExceptionOr<GC::Ref<Node>> pre_remove(GC::Ref<Node>);

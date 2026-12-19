@@ -860,6 +860,8 @@ pub struct ElementStepHooks {
         continuation: ImageContinuation,
         state: &ImageContinuationState,
     ) -> u64,
+    /// See [`invoke_image_lazy_load_resumption_steps`].
+    pub invoke_image_lazy_load_resumption_steps: unsafe extern "C" fn(steps: NonNull<c_void>) -> bool,
     /// See [`decoded_image_vector_natural_size`].
     pub decoded_image_vector_natural_size:
         unsafe extern "C" fn(image_data: NonNull<c_void>, natural_size: &mut VectorNaturalSize),
@@ -2839,8 +2841,6 @@ pub enum ImageRequestStep {
     /// The result of encoding-parsing-and-serializing a URL given the string, relative to the node document, as a
     /// string whose reference passes to the caller, or 0 for failure.
     EncodingParseAndSerializeUrl,
-    /// Whether the will lazy load element steps given the img element return true, as 1 or 0.
-    WillLazyLoadElement,
     /// Stops delaying the load event of the node document for the img element.
     ClearLoadEventDelayer,
     /// Delays the load event of the node document for the img element.
@@ -2862,11 +2862,8 @@ pub enum ImageRequestStep {
     ImageDataChanged,
     /// https://html.spec.whatwg.org/multipage/rendering.html#restart-the-animation
     RestartTheAnimation,
-    /// Takes the lazy load resumption steps of the img element and invokes them, and returns 1, or returns 0 where they
-    /// are null.
-    RunLazyLoadResumptionSteps,
-    /// Rejects the decode() calls that wait for the lazy load resumption steps, as these were superseded.
-    RejectDecodesWaitingForLazyLoad,
+    /// Has the decode() calls that wait for lazy loading wait for the fetch if the number is 1, or reject if it is 0.
+    SettleDecodesWaitingForLazyLoad,
     /// Removes the shadow tree that shows the alternative text of the img element.
     RemoveAltTextShadowTree,
     /// Whether the shared resource request can be shared and is still the one the document has for its key, as 1 or 0.
@@ -2887,9 +2884,7 @@ pub const IMAGE_REQUEST_STATE_BROKEN: u8 = 3;
 /// Runs `step` for `img`, an img element, with `cell`, `string`, the raw word of a live string or 0, `number` and
 /// `document`.
 ///
-/// Firing events runs script, and so does running the lazy load resumption steps where they resume the fetch, as adding
-/// callbacks to a fetch that already failed fires an error event. Rejecting decode() calls queues tasks but runs no
-/// script; the other steps run no script either.
+/// Runs no script. Settling decode() calls queues tasks.
 #[inline]
 pub(crate) fn image_request_step(
     main_thread: &mut MainThread<'_>,
@@ -2926,7 +2921,7 @@ pub enum ImageContinuation {
     /// Fetches the image: creates the request for the selected source, adds callbacks for the fetch to the image
     /// request, and fetches the image.
     FetchTheImage,
-    /// Sets the lazy load resumption steps of the img element to fetch the image, and starts intersection-observing it.
+    /// Sets the lazy load resumption steps of the img element to fetch the image.
     DeferFetchingTheImage,
     /// The lazy load resumption steps.
     LazyLoadResumption,
@@ -3023,6 +3018,16 @@ pub(crate) fn queue_image_continuation(
 ) -> u64 {
     // SAFETY: The callback is called on the main thread with a live img element, its core and live strings.
     unsafe { (hooks(main_thread).element_steps.queue_image_continuation)(img, core, continuation, state) }
+}
+
+/// Returns whether `steps` resumed fetching the image. Can run script.
+#[inline]
+pub(crate) fn invoke_image_lazy_load_resumption_steps(
+    main_thread: &mut MainThread<'_>,
+    steps: NonNull<c_void>,
+) -> bool {
+    // SAFETY: The callback is called on the main thread with the live cell that ImageCore held.
+    unsafe { (hooks(main_thread).element_steps.invoke_image_lazy_load_resumption_steps)(steps) }
 }
 
 /// The natural size of the SVG image of the decoded image data `image_data`, see the bindings crate's

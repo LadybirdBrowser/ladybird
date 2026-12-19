@@ -8,6 +8,7 @@
 //! requests that C++ reads a stream with, which are defined in Streams/ReadableStream.cpp.
 
 use core::ffi::c_void;
+use core::ptr::NonNull;
 
 use libjs_rust::api::{Gc, Trace, TypedArrayBase, TypedArrayKind, Value};
 
@@ -155,6 +156,14 @@ pub(crate) struct CppSteps(CppCell);
 impl CppSteps {
     pub(crate) fn from_lent(cell: &LentCppCell<cpp_class::Steps>) -> Self {
         Self(CppCell::from_lent(cell))
+    }
+
+    /// # Safety
+    ///
+    /// `cell` must be a live GC::Function<void()>.
+    pub(crate) unsafe fn from_raw(cell: NonNull<c_void>) -> Self {
+        // SAFETY: Guaranteed by the caller.
+        Self(unsafe { CppCell::from_raw(cell.as_ptr()) })
     }
 
     pub(crate) fn call(&self) {

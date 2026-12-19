@@ -20,7 +20,6 @@
 #include <LibWeb/HTML/CORSSettingAttribute.h>
 #include <LibWeb/HTML/DecodedImageData.h>
 #include <LibWeb/HTML/HTMLElement.h>
-#include <LibWeb/HTML/LazyLoadingElement.h>
 #include <LibWeb/HTML/SharedResourceRequest.h>
 
 namespace Web::HTML {
@@ -38,18 +37,17 @@ extern "C" void web_html_image_element_decode_facts(HTMLImageElement const&, Ima
 extern "C" void web_html_image_element_wait_for_lazy_load(HTMLImageElement&, GC::Cell*);
 // Defined in Bindings/Rust/src/html/html_image_element.rs.
 extern "C" u64 web_rust_html_image_queue_continuation(DOM::Node*, DOM::RustFFI::ImageCore const*, DOM::RustFFI::ImageContinuation, DOM::RustFFI::ImageContinuationState const*);
+extern "C" bool web_rust_html_image_invoke_lazy_load_resumption_steps(void* steps);
 // Defined in Bindings/Rust/src/html/decoded_image_data.rs.
 extern "C" void web_rust_decoded_image_data_vector_natural_size(void* image_data, DOM::RustFFI::VectorNaturalSize*);
 extern "C" void web_html_image_element_when_fully_active(HTMLImageElement&, GC::Cell*, void (*steps)(void*));
 extern "C" void web_html_image_element_fetch(HTMLImageElement&, SharedResourceRequest&, FlatPtr selected_source, u8 flags, bool for_environment);
-extern "C" void web_html_image_element_defer_fetch(HTMLImageElement&, DOM::Document&, SharedResourceRequest&, FlatPtr selected_source, u8 flags, GC::Cell*, bool (*resume)(void*));
+extern "C" GC::Function<void()>* web_html_image_element_create_deferred_fetch(HTMLImageElement&, SharedResourceRequest&, FlatPtr selected_source, u8 flags);
 
 class HTMLImageElement final
     : public HTMLElement
-    , public LazyLoadingElement<HTMLImageElement>
     , public DOM::ViewportClient {
     WEB_WRAPPABLE(HTMLImageElement, HTMLElement);
-    LAZY_LOADING_ELEMENT(HTMLImageElement);
 
 public:
     static double rust_image_step(DOM::Node*, DOM::RustFFI::ImageStep, size_t string, DOM::Node* other);
@@ -121,7 +119,7 @@ private:
     friend void web_html_image_element_wait_for_lazy_load(HTMLImageElement&, GC::Cell*);
     friend void web_html_image_element_when_fully_active(HTMLImageElement&, GC::Cell*, void (*steps)(void*));
     friend void web_html_image_element_fetch(HTMLImageElement&, SharedResourceRequest&, FlatPtr selected_source, u8 flags, bool for_environment);
-    friend void web_html_image_element_defer_fetch(HTMLImageElement&, DOM::Document&, SharedResourceRequest&, FlatPtr selected_source, u8 flags, GC::Cell*, bool (*resume)(void*));
+    friend GC::Function<void()>* web_html_image_element_create_deferred_fetch(HTMLImageElement&, SharedResourceRequest&, FlatPtr selected_source, u8 flags);
 
     // What libweb_rust keeps of the current request, an initial one before the img element has its current request.
     DOM::RustFFI::ImageRequestFacts const& current_request() const;

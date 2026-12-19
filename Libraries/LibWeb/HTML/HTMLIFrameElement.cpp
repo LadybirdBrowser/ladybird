@@ -48,16 +48,6 @@ ReferrerPolicy::ReferrerPolicy determine_iframe_element_referrer_policy(GC::Ptr<
 // NB: What the steps of the iframe element, which libweb_rust runs, ask of C++, see Rust/src/html/iframe.rs.
 namespace Web::DOM::RustFFI {
 
-void web_html_iframe_element_start_intersection_observing(Node* iframe)
-{
-    iframe->document().start_intersection_observing_a_lazy_loading_element(as<Element>(*iframe));
-}
-
-void web_html_iframe_element_stop_intersection_observing(Node* iframe)
-{
-    iframe->document().stop_intersection_observing_a_lazy_loading_element(as<Element>(*iframe));
-}
-
 bool web_html_iframe_element_cross_origin_isolated_capability(Node* iframe)
 {
     return HTML::relevant_settings_object(*iframe).cross_origin_isolated_capability() == HTML::CanUseCrossOriginIsolatedAPIs::Yes;

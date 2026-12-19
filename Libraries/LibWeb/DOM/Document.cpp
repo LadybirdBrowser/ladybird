@@ -6907,7 +6907,7 @@ void Document::run_the_update_intersection_observations_steps(HighResolutionTime
 // https://html.spec.whatwg.org/multipage/urls-and-fetching.html#start-intersection-observing-a-lazy-loading-element
 void Document::start_intersection_observing_a_lazy_loading_element(Element& element)
 {
-    VERIFY(element.is_lazy_loading());
+    VERIFY(is<HTML::HTMLImageElement>(element) || element.is_html_iframe_element());
 
     // 1. Let doc be element's node document.
     VERIFY(&element.document() == this);
@@ -6938,6 +6938,16 @@ void Document::stop_intersection_observing_a_lazy_loading_element(Element& eleme
     m_lazy_load_intersection_observer->unobserve(element);
 }
 
+void RustFFI::web_dom_document_start_intersection_observing_a_lazy_loading_element(Node* document, Node* element)
+{
+    as<Document>(*document).start_intersection_observing_a_lazy_loading_element(as<Element>(*element));
+}
+
+void RustFFI::web_dom_document_stop_intersection_observing_a_lazy_loading_element(Node* document, Node* element)
+{
+    as<Document>(*document).stop_intersection_observing_a_lazy_loading_element(as<Element>(*element));
+}
+
 void Document::start_observing_video_viewport_intersection(HTML::HTMLVideoElement& video)
 {
     VERIFY(&video.document() == this);
@@ -6961,42 +6971,6 @@ bool Document::video_intersects_viewport(HTML::HTMLVideoElement const& video) co
     if (!m_video_viewport_intersection_observer)
         return false;
     return m_video_viewport_intersection_observer->target_is_intersecting(const_cast<HTML::HTMLVideoElement&>(video));
-}
-
-// NB: The steps for each entry of the callback of the lazy load intersection observer, which
-//     IntersectionObserver/IntersectionObserver.cpp iterates over.
-void Document::process_lazy_load_intersection_observer_entry(Element& target, bool is_intersecting)
-{
-    // NB: libweb_rust keeps the lazy load resumption steps of an iframe element, and runs the steps below for it.
-    if (target.is_html_iframe_element()) {
-        if (is_intersecting)
-            RustFFI::rust_html_iframe_element_resume_lazy_loading(&target);
-        return;
-    }
-
-    // 1. Let resumptionSteps be null.
-    GC::Ptr<GC::Function<void()>> resumption_steps;
-
-    // 2. If entry.isIntersecting is true, then set resumptionSteps to
-    // entry.target's lazy load resumption steps.
-    if (is_intersecting) {
-        // 5. Set entry.target's lazy load resumption steps to null.
-        VERIFY(target.is_lazy_loading());
-        resumption_steps = target.take_lazy_load_resumption_steps({});
-    }
-
-    // 3. If resumptionSteps is null, then continue.
-    if (!resumption_steps)
-        return;
-
-    // 4. Stop intersection-observing a lazy loading element for entry.target.
-    stop_intersection_observing_a_lazy_loading_element(target);
-
-    // 5. Set entry.target's lazy load resumption steps to null.
-    target.take_lazy_load_resumption_steps({});
-
-    // 6. Invoke resumptionSteps.
-    resumption_steps->function()();
 }
 
 // https://html.spec.whatwg.org/multipage/semantics.html#shared-declarative-refresh-steps

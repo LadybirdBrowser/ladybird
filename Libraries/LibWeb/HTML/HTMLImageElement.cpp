@@ -58,7 +58,7 @@
 namespace Web::HTML {
 
 #if defined(AK_OS_LINUX)
-static_assert(sizeof(HTMLImageElement) == 400);
+static_assert(sizeof(HTMLImageElement) == 392);
 #endif
 
 extern "C" {
@@ -68,7 +68,7 @@ void web_html_image_element_when_fully_active(HTMLImageElement&, GC::Cell*, void
 void web_html_image_element_queue_microtask(HTMLImageElement&, GC::Cell*, void (*steps)(void*));
 void web_html_image_element_queue_task(DOM::Document*, GC::Cell*, void (*steps)(void*));
 void web_html_image_element_fetch(HTMLImageElement&, SharedResourceRequest&, FlatPtr selected_source, u8 flags, bool for_environment);
-void web_html_image_element_defer_fetch(HTMLImageElement&, DOM::Document&, SharedResourceRequest&, FlatPtr selected_source, u8 flags, GC::Cell*, bool (*resume)(void*));
+GC::Function<void()>* web_html_image_element_create_deferred_fetch(HTMLImageElement&, SharedResourceRequest&, FlatPtr selected_source, u8 flags);
 }
 
 static void queue_image_task(GC::Ptr<DOM::Document const> document, GC::Ref<GC::Function<void()>> steps)
@@ -112,7 +112,7 @@ HTMLImageElement::HTMLImageElement(DOM::RustMadePrefix prefix)
     : HTMLElement(prefix)
 {
     // NB: libweb_rust reads the core of an img element at this offset, see IMAGE_CORE_OFFSET in Rust/src/html/image.rs.
-    static_assert(offsetof(HTMLImageElement, m_image_core) == sizeof(DOM::RustFFI::HTMLElementPrefix) + 3 * sizeof(void*));
+    static_assert(offsetof(HTMLImageElement, m_image_core) == sizeof(DOM::RustFFI::HTMLElementPrefix) + sizeof(void*));
     document().register_viewport_client(*this);
 }
 
@@ -283,7 +283,7 @@ void HTMLImageElement::visit_edges(Cell::Visitor& visitor)
     // NB: libweb_rust keeps the map element the img element was found to be associated with, which it keeps alive.
     visitor.visit(m_image_core.associated_map);
     visitor.visit(m_decodes_waiting_for_lazy_load);
-    visit_lazy_loading_element(visitor);
+    visitor.visit(static_cast<GC::Cell*>(m_image_core.lazy_load_resumption_steps));
 }
 
 // https://html.spec.whatwg.org/multipage/embedded-content.html#concept-img-dimension-attribute-source
@@ -585,7 +585,7 @@ void web_html_image_element_decode_facts(HTMLImageElement const& image, ImageDec
     *out_facts = {
         .shared_resource_request = static_cast<SharedResourceRequest*>(current_request.shared_resource_request),
         .node_document_is_fully_active = image.document().is_fully_active(),
-        .has_lazy_load_resumption_steps = image.has_lazy_load_resumption_steps(),
+        .has_lazy_load_resumption_steps = image.m_image_core.lazy_load_resumption_steps != nullptr,
         .state = current_request.state,
         .serial = current_request.serial,
     };
@@ -617,20 +617,13 @@ void web_html_image_element_fetch(HTMLImageElement& image, SharedResourceRequest
         shared_resource_request.fetch_resource(image.create_image_fetch_request(Utf16String::from_raw(selected_source), flags, for_environment));
 }
 
-void web_html_image_element_defer_fetch(HTMLImageElement& image, DOM::Document& observing_document, SharedResourceRequest& shared_resource_request, FlatPtr selected_source, u8 flags, GC::Cell* cell, bool (*resume)(void*))
+GC::Function<void()>* web_html_image_element_create_deferred_fetch(HTMLImageElement& image, SharedResourceRequest& shared_resource_request, FlatPtr selected_source, u8 flags)
 {
     auto request = image.create_image_fetch_request(Utf16String::from_raw(selected_source), flags, false);
-    image.set_lazy_load_resumption_steps(GC::create_function(GC::Heap::the(),
-        GC::captures(image, request, GC::Ref { observing_document }, GC::Ref { shared_resource_request }, GC::Ref { *cell }, resume),
-        [](auto& self, auto& request, auto& observing_document, auto& shared_resource_request, auto& cell, auto& resume) {
-            // NB: Unobserve in the document which registered the image, including after adoption.
-            observing_document->stop_intersection_observing_a_lazy_loading_element(self);
-            auto resumes = resume(cell.ptr());
-            if (resumes && shared_resource_request->needs_fetching())
-                shared_resource_request->fetch_resource(request);
-            self.settle_decodes_waiting_for_lazy_load(resumes ? HTMLImageElement::LazyLoadOutcome::Resumed : HTMLImageElement::LazyLoadOutcome::Superseded);
-        }));
-    image.document().start_intersection_observing_a_lazy_loading_element(image);
+    return GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { shared_resource_request }, request), [](auto& shared_resource_request, auto& request) {
+        if (shared_resource_request->needs_fetching())
+            shared_resource_request->fetch_resource(request);
+    }).ptr();
 }
 
 // https://html.spec.whatwg.org/multipage/images.html#update-the-image-data
@@ -695,8 +688,6 @@ size_t HTMLImageElement::rust_image_request_step(DOM::Node* node, DOM::RustFFI::
         if (auto url_string = image.document().encoding_parse_and_serialize_url(url()); url_string.has_value())
             return url_string.release_value().into_raw();
         return 0;
-    case WillLazyLoadElement:
-        return image.will_lazy_load_element();
     case ClearLoadEventDelayer:
         image.m_load_event_delayer.clear();
         return 0;
@@ -733,15 +724,8 @@ size_t HTMLImageElement::rust_image_request_step(DOM::Node* node, DOM::RustFFI::
         if (auto image_data = image.decoded_image_data())
             image_data->restart_animation();
         return 0;
-    case RunLazyLoadResumptionSteps: {
-        auto resumption_steps = image.take_lazy_load_resumption_steps_internal();
-        if (!resumption_steps)
-            return 0;
-        resumption_steps->function()();
-        return 1;
-    }
-    case RejectDecodesWaitingForLazyLoad:
-        image.settle_decodes_waiting_for_lazy_load(LazyLoadOutcome::Superseded);
+    case SettleDecodesWaitingForLazyLoad:
+        image.settle_decodes_waiting_for_lazy_load(number != 0 ? LazyLoadOutcome::Resumed : LazyLoadOutcome::Superseded);
         return 0;
     case RemoveAltTextShadowTree:
         image.remove_alt_text_shadow_tree();
@@ -861,7 +845,7 @@ bool HTMLImageElement::is_image_pending() const
         return false;
     if (auto shared_resource_request = current_shared_resource_request(); (shared_resource_request && shared_resource_request->is_fetching()) || m_image_core.pending_request)
         return true;
-    if (has_lazy_load_resumption_steps())
+    if (m_image_core.lazy_load_resumption_steps)
         return true;
     // Every failure path of "update the image data" sets the broken state synchronously, so an
     // unavailable request on an element with a source is never final: it is either awaiting the
