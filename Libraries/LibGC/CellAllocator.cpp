@@ -129,6 +129,7 @@ CellAllocator::CellAllocator(Heap& heap, CellAllocatorDescriptorBase& descriptor
         .traced_on_owner_thread_only = descriptor.trace_thread() == TraceThread::OwnerThreadOnly,
         .movable = descriptor.is_movable(),
         .has_write_barriers = descriptor.has_write_barriers(),
+        .cache_external_memory_size = descriptor.has_write_barriers() && type_info().external_memory_size,
         .values_offset = descriptor.values_offset(),
         .large = descriptor.is_large(),
         .context = this,

@@ -2327,7 +2327,7 @@ void Heap::mark_live_cells_across(ReadonlySpan<Heap* const> heaps, HashMap<Cell*
 
     for (size_t i = 0; i < heaps.size(); ++i) {
         // Old cells stayed marked, including the ones the marker visited again. Count only the new survivors
-        // towards growth. Cells that report external memory are visited every collection.
+        // towards growth. Marking includes the cached external memory of clean blocks.
         auto& heap = *heaps[i];
         if (heap.is_minor_collection()) {
             VERIFY(heaps.size() == 1 && marked_cell_bytes[i] >= request.remembered_cell_bytes);

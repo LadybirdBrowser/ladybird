@@ -65,6 +65,8 @@ pub struct AllocatorConfig {
     pub movable: bool,
     /// Whether stores into cells dirty their cards. If not, a minor collection visits all the old cells.
     pub has_write_barriers: bool,
+    /// The cells have an external_memory_size callback and dirty their cards whenever its result changes.
+    pub cache_external_memory_size: bool,
     /// For cells that hold an array of NaN-boxed values, its byte offset. A minor collection visits only the
     /// values on dirty cards. Zero for every other cell.
     pub values_offset: u32,
@@ -117,6 +119,14 @@ struct Lists {
     local_block: usize,
     /// The cells of the blocks that a collection could not empty because of pins, see BlockDescriptor::kept_by_pins.
     kept_by_pins: HashMap<usize, CellBits>,
+}
+
+#[derive(Default)]
+pub(crate) struct RememberedBytes {
+    /// Old cells that marking will count again.
+    pub cells: usize,
+    /// External memory of old cells marking will not visit.
+    pub external: usize,
 }
 
 /// A word of survivor bits, saved before marking so the markers can trace old cells on dirty cards
@@ -303,6 +313,7 @@ impl Allocator {
             (*descriptor).cell_index_magic = self.cell_index_magic;
             (*descriptor).traced_on_owner_thread_only = self.config.traced_on_owner_thread_only;
             (*descriptor).is_value_storage = self.config.values_offset != 0;
+            (*descriptor).cache_external_memory_size = self.config.cache_external_memory_size;
             (*descriptor).movable = self.config.movable;
             (*descriptor).kept_by_pins = false;
             (*descriptor).cell_count = self.cell_count as u16;
@@ -605,11 +616,14 @@ impl Allocator {
 
     /// Saves the old cells that might reach young cells. Nothing is marked yet, so the marks still identify exactly
     /// the old generation. Returns the bytes already counted by an earlier collection.
-    pub(crate) fn remember_cells<const VERIFY: bool>(&self, mut enqueue: impl FnMut(RememberedCells)) -> usize {
+    pub(crate) fn remember_cells<const VERIFY: bool>(
+        &self,
+        mut enqueue: impl FnMut(RememberedCells),
+    ) -> RememberedBytes {
+        let mut bytes = RememberedBytes::default();
         if self.config.values_offset != 0 {
-            return 0;
+            return bytes;
         }
-        let mut bytes = 0;
         for &block in &self.lists.borrow().blocks {
             // SAFETY: The heap is stopped, and the block belongs to this allocator.
             let descriptor = unsafe { &*self.descriptor(block) };
@@ -623,13 +637,31 @@ impl Allocator {
                             stride: self.config.cell_size as usize,
                             mask: old >> first,
                         });
-                        bytes += old.count_ones() as usize * descriptor.cell_size as usize;
+                        bytes.cells += old.count_ones() as usize * descriptor.cell_size as usize;
                     }
                 }
             };
             if VERIFY || !self.config.has_write_barriers {
                 let (begin, end) = self.cells();
                 visit(begin, end);
+                continue;
+            }
+
+            if self.config.cache_external_memory_size {
+                // NB: A clean block keeps the total from the previous collection. New cells in the block
+                //     add to it as they are marked. If a cell changed its external memory we do not know
+                //     the old amount, so recompute the total for the whole block.
+                let cards = self.cards(block);
+                if cards.iter().all(|&card| card == 0) {
+                    bytes.external = bytes
+                        .external
+                        .saturating_add(descriptor.external_bytes().load(Ordering::Relaxed));
+                } else {
+                    cards.fill(0);
+                    descriptor.external_bytes().store(0, Ordering::Relaxed);
+                    let (begin, end) = self.cells();
+                    visit(begin, end);
+                }
                 continue;
             }
 
@@ -868,7 +900,13 @@ impl Allocator {
                     // SAFETY: As in make_usable().
                     unsafe { (*self.descriptor(block)).usable = false };
                 }
-                Some(block) => return self.take_one(block),
+                Some(block) => {
+                    // NB: The next minor collection must recount external memory in both blocks of a move.
+                    if self.config.cache_external_memory_size {
+                        self.cards(block)[0] = 1;
+                    }
+                    return self.take_one(block);
+                }
                 None => {
                     let block = self.create_block();
                     self.make_usable(block);
@@ -888,6 +926,9 @@ impl Allocator {
         // SAFETY: The cell moved, so nothing uses its old slot.
         unsafe { (self.config.free_cell)(self.config.context, cell as *mut c_void, false) };
         bitmap::clear(self.allocated(block), index);
+        if self.config.cache_external_memory_size {
+            self.cards(block)[0] = 1;
+        }
         // NB: The destination keeps the mark. The old slot is free to hold a young cell after the sweep.
         self.mark_word(block, index / 64)
             .fetch_and(!bitmap::bit(index), Ordering::Relaxed);
@@ -1183,6 +1224,7 @@ mod tests {
                 cell_size,
                 traced_on_owner_thread_only: false,
                 movable: !large,
+                cache_external_memory_size: false,
                 has_write_barriers: false,
                 values_offset: 0,
                 large,
@@ -1309,8 +1351,8 @@ mod tests {
                 let mut remembered = Vec::new();
                 let bytes = allocator.remember_cells::<false>(|cells| cells.visit(|cell| remembered.push(cell)));
                 assert_eq!(remembered, expected);
-                assert_eq!(bytes, expected.len() * size as usize);
-                assert_eq!(allocator.remember_cells::<false>(|_| panic!("clean card")), 0);
+                assert_eq!(bytes.cells, expected.len() * size as usize);
+                assert_eq!(allocator.remember_cells::<false>(|_| panic!("clean card")).cells, 0);
             }
             allocator.cards(block).fill(1);
             let mut remembered = Vec::new();

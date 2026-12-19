@@ -188,7 +188,8 @@ GC_API void gc_allocator_set_movable(GCAllocator*);
 // storage cells whose only edges are a fully initialized array of NaN-boxed values through the end of the cell,
 // pass the byte offset of the first value, so only values on dirty cards are visited. Such arrays must remain
 // readable by any marker until marking finishes. Otherwise pass zero.
-// Call before allocating, and only for cells without an external_memory_size callback.
+// A change to the result of external_memory_size must also dirty a card of the cell. Only cells without that
+// callback may use a nonzero values_offset. Call before allocating.
 GC_API void gc_allocator_set_has_write_barriers(GCAllocator*, uint32_t values_offset);
 // Makes the allocator hand out large cells, each of its own size, through gc_heap_allocate_large_storage_cell() only.
 // The cell size of its type info is then the smallest size of its cells. Each large cell takes blocks of its own, which
