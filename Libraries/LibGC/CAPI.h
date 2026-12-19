@@ -186,7 +186,8 @@ GC_API void gc_allocator_set_movable(GCAllocator*);
 // Lets minor collections skip old cells of this allocator unless a store dirtied a card they overlap. Every store
 // that can add a cell edge must dirty the card of the store, or of the owner for a store outside the heap. For
 // storage cells whose only edges are a fully initialized array of NaN-boxed values through the end of the cell,
-// pass the byte offset of the first value, so only values on dirty cards are visited. Otherwise pass zero.
+// pass the byte offset of the first value, so only values on dirty cards are visited. Such arrays must remain
+// readable by any marker until marking finishes. Otherwise pass zero.
 // Call before allocating, and only for cells without an external_memory_size callback.
 GC_API void gc_allocator_set_has_write_barriers(GCAllocator*, uint32_t values_offset);
 // Makes the allocator hand out large cells, each of its own size, through gc_heap_allocate_large_storage_cell() only.

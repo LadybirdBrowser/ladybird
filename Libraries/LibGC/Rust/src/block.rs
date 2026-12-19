@@ -81,7 +81,8 @@ pub struct BlockDescriptor {
     pub has_young_cells: bool,
     /// Whether the block is on its allocator's list of blocks with free cells.
     pub usable: bool,
-    pub reserved: u8,
+    /// Whether this block stores an array of values whose owner traces them as slots.
+    pub is_value_storage: bool,
     /// For the first block of a large cell, how many blocks the cell takes. Otherwise 1.
     pub run_blocks: u32,
     /// For a later block of a large cell, how many blocks after the first one it is. Read atomically, as is the kind.

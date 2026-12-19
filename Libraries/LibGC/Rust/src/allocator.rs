@@ -302,6 +302,7 @@ impl Allocator {
             core::sync::atomic::AtomicU8::from_ptr(&raw mut (*descriptor).kind).store(kind, Ordering::Relaxed);
             (*descriptor).cell_index_magic = self.cell_index_magic;
             (*descriptor).traced_on_owner_thread_only = self.config.traced_on_owner_thread_only;
+            (*descriptor).is_value_storage = self.config.values_offset != 0;
             (*descriptor).movable = self.config.movable;
             (*descriptor).kept_by_pins = false;
             (*descriptor).cell_count = self.cell_count as u16;
@@ -605,7 +606,7 @@ impl Allocator {
     /// Saves the old cells that might reach young cells. Nothing is marked yet, so the marks still identify exactly
     /// the old generation. Returns the bytes already counted by an earlier collection.
     pub(crate) fn remember_cells<const VERIFY: bool>(&self, mut enqueue: impl FnMut(RememberedCells)) -> usize {
-        if self.config.values_offset != 0 || (VERIFY && !self.config.has_write_barriers) {
+        if self.config.values_offset != 0 {
             return 0;
         }
         let mut bytes = 0;

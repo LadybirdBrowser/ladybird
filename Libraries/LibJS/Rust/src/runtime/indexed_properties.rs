@@ -127,7 +127,7 @@ impl IndexedDictionary {
         unsafe {
             let words = self.table.get().add(entry as usize * VALUES_PER_ENTRY);
             words.write(index_word);
-            words.add(1).write(value);
+            value_storage::store(words.add(1), value);
         }
     }
 
@@ -210,7 +210,7 @@ impl IndexedDictionary {
             .checked_mul(VALUES_PER_ENTRY as u32)
             .expect("a dictionary table has fewer than 2^32 words");
         let new_table = value_storage::allocate(vm.heap(), words, FREE);
-        self.table.set(new_table);
+        value_storage::install(&self.table, new_table);
         self.capacity.set(new_capacity);
         self.count.set(0);
         self.used.set(0);

@@ -102,6 +102,12 @@ type VisitEdges = unsafe extern "C" fn(cell: *mut c_void, visitor: *mut c_void);
 type ExternalMemorySize = unsafe extern "C" fn(cell: *const c_void) -> usize;
 type TracedOnOwnerThread = unsafe extern "C" fn(cell: *const c_void) -> bool;
 
+/// A slice of a large storage cell. The cell and its slots stay put until all markers have stopped.
+struct ValueRange {
+    start: usize,
+    count: usize,
+}
+
 /// What every marker of one collection shares.
 struct Job<'a> {
     layout: MarkerLayout,
@@ -113,6 +119,10 @@ struct Job<'a> {
     /// millions of them to the owner's deque and making the other markers contend to steal them back.
     remembered: Vec<RememberedCells>,
     next_remembered: AtomicUsize,
+    /// Ranges of large arrays to trace independently, so that one marker does not enqueue millions of
+    /// cells while all the others compete to steal them a few at a time.
+    value_ranges: Injector<ValueRange>,
+    minor: bool,
     /// The cells that only the thread that collects may visit the edges of.
     owner_queue: Injector<u32>,
     /// The markers that found no work, see Marker::run_round().
@@ -147,6 +157,8 @@ pub struct Marker {
     is_owner: bool,
     /// Whether other markers may set mark bits at the same time.
     shared: Cell<bool>,
+    /// Verification must visit every slot immediately, even those on clean cards.
+    verifying: Cell<bool>,
     queue: Worker<u32>,
     /// The owner's cells that only it may visit, which no other marker can steal. Once helpers mark too, the owner
     /// visits these first: they are what only it can do, while the other markers take the rest.
@@ -326,6 +338,34 @@ impl Marker {
     /// Marks the cells of the values in `values`, which are slots.
     #[inline(always)]
     fn visit_values(&self, values: &[u64]) {
+        const VALUES_PER_RANGE: usize = 2048;
+        if values.len() >= 2 * VALUES_PER_RANGE && !self.verifying.get() {
+            let job = self.job();
+            let start = values.as_ptr().addr();
+            if job.is_in_heap_region(start)
+                && let Some((_, descriptor)) = job.descriptor_in_domain(start)
+                && descriptor.is_value_storage
+            {
+                // NB: An array this large has its own blocks. If it is old, remember_values() already
+                //     traced every dirty card, even when some other store made the owner dirty too.
+                if job.minor && !descriptor.has_young_cells {
+                    return;
+                }
+                if job.markers.len() > 1 {
+                    let (first, rest) = values.split_at(VALUES_PER_RANGE);
+                    for range in rest.chunks(VALUES_PER_RANGE) {
+                        job.value_ranges.push(ValueRange {
+                            start: range.as_ptr().addr(),
+                            count: range.len(),
+                        });
+                    }
+                    if self.shared.get() {
+                        self.wake_parked_markers();
+                    }
+                    return self.visit_values_of::<false>(first);
+                }
+            }
+        }
         self.visit_values_of::<false>(values);
     }
 
@@ -452,6 +492,17 @@ impl Marker {
             if let Some(cell) = self.queue.pop() {
                 return Some(cell);
             }
+            match job.value_ranges.steal() {
+                Steal::Success(range) => {
+                    // SAFETY: Only visit_values() publishes these ranges, and only from a large storage
+                    //         cell that stays alive and unchanged through the end of marking.
+                    let start = core::ptr::with_exposed_provenance::<u64>(range.start);
+                    self.visit_values_of::<false>(unsafe { ak::slice_from_raw_parts(start, range.count) });
+                    continue;
+                }
+                Steal::Retry => retry = true,
+                Steal::Empty => {}
+            }
             if self.shared.get() {
                 for stealer in &job.stealers {
                     match stealer.steal_batch_and_pop(&self.queue) {
@@ -469,7 +520,9 @@ impl Marker {
 
     fn has_visible_work(&self) -> bool {
         let job = self.job();
-        (self.is_owner && !job.owner_queue.is_empty()) || job.stealers.iter().any(|stealer| !stealer.is_empty())
+        (self.is_owner && !job.owner_queue.is_empty())
+            || !job.value_ranges.is_empty()
+            || job.stealers.iter().any(|stealer| !stealer.is_empty())
     }
 
     /// Visits the edges of a marked cell, and counts the cell and the memory it owns outside the heap.
@@ -557,7 +610,10 @@ impl Marker {
             self.visit_edges_of(cell);
             limit -= 1;
         }
-        self.queue.is_empty() && self.owner_only_queue.is_empty() && self.job().owner_queue.is_empty()
+        self.queue.is_empty()
+            && self.owner_only_queue.is_empty()
+            && self.job().owner_queue.is_empty()
+            && self.job().value_ranges.is_empty()
     }
 
     /// Visits edges until no marker has cells left.
@@ -659,7 +715,7 @@ impl Marker {
         let job = self.job();
         fence(Ordering::SeqCst);
         let owner_parked = job.owner_parked.load(Ordering::Relaxed);
-        let has_work_to_spare = self.queue.len() > 1;
+        let has_work_to_spare = self.queue.len() > 1 || !job.value_ranges.is_empty();
         let wake_helper = has_work_to_spare && job.parked_helpers.load(Ordering::Relaxed) != 0;
         let wake_owner = owner_parked && ((has_work_to_spare && !wake_helper) || !job.owner_queue.is_empty());
         if !wake_helper && !wake_owner {
@@ -942,6 +998,8 @@ fn mark(request: &mut MarkRequest, heaps: &[*const c_void], roots: &[*const c_vo
         stealers: Vec::with_capacity(marker_count),
         remembered,
         next_remembered: AtomicUsize::new(0),
+        value_ranges: Injector::new(),
+        minor: !allocators.is_empty(),
         owner_queue: Injector::new(),
         idle_markers: AtomicUsize::new(0),
         parking: Mutex::new(()),
@@ -961,6 +1019,7 @@ fn mark(request: &mut MarkRequest, heaps: &[*const c_void], roots: &[*const c_vo
         job.markers.push(Marker {
             job: Cell::new(core::ptr::null()),
             is_owner: index == 0,
+            verifying: Cell::new(false),
             shared: Cell::new(false),
             queue,
             owner_only_queue: Worker::new_lifo(),
@@ -1042,9 +1101,10 @@ fn mark(request: &mut MarkRequest, heaps: &[*const c_void], roots: &[*const c_vo
     request.threads_used = threads_used;
 
     if let Some(report) = request.report_missing_edge {
-        // NB: Revisit even the cells whose cards were clean, after counting the live bytes. A broken barrier
-        //     leaves an unmarked target, so visiting its source queues it now. Use the actual marker here so
-        //     ephemerons and weak edges have exactly the same semantics as during marking.
+        // NB: Check every marked cell, even one that is always traced. It may own value storage that was
+        //     only traced on dirty cards. A missing barrier leaves an unmarked target, so visiting its source
+        //     queues it now. Use the actual marker to preserve the semantics of ephemerons and weak edges.
+        owner.verifying.set(true);
         owner.shared.set(false);
         for &allocator in allocators {
             // SAFETY: As above. All helpers have stopped.

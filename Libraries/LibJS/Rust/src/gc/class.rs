@@ -168,6 +168,7 @@ impl Class {
             && matches!(
                 self.id,
                 ClassId::ValueStorage
+                    | ClassId::IndexedDictionary
                     | ClassId::Object
                     | ClassId::Array
                     | ClassId::EcmascriptFunctionObject
