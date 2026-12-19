@@ -258,6 +258,10 @@ pub(crate) fn update_the_current_document_readiness(document: &NodeCell, readine
     // 2. Set document's current document readiness to readinessValue.
     document_ref.document_core().set_readiness(readiness);
 
+    // NB: The expect links of a document only block its rendering while it is loading, see link.rs. Whatever stops the
+    //     parser before it pops its stack of open elements leaves them blocking otherwise.
+    crate::html::link::process_internal_resource_links(&mut main_thread, document_ref);
+
     run(document, Operation::UpdateRenderingForReadiness);
 
     // 3. If document is associated with an HTML parser:
