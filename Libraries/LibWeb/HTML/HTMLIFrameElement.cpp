@@ -69,14 +69,6 @@ void web_html_iframe_element_stop_intersection_observing(Node* iframe)
     iframe->document().stop_intersection_observing_a_lazy_loading_element(as<Element>(*iframe));
 }
 
-void web_html_iframe_element_queue_load_event_steps_task(Node* node)
-{
-    auto& iframe = as<HTML::HTMLIFrameElement>(*node);
-    iframe.queue_an_element_task(HTML::Task::Source::DOMManipulation, GC::create_function(GC::Heap::the(), GC::captures(iframe), [](auto& iframe) {
-        rust_html_iframe_element_run_load_event_steps(&iframe);
-    }));
-}
-
 bool web_html_iframe_element_document_delays_the_load_event(Node* document)
 {
     return as<Document>(*document).anything_is_delaying_the_load_event();

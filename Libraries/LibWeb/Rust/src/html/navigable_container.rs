@@ -21,10 +21,12 @@ use libgc_api::Trace;
 use liburl_rust::{BasicParseOptions, RustUrl, Url, basic_parse};
 use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
+use super::event_loop::task::{TaskSource, queue_an_element_task};
 use super::presentational_hints::{attribute, attribute_in_no_namespace};
 use super::script::web_dom_document_schedule_html_parser_end_check;
 use super::{embed, iframe, object};
 use crate::dom::bindings::{cell_of, main_thread_and_node as main_thread_and_node_of_call};
+use crate::dom::dispatch::{LOAD, fire_an_event};
 use crate::dom::element::as_element;
 use crate::dom::hooks;
 use crate::dom::node::NodeCell;
@@ -63,7 +65,6 @@ unsafe extern "C" {
     /// Navigates the content navigable of `container` to `url`, a URL::FFI::RustUrl, using its node document, with
     /// historyHandling set to "replace".
     fn web_html_navigable_container_navigate_with_replace(container: RawNodeRef, url: *const c_void);
-    fn web_html_navigable_container_content_navigable_completely_finished_loading(container: RawNodeRef);
     /// The number of inclusive ancestor navigables of the node document of `container` whose active document's URL
     /// equals `url`, a URL::FFI::RustUrl, with exclude fragments set to true.
     fn web_html_navigable_container_inclusive_ancestor_navigables_with_url(
@@ -346,9 +347,46 @@ pub(super) fn navigate_content_navigable_with_replace(_: &mut MainThread<'_>, co
 }
 
 /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#completely-finish-loading
-pub(super) fn content_navigable_completely_finished_loading(_: &mut MainThread<'_>, container: NodeRef) {
-    // SAFETY: The container is live.
-    unsafe { web_html_navigable_container_content_navigable_completely_finished_loading(container) };
+pub(super) fn content_navigable_completely_finished_loading(main_thread: &mut MainThread<'_>, container: NodeRef) {
+    // 4. If container is an iframe element, then queue an element task on the DOM manipulation task source given
+    //    container to run the iframe load event steps given container.
+    if container.class_id() == NodeClassId::HTMLIFrameElement {
+        queue_an_element_task(
+            main_thread,
+            container,
+            TaskSource::DOMManipulation,
+            iframe::run_iframe_load_event_steps,
+        );
+    }
+    // 5. Otherwise, if container is non-null, then queue an element task on the DOM manipulation task source given
+    //    container to fire an event named load at container.
+    else {
+        queue_an_element_task(
+            main_thread,
+            container,
+            TaskSource::DOMManipulation,
+            |main_thread, container| {
+                fire_an_event(main_thread, container, LOAD, 0);
+            },
+        );
+    }
+
+    // AD-HOC: Finishing a child document can unblock its parent's load-event-delay phase, so wake the parent parser end
+    //         state after queueing the container's load event.
+    // SAFETY: The document is live.
+    unsafe { web_dom_document_schedule_html_parser_end_check(container.document().cell().into()) };
+}
+
+/// # Safety
+///
+/// As for [`rust_html_navigable_container_content_navigable`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_navigable_container_content_navigable_completely_finished_loading(
+    container: &NodeCell,
+) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, container) = unsafe { main_thread_and_node(container) };
+    content_navigable_completely_finished_loading(&mut main_thread, container);
 }
 
 /// The number of inclusive ancestor navigables of the node document of `container` that show `url`, whatever its

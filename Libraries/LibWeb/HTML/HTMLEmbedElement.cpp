@@ -24,25 +24,6 @@
 
 namespace Web::DOM::RustFFI {
 
-void web_html_embed_element_queue_setup_task(Node* node, u64 generation)
-{
-    auto& embed = as<HTML::HTMLEmbedElement>(*node);
-    embed.queue_an_element_task(HTML::Task::Source::Embed, GC::create_function(GC::Heap::the(), GC::captures(embed, generation), [](auto& embed, auto generation) {
-        rust_html_embed_element_setup_task(&embed, generation);
-    }),
-        GC::create_function(GC::Heap::the(), GC::captures(embed, generation), [](auto& embed, auto generation) {
-            rust_html_embed_element_setup_task_discarded(&embed, generation);
-        }));
-}
-
-void web_html_embed_element_queue_rendering_change_task(Node* node)
-{
-    auto& embed = as<HTML::HTMLEmbedElement>(*node);
-    embed.queue_an_element_task(HTML::Task::Source::Embed, GC::create_function(GC::Heap::the(), GC::captures(embed), [](auto& embed) {
-        rust_html_embed_element_rendering_change_task(&embed);
-    }));
-}
-
 void* web_html_embed_element_fetch(Node* node, void const* raw_url, u64 generation)
 {
     auto& embed = as<HTML::HTMLEmbedElement>(*node);

@@ -64,14 +64,6 @@ bool RustFFI::web_html_script_element_inline_behavior_is_blocked_by_csp(Node* el
     return ContentSecurityPolicy::should_elements_inline_type_behavior_be_blocked_by_content_security_policy(as<Element>(*element), Directive::InlineType::Script, source.utf16_view()) == Directive::Result::Blocked;
 }
 
-void RustFFI::web_html_script_element_queue_error_event_task(Node* node)
-{
-    auto& element = as<Element>(*node);
-    element.queue_an_element_task(HTML::Task::Source::DOMManipulation, GC::create_function(GC::Heap::the(), GC::captures(element), [](Element& element) {
-        element.dispatch_event(Event::create(HTML::EventNames::error, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(element))));
-    }));
-}
-
 size_t RustFFI::web_html_script_element_cryptographic_nonce_if_nonceable(Node* node)
 {
     using namespace ContentSecurityPolicy::Directives;

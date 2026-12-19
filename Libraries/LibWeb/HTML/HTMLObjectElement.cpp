@@ -24,25 +24,6 @@
 
 namespace Web::DOM::RustFFI {
 
-void web_html_object_element_queue_representation_task(Node* node, u64 task_number)
-{
-    auto& object = as<HTML::HTMLObjectElement>(*node);
-    object.queue_an_element_task(HTML::Task::Source::DOMManipulation, GC::create_function(GC::Heap::the(), GC::captures(object, task_number), [](auto& object, auto task_number) {
-        rust_html_object_element_representation_task(&object, task_number);
-    }),
-        GC::create_function(GC::Heap::the(), GC::captures(object, task_number), [](auto& object, auto task_number) {
-            rust_html_object_element_representation_task_discarded(&object, task_number);
-        }));
-}
-
-void web_html_object_element_queue_load_event_task(Node* node)
-{
-    auto& object = as<HTML::HTMLObjectElement>(*node);
-    object.queue_an_element_task(HTML::Task::Source::DOMManipulation, GC::create_function(GC::Heap::the(), GC::captures(object), [](auto& object) {
-        rust_html_object_element_load_event_task(&object);
-    }));
-}
-
 static void resource_did_load(HTML::HTMLObjectElement& object, u64 fetch_id, Fetch::Infrastructure::ResponseView const& response, ReadonlyBytes data)
 {
     Optional<URL::FFI::RustUrl> url;

@@ -335,23 +335,7 @@ void NavigableContainer::swap_content_navigable_to_local(Badge<Page>, LocalNavig
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#completely-finish-loading
 void NavigableContainer::content_navigable_completely_finished_loading()
 {
-    // NB: container is this element.
-    // 4. If container is an iframe element, then queue an element task on the DOM manipulation task source given container to run the iframe load event steps given container.
-    if (is<HTMLIFrameElement>(*this)) {
-        queue_an_element_task(Task::Source::DOMManipulation, GC::create_function(heap(), GC::captures(*this), [](NavigableContainer& self) {
-            DOM::RustFFI::rust_html_iframe_element_run_load_event_steps(&self);
-        }));
-    }
-    // 5. Otherwise, if container is non-null, then queue an element task on the DOM manipulation task source given container to fire an event named load at container.
-    else {
-        queue_an_element_task(Task::Source::DOMManipulation, GC::create_function(heap(), GC::captures(*this), [](NavigableContainer& self) {
-            self.dispatch_event(DOM::Event::create(EventNames::load, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(self))));
-        }));
-    }
-
-    // AD-HOC: Finishing a child document can unblock its parent's load-event-delay phase, so wake the parent parser end
-    //         state after queueing the container's load event.
-    document().schedule_html_parser_end_check();
+    DOM::RustFFI::rust_html_navigable_container_content_navigable_completely_finished_loading(this);
 }
 
 // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#potentially-delays-the-load-event
@@ -700,11 +684,6 @@ void web_html_navigable_container_navigate_with_replace(Node* node, void const* 
         .source_document = container.document(),
         .history_handling = HTML::NavigationHistoryBehavior::Replace,
     }));
-}
-
-void web_html_navigable_container_content_navigable_completely_finished_loading(Node* container)
-{
-    as<HTML::NavigableContainer>(*container).content_navigable_completely_finished_loading();
 }
 
 size_t web_html_navigable_container_inclusive_ancestor_navigables_with_url(Node* container, void const* raw_url)
