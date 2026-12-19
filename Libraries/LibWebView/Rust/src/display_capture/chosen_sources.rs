@@ -4,8 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! What Hub hands a ScreenCaptureServer of a source that the user chose in the browser's own picker, which is the
-//! source's platform payload, and what Hub keeps for the server meanwhile.
+//! What Hub hands a ScreenCaptureServer of a source that the user chose in the browser's own picker or through the
+//! desktop's portal, which is the source's platform payload, and what Hub keeps for the server meanwhile.
 
 #[cfg(windows)]
 use std::collections::BTreeMap;

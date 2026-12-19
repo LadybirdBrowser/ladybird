@@ -38,8 +38,9 @@ struct ScreenCapture::SourceDescription {
     [MaxBytes=1024] String label;
 }
 
-// A source that the user chose outside the server, in the browser's own picker, which Hub hands the server. The payload
-// names the source in a way that only the platform's backend understands, such as by the handle of a window.
+// A source that the user chose outside the server, in the browser's own picker or through the desktop's portal, which
+// Hub hands the server. The payload names the source in a way that only the platform's backend understands, such as by
+// the handle of a window or the node of PipeWire.
 struct ScreenCapture::ChosenSource {
     ScreenCapture::SurfaceKind kind;
     [MaxBytes=1024] String label;

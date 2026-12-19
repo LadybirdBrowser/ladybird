@@ -4,10 +4,11 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The payload of a source that the user chose in the browser's own picker, as Hub writes it and the
-//! ScreenCaptureServer's backend reads it: the platform's handle of the source, such as that of a window, as eight bytes
-//! with the least significant first, and then what else the backend needs to capture the source, if anything, such as
-//! a capture item that COM marshalled on Windows. Hub and the server both include this file.
+//! The payload of a source that the user chose outside the ScreenCaptureServer, in the browser's own picker or through
+//! the desktop's portal, as Hub writes it and the server's backend reads it: the platform's handle of the source, such
+//! as that of a window or the node of PipeWire that the portal named, as eight bytes with the least significant first,
+//! and then what else the backend needs to capture the source, if anything, such as a capture item that COM marshalled
+//! on Windows. Hub and the server both include this file.
 
 /// The most bytes that a payload may have, as ScreenCapture::ChosenSource allows.
 pub const MAX_PAYLOAD_BYTES: usize = 256;

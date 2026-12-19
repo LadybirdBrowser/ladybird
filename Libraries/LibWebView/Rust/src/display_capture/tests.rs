@@ -65,6 +65,7 @@ fn chosen_window() -> Choice {
         kind: SurfaceKind::Window,
         native_handle: Some(0x1234),
         label: "Notes".to_string(),
+        shows_cursor: None,
     }
 }
 
@@ -770,6 +771,7 @@ fn a_request_through_the_browsers_picker_asks_the_ui_of_its_tab_and_not_the_serv
             page: PAGE,
             document: DOCUMENT,
             surface_kinds: windows_only.surface_kinds,
+            show_cursor: true,
         }])
     );
     assert!(machine.is_selecting());
@@ -804,6 +806,64 @@ fn a_choice_is_handed_to_the_server_and_granted_once_the_server_takes_it() {
     assert!(!machine.is_selecting());
     assert_eq!(shared_by(&machine, TAB), vec![(1, window())]);
     assert_eq!(live_sessions(&machine, RENDERER, PAGE), vec![1]);
+}
+
+#[test]
+fn a_grant_says_that_the_cursor_shows_as_the_page_wants_unless_the_choice_settled_it() {
+    let shows_cursor_once_granted = |picker, show_cursor, settled_by_choice: Option<bool>| {
+        let mut machine = DisplayCapture::new();
+        let commands = machine
+            .request(Request {
+                show_cursor,
+                picker,
+                ..request(RENDERER, PAGE, 1, Some(document(DOCUMENT, TAB)))
+            })
+            .unwrap();
+        if picker == SourcePicker::Browser {
+            assert_eq!(
+                commands,
+                vec![Command::RequestChoice {
+                    tab: TAB,
+                    session: 1,
+                    renderer: RENDERER,
+                    page: PAGE,
+                    document: DOCUMENT,
+                    surface_kinds: BOTH_KINDS,
+                    show_cursor,
+                }]
+            );
+            let choice = Choice {
+                shows_cursor: settled_by_choice,
+                ..chosen_window()
+            };
+            assert_eq!(
+                machine.choice_made(TAB, 1, choice),
+                vec![use_chosen_window(RENDERER, 1)]
+            );
+        }
+        let commands = machine.source_selected(RENDERER, 1, window());
+        let [Command::Grant { shows_cursor, .. }, Command::TabSharingChanged { .. }] = commands[..] else {
+            panic!("expected a grant, got {commands:?}");
+        };
+        shows_cursor
+    };
+    for show_cursor in [false, true] {
+        assert_eq!(
+            shows_cursor_once_granted(SourcePicker::Server, show_cursor, None),
+            show_cursor
+        );
+        assert_eq!(
+            shows_cursor_once_granted(SourcePicker::Browser, show_cursor, None),
+            show_cursor
+        );
+        // The desktop's portal may have no way to show the cursor as the page wants.
+        for settled in [false, true] {
+            assert_eq!(
+                shows_cursor_once_granted(SourcePicker::Browser, show_cursor, Some(settled)),
+                settled
+            );
+        }
+    }
 }
 
 #[test]
@@ -955,6 +1015,7 @@ fn a_choice_given_up_on_is_withdrawn_and_denied_at_once() {
                 page: OTHER_PAGE,
                 document: OTHER_DOCUMENT,
                 surface_kinds: BOTH_KINDS,
+                show_cursor: true,
             }])
         );
     }
@@ -1251,11 +1312,98 @@ fn a_chosen_source_is_released_once_hub_forgets_its_session() {
     );
     assert_eq!(machine.session_ended(RENDERER, 1), vec![release_chosen_source(1)]);
 
+    // The system takes the source back, and the server confirms that Hub ended the session.
+    let mut machine = machine_handing_over_a_chosen_window(9);
+    machine.source_selected(RENDERER, 1, window());
+    assert!(!machine.source_taken_back(1).contains(&release_chosen_source(1)));
+    assert_eq!(machine.session_ended(RENDERER, 1), vec![release_chosen_source(1)]);
+
     // A source that the server's own picker selected has nothing to release.
     let mut machine = DisplayCapture::new();
     let session = granted_session(&mut machine, 10, DOCUMENT, TAB);
     assert_eq!(
         machine.session_ended(RENDERER, session),
         vec![Command::TabSharingChanged { tab: TAB }]
+    );
+}
+
+#[test]
+fn a_choice_that_the_desktop_cannot_offer_or_fails_is_denied_for_its_reason() {
+    for (failure, denial) in [
+        (ChoiceFailure::NotAvailable, Denial::NotAvailable),
+        (ChoiceFailure::Failed, Denial::Failed),
+    ] {
+        let mut machine = DisplayCapture::new();
+        machine
+            .request(request_through_browser_picker(
+                RENDERER,
+                PAGE,
+                3,
+                Some(document(DOCUMENT, TAB)),
+            ))
+            .unwrap();
+        assert_eq!(machine.choice_failed(OTHER_TAB, 1, failure), vec![]);
+        assert_eq!(
+            machine.choice_failed(TAB, 1, failure),
+            vec![deny(RENDERER, PAGE, 3, denial)]
+        );
+        assert!(!machine.is_selecting());
+        assert_eq!(machine.choice_failed(TAB, 1, failure), vec![]);
+        assert_eq!(machine.choice_made(TAB, 1, chosen_window()), vec![]);
+    }
+}
+
+#[test]
+fn a_source_that_the_system_takes_back_ends_its_session_and_no_other() {
+    let mut machine = machine_handing_over_a_chosen_window(1);
+    machine.source_selected(RENDERER, 1, window());
+    let other_session = granted_session(&mut machine, 2, DOCUMENT, TAB);
+    assert_eq!(
+        machine.source_taken_back(1),
+        vec![
+            Command::EndSession {
+                renderer: RENDERER,
+                session: 1,
+            },
+            Command::TabSharingChanged { tab: TAB },
+        ]
+    );
+    assert_eq!(shared_by(&machine, TAB), vec![(other_session, monitor())]);
+    // A session that ends already, or is over, or was never there, has no source to take back.
+    assert_eq!(machine.source_taken_back(1), vec![]);
+    assert_eq!(machine.session_ended(RENDERER, 1), vec![release_chosen_source(1)]);
+    assert_eq!(machine.source_taken_back(1), vec![]);
+    assert_eq!(machine.source_taken_back(99), vec![]);
+    assert_eq!(live_sessions(&machine, RENDERER, PAGE), vec![other_session]);
+}
+
+#[test]
+fn a_source_taken_back_while_the_server_takes_it_is_cancelled_and_denied_as_failed() {
+    let mut machine = machine_handing_over_a_chosen_window(4);
+    assert_eq!(
+        machine.source_taken_back(1),
+        vec![Command::CancelSelection {
+            renderer: RENDERER,
+            session: 1,
+        }]
+    );
+    assert!(machine.is_selecting());
+    assert_eq!(
+        machine.selection_failed(RENDERER, 1, SelectionFailure::CancelledByHub),
+        vec![deny(RENDERER, PAGE, 4, Denial::Failed), release_chosen_source(1)]
+    );
+
+    // A server that took the source before it heard that Hub gave up has it ended, and the request is still denied.
+    let mut machine = machine_handing_over_a_chosen_window(5);
+    machine.source_taken_back(1);
+    assert_eq!(
+        machine.source_selected(RENDERER, 1, window()),
+        vec![
+            Command::EndSession {
+                renderer: RENDERER,
+                session: 1,
+            },
+            deny(RENDERER, PAGE, 5, Denial::Failed),
+        ]
     );
 }
