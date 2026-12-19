@@ -535,6 +535,8 @@ pub(super) struct Statistics {
     /// with the hints the pass kept for them, which the next pass restyles once the host composed
     /// the animations over the new records.
     pub(super) deferred: Vec<(StyleNodeID, HintBits)>,
+    /// The styled elements with animations, in the order the pass styled them.
+    pub(super) styled_with_animations: Vec<StyleNodeID>,
     /// The elements the pass restyled for their pseudo-elements alone.
     pub(super) restyled_for_pseudo_elements: Vec<StyleNodeID>,
     /// How many elements took the record of another.
@@ -870,6 +872,9 @@ impl<'a> Scratch<'a> {
         // rules, which no other element's style tells.
         let host_facts = state.projection.host_facts(node);
         let backed = state.backed_host_pseudo_element(node, host_facts);
+        if host_facts.adjustment_facts & bridge::element_adjustment_fact::HAS_ANIMATIONS != 0 {
+            self.statistics.styled_with_animations.push(node);
+        }
         // NB: The entries such an element is restyled for are the host's, which its own matches
         //     cannot answer.
         let rematched = context.keeps_matches
@@ -3495,6 +3500,7 @@ impl Statistics {
             .map(Suspended::node)
             .collect();
         self.styled.retain(|node| !elements.contains(node));
+        self.styled_with_animations.retain(|node| !elements.contains(node));
         self.waiting.retain(|node| !elements.contains(node));
         self.waiting_with_kept_matches.retain(|node| !elements.contains(node));
         self.waiting_pseudo_elements
@@ -3528,6 +3534,7 @@ impl Statistics {
         );
         append(&mut statistics.waiting_pseudo_elements, round.waiting_pseudo_elements);
         append(&mut statistics.styled, round.styled);
+        append(&mut statistics.styled_with_animations, round.styled_with_animations);
         append(&mut statistics.traced_outcomes, round.traced_outcomes);
         append(&mut statistics.moved_custom_properties, round.moved_custom_properties);
         statistics.changed_elements += round.changed_elements;
