@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="host"><i></i></div>
+<script>
+    test(() => {
+        function script(source) {
+            const node = document.createElement("script");
+            node.textContent = source;
+            return node;
+        }
+
+        const host = document.querySelector("#host");
+        const fragment = document.createDocumentFragment();
+        window.insertAgain = () => {
+            println("first " + host.childNodes.length);
+            const inner = document.createDocumentFragment();
+            inner.append(script("internals.gc(); println('nested')"), document.createElement("b"));
+            host.replaceChild(inner, host.lastChild.previousSibling);
+            println("after " + host.lastChild.previousSibling.localName);
+        };
+
+        fragment.append(script("insertAgain()"), script("println('second')"), script("println('removed')"));
+        host.insertBefore(fragment, host.firstChild);
+        println("remaining " + fragment.childNodes.length);
+
+        window.removeDuringInsertion = () => {
+            document.currentScript.remove();
+            internals.gc();
+            fragment.append("reused");
+        };
+        fragment.append(script("removeDuringInsertion()"));
+        host.replaceChild(fragment, host.firstChild);
+        println("After single child " + fragment.textContent);
+        host.appendChild(fragment);
+        host.replaceChild(fragment, host.lastChild);
+        println("After empty replacement " + host.lastChild.localName);
+    });
+</script>

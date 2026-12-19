@@ -3465,14 +3465,9 @@ pub fn pre_insert(
     let reference = |cell| self::node(cx, cell);
     let (parent, node, child) = (reference(parent), reference(node), child.map(reference));
     // NB: The validity checks run no script, so the nodes are the same before and after them.
-    // SAFETY: `cx` proves the call runs on the main thread.
-    unsafe {
-        with_rooted_node_list(|list| {
-            with_nodes_to_insert(node, list, |nodes| {
-                pre_insert_nodes(&mut main_thread, node, parent, child, nodes)
-            })
-        })
-    }
+    with_nodes_to_insert(&mut main_thread, node, None, |main_thread, nodes| {
+        pre_insert_nodes(main_thread, node, parent, child, nodes)
+    })
 }
 
 /// https://dom.spec.whatwg.org/#concept-node-replace
@@ -3485,14 +3480,9 @@ pub fn replace_child(cx: impl OnMainThread, parent: &NodeCell, node: &NodeCell, 
     let (parent, node, child) = (reference(parent), reference(node), reference(child));
     // 8. Let nodes be node’s children if node is a DocumentFragment node; otherwise « node ».
     // NB: Collected before step 1, see replace::replace().
-    // SAFETY: `cx` proves the call runs on the main thread.
-    unsafe {
-        with_rooted_node_list(|list| {
-            with_nodes_to_insert(node, list, |nodes| {
-                replace(&mut main_thread, child, node, parent, nodes)
-            })
-        })
-    }
+    with_nodes_to_insert(&mut main_thread, node, None, |main_thread, nodes| {
+        replace(main_thread, child, node, parent, nodes)
+    })
 }
 
 /// https://dom.spec.whatwg.org/#concept-node-pre-remove
@@ -3600,13 +3590,8 @@ pub fn insert_adjacent_element(
     // this, where, and element.
     let (mut main_thread, this) = main_thread_and_node(cx, this);
     let element = node(cx, element);
-    // SAFETY: `cx` proves the call runs on the main thread.
-    unsafe {
-        with_rooted_node_list(|list| {
-            node_mixins_insert_adjacent(&mut main_thread, this, &BorrowedString::of(where_), element, list)
-        })
-    }
-    .map(|inserted| inserted.is_some())
+    node_mixins_insert_adjacent(&mut main_thread, this, &BorrowedString::of(where_), element)
+        .map(|inserted| inserted.is_some())
 }
 
 /// https://dom.spec.whatwg.org/#dom-element-insertadjacenttext
@@ -3620,18 +3605,12 @@ pub fn insert_adjacent_text(
     data: &ak::Utf16String,
 ) -> Result<(), PreInsertValidity> {
     let (mut main_thread, this) = main_thread_and_node(cx, this);
-    // SAFETY: `cx` proves the call runs on the main thread.
-    unsafe {
-        with_rooted_node_list(|list| {
-            node_mixins_insert_adjacent_text(
-                &mut main_thread,
-                this,
-                &BorrowedString::of(where_),
-                BorrowedString::of(data),
-                list,
-            )
-        })
-    }
+    node_mixins_insert_adjacent_text(
+        &mut main_thread,
+        this,
+        &BorrowedString::of(where_),
+        BorrowedString::of(data),
+    )
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#dom-tabindex

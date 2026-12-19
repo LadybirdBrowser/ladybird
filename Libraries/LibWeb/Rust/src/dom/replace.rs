@@ -200,30 +200,22 @@ pub(crate) fn replace_all_with_nodes(
 }
 
 /// Replaces `child` with `node` within `parent`, for DOM::Node, and answers which DOMException to throw if it throws
-/// one. `list` holds the nodes of step 8.
+/// one.
 ///
 /// # Safety
 ///
-/// The nodes must be live and rooted for the call, `list` the core of an empty DOM::RootedNodeList that lives for the
-/// call, and the call must be made on the main thread.
+/// The nodes must be live and rooted for the call, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_replace(
-    parent: &NodeCell,
-    node: &NodeCell,
-    list: &RootedNodeListCore,
-    child: &NodeCell,
-) -> PreInsertValidity {
+pub unsafe extern "C" fn rust_dom_replace(parent: &NodeCell, node: &NodeCell, child: &NodeCell) -> PreInsertValidity {
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { main_thread() };
     // SAFETY: The nodes are live.
     let reference = |cell| unsafe { NodeRef::from_cell(cell, &main_thread) };
     let (parent, node, child) = (reference(parent), reference(node), reference(child));
-    // SAFETY: The list lives for the call, and only this code uses it.
-    let mut list = unsafe { RootedNodes::from_core(list) };
     // 8. Let nodes be node’s children if node is a DocumentFragment node; otherwise « node ».
     // NB: Collected before step 1, see replace().
-    with_nodes_to_insert(node, &mut list, |nodes| {
-        replace(&mut main_thread, child, node, parent, nodes)
+    with_nodes_to_insert(&mut main_thread, node, None, |main_thread, nodes| {
+        replace(main_thread, child, node, parent, nodes)
     })
 }
 

@@ -201,14 +201,9 @@ pub(crate) fn set_outer_text(
     }
 
     // 6. Replace this with fragment within this's parent.
-    // SAFETY: The list is only used for the call.
-    let validity = unsafe {
-        with_rooted_node_list(|list| {
-            with_nodes_to_insert(fragment, list, |nodes| {
-                replace(main_thread, this, fragment, parent, nodes)
-            })
-        })
-    };
+    let validity = with_nodes_to_insert(main_thread, fragment, None, |main_thread, nodes| {
+        replace(main_thread, this, fragment, parent, nodes)
+    });
     if validity != PreInsertValidity::Valid {
         return Err(OuterTextException::Replace(validity));
     }
