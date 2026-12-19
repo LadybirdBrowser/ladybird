@@ -879,6 +879,70 @@ TEST_CASE(alt_mnemonics_in_open_menus)
 #endif
 }
 
+TEST_CASE(location_bar_drag_after_double_click_selects_whole_words)
+{
+    auto& window = Application::the().new_window({ URL::Parser::basic_parse("data:text/html,<title>Ready</title>"sv).release_value() });
+    window.resize(1200, 720);
+    VERIFY(QTest::qWaitFor([&] { return QApplication::activeWindow() == &window && window.view().title() == "Ready"_utf16 && !window.view().is_loading(); }));
+    auto& field = window.current_tab()->location_edit();
+    window.view().setFocus();
+    field.set_url(URL::Parser::basic_parse("https://github.com/LadybirdBrowser/ladybird/issues/19210"sv).release_value());
+    send_mouse_event(field, QEvent::MouseButtonPress, Qt::LeftButton);
+    send_mouse_event(field, QEvent::MouseButtonRelease, Qt::NoButton);
+    EXPECT(field.selectedText() == "https://github.com/LadybirdBrowser/ladybird/issues/19210");
+
+    auto mouse = [&](QEvent::Type type, QString const& word, int offset) {
+        auto index = field.text().indexOf(word);
+        VERIFY(index >= 0);
+        QPoint position { 0, field.rect().center().y() };
+        while (position.x() < field.width() && field.cursorPositionAt(position) != index + offset)
+            position.rx()++;
+        VERIFY(position.x() < field.width());
+        auto button = type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton;
+        auto buttons = type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton;
+        QMouseEvent event(type, position, field.mapToGlobal(position), button, buttons, Qt::NoModifier);
+        send_input_from_user(field, event);
+    };
+
+    mouse(QEvent::MouseButtonDblClick, "ladybird", 4);
+    EXPECT(field.selectedText() == "ladybird");
+    mouse(QEvent::MouseMove, "/issues", 0);
+    EXPECT(field.selectedText() == "ladybird/");
+    mouse(QEvent::MouseMove, "issues", 2);
+    EXPECT(field.selectedText() == "ladybird/issues");
+    mouse(QEvent::MouseMove, "19210", 2);
+    EXPECT(field.selectedText() == "ladybird/issues/19210");
+    mouse(QEvent::MouseMove, "issues", 4);
+    EXPECT(field.selectedText() == "ladybird/issues");
+    mouse(QEvent::MouseMove, "github", 3);
+    EXPECT(field.selectedText() == "github.com/LadybirdBrowser/ladybird");
+    EXPECT_EQ(field.cursorPosition(), field.selectionStart());
+    mouse(QEvent::MouseMove, "://", 1);
+    EXPECT(field.selectedText() == "://github.com/LadybirdBrowser/ladybird");
+    mouse(QEvent::MouseMove, "ladybird", 2);
+    EXPECT(field.selectedText() == "ladybird");
+    mouse(QEvent::MouseButtonRelease, "ladybird", 2);
+    EXPECT(field.selectedText() == "ladybird");
+
+    mouse(QEvent::MouseButtonPress, "github", 2);
+    mouse(QEvent::MouseMove, "github", 5);
+    mouse(QEvent::MouseButtonRelease, "github", 5);
+    EXPECT(field.selectedText() == "thu");
+
+    field.setText("one two three");
+    mouse(QEvent::MouseButtonDblClick, "two", 1);
+    mouse(QEvent::MouseButtonRelease, "two", 1);
+    EXPECT(field.selectedText() == "two");
+    mouse(QEvent::MouseButtonDblClick, "one", 1);
+    mouse(QEvent::MouseMove, "two", 1);
+    EXPECT(field.selectedText() == "one two");
+
+    mouse(QEvent::MouseButtonPress, "three", 1);
+    mouse(QEvent::MouseMove, "three", 4);
+    mouse(QEvent::MouseButtonRelease, "three", 4);
+    EXPECT(field.selectedText() == "hre");
+}
+
 TEST_CASE(extension_popup_that_is_not_shown_yet_closes_once_the_user_goes_on)
 {
     auto& window = Application::the().new_window({ URL::about_blank(), URL::about_blank() });
