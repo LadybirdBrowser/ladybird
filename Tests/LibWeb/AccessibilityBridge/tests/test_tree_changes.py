@@ -239,6 +239,7 @@ class TreeChangeEventTests(AccessibilityBridgeTestCase):
             description="the later field to get the focus",
         )
         self.assertTrue(field_focused, f"focus events: {collector.events}")
+        self.addCleanup(self._restore_page_focus)
         self.assertTrue(Atspi.Component.grab_focus(address_bar))
         renamed = wait_for(
             lambda: self._parent_role_of("text", "Later field") == "document web",
@@ -248,6 +249,11 @@ class TreeChangeEventTests(AccessibilityBridgeTestCase):
         collector.pump(1.0)
         gained = [name for _type, detail1, _role, name in collector.events if detail1 == 1]
         self.assertEqual(gained[-1], address_bar.get_name(), f"focus events: {collector.events}")
+
+    def _restore_page_focus(self):
+        field = wait_for_descendant_by_role(self.doc, Atspi.Role.TEXT, name="Later field")
+        self.assertTrue(Atspi.Component.grab_focus(field))
+        self.assertTrue(wait_for(lambda: field.get_state_set().contains(Atspi.StateType.FOCUSED)))
 
     def test_removing_the_focused_field_gives_the_document_the_focus(self):
         collector = EventCollector("object:state-changed:focused")

@@ -176,3 +176,26 @@ class ClickListenerTests(AccessibilityBridgeTestCase):
         self.assertTrue(wait_for(lambda: Atspi.Action.get_action_name(heading, 0) == "Press"))
         self._press_and_check(heading, "Dynamic")
         self.assertTrue(wait_for(lambda: Atspi.Action.get_action_name(heading, 0) != "Press"))
+
+
+class FocusTests(AccessibilityBridgeTestCase):
+    FIXTURE = "activation.html"
+
+    def test_grab_focus_from_address_bar(self):
+        bar = address_bar(self.ctx)
+        field = wait_for_descendant_by_role(self.doc, "text", name="Other field")
+        self.assertTrue(Atspi.Component.grab_focus(bar))
+        self.assertTrue(wait_for(lambda: focused(bar)))
+        self.assertTrue(Atspi.Component.grab_focus(field))
+        self.assertTrue(wait_for(lambda: focused(field) and not focused(bar)))
+        self.assertTrue(Atspi.Component.grab_focus(bar))
+        self.assertTrue(wait_for(lambda: focused(bar) and not focused(field)))
+
+    def test_set_focus_from_address_bar(self):
+        bar = address_bar(self.ctx)
+        button = wait_for_descendant_by_role(self.doc, Atspi.Role.PUSH_BUTTON, name="Add")
+        self.assertTrue(Atspi.Component.grab_focus(bar))
+        self.assertTrue(wait_for(lambda: focused(bar)))
+        self.assertEqual(Atspi.Action.get_action_name(button, 1), "SetFocus")
+        self.assertTrue(Atspi.Action.do_action(button, 1))
+        self.assertTrue(wait_for(lambda: focused(button) and not focused(bar)))
